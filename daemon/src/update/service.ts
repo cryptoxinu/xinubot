@@ -118,6 +118,10 @@ export interface UpdateParts {
   /** Set when a newer build has changed the database and did not come up. */
   waits: Waits | null;
 }
+/** The word was for the night, so nothing changes once it is over. Null: the owner has signed for now. */
+function stillNight(night: Night | null, now: number): void {
+  if (night !== null && now >= night.until) throw because('no_quiet');
+}
 const ofSpace = (space: string): Labels => ({
   ...{ spaces: [space], private: false, untrusted: false, privateSources: [] },
 });
@@ -565,10 +569,13 @@ export class Updates {
       if (night !== null) await this.#quietIn(night);
       otherwise = 'snapshot_failed';
       await this.#still();
+      stillNight(night, this.#h.clock.now());
       FAULT: await faultAt('before_update_copied');
       await this.#away(this.#copy());
       FAULT: await faultAt('after_update_copied');
       otherwise = 'not_placed';
+      // The copy may take long too. After this it is a matter of a moment.
+      stillNight(night, this.#h.clock.now());
       this.#h.store.tx((t) => this.#say(t, { state: 'installing', version: r.version }));
       files.write({ ...j, step: 'installing' });
       FAULT: await faultAt('before_update_asked');
@@ -596,10 +603,12 @@ export class Updates {
     this.#over('and goes on');
   }
   /** The bots worked on during the download and the backup. Nobody of them is cut off for a change that can wait. */
-  async #quietIn({ until }: Night): Promise<void> {
+  async #quietIn(night: Night): Promise<void> {
     const { clock, store } = this.#h;
-    while (!store.readTx((r) => isQuiet(r, clock.now()))) {
-      if (clock.now() >= until) throw because('no_quiet');
+    for (;;) {
+      // Also when all is quiet: the backup may have taken the rest of the night.
+      stillNight(night, clock.now());
+      if (store.readTx((r) => isQuiet(r, clock.now()))) return;
       await this.#wait(MINUTE);
       this.#stop.signal.throwIfAborted();
     }

@@ -123,6 +123,36 @@ test('tonight: a night without a quiet hour, or a word that counts no more, inst
   assert.ok(!u.asked.some((a) => a !== 'order, 0 fetched'));
 });
 
+test('tonight: when the night ends in the middle of the work, nothing is installed, however quiet it is', async (t) => {
+  const u = await atNoon(t);
+  t.after(() => watchFaults(null));
+  // What takes longer than the night, and what may not begin after it any more.
+  const steps = [
+    ['after_update_backed_up', 'before_update_paused'],
+    ['after_update_paused', 'before_update_copied'],
+    ['after_update_copied', 'before_update_asked'],
+  ] as const;
+  for (const [n, [long, next]] of steps.entries()) {
+    await signsForTonight(u);
+    await goesTo(u, 5, 55);
+    const passed: string[] = [];
+    watchFaults((at) => {
+      passed.push(at);
+      if (at === long) u.d.later(20 * MINUTE);
+    });
+    await becomes(u, 'refused');
+    watchFaults(null);
+    assert.ok(passed.includes(long), long);
+    assert.ok(!passed.includes(next), `${next} came after the night`);
+    assert.equal((await u.status()).state?.reason, 'no_quiet');
+    assert.equal(notices(u, 'update_refused').length, n + 1);
+    // The bots go on, and nothing of this try is left.
+    assert.notEqual(u.d.rows("SELECT value FROM meta WHERE key = 'paused'")[0]?.['value'], 1);
+    assert.ok(!existsSync(join(u.d.root, 'update', 'staging')));
+  }
+  assert.ok(!u.asked.some((a) => a.startsWith('install')));
+});
+
 test('tonight: the owner takes it back, or signs for now instead', async (t) => {
   const u = await atNoon(t);
   const drop = (): Promise<JsonObject> => u.d.phone.change('DELETE', '/update/tonight', {});
