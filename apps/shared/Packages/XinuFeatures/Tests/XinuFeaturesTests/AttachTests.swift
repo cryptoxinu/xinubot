@@ -281,6 +281,94 @@ private func photo(_ number: Int, isLive: Bool = false, of type: UTType = .jpeg)
     return task
   }
 
+  @Test(arguments: [false, true])
+  func theFirstPhotoWaitsBeforeEitherSend(_ newThread: Bool) async throws {
+    let (demo, workspace) = try await open()
+    let model = try await model(workspace)
+    let follow = try await running(model)
+    defer { follow.cancel() }
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    model.photoDefaults = defaults
+    let before = await demo.daemon.threads.count
+    let note = PickedItem(PickedFile(data: Data("note".utf8), name: "note.txt", type: .plainText))
+    // From Files or paste, with no picture name or picker flag.
+    let picture = PickedItem(
+      PickedFile(data: DemoPictures.photo(1, width: 300, height: 200), name: "item", type: .data))
+    await model.take([note, picture])
+    model.text = "Look at this"
+    let draft = model.composer.typed
+
+    @MainActor func blocked(_ warning: PhotoWarning? = nil) async {
+      if newThread {
+        #expect(await model.askInNewThread(confirming: warning) == nil)
+      } else {
+        #expect(await !model.sendMessage(confirming: warning))
+      }
+    }
+    await blocked()
+    let cancelled = try #require(model.photoWarning)
+    model.photoWarning = nil
+    #expect(model.composer.typed == draft)
+    await blocked()
+    let changed = try #require(model.photoWarning)
+    #expect(changed.id != cancelled.id)
+    model.send(original: true, at: 1)
+    await blocked(changed)
+    #expect(model.isOriginal(at: 1))
+    #expect(await demo.daemon.threads.count == before)
+    #expect(try await workspace.store.outbox().isEmpty)
+    #expect(await demo.daemon.taken.isEmpty)
+
+    await blocked()
+    let latest = try #require(model.photoWarning)
+    #expect(latest.newThread == newThread)
+    await blocked(cancelled)
+    if newThread {
+      #expect(await model.askInNewThread(confirming: latest) != nil)
+    } else {
+      #expect(await model.sendMessage(confirming: latest))
+    }
+    await blocked(latest)
+    try await eventually("both files arrive") { await demo.daemon.taken.count == 2 }
+    #expect(await demo.daemon.threads.count == before + (newThread ? 1 : 0))
+
+    let again = ThreadModel(model.id, workspace: workspace)
+    again.photoDefaults = try #require(UserDefaults(suiteName: suite))
+    await again.take([photo(2)])
+    #expect(await again.sendMessage())
+    #expect(again.photoWarning == nil)
+  }
+
+  @Test func textAndFilesDoNotUseUpThePhotoWarning() async throws {
+    let (_, workspace) = try await open()
+    let model = try await model(workspace)
+    let suite = UUID().uuidString
+    model.photoDefaults = try #require(UserDefaults(suiteName: suite))
+    defer { model.photoDefaults.removePersistentDomain(forName: suite) }
+    await model.composer.hydrate()
+    model.text = "hello"
+    #expect(await model.sendMessage())
+    await model.take([
+      PickedItem(PickedFile(data: Data("note".utf8), name: "note.txt", type: .plainText))
+    ])
+    #expect(await model.sendMessage())
+    await model.take([photo(1), photo(2)])
+    #expect(await !model.sendMessage())
+    #expect(model.photoWarning != nil && model.attachments.count == 2)
+  }
+
+  #if os(macOS)
+    @Test func thePhotoWarningIsReadBeforeSend() throws {
+      let words = Heard(PhotoWarningSheet(newThread: true, send: {}, cancel: {})).words
+      let warning = try #require(words.firstIndex { $0.contains("cards or passwords") })
+      let send = try #require(words.firstIndex { $0.contains("Send in a new thread") })
+      #expect(warning < send)
+      #expect(words.contains { $0.contains("Cancel") })
+    }
+  #endif
+
   @Test func twelvePhotosMakeOneMessageInTheirOrder() async throws {
     let (demo, workspace) = try await open()
     let model = try await model(workspace)

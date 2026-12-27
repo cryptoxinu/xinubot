@@ -63,6 +63,11 @@ struct Composer: View {
       return !files.isEmpty
     }
     .sensoryFeedback(.impact(weight: .light), trigger: sent)
+    .modifier(
+      PhotoWarningLayer(model: model) { warning in
+        submit(newThread: warning.newThread, confirming: warning)
+      }
+    )
     .onChange(of: dropped) { _, urls in
       guard !urls.isEmpty else { return }
       dropped = []
@@ -160,7 +165,7 @@ struct Composer: View {
 
   private var newThread: some View {
     Button {
-      Task { if let new = await model.askInNewThread() { openThread(new) } }
+      submit(newThread: true)
     } label: {
       Banner(Text("Ask in a new thread"), symbol: "plus.bubble").contentShape(.capsule)
     }
@@ -204,9 +209,18 @@ struct Composer: View {
 
   private func send() {
     guard composer.canSend else { return }
-    sent += 1
-    didSend()
-    Task { await composer.send() }
+    submit(newThread: false)
+  }
+
+  private func submit(newThread: Bool, confirming warning: PhotoWarning? = nil) {
+    Task {
+      if newThread {
+        if let new = await model.askInNewThread(confirming: warning) { openThread(new) }
+      } else if await model.sendMessage(confirming: warning) {
+        sent += 1
+        didSend()
+      }
+    }
   }
 
   /// Pasted or dropped.

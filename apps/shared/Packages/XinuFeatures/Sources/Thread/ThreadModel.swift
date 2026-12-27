@@ -33,6 +33,9 @@ public final class ThreadModel {
 
   /// What is written here. It belongs to the talk, so another screen of the same talk has the same one.
   let composer: ComposerState
+  /// Only the screen that asked presents the warning. The answer is shared across talks on this device.
+  var photoWarning: PhotoWarning?
+  @ObservationIgnored var photoDefaults = UserDefaults.standard
   /// Grows each time the field of this screen should be ready to write in.
   private(set) var calls = 0
 
@@ -270,8 +273,10 @@ public final class ThreadModel {
 
   /// A second thread with the same bot. What stood in the field at the tap goes there. The Mac may take a while to make
   /// the thread, and what the owner writes or changes meanwhile was not meant by the tap: it stays here, unsent.
-  func askInNewThread() async -> ThreadId? {
-    guard !isAsking, let thread = content.thread else { return nil }
+  func askInNewThread(confirming warning: PhotoWarning? = nil) async -> ThreadId? {
+    guard !isAsking, let thread = content.thread,
+      maySendPhotos(newThread: true, confirming: warning)
+    else { return nil }
     isAsking = true
     defer { isAsking = false }
     let meant = composer.canSend ? composer.typed : nil
