@@ -448,6 +448,17 @@ test('source.confirm: what the Mac slept is no time in which nobody could say it
   assert.deepEqual(now(), ENDED);
 });
 
+test('source.confirm: right before the end of the day it still takes three failed tries since the Mac woke up', async (t) => {
+  const { lab, now } = await unknown(t);
+  lab.b.tx((x) => x.prepare('UPDATE occurrences SET unknown_since = unknown_at - ?').run([DAY - 30_000]));
+  await lab.b.clock.jump(HOUR);
+  // It settles for two minutes, asks, and asks again after one more and after two more.
+  await lab.pass(3.5 * MINUTE, MINUTE / 2);
+  assert.deepEqual([lab.all('checks')[0]?.unknownTries, now()], [2, WAITS]);
+  await lab.pass(2 * MINUTE, MINUTE / 2);
+  assert.deepEqual(now(), ENDED);
+});
+
 test('source.confirm: a sleep that comes over a try counts for nothing, either', async (t) => {
   const { lab, feed, now } = await unknown(t);
   await lab.pass(23 * HOUR + 10 * MINUTE, 10 * MINUTE);
