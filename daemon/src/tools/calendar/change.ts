@@ -39,7 +39,7 @@ import type { StoreAccess } from '../../policy/facts.ts';
 import type { ActionFacts, ToolContext } from '../types.ts';
 import type { CalendarToolParts } from './read.ts';
 import { cardText } from './card.ts';
-import { anotherOf, hasGoneOut, isOpen, kindOf, nextNumber, numberNow, triesOf } from './number.ts';
+import { anotherOf, isOpen, kindOf, nextNumber, numberNow, triesOf } from './number.ts';
 
 /** More events than this at once go only with a signature on just that, as with files (rule 9). */
 export const MOST_AT_ONCE = 20;
@@ -51,7 +51,7 @@ const HOUR_MS = 60 * 60_000;
 export const LATE_MS = 10 * 60_000;
 /** The clocks of the service and of this machine are not the same. */
 export const APART_MS = 15 * 60_000;
-/** Of the numbers of one kind of event, so many are looked for before one more is made. */
+/** How many recent numbers to check in addition to any still awaiting an answer. */
 const MOST_NUMBERS = 5;
 
 export type Scope = 'this' | 'all';
@@ -395,40 +395,39 @@ export class Planner {
     const kind = kindOf(a.id, calendarId, after, calendar.zone());
     const tries = store().readTx((r) => triesOf(r, a, kind));
     if (o.isAnother) return { mark: anotherOf(kind), ...(tries.some(isOpen) ? { beside: 'unsure' } : {}) };
-    const marks = [...new Set(tries.map((x) => x.mark))].slice(0, MOST_NUMBERS);
+    const recent = [...new Set(tries.map((x) => x.mark))].slice(0, MOST_NUMBERS);
+    const pending = tries.filter(isOpen).map((x) => x.mark);
     const free: string[] = [];
     const { numbersPerPlace = false } = calendar.backend(a);
-    for (const mark of marks) {
-      const sent = tries.filter((x) => x.mark === mark && hasGoneOut(x));
+    for (const mark of new Set([...recent, ...pending])) {
+      const sent = tries.filter((x) => x.mark === mark);
       const open = sent.filter(isOpen);
-      // Where the service takes a number once in each calendar, one that lies out of sight is no reason for it to refuse.
-      let isMissed = false;
-      if (sent.length > 0) {
-        const key = store().readTx((r) => numberNow(r, a, mark));
-        const since = Math.min(...sent.map((x) => x.at)) - APART_MS;
-        const found = await calendar.made(a, calendarId, after, key, since, {
-          signal: o.signal,
-          binding: a.binding,
-        });
-        // Whoever still waits to hear what became of the first one hears it now.
-        if (found.is === 'there' || found.is === 'gone')
-          for (const { id } of open) await this.#p.lookAgain(id);
-        if (found.is === 'there') {
-          // Somebody has made something else of it since, so this is one more event, with a number of its own.
-          if (open.length === 0 && !calendar.isAs(found.event, after)) continue;
-          throw new XinuError(
-            'conflict',
-            'this very event was made from here before and is in the calendar, so nothing was made. Tell the owner that it is there. Only if they want one more beside it: the same call with `another`',
-            { event: idOf(found.calendar.id, found.event.id) },
-          );
-        }
-        isMissed = numbersPerPlace && (found.is === 'unreadable' || found.unsearched.length > 0);
+      const key = store().readTx((r) => numberNow(r, a, mark));
+      const since = Math.min(...sent.map((x) => x.at)) - APART_MS;
+      const found = await calendar.made(a, calendarId, after, key, since, {
+        signal: o.signal,
+        binding: a.binding,
+      });
+      // Whoever still waits to hear what became of the first one hears it now.
+      if (found.is === 'there' || found.is === 'gone') for (const { id } of open) await this.#p.lookAgain(id);
+      if (found.is === 'there') {
+        // Somebody has made something else of it since, so this is one more event, with a number of its own.
+        if (open.length === 0 && !calendar.isAs(found.event, after)) continue;
+        throw new XinuError(
+          'conflict',
+          'this very event was made from here before and is in the calendar, so nothing was made. Tell the owner that it is there. Only if they want one more beside it: the same call with `another`',
+          { event: idOf(found.calendar.id, found.event.id) },
+        );
       }
       // One of which nobody knows anything yet comes first: it may still turn up.
-      if (open.length > 0) return { mark, ...(isMissed ? { beside: 'unsure' } : {}) };
+      if (open.length > 0) {
+        // Where the service takes a number once in each calendar, it may miss one that lies out of sight.
+        const isMissed = numbersPerPlace && (found.is === 'unreadable' || found.unsearched.length > 0);
+        return { mark, ...(isMissed ? { beside: 'unsure' } : {}) };
+      }
       free.push(mark);
     }
-    return { mark: free[0] ?? (marks[0] === undefined ? kind : nextNumber(marks[0])) };
+    return { mark: free[0] ?? (recent[0] === undefined ? kind : nextNumber(recent[0])) };
   }
 
   async #update(args: UpdateArgs, a: Account, ctx: ToolContext): Promise<Aim> {
