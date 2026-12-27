@@ -51,7 +51,9 @@ async function following(t: TestContext): Promise<{ x: PushLab; run: string; ste
 }
 const state = (x: PushLab, runId: string, to: 'running' | 'needs_owner', needs: string | null = null): void =>
   x.g.host.store.tx((tx) => {
-    const threadId = String(tx.prepare('SELECT thread_id FROM runs WHERE id = ?').get([runId])?.['thread_id']);
+    const threadId = String(
+      tx.prepare('SELECT thread_id FROM runs WHERE id = ?').get([runId])?.['thread_id'],
+    );
     tx.prepare('UPDATE runs SET state = ?, needs = ? WHERE id = ?').run([to, needs, runId]);
     tx.append({ type: 'run.state', threadId, payload: { runId, state: to } });
   });
@@ -166,8 +168,16 @@ test('activities: one that the phone has ended, or that is private to another de
 
 test('activities: it ends before the system of the phone would end it, and the run goes on', async (t) => {
   const { x, run } = await following(t);
-  await x.g.clock.advance(LONGEST_MS);
-  await until(() => stands(x.apple).some(([event]) => event === 'end'));
+  const hasEnded = (): boolean => stands(x.apple).some(([event]) => event === 'end');
+  await x.g.clock.advance(LONGEST_MS - STEP_MS);
+  await x.calm();
+  assert.equal(hasEnded(), false);
+  // The next look is planned when Apple has answered the one before, so time goes on in between.
+  for (let n = 0; n < 20 && !hasEnded(); n++) {
+    await x.g.clock.advance(STEP_MS);
+    await x.calm();
+  }
+  await until(hasEnded);
   assert.deepEqual(stands(x.apple).at(-1), ['end', 'running', 0]);
   await until(() => addresses(x) === 0);
   assert.equal(x.g.rows('SELECT state FROM runs WHERE id = ?', run)[0]?.['state'], 'running');

@@ -52,9 +52,9 @@ test('lookups.near_me: the phone in front says where it is, once, and nothing ke
   await inFront(d.phone);
   const runId = await send();
   const askId = await asked(d.phone);
-  const mac = d.device('mac');
-  await mac.pair(d.host.port('pairing').begin().qr);
-  await assert.rejects(say(mac, { askId, place: HERE }), { code: 'not_found' }, 'it was not asked');
+  const other = d.device('phone');
+  await other.pair(d.host.port('pairing').begin().qr);
+  await assert.rejects(say(other, { askId, place: HERE }), { code: 'not_found' }, 'it was not asked');
   await say(d.phone, { askId, place: HERE });
   assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-8).join(''));
   await assert.rejects(say(d.phone, { askId, place: HERE }), { code: 'not_found' }, 'only once');
