@@ -35,7 +35,7 @@ import { convert, offerCode } from './convert-offer.ts';
 import { AutomationFiles } from './digest.ts';
 import { takeBackAutomations } from './disowned.ts';
 import { nextExpected } from './expected.ts';
-import type { TaskForm } from './forms.ts';
+import type { BeginTask, TaskForm } from './forms.ts';
 import { Held } from './held.ts';
 import { payHolds } from './holds-owed.ts';
 import { type Holds, StoredHolds, accountHolds, inForce } from './holds.ts';
@@ -84,6 +84,8 @@ declare module '../host.ts' {
     reminders: Reminders;
     /** L89c: which form a taught task has. */
     taskForm: TaskForm;
+    /** L89c: what a run of a model is told that works on one. */
+    beginTask: BeginTask;
   }
 }
 
@@ -390,6 +392,7 @@ function partsOf(h: Host, o: SchedulerOptions): SchedulerParts & { runLog: RunLo
     modelChoice: () => h.optional('modelChoice'),
     planLeaves: () => planLeaves,
     ...{ taskForm: () => h.optional('taskForm'), runTask: () => h.optional('taskRunner') },
+    beginTask: () => h.optional('beginTask'),
     ...{ scripts: () => scripts, fetchPage: () => h.optional('fetchPage') },
     ...{ probe: () => h.port('hostSample'), notify: (threadId) => h.port('engine').notify(threadId) },
     firstCost: () => h.optional('firstCost'),

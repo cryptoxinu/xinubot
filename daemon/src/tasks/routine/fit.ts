@@ -1,0 +1,38 @@
+import type { HomeView } from '../../bots/home-repo.ts';
+import type { Reader } from '../../engine/rows.ts';
+import { ownerZone } from '../../engine/zone.ts';
+import { XinuError } from '../../errors.ts';
+import { dayIn } from '../../memory/dates.ts';
+import type { TaskAutomation } from '../../scheduler/forms.ts';
+import type { Tool } from '../../tools/types.ts';
+import type { InputValue } from '../inputs/resolve.ts';
+import type { TaskJson } from '../schema/types.ts';
+import { spaceOf, taskAt } from '../teach/files.ts';
+import { type Class, classOf } from './class.ts';
+import { givenInputs } from './given.ts';
+import { requireRights } from './rights.ts';
+
+/** A task as a routine of its bot may run it now. */
+export interface Fits extends Class {
+  task: TaskJson;
+  inputs: InputValue[];
+}
+/**
+ * Whether this automation may run the task that it names, and in which form. It is asked when it is made, when it is put
+ * in force and at each firing, so a task that the owner has changed takes along each routine that works by it. Null: the
+ * bot has no such task. It throws where the automation asks for something that the task does not have.
+ */
+export function fits(
+  r: Reader,
+  o: { view: HomeView | null; bot: string; now: number; tools: readonly Tool[] },
+  a: TaskAutomation,
+): Fits | null {
+  const task = taskAt(o.view, o.bot, a.task.name);
+  if (task === null) return null;
+  const space = spaceOf(o.view, o.bot, a.task.name);
+  if (space !== a.delivery.space)
+    throw new XinuError('invalid_argument', 'this task is of another space', { field: 'delivery.space' });
+  requireRights(task, a.tools, o.tools);
+  const inputs = givenInputs(task, a.task.inputs, dayIn(o.now, ownerZone(r)));
+  return { task, inputs, ...classOf(r, task, { bot: o.bot, space, hasInputs: inputs.length > 0 }) };
+}
