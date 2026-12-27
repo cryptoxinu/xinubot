@@ -87,8 +87,8 @@ struct HostPage: View {
           Pill("Do not restart it", .pale, size: .large, id: "host.goon") {
             Task { await stage.perform(.sign(.owner(OwnerAsk.resume)), card: nil) }
           }
-        } else if let choice = choice(restart) {
-          Pill("Stop everything for a restart", size: .large, id: "host.restart") { sign(choice) }
+        } else if let chosen = choice(restart) {
+          Pill("Stop everything for a restart", size: .large, id: "host.restart") { sign(chosen) }
         }
       }
     }
