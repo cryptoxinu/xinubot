@@ -47,6 +47,11 @@ final class GrantSheetUITests: DemoCase {
   func testARenewalRenewsAllAtOnce() {
     sheet("card.grant_renewal")
     seeText("Renew 2 permissions")
+    let first = see("signing.renew.grt_01JZ0000000000000000000001").label
+    XCTAssertTrue(first.contains("Poppy") && first.contains("me@example.com"))
+    readsToTheEnd(see("signing.approve"))
+    let second = see("signing.renew.grt_01JZ0000000000000000000002").label
+    XCTAssertTrue(second.contains("Poppy") && second.contains("timetable.example"))
     approve()
     stays("faces", 1)
     isGone("action.review")

@@ -304,6 +304,21 @@ import XinuVerify
     try await eventually("refused") { if case .refused = model.content { true } else { false } }
   }
 
+  @Test func renewalLabelsDistinguishRecipientsOfTheSameAct() {
+    let samples = Samples()
+    func label(_ handle: String, bot: String?) -> String {
+      let subject = ContactSubject(account: "me@example.org", handle: handle)
+      let grant = samples.grant(samples.action(), .contact(subject))
+      return GrantWords.renewalLabel(grant, bot: bot)
+    }
+    let first = label("kim@example.org", bot: "Poppy")
+    let second = label("sam@example.org", bot: "Poppy")
+    #expect(first.contains("Poppy") && first.contains("send a message"))
+    #expect(first.contains("kim@example.org") && second.contains("sam@example.org"))
+    #expect(first.contains("me@example.org") && first != second)
+    #expect(label("kim@example.org", bot: nil).contains("poppy"))
+  }
+
   @Test func aRenewalSignsWhatItShows() async throws {
     let (demo, workspace) = try await open(.empty)
     let card = Samples().card(Samples().renewal(1))

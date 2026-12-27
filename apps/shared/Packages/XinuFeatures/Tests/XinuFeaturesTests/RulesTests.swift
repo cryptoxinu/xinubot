@@ -113,23 +113,61 @@ import XinuVerify
   }
 
   /// Rule 15: the signature of one text is never used for another.
-  @Test func rulesThatMovedOnAreReadAgain() async throws {
+  @Test(arguments: [false, true])
+  func rulesThatMovedOnAreReadAgain(stalePolicy: Bool) async throws {
     let open = try await opened("mara")
     await open.model.change(right: "mode", .string("run_everything"))
     let sheet = try await signing(in: open)
     let before = sheet.change
     await open.daemon.set { $0.policyVersion += 1 }
+    if stalePolicy {
+      await open.daemon.turn {
+        $0.refusals["/policy/confirm"] = ErrorBody(
+          code: .stalePolicy, message: "", retryable: false)
+      }
+    }
     await sheet.sign()
     #expect(!sheet.isDone && sheet.problem == SigningModel.changedMeanwhile)
     #expect(sheet.change != nil && sheet.change != before, "it was written down anew")
     #expect(!sheet.canSign, "it is read once more")
     #expect(await open.daemon.settings.item("bot_permission", "mara.mode") == nil)
+    await open.daemon.turn { $0.refusals["/policy/confirm"] = nil }
     sheet.end(of: sheet.reading, isVisible: true)
     await sheet.sign()
     #expect(sheet.isDone && sheet.problem == nil)
     await open.model.read()
     #expect(open.model.rights?.mode == "run_everything")
     #expect(open.model.rules?.pending.contains { $0.pendingId == before } == false)
+  }
+
+  /// Accepting this very change also advances the version. A rejection can precede another edit.
+  @Test(arguments: [
+    ("accepted", 1), ("rejected", 0), ("rejected", 1), ("lapsed", 0), ("lapsed", -1), (nil, 1),
+  ] as [(String?, Int)])
+  func aMissingChangeIsNotEnoughToAskAgain(state: String?, advance: Int) async throws {
+    let open = try await opened("mara")
+    await open.model.change(right: "mode", .string("run_everything"))
+    let sheet = try await signing(in: open)
+    let id = try #require(sheet.change)
+    await open.daemon.set {
+      $0.waiting.removeAll { $0.id == id }
+      $0.policyVersion += advance
+    }
+    await open.daemon.turn {
+      $0.refusals["/policy/confirm"] = ErrorBody(
+        code: .conflict, message: "", retryable: false,
+        details: state.map { ["state": .string($0)] })
+    }
+    await sheet.sign()
+    let posts = await open.daemon.seen.filter { $0.method == "POST" }
+    #expect(posts.count { $0.path == "/policy/pending" } == 1)
+    #expect(!posts.contains { $0.path == "/policy/pending/\(id)/decline" })
+    guard case .refused = sheet.content else {
+      Issue.record("The change was offered again")
+      return
+    }
+    sheet.end(of: sheet.reading, isVisible: true)
+    #expect(!sheet.canSign && sheet.change == nil)
   }
 
   // MARK: The one that asked

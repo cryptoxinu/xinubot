@@ -745,8 +745,10 @@ final class SigningModel {
     } catch DaemonError.refused(let body) where body.asksToReadRestore {
       close()
       readRestore()
-    } catch DaemonError.refused(let body) where body.code == .conflict && isRules {
-      await showAnew()
+    } catch DaemonError.refused(let body)
+      where isRules && [.conflict, .stalePolicy].contains(body.code)
+    {
+      await showAnew(body)
     } catch {
       if case .device = item.request {
         problem = AddMac.problem(error)
@@ -756,22 +758,27 @@ final class SigningModel {
     }
   }
 
-  /// The rules moved on while this was read, so the Mac did not take the signature. The same change is written down over
-  /// the rules of now and read anew: no signature is ever used for another text than the one that was shown.
-  private func showAnew() async {
+  /// An acceptance also advances the version, and another edit can follow a rejection. Only a change
+  /// that lapsed over older rules can be put down anew. Its new text needs another signature.
+  private func showAnew(_ conflict: ErrorBody) async {
     guard case .owner(.policy(var policy), _, _, _) = content else { return }
+    let ended = "This was answered already, or it is no longer asked."
+    let state = conflict.details?["state"]
+    guard state == nil || state == .string("lapsed") else { return refuse(ended) }
     do {
       let now = try await workspace.policy()
-      if let there = now.pending.first(where: { $0.pendingId == policy.pendingId }),
-        there.policyVersion == now.policyVersion
-      {
+      if let there = now.pending.first(where: { $0.pendingId == policy.pendingId }) {
+        guard there.policyVersion == now.policyVersion else {
+          return refuse("Your rules changed in the meantime, so this no longer fits them.")
+        }
         policy.diffDigest = there.diffDigest
       } else {
+        guard state == .string("lapsed") || conflict.code == .stalePolicy,
+          now.policyVersion > policy.policyVersion
+        else { return refuse(ended) }
         guard let items else {
           return refuse("Your rules changed in the meantime, so this no longer fits them.")
         }
-        // What was asked for over the rules of before can never be signed.
-        try? await workspace.decline(change: policy.pendingId)
         let answer = try await workspace.stage(items)
         isPutDownAnew = true
         guard answer.inForce != true else {

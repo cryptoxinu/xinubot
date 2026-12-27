@@ -322,8 +322,11 @@
     /// As in the daemon: neither what was put down nor what was signed may be of other rules than those of today.
     func check(_ signed: OwnerPolicy, over version: Int?) throws {
       let today = settings.policyVersion
-      guard signed.policyVersion == today, version ?? today == today else {
-        throw refusal(.conflict)
+      guard version ?? today == today else {
+        throw refusal(.conflict, ["state": .string("lapsed")])
+      }
+      guard signed.policyVersion == today else {
+        throw refusal(.conflict, ["policyVersion": .integer(Int64(today))])
       }
     }
 
