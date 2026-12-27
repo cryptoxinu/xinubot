@@ -531,20 +531,46 @@ public struct ReadinessResult: Codable, Sendable, Equatable {
   }
 }
 
-/// Null for what could not be read. percent is null for a Mac without a battery too. n rises with each reading, in the order in which they were taken, so that an older one never takes the place of a newer one.
+/// Null for what could not be read. percent is that of source: the battery inside, or without one a UPS beside the Mac. A Mac that has neither names no source, and percent is null. n rises with each reading, in the order in which they were taken, so that an older one never takes the place of a newer one.
 public struct HostPowerState: Codable, Sendable, Equatable {
   public var onMains: Nullable<Bool>
   public var hasBattery: Nullable<Bool>
   public var percent: Nullable<Int>
+  public var source: Source?
   public var minutesLeft: Int?
   public var n: Int?
 
-  public init(onMains: Nullable<Bool>, hasBattery: Nullable<Bool>, percent: Nullable<Int>, minutesLeft: Int? = nil, n: Int? = nil) {
+  public init(onMains: Nullable<Bool>, hasBattery: Nullable<Bool>, percent: Nullable<Int>, source: Source? = nil, minutesLeft: Int? = nil, n: Int? = nil) {
     self.onMains = onMains
     self.hasBattery = hasBattery
     self.percent = percent
+    self.source = source
     self.minutesLeft = minutesLeft
     self.n = n
+  }
+
+  public enum Source: OpenEnum {
+    case battery
+    case ups
+    case unknown(String)
+
+    public static let known: [Self] = [.battery, .ups]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "battery": self = .battery
+      case "ups": self = .ups
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .battery: "battery"
+      case .ups: "ups"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 

@@ -1887,9 +1887,10 @@ export interface HostRestarting {
   expectedBackAt: Millis;
 }
 
-/** The battery is nearly empty and everything is paused until the Mac is plugged in again (L85b, rule 12). */
+/** The battery is nearly empty and everything is paused until the Mac is plugged in again (L85b, rule 12). source is missing for the battery inside. */
 export interface HostLowPower {
   percent: number;
+  source?: "ups" | "unknown";
 }
 
 /** The first event after a restart of the Mac: how long it was away, and whether the owner had asked for it (L85b, rules 16 and 17). */
@@ -6702,11 +6703,12 @@ export interface ReadinessResult {
   loginDoorOpen: boolean | null;
 }
 
-/** Null for what could not be read. percent is null for a Mac without a battery too. n rises with each reading, in the order in which they were taken, so that an older one never takes the place of a newer one. */
+/** Null for what could not be read. percent is that of source: the battery inside, or without one a UPS beside the Mac. A Mac that has neither names no source, and percent is null. n rises with each reading, in the order in which they were taken, so that an older one never takes the place of a newer one. */
 export interface HostPowerState {
   onMains: boolean | null;
   hasBattery: boolean | null;
   percent: number | null;
+  source?: "battery" | "ups" | "unknown";
   minutesLeft?: number;
   n?: number;
 }

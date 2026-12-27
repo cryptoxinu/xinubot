@@ -60008,7 +60008,7 @@ return errors === 0;
 }
 
 const checkHostLowPower = validate1453;
-const schema494 = {"type":"object","additionalProperties":false,"required":["percent"],"properties":{"percent":{"type":"integer","minimum":0,"maximum":100}}};
+const schema494 = {"type":"object","additionalProperties":false,"required":["percent"],"properties":{"percent":{"type":"integer","minimum":0,"maximum":100},"source":{"type":"string","enum":["ups"]}}};
 
 function validate1453(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -60023,7 +60023,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(key0 === "percent")){
+if(!((key0 === "percent") || (key0 === "source"))){
 validate1453.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -60050,6 +60050,28 @@ return false;
 }
 }
 }
+}
+var valid0 = _errs2 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.source !== undefined){
+let data1 = data.source;
+const _errs4 = errors;
+if(typeof data1 !== "string"){
+validate1453.errors = [{instancePath:instancePath+"/source",schemaPath:"#/properties/source/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+if(!(data1 === "ups")){
+validate1453.errors = [{instancePath:instancePath+"/source",schemaPath:"#/properties/source/enum",keyword:"enum",params:{allowedValues: schema494.properties.source.enum},message:"must be equal to one of the allowed values"}];
+return false;
+}
+var valid0 = _errs4 === errors;
+}
+else {
+var valid0 = true;
 }
 }
 }
@@ -146507,7 +146529,7 @@ return errors === 0;
 }
 
 const checkHostPowerState = validate3494;
-const schema1222 = {"type":"object","additionalProperties":false,"required":["onMains","hasBattery","percent"],"properties":{"onMains":{"anyOf":[{"type":"boolean"},{"type":"null"}]},"hasBattery":{"anyOf":[{"type":"boolean"},{"type":"null"}]},"percent":{"anyOf":[{"type":"integer","minimum":0,"maximum":100},{"type":"null"}]},"minutesLeft":{"type":"integer","minimum":0,"maximum":9007199254740991},"n":{"type":"integer","minimum":0,"maximum":9007199254740991}}};
+const schema1222 = {"type":"object","additionalProperties":false,"required":["onMains","hasBattery","percent"],"properties":{"onMains":{"anyOf":[{"type":"boolean"},{"type":"null"}]},"hasBattery":{"anyOf":[{"type":"boolean"},{"type":"null"}]},"percent":{"anyOf":[{"type":"integer","minimum":0,"maximum":100},{"type":"null"}]},"source":{"type":"string","enum":["battery","ups"]},"minutesLeft":{"type":"integer","minimum":0,"maximum":9007199254740991},"n":{"type":"integer","minimum":0,"maximum":9007199254740991}}};
 
 function validate3494(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -146522,7 +146544,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((((key0 === "onMains") || (key0 === "hasBattery")) || (key0 === "percent")) || (key0 === "minutesLeft")) || (key0 === "n"))){
+if(!((((((key0 === "onMains") || (key0 === "hasBattery")) || (key0 === "percent")) || (key0 === "source")) || (key0 === "minutesLeft")) || (key0 === "n"))){
 validate3494.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -146741,26 +146763,16 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.minutesLeft !== undefined){
-let data3 = data.minutesLeft;
+if(data.source !== undefined){
+let data3 = data.source;
 const _errs20 = errors;
-if(!(((typeof data3 == "number") && (!(data3 % 1) && !isNaN(data3))) && (isFinite(data3)))){
-validate3494.errors = [{instancePath:instancePath+"/minutesLeft",schemaPath:"#/properties/minutesLeft/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+if(typeof data3 !== "string"){
+validate3494.errors = [{instancePath:instancePath+"/source",schemaPath:"#/properties/source/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(errors === _errs20){
-if((typeof data3 == "number") && (isFinite(data3))){
-if(data3 > 9007199254740991 || isNaN(data3)){
-validate3494.errors = [{instancePath:instancePath+"/minutesLeft",schemaPath:"#/properties/minutesLeft/maximum",keyword:"maximum",params:{comparison: "<=", limit: 9007199254740991},message:"must be <= 9007199254740991"}];
+if(!((data3 === "battery") || (data3 === "ups"))){
+validate3494.errors = [{instancePath:instancePath+"/source",schemaPath:"#/properties/source/enum",keyword:"enum",params:{allowedValues: schema1222.properties.source.enum},message:"must be equal to one of the allowed values"}];
 return false;
-}
-else {
-if(data3 < 0 || isNaN(data3)){
-validate3494.errors = [{instancePath:instancePath+"/minutesLeft",schemaPath:"#/properties/minutesLeft/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
-return false;
-}
-}
-}
 }
 var valid0 = _errs20 === errors;
 }
@@ -146768,22 +146780,22 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.n !== undefined){
-let data4 = data.n;
+if(data.minutesLeft !== undefined){
+let data4 = data.minutesLeft;
 const _errs22 = errors;
 if(!(((typeof data4 == "number") && (!(data4 % 1) && !isNaN(data4))) && (isFinite(data4)))){
-validate3494.errors = [{instancePath:instancePath+"/n",schemaPath:"#/properties/n/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+validate3494.errors = [{instancePath:instancePath+"/minutesLeft",schemaPath:"#/properties/minutesLeft/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
 }
 if(errors === _errs22){
 if((typeof data4 == "number") && (isFinite(data4))){
 if(data4 > 9007199254740991 || isNaN(data4)){
-validate3494.errors = [{instancePath:instancePath+"/n",schemaPath:"#/properties/n/maximum",keyword:"maximum",params:{comparison: "<=", limit: 9007199254740991},message:"must be <= 9007199254740991"}];
+validate3494.errors = [{instancePath:instancePath+"/minutesLeft",schemaPath:"#/properties/minutesLeft/maximum",keyword:"maximum",params:{comparison: "<=", limit: 9007199254740991},message:"must be <= 9007199254740991"}];
 return false;
 }
 else {
 if(data4 < 0 || isNaN(data4)){
-validate3494.errors = [{instancePath:instancePath+"/n",schemaPath:"#/properties/n/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+validate3494.errors = [{instancePath:instancePath+"/minutesLeft",schemaPath:"#/properties/minutesLeft/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
 return false;
 }
 }
@@ -146793,6 +146805,34 @@ var valid0 = _errs22 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.n !== undefined){
+let data5 = data.n;
+const _errs24 = errors;
+if(!(((typeof data5 == "number") && (!(data5 % 1) && !isNaN(data5))) && (isFinite(data5)))){
+validate3494.errors = [{instancePath:instancePath+"/n",schemaPath:"#/properties/n/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+return false;
+}
+if(errors === _errs24){
+if((typeof data5 == "number") && (isFinite(data5))){
+if(data5 > 9007199254740991 || isNaN(data5)){
+validate3494.errors = [{instancePath:instancePath+"/n",schemaPath:"#/properties/n/maximum",keyword:"maximum",params:{comparison: "<=", limit: 9007199254740991},message:"must be <= 9007199254740991"}];
+return false;
+}
+else {
+if(data5 < 0 || isNaN(data5)){
+validate3494.errors = [{instancePath:instancePath+"/n",schemaPath:"#/properties/n/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+return false;
+}
+}
+}
+}
+var valid0 = _errs24 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
