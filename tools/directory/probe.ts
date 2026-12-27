@@ -1,6 +1,6 @@
 import { appendFileSync } from 'node:fs';
 import { ClientDocument } from '../../daemon/src/connections/client-metadata.ts';
-import { type Directory, readDirectory } from '../../daemon/src/connections/directory.ts';
+import { type Directory, type LeftOut, readDirectory } from '../../daemon/src/connections/directory.ts';
 import { expectedOf, probe } from '../../daemon/src/connections/probe.ts';
 import type { Http } from '../../daemon/src/web/http.ts';
 import { isMain } from '../src/lib.ts';
@@ -34,17 +34,19 @@ export async function probeAll({ entries, faults }: Directory, http: Http, own?:
   return rows;
 }
 
-export function tableOf(rows: readonly Row[]): string {
-  if (rows.length === 0) return 'directory:probe: the list is empty, so there is nothing to look at';
+export function tableOf(rows: readonly Row[], leftOut: readonly LeftOut[] = []): string {
+  if (rows.length + leftOut.length === 0) return 'directory:probe: the list is empty, so there is nothing to look at';
   const lines = rows.map(
     ({ id, faults }) => `| ${id} | ${faults.length === 0 ? 'as recorded' : faults.join('; ')} |`,
   );
+  lines.push(...leftOut.map(({ id, reason }) => `| ${id} | left out of this build: ${reason} |`));
   return ['| Service | Today |', '| --- | --- |', ...lines].join('\n');
 }
 
 if (isMain(import.meta.url)) {
-  const rows = await withWayOut((http) => probeAll(readDirectory(), http));
-  const table = tableOf(rows);
+  const directory = readDirectory();
+  const rows = await withWayOut((http) => probeAll(directory, http));
+  const table = tableOf(rows, directory.leftOut);
   console.log(table);
   const summary = process.env['GITHUB_STEP_SUMMARY'];
   if (summary !== undefined && summary !== '') appendFileSync(summary, `${table}\n`);

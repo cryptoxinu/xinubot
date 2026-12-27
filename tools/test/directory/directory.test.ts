@@ -86,4 +86,11 @@ test('directory.probe: the weekly look says of each service what is not as recor
     [1],
   );
   assert.match(tableOf(await probeAll(readDirectory([]), httpOn(t, web))), /the list is empty/);
+
+  // One that is left out of this build is not asked, and the table says why.
+  const all = [keyEntry(NOW, { id: 'well' }), keyEntry(NOW, { id: 'gone', origin: 'https://b.example.com' })];
+  const less = readDirectory(all, [{ id: 'gone', reason: 'It has moved' }]);
+  const seen = await probeAll(less, httpOn(t, web));
+  assert.deepEqual(seen, [{ id: 'well', faults: [] }]);
+  assert.match(tableOf(seen, less.leftOut), /\| gone \| left out of this build: It has moved \|/);
 });

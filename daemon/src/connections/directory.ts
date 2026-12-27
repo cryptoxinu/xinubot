@@ -5,6 +5,7 @@ import { isHeaderName, isRefusedHeader } from '../mcp/env-policy.ts';
 import { isSummary, readTools } from '../mcp/tools.ts';
 import { refusedHost } from '../web/egress/addresses.ts';
 import type { Group, SetupGuide, SetupStep, SignInLasts } from './types.ts';
+import withheld from './directory-left-out.json' with { type: 'json' };
 import shipped from './directory.json' with { type: 'json' };
 
 /**
@@ -307,10 +308,22 @@ export interface Directory {
   entries: DirectoryEntry[];
   /** What was dropped, one sentence each (rule 31). */
   faults: string[];
+  /** What this build does not offer, though the list has it: a service that is not as recorded today (rule 32). */
+  leftOut: LeftOut[];
 }
-/** Every good entry. One that is wrong is dropped and named, and the others stay. */
-export function readDirectory(given: unknown = shipped): Directory {
-  if (!Array.isArray(given)) return { entries: [], faults: ['the directory is no list'] };
+export interface LeftOut {
+  id: string;
+  reason: string;
+}
+/**
+ * Every good entry. One that is wrong is dropped and named, and the others stay. `directory-left-out.json` takes an entry out
+ * of a release by its name and with the reason, and its words stay in the list for the day on which it is well again.
+ */
+export function readDirectory(
+  given: unknown = shipped,
+  without: unknown = given === shipped ? withheld : [],
+): Directory {
+  if (!Array.isArray(given)) return { entries: [], faults: ['the directory is no list'], leftOut: [] };
   const entries = new Map<string, DirectoryEntry>();
   const faults: string[] = [];
   for (const [i, v] of (given as unknown[]).entries()) {
@@ -325,7 +338,20 @@ export function readDirectory(given: unknown = shipped): Directory {
       faults.push(`the entry ${id} of the directory is dropped: ${e.message}`);
     }
   }
-  return { entries: [...entries.values()], faults };
+  const leftOut: LeftOut[] = [];
+  for (const v of Array.isArray(without) ? (without as unknown[]) : [null]) {
+    try {
+      if (!isObject(v)) throw new Unfit('it is no object');
+      only(v, ['id', 'reason'], 'it');
+      const [id, reason] = [words(v['id'], 'its id', NAME_CHARS), words(v['reason'], 'its reason')];
+      if (!entries.delete(id)) unfit(`the directory has no entry ${id}`);
+      leftOut.push({ id, reason });
+    } catch (e) {
+      if (!(e instanceof Unfit)) throw e;
+      faults.push(`what is left out of the directory is not right: ${e.message}`);
+    }
+  }
+  return { entries: [...entries.values()], faults, leftOut };
 }
 
 /** An entry as the hub of the servers takes it. */
