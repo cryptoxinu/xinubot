@@ -200,6 +200,18 @@ A repair cannot hold a table, a change between the parts, a right, or a bot. Mak
 **When the proof is red,** the message names the release, the part and what no longer works. The new build is wrong, not the
 data: repair the build. `pnpm kept try <version>` does the same at your desk.
 
+### What the app shows outside itself
+
+The share menu, the widgets and followed tasks are left out of what goes to TestFlight until the owner has made three things on
+the page of Apple for identifiers and profiles, which no key of Apple's interface can make:
+
+1. The app group `group.<prefix>`, given to the identifiers `<prefix>.phone`, `<prefix>.phone.share` and `<prefix>.phone.widgets`.
+2. The profiles of the last two, and that of the app made anew, as it now names the group.
+3. At GitHub the secrets `XINU_SHARE_PROFILE` and `XINU_WIDGETS_PROFILE`, the new `XINU_PHONE_PROFILE`, and then the variable
+   `XINU_SURFACES` with the value `YES`. For a build on the Mac both names go into `Identity.local.xcconfig`.
+
+`scripts/owner-setup.sh` does not do this yet. Afterwards go through `evals/live/phone-matrix.md` with a real phone.
+
 ### By hand, before a release
 
 Run these checks when their part has changed since the last release. The usual workflows leave them out.
