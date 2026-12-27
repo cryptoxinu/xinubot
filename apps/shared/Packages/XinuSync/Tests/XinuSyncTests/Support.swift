@@ -22,6 +22,53 @@ func eventually(
   Issue.record(what, sourceLocation: location)
 }
 
+/// What one test opened, and the folders in which it did. The apps end first, and then the folders go: the engine of an
+/// app that still runs asks a store without its folder again and again, beside every test that follows.
+final class Opened: Sendable {
+  @TaskLocal static var here: Opened?
+  private let state = Mutex<(clients: [Client], folders: [URL])>(([], []))
+
+  /// A folder for this test alone. Whoever opens something in it makes it.
+  static func folder(_ location: SourceLocation = #_sourceLocation) -> URL {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    if here == nil { Issue.record("its suite has no `.closesFirst`", sourceLocation: location) }
+    here?.state.withLock { $0.folders.append(folder) }
+    return folder
+  }
+
+  static func note(_ client: Client) -> Client {
+    here?.state.withLock { $0.clients.append(client) }
+    return client
+  }
+
+  fileprivate func end() async {
+    let (clients, folders) = state.withLock { $0 }
+    for client in clients { await client.quit() }
+    for folder in folders { try? FileManager.default.removeItem(at: folder) }
+  }
+}
+
+/// For a suite whose tests keep stores on the disk.
+struct ClosesFirst: SuiteTrait, TestTrait, TestScoping {
+  let isRecursive = true
+  func provideScope(
+    for test: Test, testCase: Test.Case?, performing function: @Sendable () async throws -> Void
+  ) async throws {
+    let opened = Opened()
+    let ended: Result<Void, any Error>
+    do {
+      try await Opened.$here.withValue(opened) { try await function() }
+      ended = .success(())
+    } catch { ended = .failure(error) }
+    await opened.end()
+    try ended.get()
+  }
+}
+
+extension Trait where Self == ClosesFirst {
+  static var closesFirst: Self { Self() }
+}
+
 /// Sleeps a thousandth of what is asked, so that waits of the engine take no time.
 struct QuickClock: Clock {
   private let base = ContinuousClock()
@@ -188,12 +235,13 @@ struct Device {
     _ whereabouts: (any Whereabouts)?, _ clock: any Clock<Duration>,
     _ now: @escaping @Sendable () -> Date, _ setsUpVault: Bool
   ) -> Client {
-    Client(
-      platform: Platform(
-        keys: vault, mirror: mirror, notifier: notifier, links: TestLinks(), session: session,
-        whereabouts: whereabouts),
-      identities: identities, transport: ways, locks: locks, notices: notices, clock: clock,
-      now: now, setsUpVault: setsUpVault)
+    Opened.note(
+      Client(
+        platform: Platform(
+          keys: vault, mirror: mirror, notifier: notifier, links: TestLinks(), session: session,
+          whereabouts: whereabouts),
+        identities: identities, transport: ways, locks: locks, notices: notices, clock: clock,
+        now: now, setsUpVault: setsUpVault))
   }
 
   /// Starts the app and waits until its link is live.

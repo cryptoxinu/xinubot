@@ -242,6 +242,8 @@ final class TestWindow {
     try await app.wait("the words and the keyboard") {
       (app.window.firstResponder as? NSTextView)?.string == "h"
     }
+    // The store closes before its folder goes.
+    await app.demo.client.quit()
   }
 
   /// A card that was opened whole lies beside the talk and not over it, and is there again after the lock.
