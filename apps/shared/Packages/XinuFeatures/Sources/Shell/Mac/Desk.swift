@@ -243,6 +243,10 @@ public final class Desk {
 
   var panelCoversTalk: Bool { plan(for: smallestMain).coversTalk }
 
+  /// What lies behind a decision to sign, or behind a panel that needs its room, is out of reach.
+  var isTalkBehind: Bool { isSigning || panel != nil && (isFull || panelCoversTalk) }
+  var isSidebarBehind: Bool { isSigning || isTakenOver }
+
   private var panelWidth: DeskPlan.Panel? {
     guard let panel else { return nil }
     let place: SurfacePlace? =
@@ -309,6 +313,13 @@ public final class Desk {
         let card = roster?.needs.first(where: { $0.threadId == id })
       else { return }
       stage?.open(card.id)
+    }
+
+    /// Nothing lies beside the place or over it, for a look at the next one.
+    public func clear() {
+      stage?.endSigning()
+      rooms?.opened = nil
+      (isSigning, isSearching, sidebarFloats, isFull, panel) = (false, false, false, false, nil)
     }
   #endif
 

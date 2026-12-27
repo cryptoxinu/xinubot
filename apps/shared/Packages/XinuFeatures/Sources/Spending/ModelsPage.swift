@@ -88,7 +88,8 @@ struct ModelsPage: View {
           Text(verbatim: SpendingWords.standing(month)).font(Letters.second.medium)
             .foregroundStyle(Tint.ink).accessibilityIdentifier("models.pace")
         }
-        .accessibilityElement(children: .combine).accessibilityIdentifier("models.month")
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.words)
+        .accessibilityIdentifier("models.month")
       } else {
         CardHead(
           Text("Nothing may be spent yet"), line: Text("Say how much in a day and in a month."))

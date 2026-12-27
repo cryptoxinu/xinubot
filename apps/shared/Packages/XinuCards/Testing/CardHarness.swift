@@ -374,6 +374,8 @@
     }
 
     public func updateStatus() async throws -> UpdateStatus { throw TransportError.hostSilent }
+    public let updates = 0
+    public let isInSight = true
     public func features() async throws -> [FeatureState] { throw TransportError.hostSilent }
     public func suggestion(_ id: ProposalId) async throws -> ProposalRecord? { nil }
 

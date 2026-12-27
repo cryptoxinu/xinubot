@@ -17,6 +17,9 @@ public struct TextChange: Equatable, Sendable {
 /// A growing text field that tells typed text from pasted text. SwiftUI's own field reports only the result.
 public struct EntryView {
   @Binding var text: String
+  #if os(macOS)
+    @Environment(\.entryEscape) private var escape
+  #endif
   let label: String
   let maxLines: Int
   /// On the Mac each new number asks for the keyboard. On a phone a finger does.
@@ -183,6 +186,11 @@ extension EntryView.Coordinator {
     public func makeNSView(context: Context) -> NSScrollView {
       let view = EntryTextView()
       view.delegate = context.coordinator
+      view.onEscape = { [weak coordinator = context.coordinator] in
+        guard let escape = coordinator?.parent.escape else { return false }
+        escape()
+        return true
+      }
       view.onSubmit = { [weak coordinator = context.coordinator] in coordinator?.parent.onSubmit() }
       view.onFiles = { [weak coordinator = context.coordinator] in
         coordinator?.parent.onFiles($0)
@@ -212,16 +220,18 @@ extension EntryView.Coordinator {
     public func updateNSView(_ scroll: NSScrollView, context: Context) {
       context.coordinator.parent = self
       guard let view = scroll.documentView as? EntryTextView else { return }
-      if context.coordinator.isCalled(calls) { Task { view.window?.makeFirstResponder(view) } }
-      guard !context.coordinator.isTelling else { return }
-      if view.string != text, !view.hasMarkedText() { view.string = text }
-      if view.font != Self.font { view.font = Self.font }
       let isEnabled = context.environment.isEnabled
       if view.isEditable != isEnabled {
         view.isEditable = isEnabled
         view.isSelectable = isEnabled
         if !isEnabled, view.window?.firstResponder === view { view.window?.makeFirstResponder(nil) }
       }
+      if context.coordinator.isCalled(calls), isEnabled {
+        Task { if view.isEditable { view.window?.makeFirstResponder(view) } }
+      }
+      guard !context.coordinator.isTelling else { return }
+      if view.string != text, !view.hasMarkedText() { view.string = text }
+      if view.font != Self.font { view.font = Self.font }
       context.coordinator.focus(view)
     }
 
@@ -274,6 +284,7 @@ extension EntryView.Coordinator {
 
   public final class EntryTextView: NSTextView {
     var onSubmit: () -> Void = {}
+    var onEscape: () -> Bool = { false }
     var onFiles: ([NSItemProvider]) -> Void = { _ in }
     var onWindow: (EntryTextView) -> Void = { _ in }
     private(set) var isPasting = false
@@ -286,6 +297,17 @@ extension EntryView.Coordinator {
     /// Tab leads on to the next control. A message has no use for a tab.
     public override func insertTab(_ sender: Any?) { window?.selectNextKeyView(sender) }
     public override func insertBacktab(_ sender: Any?) { window?.selectPreviousKeyView(sender) }
+
+    /// Plain Escape belongs to the window before the field can offer completions. An input method gets it first.
+    public override func keyDown(with event: NSEvent) {
+      if event.charactersIgnoringModifiers == "\u{1B}",
+        event.modifierFlags.intersection([.shift, .control, .option, .command]).isEmpty,
+        isEditable, !hasMarkedText(), onEscape()
+      {
+        return
+      }
+      super.keyDown(with: event)
+    }
 
     /// A file that is dropped here goes to the talk behind this field, so the field takes words alone.
     public override var acceptableDragTypes: [NSPasteboard.PasteboardType] { [.string] }

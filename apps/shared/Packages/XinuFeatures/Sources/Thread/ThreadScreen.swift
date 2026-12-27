@@ -131,8 +131,8 @@ public struct ThreadScreen: View {
         stage.wish = nil
         model.take(wish)
       }
-      .task(id: ReadKey(seq: model.content.lastSeq, isAtEnd: isAtEnd, phase: scenePhase)) {
-        guard isAtEnd, scenePhase == .active else { return }
+      .task(id: ReadKey(seq: model.content.lastSeq, isAtEnd: readsEnd, phase: scenePhase)) {
+        guard readsEnd, scenePhase == .active else { return }
         try? await Task.sleep(for: .seconds(1))
         if !Task.isCancelled { await model.readToTheEnd() }
       }
@@ -150,6 +150,9 @@ public struct ThreadScreen: View {
     }
   }
 
+  /// A talk waiting for its saved row has not been read to the end, even if it still fits in the window.
+  private var readsEnd: Bool { wanted == nil && isAtEnd }
+
   private struct ReadKey: Equatable {
     let seq: Int?
     let isAtEnd: Bool
@@ -162,7 +165,9 @@ public struct ThreadScreen: View {
 
   private var timeline: some View {
     ScrollViewReader { scroll in
-      rows.task(id: model.isLoaded) { await bringBack(scroll) }
+      // After a lock the first read can precede the snapshot. It cannot say that the saved row is gone.
+      let isKnown = model.content.isKnown
+      rows.task(id: isKnown) { if isKnown { await bringBack(scroll) } }
     }
     // It goes there in a step or two, which nobody has to see.
     .opacity(wanted == nil ? 1 : 0)
@@ -319,8 +324,8 @@ public struct ThreadScreen: View {
   /// Puts the row that was read back where it stood. When it is no longer here, or too much was said since, the talk
   /// shows its end.
   private func bringBack(_ scroll: ScrollViewProxy) async {
-    guard let wanted, model.isLoaded else { return }
-    defer { self.wanted = nil }
+    guard let wanted, !Task.isCancelled else { return }
+    defer { if !Task.isCancelled { self.wanted = nil } }
     guard model.items.contains(where: { $0.id == wanted.row }) else {
       end.moved(isAtEnd: true)
       return position.scrollTo(edge: .bottom)
@@ -540,7 +545,7 @@ private struct TimelineRowView: View {
         stage: stage, thread: model)
     case .card(let card):
       TalkSide(isOwner: false, isCard: true) {
-        ThreadCard(card: card, model: model, bot: bot, stage: stage)
+        ThreadCard(given: card, model: model, bot: bot, stage: stage)
           .frame(maxWidth: Compat.isPhone ? nil : Size.macCard, alignment: .leading)
       }
     case .work(let work): LongWorkRow(work: work, model: model)
@@ -565,12 +570,14 @@ private struct TimelineRowView: View {
 
 /// A card in a thread.
 private struct ThreadCard: View {
-  let card: CardRecord
+  let given: CardRecord
   let model: ThreadModel
   let bot: BotFace
   let stage: Stage
 
   var body: some View {
+    // Observe the latest card here. A reused row can still hold the open question when its answer arrives.
+    let card = model.content.cards.last { $0.id == given.id } ?? given
     TimelineView(.periodic(from: .now, by: 30)) { _ in
       CardFrame(
         card: card, status: model.status(of: card, now: model.workspace.now()), bot: bot,

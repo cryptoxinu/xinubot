@@ -22,22 +22,39 @@ struct MacShell: View {
     let plan = desk.plan(for: desk.smallestMain)
     HStack(spacing: 0) {
       if plan.isDocked {
-        sidebar.frame(width: Size.sidebar).transition(.move(edge: .leading))
+        sidebar.frame(width: Size.sidebar).accessibilitySortPriority(2)
+          .transition(.move(edge: .leading))
       }
-      middle
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        // By itself the system may draw a hard edge, which is taller than our header and cuts what stands below it.
-        .scrollEdgeEffectStyle(.soft, for: .top)
-        .environment(\.headerLead, leadWidth(isDocked: plan.isDocked))
-        .overlay(alignment: .topLeading) { lead(isDocked: plan.isDocked) }
-        // On the page of the rooms and beside a card in a talk.
-        .opensUnderTile(rooms)
-      if desk.panel != nil, !desk.isFull, !plan.coversTalk {
-        Color.clear.frame(width: plan.panel + Space.s)
+      ZStack(alignment: .topLeading) {
+        middle
+          .frame(maxWidth: .infinity, maxHeight: .infinity)
+          // By itself the system may draw a hard edge, which is taller than our header and cuts what stands below it.
+          .scrollEdgeEffectStyle(.soft, for: .top)
+          .environment(\.headerLead, leadWidth(isDocked: plan.isDocked))
+          .landmark(desk.isInTalk ? "Talk" : "Page")
+          .outOfReach(desk.isTalkBehind)
+        // Read before the talk. Inside of it the system puts it behind the field to write in, whatever its rank.
+        lead(isDocked: plan.isDocked).partsTogether().accessibilitySortPriority(1)
+          .outOfReach(desk.isTalkBehind)
+      }
+      // On the page of the rooms and beside a card in a talk.
+      .opensUnderTile(rooms)
+      if let panel = desk.panel, !desk.isFull, !plan.coversTalk {
+        beside(panel).frame(width: plan.panel).besideTheTalk()
+          .transition(.move(edge: .trailing))
       }
     }
-    .overlay(alignment: .leading) { if !plan.isDocked, desk.sidebarFloats { floating } }
-    .overlay(alignment: .trailing) { if let panel = desk.panel { side(panel, plan) } }
+    .overlay {
+      if let panel = desk.panel, desk.isFull || plan.coversTalk {
+        full(panel, isDocked: plan.isDocked)
+      }
+    }
+    .overlay(alignment: .leading) {
+      // It is read before what it lies over.
+      if !plan.isDocked, desk.sidebarFloats, !desk.isTakenOver {
+        floating.accessibilitySortPriority(2)
+      }
+    }
     .overlay { signing(plan) }
     .animation(Motion.unless(reduceMotion, Motion.sheet), value: desk.panel)
     .animation(Motion.unless(reduceMotion, Motion.settle), value: plan.isDocked)
@@ -61,8 +78,11 @@ struct MacShell: View {
     }
     .onChange(of: stage.signing?.id) { _, id in
       desk.isSigning = id != nil
-      if id == nil, desk.isInTalk { desk.write() }
       openCard()
+    }
+    // Nobody saw what they typed behind a panel. With the talk comes its keyboard.
+    .onChange(of: desk.isTalkBehind) { _, isBehind in
+      if !isBehind, desk.isInTalk { desk.write() }
     }
     .onChange(of: stage.opened, initial: true) { openCard() }
     .onChange(of: stage.talk) { _, talk in
@@ -150,7 +170,8 @@ struct MacShell: View {
 
   private var sidebar: some View {
     Sidebar(model: roster, stage: stage, desk: desk)
-      .accessibilityHidden(desk.isSigning)
+      .landmark("Bots")
+      .outOfReach(desk.isSidebarBehind)
   }
 
   private var floating: some View {
@@ -163,26 +184,23 @@ struct MacShell: View {
   }
 
   @ViewBuilder private var middle: some View {
-    Group {
-      switch desk.spot {
-      case .thread(let id):
-        ThreadScreen(
-          id, bot: roster.face(of: id), state: roster.state(of: id),
-          threads: roster.siblings(of: id), bots: roster.bots, stage: stage, workspace: workspace,
-          isBlocked: roster.setUp.isBlocked, reading: desk.reading[id],
-          openThread: { desk.go(.thread($0)) },
-          go: { desk.go(to: $0) }
-        ) {
-          if let bot = roster.threads[id]?.thread.bot { desk.go(to: .bot(bot)) }
-        }
-        .id(id)
-      case .inbox: page(.inbox)
-      case .page(let place): page(place)
-      case .screen(let route): surface(route)
-      case nil: nothing
+    switch desk.spot {
+    case .thread(let id):
+      ThreadScreen(
+        id, bot: roster.face(of: id), state: roster.state(of: id),
+        threads: roster.siblings(of: id), bots: roster.bots, stage: stage, workspace: workspace,
+        isBlocked: roster.setUp.isBlocked, reading: desk.reading[id],
+        openThread: { desk.go(.thread($0)) },
+        go: { desk.go(to: $0) }
+      ) {
+        if let bot = roster.threads[id]?.thread.bot { desk.go(to: .bot(bot)) }
       }
+      .id(id)
+    case .inbox: page(.inbox)
+    case .page(let place): page(place)
+    case .screen(let route): surface(route)
+    case nil: nothing
     }
-    .accessibilityHidden(desk.isSigning)
   }
 
   private func page(_ place: Place) -> some View {
@@ -266,9 +284,9 @@ struct MacShell: View {
   @ViewBuilder private func beside(_ route: SurfaceRoute) -> some View {
     if route.surface == Stage.cardSurface {
       CardPanel(route: route, stage: stage, workspace: workspace, roster: roster)
-        .opensUnderTile(rooms).id(route).accessibilityHidden(desk.isSigning)
+        .opensUnderTile(rooms).id(route).landmark("Panel").outOfReach(desk.isSigning)
     } else {
-      surface(route)
+      surface(route).landmark("Panel").outOfReach(desk.isSigning)
     }
   }
 

@@ -176,7 +176,7 @@ private struct ConnectedRow: View {
         } label: {
           look
         }
-        .buttonStyle(RowStyle()).accessibilityElement(children: .combine)
+        .buttonStyle(RowStyle())
       }
     }
     .accessibilityIdentifier("connection.\(row.id)")
