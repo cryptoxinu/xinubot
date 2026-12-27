@@ -58,6 +58,10 @@ final class TrackerModel {
   @ObservationIgnored private var known = 0
   @ObservationIgnored private var drawing = 0
   @ObservationIgnored private var drawer: Task<Void, Never>?
+  /// So many readings are being written down on this device.
+  @ObservationIgnored private var writing = 0
+  @ObservationIgnored private var waiters: [CheckedContinuation<Void, Never>] = []
+  @ObservationIgnored private var step: Step?
 
   // Each of these says at which count of removals it was asked for. After the next one it may repeat what is gone for good.
   private var held: Held?
@@ -87,6 +91,13 @@ final class TrackerModel {
   }
   private struct Waiting {
     let proposals: [ProposalRecord]
+    let purges: Int
+  }
+  /// The last change that the owner made here: the row right before it and right after.
+  private struct Step {
+    let record: RecordId
+    let from: Int
+    let row: TrackerRow
     let purges: Int
   }
 
@@ -149,6 +160,15 @@ final class TrackerModel {
   /// The open questions about this row, the oldest first.
   func conflicts(of record: RecordId) -> [TrackerConflict] {
     met.filter { host.isClean($0.purges) && $0.conflict.row.id == record }.map(\.conflict)
+  }
+
+  /// The row as the owner's own last change left it, if it was this one before. A question that is open about another
+  /// field goes on from there: the owner knows of what they changed themselves.
+  func afterOwnChange(_ row: TrackerRow) -> TrackerRow {
+    guard let step, host.isClean(step.purges), step.record == row.id, step.from == row.rev else {
+      return row
+    }
+    return step.row
   }
 
   func refusal(_ spot: TrackerSpot) -> String? { refusals[spot] }
@@ -221,6 +241,8 @@ final class TrackerModel {
       await read(as: own)
     } while own == request && known != news && problem == nil && host.link.isLive
       && !Task.isCancelled
+    // What is told from here on is for the next reading, also while the rows are put into words.
+    if own == request { isReading = false }
     await settled()
   }
 
@@ -229,6 +251,7 @@ final class TrackerModel {
     let purges = host.purges
     if held?.purges != purges { (held, drawn) = (nil, nil) }
     if waiting?.purges != purges { waiting = nil }
+    if step?.purges != purges { step = nil }
     met.removeAll { $0.purges != purges }
     if chosen.purges != purges { chosen = Chosen(choice: choice, purges: purges) }
   }
@@ -250,14 +273,29 @@ final class TrackerModel {
   }
 
   private func read(as own: Int) async {
+    var isWriting = false
+    func written() {
+      guard isWriting else { return }
+      isWriting = false
+      writing -= 1
+      guard writing == 0 else { return }
+      for waiter in waiters { waiter.resume() }
+      waiters = []
+    }
+    defer { written() }
     do {
       let at = clock()
       let read = try await host.readList(listName, at: Millis(at.timeIntervalSince1970 * 1000)) {
+        // After a removal it is asked for once more.
+        written()
         let kept = try await fresh()
         // A change of the owner or a newer reading came in between: this one knows nothing of it, and is not kept.
         guard own == request else { throw CancellationError() }
+        isWriting = true
+        writing += 1
         return kept
       }
+      written()
       guard own == request, read.purges == host.purges, !Task.isCancelled else { return }
       let before = held?.purges == read.purges ? held?.copy : nil
       let copy = await TrackerCopy.made(read.list, readAt: at, after: before)
@@ -271,7 +309,7 @@ final class TrackerModel {
   }
 
   private func fresh() async throws -> TrackerKept {
-    let all: TrackerPage
+    var all: TrackerPage
     do { all = try await pages(view: nil) } catch DaemonError.refused(let body)
       where body.code == .notFound
     {
@@ -279,10 +317,13 @@ final class TrackerModel {
       return TrackerKept()
     }
     var views: [String: TrackerCopy.Seen] = [:]
+    var known = Set(all.rows.map(\.id))
     // Read now, as nobody can be asked for them later without a connection.
     for view in all.views where view.wholeMatch(of: /[a-z][a-z0-9_]{0,39}/) != nil {
       let page = try await pages(view: view)
       views[view] = TrackerCopy.Seen(columns: page.columns, ids: page.rows.map(\.id))
+      // Of a very long tracker only the first rows are read. A view finds the others too.
+      for row in page.rows where known.insert(row.id).inserted { all.rows.append(row) }
     }
     let hasPeople = all.fields.contains { $0.type == .person }
     return TrackerKept(page: all, views: views, people: hasPeople ? await people() : [:])
@@ -366,8 +407,9 @@ final class TrackerModel {
     return result
   }
 
+  /// `tries`: so often it is sent, if others write the very same value again and again.
   private func send(
-    _ value: JSONValue, _ field: TrackerField, _ row: TrackerRow, _ purges: Int
+    _ value: JSONValue, _ field: TrackerField, _ row: TrackerRow, _ purges: Int, tries: Int = 3
   ) async -> Saved {
     let spot = TrackerSpot(record: row.id, field: field.name)
     let op: JSONObject = [
@@ -382,7 +424,10 @@ final class TrackerModel {
       guard purges == host.purges else { return .saved }
       var data = row.data
       data[field.name] = value == .null ? nil : value
-      put(data, rev: written.rev, origin: row.origin, in: row.id, purges)
+      var newer = row
+      (newer.data, newer.rev, newer.shown) = (data, written.rev, [:])
+      step = Step(record: row.id, from: row.rev, row: newer, purges: purges)
+      await put(newer, purges)
       // The owner knows of their own change, so it raises no question about the other fields that they are asked about.
       if written.rev == row.rev + 1 {
         for place in met.indices
@@ -397,25 +442,36 @@ final class TrackerModel {
         refusals[spot] = TrackerWords.overtaken
         return .failed
       }
-      return meet(body.details ?? [:], value, field, row, purges)
+      return await meet(body.details ?? [:], value, field, row, purges, tries: tries)
     } catch {
       refusals[spot] = Words.problem(error)
       return .failed
     }
   }
 
-  private func put(
-    _ data: JSONObject, rev: Int, origin: Origin, in record: RecordId, _ purges: Int
-  ) {
-    guard held?.purges == purges else { return }
-    held?.copy.put(data, rev: rev, origin: origin, in: record)
-    draw()
+  private func put(_ row: TrackerRow, _ purges: Int) async {
+    if held?.purges == purges {
+      held?.copy.put(row)
+      draw()
+    }
+    await correct(.put(row), purges)
+  }
+
+  /// What this device keeps for the next start goes along with every row that is known to be another one by now. Without
+  /// this, an old value would stand there again after a start without a connection.
+  private func correct(_ change: TrackerKept.Change, _ purges: Int) async {
+    if writing > 0 { await withCheckedContinuation { waiters.append($0) } }
+    guard purges == host.purges, let keep = await host.listKeeper(listName), purges == host.purges,
+      let stored = await host.storedList(listName),
+      let newer = await TrackerKept.corrected(stored, change), purges == host.purges
+    else { return }
+    _ = await keep(newer)
   }
 
   private func meet(
     _ details: JSONObject, _ value: JSONValue, _ field: TrackerField, _ row: TrackerRow,
-    _ purges: Int
-  ) -> Saved {
+    _ purges: Int, tries: Int
+  ) async -> Saved {
     let spot = TrackerSpot(record: row.id, field: field.name)
     let reason = details["reason"]
     if reason == .string("removed") || details["removed"] == .bool(true) {
@@ -425,6 +481,7 @@ final class TrackerModel {
       }
       met.removeAll { $0.conflict.row.id == row.id }
       refusals[spot] = TrackerWords.gone
+      await correct(.remove(row.id), purges)
       return .failed
     }
     if reason == .string("key_taken") {
@@ -438,20 +495,31 @@ final class TrackerModel {
       return .failed
     }
     let origin = Self.origin(details["origin"])
-    put(data, rev: rev, origin: origin, in: row.id, purges)
+    var newest = row
+    (newest.data, newest.rev, newest.origin, newest.shown) = (data, rev, origin, [:])
+    await put(newest, purges)
+    guard purges == host.purges else {
+      refusals[spot] = TrackerWords.overtaken
+      return .failed
+    }
     func kept(_ name: String, _ data: JSONObject) -> JSONValue? {
       data[name].flatMap { $0 == .null ? nil : $0 }
     }
     let now = kept(field.name, data)
-    // The answer to an earlier try was lost, or both wanted the same.
-    if now == (value == .null ? nil : value) { return .saved }
+    if now == (value == .null ? nil : value) {
+      // Both left it empty, and nothing is there that could be somebody's word.
+      guard value != .null else { return .saved }
+      // The answer to an earlier try was lost, or somebody else wrote the same. It goes once more, so that it is the word
+      // of the owner.
+      if tries > 1 { return await send(value, field, newest, purges, tries: tries - 1) }
+      refusals[spot] = TrackerWords.review
+      return .failed
+    }
     let also = (held?.copy.head.fields ?? []).compactMap { other -> TrackerConflict.Also? in
       let (was, now) = (kept(other.name, row.data), kept(other.name, data))
       return other.name == field.name || was == now
         ? nil : TrackerConflict.Also(field: other, was: was, now: now)
     }
-    var newest = row
-    (newest.data, newest.rev, newest.origin, newest.shown) = (data, rev, origin, [:])
     let new = Met(
       conflict: TrackerConflict(row: newest, field: field, yours: value, now: now, also: also),
       purges: purges)
@@ -507,13 +575,20 @@ final class TrackerModel {
       purges: purges)
   }
 
-  /// The owner has read it. What it changed is read again, whatever came of it.
-  func decide(_ proposal: ProposalRecord, keeps: Bool) async {
+  /// The owner has read what it says of this row, so the answer is for this row and no other one. What it changed is read
+  /// again, whatever came of it.
+  func decide(_ proposal: ProposalRecord, for record: RecordId, keeps: Bool) async {
     guard host.link.isLive, !isDeciding, !isFigures else { return }
+    var answer = ProposalAnswer(keeps: keeps)
+    switch TrackerProposal.part(of: proposal, for: record) {
+    case .whole: break
+    case .row: answer.records = [record]
+    case .elsewhere: return
+    }
     isDeciding = true
     waitingProblem = nil
     do {
-      switch try await host.answer(proposal.id, ProposalAnswer(keeps: keeps)) {
+      switch try await host.answer(proposal.id, answer) {
       case .done, .restWaits: break
       case .needsSignature, .contradicts: waitingProblem = TrackerWords.elsewhere
       }

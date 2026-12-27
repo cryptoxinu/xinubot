@@ -28,7 +28,7 @@ import XinuSync
   var trackerNews: [String: Int] = [:]
   var proposalNews = 0
   var proposals: [ProposalRecord] = []
-  private(set) var answers: [(id: ProposalId, keeps: Bool)] = []
+  private(set) var answers: [(id: ProposalId, keeps: Bool, records: [RecordId])] = []
   var page: TrackerPage
   var views: [String: TrackerCopy.Seen] = [:]
   var people: [String: String] = [:]
@@ -42,6 +42,8 @@ import XinuSync
   /// Runs when an answer has left the Mac and is not here yet.
   var whenRead: (@MainActor (String) -> Void)?
   var failsToRead = false
+  /// Runs when a reading is whole and before this device writes it down.
+  var whenWritten: (@MainActor () async -> Void)?
   /// The tracker was removed on the Mac.
   var isGone = false
   /// Who keeps each one, by its name. Nil: the Mac does not say.
@@ -56,14 +58,29 @@ import XinuSync
 
   func isClean(_ purges: Int) -> Bool { device.isClean(purges) }
   func storedList(_ name: String) async -> ListCopy? { await device.storedList(name) }
+  func listKeeper(_ name: String) async -> ListKeeper? { await device.listKeeper(name) }
   func readList<List: Codable & Sendable>(
     _ name: String, at: Millis, _ read: @MainActor () async throws -> List
-  ) async throws -> ListRead<List> { try await device.readList(name, at: at, read) }
+  ) async throws -> ListRead<List> {
+    guard let whenWritten else { return try await device.readList(name, at: at, read) }
+    let list = try await read()
+    await whenWritten()
+    return try await device.readList(name, at: at) { list }
+  }
 
   func openProposals() async throws -> [ProposalRecord] { proposals }
   func answer(_ proposal: ProposalId, _ answer: ProposalAnswer) async throws -> ProposalOutcome {
-    answers.append((proposal, answer.keeps))
-    proposals.removeAll { $0.id == proposal }
+    answers.append((proposal, answer.keeps, answer.records))
+    guard let place = proposals.firstIndex(where: { $0.id == proposal }) else { return .done }
+    let old = proposals.remove(at: place)
+    let rest = Set(TrackerProposal.records(of: old)).subtracting(answer.records)
+    // What nobody has answered yet goes on waiting, as a proposal of its own.
+    if !answer.records.isEmpty, !rest.isEmpty {
+      var next = old
+      next.id = "\(proposal)_rest"
+      next.source = .object(["records": .array(rest.sorted().map(JSONValue.string))])
+      proposals.append(next)
+    }
     return .done
   }
 
@@ -126,9 +143,14 @@ import XinuSync
     before?()
     before = nil
     guard case .object(let op)? = mutation.body["op"], case .string(let id)? = op["recordId"],
-      case .integer(let rev)? = op["rev"], case .object(let values)? = op["values"],
-      let place = page.rows.firstIndex(where: { $0.id == id })
+      case .integer(let rev)? = op["rev"], case .object(let values)? = op["values"]
     else { throw DaemonError.unreadable }
+    guard let place = page.rows.firstIndex(where: { $0.id == id }) else {
+      throw DaemonError.refused(
+        ErrorBody(
+          code: .conflict, message: "removed", retryable: false,
+          details: ["reason": .string("removed")]))
+    }
     let row = page.rows[place]
     guard row.rev == Int(rev) else {
       throw DaemonError.refused(
@@ -140,7 +162,9 @@ import XinuSync
             "removed": .bool(false),
           ]))
     }
-    change(id, values)
+    // The value that stands there already becomes the word of the owner.
+    let confirms = values.allSatisfy { row.data[$0.key] == $0.value }
+    change(id, values, by: confirms ? .owner : nil)
     return .object([
       "id": .string(id), "rev": .integer(rev + 1), "change": .string("changed"),
     ])
@@ -158,6 +182,21 @@ import XinuSync
     RecordHistoryAnswer(
       id: record, space: page.space, tracker: page.slug, title: "", rev: 1, removed: false,
       revisions: [])
+  }
+}
+
+/// Holds up whoever comes by until it is opened.
+actor Latch {
+  private var waiters: [CheckedContinuation<Void, Never>] = []
+  private var isOpen = false
+  var isWaiting: Bool { !waiters.isEmpty }
+  func pass() async {
+    if !isOpen { await withCheckedContinuation { waiters.append($0) } }
+  }
+  func open() {
+    isOpen = true
+    for waiter in waiters { waiter.resume() }
+    waiters = []
   }
 }
 

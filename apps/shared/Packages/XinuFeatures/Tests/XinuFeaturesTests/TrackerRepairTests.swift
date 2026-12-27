@@ -300,8 +300,10 @@ import XinuSync
     host.proposals = [proposal("prp_1", [alder]), proposal("prp_2", [lantern])]
     await model.readProposals()
     #expect(model.proposals(for: alder).map(\.id) == ["prp_1"])
-    await model.decide(try #require(model.proposals(for: alder).first), keeps: false)
+    await model.decide(
+      try #require(model.proposals(for: alder).first), for: alder, keeps: false)
     #expect(host.answers.map(\.id) == ["prp_1"] && host.answers.map(\.keeps) == [false])
+    #expect(host.answers.map(\.records) == [[]])
     #expect(model.proposals(for: alder).isEmpty)
     host.purges += 1
     #expect(model.proposals(for: lantern).isEmpty)
@@ -316,8 +318,8 @@ import XinuSync
     await trackers.load()
     #expect(trackers.found("pipe").trackers.map(\.name) == ["work/pipeline"])
     #expect(trackers.found("track").hasList && trackers.found("  ").isEmpty)
-    // This Mac does not say who keeps them, so none is left out.
-    #expect(trackers.all(of: "poppy")?.count == 2)
+    // This Mac does not say who keeps them, so none stands under a bot. The search and the page of the owner have both.
+    #expect(trackers.all(of: "poppy")?.isEmpty == true && trackers.all(of: nil)?.count == 2)
     host.writers = ["pipeline": ["poppy"], "trips": ["atlas"]]
     await trackers.load()
     #expect(trackers.all(of: "poppy")?.map(\.slug) == ["pipeline"])

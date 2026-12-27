@@ -33,10 +33,11 @@ final class TrackersModel {
     return held.all
   }
 
-  /// Those that this bot keeps. A Mac which does not say who keeps one leaves it in.
+  /// Those that this bot keeps. Where the Mac does not say who keeps one, it stands under no bot: all of them are on the
+  /// page of the owner and in the search.
   func all(of bot: Slug?) -> [TrackerListed]? {
     guard let bot else { return all }
-    return all?.filter { $0.writers?.contains(bot) ?? true }
+    return all?.filter { $0.writers?.contains(bot) ?? false }
   }
 
   static func on(_ stage: Stage) -> TrackersModel? {

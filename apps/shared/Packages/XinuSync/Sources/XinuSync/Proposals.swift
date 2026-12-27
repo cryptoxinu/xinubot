@@ -13,11 +13,14 @@ public struct ProposalAnswer: Sendable, Equatable {
   public var text: String?
   /// Of several things, those that the owner leaves out.
   public var drop: [String] = []
+  /// Of a proposal about several rows, those that this answer is about. The others go on waiting. Empty: all of them.
+  public var records: [RecordId] = []
 
   public init(keeps: Bool) { self.keeps = keeps }
 
   var body: JSONObject {
     var body: JSONObject = ["decision": .string(keeps ? "accept" : "reject")]
+    if !records.isEmpty { body["records"] = .array(records.map(JSONValue.string)) }
     guard keeps else { return body }
     if replaces { body["confirmReplace"] = .bool(true) }
     if let scope { body["scope"] = .string(scope) }
