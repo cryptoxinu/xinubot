@@ -323,6 +323,78 @@ test('tracker.delivery: its own next step does not take its words back, and that
   assert.deepEqual(lab.ends('meets'), [['done'], ['gated_out', 'changed']]);
 });
 
+test('tracker.last_word: what somebody else says after the work has moved the row on takes its words back', async (t) => {
+  const lab = await dealsLab(t);
+  const { id } = await lab.write('Birch', { stage: 'lead' });
+  await lab.make(watches('meets', toMeeting, { prompt: 'Say what to prepare.' }));
+  const owner = { origin: 'owner', deviceId: lab.b.phone.deviceId, recordId: id, key: {} } as const;
+  /** What happens to the row while the work is on: by the work itself or by the owner. */
+  const says = async (...all: ['own' | 'owner', Values][]): Promise<(string | undefined)[] | undefined> => {
+    lab.b.worker.usual = async (ctx) => {
+      const out = await tells('Bring the figures.')(ctx);
+      ctx.commit((x) => {
+        for (const [who, values] of all)
+          lab.put(x, 'Birch', values, who === 'own' ? { origin: 'agent', runId: ctx.run.id } : owner);
+      });
+      return out;
+    };
+    await lab.write('Birch', { stage: 'meeting' });
+    await rest();
+    return lab.ends('meets').at(-1);
+  };
+  const isOver = ['gated_out', 'changed'];
+  assert.deepEqual(await says(['own', { stage: 'passed' }], ['owner', { stage: 'lead' }]), isOver);
+  assert.deepEqual(await says(['owner', { stage: 'passed' }], ['own', { stage: 'lead' }]), isOver);
+  // A word on another field says nothing of the meeting.
+  assert.deepEqual(await says(['own', { stage: 'passed' }], ['owner', { notes: 'Bring cake.' }]), ['done']);
+  assert.equal(lab.ends('meets').length, 3);
+});
+
+test('tracker.long_import: rows on both sides of the end of a look are one change, also when it is killed between two', async (t) => {
+  t.after(() => watchFaults(null));
+  const lab = await dealsLab(t);
+  await lab.make(watches('new', on('created')));
+  await rest();
+  const wanted: string[] = [];
+  /** One change, of which a look of 5,000 events reaches the first two rows and not the others. */
+  const comes = (): void => {
+    const [n, changeId] = [wanted.length, lab.b.port('trackers').newChange()];
+    wanted.push(`r:personal/deals/${changeId}/`);
+    lab.b.tx((x) => {
+      const place = x.prepare("SELECT state FROM watches WHERE automation = 'new'").get([])?.['state'];
+      const { seq } = JSON.parse(String(place)) as { seq: number };
+      const last = Number(x.prepare('SELECT max(seq) AS seq FROM events').get([])?.['seq']);
+      for (let i = last - seq; i < 4998; i++) {
+        const recordId = 'rec_01JZ0000000000000000000000';
+        const payload = { space: 'personal', collection: 'others', recordId, rev: 1 };
+        x.append({ type: 'record.changed', payload });
+      }
+      for (const row of ['a', 'b', 'c', 'd']) lab.put(x, `Row ${n}${row}`, {}, { changeId });
+    });
+  };
+  comes();
+  await rest(60);
+  assert.deepEqual(
+    lab.all('new').map((o) => o.key),
+    wanted,
+    'one firing',
+  );
+  const [[handed] = []] = lab.handed('new');
+  assert.deepEqual(namesIn(handed, true).sort(), ['Row 0a', 'Row 0b', 'Row 0c', 'Row 0d']);
+
+  for (const point of watchPoints()) {
+    const death = dieAt(lab, 1, (p) => p === point);
+    comes();
+    await lab.pass(MINUTE).catch(() => undefined);
+    assert.equal(death.where(), point);
+    watchFaults(null);
+    await lab.b.crash();
+    await lab.pass(5 * MINUTE, MINUTE);
+  }
+  const keys = lab.all('new').map((o) => o.key);
+  assert.deepEqual(keys.sort(), wanted.sort(), 'each once, whenever it was killed');
+});
+
 test('tracker.restart: killed around each look, and paused, every change starts its work once', async (t) => {
   t.after(() => watchFaults(null));
   const lab = await dealsLab(t);
@@ -354,12 +426,7 @@ test('tracker.restart: killed around each look, and paused, every change starts 
   await lab.b.crash();
   await lab.pass(5 * MINUTE, MINUTE);
 
-  const wanted = lab.b.read((r) =>
-    changes.map((change) => {
-      const row = r.prepare('SELECT min(id) AS id FROM record_history WHERE change_id = ?').get([change]);
-      return `r:${String(row?.['id'])}`;
-    }),
-  );
+  const wanted = changes.map((change) => `r:personal/deals/${change}/`);
   assert.ok(changes.length > 1);
   assert.deepEqual(
     lab

@@ -6,7 +6,10 @@ import type { WatchFolder } from '../scheduler/triggers/folder-ears.ts';
 import { registerTriggerSource } from '../scheduler/triggers/port.ts';
 import { FOLLOWS, Follower, HELD, REVIEW, STEPPED, type SheetLinks } from './follow.ts';
 import { OnlineSheets } from './online.ts';
+import { registerReaders } from './readers.ts';
 import { SheetSource } from './source.ts';
+import { SheetWrites } from './writer.ts';
+import { idMaker } from '../ids.ts';
 import { FOLLOW, SOURCE, STANDS, Starts, followParts, linkIn } from './starts.ts';
 
 declare module '../host.ts' {
@@ -25,6 +28,8 @@ const MOVES_IT: ReadonlySet<string> = new Set([
 /** Trackers that stay in step with a sheet that the owner keeps themselves (L94). */
 export function sheetLinksModule(o: { watchFolder?: WatchFolder; everyMs?: number } = {}): DaemonModule {
   let settleNow = (): void => undefined;
+  let hearNow: (changed: readonly { space: string; collection: string }[]) => void = () => undefined;
+  let tellNow = (): void => undefined;
   let source: SheetSource | null = null;
   let isOpen = false;
   let isDue = false;
@@ -40,7 +45,8 @@ export function sheetLinksModule(o: { watchFolder?: WatchFolder; everyMs?: numbe
   return {
     name: 'sheet-links',
     core: false,
-    requires: ['trackers', 'ownJobs'],
+    requires: [],
+    wants: ['trackers', 'ownJobs'],
     wire(h) {
       const own = new Starts({
         ...{ clock: h.clock, store: () => h.store, jobs: () => h.port('ownJobs') },
@@ -54,13 +60,22 @@ export function sheetLinksModule(o: { watchFolder?: WatchFolder; everyMs?: numbe
         },
         ...(o.everyMs === undefined ? {} : { everyMs: o.everyMs }),
       });
+      const writes = new SheetWrites({
+        ...{ clock: h.clock, store: () => h.store, newId: idMaker(h.clock) },
+        ...{ blobs: () => h.port('blobs'), policy: () => h.port('policy'), files: () => h.port('fileParts') },
+        async work() {
+          const work = h.optional('documentWork');
+          return work === null || (await h.need('documents')) === 'off' ? null : work;
+        },
+      });
       const follower = new Follower({
-        ...{ clock: h.clock, store: () => h.store, starts: () => own, online },
+        ...{ clock: h.clock, store: () => h.store, starts: () => own, online, writes },
         async workbooks() {
           const books = h.optional('workbooks');
           return books === null || (await h.need('documents')) === 'off' ? null : books;
         },
         writer: () => h.port('trackers').sheet,
+        policy: () => h.port('policyChanges'),
       });
       settleNow = () => {
         try {
@@ -72,6 +87,11 @@ export function sheetLinksModule(o: { watchFolder?: WatchFolder; everyMs?: numbe
         own.settle();
       };
       const tellSource = (): void => h.optional('sourceChanged')?.(`registered:${SOURCE}`);
+      tellNow = tellSource;
+      hearNow = (changed) => {
+        // The file is as it was, so nothing else tells that there is something to be written into it.
+        if (h.store.readTx((r) => changed.some((at) => follower.isBothWays(r, at)))) tellSource();
+      };
       source = new SheetSource({
         ...{ clock: h.clock, store: () => h.store, tell: tellSource },
         news: (at, signal) => follower.news(at, signal),
@@ -87,6 +107,10 @@ export function sheetLinksModule(o: { watchFolder?: WatchFolder; everyMs?: numbe
         },
         followParts,
       );
+      registerReaders((t, key) => {
+        follower.signed(t, key);
+        tellSource();
+      });
       h.provide('sheetLinks', follower);
       h.extend('trackers', (x) => x.onUndone((t, change) => follower.undone(t, change)));
       h.extend('devices', (d) =>
@@ -132,8 +156,14 @@ export function sheetLinksModule(o: { watchFolder?: WatchFolder; everyMs?: numbe
       settleNow();
       const undo = h.store.onCommit((events) => {
         if (events.some((e) => MOVES_IT.has(e.type))) settle();
+        const changed = events.flatMap(({ type, payload }) =>
+          type === 'record.changed' ? [payload as { space: string; collection: string }] : [],
+        );
+        if (changed.length > 0) queueMicrotask(() => (isOpen ? hearNow(changed) : undefined));
       });
       attempt.signal.addEventListener('abort', () => (undo(), void (isOpen = false)), { once: true });
+      // This part begins late in the first minute, and nobody has heard what was changed in a tracker until now.
+      tellNow();
     },
     stop() {
       isOpen = false;

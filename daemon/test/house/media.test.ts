@@ -1,0 +1,263 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { HouseLimits, Json } from '@xinu/proto';
+import { quietUntil } from '../../src/attention/quiet.ts';
+import { MediaTalk } from '../../src/house/media/talk.ts';
+import { type MediaSaid, mediaSaid } from '../../src/house/media/said.ts';
+import {
+  type Value,
+  asActs,
+  asTold,
+  isAct,
+  isTold,
+  isWhatWasAsked,
+  mediaBefore,
+} from '../../src/house/model.ts';
+import { NOTHING_PLAYS } from '../../src/house/words.ts';
+import { codeIs } from '../support/temp-store.ts';
+import { chatHouse } from './support/chat.ts';
+import { type FakeDriver, prt } from './support/fake-house.ts';
+
+const PLAYS: NonNullable<HouseLimits['plays']> = ['next', 'radio', 'together', 'step'];
+const [KITCHEN, LIVING, BATH] = [1, 2, 3].map(prt);
+const speaker =
+  (n: number, room: string, more: Record<string, Json> = {}) =>
+  (d: FakeDriver): FakeDriver =>
+    d.has(n, {
+      ...{ name: `${room} speaker`, kind: 'speaker' as const, room, limits: { plays: [...PLAYS] } },
+      told: { media: { play: 'paused', volume: 20, with: [], ...more } },
+    });
+const threeRooms = (d: FakeDriver): void => {
+  for (const add of [speaker(1, 'Kitchen'), speaker(2, 'Living room'), speaker(3, 'Bath')]) add(d);
+  d.has(4, { name: 'Kitchen lamp', kind: 'light', told: { power: 'on' }, room: 'Kitchen' });
+};
+
+/** The house in a talk, in which code reads what is said of music before anything else does. */
+async function musicHouse(t: TestContext, has: (d: FakeDriver) => void = threeRooms) {
+  const h = await chatHouse(t, has);
+  const media = new MediaTalk({ house: h.house, talk: h.talk, clock: h.clock });
+  /** What was asked of which speaker, in order. */
+  const did: [string, Value][] = [];
+  const act = h.driver.act.bind(h.driver);
+  h.driver.act = (part, ability, value, o) => {
+    did.push([part, value]);
+    return act(part, ability, value, o);
+  };
+  return {
+    ...{ ...h, did },
+    /** True: code has answered it. */
+    async hears(words: string): Promise<boolean> {
+      const at = h.wrote(words);
+      const work = media.handle(
+        { ...at, words, bot: 'main', space: 'personal' },
+        { signal: new AbortController().signal, read: (fn) => h.store.readTx(fn) },
+      );
+      await h.clock.advance(3_000);
+      const answer = await work;
+      if (answer === 'pass' || 'also' in answer) return false;
+      h.store.tx((x) => answer.handled(x));
+      await h.clock.advance(20);
+      return true;
+    },
+    is: (n: number, more: Record<string, Json>) =>
+      h.driver.tells(n, 'media', { play: 'paused', volume: 20, with: [], ...more }),
+    media: (n: number) => h.part(n)?.state.find((s) => s.ability === 'media')?.value as Record<string, Json>,
+  };
+}
+
+test('house.media.value: a speaker is asked only for what it can, and an older one for no more than before', () => {
+  const [all, few]: HouseLimits[] = [{ plays: [...PLAYS] }, {}];
+  for (const v of ['next', 'radio', 'alone', { step: -3 }, { step: 1 }, { with: KITCHEN ?? '' }] as Value[]) {
+    assert.equal(isAct('media', v, all ?? {}), true, JSON.stringify(v));
+    assert.equal(isAct('media', v, few ?? {}), false, JSON.stringify(v));
+  }
+  for (const v of ['playing', 'paused', { volume: 0 }, { volume: 100 }] as Value[])
+    assert.equal(isAct('media', v, few ?? {}), true);
+  for (const v of [{ step: 0 }, { step: 4 }, { volume: 101 }, { step: 1, volume: 3 }, {}, 'loud'] as Value[])
+    assert.equal(isAct('media', v, all ?? {}), false, JSON.stringify(v));
+});
+
+test('house.media.value: what it tells settles what it was asked, but for "next" and a step, which it says itself', () => {
+  const told = { play: 'playing', radio: true, title: 'Radio One', volume: 20, with: ['b'] };
+  const cases: [Value, boolean][] = [
+    ['playing', true],
+    ['paused', false],
+    ['radio', true],
+    ['next', false],
+    ['alone', false],
+    [{ with: 'b' }, true],
+    [{ with: 'c' }, false],
+    [{ volume: 21 }, true],
+    [{ volume: 40 }, false],
+    [{ step: 1 }, false],
+  ];
+  for (const [asked, is] of cases)
+    assert.equal(isWhatWasAsked('media', asked, told), is, JSON.stringify(asked));
+  assert.deepEqual(asTold('media', 'next', told), { play: 'playing', radio: true, volume: 20, with: ['b'] });
+  assert.deepEqual(asTold('media', 'alone', told), { ...told, with: [] });
+  assert.deepEqual(
+    [isTold('media', told), isTold('media', { ...told, title: 'x'.repeat(65) })],
+    [true, false],
+  );
+});
+
+test('house.media.undo: only what an act has moved is set back, and what nobody can set back is not offered', () => {
+  const now = { play: 'paused', title: 'A song', volume: 20, with: ['b', 'c'] };
+  assert.deepEqual(asActs('media', mediaBefore({ volume: 40 }, now)), [{ volume: 20 }]);
+  assert.deepEqual(asActs('media', mediaBefore({ step: 2 }, now)), [{ volume: 20 }]);
+  assert.deepEqual(asActs('media', mediaBefore('playing', now)), ['paused']);
+  assert.deepEqual(asActs('media', mediaBefore('alone', now)), [{ with: 'b' }]);
+  assert.deepEqual(asActs('media', mediaBefore({ with: 'd' }, { ...now, with: [] })), ['alone']);
+  assert.equal(mediaBefore('next', now), null);
+  assert.equal(mediaBefore('radio', { ...now, play: 'playing' }), null);
+});
+
+test('house.media.said: every word of a sentence about music is accounted for, and any other sentence is left alone', async (t) => {
+  const h = await musicHouse(t);
+  const speakers = new Set<string>([1, 2, 3].map(prt));
+  const read = (words: string): MediaSaid | null => mediaSaid(words, h.view(), speakers);
+  const says: [string, MediaSaid['wish'], (string | undefined)[] | null | 'all'][] = [
+    ['Play the radio in the kitchen', { do: 'radio' }, [KITCHEN]],
+    ['Could you play the radio in the kitchen, please?', { do: 'radio' }, [KITCHEN]],
+    ['in the kitchen play some music', { do: 'play' }, [KITCHEN]],
+    ['a bit louder in the bath', { do: 'step', by: 1 }, [BATH]],
+    ['turn the music down', { do: 'step', by: -2 }, null],
+    ['much quieter please', { do: 'step', by: -3 }, null],
+    ['pause everywhere', { do: 'pause' }, 'all'],
+    ['stop the music in every room', { do: 'pause' }, 'all'],
+    ['turn off the music in the kitchen', { do: 'pause' }, [KITCHEN]],
+    ['pause the kitchen', { do: 'pause' }, [KITCHEN]],
+    ['the same in the living room', { do: 'same' }, [LIVING]],
+    ['in the living room too', { do: 'same' }, [LIVING]],
+    ['play this everywhere', { do: 'same' }, 'all'],
+    ['next song', { do: 'next' }, null],
+    ['set the volume to 30 percent in the bath', { do: 'volume', to: 30 }, [BATH]],
+  ];
+  for (const [words, wish, place] of says) {
+    const said = read(words);
+    assert.deepEqual(said?.wish, wish, words);
+    assert.equal(said?.isEverywhere, place === 'all', words);
+    assert.deepEqual(said?.place, place === 'all' ? [...speakers] : place, words);
+    assert.equal(said?.isLoose, false, words);
+  }
+  for (const words of ['quieter', 'next', 'pause', 'louder please'])
+    assert.equal(read(words)?.isLoose, true, words);
+  for (const words of [
+    ...['turn off the kitchen', 'turn it off', 'turn on the kitchen lamp', 'what is playing in the kitchen?'],
+    ...['play the radio in the garden', 'play the radio in the kitchen at seven', 'stop', ''],
+    ...["don't play the radio", 'play a game with me', 'is it too loud in the kitchen?', 'volume 130'],
+    ...['pause the kitchen lamp', 'the same as yesterday', 'next the kitchen'],
+  ])
+    assert.equal(read(words), null, words);
+});
+
+test('house.media.talk: the four sentences, one after the other: each knows of what it is said', async (t) => {
+  const h = await musicHouse(t);
+  h.driver.answers.set(prt(1), () => {
+    if (h.did.at(-1)?.[1] === 'radio') h.is(1, { play: 'playing', radio: true, title: 'Radio One' });
+    else if (h.did.length === 2) h.is(1, { play: 'playing', radio: true, title: 'Radio One', volume: 14 });
+    return Promise.resolve('confirmed');
+  });
+  assert.equal(await h.hears('Play the radio in the kitchen'), true);
+  assert.deepEqual(h.did, [[KITCHEN, 'radio']]);
+  assert.equal(h.last().body.line, 'Kitchen speaker: the radio.');
+  assert.equal(h.last().labels.untrusted, true, 'the title of a station is text from outside');
+  assert.equal(await h.hears('quieter'), true);
+  assert.deepEqual(h.did.splice(0), [
+    [KITCHEN, 'radio'],
+    [KITCHEN, { step: -2 }],
+  ]);
+  assert.equal(h.last().body.line, 'Kitchen speaker: volume 14.');
+  assert.equal(await h.hears('the same in the living room'), true);
+  assert.deepEqual(h.did.splice(0), [[LIVING, { with: KITCHEN }]]);
+  assert.equal(h.last().body.line, 'Living room speaker: plays along.');
+  h.is(1, { play: 'playing', volume: 14, with: [LIVING ?? ''] });
+  h.is(2, { play: 'playing', with: [KITCHEN ?? ''] });
+  h.is(3, { play: 'playing' });
+  await h.clock.advance(20);
+  assert.equal(await h.hears('pause everywhere'), true);
+  assert.deepEqual(h.did, [
+    [KITCHEN, 'paused'],
+    [BATH, 'paused'],
+  ]);
+  assert.match(h.last().body.line, /Living room speaker plays together with it\.$/);
+});
+
+test('house.media.talk: a word that can mean anything is about music only where music was spoken of or is heard', async (t) => {
+  const h = await musicHouse(t);
+  for (const words of ['next', 'pause', 'quieter', 'turn off the kitchen'])
+    assert.equal(await h.hears(words), false, words);
+  h.is(3, { play: 'playing' });
+  await h.clock.advance(20);
+  assert.equal(await h.hears('next'), false);
+  assert.equal(await h.hears('quieter'), true);
+  assert.deepEqual(h.did.splice(0), [[BATH, { step: -2 }]]);
+  assert.equal(await h.hears('next'), true, 'now it is spoken of');
+  assert.deepEqual(h.did.splice(0), [[BATH, 'next']]);
+  await h.clock.advance(31 * 60_000);
+  assert.equal(await h.hears('next'), false, 'and after half an hour it is not');
+});
+
+test('house.media.talk: with nothing playing it says so, and where any can be meant it asks which', async (t) => {
+  const h = await musicHouse(t);
+  assert.equal(await h.hears('pause everywhere'), true);
+  assert.deepEqual([h.last().body.line, h.did], [NOTHING_PLAYS, []]);
+  assert.equal(await h.hears('play some music'), true);
+  const { id, body } = h.last();
+  assert.deepEqual([body.ask?.kind, body.ask?.parts], ['which', [KITCHEN, LIVING, BATH]]);
+  h.taps(id, { action: 'pick', part: BATH ?? '' });
+  await h.clock.advance(20);
+  assert.deepEqual(h.did, [[BATH, 'playing']]);
+});
+
+test('house.media.loud: nothing goes above what the owner allows, and by night a bot goes half as far', async (t) => {
+  const h = await musicHouse(t);
+  const isNight = (): boolean => h.store.readTx((r) => quietUntil(r, h.clock.now())) !== null;
+  const until = (night: boolean): void => {
+    for (let i = 0; i < 24 && isNight() !== night; i++) h.clock.set(60 * 60_000);
+    assert.equal(isNight(), night);
+  };
+  const asked = async (volume: number, cause: 'you:dev_1' | 'bot:run_1'): Promise<Value | undefined> => {
+    h.act(1, 'media', { volume }, cause);
+    await h.clock.advance(100);
+    return h.did.at(-1)?.[1];
+  };
+  until(false);
+  assert.deepEqual(await asked(45, 'bot:run_1'), { volume: 45 });
+  assert.deepEqual(await asked(90, 'bot:run_1'), { volume: 50 });
+  assert.equal(await h.hears('set the volume to 90 in the kitchen'), true);
+  assert.deepEqual(h.did.at(-1), [KITCHEN, { volume: 50 }]);
+  assert.equal(
+    h.last().body.line,
+    'Kitchen speaker: volume 50. I go no higher than 50 there. You can change that in Rooms.',
+  );
+  h.store.tx((x) => h.house.edits.patchPart(x, prt(1), { loudest: 80 }));
+  assert.deepEqual(await asked(70, 'you:dev_1'), { volume: 70 });
+  until(true);
+  assert.deepEqual(await asked(70, 'bot:run_1'), { volume: 40 });
+  assert.deepEqual(await asked(71, 'you:dev_1'), { volume: 71 });
+  assert.throws(
+    () => h.store.tx((x) => h.house.edits.patchPart(x, prt(4), { loudest: 80 })),
+    codeIs('invalid_argument'),
+  );
+});
+
+test('house.media.undo: "Undo" of a volume leaves what plays, and that of a pause leaves the volume', async (t) => {
+  const h = await musicHouse(t);
+  h.is(1, { play: 'playing' });
+  await h.clock.advance(20);
+  await h.hears('volume 30 in the kitchen');
+  h.taps(h.last().id, { action: 'undo' });
+  await h.clock.advance(20);
+  assert.deepEqual(h.did.splice(0), [
+    [KITCHEN, { volume: 30 }],
+    [KITCHEN, { volume: 20 }],
+  ]);
+  await h.hears('pause the kitchen');
+  h.taps(h.last().id, { action: 'undo' });
+  await h.clock.advance(20);
+  assert.deepEqual(h.did, [
+    [KITCHEN, 'paused'],
+    [KITCHEN, 'playing'],
+  ]);
+});

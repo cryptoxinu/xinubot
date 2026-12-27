@@ -1,8 +1,10 @@
-import type { HeldFiring } from '@xinu/proto';
+import type { HeldRequest } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
+import { readMeta, writeMeta } from '../gateway/meta.ts';
 import { Visibility } from '../gateway/private.ts';
 import type { Row, Tx } from '../store/index.ts';
+import { alarmed, soundOf } from './alarm-rows.ts';
 import type { AutomationId } from './automation.ts';
 import type { Parts } from './parts.ts';
 import type { ReminderRows } from './reminder-form.ts';
@@ -69,15 +71,23 @@ export class Held implements HeldFirings {
   readonly #reminders: Pick<Reminders, 'nextAt' | 'about'>;
   readonly #rows: () => ReminderRows | null;
   readonly #rang: Rang;
+  readonly #doubt: (t: Tx, deviceId: string) => void;
 
   constructor(
     p: Parts,
-    o: { reminders: Pick<Reminders, 'nextAt' | 'about'>; rows: () => ReminderRows | null; rang?: Rang },
+    o: {
+      reminders: Pick<Reminders, 'nextAt' | 'about'>;
+      rows: () => ReminderRows | null;
+      rang?: Rang;
+      /** What is not trusted any more of the notices there is not trusted of the alarms either. */
+      doubt?: (t: Tx, deviceId: string) => void;
+    },
   ) {
     this.#p = p;
     this.#reminders = o.reminders;
     this.#rows = o.rows;
     this.#rang = o.rang ?? (() => undefined);
+    this.#doubt = o.doubt ?? (() => undefined);
   }
 
   speaks(deviceId: string, { firingId, text, dueAt }: { firingId: string; text: string; dueAt: number }) {
@@ -95,9 +105,13 @@ export class Held implements HeldFirings {
   distrust(t: Tx, deviceId: string): void {
     // The rows stay: what is wrong of them is still to be taken away there.
     t.prepare('UPDATE held_firings SET is_backup = 1 WHERE device_id = ?').run([deviceId]);
+    this.#doubt(t, deviceId);
   }
 
-  /** What comes of these reminders after `from`, as this device may know it: the `rev` and the time of each firing. */
+  /**
+   * What comes of these reminders after `from`, as this device may know it: the `rev` and the time of each firing. What a phone
+   * has set as an alarm no other device holds any more (R-641).
+   */
   #stands(
     r: Reader,
     deviceId: string,
@@ -107,7 +121,7 @@ export class Held implements HeldFirings {
     const seen = new Visibility(r, deviceId);
     const all = upcoming(this.#p, r, {
       ...{ ...o, limit: ALL, of: new Set(of.map((x) => `${x.bot}/${x.slug}`)), rows: this.#rows() },
-      sees: (id) => seen.thread(id),
+      ...{ sees: (id) => seen.thread(id), but: alarmed(r, deviceId) },
     });
     return new Map(all.map((f) => [f.firingId, { rev: f.rev, at: f.at }]));
   }
@@ -160,7 +174,7 @@ export class Held implements HeldFirings {
 
   instead(r: Reader, deviceId: string, firingId: string): string | null {
     const [id, wrong] = [reminderOf(firingId), this.waits(r, deviceId, firingId)];
-    if (id === null || wrong === null) return null;
+    if (id === null || wrong === null || soundOf(r, firingId) !== null) return null;
     // With other words it comes from here, in the place of the old one.
     if (
       this.#came(r, id) !== null ||
@@ -168,7 +182,8 @@ export class Held implements HeldFirings {
     )
       return null;
     const s = findAutomation(r, id);
-    if (s === null || (s.threadId !== null && !new Visibility(r, deviceId).thread(s.threadId)))
+    const seen = new Visibility(r, deviceId);
+    if (s === null || ![s.threadId, s.originThread].every((x) => x === null || seen.thread(x)))
       return 'This reminder does not come any more.';
     const { text, last } = this.#reminders.about(r, s);
     const name = text === null ? 'This reminder' : `“${text}”`;
@@ -206,14 +221,21 @@ export class Held implements HeldFirings {
 
   /**
    * All that a device holds now, in the place of what it held. `shown`: what it has rung by itself and still shows. Returns
-   * those of both that are wrong, as something can have changed since the device read the list.
+   * those of both that are wrong, as something can have changed since the device read the list. Null: it was made from an
+   * older list than the last word of this device, so it came late, and nothing of it counts.
    */
   keep(
     t: Tx,
     deviceId: string,
-    { held, shown = [] }: { held: readonly HeldFiring[]; shown?: readonly string[] | undefined },
-  ): string[] {
+    { seq, held, shown = [] }: Pick<HeldRequest, 'seq' | 'held' | 'shown'>,
+  ): string[] | null {
     const now = this.#p.clock.now();
+    if (seq !== undefined) {
+      const newest = Number(t.prepare('SELECT ifnull(max(seq), 0) AS n FROM events').get()?.['n']);
+      // A list of a daemon that has since come back from an older copy is newer than anything here.
+      if (seq > newest || seq < readMeta<number>(t, `held_seq:${deviceId}`, 0)) return null;
+      writeMeta(t, `held_seq:${deviceId}`, seq, now);
+    }
     const known = [...held.map((h) => h.firingId), ...shown].flatMap((id) => reminderOf(id) ?? []);
     const stands =
       known.length === 0 ? null : this.#stands(t, deviceId, known, { from: now - DAY_MS, to: now + MOST_MS });

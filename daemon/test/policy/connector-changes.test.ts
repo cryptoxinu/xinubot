@@ -18,6 +18,7 @@ const start = (t: Parameters<typeof changesStart>[0], words = ['It says: hello']
     onPolicyConfirm('thing_setting', 'mcp:', () => undefined);
     onPolicyConfirm('bot_permission', 'xinu.reads', () => undefined);
     registerServerTools({
+      schemaOf: () => null,
       settingOf: (r, name) => (itemOfRow(r, name) ? 'allow' : 'block'),
       digestOf: () => null,
       sourceOf: () => null,

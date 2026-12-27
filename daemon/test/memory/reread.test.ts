@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { HIDDEN, matchOf, putTombstone } from '../../src/memory/tombstones.ts';
-import { type CaptureLab, captureLab, item, row } from '../support/capture-lab.ts';
+import { type CaptureLab, captureLab, isOver, item, row } from '../support/capture-lab.ts';
 
 const STILL = 15 * 60_000;
 const inForce = (s: CaptureLab): string[] =>
@@ -162,14 +162,15 @@ test('capture.whole: all of a long message is read, and what was pasted in it ta
   });
 });
 
-const PELL = item({ predicate: 'dentist', value: 'Dr Pell', sensitive: true });
-const MOSS = item({ predicate: 'dentist', value: 'Dr Moss', sensitive: true, updates: row('Dr Pell') });
-/** The owner's dentist is known, and what they say next no model reads. */
+const PELL = item({ predicate: 'accountant', value: 'Dr Pell' });
+const MOSS = item({ predicate: 'accountant', value: 'Dr Moss', updates: row('Dr Pell') });
+/** The owner's accountant is known, and what they say next no model reads. */
 async function unread(t: TestContext, words: string): Promise<{ s: CaptureLab; chat: string }> {
   const s = captureLab(t);
   const chat = s.chat();
+  s.settles = (_, said) => isOver(said);
   s.writer = () => [PELL];
-  await s.say(chat, 'My dentist is Dr Pell.');
+  await s.say(chat, 'My accountant is Dr Pell.');
   s.writer = () => new Error('gone');
   await s.say(chat, words);
   assert.equal(inForce(s).length, 2, 'code has kept it as it stands');
@@ -179,7 +180,7 @@ async function unread(t: TestContext, words: string): Promise<{ s: CaptureLab; c
 
 test('capture.provisional: what code kept as it stood is read when a model answers, and gives way to what that finds', async (t) => {
   await t.test('a correction', async (t2) => {
-    const { s, chat } = await unread(t2, 'My dentist is now Dr Moss.');
+    const { s, chat } = await unread(t2, 'My accountant is now Dr Moss.');
     s.clock.set(STILL);
     await s.capture.session(chat);
     assert.deepEqual([inForce(s).length, s.capture.unfinished()], [2, [chat]], 'still no model');
@@ -209,21 +210,21 @@ test('capture.provisional: what code kept as it stood is read when a model answe
   await t.test('a sentence that says more than was found', async (t2) => {
     const { s, chat } = await unread(
       t2,
-      'My dentist is now Dr Moss and the spare oar is behind the boathouse.',
+      'My accountant is now Dr Moss and the spare oar is behind the boathouse.',
     );
     s.clock.set(STILL);
     s.writer = () => [MOSS];
     await s.capture.session(chat);
-    assert.deepEqual(inForce(s), ['doctor | Dr Moss', 'said | the spare oar is behind the boathouse']);
+    assert.deepEqual(inForce(s), ['accountant | Dr Moss', 'said | the spare oar is behind the boathouse']);
     assert.deepEqual(s.capture.unfinished(), []);
     forgets(s, s.facts("valid_to IS NULL AND value = 'Dr Moss'")[0]?.id ?? '');
     assert.deepEqual(findable(s), ['Dr Pell', 'the spare oar is behind the boathouse.']);
   });
   await t.test('what is left over says nothing alone', async (t2) => {
     for (const words of [
-      'My dentist is now Dr Moss, but only until May.',
-      'My dentist is now Dr Moss and she is at the harbour.',
-      'My dentist is now Dr Moss, and the friends of Dr Moss are loud.',
+      'My accountant is now Dr Moss, but only until May.',
+      'My accountant is now Dr Moss and she is at the harbour.',
+      'My accountant is now Dr Moss, and the friends of Dr Moss are loud.',
     ]) {
       const { s, chat } = await unread(t2, words);
       s.clock.set(STILL);
@@ -240,7 +241,7 @@ test('capture.provisional: what code kept as it stood is read when a model answe
     }
   });
   await t.test('two things in a sentence, of which the second is forgotten', async (t2) => {
-    const { s, chat } = await unread(t2, 'My dentist is now Dr Moss and my vet is Dr Brandt.');
+    const { s, chat } = await unread(t2, 'My accountant is now Dr Moss and my vet is Dr Brandt.');
     s.clock.set(STILL);
     s.writer = () => [MOSS, item({ predicate: 'vet', value: 'Dr Brandt' })];
     await s.capture.session(chat);
@@ -249,7 +250,7 @@ test('capture.provisional: what code kept as it stood is read when a model answe
     assert.deepEqual(findable(s), ['Dr Pell', 'Dr Moss']);
   });
   await t.test('no model for longer than a week, and a start in between', async (t2) => {
-    const { s, chat } = await unread(t2, 'My dentist is now Dr Moss.');
+    const { s, chat } = await unread(t2, 'My accountant is now Dr Moss.');
     const other = s.chat();
     s.writer = () => [];
     await s.say(other, 'We will meet Tomas Reyl at the pier');
@@ -259,24 +260,24 @@ test('capture.provisional: what code kept as it stood is read when a model answe
     assert.deepEqual(s.capture.unfinished(), [chat], 'what a model has read is not kept so long');
     s.writer = () => [MOSS];
     await s.again().session(chat);
-    assert.deepEqual([inForce(s), s.capture.unfinished()], [['doctor | Dr Moss'], []]);
+    assert.deepEqual([inForce(s), s.capture.unfinished()], [['accountant | Dr Moss'], []]);
   });
   await t.test('a sentence in which nothing was found', async (t2) => {
-    const { s, chat } = await unread(t2, 'My dentist is now Dr Moss.');
+    const { s, chat } = await unread(t2, 'My accountant is now Dr Moss.');
     s.clock.set(STILL);
     s.writer = () => [];
     await s.capture.session(chat);
     assert.deepEqual([inForce(s).length, s.capture.unfinished()], [2, []]);
   });
   await t.test('one that the owner has changed since', async (t2) => {
-    const { s, chat } = await unread(t2, 'My dentist is now Dr Moss.');
+    const { s, chat } = await unread(t2, 'My accountant is now Dr Moss.');
     const [note] = s.facts("predicate GLOB 'said/*'");
     assert.ok(note);
     const { kind, scope, space, subject, predicate, origin, labels, sensitive, knownTo } = note;
     s.store.tx((tx) =>
       s.ledger.write(tx, {
         ...{ kind, scope, space, subject, predicate, origin, labels, sensitive, knownTo },
-        ...{ value: 'My dentist is now Dr Brandt', knownBy: 'owner', unsure: false },
+        ...{ value: 'My accountant is now Dr Brandt', knownBy: 'owner', unsure: false },
         ...{ validFrom: s.clock.now(), source: 'mad_by_hand', instead: note.id },
       }),
     );

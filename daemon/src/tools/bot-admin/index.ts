@@ -33,8 +33,10 @@ import { registerFacts } from '../../policy/index.ts';
 import { names } from '../../policy/settings.ts';
 import type { Clock, Redactor } from '../../ports.ts';
 import type { BlobStore, Store } from '../../store/index.ts';
+import { endInterview } from '../../bots/designer/interview.ts';
 import type { LabelStore, Tool, ToolContext, ToolResult } from '../types.ts';
 import { correctionsIn, hasForeignLine } from './corrections.ts';
+import { DESIGN, type DesignArgs, designing } from './design.ts';
 
 const NAME = 'bot_admin';
 const NONE = { readsPrivate: false, returnsUntrusted: false };
@@ -88,6 +90,7 @@ const CREATE = {
     },
     mode: { type: 'string', description: 'Ignored: only the owner sets it' },
     grants: { type: 'array', items: {}, description: 'Ignored: only the owner gives them' },
+    interview: { ...text(64), description: 'Of design, when it led to this bot: it ends here' },
     reason: text(300),
   },
   required: ['slug', 'reason'],
@@ -139,6 +142,7 @@ interface CreateArgs {
   tools?: string[];
   look?: { shape: string; colour: string };
   model?: Record<string, string>;
+  interview?: string;
 }
 interface EditArgs {
   bot: string;
@@ -161,6 +165,7 @@ const answer = (value: JsonObject, more: Partial<ToolResult> = {}): ToolResult =
 
 /** With what a bot makes another one, reads its own texts, asks for a change of them, and gives a bot away as a file. */
 export function botAdmin(o: BotAdminParts): Tool {
+  const design = designing(o);
   /** The folder that a call asks for, and whether it came from a file of somebody else. */
   async function wanted(args: CreateArgs, ctx: ToolContext): Promise<NewBot> {
     const { slug } = args;
@@ -236,6 +241,8 @@ export function botAdmin(o: BotAdminParts): Tool {
       const { labels } = o.labels().read(ctx.threadId);
       const { recipeBlob } = args;
       const file = recipeBlob === undefined ? { isOutside: false } : writtenHere(t, ctx.threadId, recipeBlob);
+      if (args.starter === undefined && file !== null)
+        endInterview(t, args.interview, { threadId: ctx.threadId, now: o.clock.now() });
       return makeBot(t, o, {
         text: new TextDecoder().decode(approved.payload),
         signed: {
@@ -428,9 +435,10 @@ export function botAdmin(o: BotAdminParts): Tool {
     name: NAME,
     load: 'deferred',
     description:
-      'Make a new bot, read the texts of a bot (its soul, memory, notes, corrections and settings) and propose a change of one, or save a bot as a recipe file. Read a text first: propose_edit takes the whole new text and the commit that read gave. The owner confirms a new bot and each proposed change; another mode in BOT.yaml waits for a signature.',
+      'Design a bot with the owner and ask them what is missing for it, make a new bot, read the texts of a bot (its soul, memory, notes, corrections and settings) and propose a change of one, or save a bot as a recipe file. Read a text first: propose_edit takes the whole new text and the commit that read gave. The owner confirms a new bot and each proposed change; another mode in BOT.yaml waits for a signature.',
     localSummary: 'Make a bot, read and propose changes of a bot’s texts, save a bot as a file.',
     operations: {
+      design: { schema: DESIGN, effect: 'internal_write', labels: NONE },
       create: { schema: CREATE, effect: 'external_effect', labels: NONE },
       read: { schema: READ, effect: 'read', labels: 'per_result' },
       propose_edit: { schema: EDIT, effect: 'internal_write', labels: NONE },
@@ -461,11 +469,13 @@ export function botAdmin(o: BotAdminParts): Tool {
     },
     run: (op, args, ctx) =>
       Promise.try(() => {
+        if (op === 'design') return design.run(args as DesignArgs, ctx);
         if (op === 'create') return create(args as CreateArgs & JsonObject, ctx);
         if (op === 'read') return read(args as { bot?: string; path?: string }, ctx);
         if (op === 'propose_edit') return proposeEdit(args as EditArgs, ctx);
         return exported(args as { bot: string; includeNotes?: boolean }, ctx);
       }),
+    resume: (_, args, ctx, end) => Promise.try(() => design.resume(args as DesignArgs, ctx, end)),
     about: 'your bots',
     lookup: (_, action) =>
       Promise.try(() => (o.store().readTx((r) => wasMade(r, action)) ? 'applied' : 'not_applied')),
@@ -474,7 +484,12 @@ export function botAdmin(o: BotAdminParts): Tool {
 }
 
 const SUMMARY: Partial<Record<string, string>> = {
-  ...{ create: 'Making a bot', read: 'Reading the texts of a bot', export: 'Saving a bot as a file' },
+  ...{
+    design: 'Working out a new bot with you',
+    create: 'Making a bot',
+    read: 'Reading the texts of a bot',
+    export: 'Saving a bot as a file',
+  },
 };
 /**
  * Whether a file of a bot is read in this space. One that belongs to a space says so by its path or in its first lines;

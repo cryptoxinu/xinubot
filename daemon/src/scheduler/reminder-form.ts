@@ -26,6 +26,8 @@ export interface Extras {
   unless?: Condition;
   /** The owner said "except on holidays", and nothing here knows one yet (rule 16). */
   holidays?: true;
+  /** R-641: it sounds as a real alarm on one phone. False: not even when its kind does. */
+  alarm?: boolean;
   /** What code took its time from, for rule 64: `part:morning`, `hour:2:pm` or `day`. */
   readAs?: string;
 }
@@ -57,6 +59,7 @@ const EXTRAS = only({
     ...['everyMinutes', 'mostADay'],
   ),
   ...{ doneWhen: CONDITION, unless: CONDITION, holidays: { const: true }, readAs: text(40) },
+  alarm: { type: 'boolean' },
 });
 export const extrasFault = (v: JsonObject): string | null => argsFault(EXTRAS, v);
 

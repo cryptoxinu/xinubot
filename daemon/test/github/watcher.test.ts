@@ -45,7 +45,7 @@ const empty: GitHubPages = { failure: page(), timed_out: page(), reviews: review
 const restart = (state: Json): Json => JSON.parse(JSON.stringify(state)) as Json;
 const look = (state: Json, pages: GitHubPages, now = start + 100) =>
   githubLook(watch, state, { [repo]: pages }, now);
-/** Without the count of the looks in which a list was not read. */
+/** Without the time since when a list was not read. */
 const known = (state: Json): Json =>
   JSON.parse(JSON.stringify(state, (key, value: Json) => (key === 'behind' ? undefined : value))) as Json;
 const baseline = () => look(null, empty, start).state;
@@ -332,7 +332,10 @@ test('github.review: a forgotten mark without a request leaves nothing behind to
   assert.deepEqual(small.gaps, []);
   const ids = [...Array.from({ length: 10 }, (_, i) => (i + 1) * 7_000_000_000_001), 9_000_000_000_001];
   const next = look(restart(small.state), { reviews: reviews(...ids.map((id) => pull(id))) }, start + 14);
-  assert.deepEqual(idsOf(next.firings), ids);
+  assert.deepEqual(
+    idsOf(next.firings),
+    ids.toSorted((a, b) => a - b),
+  );
 });
 
 test('github.once: a late status baseline counts a known new attempt, never an in-poll baseline', () => {
@@ -392,8 +395,8 @@ test('github.review: a mark made anew leaves a standing request unbound at any c
 });
 
 test('github.review: a repeated request that was evicted and seen again is unbound, never stale', () => {
-  const others = Array.from({ length: 200 }, (_, i) => pull(1_000_000 + i * 7_000_000_000_001));
-  const full = { [repo]: { reviews: reviews(...others) } };
+  const others = Array.from({ length: 200 }, (_, i) => run(1_000_000 + i * 7_000_000_000_001));
+  const full = { [repo]: { failure: page(...others) } };
   const evicted = githubLook(watch, restart(askedTwice()), full, start + 4, 62 * 1024);
   assert.deepEqual(evicted.gaps, [repo]);
   assert.equal(status(evicted.state, 2, start + 2), 'unknown');
@@ -466,13 +469,67 @@ test('github.review: the mark of an open firing outlives an eviction and its mon
   );
 });
 
-test('github.bounded: even open firings do not lift the limit of the checkpoint', () => {
-  const pulls = Array.from({ length: 200 }, (_, i) => pull(1_000_000 + i * 7_000_000_000_001));
-  const open = new Map([[metadata.id, new Set(pulls.map((p) => p.id))]]);
-  const full = { [repo]: { reviews: reviews(...pulls) } };
-  const { state, firings } = githubLook({ ...watch, open }, baseline(), full, start + 1, 62 * 1024);
-  assert.equal(firings.length, 200);
-  assert.ok(Buffer.byteLength(JSON.stringify(state)) <= 2 * 1024);
+test('github.bounded: what waits is never given up: beyond the room new requests stay at GitHub and come later', () => {
+  const all = Array.from({ length: 130 }, (_, i) => pull(1_000_000 + i * 7_000_000_000_001));
+  const runs = Array.from({ length: 200 }, (_, i) => run(5_000_000 + i * 7_000_000_000_001));
+  const pages = { [repo]: { failure: page(...runs), reviews: reviews(...all) } };
+  const reserved = 61 * 1024;
+  const first = githubLook(watch, baseline(), pages, start + 1, reserved);
+  const reviewsOf = ({ firings }: typeof first) =>
+    firings.filter(({ event }) => event?.['what'] === 'review_asked');
+  const waits = reviewsOf(first);
+  assert.equal(waits.length, 100);
+  assert.deepEqual(first.deferred, [repo]);
+  const isKnown = (state: Json, firings: typeof waits, at: number) =>
+    firings.every(
+      ({ event }) =>
+        githubReviewStatus(restart(state), watch.account, 7, 11, Number(event?.['id']), 1, at) === 'current',
+    );
+  assert.ok(isKnown(first.state, waits, start));
+  // Look after look while all of them wait, with everything else that wants room.
+  const open = new Map([[metadata.id, new Set(waits.map(({ event }) => Number(event?.['id'])))]]);
+  let state = first.state;
+  for (let i = 2; i <= 5; i++) {
+    const next = githubLook({ ...watch, open }, restart(state), pages, start + i, reserved);
+    assert.deepEqual(reviewsOf(next), []);
+    assert.deepEqual(next.deferred, [repo]);
+    assert.ok(Buffer.byteLength(JSON.stringify(next.state)) + reserved <= 64 * 1024);
+    assert.ok(isKnown(next.state, waits, start));
+    state = next.state;
+  }
+  // Forty are over, so there is room for the others.
+  const over = new Map([[metadata.id, new Set([...(open.get(metadata.id) ?? [])].slice(40))]]);
+  const last = githubLook({ ...watch, open: over }, restart(state), pages, start + 6, reserved);
+  assert.deepEqual(
+    idsOf(reviewsOf(last)),
+    all.slice(100).map((p) => p.id),
+  );
+  assert.deepEqual(last.deferred, []);
+});
+
+test('github.bounded: with twenty repositories whatever may wait has room beside full lists', () => {
+  const names = Array.from({ length: 20 }, (_, i) => `example/project-${i}`);
+  const repos = Object.fromEntries(names.map((name, i) => [name, { ...metadata, id: 11 + i }] as const));
+  const none = Object.fromEntries(names.map((name) => [name, empty]));
+  const far = (i: number, j: number) => 8_000_000_000_000_000 - (i * 100 + j) * 3_000_000_000_007;
+  const pages = Object.fromEntries(
+    names.map((name, i) => {
+      const rows = Array.from({ length: 100 }, (_, j) => far(i, j));
+      const failed = rows.map((id) => ({ ...run(id), headRepoId: 11 + i }));
+      return [name, { failure: page(...failed), reviews: reviews(...rows.map((id) => pull(id))) }];
+    }),
+  );
+  const { state } = githubLook({ ...watch, repos }, null, none, start);
+  const found = githubLook({ ...watch, repos }, restart(state), pages, start + 1, 8 * 1024);
+  const asked = found.firings.filter(({ event }) => event?.['what'] === 'review_asked');
+  assert.equal(asked.length, 100);
+  assert.deepEqual(found.deferred, names);
+  assert.ok(Buffer.byteLength(JSON.stringify(found.state)) <= 56 * 1024);
+  for (const { key, event } of asked) {
+    const place = Number(key.split(':')[3]);
+    const id = Number(event?.['id']);
+    assert.equal(githubReviewStatus(found.state, watch.account, 7, place, id, 1, start), 'current');
+  }
 });
 
 test('github.bounded: large answers fit exactly and keep old ids and new attempts after restart', () => {
@@ -528,9 +585,11 @@ test('github.bounded: overflow reports a gap and cannot replay forgotten marks',
   };
   let state = baseline();
   for (let i = 1; i <= 3; i++) {
-    const found = githubLook(watch, restart(state), pages, start + i, reserved);
+    // What a look has just fired keeps its mark, so there has to be room for that.
+    const taken = i === 1 ? 60 * 1024 : reserved;
+    const found = githubLook(watch, restart(state), pages, start + i, taken);
     assert.deepEqual(found.gaps, [repo]);
-    assert.ok(Buffer.byteLength(JSON.stringify(found.state)) + reserved <= 64 * 1024);
+    assert.ok(Buffer.byteLength(JSON.stringify(found.state)) + taken <= 64 * 1024);
     if (i === 1) assert.equal(found.firings.length, 300);
     else assert.deepEqual(found.firings, []);
     state = found.state;
@@ -550,13 +609,19 @@ test('github.bounded: overflow reports a gap and cannot replay forgotten marks',
   assert.deepEqual(look(quiet.state, empty, start + 31 * day).gaps, []);
 });
 
+/** Fired and over, and then with little room. */
+const crowded = (pages: GitHubPages) => {
+  const { state } = look(baseline(), pages, start + 1);
+  return githubLook(watch, restart(state), { [repo]: pages }, start + 1, 62 * 1024);
+};
+
 test('github.bounded: a collision hides neither newer work nor the next attempt of the same run', () => {
   const ids = Array.from({ length: 100 }, (_, i) => 1_000_000 + i * 7_000_000_000_001);
   const full = {
     failure: page(...ids.map((id) => run(id, 5))),
     reviews: reviews(...ids.map((id) => pull(id))),
   };
-  const { state, gaps } = githubLook(watch, baseline(), { [repo]: full }, start + 1, 62 * 1024);
+  const { state, gaps } = crowded(full);
   assert.deepEqual(gaps, [repo]);
   assert.ok(Buffer.byteLength(JSON.stringify(state)) <= 2 * 1024);
   // These share a slot of the summary, and for reviews its bit as well.
@@ -597,7 +662,7 @@ test('github.bounded: a summary that expired still cannot make old work new agai
     failure: page(...ids.map((id) => run(id))),
     reviews: reviews(...ids.map((id) => pull(id))),
   };
-  let { state } = githubLook(watch, baseline(), { [repo]: full }, start + 1, 62 * 1024);
+  let { state } = crowded(full);
   const elsewhere = { failure: part<GitHubRun>(), reviews: partReviews() };
   for (const days of [20, 31]) state = look(restart(state), elsewhere, start + days * day).state;
   const now = start + 32 * day;

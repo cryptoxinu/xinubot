@@ -102,8 +102,15 @@
     "names": ["sonos"],
     "signs": ["sonos"],
     "checked": "2026-12-24",
-    "routes": [{ "by": "local" }, { "by": "cloud" }],
-    "said": "Its speakers answer other apps on your own network, and I have not learnt that yet."
+    "routes": [
+      {
+        "by": "near",
+        "service": "house_maker.sonos",
+        "says": "I speak with its speakers over your home network, with no account and no key."
+      },
+      { "by": "cloud" }
+    ],
+    "said": "Its speakers answer other apps on your own network, and that way is not open in this version."
   },
   {
     "name": "Kasa",

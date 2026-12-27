@@ -84,6 +84,8 @@ export class Forgetter {
     const kind = refs.every((r) => r.startsWith('fct_')) ? 'fact' : 'item';
     putTombstone(t, { id: tombstoneId, kind, match, reason, mode: 'suppress', at: clock.now() });
     for (const p of places()) p.hide?.(t, match.refs, tombstoneId, false);
+    // Of what was not the owner's, `takeBackMemory` says itself what holds again.
+    if (reason !== NOT_ME) ledger.forgotten(t, match.refs);
     ledger.audit(t, {
       ...{ op: 'forget', target: tombstoneId, origin: 'owner' },
       ...(messageId === undefined ? {} : { before: messageId }),
@@ -151,6 +153,7 @@ export class Forgetter {
           ...{ id, kind: 'item', match, reason: e.notMe === true ? NOT_ME : '', mode: 'suppress', at: e.at },
         });
         for (const p of places()) p.hide?.(t, match.refs, id, false);
+        if (e.notMe !== true) ledger.forgotten(t, match.refs);
         ledger.audit(t, { op: 'forget', target: id, origin: 'owner' });
       });
     await this.#finish(id);
@@ -209,6 +212,7 @@ export class Forgetter {
       // The lines are back already, when only the tombstone was left.
       if (noted(t, 'forget_undone_done', tombstoneId)) return;
       ledger.audit(t, { op: 'forget_undone_done', target: tombstoneId, origin: 'owner' });
+      ledger.remembered(t, free);
       if (typeof change !== 'string') return;
       try {
         t.savepoint(() => this.#linesBack(t, change));

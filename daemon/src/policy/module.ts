@@ -9,6 +9,7 @@ import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import type { DataDir } from '../store/datadir.ts';
 import { type EventRow, type Tx, openOf } from '../store/index.ts';
+import { callParts } from '../tasks/teach/call-parts.ts';
 import { Approvals } from './approvals.ts';
 import { Bots } from './bots.ts';
 import { CardAnswers } from './card-answers.ts';
@@ -30,8 +31,9 @@ import { mandateLine } from './mandates/lines.ts';
 import { STOPPED_THINGS } from './mandates/restored.ts';
 import { mountMandates } from './mandates/routes.ts';
 import { promptPart } from '../prompt/parts.ts';
-import { registerFacts } from './registries.ts';
+import { registerFacts, setBotNames } from './registries.ts';
 import { SignedByOwner } from './owner-authority.ts';
+import { type ReadOrder, orderReader } from './order-reader.ts';
 import { ownerOutcome } from './owner-outcome.ts';
 import { mountPolicy } from './routes.ts';
 import { RulesFiles } from './rules-files.ts';
@@ -69,7 +71,11 @@ const nameOf = (key: string): string => {
 const GROUPS_MS = 60 * 60_000;
 
 /** Everything between a bot and an effect outside: the policy, the approvals, the grants and the audit log. */
-export function policyModule(o: { dir: DataDir }): DaemonModule {
+export function policyModule(o: {
+  dir: DataDir;
+  /** Who says which words of the owner order an act, in place of the model. */
+  readOrder?: ReadOrder;
+}): DaemonModule {
   let parts: ReturnType<typeof build> | null = null;
   const built = (): ReturnType<typeof build> => {
     if (parts === null) throw new Error('the policy module is not wired');
@@ -80,7 +86,7 @@ export function policyModule(o: { dir: DataDir }): DaemonModule {
     core: true,
     requires: ['labels', 'actionStates', 'signals', 'effects'],
     wire(h) {
-      parts = build(h, o.dir);
+      parts = build(h, o.dir, o.readOrder);
     },
     async reconcile(h) {
       const p = built();
@@ -110,7 +116,7 @@ export function policyModule(o: { dir: DataDir }): DaemonModule {
   };
 }
 
-function build(h: Host, dir: DataDir) {
+function build(h: Host, dir: DataDir, given: ReadOrder | undefined) {
   const { clock, log } = h;
   const store = (): Host['store'] => h.store;
   const labels = () => h.port('labels');
@@ -121,14 +127,17 @@ function build(h: Host, dir: DataDir) {
   const auditLog = new StoredAuditLog({ store, clock });
   const audit = auditLog;
   const bots = new Bots(() => h.optional('botList'));
+  setBotNames((t, bot) => bots.nameOf(t, bot));
   const approvals: Approvals = new Approvals({
     ...{ store, clock, audit, labels, newId, blobs: dir.blobs },
     botName: (t, bot) => bots.nameOf(t, bot),
     mandates: () => mandates,
   });
   const checks = { clock, audit, log, labels, ...where };
+  const readOrder = given ?? orderReader(callParts(h, 'background'));
   const policy = new StoredPolicy({
     ...{ store, clock, log, audit, labels, approvals, dataRoot: dir.root, verify: verifier(checks) },
+    readOrder: () => (given === undefined && h.optional('modelClient') === null ? null : readOrder),
   });
   const grants: StoredGrants = new StoredGrants({
     ...{ audit, now: () => clock.now(), waiting: () => changes, mandates: () => mandates },

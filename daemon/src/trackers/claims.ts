@@ -6,11 +6,12 @@ import type { Reader } from '../engine/rows.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
 import type { Logger } from '../log.ts';
 import { type Claim, FIGURES, type MetricClaims, moneyIn } from '../voices/claims.ts';
+import { figureNamed } from '../voices/figure-question.ts';
 import { languageOf } from '../voices/language.ts';
 import { isApproved } from './drafts.ts';
 import { staleFigures, usableFigure } from './metrics.ts';
 import { findCollection, liveRows } from './rows.ts';
-import { type Time, isOf, timesIn } from './times.ts';
+import { type Time, isOf, nameOf, timesIn } from './times.ts';
 import { type RowOf, textOf } from './types.ts';
 import { folded } from './values.ts';
 
@@ -22,6 +23,12 @@ const SIZES: Readonly<Record<string, number>> = {
 };
 /** Languages in which a comma stands before the parts of a number. */
 const COMMA = new Set('de es fr it pt nl sv da pl tr ru uk el'.split(' '));
+/** A point behind one of these ends no sentence. */
+const SHORTENED = /(?<!\p{L})(?:approx|ca|circa|etwa|rd|vs|bzw|inkl|incl|excl|exkl|est|p\.\s?a)\.(?=\s)/giu;
+const SHORT_SIZE = /(?<!\p{L})(?:mio|mrd|tsd|mn|bn)\.(?=\s+([^\s.,;:!?]+))/giu;
+/** "As discussed two weeks ago, …": that is when people spoke, and no time of a figure. */
+const TALKED =
+  /(?<!\p{L})(?:discussed|agreed|mentioned|promised|spoke|spoken|talk(?:ed)?|met|meet(?:ing)?|wrote|written|sent|asked|call(?:ed)?|besprochen|vereinbart|erwähnt|versprochen|gesprochen|sprechen|getroffen|treffen|geschrieben|geschickt|gefragt|telefoniert)(?!\p{L})/iu;
 /** So many words may stand between the name of a metric and a bare number that is its value: "customers grew to 1,200". */
 const BESIDE = 4;
 
@@ -96,6 +103,28 @@ function namedIn(all: readonly Token[], metrics: readonly string[]): Named[] {
   });
   const size = (n: Named): number => n.end - n.begin;
   return found.filter((a) => !found.some((b) => size(b) > size(a) && b.begin <= a.begin && b.end >= a.end));
+}
+
+/** The text with nothing in it that only looks like the end of a sentence. "3,9 Mio. EUR" is one amount. */
+function unbroken(text: string, nouns: ReadonlySet<string>): string {
+  const goesOn = (word: string): boolean =>
+    /^\p{Ll}/u.test(word) || nouns.has(word.toLowerCase()) || currenciesOf(word.toLowerCase()).length > 0;
+  const points = [
+    ...text.matchAll(SHORTENED),
+    ...[...text.matchAll(SHORT_SIZE)].filter((m) => goesOn(m[1] ?? '')),
+  ];
+  return points.reduce((s, m) => {
+    const at = m.index + m[0].length - 1;
+    return `${s.slice(0, at)} ${s.slice(at + 1)}`;
+  }, text);
+}
+/** The words between the commas around a time. */
+function clauseAt(sentence: string, at: { from: number; to: number }): { from: number; to: number } {
+  const ends = [...sentence.matchAll(/[,;:()–—](?!\d)/gu)].map((m) => m.index);
+  return {
+    from: Math.max(0, ...ends.filter((i) => i < at.from).map((i) => i + 1)),
+    to: Math.min(sentence.length, ...ends.filter((i) => i >= at.to)),
+  };
 }
 
 /** The number that begins here, in digits or in words. */
@@ -203,14 +232,30 @@ function checked(
   missing: readonly string[],
 ): ReturnType<MetricClaims['check']> {
   const lang = languageOf(text);
-  const { times, rest } = timesIn(text, (word) => book.nouns.has(word), book.today);
-  const open: ReturnType<MetricClaims['check']>['open'] = [];
   // A figure whose row is gone is still one of its metric.
   const metrics = [...new Set([...book.metrics, ...claims.map((c) => c.metric)])];
+  const timed = (said: string): ReturnType<typeof timesIn> => {
+    const all = tokensOf(said);
+    const names = namedIn(all, metrics).map((n) => ({
+      from: all[n.begin]?.from ?? 0,
+      to: all[n.end - 1]?.to ?? 0,
+    }));
+    return timesIn(said, { counts: (word) => book.nouns.has(word), today: book.today, names });
+  };
+  /** The figure that is missing, by the one name of its period, so that nobody is asked for it twice. */
+  const wanted = (metric: string, said: string, at: readonly Time[]): string =>
+    figureNamed(
+      metric,
+      [...new Set(at.map((x) => nameOf(x, book.today) ?? said.slice(x.from, x.to)))].join(', '),
+    );
+  const { times, rest } = timed(text);
+  const open: ReturnType<MetricClaims['check']>['open'] = [];
   const stated = new Set<Claim>();
-  let needsFigure: string | undefined;
+  const needs = new Set<string>();
   let last: string | null = null;
-  for (const part of rest.matchAll(/(?:[^.!?\n]|[.!?](?=\S))+/gu)) {
+  // "Revenue a year ago:" dates what stands under it.
+  let heading: Time[] = [];
+  for (const part of unbroken(rest, book.nouns).matchAll(/(?:[^.!?\n]|[.!?](?=\S))+/gu)) {
     const [from, to] = [part.index, part.index + part[0].length];
     const all = tokensOf(part[0]);
     const words = new Set(all.map((x) => x.word));
@@ -223,22 +268,30 @@ function checked(
       (f) => hasUnit(f) || (isBeside(f) && !(isOne(f) && !book.nouns.has(all[f.end]?.word ?? ''))),
     );
     const near = new Map<Figure, Time[]>();
-    for (const time of times.filter((x) => x.from >= from && x.to <= to)) {
+    const here = times.filter((x) => x.from >= from && x.to <= to);
+    for (const time of here) {
       const away = (f: Figure): number =>
         time.from >= from + f.to ? time.from - from - f.to : from + f.from - time.to;
       const [one] = figures.toSorted((a, b) => away(a) - away(b));
       if (one === undefined) continue;
+      if (time.relative === true || time.kind === 'unclear') {
+        const clause = clauseAt(text.slice(from, to), { from: time.from - from, to: time.to - from });
+        const isApart = figures.every((f) => f.from >= clause.to || f.to <= clause.from);
+        if (isApart && TALKED.test(text.slice(from + clause.from, from + clause.to))) continue;
+      }
       // A second clause like "and the plan comes tomorrow" does not date the figure in the first.
       if (
-        time.kind === 'day' &&
+        time.short === true &&
         time.from > from + one.to &&
-        time.relative === true &&
         !time.asOf &&
         /\b(?:and|but|und|aber)\s+\p{L}+\s+\p{L}+/iu.test(text.slice(from + one.to, time.from))
       )
         continue;
       near.set(one, [...(near.get(one) ?? []), time]);
     }
+    if (named.length === 0 && here.length === 0) for (const f of figures) near.set(f, heading);
+    if (part[0].trim() !== '' && (figures.length > 0 || here.length > 0 || named.length > 0))
+      heading = figures.length === 0 && part[0].trimEnd().endsWith(':') ? here : [];
     for (const f of figures) {
       const said = text.slice(from + f.from, from + f.to);
       const metrics = named.length > 0 ? nearest(f, named) : last === null ? [] : [last];
@@ -259,13 +312,7 @@ function checked(
       for (const { claim } of right) stated.add(claim);
       if (right.length > 0) continue;
       const [way] = ways;
-      if (way?.missing === true) {
-        const when = near
-          .get(f)
-          ?.map((x) => text.slice(x.from, x.to))
-          .join(', ');
-        needsFigure ??= when ? `${way.metric} (${when})` : way.metric;
-      }
+      if (way?.missing === true) needs.add(wanted(way.metric, text, near.get(f) ?? []));
       const was = claims.find((c) => {
         const k = known(c);
         return metrics.includes(c.metric) && k !== null && isSame(f, k, words) && !stands(book, c);
@@ -283,7 +330,7 @@ function checked(
     if (!stands(book, c) && !isSaid(c))
       open.push({ text: `${c.metric} ${c.value} ${c.unit}`.trim(), why: 'changed' });
   for (const item of missing) {
-    const times = timesIn(item, (word) => book.nouns.has(word), book.today).times;
+    const { times } = timed(item);
     for (const { metric } of namedIn(tokensOf(item), metrics)) {
       if (
         !book.approved.some(
@@ -293,10 +340,10 @@ function checked(
             times.every((time) => isOf(time, claim)),
         )
       )
-        needsFigure ??= metric;
+        needs.add(wanted(metric, item, times));
     }
   }
-  return { open, stated: [...stated], ...(needsFigure === undefined ? {} : { needsFigure }) };
+  return { open, stated: [...stated], needs: [...needs] };
 }
 /** Whether the row of a claim is still the one that was approved. */
 const stands = (book: Book, c: Claim): boolean =>

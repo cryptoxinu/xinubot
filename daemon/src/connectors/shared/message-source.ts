@@ -22,6 +22,8 @@ export interface MessageFacts {
   labels: string[];
   channel?: Handle;
   hasAttachment: boolean;
+  /** Of a mail: one of its files is of a kind and a size that a ticket has. */
+  hasBookingFile?: true;
   knownSender: boolean;
   /** Addressed to the owner by name, and not through a list. */
   direct: boolean;
@@ -140,7 +142,10 @@ export interface MessageEvent {
   participants: { handle: Handle; audience?: string }[];
   /** The receiving server says that it is of whom it names as its sender. */
   authenticated: boolean;
-  /** Of a mail: a word of a booking stands in its subject and a day in its text. Code has looked, and says no more. */
+  /**
+   * Of a mail: a word of a booking stands in its subject, and a day in its text or a file beside it that can hold one. Code
+   * has looked, and says no more.
+   */
   booking?: true;
   /** How the tool of this channel names it, for a run that is to read it. */
   ref?: Record<string, string>;
@@ -151,7 +156,9 @@ export const eventOf = (kind: MessageEvent['kind'], i: NewItem): MessageEvent =>
   ...(kind === 'mail'
     ? { ref: { channel: kind, account: i.accountId, threadId: i.conversation, messageId: i.itemId } }
     : {}),
-  ...(kind === 'mail' && maybeBooking(i.facts.subject, i.facts.text) ? { booking: true as const } : {}),
+  ...(kind === 'mail' && maybeBooking(i.facts.subject, i.facts.text, i.facts.hasBookingFile)
+    ? { booking: true as const }
+    : {}),
   participants: [...(i.facts.from === null ? [] : [i.facts.from]), ...i.facts.to].map((handle) => ({
     handle,
   })),

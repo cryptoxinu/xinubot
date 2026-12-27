@@ -71,9 +71,19 @@ import {
   isEmpty,
   textOf,
 } from '../../trackers/types.ts';
+import { periodName } from '../../trackers/times.ts';
+import {
+  ANY_FIGURE,
+  CHECK,
+  PROMPTS,
+  answerFor,
+  figureNamed,
+  openQuestion,
+} from '../../voices/figure-question.ts';
 import { same } from '../../trackers/values.ts';
 import type { SheetLinks } from '../../sheet-links/follow.ts';
 import { switchedOff } from '../../routes.ts';
+import { forAnswer } from '../cards/ask-owner.ts';
 import { BULK } from '../files/files-write.ts';
 import { bytes } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
@@ -92,7 +102,15 @@ const EXTRACT_MS = 150_000;
 const MOST_REASON = 300;
 /** Rows that a bot chooses for one sum. */
 const MOST_IDS = 500;
-const ANSWER_MS = 24 * 60 * 60_000;
+const LEAVE_OUT = 'Leave the figure out.';
+/** `what`: a figure and its period, of which nothing is approved. */
+class NoFigure extends AskFirst {
+  readonly what: string;
+  constructor(what: string) {
+    super(PROMPTS.run(what), [CHECK, 'Leave it out']);
+    this.what = what;
+  }
+}
 
 export interface TrackerToolParts extends DefineParts {
   store: () => Store;
@@ -106,7 +124,7 @@ export interface TrackerToolParts extends DefineParts {
   /** Null: nothing here reads pictures. */
   pictures: () => Pick<Pictures, 'attachmentNote'> | null;
   /** What reads a mail or a meeting that the check of a run has found. */
-  extracting: Pick<ExtractParts, 'call' | 'mail' | 'calendar'>;
+  extracting: Pick<ExtractParts, 'call' | 'mail' | 'calendar' | 'enclosed'>;
   clock: Clock;
 }
 
@@ -174,14 +192,16 @@ export function trackerTool(o: TrackerToolParts): Tool {
     return link === null ? {} : { follows: { ...link } };
   };
 
-  function linkOrNot(op: 'link' | 'unlink', a: JsonObject, ctx: ToolContext): ToolResult {
+  async function linkOrNot(op: 'link' | 'unlink', a: JsonObject, ctx: ToolContext): Promise<ToolResult> {
     const slug = textOf(a['collection']);
     const links = o.links();
     if (links === null) throw switchedOff('sheet-links');
     const { labels } = o.labels().read(ctx.threadId);
+    const shared = op === 'link' ? read((r) => links.shared(r, ctx.space, slug)) : null;
+    const who = shared === null ? null : await links.readers(ctx.space, shared, ctx.signal);
     return ctx.commit((t) =>
       answer(
-        t.savepoint(() => (op === 'link' ? follow : unfollow)(t, links, slug, ctx)),
+        t.savepoint(() => (op === 'link' ? follow(t, links, slug, ctx, who) : unfollow(t, links, slug, ctx))),
         unionLabels(ofSpace(ctx, slug), labels),
       ),
     );
@@ -252,12 +272,8 @@ export function trackerTool(o: TrackerToolParts): Tool {
           textOf(where.find((w) => w.field === field && w.op === 'eq')?.value)
             .trim()
             .slice(0, 100);
-        const period = named('period');
-        const what = (named('metric') || 'the company figure') + (period ? ` for ${period}` : '');
-        throw new AskFirst(
-          `I have no approved value for ${what}. Would you like me to check again after you review Company Metrics?`,
-          ['Check again', 'Leave it out'],
-        );
+        const period = periodName(named('period'), figures.today);
+        throw new NoFigure(figureNamed(named('metric') || ANY_FIGURE, period));
       }
       const keeper = o.keepers.ifThere(slug);
       const toShow = keeper?.shows;
@@ -438,10 +454,11 @@ export function trackerTool(o: TrackerToolParts): Tool {
     const line = isTold
       ? entryLine(c, findRow(t, record.id)?.data ?? all, { today: todayOf(t, ctx.clock), isFirst: w.isFirst })
       : null;
-    if (line !== null)
-      tellEntry(t, kept, { text: line, changeId, threadId: ctx.threadId, runId: ctx.runId }, (...x) =>
-        records.rename(...x),
-      );
+    if (line !== null) {
+      const said = { text: line, changeId, threadId: ctx.threadId, runId: ctx.runId };
+      // The line holds what the row does, so it is no more to be trusted than the row.
+      tellEntry(t, kept, { ...said, ...(isTheirs ? {} : { labels }) }, (...x) => records.rename(...x));
+    }
     return {
       ...answer(
         {
@@ -522,6 +539,30 @@ export function trackerTool(o: TrackerToolParts): Tool {
       .get([runId, t.clean(prompt, threadOfRun(t, runId))]);
     return typeof card?.['answer'] === 'string' ? card['answer'] : null;
   };
+  /** Asks about one figure and its period once: what was answered in this run holds, and an open question is enough. */
+  function queryOrAsk(a: JsonObject, ctx: ToolContext): ToolResult {
+    const labels = ofSpace(ctx, textOf(a['collection']));
+    return orAsk(ctx, labels, () => {
+      try {
+        return queryRows(a, ctx);
+      } catch (e) {
+        if (!(e instanceof NoFigure)) throw e;
+        const { runId, threadId, space } = ctx;
+        const about = { space, threadId, what: e.what };
+        const note = o.store().tx((t) => {
+          const said = answerFor(t, { ...about, runId });
+          if (said === CHECK)
+            return 'Nobody has approved this figure yet, and the owner knows. Do not ask again.';
+          if (said !== null) return LEAVE_OUT;
+          return openQuestion(t, about) === null
+            ? null
+            : 'Nobody has approved this figure yet, and the owner already has a question about it. Do not ask again.';
+        });
+        if (note === null) throw e;
+        return answer({ records: [], total: 0, note }, labels);
+      }
+    });
+  }
   /** A file that can be read in two ways waits for the one word of the owner, and then goes in. */
   function orAsk(ctx: ToolContext, labels: Labels, work: () => ToolResult): ToolResult {
     try {
@@ -532,7 +573,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
       const cardId = ctx.cards.create('question', body, labels);
       return {
         ...answer({ status: 'waiting', cardId }, labels),
-        wait: { needs: 'question', expiresAt: ctx.clock.now() + ANSWER_MS },
+        wait: forAnswer(ctx),
       };
     }
   }
@@ -586,7 +627,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
     });
     const shut = unionLabels(labels, ofSpace(ctx, slug));
     const online = keeper === null ? got.online : undefined;
-    const isShut = online !== undefined && (await o.links()?.isShut(ctx.space, online, ctx.signal)) === true;
+    const who = online === undefined ? undefined : await o.links()?.who(ctx.space, online, ctx.signal);
     // The trackers of one part get their new fields together, as one file can fill several of them.
     const part = keeper === null ? undefined : o.files.template(slug)?.keptBy;
     const kin = part === undefined ? [] : o.files.templates.filter((x) => x.keptBy === part);
@@ -644,7 +685,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
         const text = wordsOf(c, done, kept?.says ?? (isPasted ? 'the list' : 'the file'), kept !== undefined);
         // A list out of the owner's own file can be kept in step with it. What the bot named itself is no part of a sheet.
         const place = kept === undefined && known.labels.ownFiles === true ? got.place : undefined;
-        const at = place ?? (isShut ? online : undefined);
+        const at = place ?? (who === 'only_owner' ? online : undefined);
         const links = c.schema.writers.length === 0 ? null : o.links();
         const canFollow = at !== undefined && links !== null && links.of(t, c.space, c.slug) === null;
         // It may be for few eyes since this list.
@@ -656,7 +697,8 @@ export function trackerTool(o: TrackerToolParts): Tool {
             ...{
               space: c.space,
               collection: c.slug,
-              place: at ?? null,
+              place: at ?? (who === 'named' ? online : undefined) ?? null,
+              isShared: at === undefined && who === 'named',
               asked: table,
               found: got.table.id,
               tag,
@@ -827,7 +869,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
     async run(op, given, ctx) {
       const a = given as JsonObject;
       if (op === 'list') return listAll(ctx);
-      if (op === 'query') return orAsk(ctx, ofSpace(ctx, textOf(a['collection'])), () => queryRows(a, ctx));
+      if (op === 'query') return queryOrAsk(a, ctx);
       if (read((r) => staysInside(r, ctx.threadId)))
         return { ...answer({}, ofSpace(ctx, textOf(a['collection']))), notYet: 'private_chat' };
       switch (op) {
@@ -859,10 +901,10 @@ export function trackerTool(o: TrackerToolParts): Tool {
             )
             .get([ctx.runId]),
         );
-        if (reply?.['answer'] === 'Check again') return queryRows(given as JsonObject, ctx, false);
-        return answer({ records: [], total: 0, note: 'Leave the figure out.' }, ofSpace(ctx, slug));
+        if (reply?.['answer'] === CHECK) return queryRows(given as JsonObject, ctx, false);
+        return answer({ records: [], total: 0, note: LEAVE_OUT }, ofSpace(ctx, slug));
       }
-      o.store().tx((t) => {
+      const wasOpen = o.store().tx((t) => {
         const open = t
           .prepare(
             `SELECT id FROM cards WHERE run_id = ? AND kind = 'question' AND state = 'open' ORDER BY rowid DESC LIMIT 1`,
@@ -870,10 +912,13 @@ export function trackerTool(o: TrackerToolParts): Tool {
           .get([ctx.runId]);
         if (open !== undefined)
           t.updateCard(String(open['id']), { state: by === 'expired' ? 'expired' : 'superseded' });
+        return open !== undefined;
       });
+      // The figure was approved while the question stood, which has closed it (`wakeWaiting`).
+      if (op === 'query' && by === 'expired' && !wasOpen) return queryRows(given as JsonObject, ctx, false);
       const note =
         op === 'query'
-          ? 'Leave the figure out.'
+          ? LEAVE_OUT
           : 'The owner did not say how the days of this file are read, so nothing was written.';
       return answer({ status: 'cancelled', note }, ofSpace(ctx, slug));
     },

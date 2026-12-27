@@ -131,7 +131,12 @@ test('when.snooze', () => {
 
 test('remind.words: every second one, a counted weekday and an end are the owner’s only when they said so', () => {
   const own = (said: string, every: string): boolean =>
-    isOwnWish([{ text: said, at: NINE }], 'water the plants', when({ every, at: '09:00' }), ZONE);
+    isOwnWish(
+      [{ text: said, at: NINE, deviceId: 'dev_a' }],
+      'water the plants',
+      when({ every, at: '09:00' }),
+      ZONE,
+    );
   const second = 'FREQ=WEEKLY;INTERVAL=2;BYDAY=TU';
   assert.equal(own('every other Tuesday at 9 water the plants', second), true);
   assert.equal(own('every 2 weeks on Tuesday at 9 water the plants', second), true);
@@ -146,7 +151,7 @@ test('remind.words: every second one, a counted weekday and an end are the owner
 test('remind.words: the text and the time stand in what the owner wrote, or it is the bot’s wish', () => {
   // Written on a Monday at nine.
   const own = (said: string, text: string, asked: WhenAsked): boolean =>
-    isOwnWish([{ text: said, at: NINE }], text, when(asked), ZONE);
+    isOwnWish([{ text: said, at: NINE, deviceId: 'dev_a' }], text, when(asked), ZONE);
   const theirs: [string, string, WhenAsked][] = [
     ['Remind me to call my mom tomorrow at 9', 'Call your mom', { at: '2027-01-19T09:00' }],
     ['remind me at 5pm to buy milk', 'Buy milk', { at: '2027-01-18T17:00' }],

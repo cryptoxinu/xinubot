@@ -19,7 +19,11 @@ export interface Removed {
 }
 
 /** Kinds of files that never leave with a bot (rule 27). */
-const NEVER: Partial<Record<HomeKind, string>> = { journal: 'journal', corrections: 'correction' };
+const NEVER: Partial<Record<HomeKind, string>> = {
+  ...{ journal: 'journal', corrections: 'correction' },
+  // What it may read was given to a chat here.
+  system: 'system',
+};
 
 /**
  * A bot as a file for another installation: its texts of one space, and of what it may do the names of its tools alone.

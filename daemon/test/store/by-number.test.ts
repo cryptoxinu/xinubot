@@ -32,11 +32,6 @@ const BY_TIME: Record<string, Record<string, string>> = {
     "Number(m['created_at']) >= Number(session?.['started_at'])":
       'a session that was shortened has a time and no number',
   },
-  'daemon/src/bots/designer/interview.ts': {
-    'm.created_at >': 'since the last bot was made, which has a time alone',
-    'c.created_at >=': 'since the way to make a bot was loaded, which has a time alone',
-    "Number(m['created_at']) <= since": 'as above',
-  },
   'daemon/src/bots/space-index.ts': {
     'ORDER BY created_at DESC': 'the day of the last work, as a date to read',
   },
@@ -75,6 +70,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   },
   'daemon/src/gateway/routes/read.ts': {
     'ORDER BY cards.created_at, cards.id': 'a list that a person reads by the day',
+  },
+  'daemon/src/host/holders.ts': {
+    'min(created_at)': 'since when a run may have touched a file, held against the times of the files',
   },
   'daemon/src/house/helped.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',
@@ -170,6 +168,10 @@ const BY_TIME: Record<string, Record<string, string>> = {
   },
   'daemon/src/skills/learn/corrections.ts': {
     'm.created_at >=': 'a span of days',
+  },
+  'daemon/src/systems/book.ts': {
+    'e.at > o.createdAt': 'the time of a market beside that of an order; they share no number',
+    'f.at <= o.createdAt': 'the time of a price beside that of an order; they share no number',
   },
   'daemon/src/tasks/teach/said.ts': {
     '> m.created_at': 'when a device was called theirs, which has no number',

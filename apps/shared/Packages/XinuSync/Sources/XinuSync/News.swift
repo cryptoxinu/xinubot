@@ -69,6 +69,8 @@ public final class News {
   public private(set) var jumps = 0
   /// When the Mac is expected back from the restart that the owner prepared. Nil: none is on its way.
   public private(set) var macBackAt: Millis?
+  /// The level at which the Mac stopped everything, as its battery was nearly empty. Nil: it is not.
+  public private(set) var emptyAt: Int?
   @ObservationIgnored var onDevices: (() -> Void)?
   @ObservationIgnored var onArrival: ((DeviceId, Millis) -> Void)?
 
@@ -82,21 +84,40 @@ public final class News {
     jumps += 1
     if isReplaced || missed.contains(where: { $0.kind == .purge }) { library.purges += 1 }
     isUnsure = false
+    // What happened in between is not known, so neither is said any more.
+    (macBackAt, emptyAt) = (nil, nil)
+  }
+
+  /// The Mac goes on by itself this long after the time that was named, if nobody has restarted it.
+  public nonisolated static let givesUp: Millis = 30 * 60_000
+
+  /// Any pause without a time says that the restart is off, and that something else still holds everything back.
+  nonisolated static func backAt(_ before: Millis?, after event: EventFrame.Payload) -> Millis? {
+    switch event {
+    case .hostRestarting(let restart): restart.expectedBackAt
+    case .systemPaused(let pause) where pause.by == "restart": pause.nextExpectedAt
+    case .systemPaused(let pause) where pause.nextExpectedAt == nil: nil
+    case .hostReturned, .systemResumed: nil
+    default: before
+    }
   }
 
   func take(_ events: [EventFrame]) {
     for event in events {
+      macBackAt = Self.backAt(macBackAt, after: event.payload)
       switch event.payload {
       case .healthChanged(let change) where change.component == "library_files":
         library.fileChanged(in: nil)
-      case .healthChanged: health += 1
-      case .hostRestarting(let restart):
-        macBackAt = restart.expectedBackAt
+      case .healthChanged(let change):
+        if change.component == "host.battery", change.state == "ok" { emptyAt = nil }
         health += 1
+      case .hostRestarting: health += 1
       case .hostReturned, .systemResumed:
-        macBackAt = nil
+        emptyAt = nil
         health += 1
-      case .hostLowPower: health += 1
+      case .hostLowPower(let power):
+        emptyAt = power.percent
+        health += 1
       case .usageRecorded, .budgetWarning, .budgetReached: spending += 1
       case .homeChanged(let change):
         rules += 1

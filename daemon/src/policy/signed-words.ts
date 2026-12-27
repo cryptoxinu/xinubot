@@ -1,6 +1,6 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { SEND_KEY, isAccessKey } from './access-items.ts';
-import { accessText } from './access.ts';
+import { type Changed, LOOKS_OUTSIDE, accessText } from './access.ts';
 import { findRow, signInOf } from '../connections/rows.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -10,8 +10,10 @@ import { type SlackItem, slackItemIn } from './slack-items.ts';
 import { calledIn } from './registries.ts';
 import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL } from './signed-items.ts';
 import { visible } from './odd-characters.ts';
+import { SHEET_KEYS, readersIn } from './sheet-items.ts';
 import { isLocalOnlyKey, mcpServer } from './settings.ts';
 import { SETUP_WORDS, setupIn } from './telegram-items.ts';
+import { sendIfAllowed } from '../voices/ports.ts';
 
 /** Accepted risk 20 in words. The sheet shows them before the owner signs. */
 const HOST_RISK =
@@ -41,7 +43,7 @@ export function wordsOfItem(
   kind: string,
   key: string,
   value: Json,
-  all: readonly string[] = [key],
+  all: readonly Changed[] = [{ key, value }],
 ): string[] {
   const words =
     kind === 'thing_setting'
@@ -55,7 +57,7 @@ export function wordsOfItem(
   return words;
 }
 
-function ofThing(r: Reader, key: string, value: Json, all: readonly string[]): string[] | null {
+function ofThing(r: Reader, key: string, value: Json, all: readonly Changed[]): string[] | null {
   if (isAccessKey(key) || SEND_KEY.test(key)) return accessText(r, key, value, all);
   if (key === HOST_APPROVAL)
     return value === 'allow'
@@ -114,6 +116,17 @@ function ofThing(r: Reader, key: string, value: Json, all: readonly string[]): s
   if (telegram !== null) return ofTelegram(r, telegram, value);
   const slack = slackItemIn(key);
   if (slack !== null) return ofSlack(r, slack, value);
+  if (key.startsWith(SHEET_KEYS)) {
+    if (value === null) return ['A tracker follows this sheet only while nobody else can open it.'];
+    // Its own lane says which sheet, and which tracker.
+    const people = readersIn(value);
+    return people === null
+      ? null
+      : [
+          `A tracker may follow a sheet that these people can open too: ${listed(people)}.`,
+          'It ends by itself when anybody else can open the sheet.',
+        ];
+  }
   // What one is that comes or stays, only its own lane can say.
   if (mcpServer(key) !== null)
     return value === null ? [`Nothing that was signed of ${quote(key)} counts any more.`] : null;
@@ -277,9 +290,10 @@ export function ofBot(key: string, value: Json): string[] | null {
     case 'mode':
       if (value === 'run_everything')
         return [
-          `${name} works without asking first while you are there. What always needs your signature still asks.`,
+          `${name} works without asking first in work that you began, while you are there and until it has read something from outside. ${sendIfAllowed() === null ? '' : 'It then sends messages to people you have written to without your Send. '}It can then use tools of outside services too, which can send something. What always needs your signature, and what you set to ask each time, still asks.`,
         ];
-      if (value === 'read_only') return [`${name} only reads. It changes nothing and sends nothing.`];
+      if (value === 'read_only')
+        return [`${name} only looks things up. It changes nothing and writes to nobody. ${LOOKS_OUTSIDE}`];
       return [`${name} asks first, before anything has an effect outside.`];
     case 'spaces':
       if (value === null) return [`${name} goes back to the spaces that it began with.`];

@@ -108,6 +108,44 @@ export function audienceOfAutomation(r: Reader, a: { bot: string; slug: string }
   return row === undefined ? 'nobody' : audienceOf(listed(row['owners']));
 }
 
+const FILE = /^bots\/([^/]+)\/automations\/([^/]+)(?:\/|$)/;
+/**
+ * Whether this device may read what `home/` holds of an automation. `before`: also as it was, for one that is shared now
+ * can have been private, and one that was removed stays with whom it was for. Any other file is no automation's.
+ */
+export function showsFileOf(r: Reader, path: string, deviceId: string, { before = false } = {}): boolean {
+  const [, bot, slug] = FILE.exec(path) ?? [];
+  if (bot === undefined || slug === undefined) return true;
+  const now = r
+    .prepare(`SELECT ${audience} AS owners FROM automations a ${threads} WHERE a.bot = ? AND a.slug = ?`)
+    .get([bot, slug]);
+  const kept = r.prepare('SELECT value FROM meta WHERE key = ?').get([`automation_audience:${bot}/${slug}`]);
+  return [
+    ...(now === undefined ? [] : [now['owners']]),
+    ...(before || now === undefined ? [kept?.['value']] : []),
+  ]
+    .flatMap((x) => (x === undefined ? [] : listed(x)))
+    .every((owner) => owner === null || owner === deviceId);
+}
+
+/** For whom these talks are together. Null is none; one that is gone is nobody's. */
+export function audienceOfThreads(r: Reader, ids: readonly (string | null)[]): Audience {
+  const find = r.prepare('SELECT private_to FROM threads WHERE id = ?');
+  return audienceOf(
+    ids.flatMap((id) => {
+      if (id === null) return [];
+      const row = find.get([id]);
+      return [row === undefined ? 0 : row['private_to']];
+    }),
+  );
+}
+/** Two that are nobody's have nothing in common. */
+export const isSameAudience = (x: Audience, y: Audience): boolean =>
+  typeof x === 'object' && typeof y === 'object' ? x.device === y.device : x === 'space' && y === 'space';
+/** Whether whoever reads along there may hear of something that is for `of`. */
+export const mayHear = (there: Audience, of: Audience): boolean =>
+  of === 'space' || isSameAudience(there, of);
+
 /** Only a current run carries current labels. Only shared work may use a name. */
 export const awayAudience = `CASE WHEN o.automation IS NULL THEN 'other'
   WHEN NOT (${visibleOrigin}) THEN CASE

@@ -1,145 +1,169 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { COURTESIES, lastWish, takesBack, wantsSecond } from '../../src/second-opinion/words.ts';
+import {
+  COURTESIES,
+  type Wish,
+  lastWish,
+  mayMeanNo,
+  saysNo,
+  wantsSecond,
+} from '../../src/second-opinion/words.ts';
 
-const ALONE = [
-  ...['Get a second opinion', 'get a second opinion.', 'Second opinion please', 'A second opinion, please!'],
-  ...['Can you get me a second opinion on this?', 'I’d like a second opinion', 'Please ask another model'],
-  ...['Get a second opinion from another model', 'Get a second opinion on that from a different company'],
-  ...['Ask another AI too', 'What would another model say?', 'What does another model think about this?'],
+/** What people write, and what it buys: `alone` and `named` ask another company, `beside` may be offered, `null` is nothing. */
+const SENTENCES: readonly (readonly [string, Wish])[] = [
+  // The whole message is the request.
+  ['Get a second opinion', 'alone'],
+  ['get a second opinion.', 'alone'],
+  ['Second opinion please', 'alone'],
+  ['A second opinion, please!', 'alone'],
+  ['Get a second opinion 🙏', 'alone'],
+  ['Can you get me a second opinion on this?', 'alone'],
+  ['I’d like a second opinion', 'alone'],
+  ['Please ask another model', 'alone'],
+  ['Get a second opinion from another model', 'alone'],
+  ['Get a second opinion on that from a different company', 'alone'],
+  ['Ask another AI too', 'alone'],
+  ['What would another model say?', 'alone'],
+  ['What does another model think about this?', 'alone'],
+  ['Ok, now give me a second opinion on your answer', 'alone'],
+  ['Ask another model what it thinks', 'alone'],
+  ['Now get another second opinion', 'alone'],
+  ['Hol eine zweite Meinung', 'alone'],
+  ['Eine zweite Meinung bitte', 'alone'],
+  ['Kannst du mir eine zweite Meinung dazu holen?', 'alone'],
+  ['Hol dazu bitte eine Zweitmeinung ein.', 'alone'],
+  ['Ich hätte gern eine zweite Meinung', 'alone'],
+  ['Frag mal ein anderes Modell', 'alone'],
+  ['Bitte frag noch eine andere KI dazu', 'alone'],
+  ['Was sagt ein anderes Modell dazu?', 'alone'],
+  // With a subject, and no more than that.
+  ['Get a second opinion about the contract', 'named'],
+  ['Get a second opinion on the rent, please', 'named'],
+  ['Get a second opinion on whether I should sell the car', 'named'],
+  ['Could you get a second opinion on the cancellation fee?', 'named'],
+  ['Hol eine zweite Meinung zum Vertrag', 'named'],
+  ['Kannst du eine zweite Meinung zu der Miete holen?', 'named'],
+  ['Hol bitte eine zweite Meinung, danke', 'alone'],
+  // Beside something else it is offered at most.
+  ['Is 900 a fair rent for this flat? Get a second opinion.', 'beside'],
+  ['Is 900 a fair rent for this flat?\nAsk another model too.', 'beside'],
+  ['What is the best tent for snow, and ask another model as well', 'beside'],
+  ['Get a second opinion. Is this contract fair?', 'beside'],
+  ['Get a second opinion on this and send it to Eva', 'beside'],
+  ['Get a second opinion on this if it is worth it', 'beside'],
+  ['Get a second opinion on this means what in German?', 'beside'],
+  ['Ist die Miete fair? Hol eine zweite Meinung.', 'beside'],
+  // A colon before or after it, a text to work on, or a question about the words.
+  ['Please get a second opinion: is this contract fair?', null],
+  ['Translate this email into German:\nGet a second opinion.', null],
+  ['Translate into German: Get a second opinion', null],
+  ['Übersetze ins Englische: Hol eine zweite Meinung', null],
+  ['What does\nGet a second opinion\nmean?', null],
+  ['What does “get a second opinion” mean?', null],
+  ['Was heißt „Hol eine zweite Meinung“?', null],
+  ['He wrote "Get a second opinion." What did he mean?', null],
+  ['> Get a second opinion.\nWhat do I answer?', null],
+  ['Should I get a second opinion?', null],
+  ['Soll ich eine zweite Meinung holen?', null],
+  ['What does a second opinion cost?', null],
+  ['Write a mail to Eva and ask for a second opinion', null],
+  ['My doctor told me to get a second opinion', null],
+  ['Get a second opinion from a doctor', null],
+  ['Find a second opinion on my knee from another doctor in Graz', null],
+  ['Hol eine zweite Meinung von einem Arzt', null],
+  ['Which model of the camera is another one that I could buy?', null],
+  ['Compare the two models for me', null],
+  ['', null],
+  // Anything that denies it, wherever it stands.
+  ['Do not under any circumstances\nask another model', null],
+  ['Get a second opinion on this, no thanks', null],
+  ['Get a second opinion? No, thanks.', null],
+  ['Get a second opinion on the rent, no, never mind', null],
+  ['Is this fair? Get a second opinion. Never mind.', null],
+  ['Get a second opinion. I changed my mind.', null],
+  ["Please don't\nget a second opinion", null],
+  ['I never want to\nget a second opinion', null],
+  ['Cancel that second opinion, it costs too much', null],
+  ['A second opinion\nis not needed', null],
+  ["Let's not\nask another model, please", null],
+  ['Do not wait and ask another model', null],
+  ['Eine zweite Meinung\nist nicht nötig', null],
+  ['Hol bitte keine\nzweite Meinung', null],
+  ['Hol eine zweite Meinung, ach nein, lass es', null],
+  ['Frag auf keinen Fall ein anderes Modell', null],
+];
+
+test('second.words: only a message that is nothing but the request buys one', () => {
+  assert.ok(SENTENCES.length >= 40);
+  assert.deepEqual(
+    SENTENCES.map(([text]) => [text, wantsSecond(text)]),
+    SENTENCES.map(([text, wish]) => [text, wish]),
+  );
+});
+
+const NO = [
+  ...['No', 'No thanks', 'No, thanks.', 'No thank you', 'Nope', 'Nah', 'Not now', 'Better not', 'Leave it'],
+  ...['No, leave it', 'Never mind.', 'never mind please', 'Never\nmind.', 'Stop', 'cancel', 'Undo', 'Don’t'],
   ...[
-    'Ok, now give me a second opinion on your answer',
-    'Ask another model what it thinks',
-    'Now get another second opinion',
-  ],
-];
-const INSIDE = [
-  'Is 900 a fair rent for this flat? Get a second opinion.',
-  'Is 900 a fair rent for this flat?\nAsk another model too',
-  'Get a second opinion on whether I should sell the car',
-  'Please get a second opinion: is this contract fair?',
-  'What is the best tent for snow, and ask another model as well',
-  'Get a second opinion. Is this contract fair?',
-];
-const NEITHER = [
-  'Should I get a second opinion?',
-  'Should I get a second opinion from a doctor about my knee?',
-  'Get a second opinion from a doctor',
-  'Find a second opinion on my knee from another doctor in Graz',
-  'My doctor told me to get a second opinion',
-  'What does “get a second opinion” mean?',
-  'He wrote "Get a second opinion." What did he mean?',
-  '> Get a second opinion.\nWhat do I answer?',
-  'Write a mail to Eva and ask for a second opinion',
-  'Which model of the camera is another one that I could buy?',
-  'Compare the two models for me',
-  '',
-];
-
-test('second.words: the wish counts alone or as a sentence of its own, and a question about one is a question', () => {
-  for (const text of ALONE) assert.equal(wantsSecond(text), 'alone', text);
-  for (const text of INSIDE) assert.equal(wantsSecond(text), 'inside', text);
-  for (const text of NEITHER) assert.equal(wantsSecond(text), null, text);
-});
-
-test('second.words_last: only the last request or withdrawal in the owner’s words counts', () => {
-  for (const text of [
-    'Is this fair? Get a second opinion. Never mind.',
-    'Get a second opinion on the rent. Cancel the second opinion. Explain the fees.',
-    'Ask another model; undo that! “Get a second opinion.”',
-    'Ask another model. Stop.\n> Get a second opinion.',
-    'Ask another model. Never mind. He wrote “Yes.\nGet a second opinion.\nToday.”',
-    'Ask another model. Never mind. He wrote ‘I’m sure. Get a second opinion. Thanks.’',
-    'Get a second opinion. She said “Yes.” Never mind.',
-  ]) {
-    assert.equal(wantsSecond(text), null, text);
-    assert.equal(takesBack(text), false, text);
-  }
-  for (const text of [
-    'Is this fair? Get a second opinion. Never mind. Ask another model.',
-    'Never mind. Get a second opinion. Cancel the booking.',
-    'Ask another model. She said "Wait. Never mind. Thanks."',
-    'Ask another model. She said ‘Yes. Stop. Thanks.’',
-    'Get a second opinion. The example is `No. Cancel. Thanks.`',
-    'Get a second opinion.\n> Never mind.\n```\nStop.\n```',
-  ])
-    assert.equal(wantsSecond(text), 'inside', text);
-});
-
-test('second.withdrawn: polite or wrapped withdrawals supersede a request', () => {
-  for (const withdrawal of [
-    'Never\nmind.',
-    'Please cancel the second opinion.',
-    'Please, cancel\nthe second opinion.',
-  ]) {
-    assert.equal(takesBack(withdrawal), true, withdrawal);
-    assert.equal(lastWish('Is this fair? Get a second opinion. ' + withdrawal), 'back');
-    assert.equal(lastWish('Get a second opinion\n' + withdrawal + '\nExplain the fees.'), 'back');
-    assert.equal(lastWish(withdrawal + ' Get a second opinion.'), 'inside');
-  }
-});
-
-test('second.withdrawn_wrapped: the last line of a wrapped withdrawal is no request of its own', () => {
-  for (const withdrawal of [
-    'Please cancel the\nsecond opinion.',
-    'No\nsecond opinion.',
-    'Stop\nthe\nsecond opinion.',
-    'Cancel the\r\nsecond opinion.',
-    'Cancel the\nsecond opinion\nplease.',
-  ]) {
-    assert.equal(takesBack(withdrawal), true, withdrawal);
-    assert.equal(lastWish(withdrawal), 'back', withdrawal);
-    assert.equal(lastWish('Get a second opinion. ' + withdrawal), 'back', withdrawal);
-    assert.equal(lastWish('Get a second opinion\n' + withdrawal + '\nExplain the fees.'), 'back', withdrawal);
-    assert.equal(lastWish(withdrawal + '\nGet a second opinion.'), 'inside', withdrawal);
-  }
-  for (const text of [
-    'Never mind\nGet a second opinion.',
-    'Cancel the second opinion\nSecond opinion please',
-    'Cancel the\nsecond opinion\nGet a second opinion',
-    'Cancel the booking\nSecond opinion please',
-    'Second opinion please\n> Cancel the\n> second opinion.',
-    'Get a second opinion. She said “Cancel the\nsecond opinion.”',
-  ])
-    assert.equal(lastWish(text), 'inside', text);
-});
-
-test('second.withdrawn_symbols: an emoji or a mark beside a withdrawal does not defeat it', () => {
-  for (const withdrawal of [
-    'Please cancel the second opinion 🙏',
-    'Please cancel the second opinion 🙏🏽!',
-    'Cancel the second opinion \u2764\ufe0f',
-    'Cancel the second opinion 🤷\u200d♀\ufe0f',
-    'Cancel the second opinion please 🙏',
-    '🙏 Please cancel the second opinion',
-    'No second opinion …',
-    'Please cancel the\nsecond opinion 🙏',
+    'Forget it!',
+    'I changed my mind',
+    'No need, thanks',
     'Never mind 🙂',
-  ]) {
-    assert.equal(takesBack(withdrawal), true, withdrawal);
-    assert.equal(lastWish('Get a second opinion. ' + withdrawal), 'back', withdrawal);
-    assert.equal(lastWish(withdrawal + '\nGet a second opinion.'), 'inside', withdrawal);
-  }
-  for (const text of ['🙏', 'Cancel the booking 🙏', '“Never mind 🙏”']) {
-    assert.equal(takesBack(text), false, text);
-    assert.equal(lastWish('Get a second opinion. ' + text), 'inside', text);
-  }
+    'Please cancel the second opinion 🙏🏽!',
+  ],
+  ...['Please, cancel\nthe second opinion.', 'Cancel the\r\nsecond opinion.', 'No second opinion …'],
+  ...[
+    'Nein',
+    'Nein, danke',
+    'Nein danke!',
+    'Doch nicht',
+    'Nein, doch nicht',
+    'Lass es',
+    'Nein, lass es bitte',
+  ],
+  ...['Lieber nicht', 'Schon gut', 'Vergiss es', 'Brauche ich nicht', 'Nicht nötig, danke', 'Stopp'],
+];
+const PERHAPS_NO = [
+  ...[
+    'Include the fees. Never mind the second opinion.',
+    'Hmm, wait a moment',
+    'I would rather not pay for it',
+  ],
+  ...[
+    'That is too expensive',
+    'Warte, ich schaue zuerst selbst',
+    'Das ist mir zu teuer',
+    'Later',
+    '“Never mind.”',
+  ],
+  ...['Cancel the booking', 'Frag lieber Eva', 'It is not that important'],
+];
+const NO_NO = [
+  'Yes',
+  'And what about the fees?',
+  'Include the fees',
+  'Thanks!',
+  'Ja bitte',
+  'Und die Miete?',
+  '🙏',
+];
+
+test('second.words_no: a plain no in both languages is one, and what may be one counts as doubt', () => {
+  const all = [...NO, ...PERHAPS_NO, ...NO_NO];
+  assert.deepEqual(
+    all.map((text) => [text, saysNo(text), mayMeanNo(text)]),
+    all.map((text) => [text, NO.includes(text), !NO_NO.includes(text)]),
+  );
 });
 
-test('second.words_steered: a withdrawal differs from steering that says nothing about the wish', () => {
-  for (const text of ['Never\nmind.', 'Include fees. Never mind.', 'Cancel the second opinion. Explain why.'])
-    assert.equal(lastWish(text), 'back', text);
-  for (const text of ['“Never mind.”', '> Cancel', '`Undo`', 'Include fees. Cancel the booking.']) {
-    assert.equal(lastWish(text), null, text);
-    assert.equal(takesBack(text), false, text);
-  }
-});
-
-test('second.words_back: a short word takes it back, and an answer to the bot does not', () => {
-  for (const text of ['Stop', 'cancel', 'Never mind.', 'never mind please', 'Undo', 'Don’t', 'Forget it!'])
-    assert.equal(takesBack(text), true, text);
-  for (const text of ['No', 'Yes', 'Stop the washing machine', 'Cancel the booking', ''])
-    assert.equal(takesBack(text), false, text);
+test('second.words_last: what the owner says after a request may end it, and a new request counts anew', () => {
+  const wish = 'Get a second opinion';
+  assert.deepEqual(lastWish([wish]), { wish: 'alone', at: 0 });
+  assert.deepEqual(lastWish([wish, 'Include the fees']), { wish: 'alone', at: 0 });
+  assert.deepEqual(lastWish([`Is it fair? ${wish}.`, wish]), { wish: 'alone', at: 1 });
+  assert.deepEqual(lastWish([wish, 'No thanks', 'Hol eine zweite Meinung']), { wish: 'alone', at: 2 });
+  for (const no of [...NO, ...PERHAPS_NO]) assert.equal(lastWish([wish, no, 'Include the fees']), null, no);
+  assert.equal(lastWish(['Include the fees']), null);
 });
 
 // -- Every courtesy around a request, and the same ones around a withdrawal
@@ -169,8 +193,7 @@ const wrong = (texts: Iterable<string>, isRight: (text: string) => boolean): str
   for (const text of texts) if (!isRight(text) && found.push(JSON.stringify(text)) === 20) break;
   return found;
 };
-const buysNothing = (text: string): boolean =>
-  lastWish(text) === 'back' && takesBack(text) && wantsSecond(text) === null;
+const buysNothing = (text: string): boolean => saysNo(text) && wantsSecond(text) === null;
 
 const ENGLISH = [
   ...[
@@ -190,10 +213,8 @@ test('second.courtesies: "Please cancel the / second opinion, thanks." is no req
     'Could you please cancel the\nsecond opinion now, thanks a lot',
     'Bitte brich die\nzweite Meinung ab, danke.',
   ]) {
-    assert.equal(wantsSecond(text), null, text);
-    assert.equal(lastWish(text), 'back', text);
-    assert.equal(takesBack(text), true, text);
-    assert.equal(lastWish('Is this fair? Get a second opinion. ' + text), 'back', text);
+    assert.ok(buysNothing(text), text);
+    assert.equal(wantsSecond('Is this fair? Get a second opinion. ' + text), null, text);
   }
 });
 
@@ -235,30 +256,9 @@ test('second.courtesies: a break at any place, and an earlier wish, change nothi
     wrong(
       texts(),
       (text) =>
-        lastWish('Is this fair? Get a second opinion. ' + text) === 'back' &&
-        lastWish('Get a second opinion\n' + text) === 'back',
+        wantsSecond('Is this fair? Get a second opinion. ' + text) === null &&
+        lastWish(['Get a second opinion', text]) === null,
     ),
     [],
   );
-});
-
-test('second.either: a sentence that can be read both ways buys nothing', () => {
-  for (const text of [
-    "Please don't\nget a second opinion",
-    'Please do not\nget a second opinion, thanks',
-    'I never want to\nget a second opinion',
-    'Get a second opinion? No, thanks.',
-    'Get a second opinion on the rent, no, never mind',
-    'Cancel that second opinion, it costs too much',
-    'Cancel that second opinion because I have decided',
-    'A second opinion\nis not needed',
-    'A second opinion\nis no longer needed, thanks',
-    'The second opinion\nis cancelled',
-    'No need to\nask another model',
-    "Let's not\nask another model, please",
-    'Do not wait and ask another model',
-    'Eine zweite Meinung\nist nicht nötig',
-    'Hol bitte keine\nzweite Meinung',
-  ])
-    assert.equal(wantsSecond(text), null, text);
 });

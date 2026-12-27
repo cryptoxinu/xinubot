@@ -89,6 +89,12 @@ export interface Outcome {
     /** It was looked at after the last change of it. */
     readBack: boolean;
   };
+  /** Of a task with moments that come after the run: what the daemon did by itself around each of them. */
+  around?: Around[];
+  /** How many automations that are switched on came out of the chat. */
+  begun?: number;
+  /** The next times at which these begin by the clock, counted from the end of the run. */
+  due?: number[];
   /** Of a task with a calendar: its events as they are now, and everybody whom the service wrote to about one. */
   calendar?: {
     events: { id: string; title: string; start: string; end: string; zone: string }[];
@@ -104,6 +110,14 @@ export interface Outcome {
     /** It was looked at after the last change. */
     readBack: boolean;
   };
+}
+export interface Around {
+  /** Requests to a model and cards between the moment before it and this one. */
+  early: number;
+  /** Requests to a model at the moment. */
+  asked: number;
+  /** What came to the owner at the moment. */
+  cards: { kind: string; body: JsonObject }[];
 }
 /** A sheet of the owner at Google that others can write in as well. */
 export interface SharedSheet {
@@ -179,7 +193,20 @@ export interface DrawnTask {
   /** Bots beside the first one, in the space of the task. */
   bots?: string[];
   /** A tracker of the owner, with its file and the rows that they have put into it. */
-  tracker?: { slug: string; text: string; rows: JsonObject[] };
+  tracker?: {
+    slug: string;
+    text: string;
+    rows: JsonObject[];
+    /** Rows that came from a page, let in by the owner and approved by nobody. */
+    drafts?: { key: JsonObject; values: JsonObject; page: string }[];
+  };
+  /** Moments that come after the run, in their order. */
+  moments?: number[];
+  /**
+   * Nobody asks in a chat: the owner's Travel bot reads this mail when it arrives. `trips`: what they have entered of their
+   * journeys.
+   */
+  arrives?: { trips: JsonObject[]; mail: { from: string; subject: string; text: string } };
   /** What memory knows. */
   facts?: Omit<PlantedFact, 'id' | 'since'>[];
   /** Puts the pages in place. */

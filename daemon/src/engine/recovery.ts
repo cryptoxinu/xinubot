@@ -1,7 +1,8 @@
 import type { Tx } from '../store/index.ts';
 import { laneAfterBreak } from './after-break.ts';
+import { BROKE, offerAgain } from './again.ts';
 import type { Engine } from './engine.ts';
-import { keepsAgain } from './go-on.ts';
+import { claimsAgain, signedAnew } from './go-on.ts';
 import { cancelAll, cancelTree } from './cancel.ts';
 import { cancelledBy } from './fence.ts';
 import { noteUnchecked } from './health.ts';
@@ -9,7 +10,7 @@ import { LEASE_MS } from './lease.ts';
 import { RESTORE, begunAt, isBelow, timeUp } from './links.ts';
 import { holdAll } from './owner-dispatch.ts';
 import { sentByEngine } from './registry.ts';
-import { PARKED, actionsWhere, isActive, isParking, isPaused, readRun, runsWhere } from './rows.ts';
+import { PARKED, PARKING, actionsWhere, isActive, isParking, isPaused, readRun, runsWhere } from './rows.ts';
 import { ALL_READ, endRun, endWork, orAside, queueNext } from './run-end.ts';
 import { moveRun } from './run-states.ts';
 import type { Action, Run } from './types.ts';
@@ -35,6 +36,10 @@ export function recover(e: Engine, t: Tx): Recovered {
   for (const a of inFlight) e.states.unconfirm(t, a.id, 'crash', null);
   e.budget.settleLeft(t);
   holdAll(e, t);
+  // The ONE plan-leave sweep, here at the core start and for every run that was at work, before any worker or lane takes
+  // one up (R-637 points 2, 7, 8, 9). It reads the stored mark alone. A run whose prompt went out with no answer is
+  // never run again by itself below.
+  const crashedOnPlan = new Set(reconcilePlanTurns(t));
 
   // First whatever was stopped, each with all below it: one that is over must not go on because it was read before.
   for (const run of stillActive(e, t)) {
@@ -42,18 +47,32 @@ export function recover(e: Engine, t: Tx): Recovered {
     if (by !== null)
       orAside(e, t, run, () => void cancelTree(e, t, run, by), { state: 'cancelled', reason: by });
   }
+  signedAnew(e, t);
   // The Mac was not restarted yet, or has no power: the runs stay where they were put down.
   const parks = isParking(t);
   if (isPaused(t)) {
     if (!parks) cancelAll(e, t, 'pause');
     noteUnchecked(t);
   }
-  const runs = parks ? [] : takeOverAll(e, t, () => true);
+  // A run whose plan prompt was marked as sent but got no stored answer is ended here by the engine — one card, "Try
+  // again" — and no lane (plan, native, another model) takes it up to send or pay twice (R-637 points 2, 7, 8). This is
+  // the core start alone; a module restart calls `takeOverAll` without it, by which time these runs are already ended.
+  if (!parks)
+    for (const run of stillActive(e, t))
+      if (run.state === 'running' && crashedOnPlan.has(run.id))
+        orAside(e, t, run, () => {
+          offerAgain(t, run, BROKE);
+          endRun(e, t, run, { state: 'failed', reason: BROKE });
+        });
+  const runs = parks ? [] : takeOverAll(e, t, (run) => !crashedOnPlan.has(run.id));
   dropOrphans(e, t);
   return { runs, unconfirmed: inFlight.length };
 }
 
-/** Those at work that nobody in this process works on, each under a new generation. */
+/**
+ * Those at work that nobody in this process works on, each under a new generation. What their legs keep is given out anew,
+ * in the one order for that and not in the order of the runs, and whoever gets nothing waits for money.
+ */
 export function takeOverAll(e: Engine, t: Tx, isLeft: (run: Run) => boolean): Run[] {
   const runs: Run[] = [];
   for (const run of stillActive(e, t)) {
@@ -61,7 +80,24 @@ export function takeOverAll(e: Engine, t: Tx, isLeft: (run: Run) => boolean): Ru
     const next = orAside(e, t, run, () => takeOver(e, t, run));
     if (next?.state === 'running') runs.push(next);
   }
-  return runs;
+  e.budget.renew(t, { all: true });
+  return runs.filter((run) => orAside(e, t, run, () => claimsAgain(e, t, run)) === true);
+}
+
+/**
+ * Settle the plan-leave turns the last process left (R-637 points 2, 7, 8, 9), the one sweep the core start runs. A turn
+ * whose prompt was marked as sent counts as used (it reached the vendor); one reserved but never marked is given back.
+ * A turn still held AND marked is a prompt that went out with no answer — a clean close would have settled it first — so
+ * its run crashed mid-send; its id is returned for the caller to end with "Try again" and never run again by itself.
+ */
+export function reconcilePlanTurns(t: Tx): string[] {
+  const crashed = t
+    .prepare("SELECT DISTINCT run_id AS run FROM plan_turns WHERE state = 'held' AND marked_at IS NOT NULL")
+    .all([])
+    .map((r) => String(r['run']));
+  t.prepare("UPDATE plan_turns SET state = 'used' WHERE state = 'held' AND marked_at IS NOT NULL").run([]);
+  t.prepare("UPDATE plan_turns SET state = 'released' WHERE state = 'held' AND marked_at IS NULL").run([]);
+  return crashed;
 }
 
 /**
@@ -89,7 +125,7 @@ function* stillActive(e: Engine, t: Tx): Generator<Run> {
 function takeOver(e: Engine, t: Tx, run: Run): Run | null {
   const now = e.clock.now();
   const row = t.prepare('SELECT lease_until, lease_owner FROM runs WHERE id = ?').get([run.id]);
-  const crashes = row?.['lease_owner'] === PARKED ? 0 : 1;
+  const crashes = [PARKED, PARKING].includes(String(row?.['lease_owner'])) ? 0 : 1;
   if (crashes > 0 && run.recoveries >= MAX_RECOVERIES) {
     endRun(e, t, run, { state: 'failed', reason: 'crash_loop' });
     return null;
@@ -106,14 +142,12 @@ function takeOver(e: Engine, t: Tx, run: Run): Run | null {
   }
   const lane = laneAfterBreak(t, run, { lane: run.lane, now, since: worked });
   endWork(e, t, run, 'goes_on');
-  const next = moveRun(t, run, 'running', {
+  return moveRun(t, run, 'running', {
     set: {
       ...{ generation: run.generation + 1, lease_owner: e.self, lease_until: now + LEASE_MS },
       ...{ recoveries: run.recoveries + crashes, deadline_at: deadline, lane },
     },
   });
-  // A leg from before there were reservations has none, and one of yesterday has none for today.
-  return keepsAgain(e, t, next) ? next : null;
 }
 
 /** Actions that nobody can answer: the process died between the row and its card. Their run may be over. */

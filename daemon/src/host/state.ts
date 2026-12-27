@@ -19,6 +19,8 @@ export interface HostState {
     boot: number;
     isPlanned: boolean;
     isTold: boolean;
+    /** The first look at which nothing held the work back: what was missed is made up for from there. */
+    since?: number;
     cardId?: string;
   };
 }

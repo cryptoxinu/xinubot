@@ -40,6 +40,10 @@ const TRACKERS =
 const FORMS = 'Read a web form that you name, and put one sheet with every line of it before you';
 const SENDS_FORM = 'Filling in and sending a web form. You sign one sheet for each form';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
+const HOME_RULE =
+  'Write a routine for your home and put it before you. It stays off until you turn it on yourself';
+const HOME_PLACE =
+  'Keep the town you name as the place of your home, for sunrise and sunset. A routine you turned on that goes by the sun follows it at once';
 /**
  * Full access leaves these to the mode of the bot, which can let them go. A press on a site is none of them: whatever a
  * tab shows is text from outside, and after that no mode answers.
@@ -55,6 +59,8 @@ const TOGETHER =
   'Ask your other bots, share work with them and keep a list of tasks. Telling one something sensitive it does not know still asks';
 const BOTS = 'Read and export your bots, and suggest changes to them';
 const PLANS = 'Remind you, show you what is planned, and start or stop work that you allowed';
+const SYSTEMS =
+  'Build and test code for work that repeats, run it on paper, and pause it, go back a version or remove it';
 const SHEETS = 'See what you signed for it to do alone, and suggest changes that you then sign';
 const PLANNING = 'Planning new work that begins by itself, except a reminder or a check that costs nothing';
 
@@ -154,6 +160,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'bots.read': BOTS,
   'bots.propose': BOTS,
   'bots.export': BOTS,
+  'bots.design': 'Note what you say about a bot that you want, and ask you what is missing',
   'memory.search': MEMORY,
   'memory.save': MEMORY,
   'memory.forget': MEMORY,
@@ -193,12 +200,25 @@ const ROWS: Readonly<Record<string, string>> = {
   'house.group': HOME,
   'house.runs': HOME,
   'house.save': HOME,
+  'house.rule': HOME_RULE,
+  'house.place': HOME_PLACE,
   'schedule.list': PLANS,
   'schedule.guide': PLANS,
   'schedule.try': PLANS,
   'schedule.remind': PLANS,
   'schedule.stop': PLANS,
   'schedule.start': PLANS,
+  'schedule.alarm_kind': PLANS,
+  'systems.list': SYSTEMS,
+  'systems.status': SYSTEMS,
+  'systems.logs': SYSTEMS,
+  'systems.checkout': SYSTEMS,
+  'systems.guide': SYSTEMS,
+  'systems.try': SYSTEMS,
+  'systems.run_step': SYSTEMS,
+  'systems.pause': SYSTEMS,
+  'systems.rollback': SYSTEMS,
+  'systems.remove': SYSTEMS,
   'mandate.see': SHEETS,
   'mandate.propose': SHEETS,
 };
@@ -240,6 +260,7 @@ const NEVER: Readonly<Record<string, string>> = {
   'schedule.create': PLANNING,
   'schedule.update': PLANNING,
   'schedule.enable': PLANNING,
+  'system.propose': PLANNING,
   'calendar.respond': 'Answering an invitation in your name',
   'mail.leave_list': 'Asking a mailing list to take you off',
   'slack.react': 'Putting a reaction on a Slack message in your name',

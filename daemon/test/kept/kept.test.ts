@@ -49,6 +49,7 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
     part: 'rules',
     does: `UPDATE policy_items SET value = '"allow"' WHERE key = '*/*/post.shout'`,
   },
+  { letter: 'b', part: 'rivals', does: 'DELETE FROM fact_rivals' },
   // The row lives beside the message, so no answer of the vault shows that it is gone.
   { letter: 'b', part: 'vault', does: 'DELETE FROM vault_kept' },
   { letter: 'b', part: 'exports', does: 'DELETE FROM exports' },
@@ -95,6 +96,8 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
     does: `UPDATE file_jobs SET outputs = '{"files":[],"notes":[]}' WHERE state = 'done'`,
   },
   { letter: 'e', part: 'file jobs', does: 'DELETE FROM file_jobs WHERE ended_at IS NULL' },
+  // Without its row the phone would be asked for an alarm that it has.
+  { letter: 'e', part: 'alarms', does: 'DELETE FROM alarms' },
   { letter: 'e', part: 'schedule', does: 'UPDATE system_jobs SET next_due_at = next_due_at + 172800000' },
 ];
 

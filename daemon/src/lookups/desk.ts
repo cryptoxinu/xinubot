@@ -1,8 +1,9 @@
 import type { Json } from '@xinu/proto';
+import type { Audience } from '../engine/automation-visibility.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { CircuitBreaker } from '../web/breaker.ts';
-import type { CacheKey, WebCache } from '../web/cache.ts';
+import { type CacheKey, type WebCache, whose } from '../web/cache.ts';
 import { FROM_WEB } from '../web/results.ts';
 import type { ReviewedSources } from '../web/reviewed.ts';
 import type { Outcome } from '../web/types.ts';
@@ -10,20 +11,25 @@ import { SERVICES, type Service } from './services.ts';
 
 const DAY = 24 * 60 * 60_000;
 
-export interface Question<T extends Json> {
+/** Who asks, and how long they wait. */
+export interface Asker {
+  /** Of the bot: what one space has read, no other one is given (L16, rule 15). */
+  space: string;
+  /** For whom the answer is. Another audience asks for itself, and nobody is told what this one asked. */
+  audience: Audience;
+  signal: AbortSignal;
+}
+export interface Question<T extends Json> extends Asker {
   service: Service;
   /** Its row in `origins.json`. */
   row: string;
   values: Readonly<Record<string, string | number>>;
-  /** Of the bot: what one space has read, no other one is given (L16, rule 15). */
-  space: string;
   /** An answer that is no older than this is taken as it is, and nobody is asked. */
   freshMs: number;
   /** So old it may be when the service does not answer. Whoever shows it says how old it is. */
   keepMs: number;
   /** Takes out of the answer what is needed, and throws at one that is not what it should be. */
   read(answer: unknown): T;
-  signal: AbortSignal;
 }
 export interface Answered<T> {
   value: T;
@@ -42,8 +48,8 @@ export interface DeskParts {
 }
 
 /**
- * The one way to the public services of `services.ts`: only while the owner's switch is on, one question for all who
- * ask the same, what was read lately before anybody is asked again, and a rest for a service that does not answer.
+ * The one way to the public services of `services.ts`: only while the owner's switch is on, one question for all of one
+ * audience who ask the same, what was read lately before anybody is asked again, and a rest for a service that does not answer.
  */
 export class LookupDesk {
   readonly #p: DeskParts;
@@ -56,7 +62,10 @@ export class LookupDesk {
   async ask<T extends Json>(q: Question<T>): Promise<Answered<T>> {
     this.#requireOn(q.service);
     const values = Object.fromEntries(Object.entries(q.values).map(([k, v]) => [k, String(v)]));
-    const key: CacheKey = { kind: 'fetch', space: q.space, row: q.row, values };
+    const privateTo = whose(q.audience);
+    // Nobody can say for whom this is, so it finds no copy and leaves none.
+    if (privateTo === null) return this.#fetch(q, null, q.signal);
+    const key: CacheKey = { kind: 'fetch', space: q.space, privateTo, row: q.row, values };
     const cache = this.#p.cache();
     const kept = async (maxAge: number): Promise<Answered<T> | null> => {
       const found = await cache.get<T>(key, maxAge);
@@ -79,7 +88,11 @@ export class LookupDesk {
       throw new XinuError('policy_blocked', `the owner has not switched on ${SERVICES[service].name}`);
   }
 
-  async #fetch<T extends Json>(q: Question<T>, key: CacheKey, signal: AbortSignal): Promise<Answered<T>> {
+  async #fetch<T extends Json>(
+    q: Question<T>,
+    key: CacheKey | null,
+    signal: AbortSignal,
+  ): Promise<Answered<T>> {
     const breaker = this.#p.breaker();
     const { asks } = SERVICES[q.service];
     const name = `lookup:${q.row}`;
@@ -103,7 +116,7 @@ export class LookupDesk {
       throw new XinuError('tool_failed', `the answer of ${asks} cannot be read`);
     }
     breaker.report(name, 'ok');
-    this.#p.cache().put(key, { value, labels: FROM_WEB, ttl: q.keepMs });
+    if (key !== null) this.#p.cache().put(key, { value, labels: FROM_WEB, ttl: q.keepMs });
     return { value, readAt: this.#p.clock.now() };
   }
 
