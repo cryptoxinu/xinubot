@@ -570,7 +570,10 @@ test('find.folders.wide: of a folder with very many files no more names are read
 test('find.folders.many: of very many files that an index names the disk is asked for a few at once, the best names first', async (t) => {
   const x = lab(t);
   const all = Array.from({ length: 1500 }, (_, n) => x.put(`papers/Lease ${n}.txt`, ''));
-  all.push(x.put('papers/Lease of the canal.txt', ''));
+  // The last that the index names, and the newest, so it stands first when the disk was asked for it at all.
+  const canal = x.put('papers/Lease of the canal.txt', '');
+  utimesSync(canal, new Date(Date.UTC(2026, 10, 1)), new Date(Date.UTC(2026, 10, 1)));
+  all.push(canal);
   x.host.says = () => told(all.map((path) => ({ path, type: 'text/plain' })));
   const n = counting(t);
   const got = await x.papers().search(asked(['lease', 'canal']), to);

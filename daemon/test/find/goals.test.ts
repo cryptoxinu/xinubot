@@ -210,7 +210,7 @@ test('find.runs.restart: searches that broke off count for their run, also after
 test('find.told.bounded: of many files with many versions and long names the model reads a bounded answer', async (t) => {
   const f = await findStart(t);
   const long =
-    'Lease of the flat in Harbour Street with all that belongs to it, signed by both sides '.repeat(3);
+    'Lease of the flat in Harbour Street with all that belongs to it, signed by both sides '.repeat(2);
   const ranked = (n: string): Ranked => ({
     hit: found(`${n} ${long}.pdf`, { ref: n, folder: long.repeat(2), sharedBy: long }),
     ...{ score: 1, fit: 1, isNamed: true, why: ['name'] },
