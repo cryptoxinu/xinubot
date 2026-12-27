@@ -67,7 +67,7 @@ test('restore.nothing_sent: whatever was under way has ended, is held or is aske
     assert.deepEqual(
       rows(
         d,
-        "SELECT slug, enabled, approved_digest, next_due_at, json_extract(holds, '$[#-1].cause'), json_array_length(holds) FROM automations WHERE slug <> 'week-ahead' ORDER BY slug",
+        "SELECT slug, enabled, approved_digest, next_due_at, json_extract(holds, '$[#-1].cause'), json_array_length(holds) FROM automations WHERE slug NOT IN ('week-ahead', 'morning-brief') ORDER BY slug",
       ),
       [...['held 1 d null restore 2', 'morning 1 d null restore 1']],
     );
@@ -93,7 +93,7 @@ test('restore.nothing_sent: whatever was under way has ended, is held or is aske
   assert.equal(report.expired, 2);
   assert.equal(report.unconfirmed.length, 1);
   assert.deepEqual(new Set(report.lost), new Set(without));
-  assert.deepEqual([report.draftsExpired, report.automationsHeld, report.grantsSuspended.length], [2, 3, 1]);
+  assert.deepEqual([report.draftsExpired, report.automationsHeld, report.grantsSuspended.length], [2, 4, 1]);
   // A suite once, without its parts, and the key of the model.
   assert.equal(report.accountsToSignIn.length, 4);
   assert.ok(
@@ -116,6 +116,7 @@ test('restore.nothing_sent: whatever was under way has ended, is held or is aske
   assert.deepEqual(waits.automations, [
     { bot: 'primary', slug: 'held', alsoStopped: true },
     { bot: 'primary', slug: 'morning', alsoStopped: false },
+    { bot: 'primary', slug: 'morning-brief', alsoStopped: true },
     { bot: 'primary', slug: 'week-ahead', alsoStopped: true },
   ]);
   assert.deepEqual(new Set(waits.settings.map((s) => s.id)), new Set(report.settingsToSign));

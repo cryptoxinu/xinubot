@@ -364,6 +364,13 @@ export class Versions implements Automations, AutomationDigests {
     if (why.by === 'free' && this.#counts(s, from)) countFree(t, from.bot, this.#p.clock.now());
     const version = o.version ?? s.version + 1;
     const before = inForce(this.#p, t, id);
+    // A pending template may predate a file that now occupies its name.
+    if (
+      a.provenance === 'template' &&
+      before?.provenance !== 'template' &&
+      (this.#p.home().view(t)?.read(fileOf(id)) ?? null) !== null
+    )
+      throw mismatch(id);
     const info = this.#write(t, {
       ...{
         verb: before === null ? 'create' : 'edit',

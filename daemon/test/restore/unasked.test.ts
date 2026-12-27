@@ -76,7 +76,8 @@ test('restore.unasked: no mandate and nothing that begins by itself goes on befo
   assert.deepEqual([fired(), await app.upcoming()], [[], []]);
   // One list has what one signature puts back: the reminders too, and what was switched off, which stays so.
   const { resting = [] } = await app.list();
-  const allowed = slugs.filter((x) => x !== 'week-ahead');
+  const starters = ['morning-brief', 'week-ahead'];
+  const allowed = slugs.filter((x) => !starters.includes(x));
   assert.deepEqual(
     resting.map((x) => x.ref.slug).sort(),
     allowed,
@@ -86,7 +87,12 @@ test('restore.unasked: no mandate and nothing that begins by itself goes on befo
   await assert.rejects(app.restore({ ...(resting[0]?.ref ?? assert.fail()), digest: 'f'.repeat(64) }));
   await app.restore(...resting.map((x) => x.ref));
   assert.equal((await app.list()).resting, undefined);
-  assert.ok(holds().every((a) => a.causes.length === 0 || a.slug === 'week-ahead'));
+  assert.deepEqual(
+    holds()
+      .filter((a) => a.causes.length > 0)
+      .map((a) => [a.slug, a.causes]),
+    starters.map((slug) => [slug, ['restore']]),
+  );
   const plants = resting.find((x) => x.text.includes('Water the plants'))?.ref.slug ?? assert.fail();
   const next = holds().filter((a) => a.due !== null);
   assert.deepEqual(

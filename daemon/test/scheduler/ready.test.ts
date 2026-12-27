@@ -364,11 +364,13 @@ test('ready.unindexed: an older morning starter that the scheduler could not rea
   const request = async () => (await x.act(slug, 'on', { at: '07:30' })).sheet?.ref ?? assert.fail(slug);
   assert.equal((await request()).slug, 'ready-morning-brief');
   // An older build could leave a pending template row over that same unreadable starter.
-  x.lab.propose(
+  const pending = x.lab.propose(
     { ...starter, tools: [], delivery: { space: 'personal', notify: 'push' } },
     { provenance: 'template' },
   );
   assert.equal(x.lab.stored(slug).provenance, 'template');
+  await assert.rejects(x.sign(pending.ref), codeIs('approval_mismatch'));
+  assert.equal(x.b.text(path), text);
   const ref = await request();
   assert.equal(ref.slug, 'ready-morning-brief');
   await x.sign(ref);
