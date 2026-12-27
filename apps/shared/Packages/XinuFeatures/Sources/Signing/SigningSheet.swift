@@ -555,7 +555,20 @@ struct OwnerPage: View {
     if let warning { SheetWarning("\(warning)") }
     // The words above it are the daemon's and are not signed. This is, so it always stands here whole.
     if connector == nil, let change {
-      if ChangeWords.loosens(change) {
+      let access = fullAccess(change)
+      if let access {
+        VStack(alignment: .leading, spacing: Space.s) {
+          Label(access.title, systemImage: "lock.open")
+            .font(Letters.second.semibold).accessibilityIdentifier("signing.loosens")
+          ForEach(Array(access.consequences.enumerated()), id: \.offset) { _, line in
+            Text(verbatim: line)
+          }
+          Text(verbatim: access.turnOff)
+          Hairline().padding(.vertical, Space.s)
+        }
+        .font(Letters.second).foregroundStyle(Tint.ink)
+        .fixedSize(horizontal: false, vertical: true).padding(.top, Space.s)
+      } else if ChangeWords.loosens(change) {
         Label("Loosens: a bot may do more than before", systemImage: "lock.open")
           .font(Letters.second.medium).foregroundStyle(Tint.ink)
           .padding(.top, Space.m).accessibilityIdentifier("signing.loosens")
@@ -563,11 +576,16 @@ struct OwnerPage: View {
       if !words.isEmpty, ChangeWords.isDiff(change) {
         ChangeWords.theSame.padding(.top, Space.card)
       }
-      WholeChange(text: change).padding(.top, Space.s)
+      WholeChange(text: change, fullAccess: access != nil).padding(.top, Space.s)
     }
     if case .proposal = request, change == nil {
       SheetWarning("The text of this suggestion is not the one that would be signed.")
     }
+  }
+
+  private func fullAccess(_ change: String) -> FullAccessWords? {
+    guard case .policy = request else { return nil }
+    return FullAccessWords(change)
   }
 }
 

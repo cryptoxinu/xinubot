@@ -73,6 +73,7 @@ enum ChangeWords {
 /// removed is drawn as such.
 struct WholeChange: View {
   let text: String
+  var fullAccess = false
 
   var body: some View {
     if ChangeWords.isDiff(text) {
@@ -92,7 +93,11 @@ struct WholeChange: View {
               whole(words)
             }
             .font(Letters.second)
-          case .plain(let words): whole(words).font(Letters.second)
+          case .plain(let words):
+            if fullAccess, let heading = FullAccessWords.heading(for: words) {
+              SheetHeading(heading)
+            }
+            whole(words).font(Letters.second)
           case .exact: EmptyView()
           }
         }

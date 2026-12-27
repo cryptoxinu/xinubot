@@ -179,6 +179,57 @@ import XinuSync
       !ChangeWords.isFullAccess(#"thing_setting full_access: {"choice":"on"} -> "ask_first""#))
   }
 
+  @Test func fullAccessLeadsWithWhatCanHappenBeforeYouSeeIt() throws {
+    let page = try #require(FullAccessWords(Samples.access))
+    let lead = page.consequences.joined(separator: " ")
+    #expect(lead.contains("people you’ve written to"))
+    #expect(lead.contains("without your review"))
+    #expect(lead.contains("can’t recall"))
+    #expect(lead.contains("while you’re away"))
+    #expect(lead.contains("change files"))
+    #expect(lead.contains("run programs"))
+    #expect(page.turnOff.contains("What bots may do") && page.turnOff.contains("Ask first again"))
+
+    // BR8-17: all three warnings, both lists and the exact settings still stand on the open sheet.
+    let signed = AddedHyphens.look(at: WholeChange(text: Samples.access), size: .large)
+    let shown = AddedHyphens.look(
+      at: WholeChange(text: Samples.access, fullAccess: true), size: .large)
+    #expect(signed.texts > Samples.access.split(separator: "\n").count)
+    #expect(shown.texts == signed.texts + 3 && shown.cut == 0)
+  }
+
+  @Test func theLeadFollowsTheNewChoiceForEachRecipient() throws {
+    let change = """
+      thing_setting poppy.full_access: not set -> {"choice":"on","manifest":"a"} (loosens)
+      thing_setting send.known: "send" -> "show"
+      thing_setting send.group: "show" -> "send" (loosens)
+      """
+    let page = try #require(FullAccessWords(change))
+    let lead = page.consequences.joined(separator: " ")
+    #expect(lead.contains("You review messages to people you’ve written to"))
+    #expect(lead.contains("Messages to groups and lists can go out without your review"))
+    #expect(lead.contains("all bots with full access"))
+    #expect(page.turnOff.contains("May do") && page.turnOff.contains("Ask first again"))
+    #expect(!lead.contains("change files") && !lead.contains("run programs"))
+    #expect(FullAccessWords(change + "\nthing_setting other: not set -> \"on\"") == nil)
+  }
+
+  @Test func fullAccessDoesNotAssumeWhoCanReceiveMessages() throws {
+    let choice = try #require(Samples.access.components(separatedBy: "thing_setting send.").first)
+    let lead = try #require(FullAccessWords(choice)).consequences.joined(separator: " ")
+    #expect(lead.contains("existing message choices"))
+    #expect(!lead.contains("without your review"))
+    let show = choice + #"thing_setting send.known: "send" -> "show""#
+    let review = try #require(FullAccessWords(show)).consequences.joined(separator: " ")
+    #expect(review.contains("You review messages"))
+    #expect(!review.contains("without your review") && !review.contains("can’t recall"))
+  }
+
+  @Test func aNewWebPermissionDoesNotAnnounceFilesProgramsOrSending() throws {
+    let page = try #require(FullAccessWords(Samples.newAccess))
+    #expect(page.consequences.isEmpty)
+  }
+
   @Test func aDaemonWithoutTheListOffersNothing() async throws {
     let (demo, workspace) = try await open(.empty)
     await demo.daemon.turn { $0.manifest = nil }

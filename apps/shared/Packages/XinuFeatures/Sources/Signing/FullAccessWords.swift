@@ -1,0 +1,97 @@
+import Foundation
+
+/// A guide to the signed change. The settings say who can send, and the manifest says what
+/// this version adds. An update may be as small as one new permission (R-196).
+struct FullAccessWords {
+  let title: String
+  let consequences: [String]
+  let turnOff: String
+
+  init?(_ change: String) {
+    guard ChangeWords.isFullAccess(change), !ChangeWords.isDiff(change) else { return nil }
+    let signed = ChangeWords.lines(change)
+    let settings = signed.compactMap { if case .exact(let line) = $0 { line } else { nil } }
+    let choices = settings.filter {
+      $0.wholeMatch(of: /thing_setting (?:[\w\-]+\.)?full_access: .* -> \{.*"choice":"on".*/) != nil
+    }
+    let every = choices.contains { $0.hasPrefix("thing_setting full_access: ") }
+    let who = every ? "Bots" : choices.count == 1 ? "This bot" : "These bots"
+    title = "\(who) can do more without asking"
+    if every {
+      turnOff = "To turn this off, open “You”, choose “What bots may do”, then “Ask first again”."
+    } else {
+      let page = choices.count == 1 ? "the bot’s page" : "each bot’s page"
+      turnOff = "To turn this off, open \(page), choose “May do”, then “Ask first again”."
+    }
+    var messages = Self.messages(settings)
+    if messages.isEmpty, signed.contains(.heading("What this turns on:")) {
+      messages = ["Your existing message choices still apply."]
+    } else if !every, !messages.isEmpty {
+      messages.append("Message choices apply to all bots with full access.")
+    }
+    consequences = messages + Self.unattended(signed, who: who)
+  }
+
+  // The numbered warnings are part of the signed text. Give them headings without
+  // replacing or folding a single line (CHANGES 667 and 797).
+  static func heading(for text: String) -> String? {
+    if text.hasPrefix("Accepted risk 23:") { return "Outside text can trick a bot" }
+    if text.hasPrefix("Accepted risk 25:") {
+      return "A script you start can use all your permissions"
+    }
+    if text.hasPrefix("Accepted risk 26:") { return "A sender can influence the reply" }
+    return nil
+  }
+
+  private static func messages(_ settings: [String]) -> [String] {
+    var words: [String] = []
+    var sends = false
+    for setting in settings {
+      guard
+        let match = setting.wholeMatch(
+          of: /thing_setting send\.([a-z_]+): .* -> ("send"|"show"|not set)(?: \(loosens\))?/),
+        let kind = PeopleKind(rawValue: String(match.1))
+      else { continue }
+      let what =
+        switch kind {
+        case .known: "Messages to people you’ve written to"
+        case .wroteFirst: "Messages to people who wrote to you first"
+        case .new: "Messages to new people"
+        case .group: "Messages to groups and lists"
+        case .everybody: "Public posts"
+        case .site: "Messages to sites and services"
+        }
+      if match.2 == #""send""# {
+        words.append("\(what) can go out without your review.")
+        sends = true
+      } else {
+        words.append("You review \(what.lowercased()) before they go out.")
+      }
+    }
+    if sends { words.append("You can’t recall a sent message.") }
+    return words
+  }
+
+  private static func unattended(_ lines: [ChangeWords.Line], who: String) -> [String] {
+    var on = false
+    var actions: [String] = []
+    for line in lines {
+      switch line {
+      case .heading(let text):
+        on = text == "What this turns on:" || text.hasSuffix(", with what is new in this version:")
+      case .point(let text) where on:
+        if text.hasPrefix("Write and change files in the folders you opened for writing") {
+          if !actions.contains(files) { actions.append(files) }
+        } else if text.hasPrefix("Run commands in a closed workspace of its own") {
+          if !actions.contains(programs) { actions.append(programs) }
+        }
+      default: break
+      }
+    }
+    guard !actions.isEmpty else { return [] }
+    return ["\(who) can \(actions.joined(separator: " and ")) even while you’re away."]
+  }
+
+  private static let files = "change files in folders you opened for writing"
+  private static let programs = "run programs in a closed workspace"
+}
