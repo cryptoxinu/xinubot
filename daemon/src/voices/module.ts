@@ -14,7 +14,7 @@ import { VoiceBook } from './book.ts';
 import { FIGURES } from './claims.ts';
 import { StoredDrafts } from './drafts.ts';
 import { draftEditor } from './editing.ts';
-import { figuresAgain, isAsSaid } from './figures.ts';
+import { figuresAgain, isAsSaid, onFigureAnswer } from './figures.ts';
 import { learn, offerMeasured } from './learning.ts';
 import { CHECKS } from './load.ts';
 import { peopleImporter } from './people.ts';
@@ -109,6 +109,7 @@ function build(h: Host) {
     if (events.some(isOfFigures)) lookAtFigures();
   };
   const figures = { drafts, metricClaims };
+  onFigureAnswer(figures);
   function lookAtFigures(): void {
     try {
       store().tx((t) => figuresAgain(t, figures));
@@ -211,6 +212,8 @@ function build(h: Host) {
 const isOfFigures = ({ type, payload }: EventRow): boolean =>
   type === 'purge.applied' ||
   type === 'home.changed' ||
+  ((type === 'proposal.created' || type === 'proposal.resolved') &&
+    (payload as { proposal?: { target?: string } }).proposal?.target?.endsWith(`/${FIGURES}`) === true) ||
   (type === 'record.changed' && (payload as { collection?: string }).collection === FIGURES);
 const draftOn = (r: Reader, cardId: string): string | null => {
   const row = r.prepare('SELECT id FROM drafts WHERE card_id = ?').get([cardId]);

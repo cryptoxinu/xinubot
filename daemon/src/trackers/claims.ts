@@ -3,10 +3,12 @@ import { type Token, tokensOf } from '../capture/tokens.ts';
 import { type Decimal, compare, negate, parse, scaled } from '../documents/decimal.ts';
 import { numberText } from '../documents/numbers.ts';
 import type { Reader } from '../engine/rows.ts';
+import { dayOf, ownerZone } from '../engine/zone.ts';
 import type { Logger } from '../log.ts';
 import { type Claim, FIGURES, type MetricClaims, moneyIn } from '../voices/claims.ts';
 import { languageOf } from '../voices/language.ts';
-import { isApproved, keepsDrafts } from './drafts.ts';
+import { isApproved } from './drafts.ts';
+import { staleFigures, usableFigure } from './metrics.ts';
 import { findCollection, liveRows } from './rows.ts';
 import { type Time, isOf, timesIn } from './times.ts';
 import { type RowOf, textOf } from './types.ts';
@@ -180,6 +182,8 @@ function isSame(f: Figure, k: Known, words: ReadonlySet<string>): boolean {
 }
 
 interface Book {
+  today?: string;
+  stale: ReadonlySet<string>;
   /** Whether the space keeps figures at all. */
   isKept: boolean;
   approved: Known[];
@@ -192,13 +196,19 @@ interface Book {
  * Each figure of a text against the approved ones: value, unit and time. Whatever cannot be told counts as open (rule 31),
  * and a figure with no time beside it has to be the newest one.
  */
-function checked(text: string, book: Book, claims: readonly Claim[]): ReturnType<MetricClaims['check']> {
+function checked(
+  text: string,
+  book: Book,
+  claims: readonly Claim[],
+  missing: readonly string[],
+): ReturnType<MetricClaims['check']> {
   const lang = languageOf(text);
-  const { times, rest } = timesIn(text, (word) => book.nouns.has(word));
+  const { times, rest } = timesIn(text, (word) => book.nouns.has(word), book.today);
   const open: ReturnType<MetricClaims['check']>['open'] = [];
   // A figure whose row is gone is still one of its metric.
   const metrics = [...new Set([...book.metrics, ...claims.map((c) => c.metric)])];
   const stated = new Set<Claim>();
+  let needsFigure: string | undefined;
   let last: string | null = null;
   for (const part of rest.matchAll(/(?:[^.!?\n]|[.!?](?=\S))+/gu)) {
     const [from, to] = [part.index, part.index + part[0].length];
@@ -217,7 +227,17 @@ function checked(text: string, book: Book, claims: readonly Claim[]): ReturnType
       const away = (f: Figure): number =>
         time.from >= from + f.to ? time.from - from - f.to : from + f.from - time.to;
       const [one] = figures.toSorted((a, b) => away(a) - away(b));
-      if (one !== undefined) near.set(one, [...(near.get(one) ?? []), time]);
+      if (one === undefined) continue;
+      // A second clause like "and the plan comes tomorrow" does not date the figure in the first.
+      if (
+        time.kind === 'day' &&
+        time.from > from + one.to &&
+        time.relative === true &&
+        !time.asOf &&
+        /\b(?:and|but|und|aber)\s+\p{L}+\s+\p{L}+/iu.test(text.slice(from + one.to, time.from))
+      )
+        continue;
+      near.set(one, [...(near.get(one) ?? []), time]);
     }
     for (const f of figures) {
       const said = text.slice(from + f.from, from + f.to);
@@ -229,14 +249,23 @@ function checked(text: string, book: Book, claims: readonly Claim[]): ReturnType
           .toSorted((a, b) => (a.claim.asOf < b.claim.asOf ? 1 : -1));
         return {
           metric,
+          missing: fit === undefined || book.stale.has(fit.claim.recordId),
           hasRow: rows.length > 0,
-          right: fit !== undefined && isSame(f, fit, words) ? fit : null,
+          right:
+            fit !== undefined && !book.stale.has(fit.claim.recordId) && isSame(f, fit, words) ? fit : null,
         };
       });
       const right = ways.flatMap((w) => w.right ?? []);
       for (const { claim } of right) stated.add(claim);
       if (right.length > 0) continue;
       const [way] = ways;
+      if (way?.missing === true) {
+        const when = near
+          .get(f)
+          ?.map((x) => text.slice(x.from, x.to))
+          .join(', ');
+        needsFigure ??= when ? `${way.metric} (${when})` : way.metric;
+      }
       const was = claims.find((c) => {
         const k = known(c);
         return metrics.includes(c.metric) && k !== null && isSame(f, k, words) && !stands(book, c);
@@ -253,44 +282,66 @@ function checked(text: string, book: Book, claims: readonly Claim[]): ReturnType
   for (const c of claims)
     if (!stands(book, c) && !isSaid(c))
       open.push({ text: `${c.metric} ${c.value} ${c.unit}`.trim(), why: 'changed' });
-  return { open, stated: [...stated] };
+  for (const item of missing) {
+    const times = timesIn(item, (word) => book.nouns.has(word), book.today).times;
+    for (const { metric } of namedIn(tokensOf(item), metrics)) {
+      if (
+        !book.approved.some(
+          ({ claim }) =>
+            folded(metric) === folded(claim.metric) &&
+            !book.stale.has(claim.recordId) &&
+            times.every((time) => isOf(time, claim)),
+        )
+      )
+        needsFigure ??= metric;
+    }
+  }
+  return { open, stated: [...stated], ...(needsFigure === undefined ? {} : { needsFigure }) };
 }
 /** Whether the row of a claim is still the one that was approved. */
 const stands = (book: Book, c: Claim): boolean =>
+  !book.stale.has(c.recordId) &&
   book.approved.some((k) => k.claim.recordId === c.recordId && k.claim.rev === c.rev);
 
-function bookOf(r: Reader, space: string): Book {
+function bookOf(r: Reader, space: string, now: number): Book {
   const c = findCollection(r, space, FIGURES);
-  if (c === null) return { isKept: false, approved: [], metrics: [], nouns: new Set() };
+  if (c === null) return { isKept: false, approved: [], metrics: [], nouns: new Set(), stale: new Set() };
   const rows = liveRows(r, c);
   // A tracker of this name in which anybody can approve holds nothing that is approved.
-  const approved = keepsDrafts(c) ? rows.filter((x) => isApproved(x.data)) : [];
+  const approved = rows.filter((x) => usableFigure(c, x.data));
   const metrics = [...new Set(rows.map((x) => textOf(x.data['metric']).trim()))].filter((m) => m !== '');
   const nouns = rows.flatMap((x) => unitOf(textOf(x.data['unit'])).nouns);
   return {
+    today: dayOf(now, ownerZone(r)).name,
+    stale: staleFigures(r, space),
     ...{ isKept: true, metrics, approved: approved.flatMap((x) => knownOf(x) ?? []) },
     nouns: new Set([...nouns, ...metrics.flatMap((m) => (wordsIn(m).length === 1 ? wordsIn(m) : []))]),
   };
 }
 
 /** The approved figures for the drafts of a space (rule 31). What cannot be read is not approved. */
-export function metricClaimsOf(o: { read: <T>(fn: (r: Reader) => T) => T; log: () => Logger }): MetricClaims {
+export function metricClaimsOf(o: {
+  read: <T>(fn: (r: Reader) => T) => T;
+  log: () => Logger;
+  now: () => number;
+}): MetricClaims {
   const book = (space: string): Book => {
     try {
-      return o.read((r) => bookOf(r, space));
+      return o.read((r) => bookOf(r, space, o.now()));
     } catch (e) {
       o.log().error('trackers.figures', e, { space });
-      return { isKept: true, approved: [], metrics: [], nouns: new Set() };
+      return { isKept: true, approved: [], metrics: [], nouns: new Set(), stale: new Set() };
     }
   };
   return {
     approved(space, metrics) {
       const wanted = metrics?.map(folded);
-      return book(space)
-        .approved.map((k) => k.claim)
-        .filter((c) => wanted?.includes(folded(c.metric)) ?? true);
+      const b = book(space);
+      return b.approved
+        .map((k) => k.claim)
+        .filter((c) => !b.stale.has(c.recordId) && (wanted?.includes(folded(c.metric)) ?? true));
     },
-    check(space, text, claims) {
+    check(space, text, claims, missing = []) {
       const b = book(space);
       // Where nobody keeps figures an amount is one that nobody has approved, and there is nothing to hold it against.
       if (!b.isKept && claims.length === 0)
@@ -298,7 +349,7 @@ export function metricClaimsOf(o: { read: <T>(fn: (r: Reader) => T) => T; log: (
           open: [...new Set(moneyIn(text))].map((said) => ({ text: said, why: 'no_row' })),
           stated: [],
         };
-      return checked(text, b, claims);
+      return checked(text, b, claims, missing);
     },
   };
 }

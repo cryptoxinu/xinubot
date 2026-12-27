@@ -1,10 +1,12 @@
-import type { Json, JsonObject } from '@xinu/proto';
+import type { Json, JsonObject, Labels } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
+import { onQuestion, putQuestion } from '../gateway/asked.ts';
 import type { Tx } from '../store/index.ts';
 import {
   type Claim,
   type ClaimState,
   type MetricClaims,
+  FIGURES,
   claimsOf,
   figuresFor,
   givenBy,
@@ -17,6 +19,38 @@ import type { Draft } from './types.ts';
 export interface FigureParts {
   drafts: StoredDrafts;
   metricClaims: () => MetricClaims | null;
+}
+
+const QUESTION = 'draft_figure';
+const CHECK = 'Check again';
+
+/** The draft stays on its own card. Neither answer signs it or writes a figure. */
+export function askForFigure(t: Tx, d: Draft, labels: Labels, what: string, now: number): void {
+  putQuestion(
+    t,
+    {
+      kind: QUESTION,
+      threadId: d.threadId,
+      runId: d.runId,
+      prompt: `I have no approved figure for ${what.slice(0, 150)}. Should I check this draft again after you review Company Metrics?`,
+      options: [CHECK, 'Keep as draft'],
+      labels: {
+        ...labels,
+        private: true,
+        privateSources: [...new Set([...labels.privateSources, `tracker:${d.space}/${FIGURES}`])],
+      },
+      kept: { draftId: d.id, rev: d.rev },
+    },
+    now,
+  );
+}
+
+export function onFigureAnswer(o: FigureParts): void {
+  onQuestion(QUESTION, (t, card, { answer, kept }) => {
+    if (answer !== CHECK) return;
+    const d = o.drafts.alive(t).find((x) => x.id === kept['draftId'] && x.threadId === card.threadId);
+    if (d !== undefined && d.rev === kept['rev']) figuresAgain(t, o, [d]);
+  });
 }
 
 /** The figures of a text that the owner gave themselves: what was not in that of the model they have put there. */
@@ -51,8 +85,8 @@ const unseen = (d: Draft, s: ClaimState): string[] => s.open.filter((line) => !n
  * After a figure was changed, approved or deleted: each draft that can still go out says what is open now. A send that
  * waits is taken back when more is open than its card said to whoever approved it (rule 31).
  */
-export function figuresAgain(t: Tx, o: FigureParts): void {
-  for (const seen of o.drafts.alive(t)) {
+export function figuresAgain(t: Tx, o: FigureParts, drafts = o.drafts.alive(t)): void {
+  for (const seen of drafts) {
     const s = judged(t, o, seen);
     const isOpen = seen.context.flags.includes('claim_open');
     const isNew = unseen(seen, s).length > 0;

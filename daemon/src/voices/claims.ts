@@ -20,8 +20,10 @@ export interface MetricClaims {
     space: string,
     text: string,
     claims: Claim[],
+    missing?: readonly string[],
   ): {
     open: { text: string; why: 'differs' | 'no_row' | 'changed' }[];
+    needsFigure?: string;
     /** The approved figures that the text gives, for whoever knows them better than by their digits. */
     stated?: Claim[];
   };
@@ -47,6 +49,7 @@ export function figuresFor(port: MetricClaims | null, space: string, texts: read
 }
 
 export interface ClaimState {
+  needsFigure?: string;
   /** For `drafts.claims`: the approved figures in the text, and what is still missing. */
   claims: Json[];
   /** A line for each that is open. Empty: nothing keeps a grant from sending it. */
@@ -111,8 +114,12 @@ export function claimsOf(
   const said = plain(q.text);
   const kept = q.figures.filter((c) => said.includes(plain(String(c.value))));
   const approved = port.approved(q.space).toSorted((a, b) => (a.asOf < b.asOf ? 1 : -1));
-  const { open, stated = kept } = port.check(q.space, q.text, kept);
+  const { open, stated = kept, needsFigure: named } = port.check(q.space, q.text, kept, q.missing);
+  // A first figure may arrive before the space has a tracker or a name for it.
+  const needsFigure =
+    named ?? (q.space === 'work' && open.some((o) => o.why === 'no_row') ? 'this draft' : undefined);
   return {
+    ...(needsFigure === undefined ? {} : { needsFigure }),
     claims: [...stated.map((c) => ({ ...c })), ...missing],
     open: [
       ...left,

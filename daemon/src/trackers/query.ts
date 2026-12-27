@@ -4,8 +4,11 @@ import { XinuError } from '../errors.ts';
 import type { Row } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
+import { FIGURES } from '../voices/claims.ts';
 import { isApproved, keepsDrafts } from './drafts.ts';
+import { staleFigures, usableFigure } from './metrics.ts';
 import { isFromOutside, rowOf } from './rows.ts';
+import { isOf, relativePeriod } from './times.ts';
 import {
   type Collection,
   type Condition,
@@ -28,6 +31,7 @@ export interface Question {
   after?: string;
   /** Also what the owner has not approved yet, in a tracker that keeps the two apart. */
   includeDraft?: boolean;
+  figures?: { today: string; stale: ReadonlySet<string> };
   /** These rows and no others. */
   ids?: readonly string[];
 }
@@ -119,6 +123,11 @@ interface Light {
 }
 export function query(r: Reader, c: Collection, q: Question): Found {
   const tests = q.where.map((w) => {
+    if (q.figures !== undefined && w.field === 'period' && w.op === 'eq' && typeof w.value === 'string') {
+      const time = relativePeriod(w.value, q.figures.today);
+      if (time !== null)
+        return (data: Values) => isOf(time, { period: textOf(data['period']), asOf: textOf(data['as_of']) });
+    }
     const f = c.schema.fields.find((x) => x.name === w.field);
     return f === undefined ? () => false : testOf(f, w);
   });
@@ -131,7 +140,16 @@ export function query(r: Reader, c: Collection, q: Question): Found {
   if (ids !== null && live.filter((x) => ids.has(x.id)).length < ids.size)
     throw new XinuError('invalid_argument', 'ids names a row that is not there', { field: 'ids' });
   const all = live.filter(({ id, data }) => (ids?.has(id) ?? true) && tests.every((test) => test(data)));
-  const shows = q.includeDraft === true || !keepsDrafts(c) ? all : all.filter((x) => isApproved(x.data));
+  const stale =
+    c.slug === FIGURES && q.includeDraft !== true ? (q.figures?.stale ?? staleFigures(r, c.space)) : null;
+  const shows =
+    q.includeDraft === true
+      ? all
+      : all.filter((x) =>
+          stale !== null
+            ? usableFigure(c, x.data) && !stale.has(x.id)
+            : !keepsDrafts(c) || isApproved(x.data),
+        );
   if (q.sort.length > 0) shows.sort(comparer(c, q.sort));
   const from = q.after === undefined ? 0 : shows.findIndex((x) => x.id === q.after) + 1;
   if (q.after !== undefined && from === 0)

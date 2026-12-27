@@ -5,6 +5,7 @@ import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { FIGURES } from '../voices/claims.ts';
 import { isApproved } from './drafts.ts';
+import { staleFigures, usableFigure } from './metrics.ts';
 import { findCollection, findRow, liveRows, revisionsOf } from './rows.ts';
 import type { RecordStore } from './store.ts';
 import { type RowOf, isEmpty, textOf } from './types.ts';
@@ -158,8 +159,14 @@ export function answersOf(o: { store: RecordStore; clock: Clock }): Answers {
       if (kind === 'file') return { text: textIn(row, 'file'), asOf, old: isOld(asOf) };
       if (kind !== 'figure') return { text: textIn(row, 'text'), asOf, old: isOld(asOf) };
       const same = (x: RowOf, f: string): boolean => plain(textIn(x, f)) === plain(textIn(row, f));
-      const figure = liveRows(r, { space, slug: FIGURES }).find(
-        (x) => isApproved(x.data) && ['metric', 'unit', 'period'].every((f) => same(x, f)),
+      const c = findCollection(r, space, FIGURES);
+      if (c === null) return { gone: 'no_approved_figure' };
+      const stale = staleFigures(r, space);
+      const figure = liveRows(r, c).find(
+        (x) =>
+          usableFigure(c, x.data) &&
+          !stale.has(x.id) &&
+          ['metric', 'unit', 'period'].every((f) => same(x, f)),
       );
       if (figure === undefined || isEmpty(figure.data['value'])) return { gone: 'no_approved_figure' };
       const day = textIn(figure, 'as_of');

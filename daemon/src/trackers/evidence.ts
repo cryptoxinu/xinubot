@@ -6,6 +6,8 @@ import type { Reader } from '../engine/rows.ts';
 import type { BlobStore } from '../store/index.ts';
 import { isPictureFile } from '../tools/files/kinds.ts';
 import type { StoredCall } from '../tools/stored.ts';
+import { FIGURES } from '../voices/claims.ts';
+import { metricMail, requireMailFigure } from './metric-mail.ts';
 import { askedBy } from './said.ts';
 import { refuse } from './schema.ts';
 import { type Collection, type Evidence, type FieldDef, type Values, isEmpty, textOf } from './types.ts';
@@ -30,7 +32,13 @@ interface Source {
   at: number;
 }
 /** The result of this run in which a reference stands, the newest first. */
-function resultWith(r: Reader, blobs: Pick<BlobStore, 'readNow'>, runId: string, ref: string): Source | null {
+function resultWith(
+  r: Reader,
+  blobs: Pick<BlobStore, 'readNow'>,
+  runId: string,
+  ref: string,
+  figure: boolean,
+): Source | null {
   const steps = r
     .prepare(
       `SELECT tool, result_blob, ended_at FROM steps
@@ -44,6 +52,11 @@ function resultWith(r: Reader, blobs: Pick<BlobStore, 'readNow'>, runId: string,
     // `tool_call` calls others by their names, and those stand in what was stored.
     const tool = call.name === '' ? String(s['tool']) : call.name;
     if (result === undefined || result.isError || NO_SOURCE.has(tool)) continue;
+    if (figure && tool === 'mail') {
+      const mail = metricMail(result, ref);
+      if (mail !== null) return { kind: 'mail', ...mail };
+      continue;
+    }
     const text = result.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n');
     if (!text.includes(ref)) continue;
     return {
@@ -146,9 +159,19 @@ export function evidenceFor(
     const found: Source | null =
       message !== null && photo !== null
         ? { kind: 'picture', text: photo, at: now }
-        : resultWith(r, blobs, runId, source);
+        : resultWith(r, blobs, runId, source, collection.slug === FIGURES);
     if (found === null)
       return refuse('source', 'is a reference that a result of this run gave, such as the id of a mail');
+    if (collection.slug === FIGURES && found.kind === 'mail') {
+      requireMailFigure(found.text, source, values);
+      const of: Evidence = {
+        kind: 'mail',
+        ref: source,
+        digest: sha256Hex(found.text),
+        observedAt: Math.min(now, found.at),
+      };
+      return { origin: 'untrusted', evidence: [of, ...protectedOnes(of, () => true)], unsaid: [] };
+    }
     const of: Evidence = {
       ...{ kind: found.kind, ref: source, digest: sha256Hex(found.text) },
       observedAt: found.at === 0 ? now : found.at,

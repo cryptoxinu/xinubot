@@ -5,6 +5,8 @@ import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
+import { FIGURES } from '../voices/claims.ts';
+import { isApproved } from './drafts.ts';
 import { sourceOf } from './query.ts';
 import { findCollection, findRow, titleOf } from './rows.ts';
 import type { RecordStore } from './store.ts';
@@ -19,6 +21,7 @@ interface FieldChange {
   space: string;
   collection: string;
   asks: Ask[];
+  metricRev?: number;
 }
 const changeOf = (p: Pick<Proposal, 'change'>): FieldChange => p.change as unknown as FieldChange;
 /** The name of one line, by which the owner leaves it out. */
@@ -70,6 +73,9 @@ export function askOwner(
           .split('\n')
           .map((l) => `+ ${l}`),
         `  From ${whereOf(a.evidence) || 'nowhere that was named'}`,
+        ...(c.slug === FIGURES
+          ? a.evidence.filter((e) => e.kind === 'mail').map((e) => `  Message: ${short(e.ref)}`)
+          : []),
         ...(a.because === undefined ? [] : [`  It says: “${short(a.because)}”`]),
         '',
       ].join('\n'),
@@ -79,7 +85,17 @@ export function askOwner(
   const labels: Labels = asks
     .map((a) => a.labels)
     .reduce(unionLabels, { ...NONE, private: true, privateSources: [sourceOf(c)] });
-  const change: FieldChange = { space: c.space, collection: c.slug, asks: [...asks] };
+  const metricRev =
+    c.slug === FIGURES &&
+    asks.every((a) => a.recordId === first.recordId && a.evidence.some((e) => e.kind === 'mail'))
+      ? findRow(t, first.recordId)?.rev
+      : undefined;
+  const change: FieldChange = {
+    space: c.space,
+    collection: c.slug,
+    asks: [...asks],
+    ...(metricRev === undefined ? {} : { metricRev }),
+  };
   try {
     return proposals.queue(t, {
       ...{ kind: 'tracker_field', target: `${c.space}/${c.slug}`, diff, spaces: [c.space] },
@@ -103,7 +119,7 @@ export function askOwner(
         asks.length === 1
           ? `${short(title(first))}: ${first.field} becomes ${short(shown(first.after))}`
           : `${asks.length} values of ${c.slug} that you decide`,
-      ...(asks.length === 1 ? { recordId: first.recordId } : {}),
+      ...(asks.length === 1 || metricRev !== undefined ? { recordId: first.recordId } : {}),
       ...(first.together !== undefined || asks.length < 2 || asks.length > MOST_TICKED
         ? {}
         : {
@@ -127,7 +143,7 @@ const once = (all: readonly Evidence[]): Evidence[] => [
 export const applierOfFields = (store: () => RecordStore, now: () => number): ProposalApplier => ({
   kind: 'tracker_field',
   apply(t, p, o: Accepted) {
-    const { space, collection, asks } = changeOf(p);
+    const { space, collection, asks, metricRev } = changeOf(p);
     const c = findCollection(t, space, collection);
     if (c === null)
       throw new XinuError('conflict', 'the tracker is not there any more', { reason: 'removed' });
@@ -139,12 +155,19 @@ export const applierOfFields = (store: () => RecordStore, now: () => number): Pr
     const changeId = store().newChange();
     const wanted = asks.filter((a) => o.drop?.includes(tickOf(a)) !== true);
     if (asks[0]?.together !== undefined && wanted.length !== asks.length)
-      throw new XinuError('invalid_argument', 'the step and its day are decided together', { field: 'drop' });
+      throw new XinuError(
+        'invalid_argument',
+        metricRev === undefined
+          ? 'the step and its day are decided together'
+          : 'the figure and its source are decided together',
+        { field: 'drop' },
+      );
     const holds = wanted.filter((a) => {
       const row = findRow(t, a.recordId);
       return (
         row !== null &&
         row.deletedAt === null &&
+        (metricRev === undefined || row.rev === metricRev) &&
         Object.entries(a.together ?? { [a.field]: a.before }).every(([field, before]) =>
           same(row.data[field] ?? null, before),
         )
@@ -158,10 +181,18 @@ export const applierOfFields = (store: () => RecordStore, now: () => number): Pr
     // One revision for each row, whatever the number of its fields.
     for (const recordId of new Set(holds.map((a) => a.recordId))) {
       const of = holds.filter((a) => a.recordId === recordId);
+      // Taking a correction from mail does not approve it for use with the old date.
+      const correction =
+        metricRev !== undefined &&
+        isApproved(findRow(t, recordId)?.data ?? {}) &&
+        of.some((a) => a.field === 'value' || a.field === 'unit');
       const own: Evidence[] = [{ kind: 'owner', ref: p.id, digest: '', observedAt: now() }];
       store().write(t, {
         ...{ space, collection, key: {}, recordId, origin: 'owner', changeId, deviceId: o.deviceId },
-        values: Object.fromEntries(of.map((a) => [a.field, editedText ?? a.after])),
+        values: {
+          ...Object.fromEntries(of.map((a) => [a.field, editedText ?? a.after])),
+          ...(correction ? { status: 'draft', as_of: null } : {}),
+        },
         ...(editedText === undefined
           ? {
               labels: of.map((a) => a.labels).reduce(unionLabels, NONE),

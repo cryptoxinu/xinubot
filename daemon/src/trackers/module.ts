@@ -166,7 +166,10 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
     },
   });
   h.provide('answers', answersOf({ store, clock }));
-  h.provide('metricClaims', metricClaimsOf({ read: (fn) => h.store.readTx(fn), log: () => h.log }));
+  h.provide(
+    'metricClaims',
+    metricClaimsOf({ read: (fn) => h.store.readTx(fn), log: () => h.log, now: () => clock.now() }),
+  );
 
   const settle = (t: Tx, space: string): void => settleContacts(t, { store, now: clock.now() }, space);
   onSent((t, d) => settle(t, d.space));

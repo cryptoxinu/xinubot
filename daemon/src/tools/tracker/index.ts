@@ -39,6 +39,7 @@ import {
   separatorOf,
 } from '../../trackers/fill.ts';
 import { AskFirst, type Keepers } from '../../trackers/keeper.ts';
+import { staleFigures, usableFigure } from '../../trackers/metrics.ts';
 import { askOwner } from '../../trackers/proposals.ts';
 import { quoteOf } from '../../trackers/claims.ts';
 import { labelsOfRows, query, sourceOf } from '../../trackers/query.ts';
@@ -47,7 +48,7 @@ import { sumsOf } from '../../trackers/sums.ts';
 import { collectionsIn, countRows, findCollection, findRow, maySee, titleOf } from '../../trackers/rows.ts';
 import { askedBy } from '../../trackers/said.ts';
 import { checkedValues, conditionsOf, refuse, sortOf, writeSchema } from '../../trackers/schema.ts';
-import { type RecordStore, requireRight, requireSight } from '../../trackers/store.ts';
+import { Keys, type RecordStore, requireRight, requireSight } from '../../trackers/store.ts';
 import { FIGURES } from '../../voices/claims.ts';
 import {
   FIELD_TYPES,
@@ -203,23 +204,51 @@ export function trackerTool(o: TrackerToolParts): Tool {
     });
   }
 
-  function queryRows(a: JsonObject, ctx: ToolContext): ToolResult {
+  function queryRows(a: JsonObject, ctx: ToolContext, ask = true): ToolResult {
     const slug = textOf(a['collection']);
     return read((r) => {
       const found = findCollection(r, ctx.space, slug);
-      if (found === null && o.files.template(slug) !== null)
+      const template = found === null ? o.files.template(slug) : null;
+      if (template !== null && slug !== FIGURES)
         return answer({ records: [], total: 0, draftsLeftOut: 0 }, ofSpace(ctx, slug));
-      const c = requireSight(r, found, slug, ctx.bot);
+      const c = requireSight(
+        r,
+        found ?? (template === null ? null : { space: ctx.space, slug, schema: template }),
+        slug,
+        ctx.bot,
+      );
       const { fields } = c.schema;
       const wanted = a['fields'] as string[] | undefined;
       const odd = wanted?.find((f) => !fields.some((x) => x.name === f));
       if (odd !== undefined) refuse('fields', `are some of ${fields.map((f) => f.name).join(', ')}`);
+      const where = conditionsOf(a['where'], fields);
+      const figures =
+        slug === FIGURES ? { today: todayOf(r, ctx.clock), stale: staleFigures(r, ctx.space) } : undefined;
       const got = query(r, c, {
-        ...{ where: conditionsOf(a['where'], fields), sort: sortOf(a['sort'], fields) },
+        ...{ where, sort: sortOf(a['sort'], fields) },
+        ...(figures === undefined ? {} : { figures }),
         ...{ limit: Number(a['limit'] ?? 25), includeDraft: a['includeDraft'] === true },
         ...(typeof a['after'] === 'string' ? { after: a['after'] } : {}),
         ...(Array.isArray(a['ids']) ? { ids: a['ids'] as string[] } : {}),
       });
+      if (
+        ask &&
+        figures !== undefined &&
+        got.total === 0 &&
+        a['includeDraft'] !== true &&
+        a['ids'] === undefined
+      ) {
+        const named = (field: string): string =>
+          textOf(where.find((w) => w.field === field && w.op === 'eq')?.value)
+            .trim()
+            .slice(0, 100);
+        const period = named('period');
+        const what = (named('metric') || 'the company figure') + (period ? ` for ${period}` : '');
+        throw new AskFirst(
+          `I have no approved value for ${what}. Would you like me to check again after you review Company Metrics?`,
+          ['Check again', 'Leave it out'],
+        );
+      }
       const keeper = o.keepers.ifThere(slug);
       const toShow = keeper?.shows;
       // A sum tells something of every row in it, and not only of those on this page.
@@ -230,10 +259,13 @@ export function trackerTool(o: TrackerToolParts): Tool {
         {
           records: got.rows.map(({ id, collection, data, rev, origin, updatedAt }) => {
             const [age, doubt] = [keeper?.age(r, data) ?? null, keeper?.doubt(data) ?? null];
-            const quote = slug === FIGURES ? quoteOf({ id, rev, data }) : null;
+            const stale = figures?.stale.has(id) === true;
+            const quote =
+              figures !== undefined && !stale && usableFigure(c, data) ? quoteOf({ id, rev, data }) : null;
             return {
               ...{ id, collection, data: shows(data), rev, origin, updatedAt },
               ...(keepsDrafts(c) && !isApproved(data) ? { draft: true } : {}),
+              ...(stale ? { stale: true } : {}),
               ...(quote === null ? {} : { quote }),
               ...(age === null ? {} : { old: age }),
               ...(doubt === null ? {} : { twice: doubt }),
@@ -348,17 +380,37 @@ export function trackerTool(o: TrackerToolParts): Tool {
     const odd = from.unsaid.find((f) => c.schema.key.includes(f));
     if (odd !== undefined) refuse(odd, 'is a value that the source does not hold');
     const said = Object.fromEntries(Object.entries(values).filter(([f]) => !from.unsaid.includes(f)));
+    const mail = c.slug === FIGURES && from.evidence[0]?.kind === 'mail';
+    const keys = mail ? new Keys(t, c) : undefined;
+    if (mail) {
+      if (c.schema.key.some((f) => !same(key[f], all[f])))
+        refuse('key', 'must be the same metric and period as the mail');
+      if (source !== undefined) said['source'] = source;
+    }
     // A row that is all of their sentence is the owner's own, whoever wrote it down.
     const isTheirs = told !== null && isWhole(t, c, { told, row: all, at: now });
-    const { record, proposals, empty, older } = records.write(t, {
-      ...{ space: ctx.space, collection: c.slug, key, values: said, changeId, runId: ctx.runId },
-      ...(isTheirs
-        ? {
-            ...{ origin: 'owner', said: told.id, labels: labelsOf(c) },
-            evidence: [ownersWord(t, told.id, now)],
-          }
-        : { origin: from.origin, evidence: from.evidence, labels }),
-    });
+    const { record, proposals, empty, older } = records.write(
+      t,
+      {
+        ...{ space: ctx.space, collection: c.slug, key, values: said, changeId, runId: ctx.runId },
+        ...(isTheirs
+          ? {
+              ...{ origin: 'owner', said: told.id, labels: labelsOf(c) },
+              evidence: [ownersWord(t, told.id, now)],
+            }
+          : {
+              origin: from.origin,
+              evidence: from.evidence,
+              labels: mail ? { ...labels, untrusted: true } : labels,
+            }),
+      },
+      keys === undefined
+        ? {}
+        : {
+            keys,
+            together: keys.find(key) === null ? ['value', 'unit'] : ['value', 'unit', 'source'],
+          },
+    );
     const nothing = [...empty, ...from.unsaid];
     const isTold =
       record.change === 'added' && (isTheirs || (isEntry && ctx.attended && source === undefined));
@@ -646,7 +698,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
           },
           ['collection'],
         ),
-        ...{ effect: 'read', labels: 'per_result' },
+        ...{ effect: 'read', labels: 'per_result', waits: true },
       },
       upsert: {
         schema: object(
@@ -750,7 +802,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
     async run(op, given, ctx) {
       const a = given as JsonObject;
       if (op === 'list') return listAll(ctx);
-      if (op === 'query') return queryRows(a, ctx);
+      if (op === 'query') return orAsk(ctx, ofSpace(ctx, textOf(a['collection'])), () => queryRows(a, ctx));
       if (read((r) => staysInside(r, ctx.threadId)))
         return { ...answer({}, ofSpace(ctx, textOf(a['collection']))), notYet: 'private_chat' };
       switch (op) {
@@ -770,9 +822,21 @@ export function trackerTool(o: TrackerToolParts): Tool {
       }
     },
     async resume(op, given, ctx, { by }: WaitEnd) {
-      if (op !== 'fill') throw new XinuError('unsupported', 'nothing else here waits for an answer');
+      if (op !== 'fill' && op !== 'query')
+        throw new XinuError('unsupported', 'nothing else here waits for an answer');
       const slug = textOf((given as JsonObject)['collection']);
-      if (by === 'answer') return fill(given as JsonObject, ctx);
+      if (by === 'answer') {
+        if (op === 'fill') return fill(given as JsonObject, ctx);
+        const reply = read((r) =>
+          r
+            .prepare(
+              "SELECT body ->> 'answer' AS answer FROM cards WHERE run_id = ? AND kind = 'question' AND state = 'resolved' ORDER BY rowid DESC LIMIT 1",
+            )
+            .get([ctx.runId]),
+        );
+        if (reply?.['answer'] === 'Check again') return queryRows(given as JsonObject, ctx, false);
+        return answer({ records: [], total: 0, note: 'Leave the figure out.' }, ofSpace(ctx, slug));
+      }
       o.store().tx((t) => {
         const open = t
           .prepare(
@@ -782,7 +846,10 @@ export function trackerTool(o: TrackerToolParts): Tool {
         if (open !== undefined)
           t.updateCard(String(open['id']), { state: by === 'expired' ? 'expired' : 'superseded' });
       });
-      const note = 'The owner did not say how the days of this file are read, so nothing was written.';
+      const note =
+        op === 'query'
+          ? 'Leave the figure out.'
+          : 'The owner did not say how the days of this file are read, so nothing was written.';
       return answer({ status: 'cancelled', note }, ofSpace(ctx, slug));
     },
     facts(op, given, ctx) {

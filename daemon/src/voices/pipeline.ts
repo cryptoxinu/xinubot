@@ -19,6 +19,7 @@ import { claimsOf, givenBy } from './claims.ts';
 import { type Composed, type ComposeParts, NotWritten, compose } from './compose.ts';
 import { type StoredDrafts, flagged, replyIntent } from './drafts.ts';
 import { ownOf } from './exemplars.ts';
+import { askForFigure } from './figures.ts';
 import { lintVersion } from './lint.ts';
 import { allWritten } from './ours.ts';
 import { type Chosen, type Placed, type Placing, areSame, chosenFor, withPeople } from './placing.ts';
@@ -333,7 +334,12 @@ export class Pipeline {
       ...{ untouched: true, ask: q.ask, writtenFor: place.recipients.map((r) => r.handle) },
     };
     const people = withPeople(t, account.id, base, target, place.resolved);
-    const { claims, context } = this.#marked(t, people, w, by);
+    const { claims, context, needsFigure } = this.#marked(t, people, w, by);
+    const made = (d: Draft): Made => {
+      if (needsFigure !== undefined && context.flags.includes('claim_open'))
+        askForFigure(t, d, labels, needsFigure, this.#p.clock.now());
+      return this.#made(t, d);
+    };
     const said = {
       ...{ target, language: w.language, claims, lint: w.lint, voice: w.voice.slug },
       ...{ voiceVersion: w.voice.version, voiceReason: reasonOf(place.resolved.reasonText, w.learnt) },
@@ -349,7 +355,7 @@ export class Pipeline {
         ...{ accountId: account.id, withSignature: q.block !== null },
         newestMessageId: excerpt?.newest.id ?? null,
       });
-      return this.#made(t, d);
+      return made(d);
     }
     // The owner may have changed it while the model wrote. Then their words stay and this text goes.
     const seen = drafts.read(t, place.old.id);
@@ -386,7 +392,7 @@ export class Pipeline {
       },
       { text: w.text, labels },
     );
-    return this.#made(t, d);
+    return made(d);
   }
 
   /**
@@ -417,11 +423,17 @@ export class Pipeline {
     c: DraftContext,
     w: Composed,
     { runId, space }: { runId: string; space: string },
-  ): { claims: Json[]; context: DraftContext } {
+  ): { claims: Json[]; context: DraftContext; needsFigure: string | undefined } {
     const { labels, text, figures, missing } = w;
     const { untrusted } = labels;
     const given = givenBy({ space, ask: c.ask, owner: [ownerWords(r, runId)], untrusted });
-    const { claims, open } = claimsOf(this.#p.metricClaims(), { space, text, figures, missing, given });
+    const { claims, open, needsFigure } = claimsOf(this.#p.metricClaims(), {
+      space,
+      text,
+      figures,
+      missing,
+      given,
+    });
     const others = labels.spaces.filter((s) => s !== space).map((s) => SPACE_NAMES[s] ?? s);
     const context = (
       [
@@ -435,7 +447,7 @@ export class Pipeline {
         ['claim_open', open.length > 0, open.join('. ')],
       ] as const
     ).reduce((all, [flag, on, text]) => flagged(all, flag, on, text), c);
-    return { claims, context };
+    return { claims, context, needsFigure };
   }
   #made(r: Reader, d: Draft): Made {
     return { draft: d, text: this.#p.drafts.textOf(r, d), labels: this.#p.drafts.labelsOf(r, d) };
