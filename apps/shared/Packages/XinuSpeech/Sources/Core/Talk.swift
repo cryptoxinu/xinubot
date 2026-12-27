@@ -24,6 +24,8 @@ public final class Talk: TalkSession {
   /// Listening goes on without a finger on the button.
   public private(set) var isHandsFree = false
   public private(set) var isInCall = false
+  /// Where sound comes out, as it was when somebody last looked.
+  public private(set) var way: SoundWay
 
   private let input: any SpeechInput
   private let output: any SpeechOutput
@@ -48,8 +50,8 @@ public final class Talk: TalkSession {
 
   @ObservationIgnored private var waiting: [SpokenText] = []
   @ObservationIgnored private var speaker: Task<Void, Never>?
-  /// The reply came out where only the owner hears it.
-  @ObservationIgnored private var spokePrivately = false
+  /// Where the reply began to come out.
+  @ObservationIgnored private var spokeOver = SoundWay.open
   /// The voice that is heard as a sample.
   public private(set) var sampling: String?
   /// The owner ended it, or the headphones went away. The rest of this reply is not read either.
@@ -66,12 +68,14 @@ public final class Talk: TalkSession {
     self.microphone = microphone
     self.settings = settings
     self.clock = clock
+    way = audio.way
     isInCall = audio.isInCall
   }
 
   /// Runs for as long as a talk is on screen.
   public func follow() async {
     isInCall = audio.isInCall
+    lookAround()
     for await event in audio.events { take(event) }
   }
 
@@ -374,12 +378,31 @@ public final class Talk: TalkSession {
 
   // MARK: Reading aloud
 
-  /// Whether a sentence may be heard now. An unknown way out counts as a loudspeaker.
+  public func lookAround() { if way != audio.way { way = audio.way } }
+
+  /// Only the owner hears it, as the system knows or as they have said of this very device.
+  private var isPrivate: Bool {
+    switch audio.way {
+    case .headphones: true
+    case .unsure(let device): settings.values.wears(device) == true
+    case .open: false
+    }
+  }
+
+  /// A reply would be read here if only the owner had said whether they wear this.
+  public var unsaid: SoundDevice? {
+    guard settings.values.speakReplies == .headphones, case .unsure(let device) = way,
+      settings.values.wears(device) == nil
+    else { return nil }
+    return device
+  }
+
+  /// Whether a sentence may be heard now. What may be a loudspeaker counts as one.
   public var mayRead: Bool {
     guard !isSilenced, !state.isHearing, !isLeaving, !isInCall else { return false }
     return switch settings.values.speakReplies {
     case .off: false
-    case .headphones: audio.privateRoute
+    case .headphones: isPrivate
     case .always: true
     }
   }
@@ -388,7 +411,7 @@ public final class Talk: TalkSession {
     guard mayRead, !sentences.isEmpty else { return }
     waiting += sentences
     guard speaker == nil else { return }
-    spokePrivately = audio.privateRoute
+    spokeOver = audio.way
     speaker = Task { await self.speak() }
   }
 
@@ -468,7 +491,8 @@ public final class Talk: TalkSession {
       interrupt()
     case .routeChanged:
       // It never moves over to the loudspeaker, also when replies may be heard there.
-      if state.isSpeaking, spokePrivately, !audio.privateRoute { stopSpeaking() }
+      lookAround()
+      if state.isSpeaking, spokeOver != .open, spokeOver != way, !isPrivate { stopSpeaking() }
     case .inputChanged: break
     case .callChanged:
       isInCall = audio.isInCall

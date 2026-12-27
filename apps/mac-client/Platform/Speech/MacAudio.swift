@@ -56,20 +56,27 @@ final class MacAudio: AudioSessionController {
   func beginSpeaking() async {}
   func endSpeaking() async {}
 
-  /// Headphones by wire or Bluetooth, as the device says. What says nothing of itself is a loudspeaker.
-  var privateRoute: Bool {
-    guard let device = Self.device(kAudioHardwarePropertyDefaultOutputDevice) else { return false }
+  /// Headphones by wire, as the device says. Over Bluetooth a loudspeaker can say the same of itself, so there the owner
+  /// has the word. What says nothing of itself is a loudspeaker.
+  var way: SoundWay {
+    guard let device = Self.device(kAudioHardwarePropertyDefaultOutputDevice) else { return .open }
+    let transport = Self.number(kAudioDevicePropertyTransportType, of: device)
+    if transport == kAudioDeviceTransportTypeBluetooth
+      || transport == kAudioDeviceTransportTypeBluetoothLE
+    {
+      guard let id = Self.words(kAudioDevicePropertyDeviceUID, of: device) else { return .open }
+      let name = Self.words(kAudioObjectPropertyName, of: device) ?? "Bluetooth"
+      return .unsure(SoundDevice(id: id, name: name))
+    }
     let kinds = Self.streams(of: device).compactMap {
       Self.number(kAudioStreamPropertyTerminalType, of: $0)
     }
-    if kinds.contains(kAudioStreamTerminalTypeSpeaker) { return false }
-    if kinds.contains(kAudioStreamTerminalTypeHeadphones) { return true }
+    if kinds.contains(kAudioStreamTerminalTypeSpeaker) { return .open }
+    if kinds.contains(kAudioStreamTerminalTypeHeadphones) { return .headphones }
     // The socket of the Mac: the same device plays to the loudspeaker while nothing is plugged in.
     let source = Self.number(
       kAudioDevicePropertyDataSource, of: device, in: kAudioObjectPropertyScopeOutput)
-    if source == headphones { return true }
-    let way = Self.number(kAudioDevicePropertyTransportType, of: device)
-    return way == kAudioDeviceTransportTypeBluetooth || way == kAudioDeviceTransportTypeBluetoothLE
+    return source == headphones ? .headphones : .open
   }
 
   /// "hdpn", as the built-in sound of a Mac names its socket.
@@ -101,6 +108,17 @@ final class MacAudio: AudioSessionController {
     var size = UInt32(MemoryLayout<UInt32>.size)
     let status = AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value)
     return status == noErr ? value : nil
+  }
+
+  private static func words(
+    _ what: AudioObjectPropertySelector, of object: AudioObjectID
+  ) -> String? {
+    var address = address(what)
+    var value: Unmanaged<CFString>?
+    var size = UInt32(MemoryLayout<Unmanaged<CFString>?>.size)
+    let status = AudioObjectGetPropertyData(object, &address, 0, nil, &size, &value)
+    // Whoever asks for it owns what comes back.
+    return status == noErr ? value?.takeRetainedValue() as String? : nil
   }
 
   private static func device(_ what: AudioObjectPropertySelector) -> AudioObjectID? {

@@ -14,6 +14,7 @@ final class VoiceField: TurnSink {
   private let takesSetting: (String) -> Bool
   /// Called when a turn went by itself.
   var didSend: () -> Void = {}
+  var didBegin: () -> Void = {}
 
   private(set) var wasEmpty = true
   /// What stands in front of the words of this turn, and how the field looked when they were last put there.
@@ -38,6 +39,7 @@ final class VoiceField: TurnSink {
   }
 
   func begin() {
+    didBegin()
     (wasEmpty, wasSpoken) = (!composer.holdsSend && composer.about == nil, composer.isSpoken)
     (base, shown, settled, held) = (composer.text, composer.text, "", "")
   }

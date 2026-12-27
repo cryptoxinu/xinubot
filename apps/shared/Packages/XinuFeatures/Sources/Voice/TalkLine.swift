@@ -16,6 +16,7 @@ enum TalkPrompt: Equatable {
   case note(TalkNote)
   case told(Voice.Told)
   case readAloud
+  case worn(SoundDevice)
   case language(String)
   case inCall
 
@@ -34,6 +35,7 @@ enum TalkPrompt: Equatable {
     if let told = voice.told { return .told(told) }
     if talk.state.isSpeaking { return .reading }
     if voice.asksToRead { return .readAloud }
+    if let device = voice.asksWorn { return .worn(device) }
     if let language = voice.otherLanguage { return .language(language) }
     return talk.isInCall ? .inCall : nil
   }
@@ -82,6 +84,7 @@ struct TalkLine: View {
     case .note(let note): Text(TalkWords.note(note))
     case .told(let told): Text(verbatim: told.words)
     case .readAloud: Text(TalkWords.readAloud)
+    case .worn(let device): Text(TalkWords.worn(device.name))
     case .language(let language): Text(TalkWords.offer(TalkWords.language(language)))
     case .inCall: Text(TalkWords.inCall)
     }
@@ -112,6 +115,9 @@ struct TalkLine: View {
       word("With headphones", "headphones") { voice.reads(.headphones) }
       word("Always", "always") { voice.reads(.always) }
       word("No", "never") { voice.reads(.off) }
+    case .worn(let device):
+      word("Yes, only I hear it", "worn") { voice.says(isWorn: true, device) }
+      word("No, a loudspeaker", "aloud") { voice.says(isWorn: false, device) }
     case .language(let language):
       word("Yes", "language.yes") { voice.answer(language: language, listens: true) }
       word("No", "language.no") { voice.answer(language: language, listens: false) }

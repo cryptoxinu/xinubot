@@ -121,7 +121,7 @@ built once in each app target, so the package holds no platform check (L35 "Inte
 ```swift
 protocol AudioSessionController: Sendable {             // iOS: the audio session. macOS: the input and output devices
   func beginListening() async throws -> AudioInputFormat;  func endListening() async
-  var privateRoute: Bool { get }                        // false whenever the system cannot tell
+  var way: SoundWay { get }                             // headphones, unsure(device) or open; what cannot be told is open
   var events: AsyncStream<AudioEvent> { get } }         // interrupted, routeChanged, inputChanged, inputLost
 ```
 
@@ -173,7 +173,7 @@ protocol AudioSessionController: Sendable {             // iOS: the audio sessio
 | 15 | Text is spoken by completed sentence as blocks arrive. A `message.block` that replaces earlier `message.delta` text never causes a sentence to be spoken twice. |
 | 16 | Markdown is turned into plain speech: headings and list items as sentences, links by their text, code as "code is on screen", tables as "a table with N rows is on screen". |
 | 17 | Cards are announced by kind and never read: "There is a draft to check", "An approval is waiting", "There is a digest", "Permissions need renewing", "There is a question", followed by the question's prompt only. A kind without its own sentence is "There is something to check". Recipients, message bodies, codes and amounts stay silent. |
-| 18 | "Headphones only" means a private route such as wired or wireless headphones. If that route goes away while speaking, speech stops at once and does not move to the loudspeaker. Where `privateRoute` cannot be told, the route counts as a loudspeaker. |
+| 18 | "Headphones only" means sound that only the owner hears. Headphones by wire count at once. Over Bluetooth or USB a loudspeaker says of itself what headphones say, so there an answer is read only after the owner has once said of this very device that they wear it; until then the text is shown, and one line asks. If the sound would leave what it was on while speaking, speech stops at once and does not move to the loudspeaker. A route that cannot be told counts as a loudspeaker. |
 | 19 | Pressing the button, tapping the message or "Stop speaking" ends speech within 200 ms. The run goes on. |
 | 20 | If a system voice for the locale is missing, the reply stays on screen and one line says so. |
 
@@ -263,7 +263,7 @@ real name, number or address.
 | `BannedApiTests` | unit | a source scan finds no server-capable speech request, audio file writer or background audio mode in either app, and no audio import outside the three folders of "Files" |
 | `SentenceStreamTests` | unit | sentences are spoken once each when deltas are replaced by blocks |
 | `CardSilenceTests` | unit | for each of the 14 card kinds the spoken line has none of the card's canary values |
-| `RouteChangeTests` | unit | unplugging headphones stops speech and never uses the loudspeaker; an unknown route counts as a loudspeaker |
+| `RouteChangeTests` | unit | unplugging headphones stops speech and never uses the loudspeaker; an unknown route counts as a loudspeaker; over Bluetooth nothing is read before the owner has said that they wear this device |
 | `PermissionTests` | integration | denied microphone, missing model, unsupported language: typing works and the reason is shown |
 | `SaidSettingsTests`, `AskedOnceTests` | unit, UI | Rule 39: each entry of the table as a whole message sets its setting, shows "Undo" and sends nothing; the same words inside a longer sentence are sent as a message; the question appears once on a device and never again after any answer; a thread in another language offers that language once |
 | `daemon.spoken` | whole daemon | The daemon as `modules.ts` starts it, with the client package as the caller and the fake provider: one sentence sent as `spoken` and as `typed` gives the same request to the provider and a run of the owner that is attended; "stop" as a whole spoken message cancels the running run and "stop at the bakery" does not; a spoken "approve" beside an open approval card decides nothing; a spoken card number is in no stored message and in no request |
@@ -306,6 +306,6 @@ real name, number or address.
 | Transcriber preset | the one that reports partial results with punctuation |
 | System voice | the best installed voice for the locale; the owner can pick another installed one |
 | Audio session while listening | record, other audio paused, resumed after the turn; on a Mac other audio is left alone |
-| A private route on a Mac | Bluetooth or wired headphones, as the system reports the output device; anything else is a loudspeaker |
+| A private route on a Mac | headphones by wire, as the system reports the output device; a Bluetooth device after the owner has said that they wear it; anything else is a loudspeaker |
 | A second press while text is in review | adds to the text, with a space, under rule 38 |
 | How the app has the list of stop words | generated into `XinuProtocol` from L03's one list, so app and daemon cannot differ |

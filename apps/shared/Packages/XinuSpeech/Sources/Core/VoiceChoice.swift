@@ -32,10 +32,10 @@ public protocol SystemVoices: Sendable {
 /// Each bot keeps one voice without anybody choosing it, and the owner can pick another.
 public enum VoiceChoice {
   public static func voice(
-    for bot: Slug, in locale: Locale, picked: [Slug: String], among all: [SystemVoice]
+    for bot: Slug, in locale: Locale, picked: String?, among all: [SystemVoice]
   ) -> SystemVoice? {
     let fitting = offered(in: locale, among: all)
-    if let own = picked[bot], let voice = fitting.first(where: { $0.id == own }) { return voice }
+    if let voice = fitting.first(where: { $0.id == picked }) { return voice }
     guard let best = fitting.first?.quality else { return nil }
     let good = fitting.filter { $0.quality == best }.sorted { $0.id < $1.id }
     return good[Int(number(of: bot) % UInt64(good.count))]

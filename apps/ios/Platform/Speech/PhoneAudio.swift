@@ -41,13 +41,25 @@ final class PhoneAudio: AudioSessionController {
   var events: AsyncStream<AudioEvent> { told.stream() }
   var isInCall: Bool { calls.isOn }
 
-  /// A loudspeaker with Bluetooth says of itself what headphones say, so the two cannot be told apart here.
-  var privateRoute: Bool {
-    let own: Set<AVAudioSession.Port> = [
-      .headphones, .bluetoothA2DP, .bluetoothLE, .bluetoothHFP,
+  /// Over Bluetooth and USB a loudspeaker says of itself what headphones say, and the system has no word for either.
+  var way: SoundWay {
+    let either: Set<AVAudioSession.Port> = [
+      .bluetoothA2DP, .bluetoothLE, .bluetoothHFP, .usbAudio,
     ]
     let outputs = Self.session.currentRoute.outputs
-    return !outputs.isEmpty && outputs.allSatisfy { own.contains($0.portType) }
+    guard let first = outputs.first else { return .open }
+    if outputs.allSatisfy({ $0.portType == .headphones }) { return .headphones }
+    // Of several at once nobody can say which one is worn.
+    guard outputs.count == 1, either.contains(first.portType) else { return .open }
+    return .unsure(SoundDevice(id: Self.address(first.uid), name: first.portName))
+  }
+
+  /// The same headphones end in another word for a call than for music: "…-tsco" and "…-tacl".
+  private static func address(_ uid: String) -> String {
+    for end in ["-tsco", "-tacl"] where uid.hasSuffix(end) {
+      return String(uid.dropLast(end.count))
+    }
+    return uid
   }
 
   func beginListening() async throws {

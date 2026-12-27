@@ -51,6 +51,13 @@ enum TalkWords {
   static let leaving = "Goes in a moment"
   static let readAloud = "Read answers aloud when you speak to me?"
 
+  static func worn(_ device: String) -> String {
+    "Do you wear “\(device)”? I cannot tell headphones from a loudspeaker here."
+  }
+  static func isWorn(_ worn: Bool) -> String { worn ? "on my ears" : "a loudspeaker" }
+  static let overBluetooth =
+    "Over Bluetooth I read aloud only on a device that you have said you wear."
+
   static func download(_ language: String, bytes: Int64?) -> String {
     let size = bytes.map { " (\($0.formatted(.byteCount(style: .file))))" } ?? ""
     return "To understand \(language), this \(device) needs a download from Apple\(size)."

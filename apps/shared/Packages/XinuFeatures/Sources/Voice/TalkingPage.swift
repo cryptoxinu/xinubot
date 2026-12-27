@@ -46,13 +46,14 @@ struct TalkingPage: View {
       Text("Talking").titleLetters().accessibilityAddTraits(.isHeader)
       VStack(alignment: .leading, spacing: Space.xs) {
         reading
+        wearing
         sending
         listening
         sounding
       }
       .font(Letters.lead.medium).foregroundStyle(Tint.ink)
       Text(
-        "\(TalkWords.whyMicrophone) This holds for this \(Compat.deviceWord) alone. A Bluetooth speaker counts as headphones."
+        "\(TalkWords.whyMicrophone) This holds for this \(Compat.deviceWord) alone. \(TalkWords.overBluetooth)"
       )
       .font(Letters.second).foregroundStyle(Tint.text2)
       .fixedSize(horizontal: false, vertical: true)
@@ -62,6 +63,7 @@ struct TalkingPage: View {
     } buttons: {
       Pill("Done", size: .large, id: "talking.done", action: close)
     }
+    .onAppear { voice.talk.lookAround() }
     .onDisappear { if voice.talk.sampling != nil { voice.talk.stopSpeaking() } }
   }
 
@@ -80,6 +82,20 @@ struct TalkingPage: View {
         }
       }
       Text("speed.")
+    }
+  }
+
+  /// Only while something plays of which the system cannot tell what it is.
+  @ViewBuilder private var wearing: some View {
+    if case .unsure(let device) = voice.talk.way {
+      let isWorn = values.wears(device) == true
+      Sentence {
+        Text(verbatim: "“\(device.name)”")
+        Text("is")
+        InlinePill(TalkWords.isWorn(isWorn), id: "talking.worn") {
+          Button(TalkWords.isWorn(!isWorn)) { voice.says(isWorn: !isWorn, device) }
+        }
+      }
     }
   }
 

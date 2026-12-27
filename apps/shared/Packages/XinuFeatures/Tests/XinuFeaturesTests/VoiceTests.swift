@@ -276,6 +276,31 @@ private final class Booth {
     #expect(!booth.voice.asksToRead && booth.voice.settings.values.hasAsked)
   }
 
+  /// The first answer waits for the word of the owner and is read then. A loudspeaker stays silent.
+  @Test(arguments: [true, false])
+  func overBluetoothTheOwnerSaysOnceWhetherTheyWearIt(isWorn: Bool) async throws {
+    let booth = try await Booth()
+    defer { booth.leave() }
+    let device = SoundDevice(id: "aa", name: "Ears")
+    booth.audio.plays(over: .unsure(device))
+    booth.voice.reads(.headphones)
+    try await booth.say("spoken")
+    await booth.model.send()
+    try await eventually("it asks") {
+      booth.voice.hear()
+      return booth.reply("Noted: spoken") && booth.voice.asksWorn == device
+    }
+    #expect(TalkPrompt.now(booth.voice) == .worn(device))
+    #expect(booth.output.said.isEmpty, "others could hear it")
+    booth.voice.says(isWorn: isWorn, device)
+    #expect(booth.voice.asksWorn == nil)
+    if isWorn {
+      try await eventually("it is read") { booth.output.said == ["Noted: spoken"] }
+    }
+    #expect(booth.voice.talk.unsaid == nil, "and is not asked again")
+    #expect(isWorn || booth.output.said.isEmpty)
+  }
+
   @Test func aTalkThatLeavesTheScreenIsQuiet() async throws {
     let booth = try await Booth()
     defer { booth.leave() }

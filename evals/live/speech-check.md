@@ -21,3 +21,6 @@ Before you begin: the language is downloaded, and one talk with a bot is open.
 | 12 | Use "Start Talking" from the system on a locked phone | It asks for the unlock before it listens | | n/a |
 | 13 | Ten turns of about ten seconds: time from letting go to the last word | The middle one takes at most one second | | |
 | 14 | Low Power Mode, then a turn | As in 2 | | n/a |
+| 15 | Talk with a Bluetooth loudspeaker connected, one that the app has not met before | The answer is shown and not read, and one line asks whether you wear it. After "No, a loudspeaker" it never asks again and never reads there | | |
+| 16 | The same with Bluetooth headphones, and answer "Yes, only I hear it" | The waiting answer is read, the next ones too without a question, also after the app was closed | | |
+| 17 | From those headphones change to the loudspeaker of 15 while an answer is read | It is quiet at once, and the loudspeaker says nothing | | |

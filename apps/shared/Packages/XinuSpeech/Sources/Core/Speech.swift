@@ -78,12 +78,31 @@ public protocol AudioSessionController: Sendable {
   /// Other sound becomes quieter for as long as a reply is read.
   func beginSpeaking() async
   func endSpeaking() async
-  /// Only the owner hears it. False whenever the system cannot tell.
-  var privateRoute: Bool { get }
+  /// Where sound comes out now.
+  var way: SoundWay { get }
   /// The microphone belongs to a call.
   var isInCall: Bool { get }
   /// Another stream for each that asks.
   var events: AsyncStream<AudioEvent> { get }
+}
+
+/// Where sound comes out, as far as the system can say.
+public enum SoundWay: Sendable, Equatable {
+  /// Only the owner hears it.
+  case headphones
+  /// The system says the same of headphones and of a loudspeaker of this kind. Whether it is worn only the owner knows.
+  case unsure(SoundDevice)
+  /// Others may hear it. So it is also whenever nothing is known.
+  case open
+}
+
+public struct SoundDevice: Sendable, Equatable {
+  /// The same each time it connects.
+  public let id: String
+  /// As the owner knows it. It is shown and written down nowhere.
+  public let name: String
+
+  public init(id: String, name: String) { (self.id, self.name) = (id, name) }
 }
 
 public enum AudioEvent: Sendable, Equatable {

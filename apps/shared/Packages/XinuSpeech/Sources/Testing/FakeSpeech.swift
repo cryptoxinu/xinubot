@@ -148,7 +148,7 @@
   /// The sound of a device: where it comes out, and what takes it away.
   public final class FakeAudio: AudioSessionController, Microphone {
     private struct State {
-      var isPrivate = true
+      var way = SoundWay.headphones
       var isInCall = false
       var isListening = false
       var isSpeaking = false
@@ -158,18 +158,22 @@
     private let state = Mutex(State())
     private let listeners = AudioEvents()
 
-    public init(permission: MicrophonePermission = .granted, allows: Bool = true) {
-      state.withLock { ($0.permission, $0.allows) = (permission, allows) }
+    public init(
+      permission: MicrophonePermission = .granted, allows: Bool = true,
+      way: SoundWay = .headphones
+    ) {
+      state.withLock { ($0.permission, $0.allows, $0.way) = (permission, allows, way) }
     }
 
     public var isListening: Bool { state.withLock { $0.isListening } }
     public var isSpeaking: Bool { state.withLock { $0.isSpeaking } }
     public var hasListener: Bool { listeners.hasListener }
-    public var privateRoute: Bool { state.withLock { $0.isPrivate } }
+    public var way: SoundWay { state.withLock { $0.way } }
     public var isInCall: Bool { state.withLock { $0.isInCall } }
 
-    public func headphones(_ areIn: Bool) {
-      state.withLock { $0.isPrivate = areIn }
+    public func headphones(_ areIn: Bool) { plays(over: areIn ? .headphones : .open) }
+    public func plays(over way: SoundWay) {
+      state.withLock { $0.way = way }
       happens(.routeChanged)
     }
     public func call(_ isOn: Bool) {

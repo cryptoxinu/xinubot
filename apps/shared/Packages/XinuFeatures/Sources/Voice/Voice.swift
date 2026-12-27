@@ -22,6 +22,10 @@ final class Voice {
   private(set) var told: Told?
   /// The first reply that could be read aloud is here, and the owner has not said yet whether they want that.
   private(set) var asksToRead = false
+  /// What was not read because the owner has first to say something. It is read once they have.
+  private var held: [SpokenText] = []
+  /// It plays over this, and only the owner knows whether they wear it.
+  var asksWorn: SoundDevice? { held.isEmpty ? nil : talk.unsaid }
   /// The owner writes in this language, and the button listens for another one.
   private(set) var otherLanguage: String?
   /// Grows with each message that went by itself.
@@ -55,10 +59,11 @@ final class Voice {
     guard field?.model !== model else { return }
     let field = VoiceField(model) { [weak self] in self?.take(setting: $0) ?? false }
     field.didSend = { [weak self] in self?.sends += 1 }
+    field.didBegin = { [weak self] in self?.held = [] }
     talk.turn(to: field)
     self.field = field
     reader = ReplyReader(device: device)
-    (asksToRead, otherLanguage, told) = (false, nil, nil)
+    (asksToRead, otherLanguage, told, held) = (false, nil, nil, [])
   }
 
   /// The next talk may be there before this one is gone.
@@ -104,6 +109,24 @@ final class Voice {
   func reads(_ when: TalkValues.SpeakReplies) {
     (settings.values.speakReplies, settings.values.hasAsked) = (when, true)
     asksToRead = false
+    if when == .off { held = [] }
+    readHeld()
+  }
+
+  func says(isWorn: Bool, _ device: SoundDevice) {
+    settings.values.say(isWorn: isWorn, device)
+    if !isWorn {
+      held = []
+      if settings.values.speakReplies == .headphones { talk.stopSpeaking() }
+    }
+    readHeld()
+  }
+
+  private func readHeld() {
+    guard talk.mayRead else { return }
+    let lines = held
+    held = []
+    talk.read(lines)
   }
 
   // MARK: Reading aloud
@@ -118,9 +141,13 @@ final class Voice {
         live: live.map { ($0.id, $0.shown) }, isLive: model.workspace.link.isLive, at: Date()))
     guard !lines.isEmpty else { return }
     if !settings.values.hasAsked { asksToRead = true }
-    guard talk.mayRead else { return }
+    talk.lookAround()
     let own = voice(of: model.content.thread?.bot)
-    talk.read(lines.map { spoken($0.text, of: $0.messageId, by: own) })
+    let new = lines.map { spoken($0.text, of: $0.messageId, by: own) }
+    if talk.mayRead { return talk.read(new) }
+    guard talk.unsaid != nil, !talk.isSilenced else { return }
+    // Of an older reply nobody wants to hear the rest.
+    held = held.filter { $0.messageId == new.last?.messageId } + new
   }
 
   /// Text that is still being written holds something new to read only when a sentence has ended in it.
@@ -134,12 +161,12 @@ final class Voice {
   func voice(of bot: Slug?) -> SystemVoice? {
     bot.flatMap {
       VoiceChoice.voice(
-        for: $0, in: settings.locale, picked: settings.values.voices, among: installed)
+        for: $0, in: settings.locale, picked: settings.values.voice(of: $0), among: installed)
     }
   }
   var voices: [SystemVoice] { VoiceChoice.offered(in: settings.locale, among: installed) }
 
-  func pick(_ voice: SystemVoice, for bot: Slug) { settings.values.voices[bot] = voice.id }
+  func pick(_ voice: SystemVoice, for bot: Slug) { settings.values.pick(voice.id, for: bot) }
 
   func sample(_ voice: SystemVoice, as name: String) {
     if talk.sampling == voice.id { return talk.stopSpeaking() }

@@ -11,8 +11,10 @@ public struct TalkValues: Codable, Sendable, Equatable {
   /// Nil is the language of the device.
   public var language: String?
   public var rate = 1.0
-  /// The voices that the owner picked, by the bot. The others get one by themselves.
-  public var voices: [Slug: String] = [:]
+  /// The voices that the owner picked, by the mark of the bot. The others get one by themselves.
+  private var voices: [String: String] = [:]
+  /// Whether they wear it, by the mark of what plays over Bluetooth. What is not here was not asked about.
+  private var worn: [String: Bool] = [:]
   /// Whether answers should be read was asked, and is not asked again.
   public var hasAsked = false
   /// Languages that were offered once.
@@ -23,6 +25,20 @@ public struct TalkValues: Codable, Sendable, Equatable {
   public static let step = 0.25
 
   public init() {}
+
+  /// These settings lie open on the device, so no name that the owner gave to a bot or to their headphones is in them.
+  private static func mark(_ name: String) -> String {
+    String(VoiceChoice.number(of: name), radix: 16)
+  }
+
+  public func voice(of bot: Slug) -> String? { voices[Self.mark(bot)] }
+  public mutating func pick(_ voice: String, for bot: Slug) { voices[Self.mark(bot)] = voice }
+
+  /// Nil when the owner has not said it of this very device.
+  public func wears(_ device: SoundDevice) -> Bool? { worn[Self.mark(device.id)] }
+  public mutating func say(isWorn: Bool, _ device: SoundDevice) {
+    worn[Self.mark(device.id)] = isWorn
+  }
 
   /// What an older or a newer app wrote. A value that this one cannot read is the usual one.
   public init(from decoder: any Decoder) throws {
@@ -35,6 +51,7 @@ public struct TalkValues: Codable, Sendable, Equatable {
     language = read(.language, nil)
     rate = min(max(read(.rate, 1), Self.slowest), Self.fastest)
     voices = read(.voices, [:])
+    worn = read(.worn, [:])
     hasAsked = read(.hasAsked, false)
     offered = read(.offered, [])
   }
