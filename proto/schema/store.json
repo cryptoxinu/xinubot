@@ -1619,7 +1619,8 @@
         "code": { "type": "text", "optional": true, "values": ["yes", "no", "unknown"], "mark": "metadata" },
         "link": { "type": "text", "optional": true, "mark": "content" },
         "capture": { "type": "text", "optional": true, "mark": "metadata" },
-        "fresh_until": { "type": "integer", "mark": "metadata" }
+        "fresh_until": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },
@@ -1631,7 +1632,8 @@
         "day": { "type": "text", "mark": "metadata" },
         "count": { "type": "integer", "mark": "metadata" },
         "in_work": { "type": "text", "optional": true, "mark": "metadata" },
-        "refusals": { "type": "json", "mark": "metadata" }
+        "refusals": { "type": "json", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["person", "origin"]
     },
