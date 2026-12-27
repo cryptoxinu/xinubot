@@ -457,32 +457,32 @@ export function lookupTool(p: LookupParts): Tool {
       const done = await b.carry(tab, { id, act, check: isRead }, signal);
       if (done.seen !== undefined) [seen, id] = [done.seen, done.seen.snapshotId];
     };
+    // All of it is checked before the first letter is typed, so that a refusal leaves the page as it was.
+    const fill = args.fill.map(({ input, part, as }, n): Used => {
+      const name = named[n]?.name ?? '';
+      const value = x.row.inputs.find((i) => i.name === input)?.value;
+      const typed = value === undefined ? null : spelt(value, part, as);
+      if (typed === null)
+        throw new XinuError(
+          'invalid_argument',
+          `the plan has no such value: ${input}${part === undefined ? '' : `, ${part}`}. Its inputs: ${x.row.inputs.map((i) => i.name).join(', ')}`,
+        );
+      if (isOtherField(name))
+        throw new XinuError('policy_blocked', `"${name}" asks for something else than a value of the plan`);
+      return {
+        ...{ input, text: typed },
+        ...(part === undefined ? {} : { part }),
+        ...(as === undefined ? {} : { as }),
+      };
+    });
     try {
-      for (const [n, f] of args.fill.entries()) {
-        const control = named[n];
-        const value = x.row.inputs.find((i) => i.name === f.input)?.value;
-        const typed = value === undefined ? null : spelt(value, f.part, f.as);
-        if (typed === null)
-          throw new XinuError(
-            'invalid_argument',
-            `the plan has no such value: ${f.input}${f.part === undefined ? '' : `, ${f.part}`}. Its inputs: ${x.row.inputs.map((i) => i.name).join(', ')}`,
-          );
-        if (isOtherField(control?.name ?? ''))
-          throw new XinuError(
-            'policy_blocked',
-            `"${control?.name ?? ''}" asks for something else than a value of the plan`,
-          );
+      for (const [n, used] of fill.entries()) {
+        const { input, part, text: typed } = used;
         await does(n, (ref) =>
-          control?.tag === 'select'
+          named[n]?.tag === 'select'
             ? { kind: 'select', ref, values: [typed] }
             : { kind: 'type', ref, text: typed, replace: true },
         );
-        const { input, part, as } = f;
-        const used: Used = {
-          ...{ input, text: typed },
-          ...(part === undefined ? {} : { part }),
-          ...(as === undefined ? {} : { as }),
-        };
         w.used = [...w.used.filter((u) => u.input !== input || u.part !== part), used];
       }
       seen = undefined;
