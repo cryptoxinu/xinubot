@@ -165,7 +165,9 @@
       expectNone(PickerPages(model: everyone), "the look at everyone")
       let answered = AnsweredBy(provider: "x", model: "x", name: name, line: "\(name), hard work")
       expectNone(
-        AnsweredLine(answered: answered, opens: SignInsSurface.list, stage: scene.stage),
+        AnsweredLine(
+          answered: answered, opens: SignInsSurface.list, stage: scene.stage,
+          thread: ThreadModel("thr_1", workspace: scene.workspace)),
         "the line under an answer")
       let flow = await scene.signIn("acc_openai")
       expectNone(SignInsList(model: flow.model) { _ in }, "the sign-ins")

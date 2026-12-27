@@ -28,8 +28,6 @@ public struct ThreadScreen: View {
   @State private var place = KeptPlace()
   @State private var macEnd = MacEnd()
   @State private var kept: CGFloat = 0
-  /// Which model answers here, as the Mac said it last.
-  @State private var models: ModelPickerAnswer?
   @State private var position: ScrollPosition
   /// Where the owner was reading, until the talk stands there again.
   @State private var wanted: ReadingPlace?
@@ -109,7 +107,8 @@ public struct ThreadScreen: View {
       }
       .onGeometryChange(for: CGFloat.self, of: \.safeAreaInsets.bottom) { kept = $0 }
       .readsModels(
-        for: .thread(model.id), workspace, stage, news: model.modelNews, into: $models
+        for: .thread(model.id), workspace, stage, news: model.modelNews, offer: model.latestOffer,
+        into: $model.models
       )
       .savesTalk($saving, stage)
       .task { await model.follow() }
@@ -442,7 +441,7 @@ public struct ThreadScreen: View {
   }
 
   private var modelPill: some View {
-    let name = PickerWords.short(models)
+    let name = PickerWords.short(model.models)
     return Pill(.pale, size: .small, id: "thread.model") {
       let opens = PickerSurface.route(thread: model.id, bot: bot.slug)
       Task { await stage.perform(.open(surface: opens.surface, opens.parameters), card: nil) }
@@ -510,7 +509,7 @@ private struct TimelineRowView: View {
     case .answered(_, let answered):
       AnsweredLine(
         answered: answered, opens: PickerSurface.route(thread: model.id, bot: bot.slug),
-        stage: stage)
+        stage: stage, thread: model)
     case .card(let card):
       TalkSide(isOwner: false, isCard: true) {
         ThreadCard(card: card, model: model, bot: bot, stage: stage)

@@ -10,6 +10,13 @@ struct AnsweredLine: View {
   let answered: AnsweredBy
   let opens: SurfaceRoute
   let stage: Stage
+  let thread: ThreadModel
+
+  /// The offer is saved with the message. Today's bounds can change while that message stays.
+  var offersStrong: Bool {
+    guard answered.offer == .strongToday, let state = thread.models?.automatic else { return false }
+    return state.isCareful && !state.strongToday && stage.done?.undo != Self.strong(today: false)
+  }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -25,11 +32,12 @@ struct AnsweredLine: View {
       .padding(.vertical, -Space.card)
       .accessibilityHint("Opens the choice of the model")
       .accessibilityIdentifier("answered.line")
-      if answered.offer == .strongToday {
+      if offersStrong {
         QuietAction(to: Text("Use the strong model today anyway"), id: "answered.strong") {
           Task { await strongToday() }
         }
         .padding(.top, Space.s)
+        .disabled(thread.changingStrong)
       }
     }
     .padding(.horizontal, Space.l)
@@ -40,8 +48,13 @@ struct AnsweredLine: View {
 
   /// It holds until the day ends, and the limit of the day stays.
   func strongToday() async {
+    guard offersStrong, !thread.changingStrong else { return }
+    thread.changingStrong = true
+    defer { thread.changingStrong = false }
     do {
-      _ = try await stage.host.now(Self.strong(today: true))
+      let state = try await stage.host.now(Self.strong(today: true)).read(AutomaticState.self)
+      thread.models?.automatic = state
+      guard state.strongToday else { return }
       stage.done = DoneLine(
         "Strong models are back for today.", undo: Self.strong(today: false))
     } catch is CancellationError {} catch { stage.problem = Words.problem(error) }
@@ -112,16 +125,18 @@ extension View {
   /// something was done or taken back, and when the Mac tells the talk of another model (`news`).
   func readsModels(
     for place: PickerPlace, _ workspace: Workspace, _ stage: Stage, news: CardId? = nil,
-    into models: Binding<ModelPickerAnswer?>
+    offer: MessageId? = nil, into models: Binding<ModelPickerAnswer?>
   ) -> some View {
-    task(
-      id: ModelsMoment(
-        isLive: workspace.link.isLive, isCovered: stage.surface != nil || stage.signing != nil,
-        done: stage.done?.id, news: news)
-    ) {
+    let moment = ModelsMoment(
+      isLive: workspace.link.isLive, isCovered: stage.surface != nil || stage.signing != nil,
+      done: stage.done?.id, news: news, offer: offer)
+    return task(id: moment) {
       guard workspace.link.isLive, stage.surface == nil, stage.signing == nil else { return }
-      // What was read before stays while the Mac does not answer.
-      if let new = try? await workspace.modelPicker(place.query) { models.wrappedValue = new }
+      // A reply from before the change or its Undo must not put the old bounds back.
+      guard let new = try? await workspace.modelPicker(place.query),
+        !Task.isCancelled, stage.done?.id == moment.done
+      else { return }
+      models.wrappedValue = new
     }
   }
 }
@@ -130,6 +145,7 @@ private struct ModelsMoment: Equatable {
   let isLive, isCovered: Bool
   let done: UUID?
   let news: CardId?
+  let offer: MessageId?
 }
 
 extension NoticeCard {

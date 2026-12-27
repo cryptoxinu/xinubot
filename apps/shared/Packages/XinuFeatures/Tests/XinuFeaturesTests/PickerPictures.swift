@@ -61,13 +61,11 @@ import XinuSync
 
   @Test(arguments: Self.sizes) func underAnAnswer(size: DynamicTypeSize) async throws {
     let scene = try await PickerScene("models_careful")
-    let answered = AnsweredBy(
-      provider: "claude", model: "haiku-5.5", name: "Haiku 5.5",
-      line: "Haiku 5.5, because today’s spending has reached $6.00", offer: .strongToday)
-    let line = AnsweredLine(
-      answered: answered, opens: PickerSurface.route(thread: "thr_1"), stage: scene.stage)
+    let line = try await scene.spendingLine()
     await line.strongToday()
     let done = try #require(scene.stage.done)
+    #expect(!line.offersStrong)
+    #expect(done.undo != nil)
     expectAlike(
       "answered", size,
       VStack(spacing: Space.xl) {

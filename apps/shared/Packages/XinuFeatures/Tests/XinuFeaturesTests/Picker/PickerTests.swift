@@ -28,6 +28,17 @@ struct PickerScene {
     return picker
   }
 
+  func spendingLine() async throws -> AnsweredLine {
+    let thread = ThreadModel("thr_1", workspace: workspace)
+    thread.models = try await workspace.modelPicker(PickerPlace.thread(thread.id).query)
+    let answered = AnsweredBy(
+      provider: "claude", model: "haiku-5.5", name: "Haiku 5.5",
+      line: "Haiku 5.5, because today’s spending has reached $6.00", offer: .strongToday)
+    return AnsweredLine(
+      answered: answered, opens: PickerSurface.route(thread: thread.id), stage: stage,
+      thread: thread)
+  }
+
   func signIn(_ id: AccountId? = nil, through door: String? = nil) async -> SignInFlow {
     let flow = SignInFlow(
       id, door: door, model: SignInsModel(host: workspace), stage: stage, pace: .milliseconds(2))
@@ -420,11 +431,7 @@ func model(_ name: String, of picker: ModelPicker) throws -> PickerModel {
 
   @Test func theOfferUnderAnAnswerOnlyChangesToday() async throws {
     let scene = try await PickerScene("models_careful")
-    let line = AnsweredLine(
-      answered: AnsweredBy(
-        provider: "claude", model: "haiku-5.5", name: "Haiku 5.5", line: "Haiku 5.5",
-        offer: .strongToday),
-      opens: PickerSurface.route(thread: "thr_1"), stage: scene.stage)
+    let line = try await scene.spendingLine()
     await line.strongToday()
     let done = try #require(scene.stage.done)
     #expect(done.words == "Strong models are back for today.")
@@ -432,6 +439,28 @@ func model(_ name: String, of picker: ModelPicker) throws -> PickerModel {
     #expect(scene.demo.models.turn { $0.automatic.strongToday })
     await scene.stage.perform(.now(try #require(done.undo)), card: nil)
     #expect(!scene.demo.models.turn { $0.automatic.strongToday })
+  }
+
+  @Test func anOldAnswerCannotOfferWhatIsAlreadyOn() async throws {
+    let scene = try await PickerScene("models_careful")
+    let line = try await scene.spendingLine()
+    let stale = try await scene.spendingLine()
+    #expect(line.offersStrong)
+    await line.strongToday()
+    let undo = try #require(scene.stage.done?.undo)
+    #expect(!line.offersStrong)
+    #expect(line.thread.models?.automatic.strongToday == true)
+
+    // Even a talk whose last picker read predates the tap must not compete with Undo.
+    #expect(!stale.offersStrong)
+    await stale.strongToday()
+    #expect(await scene.asked("/models/automatic").count == 1)
+    scene.stage.done = nil
+    #expect(!line.offersStrong)
+
+    await scene.stage.perform(.now(undo), card: nil)
+    line.thread.models = try await scene.workspace.modelPicker(Self.talk.query)
+    #expect(line.offersStrong)
   }
 
   private func message(

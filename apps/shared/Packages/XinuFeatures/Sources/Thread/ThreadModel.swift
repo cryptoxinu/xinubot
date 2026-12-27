@@ -23,6 +23,10 @@ public final class ThreadModel {
   private(set) var stored: Set<MessageId> = []
   /// The last word of the Mac in this talk about its model. What was typed can change the model as well as a tap can.
   private(set) var modelNews: CardId?
+  /// The picker and all the answers in this talk share today's spending state.
+  var models: ModelPickerAnswer?
+  var changingStrong = false
+  private(set) var latestOffer: MessageId?
   private(set) var isLoaded = false
   private(set) var isLoadingOlder = false
   private var limit = ThreadModel.page {
@@ -112,6 +116,14 @@ public final class ThreadModel {
     let items = Timeline.spaced(Timeline.rows(new, lines: catalog.lines(new.notes)))
     // The store may tell the same twice, and the second time nothing grew.
     if items != self.items {
+      // The talk may have crossed the threshold since the picker was read.
+      let offer = items.reversed().lazy.compactMap { item -> MessageId? in
+        guard case .answered(let id, let by) = item.row, by.offer == .strongToday else {
+          return nil
+        }
+        return id
+      }.first
+      if latestOffer != offer { latestOffer = offer }
       // What is new at the end comes in with a short movement. The first rows and older ones are simply there.
       if isLoaded, !grewAbove {
         withAnimation(Motion.calm(Motion.move)) { self.items = items }
