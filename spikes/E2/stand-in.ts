@@ -7,6 +7,8 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 
 type Obj = Record<string, unknown>;
+/** The small model that the program asks beside the talk, for its title. It is never given a call. */
+const TITLES = 'flash-lite';
 export interface Declared {
   name: string;
   schema: Obj;
@@ -74,7 +76,7 @@ export class StandIn {
     this.seen.push(seen);
     if (path.includes('countTokens')) return this.#json(a, { totalTokens: 10 });
     if (!path.includes('enerateContent')) return this.#json(a, { models: [] });
-    const isTalk = words.includes(this.mark) && (seen.tools.length > 0 || seen.systemBytes > 0);
+    const isTalk = words.includes(this.mark) && !path.includes(TITLES);
     const call = isTalk ? this.next : null;
     if (call !== null) this.next = null;
     const part =

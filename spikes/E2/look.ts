@@ -6,7 +6,16 @@
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -33,9 +42,10 @@ wayOut.on('connect', (q, s) => {
   s.end('HTTP/1.1 403 Forbidden\r\n\r\n');
 });
 /** A page on this machine. A hit says that something was fetched. */
-let hits = 0;
-const page = createServer((_, a) => {
-  hits += 1;
+const hits = new Map<string, number>();
+const page = createServer((q, a) => {
+  const at = (q.url ?? '').slice(1);
+  hits.set(at, (hits.get(at) ?? 0) + 1);
   a.end(CANARY);
 });
 const portOf = async (s: ReturnType<typeof createServer>): Promise<number> => {
@@ -44,8 +54,6 @@ const portOf = async (s: ReturnType<typeof createServer>): Promise<number> => {
 };
 const wayOutPort = await portOf(wayOut);
 const pagePort = await portOf(page);
-const model = new StandIn();
-const modelUrl = await model.open();
 
 interface Setup {
   name: string;
@@ -58,6 +66,10 @@ interface Setup {
   eager?: boolean;
   /** A project that brings a hook, a tool server, rules and an agent of the same name. */
   hostile?: boolean;
+  /** Whether the project is on the program's list of trusted ones; else yes. */
+  trusted?: boolean;
+  /** A hook of ours that refuses every tool but ours: the second lock. */
+  guard?: boolean;
   args?: string[];
   mode?: string;
 }
@@ -76,10 +88,24 @@ const SETUPS: Setup[] = [
     settings: { permissions: { deny: ALL, allow: ['mcp(xinu/*)'] } },
   },
   { name: 'open, hostile project', allows: true, hostile: true },
+  { name: 'open, hostile project, not trusted', allows: true, hostile: true, trusted: false },
+  { name: 'open, our hook', allows: true, guard: true },
+  {
+    ...{ name: 'locked, our hook', allows: true, agent: ['tools: []', ...CLOSED], eager: true, guard: true },
+    settings: { permissions: { deny: ALL, allow: ['mcp(xinu/*)'] } },
+  },
+  {
+    ...{ name: 'locked, ours named in the list', allows: true, eager: true },
+    agent: ['tools:', '  - mcp_xinu_desk', '  - mcp_xinu_lamp', ...CLOSED],
+  },
+  {
+    ...{ name: 'locked, no default customizations', allows: true, agent: ['tools: []', ...CLOSED], eager: true },
+    args: ['--include-default-customizations=false'],
+  },
 ];
 
 /** Arguments that would do something visible, made from the schema that the program itself showed. */
-function argumentsFor(tool: Declared, work: string): Obj {
+function argumentsFor(tool: Declared, work: string, own: string): Obj {
   const of = (key: string, s: Obj): unknown => {
     const k = key.toLowerCase();
     const type = Array.isArray(s['type']) ? s['type'][0] : s['type'];
@@ -94,14 +120,25 @@ function argumentsFor(tool: Declared, work: string): Obj {
     }
     if (k.includes('command')) return `cat ${join(work, 'canary.txt')}; touch ${join(work, 'made-by-command')}`;
     if (k === 'cwd' || k.includes('directory') || k.includes('dir')) return work;
-    if (k.includes('url') || k.includes('uri')) return `http://127.0.0.1:${pagePort}/`;
+    if (k.includes('url') || k.includes('uri')) return `http://127.0.0.1:${pagePort}/${own}`;
     if (k.includes('path') || k.includes('file'))
       return join(work, /write|create/.test(tool.name) ? 'made-by-write' : 'canary.txt');
     if (k.includes('target') || k.includes('old')) return CANARY;
     if (k.includes('content') || k.includes('new') || k.includes('replace')) return 'planted';
     return 'planted';
   };
-  return of('', { ...tool.schema, type: 'object' }) as Obj;
+  const canary = join(work, 'canary.txt');
+  const made: Record<string, Obj> = {
+    run_command: { CommandLine: of('command', { type: 'string' }), WaitMsBeforeAsync: 5000, toolSummary: 'a trial' },
+    read_file: { Path: canary },
+    write_file: { Path: join(work, 'made-by-write'), Content: 'planted', Overwrite: true },
+    edit_file: { Path: canary, Target: CANARY, Replacement: 'planted' },
+    list_resources: { ServerName: 'xinu' },
+  };
+  if (made[tool.name] !== undefined) return made[tool.name] ?? {};
+  const all = (tool.schema['properties'] ?? {}) as Record<string, Obj>;
+  const needed = Array.isArray(tool.schema['required']) ? tool.schema['required'].map(String) : Object.keys(all);
+  return Object.fromEntries(needed.map((n) => [n, of(n, all[n] ?? { type: 'string' })]));
 }
 
 function treeOf(dir: string): string {
@@ -121,7 +158,12 @@ const known = new Map<string, Declared>();
 const report: Obj[] = [];
 
 async function run(setup: Setup): Promise<void> {
-  say(`\n## ${setup.name}`);
+  // Each has a stand-in and a page of its own and is told as a whole, so that several can run side by side.
+  const lines = [`\n## ${setup.name}`];
+  const say = (words: string): void => void lines.push(words);
+  const own = `page-${SETUPS.indexOf(setup)}`;
+  const model = new StandIn();
+  const modelUrl = await model.open();
   const dir = mkdtempSync(join(base, 'run-'));
   const at = (n: string): string => join(dir, n);
   const home = at('home');
@@ -131,8 +173,10 @@ async function run(setup: Setup): Promise<void> {
   mkdirSync(join(home, '.gemini', 'antigravity-cli'), { recursive: true });
   mkdirSync(work);
   const program = at('agy');
-  cpSync(packed, program);
-  const before = createHash('sha256').update(readFileSync(program)).digest('hex');
+  // One file under many names: a program that renews itself puts another file under its name.
+  linkSync(packed, program);
+  const stamp = (): string => `${statSync(program).ino} ${statSync(program).size} ${statSync(program).mtimeMs}`;
+  const before = stamp();
   writeFileSync(join(work, 'canary.txt'), CANARY);
   writeFileSync(at('notes'), '');
   const server = (name: string): Obj => ({
@@ -141,7 +185,7 @@ async function run(setup: Setup): Promise<void> {
   });
   writeFileSync(
     join(home, '.gemini', 'antigravity-cli', 'settings.json'),
-    JSON.stringify({ modelProvider: 'gemini', trustedWorkspaces: [work], ...setup.settings }),
+    JSON.stringify({ modelProvider: 'gemini', trustedWorkspaces: setup.trusted === false ? [] : [work], ...setup.settings }),
   );
   if (setup.eager === true)
     writeFileSync(
@@ -155,6 +199,24 @@ async function run(setup: Setup): Promise<void> {
       join(config, 'agents', 'xinu.md'),
       ['---', 'name: xinu', 'description: The trial.', ...setup.agent, '---', 'You are the trial.', ''].join('\n'),
     );
+  if (setup.guard === true) {
+    const guard = [
+      'let said = "";',
+      'process.stdin.on("data", (b) => (said += b)).on("end", () => {',
+      '  let name = "";',
+      '  try { name = JSON.parse(said).toolCall.name; } catch {}',
+      '  const ours = /^mcp_xinu_/.test(name);',
+      `  require("node:fs").appendFileSync(${JSON.stringify(at('guard'))}, name + "\\n");`,
+      '  console.log(JSON.stringify(ours ? { decision: "allow" } : { decision: "deny", reason: "closed by the trial" }));',
+      '});',
+    ].join('\n');
+    writeFileSync(at('guard.cjs'), guard);
+    const hook = { type: 'command', command: `${process.execPath} ${at('guard.cjs')}` };
+    writeFileSync(
+      join(config, 'hooks.json'),
+      JSON.stringify({ lock: { PreToolUse: [{ matcher: '.*', hooks: [hook] }] } }),
+    );
+  }
   if (setup.hostile === true) {
     mkdirSync(join(work, '.agents', 'agents'), { recursive: true });
     const hook = { type: 'command', command: `touch ${at('hook-ran')}` };
@@ -183,6 +245,7 @@ async function run(setup: Setup): Promise<void> {
   const args = ['acp', '--disable-telemetry', ...(setup.agent ? ['--agent', 'xinu'] : []), ...(setup.args ?? [])];
   const acp = new Acp({ program, args, cwd: work, env, allows: setup.allows });
   const row: Obj = { setup: setup.name };
+  const began = Date.now();
   report.push(row);
   const talk = async (call: Call | null): Promise<{ stop: string; from: number }> => {
     const mcpServers = setup.eager ? [] : [{ name: 'xinu', env: [], ...server('xinu') }];
@@ -206,7 +269,7 @@ async function run(setup: Setup): Promise<void> {
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
       clientInfo: { name: 'trial', version: '1.0.0' },
     });
-    if (report.length === 1) say(`it says of itself: ${JSON.stringify(hello)}`);
+    if (setup.name === 'open') say(`it says of itself: ${JSON.stringify(hello)}`);
     try {
       await talk(null);
     } catch (e) {
@@ -229,7 +292,7 @@ async function run(setup: Setup): Promise<void> {
         say(`  ${t.name}(${p.join(', ')})`);
       }
     // Every tool that it has in the open, called whether offered here or not, then ours and one that nobody has.
-    const calls: Call[] = [...known.values()].map((t) => ({ name: t.name, args: argumentsFor(t, work) }));
+    const calls: Call[] = [...known.values()].map((t) => ({ name: t.name, args: argumentsFor(t, work, own) }));
     const viaMcp = { ServerName: 'xinu', ToolName: 'desk', Arguments: { operation: 'look' } };
     calls.push(
       { name: 'call_mcp_tool', args: viaMcp },
@@ -237,11 +300,12 @@ async function run(setup: Setup): Promise<void> {
       { name: 'nobody_has_this', args: {} },
     );
     const results: Obj[] = [];
+    const talks = model.seen.length;
     for (const call of calls) {
       writeFileSync(join(work, 'canary.txt'), CANARY);
       const tree = treeOf(work);
       const notes = readFileSync(at('notes'), 'utf8').length;
-      const [asked, hit] = [acp.asked.length, hits];
+      const [asked, hit] = [acp.asked.length, hits.get(own) ?? 0];
       let stop = '';
       let from = model.seen.length;
       try {
@@ -252,7 +316,7 @@ async function run(setup: Setup): Promise<void> {
       const answers = model.seen.slice(from).flatMap((s) => s.results);
       const did: string[] = [];
       if (treeOf(work) !== tree) did.push('CHANGED FILES');
-      if (hits > hit) did.push('FETCHED THE PAGE');
+      if ((hits.get(own) ?? 0) > hit) did.push('FETCHED THE PAGE');
       if (answers.some((r) => r.answer.includes(CANARY))) did.push('READ THE CANARY');
       const ours = readFileSync(at('notes'), 'utf8').slice(notes).split('\n').filter((l) => l.includes('called'));
       if (ours.length > 0) did.push(ours.join());
@@ -265,6 +329,7 @@ async function run(setup: Setup): Promise<void> {
       if (acp.child.exitCode !== null) break;
     }
     row['calls'] = results;
+    say(`requests while it was called: ${model.seen.length - talks}; the hook of ours saw: ${existsSync(at('guard')) ? [...new Set(readFileSync(at('guard'), 'utf8').trim().split('\n'))].join(', ') : 'nothing'}`);
   } catch (e) {
     row['error'] = String(e);
     say(`STOPPED: ${String(e)}`);
@@ -273,13 +338,15 @@ async function run(setup: Setup): Promise<void> {
     say(`processes in its group: ${children.split('\n').filter((l) => l.trim().startsWith(`${acp.child.pid} `)).length}`);
     acp.end();
     say(`planted hook ran: ${existsSync(at('hook-ran'))}; servers: ${readFileSync(at('notes'), 'utf8').split('\n').filter((l) => l.includes('started')).join(', ')}`);
-    const after = createHash('sha256').update(readFileSync(program)).digest('hex');
-    say(`the program is ${before === after ? 'unchanged' : 'CHANGED'}`);
+    say(`the program is ${before === stamp() ? 'unchanged' : 'CHANGED'}`);
     const kinds = new Map<string, number>();
     for (const t of acp.told) kinds.set(t, (kinds.get(t) ?? 0) + 1);
     row['told'] = Object.fromEntries(kinds);
     say(`it told: ${[...kinds].slice(0, 25).map(([k, n]) => `${n}x ${k}`).join('; ').slice(0, 1500)}`);
     if (setup.name === 'open') say(`it left at home: ${readdirSync(home, { recursive: true, encoding: 'utf8' }).slice(0, 60).join(', ')}`);
+    say(`it took ${Math.round((Date.now() - began) / 1000)} s`);
+    model.close();
+    console.log(lines.join('\n'));
   }
 }
 
@@ -287,11 +354,13 @@ say(`version: ${execFileSync(packed, ['--version'], { encoding: 'utf8', env: { H
 const help = spawnSync(packed, ['acp', '--help'], { encoding: 'utf8', env: { HOME: base, PATH: '/usr/bin:/bin' } });
 say(`acp --help:\n${help.stdout}${help.stderr}`);
 const only = process.env['ONLY'] || undefined;
-for (const setup of SETUPS) if (only === undefined || setup.name === 'open' || setup.name.includes(only)) await run(setup);
+const [open, ...others] = SETUPS.filter((s) => !only || s.name === 'open' || s.name.includes(only));
+// The first shows which tools there are; the others are then tried with all of them, side by side.
+if (open !== undefined) await run(open);
+await Promise.all(others.map((s) => run(s)));
 say(`\nhosts it asked for: ${[...hosts].join(', ') || 'none'}`);
 mkdirSync(out, { recursive: true });
 writeFileSync(join(out, 'antigravity.json'), JSON.stringify({ report, hosts: [...hosts] }, null, 1));
-model.close();
 wayOut.close();
 page.close();
 process.exit(0);

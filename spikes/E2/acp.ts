@@ -3,7 +3,7 @@ import { type ChildProcess, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 
 type Obj = Record<string, unknown>;
-const WAIT_MS = 45_000;
+const WAIT_MS = 25_000;
 
 export class Acp {
   /** Everything the program sent by itself: its kind, and of a tool call its title and state. */
