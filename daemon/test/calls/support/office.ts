@@ -22,6 +22,9 @@ export const OWNER = { name: 'Robin Lark', number: '(312) 555-0167' };
 /** What the owner says to have one made. */
 export const ORDER = `Call ${BUSINESS} and ask for a table for two. Their page is ${PAGE}`;
 
+/** What the owner says to hear what came of it. */
+export const ASKS_AFTER = 'What did they say?';
+
 /** In millionths of a dollar. */
 export const RATES = { minute: 20_000, lookUp: 5_000, second: 1_000 };
 export const MINUTES = 5;
@@ -63,7 +66,7 @@ export interface Shown {
   body: CallCard;
 }
 /** What is there of calls in any daemon that has a line. */
-export type Phoned = Omit<Office, 'd' | 'web' | 'line' | 'orders' | 'sheet'>;
+export type Phoned = Omit<Office, 'd' | 'web' | 'line' | 'orders' | 'hears' | 'sheet'>;
 export interface Office {
   d: WholeDaemon;
   web: FixtureWeb;
@@ -78,6 +81,8 @@ export interface Office {
   reached(o?: typeof OWNER): Promise<Shown>;
   /** Asks for the call in a new thread, and gives what the bot was told of it. */
   orders(o?: { said?: string; asks?: Partial<Wish>; thread?: string }): Promise<string>;
+  /** Asks in this chat what came of the call, and gives what the bot was told. */
+  hears(threadId: string): Promise<string>;
   /** The same up to a sheet that can be signed. */
   sheet(): Promise<Shown & { sheet: CallSheet }>;
   sign(sheet: CallSheet, key?: string): Promise<JsonObject>;
@@ -144,7 +149,11 @@ export async function office(
   web.set(`${HOST}${PATH}`, page());
   const line = await startLine(t);
   let asks: JsonObject = {};
-  const talk = plays({ ' ': [() => finds('call', 'propose', asks), says('It is with you now.')] });
+  const talk = plays({
+    // Of two that know the same words the first one is played.
+    [ASKS_AFTER]: [finds('call', 'status', {}), says('So it went.')],
+    ' ': [() => finds('call', 'propose', asks), says('It is with you now.')],
+  });
   const d = await wholeDaemon(t, talk, { web, phone: line.phone, ...o.more });
   assert.equal(await d.host.need('calls'), 'ready');
   const x: Office = {
@@ -153,6 +162,10 @@ export async function office(
       asks = wish(d.host.clock.now(), change);
       const state = await d.ask(thread ?? (await d.thread()), said);
       assert.equal(state, 'succeeded', d.lines.slice(-5).join('\n'));
+      return toldIn(d.script.seen.at(-1));
+    },
+    async hears(threadId) {
+      assert.equal(await d.ask(threadId, ASKS_AFTER), 'succeeded', d.lines.slice(-5).join('\n'));
       return toldIn(d.script.seen.at(-1));
     },
     async sheet() {

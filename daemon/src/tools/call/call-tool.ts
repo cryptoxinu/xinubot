@@ -5,6 +5,7 @@ import { NotCallable } from '../../calls/parts.ts';
 import { make, openFor, whyOf } from '../../calls/make.ts';
 import { orderFor } from '../../calls/names.ts';
 import { inWriting, plainNumber } from '../../calls/numbers.ts';
+import { toldOf } from '../../calls/told.ts';
 import type { Call, Wish } from '../../calls/types.ts';
 import { isOwnersTurn, readRun } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
@@ -110,25 +111,36 @@ export function callTool({
     name: TOOL,
     about: 'a phone call to a business',
     description:
-      'Puts one sheet for a phone call to a business before the owner: a table, opening hours, an appointment or a question. Use it only when the owner asked for this call and named the business. First open the page of the business itself, which has its number and opening hours. Nothing is dialled before the owner signs the sheet.',
+      '`propose` puts one sheet for a phone call to a business before the owner: a table, opening hours, an appointment or a question. Use it only when the owner asked for this call and named the business. First open the page of the business itself, which has its number and opening hours. Nothing is dialled before the owner signs the sheet. `status` says what came of the newest calls of this chat, as when the owner asks what they said.',
     load: 'deferred',
     localSummary: 'Prepares a phone call to a business that the owner signs for',
     operations: {
       propose: {
         ...{ schema: SCHEMA, effect: 'internal_write', labels: 'per_result', timeoutMs: PROPOSE_MS },
       },
+      status: { schema: object({}, []), effect: 'read', labels: 'per_result' },
     },
-    summary: () => 'Preparing a call',
+    summary: (op) => (op === 'status' ? 'Looking at a call' : 'Preparing a call'),
 
-    facts(_op, args) {
+    facts(op, args) {
+      const plain = { subject: null, risks: [], machine: 'host', account: null };
+      const payload = (what: string): Uint8Array => new TextEncoder().encode(what);
+      if (op === 'status')
+        return Promise.resolve({ ...plain, target: {}, payload: payload('Look at the calls of this chat') });
       const { number } = args as { number: string };
       return Promise.resolve({
-        ...{ subject: null, risks: [], machine: 'host', account: null, target: { number } },
-        payload: new TextEncoder().encode(`Propose a call to ${number}`),
+        ...{ ...plain, target: { number } },
+        payload: payload(`Propose a call to ${number}`),
       });
     },
 
-    async run(_op, args, ctx) {
+    async run(op, args, ctx) {
+      // What was heard on the line is text from outside, whoever asks for it.
+      if (op === 'status')
+        return result(
+          labels(ctx.space),
+          p.store().readTx((r) => toldOf(r, ctx.threadId, p.clock.now())),
+        );
       const a = args as Wish;
       const number = plainNumber(a.number) ?? a.number.trim();
       const wish: Wish = { ...a, number };

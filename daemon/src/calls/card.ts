@@ -28,7 +28,7 @@ const OUTCOMES: Readonly<Record<CallOutcome, string>> = {
   unknown: 'Nobody can say whether this call took place',
 };
 
-function stepOf(r: Reader, c: Call, now: number): CallStep {
+export function stepOf(r: Reader, c: Call, now: number): CallStep {
   if (OVER.has(c.state)) return 'over';
   if (c.state === 'preparing') return askedCallback(r, now) === null ? 'number' : 'code';
   if (c.state === 'offered') return 'sheet';

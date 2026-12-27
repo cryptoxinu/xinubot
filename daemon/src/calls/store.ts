@@ -96,11 +96,18 @@ export function lastTo(r: Reader, threadId: string, business: string): Call | nu
   const row = r
     .prepare(
       `SELECT * FROM calls WHERE thread_id = ? AND json_extract(request, '$.business') = ? AND sheet IS NOT NULL
-       ORDER BY created_at DESC, action_id DESC LIMIT 1`,
+       ORDER BY rowid DESC LIMIT 1`,
     )
     .get([threadId, business]);
   return row === undefined ? null : callOf(row);
 }
+
+/** The newest calls of this thread, the newest first. A purge leaves a row and none of its words. */
+export const callsOfThread = (r: Reader, threadId: string, most: number): Call[] =>
+  r
+    .prepare("SELECT * FROM calls WHERE thread_id = ? AND request <> '{}' ORDER BY rowid DESC LIMIT ?")
+    .all([threadId, most])
+    .map(callOf);
 
 /**
  * Takes a call from one state to the next, with what is known by then. Null when it is in none of the states that it is

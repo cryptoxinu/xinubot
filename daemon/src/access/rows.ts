@@ -27,7 +27,10 @@ export const FORM_MANIFEST: Pick<Manifest, 'on' | 'never'> = {
 };
 /** Of calls to businesses. The bot puts one sheet up, and nothing but a signature under it dials (R-643). */
 export const CALL_MANIFEST: Pick<Manifest, 'on'> = {
-  on: [op('calls.propose', 'call.propose', 'internal_write', 'L97')],
+  on: [
+    op('calls.propose', 'call.propose', 'internal_write', 'L97'),
+    op('calls.status', 'call.status', 'read', 'L97'),
+  ],
 };
 const CALL_ROWS = CALLS.open ? CALL_MANIFEST.on : [];
 const { on: FORM_ROWS, never: FORM_NEVER } = FORMS.open ? FORM_MANIFEST : { on: [], never: [] };
