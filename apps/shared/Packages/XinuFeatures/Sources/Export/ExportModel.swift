@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import XinuCards
+import XinuCompat
 import XinuProtocol
 import XinuSigning
 import XinuSync
@@ -214,16 +215,8 @@ final class ExportModel {
     (key, isSigned, watched, file, problem) = (nil, false, nil, nil, nil)
   }
 
-  /// The room for a file that is fetched. An iPhone clears for it what it can do without. A Mac says far more than it has
-  /// when it is asked that way, and 0 on a volume beside the start volume, so there only what is free now counts.
   static func free(at place: URL = .temporaryDirectory) -> Int64? {
-    #if os(macOS)
-      let key = URLResourceKey.volumeAvailableCapacityKey
-      return (try? place.resourceValues(forKeys: [key]))?.volumeAvailableCapacity.map(Int64.init)
-    #else
-      let key = URLResourceKey.volumeAvailableCapacityForImportantUsageKey
-      return (try? place.resourceValues(forKeys: [key]))?.volumeAvailableCapacityForImportantUsage
-    #endif
+    Compat.availableForDownload(at: place)
   }
 }
 

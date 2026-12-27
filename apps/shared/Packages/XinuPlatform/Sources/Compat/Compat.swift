@@ -11,6 +11,17 @@ import UniformTypeIdentifiers
 
 /// What differs between iPhone and Mac and is too small for a seam.
 public enum Compat {
+  /// iOS can reclaim storage for an important download. On Mac use the space free on the destination volume.
+  public static func availableForDownload(at place: URL) -> Int64? {
+    #if os(macOS)
+      let key = URLResourceKey.volumeAvailableCapacityKey
+      return (try? place.resourceValues(forKeys: [key]))?.volumeAvailableCapacity.map(Int64.init)
+    #else
+      let key = URLResourceKey.volumeAvailableCapacityForImportantUsageKey
+      return (try? place.resourceValues(forKeys: [key]))?.volumeAvailableCapacityForImportantUsage
+    #endif
+  }
+
   /// A picture from bytes this device already has, decoded and made smaller beside the main actor, so that a large
   /// photo does not hold up the scrolling. Nil when they are no picture.
   @concurrent nonisolated public static func picture(_ data: Data, longest: Int) async -> Image? {

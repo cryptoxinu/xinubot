@@ -181,7 +181,10 @@ test('view.sources: a ready page still hears about new rows after its last list 
   const l = await shown(t, { ready: 'diary' });
   await l.changes([]);
   const empty = await l.get(l.id);
-  assert.deepEqual(empty.view.blocks.map((b) => b.id), ['none']);
+  assert.deepEqual(
+    empty.view.blocks.map((b) => b.id),
+    ['none'],
+  );
   const count = l.told().length;
   await l.changes([BLUE]);
   assert.equal(l.told().length, count + 1);

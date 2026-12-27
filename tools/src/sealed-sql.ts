@@ -16,6 +16,7 @@ const COLUMNS: Record<string, { sealed: readonly string[]; open: readonly string
   drafts: { sealed: ['json'], open: ['id', 'card_id'] },
   owner_state: { sealed: ['json'], open: ['key'] },
   runs: { sealed: ['reason', 'progress'], open: ['id', 'thread_id', 'state', 'needs'] },
+  asides: { sealed: ['bot'], open: ['run_id', 'thread_id'] },
   actions: { sealed: [], open: ['id', 'state'] },
   outbox: {
     sealed: ['route', 'body'],
