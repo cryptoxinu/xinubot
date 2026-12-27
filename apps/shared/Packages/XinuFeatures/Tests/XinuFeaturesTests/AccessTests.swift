@@ -236,7 +236,8 @@ import XinuSync
     let page = try #require(FullAccessWords(Samples.access))
     let first = try #require(page.consequences.first)
     #expect(first.hasPrefix("Full access alone sends no messages or posts in this version."))
-    #expect(first.contains("unless another permission you signed covers them"))
+    #expect(first.contains("under another permission you signed"))
+    #expect(first.contains("A tool from an outside service"))
     #expect(first.contains("the bot’s own mode is to work without asking and you are there"))
     #expect(!page.consequences.contains { $0.contains("still need your OK") })
   }

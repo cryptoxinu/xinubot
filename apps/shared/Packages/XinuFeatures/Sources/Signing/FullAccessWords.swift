@@ -67,7 +67,7 @@ struct FullAccessWords {
   /// Full access is not all that lets a message go: a signed permission does, and so does the mode of a bot that works
   /// without asking, in what the owner started and while they are there (`startOf` in policy/steps.ts).
   private static let aloneSendsNothing =
-    "Full access alone sends no messages or posts in this version. They wait for your OK, unless another permission you signed covers them, or the bot’s own mode is to work without asking and you are there."
+    "Full access alone sends no messages or posts in this version. A message can still go out under another permission you signed. A tool from an outside service can also send one if the bot’s own mode is to work without asking and you are there."
 
   private static func messages(_ settings: [String], sendsNothing: Bool) -> [String] {
     var words: [String] = []
