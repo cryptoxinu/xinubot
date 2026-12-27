@@ -225,12 +225,12 @@ test('tg.replace_bot: with the token of another bot the sheet gives its link, an
       (said) => said.url,
       () => undefined,
     );
-  assert.ok(url?.startsWith(`https://t.me/${bot.username}?start=`), `no link: ${url}`);
+  assert.ok(url?.startsWith(`https://t.me/${bot.username}?start=`) === true, `no link: ${url}`);
   // Until then the first one goes on.
   await hears(x, link, LEE, 'Still to the first bot.');
-  api.toBot(bot, SAM, startOf(url));
-  const connection = api.connect(bot, SAM, { id: 'con-second' });
+  api.toBot(bot, SAM, startOf(url ?? ''));
   await quiet(x, bot);
+  const connection = api.connect(bot, SAM, { id: 'con-second' });
   await finish(x, id);
   await hears(x, { bot, id, connection }, LEE, 'To the second bot.');
   assert.deepEqual(texts(d), ['To the first bot.', 'Still to the first bot.', 'To the second bot.']);

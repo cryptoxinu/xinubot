@@ -297,7 +297,8 @@ test('tg.forget_chat: a chat that the owner forgets is in no list, no answer and
   const authority = d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
   await d.phone.change('POST', '/memory/purge', { refs, authority });
   await until('the purge', () => d.rows("SELECT 1 FROM memory_audit WHERE op = 'purge_done'").length > 0);
-  assert.deepEqual(d.rows('SELECT chat_title FROM telegram_messages'), [{ chat_title: 'Kim Reed' }]);
+  const titles = d.rows('SELECT chat_title FROM telegram_messages').map((r) => r['chat_title']);
+  assert.deepEqual(titles, ['Kim Reed']);
   assert.doesNotMatch(await given(x, 'chats', {}), /Lee Moss/);
   assert.doesNotMatch(await given(x, 'search', { query: 'canary' }), /harbor|Lee Moss/);
   assert.match(await history(x, link.id, LEE), /not_found|no such chat/);
@@ -316,9 +317,7 @@ test('tg.zero_days: with nothing kept the words go when the work is over, and an
   await d.waited(61_000);
   await until('day 91 is gone', () => texts(d).length === 1);
   d.store.tx((tx) =>
-    tx
-      .prepare("UPDATE accounts SET config = json_set(config, '$.keepDays', 0) WHERE id = ?")
-      .run([link.id]),
+    tx.prepare("UPDATE accounts SET config = json_set(config, '$.keepDays', 0) WHERE id = ?").run([link.id]),
   );
   await d.waited(30 * 60_000);
   await quiet(x, link.bot);
@@ -331,7 +330,10 @@ test('tg.zero_days: with nothing kept the words go when the work is over, and an
   );
   await until('it is gone', () => texts(y.d)[0] === '');
   const rows = y.d.rows('SELECT sender, chat_title FROM telegram_messages');
-  assert.deepEqual(rows, [{ sender: '', chat_title: '' }]);
+  assert.deepEqual(
+    rows.map((r) => [r['sender'], r['chat_title']]),
+    [['', '']],
+  );
 });
 
 test('tg.tidy: what was signed for an account that is gone is cleared once, and not again the next day', async (t) => {
@@ -366,7 +368,10 @@ test('tg.tidy: what was signed for an account that is gone is cleared once, and 
 
 test('tg.search_ten: a search without a chat goes through the ten newest chats of all accounts together', async (t) => {
   const x = await telegramDesk(t);
-  const links = [await connectTelegram(x), await connectTelegram(x, 'personal', { id: 5_000_002, first_name: 'Sam', last_name: 'Two' })];
+  const links = [
+    await connectTelegram(x),
+    await connectTelegram(x, 'personal', { id: 5_000_002, first_name: 'Sam', last_name: 'Two' }),
+  ];
   const begin = Date.now() - HOUR;
   for (let n = 0; n < 14; n += 1) {
     const link = links[n % 2] ?? assert.fail();

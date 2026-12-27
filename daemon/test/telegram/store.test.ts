@@ -139,7 +139,13 @@ test('tg.zero_days_firing: with no days the words go once all that they started 
   const x = lab(t);
   const [asked, both, nobodys] = ['Asked.', 'Asked twice.', 'Of nobody.'].map((s) => x.message('1', s));
   for (const m of [asked, both, nobodys]) if (m !== undefined) x.keep(m);
-  const put = (id: number, m: BotMessage | undefined, state: string, more: { by?: string; into?: number } = {}) =>
+  const occ = (n: number): string => `occ_${String(n).padStart(26, '0')}`;
+  const put = (
+    id: number,
+    m: BotMessage | undefined,
+    state: string,
+    more: { by?: string; into?: number } = {},
+  ) =>
     x.tx((r) =>
       r
         .prepare(
@@ -147,12 +153,12 @@ test('tg.zero_days_firing: with no days the words go once all that they started 
            VALUES (?, 'primary', ?, ?, 1, ?, ?, ?)`,
         )
         .run([
-          ...[`occ_${id}`, more.by ?? 'one', `m1:telegram:${A.id}:1:${m?.id ?? ''}`, state],
-          ...[more.into === undefined ? null : `occ_${more.into}`, x.s.clock.now()],
+          ...[occ(id), more.by ?? 'one', `m1:telegram:${A.id}:1:${m?.id ?? ''}`, state],
+          ...[more.into === undefined ? null : occ(more.into), x.s.clock.now()],
         ]),
     );
   const state = (id: number, to: string): void =>
-    x.tx((r) => void r.prepare('UPDATE occurrences SET state = ? WHERE id = ?').run([to, `occ_${id}`]));
+    x.tx((r) => void r.prepare('UPDATE occurrences SET state = ? WHERE id = ?').run([to, occ(id)]));
   put(1, asked, 'running');
   put(2, both, 'coalesced', { into: 1 });
   put(3, both, 'done', { by: 'two' });

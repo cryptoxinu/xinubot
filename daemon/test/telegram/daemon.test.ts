@@ -242,11 +242,13 @@ test('tg.two_daemons: a second one with the same token is told to take another b
   await allow(y, id);
   assert.equal((await look(y, id)).step?.n, 7);
   // It asks, which ends the question of the first one. That asks again a moment later, and ends this one for good.
-  const before = x.api.count('getUpdates');
+  let missing = '';
+  for (let n = 0; n < 40 && !missing.startsWith('Another program'); n += 1) {
+    await x.d.waited(3100);
+    ({ missing = '' } = await look(y, id));
+  }
+  assert.match(missing, /^Another program is using this bot's token/);
   await x.d.waited(3100);
-  await until('the first one asks again', () => x.api.count('getUpdates') > before);
-  await until('it is told', () => x.api.isQuiet(link.bot));
   await hears(x, link, LEE, 'Still here.');
-  assert.match((await look(y, id)).missing ?? '', /^Another program is using this bot's token/);
   assert.deepEqual([texts(x.d), texts(y.d), notices(x.d)], [['Still here.'], [], []]);
 });

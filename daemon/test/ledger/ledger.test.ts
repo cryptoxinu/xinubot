@@ -54,7 +54,9 @@ test('ledger.order: a line is on the disk before anything goes, with a proof, an
   x.p.port('devices').dropApproval(a.deviceId, a.keyId, 'owner');
   x.p.port('devices').revoke(b.deviceId, 'owner');
   x.p.port('devices').revoke(b.deviceId, 'owner');
-  assert.equal(await x.ledger.append({ ...x.purger.entries()[0]! }), 1, 'a repeat gives the same number');
+  const [first] = x.purger.entries();
+  assert.ok(first?.kind === 'purge');
+  assert.equal(await x.ledger.append({ ...first }), 1, 'a repeat gives the same number');
   assert.deepEqual(
     x.lines().map((l) => [l.n, l.kind]),
     [
