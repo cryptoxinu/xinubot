@@ -42,7 +42,7 @@ export async function withHouse(
   turns: Turn[] = [],
   near?: NearSide,
   o: Parameters<typeof wholeDaemon>[2] = {},
-): Promise<{ d: WholeDaemon; home: SimulatedHouse; leaves: () => void }> {
+): Promise<{ d: WholeDaemon; home: SimulatedHouse; leaves: () => void; comes: () => void }> {
   const home = await simulatedHouse();
   let end = (): Promise<void> => Promise.resolve();
   // Before the data folder goes, into which the program writes last what it knows.
@@ -64,14 +64,15 @@ export async function withHouse(
   // A look at Rooms does not wait for the module's turn.
   await view(d);
   const place = join(d.root, 'house', PLACE);
+  const comes = (): void => writeFileSync(place, JSON.stringify({ hub: home.hub.port }));
   let wrote = -Infinity;
   await until('the server is at home', () => {
     // A watch of a folder begins a little after it was asked for, and misses what was written until then.
     if (performance.now() - wrote > 500) {
       wrote = performance.now();
-      writeFileSync(place, JSON.stringify({ hub: home.hub.port }));
+      comes();
     }
     return now(d).place === 'here';
   });
-  return { d, home, leaves: () => writeFileSync(place, '{}') };
+  return { d, home, comes, leaves: () => writeFileSync(place, '{}') };
 }

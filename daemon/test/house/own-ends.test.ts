@@ -23,6 +23,7 @@ import {
   hands,
   keptIn,
   says,
+  saysWhat,
   services,
   signs,
   takesAway,
@@ -82,6 +83,8 @@ test('daemon.house_own: one tap takes the connector away with its key and the ro
   await signs(d);
   await connects(d);
   await until('the lamp of the new one is there', () => now(d).parts.length === 1);
+  assert.equal(x.lamp().class, 'guarded', 'what was said of the other one says nothing of it');
+  await saysWhat(d);
   assert.deepEqual([x.lamp().untried, await x.byBot('on')], [true, 'refused']);
   assert.deepEqual([await x.tap('on'), await x.byBot('off')], ['confirmed', 'confirmed']);
 });
@@ -296,6 +299,7 @@ test('daemon.house_own: two chats that ask for the same connector get one, and t
   await yes();
   await connects(d);
   await until('its lamp is in the house', () => now(d).parts.length === 1);
+  await saysWhat(d);
   const x = hands(d);
   assert.equal(await x.tap('on'), 'confirmed');
   await yes();
@@ -353,6 +357,7 @@ test('daemon.house_own: what was signed before a new start is there after it, an
   while ((await lamp()) === undefined) await d.phone.sync();
   const part = await lamp();
   assert.deepEqual([part?.name, part?.untried], ['Hall lamp', true]);
+  await d.phone.change('PATCH', `/house/parts/${part?.id ?? ''}`, { runs: 'a lamp' });
   const tap = { part: part?.id ?? '', ability: 'power', value: 'on', tTap: Date.now() };
   const said = await act<{ outcomes: { result: string }[] }>(d, tap);
   assert.equal(said.outcomes[0]?.result, 'confirmed');

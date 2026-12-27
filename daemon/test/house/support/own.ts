@@ -92,8 +92,13 @@ export function hands(d: Journey['d']) {
   };
   return { lamp, tap, byBot };
 }
+/** The owner says in the app what each thing moves of which only a bot has said it. */
+export async function saysWhat(d: Journey['d'], runs = 'a lamp'): Promise<void> {
+  for (const { id, limits } of now(d).parts)
+    if (limits.unsaid === true) await d.phone.change('PATCH', `/house/parts/${id}`, { runs });
+}
 /** A connector that the owner has signed and typed his key for, and the maker behind it. */
-export async function connected(t: TestContext, turns: Turn[] = [], description = HALDEN) {
+export async function connected(t: TestContext, turns: Turn[] = [], description = HALDEN, isSaid = true) {
   const j = await journey(t, [describe(description), says('It is described.'), ...turns]);
   const { d, web } = j;
   const things: FakeThing[] = [{ id: 'l1', name: 'Hall lamp', room: 'Hall', on: false, online: true }];
@@ -131,6 +136,7 @@ export async function connected(t: TestContext, turns: Turn[] = [], description 
   const id = await connects(d);
   await until('its lamp is in the house', () => now(d).parts.length === 1);
   await until('its copy is in home/', () => existsSync(copyIn(d)));
+  if (isSaid) await saysWhat(d);
   return { ...j, ...hands(d), a, id, asked, holds, things, thread };
 }
 export const services = async (d: Journey['d']): Promise<string[]> =>

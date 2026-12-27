@@ -15,19 +15,31 @@ const START_MS = 10_000;
 /** The program ends a request by itself. It is given up this much later. */
 const LATER_MS = 2_000;
 
-export type Asked = Omit<Send, 'id' | 'op'>;
-/** Where the device was heard, and in which network. `signal`: who asked wants it no longer. */
+export type Asked = Omit<Send, 'id' | 'op' | 'by'>;
+/** The network in which the server stands. `turn` goes up with each change, so the same one a second time is another. */
+export interface Home {
+  mark: string;
+  turn: number;
+}
+/** `again`: what is known of the device is too old, or its address is one that waits for a yes. Nothing was sent. */
+export type Last = 'go' | 'again';
 export interface Aim {
   port: number;
-  mark: string;
+  /** In which network the device was heard. */
+  home: Home;
+  /** The end of the time that whoever asked has, by `elapsed`. */
+  until: number;
+  /** Who asked wants it no longer. */
   signal?: AbortSignal | undefined;
+  /** Asked right before the line is written, in the same breath. After a `go` it is written. */
+  last: () => Last;
 }
 export interface NearsOptions {
   host: NearSide;
   clock: Clock;
   log: () => Logger;
-  /** The network in which the server stands. Throws unless the owner has called it home. */
-  home: () => string;
+  /** Throws unless the owner has called the network home. */
+  home: () => Home;
 }
 
 /** One place with the process in it. It serves one device at one port until it ends. */
@@ -36,7 +48,7 @@ interface Taken {
   device: string;
   port: number;
   /** The network for which it was started. In another one the same address is another thing. */
-  mark: string;
+  turn: number;
   /** How many requests need it now. */
   uses: number;
   since: number;
@@ -71,30 +83,30 @@ export class Nears {
   }
 
   /**
-   * Asks the device that was heard at this port, in the network `mark`. Throws when no process could be started, when it did
-   * not answer, and when the server stands in another network by now. What the device did stands in the answer. What has
-   * not gone out when `signal` ends never does.
+   * Asks the device that was heard at this port, in this network. Throws when no process could be started, when it did not
+   * answer, and when the server has stood in another network since. What the device did stands in the answer. What has not
+   * gone out when `signal` or the time ends never does.
    */
-  async ask(device: string, aim: Aim, q: Asked): Promise<Answer> {
+  async ask(device: string, aim: Aim, q: Asked): Promise<Answer | 'again'> {
     const at = await this.#take(device, aim);
     // Asked right before the line is written, however long the request has waited for its turn.
-    const may = (): boolean => {
-      this.#needIn(aim.mark);
-      return aim.signal?.aborted !== true;
+    const may = (): Last | 'over' => {
+      this.#needIn(aim.home);
+      return this.#isOverFor(aim) ? 'over' : aim.last();
     };
-    let answer: Answer | null;
+    let answer: Answer | 'again' | 'over';
     try {
       const near = await at.near;
-      answer = await near.ask(q, may);
+      answer = await near.ask(q, aim.until, may);
       // Of another network by now, it says nothing of a thing in this one.
-      this.#needIn(aim.mark);
+      this.#needIn(aim.home);
     } catch (e) {
       this.#drop(at);
       throw e;
     } finally {
       this.#release(at);
     }
-    if (answer === null) throw givenUp();
+    if (answer === 'over') throw givenUp();
     return answer;
   }
 
@@ -119,22 +131,25 @@ export class Nears {
     await this.leaveAll();
   }
 
-  #needIn(mark: string): void {
-    if (this.#o.home() !== mark) throw away();
+  #needIn({ turn }: Home): void {
+    if (this.#o.home().turn !== turn) throw away();
   }
-  async #take(device: string, { port, mark, signal }: Aim): Promise<Taken> {
+  #isOverFor = ({ signal, until }: Aim): boolean =>
+    signal?.aborted === true || this.#o.clock.elapsed() >= until;
+  async #take(device: string, aim: Aim): Promise<Taken> {
+    const { port, home, signal } = aim;
     const me: Waiting = { device, isLeft: false, go: () => undefined };
     for (;;) {
       if (this.#isOver || me.isLeft) throw away();
-      if (signal?.aborted === true) throw givenUp();
+      if (this.#isOverFor(aim)) throw givenUp();
       // Also for one that has waited: the server may have left meanwhile.
-      this.#needIn(mark);
-      for (const x of [...this.#taken.values()]) if (x.mark !== mark) this.#drop(x);
+      this.#needIn(home);
+      for (const x of [...this.#taken.values()]) if (x.turn !== home.turn) this.#drop(x);
       const there = [...this.#taken.values()];
       const same = there.find((x) => x.device === device && x.port === port);
       if (same !== undefined) return use(same);
       const slot = PLACES.find((n) => !this.#taken.has(n)) ?? this.#longestIdle(there);
-      if (slot !== undefined) return use(this.#start(slot, device, port, mark));
+      if (slot !== undefined) return use(this.#start(slot, device, port, home));
       await this.#turn(me, signal);
     }
   }
@@ -157,7 +172,7 @@ export class Nears {
     if (first !== undefined) this.#drop(first);
     return first?.slot;
   }
-  #start(slot: number, device: string, port: number, mark: string): Taken {
+  #start(slot: number, device: string, port: number, { mark, turn }: Home): Taken {
     const { host, clock, log } = this.#o;
     const before = this.#ends.get(slot) ?? Promise.resolve();
     // It may be given up while the one before it ends, and by a host that takes its time to end it.
@@ -192,7 +207,7 @@ export class Nears {
       }
     });
     const at: Taken = {
-      ...{ slot, device, port, mark, near },
+      ...{ slot, device, port, turn, near },
       ...{ uses: 0, since: clock.elapsed(), idle: null, isUp: false },
     };
     // It may be dropped before anybody waits for it, so nobody else may hear of it.
@@ -290,24 +305,28 @@ class Near {
     this.#over.promise.catch(fn);
   }
   /**
-   * One after the other, as the program does it. The time of each begins when it is sent. Null: `may` has said no right
-   * before that, and nothing was sent.
+   * One after the other, as the program does it. The time of each begins when it is sent, and is over at `until` at the
+   * latest. What `may` says right before that comes back when it is no `go`, and nothing was sent.
    */
-  ask(q: Asked, may: () => boolean): Promise<Answer | null> {
-    const mine = this.#last.then(() => this.#ask(q, may));
+  ask(q: Asked, until: number, may: () => Last | 'over'): Promise<Answer | 'again' | 'over'> {
+    const mine = this.#last.then(() => this.#ask(q, until, may));
     this.#last = mine.catch(() => undefined);
     return mine;
   }
-  async #ask(q: Asked, may: () => boolean): Promise<Answer | null> {
+  async #ask(q: Asked, until: number, may: () => Last | 'over'): Promise<Answer | 'again' | 'over'> {
     const { stream } = this.#channel;
-    if (!may()) return null;
     if (this.#hasEnded || !stream.writable) throw away();
+    // The last thing before the line. From a `go` on the address counts as one that has the key.
+    const said = may();
+    if (said !== 'go') return said;
+    const ms = Math.min(q.ms ?? MOST_MS, until - this.#clock.elapsed());
+    const by = this.#clock.now() + ms;
     const id = this.#next++;
     const answer = new Promise<Answer>((resolve, reject) => this.#waiting.set(id, { resolve, reject }));
-    stream.write(`${JSON.stringify({ ...q, id, op: 'send' } satisfies Send)}\n`);
+    stream.write(`${JSON.stringify({ ...q, ms, by, id, op: 'send' } satisfies Send)}\n`);
     const late = (): XinuError => new XinuError('house_no_answer', 'the device did not answer in time');
     try {
-      return await withDeadline(this.#clock, (q.ms ?? MOST_MS) + LATER_MS, answer, late);
+      return await withDeadline(this.#clock, ms + LATER_MS, answer, late);
     } finally {
       this.#waiting.delete(id);
     }

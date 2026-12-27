@@ -31,8 +31,10 @@ import {
   type Wish,
   didNot,
   isAsked,
+  isMissed,
   refusal,
   replaced,
+  sayWhat,
   showsOnly,
   tryFirst,
 } from './words.ts';
@@ -41,6 +43,11 @@ import {
 export const CONFIRM_MS = 3_000;
 /** What has a motor takes its time: a lock, a blind, a door, a valve. */
 export const SLOW_MS = 30_000;
+/**
+ * A thing at home that has a program of its own (R-631): it is listened for, its program may have to start, and all of it once
+ * more when that took long. A start was measured at 0.7 seconds on GitHub's Mac, and here it may take more than two.
+ */
+const NEAR_MS = 6_000;
 /** What the program does not get of it: its answer has to be here before the wait is over. */
 const REST_MS = 300;
 /** A word that comes after the wait still says how the act ended, for so long. Later it can be anybody's. */
@@ -94,6 +101,8 @@ interface Pending extends Target, Wish {
   /** What the part was before the first of the acts that overlap. */
   before: HouseState | undefined;
   cause: Cause;
+  /** So long it has, from the moment when it goes out. */
+  waitMs: number;
   timer: { cancel(): void };
   /** The way that it went. What comes back says nothing of another one that the owner has signed since. */
   way: string;
@@ -108,8 +117,10 @@ const AWAY = { away: NOT_HOME, unsure: NOT_KNOWN_YET, lost: RECONNECTING } as co
 const EXPECTED: ReadonlySet<string> = new Set(['house_no_answer', 'house_away', 'house_refused']);
 
 const key = (part: string, ability: string): string => `${part}|${ability}`;
-const waitOf = (kind: PartRow['kind'], ability: Ability): number =>
-  ability === 'lock' || ability === 'cover' || kind === 'valve' ? SLOW_MS : CONFIRM_MS;
+const waitOf = ({ kind, via }: Pick<PartRow, 'kind' | 'via'>, ability: Ability): number => {
+  if (ability === 'lock' || ability === 'cover' || kind === 'valve') return SLOW_MS;
+  return via?.isNear === true ? NEAR_MS : CONFIRM_MS;
+};
 
 export interface ActsOptions {
   clock: Clock;
@@ -206,7 +217,7 @@ export class Acts {
       started.steps.push({ target, outcome: null, row });
       sends.push({
         ...{ ...target, id: row, to, before, name: part.name, kind: part.kind, cause: o.cause },
-        ...{ isSafer: isGuarding, way: wayOf(t, part) },
+        ...{ isSafer: isGuarding, way: wayOf(t, part), waitMs: waitOf(part, ability) },
         timer: { cancel: () => undefined },
       });
     }
@@ -230,6 +241,8 @@ export class Acts {
     { ability, value }: Target,
     o: { cause: Cause; reach: Keeper['reach'] },
   ): { result: 'refused' | 'away'; words: string } | null {
+    if (part.limits.missed === true) return { result: 'refused', words: isMissed(part.name) };
+    if (part.limits.unsaid === true) return { result: 'refused', words: sayWhat(part.name) };
     if (classOf(part.kind, ability, value, part.limits) === 'guarded')
       return { result: 'refused', words: refusal(part.kind) };
     if (part.limits.tellsOnly?.includes(ability) === true)
@@ -329,7 +342,7 @@ export class Acts {
   }
   #wait(p: Pending): void {
     p.timer.cancel();
-    p.timer = this.#o.clock.setTimer(waitOf(p.kind, p.ability), () => this.#settle(p, 'no_answer'));
+    p.timer = this.#o.clock.setTimer(p.waitMs, () => this.#settle(p, 'no_answer'));
   }
 
   async #send(p: Pending): Promise<void> {
@@ -342,7 +355,7 @@ export class Acts {
     let also: readonly Setting[] = [];
     try {
       const { part, ability, value, quiet } = p;
-      const deadlineMs = waitOf(p.kind, ability) - REST_MS;
+      const deadlineMs = p.waitMs - REST_MS;
       ({
         result,
         at,
@@ -362,7 +375,9 @@ export class Acts {
     const now = this.#o.clock.now();
     if (also.length > 0)
       this.#o.store().tx((t) => {
-        for (const s of also) this.told(t, { ...s, part: p.part, at: now, source: 'set' });
+        // What was asked later of the same value counts, whichever answer comes last.
+        for (const s of also)
+          if (!wasAskedLater(t, p, s.ability)) this.told(t, { ...s, part: p.part, at: now, source: 'set' });
       });
   }
 
@@ -568,13 +583,13 @@ export class Acts {
     this.#late.clear();
   }
   /**
-   * The program alone is gone: what goes through the account of a maker goes on. `isAway`: the server is in no home now,
-   * so what a connector reaches there goes with it.
+   * The program alone is gone: what goes through the account of a maker goes on. `away`: the server is in no home now, so
+   * what a connector reaches there goes with it. `moved`: it is in another home, whose own program starts by itself.
    */
-  dropHome(t: Tx, isAway: boolean): void {
+  dropHome(t: Tx, why: 'lost' | 'away' | 'moved'): void {
     const isHome = ({ part }: Pending): boolean => {
       const via = readPart(t, part)?.via;
-      return via === undefined || (via.isNear === true && isAway);
+      return via === undefined ? why !== 'moved' : via.isNear === true && why !== 'lost';
     };
     for (const p of [...this.#pending.values()]) if (isHome(p)) this.#settleIn(t, p, 'no_answer');
     this.#turns.flushAll(t);
@@ -597,6 +612,13 @@ export class Acts {
   recover = (t: Tx): CutOff[] => recoverActs(t);
 }
 
+/** A row that has gone out is an act, and the others are what a thing said. */
+const wasAskedLater = (t: Tx, { id, part }: Pending, ability: Ability): boolean =>
+  t
+    .prepare(
+      'SELECT 1 AS n FROM house_log WHERE part_id = ? AND ability = ? AND id > ? AND t_out IS NOT NULL',
+    )
+    .get([part, ability, id]) !== undefined;
 /** The newest act on a device that ended without its word. */
 function lastSilence(t: Tx, device: string): { part: string; ability: string } | undefined {
   const row = t

@@ -263,7 +263,8 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
     or he raised (a plug that heats). No request, tool parameter or name sets a class.
 17. **A tap.** `POST /house/act` checks the class. `open` and `safer`: the act goes to the process at once, the log
     row is written with the cause `you:<device>` and the phone's `tTap`, and the answer comes when the device
-    confirmed or after 3 seconds. `guarded`: without `house_act` the answer is `house_refused`; before L92c always.
+    confirmed or after 3 seconds. A thing at home with a program of its own (R-631) has 6 seconds, as that may have to
+    start; after 3 the answer says that it is under way. `guarded`: without `house_act` the answer is `house_refused`; before L92c always.
     `POST /house/read` reads one part once, for "Check again".
 18. **A value, never a toggle.** Every request names the value wanted. The process sets it; a second equal
     request changes nothing.
@@ -495,6 +496,8 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
     of a maker that act counts for all that the account has at that moment. What comes later is tried by itself. An act
     that only the next look shows to be done counts too, when its maker had taken it and the thing was seen to be something
     else before (CHANGES 1222). One that failed or that nobody answered never does, whatever is read later (CHANGES 1221).
+    Before that, the owner says what it moves (R-631, point 18): while only a bot has said it, nobody operates it. What a
+    good list of its account no longer names is not operated either.
 72. **Unofficial.** A row marked `unofficial` is never taken by itself, and never for a lock, an alarm or a
     camera. The bot says one bubble in his language as R-467 has it ("Halden lets no other app in. I could sign
     in with your Halden account, but Halden may block that.") with "Leave it" as the main button and "Use my

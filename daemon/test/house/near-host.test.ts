@@ -13,10 +13,12 @@ import { XinuError } from '../../src/errors.ts';
 import type { HelperClient } from '../../src/helper/client.ts';
 import { HOUSE, houseHost } from '../../src/helper/house-host.ts';
 import { nearDoor, nearHost } from '../../src/helper/near-host.ts';
+import { houseCard } from '../../src/house/cards.ts';
 import { keepOwn, ownDescription } from '../../src/house/describe/own.ts';
 import { sayWaysOut } from '../../src/house/local/ways-out.ts';
 import { houseModule } from '../../src/house/module.ts';
-import { type Asked, Nears } from '../../src/house/nears.ts';
+import { askOnce, noteGoes } from '../../src/house/near-places.ts';
+import { type Aim, type Asked, Nears } from '../../src/house/nears.ts';
 import { dataDir } from '../../src/store/datadir.ts';
 import { app } from '../support/connections-journey.ts';
 import { onEnd } from '../support/on-end.ts';
@@ -26,6 +28,7 @@ import { but, describe, says, services, takesAway } from './support/own.ts';
 import { lines } from './support/program.ts';
 
 const HOME = 'h'.repeat(43);
+const AT = { mark: HOME, turn: 0 };
 
 /** Does for `xinu-near` what Xinu Host does, with the same descriptors, and starts the program that ships. No sandbox. */
 class XinuHost {
@@ -83,7 +86,7 @@ function made(t: TestContext) {
   const xinu = new XinuHost(t, run);
   const side = nearHost({ client: xinu.client, run });
   const log = lines();
-  const nears = new Nears({ host: side, clock: systemClock, log: () => log, home: () => HOME });
+  const nears = new Nears({ host: side, clock: systemClock, log: () => log, home: () => AT });
   onEnd(t, () => nears.end());
   return { run, xinu, side, nears };
 }
@@ -98,17 +101,17 @@ const ASKED: Asked = {
   ...{ address: '127.0.0.1', interface: 'simulated', method: 'GET', path: '/' },
   ...{ headers: [], body: null },
 };
+const aim = (port: number): Aim => ({ port, home: AT, until: Infinity, last: () => 'go' });
 const isAway = (e: unknown): boolean => e instanceof XinuError && e.code === 'house_away';
 
 test('house.near.host: each thing gets a program of its own over a way in of its own, and none stays open', async (t) => {
   const { run, xinu, nears } = made(t);
   const [one, two] = [await thing(t, 'one'), await thing(t, 'two')];
-  const said = await Promise.all([
-    nears.ask('a', { port: one, mark: HOME }, ASKED),
-    nears.ask('b', { port: two, mark: HOME }, ASKED),
-  ]);
+  const said = await Promise.all([nears.ask('a', aim(one), ASKED), nears.ask('b', aim(two), ASKED)]);
   assert.deepEqual(
-    said.map((a) => ('failed' in a ? a.failed : Buffer.from(a.body, 'base64').toString())),
+    said.map((a) =>
+      a === 'again' ? a : 'failed' in a ? a.failed : Buffer.from(a.body, 'base64').toString(),
+    ),
     ['one', 'two'],
   );
   const bySlot = xinu.started.toSorted((a, b) => a.slot - b.slot);
@@ -231,7 +234,22 @@ test('daemon.house_near: in a release a connector for one thing at home is not o
   });
   assert.deepEqual(await services(d), []);
   assert.notEqual(await a.view(id), undefined, 'its account is still shown');
+  // Where it was open it was connected, its thing had an address, and the owner a question about another one.
+  d.store.tx((x) =>
+    x
+      .prepare("UPDATE accounts SET config = json_set(config, '$.connection.inForce', 1) WHERE id = ?")
+      .run([id]),
+  );
+  const at = { thing: 'wled:aabbccddeeff', mark: 'home', now: d.host.clock.now() };
+  const ask = { line: 'Is it still yours?', parts: [], ask: { kind: 'do' as const, parts: [], set: [] } };
+  const card = d.store.tx((x) => {
+    noteGoes(x, { ...at, place: 'one' });
+    const id = x.putCard({ kind: 'house', threadId: thread, createdBy: 'engine', ...houseCard(x, ask) });
+    askOnce(x, { ...at, place: 'other' }, () => id);
+    return id;
+  });
   await takesAway(d, id);
+  assert.equal(d.rows('SELECT state FROM cards WHERE id = ?', card)[0]?.['state'], 'superseded');
   assert.deepEqual(d.rows("SELECT key FROM meta WHERE key GLOB 'house_near:*'"), []);
 });
 const AWAY = {

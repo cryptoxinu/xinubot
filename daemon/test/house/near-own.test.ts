@@ -21,24 +21,25 @@ import {
   saidIn,
   textOfOwn,
 } from '../../src/house/describe/own.ts';
-import { type Ways, doneAt } from '../../src/house/describe/run.ts';
+import { type Ways, doneAt, thingsOf } from '../../src/house/describe/run.ts';
 import { descriptionForm } from '../../src/house/describing.ts';
 import { ByNear } from '../../src/house/near-way.ts';
 import type { Why } from '../../src/house/near/wire.ts';
-import { type Asked, Nears, givenUp } from '../../src/house/nears.ts';
+import { type Asked, type Home, Nears, givenUp } from '../../src/house/nears.ts';
 import type { NearSide, Sign } from '../../src/house/ports.ts';
-import { hasNearDevices } from '../../src/house/rows.ts';
+import { hasNearDevices, readPart } from '../../src/house/rows.ts';
 import { simulatedNear } from '../../src/house/simulated-host.ts';
 import { idMaker } from '../../src/ids.ts';
 import { app } from '../support/connections-journey.ts';
 import { until } from '../support/model-lab.ts';
 import { tempStore } from '../support/temp-store.ts';
 import { fakeHouse } from './support/fake-house.ts';
-import { KEY, describe, keptIn, says, services, signs } from './support/own.ts';
+import { KEY, describe, keptIn, says, saysWhat, services, signs } from './support/own.ts';
 import { act, now, withHouse } from './support/with-daemon.ts';
 
 const MAC = 'aabbccddeeff';
 const THING = `wled:${MAC}`;
+const HOUR = 60 * 60_000;
 /** As a bot writes it for one lamp that the house hears. */
 const LAMP: JsonObject = {
   ...{ v: 1, slug: 'own_desk_lamp', name: 'Desk lamp', origin: `near:${THING}` },
@@ -161,6 +162,20 @@ test('house.near.text: a place that is put together only out of its slots is not
   assert.deepEqual(asked, ['{"on":false,"from":"a.b"}']);
 });
 
+test('house.near.text: a thing with more parts than a thing has is not taken in', async () => {
+  const asks = (n: number) =>
+    thingsOf(ownDescription(LAMP), {
+      ask: () =>
+        Promise.resolve({
+          status: 200,
+          body: Array.from({ length: n }, (_, i) => ({ mac: `part${i}`, name: 'Lamp', on: true })),
+        }),
+      ...{ c: { entry: () => KEY } as unknown as Ways['c'], signal: new AbortController().signal },
+    });
+  assert.equal((await asks(32)).length, 32);
+  await assert.rejects(asks(33), (e: unknown) => e instanceof ConnectionError && e.reason === 'bad_answer');
+});
+
 test('house.near.text: one thing at home has one connector', (t) => {
   const { store } = tempStore(t);
   const keep = (d: JsonObject): void =>
@@ -171,6 +186,11 @@ test('house.near.text: one thing at home has one connector', (t) => {
   keep(but({ slug: 'own_other', origin: 'near:wled:001122334455' }));
 });
 
+/** Things of Apple's home by the number of their kind: a door, a window, a sprinkler, a faucet and a shower among them. */
+const MANY = {
+  ...{ b: '2', g: '4', l: '6', a: '11', c: '17', p: '7' },
+  ...{ d: '12', w: '13', s: '28', f: '29', h: '30' },
+};
 /** What nobody starts here. */
 const NOBODY: NearSide = {
   start: () => assert.fail('nothing is asked before there is a connector'),
@@ -190,7 +210,8 @@ test('house.lifecycle.stands: moving directly between homes tells the connector 
   assert.equal(mock.callCount(), 1);
 });
 
-test('house.lifecycle.away: a pending connector act survives program loss but ends on leaving home', async (t) => {
+/** A lamp at home with an act on it that has gone out and is not answered yet. */
+async function lampUnderWay(t: TestContext) {
   const h = await fakeHouse(t, {
     near: NOBODY,
     connections: () => assert.fail('the account is played here'),
@@ -199,9 +220,10 @@ test('house.lifecycle.away: a pending connector act survives program loss but en
   t.mock.method(accounts, 'act', () =>
     Promise.resolve({ result: 'sent' as const, also: [], at: h.clock.now() }),
   );
+  const looks = t.mock.method(accounts, 'lookAnew', () => undefined).mock;
   const newId = idMaker(h.clock);
+  const account = newId('acc');
   const part = h.store.tx((x) => {
-    const account = newId('acc');
     const now = h.clock.now();
     const d = ownDescription(LAMP);
     keepOwn(x, d, { action: newId('act'), now, said: 'Lamp' });
@@ -211,7 +233,7 @@ test('house.lifecycle.away: a pending connector act survives program loss but en
     });
     const { added } = adoptFrom(
       x,
-      { account, driver: driverOf(d), maker: 'Lamp', limits: {}, kind: 'light' },
+      { account, driver: driverOf(d), maker: 'Lamp', limits: {}, kind: 'light', isNear: true },
       [{ ref: MAC, name: 'Lamp', abilities: ['power'], answers: true, states: [] }],
       { now, newId },
     );
@@ -222,13 +244,34 @@ test('house.lifecycle.away: a pending connector act survives program loss but en
   const target = { part: part.id, ability: 'power', value: 'on' } as const;
   const tap = h.store.tx((x) => h.house.start(x, [target], 'you:dev_1'));
   await h.clock.advance(0);
-  assert.equal(h.house.acts.isAsked(part.id, 'power'), true);
+  const isAsked = (): boolean => h.house.acts.isAsked(part.id, 'power');
+  assert.equal(isAsked(), true);
+  return { h, part, account, looks, tap, isAsked };
+}
+
+test('house.lifecycle.away: a pending connector act survives program loss but ends on leaving home', async (t) => {
+  const { h, tap, isAsked } = await lampUnderWay(t);
   h.host.dies();
   assert.equal(h.house.keeper.reach, 'lost');
-  assert.equal(h.house.acts.isAsked(part.id, 'power'), true);
+  assert.equal(isAsked(), true);
   h.host.moves('cafe');
-  assert.equal(h.house.acts.isAsked(part.id, 'power'), false);
+  assert.equal(isAsked(), false);
   assert.equal((await h.house.ended(tap))[0]?.result, 'no_answer');
+});
+
+test('house.lifecycle.unsure: home again after nobody knew the network, an act of before is over and its lamp is asked anew', async (t) => {
+  const { h, part, account, looks, tap, isAsked } = await lampUnderWay(t);
+  h.host.moves('unknown');
+  assert.equal(isAsked(), true, 'nobody says that the server has left');
+  assert.equal(looks.callCount(), 0);
+  h.host.moves('home');
+  assert.equal(isAsked(), false);
+  assert.equal((await h.house.ended(tap))[0]?.result, 'no_answer');
+  assert.equal(h.store.readTx((r) => readPart(r, part.id))?.reach, 'no_answer');
+  assert.deepEqual(
+    looks.calls.map((c) => c.arguments as unknown[]),
+    [[[account]]],
+  );
 });
 
 test('house.near.may: no connector is for a hub, a lock, a thing of others or one that is not there alone', async (t) => {
@@ -242,15 +285,15 @@ test('house.near.may: no connector is for a hub, a lock, a thing of others or on
   h.hears(lamp);
   h.hears({ type: 'wled', host: 'fan', name: 'fan' });
   for (const type of ['hue', 'home_assistant', 'lutron']) h.hears({ type, host: type, name: type });
-  for (const [id, ci] of Object.entries({ b: '2', g: '4', l: '6', a: '11', c: '17', p: '7' }))
-    h.hears(hap(id, ci));
+  for (const [id, ci] of Object.entries(MANY)) h.hears(hap(id, ci));
   h.hears({ type: 'wled', host: 'long', name: 'x'.repeat(81) });
   await h.clock.advance(200);
   const why = (key: string): string => h.house.whyNoConnector(key) ?? 'it may';
   for (const good of [THING, 'wled:fan', 'apple_home:p']) assert.equal(why(good), 'it may', good);
   for (const hub of ['hue:hue', 'home_assistant:home_assistant', 'lutron:lutron', 'apple_home:b'])
     assert.match(why(hub), /this is a hub/, hub);
-  for (const key of ['g', 'l', 'a', 'c']) assert.match(why(`apple_home:${key}`), /of this kind/, key);
+  for (const key of ['g', 'l', 'a', 'c', 'd', 'w', 's', 'f', 'h'])
+    assert.match(why(`apple_home:${key}`), /of this kind/, key);
   assert.match(why(`wled:${'x'.repeat(81)}`), /longer than 80/);
   h.store.tx((x) => h.house.patchCandidate(x, 'wled:fan', { notMine: true }));
   assert.match(why('wled:fan'), /not theirs/);
@@ -294,8 +337,10 @@ function way(t: TestContext) {
     answers: ['{}'],
     /** The address that each look knew. */
     knew: [] as (string | null)[],
-    mark: 'home',
+    ...{ mark: 'home', turn: 0 },
     canTell: true,
+    /** Waited for before the program of the thing is there, and how often somebody did. */
+    ...{ slot: Promise.resolve(), waits: 0 },
     /** Waited for before a look or an answer is over. */
     look: Promise.resolve(),
     answer: Promise.resolve(),
@@ -304,9 +349,12 @@ function way(t: TestContext) {
   const nextOf = <T>(all: T[]): T =>
     (all.length > 1 ? all.shift() : all[0]) ?? assert.fail('nothing is left');
   const nears: Pick<Nears, 'ask' | 'leave' | 'leaveAll'> = {
-    async ask(_, { port, signal }, q) {
-      // As the real one does: what is given up before it is written is not written.
+    async ask(_, { port, signal, last }, q) {
+      s.waits += 1;
+      await s.slot;
+      // As the real one does: what is given up before it is written is not written, and the last word comes right before.
       if (signal?.aborted === true) throw givenUp();
+      if (last() === 'again') return 'again';
       sent.push({ port, q });
       await s.answer;
       const next = nextOf(s.answers);
@@ -317,8 +365,9 @@ function way(t: TestContext) {
     leave: () => Promise.resolve(void (s.left += 1)),
     leaveAll: () => Promise.resolve(),
   };
+  const home = (): Home => ({ mark: s.mark, turn: s.turn });
   const by = new ByNear({
-    ...{ nears, clock, tx: (fn) => store.tx(fn), read: (fn) => store.readTx(fn), home: () => s.mark },
+    ...{ nears, clock, tx: (fn) => store.tx(fn), read: (fn) => store.readTx(fn), home },
     where: async (_, known) => {
       s.knew.push(known);
       await s.look;
@@ -330,8 +379,14 @@ function way(t: TestContext) {
       return x.putCard({ kind: 'house', threadId, createdBy: 'engine', ...card });
     },
   });
-  const ask = (more: Partial<ServiceAsk> = {}, what: NearAsk = 'question') =>
-    by.ask(THING, { url: 'http://home.invalid/json/info', headers: { 'x-lamp-key': KEY }, ...more }, what);
+  const ask = (
+    more: Partial<ServiceAsk> = {},
+    what: NearAsk = 'question',
+    until = clock.elapsed() + 60_000,
+  ) => {
+    const q = { url: 'http://home.invalid/json/info', headers: { 'x-lamp-key': KEY }, ...more };
+    return by.ask(THING, q, what, until);
+  };
   /** The cards that ask the owner, with their state. */
   const cards = () =>
     store
@@ -465,8 +520,10 @@ test('house.near.moves: a key goes to another address only after a yes, which is
   assert.deepEqual(at(), ['192.0.2.20', '192.0.2.30']);
 
   // While the question for one address is open it goes to a third. The first question means nothing any more.
+  await clock.advance(HOUR);
   s.places = [here('192.0.2.40')];
   await assert.rejects(ask(), isRefused);
+  await clock.advance(HOUR);
   s.places = [here('192.0.2.50')];
   await assert.rejects(ask(), isRefused);
   assert.deepEqual(
@@ -474,9 +531,10 @@ test('house.near.moves: a key goes to another address only after a yes, which is
     ['resolved', 'superseded', 'open'],
   );
   assert.match(says(false) ?? '', /nothing at that address/);
+  await clock.advance(23 * HOUR);
   await assert.rejects(ask(), isRefused);
-  assert.equal(cards().length, 3, 'after a no it is not asked again at once');
-  await clock.advance(24 * 60 * 60_000);
+  assert.equal(cards().length, 3, 'after a no it is not asked again on that day');
+  await clock.advance(HOUR);
   await assert.rejects(ask(), isRefused);
   assert.equal(cards().length, 4);
   // It is back where it was, so there is nothing to ask.
@@ -486,32 +544,128 @@ test('house.near.moves: a key goes to another address only after a yes, which is
   assert.deepEqual([at().length, told], [3, []]);
 });
 
-test('house.near.moves: an address counts as its own once something there has answered, and with its connector all of it goes', async (t) => {
+test('house.near.moves: an address that goes to and fro asks once an hour, and each no counts for its own address', async (t) => {
+  const { s, clock, at, ask, cards, says } = way(t);
+  const isAt = async (n: number): Promise<number> => {
+    s.places = [here(`192.0.2.${n}`)];
+    await assert.rejects(ask(), isRefused);
+    return cards().length;
+  };
+  await ask();
+  for (let i = 0; i < 10; i++) for (const n of [30, 40]) assert.equal(await isAt(n), 1);
+  says(false);
+  await clock.advance(HOUR);
+  assert.equal(await isAt(30), 1, 'it was refused');
+  assert.equal(await isAt(40), 2);
+  says(false);
+  await clock.advance(HOUR);
+  for (const n of [30, 40, 30]) assert.equal(await isAt(n), 2, 'both were refused, whichever came last');
+  assert.equal(await isAt(50), 3);
+  assert.deepEqual(at(), ['192.0.2.20']);
+});
+
+test('house.near.moves: an address counts as its own once it was given the key, and with its connector all of it goes', async (t) => {
   const { s, at, ask, by, store, cards } = way(t);
   const rows = () =>
     store.readTx((r) => r.prepare("SELECT value FROM meta WHERE key GLOB 'house_near:*'").all([]));
+  // The program has sent nothing there, so nobody has the key.
+  s.answers = ['router'];
+  await assert.rejects(ask(), isRefused);
   s.answers = ['no_answer'];
-  await assert.rejects(ask(), isSilent);
-  assert.equal(rows().length, 0);
-  s.answers = ['{}'];
   s.places = [here('192.0.2.30')];
-  await ask();
-  assert.equal(at().at(-1), '192.0.2.30');
-  assert.equal(rows().length, 1);
-  assert.doesNotMatch(JSON.stringify(rows()), /192\.0\.2/, 'the address itself is kept nowhere');
+  await assert.rejects(ask({}, 'act'), isSilent);
+  assert.deepEqual(at(), ['192.0.2.20', '192.0.2.30']);
+  // It said nothing, and has the key all the same.
+  s.answers = ['{}'];
   s.places = [here('192.0.2.40')];
   await assert.rejects(ask(), isRefused);
+  assert.deepEqual([at().length, cards().length], [2, 1]);
+  assert.equal(rows().length, 1);
+  assert.doesNotMatch(JSON.stringify(rows()), /192\.0\.2/, 'the address itself is kept nowhere');
   // One that is under way when its connector goes writes nothing of it any more.
   const go = Promise.withResolvers<void>();
   [s.places, s.answer] = [[here('192.0.2.30')], go.promise];
   const last = assert.rejects(ask(), isSilent);
-  await until('it is asked', () => at().length === 4);
+  await until('it is asked', () => at().length === 3);
   store.tx((x) => by.leave(x, THING));
   go.resolve();
   await last;
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(rows().length, 0);
   assert.equal(cards().at(-1)?.state, 'superseded');
+});
+
+test('house.near.moves: of two first requests that heard two addresses only one gives the key away', async (t) => {
+  const { s, at, ask, cards } = way(t);
+  s.places = [here('192.0.2.20'), here('192.0.2.30')];
+  const [first, second] = [ask({}, 'act'), assert.rejects(ask({}, 'act'), isRefused)];
+  await Promise.all([first, second]);
+  assert.deepEqual([at(), cards().length], [['192.0.2.20'], 1]);
+});
+
+test('house.near.moves: a second home knows nothing of the first, where the same numbers are another device', async (t) => {
+  const { s, at, ask, cards } = way(t);
+  await ask();
+  [s.mark, s.turn] = ['other home', 1];
+  s.places = [here('192.0.2.30')];
+  await ask();
+  [s.mark, s.turn] = ['home', 2];
+  await assert.rejects(ask(), isRefused);
+  s.places = [here('192.0.2.20')];
+  await ask();
+  assert.deepEqual(s.knew, [null, null, sha256Hex('192.0.2.20'), sha256Hex('192.0.2.20')]);
+  assert.deepEqual([at(), cards().length], [['192.0.2.20', '192.0.2.30', '192.0.2.20'], 1]);
+});
+
+test('house.near.moves: that a thing without a key has moved is said as soon as it can be, and once', async (t) => {
+  const { s, ask, told } = way(t);
+  await ask({ headers: {} });
+  s.places = [here('192.0.2.30')];
+  s.canTell = false;
+  await ask({ headers: {} });
+  s.canTell = true;
+  await ask({ headers: {} });
+  await ask({ headers: {} });
+  assert.equal(told.length, 1);
+  assert.match(told[0] ?? '', /has another address in your home now/);
+});
+
+test('house.near.way: whoever asked has one time for all of it, and in another network nothing of it goes on', async (t) => {
+  const { s, clock, at, ask } = way(t);
+  const by = (ms: number): number => clock.elapsed() + ms;
+  await assert.rejects(ask({}, 'act', by(0)), isSilent);
+  assert.equal(s.knew.length, 0, 'it is not even looked for');
+  const hold = () => {
+    const look = Promise.withResolvers<void>();
+    s.look = look.promise;
+    return look;
+  };
+  let look = hold();
+  const late = assert.rejects(ask({}, 'act', by(3_000)), isSilent);
+  await clock.advance(3_000);
+  look.resolve();
+  await late;
+  // Away and home again while it was looked for: what was heard is of before.
+  look = hold();
+  const gone = assert.rejects(ask({}, 'act'), (e: XinuError) => e.code === 'house_away');
+  s.turn += 2;
+  look.resolve();
+  await gone;
+  assert.deepEqual(at(), []);
+});
+
+test('house.near.way: when its program took long to start, the thing is looked for again before the key goes out', async (t) => {
+  const { s, clock, at, ask, cards } = way(t);
+  await ask();
+  const slot = Promise.withResolvers<void>();
+  s.slot = slot.promise;
+  const moved = assert.rejects(ask({}, 'act'), isRefused);
+  await until('it waits for its program', () => s.waits === 2);
+  await clock.advance(2_001);
+  s.places = [here('192.0.2.30')];
+  slot.resolve();
+  await moved;
+  assert.deepEqual([at(), cards().length, s.knew.length], [['192.0.2.20'], 1, 3]);
 });
 
 test('house.near.way: a pause and who waits no longer stop what has not gone out, also while the thing is looked for', async (t) => {
@@ -559,15 +713,22 @@ test('house.near.way: what waited behind another request is looked for once more
 
 /** The lamp itself: what it was sent, and what it is. */
 async function lampAtHome(t: TestContext) {
-  const lamp = { on: false, asked: [] as { line: string; headers: IncomingHttpHeaders }[], port: 0 };
+  const lamp = {
+    ...{ on: false, asked: [] as { line: string; headers: IncomingHttpHeaders }[], port: 0 },
+    /** Another one stands at its address when this is another. */
+    mac: MAC,
+    /** It has power again, and its own page is all that it gives yet. */
+    isStarting: false,
+  };
   const server = createServer((q, r) => {
     let body = '';
     q.on('data', (d: Buffer) => (body += d.toString()));
     q.on('end', () => {
       lamp.asked.push({ line: `${q.method} ${q.url}`, headers: q.headers });
       if (q.headers['x-lamp-key'] !== KEY) return void r.writeHead(401).end();
+      if (lamp.isStarting) return void r.writeHead(200).end('one moment');
       if (q.method === 'PUT') lamp.on = (JSON.parse(body) as { on: boolean }).on;
-      const said = q.method === 'PUT' ? { success: true } : { mac: MAC, name: 'Desk lamp', on: lamp.on };
+      const said = q.method === 'PUT' ? { success: true } : { mac: lamp.mac, name: 'Desk lamp', on: lamp.on };
       r.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(said));
     });
   });
@@ -580,7 +741,7 @@ async function lampAtHome(t: TestContext) {
 /** The house hears the lamp, and a bot has described it: what the owner may sign now waits for them. */
 async function described(t: TestContext, near?: NearSide) {
   const lamp = await lampAtHome(t);
-  const { d, home, leaves } = await withHouse(t, [describe(LAMP), says('It is described.')], near);
+  const { d, home, leaves, comes } = await withHouse(t, [describe(LAMP), says('It is described.')], near);
   const sign = { type: '_wled._tcp', name: 'lamp', host: 'lamp', port: lamp.port, text: { mac: MAC } };
   const whyNot = (): string | null => d.host.port('house').whyNoConnector(THING);
   assert.match(whyNot() ?? '', /nothing at home/, 'nobody says this of itself yet');
@@ -595,7 +756,37 @@ async function described(t: TestContext, near?: NearSide) {
     const said = await act<HouseActAnswer>(d, { part, ability: 'power', value, tTap: Date.now() });
     return said.outcomes[0]?.result;
   };
-  return { ...{ d, home, leaves, lamp, sign, tap }, a: app(d.phone) };
+  return { ...{ d, home, leaves, comes, lamp, sign, tap }, a: app(d.phone) };
+}
+/** The same, signed and with its key, and with the number of programs that run for it. */
+async function connectedLamp(t: TestContext) {
+  const side = simulatedNear();
+  const running = new Set<number>();
+  /** Waited for before a program starts, and how many wait for it. */
+  const starts = { before: Promise.resolve(), waiting: 0 };
+  const near: NearSide = {
+    async start(slot, port, mark) {
+      starts.waiting += 1;
+      await starts.before;
+      starts.waiting -= 1;
+      const channel = await side.start(slot, port, mark);
+      running.add(slot);
+      channel.onEnd(() => void running.delete(slot));
+      return channel;
+    },
+    stop: (slot) => side.stop(slot),
+  };
+  const x = await described(t, near);
+  await signs(x.d);
+  const { id } = await x.a.add('house_maker.own_desk_lamp', 'personal');
+  await x.a.enter(id, 'key', KEY);
+  assert.equal((await x.a.check(id))['status'], 'connected', x.d.lines.slice(-8).join(''));
+  await until('it is in the house', () => now(x.d).parts.length === 1);
+  const part = now(x.d).parts[0]?.id ?? assert.fail('there is no lamp');
+  /** What the house knows of it, without a look. */
+  const reach = (): string | undefined => now(x.d).parts.find((p) => p.id === part)?.reach;
+  const reads = () => x.d.phone.change('POST', '/house/read', { part }).catch(() => undefined);
+  return { ...x, id, running, starts, part, reach, reads };
 }
 
 test('daemon.house_near: a bot describes one lamp at home, the owner signs, types its key and switches it (R-631)', async (t) => {
@@ -617,6 +808,10 @@ test('daemon.house_near: a bot describes one lamp at home, the owner signs, type
   home.others.vanish(twin);
   assert.equal((await a.check(id))['status'], 'connected', d.lines.slice(-8).join(''));
   await until('it is in the house', () => now(d).parts.length === 1);
+  // It announces nothing of what it moves, so the word of the bot is all there is.
+  const asked = lamp.asked.length;
+  assert.deepEqual([await tap('on'), lamp.asked.length], ['refused', asked]);
+  await saysWhat(d);
   assert.equal(lamp.asked[0]?.headers.host, `127.0.0.1:${lamp.port}`);
   assert.equal(now(d).parts[0]?.name, 'Desk lamp');
   assert.equal(d.store.readTx(hasNearDevices), true, 'for this one the house goes on listening');
@@ -628,8 +823,8 @@ test('daemon.house_near: a bot describes one lamp at home, the owner signs, type
   // As if it had been at another address until now: whoever has its name would get its key.
   d.store.tx((x) =>
     x
-      .prepare("UPDATE meta SET value = json_set(value, '$.is', 'elsewhere') WHERE key = ?")
-      .run([`house_near:${THING}`]),
+      .prepare('UPDATE meta SET value = replace(value, ?1, ?2) WHERE key = ?3')
+      .run([sha256Hex('127.0.0.1'), 'elsewhere', `house_near:${THING}`]),
   );
   const before = lamp.asked.length;
   assert.notEqual(await tap('off'), 'confirmed');
@@ -660,6 +855,15 @@ test('daemon.house_near: a bot describes one lamp at home, the owner signs, type
   assert.ok(!d.lines.join('').includes(KEY));
 });
 
+test('daemon.house_near: a thing that has another name when the owner signs is not the one that they read', async (t) => {
+  const { d, home, sign } = await described(t);
+  // It says no goodbye to the old one.
+  home.others.vanish(sign);
+  home.others.add({ ...sign, name: 'Boiler' });
+  await d.settled(await d.approve(), 'needs_owner');
+  assert.deepEqual([keptIn(d), await services(d)], [[], []]);
+});
+
 test('daemon.house_near: what is not at home any more when the owner signs gets no connector', async (t) => {
   const { d, home, sign } = await described(t);
   home.others.vanish(sign);
@@ -668,25 +872,74 @@ test('daemon.house_near: what is not at home any more when the owner signs gets 
 });
 
 test('daemon.house_near: a pause ends the program that has the key', async (t) => {
-  const side = simulatedNear();
-  const running = new Set<number>();
-  const near: NearSide = {
-    async start(slot, port, mark) {
-      const channel = await side.start(slot, port, mark);
-      running.add(slot);
-      channel.onEnd(() => void running.delete(slot));
-      return channel;
-    },
-    stop: (slot) => side.stop(slot),
-  };
-  const { d, a } = await described(t, near);
-  await signs(d);
-  const { id } = await a.add('house_maker.own_desk_lamp', 'personal');
-  await a.enter(id, 'key', KEY);
-  assert.equal((await a.check(id))['status'], 'connected', d.lines.slice(-8).join(''));
-  await until('it is in the house', () => now(d).parts.length === 1);
+  const { d, id, running } = await connectedLamp(t);
   assert.equal(running.size, 1);
   await d.phone.change('POST', `/accounts/${id}/pause`);
   // By itself it would end only after a minute.
   await until('its program has ended', () => running.size === 0);
+});
+
+test('daemon.house_near: a tap still arrives when the program of the thing takes two seconds to start', async (t) => {
+  const { d, running, starts, lamp, tap } = await connectedLamp(t);
+  await saysWhat(d);
+  // Nobody has asked for it in the last minute, so its program has ended.
+  await d.waited(61_000);
+  await until('its program has ended', () => running.size === 0);
+  const go = Promise.withResolvers<void>();
+  starts.before = go.promise;
+  const said = tap('on');
+  await until('its program starts', () => starts.waiting === 1);
+  await d.waited(2_000);
+  go.resolve();
+  await until('it is on', () => lamp.on);
+  // The answer to the tap may have come before that, and says then that it is under way.
+  assert.match((await said) ?? '', /^(sent|confirmed)$/);
+  const power = () => now(d).parts[0]?.state.find((s) => s.ability === 'power');
+  await until('it is known to be on', () => power()?.source === 'set' && power()?.value === 'on');
+});
+
+test('daemon.house_near: away from home its program ends, and back at home it is there again before anybody looks', async (t) => {
+  const { running, reach, leaves, comes } = await connectedLamp(t);
+  leaves();
+  await until('its program has ended', () => running.size === 0);
+  await until('it is away', () => reach() === 'away');
+  comes();
+  await until('it is there again', () => reach() === 'ok', 30_000);
+});
+
+test('daemon.house_near: after a loss of power it comes back by itself, and nobody is asked to sign in', async (t) => {
+  const { d, a, id, lamp, reach, reads } = await connectedLamp(t);
+  const cards = (): unknown[] => d.rows('SELECT id FROM cards ORDER BY id');
+  const before = cards();
+  lamp.isStarting = true;
+  await reads();
+  assert.equal(reach(), 'no_answer');
+  // It is asked again after a minute, and says as little.
+  const asked = lamp.asked.length;
+  await d.waited(61_000);
+  await until('it is asked again', () => lamp.asked.length > asked);
+  assert.equal((await a.view(id))?.words, 'working');
+  lamp.isStarting = false;
+  await d.waited(5 * 60_000 + 1_000);
+  await until('it is there again', () => reach() === 'ok');
+  assert.deepEqual(cards(), before);
+});
+
+test('daemon.house_near: another thing in its place is not switched with its tile, and the one that comes back is', async (t) => {
+  const { d, lamp, part, reads, tap } = await connectedLamp(t);
+  await saysWhat(d);
+  assert.equal(await tap('on'), 'confirmed');
+  const isPart = () => now(d).parts.find((p) => p.id === part);
+  const puts = (): number => lamp.asked.filter((x) => x.line.startsWith('PUT')).length;
+  lamp.mac = '001122334455';
+  await reads();
+  assert.deepEqual([isPart()?.reach, isPart()?.limits.missed], ['no_answer', true]);
+  const before = puts();
+  const off = { part, ability: 'power', value: 'off', tTap: Date.now() };
+  assert.equal((await act<HouseActAnswer>(d, off)).outcomes[0]?.result, 'refused');
+  assert.deepEqual([puts(), lamp.on], [before, true]);
+  lamp.mac = MAC;
+  await reads();
+  assert.equal(isPart()?.limits.missed, undefined);
+  assert.equal((await act<HouseActAnswer>(d, off)).outcomes[0]?.result, 'confirmed');
 });

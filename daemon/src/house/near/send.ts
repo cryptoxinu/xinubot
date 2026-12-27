@@ -25,19 +25,25 @@ class Refused extends Error {
 /**
  * One request to the device over plain HTTP. The address is judged before the dial, and once more as the open connection
  * tells it, and that connection has to have left through the interface on which the device was heard: with a second way to
- * the same numbers, such as a VPN, another machine would answer there. Only then the first byte goes out, and with it the
- * key. No name is looked up and no redirect is followed.
+ * the same numbers, such as a VPN, another machine would answer there. Only then, and only while its time is not over, the
+ * first byte goes out, and with it the key. No name is looked up and no redirect is followed.
  */
 export async function send(q: Send, o: Sending): Promise<Answer> {
   const late = new AbortController();
   const timer = o.clock.setTimer(q.ms ?? MOST_MS, () => late.abort());
   let socket: Socket | null = null;
+  // Whoever asked has given up at that moment, and would be told of something else than what the device then does.
+  const needTime = (): void => {
+    if (late.signal.aborted || o.clock.now() >= q.by) throw new Error('its time is over');
+  };
   try {
+    needTime();
     const to = need(q, o, q.address);
     socket = await opened(to, late.signal);
     if (socket.remotePort !== o.port) throw new Refused('not_home');
     need(q, o, socket.remoteAddress ?? '');
     if (!o.isFrom(socket.localAddress ?? '', q.interface)) throw new Refused('not_home');
+    needTime();
     return { id: q.id, ...(await answered(q, to, socket)) };
   } catch (e) {
     return { id: q.id, failed: e instanceof Refused ? e.why : isParse(e) ? 'not_http' : 'no_answer' };

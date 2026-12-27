@@ -27,6 +27,8 @@ export const KEY = 'key';
 const REF = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 /** As many as a house has at most. */
 const MOST_THINGS = 500;
+/** Of one thing at home, which is one switch of the owner's with all that it has. */
+const MOST_PARTS = 32;
 
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 
@@ -195,8 +197,11 @@ export async function thingsOf(d: Description, w: Ways): Promise<Thing[]> {
   if (met !== null) throw met;
   const told = at(body, d.things.each);
   // A thing at home speaks of itself alone, so what it says is no list.
-  const list = nearOf(d) !== null && isObject(told) ? [told] : told;
+  const isNear = nearOf(d) !== null;
+  const list = isNear && isObject(told) ? [told] : told;
   if (!isWell(status) || !Array.isArray(list)) throw new ConnectionError('bad_answer');
+  // One switch of the owner's stands for all of its parts, so a thing with more of them than a thing has is refused.
+  if (isNear && list.length > MOST_PARTS) throw new ConnectionError('bad_answer');
   const all = list.slice(0, MOST_THINGS).flatMap((v) => thingOf(d, v, keyOf(d, w)));
   // One that is named twice is one thing.
   return [...new Map(all.map((x) => [x.ref, x])).values()];

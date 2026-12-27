@@ -48,6 +48,7 @@ export interface KeeperOptions {
 export class Keeper {
   readonly #o: KeeperOptions;
   #mark: Seen = null;
+  #changes = 0;
   #begun = false;
   #client: HouseClient | null = null;
   /** The network in which it was started. */
@@ -106,6 +107,10 @@ export class Keeper {
 
   get mark(): string | null {
     return this.#mark === 'unknown' ? null : (this.#mark?.mark ?? null);
+  }
+  /** How often the network was another one. The same one a second time has another number. */
+  get changes(): number {
+    return this.#changes;
   }
   /** `unknown`: no network was ever called home, or nobody can say yet where this is. */
   get place(): Place {
@@ -351,7 +356,9 @@ export class Keeper {
   async #moved(m: Seen): Promise<void> {
     const before = this.#mark;
     this.#mark = m;
-    if (nameOf(m) === nameOf(before) || !this.#begun) return;
+    if (nameOf(m) === nameOf(before)) return;
+    this.#changes += 1;
+    if (!this.#begun) return;
     this.#fails = 0;
     this.#leaves();
     this.#o.onMoved();

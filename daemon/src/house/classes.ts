@@ -37,9 +37,11 @@ const CLOSES: Partial<Record<Kind, readonly (readonly [Ability, Value])[]>> = {
 
 /**
  * The table of R-476 and nothing else: what an act is comes from the kind of the thing and the value asked for, never
- * from a name or from who asks. What the table does not name is `guarded`.
+ * from a name or from who asks. What the table does not name is `guarded`, and so is all of a thing whose kind only a bot
+ * has said (R-631): "off" may be the button that opens a garage.
  */
 export function classOf(kind: Kind, ability: Ability, value: Value, limits: Limits): Class {
+  if (limits.unsaid === true) return 'guarded';
   if (kind === 'other' || kind === 'camera' || kind === 'siren' || ability === 'camera') return 'guarded';
   if (kind === 'lock' || ability === 'lock')
     return ability === 'lock' && value === 'locked' ? 'safer' : 'guarded';
@@ -64,6 +66,8 @@ export const isSafer = (kind: Kind, ability: Ability, value: Value, limits: Limi
 
 /** What a tap on the tile may do: a part whose plain use needs a signature is `guarded` as a whole. */
 export function classOfPart(kind: Kind, limits: Limits): Class {
-  if (kind === 'sensor' || kind === 'thermostat') return 'open';
+  if (kind === 'sensor') return 'open';
+  if (limits.unsaid === true) return 'guarded';
+  if (kind === 'thermostat') return 'open';
   return OPEN.has(kind) && limits.heats !== true ? 'open' : 'guarded';
 }

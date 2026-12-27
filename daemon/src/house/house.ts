@@ -23,10 +23,10 @@ import type { Connections } from '../connections/service.ts';
 import type { Account } from '../connections/types.ts';
 import { Accounts, driverOf, makerAccounts, whyStopped } from './accounts.ts';
 import { type Cause, Acts, type Started, type Target } from './acts.ts';
-import { type Adopted, adopt, adoptFrom, forget, knowOldRooms, setReach } from './adopting.ts';
+import { type Adopted, adopt, adoptFrom, askOldThings, forget, knowOldRooms, setReach } from './adopting.ts';
 import { houseCard } from './cards.ts';
 import type { Description } from './describe/check.ts';
-import { isNearOrigin, originOf } from './describe/near.ts';
+import { isNearOrigin, nearOf, originOf } from './describe/near.ts';
 import type { Thing } from './describe/run.ts';
 import { mendCards } from './doing.ts';
 import { Edits } from './edits.ts';
@@ -34,8 +34,9 @@ import { HeardThings } from './heard.ts';
 import { Keeper } from './keeper.ts';
 import { type HouseClient, HouseFaultError } from './links.ts';
 import { type Ability, type Value, isAct, isOfNow, isOn, isWatched } from './model.ts';
+import { makerNamed } from './makers/index.ts';
 import { ByNear } from './near-way.ts';
-import { Nears } from './nears.ts';
+import { type Home, Nears } from './nears.ts';
 import type { HostSide, NearSide } from './ports.ts';
 import {
   type PartRow,
@@ -122,8 +123,8 @@ export class House {
   readonly #reading = new Set<string>();
   /** What is another than it was, and not told yet to who looks at it. Null: more than the values of parts. */
   readonly #moved = new Set<string | null>();
-  /** The network that the server stood in last. */
-  #network: string | null = null;
+  /** By this number the server came into the home for which everything here is. Null: into none yet. */
+  #cameAt: number | null = null;
 
   constructor(o: HouseOptions) {
     this.#o = o;
@@ -139,9 +140,9 @@ export class House {
       moved: (part) => this.#say(part),
     });
     this.edits = new Edits(o);
-    const home = (): string => {
+    const home = (): Home => {
       this.keeper.needHome();
-      return this.keeper.mark ?? '';
+      return { mark: this.keeper.mark ?? '', turn: this.keeper.changes };
     };
     this.#nears = o.near === undefined ? null : new Nears({ host: o.near, clock, log, home });
     this.#near =
@@ -196,9 +197,10 @@ export class House {
     this.#o.store().tx((t) => {
       mendCards(t, this.acts.recover(t));
       knowOldRooms(t);
+      askOldThings(t);
     });
     await this.keeper.begin();
-    this.#network = this.keeper.mark;
+    if (this.keeper.place === 'here') this.#cameAt = this.keeper.changes;
   }
   end = async (): Promise<void> => {
     this.#o.store().tx((t) => this.acts.dropAll(t));
@@ -222,6 +224,9 @@ export class House {
     const why = this.whyNoConnector(thing);
     if (why !== null) return { why };
     const { found } = await this.#where(thing, null);
+    // It has been heard anew, and may say something else of itself by now.
+    const since = this.whyNoConnector(thing);
+    if (since !== null) return { why: since };
     if (found === 'twice')
       return { why: 'two things at home say this of themselves, so nobody can tell which one is meant' };
     const shown = this.#heard.shownOf(thing);
@@ -333,21 +338,29 @@ export class House {
   }
 
   /**
-   * From one home of the owner straight into another one nobody says that the server has left. Nothing of the one before
-   * counts in it: no program for a thing there, and nothing that was heard.
+   * The server has come into a home of the owner, also straight from another one: then nobody says that it has left. Nothing
+   * of before counts here: no program for a thing, no request, nothing that was heard and nothing that a thing was.
    */
   #stands(): void {
-    const { mark } = this.keeper;
-    if (mark === null || mark === this.#network) return;
-    const wasElsewhere = this.#network !== null;
-    this.#network = mark;
-    if (!wasElsewhere) return;
+    const { changes: turn, place } = this.keeper;
+    if (place !== 'here' || turn === this.#cameAt) return;
+    this.#cameAt = turn;
     void this.#near?.leaveAll();
     this.#heard.clear();
+    const now = this.#o.clock.now();
+    const near = this.#o.store().tx((t) => {
+      this.acts.dropHome(t, 'moved');
+      const parts = readParts(t).filter((p) => p.via?.isNear === true);
+      // What they are in the home before is no word of this one.
+      for (const id of new Set(parts.map((p) => p.device))) setReach(t, id, 'no_answer', now);
+      return parts.flatMap((p) => (p.via?.state === 'ok' ? [p.via.account] : []));
+    });
+    this.accounts?.lookAnew(near);
+    this.#say(null);
   }
   #down(t: Tx, why: 'away' | 'lost'): void {
     this.#damaged = undefined;
-    this.acts.dropHome(t, why === 'away');
+    this.acts.dropHome(t, why);
     this.#say(null);
     if (why === 'lost') return;
     void this.#near?.leaveAll();
@@ -379,6 +392,8 @@ export class House {
       maker: d.name,
       kind: d.things.kind,
       limits: { tellsOnly },
+      isNear: nearOf(d) !== null,
+      ...this.#wordOf(d),
     };
     const { parts, added, gone } = adoptFrom(t, from, things, { now, newId: this.#o.newId });
     this.acts.forget(t, gone);
@@ -401,12 +416,19 @@ export class House {
     if (added.length > 0)
       this.#notice(
         t,
-        words.handedOver(d.name, added.length),
+        words.handedOver(d.name, added.length) +
+          words.sayWhatOf(added.filter((p) => p.limits.unsaid === true)),
         added.map((p) => p.id),
       );
     if (added.length > 0 || gone.length > 0)
       changed(t, { parts: [...added.map((p) => p.id), ...gone] as PartId[] });
     this.#say(null);
+  }
+  /** Who says what kind of thing it is: we, the thing itself where it announces the same, or a bot alone. */
+  #wordOf(d: Description): { unsaid?: boolean } {
+    if (makerNamed(d.slug) !== undefined) return {};
+    const thing = nearOf(d);
+    return { unsaid: thing === null || this.#heard.kindOf(thing) !== d.things.kind };
   }
   /** What a maker says of its things counts no more once it does not answer us. */
   #silent(t: Tx, account: string): void {
@@ -429,7 +451,10 @@ export class House {
        ON CONFLICT (id) DO UPDATE SET marks = excluded.marks`,
     ).run([JSON.stringify(marks), now]);
     changed(t, {});
-    queueMicrotask(() => void this.keeper.settle());
+    queueMicrotask(() => {
+      this.#stands();
+      void this.keeper.settle();
+    });
   }
 
   // What a screen shows.

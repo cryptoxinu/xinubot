@@ -33,6 +33,7 @@ import {
 import { nearOf } from './describe/near.ts';
 import { type Done, KEY, type Thing, doneAt, thingsOf } from './describe/run.ts';
 import { MAKERS, makerNamed } from './makers/index.ts';
+import { forgetPlace } from './near-places.ts';
 import type { PartRow } from './rows.ts';
 import { AT_HOME, goesThrough, hasGoneSilent, needsSignIn, onHold } from './words.ts';
 
@@ -44,6 +45,8 @@ export const HOME_SPACE = 'personal';
 const AGAIN_MS = 60_000;
 /** One answer holds all of its things, so it may take longer than that of one lamp. */
 const LIST_MS = 10_000;
+/** A thing at home is looked for, has its program started, is asked, and all of that once more when it says nothing. */
+const NEAR_LIST_MS = 16_000;
 
 export const serviceOf = (d: Description): string => `${HOUSE_MAKER}.${d.slug}`;
 const DESCRIBED = 'described.';
@@ -78,8 +81,11 @@ export interface AccountsOptions {
 /** Whether a request changes something. Its method does not say it: some things are switched with a GET. */
 export type NearAsk = 'question' | 'act';
 export interface NearWay {
-  /** As `Connections.ask`, for the thing with this key. The address and the port are found out by who does it. */
-  ask: (thing: string, q: ServiceAsk, what: NearAsk) => Promise<ServiceSaid>;
+  /**
+   * As `Connections.ask`, for the thing with this key. The address and the port are found out by who does it. Nothing goes
+   * out from `until` on, by `elapsed`.
+   */
+  ask: (thing: string, q: ServiceAsk, what: NearAsk, until: number) => Promise<ServiceSaid>;
   /** It is on hold: what waits for this thing does not go out, and no program has its key any more. */
   stop: (thing: string) => Promise<void>;
   /** Nothing that ran for this thing goes on. */
@@ -188,12 +194,15 @@ export class Accounts {
         const item = first === undefined ? 'Nothing in it yet' : first.name;
         return { account: d.name, item: more > 0 ? `${item} and ${more} more` : item };
       },
-      async health(_a, c): Promise<ConnectionReason | null> {
+      health: async (a, c): Promise<ConnectionReason | null> => {
+        const began = this.#o.clock.now();
         try {
-          await list(c);
+          const things = await list(c);
+          // After an hour without power this may be the first word of it, and no screen is open.
+          if (stateOf(a).inForce > 0) this.#took(a.id, d, things, began);
           return null;
         } catch (e) {
-          const reason = reasonOf(e);
+          const reason = this.#reasonOf(d, e);
           if (reason === null) throw e;
           return reason;
         }
@@ -214,6 +223,8 @@ export class Accounts {
     const { origin } = keptAs(t, slug) ?? { origin: '' };
     const thing = nearOf({ origin });
     if (thing !== null) this.#o.near?.leave(t, thing);
+    // Also where no way to such things is open now: it was in the version that has asked there.
+    if (thing !== null && this.#o.near === undefined) forgetPlace(t, thing);
     dropOwn(t, slug);
     this.#o.connections().endOffersOf(t, service);
     this.#o.dropped(t, slug);
@@ -224,17 +235,19 @@ export class Accounts {
   }
 
   #list(d: Description, c: Credentials, signal = c.signal): Promise<Thing[]> {
-    return within(this.#o.clock, LIST_MS, signal, (s) =>
-      thingsOf(d, { ask: this.#wayTo(d, 'question'), c, signal: s }),
+    const ms = nearOf(d) === null ? LIST_MS : NEAR_LIST_MS;
+    const until = this.#o.clock.elapsed() + ms;
+    return within(this.#o.clock, ms, signal, (s) =>
+      thingsOf(d, { ask: this.#wayTo(d, 'question', until), c, signal: s }),
     );
   }
 
-  #wayTo(d: Description, what: NearAsk): AskService {
+  #wayTo(d: Description, what: NearAsk, until: number): AskService {
     const thing = nearOf(d);
     if (thing === null) return (q) => this.#o.connections().ask(q);
     const { near } = this.#o;
     if (near === undefined) throw new ConnectionError('not_supported');
-    return (q) => near.ask(thing, q, what);
+    return (q) => near.ask(thing, q, what, until);
   }
 
   /**
@@ -260,16 +273,19 @@ export class Accounts {
     this.#looked.set(id, at);
     try {
       const things = await connections().use(id, HOME_SPACE, (c, signal) => this.#list(d, c, signal));
-      store().tx((t) => {
-        const a = findRow(t, id);
-        // It was paused or taken away while the maker answered. Then nobody wants to know.
-        if (a !== null && !a.paused && a.state !== 'removing') this.#o.took(t, a, d, things, began);
-      });
+      this.#took(id, d, things, began);
       connections().noteSync(id);
     } catch (e) {
       if (reasonOf(e) !== null || nearOf(d) !== null) store().tx((t) => this.#o.silent(t, id));
       throw e;
     }
+  }
+  #took(id: string, d: Description, things: readonly Thing[], began: number): void {
+    this.#o.store().tx((t) => {
+      const a = findRow(t, id);
+      // It was paused or taken away while the maker answered. Then nobody wants to know.
+      if (a !== null && !a.paused && a.state !== 'removing') this.#o.took(t, a, d, things, began);
+    });
   }
   #descriptionOf(a: Pick<Account, 'connection'>): Description | undefined {
     const slug = slugOf(a);
@@ -282,6 +298,21 @@ export class Accounts {
     return d;
   }
 
+  /** One at home that answers oddly is one that is starting: nobody can sign in to it, so it is asked again by itself. */
+  #reasonOf(d: Description | undefined, e: unknown): ConnectionReason | null {
+    const reason = reasonOf(e);
+    const isNear = d !== undefined && nearOf(d) !== null;
+    if (!isNear) return reason;
+    const isSilent = e instanceof XinuError && reason === null && e.code === 'house_no_answer';
+    return isSilent || reason === 'bad_answer' ? 'server_unreachable' : reason;
+  }
+
+  /** The server has come home, so what these said before says nothing. */
+  lookAnew(ids: Iterable<string>): void {
+    const all = [...ids];
+    for (const id of all) this.#looked.delete(id);
+    this.refresh(all);
+  }
   /** Rule 21: a screen opens that shows things of these accounts whose last word is old. */
   refresh(ids: Iterable<string>): void {
     for (const id of new Set(ids)) {
@@ -302,10 +333,12 @@ export class Accounts {
     const { clock, connections } = this.#o;
     const d = this.#needed(account);
     const { ability, value, quiet = false } = m;
+    // One time for all of it, from the tap on. Fetching the key is a part of it.
+    const until = clock.elapsed() + m.deadlineMs;
     const done = await this.#met(account, () =>
       connections().use(account, HOME_SPACE, (c, signal) =>
-        within(clock, m.deadlineMs, signal, (s) =>
-          doneAt(d, { ask: this.#wayTo(d, 'act'), c, signal: s }, { ref, ability, value, quiet }),
+        within(clock, until - clock.elapsed(), signal, (s) =>
+          doneAt(d, { ask: this.#wayTo(d, 'act', until), c, signal: s }, { ref, ability, value, quiet }),
         ),
       ),
     );
@@ -320,14 +353,12 @@ export class Accounts {
    * words of the house.
    */
   async #met<T>(id: string, fn: () => Promise<T>): Promise<T> {
-    const slot = this.#o.store().readTx((r) => {
-      const a = findRow(r, id);
-      return a === null ? undefined : stateOf(a).inForce;
-    });
+    const a = this.#o.store().readTx((r) => findRow(r, id));
+    const slot = a === null ? undefined : stateOf(a).inForce;
     try {
       return await fn();
     } catch (e) {
-      const reason = reasonOf(e);
+      const reason = this.#reasonOf(a === null ? undefined : this.#descriptionOf(a), e);
       if (reason === null) {
         if (!(e instanceof XinuError)) this.#o.log().error('house.account', e, { account: id });
         throw e;
@@ -361,6 +392,7 @@ async function within<T>(
   signal: AbortSignal | undefined,
   fn: (s: AbortSignal) => Promise<T>,
 ): Promise<T> {
+  if (ms <= 0) throw new ConnectionError('server_unreachable');
   const late = new AbortController();
   const timer = clock.setTimer(ms, () => late.abort());
   try {
