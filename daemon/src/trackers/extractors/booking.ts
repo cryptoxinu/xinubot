@@ -1,9 +1,9 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { namesDay, namesTime } from '../../memory/days-said.ts';
 import type { Day } from '../../memory/dates.ts';
-import { type Extractor, literal, quoted } from '../extract.ts';
+import { type Extractor, linesOf, literal, quoted } from '../extract.ts';
 import type { SourceItem } from '../items.ts';
-import { SEGMENTS, type SegmentKind, type When } from '../segments.ts';
+import { SEGMENTS, type SegmentKind, type When, hourOfWhen } from '../segments.ts';
 import { folded, isDay, isZone, momentOf } from '../values.ts';
 
 const MOST_PARTS = 10;
@@ -49,6 +49,8 @@ With none of them the list is empty.
 - \`start_zone\`, \`end_zone\`: the time zone of that place by its IANA name, such as Europe/Lisbon. null when you do not know
   the place.
 - \`start_place\`, \`end_place\`: the place, as the text writes it, with its town. For a stay only \`start_place\`.
+  For a car, give the pick-up place again in \`end_place\` if the mail says to return it there. Leave an unstated
+  return place null.
 - \`hours\`: the opening hours of the desk of a rented car, or when one can arrive at the hotel, as the text writes them.
 - \`cancelled\`: true only when the text says that this part does not take place any more.
 
@@ -94,6 +96,26 @@ function whenIn(
   return { local: `${day}T${isSaid ? time : '00:00'}`, timeZone: zone };
 }
 
+const RETURN_LABEL =
+  /\b(?:return|drop[ -]?off|rückgabe|devolución|restitution|riconsegna|devolução|inleveren)\b/u;
+const AT_PLACE = /^(?: (?:location|place|desk))?(?: (?:is|changed to|moved to|now at|at|to))? ?[:,-]?\s?$/u;
+const SAME_DESK =
+  /(?:^|[.!?;] )(?:return|drop[ -]?off)(?: location)?:? (?:to |at |same (?:location )?as )(?:the )?pick[ -]?up\b/mu;
+
+/** A model can repeat the pick-up place even when the mail gives only a return time. */
+function namesReturn(text: string, place: string, end: When | null): boolean {
+  const all = linesOf(text).map(folded).join('\n');
+  if (SAME_DESK.test(all)) return true;
+  const parts = all.split(folded(place));
+  // An unlabelled timetable can give the return hour between the two mentions of the place.
+  return parts.slice(0, -1).some((before, i) => {
+    const clause = before.split(/[.!?;] /u).at(-1) ?? '';
+    const label = RETURN_LABEL.exec(clause);
+    if (label && AT_PLACE.test(clause.slice(label.index + label[0].length))) return true;
+    return i > 0 && end !== null && namesTime(clause, hourOfWhen(end));
+  });
+}
+
 function partOf(raw: JsonObject, item: SourceItem, from: Day): Booked | null {
   const kind = SEGMENTS.find((k) => k === raw['kind']);
   if (kind === undefined) return null;
@@ -110,12 +132,15 @@ function partOf(raw: JsonObject, item: SourceItem, from: Day): Booked | null {
   ];
   const isInOrder = start === null || end === null || momentOf(end) > momentOf(start);
   const place = (side: 'start' | 'end'): string | null => literal(text, raw[`${side}_place`], MOST_NAME);
-  const [startPlace, endPlace] = [place('start'), isStay ? null : place('end')];
+  const startPlace = place('start');
+  let endPlace = isStay ? null : place('end');
+  if (endPlace !== null && startPlace !== null && folded(endPlace) === folded(startPlace)) {
+    if (kind !== 'car' || !namesReturn(text, endPlace, end)) endPlace = null;
+  }
   return {
     ...{ kind, provider, reference: codeIn(text, raw['reference']) },
     service: kind === 'flight' || kind === 'other' ? codeIn(text, raw['service']) : null,
-    ...{ start, end: isInOrder ? end : null, startPlace },
-    endPlace: endPlace !== null && folded(endPlace) === folded(startPlace ?? '') ? null : endPlace,
+    ...{ start, end: isInOrder ? end : null, startPlace, endPlace },
     hours: isStay || kind === 'car' ? literal(text, raw['hours'], MOST_LINE) : null,
     isCancelled: raw['cancelled'] === true && CANCELLED.test(text),
   };
