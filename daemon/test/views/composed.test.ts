@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { validateView } from '@xinu/proto/validators';
 import { cardOf as opinion } from '../../src/second-opinion/card.ts';
 import { openOf } from '../../src/store/index.ts';
 import { NONE } from '../../src/tools/labels.ts';
@@ -51,46 +52,48 @@ async function comparison(t: TestContext): Promise<Comparison> {
 }
 
 test('view.change: the bot can read a comparison in its conversation but cannot rewrite it', async (t) => {
-  const { id, change, x, get } = await comparison(t);
-  const read = await change({ id, blocks: ['whole'] });
+  const lab = await comparison(t);
+  const { id, x } = lab;
+  const read = await lab.change({ id, blocks: ['whole'] });
   assert.equal(read.isError, false);
   assert.deepEqual(
     read.facts['blocks'],
-    (await get(id)).view.blocks.filter((b) => b.id === 'whole'),
+    (await lab.get(id)).view.blocks.filter((b) => b.id === 'whole'),
   );
-  assert.equal((await change({ id }, x.thread())).isError, true);
-  assert.equal((await change({ id, rev: 1, title: 'Changed' })).isError, true);
-  assert.equal((await get(id)).view.rev, 1);
+  assert.equal((await lab.change({ id }, x.thread())).isError, true);
+  assert.equal((await lab.change({ id, rev: 1, title: 'Changed' })).isError, true);
+  assert.equal((await lab.get(id)).view.rev, 1);
 });
 
 test('view.keep: a comparison stays read-only by name and id after its card goes', async (t) => {
-  const { id, change, x, thread, get, keepWithoutCard } = await comparison(t);
-  await keepWithoutCard();
+  const lab = await comparison(t);
+  const { id, x, thread } = lab;
+  await lab.keepWithoutCard();
   const later = x.thread();
-  const read = await change({ id: 'Travel' }, later);
+  const read = await lab.change({ id: 'Travel' }, later);
   assert.deepEqual(
     [read.isError, read.facts['viewId'], x.labels.read(later).labels.untrusted],
     [false, id, true],
   );
   const ops = [{ op: 'title', title: 'Changed' }];
-  const refused = await change({ id: 'Travel', rev: 1, ops }, later);
+  const refused = await lab.change({ id: 'Travel', rev: 1, ops }, later);
   assert.equal(refused.isError, true);
   assert.equal((refused.facts['faults'] as JsonObject[])[0]?.['path'], 'id');
-  assert.equal((await change({ id, rev: 1, ops })).isError, true);
-  assert.equal((await get(id)).view.rev, 1);
+  assert.equal((await lab.change({ id, rev: 1, ops })).isError, true);
+  assert.equal((await lab.get(id)).view.rev, 1);
   assert.deepEqual(x.events('view.changed'), []);
   x.tx((tx) => tx.prepare("UPDATE threads SET private_to = 'dev_1' WHERE id = ?").run([thread]));
-  assert.equal((await change({ id }, later)).isError, true);
+  assert.equal((await lab.change({ id }, later)).isError, true);
 });
 
-test('view.keep: an older comparison without its card still has its code revision', async (t) => {
-  const { id, change, x, keepWithoutCard } = await comparison(t);
-  await keepWithoutCard();
-  x.tx((tx) =>
-    tx.prepare("UPDATE view_revs SET body = json_remove(body, '$.createdBy') WHERE view_id = ?").run([id]),
-  );
-  assert.equal((await change({ id })).isError, false);
-  assert.equal((await change({ id, rev: 1, title: 'Changed' })).isError, true);
+test('view.keep: removing and restoring a cardless comparison preserves its creator', async (t) => {
+  const lab = await comparison(t);
+  const { id, x } = lab;
+  await lab.keepWithoutCard();
+  await x.route('DELETE /views/{id}', { id }, { clientOpId: 'remove-it' });
+  await x.route('POST /views/{id}/restore', { id }, { clientOpId: 'restore-it' });
+  assert.equal((await lab.change({ id })).isError, false);
+  assert.equal((await lab.change({ id, rev: 1, title: 'Changed' })).isError, true);
   assert.equal(
     x.store.readTx((r) => isOfCode(r, id)),
     true,
@@ -98,7 +101,8 @@ test('view.keep: an older comparison without its card still has its code revisio
 });
 
 test('view.keep: the maker survives owner changes, pruning and redraws, even when a tool wrote the first version', async (t) => {
-  const { x, thread, get } = await viewLab(t, []);
+  const lab = await viewLab(t, []);
+  const { x, thread } = lab;
   const rows = new ViewRows({ clock: x.clock, blobs: () => x.h.port('blobs') });
   const kept = new KeptViews({ clock: x.clock, rows: () => rows });
   for (const createdBy of ['bot', 'engine'] as const) {
@@ -114,17 +118,33 @@ test('view.keep: the maker survives owner changes, pruning and redraws, even whe
       });
       const row = { bot: 'primary', space: 'work', threadId: thread, cardId, whole, untrusted: false };
       rows.add(tx, row, { by: 'code', labels: NONE });
+      const bodies = (): unknown[] =>
+        tx
+          .prepare(
+            `SELECT 0 AS current, body FROM view_revs WHERE view_id = ?
+                     UNION ALL SELECT 1, body FROM views WHERE id = ? ORDER BY current`,
+          )
+          .all([id, id])
+          .map((r) => JSON.parse(String(r['body'])) as unknown);
+      assert.deepEqual(bodies(), [whole, whole]);
       const view = readView(tx, id);
       assert.ok(view);
       kept.keep(tx, view);
       openOf(tx).db.prepare('DELETE FROM cards WHERE id = ?').run([cardId]);
       kept.next(tx, view, { ...whole, simple: true });
+      const versions = bodies();
+      assert.equal(versions.length, 3);
+      assert.ok(versions.every((body) => validateView(body)));
       rows.prune(tx, id, 1);
       const latest = readView(tx, id);
       assert.ok(latest);
       rows.redraw(tx, latest, { ...latest.whole, rev: 3 }, latest);
       assert.equal(isOfCode(tx, id), createdBy === 'engine');
+      assert.deepEqual(bodies(), [
+        { ...whole, simple: true, rev: 2 },
+        { ...whole, simple: true, rev: 3 },
+      ]);
     });
-    assert.deepEqual((await get(id)).view, { ...whole, simple: true, rev: 3 });
+    assert.deepEqual((await lab.get(id)).view, { ...whole, simple: true, rev: 3 });
   }
 });

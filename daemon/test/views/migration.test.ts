@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import type { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { shippedMigrations } from '../../src/store/migrate.ts';
+import { validateView } from '@xinu/proto/validators';
+import { cardOf as opinion } from '../../src/second-opinion/card.ts';
+import { migrationConflict, migrationRecords, shippedMigrations } from '../../src/store/migrate.ts';
 import { omit } from '../../src/views/rows.ts';
+import { isOfCode, readRevision } from '../../src/views/store.ts';
 import { tempStore } from '../support/temp-store.ts';
+import { viewOf } from './support.ts';
 
 const STATES = ['open', 'resolved', 'expired', 'superseded', 'dismissed', 'lost'];
 const OWN = 'fallback';
@@ -188,5 +192,116 @@ test('migration.views: after all migrations a dropped card takes its view with i
         all(db, `PRAGMA foreign_key_list(${table})`).every((k) => k['table'] !== 'cards'),
         table,
       );
+  });
+});
+
+test('migration.views: the card decides who made the view even after removal and pruning', (t) => {
+  const shipped = shippedMigrations();
+  const before = shipped.filter((m) => m.version < 79);
+  const old = tempStore(t, { migrations: before });
+  const thread = old.thread();
+  const bodies = old.raw((db) => {
+    assert.equal(all(db, "SELECT name FROM pragma_table_info('views') WHERE name = 'created_by'").length, 0);
+    for (const n of [1, 2]) {
+      putView(db, thread, n, 5);
+      const id = viewId(n);
+      const whole = viewOf([{ type: 'text', text: 'A trip' }], { id, rev: 12 });
+      db.prepare('UPDATE views SET rev = 12, body = ?, removed_at = ? WHERE id = ?').run(
+        JSON.stringify(whole),
+        n === 1 ? null : 6,
+        id,
+      );
+      // Only an owner revision remains. The card wins even over a contrary marker.
+      const version = { ...whole, rev: 10, createdBy: n === 1 ? 'engine' : 'bot' };
+      db.prepare("UPDATE view_revs SET rev = 12, by = 'owner', body = ? WHERE view_id = ?").run(
+        JSON.stringify(version),
+        id,
+      );
+    }
+    db.prepare("UPDATE cards SET created_by = 'engine' WHERE id = ?").run(cardId(2));
+    const expected = all(db, 'SELECT id, body, removed_at FROM views ORDER BY id');
+    // Bringing back a marked revision on an older daemon could also put the key in the current view.
+    db.prepare("UPDATE views SET body = json_set(body, '$.createdBy', 'engine') WHERE id = ?").run(viewId(2));
+    return expected;
+  });
+  const next = tempStore(t, { dir: old.dir, migrations: shipped });
+  next.raw((db) => {
+    assert.deepEqual(all(db, 'SELECT id, body, removed_at FROM views ORDER BY id'), bodies);
+    assert.throws(() => db.exec("UPDATE views SET created_by = 'owner'"), /CHECK/);
+    assert.throws(() => db.exec('UPDATE views SET created_by = NULL'), /NOT NULL/);
+    db.exec('DELETE FROM cards');
+    assert.deepEqual(all(db, 'PRAGMA foreign_key_check'), []);
+    assert.deepEqual(all(db, 'PRAGMA integrity_check'), [{ integrity_check: 'ok' }]);
+    for (const row of all(db, 'SELECT body FROM view_revs')) {
+      const body: unknown = JSON.parse(String(row['body']));
+      assert.ok(validateView(body));
+      assert.equal(body.rev, 10);
+    }
+  });
+  next.reopen();
+  next.store.readTx((r) => {
+    assert.match(migrationConflict(migrationRecords(r), before) ?? '', /migration 79/);
+    assert.equal(isOfCode(r, viewId(1)), false);
+    assert.equal(isOfCode(r, viewId(2)), true);
+    assert.equal(readRevision(r, viewId(2), 12)?.whole.rev, 12);
+  });
+});
+
+test('migration.views: kept views that lost their cards before the upgrade keep their edit rights', (t) => {
+  const shipped = shippedMigrations();
+  const old = tempStore(t, { migrations: shipped.filter((m) => m.version < 79) });
+  const thread = old.thread();
+  const { view } = opinion({
+    first: { name: 'One', answer: 'Train.' },
+    second: { name: 'Two', answer: 'Bus.' },
+    compared: null,
+    files: 0,
+    untrusted: false,
+  });
+  old.raw((db) => {
+    const put = (n: number, rev: number, marker?: 'engine' | 'bot'): void => {
+      putView(db, thread, n, 5);
+      const id = viewId(n);
+      const whole =
+        n === 3
+          ? { v: 1, id, rev, ...view }
+          : viewOf([{ type: 'text', text: 'By train' }], { id, rev, title: view.title });
+      db.prepare('UPDATE views SET rev = ?, title = ?, body = ? WHERE id = ?').run(
+        rev,
+        whole.title,
+        JSON.stringify(whole),
+        id,
+      );
+      db.prepare('UPDATE view_revs SET rev = ?, by = ?, body = ? WHERE view_id = ?').run(
+        rev,
+        rev === 1 ? 'code' : 'owner',
+        JSON.stringify({ ...whole, createdBy: marker }),
+        id,
+      );
+    };
+    put(1, 1);
+    put(2, 14);
+    put(3, 1);
+    put(4, 1, 'engine');
+    put(5, 1, 'bot');
+    put(6, 12, 'engine');
+    const card = { id: cardId(6), kind: 'view', createdBy: 'bot', body: { viewId: viewId(6), rev: 1 } };
+    db.prepare(
+      `INSERT INTO events (thread_id, tseq, type, payload, at, created_at)
+       VALUES (?, 1, 'card.created', ?, 0, 0)`,
+    ).run(thread, JSON.stringify({ card }));
+    db.exec('DELETE FROM cards');
+  });
+  const next = tempStore(t, { dir: old.dir, migrations: shipped });
+  next.store.readTx((r) => {
+    assert.equal(isOfCode(r, viewId(1)), false, 'a tool wrote the bot’s first revision');
+    assert.equal(isOfCode(r, viewId(2)), false, 'only the owner’s revision remains');
+    assert.equal(isOfCode(r, viewId(3)), true, 'a comparison from before the marker');
+    assert.equal(isOfCode(r, viewId(4)), true, 'a recorded engine creator');
+    assert.equal(isOfCode(r, viewId(5)), false, 'a recorded bot creator');
+    assert.equal(isOfCode(r, viewId(6)), false, 'the card event wins over a guess made after pruning');
+    const revisions = r.prepare('SELECT body FROM view_revs').all();
+    assert.equal(revisions.length, 6);
+    for (const row of revisions) assert.ok(validateView(JSON.parse(String(row['body']))));
   });
 });

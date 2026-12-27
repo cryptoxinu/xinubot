@@ -8,13 +8,11 @@ import { shown } from './compose.ts';
 import { difference } from './change.ts';
 import { fallbackOf } from './fallback.ts';
 import { filesOf } from './pictures.ts';
-import { omit } from './rows.ts';
 
 /** The rows of the views (07-contracts, section 13.20). Each is written in the transaction of its card. */
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 type By = 'bot' | 'owner' | 'code';
-type Creator = 'bot' | 'engine';
 
 export interface StoredView {
   id: string;
@@ -63,8 +61,7 @@ export function readRevision(r: Reader, id: string, rev: number): Revision | nul
   const row = r.prepare('SELECT * FROM view_revs WHERE view_id = ? AND rev = ?').get([id, rev]);
   if (row === undefined) return null;
   // The row names the latest redraw. The stored body remembers where this version began.
-  const body = json(row, 'body') as View & { createdBy?: Creator };
-  const whole = { ...omit(body, 'createdBy'), rev };
+  const whole = { ...(json(row, 'body') as View), rev };
   return {
     ...{ rev, whole, by: row['by'] as By },
     ...{ change: String(row['change']), at: Number(row['created_at']) },
@@ -95,29 +92,9 @@ export function isOfVersion(r: Reader, view: Pick<StoredView, 'id' | 'rev'>, rev
   return rev === view.rev || rev >= firstOfVersion(r, view);
 }
 
-/**
- * A kept view can lose its card and its first revision. Each version remembers who made the card separately
- * from who wrote the version. A tool can write a revision as code on a bot's own card.
- */
-function creatorOf(r: Reader, id: string): Creator {
-  const row = r
-    .prepare(
-      `SELECT coalesce(c.created_by, (
-       SELECT json_extract(body, '$.createdBy') FROM view_revs WHERE view_id = v.id ORDER BY rev DESC LIMIT 1
-     )) AS maker FROM views v LEFT JOIN cards c ON c.id = v.card_id WHERE v.id = ?`,
-    )
-    .get([id]);
-  const maker = row?.['maker'];
-  if (maker === 'engine' || maker === 'bot') return maker;
-  // Older stores have only the authors. Without evidence of bot authorship, allow reading alone.
-  const authors = r
-    .prepare('SELECT DISTINCT by FROM view_revs WHERE view_id = ?')
-    .all([id])
-    .map((v) => v['by']);
-  return authors.includes('bot') && !authors.includes('code') ? 'bot' : 'engine';
-}
-
-export const isOfCode = (r: Reader, id: string): boolean => creatorOf(r, id) === 'engine';
+/** A tool may write a version as code on a bot's card. Only the original card decides who can edit. */
+export const isOfCode = (r: Reader, id: string): boolean =>
+  r.prepare('SELECT created_by FROM views WHERE id = ?').get([id])?.['created_by'] !== 'bot';
 
 /** The newest view that this bot made in a conversation, to name it to a bot that has named none. */
 export function newestOf(r: Reader, o: { bot: string; threadId: string }): string | null {
@@ -179,12 +156,13 @@ export class ViewRows {
     w: Written,
   ): void {
     const { whole } = v;
+    // The engine calls add after putCard. A tool calls it in then, after the same insert.
     t.prepare(
-      `INSERT INTO views (id, bot, space, thread_id, card_id, rev, title, body, labels, origin, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO views (id, bot, space, thread_id, card_id, rev, title, body, labels, origin, created_at, created_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT created_by FROM cards WHERE id = ? AND kind = 'view'))`,
     ).run([
       ...[whole.id, v.bot, v.space, v.threadId, v.cardId, whole.rev, whole.title, JSON.stringify(whole)],
-      ...[JSON.stringify(w.labels), v.untrusted ? 'untrusted' : 'trusted', this.#clock.now()],
+      ...[JSON.stringify(w.labels), v.untrusted ? 'untrusted' : 'trusted', this.#clock.now(), v.cardId],
     ]);
     this.#revision(t, whole, w);
   }
@@ -220,7 +198,7 @@ export class ViewRows {
     // The new references first, so that a file in both is never without one.
     for (const sha of filesOf(whole)) this.#blobs().addRef(t, sha);
     for (const sha of filesOf(before.whole)) this.#blobs().dropRef(t, sha);
-    const version = { ...whole, rev: firstOfVersion(t, before), createdBy: creatorOf(t, before.id) };
+    const version = { ...whole, rev: firstOfVersion(t, before) };
     t.prepare('UPDATE view_revs SET rev = ?, body = ? WHERE view_id = ? AND rev = ?').run([
       ...[whole.rev, JSON.stringify(version), whole.id, before.rev],
     ]);
@@ -228,10 +206,9 @@ export class ViewRows {
 
   #revision(t: Tx, whole: View, { by, change = '' }: Written): void {
     for (const sha of filesOf(whole)) this.#blobs().addRef(t, sha);
-    const version = { ...whole, createdBy: creatorOf(t, whole.id) };
     t.prepare(
       'INSERT INTO view_revs (view_id, rev, body, by, change, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-    ).run([whole.id, whole.rev, JSON.stringify(version), by, change, this.#clock.now()]);
+    ).run([whole.id, whole.rev, JSON.stringify(whole), by, change, this.#clock.now()]);
   }
 
   /** Takes the revisions up to this one away, and lets their files go. */
