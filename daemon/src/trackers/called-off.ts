@@ -43,7 +43,8 @@ function sentencesOf(text: string): string[] {
       lines[lines.length - 1] = `${before} ${line}`;
     else lines.push(line);
   }
-  return lines.flatMap((x) => folded(x).split(/(?<=[.!?;])\s+/)).filter((x) => x !== '');
+  // `Bis zum 5. Mai` goes on after its day.
+  return lines.flatMap((x) => folded(x).split(/(?<=[.!?;])(?<!(?<!\d)\d{1,2}\.)\s+/)).filter((x) => x !== '');
 }
 
 /** By the mail's own subject or words, or by the title or the status of a file that came with it. */
