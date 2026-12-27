@@ -76,7 +76,8 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
     client = Client(
       platform: Platform(
         keys: keys, mirror: PhoneVault(folder: PhoneVault.standard), notifier: notifier,
-        links: PhoneLinks(), session: PhoneSession(), buildEnds: BuildPaper.ends(of: .main)),
+        links: PhoneLinks(), session: PhoneSession(), buildEnds: BuildPaper.ends(of: .main),
+        health: PhoneHealth()),
       identities: identities, carrier: carrier, transport: AppWays.standard(carrier))
     desk = NoticeDesk(client: client, catalog: catalog)
     super.init()

@@ -55,6 +55,7 @@ targets:
         INFOPLIST_KEY_NSPhotoLibraryAddUsageDescription: Xinu Bot adds a picture from a talk to your photos when you ask for it. It never sees your other photos.
         INFOPLIST_KEY_NSFaceIDUsageDescription: Face ID opens the app and signs what you approve.
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: To reach your Mac directly when you are at home. Without this it works through a relay.
+        INFOPLIST_KEY_NSHealthShareUsageDescription: 'Four numbers a day, if you switch it on: steps, sleep, resting pulse and training. They go to your own Mac, and no model in a cloud ever sees them.'
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
     info:
       path: Config/XinuPhone-Info.plist
@@ -74,6 +75,8 @@ targets:
       properties:
         aps-environment: $(XINU_PUSH_ENVIRONMENT)
         com.apple.developer.usernotifications.time-sensitive: true
+        # Only to read, and four kinds of it: `Platform/PhoneHealth.swift`.
+        com.apple.developer.healthkit: true
         # The first one is the app's own. The second holds the pairing and the key of the pushes, for the extension.
         keychain-access-groups:
           - $(XINU_TEAM).$(XINU_PHONE_ID)
