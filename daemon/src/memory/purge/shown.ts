@@ -41,6 +41,10 @@ const OF: Readonly<Record<string, readonly [Ref | 'threadId', string]>> = {
     'threadId',
     "SELECT thread_id AS id FROM views WHERE id = substr(?, 5, instr(substr(?1, 5), ':') - 1)",
   ],
+  'biv:': [
+    'threadId',
+    "SELECT value ->> '$.thread' AS id FROM meta WHERE key = 'bot_interview:' || substr(?, 5)",
+  ],
   'vws:': ['threadId', 'SELECT thread_id AS id FROM views WHERE id = substr(?, 5)'],
   'vwe:': ['threadId', 'SELECT thread_id AS id FROM views WHERE id = substr(?, 5)'],
 };

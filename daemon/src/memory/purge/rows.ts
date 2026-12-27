@@ -6,6 +6,7 @@ import type { OwnTable, Row, Tx } from '../../store/index.ts';
 import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
 import { documentRows } from '../../documents/purge.ts';
+import { interviewRows } from '../../bots/designer/purge.ts';
 import { errandRows } from '../../errands/purge.ts';
 import { fileJobRows } from '../../file-jobs/purge.ts';
 import { foundRows } from '../../find/purge.ts';
@@ -425,6 +426,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   ...errandRows,
   ...fileJobRows,
   ...systemRows,
+  ...interviewRows,
   ...foundRows,
   ...pictureRows,
   // Pages about people and matters (L38 brings a place of its own).
