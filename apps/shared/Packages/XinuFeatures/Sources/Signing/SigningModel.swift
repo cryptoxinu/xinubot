@@ -80,7 +80,7 @@ final class SigningModel {
   @ObservationIgnored private let readRestore: () -> Void
   /// The card as it is shown, and as the store has it now.
   @ObservationIgnored private(set) var card: CardRecord?
-  @ObservationIgnored private var newest: CardRecord??
+  @ObservationIgnored private var newest: SigningCard?
   /// What gets signed is read from the Mac, and there was no way to it.
   @ObservationIgnored private var waitsForLink = false
   /// Since when the window of the sheet is in front. A click counts only when that is half a second (L35, rule 21).
@@ -135,8 +135,8 @@ final class SigningModel {
   func run() async {
     await load()
     guard let card else { return }
-    for await now in workspace.store.observeCard(card.id) {
-      newest = .some(now)
+    for await now in workspace.store.observeSigningCard(card.id, proposal: draftProposal) {
+      newest = now
       follow()
       await nameAnswer()
     }
@@ -186,13 +186,21 @@ final class SigningModel {
     return "This was answered \(place)\(time ?? "")."
   }
 
+  /// Follow the action returned by this Send, even while the card still names the previous one.
+  private var draftProposal: ActionId? {
+    guard case .draft = item.request else { return nil }
+    return approval?.actionId
+  }
+
   /// Asked once more between the face and the outbox.
   private func isStillAsked() async throws -> Bool {
     guard let card, !isPutDownAnew else { return true }
-    let now = try await workspace.store.card(card.id)
-    newest = .some(now)
-    guard let now, now.state == .open else { return false }
-    if case .draft = item.request { return progress(of: now) == .prepared }
+    let latest = try await workspace.store.signingCard(card.id, proposal: draftProposal)
+    newest = latest
+    guard let now = latest.card, now.state == .open else { return false }
+    if case .draft = item.request {
+      return progress(of: now, superseded: latest.superseded) == .prepared
+    }
     return isShown(now)
   }
 
@@ -203,14 +211,14 @@ final class SigningModel {
   /// Prepare can save the edit and attach the action in separate card updates. Only the latter
   /// lets the owner sign. The store can also show it in one step.
   enum DraftProgress: Equatable {
-    case waiting, saved, prepared
+    case waiting, saved, prepared, withdrawn
     case review(DraftFlag)
   }
   private(set) var draftProgress: DraftProgress?
   private var waitsForDraft: Bool { draftProgress != nil && draftProgress != .prepared }
   @ObservationIgnored private var preparing = false
 
-  private func progress(of card: CardRecord) -> DraftProgress? {
+  private func progress(of card: CardRecord, superseded: Bool) -> DraftProgress? {
     guard case .draft(let id, let rev, _, let text, let signature) = item.request,
       let original = draft, original.draftId == id, original.rev == rev,
       case .draft(let now) = card.body, now.draftId == id, card.runId == item.card?.runId,
@@ -220,12 +228,31 @@ final class SigningModel {
     let block = now.withSignature ? DraftSend.signature(now.lint) : nil
     guard block.map({ Data($0.utf8) }) == signature.map({ Data($0.utf8) }) else { return nil }
 
+    let open = now.state == .open && now.actionId == nil
+    let prepared = now.state == .prepared && now.actionId == approval.actionId
+    // A repeat can reopen the previous proposal with its old warnings before refreshing them.
+    let previousWarnings =
+      draftProgress == .waiting && original.state == .prepared
+      && now.rev == rev && now.flags == original.flags && now.notes == original.notes
+    // The prepared card can be skipped entirely. Check the reopened card before treating
+    // it as an intermediate edit, even if only the name in a warning changed.
+    if prepared || (open && !previousWarnings) {
+      for flag in [DraftFlag.otherDraft, .youReplied, .threadMoved] {
+        let newFlag = now.flags.contains(flag) && !approval.draftFlags.contains(flag)
+        let newNote = (now.notes ?? []).contains {
+          $0.flag == flag && !approval.draftNotes.contains($0)
+        }
+        if newFlag || newNote { return .review(flag) }
+      }
+    }
+    if superseded || (open && draftProgress == .prepared) { return .withdrawn }
+
     if draftProgress == .waiting, now.rev == rev,
       now.target == original.target, now.text.utf8.elementsEqual(original.text.utf8)
     {
       // A repeat first refreshes the thread on the previous proposal, then takes it back.
       // Neither update can stand in for the action returned by this Send.
-      if now.state == .open, now.actionId == nil { return .waiting }
+      if open { return .waiting }
       if original.state == .prepared, let previous = original.actionId,
         previous != approval.actionId
       {
@@ -245,35 +272,22 @@ final class SigningModel {
     else { return nil }
     let edited = !original.text.utf8.elementsEqual(text.utf8) || original.target != now.target
     guard edited ? (rev < Int.max && now.rev == rev + 1) : now.rev == rev else { return nil }
-    if now.state == .prepared, now.actionId == approval.actionId {
-      // A thread check or another draft can change a warning without replacing the action.
-      // Compare with what the sheet showed, also after the face was asked.
-      for flag in [DraftFlag.otherDraft, .youReplied, .threadMoved] {
-        let newFlag = now.flags.contains(flag) && !approval.draftFlags.contains(flag)
-        let newNote = (now.notes ?? []).contains {
-          $0.flag == flag && !approval.draftNotes.contains($0)
-        }
-        if newFlag || newNote { return .review(flag) }
-      }
-      return .prepared
-    }
-    if waitsForDraft, now.state == .open, now.actionId == nil {
-      return .saved
-    }
+    if prepared { return .prepared }
+    if waitsForDraft, open { return .saved }
     return nil
   }
 
   /// Not while the face is asked: what is signed then is what was shown.
   private func follow() {
     guard !isSigning, !isDone, !isPutDownAnew, let newest else { return }
-    guard let now = newest, now.state == .open else {
-      guard let now = newest, now.state == .resolved else {
+    guard let now = newest.card, now.state == .open else {
+      guard let now = newest.card, now.state == .resolved else {
         return refuse("This was answered already, or it is no longer asked.")
       }
       answered = now
       return refuse(Self.answer(now, by: nil, workspace))
     }
-    guard card != nil, !isShown(now) else { return }
+    guard card != nil, newest.superseded || !isShown(now) else { return }
     card = now
     switch item.request {
     case .decision:
@@ -295,10 +309,14 @@ final class SigningModel {
       do { show(.errand(try verify(errand: now))) } catch { refuse(Words.problem(error)) }
     case .draft:
       guard approval != nil else { return }
-      guard let progress = progress(of: now) else {
+      guard let progress = progress(of: now, superseded: newest.superseded) else {
         return refuse("The draft was changed or sent in the meantime.")
       }
       draftProgress = progress
+      if progress == .withdrawn {
+        return refuse(
+          "This send is no longer available. Close this sheet and check the draft again.")
+      }
       if case .review(let flag) = progress {
         let warning = String(localized: DraftNotes.words(flag))
         refuse("\(warning). Close this sheet and check the draft again.")

@@ -100,6 +100,12 @@ public struct ThreadContent: Sendable, Equatable {
   public var all: [MessageRecord] { earlier + messages }
 }
 
+/// Prepare can return before sync catches up. A later card may no longer name its proposal.
+public struct SigningCard: Sendable, Equatable {
+  public let card: CardRecord?
+  public let superseded: Bool
+}
+
 extension Store {
   public func observeLink() -> AsyncStream<Link> { stream { try XinuStore.link($0) } }
 
@@ -211,7 +217,16 @@ extension Store {
 
   /// Nil when the card is gone.
   public func observeCard(_ id: CardId) -> AsyncStream<CardRecord?> {
-    stream { db in try rows(db, "SELECT opened(json) FROM cards WHERE id = ?", [id]).first }
+    stream { try readCard(id, $0) }
+  }
+
+  /// Read both together so coalescing card updates cannot hide a withdrawn proposal.
+  public func observeSigningCard(_ id: CardId, proposal: ActionId?) -> AsyncStream<SigningCard> {
+    stream { try readSigningCard(id, proposal, $0) }
+  }
+
+  public func signingCard(_ id: CardId, proposal: ActionId?) async throws -> SigningCard {
+    try await db.read { try readSigningCard(id, proposal, $0) }
   }
 
   /// Whether a run is still at work and this action of it has not left for the world.
@@ -231,9 +246,7 @@ extension Store {
   }
 
   public func card(_ id: CardId) async throws -> CardRecord? {
-    try await db.read { db in
-      try rows(db, "SELECT opened(json) FROM cards WHERE id = ?", [id]).first
-    }
+    try await db.read { try readCard(id, $0) }
   }
 
   /// What this device has of some tasks and acts: the bot of each task, and the card that asked for each act.
@@ -546,6 +559,20 @@ private let waits = """
       SELECT 1 FROM json_each(opened(cards.json), '$.body.items')
       WHERE value ->> '$.asksOwner' AND value ->> '$.done' IS NOT 1)))
   """
+
+private func readCard(_ id: CardId, _ db: Database) throws -> CardRecord? {
+  try rows(db, "SELECT opened(json) FROM cards WHERE id = ?", [id]).first
+}
+
+private func readSigningCard(_ id: CardId, _ proposal: ActionId?, _ db: Database) throws
+  -> SigningCard
+{
+  let card = try readCard(id, db)
+  guard let proposal else { return SigningCard(card: card, superseded: false) }
+  let state = try String.fetchOne(
+    db, sql: "SELECT state FROM actions WHERE id = ?", arguments: [proposal])
+  return SigningCard(card: card, superseded: state == ActionState.superseded.rawValue)
+}
 
 private func actionId(_ card: CardRecord) -> ActionId? {
   switch card.body {

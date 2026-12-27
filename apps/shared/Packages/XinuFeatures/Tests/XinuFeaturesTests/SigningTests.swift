@@ -967,6 +967,21 @@ import XinuVerify
     #expect(model.draftProgress == .waiting)
     try await expectWaiting()
 
+    await demo.daemon.append(
+      .actionState(ActionStateChanged(actionId: "act_previous", state: .superseded)),
+      in: card.threadId)
+    await demo.daemon.update(card.id) {
+      guard case .draft(var draft) = $0.body else { return }
+      (draft.state, draft.actionId) = (.open, nil)
+      $0.body = .draft(draft)
+    }
+    try await eventually("the previous proposal was taken back") {
+      guard case .draft(let current)? = model.card?.body else { return false }
+      return current.state == .open && current.actionId == nil
+    }
+    #expect(model.draftProgress == .waiting)
+    try await expectWaiting()
+
     if original != "Friday works." {
       await demo.daemon.update(card.id) {
         guard case .draft(var draft) = $0.body else { return }
@@ -1116,6 +1131,132 @@ import XinuVerify
     }
     model.end(of: model.reading, isVisible: true)
     await model.sign()
+    #expect(try await decisions(demo).isEmpty)
+  }
+
+  @Test(arguments: [false, true], [false, true])
+  func aReopenedDraftRequiresReviewWithOrWithoutThePreparedEcho(echo: Bool, edited: Bool)
+    async throws
+  {
+    let (demo, workspace) = try await open(.empty)
+    let first = DraftNote(flag: .otherDraft, text: "Sage has written another draft for this")
+    let next = DraftNote(flag: .otherDraft, text: "Poppy has written another draft for this")
+    guard case .draft(var original) = Samples.draft(edited ? Samples.draftText : "Friday works.")
+    else { throw CancellationError() }
+    if edited {
+      original.flags.append(.otherDraft)
+      original.notes = [first]
+    }
+    let card = Samples().card(.draft(original))
+    await demo.daemon.turn { [original] daemon in
+      daemon.keepsDraftsQuiet = !echo
+      daemon.alterPrepareAnswer = {
+        $0.floor = false
+        $0.choices = [.once, .never, .deny]
+        $0.flags = original.flags
+        $0.notes = original.notes
+      }
+    }
+    await demo.daemon.add(card: card)
+    let model = try editedDraft(card, in: workspace)
+    let task = try await follow(model, demo)
+    defer { task.cancel() }
+    try await eventually("the proposal was returned") { model.approval != nil }
+    if echo {
+      try await eventually("the prepared card arrived") { model.draftProgress == .prepared }
+    }
+    model.end(of: model.reading, isVisible: true)
+    #expect(model.canSign == echo && model.canSignNever(isLive: true) == echo)
+
+    // Only the final card may survive coalescing. Neither an action event nor an edit is needed.
+    await demo.daemon.update(card.id) {
+      guard case .draft(var draft) = $0.body else { return }
+      (draft.state, draft.actionId) = (.open, nil)
+      (draft.text, draft.rev) = ("Friday works.", edited ? 4 : 3)
+      if !edited { draft.flags.append(.otherDraft) }
+      draft.notes = [next]
+      $0.body = .draft(draft)
+    }
+    try await eventually("the sheet asks for fresh review") {
+      if case .refused(let why) = model.content {
+        return why.contains("another draft for this conversation")
+          && why.contains("check the draft again")
+      }
+      return false
+    }
+    model.end(of: model.reading, isVisible: true)
+    #expect(!model.canSign && !model.canSignNever(isLive: true))
+    await model.sign()
+    await model.never()
+    #expect(demo.vault.state.withLock { $0.prompts.isEmpty })
+    #expect(try await workspace.store.outbox().isEmpty)
+    #expect(try await decisions(demo).isEmpty)
+  }
+
+  @Test(arguments: [false, true])
+  func withdrawingOnlyTheReturnedActionEndsTheSheet(duringPrompt: Bool) async throws {
+    let (demo, workspace) = try await open(.empty)
+    let first = DraftNote(flag: .otherDraft, text: "Sage has written another draft for this")
+    let next = DraftNote(flag: .otherDraft, text: "Poppy has written another draft for this")
+    guard
+      case .draft(var previous) = Samples.draft(
+        "Friday works.", state: .prepared, flags: [.otherDraft], action: "act_previous")
+    else { throw CancellationError() }
+    previous.notes = [first]
+    let card = Samples().card(.draft(previous))
+    await demo.daemon.turn { daemon in
+      daemon.keepsDraftsQuiet = true
+      daemon.alterPrepareAnswer = {
+        $0.flags = [.otherDraft]
+        $0.notes = [next]
+      }
+    }
+    await demo.daemon.add(card: card)
+    let model = try editedDraft(card, in: workspace)
+    let task = try await follow(model, demo)
+    defer { task.cancel() }
+    try await eventually("the proposal was returned") { model.approval != nil }
+    let action = try #require(model.approval?.actionId)
+    let withdrawn = ActionStateChanged(actionId: action, state: .superseded)
+    // The previous proposal can reopen with its old note before the new name arrives.
+    await demo.daemon.update(card.id) {
+      guard case .draft(var draft) = $0.body else { return }
+      (draft.state, draft.actionId) = (.open, nil)
+      $0.body = .draft(draft)
+    }
+    try await eventually("the old proposal reopened") {
+      guard case .draft(let current)? = model.card?.body else { return false }
+      return current.state == .open
+    }
+    #expect(model.approval?.draftNotes == [next] && model.draftProgress == .waiting)
+    if duringPrompt {
+      await demo.daemon.update(card.id) {
+        guard case .draft(var draft) = $0.body else { return }
+        (draft.state, draft.actionId, draft.notes) = (.prepared, action, [next])
+        $0.body = .draft(draft)
+      }
+      try await eventually("the prepared card arrived") { model.draftProgress == .prepared }
+      model.end(of: model.reading, isVisible: true)
+      demo.vault.state.withLock {
+        $0.whileAsked = {
+          let event = await demo.daemon.append(.actionState(withdrawn), in: card.threadId)
+          for await link in workspace.store.observeLink() where link.lastSeq >= event.seq { break }
+        }
+      }
+      await model.sign()
+    } else {
+      await demo.daemon.append(.actionState(withdrawn), in: card.threadId)
+    }
+    try await eventually("the proposal ended without a card change") {
+      if case .refused(let why) = model.content {
+        why.contains("check the draft again")
+      } else {
+        false
+      }
+    }
+    #expect(!model.canSign && !model.isDone)
+    #expect(demo.vault.state.withLock { $0.prompts.count } == (duringPrompt ? 1 : 0))
+    #expect(try await workspace.store.outbox().isEmpty)
     #expect(try await decisions(demo).isEmpty)
   }
 
