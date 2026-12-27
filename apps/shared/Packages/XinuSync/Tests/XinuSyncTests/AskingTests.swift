@@ -42,7 +42,7 @@ import XinuStore
     await daemon.turn {
       $0.script = { daemon, message, run in
         await daemon.run(run, .running, in: message.threadId)
-        var said = await botMessage(text, daemon)
+        var said = await botMessage(text, daemon, in: message.threadId)
         said.runId = run
         await daemon.add(message: said)
         await daemon.run(run, .succeeded, in: message.threadId)
@@ -142,8 +142,9 @@ import XinuStore
     await daemon.turn { $0.unreachable = .hostSilent }
     #expect(try await phone.client.capture("Milk", within: .zero) == nil)
     await daemon.turn { $0.unreachable = nil }
-    guard case .said("Hello.", _) = try await phone.client.ask(words, of: "sage") else {
-      Issue.record("no answer in the new talk")
+    let asked = try await phone.client.ask(words, of: "sage")
+    guard case .said("Hello.", _) = asked else {
+      Issue.record("no answer in the new talk, but \(asked)")
       return
     }
     #expect(await daemon.threads.map(\.space) == ["personal"])
