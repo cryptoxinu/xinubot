@@ -26,21 +26,22 @@ sw_vers; csrutil status; uname -m; id -un; stat -f 'at the screen: %Su' /dev/con
 defaults read /System/Applications/Notes.app/Contents/Info CFBundleShortVersionString
 part 'what macOS already allows here (read only)'
 kept="$HOME/Library/Application Support/com.apple.TCC/TCC.db"
+ls -la "$(dirname "$kept")" 2>&1 | tail -n +2
 sqlite3 -readonly "$kept" "select client, auth_value, indirect_object_identifier from access where service='kTCCServiceAppleEvents'" 2>&1 | sort | uniq -c
 
 part 'a certificate that is made here'
 printf '%s\n' '[req]' 'distinguished_name = name' 'x509_extensions = use' 'prompt = no' '[name]' 'CN = Notes Trial' '[use]' \
   'basicConstraints = critical, CA:false' 'keyUsage = critical, digitalSignature' 'extendedKeyUsage = critical, codeSigning' > "$work/request.cnf"
 password=$(/usr/bin/openssl rand -hex 24)
-/usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 2 -config "$work/request.cnf" -keyout "$work/k" -out "$work/c" 2>/dev/null
-/usr/bin/openssl pkcs12 -export -inkey "$work/k" -in "$work/c" -name 'Notes Trial' -out "$work/p" -passout "pass:$password"
+/usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -days 2 -config "$work/request.cnf" -keyout "$work/trial.key" -out "$work/trial.pem" 2>/dev/null
+/usr/bin/openssl pkcs12 -export -inkey "$work/trial.key" -in "$work/trial.pem" -name 'Notes Trial' -out "$work/trial.p12" -passout "pass:$password"
 security create-keychain -p "$password" "$keychain"
 security unlock-keychain -p "$password" "$keychain"
-security import "$work/p" -k "$keychain" -P "$password" -T /usr/bin/codesign >/dev/null
+security import "$work/trial.p12" -k "$keychain" -P "$password" -T /usr/bin/codesign >/dev/null
 security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
 security list-keychains -d user -s "$keychain" login.keychain-db
-sudo security add-trusted-cert -d -r trustRoot -p codeSign -k "$SYSTEM" "$work/c"
-security find-identity -v -p codesigning "$keychain"
+sudo security add-trusted-cert -d -r trustRoot -p codeSign -k "$SYSTEM" "$work/trial.pem"
+security find-identity -v -p codesigning "$keychain" | grep "Notes Trial" || { echo "no certificate, so nothing can be shown"; exit 1; }
 
 # build <name> <more entitlements> [sandbox: true|false] [version]
 build() {

@@ -58,7 +58,7 @@ func permission(asks: Bool) {
 
 let lines = "set AppleScript's text item delimiters to linefeed\n"
 
-func perform() {
+func answer() {
   let sandboxed = ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] != nil
   say(
     "sandboxed: \(sandboxed), Notes is running: \(!NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Notes").isEmpty)"
@@ -207,7 +207,7 @@ func perform() {
 
 final class Start: NSObject, NSApplicationDelegate {
   func applicationDidFinishLaunching(_: Notification) {
-    perform()
+    answer()
     exit(0)
   }
 }
