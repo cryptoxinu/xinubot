@@ -128,7 +128,8 @@ import XinuVerify
     try await eventually("the question in the digest comes before the form") {
       roster.needs.map(\.id) == ["crd_3", "crd_2"]
     }
-    #expect(roster.needs.map(NeedWords.question) == ["The key of the side door", "Open this form?"])
+    #expect(
+      roster.needs.map(NeedWords.question) == ["The key of the side door", "Open this form?"])
     await demo.daemon.update("crd_2") { $0.body = samples.errand(.working) }
     try await eventually("the bot took over the form") {
       roster.needs.map(\.id) == ["crd_3"]

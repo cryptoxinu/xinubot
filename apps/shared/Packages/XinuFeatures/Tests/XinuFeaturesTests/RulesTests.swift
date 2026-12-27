@@ -141,9 +141,10 @@ import XinuVerify
   }
 
   /// Accepting this very change also advances the version. A rejection can precede another edit.
-  @Test(arguments: [
-    ("accepted", 1), ("rejected", 0), ("rejected", 1), ("lapsed", 0), ("lapsed", -1), (nil, 1),
-  ] as [(String?, Int)])
+  @Test(
+    arguments: [
+      ("accepted", 1), ("rejected", 0), ("rejected", 1), ("lapsed", 0), ("lapsed", -1), (nil, 1),
+    ] as [(String?, Int)])
   func aMissingChangeIsNotEnoughToAskAgain(state: String?, advance: Int) async throws {
     let open = try await opened("mara")
     await open.model.change(right: "mode", .string("run_everything"))

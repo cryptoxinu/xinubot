@@ -524,7 +524,8 @@ import XinuSync
     #expect(typing.actions(card, CardStatus(), catalog: catalog).isEmpty)
     typing.meet(next)
     let actions = typing.actions(card, CardStatus(), catalog: catalog)
-    guard case .sign(.draft(_, 4, .mail(let mail), let text, let signature))? = actions.first?.effect
+    guard
+      case .sign(.draft(_, 4, .mail(let mail), let text, let signature))? = actions.first?.effect
     else {
       Issue.record("No new prepare request")
       return
