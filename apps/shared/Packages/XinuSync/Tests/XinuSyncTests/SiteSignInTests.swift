@@ -16,6 +16,7 @@ import XinuStore
   private let word = "a-good-password"
 
   private func open(
+    mirror: any MirrorVault = MemoryVault(),
     _ change: @escaping @Sendable (inout FakeSite) -> Void = { _ in }
   ) async throws -> (FakeDaemon, Device, Workspace) {
     let daemon = FakeDaemon()
@@ -30,7 +31,7 @@ import XinuStore
             accountId: account, reason: "expired", name: "Shop", of: .site,
             site: FakeDaemon.page(of: site, until: Date().millis + 900_000)))))
     await daemon.turn { [site, card] in $0.sites.pages[card] = site }
-    let device = try await Device(daemon, id: "dev_1")
+    let device = try await Device(daemon, id: "dev_1", mirror: mirror)
     return (daemon, device, try await device.open())
   }
 
@@ -63,6 +64,40 @@ import XinuStore
     // Nothing of it waits here, and the signed text names no part of the login.
     #expect(try await workspace.store.outbox().isEmpty)
     #expect(!signed.body.contains(word) && !signed.body.contains("sam@"))
+  }
+
+  /// Every file that the app leaves on this device, what it says of an error, and its notices.
+  @Test func noFileHasAnythingOfALogin() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let (daemon, device, workspace) = try await open(mirror: FolderVault(folder: folder)) {
+      $0.code = "246810"
+    }
+    let stage = try await workspace.beginSignIn(at: account, card: card, from: .sheet)
+    let signed = try await sign(workspace, stage, token(workspace, stage))
+    _ = try await workspace.fill(signed, shown: stage, at: account, as: UUID())
+    let second = try await workspace.beginSignIn(at: account, card: card, from: .code)
+    await daemon.turn { $0.lostRoutes["/code"] = 1 }
+    let secrets = ["sam@example.com", word, "246810"]
+    do {
+      _ = try await workspace.hand("246810", as: "code", to: second)
+      Issue.record("its answer was lost")
+    } catch {
+      for secret in secrets { #expect(!"\(error)".contains(secret)) }
+    }
+    let notes = device.notifier.state.withLock { "\($0.notes) \($0.shown)" }
+    for secret in secrets { #expect(!notes.contains(secret)) }
+    await workspace.close()
+    let files = try #require(
+      FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)
+    ).allObjects.compactMap { $0 as? URL }
+    #expect(!files.isEmpty)
+    for file in files {
+      guard let data = try? Data(contentsOf: file) else { continue }
+      for secret in secrets {
+        #expect(data.range(of: Data(secret.utf8)) == nil, "\(file.lastPathComponent)")
+      }
+    }
   }
 
   /// The answer of the last field is lost. Nobody may send it again, so the sheet begins once more.
