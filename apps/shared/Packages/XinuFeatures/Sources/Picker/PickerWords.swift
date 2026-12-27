@@ -122,6 +122,17 @@ enum PickerWords {
 
   // MARK: The sign-ins
 
+  static func accessTitle(_ signIn: ModelSignIn) -> String {
+    let name = signIn.paid == .plan ? "your \(signIn.label)" : signIn.label
+    return "Where can bots use \(name)?"
+  }
+
+  /// Keep the company's whole statement under one tick. Only the line breaks change.
+  static func billing(_ ask: String) -> String {
+    ask.replacingOccurrences(of: ", and ", with: ",\nand ")
+      .replacingOccurrences(of: ", so ", with: ",\nso ")
+  }
+
   static func opens(_ count: Int) -> String {
     count == 1 ? "It opens 1 model." : "It opens \(count) models."
   }

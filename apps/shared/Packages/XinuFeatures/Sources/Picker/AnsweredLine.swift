@@ -39,7 +39,7 @@ struct AnsweredLine: View {
   private func act(_ effect: ActionEffect) { Task { await stage.perform(effect, card: nil) } }
 
   /// It holds until the day ends, and the limit of the day stays.
-  private func strongToday() async {
+  func strongToday() async {
     do {
       _ = try await stage.host.now(Self.strong(today: true))
       stage.done = DoneLine(
@@ -77,7 +77,7 @@ struct DoneBanner: View {
   var body: some View {
     Banner(Text(verbatim: line.words).exactly()) {
       if let undo = line.undo {
-        WordButton("Undo", .ink, id: "done.undo") {
+        QuietAction(.undo, id: "done.undo") {
           goesBack = true
           Task {
             await stage.perform(.now(undo), card: nil)
@@ -85,7 +85,7 @@ struct DoneBanner: View {
             if stage.done?.id == line.id { stage.done = nil }
           }
         }
-        .disabled(goesBack)
+        .fixedSize().disabled(goesBack)
       }
     }
     .accessibilityElement(children: .contain).accessibilityIdentifier("done")
