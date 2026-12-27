@@ -783,6 +783,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "SystemStateAnswer": SystemStateAnswer.self,
   "SystemStepAnswer": SystemStepAnswer.self,
   "AutomationStateRequest": AutomationStateRequest.self,
+  "AutomationTag": AutomationTag.self,
   "AutomationSeen": AutomationSeen.self,
   "AutomationRunRequest": AutomationRunRequest.self,
   "AutomationRunAnswer": AutomationRunAnswer.self,

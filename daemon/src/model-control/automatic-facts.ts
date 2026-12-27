@@ -62,14 +62,17 @@ export function gather(
   const policy = contextPolicy(labels, w.space);
   const [bounds, known] = [readBounds(r), facts.all()];
   const today = todayOf(r, bounds, now);
-  const kind = kindOf(role, run);
+  const { alone } = w;
+  const kind = kindOf(role, run, alone !== undefined);
   const limits = [
     // Less what other work keeps for itself: a choice that counts on that would be refused.
     ...(today.dayLimit === null ? [] : [leftToday(r, run, now)]),
     ...(run === null || run.budgetMicro === 0 ? [] : [runLimit(r, run) - spent(r, ofTree(run.id))]),
+    ...(alone === undefined || alone.budgetMicro === 0 ? [] : [alone.budgetMicro]),
   ];
-  const isOwners = run === null || isOwnersTurn(run);
+  const isOwners = alone === undefined && (run === null || isOwnersTurn(run));
   const mayUsePlans =
+    alone?.plans === true ||
     (kind === 'talk' && isOwners) ||
     (run !== null && (o.leaveCovers?.(r, { id: run.id, attended: run.attended }) ?? false));
   const candidates = candidatesOf(r, {
@@ -92,10 +95,10 @@ export function gather(
 export const askIn = (r: Reader, { threadId, runId }: Where): Ask =>
   threadId === undefined || runId === undefined ? NOTHING_SAID : askOf(saidTo(r, threadId, runId).own);
 
-function kindOf(role: Role, run: Run | null): WorkKind {
+function kindOf(role: Role, run: Run | null, isAlone: boolean): WorkKind {
   if (role === 'background') return 'background';
   if (role === 'write_out') return 'write_out';
-  if (run === null) return 'talk';
+  if (run === null) return isAlone ? 'automation' : 'talk';
   if (run.automation !== undefined) return 'automation';
   if (run.link === 'spawn' || run.link === 'consult' || run.link === 'handoff') return 'part';
   // The news of a part that has ended goes into the talk, and is told there.

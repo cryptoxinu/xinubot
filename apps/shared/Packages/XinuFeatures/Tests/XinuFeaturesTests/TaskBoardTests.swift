@@ -98,6 +98,47 @@ import XinuSync
     #expect(host.tries == 0)
   }
 
+  // MARK: What it costs while it is at work
+
+  private struct Over: Error {}
+  private final class Seen {
+    var (paid, pauses) = (0, 0)
+    var asked: [String] = []
+  }
+
+  /// Many amounts in one moment are one look, nothing new is none, and a page that is closed asks no more.
+  @Test func theCostFollowsWhileOneIsAtWork() async throws {
+    let (host, _, model) = try await opened()
+    #expect(model.isAtWork)
+    let seen = Seen()
+    host.whenRead = { seen.asked.append($0) }
+    let look: @MainActor () async throws -> Void = {
+      seen.pauses += 1
+      switch seen.pauses {
+      case 1: #expect(seen.asked.isEmpty)
+      case 2:
+        seen.paid += 20
+        var now = Samples.board()
+        now[0].spent = TaskSpent(costMicro: 340_000)
+        try self.show(now, on: host)
+      case 3: #expect(seen.asked == [Self.path("claimed")], "one look at what is at work, no more")
+      case 4: #expect(seen.asked.count == 1, "nothing was paid for since")
+      default: throw Over()
+      }
+    }
+    await model.followSpending({ seen.paid }, pause: look)
+    #expect(seen.pauses == 5 && seen.asked.count == 1)
+    #expect(try task("tsk_1", in: model).spent?.costMicro == 340_000)
+    #expect(model.groups.map(\.state) == [.claimed, .open, .done, .cancelled])
+  }
+
+  @Test func withNothingAtWorkNothingIsFollowed() async throws {
+    let (host, _, model) = try await opened()
+    try show(Array(Samples.board().dropFirst()), on: host)
+    await model.load()
+    #expect(!model.isAtWork)
+  }
+
   /// What goes on is read whole, as each of it can be stopped. Of the rest the owner asks for more.
   @Test func everyPageOfWhatGoesOnIsRead() async throws {
     let (host, _, model) = try await opened()
