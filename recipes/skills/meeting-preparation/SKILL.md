@@ -1,6 +1,6 @@
 ---
 name: meeting-preparation
-description: One page before a meeting, on people and what is open.
+description: One page on the people before a meeting.
 metadata:
   xinu-when: 'prepare my meeting with the bank; brief me before I see them; give me the background before the call; who are the people I meet tomorrow; prepare a briefing for the board'
   xinu-not-for: 'when is my next meeting; move the meeting; invite them to a meeting; write the minutes; join the call for me'

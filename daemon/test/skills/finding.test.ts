@@ -40,7 +40,9 @@ function measured(said: readonly Said[], among: readonly Findable[]) {
 const unseen = (file: string) => {
   const them = read<Unseen[]>(file);
   const names = new Set(them.map((s) => s.name));
-  const among = [...them.map(findable), ...taught.filter((s) => !names.has(s.name)), ...shipped];
+  // One of them makes notes of a podcast, as `sum-up` does. An owner who has both means either.
+  const others = shipped.filter((s) => s.name !== 'sum-up');
+  const among = [...them.map(findable), ...taught.filter((s) => !names.has(s.name)), ...others];
   const said = them.flatMap((s) => [
     ...s.says.map((say) => ({ say, find: s.name })),
     ...s.near.map((say) => ({ say, find: null })),
