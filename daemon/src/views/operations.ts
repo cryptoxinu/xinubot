@@ -229,16 +229,15 @@ class BotViews {
   }
 
   /** The view as an app would get it now, with the rows that its sources have. */
-  async #read({ id, whole }: StoredView, change: JsonObject): Promise<ToolResult> {
+  async #read({ id }: StoredView, change: JsonObject): Promise<ToolResult> {
     const { store } = this.#p.host();
     const { unread } = await this.#p.live().look(id);
     const view = store.readTx((r) => readView(r, id));
     if (view === null)
       return said({ faults: [{ path: 'id', code: 'missing', says: 'the view is gone' }] }, '', true);
-    const names = (whole.sources ?? []).filter((s) => unread.includes(s.id)).map((s) => s.id);
     return saidOf(view, {
       ...readBack(view.whole, askedToRead(change)),
-      ...(names.length === 0 ? {} : { unread: names, asOf: view.whole.asOf ?? null, unreadSays: UNREAD }),
+      ...(unread.length === 0 ? {} : { unread, asOf: view.whole.asOf ?? null, unreadSays: UNREAD }),
     });
   }
 

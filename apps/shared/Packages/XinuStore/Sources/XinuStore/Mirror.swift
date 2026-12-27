@@ -64,10 +64,15 @@ extension Store {
         try endEpoch(db)
       }
       for thread in snapshot.threads { try put(thread, db) }
-      // A view stays readable without the daemon, as long as its thread is there.
       try db.execute(sql: "DELETE FROM views WHERE thread_id NOT IN (SELECT id FROM threads)")
-      let threads = Set(snapshot.threads.map(\.id))
-      try Self.changeKept(db) { $0.removeAll { !threads.contains($0.threadId) } }
+      // Neither a surviving thread nor its card proves that the owner still keeps the view.
+      // A jump can miss both the keep and the removal. Wait for the list or a direct reading.
+      if before.lastSeq != snapshot.seq {
+        try db.execute(sql: "UPDATE views SET pending = 1; DELETE FROM kept_views")
+      } else {
+        let threads = Set(snapshot.threads.map(\.id))
+        try Self.changeKept(db) { $0.removeAll { !threads.contains($0.threadId) } }
+      }
       for message in snapshot.messages { try put(message, seq: nil, db) }
       for card in snapshot.cards { try put(card, seq: nil, db) }
       for (index, bot) in snapshot.bots.enumerated() { try put(bot, index, db) }
@@ -85,7 +90,7 @@ extension Store {
       try db.execute(
         sql: """
           UPDATE link SET last_seq = ?, state_seq = ?, ledger_n = ?, epoch = ?, next_expected_at = ?, inbox = sealed(?),
-            paused = ifnull(?, paused), needs_snapshot = 0
+            paused = ifnull(?, paused), needs_snapshot = 0, view_generation = view_generation + 1
           """,
         arguments: [
           snapshot.seq, snapshot.stateSeq, snapshot.ledgerN, snapshot.epoch,
@@ -222,6 +227,7 @@ extension Store {
       // What the owner removed is on this device no more. Brought back, it is read again.
       if change.view == nil {
         try db.execute(sql: "DELETE FROM views WHERE id = ?", arguments: [change.viewId])
+        try db.execute(sql: "UPDATE link SET view_generation = view_generation + 1")
       }
     default: break
     }

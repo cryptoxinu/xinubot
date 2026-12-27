@@ -18,6 +18,8 @@ interface Diary {
   runs: { id: string; title: string; km: number }[];
   /** Why the second source is not read. */
   shut?: string;
+  /** The first source appeared since the last reading, but cannot be read yet. */
+  unavailable?: boolean;
   labels?: Partial<Labels>;
   reads: number;
   /** Happens while the rows are on their way. */
@@ -49,6 +51,7 @@ function lane(d: Diary): DaemonModule {
         touches: (_, { space }, view) => space === view.space,
         read() {
           d.reads += 1;
+          if (d.unavailable) return Promise.resolve({ refused: 'unavailable', labels: NONE });
           const rows = d.runs.map(row);
           d.meanwhile?.();
           const labels = { ...NONE, ...d.labels };
@@ -183,6 +186,32 @@ test('view.sources: a ready page still hears about new rows after its last list 
   await l.changes([BLUE]);
   assert.equal(l.told().length, count + 1);
   assert.deepEqual(titles(await l.get(l.id)), ['Blue']);
+});
+
+test('view.sources: a new source fails before it appears on the page, for the app and bot', async (t) => {
+  const l = await shown(t, { ready: 'diary' });
+  await l.changes([]);
+  const empty = await l.get(l.id);
+  await l.x.clock.advance(HOUR);
+  await l.changes([BLUE]);
+  l.d.unavailable = true;
+  const app = await l.get(l.id);
+  assert.deepEqual(app.view, empty.view);
+  assert.deepEqual(app['unread'], ['runs']);
+  const { facts } = await l.bot({});
+  assert.deepEqual(facts['unread'], ['runs']);
+  assert.equal(facts['asOf'], empty.view.asOf);
+  assert.match(textAt(facts, 'unreadSays'), /could not be read/);
+
+  delete l.d.unavailable;
+  l.d.meanwhile = () => {
+    throw new Error('reading failed');
+  };
+  assert.deepEqual((await l.get(l.id))['unread'], ['runs']);
+  delete l.d.meanwhile;
+  const again = await l.get(l.id);
+  assert.equal(again['unread'], undefined);
+  assert.deepEqual(titles(again), ['Blue']);
 });
 
 test('view.sources: what changes while the rows are read is told anew, and never stands as the newest', async (t) => {

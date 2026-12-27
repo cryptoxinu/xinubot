@@ -17,13 +17,28 @@ extension Store {
   public func setKeptViews(_ views: [KeptView], asked link: Link) async throws -> Bool {
     try await db.write { db in
       let now = try XinuStore.link(db)
-      guard (link.epoch, link.ledgerN) == (now.epoch, now.ledgerN) else { return false }
+      guard now.acceptsViews(asked: link) else { return false }
       let isLate = try Bool.fetchOne(
         db,
         sql: """
           SELECT EXISTS (SELECT 1 FROM events WHERE seq > ? AND type IN ('view.kept', 'view.changed'))
           """, arguments: [link.lastSeq])
       if isLate == true { return false }
+      let listed = Set(views.map(\.id))
+      let gone = (try Self.keptViews(db) ?? []).filter { !listed.contains($0.id) }
+      for view in gone {
+        try db.execute(sql: "DELETE FROM views WHERE id = ?", arguments: [view.id])
+      }
+      // A direct reading since the snapshot has already cleared pending for that copy.
+      for view in views {
+        try db.execute(
+          sql: "UPDATE views SET pending = 0, latest = max(latest, ?) WHERE id = ? AND pending = 1",
+          arguments: [view.rev, view.id])
+      }
+      try db.execute(sql: "DELETE FROM views WHERE pending = 1")
+      if db.changesCount > 0 || !gone.isEmpty {
+        try db.execute(sql: "UPDATE link SET view_generation = view_generation + 1")
+      }
       try Self.put(views, db)
       return true
     }

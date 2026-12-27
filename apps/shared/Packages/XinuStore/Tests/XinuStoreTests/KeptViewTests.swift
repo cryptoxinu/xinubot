@@ -5,7 +5,7 @@ import XinuProtocol
 @testable import XinuStore
 
 /// The list of the views that the owner keeps: there without a connection, and never older than what was heard since.
-@Suite struct KeptViewTests {
+@Suite(.timeLimit(.minutes(2))) struct KeptViewTests {
   let store: Store
   let id = ulid("vw", 1)
 
@@ -61,11 +61,29 @@ import XinuProtocol
   /// What the owner removed is not left behind on a device.
   @Test func whatIsRemovedTakesItsCopyAlong() async throws {
     try await set(keptView(1, "kept-secret"))
-    try await store.keepView(
-      KitView(id: id, rev: 1, title: "kept-secret", blocks: []), of: thread)
+    let asked = try await store.link()
+    let copy = KitView(id: id, rev: 1, title: "kept-secret", blocks: [])
+    try await store.keepView(copy, of: thread)
     try await store.apply([says(5, id, nil)])
     #expect(try await store.keptViews() == [])
+    #expect(try await !store.keepView(copy, of: thread, asked: asked))
     #expect(try await store.view(id) == nil)
+  }
+
+  @Test func aWholeListDropsOnlyCopiesThatLeftIt() async throws {
+    try await set(keptView(1), keptView(2))
+    let asked = try await store.link()
+    let copy = KitView(id: id, rev: 1, title: "Gone", blocks: [])
+    try await store.keepView(copy, of: thread)
+    for n in [2, 3] {
+      try await store.keepView(
+        KitView(id: ulid("vw", n), rev: 1, title: "Stays", blocks: []), of: thread)
+    }
+    try await set(keptView(2))
+    #expect(try await !store.keepView(copy, of: thread, asked: asked))
+    #expect(try await store.view(id) == nil)
+    #expect(try await store.view(ulid("vw", 2)) != nil)
+    #expect(try await store.view(ulid("vw", 3)) != nil, "never kept")
   }
 
   /// One event of a list that this device never had does not make a list with one view in it.
@@ -110,10 +128,49 @@ import XinuProtocol
     #expect(try await !store.everyText().contains("kept-secret"))
   }
 
-  @Test func aSnapshotKeepsThoseOfItsThreads() async throws {
+  @Test func aSnapshotAtTheSameCursorKeepsThoseOfItsThreads() async throws {
     try await set(keptView(1, "One"), keptView(2, "Two", in: otherThread))
-    try await store.replace(with: snapshot(seq: 9, threads: [threadRecord(otherThread)]))
+    try await store.replace(with: snapshot(seq: 4, threads: [threadRecord(otherThread)]))
     #expect(try await names == ["Two"])
+  }
+
+  /// The thread and original card can outlive both the keep and the removal.
+  @Test(arguments: [false, true]) func aSnapshotThatMissedARemovalHidesTheCopy(wasListed: Bool)
+    async throws
+  {
+    let stays = keptView(2)
+    let gone = keptView(1, "Gone")
+    if wasListed { try await set(gone, stays) }
+    let asked = try await store.link()
+    let copy = KitView(id: id, rev: 1, title: "Gone", blocks: [])
+    try await store.keepView(copy, of: thread)
+    try await store.keepView(KitView(id: stays.id, rev: 1, title: "Stays", blocks: []), of: thread)
+    try await store.keepState(["day": .integer(2)], of: stays.id)
+    let card = CardRecord(
+      id: gone.cardId, threadId: thread, state: .open, createdBy: .bot,
+      body: .view(ViewCard(viewId: id, rev: 1)))
+    var heard = store.observeRevision(of: id).makeAsyncIterator()
+    #expect(await heard.next() == .some(1))
+    try await store.replace(with: snapshot(seq: 9, cards: [card]))
+    #expect(try await store.keptViews() == nil)
+    #expect(try await store.view(id) == nil)
+    #expect(await heard.next() == .some(nil))
+    #expect(try await !store.setKeptViews([gone, stays], asked: asked))
+    #expect(try await !store.keepView(copy, of: thread, asked: asked))
+    try await set(stays)
+    #expect(try await store.view(id) == nil)
+    #expect(try await !store.everyText().contains("Gone"))
+    #expect(try await store.view(stays.id)?.state == ["day": .integer(2)])
+  }
+
+  @Test func aDirectReadingAfterTheSnapshotConfirmsAnOrdinaryCard() async throws {
+    let copy = KitView(id: id, rev: 1, title: "Trains", blocks: [])
+    try await store.keepView(copy, of: thread)
+    try await store.replace(with: snapshot(seq: 9))
+    #expect(try await store.view(id) == nil)
+    #expect(try await store.keepView(copy, of: thread, asked: store.link()))
+    try await set()
+    #expect(try await store.view(id)?.view == copy)
   }
 
   /// The one that came back from a backup can keep others, so its list is read anew.

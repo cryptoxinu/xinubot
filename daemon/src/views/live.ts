@@ -101,8 +101,12 @@ export class LiveViews {
     const { sources = [], ready } = before.whole;
     if (sources.length === 0 && ready === undefined) return ALL_READ;
     const seen = this.#changes.get(id);
+    let composed: View | undefined;
     try {
-      const read = await this.#read(before);
+      // A newly composed source can fail before it ever appears in the stored view.
+      const part = ready === undefined ? undefined : readyViews.get(ready);
+      if (part !== undefined) composed = store.readTx((r) => part.make(r, before)).view as unknown as View;
+      const read = await this.#read(before, composed);
       if (!('unread' in read)) {
         store.tx((t) => this.#put(t, before, read, seen));
         this.#shut.delete(id);
@@ -114,7 +118,7 @@ export class LiveViews {
       // Whoever looks gets the view as it stood, and which of its sources are to blame is not known.
       log.error('views.live', e);
       this.#stands(id);
-      return { unread: sources.map((s) => s.id) };
+      return { unread: (composed?.sources ?? sources).map((s) => s.id) };
     }
   }
 
@@ -124,13 +128,10 @@ export class LiveViews {
   }
 
   /** All of it, or nothing: a view with new rows in one part and old ones in another says what never was (R-621). */
-  async #read(before: StoredView): Promise<Read | Looked> {
+  async #read(before: StoredView, composed: View | undefined): Promise<Read | Looked> {
     const { bot, space, threadId, whole: was } = before;
     const h = this.#p.host();
     const { clock, store, log } = h;
-    // What a part composes is composed again, so that it has what has come since.
-    const part = was.ready === undefined ? undefined : readyViews.get(was.ready);
-    const composed = part && (store.readTx((r) => part.make(r, before)).view as unknown as View);
     const view = composed ?? was;
     const { sources = [] } = view;
     const row = store.readTx((r) => r.prepare('SELECT run_id FROM cards WHERE id = ?').get([before.cardId]));
