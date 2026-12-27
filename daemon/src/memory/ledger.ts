@@ -39,6 +39,19 @@ export const CURRENT = `WITH RECURSIVE line(id) AS (VALUES (?) UNION SELECT f.su
 export const MOST_VALUE = 500;
 /** In the log: `target` ended by a model's answer about the words that `after` was kept from. */
 export const ENDED_BY_ANSWER = 'ended_by_answer';
+/**
+ * In the log: `target` holds again only because the owner had something forgotten. That may have been true, so nobody
+ * knows whether this still is, until the owner says it again.
+ */
+const IN_DOUBT = 'in_doubt';
+/** Which of these came back like that. */
+export const inDoubt = (r: Reader, ids: readonly string[]): ReadonlySet<string> =>
+  new Set(
+    r
+      .prepare('SELECT target FROM memory_audit WHERE op = ? AND target IN (SELECT value FROM json_each(?))')
+      .all([IN_DOUBT, JSON.stringify(ids)])
+      .map((x) => String(x['target'])),
+  );
 
 export function factOf(r: Row): Fact {
   const text = (c: string): string | null => (typeof r[c] === 'string' ? r[c] : null);
@@ -192,7 +205,9 @@ export class Ledger {
       // Said again by the owner, a forgotten thing is back, as a row that no tombstone names.
       if (owner && this.isHidden(t, there.id)) return this.#replace(t, there, clean);
       if (!owner && there.origin === 'owner') return { status: 'duplicate', id: there.id };
-      const isNews = !older && (hasNews(there, clean) || (owner && this.#isBehind(t, there)));
+      // Said once more, and not only read once more, it is in no doubt any longer: the new row has no such mark.
+      const isSure = saidAt > this.saidAt(t, there) && inDoubt(t, [there.id]).size > 0;
+      const isNews = !older && (hasNews(there, clean) || (owner && (isSure || this.#isBehind(t, there))));
       const kept = isNews ? this.#replace(t, there, renewed(there, clean)) : this.#again(t, there, clean);
       if (owner && clean.instead !== undefined) this.end(t, clean.instead, kept.id, clean.runId);
       this.#tieAll(t, rivals, kept.id, clean);
@@ -486,17 +501,25 @@ export class Ledger {
     const isGone =
       there.value === NONE_VALUE || own === null || [there, own].some((f) => this.isHidden(t, f.id));
     const { id } = this.#succeed(t, there, asNew(old), Math.max(old.validFrom, there.validFrom));
+    this.#staysInDoubt(t, old.id, id);
     if (isGone) return { back: id, beside: null };
     const next = asNew(own);
     // About somebody or something else it was over by a row of its own.
     const over = own.id === there.id ? null : this.current(t, own.id);
-    if (over?.value === NONE_VALUE && own.supersededBy === over.id)
-      return { back: id, beside: this.#succeed(t, over, next, Math.max(own.validFrom, over.validFrom)).id };
-    return { back: id, beside: this.#insert(t, { ...next, predicate: this.#freeKey(t, next) }, null) };
+    const beside =
+      over?.value === NONE_VALUE && own.supersededBy === over.id
+        ? this.#succeed(t, over, next, Math.max(own.validFrom, over.validFrom)).id
+        : this.#insert(t, { ...next, predicate: this.#freeKey(t, next) }, null);
+    this.#staysInDoubt(t, own.id, beside);
+    return { back: id, beside };
+  }
+  /** A row that is made of another one, and says no more than it, is as much in doubt. */
+  #staysInDoubt(t: Tx, was: string, now: string): void {
+    if (inDoubt(t, [was]).size > 0) this.audit(t, { op: IN_DOUBT, target: now, origin: 'system' });
   }
   /**
    * These have just been forgotten. What had ended only because an answer of a model said that their words end it, holds
-   * again, unless the owner has said something else since.
+   * again, unless the owner has said something else since. Whether it still is so, only the owner knows.
    */
   forgotten(t: Tx, refs: readonly string[]): void {
     const ends = endedByAnswer(t);
@@ -506,7 +529,9 @@ export class Ledger {
     for (const id of new Set(refs.flatMap(ended).flatMap(shown))) {
       const now = this.current(t, id);
       const isOver = now?.value === NONE_VALUE && this.read(t, id)?.supersededBy === now.id;
-      if (now !== null && now.id !== id && (isOver || this.isHidden(t, now.id))) this.restore(t, id, now.id);
+      if (now === null || now.id === id || !(isOver || this.isHidden(t, now.id))) continue;
+      const { back } = this.restore(t, id, now.id);
+      if (inDoubt(t, [back]).size === 0) this.audit(t, { op: IN_DOUBT, target: back, origin: 'system' });
     }
   }
   /** The owner has taken that back: both stand, as only that answer had settled which of them does. */
@@ -630,11 +655,12 @@ export class Ledger {
   /** Of a fact that holds in every space the owner says that one bot alone shall know it: from now on it is of that space. */
   narrow(t: Tx, f: Fact, to: { bot: string; space: string }, m: { id: string; at: number }): void {
     const { kind, subject, predicate, value, origin, labels, sensitive, unsure } = f;
-    this.#replace(t, f, {
+    const { id } = this.#replace(t, f, {
       ...{ kind, subject, predicate, value, origin, labels, sensitive, unsure },
       ...{ scope: `space:${to.space}`, space: to.space, knownTo: [to.bot], knownBy: 'owner' },
       ...{ validFrom: m.at, source: f.source ?? m.id },
     });
+    this.#staysInDoubt(t, f.id, id);
   }
   /** Adds bots to those that know the rows. */
   widen(

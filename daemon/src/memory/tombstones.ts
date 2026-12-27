@@ -1,7 +1,7 @@
 import { createHmac } from 'node:crypto';
 import type { Row } from '../store/driver.ts';
 import type { Tx } from '../store/index.ts';
-import { amountsIn, nameOf, predicateOf, secondOf } from './predicates.ts';
+import { amountsIn, nameOf, predicateOf, secondOf, shownKey } from './predicates.ts';
 import { lineOf } from './rivals.ts';
 import type { Key, Reader } from './types.ts';
 
@@ -106,7 +106,7 @@ export function putTombstone(
  * the digests by which the same thing is known again. A session that is read later finds none of it. `said`: also every
  * other round and message of the space in which the same was said, as it would come back from there. With a row goes the
  * sentence that it was made of, also where that one still stands for what else it says, and every sentence that says of
- * it that it is over. `askedIn`: the message in which the owner asked for it, which may say something else too.
+ * it that it is over, and every other row that says the same from the same words. `askedIn`: the message in which the owner asked for it, which may say something else too.
  */
 export function matchOf(
   r: Reader,
@@ -121,7 +121,7 @@ export function matchOf(
          WHERE b.superseded_by IN (SELECT value FROM json_each($refs)) AND ${between('b')})`,
     )
     .all({ refs: JSON.stringify(refs) });
-  const facts = [...named, ...endsOf(r, named)];
+  const facts = [...named, ...twinsOf(r, named), ...endsOf(r, named)];
   const messages = facts.flatMap((f) => (typeof f['source_msg'] === 'string' ? [f['source_msg']] : []));
   const rounds = r
     .prepare(
@@ -160,6 +160,25 @@ export function saysForgotten(r: Reader, space: string): (text: string) => boole
     .filter(isKnownBy);
   return (text) => values.some((v) => holds(plain(text), v));
 }
+
+/**
+ * The rows that say the same as one of these of the same thing, from the same words of the owner: what held before an end
+ * that was taken back, and what holds again since, are two rows. An older copy makes the second one anew, under an id that
+ * no line of the ledger names.
+ */
+export function twinsOf(r: Reader, facts: readonly Row[]): Row[] {
+  const own = new Set(facts.map((f) => String(f['id'])));
+  const found = facts.flatMap((f) =>
+    f['source_msg'] === null || f['source_msg'] === '' || f['value'] === '(none)'
+      ? []
+      : r
+          .prepare('SELECT * FROM facts WHERE source_msg = ? AND value = ? AND subject = ? COLLATE NOCASE')
+          .all([String(f['source_msg']), String(f['value']), String(f['subject'])])
+          .filter((x) => keyOf(x) === keyOf(f) && !own.has(String(x['id']))),
+  );
+  return [...new Map(found.map((x) => [String(x['id']), x])).values()];
+}
+const keyOf = (f: Row): string => shownKey(String(f['predicate'])).toLowerCase();
 
 /** The sentences in which the owner said that one of these is no longer so, where they name it: they say it as well. */
 export function endsOf(r: Reader, facts: readonly Row[]): Row[] {
