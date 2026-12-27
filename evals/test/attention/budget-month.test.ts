@@ -28,15 +28,16 @@ const AWAKE = 3 * MINUTE;
 /** What tells the owner something. */
 const PARTS = ['scheduler', 'push', 'attention'];
 /**
- * Minutes pass at one stroke here, so whatever asks Xinu Host or starts in that moment runs out of time. That is said of
- * other parts than these three, and of nothing that they do.
+ * Minutes pass at one stroke here, so whatever asks Xinu Host or starts in that moment has no answer in its time. That is
+ * no fault of the month, unless it is said of one of the three parts. Any other error is one.
  */
 const isOfTheClock = (line: string): boolean => {
   // Nobody has signed in to it here.
   if (line.includes('claude-plan')) return true;
-  const { event, module } = JSON.parse(line) as { event: string; module?: string };
-  if (event === 'module.off') return !PARTS.includes(module ?? '');
-  return ['helper.health', 'desk.look', 'engine.host_probe', 'dates.source'].includes(event);
+  const { event, module, error } = JSON.parse(line) as { event: string; module?: string; error?: string };
+  // These say in their own words that Xinu Host did not answer. The scheduler asks it how busy the Mac is, and goes on.
+  if (event.endsWith('.host_probe') || event === 'dates.source') return true;
+  return error === 'timeout' && !PARTS.some((part) => module === part || event.startsWith(`${part}.`));
 };
 /** Each thing is a run of the scheduler, a card and perhaps a push, and the other tests share the machine. */
 const PATIENCE = 60_000;
