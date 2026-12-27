@@ -26,16 +26,19 @@ struct SiteRow: View {
     }
     .accessibilityElement(children: .combine)
   }
+}
 
-  static func actions(_ ask: SiteAsk) -> [CardAction] {
+extension SiteAsk {
+  /// The three ways on that the card offers.
+  var actions: [CardAction] {
     // Only the owner knows whose account it is when the site shows no name.
-    var confirms = ask
+    var confirms = self
     confirms.isDone = true
     let done: ActionEffect =
-      ask.site.asksSame == true ? confirms.sheet : .answer(CardAnswerBody(action: "done"))
+      site.asksSame == true ? confirms.sheet : .answer(CardAnswerBody(action: "done"))
     return [
-      CardAction(id: "sign_in", title: "Sign in", style: .main, effect: ask.sheet),
-      CardAction(id: "site.page", title: "Sign in on the page", effect: ask.page),
+      CardAction(id: "sign_in", title: "Sign in", style: .main, effect: sheet),
+      CardAction(id: "site.page", title: "Sign in on the page", effect: page),
       CardAction(id: "site.done", title: "Done", effect: done),
     ]
   }

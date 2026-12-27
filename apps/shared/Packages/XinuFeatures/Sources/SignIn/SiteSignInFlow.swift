@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import XinuCards
 import XinuProtocol
+import XinuStore
 import XinuSync
 
 /// One sign-in at a site, from the tap on the card to its end (R-619). What is typed stands here only until it is sent,

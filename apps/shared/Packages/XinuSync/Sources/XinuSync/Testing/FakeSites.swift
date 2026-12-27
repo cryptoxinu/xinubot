@@ -1,6 +1,7 @@
 #if DEBUG
   import Foundation
   import XinuProtocol
+  import XinuVerify
 
   /// A page of a site at which the owner signs a bot in, and what it does with a login.
   public struct FakeSite: Sendable {

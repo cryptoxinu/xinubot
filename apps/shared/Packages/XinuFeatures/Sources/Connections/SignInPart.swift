@@ -11,7 +11,7 @@ enum SignInPart: CardPart {
 
   static func actions(_ card: CardRecord, _ status: CardStatus) -> [CardAction] {
     guard case .signIn(let body) = card.body else { return [] }
-    if body.of == .site { return SiteAsk(card.id, body).map(SiteRow.actions) ?? [] }
+    if body.of == .site { return SiteAsk(card.id, body)?.actions ?? [] }
     guard body.name != nil else { return [] }
     return [
       CardAction(
