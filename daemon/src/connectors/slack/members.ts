@@ -13,7 +13,10 @@ const MOST_ASKED = 100;
 const MOST_MEMBERS = 10_000;
 
 const unread = (): XinuError =>
-  new XinuError('provider_error', 'Slack did not say in full who is in this conversation, so nothing is sent there');
+  new XinuError(
+    'provider_error',
+    'Slack did not say in full who is in this conversation, so nothing is sent there',
+  );
 
 export interface Readers {
   of: Conversation;
@@ -78,7 +81,14 @@ async function memberIds(
   }
 }
 async function everybody(slack: SlackConnector, c: Credentials, a: Account): Promise<Map<string, Person>> {
-  const { items, isWhole } = await slack.api.all(c, a.id, 'users.list', 'members', {}, { most: MOST_MEMBERS });
+  const { items, isWhole } = await slack.api.all(
+    c,
+    a.id,
+    'users.list',
+    'members',
+    {},
+    { most: MOST_MEMBERS },
+  );
   if (!isWhole) throw unread();
   const own = configOf(a).workspaceId ?? '';
   return new Map(items.map((u) => personIn(u, own)).map((p) => [p.id, p]));
@@ -112,12 +122,8 @@ export function changesIn(before: Audience, now: Audience, nameOf: (id: string) 
     ...{ joined, left, strangers },
     lines: [
       ...(before.name === now.name ? [] : [`It is called “${now.name}” now, and was “${before.name}”.`]),
-      ...(strangers.length === 0
-        ? []
-        : [`${names(strangers)} joined, as a guest or from another company.`]),
-      ...(joined.length === strangers.length
-        ? []
-        : [`${names(without(joined, strangers))} joined.`]),
+      ...(strangers.length === 0 ? [] : [`${names(strangers)} joined, as a guest or from another company.`]),
+      ...(joined.length === strangers.length ? [] : [`${names(without(joined, strangers))} joined.`]),
       ...(left.length === 0 ? [] : [`${names(left)} left.`]),
       ...(became.length === 0 ? [] : [`${names(became)} counts as a guest or an outsider now.`]),
       ...(without(now.organisations, before.organisations).length === 0

@@ -3,7 +3,13 @@ import { findRow } from '../../connections/rows.ts';
 import type { Account, Credentials } from '../../connections/types.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
-import { AccountWork, type Under, type WorkParts, accountsOf } from '../shared/account-work.ts';
+import {
+  AccountWork,
+  type Under,
+  type WorkParts,
+  accountsOf,
+  reasonIn as reasonOf,
+} from '../shared/account-work.ts';
 import { eachOf, isObject, listIn, objectIn, textIn } from '../shared/api-reader.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import { accessOf, configOf, endLeft } from './access.ts';
@@ -23,6 +29,7 @@ import {
 } from './types.ts';
 
 export type * from './types.ts';
+export { isTs, tsAt } from './types.ts';
 export { type Under, WasStopped, needsOwner, reasonIn } from '../shared/account-work.ts';
 export { configOf } from './access.ts';
 
@@ -39,7 +46,13 @@ const NAME_LASTS_MS = 10 * 60_000;
 const MOST_NAMES = 5000;
 const OPEN = { types: 'public_channel,private_channel,mpim,im', exclude_archived: 'true' } as const;
 /** Slack writes these for what somebody said. Everything else with a `subtype` is a notice, such as that somebody joined. */
-const SAID: ReadonlySet<string> = new Set(['', 'thread_broadcast', 'file_share', 'bot_message', 'me_message']);
+const SAID: ReadonlySet<string> = new Set([
+  '',
+  'thread_broadcast',
+  'file_share',
+  'bot_message',
+  'me_message',
+]);
 
 export const isSlack = (a: Account): boolean => a.kind === 'slack';
 /** The workspace of this id, in this space. Whether another space has it is not told. */
@@ -78,6 +91,16 @@ export class SlackConnector {
   }
   at<T>(a: Account, work: (c: Credentials) => Promise<T>, o: Under = {}): Promise<T> {
     return this.#work.at(a, work, o);
+  }
+  /** For a change: whatever fails, it is not asked a second time. */
+  async once<T>(a: Account, work: (c: Credentials) => Promise<T>, o: Under = {}): Promise<T> {
+    try {
+      return await this.#p.connections().use(a.id, a.space, work, o.signal, o.signIn ?? o.binding);
+    } catch (e) {
+      const reason = reasonOf(e);
+      if (reason !== null) this.#p.connections().reportFailure(a.id, reason);
+      throw e;
+    }
   }
 
   // -- For the tool
@@ -149,7 +172,8 @@ export class SlackConnector {
           return [{ of, raw: withThread(m) }];
         });
         const found: SlackMessage[] = [];
-        for (const { of, raw } of hits.slice(0, limit)) found.push(...(await this.read(c, a, of, [raw])).map(shownOf));
+        for (const { of, raw } of hits.slice(0, limit))
+          found.push(...(await this.read(c, a, of, [raw])).map(shownOf));
         return found;
       },
       o,
@@ -211,7 +235,7 @@ export class SlackConnector {
       { channel: of.id, ts: threadTs, oldest: q.after },
       { ...q, most: MOST_REPLIES },
     );
-    return this.read(c, a, of, items.filter(isSaid));
+    return this.read(c, a, of, items.filter(isSaid), q);
   }
   /** One message, or null when it is not there. */
   async message(c: Credentials, a: Account, of: Conversation, ts: string): Promise<Read | null> {
@@ -229,13 +253,17 @@ export class SlackConnector {
     }
   }
   /** What stands there, with names for ids and without secrets, oldest first. */
-  async read(c: Credentials, a: Account, of: Conversation, raw: readonly RawMessage[]): Promise<Read[]> {
+  async read(
+    c: Credentials,
+    a: Account,
+    of: Conversation,
+    raw: readonly RawMessage[],
+    o: ReadOptions = {},
+  ): Promise<Read[]> {
     const said = raw.filter((m) => isTs(textIn(m, 'ts')));
     const ids = said.flatMap((m) => [textIn(m, 'user'), ...idsIn(rawText(m))]).filter((x) => x !== '');
-    const names = await this.people(c, a, ids);
-    return said
-      .map((m) => this.#messageOf(a, of, m, names))
-      .sort((x, y) => compareTs(x.ts, y.ts));
+    const names = await this.people(c, a, ids, o);
+    return said.map((m) => this.#messageOf(a, of, m, names)).sort((x, y) => compareTs(x.ts, y.ts));
   }
   /** Who these are. Whoever Slack says nothing of keeps the id as a name. */
   async people(
@@ -275,7 +303,11 @@ export class SlackConnector {
   }
   /** Direct messages have no name of their own: they are called like the other person. */
   async named(c: Credentials, a: Account, all: readonly Conversation[]): Promise<Conversation[]> {
-    const people = await this.people(c, a, all.flatMap((x) => x.user ?? []));
+    const people = await this.people(
+      c,
+      a,
+      all.flatMap((x) => x.user ?? []),
+    );
     return all.map((x) => {
       const other = x.user === null ? undefined : people.get(x.user);
       const name = other?.name ?? x.name;
@@ -348,8 +380,11 @@ export class SlackConnector {
 
 /** Without what only code reads. */
 export function shownOf(m: Read): SlackMessage {
-  const { isOwn: _own, callsMany: _many, latestReply: _latest, ...shown } = m;
-  return shown;
+  const { ref, channelId, ts, threadTs, authorId, authorName, text, at, replyCount, edited } = m;
+  return {
+    ...{ ref, channelId, ts, threadTs, authorId, authorName, text, at, replyCount, edited },
+    ...{ mentionsOwner: m.mentionsOwner, permalink: m.permalink, files: m.files },
+  };
 }
 export const isSaid = (m: RawMessage): boolean => SAID.has(textIn(m, 'subtype'));
 export const saidIn = (page: JsonObject): RawMessage[] => listIn(page, 'messages').filter(isSaid);
@@ -385,7 +420,11 @@ function conversationIn(x: JsonObject, own: string, isListed: boolean): Conversa
   });
   const count = x['num_members'];
   return {
-    ...{ id: textIn(x, 'id'), kind, name: kind === 'group_dm' ? groupName(textIn(x, 'name')) : textIn(x, 'name') },
+    ...{
+      id: textIn(x, 'id'),
+      kind,
+      name: kind === 'group_dm' ? groupName(textIn(x, 'name')) : textIn(x, 'name'),
+    },
     user: kind === 'dm' ? textIn(x, 'user') || null : null,
     isMember: isListed || kind === 'dm' || (kind === 'group_dm' ? x['is_member'] !== false : is('is_member')),
     isArchived: is('is_archived'),
@@ -407,7 +446,10 @@ export function personIn(u: JsonObject, own: string): Person {
   const profile = objectIn(u, 'profile');
   const [id, team] = [textIn(u, 'id'), textIn(u, 'team_id')];
   const name =
-    textIn(profile, 'display_name') || textIn(profile, 'real_name') || textIn(u, 'real_name') || textIn(u, 'name');
+    textIn(profile, 'display_name') ||
+    textIn(profile, 'real_name') ||
+    textIn(u, 'real_name') ||
+    textIn(u, 'name');
   return {
     ...{ id, name: (name || id).replaceAll(/\s+/g, ' ').trim(), team },
     isGuest: is('is_restricted') || is('is_ultra_restricted'),

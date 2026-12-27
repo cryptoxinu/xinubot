@@ -5,7 +5,15 @@ import { EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import { type Got, type Http, retryAfter } from '../../web/http.ts';
-import { ApiReader, type Provider, type Query, isObject, jsonOf, pageIn, textIn } from '../shared/api-reader.ts';
+import {
+  ApiReader,
+  type Provider,
+  type Query,
+  isObject,
+  jsonOf,
+  pageIn,
+  textIn,
+} from '../shared/api-reader.ts';
 
 // Slack's Web API, by its own addresses and without a client library. It answers a refusal with 200 and `ok: false`, so
 // what an answer means is read here, and each method has a limit of its own in each workspace.
@@ -268,7 +276,14 @@ export class SlackApi extends ApiReader {
   ): Promise<Got> {
     const token = await c.token();
     return this.http.ask({
-      ...{ url, method, signal, asker: { credentialId: HOLDS.asker }, totalMs: ANSWER_MS, maxBytes: MOST_BYTES },
+      ...{
+        url,
+        method,
+        signal,
+        asker: { credentialId: HOLDS.asker },
+        totalMs: ANSWER_MS,
+        maxBytes: MOST_BYTES,
+      },
       headers: {
         ...{ accept: 'application/json', authorization: `Bearer ${token}` },
         ...(o.body === undefined ? {} : { 'content-type': 'application/json; charset=utf-8' }),

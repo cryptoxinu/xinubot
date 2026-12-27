@@ -1,0 +1,114 @@
+import type { SlackTarget } from '@xinu/proto';
+import { findRow } from '../../connections/rows.ts';
+import type { Account } from '../../connections/types.ts';
+import { noticeThread, putNotice } from '../../engine/health.ts';
+import type { Reader } from '../../engine/rows.ts';
+import type { Grants } from '../../policy/types.ts';
+import type { Clock } from '../../ports.ts';
+import type { Store, Tx } from '../../store/index.ts';
+import { sourceRef } from '../shared/handles.ts';
+import { type Change, type Readers, changesIn, digestOf } from './members.ts';
+import type { Audience } from './types.ts';
+
+// Who read a conversation when a post for it was written. It stands in `cursors`, as ids alone, so it goes with its account.
+// When somebody has come or gone since, what the owner allowed there waits for them again, and they are told by name (rule 20).
+
+const STREAM = 'slack.audience';
+/** Several drafts for one conversation can wait, each written for the people of its time. */
+const MOST_KEPT = 4;
+/** In a larger conversation people come and go each day, and only a guest or an outsider is news there. */
+const SMALL = 20;
+/** Of more people than this the ids are not kept, and the owner reads only that it has changed. */
+const MOST_IDS = 1000;
+
+interface Kept {
+  digest: string;
+  audience: Audience | null;
+  /** The digests of targets of which the owner was told that this is different. That is said once. */
+  told?: string[];
+}
+export interface RecordParts {
+  clock: Clock;
+  store: () => Store;
+  grants: () => Pick<Grants, 'suspend'>;
+}
+const streamOf = (conversation: string): string => `${STREAM}.${conversation}`;
+
+function keptOf(r: Reader, account: string, conversation: string): Kept[] {
+  const row = r
+    .prepare('SELECT position FROM cursors WHERE account_id = ? AND stream = ?')
+    .get([account, streamOf(conversation)]);
+  return row === undefined ? [] : (JSON.parse(String(row['position'])) as Kept[]);
+}
+function keep(t: Tx, { clock }: RecordParts, account: string, conversation: string, all: readonly Kept[]): void {
+  t.prepare(
+    `INSERT INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT (account_id, stream) DO UPDATE SET position = excluded.position`,
+  ).run([account, streamOf(conversation), JSON.stringify(all.slice(-MOST_KEPT)), clock.now()]);
+}
+
+/**
+ * Notes who reads it now, and gives the digest that a target is bound to. `written`: the target that somebody wants to
+ * send, so that the owner is told what is different from the people whom it was written for.
+ */
+export function noteAudience(
+  p: RecordParts,
+  a: Account,
+  { of, audience, people }: Readers,
+  written?: Pick<SlackTarget, 'audienceDigest'>,
+): string {
+  const digest = digestOf(audience);
+  const known = p.store().readTx((r) => keptOf(r, a.id, of.id));
+  if (known.at(-1)?.digest === digest && (written === undefined || written.audienceDigest === digest))
+    return digest;
+  p.store().tx((t) => {
+    if (findRow(t, a.id) === null) return;
+    let all = keptOf(t, a.id, of.id);
+    const last = all.at(-1);
+    const nameOf = (id: string): string => people.get(id)?.name ?? id;
+    const than = (before: Kept | undefined): Change | null =>
+      before?.audience == null || before.digest === digest ? null : changesIn(before.audience, audience, nameOf);
+    if (last?.digest !== digest) {
+      const change = than(last);
+      const isNews =
+        last !== undefined &&
+        (change === null ||
+          change.strangers.length > 0 ||
+          (change.joined.length + change.left.length > 0 && audience.members.length <= SMALL));
+      if (isNews) suspend(t, p, a.id, of.id);
+      const slim = audience.members.length <= MOST_IDS ? audience : null;
+      all = [...all.filter((x) => x.digest !== digest), { digest, audience: slim }];
+      keep(t, p, a.id, of.id, all);
+    }
+    const now = all.at(-1);
+    if (written === undefined || written.audienceDigest === digest || now === undefined) return;
+    const { told = [] } = now;
+    if (told.includes(written.audienceDigest)) return;
+    keep(t, p, a.id, of.id, [...all.slice(0, -1), { ...now, told: [...told, written.audienceDigest].slice(-20) }]);
+    const change = than(all.find((x) => x.digest === written.audienceDigest));
+    tell(t, a, of.id, of.name, change?.lines ?? []);
+  });
+  return digest;
+}
+function suspend(t: Tx, p: RecordParts, account: string, conversation: string): void {
+  const rows = t
+    .prepare(
+      `SELECT id FROM grants WHERE state = 'in_force' AND json_extract(subject, '$.account') = ?
+         AND json_extract(subject, '$.conversation') = ? ORDER BY id`,
+    )
+    .all([account, conversation]);
+  for (const { id } of rows) p.grants().suspend(t, String(id), 'audience_changed');
+}
+function tell(t: Tx, a: Account, conversation: string, name: string, lines: readonly string[]): void {
+  const threadId = noticeThread(t, [a.space]);
+  if (threadId === null) return;
+  const what = lines.length === 0 ? 'Who can read it has changed.' : lines.join(' ');
+  putNotice(t, {
+    ...{ code: 'slack_audience_changed', threadId },
+    text: `Nothing was posted in “${name}”, as it is not as it was when the message was written. ${what} Look at the draft again before you send it.`,
+    labels: {
+      ...{ spaces: [a.space], private: true, untrusted: false },
+      privateSources: [sourceRef(a.id, conversation)],
+    },
+  });
+}

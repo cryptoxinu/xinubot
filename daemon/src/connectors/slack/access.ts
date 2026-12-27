@@ -20,7 +20,7 @@ import type { Access, SlackConfig } from './types.ts';
 // What bots may do in each conversation of a workspace. The row holds the exceptions alone: what is not in it is read, and
 // nobody posts there before the owner has signed a first post or has chosen it in the picker.
 
-export const configOf = (a: Pick<Account, 'config'>): SlackConfig => a.config as unknown as SlackConfig;
+export const configOf = (a: Pick<Account, 'config'>): SlackConfig => a.config;
 
 /** A yes to posting is one of this installation: after a restore the conversation is read, until the owner says it again. */
 export function accessOf(r: Reader, a: Pick<Account, 'config'>, conversation: string): Access {
@@ -36,7 +36,7 @@ export function setAccess(t: Tx, clock: Clock, account: string, conversation: st
     access === 'read'
       ? []
       : [{ id: conversation, access, ...(access === 'write' ? { epoch: epochOf(t) } : {}) }];
-  changeRow(t, clock, account, { config: { conversations: [...others, ...mine] } as unknown as JsonObject });
+  changeRow(t, clock, account, { config: { conversations: [...others, ...mine] } });
 }
 /** The owner is not in these any more: what they had allowed there ends, and a later way back begins with reading. */
 export function endLeft(t: Tx, clock: Clock, account: string, isThere: (id: string) => boolean): void {
@@ -52,7 +52,7 @@ export function endLeft(t: Tx, clock: Clock, account: string, isThere: (id: stri
 export function endAll(t: Tx, clock: Clock, account: string): void {
   dropSettings(t, settingKeysOf(t, slackKey(account)));
   if (findRow(t, account) !== null)
-    changeRow(t, clock, account, { config: { conversations: [] } as unknown as JsonObject });
+    changeRow(t, clock, account, { config: { conversations: [] } });
 }
 
 /** Whether the owner has signed that a new message there may start work, by the one signature that counts now. */
@@ -78,7 +78,13 @@ export function registerSlackSettings(p: { clock: Clock; waited: () => void }): 
     const { key, value } = changed as unknown as ChangedItem;
     const item = slackItemIn(key);
     if (item?.of === 'conversation')
-      setAccess(t, p.clock, item.account, item.conversation, value === 'none' || value === 'write' ? value : 'read');
+      setAccess(
+        t,
+        p.clock,
+        item.account,
+        item.conversation,
+        value === 'none' || value === 'write' ? value : 'read',
+      );
     else if (item !== null && value === true) p.waited();
   });
 }
