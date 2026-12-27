@@ -52,7 +52,7 @@ test('system.manifest: what no build has yet is refused by its name, and never l
   assert.match(withStep({ run: [['node', 'src/../../x.mjs']] }), /a command is/);
   assert.match(withStep({ run: [['node', 'src/none.mjs']] }), /there is no src\/none\.mjs/);
   assert.match(withStep({ name: 'a-b' }), /manifest/, 'a hyphen would make its automation read in two ways');
-  const { expects: _, ...silent } = step;
+  const silent = Object.fromEntries(Object.entries(step).filter(([k]) => k !== 'expects'));
   assert.match(
     why(() => draftOf(pull(), { steps: [silent] })),
     /say in "expects"/,

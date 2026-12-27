@@ -1,4 +1,4 @@
-import type { Json, JsonObject } from '@xinu/proto';
+import type { JsonObject } from '@xinu/proto';
 
 /** What a bot hands to `system.try`. */
 export interface Sample {
@@ -181,5 +181,5 @@ export const COUNTS =
   "const n = (input.state?.n ?? 0) + 1;\ngives({ result: 'report', text: 'Started ' + n + ' times', rows: [{ key: 'n', values: { n } }], state: { n } });";
 
 export const asArgs = ({ manifest, files }: Sample, more: JsonObject = {}): JsonObject => ({
-  ...{ manifest: manifest as Json, files: files as Json, ...more },
+  ...{ manifest, files, ...more },
 });

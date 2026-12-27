@@ -1,7 +1,6 @@
 import type { SystemRun, SystemStep, SystemView } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
-import type { TimeTrigger } from '../scheduler/automation.ts';
 import { nextTimes } from '../scheduler/missed.ts';
 import { findAutomation } from '../scheduler/rows.ts';
 import { bookView } from './book.ts';
@@ -34,7 +33,7 @@ function stepOf(p: HealthParts, r: Reader, s: Stored, step: Step): StepHealth {
   // Two of its times went by since the last good one, and the second is over.
   const missed =
     trigger.kind === 'cron' && s.state === 'on'
-      ? nextTimes(trigger as TimeTrigger, ownerZone(r), Math.max(ok?.dueAt ?? 0, s.since), 3)
+      ? nextTimes(trigger, ownerZone(r), Math.max(ok?.dueAt ?? 0, s.since), 3)
       : [];
   const third = missed[2];
   return {

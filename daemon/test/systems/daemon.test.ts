@@ -26,7 +26,7 @@ const sites = {
   },
 };
 const withFile = (s: Sample, path: string, text: string | null): Sample => {
-  const { [path]: _, ...others } = s.files;
+  const others = Object.fromEntries(Object.entries(s.files).filter(([k]) => k !== path));
   return { ...s, files: text === null ? others : { ...others, [path]: text } };
 };
 /** What each call of the run gave back to the model, in its order. */

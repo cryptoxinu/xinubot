@@ -7,7 +7,7 @@ import { stateOf } from '../../scheduler/occurrences.ts';
 import type { Given } from '../../scheduler/rows.ts';
 import { unionLabels } from '../../store/tx.ts';
 import type { Tx } from '../../store/index.ts';
-import { EMPTY, type Ledger } from '../../systems/book.ts';
+import { EMPTY } from '../../systems/book.ts';
 import { StepFailed } from '../../systems/failed.ts';
 import { type Finished, type OneRun, automationOf, labelsOf, runStep } from '../../systems/job.ts';
 import {
@@ -207,7 +207,7 @@ async function tryRecorded(
       p.runner,
       {
         ...{ ...base, id: `try_${ctx.stepId}-${step.name}-${wanted}`, occurrenceId: `try_${step.name}` },
-        ...{ ledger: EMPTY as Ledger, state: input.state, steps: input.steps },
+        ...{ ledger: EMPTY, state: input.state, steps: input.steps },
         ...{ now: input.now ?? base.now, dueAt: input.now ?? base.dueAt },
         pages: draft.system.inputs.map((url) => ({
           url,
@@ -248,7 +248,7 @@ function recordedInput(
   if (now !== undefined && !(typeof now === 'number' && Number.isSafeInteger(now) && now > 0))
     return refuse(`${path}: "now" is a time in milliseconds`, 'files');
   return {
-    ...{ pages: pages as Record<string, string>, state, steps: steps as Record<string, Json> },
+    ...{ pages: pages as Record<string, string>, state, steps },
     ...(now === undefined ? {} : { now }),
   };
 }

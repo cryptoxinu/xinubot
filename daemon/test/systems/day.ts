@@ -35,12 +35,11 @@ export async function systemDay(
   const web = await startFixtureWeb(t);
   let x: WholeDaemon | null = null;
   o.sites?.(web, () => x?.host.clock.now() ?? Date.now());
-  const { sites: _, swapSystems, ...options } = o;
   const d = await wholeDaemon(t, turns, {
-    ...{ web, ...options },
+    ...{ web, ...o },
     swap: (m, root) =>
       m.name === 'systems'
-        ? (swapSystems?.(root) ?? systemsModule({ dir: { root }, sandbox: plainRunner }))
+        ? (o.swapSystems?.(root) ?? systemsModule({ dir: { root }, sandbox: plainRunner }))
         : (o.swap?.(m, root) ?? m),
   });
   x = d;

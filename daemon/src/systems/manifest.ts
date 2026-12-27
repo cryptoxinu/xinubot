@@ -134,9 +134,7 @@ const LATER: Readonly<Record<string, string>> = {
 export const notBuilt = (what: string, field: string): XinuError =>
   new XinuError('unsupported', `not built yet: ${what}`, { kind: 'not_built', field });
 const isEmpty = (v: Json | undefined): boolean =>
-  v === undefined ||
-  v === null ||
-  (typeof v === 'object' && Object.values(v).every((x) => isEmpty(x as Json)));
+  v === undefined || v === null || (typeof v === 'object' && Object.values(v).every((x) => isEmpty(x)));
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Reads a manifest as a bot, a file or a row gives it. */
@@ -207,8 +205,9 @@ export function readDraft(manifest: unknown, files: unknown): Draft {
   for (const [path, body] of all) {
     if (!FILE.test(path))
       refuse(`${path} is no file of a system: src/ and tests/ hold .mjs, .json, .csv and .txt`, 'files');
-    if (typeof body !== 'string' || body.length > FILE_CHARS) refuse(`${path} is longer than 64 KB`, 'files');
-    chars += String(body).length;
+    if (typeof body !== 'string' || body.length > FILE_CHARS)
+      return refuse(`${path} is longer than 64 KB`, 'files');
+    chars += body.length;
   }
   if (chars > ALL_CHARS) refuse('its files are longer than 256 KB together', 'files');
   for (const { run } of system.steps)
