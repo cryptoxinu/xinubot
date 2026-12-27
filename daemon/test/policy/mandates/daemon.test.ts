@@ -85,24 +85,29 @@ test('mandate.daemon: what the owner allows on a card holds from then on, until 
 });
 
 /** The page of the rules ends one permission, not its whole sheet. It goes over the wire as the app sends it. */
-test('mandate.daemon_grant: a permission that is taken back holds no more, from the first device and a later one', async (t) => {
-  const { d, post } = await withBoard(t, [posts, says('Posted.'), posts, posts, says('Posted.'), posts]);
+test('mandate.daemon_grant: a permission that is taken back holds no more, whoever does it and however soon', async (t) => {
+  const round = [posts, says('Posted.'), posts];
+  const { d, post } = await withBoard(t, [...round, ...round, ...round, ...round]);
   const later = await d.clients.device('phone').pair(d.host.port('pairing').begin().qr);
-  for (const [n, phone] of [d.phone, later].entries()) {
+  const rounds = [d.phone, later].flatMap((phone) => [false, true].map((atOnce) => ({ phone, atOnce })));
+  for (const [n, { phone, atOnce }] of rounds.entries()) {
     const app = mandateApp(d, phone);
     const thread = await d.thread();
     const grants = async () =>
       ((await phone.call('GET', '/policy')) as unknown as { grants: { id: string }[] }).grants;
-    const asked = () => cardsOf<ApprovalCard>(d, 'approval').filter((c) => c.state === 'open');
     assert.equal(await d.ask(thread, 'Tell the board.'), 'needs_owner', d.lines.slice(-8).join(''));
-    const [card] = asked().slice(-1);
+    const card = cardsOf<ApprovalCard>(d, 'approval').findLast((c) => c.state === 'open');
     assert.ok(card !== undefined);
     await app.fromNowOn(card.body);
-    assert.equal(await d.settled(card.run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+    const done = d.settled(card.run, 'needs_owner');
+    // The task that asked may still be at work when the owner changes their mind.
+    if (!atOnce) assert.equal(await done, 'succeeded', d.lines.slice(-8).join(''));
     const [grant, ...others] = await grants();
     assert.ok(grant !== undefined && others.length === 0);
 
     assert.deepEqual(await phone.change('POST', `/grants/${grant.id}/revoke`), { grantId: grant.id });
+    assert.deepEqual(await grants(), []);
+    assert.equal(await done, 'succeeded', 'the yes for this one act stands');
     assert.deepEqual(await grants(), []);
     assert.equal(await d.ask(thread, 'And again.'), 'needs_owner', 'the next one asks');
     assert.equal(post.ran.length, n + 1);
