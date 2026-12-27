@@ -248,14 +248,7 @@ function rowsOut(now: Book, pages: Pages, page: Page, w: Rows): Back | null {
       ({ column: c }) => within === undefined || (c >= within.left && c <= within.right),
     );
   const kindOf = (row: number): number => {
-    const cells = cellsIn(row);
-    const [typed, own] = [true, false].map((is) => cells.filter((c) => c.holds.startsWith('f:') !== is));
-    if (typed === undefined || own === undefined) return -1;
-    // A note that somebody has put there since would go with the row.
-    if (within === undefined && hasMarks(page, row)) return -1;
-    const isCarried = ({ column, holds }: KeptCell): boolean =>
-      formulas.some((f) => f.column === column && f.reads === fromRow(holds, row));
-    if (own.length !== formulas.length || !own.every(isCarried)) return -1;
+    const typed = cellsIn(row).filter((c) => !c.holds.startsWith('f:'));
     return w.rows.findIndex(
       (r) =>
         r.length === typed.length &&
@@ -276,6 +269,14 @@ function rowsOut(now: Book, pages: Pages, page: Page, w: Rows): Back | null {
   const [row] = starts;
   // Where the same rows stand twice, only their old place says which are ours.
   if (row === undefined || (row !== w.top && new Set(starts).size > 1)) return null;
+  // A missing formula or a note can rule out deletion. Neither can identify a different block as ours.
+  for (let at = row; at < row + count; at++) {
+    if (within === undefined && hasMarks(page, at)) return null;
+    const own = cellsIn(at).filter((c) => c.holds.startsWith('f:'));
+    const isCarried = ({ column, holds }: KeptCell): boolean =>
+      formulas.some((f) => f.column === column && f.reads === fromRow(holds, at));
+    if (own.length !== formulas.length || !own.every(isCarried)) return null;
+  }
   if (within === undefined) return takenOut(now, pages, page, [{ row, count }]);
   const cells = Array.from({ length: count }, (_, i) =>
     cellsIn(row + i).map((c) => ({ ...c, row: row + i })),

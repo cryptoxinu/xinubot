@@ -209,6 +209,32 @@ test('online.end: matching groceries without every carried balance do not belong
   }
 });
 
+test('online.end: a missing formula on a new row cannot make an older match safe to remove', async (t) => {
+  const rows: Typed[][] = [
+    ['Item', 'Paid', 'Balance'],
+    ['Tea', 3, '=B2*2'],
+    ['Salt', 5, '=B3*2'],
+    ['Rice', 2, '=B4*2'],
+    ['Bread', 7, '=B5*2'],
+    ['Rice', 2, '=B6*2'],
+  ];
+  const x = await lab(t, { rows });
+  const { editId, actionId } = await lostBefore(x, {
+    op: 'append',
+    table: groceries.table,
+    rows: [{ Item: 'Bread', Paid: { n: '7' } }],
+  });
+  // The append to row 7 never arrived. The only new Bread is a hand-written one below it.
+  x.s.type('A8', 'Bread');
+  x.s.type('B8', 7);
+  assert.equal(await lookedUp(x, actionId), 'applied');
+  await nextRun(x);
+  refusedWith(await x.undo(x.w, { editId }), 'conflict', /changed these rows since/);
+  assert.deepEqual([x.sent(), x.s.batches.length], [1, 0]);
+  assert.deepEqual([x.s.at('A5'), x.s.at('B5'), x.s.at('C5')], ['Bread', 7, '=B5*2']);
+  assert.deepEqual([x.s.at('C6'), x.s.at('A8'), x.s.at('B8')], ['=B6*2', 'Bread', 7]);
+});
+
 test('online.end: a balance stays while a note keeps the added rows from going', async (t) => {
   const x = await lab(t, { rows: balances });
   const more = done(await x.edit(x.w, x.source, groceries));
