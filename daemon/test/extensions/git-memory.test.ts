@@ -72,6 +72,7 @@ test('git.memory: whatever a server sends within the limits, Xinu Bot keeps its 
     while (!isOver) most = Math.max(most, await memoryOf(pid));
   })();
   let slowest = 0;
+  const ends: { name: string; state: unknown; message: string }[] = [];
   try {
     for (const { name, id } of ids)
       for (;;) {
@@ -81,7 +82,7 @@ test('git.memory: whatever a server sends within the limits, Xinu Bot keeps its 
         const { state, report } = await d.phone.call('GET', `/imports/${id}`);
         if (state === 'reading') continue;
         const { message = '' } = report as { message?: string };
-        assert.ok(state === 'failed' && sent[name]?.why.test(message), `${name}: ${message}`);
+        ends.push({ name, state, message });
         break;
       }
   } finally {
@@ -92,6 +93,8 @@ test('git.memory: whatever a server sends within the limits, Xinu Bot keeps its 
   t.diagnostic(found);
   assert.ok(most < MOST_MB, found);
   assert.ok(slowest < MOST_MS, found);
+  for (const { name, state, message } of ends)
+    assert.ok(state === 'failed' && sent[name]?.why.test(message), `${name}: ${message}`);
   await daemon.helper.call('daemon.shutdown', {});
   await daemon.ended;
 });
