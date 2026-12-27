@@ -8094,6 +8094,22 @@ or a link at that name does not count: it says nothing about the file, so the co
 Tests: `lookups.*`, `forecast.*`, `desk.*`, `hours.*`, `places.*`, `open_service`, `origins.*`, `tool_search.lookups`,
 `lookups.live_set`.
 
+**R-591. A second opinion comes from another company, because the owner asked, and it is advice.** Adds to R-563.
+
+1. **Only the owner starts it,** with their own words or a tap, each time anew. No bot, page, routine or timer can.
+2. **It goes to another company also when the talk holds text from outside.** Point 7 of R-563 keeps such a talk with its
+   company so that a page cannot move it. Here the owner moves it. The text keeps its marks, and what the policy of the
+   space keeps from that company stays from it.
+3. **It is no work of a bot.** Code makes two requests without tools, so nothing can be done inside it. What comes back
+   is shown and told as information. It is no yes, no grant and no order, and no approval may rest on it.
+4. **It never uses a plan.** The program of a plan answers a turn of the talk (R-157) and no question that code sends. Where
+   the only other company is there through a plan, the owner is told how to ask it in the talk.
+5. **It costs as a part of the work** of the run it belongs to: at most a quarter of what that has left.
+6. **Three seconds lie between the notice and the first request,** so that "Undo" costs nothing.
+7. The turn handler `second-opinion` has the number 20 (R-509, R-527).
+
+*Tests:* `second.*` (L96).
+
 **R-592. A row of money holds what the owner said, and nothing that a bot worked out.** R-507 has a model's row pass only when
 its numbers and names stand in the owner's message. Building it (L43a, part 1) needed an answer to what that means:
 
@@ -8711,6 +8727,12 @@ end of the time, another account).
 
 *Tests:* `proposal.*`, `proposal-*`, `daemon.proposals`, `daemon.proposals_killed`, `packages.*`, `installs.*`,
 `text-origin.*`.
+
+**R-597. Money of handed-on work counts under the automation that began it.** When a run of an automation hands work to
+another bot, what that bot spends counts under the daily limit of that automation, through every step of handing on, and
+once only. It counts in the day in which it is asked for, also when the hand-over is still running as the day turns. The
+bot that takes the work keeps its own daily limit beside it, and the run keeps its own. What the owner handed on without
+an automation counts under none. Tests: `budget.handed_on`.
 
 **R-599. What a view reads from a source, and what a query can say.** Completes R-411.
 

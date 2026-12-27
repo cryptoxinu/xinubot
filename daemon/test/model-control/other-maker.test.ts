@@ -22,12 +22,18 @@ test('second.who: every fallback is from another maker and inside the owner’s 
   assert.ok(other.chain.length > 0 && other.chain.every((ref) => ref.provider === 'other'));
   const back = route(d, id, { provider: 'other', model: 'grand-1', profile: ITS_ID });
   assert.ok(back.ok);
-  assert.deepEqual(back.chain.map((ref) => ref.provider), ['fake']);
+  assert.deepEqual(
+    back.chain.map((ref) => ref.provider),
+    ['fake'],
+  );
 
   await d.phone.change('POST', '/models/automatic', { off: ['other/plain-1', 'other/grand-1'] });
   const small = route(d, id);
   assert.ok(small.ok);
-  assert.deepEqual(small.chain.map((ref) => ref.model), ['swift-1']);
+  assert.deepEqual(
+    small.chain.map((ref) => ref.model),
+    ['swift-1'],
+  );
   await d.phone.change('POST', '/models/automatic', {
     off: ['other/swift-1', 'other/plain-1', 'other/grand-1'],
   });
@@ -63,7 +69,10 @@ test('second.money: no paid fallback above small when careful, or any choice wit
   await d.phone.change('POST', '/models/automatic', { carefulFromMicro: 1 });
   const small = route(d, id);
   assert.ok(small.ok);
-  assert.deepEqual(small.chain.map((ref) => ref.model), ['swift-1']);
+  assert.deepEqual(
+    small.chain.map((ref) => ref.model),
+    ['swift-1'],
+  );
   await d.phone.change('POST', '/models/automatic', { off: ['other/swift-1'] });
   assert.equal(route(d, id).ok, false);
   d.script.check();
