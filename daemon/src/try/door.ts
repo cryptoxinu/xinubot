@@ -164,8 +164,10 @@ export class Door {
       const policy = strictest(asked.policy, this.#p.spaces());
       const wants = { ...asked, policy, attempts: this.#gate, aside: true } as const;
       for await (const e of this.#p.client().stream(wants, stop.signal)) {
-        if (e.type === 'error' && TIRED.includes(e.code))
-          this.#restsUntil = this.#p.clock.elapsed() + REST_MS;
+        if (e.type === 'error') {
+          this.#p.log().info('try.not_asked', { error: e.code });
+          if (TIRED.includes(e.code)) this.#restsUntil = this.#p.clock.elapsed() + REST_MS;
+        }
         if (comesBack(e)) say(e);
       }
     } catch (e) {
