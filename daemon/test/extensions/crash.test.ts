@@ -52,15 +52,15 @@ test('import.crash: a kill right after the signature is one installation', async
   const { d } = await lab(t);
   const { report } = await readImport(d, { kind: 'archive', blob: await upload(d, ARCHIVE) });
   const [asked] = await waiting(d);
+  assert.ok(asked !== undefined && asked.id === report.proposalId);
   const body: JsonObject = {
     ...{ clientOpId: randomUUID(), decision: 'accept' },
     authority: d.phone.own({
-      ...{ kind: 'proposal', proposalId: report.proposalId, confirmReplace: false },
-      diffDigest: sha256Hex(asked?.diff ?? ''),
+      ...{ kind: 'proposal', proposalId: asked.id, confirmReplace: false },
+      diffDigest: sha256Hex(asked.diff),
     }) as unknown as JsonObject,
   };
-  const sign = (): Promise<JsonObject> =>
-    d.phone.call('POST', `/proposals/${report.proposalId}/resolve`, body);
+  const sign = (): Promise<JsonObject> => d.phone.call('POST', `/proposals/${asked.id}/resolve`, body);
   d.phone.drop();
   const first = await d.asProcess({ XINU_FAULT: 'after_accept_commit:1' });
   await sign().catch(() => undefined);
