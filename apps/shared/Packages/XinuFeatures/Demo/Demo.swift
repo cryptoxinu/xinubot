@@ -139,6 +139,8 @@
     let identities = MemoryIdentityStore()
     public let notifier = TestNotifier()
     public let links = TestLinks()
+    /// Made-up days. Nothing is read of them before the owner switches it on.
+    public let health = TestHealth(DemoHealth.days(until: Date()))
     public let desk: NoticeDesk
     public let connections: DemoConnections
     let scenario: Scenario
@@ -209,7 +211,8 @@
         platform: Platform(
           keys: vault,
           mirror: trouble.contains(.stuckData) ? StuckVault(inner: mirror) : mirror,
-          notifier: notifier, links: links, session: session),
+          notifier: notifier, links: links, session: session,
+          health: biometry == .faceID ? health : nil),
         identities: identities,
         transport: { [otherMac] place, _ in
           place == Self.otherPlace ? otherMac.transport : daemon.transport
@@ -253,6 +256,7 @@
         await daemon.turn { $0.ideas = FakeIdeas(Samples.ideas, signed: Samples.ideaTexts) }
       }
       await daemon.quietly(link: Self.relays)
+      await daemon.quietly(health: FakeHealthDays())
       if trouble.contains(.otherFace) { vault.state.withLock { $0.changeFaces() } }
       if trouble.contains(.closedLid) { vault.state.withLock { $0.isResting = true } }
       // One that can sign in its place.
