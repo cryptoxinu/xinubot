@@ -2,11 +2,14 @@ import { stripVTControlCharacters } from 'node:util';
 import type { JsonObject } from '@xinu/proto';
 import type { Credentials } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
-import type { GitHubChange, GitHubClient } from './client.ts';
-import { firingOf } from './confirm.ts';
+import type { GitHubChecked, GitHubClient } from './client.ts';
+import { fairly, firingOf } from './confirm.ts';
 import type { GitHubWatch } from './watcher.ts';
 
-export type GitHubReadClient = Pick<GitHubClient, 'failedJobs' | 'runAbout' | 'change' | 'logEnd' | 'within'>;
+export type GitHubReadClient = Pick<
+  GitHubClient,
+  'failedJobs' | 'runAbout' | 'change' | 'checked' | 'logEnd' | 'within'
+>;
 /** By its key: the event of a firing, with what a model needs to say something about it. */
 export type GitHubDetails = Record<string, JsonObject>;
 
@@ -18,13 +21,17 @@ const FIELDS = 60;
 const TITLE = 100;
 const NAME = 60;
 const MOST_JOBS = 2;
-/** Of more firings the others are named as they came. One push can break twenty checks for one reason. */
+/**
+ * Of more firings the others are named as they came. One push can break twenty checks for one reason. A check takes seven
+ * reads and a review two, so that these are at most 28.
+ */
 const MOST_READ = 4;
 /** Such an event beside the name of its repository. */
 const NAMED = 100;
 /** After the line with the error a runner only tidies up. */
 const AFTER_ERROR = 5;
 const NOT_READ = 'could not be read';
+const IS_OLD = 'The branch has moved on since. This is what was checked.';
 
 /** As much of a text as fits, counted as it will be written. */
 function fitted(text: string, room: number, keep: 'start' | 'end' = 'start'): string {
@@ -47,10 +54,17 @@ function whyFailed(log: string): string {
 }
 
 /** The names of all files come first: what is left out of the patches can still be seen. */
-function changeOf(change: GitHubChange, room: number, mask: (text: string) => string): JsonObject {
+function changeOf(
+  { change, isOld }: GitHubChecked,
+  room: number,
+  mask: (text: string) => string,
+): JsonObject {
   const { files, more } = change;
   const [title, description] = [mask(change.title), mask(change.description)];
-  const head = { title: fitted(title, TITLE), description: fitted(description, Math.floor(room / 5)) };
+  const head = {
+    ...(isOld ? { note: IS_OLD } : {}),
+    ...{ title: fitted(title, TITLE), description: fitted(description, Math.floor(room / 5)) },
+  };
   const names = files.map((f) => `${f.status} ${f.name}`);
   const all = [
     [...names, ...(more ? ['and more files'] : [])].join('\n'),
@@ -75,7 +89,7 @@ export async function githubRead(
   mask: (text: string) => string,
 ): Promise<GitHubDetails> {
   const details: GitHubDetails = {};
-  const read = keys.slice(0, MOST_READ);
+  const read = fairly(keys, (key) => firingOf(watch.account, key)?.repo).slice(0, MOST_READ);
   const named = NAMED + Math.max(0, ...Object.keys(watch.repos).map((name) => name.length));
   const share = Math.floor((ROOM - named * (keys.length - read.length)) / Math.max(1, read.length));
   const mostJobs = read.length > 1 ? 1 : MOST_JOBS;
@@ -97,20 +111,24 @@ export async function githubRead(
       const name = Object.entries(watch.repos).find(([, repo]) => repo.id === firing?.repo)?.[0];
       if (!firing || name === undefined) continue;
       const { id } = firing;
-      const changed = async (number: number, room: number): Promise<JsonObject | string> => {
-        const change = await tried(() => client.change(lent, name, number));
-        return change === undefined ? NOT_READ : changeOf(change, room, mask);
+      const changed = async (
+        ask: () => Promise<GitHubChecked>,
+        room: number,
+      ): Promise<JsonObject | string> => {
+        const found = await tried(ask);
+        return found === undefined ? NOT_READ : changeOf(found, room, mask);
       };
       if (firing.kind === 'review') {
         const { number, request } = firing;
         const base = { what: 'review_asked', repo: name, id, number, request };
-        details[key] = { ...base, change: await changed(number, share - sizeOf(base) - FIELDS) };
+        const ask = async () => ({ change: await client.change(lent, name, number), isOld: false });
+        details[key] = { ...base, change: await changed(ask, share - sizeOf(base) - FIELDS) };
         continue;
       }
       const { attempt } = firing;
       const about = await tried(() => client.runAbout(lent, name, id));
       const jobs = await tried(() => client.failedJobs(lent, name, id, attempt));
-      const pull = about?.pullNumber ?? null;
+      const pull = about?.pull?.number ?? null;
       const more = (jobs?.length ?? 0) - mostJobs;
       const base = {
         ...{ what: 'check_failed', repo: name, id, attempt },
@@ -118,12 +136,13 @@ export async function githubRead(
           ? {}
           : { workflow: fitted(mask(about.workflow), NAME), title: fitted(mask(about.title), TITLE) }),
         ...(more > 0 ? { moreJobs: more } : {}),
+        ...(about === undefined ? {} : { commit: about.sha.slice(0, 12) }),
         ...(pull === null ? {} : { pullRequest: pull }),
       };
       const left = share - sizeOf(base) - FIELDS;
       const first = jobs?.slice(0, mostJobs) ?? [];
       // The log says more about a failure than the change does.
-      const forJob = Math.floor((pull === null ? left : left * 0.6) / Math.max(1, first.length));
+      const forJob = Math.floor((about === undefined ? left : left * 0.6) / Math.max(1, first.length));
       const logs: JsonObject[] = [];
       for (const job of first) {
         const log = await tried(() => client.logEnd(lent, name, job.id));
@@ -137,7 +156,14 @@ export async function githubRead(
       const failed = jobs === undefined ? NOT_READ : logs;
       details[key] = {
         ...{ ...base, failed },
-        ...(pull === null ? {} : { change: await changed(pull, left - JSON.stringify(failed).length) }),
+        ...(about === undefined
+          ? {}
+          : {
+              change: await changed(
+                () => client.checked(lent, name, about),
+                left - JSON.stringify(failed).length,
+              ),
+            }),
       };
     }
   });

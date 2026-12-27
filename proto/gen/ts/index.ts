@@ -2236,7 +2236,7 @@ export interface HouseState {
   source: "told" | "read" | "set" | "assumed";
 }
 
-/** min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it. */
+/** min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it. plays: what a speaker can do beside play, pause and a volume; a control is drawn only for what stands here. loudest: the volume above which nothing here sets it, 0 to 100; without it 50. */
 export interface HouseLimits {
   min?: number;
   max?: number;
@@ -2245,6 +2245,8 @@ export interface HouseLimits {
   tellsOnly?: HouseAbility[];
   unsaid?: boolean;
   missed?: boolean;
+  plays?: ("next" | "radio" | "together" | "step")[];
+  loudest?: number;
 }
 
 /** since is when the reach began. A name can come from the device: it is shown as text and never read as a command. asked, for a thing that is safer when it is done (a lock, a door, an alarm, what heats): what is being asked of it now, while state stays the last word of the thing itself. */
@@ -4835,6 +4837,8 @@ export interface ImportedChats {
   importId?: string;
   kept?: number;
   leftOut?: number;
+  pickAgain?: boolean;
+  since?: number;
 }
 
 /** What an import asks for (L15, rules 31 and 32). `next`: more lines come after these; bots, tasks, routines and people stand on the first page alone. */
@@ -6325,7 +6329,7 @@ export interface ModelAutomaticRequest {
   strongToday?: boolean;
 }
 
-/** Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then. */
+/** Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. trainsNotIn: the same where it holds for some of the spaces and not for all: these have that word, and in the others of spaces it is taken back; not with trainsNot, and not for a plan. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then. */
 export interface ModelAllowRequest {
   clientOpId: ClientOpId;
   profile: AccountId;
@@ -6335,6 +6339,7 @@ export interface ModelAllowRequest {
   models?: string[];
   automatic?: boolean;
   trainsNot?: boolean;
+  trainsNotIn?: Slug[];
   noExtraUse?: boolean;
 }
 
@@ -7049,6 +7054,7 @@ export interface HousePartPatch {
   runs?: string;
   heats?: boolean;
   notCalled?: string;
+  loudest?: number;
   leaveAlone?: boolean;
   order?: number;
 }

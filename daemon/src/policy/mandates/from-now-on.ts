@@ -6,6 +6,7 @@ import { XinuError } from '../../errors.ts';
 import type { Tx } from '../../store/index.ts';
 import { omit, sameJson } from '../case.ts';
 import { DISCLOSE, readGrant, toldServer } from '../grants.ts';
+import { forRun } from './audience.ts';
 import { usedToday, usesOf } from './counts.ts';
 import { type Draft, draftsWhere } from './drafts.ts';
 import type { Want } from './draw.ts';
@@ -81,7 +82,7 @@ function sheetFor(t: Tx, a: Action): Want | null {
     const isOpen = m?.state === 'in_force' && m.bot === bot && m.space === space;
     return isOpen ? { bot, space, mandateId: id } : null;
   }
-  const m = everydayOf(t, bot, space);
+  const m = everydayOf(t, bot, space, forRun(t, a.runId));
   return m !== null && goneSigner(t, m.id, []) !== null ? null : { bot, space, everyday: true };
 }
 

@@ -269,6 +269,8 @@ export interface DraftContext {
   outside?: string[];
   /** Facts that the model said it was missing (R-125). */
   missing: string[];
+  /** Questions of other runs about a figure of this draft. What the owner answers there holds for it too. */
+  askedOn?: string[];
   /** Exemplars of the owner that the voice had when it was written. */
   accepted: number;
   /** The signature block that follows the text, as it was then. */

@@ -124,6 +124,11 @@ export const PAIRING: Readonly<
     'This device only gives an address outside your home network, so I did not speak with it. Connect it to the same network as the server, or add the hub it belongs to.',
   failed: 'That did not work. Nothing was added.',
 };
+/** How many speakers came with the one that was tapped. None: they are there already. */
+export const speakersIn = (n: number): string =>
+  n === 0 ? 'Your speakers are in Rooms already.' : n === 1 ? 'Added: 1 speaker.' : `Added: ${n} speakers.`;
+export const SPEAKERS_SILENT =
+  'None of the speakers answered. Look whether they are on, and whether the Sonos app lets other apps control them.';
 /** The state for it is `failed`: no app has a word of its own for this. */
 export const FULL =
   'I have no room left for the keys of one more device. Nothing was added. Remove a device first that you no longer use.';
@@ -214,21 +219,55 @@ export function didNot(w: Wish, result: End = 'no_answer', isQuiet = false): str
   return noAnswer(name);
 }
 
+/** Of a speaker that was asked to play, in the place of "did not take that". */
+export const NO_STATION =
+  'No station is saved there. Save one as a favourite in the Sonos app, and I can play it.';
+export const NOTHING_LINED_UP =
+  'Nothing is lined up there. Start something in the Sonos app, or ask me for the radio.';
+
 export const noAnswer = (what: string): string => `${what} did not answer.`;
 export const replaced = (name: string): string => `${name}: something else was asked of it since.`;
 
 export const degrees = (tenths: number): string => `${tenths / 10}°`;
 /** A value in one or two words, for a line that says what was done. */
 export function saying(ability: Ability, value: Value): string {
+  if (ability === 'media') return sayingOf(value);
   if (typeof value === 'string') return ability === 'cover' && value === 'stop' ? 'stopped' : value;
   if (ability === 'target') return degrees(Number(value));
   if (ability === 'white') return `${Number(value)} K`;
   if (ability === 'cover') return value === 0 ? 'closed' : value === 100 ? 'open' : `${Number(value)}% open`;
   if (ability === 'colour') return 'in that colour';
-  if (typeof value === 'number') return `${value}%`;
-  const volume = (value as { volume?: number } | null)?.volume;
-  return volume === undefined ? 'set' : `volume ${volume}`;
+  return typeof value === 'number' ? `${value}%` : 'set';
 }
+/** "A bit" is 1, the plain word 2 and "much" 3. */
+const SIZES = ['', 'a bit ', '', 'much '];
+interface MediaValue {
+  volume?: number;
+  step?: number;
+  with?: Value;
+  play?: string;
+}
+function sayingOf(value: Value): string {
+  if (value === 'next') return 'the next title';
+  if (value === 'radio') return 'the radio';
+  if (value === 'alone') return 'by itself';
+  if (typeof value === 'string') return value;
+  const { volume, step, with: others, play } = (value ?? {}) as MediaValue;
+  if (step !== undefined) return `${SIZES[Math.abs(step)] ?? ''}${step > 0 ? 'louder' : 'quieter'}`;
+  if (volume !== undefined) return `volume ${volume}`;
+  if (others !== undefined) return Array.isArray(others) && others.length === 0 ? 'by itself' : 'plays along';
+  return play ?? 'set';
+}
+/** What of a speaker's card is told beside what was done. */
+export const NOTHING_PLAYS = 'Nothing is playing.';
+export const ALREADY_ALONG = 'That plays along already.';
+export const playsAlong = (names: string, n: number): string =>
+  `${names} ${n === 1 ? 'plays' : 'play'} together with it.`;
+/** Why it did not get louder than that, for whoever asked for more. */
+export const asLoudAs = (volume: number, isNight = false): string =>
+  isNight
+    ? `At night I go no higher than ${volume} by myself.`
+    : `I go no higher than ${volume} there. You can change that in Rooms.`;
 /** "Radio", "Radio and Lamp", "Radio, Lamp and Fan". */
 export const listed = (names: readonly string[]): string =>
   names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
@@ -264,8 +303,15 @@ export function wouldDo(what: string, ability: Ability, value: Value): string {
   if (value === 'cleaning') return `Start ${what}`;
   if (value === 'paused') return `Pause ${what}`;
   if (value === 'playing') return `Play ${what}`;
-  const volume = (value as { volume?: number } | null)?.volume;
-  if (volume !== undefined) return `Set the volume of ${what} to ${volume}%`;
+  if (value === 'next') return `Play the next title on ${what}`;
+  if (value === 'radio') return `Play the radio on ${what}`;
+  if (value === 'alone') return `Let ${what} play by itself`;
+  if (ability === 'media') {
+    const { volume, step, with: others } = (value ?? {}) as MediaValue;
+    if (volume !== undefined) return `Set the volume of ${what} to ${volume}%`;
+    if (step !== undefined) return `Make ${what} ${sayingOf(value)}`;
+    if (others !== undefined) return `Let ${what} play along`;
+  }
   return `Set ${what} to ${saying(ability, value)}`;
 }
 export const askFor = (wishes: readonly string[]): string =>
@@ -333,6 +379,8 @@ export function says(c: Candidate): string {
     return c.isBridge === true
       ? `A bridge in Apple Home${own}. I cannot see what is behind it.`
       : `Something in Apple Home${own}. Share it from there when it speaks Matter.`;
+  if (c.way === 'nothing')
+    return `${MAKERS[c.sign] ?? 'Something at home'}${own}. It needs no code, and brings the others along.`;
   return `${MAKERS[c.sign] ?? 'Something at home'}${own}. I can hear it and cannot add it yet.`;
 }
 

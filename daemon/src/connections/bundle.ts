@@ -124,8 +124,11 @@ export class Bundles {
     return this.alone(id, async () => {
       const b = await this.#stored(id);
       const n = Math.max(inForce(), ...Object.keys(b.slots).map(Number)) + 1;
-      const own = registration === undefined ? {} : { registration };
-      await this.#store(id, { ...b, ...own, slots: { ...b.slots, [n]: slot } });
+      const { registration: before, ...rest } = b;
+      // Whoever has signed in without one is known by the document of this program, and not by the one of before.
+      const its = registration ?? (slot.tokens === undefined ? before : undefined);
+      const own = its === undefined ? {} : { registration: its };
+      await this.#store(id, { ...rest, ...own, slots: { ...b.slots, [n]: slot } });
       FAULT: fault('slot_stored');
       let made: T | null = null;
       try {

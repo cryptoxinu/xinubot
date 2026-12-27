@@ -123,6 +123,8 @@ export interface StillTrue {
    */
   unknown?: true;
 }
+/** Of how many of some firings the source is not here, as one that is switched off. */
+export type Away = 'none' | 'some' | 'all';
 /** A kind of trigger that a lane brings. `cron` and `once` are those of the clock. */
 export interface TriggerParts {
   /** Throws for one that cannot be armed here. */
@@ -145,6 +147,10 @@ export interface TriggerParts {
   ): StillTrue;
   /** The same of those who have to ask somebody: before the work, outside any transaction. It throws when nobody knows. */
   confirm?(id: AutomationId, a: Automation, keys: readonly string[], signal: AbortSignal): Promise<StillTrue>;
+  /** Whether whoever watches for these firings is here at all. Without it they are. */
+  away?(r: Reader, id: AutomationId, a: Automation, keys: readonly string[]): Away;
+  /** What these firings are of, for the owner: a line each, made of what they have signed. */
+  names?(r: Reader, id: AutomationId, a: Automation, keys: readonly string[]): string[];
   /** Who fires it (R-491). A mail, a message or a call is somebody else's word, whatever stands here. */
   firedBy: FiredBy;
   /** It starts right after the commit that fired it, and folds nothing. */
@@ -201,6 +207,19 @@ export const triggerOf = (kind: TriggerKind): TriggerParts =>
   triggers.get(kind) ?? notBuilt(`nothing starts an automation by "${kind}" yet`, 'trigger', 'L19b');
 /** `n:` is the owner's or the bot's own "now", which speaks of nothing that can have changed. */
 export const isByHand = (key: string): boolean => key.startsWith('n:');
+/**
+ * Nobody can say of a firing without its source whether it holds, and it is not confirmed by that: it waits until its
+ * source is back. By hand it is the whole trigger that has to be there.
+ */
+export const awayOf = (r: Reader, id: AutomationId, a: Automation, keys: readonly string[]): Away =>
+  triggers.get(a.trigger.kind)?.away?.(r, id, a, keys) ?? 'none';
+export const namesOf = (r: Reader, id: AutomationId, a: Automation, keys: readonly string[]): string[] =>
+  triggers.get(a.trigger.kind)?.names?.(
+    r,
+    id,
+    a,
+    keys.filter((k) => !isByHand(k)),
+  ) ?? [];
 /** What nobody can say is not gone. */
 const isNothing = (s: StillTrue): boolean =>
   s.unknown !== true && s.keys.length + (s.events?.length ?? 0) === 0;

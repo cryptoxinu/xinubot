@@ -78,6 +78,7 @@ export class Choosing {
     const { root, ids, parts, stamp } = made;
     const ofNew = <T>(m: ReadonlyMap<string, T>) => new Map([...m].map(([id, v]) => [ids.get(id) ?? id, v]));
     const other = { ...attempt, by, root, rootId: root.id, parts, stamp };
+    this.#attempts.sharing.enter(other);
     try {
       // What the proof has read was for the row of the first, which stays as it is.
       const its = { ...x, allowed: ofNew(x.allowed), uses: ofNew(x.uses), keep: undefined };
@@ -85,6 +86,8 @@ export class Choosing {
     } catch (e) {
       await this.#removals.forgetNew(root.id);
       throw e;
+    } finally {
+      this.#attempts.over(other);
     }
   }
 

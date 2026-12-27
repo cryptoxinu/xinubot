@@ -219,6 +219,13 @@ test('secrets.swift_key_types: the name of a CryptoKit key type is no key, a val
   assert.deepEqual(scan(`    let apiKey = "P256.Signing.${filler(24)}"\n`), [1]);
 });
 
+test('secrets.own_ids: an id of ours beside the word "key" is no key, and a longer value is', () => {
+  const scan = (content: string) => scanPieces([{ content, at: { file: 'xinu.db' } }]).map((f) => f.line);
+  const id = (): string => `acc_${filler(26, '0123456789ABCDEFGHJKMNPQRSTVWXYZ')}`;
+  assert.deepEqual(scan(Array.from({ length: 40 }, () => `<x api_key="${id()}">\n`).join('')), []);
+  assert.deepEqual(scan(`<x api_key="${id()}${filler(6)}">\n`), [1]);
+});
+
 test('secrets.everywhere: in a message, an author name, a file name, a tag, a lock file and a picture', (t) => {
   const repo = scratchRepo(t);
   repo.commit(`feat: use ${fakeKey()}`);

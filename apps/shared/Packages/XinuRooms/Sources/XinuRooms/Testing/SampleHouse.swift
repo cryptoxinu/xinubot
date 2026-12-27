@@ -69,6 +69,33 @@
       return house
     }
 
+    /// Three speakers: two play the same, and the third is still.
+    public static func speakers(now: Millis = evening) -> SampleHouse {
+      var house = SampleHouse(now: now)
+      for name in ["Kitchen", "Living room", "Bedroom"] {
+        house.room(name) {
+          $0.part("\(name) speaker", .speaker, [(.media, .object(["play": .string("paused")]))])
+          $0.change("\(name) speaker") {
+            $0.limits.plays = [.next, .radio, .together, .step]
+            $0.state[0].value = .object([
+              "play": .string("paused"), "volume": .integer(18), "with": .array([]),
+            ])
+          }
+        }
+      }
+      let both = ["Kitchen speaker", "Living room speaker"]
+      for (name, other) in zip(both, both.reversed()) {
+        let with = house.id(other)
+        house.change(name) {
+          $0.state[0].value = .object([
+            "play": .string("playing"), "title": .string("Blue Morning"),
+            "by": .string("The Samples"), "volume": .integer(24), "with": .array([.string(with)]),
+          ])
+        }
+      }
+      return house
+    }
+
     /// The first evening: two lamps and a plug, and no room for the plug yet.
     public static func small(now: Millis = evening) -> SampleHouse {
       var house = SampleHouse(now: now)

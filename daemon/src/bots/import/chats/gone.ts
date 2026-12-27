@@ -73,6 +73,19 @@ export const goneOf = (r: Reader, chat: string): Span[] =>
     )
     .all([shortOf(chat)])
     .map(spanIn);
+/** Whether something of these conversations was removed since this import began. */
+export function wasRemovedSince(r: Reader, chats: readonly string[], importId: string): boolean {
+  const removed = r
+    .prepare(
+      `SELECT DISTINCT chat FROM imported_chats_gone
+       WHERE created_at >= (SELECT created_at FROM imports WHERE id = ?)`,
+    )
+    .all([importId])
+    .map((x) => String(x['chat']));
+  if (removed.length === 0) return false;
+  const all = new Set(chats.map(shortOf));
+  return removed.some((chat) => all.has(chat));
+}
 /** What one purge has removed. */
 export const goneBy = (r: Reader, tombstoneId: string): Gone[] =>
   r

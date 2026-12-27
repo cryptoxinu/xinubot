@@ -6,7 +6,7 @@ import { settleCards } from './cards.ts';
 import { plain } from './identity.ts';
 import { reasonOf } from './oauth.ts';
 import type { Parts } from './parts.ts';
-import { descriptorNow, descriptorOf, suiteOf } from './registry.ts';
+import { beginning, descriptorNow, descriptorOf, suiteOf } from './registry.ts';
 import type { Access } from './renewal.ts';
 import {
   allRows,
@@ -21,7 +21,7 @@ import {
   stateOf,
   stillHolds,
 } from './rows.ts';
-import { type Account, type ConnectionReason, type Credentials, mayPass } from './types.ts';
+import { type Account, type ConnectionReason, type Credentials, type Questions, mayPass } from './types.ts';
 import { movedIssuer, nameOf } from './words.ts';
 
 const MINUTE = 60_000;
@@ -218,11 +218,13 @@ export class Health {
     const credentials = async (): Promise<Credentials> =>
       during(signal, await this.#access.credentials(a.id, true));
     try {
+      const d = suiteOf(stateOf(a).service) === undefined ? await descriptorOf(a) : null;
+      const asks = d === null ? null : beginning(d, a);
       const c = await credentials();
-      let reason = await this.#healthOf(a, root, c, signal);
+      let reason = await this.#healthOf(a, root, { c, asks }, signal);
       if (reason === 'expired' && (await this.#access.isRenewable(root.id))) {
         await this.#access.renew(root.id);
-        reason = await this.#healthOf(a, root, await credentials(), signal);
+        reason = await this.#healthOf(a, root, { c: await credentials(), asks }, signal);
       }
       if (reason !== null) return { reason };
       const shown = (await this.identityOf(root, c))?.shown;
@@ -236,14 +238,14 @@ export class Health {
   async #healthOf(
     a: Account,
     root: Account,
-    c: Credentials,
+    { c, asks }: { c: Credentials; asks: Questions | null },
     signal: AbortSignal,
   ): Promise<ConnectionReason | null> {
     const one = async (x: Account, with_: Credentials): Promise<ConnectionReason | null> => {
       const d = await descriptorOf(x);
       return d === null ? 'not_supported' : d.health(x, with_);
     };
-    if (suiteOf(stateOf(a).service) === undefined) return one(a, c);
+    if (suiteOf(stateOf(a).service) === undefined) return asks?.health(a, c) ?? 'not_supported';
     // The health of a suite is that of its parts. One that is paused meanwhile is not asked, and its answer is nobody's.
     for (const { id } of this.#p.store().readTx((r) => partRows(r, a.id))) {
       const x = this.#p.store().readTx((r) => findRow(r, id));

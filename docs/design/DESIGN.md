@@ -801,6 +801,11 @@ A sheet as high as its content (section 9). The name in `title`, the room under 
 - **Temperature:** the number he sets in 64 semibold between `minus` and `plus` in circles of 52 on `fill`. What is
   measured stands beside the room ("Bedroom · 21.5° now"). What bots may do is a sentence with two pills: "Bots may
   set it between 16° and 25°".
+- **A speaker:** the title that plays in 17 medium and who it is by under it in `text2`, then the bar for the volume,
+  then "Pause" or "Play" in black with "Next" and "Radio" beside it on `fill`. Under "Plays together with" stands one
+  small pill for each other room: a tap brings it in or lets it go, and one that plays along has `checkmark`. Last a
+  sentence with one pill: "Never louder than 50%". What a speaker cannot do is not drawn. Its tile says what plays and
+  with whom ("“Blue Morning” · with Kitchen"). No picture of an album.
 - **A lock:** a disc of 96 with the lock at 40, "Locked since 18:05, by hand at the door", the black pill "Unlock",
   and under "Bots and routines may unlock it" the three-way choice Always, Ask me, Never. It starts at "Ask me".
   "Unlock" asks for Face ID or Touch ID at once. No sheet of section 11 comes between and no table repeats what

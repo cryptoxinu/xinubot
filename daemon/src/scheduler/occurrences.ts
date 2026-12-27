@@ -326,10 +326,13 @@ export function splitOff(t: Tx, all: readonly Occurrence[], later: readonly stri
   if (first === undefined || stays === undefined || !all.some(waits)) return [...all];
   if (waits(first)) {
     const put = t.prepare(
-      'UPDATE occurrences SET trigger_key = ?, due_at = ?, event_blob = ?, labels = ? WHERE id = ?',
+      'UPDATE occurrences SET trigger_key = ?, due_at = ?, event_blob = ?, labels = ?, unknown_since = ? WHERE id = ?',
     );
-    const lay = (id: string, { key, dueAt, eventBlob, labels }: Occurrence): void =>
-      void put.run([key, dueAt, eventBlob ?? null, labels === undefined ? null : JSON.stringify(labels), id]);
+    const lay = (id: string, { key, dueAt, eventBlob, labels, unknownSince }: Occurrence): void =>
+      void put.run([
+        ...[key, dueAt, eventBlob ?? null, labels === undefined ? null : JSON.stringify(labels)],
+        ...[unknownSince ?? null, id],
+      ]);
     // A confirmed move may have updated the event while the group was being checked.
     const [current, waiting] = [readOccurrence(t, stays.id), readOccurrence(t, first.id)];
     // A key is there once, so the one that is taken over is let go of first.
@@ -347,6 +350,17 @@ export function splitOff(t: Tx, all: readonly Occurrence[], later: readonly stri
     for (const o of others) put.run([next.id, o.id]);
   }
   return now.filter((o) => !waits(o));
+}
+/** Since when nobody can say whether these hold: for each the first time, whatever becomes of the others. */
+export function markUnknown(t: Tx, all: readonly Occurrence[], now: number): Occurrence[] {
+  const put = t.prepare('UPDATE occurrences SET unknown_since = ? WHERE id = ? AND unknown_since IS NULL');
+  for (const o of all) put.run([now, o.id]);
+  return all.map((o) => readOccurrence(t, o.id));
+}
+/** Somebody could say it. */
+export function markKnown(t: Tx, all: readonly Occurrence[]): void {
+  const put = t.prepare('UPDATE occurrences SET unknown_since = NULL WHERE id = ?');
+  for (const o of all) if (o.unknownSince !== undefined) put.run([o.id]);
 }
 export const labelsOfAll = (all: readonly Occurrence[], base: Labels): Labels =>
   all.flatMap((o) => o.labels ?? []).reduce(unionLabels, base);
