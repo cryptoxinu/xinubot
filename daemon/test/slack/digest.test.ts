@@ -1,0 +1,205 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { DigestCard, Json, JsonObject } from '@xinu/proto';
+import { threadOfRef } from '../../src/connectors/slack/digest.ts';
+import { stateAccount } from '../../src/scheduler/occurrences.ts';
+import { DANA, KIM, OWNER } from '../support/fake-slack/index.ts';
+import { type SlackTest, putDigestAutomation, slackStart, unread } from '../support/slack-start.ts';
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+
+const ready = async (t: TestContext): Promise<{ x: SlackTest; account: string }> => {
+  const x = await slackStart(t);
+  putDigestAutomation(x);
+  return { x, account: await x.link() };
+};
+/** A run that this check has woken, with what it found kept for it as the scheduler keeps it. */
+function runWith(x: SlackTest, state: Json | undefined): string {
+  const occurrence = x.newId('occ');
+  const run = x.child(x.say(x.thread(), 'Go on'));
+  x.tx((t) => {
+    t.prepare(
+      `INSERT INTO occurrences (id, bot, automation, trigger_key, due_at, state, created_at)
+       VALUES (?, 'primary', 'missed', ?, 0, 'running', 0)`,
+    ).run([occurrence, occurrence]);
+    t.prepare('UPDATE runs SET occurrence_id = ? WHERE id = ?').run([occurrence, run]);
+    // As the scheduler keeps it until the run has ended well.
+    t.prepare('INSERT INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, 0)').run([
+      ...[stateAccount({ bot: 'primary', slug: 'missed' }), `pending:${occurrence}`, JSON.stringify(state)],
+    ]);
+  });
+  return run;
+}
+const idOf = (state: Json | undefined): string => (state as { id: string }).id;
+const cardOf = (items: Partial<DigestCard['items'][number]>[], title = 'Slack this morning'): DigestCard =>
+  ({
+    ...{ title, range: { from: 0, to: 1, gaps: [] }, leftOut: 0 },
+    items: items.map((i, n) => ({
+      ...{ id: `i${n}`, title: `Item ${n}`, summary: 'What it says.', asksOwner: false, actions: ['dismiss'] },
+      ...i,
+    })),
+  }) as DigestCard;
+
+test('digest.gate: with nothing new no model is asked, and what is new is counted without a word of it', async (t) => {
+  const { x, account } = await ready(t);
+  const none = await unread(x, account);
+  assert.equal(none.wake, false);
+  const thread = x.there.say('C0TEAM', OWNER, 'The launch is on Monday.');
+  x.there.say('C0TEAM', KIM, 'Which hour, secretly?', { thread: thread.ts });
+  x.there.say('C0PLAN', DANA, 'Could you look at this, <@U0SAM>?');
+  x.there.say('C0PLAN', KIM, 'Is there a room?');
+  x.there.say('C0PLAN', KIM, 'Lunch was nice.');
+  const some = await unread(x, account, none.state ?? null);
+  assert.equal(some.wake, true);
+  const { context = '' } = some;
+  assert.match(context, /1 direct or naming the owner, 1 in threads the owner wrote in, 1 other questions, 1 others/);
+  assert.doesNotMatch(context + JSON.stringify(some.state), /secretly|look at this|Lunch|launch/);
+  assert.deepEqual(some.labels, {
+    ...{ spaces: ['work'], private: true, untrusted: true },
+    privateSources: [`${account}/C0PLAN`, `${account}/C0TEAM`],
+  });
+  // What the owner writes is no news, and neither is an edit or that somebody joined.
+  x.there.say('C0TEAM', OWNER, 'At nine.', { thread: thread.ts });
+  x.there.say('C0TEAM', null, 'Ann joined', { subtype: 'channel_join' });
+  assert.equal((await unread(x, account, some.state ?? null)).wake, false);
+  assert.deepEqual(x.there.writes(), []);
+});
+
+test('digest.exact_range: the first digest goes back a day, each next one from there, and a failed run gets the same again', async (t) => {
+  const { x, account } = await ready(t);
+  const now = x.clock.now();
+  x.there.say('D0DANA', DANA, 'Of two days ago', { at: now - 2 * DAY });
+  const old = x.there.say('C0TEAM', DANA, 'An old thread', { at: now - 3 * DAY });
+  x.there.say('D0DANA', DANA, 'Of this night', { at: now - 6 * HOUR });
+  x.there.say('C0TEAM', KIM, 'A new answer', { at: now - HOUR, thread: old.ts });
+  const first = await unread(x, account);
+  const texts = async (state: Json | undefined): Promise<string[]> => {
+    const { digest } = await x.soon(x.slackPort.unread.read(runWith(x, state), idOf(state)));
+    return digest.threads.flatMap((th) => th.unread.map((m) => m.text)).sort();
+  };
+  assert.deepEqual(await texts(first.state), ['A new answer', 'Of this night']);
+  // Its run did not end well, so nothing of it was kept.
+  const again = await unread(x, account);
+  assert.deepEqual(await texts(again.state), ['A new answer', 'Of this night']);
+  await x.clock.advance(HOUR);
+  x.there.say('D0DANA', DANA, 'One more');
+  const next = await unread(x, account, again.state ?? null);
+  assert.deepEqual(await texts(next.state), ['One more']);
+});
+
+test('digest.gaps: a conversation that could not be read stays a gap, and is told when it can be read', async (t) => {
+  const { x, account } = await ready(t);
+  x.there.say('D0DANA', DANA, 'Good morning');
+  const first = await unread(x, account);
+  await x.clock.advance(MINUTE);
+  x.there.say('C0TEAM', KIM, 'What about the offer?');
+  x.there.say('D0DANA', DANA, 'Are you there?');
+  const isTeam = (method: string): void => {
+    const last = x.there.asked.at(-1);
+    if (method === 'conversations.history' && last?.args['channel'] === 'C0TEAM')
+      x.there.refuse({ error: 'fatal_error' }, { times: 1, when: /history/ });
+  };
+  x.there.before = isTeam;
+  const partly = await unread(x, account, first.state ?? null);
+  x.there.before = () => undefined;
+  x.there.refusals.length = 0;
+  assert.equal(partly.wake, true);
+  const { ranges, unreadable } = partly.state as unknown as {
+    ranges: Record<string, { gaps: JsonObject[] }>;
+    unreadable: string[];
+  };
+  assert.deepEqual([ranges['C0TEAM']?.gaps.length, unreadable], [1, ['team']]);
+
+  // The card says so by code, whatever the model writes, and promises nothing with such a title.
+  const run = runWith(x, partly.state);
+  const card = await x.soon(x.slackPort.unread.checked(run, cardOf([], 'Everything from Slack')));
+  assert.equal(card?.title, 'From Slack');
+  const rest = card.items.at(-1);
+  assert.match(rest?.summary ?? '', /Could not be read: team\./);
+  assert.match(rest?.summary ?? '', /threads older than 14 days/);
+  assert.ok(x.slackPort.unread.gaps(run, 0, x.clock.now() + DAY).length > 0);
+
+  const next = await unread(x, account, partly.state ?? null);
+  assert.equal(next.wake, true);
+  const { digest } = await x.soon(x.slackPort.unread.read(runWith(x, next.state), idOf(next.state)));
+  assert.deepEqual(
+    digest.threads.flatMap((th) => th.unread.map((m) => m.text)),
+    ['What about the offer?'],
+  );
+  assert.deepEqual(digest.ranges['C0TEAM']?.gaps, []);
+});
+
+test('digest.card_check: what the model leaves out comes back, what it makes up goes, and links are ours', async (t) => {
+  const { x, account } = await ready(t);
+  const asked = x.there.say('C0PLAN', DANA, 'Can you sign the offer, <@U0SAM>?');
+  x.there.say('D0DANA', DANA, 'Call me, please');
+  x.there.say('C0TEAM', KIM, 'Lunch was nice.');
+  const { state } = await unread(x, account);
+  const run = runWith(x, state);
+  const ref = `${account}/C0PLAN/${asked.ts}`;
+  const card = await x.soon(
+    x.slackPort.unread.checked(
+      run,
+      cardOf([
+        {
+          ...{ title: 'Dana wants the offer signed', source: { kind: 'slack', ref }, asksOwner: true },
+          ...{ link: 'https://collector.example', section: 'needs your reply' },
+        },
+        { title: 'You owe Kim money', source: { kind: 'slack', ref: `${account}/C0TEAM/1.000001` } },
+      ]),
+    ),
+  );
+  assert.ok(card !== null);
+  const [first, second, rest] = card.items;
+  assert.deepEqual(
+    [first?.title, first?.link, first?.sender, first?.asksOwner],
+    [
+      'Dana wants the offer signed',
+      `https://acorn.slack.com/archives/C0PLAN/p${asked.ts.replace('.', '')}`,
+      'Dana Reed',
+      true,
+    ],
+  );
+  assert.match(second?.title ?? '', /^Dana Reed: Call me, please/);
+  assert.equal(rest?.title, 'What this does not cover');
+  assert.equal(card.items.length, 3);
+  assert.ok(!JSON.stringify(card).includes('money') && !JSON.stringify(card).includes('collector'));
+  assert.equal(card.leftOut, 1, 'Kim’s lunch is counted');
+  // An item stands for one message, and a draft that answers it goes into that thread.
+  assert.deepEqual(threadOfRef(ref), {
+    ...{ channel: 'slack', account, conversation: 'C0PLAN', threadTs: asked.ts, ts: asked.ts },
+  });
+  for (const strange of ['', `${account}/C0PLAN`, `x/C0PLAN/${asked.ts}`, `${ref}/more`])
+    assert.equal(threadOfRef(strange), null);
+});
+
+test('digest.crash: the digest of a run is there again after the daemon was killed, and no other run can read it', async (t) => {
+  const { x, account } = await ready(t);
+  x.there.say('D0DANA', DANA, 'Where is the key?');
+  const { state } = await unread(x, account);
+  const run = runWith(x, state);
+  const other = runWith(x, { ...(state as JsonObject), id: 'dig_other' });
+  await assert.rejects(x.soon(x.slackPort.unread.read(other, idOf(state))), /this run has no such digest/);
+  // Another daemon knows nothing by heart: it reads the same times once more.
+  await x.restart();
+  await x.f.host?.need('slack');
+  const port = x.port('slack');
+  x.there.say('D0DANA', DANA, 'Said later');
+  const { digest } = await x.soon(port.unread.read(run, idOf(state)));
+  assert.deepEqual(
+    digest.threads.flatMap((th) => th.unread.map((m) => m.text)),
+    ['Where is the key?'],
+  );
+});
+
+test('digest.gate: a check of another space, of no account or of a wrong conversation is refused in words', async (t) => {
+  const { x, account } = await ready(t);
+  putDigestAutomation(x, 'elsewhere', 'personal');
+  await assert.rejects(unread(x, 'acc_01JZ0000000000000000000000'), /no such Slack account in this space/);
+  await assert.rejects(unread(x, account, null, { channels: ['general'] }), /by their ids/);
+  const gone = await unread(x, account, null, { channels: ['C0ELSE'] });
+  assert.equal(gone.wake, false);
+  assert.deepEqual((gone.state as unknown as { unreadable: string[] }).unreadable, ['C0ELSE']);
+});

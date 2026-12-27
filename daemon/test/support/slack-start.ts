@@ -5,6 +5,7 @@ import { rowOf } from '../../src/connections/rows.ts';
 import type { Account } from '../../src/connections/types.ts';
 import { type SlackPort, slackModule } from '../../src/connectors/slack/module.ts';
 import type { RunContext } from '../../src/engine/types.ts';
+import type { GateOutput } from '../../src/scheduler/registries.ts';
 import { slackConversationKey, slackStartsKey } from '../../src/policy/slack-items.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import type { Called } from '../../src/tools/types.ts';
@@ -102,4 +103,34 @@ export function messagesOf(c: Called): (JsonObject & { text: string })[] {
     const lines = block?.type === 'text' ? block.text.split('\n') : [];
     return { ...m, text: lines.slice(1, -1).join('\n') };
   });
+}
+
+/** An automation of this space whose check is `slack.unread`. */
+export function putDigestAutomation(x: SlackTest, slug = 'missed', space = 'work'): void {
+  x.tx((t) =>
+    t
+      .prepare(
+        `INSERT INTO automations (bot, slug, file_sha, version, enabled, priority, provenance, unread_count,
+           failure_count, budget_hits, holds, space, per_run_micro, per_day_micro, created_at)
+         VALUES ('primary', ?, '', 1, 1, 'normal', 'user', 0, 0, 0, '[]', ?, 0, 0, ?)`,
+      )
+      .run([slug, space, x.clock.now()]),
+  );
+}
+/** One look of the check before a run, and what it would keep. */
+export async function unread(
+  x: SlackTest,
+  account: string,
+  state: Json = null,
+  more: JsonObject = {},
+): Promise<GateOutput> {
+  return x.soon(
+    x.slackPort.unread.gate(
+      {
+        ...{ v: 1, bot: 'primary', automation: 'missed', occurrenceId: 'occ_1' },
+        ...{ dueAt: x.clock.now(), now: x.clock.now(), state, events: [] },
+      },
+      { account, ...more },
+    ),
+  );
 }
