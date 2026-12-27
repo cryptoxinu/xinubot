@@ -48,10 +48,13 @@ import XinuStore
         slug: "mara", name: "Mara", state: .active, primary: true, spaces: ["personal"],
         look: BotLook(shape: "egg", colour: "tomato", picture: digest))
     ]
+    content.roster.pinned = ["mara", "mara"]
     roster.take(content)
+    #expect(roster.pinned.map(\.id) == ["mara"])
     await workspace.allowNotices()
     #expect(NoticeFaces.selection(roster) == [])
     try workspace.show(previews: true)
+    #expect(NoticeFaces.selection(roster)?.map(\.slug) == ["mara"])
     #expect(NoticeFaces.selection(roster)?.first?.picture == digest)
     let keys = try #require(try demo.identities.identity()?.keys)
     var body = PushBody(kind: "question", title: "Mara", body: "Ready?", url: "xinubot://thread/t")

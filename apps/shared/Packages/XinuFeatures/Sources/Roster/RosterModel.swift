@@ -243,8 +243,8 @@ public final class RosterModel {
     let hidden = Set(roster.hidden)
     let shown = entries.filter { !hidden.contains($0.id) }
     let byId = Dictionary(shown.map { ($0.id, $0) }) { $1 }
-    let pinned = roster.pinned.compactMap { byId[$0] }
-    let isPinned = Set(pinned.map(\.id))
+    var isPinned = Set<Slug>()
+    let pinned = roster.pinned.compactMap { byId[$0] }.filter { isPinned.insert($0.id).inserted }
     // The latest talk is on top; a bot without one keeps its place below.
     let rest = shown.filter { !isPinned.contains($0.id) }.enumerated().sorted { a, b in
       let (left, right) = (moment(a.element), moment(b.element))
