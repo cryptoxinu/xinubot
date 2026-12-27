@@ -258,15 +258,21 @@ function schema(c: Case, id: string): void {
     throw new Refused('the app has another schema version than its commit');
 }
 
-/** { packages: [{ name, version, shipped, licence }] }: the dependency list that goes with the release. */
+/**
+ * { packages: [{ name, version, shipped, licence }] }: the dependency list that goes with the release. What is no package of
+ * the lock file has its `source` and its `digest` too.
+ */
 function dependencies(c: Case, id: string): void {
   const rows = new Map<string, ResolvedPackage>();
+  const origins = new Map<string, string>();
+  const originOf = (source: unknown, digest: unknown): string => JSON.stringify([source, digest]);
   for (const v of listOf(c.record(id)['packages'])) {
     const row = fieldsOf(v);
     const one = { name: textOf(row['name']), version: textOf(row['version']) };
     const key = `${one.name}@${one.version}`;
     if (rows.has(key)) throw new Refused('the list names a package twice');
     rows.set(key, { ...one, shipped: flagOf(row['shipped']), licence: textOrNull(row['licence']) });
+    origins.set(key, originOf(row['source'], row['digest']));
   }
   const packages = c.tree.packages();
   if (packages.length === 0) throw new Unproven('the lock file names no package');
@@ -279,9 +285,12 @@ function dependencies(c: Case, id: string): void {
     if (row?.shipped !== p.shipped || row.licence !== p.licence)
       throw new Refused(`the list says something else of ${p.name}@${p.version} than its package`);
   }
-  for (const p of parts)
-    if (rows.get(`${p.name}@${p.version}`)?.shipped !== true)
-      throw new Refused(`the list does not say that ${p.name}@${p.version} is shipped`);
+  for (const p of parts) {
+    const key = `${p.name}@${p.version}`;
+    if (rows.get(key)?.shipped !== true) throw new Refused(`the list does not say that ${key} is shipped`);
+    if (origins.get(key) !== originOf(p.source, p.digest))
+      throw new Refused(`the list has another source or digest of ${key}`);
+  }
   const [bad] = checkLicences([...rows.values()], c.tree.licenceExceptions(), dayOf(c.now));
   if (bad !== undefined) throw new Refused(`the licence of ${bad.file} is missing or not allowed`);
 }

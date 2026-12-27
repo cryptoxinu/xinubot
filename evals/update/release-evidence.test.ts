@@ -52,7 +52,7 @@ const PACKAGES = [
   { name: 'shipped-one', version: '1.0.0', shipped: true, licence: 'MIT' },
   { name: 'tool-one', version: '2.0.0', shipped: false, licence: 'ISC' },
 ];
-const PART = { name: 'a-model', version: '3' };
+const PART = { name: 'a-model', version: '3', source: 'https://example.com/a-model', digest: 'd1' };
 const FILES = (app: App): string[] => ['Contents/Info.plist', `Contents/MacOS/${app}`, 'Contents/PkgInfo'];
 const flowOf = (flow: string): string => readFileSync(join(ROOT, '.github/workflows', flow), 'utf8');
 
@@ -273,6 +273,9 @@ const WRONG: Readonly<Record<string, Bend[]>> = {
     put(['packages', 2, 'licence'], null),
     put(['packages', 2, 'licence'], 'GPL-3.0'),
     put(['packages', 2, 'shipped'], false),
+    put(['packages', 2, 'source'], 'https://example.com/another'),
+    put(['packages', 2, 'digest'], 'd2'),
+    cut('packages', 2, 'digest'),
   ],
   faults: [put(['audit', 'advisories'], HIGH), put(['relay'], [OF_RELAY])],
   leaks: [put(['apps', 'host', 'findings'], 1), add(['apps', 'host', 'files'], 'Contents/more')],
