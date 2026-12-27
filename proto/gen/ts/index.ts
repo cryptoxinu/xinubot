@@ -4869,7 +4869,193 @@ export interface ImportKept {
 }
 
 export interface ExtensionsAnswer {
-  extensions: Json[];
+  extensions: ExtensionShown[];
+}
+
+/** One plug-in, as it is installed, or as it waits for the owner. `since`: when this version came. `files`: how many it has. */
+export interface ExtensionShown {
+  id: string;
+  digest: Sha256;
+  state: "offered" | "installed" | "files_changed";
+  importId: string;
+  since: number;
+  name: string;
+  version?: string;
+  description?: string;
+  author?: string;
+  homepage?: string;
+  license?: string;
+  source?: ExtensionSource;
+  git?: ExtensionCommit;
+  files?: number;
+  items: ExtensionItem[];
+  unsupported: ExtensionUnsupported[];
+  skipped: ExtensionSkipped[];
+  variables?: ExtensionVariable[];
+  previousDigest?: Sha256;
+  proposalId?: ProposalId;
+  update?: ExtensionUpdate;
+  off?: ExtensionOff;
+}
+
+/** Another version that waits. `added`, `changed` and `gone` are ids of items, against the version that is installed: the first two are off once it is signed, and all others stay as they are. Without `differences` the files of the installed version are no longer here to compare; `moreDifferences`: so many are not listed. */
+export interface ExtensionUpdate {
+  way: "update" | "back";
+  proposalId: ProposalId;
+  importId: string;
+  digest: Sha256;
+  name: string;
+  version?: string;
+  description?: string;
+  author?: string;
+  homepage?: string;
+  license?: string;
+  source?: ExtensionSource;
+  git?: ExtensionCommit;
+  files: number;
+  items: ExtensionItem[];
+  added: string[];
+  changed: string[];
+  gone: string[];
+  unsupported: ExtensionUnsupported[];
+  skipped: ExtensionSkipped[];
+  variables?: ExtensionVariable[];
+  differences?: ExtensionDifference[];
+  moreDifferences?: number;
+}
+
+/** Its files on this Mac are gone or are not those that were signed. `found`: what was seen where it came from. `not_looked`: nobody has looked yet. `looking`: it is being fetched. `offered`: it holds what was signed, which waits for the signature. `same_files`: it held that too, and it is not offered. `other_files`: it holds something else. `unreachable`: it could not be reached or read. `not_known`: nothing says any more where it came from. */
+export interface ExtensionOff {
+  since: number;
+  found: "not_looked" | "looking" | "offered" | "same_files" | "other_files" | "unreachable" | "not_known";
+}
+
+/** Where it came from, in the words of the `source` of its import, so that an app can ask for the same once more. */
+export type ExtensionSource = ExtensionFolder | ExtensionArchive | ExtensionCatalogue | ExtensionRepository;
+
+export type ExtensionFiles = ExtensionFolder | ExtensionArchive;
+
+export interface ExtensionFolder {
+  kind: "folder";
+  place: Place;
+}
+
+export interface ExtensionArchive {
+  kind: "archive";
+  blob: Sha256;
+}
+
+export interface ExtensionCatalogue {
+  kind: "catalogue";
+  in: ExtensionFiles;
+  entry?: string;
+}
+
+/** As it was asked for: at a commit, or at a version, which was looked up once. */
+export interface ExtensionRepository {
+  kind: "git";
+  url: string;
+  commit?: string;
+  version?: string;
+  subdir?: string;
+}
+
+/** The one commit that it was fetched from, also for an entry of a catalogue that names one. */
+export interface ExtensionCommit {
+  url: string;
+  commit: string;
+  version?: string;
+  subdir?: string;
+}
+
+export type ExtensionItem = ExtensionSkill | ExtensionScript | ExtensionLocalServer | ExtensionRemoteServer;
+
+/** `key` and `digest` are those of the setting that turns it on. `scripts`: how many of its files are programs, which stay off. `hidden`: what nobody sees on a screen. `command`: only the owner starts it, by its name. */
+export interface ExtensionSkill {
+  kind: "skill";
+  id: string;
+  text: string;
+  state: "can_enable";
+  name: string;
+  description: string;
+  key: string;
+  digest: Sha256;
+  files: number;
+  scripts: number;
+  hidden: ExtensionHidden;
+  command?: boolean;
+  enabled: boolean;
+}
+
+export interface ExtensionHidden {
+  characters: number;
+  comments: number;
+}
+
+/** What the apps say in the place of a switch. */
+export interface ExtensionNotBuilt {
+  kind: "not_built";
+  lane: string;
+}
+
+export interface ExtensionScript {
+  kind: "script";
+  id: string;
+  text: string;
+  state: "needs_container";
+  path: string;
+  sha256: Sha256;
+  unsupported: ExtensionNotBuilt;
+}
+
+/** A program with tools. `secrets`: names of variables, never a value. `more`: what else its set-up names, which nobody here reads. */
+export interface ExtensionLocalServer {
+  kind: "local_server";
+  id: string;
+  text: string;
+  state: "needs_container";
+  name: string;
+  commandLine: string[];
+  hosts: string[];
+  readPaths: string[];
+  writePaths: string[];
+  secrets: string[];
+  more: string[];
+  unsupported: ExtensionNotBuilt;
+}
+
+/** A server on the web, which the owner adds under Connections. `secrets`: names of headers, never a value. */
+export interface ExtensionRemoteServer {
+  kind: "remote_server";
+  id: string;
+  text: string;
+  state: "by_address";
+  name: string;
+  origin: string;
+  secrets: string[];
+  more: string[];
+}
+
+/** A part that will never run. */
+export interface ExtensionUnsupported {
+  kind: "hook" | "agent" | "program" | "other";
+  path: string;
+}
+
+export interface ExtensionSkipped {
+  path: string;
+  reason: string;
+}
+
+/** A value that the owner would fill in. Nothing asks for it yet. */
+export interface ExtensionVariable {
+  name: string;
+  text: string;
+}
+
+export interface ExtensionDifference {
+  what: "new" | "changed" | "gone";
+  path: string;
 }
 
 export interface ProposalsQuery {

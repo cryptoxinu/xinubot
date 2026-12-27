@@ -38,14 +38,18 @@ interface Entry {
 }
 function entriesIn(body: Buffer): Entry[] {
   const entries: Entry[] = [];
+  const names = new Set<string>();
   for (let at = 0; at < body.length;) {
     const space = body.indexOf(0x20, at);
     const zero = space < 0 ? -1 : body.indexOf(0, space);
     if (zero < 0 || zero + 21 > body.length) throw broken();
+    // Bytes that are no text stand there with the sign for it, which no path may hold.
+    const name = body.toString('utf8', space + 1, zero);
+    // The folder that is asked for would be the first of them, and what is shown could be the other.
+    if (names.has(name)) refuse('one name in it is there twice', name);
+    names.add(name);
     entries.push({
-      mode: body.toString('latin1', at, space),
-      // Bytes that are no text stand there with the sign for it, which no path may hold.
-      name: body.toString('utf8', space + 1, zero),
+      ...{ name, mode: body.toString('latin1', at, space) },
       oid: body.toString('hex', zero + 1, zero + 21),
     });
     at = zero + 21;

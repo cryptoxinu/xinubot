@@ -9,9 +9,13 @@ export const lineOf = (text: string): string =>
 export const strange = (): XinuError =>
   new XinuError('tool_failed', 'the server of the repository did not answer as git does');
 
+/** Of the largest pack that is taken, lines of a thousand bytes. Servers write such of eight thousand and more. */
+export const MOST_LINES = 50_000;
 /** The lines of an answer. A mark is told by its number, 0 to 2. */
 export function* linesIn(body: Buffer): Generator<Buffer | number> {
+  let left = MOST_LINES;
   for (let at = 0; at < body.length;) {
+    if (left-- === 0) throw strange();
     const head = body.toString('latin1', at, at + 4);
     if (!/^[0-9a-f]{4}$/i.test(head)) throw strange();
     const length = Number.parseInt(head, 16);
@@ -20,7 +24,8 @@ export function* linesIn(body: Buffer): Generator<Buffer | number> {
       at += 4;
       continue;
     }
-    if (length < 4 || at + length > body.length) throw strange();
+    // One of length 4 holds nothing, and git tells everybody not to send it.
+    if (length <= 4 || at + length > body.length) throw strange();
     yield body.subarray(at + 4, at + length);
     at += length;
   }
@@ -57,14 +62,24 @@ export function refsIn(body: Buffer): Map<string, string> {
 
 const PACK = 1;
 const PROGRESS = 2;
+/** Git sends a piece without a byte every few seconds while it makes a pack, so that nobody takes the line for dead. */
+export const MOST_EMPTY = 100;
 /** The pack in the answer to a `fetch`: behind the line `packfile`, in pieces of which each names its stream. */
 export function packIn(body: Buffer): Buffer {
-  const parts: Buffer[] = [];
+  let length = 0;
+  for (const piece of piecesIn(body)) length += piece.length;
+  const pack = Buffer.allocUnsafeSlow(length);
+  let at = 0;
+  for (const piece of piecesIn(body)) at += piece.copy(pack, at);
+  return pack;
+}
+function* piecesIn(body: Buffer): Generator<Buffer> {
+  let empty = 0;
   let isPack = false;
   for (const line of linesIn(body)) {
     if (typeof line === 'number') {
       // The end of the pack. Nothing that follows it was asked for.
-      if (isPack) return Buffer.concat(parts);
+      if (isPack) return;
       continue;
     }
     if (!isPack) {
@@ -72,8 +87,9 @@ export function packIn(body: Buffer): Buffer {
       isPack = textOf(line) === 'packfile';
       continue;
     }
-    if (line[0] === PACK) parts.push(line.subarray(1));
-    else if (line[0] !== PROGRESS) throw strange();
+    if (line[0] !== PACK && line[0] !== PROGRESS) throw strange();
+    if (line.length === 1 && ++empty > MOST_EMPTY) throw strange();
+    if (line[0] === PACK && line.length > 1) yield line.subarray(1);
   }
   throw strange();
 }
