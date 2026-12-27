@@ -18,7 +18,14 @@ import { RESULTS } from './delivery.ts';
 import { inForce } from './holds.ts';
 import type { Parts } from './parts.ts';
 import { type GateInput, type GateOutput, registerGate } from './registries.ts';
-import { type Occurrence, type Stored, automationsWhere, findAutomation, occurrencesWhere } from './rows.ts';
+import {
+  type Occurrence,
+  type Stored,
+  audienceOf,
+  automationsWhere,
+  findAutomation,
+  occurrencesWhere,
+} from './rows.ts';
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 24 * 60 * MINUTE_MS;
@@ -114,6 +121,9 @@ export async function askSections(p: Parts, spaces: readonly string[] = SPACES):
 }
 const tooLong = (name: string): XinuError => new XinuError('timeout', `the section ${name} took too long`);
 
+/** Every device sees the morning card, so what one talk alone had asked for is not on it, nor that it is missing. */
+const isShared = (r: Reader, s: Stored): boolean => audienceOf(r, s) === 'space';
+
 interface Gathered {
   s: Stored;
   a: Automation;
@@ -135,7 +145,7 @@ function gatheredIn(p: Parts, r: Reader): Gathered[] {
     .flatMap((x) => {
       const id = { bot: String(x['bot']), slug: String(x['automation']) };
       const [s, a] = [findAutomation(r, id), inForce(p, r, id)];
-      if (s === null || a?.delivery.notify !== 'brief') return [];
+      if (s === null || a?.delivery.notify !== 'brief' || !isShared(r, s)) return [];
       const card = {
         ...{ id: String(x['id']), kind: String(x['kind']), body: JSON.parse(String(x['body'])) as Json },
         fallback: x['fallback'] === null ? null : String(x['fallback']),
@@ -218,7 +228,10 @@ function gatheredBy(r: Reader, card: CardRecord, item: string): { bot: string; s
 export function isGathering(p: Parts, r: Reader, dueAt: number): boolean {
   return occurrencesWhere(r, "state IN ('due', 'running') AND due_at > ? AND due_at <= ?", [
     ...[dueAt - FRESH_MS, dueAt],
-  ]).some((o) => inForce(p, r, o)?.delivery.notify === 'brief');
+  ]).some((o) => {
+    const s = findAutomation(r, o);
+    return s !== null && isShared(r, s) && inForce(p, r, o)?.delivery.notify === 'brief';
+  });
 }
 
 /** What should have come and did not, in one line (rule 44). */
@@ -227,7 +240,7 @@ function missingFrom(p: Parts, r: Reader, since: number, now: number, sections: 
   let labels = NONE;
   for (const s of automationsWhere(r, 'enabled = 1')) {
     const a = inForce(p, r, s);
-    if (a?.delivery.notify !== 'brief') continue;
+    if (a?.delivery.notify !== 'brief' || !isShared(r, s)) continue;
     const last = occurrencesWhere(
       r,
       "bot = ? AND automation = ? AND state <> 'coalesced' AND due_at > ? AND due_at <= ?",

@@ -48,7 +48,7 @@ import { isImmediate } from './registries.ts';
 import { restsAgain } from './rests-again.ts';
 import { judge } from './right.ts';
 import { mountScheduler, waitingItems } from './routes.ts';
-import { automationsWhere, findAutomation, patchStored, readOccurrence } from './rows.ts';
+import { audienceOf, automationsWhere, findAutomation, patchStored, readOccurrence } from './rows.ts';
 import { RunLog } from './run-log.ts';
 import { Scheduler, type SchedulerParts } from './scheduler.ts';
 import { SandboxedScripts, type Scripts } from './scripts.ts';
@@ -287,7 +287,9 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         m.onStop((t, id) => {
           const all = automationsWhere(t, 'mandate_id = ?', [id]);
           for (const s of all) holds.add(t, s, 'mandate');
-          return all.map((s) => inForce(p, t, s)?.name ?? s.slug);
+          // The names go on a notice that every device reads.
+          const shared = all.filter((s) => audienceOf(t, s) === 'space');
+          return shared.map((s) => inForce(p, t, s)?.name ?? s.slug);
         });
         m.onSigned((t, id) => {
           for (const s of automationsWhere(t, 'mandate_id = ?', [id])) {

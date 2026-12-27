@@ -404,15 +404,27 @@ function ownVoice(row: Record<string, unknown>): string[] {
   return texts.length === 0 ? [] : [texts.join('\n').trim()];
 }
 /** The same of each message that this run has read, oldest first. */
-export const ownVoiceIn = (r: Reader, runId: string): { text: string; deviceId: string }[] =>
+export const ownVoiceIn = (r: Reader, runId: string): { id: string; text: string; deviceId: string }[] =>
   r
     .prepare(
-      `SELECT m.role, m.blocks, m.origin, d.kind, d.id FROM messages m JOIN devices d ON d.id = m.device_id
+      `SELECT m.id AS message, m.role, m.blocks, m.origin, d.kind, d.id FROM messages m JOIN devices d ON d.id = m.device_id
        WHERE m.run_id = ? AND d.id IN (SELECT id FROM devices WHERE ${IN_HAND})
          AND m.id NOT IN (${HIDDEN}) AND ${FROM_OWNER} ORDER BY m.n`,
     )
     .all([runId])
-    .flatMap((row) => ownVoice(row).map((text) => ({ text, deviceId: String(row['id']) })));
+    .flatMap((row) =>
+      ownVoice(row).map((text) => ({ id: String(row['message']), text, deviceId: String(row['id']) })),
+    );
+/** The same of each message of the talk after an event, whichever run reads it, or none yet. */
+export const ownVoiceSince = (r: Reader, threadId: string, seq: number): string[] =>
+  r
+    .prepare(
+      `SELECT m.role, m.blocks, m.origin, d.kind FROM events e
+         JOIN messages m ON m.id = json_extract(e.payload, '$.message.id') JOIN devices d ON d.id = m.device_id
+       WHERE e.thread_id = ? AND e.type = 'message.created' AND e.seq > ? ORDER BY e.seq`,
+    )
+    .all([threadId, seq])
+    .flatMap(ownVoice);
 function withoutStrange(b: Extract<MessageBlock, { type: 'text' }>): string {
   let [text, at] = ['', 0];
   for (const { start, end } of strangeIn(b)) {

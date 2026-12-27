@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { AutomationView, Json, JsonObject, ReminderAnswer } from '@xinu/proto';
+import { audienceOfRun, audienceOfThreads, mayHear } from '../../engine/automation-visibility.ts';
 import { type Reader, readAction, readRun } from '../../engine/rows.ts';
 import type { Action } from '../../engine/types.ts';
 import { EffectNotApplied } from '../../engine/types.ts';
@@ -33,7 +34,7 @@ import type { ReminderWords } from '../../scheduler/reminder-job.ts';
 import type { WorkParts } from '../../scheduler/works.ts';
 import { CONDITION, type Condition, NAG } from '../../scheduler/reminder-form.ts';
 import type { Reminders } from '../../scheduler/reminders.ts';
-import { type Authority, type Given, type Stored, findAutomation } from '../../scheduler/rows.ts';
+import { type Authority, type Given, type Stored, audienceOf, findAutomation } from '../../scheduler/rows.ts';
 import { prepared } from '../../scheduler/triggers/prepare.ts';
 import type { Asked, Versions } from '../../scheduler/versions.ts';
 import { viewOf, viewsOf, whyNotNow } from '../../scheduler/view.ts';
@@ -144,6 +145,9 @@ const asksNow = (): XinuError =>
   new XinuError('conflict', 'this asks the owner now: make the same call again');
 const offered = (): XinuError =>
   new XinuError('invalid_argument', 'the weekly look back is offered to the owner with `skill_admin.learn`');
+/** On the sheet of a version that opens a private one, so that the owner signs that too. */
+const OPENS =
+  'Up to now only one private talk of yours had this. With your signature every device of yours sees it, and what it reports.';
 const OWN = { readsPrivate: false, returnsUntrusted: false };
 const CHANGES: readonly string[] = ['create', 'update', 'enable', 'remind'];
 
@@ -168,10 +172,31 @@ export function scheduleTool(p: ScheduleParts): Tool {
     ...{ bot: ctx.bot, by: 'bot', provenance: 'bot', runId: ctx.runId, threadId: ctx.threadId, given },
     labels: { ...p.labels().read(ctx.threadId).labels },
   });
-  /** One of this bot in the space of this run. Of another space nobody is told that it is there. */
-  const own = (r: Reader, slug: string, ctx: ToolContext): Stored => {
+  /** Whether whoever reads along with this run may hear of it. */
+  const isHeard = (r: Reader, s: Stored, ctx: ToolContext): boolean =>
+    mayHear(audienceOfRun(r, ctx.runId), audienceOf(r, s));
+  const seesFor =
+    (r: Reader, ctx: ToolContext) =>
+    (threadId: string): boolean =>
+      mayHear(audienceOfRun(r, ctx.runId), audienceOfThreads(r, [threadId]));
+  /**
+   * The owner names one of a private talk in a shared one, on the device that has the private talk. Only so a bot may
+   * offer there to open it to all of them, with a version that they sign.
+   */
+  function isNamedHere(r: Reader, s: Stored, ctx: ToolContext): boolean {
+    const its = audienceOf(r, s);
+    if (!ctx.attended || typeof its === 'string' || audienceOfRun(r, ctx.runId) !== 'space') return false;
+    const name = inForce(p, r, s)?.name;
+    return (
+      name !== undefined &&
+      ownMessages(r, ctx.runId).some((m) => m.deviceId === its.device && isOwnText(m, name))
+    );
+  }
+  /** One of this bot in the space of this run. Of another space, or another's talk, nobody is told that it is there. */
+  const own = (r: Reader, slug: string, ctx: ToolContext, mayOpen = false): Stored => {
     const s = findAutomation(r, { bot: ctx.bot, slug });
-    if (s?.space !== ctx.space) throw new XinuError('not_found', 'you have no such automation in this space');
+    if (s?.space !== ctx.space || !(isHeard(r, s, ctx) || (mayOpen && isNamedHere(r, s, ctx))))
+      throw new XinuError('not_found', 'you have no such automation in this space');
     return s;
   };
 
@@ -277,7 +302,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
   function again(r: Reader, args: { slug: string; version?: number }, ctx: ToolContext) {
     if (args.slug === LEARN_LOOP) throw offered();
     const s = own(r, args.slug, ctx);
-    const waiting = p.versions.waitingSheet(r, s);
+    const waiting = p.versions.waitingSheet(r, s, seesFor(r, ctx));
     const sheet = waiting?.sheet ?? p.versions.againSheet(r, s);
     if (sheet === null) throw new XinuError('not_found', 'there is no version of it to start');
     if (args.version !== undefined && args.version !== sheet.ref.version)
@@ -393,7 +418,8 @@ export function scheduleTool(p: ScheduleParts): Tool {
         requirePlace(r, op, a, ctx);
         p.versions.check(r, a, asked);
         const s = findAutomation(r, { bot: ctx.bot, slug: a.slug });
-        return p.versions.sheetText(r, a, ctx.bot, (s?.version ?? 0) + 1);
+        const sheet = p.versions.sheetText(r, a, ctx.bot, (s?.version ?? 0) + 1);
+        return s !== null && p.versions.opens(r, s, asked) ? `${sheet}\n\n${OPENS}` : sheet;
       });
       slug = a.slug;
       target = {
@@ -412,18 +438,20 @@ export function scheduleTool(p: ScheduleParts): Tool {
     };
   }
   function requirePlace(r: Reader, op: string, a: Automation, ctx: ToolContext): void {
-    if (op === 'update') return void own(r, a.slug, ctx);
-    if (op === 'create' && findAutomation(r, { bot: ctx.bot, slug: a.slug }) !== null)
-      throw new XinuError('conflict', 'there is one with this short name: change it with `update`', {
-        field: 'automation.slug',
-      });
+    if (op === 'update') return void own(r, a.slug, ctx, true);
+    const there = op === 'create' ? findAutomation(r, { bot: ctx.bot, slug: a.slug }) : null;
+    if (there === null) return;
+    const what = isHeard(r, there, ctx)
+      ? 'there is one with this short name: change it with `update`'
+      : 'this short name cannot be used: take another';
+    throw new XinuError('conflict', what, { field: 'automation.slug' });
   }
 
   // -- What is done
 
-  const shownOf = (r: Reader, id: AutomationId): JsonObject => {
+  const shownOf = (r: Reader, id: AutomationId, ctx: ToolContext): JsonObject => {
     const s = findAutomation(r, id);
-    const v = s === null ? null : viewOf(p, r, p.versions, s);
+    const v = s === null || !isHeard(r, s, ctx) ? null : viewOf(p, r, p.versions, s, seesFor(r, ctx));
     return v === null ? {} : brief(v);
   };
 
@@ -446,7 +474,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
         const name = inForce(p, t, s)?.name ?? s.slug;
         if (!s.enabled && labels.untrusted) tellStarted(t, p.clock, { s, name, ctx, labels });
         p.versions.enableAgain(t, s, s.approvedDigest ?? '');
-        return { status: 'on', ...shownOf(t, sheet.ref) };
+        return { status: 'on', ...shownOf(t, sheet.ref, ctx) };
       });
     }
     const plan = await planOf(op, args, ctx);
@@ -458,9 +486,11 @@ export function scheduleTool(p: ScheduleParts): Tool {
     return p.store().tx((t) => {
       const id = { bot: ctx.bot, slug: a.slug };
       const now = inForce(p, t, id);
+      const there = findAutomation(t, id);
+      const isTheirs = there === null || isHeard(t, there, ctx);
       // The same call again, after a crash.
-      if (now !== null && automationText(now) === automationText(a))
-        return { status: 'on', ...shownOf(t, id) };
+      if (isTheirs && now !== null && automationText(now) === automationText(a))
+        return { status: 'on', ...shownOf(t, id, ctx) };
       requirePlace(t, op, a, ctx);
       plan.recheck?.(t);
       p.versions.check(t, a, asked);
@@ -471,7 +501,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
         const about = { s: id, name: now.name, ctx, labels };
         tellReplaced(t, p.clock, { ...about, digest: ref.digest, before: automationText(now) });
       }
-      return { status: 'on', ...shownOf(t, id) };
+      return { status: 'on', ...shownOf(t, id, ctx) };
     });
   }
   /** One card with what was understood, and nothing is made before its answer. */
@@ -581,7 +611,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
           { automation: id },
           { ...{ bot: ctx.bot, space: ctx.space, job: id.slug, threadId: ctx.threadId } },
         );
-      return { status: 'on', ...shownOf(t, id) };
+      return { status: 'on', ...shownOf(t, id, ctx) };
     });
     p.pulse();
     const receipt = { level: 'read_back' as const, ref: { slug: id.slug }, at: p.clock.now() };
@@ -642,12 +672,14 @@ export function scheduleTool(p: ScheduleParts): Tool {
       if (slug !== undefined) {
         const s = own(r, slug, ctx);
         const a = inForce(p, r, s);
-        const view = shownOf(r, s);
+        const view = shownOf(r, s, ctx);
         return a === null ? view : { ...view, automation: a as unknown as Json };
       }
-      const all = viewsOf(p, r, p.versions, { bot: ctx.bot, space: ctx.space }).map(brief);
+      const shows = (s: Stored): boolean => isHeard(r, s, ctx);
+      const of = { bot: ctx.bot, space: ctx.space, shows, sees: seesFor(r, ctx) };
+      const all = viewsOf(p, r, p.versions, of).map(brief);
       const zone = ownerZone(r);
-      const reminders = p.reminders.list(r, ctx.bot, [ctx.space]).map((x) => ({
+      const reminders = p.reminders.list(r, ctx.bot, [ctx.space], shows).map((x) => ({
         ...{ slug: x.slug, text: x.text, next: x.nextAt === null ? null : localTime(x.nextAt, zone) },
         ...(x.every === undefined ? {} : { every: x.every }),
         ...(x.more === undefined ? {} : { more: x.more }),
