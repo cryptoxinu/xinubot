@@ -290,6 +290,8 @@ final class ComposerState {
       // The store does the same in one step with taking the message out, after the last key.
       let isBack = try await save { [id] in try await $0.outbox.takeBack(item.id, into: id) }.value
       guard isBack else { return }
+      // A merged draft must not send either side question to the running job.
+      isBeside = item.isBeside || (isBeside && holdsSend)
       show(typed.after(item.unsent))
       changed()
     } catch { problem = Words.problem(error) }

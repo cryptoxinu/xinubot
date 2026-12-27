@@ -95,6 +95,8 @@ public struct OutboxItem: Sendable, Equatable, Identifiable {
   public var blocks: [MessageBlock] { mutation.blocks }
   /// The files that it owns, by digest.
   public var files: [Sha256] { mutation.files }
+  /// Only an explicit side question carries this flag. Older messages omit it.
+  public var isBeside: Bool { mutation.body["beside"] == .bool(true) }
   /// As it stood in the composer.
   public var unsent: UnsentText {
     var words = ComposerText.empty.text
