@@ -61,7 +61,9 @@ test('digest.told: a run that ends without its card has told nothing, and the ne
   );
   assert.equal(await gathers(), 'done', d.lines.slice(-8).join(''));
   const cards = d.rows("SELECT body FROM cards WHERE kind = 'digest'");
-  const refs = cards.flatMap((c) => (JSON.parse(String(c['body'])) as DigestCard).items.map((i) => i.source.ref));
+  const refs = cards.flatMap((c) =>
+    (JSON.parse(String(c['body'])) as DigestCard).items.map((i) => i.source.ref),
+  );
   for (const { ts } of [said, later]) assert.ok(refs.includes(`${account}/C0TEAM/${ts}`), refs.join());
 
   // Told, so there is nothing to do, and no model is asked.

@@ -55,7 +55,11 @@ test('digest.exact_range: over 1,000 made-up histories each message is told once
         const luck = random();
         if (luck < 0.25) {
           const end = window.untilTs ?? tsAt(now);
-          done.push({ window, covered: null, gaps: [{ afterTs: window.afterTs, untilTs: end, why: 'limit' }] });
+          done.push({
+            window,
+            covered: null,
+            gaps: [{ afterTs: window.afterTs, untilTs: end, why: 'limit' }],
+          });
           continue;
         }
         const inside = said
@@ -67,8 +71,7 @@ test('digest.exact_range: over 1,000 made-up histories each message is told once
         done.push({
           window,
           covered: compareTs(upto, from) > 0 ? covered : null,
-          gaps:
-            from === window.afterTs ? [] : [{ afterTs: window.afterTs, untilTs: from, why: 'limit' }],
+          gaps: from === window.afterTs ? [] : [{ afterTs: window.afterTs, untilTs: from, why: 'limit' }],
         });
       }
       // A run that did not end well counts as none: what it was given comes again.

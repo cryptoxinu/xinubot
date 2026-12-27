@@ -139,8 +139,7 @@ export class SlackUnread {
             });
             news.push(got);
             done.push(got);
-            if (got.threadsFrom !== null)
-              olderThreads[of.id] = { name: of.name, before: got.threadsFrom };
+            if (got.threadsFrom !== null) olderThreads[of.id] = { name: of.name, before: got.threadsFrom };
           } catch (e) {
             if (needsOwner(e) || c.signal?.aborted === true) throw e;
             this.#p.log().error('slack.unread', e, { account: a.id });
