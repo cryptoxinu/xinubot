@@ -45353,7 +45353,7 @@ validate1081.errors = vErrors;
 return errors === 0;
 }
 
-const schema393 = {"type":"object","additionalProperties":false,"required":["bot","slug","name","spans","tested","changes","overlaps","isTapEnough"],"properties":{"bot":{"$ref":"#/$defs/Slug"},"slug":{"$ref":"#/$defs/Slug"},"version":{"type":"integer","minimum":1,"maximum":9007199254740991},"name":{"type":"string","maxLength":80},"spans":{"type":"array","items":{"$ref":"#/$defs/RuleSpan"},"maxItems":500},"tested":{"type":"string","maxLength":1000},"changes":{"type":"string","maxLength":20000},"overlaps":{"type":"array","items":{"type":"string","maxLength":20000},"maxItems":100},"isTapEnough":{"type":"boolean"}}};
+const schema393 = {"type":"object","additionalProperties":false,"required":["bot","slug","name","spans","tested","changes","overlaps","isTapEnough"],"properties":{"bot":{"$ref":"#/$defs/Slug"},"slug":{"$ref":"#/$defs/Slug"},"version":{"type":"integer","minimum":1,"maximum":9007199254740991},"name":{"type":"string","maxLength":80},"spans":{"type":"array","items":{"$ref":"#/$defs/RuleSpan"},"maxItems":500},"tested":{"type":"string","maxLength":1000},"changes":{"type":"string","maxLength":20000},"overlaps":{"type":"array","items":{"type":"string","maxLength":20000},"maxItems":100},"isTapEnough":{"type":"boolean"},"offer":{"type":"string","maxLength":500}}};
 const schema394 = {"type":"object","additionalProperties":false,"required":["text"],"properties":{"text":{"type":"string","maxLength":5000},"field":{"type":"string","maxLength":40},"value":{"maxSize":8000},"choices":{"type":"array","items":{"$ref":"#/$defs/RuleChoice"},"maxItems":24}}};
 const schema395 = {"type":"object","additionalProperties":false,"required":["text","value"],"properties":{"text":{"type":"string","maxLength":5000},"value":{"maxSize":8000}}};
 
@@ -45773,6 +45773,28 @@ var valid0 = _errs19 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.offer !== undefined){
+let data11 = data.offer;
+const _errs21 = errors;
+if(errors === _errs21){
+if(typeof data11 === "string"){
+if(data11.length > 500){
+validate1089.errors = [{instancePath:instancePath+"/offer",schemaPath:"#/properties/offer/maxLength",keyword:"maxLength",params:{limit: 500},message:"must NOT have more than 500 characters"}];
+return false;
+}
+}
+else {
+validate1089.errors = [{instancePath:instancePath+"/offer",schemaPath:"#/properties/offer/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+var valid0 = _errs21 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -65830,6 +65852,28 @@ var valid0 = _errs19 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.offer !== undefined){
+let data11 = data.offer;
+const _errs21 = errors;
+if(errors === _errs21){
+if(typeof data11 === "string"){
+if(data11.length > 500){
+validate1598.errors = [{instancePath:instancePath+"/offer",schemaPath:"#/properties/offer/maxLength",keyword:"maxLength",params:{limit: 500},message:"must NOT have more than 500 characters"}];
+return false;
+}
+}
+else {
+validate1598.errors = [{instancePath:instancePath+"/offer",schemaPath:"#/properties/offer/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+var valid0 = _errs21 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
