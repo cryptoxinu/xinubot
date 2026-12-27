@@ -9,6 +9,7 @@ import type { Installation } from './installation.ts';
 import { type Mark, count, formOf, halves } from './marks.ts';
 import { type Inventory, type Place, inventory, pathOf } from './places.ts';
 
+const SYSTEM = { bot: 'primary', slug: 'seeded', digest: 'seeded' };
 /**
  * What a row needs beside its marks, where the first value that the schema allows would set the daemon to work on it: a
  * seeded row is a thing of the past. A lane whose table the general rule below cannot fill adds its line here.
@@ -53,8 +54,10 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   house_names: { group_id: null },
   house_links: { reach: 'away' },
   house_devices: { reach: 'away' },
-  // One without its version ends at the start.
-  systems: { state: 'removed', removed_at: 8e15 },
+  // Its version is there: without it a system ends at the start. And neither it nor its run is so old that it goes.
+  systems: { ...SYSTEM, state: 'removed', removed_at: 8e15 },
+  system_versions: { ...SYSTEM, version: 1 },
+  system_runs: { created_at: 8e15 },
 };
 /** Marked as content, and no mark fits in: 16 random bytes that `audit_log` itself makes, and numbers of the house or a book. */
 const UNMARKED = [
