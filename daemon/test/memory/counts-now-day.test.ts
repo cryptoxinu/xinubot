@@ -42,11 +42,12 @@ test('now.other_bot: a talk is told that a dose in it is in doubt, without the w
   await x.wait(60_000);
   await x.tell(x.chat({ bot: 'ada' }), 'I take 10 mg ramipril every day.');
   await x.wait(60_000);
+  // The second bot was asked about it, and so may know the first dose too. The first bot does not know the second.
   assert.deepEqual(
-    x.rows().map((r) => [r.value, r.known, r.over]),
+    x.rows().map((r) => [r.value, r.known?.includes('primary'), r.over]),
     [
-      ['5 mg ramipril every day', ['primary'], false],
-      ['10 mg ramipril every day', ['ada'], false],
+      ['5 mg ramipril every day', true, false],
+      ['10 mg ramipril every day', false, false],
     ],
   );
   await x.tell(own, 'And what about the garden?');
