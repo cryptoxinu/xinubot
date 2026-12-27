@@ -258,6 +258,8 @@ export interface DraftContext {
   byHand?: ByHand;
   flags: Flag[];
   notes: { flag: Flag; text: string }[];
+  /** What raised you_replied. Kept off the card, whose time only distinguishes minutes. */
+  replySource?: `draft:${string}` | `message:${string}`;
   samePerson?: SamePerson;
   /** Who wrote in the thread that it answers, so none of them is a stranger. */
   wrote?: string[];

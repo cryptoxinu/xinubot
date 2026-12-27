@@ -151,6 +151,43 @@ test('outbound.other_drafts: sending the only competitor invalidates a queued si
   assert.deepEqual(x.service.texts(), [sent.text, fresh.text]);
 });
 
+test('outbound.other_drafts: two replies in one minute need separate reviews', async (t) => {
+  const x = await outboundStart(t);
+  const pending = await x.text();
+  const first = await x.text({ brief: 'meeting place' });
+  const second = await x.text({ brief: 'directions' });
+  assert.equal(new Set([pending.intentId, first.intentId, second.intentId]).size, 3);
+  await x.wait(60_000 - (x.clock.now() % 60_000));
+  const sent = await x.send(first, { text: 'Meet me at the side entrance.' });
+  const p = await x.prepare(pending, { op: 'between-replies' });
+  assert.deepEqual(p.earlier, []);
+  assert.ok(p.flags.includes('other_draft') && p.flags.includes('you_replied'));
+  const deliver = queuedApproval(x, p);
+  const later = await x.prepare(second, { text: 'Take the stairs to the left.' });
+  assert.deepEqual(later.earlier, []);
+  x.sign(later);
+  assert.deepEqual(x.states(pending), ['prepared', 'proposed', 'open']);
+  await x.wait(UNDO_MS);
+
+  const { flags, notes } = x.card(pending).body;
+  assert.ok(!flags.includes('other_draft'));
+  const warning = p.notes?.find((n) => n.flag === 'you_replied');
+  assert.ok(warning);
+  assert.deepEqual(
+    notes?.find((n) => n.flag === 'you_replied'),
+    warning,
+  );
+  assert.throws(deliver, { code: 'superseded' });
+  assert.deepEqual(x.states(pending, p.actionId), ['open', 'superseded', 'open']);
+  assert.equal(await codeOf(x.prepare(pending, { op: 'between-replies' })), 'superseded');
+  const fresh = await x.prepare(pending);
+  assert.notEqual(fresh.actionId, p.actionId);
+  assert.equal(fresh.digest, p.digest);
+  x.sign(fresh);
+  await x.wait(UNDO_MS);
+  assert.deepEqual(x.service.texts(), [sent.text, later.text, fresh.text]);
+});
+
 test('outbound.other_drafts: editing a recipient changes both groups before the next sync', async (t) => {
   const x = await outboundStart(t);
   const d = await x.mail();
@@ -201,14 +238,28 @@ test('outbound.other_drafts: refreshed thread warnings withdraw only proposals t
   const deliver = queuedApproval(x, next);
   await x.port('voices').look(d.id);
   assert.equal(x.now(d).actionId, next.actionId);
-  messages.push({ id: 'm3', from: null, at: at + 2, text: 'I have the keys.' });
+  const reply = { id: 'm3', from: null, at: at + 2, text: 'I have the keys.' };
+  messages.push(reply);
   await x.port('voices').look(d.id);
   assert.throws(deliver, { code: 'superseded' });
+  const replied = await x.prepare(d);
+  assert.ok(replied.flags.includes('you_replied'));
+  const queued = queuedApproval(x, replied);
+  // Correcting the time changes the line on the card, but this is still the same reply.
+  reply.at += 60_000;
+  await x.port('voices').look(d.id);
+  const corrected = x.card(d).body.notes;
+  assert.notDeepEqual(corrected, replied.notes);
+  assert.equal(x.now(d).actionId, replied.actionId);
+  messages.push({ id: 'm4', from: null, at: reply.at, text: 'I found the map too.' });
+  await x.port('voices').look(d.id);
+  assert.deepEqual(x.card(d).body.notes, corrected);
+  assert.throws(queued, { code: 'superseded' });
   const fresh = await x.prepare(d);
   assert.ok(fresh.flags.includes('you_replied'));
   x.sign(fresh);
   const until = x.card(d).body.undoUntil;
-  messages.push({ id: 'm4', from: null, at: at + 60_002, text: 'See you tomorrow.' });
+  messages.push({ id: 'm5', from: null, at: reply.at + 60_000, text: 'See you tomorrow.' });
   await x.port('voices').look(d.id);
   assert.notDeepEqual(x.card(d).body.notes, fresh.notes);
   assert.equal(x.card(d).body.undoUntil, until);

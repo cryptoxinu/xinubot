@@ -104,10 +104,10 @@ export class DraftStates {
     if (card?.['state'] === 'open' || card?.['state'] === 'expired')
       t.updateCard(d.cardId, { body, state: 'resolved', resolvedBy: w.on });
     const when = momentIn(at, ownerZone(t));
-    for (const other of drafts.others(t, gone))
-      drafts.save(t, {
-        ...{ ...other, context: flagged(other.context, 'you_replied', true, `You answered this, ${when}.`) },
-      });
+    for (const other of drafts.others(t, gone)) {
+      const warned = flagged(other.context, 'you_replied', true, `You answered this, ${when}.`);
+      drafts.save(t, { ...other, context: { ...warned, replySource: `draft:${gone.id}` } });
+    }
     this.#ended(t, { ref: d.id, state: 'sent', ...(actionId === undefined ? {} : { actionId }) });
     for (const fn of sentHooks()) {
       try {

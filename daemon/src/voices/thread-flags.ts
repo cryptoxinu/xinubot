@@ -2,6 +2,7 @@ import { ownerZone } from '../engine/zone.ts';
 import type { Reader } from '../engine/rows.ts';
 import { flagged } from './drafts.ts';
 import type { Draft, DraftContext, Excerpt } from './types.ts';
+import { without } from './without.ts';
 
 /** As a line of the card says it: "Thursday 14:05". */
 export const momentIn = (at: number, zone: string): string =>
@@ -26,7 +27,11 @@ export function readAgain(r: Reader, d: Draft, now: Pick<Excerpt, 'newest'> | nu
   const { newest } = now;
   const when = momentIn(newest.at, ownerZone(r));
   const isNewer = newest.id !== d.newestMessageId;
-  const own = flagged(d.context, 'you_replied', isNewer && newest.own, `You wrote there yourself, ${when}.`);
+  const replied = isNewer && newest.own;
+  const source: DraftContext = replied
+    ? { ...d.context, replySource: `message:${newest.id}` }
+    : without(d.context, 'replySource');
+  const own = flagged(source, 'you_replied', replied, `You wrote there yourself, ${when}.`);
   const text = `A newer message has come, ${when}.`;
   const next = flagged(own, 'thread_moved', isNewer && !newest.own, text);
   return next.flags.includes('thread_moved')

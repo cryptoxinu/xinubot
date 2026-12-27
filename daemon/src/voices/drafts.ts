@@ -121,13 +121,14 @@ function groupOf({ accountId, context: { conversation, recipients } }: Draft) {
 
 /** What the signing sheet would ask the owner to review if its device had already caught up. */
 function newWarning(before: DraftContext, next: DraftContext): ReviewWarning | undefined {
-  return REVIEW_WARNINGS.find(
-    (flag) =>
-      (next.flags.includes(flag) && !before.flags.includes(flag)) ||
-      next.notes.some(
-        (n) => n.flag === flag && !before.notes.some((old) => old.flag === flag && old.text === n.text),
-      ),
-  );
+  return REVIEW_WARNINGS.find((flag) => {
+    const present = next.flags.includes(flag);
+    if (present && !before.flags.includes(flag)) return true;
+    if (flag === 'you_replied') return present && before.replySource !== next.replySource;
+    return next.notes.some(
+      (n) => n.flag === flag && !before.notes.some((old) => old.flag === flag && old.text === n.text),
+    );
+  });
 }
 
 export interface DraftParts {
