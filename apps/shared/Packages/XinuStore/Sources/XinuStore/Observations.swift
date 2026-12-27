@@ -453,7 +453,8 @@ private let asked =
 /// waits for the choice.
 private let waits = """
   (\(asked) OR (kind = 'notice' AND opened(json) ->> '$.body.code' NOT IN ('files_changed', 'reminder_made',
-      'reminder_changed', 'daypart_changed', 'attention_less', 'attention_held'))
+      'reminder_changed', 'daypart_changed', 'attention_less', 'attention_held', 'second_opinion',
+      'second_opinion_over'))
     OR (kind = 'files' AND opened(json) ->> '$.body.waits' = 1)
     OR (kind = 'digest' AND EXISTS (
       SELECT 1 FROM json_each(opened(cards.json), '$.body.items')

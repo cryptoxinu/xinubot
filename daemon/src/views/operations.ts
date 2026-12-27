@@ -22,6 +22,7 @@ import {
   type ViewRows,
   askedAsPage,
   cardOf,
+  isOfCode,
   newestOf,
   readRevision,
   readView,
@@ -211,7 +212,8 @@ class BotViews {
       faults: [{ path, code, says, example: CHANGE_EXAMPLE }],
     });
     const view = typeof id === 'string' ? store.readTx((r) => readView(r, id)) : null;
-    if (view === null || view.bot !== bot || view.threadId !== threadId) {
+    const isMine = view !== null && view.bot === bot && view.threadId === threadId;
+    if (!isMine || store.readTx((r) => isOfCode(r, view.id))) {
       const newest = store.readTx((r) => newestOf(r, { bot, threadId }));
       const hint = newest === null ? 'send one with `view` first' : `the newest is ${newest}`;
       return fault('id', 'missing', `\`id\` names a view that you made in this conversation; ${hint}`);

@@ -307,6 +307,15 @@ export class Budgets implements Budget {
       ratio: (p, m) => this.ratio(p, m),
       report: (deviceId, asked) => this.report(deviceId, asked),
       quiet: () => this.quiet(),
+      beside: () => this.beside(),
+    };
+  }
+
+  beside(): Pick<Budget, 'reserve' | 'settle' | 'ratio'> {
+    return {
+      reserve: (q) => this.#reserve(q, () => undefined),
+      settle: (id, usage) => this.settle(id, usage),
+      ratio: (p, m) => this.ratio(p, m),
     };
   }
 

@@ -23,6 +23,7 @@ const QUIET = [
   ...['files_changed', 'reminder_made', 'reminder_changed', 'daypart_changed'],
   // What was asked for in a talk, and what it says about it (L91a).
   ...['attention_less', 'attention_held'],
+  ...['second_opinion', 'second_opinion_over'],
 ];
 
 /**

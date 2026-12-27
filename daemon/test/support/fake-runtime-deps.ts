@@ -90,6 +90,9 @@ export class FakeBudget implements Budget {
   quiet(): this {
     return this;
   }
+  beside(): this {
+    return this;
+  }
   settle(id: string, usage: NewUsage | null): void {
     this.settled.push({ id, usage });
   }

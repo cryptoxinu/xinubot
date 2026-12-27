@@ -745,6 +745,13 @@
         "until": { "$ref": "common.json#/$defs/Millis" }
       }
     },
+    "SecondOpinionAsked": {
+      "description": "cardId: the line in the talk that says who is asked, with its Undo, or why nobody is.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cardId"],
+      "properties": { "cardId": { "$ref": "common.json#/$defs/CardId" } }
+    },
     "MessageAccepted": {
       "type": "object",
       "additionalProperties": false,
@@ -4163,6 +4170,12 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/MessageRequest" },
       "response": { "$ref": "#/$defs/MessageAccepted" }
+    },
+    "POST /messages/{id}/second-opinion": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/SecondOpinionAsked" }
     },
     "POST /runs/{id}/steer": {
       "auth": "device",
