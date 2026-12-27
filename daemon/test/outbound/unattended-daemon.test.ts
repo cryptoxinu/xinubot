@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { DraftCard, JsonObject } from '@xinu/proto';
 import type { Automation } from '../../src/scheduler/automation.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { WHY, automation } from '../support/automations.ts';
@@ -29,7 +29,7 @@ interface Desk extends MailDaemon {
   over(slug: string, n: number): Promise<unknown[]>;
 }
 /** A conversation with Dana, whom the bot may answer there without the owner: they have signed that. */
-async function desk(t: TestContext): Promise<Desk> {
+async function desk(t: TestContext, coversDisclosure = false): Promise<Desk> {
   const turns: Turn[] = [];
   const x = await mailDaemon(
     t,
@@ -49,7 +49,7 @@ async function desk(t: TestContext): Promise<Desk> {
     ...{ id: 'm-1', thread: 't-1', at: d.host.clock.now() - HOUR, subject: 'The plan' },
     ...{ text: 'When does the plan come?', headers: proofLines('google', 'firm.example') },
   });
-  await mayAnswerDana(d, account, 't-1');
+  await mayAnswerDana(d, account, 't-1', coversDisclosure);
   const app = automationApp(d.phone);
   return {
     ...{ ...x, account },
@@ -124,8 +124,8 @@ test('daemon.routine_sends: work at its time reads a mail, answers it by the gra
   wentAlone(x, 'routine');
 });
 
-test('daemon.trigger_sends: a mail that comes starts the work, which answers it once by the grant of the owner', async (t) => {
-  const x = await desk(t);
+/** Work that starts by a mail of Dana, and then one comes. Gives when the mailbox was last looked at. */
+async function comes(x: Desk): Promise<() => number> {
   const { d, mails, account } = x;
   await switchMail(d, account, 'starts_work');
   await x.make(
@@ -146,6 +146,14 @@ test('daemon.trigger_sends: a mail that comes starts the work, which answers it 
     ...{ text: 'Is there any news of it?', headers: proofLines('google', 'firm.example') },
   });
   await d.waited(MINUTE + 1000);
+  return looked;
+}
+
+// The run of a trigger has the whole mailbox among its private sources, and not this conversation alone (CHANGES 1304).
+test('daemon.trigger_sends: a mail that comes starts the work, which answers it once by a grant that covers private things', async (t) => {
+  const x = await desk(t, true);
+  const { d, mails } = x;
+  const looked = await comes(x);
   assert.deepEqual(await x.over('named', 1), ['done'], d.lines.slice(-8).join(''));
   wentAlone(x, 'named');
 
@@ -154,4 +162,18 @@ test('daemon.trigger_sends: a mail that comes starts the work, which answers it 
   await d.waited(MINUTE + 1000);
   await until('it has looked again', () => looked() > before);
   assert.deepEqual([await x.over('named', 1), mails.taken.length], [['done'], 1]);
+});
+
+test('daemon.trigger_asks: by a grant that does not cover private things its answer waits, and the card says why', async (t) => {
+  const x = await desk(t);
+  const { d, mails } = x;
+  await comes(x);
+  const held = (): string | undefined => {
+    const [card] = d.rows("SELECT body FROM cards WHERE kind = 'draft' AND state = 'open'");
+    return card === undefined ? undefined : (JSON.parse(String(card['body'])) as DraftCard).notSent;
+  };
+  await until('its card says why', () => held() !== undefined);
+  assert.match(held() ?? '', /This could tell others something private\./);
+  assert.deepEqual([mails.taken, d.rows('SELECT id FROM actions')], [[], []]);
+  assert.equal(d.rows('SELECT uses FROM grants')[0]?.['uses'], 0);
 });

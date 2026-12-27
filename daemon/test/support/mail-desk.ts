@@ -41,11 +41,22 @@ export function knowsDana(d: WholeDaemon): void {
     ).run([`ent_${'DANA'.padStart(26, '0')}`, JSON.stringify([DANA])]);
   });
 }
-/** The owner has signed that this bot may answer Dana in this conversation of Work without them. */
-export async function mayAnswerDana(d: WholeDaemon, account: string, conversation: string): Promise<void> {
+/**
+ * The owner has written to Dana before, and has signed that this bot may answer them in this conversation of Work without
+ * the owner. `coversDisclosure`: also with something private from elsewhere in its hand.
+ */
+export async function mayAnswerDana(
+  d: WholeDaemon,
+  account: string,
+  conversation: string,
+  coversDisclosure = false,
+): Promise<void> {
+  d.store.tx((tx) =>
+    d.host.port('contactsSent').record(tx, account, DANA, d.host.clock.now() - HOUR, 'owner'),
+  );
   const sheets = mandateApp(d, d.phone);
   const subject = { kind: 'conversation', account, conversation, recipients: [DANA] };
-  const covers = { coversTainted: true, coversDisclosure: false };
+  const covers = { coversTainted: true, coversDisclosure };
   const offer = await sheets.stage({
     ...{ space: 'work', everyday: true },
     add: [{ tool: 'draft_message', operation: 'send', subject, ...covers }],
