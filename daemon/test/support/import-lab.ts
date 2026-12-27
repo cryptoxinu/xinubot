@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { ImportAnswer, ImportKept, ImportList, JsonObject } from '@xinu/proto';
@@ -10,6 +10,7 @@ import { dataDir } from '../../src/store/datadir.ts';
 import type { OldEntry } from '../../src/memory/imported.ts';
 import { until } from './model-lab.ts';
 import type { Row } from './old-assistant.ts';
+import { Refused } from './scripted-client.ts';
 import type { Seen, Turn } from './scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
 
@@ -58,6 +59,11 @@ export async function importStart(
             m.name === 'importer' ? importerModule({ dir: dataDir(root), version: () => '1.0.0', free }) : m,
         }),
   });
+  return await labOn(d);
+}
+
+/** The same on a daemon that is there already, as after a restore: its phone is paired and the owner has let it go on. */
+export async function labOn(d: WholeDaemon): Promise<ImportLab> {
   for (const name of ['bots', 'memory', 'voices', 'importer'])
     assert.equal(await d.host.need(name), 'ready', `${name}: ${d.lines.slice(-8).join('')}`);
   const rows = d.rows.bind(d);
@@ -147,7 +153,7 @@ let people = 0;
 export async function ended(d: WholeDaemon, id: string): ReturnType<ImportLab['bring']> {
   const row = (): Record<string, unknown> | undefined =>
     d.rows('SELECT state FROM imports WHERE id = ?', id)[0];
-  await until('the import ends', () => row()?.['state'] !== 'reading');
+  await until('the import ends', () => row()?.['state'] !== 'reading', 60_000);
   return (await d.phone.call('GET', `/imports/${id}`)) as unknown as Awaited<ReturnType<ImportLab['bring']>>;
 }
 
@@ -169,5 +175,65 @@ export function isKept(x: ImportLab, words: string): string[] {
   walk(x.d.root);
   return places;
 }
+/** Takes something away as the owner does, on the phone, and waits until it is gone. */
+export async function purge(x: ImportLab, ...refs: string[]): Promise<void> {
+  const authority = x.d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
+  const { tombstoneId } = await x.d.phone.change('POST', '/memory/purge', { refs, authority });
+  const done = "SELECT count(*) FROM memory_audit WHERE op = 'purge_done' AND target = ?";
+  await until('the purge', () => x.count(done, tombstoneId as string) === 1);
+}
+/** A conversation of so many short messages, in the form of a file of `sessions/`. */
+export const talkOf = (count: number, words = 'the log'): string =>
+  Array.from({ length: count }, (_, n) =>
+    JSON.stringify({ role: n % 2 === 0 ? 'user' : 'assistant', content: `Line ${n} of ${words}.` }),
+  ).join('\n');
+/** How many messages of it are here with their words. */
+export const linesOf = (x: ImportLab, words = 'the log'): number =>
+  x.count('SELECT count(*) FROM imported_chats WHERE text LIKE ?', `Line % of ${words}.`);
+/** The same folder or archive once more, and the one tap when its list offers conversations. */
+export async function bringAgain(x: ImportLab, input: JsonObject): Promise<void> {
+  const { id } = await x.bring(input);
+  if ((await x.list(id)).conversations?.state === 'open') await x.keepChats(id);
+}
+/** The first time that the message at this place of a conversation is written, something goes wrong. */
+export function breaksAt(t: TestContext, x: ImportLab, position: number): void {
+  const indexer = x.d.host.port('indexer');
+  const put = indexer.put.bind(indexer);
+  let isBroken = true;
+  t.mock.method(indexer, 'put', (...[tx, all]: Parameters<typeof put>) => {
+    if (isBroken && all.some(({ source }) => source.id.endsWith(`.${position}`))) {
+      isBroken = false;
+      throw new Error('a fault that is there once');
+    }
+    put(tx, all);
+  });
+}
+/**
+ * Does something as soon as the first messages of a conversation are written, while the others still come. It is given
+ * the conversation, as the owner names it.
+ */
+export function midway<T>(t: TestContext, x: ImportLab, what: (chat: string) => Promise<T>): Promise<T> {
+  const indexer = x.d.host.port('indexer');
+  const put = indexer.put.bind(indexer);
+  const { promise, resolve, reject } = Promise.withResolvers<T>();
+  let hasBegun = false;
+  t.mock.method(indexer, 'put', (...[tx, all]: Parameters<typeof put>) => {
+    put(tx, all);
+    if (hasBegun) return;
+    hasBegun = true;
+    const chat = String(all[0]?.source.id).replace(/\.\d+$/, '');
+    // After this transaction.
+    setImmediate(() => void what(chat).then(resolve, reject));
+  });
+  return promise;
+}
+/** An answer of the daemon that says no, for this reason. */
+export const conflict = (reason: string) => (e: unknown) =>
+  e instanceof Refused && e.code === 'conflict' && JSON.stringify(e.answer.body).includes(`"${reason}"`);
+/** Whether an archive that was sent is still there: its row, and its file. */
+export const hasArchive = (x: ImportLab, sha256: string): [row: number, file: boolean] => [
+  x.count('SELECT count(*) FROM blobs WHERE sha256 = ?', sha256),
+  existsSync(join(x.d.root, 'blobs', sha256)),
+];
 /** Those that the owner would keep with the one tap. */
 export const ticked = (l: ImportList): string[] => l.known.filter((k) => k.ticked).map((k) => k.proposalId);

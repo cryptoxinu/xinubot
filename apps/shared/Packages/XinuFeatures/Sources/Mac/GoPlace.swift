@@ -2,6 +2,7 @@ import Look
 import SwiftUI
 import XinuCards
 import XinuProtocol
+import XinuStore
 import XinuSync
 
 /// A talk or a screen that "Go to" can lead to. The bots stand above them in the same list.

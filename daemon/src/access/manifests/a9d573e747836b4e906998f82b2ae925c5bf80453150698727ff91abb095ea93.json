@@ -20,6 +20,15 @@
       "lane": "L54"
     },
     {
+      "rowId": "talk.ask_secret",
+      "kind": "operation",
+      "tool": "ask_secret",
+      "operation": "ask",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L81a"
+    },
+    {
       "rowId": "talk.card_model",
       "kind": "operation",
       "tool": "send_card",
@@ -126,6 +135,15 @@
       "reach": "own",
       "effect": "internal_write",
       "lane": "L13a"
+    },
+    {
+      "rowId": "talk.conversation",
+      "kind": "operation",
+      "tool": "draft_message",
+      "operation": "conversation",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L13b"
     },
     {
       "rowId": "tools.search",
@@ -495,6 +513,78 @@
       "reach": "own",
       "effect": "read",
       "lane": "L20a"
+    },
+    {
+      "rowId": "telegram.chats",
+      "kind": "operation",
+      "tool": "telegram",
+      "operation": "chats",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L37a"
+    },
+    {
+      "rowId": "telegram.history",
+      "kind": "operation",
+      "tool": "telegram",
+      "operation": "history",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L37a"
+    },
+    {
+      "rowId": "telegram.search",
+      "kind": "operation",
+      "tool": "telegram",
+      "operation": "search",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L37a"
+    },
+    {
+      "rowId": "telegram.save",
+      "kind": "operation",
+      "tool": "telegram",
+      "operation": "save_attachment",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L37a"
+    },
+    {
+      "rowId": "slack.channels",
+      "kind": "operation",
+      "tool": "slack",
+      "operation": "channels",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L22"
+    },
+    {
+      "rowId": "slack.history",
+      "kind": "operation",
+      "tool": "slack",
+      "operation": "history",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L22"
+    },
+    {
+      "rowId": "slack.thread",
+      "kind": "operation",
+      "tool": "slack",
+      "operation": "thread",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L22"
+    },
+    {
+      "rowId": "slack.search",
+      "kind": "operation",
+      "tool": "slack",
+      "operation": "search",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L22"
     },
     {
       "rowId": "calendar.list",
@@ -1193,6 +1283,14 @@
     {
       "what": "mail.leave_list",
       "rule": "R-632"
+    },
+    {
+      "what": "slack.react",
+      "rule": "R-154"
+    },
+    {
+      "what": "slack.delete_own",
+      "rule": "R-154"
     },
     {
       "what": "command_line",

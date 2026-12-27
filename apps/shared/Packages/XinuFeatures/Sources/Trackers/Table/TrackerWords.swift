@@ -34,9 +34,7 @@ enum TrackerWords {
     guard let value, value != .null else { return nil }
     switch field.type {
     case .number:
-      if let number = TrackerOrder.figure(value) {
-        return number.formatted(.number.precision(.significantDigits(1...15)))
-      }
+      if let number = TrackerOrder.decimal(value) { return figure(number) }
     case .money:
       if let money = TrackerMoney(value) {
         return money.decimal.formatted(.currency(code: money.currency))
@@ -61,6 +59,13 @@ enum TrackerWords {
     if case .string(let words)? = shown { return seen(words) }
     return seen(TrackerOrder.text(value))
   }
+
+  /// With every digit that it has, in the way of the region: "-0.004", "9,007,199,254,740,991".
+  static func figure(_ number: Decimal, locale: Locale = .current) -> String {
+    let style = Decimal.FormatStyle(locale: locale).precision(.fractionLength(0...most))
+    return number.formatted(style)
+  }
+  private static let most = 40
 
   static let empty = String(localized: "Empty")
 
@@ -87,6 +92,14 @@ enum TrackerWords {
   static let approvedFigure = String(
     localized: "You approved this figure, so it is not changed here.")
   static let gone = String(localized: "This row was removed in the meantime. Nothing was written.")
+  static let overtaken = String(
+    localized:
+      "Something was deleted for good in the meantime, so this was not saved. Look at the row as it is now."
+  )
+  static let names = String(
+    localized: "The row is known by this, so it cannot be empty.")
+  static let elsewhere = String(
+    localized: "This takes one more step. Answer it in Suggestions.")
   static let taken = String(
     localized: "Another row already has these values. Nothing was written.")
   static let review = String(

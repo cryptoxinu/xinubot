@@ -243,6 +243,11 @@
       for record in Samples.records {
         await daemon.keep(Samples.history(record, said: said.id, at: said.start.millis))
       }
+      let trip = await talk("atlas", "Lisbon in May", hoursAgo: 1)
+      await trip.say(0, .owner, "What do we have for Lisbon so far?")
+      await trip.show(1, samples, Samples.placedTrip)
+      await daemon.keep(Samples.deals)
+      await daemon.keep(Samples.journey)
     }
 
     func figures() async {

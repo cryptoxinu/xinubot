@@ -1,6 +1,7 @@
 import type { TripGap } from '@xinu/proto';
 import {
   type Segment,
+  type When,
   beginOf,
   dayOfWhen,
   daysBetween,
@@ -156,6 +157,13 @@ function closedDesks(all: readonly Segment[]): Gap[] {
   });
 }
 
+/** The day on which a stay ends, on the clock of another place: over the date line it is another one than there. */
+function dayOfLeaving(end: When, timeZone: string): string {
+  // Where only the day is known, nobody has to be out before noon.
+  const at = momentOf(end) + (hourOfWhen(end) === '00:00' ? 12 * HOUR_MS : 0);
+  return Temporal.Instant.fromEpochMilliseconds(at).toZonedDateTimeISO(timeZone).toPlainDate().toString();
+}
+
 /** Two things at one time: two journeys, two beds in one night, or a car that is still out when the owner flies. */
 function overlaps(all: readonly Segment[]): Gap[] {
   const spans = spansOf(all).sort((a, b) => a.from - b.from);
@@ -168,7 +176,7 @@ function overlaps(all: readonly Segment[]): Gap[] {
       if (isMove(a.s) && isMove(b.s))
         return b.from < a.to ? [{ date, problem: `${y} leaves before ${x} has arrived.` }] : [];
       if (a.s.kind === 'hotel' && b.s.kind === 'hotel')
-        return a.s.end !== null && daysBetween(dayOfWhen(start), dayOfWhen(a.s.end)) >= 1
+        return a.s.end !== null && daysBetween(dayOfWhen(start), dayOfLeaving(a.s.end, start.timeZone)) >= 1
           ? [{ date, problem: `Two places to sleep in one night: ${x} and ${y}.` }]
           : [];
       const isStillOut = a.s.kind === 'car' && b.s.kind === 'flight' && b.from < a.to;

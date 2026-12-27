@@ -66,7 +66,7 @@ test('legs.said_limits: the hour', () => {
 
 test('legs.said_limits: what a run gets', async (t) => {
   await t.test(
-    'without a word five times the usual, eight hours, and never more than the day has left',
+    'without a word five times the usual and eight hours, and no request takes more than the day has left',
     async (t) => {
       const x = await legsLab(t);
       const w = await atWork(x);
@@ -76,7 +76,11 @@ test('legs.said_limits: what a run gets', async (t) => {
       await w.end();
       x.limit('day', 5);
       const next = await atWork(x);
-      assert.equal(x.run(next.run.id).budgetMicro, 3 * DOLLAR);
+      assert.equal(x.run(next.run.id).budgetMicro, 5 * DOLLAR);
+      const q = { runId: next.run.id, stepId: 's', attempt: 1, priceVersion: 1 };
+      const no = next.ctx.budget.reserve({ ...q, amountMicro: 3 * DOLLAR + 1 });
+      assert.ok(!no.ok && no.limit === 'day');
+      assert.ok(next.ctx.budget.reserve({ ...q, amountMicro: 3 * DOLLAR }).ok);
     },
   );
   await t.test('the owner’s words set both', async (t) => {
@@ -92,11 +96,11 @@ test('legs.said_limits: what a run gets', async (t) => {
     const more = await atWork(x, say('Find one, but do not spend more than 90 dollars.'));
     assert.equal(x.run(more.run.id).budgetMicro, 5 * DOLLAR, 'that may be the price of a thing');
   });
-  await t.test('more than the day has is cut, and the first line says so', async (t) => {
+  await t.test('of more than the day has, what it has is shown, and the first line says so', async (t) => {
     const x = await legsLab(t, { stepLimit: 2 });
     x.limit('day', 20);
     const w = await atWork(x, () => x.say(x.thread(), 'Sort the archive. Take up to 50 dollars.'));
-    assert.equal(x.run(w.run.id).budgetMicro, 20 * DOLLAR);
+    assert.equal(x.run(w.run.id).budgetMicro, 50 * DOLLAR, 'as the owner said it');
     assert.equal(x.leg(w.ctx), null);
     assert.equal(x.leg(w.ctx), null);
     const [first, second] = x.lines(w.run.id);
@@ -108,7 +112,7 @@ test('legs.said_limits: what a run gets', async (t) => {
     assert.equal(first?.['limitMicro'], 20 * DOLLAR);
   });
   await t.test(
-    'a signed limit for every run is cut to what today has left, and the first line says so',
+    'of a signed limit for every run what today has left is shown, and the first line says so',
     async (t) => {
       const x = await legsLab(t, { stepLimit: 2 });
       x.limit('run', 10);
@@ -117,7 +121,7 @@ test('legs.said_limits: what a run gets', async (t) => {
       x.spend(first.ctx, 2 * DOLLAR);
       await first.end();
       const w = await atWork(x);
-      assert.equal(x.run(w.run.id).budgetMicro, DOLLAR);
+      assert.equal(x.run(w.run.id).budgetMicro, 10 * DOLLAR, 'as it was signed');
       assert.equal(x.leg(w.ctx), null);
       const [line] = x.lines(w.run.id);
       assert.equal(line?.['limitMicro'], DOLLAR);

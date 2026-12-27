@@ -1,5 +1,5 @@
 import type { Labels } from '@xinu/proto';
-import { runLimit } from '../engine/budget.ts';
+import { leftToday, runLimit } from '../engine/budget.ts';
 import { type Reader, findRun, isOwnersTurn } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { ofTree, spent } from '../engine/usage.ts';
@@ -64,7 +64,8 @@ export function gather(
   const today = todayOf(r, bounds, now);
   const kind = kindOf(role, run);
   const limits = [
-    ...(today.dayLimit === null ? [] : [today.dayLimit - today.spent]),
+    // Less what other work keeps for itself: a choice that counts on that would be refused.
+    ...(today.dayLimit === null ? [] : [leftToday(r, run, now)]),
     ...(run === null || run.budgetMicro === 0 ? [] : [runLimit(r, run) - spent(r, ofTree(run.id))]),
   ];
   const isOwners = run === null || isOwnersTurn(run);

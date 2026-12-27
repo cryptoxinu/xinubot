@@ -176,8 +176,7 @@ public final class VaultSealer: NamespaceHandling {
       throw HelperFailure(.invalidArgument, "this is no login of the space")
     }
     let sealed = try seal(
-      Given(login: login, item: item, over: known), space: space, owner: try ownerKey(),
-      in: try ownInstallation())
+      Given(login: login, item: item, over: known), space: space, owner: try ownerKey())
     try guesses.keep()
     return sealed
   }

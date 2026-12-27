@@ -35,7 +35,7 @@ const OPEN: readonly RouteId[] = [
   ...(['POST /memory/facts', 'POST /memory/purge'] as const),
   ...(['POST /rules/{bot}/undo', 'POST /rules/{bot}/apply'] as const),
   ...(['GET /entities', 'POST /entities/{id}/merge', 'POST /entities/{id}/split'] as const),
-  'POST /entities/{id}/voice',
+  ...(['GET /entities/{id}/parts', 'POST /entities/{id}/voice'] as const),
   ...(['GET /trackers', 'GET /trackers/{space}/{slug}', 'POST /trackers/{space}/{slug}/records'] as const),
   ...(['POST /records/{id}/undo', 'GET /records/{id}/history'] as const),
   ...(['GET /wiki/{space}', 'GET /wiki/{space}/pages/{id}', 'GET /wiki/{space}/sources/{id}'] as const),

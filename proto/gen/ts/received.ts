@@ -2117,6 +2117,7 @@ export interface TableCard {
   columns: string[];
   rows: string[][];
   tracker?: Slug;
+  space?: Slug;
   records?: RecordId[];
 }
 
@@ -2141,6 +2142,7 @@ export interface TripGap {
 
 export interface TripCard {
   trip: string;
+  space?: Slug;
   segments: TripSegment[];
   gaps: TripGap[];
 }
@@ -4351,13 +4353,20 @@ export interface TrackersQuery {
   space?: Slug;
 }
 
-/** A tracker with a row. private: only its writers and the first bot know of it. */
+/** A tracker with a row. private: only its writers and the first bot know of it. writers: the bots that keep it. */
 export interface TrackerListed {
   space: Slug;
   slug: Slug;
   rows: number;
   private: boolean;
+  writers?: Slug[];
   updatedAt: Millis;
+}
+
+/** What does not fit together in one trip, in the words of its card. */
+export interface TripGaps {
+  trip: string;
+  gaps: TripGap[];
 }
 
 export interface TrackersAnswer {
@@ -4380,7 +4389,7 @@ export interface TrackerRow {
   updatedAt: Millis;
 }
 
-/** columns: those of the view that was asked for, else every field. */
+/** columns: those of the view that was asked for, else every field. gaps: on the first page of all trips, those in which something does not fit. */
 export interface TrackerPage {
   space: Slug;
   slug: Slug;
@@ -4395,6 +4404,7 @@ export interface TrackerPage {
   rows: TrackerRow[];
   total: number;
   next?: string;
+  gaps?: TripGaps[];
 }
 
 export interface RecordWritten {
@@ -8339,6 +8349,7 @@ export interface ReceivedTypes {
   "TrackerQuery": TrackerQuery;
   "TrackersQuery": TrackersQuery;
   "TrackerListed": TrackerListed;
+  "TripGaps": TripGaps;
   "TrackersAnswer": TrackersAnswer;
   "TrackerField": TrackerField;
   "TrackerRow": TrackerRow;

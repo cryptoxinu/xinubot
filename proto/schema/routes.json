@@ -2504,7 +2504,7 @@
       "properties": { "space": { "$ref": "common.json#/$defs/Slug" } }
     },
     "TrackerListed": {
-      "description": "A tracker with a row. private: only its writers and the first bot know of it.",
+      "description": "A tracker with a row. private: only its writers and the first bot know of it. writers: the bots that keep it.",
       "type": "object",
       "additionalProperties": false,
       "required": ["space", "slug", "rows", "private", "updatedAt"],
@@ -2513,7 +2513,18 @@
         "slug": { "$ref": "common.json#/$defs/Slug" },
         "rows": { "type": "integer", "minimum": 0 },
         "private": { "type": "boolean" },
+        "writers": { "type": "array", "items": { "$ref": "common.json#/$defs/Slug" } },
         "updatedAt": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "TripGaps": {
+      "description": "What does not fit together in one trip, in the words of its card.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["trip", "gaps"],
+      "properties": {
+        "trip": { "type": "string" },
+        "gaps": { "type": "array", "items": { "$ref": "cards.json#/$defs/TripGap" } }
       }
     },
     "TrackersAnswer": {
@@ -2550,7 +2561,7 @@
       }
     },
     "TrackerPage": {
-      "description": "columns: those of the view that was asked for, else every field.",
+      "description": "columns: those of the view that was asked for, else every field. gaps: on the first page of all trips, those in which something does not fit.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -2580,7 +2591,8 @@
         "columns": { "type": "array", "items": { "type": "string" } },
         "rows": { "type": "array", "items": { "$ref": "#/$defs/TrackerRow" } },
         "total": { "type": "integer", "minimum": 0 },
-        "next": { "type": "string" }
+        "next": { "type": "string" },
+        "gaps": { "type": "array", "items": { "$ref": "#/$defs/TripGaps" } }
       }
     },
     "RecordWritten": {

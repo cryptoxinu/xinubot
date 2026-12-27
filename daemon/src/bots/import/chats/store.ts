@@ -4,8 +4,9 @@ import type { IdPrefix } from '../../../ids.ts';
 import type { Indexer } from '../../../memory/indexer.ts';
 import type { Tx } from '../../../store/index.ts';
 import type { Keys } from '../keys.ts';
-import { isReading } from '../registry.ts';
+import { goesOn } from '../registry.ts';
 import { Ended } from '../types.ts';
+import { goneOf, isIn, without } from './gone.ts';
 import { type KeptMessage, sourcesOf } from './index.ts';
 
 export interface ChatStoreParts {
@@ -31,22 +32,39 @@ export class ChatStore {
   }
 
   /**
-   * The place after the last message that is kept, or that the owner has had purged. Null: the whole conversation is gone
-   * by the owner's own wish, and does not come back.
+   * Which of its first `count` messages are still to be kept, each stretch as its first place and the one after its last:
+   * those after the last one that is here, without what the owner has had removed. Null: all of it is gone by the owner's
+   * own wish, and does not come back.
    */
-  nextOf(r: Reader, chat: string): number | null {
-    if (this.#p.keys.before(r, chat).was === 'new') return 0;
+  lacks(r: Reader, chat: string, count: number): [number, number][] | null {
     const last = r.prepare('SELECT max(position) AS last FROM imported_chats WHERE chat = ?').get([chat])?.[
       'last'
     ];
-    return typeof last === 'number' ? last + 1 : null;
+    const isHere = typeof last === 'number';
+    if (!isHere && this.#p.keys.before(r, chat).was !== 'new') return null;
+    const left = without(goneOf(r, chat), isHere ? last + 1 : 0, count);
+    return left.length === 0 && !isHere ? null : left;
+  }
+  /** How many messages of it are here. */
+  here(r: Reader, chat: string): number {
+    return Number(
+      r.prepare('SELECT count(*) AS n FROM imported_chats WHERE chat = ?').get([chat])?.['n'] ?? 0,
+    );
+  }
+
+  /**
+   * Before each write, in its own transaction: throws once the import was stopped or removed, and says which of these the
+   * owner has had removed since they were read.
+   */
+  look(t: Tx, messages: readonly KeptMessage[]): (m: KeptMessage) => boolean {
+    if (!goesOn(t, this.#p.importId)) throw new Ended();
+    const gone = new Map([...new Set(messages.map((m) => m.chat))].map((chat) => [chat, goneOf(t, chat)]));
+    return (m) => isIn(gone.get(m.chat) ?? [], m.position);
   }
 
   /** Messages that follow each other in their conversations. They are found from this transaction on. */
   add(t: Tx, messages: readonly KeptMessage[]): void {
     const { newId, now, indexer, importId, space, keys } = this.#p;
-    // What the owner has just had purged does not go on coming in.
-    if (!isReading(t, importId)) throw new Ended();
     const put = t.prepare(
       `INSERT INTO imported_chats (id, chat, space, import_id, position, speaker, said_at, text, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,

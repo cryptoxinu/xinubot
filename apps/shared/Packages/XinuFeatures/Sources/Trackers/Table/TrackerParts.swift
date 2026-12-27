@@ -14,7 +14,7 @@ enum TrackerTablePart: CardPart {
       CardAction(
         id: "tracker.open",
         title: tracker == TripsSurface.tracker ? "Open your trips" : "Open the whole table",
-        effect: TrackerSurface.open(tracker, record: body.records?.first))
+        effect: TrackerSurface.open(tracker, space: body.space, record: body.records?.first))
     ]
   }
 }
@@ -25,16 +25,18 @@ enum TripCardPart: CardPart {
   static let kind = CardKind.trip
 
   static func actions(_ card: CardRecord, _ status: CardStatus) -> [CardAction] {
-    // A segment without the zone of its place was not made from rows of the tracker.
-    guard case .trip(let body) = card.body,
-      let first = body.segments.first(where: {
-        PlaceTime($0.start) != nil || PlaceTime($0.end) != nil
-      })
-    else { return [] }
+    guard case .trip(let body) = card.body else { return [] }
+    // Code that names the space has made it from rows of the tracker. On an older card the zone of a place says the same,
+    // also where of a stay only the day is known.
+    let own = body.segments.first {
+      body.space != nil || PlaceTime.isOfPlace($0.start) || PlaceTime.isOfPlace($0.end)
+    }
+    guard let first = own else { return [] }
     return [
       CardAction(
         id: "trip.open", title: "Open the whole trip",
-        effect: TripsSurface.open(trip: body.trip, record: first.recordId))
+        effect: TripsSurface.open(
+          space: body.space, trip: body.trip, record: first.recordId))
     ]
   }
 }

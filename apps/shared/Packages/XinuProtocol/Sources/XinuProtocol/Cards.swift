@@ -761,13 +761,15 @@ public struct TableCard: Codable, Sendable, Equatable {
   public var columns: [String]
   public var rows: [[String]]
   public var tracker: Slug?
+  public var space: Slug?
   public var records: [RecordId]?
 
-  public init(title: String? = nil, columns: [String], rows: [[String]], tracker: Slug? = nil, records: [RecordId]? = nil) {
+  public init(title: String? = nil, columns: [String], rows: [[String]], tracker: Slug? = nil, space: Slug? = nil, records: [RecordId]? = nil) {
     self.title = title
     self.columns = columns
     self.rows = rows
     self.tracker = tracker
+    self.space = space
     self.records = records
   }
 }
@@ -869,11 +871,13 @@ public struct TripGap: Codable, Sendable, Equatable {
 
 public struct TripCard: Codable, Sendable, Equatable {
   public var trip: String
+  public var space: Slug?
   public var segments: [TripSegment]
   public var gaps: [TripGap]
 
-  public init(trip: String, segments: [TripSegment], gaps: [TripGap]) {
+  public init(trip: String, space: Slug? = nil, segments: [TripSegment], gaps: [TripGap]) {
     self.trip = trip
+    self.space = space
     self.segments = segments
     self.gaps = gaps
   }

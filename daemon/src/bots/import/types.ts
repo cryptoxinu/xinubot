@@ -46,6 +46,8 @@ export interface ReportItem {
   proposalId?: string;
   reason?: SkipReason;
   notes: string[];
+  /** It stands for so many files of the folder that is its source, all with the same end. */
+  files?: number;
 }
 /** Old conversations (R-518). The first import only counts them, and the second one keeps them. */
 export interface ChatSum {

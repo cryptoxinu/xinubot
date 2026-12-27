@@ -32,15 +32,13 @@ enum TripsSurface: Surface {
 struct TripsPage: View {
   let model: TrackerModel
   let stage: Stage
-  private let now: Date
   /// Only this one is shown until the owner asks for the others.
   @State private var trip: String?
   @State private var showsOver = false
 
-  init(model: TrackerModel, stage: Stage, trip: String? = nil, now: Date = .now) {
+  init(model: TrackerModel, stage: Stage, trip: String? = nil) {
     self.model = model
     self.stage = stage
-    self.now = now
     _trip = State(initialValue: trip.map(TrackerOrder.folded))
   }
 
@@ -49,10 +47,18 @@ struct TripsPage: View {
       if let copy = model.copy {
         VStack(alignment: .leading, spacing: Space.xl) {
           TrackerStanding(model: model)
-          if copy.rows.isEmpty { empty } else { trips(copy) }
+          if copy.rows.isEmpty {
+            empty
+          } else if let shown = model.shown {
+            trips(copy, shown.trips)
+          } else {
+            ComingRows("Putting your trips in order")
+          }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Space.page).padding(.top, Space.s)
+      } else if model.isGone {
+        empty
       } else if !model.host.link.isLive {
         TrackerAway()
       } else if let problem = model.problem {
@@ -77,8 +83,8 @@ struct TripsPage: View {
     .padding(.top, Space.xl).accessibilityIdentifier("trips.empty")
   }
 
-  @ViewBuilder private func trips(_ copy: TrackerCopy) -> some View {
-    let (ahead, over) = Trip.all(copy.rows, now: now)
+  @ViewBuilder private func trips(_ copy: TrackerCopy, _ all: TrackerShown.Trips) -> some View {
+    let (ahead, over) = (all.ahead, all.over)
     if let one = (ahead + over).first(where: { $0.id == trip }) {
       TripView(trip: one, open: open)
       if ahead.count + over.count > 1 {
@@ -97,6 +103,10 @@ struct TripsPage: View {
           QuietAction(to: Text("Earlier trips"), id: "trips.over") { showsOver = true }
         }
       }
+    }
+    if copy.head.gaps == nil {
+      Text("Your Mac did not check whether everything fits together. Update it to see that here.")
+        .font(Letters.second).foregroundStyle(Tint.text2).accessibilityIdentifier("trips.unchecked")
     }
     if copy.unread > 0 {
       Text("\(copy.unread) more bookings are only on your Mac.")

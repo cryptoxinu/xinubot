@@ -4,9 +4,13 @@ import { byCommand } from '../../../tools/src/skips.ts';
 import { sayMetric } from '../../src/say.ts';
 import { begins, endsBesideAChat, folderOf, importWorld, writtenBy } from '../../src/world/old-folders.ts';
 
-const [FILES, BYTES, MOST_MS] = [2_000, 10_000, 60_000];
+/**
+ * Three quarters of the time is the look for secrets and values in 20 MB of text, so it is as long as the machine is slow:
+ * the same work took 33 to 51 seconds on the shared ones. What must not grow is measured in bytes, below.
+ */
+const [FILES, BYTES, MOST_MS] = [2_000, 10_000, 120_000];
 
-test('import-load.files: two thousand files of 10 KB within a minute, with a chat beside them', async (t) => {
+test('import-load.files: two thousand files of 10 KB within two minutes, with a chat beside them', async (t) => {
   const line = 'The boat lies at the third berth and wants a new coat of paint. ';
   const root = folderOf(t, FILES, (n) => ({
     path: `notes/${n % 20}/note-${n}.md`,

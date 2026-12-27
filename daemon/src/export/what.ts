@@ -81,6 +81,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
   import_parts: out('working_copies', 'what an import has said until its report is written'),
   extensions: out('permissions', 'which plug-ins are installed here'),
   import_items: out('working_copies', 'marks of what an import has already brought over'),
+  imported_chats_gone: out('working_copies', 'marks of what was removed of earlier conversations'),
   ...all(
     ['file_jobs', 'find_picks', 'blob_notes', 'picture_reads', 'sheet_base'],
     out('working_copies', 'work on a file, a picture or a sheet'),

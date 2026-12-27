@@ -4383,20 +4383,33 @@ public struct TrackersQuery: Codable, Sendable, Equatable {
   }
 }
 
-/// A tracker with a row. private: only its writers and the first bot know of it.
+/// A tracker with a row. private: only its writers and the first bot know of it. writers: the bots that keep it.
 public struct TrackerListed: Codable, Sendable, Equatable {
   public var space: Slug
   public var slug: Slug
   public var rows: Int
   public var `private`: Bool
+  public var writers: [Slug]?
   public var updatedAt: Millis
 
-  public init(space: Slug, slug: Slug, rows: Int, `private`: Bool, updatedAt: Millis) {
+  public init(space: Slug, slug: Slug, rows: Int, `private`: Bool, writers: [Slug]? = nil, updatedAt: Millis) {
     self.space = space
     self.slug = slug
     self.rows = rows
     self.`private` = `private`
+    self.writers = writers
     self.updatedAt = updatedAt
+  }
+}
+
+/// What does not fit together in one trip, in the words of its card.
+public struct TripGaps: Codable, Sendable, Equatable {
+  public var trip: String
+  public var gaps: [TripGap]
+
+  public init(trip: String, gaps: [TripGap]) {
+    self.trip = trip
+    self.gaps = gaps
   }
 }
 
@@ -4481,7 +4494,7 @@ public struct TrackerRow: Codable, Sendable, Equatable {
   }
 }
 
-/// columns: those of the view that was asked for, else every field.
+/// columns: those of the view that was asked for, else every field. gaps: on the first page of all trips, those in which something does not fit.
 public struct TrackerPage: Codable, Sendable, Equatable {
   public var space: Slug
   public var slug: Slug
@@ -4496,8 +4509,9 @@ public struct TrackerPage: Codable, Sendable, Equatable {
   public var rows: [TrackerRow]
   public var total: Int
   public var next: String?
+  public var gaps: [TripGaps]?
 
-  public init(space: Slug, slug: Slug, fields: [TrackerField], key: [String], protected: [String], ownerOnly: [String], writers: [String], `private`: Bool, views: [String], columns: [String], rows: [TrackerRow], total: Int, next: String? = nil) {
+  public init(space: Slug, slug: Slug, fields: [TrackerField], key: [String], protected: [String], ownerOnly: [String], writers: [String], `private`: Bool, views: [String], columns: [String], rows: [TrackerRow], total: Int, next: String? = nil, gaps: [TripGaps]? = nil) {
     self.space = space
     self.slug = slug
     self.fields = fields
@@ -4511,6 +4525,7 @@ public struct TrackerPage: Codable, Sendable, Equatable {
     self.rows = rows
     self.total = total
     self.next = next
+    self.gaps = gaps
   }
 }
 
