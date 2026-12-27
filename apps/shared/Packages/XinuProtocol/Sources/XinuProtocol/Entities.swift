@@ -1757,12 +1757,14 @@ public struct BotLook: Codable, Sendable, Equatable {
   public var shape: String
   public var colour: String
   public var picture: Sha256?
+  public var small: Sha256?
   public var gone: Bool?
 
-  public init(shape: String, colour: String, picture: Sha256? = nil, gone: Bool? = nil) {
+  public init(shape: String, colour: String, picture: Sha256? = nil, small: Sha256? = nil, gone: Bool? = nil) {
     self.shape = shape
     self.colour = colour
     self.picture = picture
+    self.small = small
     self.gone = gone
   }
 }
