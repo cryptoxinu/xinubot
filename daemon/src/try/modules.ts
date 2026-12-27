@@ -30,6 +30,7 @@ import { skillsModule } from '../skills/module.ts';
 import type { DataDir } from '../store/datadir.ts';
 import { storeModule } from '../store/module.ts';
 import { tasksModule } from '../tasks/module.ts';
+import { taskRulesModule } from '../tasks/rules/module.ts';
 import { coreToolsModule } from '../tools/core-tools.ts';
 import { trackersModule } from '../trackers/module.ts';
 import { vaultModule } from '../vault/module.ts';
@@ -70,6 +71,7 @@ export const tryModules = (o: {
     { module: trackersModule() },
     { module: moneyModule() },
     { module: captureModule() },
+    { module: taskRulesModule() },
     { module: tasksModule() },
     { module: voicesModule() },
     { module: policyModule({ dir }), ...always },
