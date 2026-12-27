@@ -42,6 +42,8 @@ test('x.card: only a line of dashes parts one post from the next', () => {
   assert.deepEqual(partsIn('One\n---\nTwo\n\n-----\n\nThree'), ['One', 'Two', 'Three']);
   assert.deepEqual(partsIn('One - two -- three\n\nFour'), ['One - two -- three\n\nFour']);
   assert.deepEqual(partsIn('---\nOne\n---\n'), ['One']);
+  assert.deepEqual(partsIn('One\r\n---\r\n---\r\nTwo'), ['One', 'Two']);
+  assert.deepEqual(partsIn('One\n---x\nTwo'), ['One\n---x\nTwo']);
 });
 
 test('x.card: a text that is too long stands whole on its card, which says so, and nothing is cut for X', async (t) => {

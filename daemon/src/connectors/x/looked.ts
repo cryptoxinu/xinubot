@@ -1,4 +1,4 @@
-import type { DraftId, Json, XLookedAnswer, XLookedRequest } from '@xinu/proto';
+import type { Json, XLookedAnswer, XLookedRequest } from '@xinu/proto';
 import { noticeThread, putNotice } from '../../engine/health.ts';
 import { type Reader, epochOf } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
@@ -107,7 +107,7 @@ export function lookedRoute(p: LookParts): TransientHandler<Asked> {
       .all([account, MOST_DRAFTS])
       .map((row) => {
         const d = book.read(r, String(row['id']));
-        return { draftId: d.id as DraftId, text: book.textOf(r, d), at: d.editedAt };
+        return { draftId: d.id, text: book.textOf(r, d), at: d.editedAt };
       });
   };
   const page = (r: Reader, account: string): XLookedAnswer => {

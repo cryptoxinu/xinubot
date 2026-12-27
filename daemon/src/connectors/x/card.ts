@@ -1,4 +1,4 @@
-import type { DraftCard, DraftOnX, Labels, SendTarget, XAnswered, XPostState, XTarget } from '@xinu/proto';
+import type { DraftCard, DraftOnX, Labels, XAnswered, XPostState, XTarget } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import { partsOf } from '../../outbound/series.ts';
@@ -14,6 +14,13 @@ import { looksOf, namesOthers, wouldRefuse } from './text.ts';
 const WORTH_SAYING_MICRO = 100_000;
 const postUrl = (handle: string, id: string): string => `https://x.com/${handle}/status/${id}`;
 
+/** What the state of its send says of a post. Every other one waits. */
+const BECAME: ReadonlyMap<string, XPostState> = new Map([
+  ['confirmed', 'stands'],
+  ['unconfirmed', 'unknown'],
+  ['dispatched', 'going'],
+  ['failed', 'refused'],
+]);
 const KNOWN: Readonly<Record<string, string>> = {
   ...{ memory: 'what Xinu Bot remembers', people: 'your contacts', computer: 'your computer' },
   ...{ tracker: 'a tracker', files: 'your files' },
@@ -37,24 +44,14 @@ export function xCardPart(p: { claims: Claims; sender: XSender; labelsOf: (r: Re
   }
   function stateOf(r: Reader, actionId: string | undefined, isGoing: boolean): XPostState {
     if (actionId === undefined || !isGoing) return 'waits';
-    switch (r.prepare('SELECT state FROM actions WHERE id = ?').get([actionId])?.['state']) {
-      case 'confirmed':
-        return 'stands';
-      case 'unconfirmed':
-        return 'unknown';
-      case 'dispatched':
-        return 'going';
-      case 'failed':
-        return 'refused';
-      default:
-        return 'waits';
-    }
+    const state = r.prepare('SELECT state FROM actions WHERE id = ?').get([actionId])?.['state'];
+    return BECAME.get(String(state)) ?? 'waits';
   }
   return (r: Reader, d: Draft, text: string): Partial<DraftCard> => {
     const target = d.target as unknown as XTarget;
     const row = rowOf(r, d.accountId);
     const handle = row === null ? undefined : whoOf(row)?.handle;
-    const parts = partsOf(X, target as SendTarget, text);
+    const parts = partsOf(X, target, text);
     // A draft that a purge has blanked knows nothing of what it was about.
     const { shown = {} } = d.context as { shown?: { answers?: XAnswered; was?: XAnswered } };
     const looks = parts.map((part) => looksOf(part.text));

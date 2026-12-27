@@ -25,7 +25,7 @@ private let ends = CharacterSet(
 /// The posts of a text, as `partsIn` of the daemon cuts them: a line of dashes alone parts one from the next.
 public func partsOfSeries(_ text: String) -> [String] {
   // By single code points, as there. A Swift character can hold two of them, such as the end of a line on Windows.
-  let line = /\r?\n[ \t]*-{3,}[ \t]*(?:\r?\n|\z)/.matchingSemantics(.unicodeScalar)
+  let line = /(?:\A|\r?\n)[ \t]*-{3,}[ \t]*(?=\r?\n|\z)/.matchingSemantics(.unicodeScalar)
   return text.split(separator: line, omittingEmptySubsequences: false)
     .map { cutEnds(String($0)) }.filter { !$0.isEmpty }
 }

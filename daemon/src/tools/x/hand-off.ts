@@ -62,7 +62,7 @@ export function handOffFacts(p: HandOffParts, a: HandOffArgs, ctx: ToolContext):
     account: accountFor(r, a.account, ctx.space),
     said: ownerWords(r, ctx.runId).toLowerCase(),
   }));
-  const names = [a.postId, a.handle?.replace(/^@/, '')].filter((x) => x !== undefined && x !== '');
+  const names = [a.postId ?? '', a.handle?.replace(/^@/, '') ?? ''].filter((x) => x !== '');
   const isNamed = names.length > 0 && names.every((n) => said.split(/[^a-z0-9_]+/).includes(n.toLowerCase()));
   return {
     ...{ subject: null, risks: [], account: account?.id ?? null, machine: 'host' },
@@ -131,7 +131,14 @@ export async function handOff(p: HandOffParts, a: HandOffArgs, ctx: ToolContext)
           : replyIntent(ref as never, seen);
     return p.drafts().add(t, {
       ...{ threadId: ctx.threadId, runId: ctx.runId, bot: ctx.bot, space: ctx.space, channel: X },
-      ...{ accountId: account.id, intentId, target: { ...target }, text, labels, stepId: ctx.stepId },
+      ...{
+        accountId: account.id,
+        intentId,
+        target: { ...target } as unknown as JsonObject,
+        text,
+        labels,
+        stepId: ctx.stepId,
+      },
       ...{ withSignature: false, language: 'en', newestMessageId: seen?.newest.id ?? null, claims: [] },
       ...{ voice: '', voiceVersion: 0, voiceReason: '', threadAudience: null, exemplarIds: [] },
       ...{ model: '', modelRevision: '', lintVersion: 0, lint: unmeasured(modelText), context },

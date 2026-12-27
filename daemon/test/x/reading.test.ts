@@ -78,7 +78,7 @@ test('x.reserved: without a price, above the limit, or when X refuses, the bot s
   assert.deepEqual(x.booked().at(-1), { units: { x_own_read: 1 }, micro: 1_500, estimated: false });
 
   // Half a year after the page was read nobody believes it any more; what the owner has entered counts.
-  await x.d.later(181 * 24 * 60 * 60_000);
+  x.d.later(181 * 24 * 60 * 60_000);
   const old = asked();
   assert.match(
     await x.call('conversation', { postId: '1000001' }),

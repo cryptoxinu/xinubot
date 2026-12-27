@@ -209,7 +209,7 @@ export async function refused(work: Promise<unknown>, code: string): Promise<Ref
     () => null,
     (reason: unknown) => reason,
   );
-  if (!(e instanceof Refused)) throw e ?? new Error(`it was not refused with ${code}`);
+  if (!(e instanceof Refused)) throw new Error(`it was not refused with ${code}`, { cause: e });
   assert.equal(e.code, code, e.message);
   return e;
 }

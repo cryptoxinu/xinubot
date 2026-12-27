@@ -191,7 +191,8 @@ export class FakeX {
   }
 
   #posted(r: FakeRequest, me: User): Answer {
-    const text = String(r.body['text'] ?? '');
+    const said = r.body['text'];
+    const text = typeof said === 'string' ? said : '';
     const made = (p: FakePost, status = 201): Answer => json({ data: { id: p.id, text: p.text } }, status);
     const again = this.honoursKeys
       ? this.posts.find((p) => p.key !== undefined && p.key === r.key)

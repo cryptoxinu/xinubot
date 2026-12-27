@@ -3,7 +3,7 @@ import { xRow } from '../../connectors/x/index.ts';
 import type { JSONSchema } from '../../models/types.ts';
 import { noAccount, ours } from '../account-answers.ts';
 import { argsText } from '../schema.ts';
-import type { ActionFacts, Operation, Tool } from '../types.ts';
+import type { ActionFacts, Operation, Tool, ToolContext } from '../types.ts';
 import { HAND_OFF, type HandOffArgs, type HandOffParts, handOff, handOffFacts } from './hand-off.ts';
 import { type ConversationArgs, type MineArgs, read } from './read.ts';
 import { DELETE_OWN, type TakeBackArgs, type TakeBackParts, takeBack, takeBackFacts } from './take-back.ts';
@@ -28,6 +28,19 @@ const DOING: Readonly<Record<string, string>> = {
   conversation: 'Reading a conversation on X',
   ...{ [DELETE_OWN]: 'Taking a post on X back', [HAND_OFF]: 'Making a card for X' },
 };
+
+function factsOf(p: TakeBackParts & HandOffParts, op: string, args: unknown, ctx: ToolContext): ActionFacts {
+  if (op === DELETE_OWN) return takeBackFacts(p, args as TakeBackArgs, ctx);
+  if (op === HAND_OFF) return handOffFacts(p, args as HandOffArgs, ctx);
+  const id = (args as MineArgs).account ?? null;
+  // One of another space is not there, which is all that is told of it.
+  if (id !== null) p.store().readTx((r) => xRow(r, id, ctx.space));
+  return {
+    ...{ subject: null, risks: [], account: id, machine: 'host' },
+    target: id === null ? { x: ctx.space } : { account: id },
+    payload: new TextEncoder().encode(argsText(args as JsonObject)),
+  };
+}
 
 /** The owner's own account at X, as a bot reads it. A post, an answer and a correction go through `draft_message`. */
 export function xTool(p: TakeBackParts & HandOffParts): Tool {
@@ -74,22 +87,12 @@ export function xTool(p: TakeBackParts & HandOffParts): Tool {
         nearest: 'You can delete it on X yourself: open the post, press the three dots and choose Delete.',
       },
     },
-    async facts(op, args, ctx): Promise<ActionFacts> {
-      if (op === DELETE_OWN) return takeBackFacts(p, args as TakeBackArgs, ctx);
-      if (op === HAND_OFF) return handOffFacts(p, args as HandOffArgs, ctx);
-      const id = (args as MineArgs).account ?? null;
-      // One of another space is not there, which is all that is told of it.
-      if (id !== null) p.store().readTx((r) => xRow(r, id, ctx.space));
-      return {
-        ...{ subject: null, risks: [], account: id, machine: 'host' },
-        target: id === null ? { x: ctx.space } : { account: id },
-        payload: new TextEncoder().encode(argsText(args as JsonObject)),
-      };
-    },
+    facts: (op, args, ctx) => Promise.try(() => factsOf(p, op, args, ctx)),
     summary: (op) => DOING[op] ?? 'Working with X',
     // X can be asked whether a post is there, and that costs money each time: the owner sees it with one look.
     lookup: () => Promise.resolve('unknown' as const),
     looksUp: [],
+    about: 'your posts on X',
     run(op, args, ctx) {
       if (op === DELETE_OWN) return takeBack(p, ctx);
       if (op === HAND_OFF) return handOff(p, args as HandOffArgs, ctx);

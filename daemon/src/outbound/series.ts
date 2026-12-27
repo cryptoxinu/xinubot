@@ -9,8 +9,8 @@ import type { Draft } from '../voices/types.ts';
 import { without } from '../voices/without.ts';
 import { waysOf } from './senders.ts';
 
-/** A line of dashes alone parts one post from the next. Nothing else does, however long a post is. */
-const BREAK = /\r?\n[ \t]*-{3,}[ \t]*(?:\r?\n|$)/;
+/** A line of dashes alone parts one post from the next, at the beginning and the end too. Nothing else does. */
+const BREAK = /(?:^|\r?\n)[ \t]*-{3,}[ \t]*(?=\r?\n|$)/;
 export const partsIn = (text: string): string[] =>
   text
     .split(BREAK)

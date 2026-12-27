@@ -96,8 +96,8 @@ private let start = Date(millis: 1_800_000_000_000)
   @Test func cutsATextAsTheMacDoes() {
     let cases: [(String, [String])] = [
       ("a\n---\nb", ["a", "b"]), ("a\r\n-----  \r\nb", ["a", "b"]), ("a\n---", ["a"]),
-      ("a\n--\nb", ["a\n--\nb"]), ("a --- b", ["a --- b"]), ("---\na", ["---\na"]),
-      ("a\n --- \n\nb\n\t---\nc", ["a", "b", "c"]), ("a\n---\n---\nb", ["a", "---\nb"]),
+      ("a\n--\nb", ["a\n--\nb"]), ("a --- b", ["a --- b"]), ("---\na", ["a"]),
+      ("a\n --- \n\nb\n\t---\nc", ["a", "b", "c"]), ("a\n---\n---\nb", ["a", "b"]),
       ("a\u{2028}---\u{2028}b", ["a\u{2028}---\u{2028}b"]), ("a\n---x\nb", ["a\n---x\nb"]),
       ("a\r\nb\n---\nc", ["a\r\nb", "c"]),
     ]

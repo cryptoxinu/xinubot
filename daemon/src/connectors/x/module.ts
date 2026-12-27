@@ -1,4 +1,5 @@
 import { registerPressGate } from '../../browser/press-gate.ts';
+import { othersFirst } from '../../clock.ts';
 import { registerConnection, registerGuide } from '../../connections/registry.ts';
 import { onActionState } from '../../engine/registry.ts';
 import { mountTransient, onNoticeAction } from '../../gateway/mount.ts';
@@ -56,6 +57,14 @@ export function xModule(o: {
       const { clock } = h;
       const store = (): Store => h.store;
       const log = () => h.log;
+      /** Once the transaction that runs now is over. */
+      const later = (event: string, work: () => void): void => {
+        void othersFirst()
+          .then(work)
+          .catch((e: unknown) => {
+            h.log.error(event, e, {});
+          });
+      };
       const http = new Http({
         ...{ dialer: () => h.port('guardedDialer'), clock },
         ...(o.ca === undefined ? {} : { ca: o.ca }),
@@ -83,14 +92,8 @@ export function xModule(o: {
         X,
         xHandoff({
           ...{ store, claims: book, seen, drafts, card },
-          later(work) {
-            setImmediate(() => {
-              try {
-                work();
-              } catch (e) {
-                h.log.error('x.redraw', e, {});
-              }
-            });
+          later: (work) => {
+            later('x.redraw', work);
           },
         }),
       );
@@ -108,7 +111,11 @@ export function xModule(o: {
       const gate = xPressGate({
         ...{ store, claims: book },
         // What throws takes everything of its transaction back, so the card is made in one of its own.
-        mustLook: () => setImmediate(() => h.store.tx(askInBrowser)),
+        mustLook: () => {
+          later('x.must_look', () => {
+            h.store.tx(askInBrowser);
+          });
+        },
       });
       registerPressGate(X, gate);
       onActionState('browser', '*', (t, a, from) => {
@@ -128,7 +135,7 @@ export function xModule(o: {
       registerFacts(X_TOOL, '*', []);
       registerFloor(X_TOOL, DELETE_OWN, null, () => [signature('takes_post_back')]);
       registerFloor(X_TOOL, HAND_OFF, null, ({ labels, target }) =>
-        labels.untrusted && target['isNamed'] !== true ? [signature('not_named')] : [],
+        labels?.untrusted === true && target['isNamed'] !== true ? [signature('not_named')] : [],
       );
       registerAccountTool(X, X_TOOL);
 
