@@ -6,9 +6,7 @@ import type { TaskJson } from '../schema/types.ts';
 
 /** What a place is doing now, beside what the row of the run holds of it. */
 export type Doing =
-  | { is: 'looking' }
-  | { is: 'waiting'; place?: number }
-  | { is: 'needs'; what: 'sign_in' | 'challenge' };
+  { is: 'looking' } | { is: 'waiting'; place?: number } | { is: 'needs'; what: 'sign_in' | 'challenge' };
 interface At {
   doing: ReadonlyMap<string, Doing>;
   /** How many rows were read there, and of what. */
@@ -24,7 +22,10 @@ function ofDoing(d: Doing): Omit<ProgressStep, 'label'> {
     case 'looking':
       return { state: 'doing', note: 'Looking' };
     case 'waiting':
-      return { state: 'waiting', note: d.place === undefined ? 'Waiting' : `Waiting · ${nth(d.place)} in line` };
+      return {
+        state: 'waiting',
+        note: d.place === undefined ? 'Waiting' : `Waiting · ${nth(d.place)} in line`,
+      };
     case 'needs':
       return d.what === 'sign_in'
         ? { state: 'waiting', note: 'Needs you: sign in', action: { kind: 'sign_in' } }
@@ -34,7 +35,8 @@ function ofDoing(d: Doing): Omit<ProgressStep, 'label'> {
 function ofEnd(why: NotChecked, link: string | undefined): Omit<ProgressStep, 'label'> {
   const note = `Not checked: ${WHY_NOT[why]}`;
   // The button stays, so that the owner can still do their part.
-  if (why === 'sign_in') return { state: 'waiting', note: 'Not checked: sign-in', action: { kind: 'sign_in' } };
+  if (why === 'sign_in')
+    return { state: 'waiting', note: 'Not checked: sign-in', action: { kind: 'sign_in' } };
   if (why === 'by_hand' && link !== undefined)
     return { state: 'waiting', note, action: { kind: 'open_link', url: link } };
   return why === 'blocked' ? { state: 'failed', note: 'Blocked' } : { state: 'skipped', note };

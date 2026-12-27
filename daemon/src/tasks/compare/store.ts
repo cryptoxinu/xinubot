@@ -1,5 +1,6 @@
 import type { Reader } from '../../engine/rows.ts';
 import type { BlobStore, Tx } from '../../store/index.ts';
+import { threadOfRun } from '../../store/talks.ts';
 import type { Offer } from './offer.ts';
 
 const read = (x: Record<string, unknown>): Offer => {
@@ -25,6 +26,8 @@ export const offersOf = (r: Reader, runId: string): Offer[] =>
 
 type Files = Pick<BlobStore, 'addRef' | 'dropRef'>;
 export function putOffers(t: Tx, files: Files, all: readonly Offer[]): void {
+  const [first] = all;
+  const thread = first === undefined ? null : threadOfRun(t, first.runId);
   const put = t.prepare(
     `INSERT INTO task_offers (id, run_id, source, account, seen_at, kind, fields, total, points, cash, code, link,
        capture, fresh_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -32,7 +35,15 @@ export function putOffers(t: Tx, files: Files, all: readonly Offer[]): void {
   for (const o of all) {
     if (o.capture !== undefined) files.addRef(t, o.capture);
     put.run([
-      ...[o.id, o.runId, o.source, o.account, o.seenAt, o.kind, JSON.stringify(o.fields)],
+      ...[
+        o.id,
+        o.runId,
+        o.source,
+        o.account,
+        o.seenAt,
+        o.kind,
+        JSON.stringify(t.cleanJson(o.fields, thread)),
+      ],
       ...[o.total === undefined ? null : JSON.stringify(o.total), o.points ?? null],
       ...[o.cash === undefined ? null : JSON.stringify(o.cash), o.code ?? null, o.link ?? null],
       ...[o.capture ?? null, o.freshUntil],
@@ -57,5 +68,9 @@ export function dropOffers(t: Tx, files: Files, at: { runId: string; source: str
 const KEPT_MS = 30 * 86_400_000;
 /** Rows and the pages that prove them go after thirty days (rule 73). */
 export function expireOffers(t: Tx, files: Files, now: number): void {
-  gone(t, files, t.prepare('DELETE FROM task_offers WHERE seen_at < ? RETURNING capture').all([now - KEPT_MS]));
+  gone(
+    t,
+    files,
+    t.prepare('DELETE FROM task_offers WHERE seen_at < ? RETURNING capture').all([now - KEPT_MS]),
+  );
 }

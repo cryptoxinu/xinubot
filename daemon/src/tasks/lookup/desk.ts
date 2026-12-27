@@ -29,7 +29,7 @@ export interface DeskParts {
   blobs(): BlobStore;
   browser(): Browser;
   view(r: Reader): HomeView | null;
-  labels(threadId: string): Labels;
+  labels(r: Reader, runId: string): Labels;
   sites: readonly SiteEntry[];
   failed(what: string, e: unknown): void;
 }
@@ -74,7 +74,10 @@ export class Desk {
     });
     const [first] = all;
     if (first === undefined)
-      throw new XinuError('not_found', 'this run works on no task that the owner taught: load its skill first');
+      throw new XinuError(
+        'not_found',
+        'this run works on no task that the owner taught: load its skill first',
+      );
     if (name === undefined) return { ...first, source: null };
     for (const x of all) {
       const source = x.task.sources.find((s) => s.id === name || plain(s.label) === plain(name));
@@ -99,9 +102,7 @@ export class Desk {
     w.timer = this.#p.clock.setTimer(SOURCE_MS, () => {
       try {
         if (!this.of(w.runId).includes(w)) return;
-        const waits = this.#p
-          .store()
-          .readTx((r) => readRun(r, w.runId).state !== 'running');
+        const waits = this.#p.store().readTx((r) => readRun(r, w.runId).state !== 'running');
         if (waits || w.waits !== undefined || w.doing.is === 'waiting') this.#arm(w);
         else this.end(w, 'timed_out');
       } catch (e) {
@@ -143,7 +144,7 @@ export class Desk {
     o: { why?: NotChecked; used?: readonly Used[]; isOver?: boolean; isRefusal?: boolean },
   ): boolean {
     const { row, task } = this.at(t, runId, source.id);
-    const rows = offersOf(t, runId).filter((x) => x.source === source.id).length;
+    const rows = offersOf(t, row.runId).filter((x) => x.source === source.id).length;
     const reached = row.reached ?? { steps: [], sources: [] };
     const { why } = o;
     const now: SourceRow =
@@ -187,7 +188,7 @@ export class Desk {
   /** One card from the first place to the end, put right where it stands. */
   #draw(t: Tx, runId: string): void {
     const { row, task } = this.at(t, runId);
-    const offers = offersOf(t, runId);
+    const offers = offersOf(t, row.runId);
     const value = (input: string): string | null => {
       const [name = '', part, as] = input.split('.');
       const i = row.inputs.find((x) => x.name === name);
@@ -217,7 +218,7 @@ export class Desk {
     const { threadId } = readRun(t, runId);
     const card = t.putCard({
       ...{ kind: 'progress', threadId, runId, createdBy: 'bot', body },
-      labels: this.#p.labels(threadId),
+      labels: this.#p.labels(t, runId),
     });
     writeNote(t, row, { look: { ...look, card } });
   }

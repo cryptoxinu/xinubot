@@ -108,7 +108,10 @@ export function comparisonOf({ task, inputs, offers, sources, rates, worthOf }: 
   const rowOf = (offer: Offer): Row => {
     const each = offer.points === undefined ? null : worthOf(offer.source);
     if (offer.points !== undefined && each !== null) {
-      const ofPoints = { amount: decimal(minor(each.amount) * BigInt(offer.points)), currency: each.currency };
+      const ofPoints = {
+        amount: decimal(minor(each.amount) * BigInt(offer.points)),
+        currency: each.currency,
+      };
       const whole = offer.cash === undefined ? ofPoints : plus(ofPoints, offer.cash);
       return whole === null ? { offer } : { offer, worth: { each, whole } };
     }
@@ -139,7 +142,8 @@ export function comparisonOf({ task, inputs, offers, sources, rates, worthOf }: 
       ]),
     ];
     for (const [name, some] of all) {
-      const sorted = name.endsWith('with points') || inMoney.length === 0 ? byPoints(some) : ordered(task, some);
+      const sorted =
+        name.endsWith('with points') || inMoney.length === 0 ? byPoints(some) : ordered(task, some);
       const [first] = sorted;
       const isRanked = first !== undefined && (figureOf(first) !== null || first.offer.points !== undefined);
       groups.push({ title: name, rows: sorted, ...(isRanked ? { pick: first.offer.id } : {}) });
@@ -148,7 +152,9 @@ export function comparisonOf({ task, inputs, offers, sources, rates, worthOf }: 
   const notChecked = task.sources.flatMap((s) => {
     if (offers.some((o) => o.source === s.id)) return [];
     const why = sources.find((x) => x.id === s.id)?.why;
-    return [{ source: s.id, label: s.label, reason: why === undefined ? 'nobody looked there' : WHY_NOT[why] }];
+    return [
+      { source: s.id, label: s.label, reason: why === undefined ? 'nobody looked there' : WHY_NOT[why] },
+    ];
   });
   return {
     ...{ task, inputs, groups, notChecked, said: actual.said, isSplit },
@@ -167,7 +173,9 @@ const byPoints = (rows: readonly Row[]): Row[] =>
 export function costOf({ offer, about, worth }: Row): string {
   const price = priceOf(offer);
   if (about !== undefined) return `${price} (about ${shownMoney(about)})`;
-  return worth === undefined ? price : `${price} (about ${shownMoney(worth.whole)}, at ${shownMoney(worth.each)} a point)`;
+  return worth === undefined
+    ? price
+    : `${price} (about ${shownMoney(worth.whole)}, at ${shownMoney(worth.each)} a point)`;
 }
 export const WITHOUT_CODE = 'without your code';
 export const CODES_LATER = 'Codes come with the next step.';
@@ -185,7 +193,8 @@ function lead(first: Row, second: Row | undefined): { by: Money; isAbout: boolea
 export function pickText(c: Comparison): string {
   const lines = c.groups.flatMap(({ title, rows, pick }) => {
     const [first, second] = rows;
-    if (first === undefined || pick === undefined) return rows.length === 0 ? [] : [`${title}: no price that I can compare.`];
+    if (first === undefined || pick === undefined)
+      return rows.length === 0 ? [] : [`${title}: no price that I can compare.`];
     const under = lead(first, second);
     const by =
       under === null || second === undefined
@@ -196,10 +205,23 @@ export function pickText(c: Comparison): string {
   });
   return [...lines, ...restText(c)].join('\n');
 }
+/** Each pick as a link to its page, which is always one of its own site. */
+export const openLines = (c: Comparison): string[] => {
+  const links = c.groups.flatMap(({ rows: [first], pick }) =>
+    pick === undefined || first?.offer.link === undefined
+      ? []
+      : [`[Open at ${labelOf(c.task, first.offer.source).replace(/[[\]]/g, '')}](${first.offer.link})`],
+  );
+  return [...new Set(links)];
+};
 /** What belongs to the answer beside the picks. */
 export const restText = (c: Comparison): string[] => [
-  ...(c.isSplit ? ['I could not compare across the currencies: there is no exchange rate of today or yesterday.'] : []),
-  ...(c.rateOf === undefined ? [] : [`Worked out with the rates of the ${c.rateOf.bank} of ${shownValue(c.rateOf.day)}.`]),
+  ...(c.isSplit
+    ? ['I could not compare across the currencies: there is no exchange rate of today or yesterday.']
+    : []),
+  ...(c.rateOf === undefined
+    ? []
+    : [`Worked out with the rates of the ${c.rateOf.bank} of ${shownValue(c.rateOf.day)}.`]),
   ...c.notChecked.map(({ label, reason }) => `Not checked: ${label}, as ${reason}.`),
 ];
 
@@ -218,7 +240,9 @@ function knownIn(c: Comparison): Known {
     return figures.flatMap((x) => figures.flatMap((y) => less(x, y) ?? []));
   });
   const picks = c.groups.flatMap(({ rows: [first], pick }) =>
-    first === undefined || pick === undefined ? [] : [first.offer.points === undefined ? figureOf(first) : first.offer.cash],
+    first === undefined || pick === undefined
+      ? []
+      : [first.offer.points === undefined ? figureOf(first) : first.offer.cash],
   );
   const whole = picks.reduce<Money | null | undefined>(
     (sum, x) => (x == null || sum === null ? sum : sum === undefined ? x : plus(sum, x)),
@@ -237,7 +261,9 @@ function knownIn(c: Comparison): Known {
   ];
   const ofRows = texts.flatMap(amountsIn);
   return {
-    money: new Set(ofRows.flatMap((a) => (a.currency === undefined ? [] : [`${plainNumber(a.value)} ${a.currency}`]))),
+    money: new Set(
+      ofRows.flatMap((a) => (a.currency === undefined ? [] : [`${plainNumber(a.value)} ${a.currency}`])),
+    ),
     numbers: new Set([...ofRows, ...others.flatMap(amountsIn)].map((a) => plainNumber(a.value))),
   };
 }
@@ -256,10 +282,20 @@ export function strangeIn(text: string, c: Comparison): string[] {
  */
 export function checkedText(text: string, c: Comparison): string {
   if (c.groups.length === 0 || strangeIn(text, c).length === 0) return text;
-  const kept = text.split('\n').map((line) =>
-    (line.trimStart().startsWith('|') ? [line] : line.split(/(?<=[.!?])\s+(?=[\p{Lu}\d"“])/u))
-      .filter((s) => strangeIn(s, c).length === 0)
-      .join(' '),
-  );
-  return [pickText(c), kept.join('\n').replace(/\n{3,}/g, '\n\n').trim()].filter((s) => s !== '').join('\n\n');
+  const kept = text
+    .split('\n')
+    .map((line) =>
+      (line.trimStart().startsWith('|') ? [line] : line.split(/(?<=[.!?])\s+(?=[\p{Lu}\d"“])/u))
+        .filter((s) => strangeIn(s, c).length === 0)
+        .join(' '),
+    );
+  return [
+    pickText(c),
+    kept
+      .join('\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim(),
+  ]
+    .filter((s) => s !== '')
+    .join('\n\n');
 }

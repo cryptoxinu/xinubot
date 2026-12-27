@@ -6,8 +6,7 @@ export interface PageLine {
   said: string;
   url?: string;
 }
-const LINE =
-  /^(\s*)([\w-]+)(?: ("(?:[^"\\]|\\.)*"))?((?: \[[^\]]*\])*)(?: <([^>\s]*)>)?(?:: ([\s\S]*))?$/;
+const LINE = /^(\s*)([\w-]+)(?: ("(?:[^"\\]|\\.)*"))?((?: \[[^\]]*\])*)(?: <([^>\s]*)>)?(?:: ([\s\S]*))?$/;
 
 function nameOf(quoted: string | undefined): string {
   if (quoted === undefined) return '';
@@ -61,7 +60,8 @@ function behind(said: string, label: string): string | null {
 }
 function valueAt(lines: readonly PageLine[], { role, label, n = 1 }: CellAt): string | null {
   const all = lines.flatMap((line, i): string[] => {
-    if (label === undefined) return (role === undefined || line.role === role) && line.said !== '' ? [line.said] : [];
+    if (label === undefined)
+      return (role === undefined || line.role === role) && line.said !== '' ? [line.said] : [];
     const rest = behind(line.said, label);
     if (rest === null) return [];
     if (rest !== '') return role === undefined || line.role === role ? [rest] : [];
@@ -93,7 +93,10 @@ export function rowsOf(
     if (line.role !== row.role) return [];
     const inside = below(all, at);
     const lines = inside.length === 0 ? [line] : inside;
-    if (row.has !== undefined && !plain([line, ...lines].map((l) => l.said).join(' ')).includes(plain(row.has)))
+    if (
+      row.has !== undefined &&
+      !plain([line, ...lines].map((l) => l.said).join(' ')).includes(plain(row.has))
+    )
       return [];
     const values = Object.entries(cells).flatMap(([name, where]) => {
       const value = valueAt(lines, where);

@@ -40,12 +40,18 @@ function tableOf(group: Group, n: number, c: Comparison, timeOf: (at: number) =>
       ...(row.offer.id === group.pick ? { pick: true } : {}),
     })),
     ...(left > 0 ? { more: `${left} more were read and stand behind these.` } : {}),
-    ...(group.pick === undefined ? {} : { means: 'The one that stands out is the first by your rules and its price.' }),
+    ...(group.pick === undefined
+      ? {}
+      : { means: 'The one that stands out is the first by your rules and its price.' }),
   };
 }
 
 /** The comparison as the apps draw it (R-380, R-406). `timeOf`: when a row was seen, where the owner is. */
-export function viewOf(c: Comparison, asOf: number, timeOf: (at: number) => string): Omit<View, 'v' | 'id' | 'rev'> {
+export function viewOf(
+  c: Comparison,
+  asOf: number,
+  timeOf: (at: number) => string,
+): Omit<View, 'v' | 'id' | 'rev'> {
   const groups = c.groups.filter((g) => g.rows.length > 0);
   const said = [...new Set(c.said.map(({ words }) => capital(words)))].map((w) => `${w}.`);
   const codes = c.task.sources.some((s) => (s.items ?? []).length > 0) ? [CODES_LATER] : [];

@@ -118,7 +118,9 @@ export function asRow(o: Offer): ResultRow {
   const others = Object.fromEntries(Object.entries(o.fields).filter(([name]) => name !== TOTAL));
   const price = { price: priceOf(o) };
   const fields =
-    o.points === undefined ? { ...o.fields, ...price } : { ...others, ...(o.cash === undefined ? {} : price) };
+    o.points === undefined
+      ? { ...o.fields, ...price }
+      : { ...others, ...(o.cash === undefined ? {} : price) };
   return {
     ...{ id: o.id, source: o.source, kind: o.kind, fields },
     ...(o.total === undefined ? {} : { total: o.total }),

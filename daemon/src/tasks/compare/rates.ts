@@ -11,19 +11,31 @@ export interface Rates {
   day: Day;
   rates: ReadonlyMap<string, number>;
 }
+/** Rates as the row of a run keeps them, so that the same comparison comes out of the same rows later. */
+export type KeptRates = Omit<Rates, 'rates'> & { rates: Record<string, number> };
+export const keptRates = (x: Rates, currencies: readonly string[]): KeptRates => ({
+  ...x,
+  rates: Object.fromEntries([...x.rates].filter(([currency]) => currencies.includes(currency))),
+});
 /** What the bank publishes: one day, and a line for each currency. Null: it is something else. */
 export function ratesIn(xml: string): Omit<Rates, 'bank' | 'base'> | null {
   const day = /<Cube time=['"](\d{4}-\d{2}-\d{2})['"]/.exec(xml)?.[1];
   const rates = new Map(
-    [...xml.matchAll(/<Cube currency=['"]([A-Z]{3})['"] rate=['"](\d+(?:\.\d+)?)['"]\s*\/>/g)].flatMap((m) => {
-      const rate = Number(m[2]);
-      return rate > 0 ? [[m[1] ?? '', rate] as const] : [];
-    }),
+    [...xml.matchAll(/<Cube currency=['"]([A-Z]{3})['"] rate=['"](\d+(?:\.\d+)?)['"]\s*\/>/g)].flatMap(
+      (m) => {
+        const rate = Number(m[2]);
+        return rate > 0 ? [[m[1] ?? '', rate] as const] : [];
+      },
+    ),
   );
   return day === undefined || rates.size === 0 ? null : { day, rates };
 }
 /** A sum in another currency, by the rates of a day. It orders rows and is never the total of one (rule 109). */
-export function inCurrency(m: Money, to: string, { base, rates }: Pick<Rates, 'base' | 'rates'>): Money | null {
+export function inCurrency(
+  m: Money,
+  to: string,
+  { base, rates }: Pick<Rates, 'base' | 'rates'>,
+): Money | null {
   if (m.currency === to) return m;
   const of = (currency: string): number | undefined => (currency === base ? 1 : rates.get(currency));
   const [from, into] = [of(m.currency), of(to)];

@@ -9,6 +9,7 @@ import { type InputValue, type Resolved, resolveInputs } from '../inputs/resolve
 import { spokenPlainly } from '../route/spoken.ts';
 import type { RuleRow, RunEnd, SourceRow } from '../plan-types.ts';
 import type { Reached } from '../rules/progress.ts';
+import type { KeptRates } from '../compare/rates.ts';
 import type { Used } from '../lookup/planned.ts';
 import type { TaskJson } from '../schema/types.ts';
 import { spaceOf, taskAt, taskFile, tasksOf } from '../teach/files.ts';
@@ -22,6 +23,8 @@ export interface Look {
   used: Record<string, Used[]>;
   /** The places that sent the browser away: nothing opens them again in this run. */
   over: string[];
+  /** The rates of the bank with which its rows were held against each other. */
+  rates?: KeptRates;
 }
 export interface TaskRun extends Resolved {
   id: string;

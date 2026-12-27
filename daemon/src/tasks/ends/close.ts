@@ -20,6 +20,8 @@ import {
   missingLines,
   wordsAtEnd,
 } from './closing.ts';
+import { checkedText, openLines } from '../compare/compare.ts';
+import { comparisonIn, resultOf } from '../compare/stored.ts';
 import { offerToGoOn } from './offer.ts';
 import type { Result } from './rows.ts';
 import { mendedText, resultIn } from './tables.ts';
@@ -65,16 +67,23 @@ const shownIn = (answers: readonly string[], task: TaskJson): Result | null => {
   }
   return null;
 };
-const atEnd = ({ row, task }: AtWork, answers: readonly string[]): AtEnd => ({
-  ...{ reached: row.reached ?? { steps: [], sources: [] }, missing: row.missing },
-  ...{ rules: row.rules ?? [], result: shownIn(answers, task) },
-});
+/** What code read and put into the comparison counts before any table of an answer. */
+function atEnd(r: Reader, { row, task }: AtWork, answers: readonly string[]): AtEnd {
+  const comparison = comparisonIn(r, row, task);
+  return {
+    ...{ reached: row.reached ?? { steps: [], sources: [] }, missing: row.missing },
+    ...{
+      rules: row.rules ?? [],
+      result: comparison === null ? shownIn(answers, task) : resultOf(comparison),
+    },
+  };
+}
 
 /** At the end of a leg: what was checked goes into the row, so the next one and the end know it (rule 31). */
 export function closeLegOf(t: Tx, view: View, runId: string): void {
   const answers = answersOf(t, runId);
   for (const x of tasksIn(t, view, runId)) {
-    const closing = closingOf(x.task, atEnd(x, answers));
+    const closing = closingOf(x.task, atEnd(t, x, answers));
     if (isBegun(x) || closing.rules.some((r) => r.state === 'broken')) writeEnd(t, x.row, closing);
   }
 }
@@ -148,7 +157,7 @@ export function closeRunOf(t: Tx, view: View, runId: string, over: RunIsOver, no
   const how = isStopped ? 'stopped' : isWell ? 'well' : 'broken';
   const all: Said[] = [];
   for (const x of tasksIn(t, view, runId)) {
-    const at = atEnd(x, answers);
+    const at = atEnd(t, x, answers);
     const closing = closingOf(x.task, at);
     const isWorked = isBegun(x) || at.result !== null;
     const missing = isWorked ? missingLines(x.task, at, closing) : [];
@@ -201,6 +210,15 @@ export function closeRunOf(t: Tx, view: View, runId: string, over: RunIsOver, no
     offerToGoOn(t, run, over, { row: open.row, canLeaveOut: all.some((x) => x.canLeaveOut) });
 }
 
-/** An answer as the owner's rules for the tasks of its run want it: rows left out and put in order, with a line on it. */
+/**
+ * An answer as the owner's rules for the tasks of its run want it: rows left out and put in order, with a line on it. Once
+ * the comparison is shown, every figure of it stands in a row that code read, and its picks can be opened (rules 74, 105).
+ */
 export const mendedFor = (r: Reader, view: View, runId: string, text: string): string =>
-  tasksIn(r, view, runId).reduce((now, { task }) => mendedText(now, task), text);
+  tasksIn(r, view, runId).reduce((now, { row, task }) => {
+    const mended = mendedText(now, task);
+    const comparison = row.look?.view === undefined ? null : comparisonIn(r, row, task);
+    if (comparison === null) return mended;
+    const links = openLines(comparison).filter((line) => !mended.includes(line));
+    return [checkedText(mended, comparison), ...links].join('\n\n');
+  }, text);

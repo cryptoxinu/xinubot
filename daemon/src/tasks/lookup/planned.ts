@@ -61,7 +61,10 @@ export function isPlannedAt(
 }
 
 /** Whether a lookup would type the same again, so that what it found still answers. */
-export const isSame = (used: readonly Used[], inputs: readonly Pick<InputValue, 'name' | 'value'>[]): boolean =>
+export const isSame = (
+  used: readonly Used[],
+  inputs: readonly Pick<InputValue, 'name' | 'value'>[],
+): boolean =>
   used.every(({ input, part, as, text }) => {
     const now = inputs.find((i) => i.name === input);
     return now !== undefined && spelt(now.value, part, as) === text;
