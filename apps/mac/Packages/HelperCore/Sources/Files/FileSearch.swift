@@ -41,12 +41,13 @@ public struct FileSearch: Sendable {
 
   typealias Done = @Sendable (Result<FileFindResult, any Error>) -> Void
 
-  /// The folders that lie in one, by their paths.
   struct Listed: Sendable {
+    /// By their paths.
     var folders: [String] = []
     /// It holds more than were looked at, or the time was over.
     var isCut = false
   }
+  /// The folders that lie in one.
   typealias Below = @Sendable (_ folder: String, _ until: ContinuousClock.Instant) -> Listed
 
   let ask: Index
