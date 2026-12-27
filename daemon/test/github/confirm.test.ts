@@ -50,12 +50,12 @@ function keysFromLook() {
   const failure = { id: 50, attempt: 2, workflowId: 8, headRepoId: 11, actorId: 7, branch: run.head_branch };
   const page = { ...empty, items: [{ id: 31, number: 4, insider: true }] };
   const next = { failure: { ...empty, items: [failure] }, reviews: { ownerId: 7, page } };
-  const { firings } = githubLook(watch, state, { [repo]: next }, 200);
+  const { firings, state: position } = githubLook(watch, state, { [repo]: next }, 200);
   const [check, review] = firings;
   assert.ok(check && review);
-  return { check: check.key, review: review.key };
+  return { check: check.key, review: review.key, position };
 }
-const { check, review } = keysFromLook();
+const { check, review, position } = keysFromLook();
 
 function start(...answers: unknown[]) {
   const sent: Ask[] = [];
@@ -69,7 +69,7 @@ function start(...answers: unknown[]) {
     },
   };
   const client = new GitHubClient({ http, clock: new FakeClock(), repos: [repo] });
-  return { client, sent, confirm: (...keys: string[]) => githubConfirm(client, c, watch, keys) };
+  return { client, sent, confirm: (...keys: string[]) => githubConfirm(client, c, watch, keys, position) };
 }
 
 test('github.stale: an open direct review and the same failing attempt keep only their keys', async () => {
@@ -149,17 +149,47 @@ test('github.stale: malformed keys and keys outside the signed watch make no req
     check.replace('connection:one', 'other'),
     check.replace(':7:', ':8:'),
     check.replace(':11:', ':12:'),
+    review.replace(':11:', ':12:'),
+    review.replace(':7:', ':07:'),
     check.replace(':50:', ':9007199254740992:'),
     check + ':3',
     review.replace(':4:', ':/other:'),
     review + 'bad',
   ];
   assert.deepEqual(await confirm(...keys), { keys: [] });
-  assert.deepEqual(await githubConfirm(client, c, { ...watch, what: [] }, [check, review]), { keys: [] });
+  assert.deepEqual(await githubConfirm(client, c, { ...watch, what: [] }, [check, review], position), {
+    keys: [],
+  });
   await assert.rejects(client.review(c, repo, -1, 7), { code: 'invalid_argument' });
   await assert.rejects(client.failedRun(c, repo, 1.5), { code: 'invalid_argument' });
   await assert.rejects(client.failedRun(c, 'other/project', 50), { code: 'policy_blocked' });
   assert.equal(sent.length, 0);
+});
+
+test('github.stale: a missing resource waits separately only if another firing can proceed', async () => {
+  assert.deepEqual(await start(run, 404, pull).confirm(check, review), { keys: [review], later: [check] });
+  assert.deepEqual(await start(run, successes(), 404).confirm(check, review), {
+    keys: [check],
+    later: [review],
+  });
+  await assert.rejects(start(404, { ...pull, state: 'closed' }).confirm(check, review), {
+    code: 'not_found',
+  });
+});
+
+test('github.stale: account errors still stop a folded batch even after a confirmed key', async () => {
+  await assert.rejects(start(pull, 401).confirm(review, check), { reason: 'expired' });
+  await assert.rejects(start(pull, 403).confirm(review, check), { reason: 'more_access_needed' });
+  await assert.rejects(start(pull, 429).confirm(review, check), { code: 'provider_capacity' });
+});
+
+test('github.stale: without a committed review mark, defer that review and ask no question about it', async () => {
+  const { client } = start(run, successes());
+  assert.deepEqual(await githubConfirm(client, c, watch, [review, check], null), {
+    keys: [check],
+    later: [review],
+  });
+  await assert.rejects(githubConfirm(client, c, watch, [review], null), { code: 'tool_failed' });
 });
 
 test('github.stale: unknown answers throw for retry, never an all clear', async () => {

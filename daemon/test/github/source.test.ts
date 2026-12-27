@@ -8,6 +8,7 @@ import { githubConfirm } from '../../src/connectors/github/confirm.ts';
 import { type GitHubSourceParts, githubSource } from '../../src/connectors/github/source.ts';
 import type { Trigger } from '../../src/scheduler/automation.ts';
 import type { Watch } from '../../src/scheduler/triggers/port.ts';
+import type { SqlDriver } from '../../src/store/index.ts';
 import type { Ask, Got } from '../../src/web/http.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 
@@ -90,6 +91,20 @@ function setup(confirm: GitHubSourceParts['confirm'] = () => assert.fail('poll d
   const owner = { id: 7 };
   const sent: Ask[] = [];
   const answers: Got[] = [];
+  let state: string | null = null;
+  const commit = (next: Json) => {
+    state = JSON.stringify(next);
+  };
+  const reader: Pick<SqlDriver, 'prepare'> = {
+    prepare: () => ({
+      get(params) {
+        assert.deepEqual(params, ['bot', 'check', 0]);
+        return { source: 'registered:github', account_id: 'connection', state };
+      },
+      run: () => assert.fail('read only'),
+      all: () => assert.fail('only this watch'),
+    }),
+  };
   const http = {
     ask(q: Ask) {
       sent.push(q);
@@ -101,6 +116,7 @@ function setup(confirm: GitHubSourceParts['confirm'] = () => assert.fail('poll d
   const source = githubSource({
     clock,
     confirm,
+    store: () => ({ readTx: (fn) => fn(reader) }),
     account: ({ account, repos }, space, end, use) => {
       assert.equal(account, 'connection');
       assert.equal(space, 'work');
@@ -113,7 +129,7 @@ function setup(confirm: GitHubSourceParts['confirm'] = () => assert.fail('poll d
       });
     },
   });
-  return { clock, sent, answers, source, owner };
+  return { clock, sent, answers, source, owner, commit, reader };
 }
 
 test('github.source: five-minute looks use each list’s own validator only with its committed position', async () => {
@@ -143,15 +159,16 @@ test('github.source: five-minute looks use each list’s own validator only with
 });
 
 test('github.source: a partial or unavailable list cannot withdraw a review or hide another list', async () => {
-  const { source, answers, clock } = setup();
+  const { source, answers, clock, sent } = setup();
   const w = watching();
   answers.push(...empty().slice(0, 2), reply([pull(1)]));
   const first = await source.poll(w, null, signal);
   clock.set(300_000);
-  answers.push(reply({ workflow_runs: [run(8)] }), status(503), {
+  const partial = {
     ...reply([]),
     headers: { link: '<https://example.com>; rel="next"', etag: '"partial"' },
-  });
+  };
+  answers.push(reply({ workflow_runs: [run(8)] }), status(503), partial);
   const next = await source.poll(w, first.state, signal);
   assert.deepEqual(
     next.firings.map((f) => f.event?.['id']),
@@ -159,9 +176,10 @@ test('github.source: a partial or unavailable list cannot withdraw a review or h
   );
   assert.deepEqual(next.gaps, [repo]);
   assert.equal(next.more, undefined);
-  answers.push(...empty().slice(0, 2), status(304));
+  answers.push(...empty().slice(0, 2), partial);
   const quiet = await source.poll(w, next.state, signal);
   assert.deepEqual(quiet.gaps, [repo]);
+  assert.equal(sent.at(-1)?.headers?.['if-none-match'], undefined);
   answers.push(...empty().slice(0, 2), reply([pull(1)]));
   assert.deepEqual((await source.poll(w, quiet.state, signal)).firings, []);
 });
@@ -272,16 +290,63 @@ test('github.source: confirm with the current account and return the decision un
 });
 
 test('github.source: a withdrawn request drops out at confirmation using the raw firing key', async () => {
-  const { source, answers, sent } = setup(githubConfirm);
+  const { source, answers, sent, commit } = setup(githubConfirm);
   const w = watching({ what: 'review_asked' });
   answers.push(reply([]), reply([pull(8)]), reply(pull(8)), reply({ ...pull(8), requested_reviewers: [] }));
   const first = await source.poll(w, null, signal);
   const next = await source.poll(w, first.state, signal);
   const keys = next.firings.map((f) => f.key);
   assert.equal(keys.length, 1);
+  commit(next.state);
   assert.deepEqual(await source.confirm(w, keys, signal), { keys });
   assert.deepEqual(await source.confirm(w, keys, signal), { keys: [] });
   assert.ok(sent.every((q) => q.signal === signal));
+});
+
+test('github.source: a 404 for one repository leaves the other ready to start', async () => {
+  const { source, answers, commit } = setup(githubConfirm);
+  const w = watching({ repos: [repo, other], what: 'review_asked' });
+  answers.push(reply([]), reply([]), reply([pull(1)]), reply([pull(2)]), status(404), reply(pull(2)));
+  const first = await source.poll(w, null, signal);
+  const next = await source.poll(w, first.state, signal);
+  commit(next.state);
+  const keys = next.firings.map((f) => f.key);
+  assert.equal(keys.length, 2);
+  assert.deepEqual(await source.confirm(w, keys, signal), { keys: [keys[1]], later: [keys[0]] });
+});
+
+test('github.source: a repeat request cannot revive the first generation after restart', async () => {
+  const { source, answers, clock } = setup();
+  const w = watching({ what: 'review_asked' });
+  answers.push(reply([]), reply([pull(8)]), reply([pull(8, 9)]), reply([pull(8)]), reply([pull(8)]));
+  const initial = await source.poll(w, null, signal);
+  clock.set(300_000);
+  const asked = await source.poll(w, initial.state, signal);
+  clock.set(300_000);
+  const withdrawn = await source.poll(w, asked.state, signal);
+  clock.set(300_000);
+  const again = await source.poll(w, withdrawn.state, signal);
+  clock.set(300_000);
+  const unchanged = await source.poll(w, again.state, signal);
+  const old = asked.firings.map((f) => f.key);
+  const current = again.firings.map((f) => f.key);
+  assert.equal(old.length, 1);
+  assert.equal(current.length, 1);
+  assert.notDeepEqual(old, current);
+  const fresh = setup(githubConfirm);
+  fresh.commit(asked.state);
+  assert.deepEqual(fresh.source.recheck(fresh.reader, w, old, 'start'), { keys: old });
+  fresh.commit(withdrawn.state);
+  assert.deepEqual(fresh.source.recheck(fresh.reader, w, old, 'start'), { keys: [] });
+  await assert.rejects(fresh.source.confirm(w, current, signal), { code: 'tool_failed' });
+  assert.deepEqual(fresh.source.recheck(fresh.reader, w, current, 'start'), { keys: [], unknown: true });
+  fresh.commit(unchanged.state);
+  fresh.answers.push(reply(pull(8)));
+  assert.deepEqual(await fresh.source.confirm(w, old, signal), { keys: [] });
+  assert.deepEqual(await fresh.source.confirm(w, [...old, ...current], signal), { keys: current });
+  assert.deepEqual(fresh.source.recheck(fresh.reader, w, [...old, ...current], 'start'), { keys: current });
+  assert.deepEqual(fresh.source.recheck(fresh.reader, w, old, 'delivery'), { keys: [] });
+  assert.equal(fresh.sent.length, 1);
 });
 
 test('github.source: even full lists for twenty repositories fit the watcher budget', async () => {
@@ -303,7 +368,7 @@ test('github.source: even full lists for twenty repositories fit the watcher bud
   const first = await source.poll(w, null, signal);
   assert.ok(Buffer.byteLength(JSON.stringify(first.state)) <= 64 * 1024);
   assert.deepEqual(first.firings, []);
-  assert.equal(first.gaps.length, 20);
+  assert.deepEqual(first.gaps, []);
   answers.push(...repos.map(() => status(404)));
   const missing = await source.poll(w, restart(first.state), signal);
   assert.ok(Buffer.byteLength(JSON.stringify(missing.state)) <= 64 * 1024);

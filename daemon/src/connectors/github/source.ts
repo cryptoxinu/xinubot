@@ -1,13 +1,16 @@
 import type { Json } from '@xinu/proto';
 import { during } from '../../connections/calls.ts';
 import type { Credentials } from '../../connections/types.ts';
+import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import type { Trigger } from '../../scheduler/automation.ts';
 import type { StillTrue } from '../../scheduler/registries.ts';
 import type { TriggerSource, Watch } from '../../scheduler/triggers/port.ts';
+import { findWatched } from '../../scheduler/triggers/rows.ts';
+import type { Store } from '../../store/index.ts';
 import type { GitHubClient } from './client.ts';
-import type { githubConfirm } from './confirm.ts';
+import { type githubConfirm, githubRecheck } from './confirm.ts';
 import { githubPoll } from './poll.ts';
 import type { GitHubLook, GitHubWatch } from './watcher.ts';
 
@@ -28,6 +31,7 @@ export interface GitHubAccess {
 
 export interface GitHubSourceParts {
   clock: Pick<Clock, 'now'>;
+  store: () => Pick<Store, 'readTx'>;
   /** Lend the notices account of this space only for the call, with its owner and signed repository metadata. */
   account<T>(
     params: GitHubParams,
@@ -41,6 +45,15 @@ export interface GitHubSourceParts {
 interface GitHubSource extends TriggerSource<ByEvent> {
   poll(w: Watch<ByEvent>, state: Json, signal: AbortSignal): Promise<GitHubLook>;
   confirm(w: Watch<ByEvent>, keys: readonly string[], signal: AbortSignal): Promise<StillTrue>;
+  recheck(r: Reader, w: Watch<ByEvent>, keys: readonly string[], when: 'start' | 'delivery'): StillTrue;
+}
+
+/** Read the checkpoint of this member, never an in-flight poll or its validator cache. */
+function positionOf(r: Reader, w: Watch<ByEvent>, account: string): Json {
+  const row = findWatched(r, w);
+  if (row?.source !== 'registered:github' || row.accountId !== account || row.state === null) return null;
+  const checkpoint = JSON.parse(row.state) as { position?: Json } | null;
+  return checkpoint?.position ?? null;
 }
 
 function refuse(field: string, message: string): never {
@@ -123,6 +136,13 @@ export function githubSource(parts: GitHubSourceParts): GitHubSource {
     poll: (w, state, signal) =>
       using(w, signal, (access, watch) => poll(w, access, watch, state, parts.clock.now())),
     confirm: (w, keys, signal) =>
-      using(w, signal, ({ client, credentials }, watch) => parts.confirm(client, credentials, watch, keys)),
+      using(w, signal, ({ client, credentials }, watch) => {
+        const position = parts.store().readTx((r) => positionOf(r, w, watch.account));
+        return parts.confirm(client, credentials, watch, keys, position);
+      }),
+    recheck(r, w, keys) {
+      const { account } = paramsOf(w.trigger);
+      return githubRecheck(positionOf(r, w, account), account, keys);
+    },
   };
 }
