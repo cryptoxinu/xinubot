@@ -5573,10 +5573,11 @@ export interface RecordHistoryQuery {
   after?: number;
 }
 
-/** automation is the automation.json of lane L19. baseVersion: the version that the change began from, and 0 for a new one. When the daemon has another one, nothing is written, and the details of the conflict have reason changed and the version that is there now. Without the field it is not compared. */
+/** automation is the automation.json of lane L19. baseVersion: the version that the change began from, and 0 for a new one. baseTag: the tag of what it began from, and absent for a new one. When the daemon has another one, nothing is written, and the details of the conflict have reason changed and the version that is there now. Without the field it is not compared. */
 export interface AutomationPutRequest {
   clientOpId: ClientOpId;
   baseVersion?: number;
+  baseTag?: AutomationTag;
   automation: JsonObject;
 }
 
@@ -5692,10 +5693,13 @@ export interface AutomationStateRequest {
   seen?: AutomationSeen;
 }
 
-/** The versions that the owner had on the screen when they acted. When one of them is another by now, nothing is done, and the details of the conflict have reason changed and those that are there now. Without the field it is not compared. */
+export type AutomationTag = string;
+
+/** The versions that the owner had on the screen when they acted, and the tag of the view, if it had one. When one of them is another by now, nothing is done, and the details of the conflict have reason changed and those that are there now. Without the field it is not compared. */
 export interface AutomationSeen {
   version: number;
   approvedVersion?: number;
+  tag?: AutomationTag;
 }
 
 export interface AutomationRunRequest {
@@ -5703,10 +5707,10 @@ export interface AutomationRunRequest {
   seen?: AutomationSeen;
 }
 
-/** What became of it at once. started: it begins now. next: it is its turn, as soon as this Mac has room for it. waits: something keeps it, and it begins when that ends. not: it is over without having begun. */
+/** What became of it at once. started: somebody has taken it up, so this was asked before. soon: it begins in a moment. next: it is its turn, as soon as this Mac has room for it. waits: something keeps it, and it begins when that ends. not: it is over without having begun. */
 export interface AutomationRunAnswer {
   fired: "created" | "folded" | "repeat" | "skipped";
-  state: "started" | "next" | "waits" | "not";
+  state: "started" | "soon" | "next" | "waits" | "not";
   joined?: boolean;
   why?: string;
 }
@@ -5723,10 +5727,11 @@ export interface TaskCancelRequest {
   seen?: TaskSeen;
 }
 
-/** Who had the task, and how it stood, on the screen of the owner. When either is another by now, nothing is stopped, and the details of the conflict have reason changed and what is there now. Without the field it is not compared. */
+/** Who had the task, how it stood, and the run that had claimed it, on the screen of the owner. When one of them is another by now, nothing is stopped, and the details of the conflict have reason changed and what is there now. Without the field it is not compared. */
 export interface TaskSeen {
   toBot?: Slug;
   state: TaskState;
+  claimedBy?: string;
 }
 
 /** What an automation costs, worked out by code (R-166). */
@@ -5764,6 +5769,7 @@ export interface AutomationView {
   name: string;
   space: Slug;
   version: number;
+  tag?: AutomationTag;
   approvedVersion?: number;
   enabled: boolean;
   holds: AutomationHold[];
@@ -5805,11 +5811,12 @@ export interface AutomationsAnswer {
   resting?: AutomationSheet[];
 }
 
-/** free: it runs. Without it a version waits, and ref is what to sign. */
+/** free: it runs. Without it a version waits, and ref is what to sign. tag: how it stands now, for the next change. */
 export interface AutomationPutAnswer {
   free: boolean;
   ref: AutomationRef;
   proposalId?: string;
+  tag?: AutomationTag;
 }
 
 /** A value in a row of a tracker of the same space. key: the id of the row, or what stands in the first field of its key. */

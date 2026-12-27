@@ -338,9 +338,10 @@ thing only: whether the owner ordered exactly this.
   thing itself. An argument that the schema of the tool does not name asks, and so does one that is empty, unless it holds
   what the server takes by itself. Text typed into a page always asks. The words that may be left over are a closed
   list too; conditions are looked for outside what is to be written down. **An order is used once:** when something has
-  gone out by a message, or an act of the same kind since it, the next one asks. An order that names several things, each
-  one word or in quotation marks, covers each of them once. Any refusal on a card of this work since the message ends the
-  order. The model has 8 seconds for everything, the search for it included. What went out by an order says "You ordered
+  gone out by a message, or an act of the same kind in its work, the next one asks. An order that names several things,
+  each one word or in quotation marks, covers each of them once. Any refusal on a card of this work ends the order, and so
+  does an answer to a question there. No clock says which came first, as it can be put back: what happened in the work
+  before a newer message counts too. The model has 8 seconds for everything, the search for it included. What went out by an order says "You ordered
   this" and names the message (`action.state.ordered`).
 - **Who else can read it.** An entry of a calendar goes outward when anybody but the owner can read it: with guests from
   outside in the owner's own calendar, and in a calendar that others see also without guests.

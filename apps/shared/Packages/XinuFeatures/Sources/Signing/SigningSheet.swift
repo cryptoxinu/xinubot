@@ -41,6 +41,7 @@ struct SigningSheet: View {
       .interactiveDismissDisabled(model.isSigning)
       .task { await model.run() }
       .task(id: workspace.link.isLive) { await model.linkChanged() }
+      .task(id: model.around) { await model.lookAgain() }
       .task(id: model.answered != nil) { await model.watchAnswer() }
       #if DEBUG
         .onChange(of: model.approval != nil, initial: true) { _, isThere in

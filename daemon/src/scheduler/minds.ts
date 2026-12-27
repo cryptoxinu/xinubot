@@ -1,10 +1,12 @@
 import type { AutomationModel } from '@xinu/proto';
+import { originOf } from '../engine/origin.ts';
 import type { Reader } from '../engine/rows.ts';
 import { onThisMachine } from '../models/profiles.ts';
 import type { ModelRef } from '../models/types.ts';
 import { aloneChain, withSignIns } from '../runtime/alone-chain.ts';
 import type { Automation } from './automation.ts';
 import type { Parts } from './parts.ts';
+import { causeOf } from './registries.ts';
 import { findAutomation } from './rows.ts';
 
 /** Whether what it is asked leaves this Mac. A sign-in that nobody knows any more counts as one elsewhere. */
@@ -17,12 +19,15 @@ function isCloud(r: Reader, { profile }: ModelRef): boolean {
   return typeof provider?.baseUrl !== 'string' || !onThisMachine(provider.baseUrl);
 }
 
-/** Who is asked for it, in the order in which a run asks them. Null: it asks none. */
+/**
+ * Who is asked for it, in the order in which a run asks them (`aloneChain`), a plan of the owner's among them where their
+ * leave covers this work. Null: it asks none.
+ */
 export function mindsOf(
-  p: Pick<Parts, 'modelControl' | 'modelChoice'>,
+  p: Pick<Parts, 'modelControl' | 'modelChoice' | 'planLeaves'>,
   r: Reader,
   a: Automation,
-  bot: string,
+  { bot, mandateId }: { bot: string; mandateId: string | null },
 ): AutomationModel[] | null {
   if (a.prompt === undefined && a.budget.perDayMicro === 0) return null;
   const { space } = a.delivery;
@@ -31,9 +36,14 @@ export function mindsOf(
   const own = withSignIns(control, a.models ?? [], space);
   // What was chosen for its own talk counts there, too.
   const threadId = findAutomation(r, { bot, slug: a.slug })?.threadId ?? undefined;
-  const where = { bot, space, ...(threadId === undefined ? {} : { threadId }) };
+  // A leave speaks of the owner's own work, and not of what a mail or a call of somebody else begins.
+  const isOwners = originOf(causeOf(a.trigger)) === 'owner';
+  const work = { bot, automation: a.slug, mandate: mandateId };
+  const isCovered = (account?: string): boolean => isOwners && p.planLeaves().coversWork(r, work, account);
+  const alone = { plans: isCovered(), budgetMicro: a.budget.perRunMicro };
+  const where = { bot, space, alone, ...(threadId === undefined ? {} : { threadId }) };
   const found = choice?.resolve(a.model === 'background' ? 'background' : 'talk', where);
-  const minds = aloneChain(control, own, found?.chain ?? []).map((ref): AutomationModel => {
+  const minds = aloneChain(control, own, found?.chain ?? [], isCovered).map((ref): AutomationModel => {
     const isOwn = own.some(
       (x) => x.provider === ref.provider && x.model === ref.model && x.profile === ref.profile,
     );

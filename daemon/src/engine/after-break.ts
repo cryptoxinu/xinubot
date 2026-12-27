@@ -1,11 +1,13 @@
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
-import { type Reader, shownAt } from './rows.ts';
+import { type Reader, isOwnersTurn, shownAt } from './rows.ts';
 import type { ResumedBy, Run } from './types.ts';
 
 // The plan of a vendor answers what its owner is there for (R-584). A run that they began stays theirs for as long as it
 // works. After a break it goes on with a plan only when they have ended the break, or when it was a short one. Which lane
 // it goes on in is written with the same commit that takes it up, so that a crash right after it changes nothing.
+// Work that nobody attends has no such break: it has a plan only under a leave that the owner signed (R-637), which says
+// yes to just that, and which is read anew before each turn.
 
 const SHORT_BREAK_MS = 30 * 60_000;
 
@@ -43,13 +45,18 @@ export function lastAtWork(t: Reader, run: Run, since: number | null = null): nu
   return at;
 }
 
-/** The lane in which a run is taken up again, or taken up at all when its message lay unread. */
+/**
+ * The lane in which a run is taken up again, or taken up at all when its message lay unread. Only a turn of the owner's
+ * has such a break.
+ */
 export const laneAfterBreak = (
   t: Reader,
   run: Run,
   o: { lane: Run['lane']; now: number; since?: number | null },
 ): Run['lane'] =>
-  o.lane === 'runtime' && o.now - lastAtWork(t, run, o.since) > SHORT_BREAK_MS ? 'native' : o.lane;
+  o.lane === 'runtime' && isOwnersTurn(run) && o.now - lastAtWork(t, run, o.since) > SHORT_BREAK_MS
+    ? 'native'
+    : o.lane;
 
 // -- When nothing but a plan could go on with it
 
