@@ -89,6 +89,15 @@ test('event_source.cases: changed says which lines are new and which are gone', 
   assert.deepEqual(pages.asked[0], { space: 'personal', url: SHOP, maxAgeMs: MINUTE, whole: true });
 });
 
+test('event_source.cases: an event keeps only whole characters at the text limit', async (t) => {
+  const { make, says, pages, events } = await lab(t);
+  pages.set(SHOP, 'first');
+  await make('lines', on({ state: 'new_items' }));
+  const prefix = 'a'.repeat(3999);
+  await says(`${prefix}🌿\n${prefix.slice(1)}🌿!`);
+  assert.deepEqual(events('lines')[0]?.['items'], [prefix, `${prefix.slice(1)}🌿`]);
+});
+
 test('event_source.cases: crossed fires when it begins to hold, and new entries come once', async (t) => {
   const { make, says, pages, events } = await lab(t);
   const below = [{ field: 'value', op: 'below', value: 100 }] as const;
@@ -128,10 +137,10 @@ test('event_source.cases: crossed fires when it begins to hold, and new entries 
 });
 
 const feed = on({ extract: { type: 'feed' }, state: 'new_items' });
+const rss = (...items: string[]) => `<rss version="2.0"><channel>${items.join('')}</channel></rss>`;
 
 test('event_source.feed: a replay, an edit and a returning entry are quiet across a restart', async (t) => {
   const { make, says, pages, events, x } = await lab(t);
-  const rss = (...items: string[]) => `<rss version="2.0"><channel>${items.join('')}</channel></rss>`;
   const first = '<item><guid>a</guid><title>First</title></item>';
   const second = '<item><guid>b</guid><title>Tea &amp; coffee</title><link>/b</link></item>';
   pages.set(SHOP, rss(first));
@@ -152,6 +161,65 @@ test('event_source.feed: a replay, an edit and a returning entry are quiet acros
   await says(rss(first, second));
   assert.equal(x.all('news').length, 1);
   assert.ok(pages.asked.every((p) => p.url === SHOP && p.whole === true));
+});
+
+test('event_source.feed: gaining or losing a GUID across a restart keeps the same entry', async (t) => {
+  const { make, says, pages, events, x } = await lab(t);
+  const link = '<item><link>/one</link></item>';
+  const gained = '<item><guid>one</guid><link>/one#updated</link></item>';
+  const both = '<item><guid>two</guid><link>/two</link></item>';
+  const lost = '<item><link>https://example.com/two</link></item>';
+  pages.set(SHOP, rss(link, both));
+  await make('news', feed);
+  await x.b.crash();
+  await rest();
+  await says(rss(gained, lost));
+  await says(rss('<item><guid>one</guid></item>', both));
+  assert.deepEqual(x.all('news'), [], 'a newly learned GUID also counts when the link later disappears');
+
+  const third = '<item><link>/three</link></item>';
+  await says(rss(third, '<item><guid>three</guid><link>/three</link></item>'));
+  assert.deepEqual(events('news')[0]?.['items'], [{ url: 'https://example.com/three' }]);
+  assert.equal(events('news')[0]?.['count'], 1);
+  await says(
+    rss('<item><guid>a</guid><link>/shared</link></item>', '<item><guid>b</guid><link>/shared</link></item>'),
+  );
+  assert.equal(events('news')[1]?.['count'], 2, 'two explicit IDs can share a link');
+});
+
+test('event_source.feed: a quiet poll during cooldown can teach the watch a GUID', async (t) => {
+  const { make, says, pages, events } = await lab(t);
+  pages.set(SHOP, rss());
+  await make('news', { ...feed, cooldown: 120 });
+  await says(rss('<item><link>/one</link></item>'));
+  await says(rss('<item><guid>one</guid><link>/one</link></item>'));
+  await says(rss('<item><guid>one</guid></item>', '<item><guid>two</guid></item>'));
+  assert.deepEqual(events('news')[1]?.['items'], [{ id: 'two' }]);
+});
+
+test('event_source.feed: delivered entries stay quiet beyond the watch window and a restart', async (t) => {
+  const { make, says, pages, events, x } = await lab(t);
+  const first = '<item><guid>a</guid><link>/a</link></item>';
+  pages.set(SHOP, rss());
+  await make('news', feed);
+  await says(rss(first, '<item><link>/b</link></item>'));
+  for (let start = 0; start < 2000; start += 500) {
+    await says(rss(...Array.from({ length: 500 }, (_, i) => `<item><guid>${start + i}</guid></item>`)));
+  }
+  assert.deepEqual(
+    events('news').map((e) => e['count']),
+    [2, 500, 500, 500, 500],
+  );
+  await x.b.crash();
+  await rest();
+  await says(rss('<item><link>/a</link></item>', '<item><guid>b</guid><link>/b</link></item>'));
+  assert.equal(x.all('news').length, 5);
+  await says(rss(first, '<item><guid>0</guid></item>', '<item><guid>new</guid></item>'));
+  assert.deepEqual(events('news')[5]?.['items'], [{ id: 'new' }]);
+  assert.equal(events('news')[5]?.['count'], 1);
+  await says(rss(...Array.from({ length: 30 }, (_, i) => `<item><guid>later-${i}</guid></item>`)));
+  await says(rss('<item><guid>25</guid></item>'));
+  assert.equal(x.all('news').length, 7, 'the count also covered entries beyond the twenty shown');
 });
 
 test('event_source.feed: a broken response neither fires nor moves past a new entry', async (t) => {

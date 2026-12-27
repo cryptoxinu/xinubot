@@ -60,7 +60,7 @@ export function triggersModule(o: {
       );
       registerTriggerSource('file', files);
       const events = eventSource({
-        ...{ clock: h.clock, places, fetchPage: () => h.optional('fetchPage') },
+        ...{ store, clock: h.clock, places, fetchPage: () => h.optional('fetchPage') },
         isOffline: o.isOffline ?? hasNoNetwork,
       });
       registerTriggerSource('event:web', events);

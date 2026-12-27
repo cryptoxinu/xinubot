@@ -37,6 +37,18 @@ export function nameIn({ text, json }: Item): string {
   return text;
 }
 
+/** A permalink bridges a missing feed ID, but two different IDs may share the same link. */
+export function feedNames(item: Item): { save: string[]; match: string[] } {
+  const name = nameIn(item);
+  const { json } = item;
+  if (!isObject(json) || typeof json['url'] !== 'string') return { save: [name], match: [name] };
+  const link = `url:${json['url']}`;
+  const withId = `linked:${json['url']}`;
+  return name === link
+    ? { save: [link], match: [link, withId] }
+    : { save: [name, withId], match: [name, link] };
+}
+
 /** Three digits behind a sign belong to thousands, as in `1,299.00`, `1.299,00` and `1 299`; `0.125` is less than one. */
 const NUMBER =
   /((?<![\p{L}\p{N}])[-−])?\p{Sc}?\s?(?:([1-9]\d{0,2}(?:[.,'’\s]\d{3})+)(?!\d)(?:[.,](\d+))?|(\d+)(?:[.,](\d+))?)/u;

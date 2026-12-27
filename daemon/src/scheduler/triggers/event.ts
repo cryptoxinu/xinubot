@@ -2,14 +2,16 @@ import type { Json, JsonObject } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
+import type { Store } from '../../store/index.ts';
 import { NONE } from '../../tools/labels.ts';
 import type { FetchPage } from '../../tools/web/fetch-tool.ts';
 import { openable } from '../../web/fetch/pipeline.ts';
 import type { Trigger } from '../automation.ts';
 import { feedItems } from './feed.ts';
+import { prefixOf } from './kinds.ts';
 import type { OwnPlaces } from './places.ts';
 import type { Look, TriggerSource, Watch } from './port.ts';
-import { type Item, atPointer, fieldsOf, itemOf, nameIn, numberOf, passes } from './values.ts';
+import { type Item, atPointer, feedNames, fieldsOf, itemOf, nameIn, numberOf, passes } from './values.ts';
 
 type EventTrigger = Extract<Trigger, { kind: 'event_source' }>;
 
@@ -22,8 +24,9 @@ const KEPT_CHARS = 60_000;
 const SAID_CHARS = 4000;
 const MOST_ITEMS = 5000;
 const SAID_ITEMS = 20;
-/** So many of the entries that are gone are known again when they come back. */
+/** Recent identities, including entries from the first read and those that did not pass the filter. */
 const KNOWN_ITEMS = 2000;
+type History = () => Pick<Store, 'readTx'>;
 
 /** What was read at the place. */
 interface Seen {
@@ -57,6 +60,7 @@ const refuse = (what: string, field: string): never => {
 /** Looks at a page or a file, takes one place out of it and compares: a check without a script and without a model (rule 39). */
 export function eventSource(p: {
   clock: Pick<Clock, 'now'>;
+  store: History;
   fetchPage: () => FetchPage | null;
   places: OwnPlaces;
   /** Whether this Mac has any network now. Without one no page can be asked for, and none is at fault. */
@@ -101,7 +105,7 @@ export function eventSource(p: {
     },
     async poll(w, state, signal) {
       const seen = await read(w, signal);
-      return compared(w, state as unknown as Was | null, seen, p.clock.now());
+      return compared(w, state as unknown as Was | null, seen, p.clock.now(), p.store);
     },
   };
 }
@@ -142,10 +146,63 @@ function seenIn(
 }
 
 const digestOf = (text: string): string => sha256Hex(text);
-const shortOf = (item: Item): string => digestOf(nameIn(item)).slice(0, 16);
+const shortOf = (name: string): string => digestOf(name).slice(0, 16);
+
+/** Feed keys hold the identities counted in one firing, even those beyond the first twenty shown.
+ * Only ask for matches on this page, within this member and address. Older keys lacked these identities. */
+function firedBefore(store: History, w: Watch, prefix: string, names: string[]): Set<string> {
+  const start = prefixOf(w.a.trigger, w.member) + prefix;
+  return store().readTx((r) => {
+    const rows = r
+      .prepare(
+        `SELECT DISTINCT entry.value AS name FROM occurrences o, json_each(substr(o.trigger_key, ?)) entry
+         WHERE o.bot = ? AND o.automation = ? AND o.trigger_key GLOB ?
+           AND entry.value IN (SELECT value FROM json_each(?))`,
+      )
+      .all([start.length + 1, w.bot, w.slug, `${start}*`, JSON.stringify(names)]);
+    return new Set(rows.map((row) => String(row['name'])));
+  });
+}
+
+function newItems(
+  w: Watch<EventTrigger>,
+  was: Was | null,
+  items: Item[],
+  inFilter: (item: Item) => boolean,
+  store: History,
+): { known: string[]; fresh: Item[]; key?: string } {
+  const { source, extract } = w.trigger;
+  const prefix = extract.type === 'feed' && source.type === 'web' ? `e:feed:${shortOf(source.url)}:` : null;
+  const previous = new Set(was?.known);
+  const recent = new Set<string>();
+  const candidates: { item: Item; save: string[]; match: string[] }[] = [];
+  const page = items.slice(0, MOST_ITEMS);
+  for (const item of page) {
+    const names = prefix === null ? null : feedNames(item);
+    const save = names === null ? [shortOf(nameIn(item))] : names.save.map(shortOf);
+    const match = names === null ? save : names.match.map(shortOf);
+    const seen = match.some((name) => previous.has(name) || recent.has(name));
+    for (const name of save) recent.add(name);
+    if (was !== null && !seen && inFilter(item)) candidates.push({ item, save, match });
+  }
+  const known = [...new Set([...recent, ...previous])].slice(0, Math.max(KNOWN_ITEMS, page.length));
+  if (prefix === null || candidates.length === 0) return { known, fresh: candidates.map((c) => c.item) };
+  const before = firedBefore(
+    store,
+    w,
+    prefix,
+    candidates.flatMap((c) => c.match),
+  );
+  const fresh = candidates.filter((c) => !c.match.some((name) => before.has(name)));
+  return {
+    known,
+    fresh: fresh.map((c) => c.item),
+    key: prefix + JSON.stringify(fresh.flatMap((c) => c.save)),
+  };
+}
 
 /** What is new since the last firing, or since the first look, which only remembers. */
-function compared(w: Watch<EventTrigger>, was: Was | null, seen: Seen, now: number): Look {
+function compared(w: Watch<EventTrigger>, was: Was | null, seen: Seen, now: number, store: History): Look {
   const { state: kind, filter = [], cooldown } = w.trigger;
   // A missing entry title or link must not match the title or address of the feed itself.
   const beside = w.trigger.extract.type === 'feed' ? {} : seen.beside;
@@ -158,35 +215,33 @@ function compared(w: Watch<EventTrigger>, was: Was | null, seen: Seen, now: numb
     if (asks.length > 0 && !seen.items.some(isNumber)) throw unread('no number stands there');
     return seen.items.some(inFilter) || inFilter(seen.one ?? { text: seen.text });
   };
-  const items = seen.items.slice(0, MOST_ITEMS);
-  const names = kind === 'new_items' ? items.map(shortOf) : [];
+  const entries = kind === 'new_items' ? newItems(w, was, seen.items, inFilter, store) : null;
   const next = (n: number): Was => {
     if (kind === 'crossed') return { n, holds: isCrossed() };
-    if (kind === 'changed') return { n, digest: digestOf(seen.text), text: seen.text.slice(0, KEPT_CHARS) };
-    const known = [...new Set([...names, ...(was?.known ?? [])])];
-    return { n, known: known.slice(0, Math.max(KNOWN_ITEMS, names.length)) };
+    if (kind === 'changed') return { n, digest: digestOf(seen.text), text: cut(seen.text, KEPT_CHARS) };
+    return { n, known: entries?.known ?? [] };
   };
   if (was === null) return { firings: [], state: next(0) as unknown as Json };
 
-  const known = new Set(was.known);
-  const fresh = items.filter((_, i) => !known.has(names[i] ?? '') && names.indexOf(names[i] ?? '') === i);
   const newest = next(was.n);
   const found: JsonObject | null =
-    kind === 'new_items'
-      ? listed(fresh.filter(inFilter))
+    entries !== null
+      ? listed(entries.fresh)
       : kind === 'crossed'
         ? newest.holds === true && was.holds !== true
           ? listed(seen.items.filter(inFilter), seen.text)
           : null
         : newest.digest !== was.digest && inFilter(seen.one ?? { text: seen.text })
-          ? difference(was.text ?? '', seen.text.slice(0, KEPT_CHARS))
+          ? difference(was.text ?? '', newest.text ?? '')
           : null;
   const { firedAt } = was;
   if (firedAt !== undefined && now < firedAt + cooldown * MINUTE) {
-    // Nothing moves until its end, and then the newest is held against what was told last.
+    // Keep pending entries fresh until the end. A quiet feed can still teach us a missing ID or link.
     const rest: Was = { ...was };
-    if (found === null) delete rest.waits;
-    else rest.waits = true;
+    if (found === null) {
+      delete rest.waits;
+      if (w.trigger.extract.type === 'feed' && entries !== null) rest.known = entries.known;
+    } else rest.waits = true;
     return { firings: [], state: rest as unknown as Json };
   }
   const kept = firedAt === undefined ? {} : { firedAt };
@@ -195,7 +250,7 @@ function compared(w: Watch<EventTrigger>, was: Was | null, seen: Seen, now: numb
   return {
     firings: [
       {
-        key: `e:${digestOf(canonicalJson(found)).slice(0, 16)}:${n}`,
+        key: entries?.key ?? `e:${shortOf(canonicalJson(found))}:${n}`,
         event: { ...placeOf(w.trigger), ...seen.beside, state: kind, ...found },
         labels: NONE,
       },
@@ -210,7 +265,7 @@ const placeOf = ({ source }: EventTrigger): JsonObject =>
       ? { file: source.path.relPath }
       : {};
 
-const cut = (s: string): string => s.slice(0, SAID_CHARS);
+const cut = (s: string, limit = SAID_CHARS): string => s.slice(0, limit).replace(/[\uD800-\uDBFF]$/u, '');
 function listed(items: readonly Item[], value?: string): JsonObject | null {
   if (items.length === 0 && value === undefined) return null;
   const said = items
