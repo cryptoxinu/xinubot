@@ -29,7 +29,7 @@ export const SOURCE_HELP = `Rows from a source: code reads them, so you type non
 ${JSON.stringify(SOURCE_EXAMPLE)}
 
 What \`query\` can say, by the \`name\` of the source:
-"tracker": \`tracker\`, \`view\`. Its fields are those of the tracker
+"tracker": \`tracker\`, \`view\`. Its fields are those of the tracker, and for an amount \`price\` also \`price_currency\`, to choose one currency before you add up
 "reminders": \`days\` from today on. Fields: text, at, due, every, held
 "file": \`file\` as \`sheet\` takes it, \`table\` where it has several. Its fields are the headers. What you save into a table file can be shown this way
 and in each of them:
@@ -38,7 +38,7 @@ and in each of them:
 \`by\`: "day", "week" or "month" gives one row for each, with title, at, count and the sums of the fields in \`sum\`
 \`sort\`: a field, with - before it largest first. \`limit\`: so many rows
 \`fields\`: only these become cells
-\`as\`: which field stands where in a list, {"title","detail","at","until","end","endNote","group","tag"}
+\`as\`: which field stands where in a list, {"title","detail","at","until","readAt","end","endNote","group","tag"}
 
 A row that you send beside a source lends only what the source does not hold, such as \`action\` or \`pick\`; give it the title of the row there.`;
 

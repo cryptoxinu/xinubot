@@ -19,13 +19,24 @@ final class ViewReader {
   /// Why neither the daemon nor this device gives it.
   private(set) var missing: KitFreshness.Why?
   var isMissing: Bool { missing != nil }
+  /// A card can still be on screen after its view was removed or its words were taken out.
+  private var discarded = false
+
+  func fallback(_ current: CardRecord) -> String? {
+    guard missing == .cannotReach, !discarded, case .view(let body) = current.body,
+      body.viewId == id, body.rev == wanted
+    else { return nil }
+    return current.fallback
+  }
 
   @ObservationIgnored private let id: ViewId
   @ObservationIgnored private let card: CardRecord
   @ObservationIgnored private let stage: Stage
   /// The newest revision that anybody told of.
-  @ObservationIgnored private var wanted: Int
+  private var wanted: Int
   @ObservationIgnored private var shown = 0
+  /// When the daemon gave it last.
+  @ObservationIgnored private var readAt: ContinuousClock.Instant?
   @ObservationIgnored private var images: [Sha256: CGImage] = [:]
   @ObservationIgnored private var saving: Task<Void, Never>?
   @ObservationIgnored private var loading: Task<Void, Never>?
@@ -34,10 +45,19 @@ final class ViewReader {
   private static let tapTime: Millis = 24 * 60 * 60 * 1000
   /// How long the offer to undo a change stands (rule 20).
   @ObservationIgnored var undoTime: Duration = .seconds(30)
+  /// A view with rows of a source is read anew when it is opened, but not at every turn of a list.
+  @ObservationIgnored var readsAgainAfter: Duration = .seconds(60)
 
   /// The card and the page of a view have one reader.
   static func of(_ body: ViewCard, _ context: CardContext) -> ViewReader {
     context.stage.one("view.\(body.viewId)") { ViewReader(body, context) }
+  }
+
+  /// The same one for a place that has no card, such as a tile.
+  static func of(_ view: KeptView, bot: BotFace, _ stage: Stage) -> ViewReader {
+    of(
+      ViewCard(viewId: view.id, rev: view.rev),
+      CardContext(card: view.card, status: CardStatus(), bot: bot, stage: stage))
   }
 
   init(_ body: ViewCard, _ context: CardContext) {
@@ -57,18 +77,19 @@ final class ViewReader {
   /// Shows the copy of this device, then every newer revision, as long as somebody looks.
   func follow(_ rev: Int) async {
     wanted = max(wanted, rev)
-    if shown == 0, let kept = await stage.host.keptView(id), shown == 0 {
+    if shown == 0, !discarded, let kept = await stage.host.keptView(id), shown == 0, !discarded {
+      missing = nil
       model = KitModel(kept.view, state: kept.state)
       shown = kept.view.rev
       if shown < wanted { model.freshness = .old(.notRefreshed) }
     }
-    await load()
+    await load(again: isDue)
     for await latest in stage.host.revisions(of: id) {
       guard let latest else {
         // Words went out of it that may stand here, or the Mac came back from a backup with another one under this
         // revision. So nothing of it stays on the screen until it is read again.
         guard shown > 0 else { continue }
-        (model, shown, wanted) = (Self.empty(id), 0, 0)
+        discard()
         await load(again: true)
         continue
       }
@@ -79,6 +100,20 @@ final class ViewReader {
   }
 
   func read() { Task { await load(again: true) } }
+
+  private func discard() {
+    discarded = true
+    (model, shown, wanted) = (Self.empty(id), 0, 0)
+    images.removeAll()
+    saving?.cancel()
+    readAt = nil
+  }
+
+  /// The day may be another one, and nothing tells of a file that somebody saved.
+  private var isDue: Bool {
+    guard model.view.ready != nil || model.view.sources?.isEmpty == false else { return false }
+    return readAt.map { $0.duration(to: .now) >= readsAgainAfter } ?? true
+  }
 
   /// One after the other. The card and the page ask for the same revision, and one answer is enough for both.
   private func load(again: Bool = false) async {
@@ -94,6 +129,7 @@ final class ViewReader {
   private func fetch() async {
     do {
       let answer = try await stage.host.view(id, rev: nil, in: card.threadId)
+      discarded = false
       missing = nil
       model.said = nil
       if shown == 0 {
@@ -103,9 +139,16 @@ final class ViewReader {
         model.take(answer.view)
       }
       shown = answer.view.rev
-      model.freshness = .fresh
+      readAt = .now
+      // A failed source may be new. The answer still holds yesterday's page, without it.
+      if let unread = answer.unread, !unread.isEmpty {
+        model.freshness = .old(.because(Words.unread(unread, in: answer.view)))
+      } else {
+        model.freshness = .fresh
+      }
       offerUndo(answer.changed)
     } catch is CancellationError {} catch {
+      if case DaemonError.refused(let body) = error, body.code == .notFound { discard() }
       if shown == 0 { missing = Self.why(error) } else { model.freshness = .old(Self.why(error)) }
     }
   }
@@ -147,16 +190,18 @@ final class ViewReader {
     case .copy(let words): Compat.copy(words)
     case .retry: read()
     case .undo:
+      guard let undo else { return }
       model.changed = nil
-      perform(card.answer("undo_change", ["rev": .integer(Int64(shown))]))
+      Task { await stage.perform(undo, card: card) }
     case .ask(let act), .step(let act): Task { await send(act) }
     // The rows of other lanes take changes from L90b on.
     case .record: stage.problem = Words.refusal(.unsupported)
     }
   }
 
-  private func perform(_ effect: ActionEffect) {
-    Task { await stage.perform(effect, card: card) }
+  var undo: ActionEffect? {
+    guard model.changed != nil else { return nil }
+    return card.answer("undo_change", ["rev": .integer(Int64(shown))])
   }
 
   /// Now, where the daemon listens, so that the card can say that the bot is still at the last tap. Else it waits in
@@ -225,5 +270,40 @@ final class ViewReader {
       kCGImageSourceThumbnailMaxPixelSize: largestSide,
     ]
     return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+  }
+}
+
+extension Words {
+  /// Why a view stands as it was: one of its sources could not be read, and no half of it is newer (R-621).
+  static func unread(_ ids: [String], in view: KitView) -> String {
+    if view.ready == "money" {
+      if ids.contains("payments") { return String(localized: "Your payments could not be read.") }
+      if ids.contains("holdings") { return String(localized: "Your holdings could not be read.") }
+      if ids.contains("accounts") || ids.contains(where: { $0.hasPrefix("in_") }) {
+        return String(localized: "Your accounts could not be read.")
+      }
+    }
+    guard let source = view.sources?.first(where: { ids.contains($0.id) }) else {
+      return String(localized: "What it shows could not be read.")
+    }
+    let named: (String) -> String? = { key in
+      if case .string(let name)? = source.query?[key], !name.isEmpty { name } else { nil }
+    }
+    switch source.name {
+    case .tracker:
+      guard let name = named("tracker") else { break }
+      return String(localized: "The tracker “\(name)” could not be read.")
+    case .file:
+      // One that was sent is named by its digest, which says nothing to anybody.
+      guard let path = named("file"), path.contains(".") else {
+        return String(localized: "Its file could not be read.")
+      }
+      let name = path.split(separator: "/").last.map(String.init) ?? path
+      return String(localized: "The file “\(name)” could not be read.")
+    case .reminders: return String(localized: "Your reminders could not be read.")
+    case .calendar: return String(localized: "Your calendar could not be read.")
+    default: break
+    }
+    return String(localized: "What it shows could not be read.")
   }
 }

@@ -18,18 +18,28 @@ enum KitCopy {
     case .text(let block): [block.strong, block.text].compactMap(\.self).joined(separator: " ")
     case .stat(let block): StatWords(block, clock, in: view).spoken
     case .chart(let block): ChartWords(block, clock).spoken
-    case .list(let block):
-      lines(
-        block.title,
-        block.rows.map { row in
-          [row.title, block.detail(row), row.end?.amount(unit: block.unit, clock, in: view)]
-            .compactMap(\.self).joined(separator: "\t")
-        })
+    case .list(let block): list(block, clock, in: view)
     case .table(let block): table(TableWords(block, clock))
     case .timeline(let block):
       lines(block.title, EventWords.all(block.events, current: block.current, clock).map(\.spoken))
-    default: nil
+    default: block.asList.map { list($0, clock, in: view, withGroups: true) }
     }
+  }
+
+  /// `withGroups`: the name of a group stands over its rows, as a lane does over what is in it.
+  private static func list(
+    _ block: ListBlock, _ clock: Clock, in view: KitView, withGroups: Bool = false
+  ) -> String {
+    var lines: [String] = []
+    var group: String?
+    for row in block.rows {
+      if withGroups, let name = row.group, name != group { lines.append(name) }
+      group = row.group
+      let end = row.end?.amount(unit: block.unit, clock, in: view)
+      lines.append(
+        [row.title, block.detail(row), end].compactMap(\.self).joined(separator: "\t"))
+    }
+    return Self.lines(block.title, lines)
   }
 
   /// Each number has its unit, so only a currency that nobody gave stands in the head.

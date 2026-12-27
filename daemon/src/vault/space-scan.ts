@@ -42,6 +42,7 @@ const TEXTS: readonly Texts[] = [
   { table: 'views', columns: ['x.title', 'x.name', 'x.body'], at: 'x.created_at', thread: 'x.thread_id' },
   { table: 'view_revs', columns: ['x.body', 'x.change'], at: 'x.created_at', ...OF_VIEW },
   { table: 'view_state', columns: ['x.state'], at: 'x.created_at', ...OF_VIEW },
+  { table: 'view_examples', columns: ['x.wish'], at: 'x.created_at', ...OF_VIEW },
   { table: 'task_runs', columns: ['x.plan'], ...OF_RUN },
   {
     table: 'doc_edits',

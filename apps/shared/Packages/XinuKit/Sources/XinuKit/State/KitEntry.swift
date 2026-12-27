@@ -20,11 +20,11 @@ extension KitModel {
       case .stepper(let block):
         clock.amount(state[block.id]?.double ?? Double(block.value), unit: block.unit)
       case .choice(let block):
-        (block.options ?? []).map(KitOption.init).filter { picked(block).contains($0.id) }
+        (block.options ?? []).map { KitOption($0) }.filter { picked(block).contains($0.id) }
           .map(\.title).joined(separator: ", ")
       case .picker(let block):
         (state[block.id]?.said ?? block.value).map { value in
-          (block.options ?? []).map(KitOption.init).first { $0.id == value }?.title
+          (block.options ?? []).map { KitOption($0) }.first { $0.id == value }?.title
             ?? clock.long(clock.stamp(value))
         }
       case .field(let block): state[block.id]?.said ?? block.value

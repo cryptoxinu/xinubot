@@ -114,13 +114,26 @@ test('view.sources: a view shows a tracker, a table file and the reminders, and 
   assert.ok(labels.privateSources.includes('tool:schedule'));
   assert.ok(d.host.port('labels').read(thread).labels.privateSources.includes('tool:schedule'));
 
-  // A change reads them anew: what has come since is in it, though the bot has sent no row.
+  // The apps hear of a new row within a second, and what they read then has it, with no request to a model.
+  const began = performance.now();
   const values = { day: '2027-03-10', shoe: 'Green', km: 3 };
   await d.phone.change('POST', '/trackers/personal/runs/records', { op: { type: 'upsert', values } });
+  const told = (): JsonObject[] =>
+    d
+      .rows("SELECT payload FROM events WHERE type = 'view.changed' ORDER BY seq")
+      .map((e) => JSON.parse(String(e['payload'])) as JsonObject);
+  while (told().length === 0 && performance.now() - began < 1_000)
+    await new Promise((done) => setImmediate(done));
+  assert.deepEqual(told(), [{ viewId: view.id, rev: 2, blocks: ['last', 'km'], data: true }]);
+  const asked = d.script.seen.length;
+  const live = await viewIn(d);
+  assert.deepEqual([live.rev, resultAt(live, 1), d.script.seen.length], [2, 16.5, asked]);
+
+  // A change of the bot reads them too, and the bot has sent no row.
   assert.equal(await d.ask(thread, 'Call it March.'), 'succeeded', d.lines.slice(-8).join(''));
   d.script.check();
   const next = await viewIn(d);
-  assert.deepEqual([next.title, next.rev, resultAt(next, 1)], ['March', 2, 16.5]);
+  assert.deepEqual([next.title, next.rev, resultAt(next, 1)], ['March', 3, 16.5]);
   assert.deepEqual(
     rowsAt(next, 0).map((r) => r['title']),
     ['Green', 'Blue', 'Red'],

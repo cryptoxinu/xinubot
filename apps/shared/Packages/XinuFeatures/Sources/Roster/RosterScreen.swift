@@ -16,6 +16,7 @@ public struct RosterScreen: View {
   @State private var isSearching = false
   @State private var search = ""
   @FocusState private var isTyping: Bool
+  @Environment(KeptViewsModel.self) private var kept: KeptViewsModel?
   @Environment(\.dynamicTypeSize) private var textSize
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -33,11 +34,13 @@ public struct RosterScreen: View {
       LazyVStack(spacing: 0) {
         if isSearching {
           rows(found)
-          if found.isEmpty { nothingFound }
+          if let kept { foundViews(kept) }
+          if found.isEmpty, foundKept.isEmpty { nothingFound }
         } else {
           if isEmpty, textSize.isAccessibilitySize { empty }
           if isWaiting { ComingRows("Your bots are on their way").transition(.opacity) }
           if !model.pinned.isEmpty { pins }
+          if let kept { KeptTiles(model: kept, roster: model, stage: stage, go: go) }
           // On the Mac the house has a mark of its own at the foot of the sidebar.
           if Compat.isPhone, rooms.hasDevices { RoomsStrip(model: rooms) { go(.rooms) } }
           rows(model.others)
@@ -50,7 +53,8 @@ public struct RosterScreen: View {
     .overlay {
       if isEmpty, !textSize.isAccessibilitySize { empty.padding(.bottom, Size.emptyLift) }
     }
-    .overlay(alignment: .bottom) { if model.needsCount > 0 { needs } }
+    .overlay(alignment: .bottom) { if model.needsCount > 0, stage.done == nil { needs } }
+    .saysDone(stage)
     .safeAreaBar(edge: .top, spacing: 0) {
       VStack(spacing: Space.hair) {
         header
@@ -111,8 +115,26 @@ public struct RosterScreen: View {
     }
   }
 
+  private var foundKept: [KeptView] { kept?.found(search) ?? [] }
+
+  private func foundViews(_ kept: KeptViewsModel) -> some View {
+    ForEach(foundKept, id: \.id) { view in
+      let bot = model.face(of: view)
+      Button {
+        go(.view(view.id))
+      } label: {
+        ListRow(Text(verbatim: view.name), line: Text(verbatim: bot.name)) {
+          Avatar(bot, size: Size.Avatar.row)
+        }
+      }
+      .buttonStyle(RowStyle())
+      .contextMenu { KeptViewItems(id: view.id, bot: bot, model: kept, stage: stage) }
+      .accessibilityIdentifier("found.view.\(view.id)")
+    }
+  }
+
   private var nothingFound: some View {
-    Text("No bot matches").font(Letters.second).foregroundStyle(Tint.text2)
+    Text("Nothing matches").font(Letters.second).foregroundStyle(Tint.text2)
       .padding(.top, Space.xxl)
   }
 

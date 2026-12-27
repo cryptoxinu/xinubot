@@ -8,7 +8,8 @@ struct ChoiceView: View {
   @Environment(KitModel.self) private var model
 
   var body: some View {
-    let options = (block.options ?? []).map(KitOption.init)
+    let wishesHold = model.stillAsChecked(block)
+    let options = (block.options ?? []).map { KitOption($0, isChecked: wishesHold) }
     let picked = model.picked(block)
     switch block.kind {
     case .segment:
@@ -36,10 +37,12 @@ struct ChoiceView: View {
     }
   }
 
-  /// Wishes are counted by the kit: "4 of 5 kept".
+  /// Wishes are counted by the kit: "4 of 5 kept". The bot checked them for what it sent, so once something was moved
+  /// none of them is said to hold.
   private func kept(_ options: [KitOption]) -> String? {
-    let wishes = options.filter { $0.state != nil }
+    let wishes = options.filter(\.isWish)
     guard !wishes.isEmpty else { return nil }
+    guard wishes.contains(where: { $0.state != nil }) else { return KitWords.unchecked }
     return KitWords.kept(wishes.count { $0.state == .kept }, of: wishes.count)
   }
 }
@@ -47,16 +50,34 @@ struct ChoiceView: View {
 struct KitOption: Identifiable {
   let id: RowId
   let title: String
+  /// Nothing for what can be picked, and for a wish that nobody has checked since something was moved.
   let state: ChoiceOption.State?
+  let isWish: Bool
 
-  init(_ option: ChoiceOption) {
+  init(_ option: ChoiceOption, isChecked: Bool = true) {
     id = option.id ?? option.title
     title = option.title
-    state = option.state
+    isWish = option.state != nil
+    state = isChecked ? option.state : nil
+  }
+
+  /// A wish as it is read out.
+  var said: String {
+    switch state {
+    case nil: KitWords.unchecked
+    case .broken: KitWords.broken
+    default: KitWords.holds
+    }
   }
 }
 
 extension KitModel {
+  /// Whether what the bot said of the wishes here is about what stands there now.
+  func stillAsChecked(_ block: ChoiceBlock) -> Bool {
+    let hasWishes = (block.options ?? []).contains { $0.state != nil }
+    return !hasWishes || !isRearranged
+  }
+
   func picked(_ block: ChoiceBlock) -> [RowId] {
     guard case .array(let values)? = state[block.id] else { return block.value ?? [] }
     return values.compactMap(\.said)
@@ -79,7 +100,7 @@ private struct Chips: View {
     Sentence(gap: Space.s, line: KitSize.chip, between: Space.s) {
       ForEach(options) { option in
         let isOn = picked.contains(option.id)
-        if option.state == nil {
+        if !option.isWish {
           Button {
             pick(option.id)
           } label: {
@@ -92,8 +113,7 @@ private struct Chips: View {
           Chip(option: option, isOn: false)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: option.title))
-            .accessibilityValue(
-              Text(verbatim: option.state == .broken ? KitWords.broken : KitWords.holds))
+            .accessibilityValue(Text(verbatim: option.said))
         }
       }
     }

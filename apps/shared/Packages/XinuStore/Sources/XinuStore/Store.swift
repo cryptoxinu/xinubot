@@ -221,6 +221,22 @@ public final class Store: Sendable {
             card_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, json TEXT NOT NULL);
           """)
     }
+    migrator.registerMigration("kept") { db in
+      try db.execute(
+        sql: """
+          CREATE TABLE kept_views (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL)
+          """)
+    }
+    migrator.registerMigration("verify views after snapshot") { db in
+      // An earlier snapshot may already have missed a removal, even before this upgrade.
+      try db.execute(
+        sql: """
+          ALTER TABLE link ADD COLUMN view_generation INTEGER NOT NULL DEFAULT 0;
+          ALTER TABLE views ADD COLUMN pending INTEGER NOT NULL DEFAULT 0;
+          UPDATE views SET pending = 1;
+          DELETE FROM kept_views;
+          """)
+    }
     return migrator
   }
 }

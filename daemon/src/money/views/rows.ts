@@ -55,6 +55,8 @@ const ADDS: Readonly<Record<string, readonly string[]>> = {
 
 /** Says what may stand in the rows of the trackers of money, and completes what the owner need not say (R-592). */
 export class MoneyRows implements Keeper {
+  readonly shows =
+    'send_card.page with {"view":{"ready":"money"}} shows the owner their accounts, holdings and newest payments; code fills it';
   readonly #clock: Clock;
   readonly #used: () => void;
   /** `used`: told of each write, inside its transaction. */

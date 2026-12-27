@@ -221,6 +221,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
         ...(Array.isArray(a['ids']) ? { ids: a['ids'] as string[] } : {}),
       });
       const keeper = o.keepers.ifThere(slug);
+      const toShow = keeper?.shows;
       // A sum tells something of every row in it, and not only of those on this page.
       const every = keeper === null || keeper.adds(slug).length === 0 ? null : got.every();
       const shows = (data: Values): Values =>
@@ -240,6 +241,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
           }),
           ...{ total: got.total, draftsLeftOut: got.draftsLeftOut },
           ...(got.next === undefined ? {} : { next: got.next }),
+          ...(got.total === 0 || toShow === undefined ? {} : { toShow }),
           ...(keeper === null || every === null
             ? {}
             : sumsOf(

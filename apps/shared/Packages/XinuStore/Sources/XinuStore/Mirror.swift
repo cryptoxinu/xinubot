@@ -64,8 +64,15 @@ extension Store {
         try endEpoch(db)
       }
       for thread in snapshot.threads { try put(thread, db) }
-      // A view stays readable without the daemon, as long as its thread is there.
       try db.execute(sql: "DELETE FROM views WHERE thread_id NOT IN (SELECT id FROM threads)")
+      // Neither a surviving thread nor its card proves that the owner still keeps the view.
+      // A jump can miss both the keep and the removal. Wait for the list or a direct reading.
+      if before.lastSeq != snapshot.seq {
+        try db.execute(sql: "UPDATE views SET pending = 1; DELETE FROM kept_views")
+      } else {
+        let threads = Set(snapshot.threads.map(\.id))
+        try Self.changeKept(db) { $0.removeAll { !threads.contains($0.threadId) } }
+      }
       for message in snapshot.messages { try put(message, seq: nil, db) }
       for card in snapshot.cards { try put(card, seq: nil, db) }
       for (index, bot) in snapshot.bots.enumerated() { try put(bot, index, db) }
@@ -83,7 +90,7 @@ extension Store {
       try db.execute(
         sql: """
           UPDATE link SET last_seq = ?, state_seq = ?, ledger_n = ?, epoch = ?, next_expected_at = ?, inbox = sealed(?),
-            paused = ifnull(?, paused), needs_snapshot = 0
+            paused = ifnull(?, paused), needs_snapshot = 0, view_generation = view_generation + 1
           """,
         arguments: [
           snapshot.seq, snapshot.stateSeq, snapshot.ledgerN, snapshot.epoch,
@@ -103,6 +110,7 @@ extension Store {
       try db.execute(
         sql: """
           DELETE FROM views;
+          DELETE FROM kept_views;
           DELETE FROM house;
           DELETE FROM permissions;
           UPDATE link SET last_seq = 0, state_seq = 0, needs_snapshot = 1, inbox = NULL;
@@ -128,8 +136,8 @@ extension Store {
     try await db.write { db in
       try dropMirror(db)
       let tables = [
-        "outbox", "ledger", "composer", "half_written", "uploads", "originals", "views", "house",
-        "permissions",
+        "outbox", "ledger", "composer", "half_written", "uploads", "originals", "views",
+        "kept_views", "house", "permissions",
       ]
       for table in tables {
         try db.execute(sql: "DELETE FROM \(table)")
@@ -203,7 +211,24 @@ extension Store {
     case .deviceChanged(let change):
       // Kept as the daemon signed it, so that this device can bring it back after a restore.
       if let entry = change.entry { try keepEntry(entry, n: 0, db) }
-    case .viewChanged(let change): try heard(of: change.viewId, rev: change.rev, db)
+    case .viewChanged(let change):
+      try heard(of: change.viewId, rev: change.rev, db)
+      try Self.changeKept(db) { views in
+        guard let place = views.firstIndex(where: { $0.id == change.viewId }) else { return }
+        views[place].rev = change.rev
+        // Newer rows are no change of the view, so the list keeps its order (R-620).
+        if change.data != true { views[place].changedAt = event.at }
+      }
+    case .viewKept(let change):
+      try Self.changeKept(db) { views in
+        views.removeAll { $0.id == change.viewId }
+        if let view = change.view { views.append(view) }
+      }
+      // What the owner removed is on this device no more. Brought back, it is read again.
+      if change.view == nil {
+        try db.execute(sql: "DELETE FROM views WHERE id = ?", arguments: [change.viewId])
+        try db.execute(sql: "UPDATE link SET view_generation = view_generation + 1")
+      }
     default: break
     }
   }
@@ -406,6 +431,10 @@ extension Store {
         sql: "UPDATE events SET type = 'purged', json = NULL WHERE seq = ?", arguments: [seq])
     }
     guard !refs.isEmpty else { return }
+    let purged = Set(refs)
+    try Self.changeKept(db) { views in
+      views.removeAll { !purged.isDisjoint(with: [$0.id, $0.threadId, $0.cardId]) }
+    }
     // The daemon names a file in words of its own, for its digest would still tell what it was. So the files are those
     // that the rows here name.
     var gone: Set<String> = []
@@ -469,6 +498,9 @@ extension Store {
   /// again when somebody looks at it. What else is named comes as an event of its own.
   private func drop(reworded ids: [String], _ db: Database) throws {
     for id in ids { try db.execute(sql: "DELETE FROM views WHERE id = ?", arguments: [id]) }
+    // The name that the owner gave it may be among them. The list is read again after this.
+    let gone = Set(ids)
+    try Self.changeKept(db) { $0.removeAll { gone.contains($0.id) } }
   }
 
   /// A daemon under another key counts from another number. The one that came back from a backup has not heard yet what
@@ -476,7 +508,10 @@ extension Store {
   func take(over move: Move, as pairing: PairingId, _ db: Database) throws {
     try dropMirror(db)
     // What the Mac before has of files, this one has not.
-    try db.execute(sql: "DELETE FROM house; DELETE FROM permissions; DELETE FROM uploads")
+    try db.execute(
+      sql: """
+        DELETE FROM kept_views; DELETE FROM house; DELETE FROM permissions; DELETE FROM uploads;
+        """)
     if move.isProven { try endEpoch(db) } else { try keepOnlyWords(db) }
     try db.execute(
       sql: """
@@ -497,7 +532,7 @@ extension Store {
         UPDATE outbox SET state = 'held' WHERE state IN ('queued', 'sending') AND kind != 'revoke';
         """)
     // Of a view it can have another one under the same revision or an earlier one.
-    try db.execute(sql: "DELETE FROM views")
+    try db.execute(sql: "DELETE FROM views; DELETE FROM kept_views")
     // The daemon counts from an earlier number again, so what it has now may be anything.
     for thread in try String.fetchAll(db, sql: "SELECT thread_id FROM composer") {
       var composer = try XinuStore.composer(thread, db)

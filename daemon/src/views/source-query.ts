@@ -12,11 +12,13 @@ import { shortened } from './words.ts';
 /** What every query can say of the rows of its source, and how a view gets them (R-599). It only reads. */
 
 /** The places of a row in a list that a field can stand in. */
-const PLACES = ['title', 'detail', 'at', 'until', 'end', 'endNote', 'group', 'tag'] as const;
+const PLACES = ['title', 'detail', 'at', 'until', 'readAt', 'end', 'endNote', 'group', 'tag'] as const;
+/** The places of a day or a time. */
+const TIMES: readonly Place[] = ['at', 'until', 'readAt'];
 type Place = (typeof PLACES)[number];
 export type As = Partial<Record<Place, string>>;
 const LONGEST: Record<Place, number> = {
-  ...{ title: 200, detail: 600, at: 40, until: 40, end: 200, endNote: 200, group: 80, tag: 24 },
+  ...{ title: 200, detail: 600, at: 40, until: 40, readAt: 40, end: 200, endNote: 200, group: 80, tag: 24 },
 };
 
 export interface SourceRow extends Partial<Record<Exclude<Place, 'title'>, string | number>> {
@@ -89,7 +91,7 @@ const refuse = (says: string): never => {
 /** Chooses, adds up, orders and names what a source gave. It throws `invalid_argument` with words for the bot. */
 export function answered(read: Read, query: JsonObject, today: string): SourceRows {
   const q = query as Query;
-  const known = nameIn(read.fields);
+  const known = nameIn([...read.fields, ...(read.also ?? [])]);
   const where = [q.where ?? []]
     .flat()
     .map((f) => ({ ...f, field: f.field === 'id' ? 'id' : known(f.field) }));
@@ -232,8 +234,8 @@ export function amountText(n: number, unit: string): string | number {
   return `${/^-?[1-9]\d{0,2}\.\d{3}$/.test(text) ? `${text}0` : text}${unit === '%' ? '' : ' '}${unit}`;
 }
 
-function shaped({ rows, fields, as: own }: Read, q: Query): SourceRows {
-  const known = nameIn(fields);
+function shaped({ rows, fields, also = [], as: own }: Read, q: Query): SourceRows {
+  const known = nameIn([...fields, ...also]);
   const as = Object.fromEntries(
     Object.entries({ ...own, ...q.as }).map(([place, field]) => [place, known(field)]),
   ) as As;
@@ -273,13 +275,15 @@ function inPlaces(
   const places = o.holds.flatMap((p): [Place, string | number][] => {
     const v = said(values[o.as[p] ?? ''], LONGEST[p]);
     if (v === null || v === '') return [];
-    if (p === 'at' || p === 'until') return momentOf(v) === null ? [] : [[p, textOf(v)]];
+    if (TIMES.includes(p)) return momentOf(v) === null ? [] : [[p, textOf(v)]];
     if (typeof v === 'boolean') return [[p, v ? 'Yes' : 'No']];
     return [[p, p === 'end' || p === 'endNote' ? v : textOf(v)]];
   });
   const { title, ...rest } = Object.fromEntries(places) as Partial<Record<Place, string>>;
   const first = o.fields.map((f) => said(values[f], LONGEST.title)).find((v) => !isEmpty(v));
   const name = textOf(title ?? first);
+  // What has to serve as the name is not said a second time.
+  if (title === undefined && rest.detail === name) delete rest.detail;
   const day = dayIn(name);
   return {
     ...{ id, ...rest },

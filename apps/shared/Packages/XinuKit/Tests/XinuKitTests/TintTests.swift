@@ -27,6 +27,8 @@ import Testing
     let lead = tint.leadMix(isDark: isDark)
     #expect(ink.over(lead, text2).contrast(lead) >= 4.5, "\(colour)")
     #expect(Mix(BotTint.sign(on: full.rgb)).contrast(full) >= 3, "\(colour)")
+    #expect(ink.contrast(tint.seatMix(isDark: isDark)) >= 4.5, "a seat of \(colour)")
+    #expect(Mix(BotTint.words(on: full.rgb)).contrast(full) >= 4.5, "a letter on \(colour)")
     let block = BotTint.blockMix(isDark: isDark)
     #expect(ink.over(block, text2).contrast(block) >= 4.5)
   }

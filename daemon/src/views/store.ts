@@ -25,6 +25,7 @@ export interface StoredView {
   whole: View;
   labels: Labels;
   untrusted: boolean;
+  keptAt: number | null;
 }
 export interface Revision {
   rev: number;
@@ -52,16 +53,43 @@ export function readView(r: Reader, id: string): StoredView | null {
     ...{ id, bot: String(row['bot']), space: String(row['space']), threadId: String(row['thread_id']) },
     ...{ cardId: String(row['card_id']), rev: Number(row['rev']), whole: json(row, 'body') as View },
     ...{ labels: json(row, 'labels') as Labels, untrusted: row['origin'] === 'untrusted' },
+    keptAt: row['kept_at'] === null ? null : Number(row['kept_at']),
   };
 }
 
 export function readRevision(r: Reader, id: string, rev: number): Revision | null {
   const row = r.prepare('SELECT * FROM view_revs WHERE view_id = ? AND rev = ?').get([id, rev]);
   if (row === undefined) return null;
+  // The row names the latest redraw. The stored body remembers where this version began.
+  const whole = { ...(json(row, 'body') as View), rev };
   return {
-    ...{ rev, whole: json(row, 'body') as View, by: row['by'] as By },
+    ...{ rev, whole, by: row['by'] as By },
     ...{ change: String(row['change']), at: Number(row['created_at']) },
   };
+}
+
+/** The preceding version for Undo, or 0 if none remains. */
+export function versionBefore(r: Reader, view: Pick<StoredView, 'id' | 'rev'>): number {
+  const row = r
+    .prepare('SELECT max(rev) AS rev FROM view_revs WHERE view_id = ? AND rev < ?')
+    .get([view.id, view.rev]);
+  return Number(row?.['rev'] ?? 0);
+}
+
+/** Older stores overwrote the first revision on redraw. Recover it from the preceding version if possible. */
+function firstOfVersion(r: Reader, view: Pick<StoredView, 'id' | 'rev'>): number {
+  const previous = versionBefore(r, view);
+  if (previous > 0) return previous + 1;
+  const row = r
+    .prepare("SELECT json_extract(body, '$.rev') AS first FROM view_revs WHERE view_id = ? AND rev = ?")
+    .get([view.id, view.rev]);
+  return Number(row?.['first'] ?? view.rev);
+}
+
+/** A redraw is the same version (R-620), even after the preceding version expires. */
+export function isOfVersion(r: Reader, view: Pick<StoredView, 'id' | 'rev'>, rev: unknown): boolean {
+  if (typeof rev !== 'number' || !Number.isSafeInteger(rev) || rev < 1 || rev > view.rev) return false;
+  return rev === view.rev || rev >= firstOfVersion(r, view);
 }
 
 /** The newest view that this bot made in a conversation, to name it to a bot that has named none. */
@@ -82,9 +110,23 @@ export function cardOf(whole: View, asPage: boolean): { body: ViewCard; fallback
   };
 }
 
-/** Whether the bot has asked for a page, and not only had more to show than a card takes. */
-export const askedAsPage = (card: Pick<ViewCard, 'page'>, whole: View): boolean =>
-  card.page === true && cardOf(whole, false).body.page !== true;
+/** A kept view can outlive the card that first showed it. */
+export function viewCard(
+  r: Reader,
+  view: Pick<StoredView, 'cardId' | 'id'>,
+): { body: ViewCard; open: boolean } | null {
+  const row = r.prepare("SELECT body, state FROM cards WHERE id = ? AND kind = 'view'").get([view.cardId]);
+  if (row === undefined) return null;
+  const body = json(row, 'body') as ViewCard;
+  return body.viewId === view.id ? { body, open: row['state'] === 'open' } : null;
+}
+
+/** Whether the bot asked for a page, or null when a kept view has outlived its card. */
+export function askedAsPage(r: Reader, view: StoredView): boolean | null {
+  const card = viewCard(r, view);
+  if (card === null) return null;
+  return card.body.page === true && cardOf(view.whole, false).body.page !== true;
+}
 
 export class ViewRows {
   readonly #clock: Clock;
@@ -126,9 +168,32 @@ export class ViewRows {
       ...[before.untrusted || w.untrusted ? 'untrusted' : 'trusted', whole.id],
     ]);
     this.#revision(t, whole, { ...w, change: w.change ?? line });
-    this.#prune(t, whole);
+    // Counted and not reckoned from the number: newer rows raise that too.
+    const old = t
+      .prepare('SELECT rev FROM view_revs WHERE view_id = ? ORDER BY rev DESC LIMIT 1 OFFSET ?')
+      .get([whole.id, KEPT_REVISIONS]);
+    if (old !== undefined) this.prune(t, whole.id, Number(old['rev']));
     const payload = { viewId: whole.id, rev: whole.rev, blocks };
     t.append({ type: 'view.changed', threadId: before.threadId, payload });
+  }
+
+  /**
+   * The same version with the rows that its sources have now (R-620). It takes the place of what stood there, so that no
+   * version of the owner goes for it.
+   */
+  redraw(t: Tx, before: StoredView, whole: View, w: { labels: Labels; untrusted: boolean }): void {
+    t.prepare('UPDATE views SET rev = ?, title = ?, body = ?, labels = ?, origin = ? WHERE id = ?').run([
+      ...[whole.rev, whole.title, JSON.stringify(whole)],
+      JSON.stringify(unionLabels(before.labels, w.labels)),
+      ...[before.untrusted || w.untrusted ? 'untrusted' : 'trusted', whole.id],
+    ]);
+    // The new references first, so that a file in both is never without one.
+    for (const sha of filesOf(whole)) this.#blobs().addRef(t, sha);
+    for (const sha of filesOf(before.whole)) this.#blobs().dropRef(t, sha);
+    const version = { ...whole, rev: firstOfVersion(t, before) };
+    t.prepare('UPDATE view_revs SET rev = ?, body = ? WHERE view_id = ? AND rev = ?').run([
+      ...[whole.rev, JSON.stringify(version), whole.id, before.rev],
+    ]);
   }
 
   #revision(t: Tx, whole: View, { by, change = '' }: Written): void {
@@ -138,14 +203,19 @@ export class ViewRows {
     ).run([whole.id, whole.rev, JSON.stringify(whole), by, change, this.#clock.now()]);
   }
 
-  #prune(t: Tx, whole: View): void {
-    const old = t
-      .prepare('SELECT rev, body FROM view_revs WHERE view_id = ? AND rev <= ?')
-      .all([whole.id, whole.rev - KEPT_REVISIONS]);
+  /** Takes the revisions up to this one away, and lets their files go. */
+  prune(t: Tx, id: string, upTo: number): void {
+    const old = t.prepare('SELECT rev, body FROM view_revs WHERE view_id = ? AND rev <= ?').all([id, upTo]);
     for (const row of old) {
       for (const sha of filesOf(json(row, 'body') as View)) this.#blobs().dropRef(t, sha);
-      t.prepare('DELETE FROM view_revs WHERE view_id = ? AND rev = ?').run([whole.id, row['rev'] ?? 0]);
+      t.prepare('DELETE FROM view_revs WHERE view_id = ? AND rev = ?').run([id, row['rev'] ?? 0]);
     }
+  }
+
+  /** With its revisions, what stood in its controls and what was learnt from it. */
+  delete(t: Tx, id: string): void {
+    this.prune(t, id, Number.MAX_SAFE_INTEGER);
+    t.prepare('DELETE FROM views WHERE id = ?').run([id]);
   }
 
   saveState(t: Tx, view: { id: string; rev: number }, state: JsonObject): void {

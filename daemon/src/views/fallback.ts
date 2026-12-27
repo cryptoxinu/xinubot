@@ -1,9 +1,10 @@
-import type { Block, TableBlock, Value, View } from '@xinu/proto';
+import type { Block, JsonObject, TableBlock, Value, View } from '@xinu/proto';
 import { cutRows, sayUnshown } from './cut.ts';
 import { sayLack, sayMissing, sayValue } from './derive.ts';
 import { clockOf, dayIn, dayText, isMoney } from './numbers.ts';
 import { cellIn } from './operands.ts';
 import { isWorked, stateOf, textOf } from './rows.ts';
+import { inWords as spokenOf } from './spoken.ts';
 import { shortened } from './words.ts';
 
 const MOST = 2000;
@@ -159,6 +160,11 @@ function inWords(view: View, b: Block): string[] {
     case 'drawing':
     case 'map':
     case 'tree':
+    case 'timer': {
+      const said = spokenOf(b as unknown as JsonObject) as Block | undefined;
+      if (said === undefined) return ['title' in b ? (b.title ?? '') : ''];
+      return inWords({ ...view, blocks: view.blocks.map((x) => (x === b ? said : x)) }, said);
+    }
     case 'chart':
     case 'section':
     case 'tabs':
@@ -168,7 +174,6 @@ function inWords(view: View, b: Block): string[] {
     case 'slider':
     case 'stepper':
     case 'field':
-    case 'timer':
     case 'button':
       return ['title' in b ? (b.title ?? '') : 'label' in b ? (b.label ?? '') : ''];
   }

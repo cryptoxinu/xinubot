@@ -361,6 +361,7 @@ extension Store {
         DELETE FROM half_written;
         DELETE FROM ledger;
         DELETE FROM views;
+        DELETE FROM kept_views;
         """)
   }
 

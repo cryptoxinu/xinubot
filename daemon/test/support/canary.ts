@@ -77,6 +77,7 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   views: { id: VIEW, card_id: ulid('crd', 9), rev: 1, origin: 'trusted', body: VIEW_BODY },
   view_revs: { view_id: VIEW, rev: 1, by: 'bot', body: VIEW_BODY },
   view_state: { view_id: VIEW },
+  view_examples: { view_id: VIEW },
   vault_items: {
     kind: 'note',
     title_by: 'code',

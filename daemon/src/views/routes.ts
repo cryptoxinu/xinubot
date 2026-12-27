@@ -22,14 +22,17 @@ import { fallbackOf } from './fallback.ts';
 import { nameOf, rowsIn } from './one-row.ts';
 import { type State, textOf } from './rows.ts';
 import { controlsOf, stateFrom, withoutCardParts } from './state.ts';
+import type { KeptViews } from './keep.ts';
+import type { LiveViews, Looked } from './live.ts';
 import {
   type StoredView,
   type ViewRows,
-  askedAsPage,
-  cardOf,
+  isOfVersion,
   readRevision,
   readState,
   readView,
+  versionBefore,
+  viewCard,
 } from './store.ts';
 import { shortened } from './words.ts';
 
@@ -41,29 +44,38 @@ const HOUR = 3_600_000;
 type Reader = Pick<Tx, 'prepare'>;
 type Acted = ViewActAnswer & { threadId: string };
 
-function visible(r: Reader, id: string, c: CallContext): StoredView {
+export function visible(r: Reader, id: string, c: CallContext): StoredView {
   const view = readView(r, id);
   if (view === null || !new Visibility(r, c.deviceId).thread(view.threadId)) return hidden('view');
   return view;
 }
 
-export function mountViews(p: { host: () => Host; rows: () => ViewRows }): void {
+export function mountViews(p: { host: () => Host; rows: () => ViewRows; live: () => LiveViews }): void {
   const h = p.host;
 
   mount<RouteInput<unknown, ViewQuery>, ViewAnswer>('GET /views/{id}', {
-    handle(t, { params, query }, c) {
+    /** The one that stands is drawn anew from its sources first. An earlier one is shown as it was. */
+    prepare({ params, query }, c) {
+      const { id } = h().store.readTx((r) => visible(r, params['id'] ?? '', c));
+      return query.rev === undefined ? p.live().look(id) : Promise.resolve({ unread: [] });
+    },
+    handle(t, { params, query }, c, prepared) {
+      const { unread } = prepared as Looked;
       const view = visible(t, params['id'] ?? '', c);
       const at = readRevision(t, view.id, query.rev ?? view.rev);
       if (at === null) return hidden('revision');
       const now = withoutSteps(shown(at.whole));
       const state = keptState(t, now);
-      const byBot = at.by === 'bot' && at.rev === view.rev && at.rev > 1;
+      // Undo is a card answer. Earlier versions can still be brought back without the card.
+      const canUndo =
+        at.by === 'bot' && at.rev === view.rev && versionBefore(t, view) > 0 && viewCard(t, view)?.open;
       return {
         status: 200,
         response: {
           ...{ view: now, cardId: view.cardId },
           ...(state === null ? {} : { state }),
-          ...(byBot ? { changed: { at: at.at, line: at.change } } : {}),
+          ...(unread.length === 0 ? {} : { unread }),
+          ...(canUndo ? { changed: { at: at.at, line: at.change } } : {}),
         },
       };
     },
@@ -84,6 +96,8 @@ export function mountViews(p: { host: () => Host; rows: () => ViewRows }): void 
       if (held !== undefined) return { status: 200, response: { held, threadId } };
       const { value, hits } = h().port('redactor').redactJson(state, 'store', null);
       const kept = withoutCardParts(value as State, hits);
+      // The rows may have come from a source since the bot made the view, and the tap says what they are called.
+      h().port('labels').add(t, threadId, view.labels, '');
       p.rows().saveState(t, view, kept);
       const { messageId, runId, seq } = t.acceptViewTap({
         ...{ deviceId: c.deviceId, clientOpId: body.clientOpId, threadId, untrusted: view.untrusted },
@@ -187,24 +201,25 @@ const waits = (r: Reader, threadId: string): boolean =>
     )
     .get([threadId]) !== undefined;
 
-/** "Undo" under a card that the bot has changed: the revision before it is the newest again, by the owner. */
-export function answerView(p: { rows: () => ViewRows }): CardAnswer {
+/** "Keep" under a card, and "Undo" when the bot has changed it: the revision before is the newest again, by the owner. */
+export function answerView(kept: () => KeptViews): CardAnswer {
   return (t, card, answer) => {
     if (card.kind !== 'view' || !isObject(answer) || typeof answer['action'] !== 'string')
       throw new XinuError('invalid_argument', 'the answer does not fit the card');
     const view = readView(t, card.body.viewId);
     if (view === null) return hidden('view');
-    // Keeping comes with L90b.
+    if (answer['action'] === 'keep') {
+      const { name } = answer;
+      kept().keep(t, view, typeof name === 'string' ? name : undefined);
+      return 'stays';
+    }
     if (answer['action'] !== 'undo_change')
       throw new XinuError('unsupported', 'no part of this version does this yet');
     const last = readRevision(t, view.id, view.rev);
-    const before = readRevision(t, view.id, view.rev - 1);
-    if (answer['rev'] !== view.rev || last?.by !== 'bot' || before === null)
+    const before = readRevision(t, view.id, versionBefore(t, view));
+    if (!isOfVersion(t, view, answer['rev']) || last?.by !== 'bot' || before === null)
       throw new XinuError('conflict', 'there is no change to undo', { rev: view.rev });
-    const whole = { ...before.whole, rev: view.rev + 1 };
-    t.updateCard(card.id, cardOf(whole, askedAsPage(card.body, view.whole)));
-    const { labels, untrusted } = view;
-    p.rows().next(t, view, whole, { by: 'owner', labels, untrusted });
+    kept().next(t, view, before.whole);
     return 'stays';
   };
 }

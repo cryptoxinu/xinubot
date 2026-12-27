@@ -28,8 +28,13 @@ struct BlockView: View {
     case .section(let block): Settled { SectionView(block: block) }
     case .columns(let block): Settled { ColumnsView(block: block) }
     case .leftOut(let block): LeftOutView(block: block)
-    // They reach no screen: the model has made lists of their words.
-    case .map, .board, .tree, .drawing, .timer, .unknown: EmptyView()
+    case .map(let block): Settled { MapBlockView(block: block) }
+    case .board(let block): Settled { BoardView(block: block) }
+    case .tree(let block): Settled { TreeView(block: block) }
+    case .drawing(let block): Settled { DrawingView(block: block) }
+    case .timer(let block): TimerView(block: block)
+    // It reaches no screen: the model has made a list of its words.
+    case .unknown: EmptyView()
     }
   }
 }

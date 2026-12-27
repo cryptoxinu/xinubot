@@ -275,6 +275,101 @@ struct OddViews {
     return block
   }
 
+  // MARK: Drawings
+
+  private mutating func headed(_ type: String) -> Object {
+    var block: Object = ["type": type, "id": id(type)]
+    if one(in: 2) { block["title"] = heading() }
+    if one(in: 4) { block["aside"] = heading() }
+    return block
+  }
+
+  private mutating func board() -> Object {
+    let hasLetters = one(in: 2)
+    var block = headed("board")
+    block["lanes"] = (0..<some(1...6)).map { place -> Object in
+      let count = one(in: 4) ? 0 : one(in: 20) ? 40 : some(1...8)
+      var lane: Object = ["id": "l\(place)", "title": "\(place)" + title(70)]
+      if hasLetters { lane["letter"] = pick(["S", "WWWW", "ע"]) }
+      lane["tokens"] = (0..<count).map { thing -> Object in
+        var token: Object = ["id": "k\(place)_\(thing)", "title": title(80)]
+        if one(in: 3) { token["emoji"] = pick(["🥖", "👩‍👩‍👧‍👦"]) }
+        if one(in: 5) { token["letters"] = "WWWW" }
+        if one(in: 9) { token["pick"] = true }
+        return token
+      }
+      return lane
+    }
+    if one(in: 3) { block["means"] = title(120) }
+    return block
+  }
+
+  private mutating func tree() -> Object {
+    let kind = pick(["cup", "family", "chain"])
+    let count = one(in: 12) ? 40 : some(1...9)
+    var block = headed("tree")
+    block["kind"] = kind
+    block["nodes"] = (0..<count).map { place -> Object in
+      var node: Object = ["id": "n\(place)", "title": one(in: 2) ? "Ade" : title(200)]
+      if place > 0, !one(in: 8) { node["to"] = "n\(some(0...place - 1))" }
+      if one(in: 3) { node["detail"] = title(200) }
+      if one(in: 3) { node["round"] = title(60) }
+      if one(in: 9) { node["pick"] = true }
+      if kind == "cup", one(in: 2) {
+        node["title"] = nil
+        node["sides"] = [["title": title(80), "score": number()], ["title": "Rui"]] as [Object]
+      }
+      return node
+    }
+    if one(in: 3) { block["means"] = title(120) }
+    return block
+  }
+
+  private mutating func drawing() -> Object {
+    var block = headed("drawing")
+    let kinds = ["room", "wall", "door", "table", "seat", "seat", "seat", "plate", "label"]
+    block["shapes"] = (0..<(one(in: 12) ? 90 : some(1...20))).map { place -> Object in
+      var shape: Object = [
+        "id": "h\(place)", "kind": pick(kinds), "x": some(0...100), "y": some(0...100),
+      ]
+      if one(in: 2) { (shape["w"], shape["h"]) = (some(0...100), some(0...100)) }
+      if one(in: 5) { (shape["x2"], shape["y2"]) = (some(0...100), some(0...100)) }
+      if one(in: 5) { shape["turn"] = some(-360...360) }
+      if one(in: 2) { shape["title"] = title(80) }
+      if one(in: 9) { shape["pick"] = true }
+      return shape
+    }
+    return block
+  }
+
+  private mutating func map() -> Object {
+    var block = headed("map")
+    let isNear = one(in: 2)
+    block["stops"] = (0..<some(0...12)).map { place -> Object in
+      var stop: Object = ["id": "p\(place)", "title": title(200)]
+      if !one(in: 8) {
+        stop["lat"] = isNear ? 38 + Double(some(0...99)) / 1000 : Double(some(-90...90))
+        stop["lon"] = isNear ? -9 + Double(some(0...99)) / 1000 : Double(some(-180...180))
+      }
+      if one(in: 4) { stop["place"] = title(300) }
+      if one(in: 4) { stop["at"] = moment() }
+      if one(in: 4) { stop["state"] = pick(Self.states) }
+      return stop
+    }
+    if one(in: 2) { block["route"] = true }
+    return block
+  }
+
+  private mutating func timer() -> Object {
+    var block: Object = ["type": "timer", "id": id("timer"), "label": heading()]
+    if one(in: 2) {
+      block["until"] = moment()
+    } else {
+      block["seconds"] = pick([1, 59, 60, 3600, 604_800])
+    }
+    return block
+  }
+
   private mutating func text() -> Object {
     var block: Object = ["type": "text", "id": id("text"), "text": title(4000)]
     if one(in: 3) { block["strong"] = word(200) }
@@ -335,7 +430,12 @@ struct OddViews {
     let names = actions.compactMap { $0["id"] as? String }
     let controls = (0..<some(0...2)).map { _ in control() }
     var blocks = (0..<some(1...3)).map { _ in
-      switch some(0...7) {
+      switch some(0...12) {
+      case 8: board()
+      case 9: tree()
+      case 10: drawing()
+      case 11: map()
+      case 12: timer()
       case 0, 1: list(names)
       case 2: table(names)
       case 3: chart()

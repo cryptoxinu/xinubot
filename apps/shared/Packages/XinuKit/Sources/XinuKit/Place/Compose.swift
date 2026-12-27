@@ -6,9 +6,12 @@ import XinuProtocol
 struct Compose {
   private let model: KitModel
   private let view: KitView
+  /// Only what the card shows, and not the rest of the page.
+  private let isShort: Bool
 
-  init(_ model: KitModel) {
+  init(_ model: KitModel, isShort: Bool = false) {
     self.model = model
+    self.isShort = isShort
     view = model.view
   }
 
@@ -21,6 +24,16 @@ struct Compose {
   }
 
   private var own: [Block] {
+    isShort ? Rules.cardBlocks(view, state: model.ruling).compactMap(view.block) : all
+  }
+
+  /// Whether a page that the owner made simpler leaves out anything.
+  var hasRest: Bool {
+    let shown = Set(Rules.cardBlocks(view, state: model.ruling))
+    return !all.allSatisfy { shown.contains($0.id) }
+  }
+
+  private var all: [Block] {
     let placed = Set(view.blocks.flatMap(\.inside))
     return view.blocks.filter { !placed.contains($0.id) && model.stands($0) }
   }

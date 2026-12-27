@@ -152,6 +152,7 @@ struct WorkspaceView: View {
   @State private var stage: Stage
   @State private var roster: RosterModel
   @State private var rooms: RoomsModel
+  @State private var kept: KeptViewsModel
   private let desk: Desk
   @State private var jump: Place?
   @Environment(Client.self) private var client
@@ -162,7 +163,9 @@ struct WorkspaceView: View {
     self.desk = desk
     let catalog = Catalog(registrations + extras)
     catalog.check()
-    _stage = State(initialValue: Stage(host: workspace, catalog: catalog))
+    let stage = Stage(host: workspace, catalog: catalog)
+    _stage = State(initialValue: stage)
+    _kept = State(initialValue: KeptViewsModel(stage: stage))
     _roster = State(initialValue: RosterModel(workspace: workspace))
     _rooms = State(initialValue: RoomsModel(host: workspace))
   }
@@ -180,6 +183,7 @@ struct WorkspaceView: View {
     }
     .task { await roster.follow() }
     .task { await rooms.follow() }
+    .task { await kept.follow() }
     .modifier(HoldsReminders(workspace))
     .task(id: workspace.link.isLive) { await PutBackSurface.openIfUnread(stage) }
     .rereads(workspace, stage, on: workspace.news.health) {
@@ -188,7 +192,9 @@ struct WorkspaceView: View {
     .onChange(of: client.destination, initial: true) { follow(client.destination) }
     .modifier(HouseLayer(rooms: rooms, scanner: scanner))
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))
+    .modifier(KeptViewNaming(model: kept))
     .environment(rooms)
+    .environment(kept)
     .environment(\.codeScanner, scanner)
   }
 
@@ -360,6 +366,8 @@ struct OpenedCard: View {
   let workspace: Workspace
   let roster: RosterModel
   var place = Place.sheet
+  /// The kept view that is opened. Its card can be shown before the talk of it is here, and when that never comes.
+  var known: KeptView?
   let close: () -> Void
   @State private var model: ThreadModel?
   @State private var search = Search.on
@@ -372,18 +380,24 @@ struct OpenedCard: View {
     Group {
       if place == .panel {
         CardPanelFrame(
-          bot: roster.face(of: card?.threadId ?? thread ?? ""),
-          kind: card.map { Words.kind($0.kind) }
+          bot: bot, kind: card.map { Words.kind($0.kind) }
         ) {
-          if let model, let card, let whole {
+          if let card, let whole {
             whole.modifier(Seen(cards: [card], model: model, isWhole: true))
           } else {
             noCard
           }
+        } foot: {
+          if case .view(let shown)? = card?.body {
+            KeptViewFoot(id: shown.viewId, bot: bot, stage: stage)
+          }
         }
-      } else if let model, let card, let whole {
-        CardScreen(whole, kind: Words.kind(card.kind), isPage: place == .page, close: close)
-          .modifier(Seen(cards: [card], model: model, isWhole: true))
+      } else if let card, let whole {
+        CardScreen(whole, kind: Words.kind(card.kind), isPage: place == .page, close: close) {
+          menu
+        }
+        .modifier(Seen(cards: [card], model: model, isWhole: true))
+        .saysDone(stage)
       } else {
         noCard
       }
@@ -412,14 +426,30 @@ struct OpenedCard: View {
     }
   }
 
-  private var card: CardRecord? { model?.content.cards.first { $0.id == id } }
+  private var card: CardRecord? {
+    model?.content.cards.first { $0.id == id } ?? known?.card
+  }
+
+  private var bot: BotFace {
+    known.map { roster.face(of: $0) } ?? roster.face(of: card?.threadId ?? thread ?? "")
+  }
 
   private var whole: CardFrame? {
-    guard let model, let card else { return nil }
+    guard let card else { return nil }
+    let status =
+      model?.status(of: card, now: workspace.now())
+      ?? CardStatus(
+        state: card.state, link: workspace.link, canApprove: workspace.canApprove,
+        now: workspace.now())
     return CardFrame(
-      card: card, status: model.status(of: card, now: workspace.now()),
-      bot: roster.face(of: card.threadId), stage: stage, labels: model.content.thread?.labels,
+      card: card, status: status, bot: bot, stage: stage, labels: model?.content.thread?.labels,
       thisDevice: workspace.deviceId, fullScreen: true)
+  }
+
+  @ViewBuilder private var menu: some View {
+    if case .view(let shown)? = card?.body {
+      KeptViewButton(id: shown.viewId, bot: bot, stage: stage, close: close)
+    }
   }
 
   @ViewBuilder private var noCard: some View {

@@ -3,6 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject, View } from '@xinu/proto';
 import { botCards } from '../../src/tools/bot-cards.ts';
 import type { ToolContext, ToolResult } from '../../src/tools/types.ts';
+import { LiveViews } from '../../src/views/live.ts';
 import { viewOperations } from '../../src/views/operations.ts';
 import { ViewRows } from '../../src/views/store.ts';
 import { type Paired, paired } from '../support/paired.ts';
@@ -21,11 +22,10 @@ async function host(t: TestContext): Promise<Paired & { thread: string; send: Se
   const p = await paired(t, { realEngine: true });
   const { g } = p;
   const own = g.thread();
-  const operations = viewOperations({
-    host: () => g.host,
-    rows: () => new ViewRows({ clock: g.clock, blobs: () => g.host.port('blobs') }),
-    guide: '',
-  });
+  const rows = new ViewRows({ clock: g.clock, blobs: () => g.host.port('blobs') });
+  const parts = { host: () => g.host, rows: () => rows };
+  const live = new LiveViews(parts);
+  const operations = viewOperations({ ...parts, live: () => live, guide: '' });
   let n = 0;
   const send: Send = async (op, args, threadId = own) => {
     const runId = `run_${String(++n).padStart(26, '0')}`;
@@ -84,11 +84,56 @@ test('view.tap: over the wire it is signed by one device, has one effect, and a 
 
   // A conversation that is private to one device, and a view in it, are not there for any other.
   const mac = await add('mac');
+  const [asked] = g.rows("SELECT id FROM cards WHERE json_extract(body, '$.device.id') = ?", mac.id);
+  await phone.answer(String(asked?.['id']), { action: 'ack' });
   const hidden = g.thread({ privateTo: mac.id });
   const secret = `/views/${textAt(await send('view', { view: BILL }, hidden), 'viewId')}`;
   assert.equal(await codeOf(phone.call('GET', secret)), 'not_found');
   assert.equal(await codeOf(phone.change('POST', `${secret}/act`, tap)), 'not_found');
   assert.equal(((await mac.call('GET', secret))['view'] as JsonObject)['rev'], 1);
+
+  // Nor when it is kept, or was.
+  await mac.change('POST', `${secret}/keep`, { name: 'Only here' });
+  const kept = async (d: typeof phone, query = ''): Promise<number> =>
+    ((await d.call('GET', `/views${query}`))['views'] as unknown[]).length;
+  assert.deepEqual([await kept(mac), await kept(phone)], [1, 0]);
+  for (const [method, end] of [
+    ['POST', '/keep'],
+    ['POST', '/places'],
+    ['POST', '/simpler'],
+    ['DELETE', ''],
+  ] as const)
+    assert.equal(await codeOf(phone.change(method, `${secret}${end}`, {})), 'not_found', end);
+  assert.equal(await codeOf(phone.call('GET', `${secret}/revs`)), 'not_found');
+  await mac.change('DELETE', secret, {});
+  assert.deepEqual([await kept(mac, '?removed=true'), await kept(phone, '?removed=true')], [1, 0]);
+  assert.equal(await codeOf(phone.change('POST', `${secret}/restore`, {})), 'not_found');
+  assert.equal(await codeOf(cli.change('POST', `${path}/keep`, {})), 'policy_blocked');
+});
+
+test('view.keep: removing a page hides its words in updates and snapshots until restore', async (t) => {
+  const { phone, send } = await host(t);
+  const sent = await send('page', { view: BILL });
+  const [id, card] = [textAt(sent, 'viewId'), textAt(sent, 'cardId')];
+  const path = `/views/${id}`;
+  const snapshot = async (): Promise<string | undefined> => {
+    const found = (await phone.snapshot()).cards.find((c) => c.id === card);
+    assert.ok(found?.kind === 'view');
+    assert.deepEqual(found.body, { viewId: id, rev: 1, page: true });
+    return found.fallback;
+  };
+  const words = 'The bill\nEach: 40 EUR';
+  await phone.change('POST', `${path}/keep`, {});
+  assert.equal(await snapshot(), words);
+  await phone.change('DELETE', path, {});
+  await phone.sync();
+  const update = phone.applied().find((e) => e.type === 'card.updated');
+  assert.ok(update);
+  assert.equal(update.payload.card.id, card);
+  assert.equal(update.payload.card.fallback, undefined);
+  assert.equal(await snapshot(), undefined, 'a device that missed the removal');
+  await phone.change('POST', `${path}/restore`, {});
+  assert.equal(await snapshot(), words);
 });
 
 test('view.change: the owner takes a change back, and the bot is told before it changes on', async (t) => {
@@ -118,7 +163,12 @@ test('view.change: the owner takes a change back, and the bot is told before it 
 
   assert.equal(((await change(2))['faults'] as JsonObject[])[0]?.['code'], 'stale');
   assert.equal((await change(3))['rev'], 4);
-  assert.equal(await codeOf(phone.answer(card, { action: 'keep' })), 'unsupported');
+  await phone.answer(card, { action: 'keep', name: 'Dinner' });
+  const { views } = await phone.call('GET', '/views');
+  assert.deepEqual(
+    (views as JsonObject[]).map((v) => [v['id'], v['name']]),
+    [[id, 'Dinner']],
+  );
   assert.equal(await codeOf(phone.answer(card, 'yes')), 'invalid_argument');
 });
 

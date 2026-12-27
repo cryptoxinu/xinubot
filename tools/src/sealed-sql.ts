@@ -27,6 +27,7 @@ const COLUMNS: Record<string, { sealed: readonly string[]; open: readonly string
   link: { sealed: ['inbox'], open: ['pairing', 'device'] },
   history: { sealed: [], open: ['thread_id'] },
   views: { sealed: ['json', 'state'], open: ['id', 'thread_id'] },
+  kept_views: { sealed: ['json'], open: [] },
   house: { sealed: ['json'], open: [] },
   permissions: { sealed: ['json'], open: [] },
   // Digests, which the names of the files on the disk say too. What a file is called is in the text.
