@@ -2,6 +2,7 @@ import type { Run } from '../engine/types.ts';
 import { ownerZone } from '../engine/zone.ts';
 import type { DaemonModule } from '../host.ts';
 import { dayIn } from '../memory/dates.ts';
+import { registerFacts } from '../policy/index.ts';
 import { HEALTH_STAYS } from '../runtime/provider-check.ts';
 import type { SqlDriver, Store } from '../store/index.ts';
 import { daysIn } from './days.ts';
@@ -34,6 +35,8 @@ export function healthDaysModule(): DaemonModule {
       h.extend('toolRegistry', (r) => {
         r.register(numbersTool(store));
       });
+      // It reads what the host has, and reaches nobody.
+      registerFacts(NUMBERS_TOOL, '*', []);
       h.extend('purger', (p) => {
         p.place(healthPlace(store));
       });

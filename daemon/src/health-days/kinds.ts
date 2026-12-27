@@ -1,4 +1,4 @@
-import type { HealthKind, HealthState, Json, OwnDay } from '@xinu/proto';
+import type { HealthKind, HealthState, OwnDay } from '@xinu/proto';
 import { parseSignedBody } from '@xinu/proto/signing';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
@@ -14,16 +14,16 @@ type Reader = Pick<SqlDriver, 'prepare'>;
 export const ALL_NUMBERS = `from:${HEALTH}`;
 
 /** What was signed as the owner sent it, so that it is checked again each time it counts. */
-export interface SignedKinds {
+export type SignedKinds = {
   body: string;
   keyId: string;
   signature: string;
-}
+};
 /** The owner has asked for days again that a purge had taken. `purge`: the last one that they knew of then. */
-interface Again {
+type Again = {
   from: OwnDay;
   purge: string | null;
-}
+};
 type Kept = {
   revision: number;
   signed: SignedKinds | null;
@@ -38,7 +38,7 @@ const NOTHING: Kept = { revision: 0, signed: null, again: null };
 const IN_AN_EPOCH = 1_000_000;
 
 function keptIn(r: Reader): Kept {
-  const kept = readMeta<Kept & Json>(r, 'health_kinds', NOTHING);
+  const kept = readMeta<Kept>(r, 'health_kinds', NOTHING);
   return { ...kept, revision: Math.max(kept.revision, epochOf(r) * IN_AN_EPOCH) };
 }
 

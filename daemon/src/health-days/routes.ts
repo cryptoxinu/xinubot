@@ -7,11 +7,10 @@ import type {
   SignedOperation,
 } from '@xinu/proto';
 import { ACTIVE_STATES } from '../engine/links.ts';
-import type { EngineControl } from '../engine/types.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import { dayIn } from '../memory/dates.ts';
-import type { Clock } from '../ports.ts';
+import type { Clock, EngineControl } from '../ports.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { SqlDriver, Store } from '../store/index.ts';
 import { HEALTH_RUN } from '../tools/labels.ts';
