@@ -351,7 +351,7 @@ both(
 );
 
 both(
-  'leave.private, leave.elsewhere: no address of this network, and no other one than that',
+  'leave.private, leave.refused: no address of this network, and a clear no is told as one',
   async (x, id, p) => {
     const m = put(x, p);
     const tried = async (): Promise<string> => {
@@ -370,12 +370,43 @@ both(
     assert.ok(x.web.net.asked.includes('news.example.com'));
     assert.ok(!x.web.net.opened.some((address) => address.startsWith(near)));
     x.web.net.names.set('news.example.com', open);
-    answers(x, { status: 302, headers: { location: 'https://shop.example.com/next' } });
-    assert.match(await tried(), /did not take it: it answered with 302/);
-    answers(x, { status: 500, body: 'broken' });
-    assert.match(await tried(), /did not take it: it answered with 500/);
-    assert.equal(there(x).length, 2);
+    for (const status of [400, 404, 429]) {
+      answers(x, { status, body: 'broken' });
+      const said = await tried();
+      assert.match(said, new RegExp(`did not take it: it answered with ${status}`));
+      assert.doesNotMatch(said, /still on it/);
+    }
+    assert.equal(there(x).length, 3);
+  },
+);
+
+both(
+  'leave.unsettled, leave.elsewhere: an answer that is no clear no leaves it open, and nothing goes out again',
+  async (x, id, p) => {
+    const unclear: { status: number; headers?: Record<string, string> }[] = [
+      ...[302, 307].map((status) => ({
+        ...{ status, headers: { location: 'https://shop.example.com/next' } },
+      })),
+      ...[408, 500, 503].map((status) => ({ status })),
+    ];
+    for (const [n, answer] of unclear.entries()) {
+      answers(x, answer);
+      const w = await x.atWork();
+      const c = await leave(x, w, id, put(x, p));
+      await says(x, w, c).catch((e: unknown) => assert.ok(e instanceof LeaseLost, String(e)));
+      assert.equal(actionOf(x, c).state, 'unconfirmed', String(answer.status));
+      const told = textOf(x.read((r) => standing(r, actionOf(x, c))));
+      assert.match(told, new RegExp(`answered with ${answer.status}, .*nobody knows whether it was done`));
+      assert.doesNotMatch(told, /did not take it|still on it|nothing went out/);
+      await w.end();
+      assert.equal(there(x).length, n + 1);
+    }
+    await x.clock.advance(10 * 60_000);
+    assert.equal(there(x).length, unclear.length);
     assert.ok(x.web.asked.every((a) => a.host !== 'shop.example.com'));
+    const card = await review(x, id, put(x, p));
+    assert.match(card, /It is unclear whether this list received your request/);
+    assert.doesNotMatch(card, /You asked this list before/);
   },
 );
 
@@ -495,6 +526,24 @@ both('leave.history: a crash after dispatch can precede the request', async (x, 
   assert.match(card, /It is unclear whether this list received your request/);
   assert.doesNotMatch(card, /You asked this list before/);
   assert.deepEqual(there(x), []);
+});
+
+both('leave.history: a crash after an unclear answer sends nothing again', async (x, id, p) => {
+  answers(x, { status: 500 });
+  const w = await x.atWork();
+  const c = await leave(x, w, id, put(x, p));
+  const action = actionOf(x, c);
+  const kill = x.killAt('after_effect_call');
+  const interrupted = says(x, w, c).catch((error: unknown) => {
+    if (!kill.happened()) throw error;
+  });
+  await Promise.race([interrupted, until('the list answered', kill.happened)]);
+  await kill.restarted();
+  await x.f.host?.need('mail');
+  assert.equal(x.action(action.id).state, 'unconfirmed');
+  assert.match(await review(x, id, put(x, p)), /It is unclear whether this list received your request/);
+  await x.clock.advance(10 * 60_000);
+  assert.equal(there(x).length, 1);
 });
 
 both(
