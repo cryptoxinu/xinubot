@@ -212,6 +212,7 @@ For the two long daemon checks, use a quiet Mac and run one at a time. The Linux
 |---|---|---|
 | The daemon answers during a backup of 2,000 files | `pnpm test:area backup-long` | Measures delays during a large backup |
 | Memory, storage and logs stay bounded with 40 devices at rest | `pnpm test:area house-long` | One minute to settle, then ten minutes of measurements |
+| No Telegram message is lost or goes twice | `pnpm test:area telegram-long` | The daemon is killed 100 times while it reads and 100 times while it sends |
 | Documents and tables open in a second program | `SECOND_PROGRAM=$(sh daemon/test/documents/support/second-program.sh <folder>) pnpm test:area documents` | A large download |
 | The two real tax forms, W-4 and W-9 | `XINU_REAL_FORMS=<folder> pnpm test:area documents` | The forms are not in this repository |
 | The relay reads nothing, with the real app on the other side | `sh relay/test/sealed.sh` | It needs a Mac with Swift |
