@@ -326,7 +326,8 @@ const reconcile = (host: Host, modules: readonly DaemonModule[]): Promise<void> 
 
 /**
  * The steps `wire` and `reconcile` alone, on a store that nobody else uses: what the test of a backup needs of a start.
- * Nothing serves, no module works, and the network is cut.
+ * Nothing serves, no module works, and the network is cut. A real start goes on without a part that is broken; this one
+ * ends, since a test may not look better than it is.
  */
 export async function rehearse(
   o: Pick<StartOptions, 'clock' | 'log' | 'entries'> & { store: Store },
@@ -334,6 +335,8 @@ export async function rehearse(
   const modules = o.entries.map((e) => e.module);
   const host = new Wiring({ clock: o.clock, log: o.log, release: BUILD_KIND === 'release' });
   host.wire(modules, o.store);
+  const [out] = host.left;
+  if (out !== undefined) throw named(...out);
   await reconcile(host, modules);
 }
 
