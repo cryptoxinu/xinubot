@@ -20,6 +20,8 @@ const SERVICES = {
   ContentDirectory: '/MediaServer/ContentDirectory/Control',
 } as const;
 type Service = keyof typeof SERVICES;
+/** The maker allows no more in one household. An answer that names more of them is made up. */
+export const MOST_SPEAKERS = 32;
 /** An act has to leave time to look what became of it when its answer is lost. */
 const ACT_MS = 1_800;
 
@@ -155,7 +157,7 @@ export class Player {
       'ZoneGroupState',
     );
     if (told === undefined) throw new ConnectionError('bad_answer');
-    return allOf(readXml(told), 'ZoneGroup').flatMap((g) => {
+    const groups = allOf(readXml(told), 'ZoneGroup').flatMap((g) => {
       const lead = g.attributes['Coordinator'];
       // The second one of a pair, and what hangs on a sound bar, is a part of the one that is seen.
       const members = g.children.flatMap(({ name, attributes: a }) =>
@@ -165,6 +167,8 @@ export class Player {
       );
       return isRef(lead) && members.length > 0 ? [{ lead, members }] : [];
     });
+    if (groups.flatMap((g) => g.members).length > MOST_SPEAKERS) throw new ConnectionError('bad_answer');
+    return groups;
   }
   /** The stations among its favourites, in the order in which the owner has put them. */
   async stations(): Promise<Station[]> {

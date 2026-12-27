@@ -1,5 +1,5 @@
 import type { JsonObject } from '@xinu/proto';
-import { pause } from '../../../clock.ts';
+import { pause, withDeadline } from '../../../clock.ts';
 import { ConnectionError, reasonOf } from '../../../connections/oauth.ts';
 import { XinuError } from '../../../errors.ts';
 import type { Clock } from '../../../ports.ts';
@@ -8,8 +8,17 @@ import type { Done, Thing } from '../../describe/run.ts';
 import { type Value, shownText } from '../../model.ts';
 import { PLACES } from '../../nears.ts';
 import { stepped } from '../../volume.ts';
-import { NOTHING_LINED_UP, NO_STATION } from '../../words.ts';
-import { type AskPlayer, type Group, Player, PlayerSaidNo, type Source, isRadio, isRef } from './player.ts';
+import { NOTHING_LINED_UP, NO_STATION, notTurnedDown } from '../../words.ts';
+import {
+  type AskPlayer,
+  type Group,
+  MOST_SPEAKERS,
+  Player,
+  PlayerSaidNo,
+  type Source,
+  isRadio,
+  isRef,
+} from './player.ts';
 
 /** The key under which the house hears one speaker, in front of its id. */
 export const HEARD_AS = 'sonos:';
@@ -34,6 +43,8 @@ const LOOK_MS = 250;
 const LOOKS = 6;
 /** Two rooms of one group that are asked for the next title within this were asked by one wish. */
 const SAME_WISH_MS = 1_000;
+/** Those that play along have this long to say how loud they are, and to get quieter. What was asked for waits for it. */
+const QUIET_MS = 3_000;
 /** Of the sound of a television on a sound bar. */
 const TV = /^x-sonos-(?:htastream|vli.*spdif)/;
 
@@ -42,11 +53,26 @@ export interface Known {
   ref: string;
   name: string;
 }
+/** Whom a look at the speakers begins with, by their ids. */
+export interface Sought {
+  known: readonly Known[];
+  /** Those that announce themselves now. */
+  heard: readonly string[];
+  /** The one that the owner has just tapped. */
+  tapped?: string | undefined;
+  /** Those of which they have said that they are not theirs. */
+  notMine?: readonly string[];
+}
+/** What a speaker is called in the house, and the volume above which nothing sets it now. */
+export interface Allowed {
+  name: string;
+  most: number;
+}
 export interface SonosWish {
   ref: string;
   value: Value;
-  /** The volume above which nothing sets it. */
-  most: number;
+  /** Of this speaker and of each that plays along with it. */
+  allowed: (ref: string) => Allowed;
 }
 /** `others`: more speakers than this one are something else now. `words`: why it could not be done. */
 export type SonosDone = Done & { others?: true; words?: string };
@@ -77,54 +103,72 @@ export class Sonos {
   }
 
   /**
-   * All speakers with what they are now. `heard`: the ids of those that announce themselves. One that the house has and
-   * that is not there is given as silent, so it keeps its room and its names. Throws when none answers.
+   * All speakers with what they are now. One that the house has and that is not there is given as silent, so it keeps its
+   * room and its names; a new one is given once it has answered itself. Throws when none answers.
    */
-  async list(ask: AskPlayer, known: readonly Known[], heard: readonly string[]): Promise<Thing[]> {
-    let seeds = [...new Set([...heard, ...known.map((k) => k.ref)])].filter(isRef);
-    const groups = new Map<string, Group>();
+  async list(ask: AskPlayer, { known, heard, tapped, notMine = [] }: Sought): Promise<Thing[]> {
+    const have = new Set(known.map((k) => k.ref));
+    const isOurs = (ref: string): boolean => have.has(ref) || ref === tapped;
+    const isMarked = (ref: string): boolean => !isOurs(ref) && notMine.includes(ref);
+    // Whoever announces a thousand of them keeps none of ours waiting.
+    const others = heard.filter((ref) => !isOurs(ref) && !isMarked(ref)).slice(0, MOST_SPEAKERS);
+    let seeds = [...new Set([...heard.filter(isOurs), ...others, ...have])].filter(isRef);
+    const households: Group[][] = [];
     let hasAnswered = false;
     while (seeds.length > 0) {
       const now = seeds.slice(0, ASK_AT_ONCE);
       const told = await firstOf(now, async (ref) => ({ ref, groups: await new Player(ref, ask).groups() }));
       hasAnswered ||= told !== null;
-      for (const g of told?.groups ?? []) groups.set(g.lead, g);
-      const isOver = new Set([
-        ...(told === null ? now : [told.ref]),
-        ...[...groups.values()].flatMap((g) => g.members.map((m) => m.ref)),
-      ]);
+      if (told !== null) households.push(told.groups);
+      const isOver = new Set([...(told === null ? now : [told.ref]), ...refsOf(households.flat())]);
       // What is left is of another household, or is off.
       seeds = seeds.filter((ref) => !isOver.has(ref));
     }
     if (!hasAnswered) throw new ConnectionError('server_unreachable');
-    const all = new Map((await this.#thingsOf([...groups.values()], ask)).map((x) => [x.ref, x]));
+    // One that is not theirs has the others of its household with it. While it is off nobody can tell which these are.
+    const seen = new Set(refsOf(households.flat()));
+    const isOneOff = notMine.some((ref) => !seen.has(ref));
+    const groups = households
+      .filter((h) => refsOf(h).some(isOurs) || (!isOneOff && !refsOf(h).some(isMarked)))
+      .flat();
+    const refs = [...new Set(refsOf(groups))];
+    const news = refs.filter((ref) => !have.has(ref) && !isMarked(ref));
+    const wanted = new Set([
+      ...refs.filter((ref) => have.has(ref)),
+      ...news.slice(0, Math.max(0, MOST_SPEAKERS - have.size)),
+    ]);
+    const things = await this.#thingsOf(groups, wanted, ask);
+    const all = new Map(things.filter((x) => x.answers || have.has(x.ref)).map((x) => [x.ref, x]));
     for (const { ref, name } of known)
       if (!all.has(ref)) all.set(ref, { ref, name, abilities: ['media'], answers: false, states: [] });
     return [...all.values()];
   }
-  async #thingsOf(groups: readonly Group[], ask: AskPlayer): Promise<Thing[]> {
+  async #thingsOf(all: readonly Group[], wanted: ReadonlySet<string>, ask: AskPlayer): Promise<Thing[]> {
+    const groups = all.filter((g) => g.members.some((m) => wanted.has(m.ref)));
     const leads = new Set(groups.map((g) => g.lead));
-    const refs = new Set(groups.flatMap((g) => [g.lead, ...g.members.map((m) => m.ref)]));
+    const refs = new Set([...leads, ...wanted]);
     const plays = new Map<string, JsonObject | null>();
     const sounds = new Map<string, JsonObject | null>();
     // One speaker is asked all of it before the next one: each has a program of its own while it is asked.
     await atOnce(ASK_AT_ONCE, [...refs], async (ref) => {
       const p = new Player(ref, ask);
-      sounds.set(ref, await soundOf(p).catch(silently));
+      if (wanted.has(ref)) sounds.set(ref, await soundOf(p).catch(silently));
       if (leads.has(ref)) plays.set(ref, await playsOf(p).catch(silently));
     });
     return groups.flatMap((g) =>
-      g.members.map(({ ref, name }): Thing => {
-        const room = shownText(name);
-        const [play, sound] = [plays.get(g.lead) ?? null, sounds.get(ref) ?? null];
-        const value = play === null || sound === null ? null : { ...play, ...sound, with: withOf(g, ref) };
-        return {
-          ...{ ref, name: room === '' ? 'Sonos speaker' : `${room} speaker`, abilities: ['media'] },
-          ...(room === '' ? {} : { room }),
-          answers: sound !== null,
-          states: value === null ? [] : [{ ability: 'media', value }],
-        };
-      }),
+      g.members
+        .filter((m) => wanted.has(m.ref))
+        .map(({ ref, name }): Thing => {
+          const room = shownText(name);
+          const [play, sound] = [plays.get(g.lead) ?? null, sounds.get(ref) ?? null];
+          const value = play === null || sound === null ? null : { ...play, ...sound, with: withOf(g, ref) };
+          return {
+            ...{ ref, name: room === '' ? 'Sonos speaker' : `${room} speaker`, abilities: ['media'] },
+            ...(room === '' ? {} : { room }),
+            answers: sound !== null,
+            states: value === null ? [] : [{ ability: 'media', value }],
+          };
+        }),
     );
   }
 
@@ -186,14 +230,15 @@ export class Sonos {
     }
   }
 
-  async #do(p: Player, ask: AskPlayer, { value, most }: SonosWish): Promise<Said> {
+  async #do(p: Player, ask: AskPlayer, w: SonosWish): Promise<Said> {
+    const { value } = w;
     if (isObject(value)) {
+      const { most } = w.allowed(p.ref);
       if (typeof value['volume'] === 'number') return this.#loud(p, Math.min(value['volume'], most));
-      if (typeof value['step'] === 'number')
-        return this.#loud(p, stepped(await p.volume(), value['step'], most));
+      if (typeof value['step'] === 'number') return this.#step(p, value['step'], most);
       const other = value['with'];
       return typeof other === 'string' && isRef(other)
-        ? this.#join(p, new Player(other, ask), ask, most)
+        ? this.#join(p, new Player(other, ask), ask, w)
         : 'refused';
     }
     if (value === 'alone') {
@@ -202,10 +247,11 @@ export class Sonos {
       return (await isAlone()) ? 'confirmed' : this.#sure(p.standAlone, isAlone);
     }
     const { lead, source } = await leadOf(p, ask);
-    if (value === 'next') return this.#nextFor(p, lead);
-    return this.#inTurn(`${lead.ref} plays`, () => this.#plays(p, lead, source, value, most));
+    if (value === 'next') return this.#nextFor(p, lead, ask, w);
+    return this.#inTurn(`${lead.ref} plays`, () => this.#plays(p, lead, source, ask, w));
   }
-  async #plays(p: Player, lead: Player, source: Source, value: Value, most: number): Promise<Said> {
+  async #plays(p: Player, lead: Player, source: Source, ask: AskPlayer, w: SonosWish): Promise<Said> {
+    const { value } = w;
     if (value === 'paused')
       return (await lead.transport()) === 'paused'
         ? 'confirmed'
@@ -214,31 +260,37 @@ export class Sonos {
     if (value === 'playing') {
       if ((await lead.transport()) === 'playing') return 'confirmed';
       if (source.uri === '') throw new CannotDo(NOTHING_LINED_UP);
-      await this.#within(p, most);
+      await this.#allWithin(await groupOf(p, lead), ask, w);
       return this.#sure(lead.play, isPlaying);
     }
     if (value !== 'radio') return 'refused';
     if (isRadio(source.uri)) {
       if ((await lead.transport()) === 'playing') return 'confirmed';
+      await this.#allWithin(await groupOf(p, lead), ask, w);
     } else {
       const [station] = await p.stations();
       if (station === undefined) throw new CannotDo(NO_STATION);
+      // Before the station is taken: when nothing may begin, what was lined up stays. The others go on playing along.
+      await this.#allWithin(await groupOf(p, lead), ask, w);
       const taken = await this.#sure(
         () => lead.take(station.uri, station.meta),
         async () => isRadio((await lead.source()).uri),
       );
       if (taken !== 'confirmed') return taken;
     }
-    await this.#within(p, most);
     return this.#sure(lead.play, isPlaying);
   }
 
-  #nextFor(p: Player, lead: Player): Promise<Said> {
+  #nextFor(p: Player, lead: Player, ask: AskPlayer, w: SonosWish): Promise<Said> {
     const last = this.#skips.get(lead.ref);
     // Another room of the same group, by the same wish.
     if (last !== undefined && last.by !== p.ref && this.#clock.elapsed() - last.at < SAME_WISH_MS)
       return last.said;
-    const said = this.#inTurn(`${lead.ref} plays`, () => this.#skip(lead));
+    const said = this.#inTurn(`${lead.ref} plays`, async () => {
+      // Some begin to play with it.
+      if ((await lead.transport()) !== 'playing') await this.#allWithin(await groupOf(p, lead), ask, w);
+      return this.#skip(lead);
+    });
     this.#skips.set(lead.ref, { by: p.ref, at: this.#clock.elapsed(), said });
     return said;
   }
@@ -250,24 +302,58 @@ export class Sonos {
     // It has taken it. The same title again is one that repeats, and nothing else will ever say so.
     return result === 'sent' ? 'confirmed' : result;
   }
+  /** One that was put on mute and is asked for a volume is meant to be heard, but never before it is as loud as that. */
   async #loud(p: Player, n: number): Promise<Said> {
-    // One that was put on mute and is asked for a volume is meant to be heard.
-    const isSet = async (): Promise<boolean> => (await p.volume()) === n;
-    const result = await this.#sure(() => p.setVolume(n), isSet);
-    if (result !== 'no_answer' && n > 0 && (await p.isMuted())) await p.unmute();
-    return result;
+    const result = await this.#setTo(p, n);
+    if (result !== 'confirmed' || n === 0 || !(await p.isMuted())) return result;
+    return this.#sure(p.unmute, async () => !(await p.isMuted()));
   }
-  async #join(p: Player, other: Player, ask: AskPlayer, most: number): Promise<Said> {
+  #setTo = (p: Player, n: number): Promise<Said> =>
+    this.#sure(
+      () => p.setVolume(n),
+      async () => (await p.volume()) === n,
+    );
+  async #step(p: Player, step: number, most: number): Promise<Said> {
+    const now = await p.volume();
+    const to = stepped(now, step, most);
+    // On mute it is as quiet as it gets, and stays so.
+    if (step < 0) return this.#setTo(p, to);
+    // How loud one on mute stands nobody has heard, so it does not come back louder than it may be.
+    if (await p.isMuted()) return this.#loud(p, Math.min(to, most));
+    return to === now ? 'confirmed' : this.#setTo(p, to);
+  }
+  async #join(p: Player, other: Player, ask: AskPlayer, w: SonosWish): Promise<Said> {
     const { lead } = await leadOf(other, ask);
     if (lead.ref === p.ref) return 'confirmed';
     const isThere = async (): Promise<boolean> => (await p.source()).follows === lead.ref;
     if (await isThere()) return 'confirmed';
-    await this.#within(p, most);
+    await this.#allWithin([p.ref], ask, w);
     return this.#sure(() => p.follow(lead.ref), isThere);
   }
-  /** Before it begins to sound: somebody may have left it louder than the owner allows. */
-  async #within(p: Player, most: number): Promise<void> {
-    if ((await p.volume()) > most) await p.setVolume(most);
+  /**
+   * Before any of these begins to sound: somebody may have left it louder than the owner allows. Each has a limit of its
+   * own. When one does not come under it, or does not say how loud it is, nothing begins.
+   */
+  async #allWithin(refs: readonly string[], ask: AskPlayer, w: SonosWish): Promise<void> {
+    const [tooLoud, unheard]: [string[], string[]] = [[], []];
+    await atOnce(ASK_AT_ONCE, refs, async (ref) => {
+      const { name, most } = w.allowed(ref);
+      const work = this.#lowered(new Player(ref, ask), most);
+      try {
+        const late = (): Error => new ConnectionError('server_unreachable');
+        // The one that was asked has the time of the act, and its silence is that of the act.
+        const isLow = await (ref === w.ref ? work : withDeadline(this.#clock, QUIET_MS, work, late));
+        if (!isLow) tooLoud.push(name);
+      } catch (e) {
+        if (ref === w.ref || !isItsOwn(e)) throw e;
+        unheard.push(name);
+      }
+    });
+    if (tooLoud.length + unheard.length > 0) throw new CannotDo(notTurnedDown(tooLoud, unheard));
+  }
+  async #lowered(p: Player, most: number): Promise<boolean> {
+    const isLow = async (): Promise<boolean> => (await p.volume()) <= most;
+    return (await isLow()) || (await this.#sure(() => p.setVolume(most), isLow)) === 'confirmed';
   }
   /** What it does once it has made up its mind. */
   async #soon(isSo: () => Promise<boolean>): Promise<boolean> {
@@ -326,6 +412,12 @@ async function atOnce<T>(n: number, all: readonly T[], fn: (x: T) => Promise<voi
     for (let x = left.shift(); x !== undefined; x = left.shift()) await fn(x);
   };
   await Promise.all(Array.from({ length: Math.min(n, all.length) }, work));
+}
+const refsOf = (groups: readonly Group[]): string[] => groups.flatMap((g) => g.members.map((m) => m.ref));
+/** All that sound when the one that leads begins to play, itself among them. */
+async function groupOf(p: Player, lead: Player): Promise<string[]> {
+  const mine = (await lead.groups()).filter((g) => g.lead === lead.ref || refsOf([g]).includes(p.ref));
+  return [...new Set([p.ref, lead.ref, ...refsOf(mine)])];
 }
 const withOf = (g: Group, ref: string): string[] => g.members.map((m) => m.ref).filter((m) => m !== ref);
 

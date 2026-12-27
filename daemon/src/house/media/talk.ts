@@ -1,6 +1,7 @@
 import { withDeadline } from '../../clock.ts';
 import { XinuError } from '../../errors.ts';
 import { worksByMode } from '../../policy/access.ts';
+import type { Reader } from '../../engine/rows.ts';
 import type { Clock } from '../../ports.ts';
 import type { FirstMessage, HandlerAnswer, HandlerContext } from '../../runtime/turn-handlers.ts';
 import type { House } from '../house.ts';
@@ -12,7 +13,7 @@ import type { Target } from '../acts.ts';
 import { ALREADY_ALONG, NOTHING_PLAYS, listed, playsAlong } from '../words.ts';
 import { type MediaSaid, type MediaWish, mediaSaid } from './said.ts';
 
-/** For so long "quieter" is about what was last asked for in this talk. */
+/** For so long at most "quieter" is about what was last asked for in this talk, when nothing else was said since. */
 const REMEMBERED_MS = 30 * 60_000;
 const MOST_TALKS = 100;
 /** Somebody may have used the app of the maker since. With no answer within this, what is known counts. */
@@ -21,12 +22,15 @@ const LOOK_MS = 2_500;
 /** What was last asked of speakers in a talk. */
 interface Last {
   at: number;
+  /** The message that asked for it, and its run. */
+  message: string;
+  runId: string;
   parts: string[];
   wish: Exclude<MediaWish, { do: 'same' }>;
 }
 /** `ask`: any of them can be meant. `line`: there is nothing to do, and why. */
 type Plan =
-  | { targets: Target[]; also: string; last: Omit<Last, 'at'> }
+  | { targets: Target[]; also: string; last: Pick<Last, 'parts' | 'wish'> }
   | { ask: string[]; value: Value }
   | { line: string };
 
@@ -49,7 +53,7 @@ export class MediaTalk {
     const speakers = ctx.read((r) => readParts(r).filter(isSpeaker));
     if (speakers.length === 0) return 'pass';
     const said = ctx.read((r) => mediaSaid(m.words, house.view(r), new Set(speakers.map((p) => p.id))));
-    const last = this.#lastIn(m.threadId);
+    const last = ctx.read((r) => this.#lastBefore(r, m));
     // "Quieter" by itself needs no talk before it while something plays, and "next" does: it can mean anything.
     const isAlone = said?.isLoose === true && last === null;
     if (said === null || (isAlone && said.wish.do !== 'step')) return 'pass';
@@ -73,15 +77,27 @@ export class MediaTalk {
       handled: (t) => {
         if ('line' in plan) return talk.say(t, at, plan.line);
         if ('ask' in plan) return talk.which(t, at, plan.ask, { ability: 'media', value: plan.value });
-        this.#remember(m.threadId, { ...plan.last, at: clock.now() });
+        this.#remember(m.threadId, { ...plan.last, at: clock.now(), message: m.id, runId: m.runId });
         return talk.carry(t, at, plan.targets, { ...found, also: plan.also });
       },
     };
   }
 
-  #lastIn(thread: string): Last | null {
-    const last = this.#last.get(thread);
-    return last === undefined || this.#p.clock.now() - last.at > REMEMBERED_MS ? null : last;
+  /** Null also when anybody has said something else since: then "next one" is about that. */
+  #lastBefore(r: Reader, m: FirstMessage): Last | null {
+    const last = this.#last.get(m.threadId);
+    if (last === undefined) return null;
+    const isOver =
+      this.#p.clock.now() - last.at > REMEMBERED_MS ||
+      r
+        .prepare(
+          `SELECT 1 AS n FROM messages WHERE thread_id = ?1
+             AND n > (SELECT n FROM messages WHERE id = ?2) AND n < (SELECT n FROM messages WHERE id = ?3)
+             AND (role = 'owner' OR run_id IS NOT ?4) LIMIT 1`,
+        )
+        .get([m.threadId, last.message, m.id, last.runId]) !== undefined;
+    if (isOver) this.#last.delete(m.threadId);
+    return isOver ? null : last;
   }
   #remember(thread: string, last: Last): void {
     this.#last.delete(thread);

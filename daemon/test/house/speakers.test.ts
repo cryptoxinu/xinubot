@@ -35,8 +35,8 @@ async function speakersAtHome(t: TestContext, ...names: string[]) {
   );
   const [first] = all as [FakeSpeaker];
   /** The owner taps one of them in the list of what is heard. */
-  const adds = async (): Promise<HousePairAnswer> => {
-    const body = { clientOpId: randomUUID(), proof: {}, candidate: keyOf(first) };
+  const adds = async (s = first): Promise<HousePairAnswer> => {
+    const body = { clientOpId: randomUUID(), proof: {}, candidate: keyOf(s) };
     for (;;) {
       const said = (await d.phone.call('POST', '/house/pair', body)) as unknown as HousePairAnswer;
       if (said.state !== 'pairing') return said;
@@ -52,7 +52,7 @@ async function speakersAtHome(t: TestContext, ...names: string[]) {
       .rows("SELECT body FROM cards WHERE kind = 'house' ORDER BY id")
       .map((c) => (JSON.parse(String(c['body'])) as HouseCard).line);
   return {
-    ...{ d, home, leaves, comes, sonos, all, adds, part, media, lines },
+    ...{ d, home, leaves, comes, sonos, all, keyOf, adds, part, media, lines },
     /** A tap on the tile. */
     async taps(s: FakeSpeaker, value: Json) {
       const said = await act<HouseActAnswer>(d, {
@@ -140,6 +140,67 @@ test('daemon.house_speakers: a tile plays, skips, parts a room and is no louder 
   const both = [{ volume: 10 }, { volume: 22 }].map((v) => h.taps(kitchen, v));
   await Promise.all(both);
   await until('the later one counts', () => kitchen.volume === 22 && h.media(kitchen).volume === 22);
+});
+
+test('daemon.house_speakers: what plays along keeps to its own limit, each tap counts, and one on mute comes back no louder than it may', async (t) => {
+  const h = await speakersAtHome(t, 'Kitchen', 'Bath');
+  const [kitchen, bath] = h.all as [FakeSpeaker, FakeSpeaker];
+  h.sonos.keepsGroup = true;
+  await h.adds();
+  await h.d.phone.change('PATCH', `/house/parts/${h.part(bath).id}`, { loudest: 20 });
+  h.sonos.joins(bath, kitchen);
+  for (const value of ['playing', 'radio']) {
+    Object.assign(kitchen, { play: 'STOPPED', volume: 80 });
+    bath.volume = 90;
+    assert.equal((await h.taps(kitchen, value))?.result, 'confirmed', value);
+    assert.deepEqual([kitchen.play, kitchen.volume, bath.volume], ['PLAYING', 50, 20], value);
+  }
+  Object.assign(kitchen, { play: 'STOPPED' });
+  Object.assign(bath, { volume: 90, lies: true });
+  const refused = await h.taps(kitchen, 'playing');
+  assert.deepEqual([refused?.result, kitchen.play], ['refused', 'STOPPED']);
+  assert.match(refused?.words ?? '', /^Bath speaker is too loud .* I started nothing\.$/);
+
+  h.sonos.parts(bath);
+  h.sonos.parts(kitchen);
+  const tracks = ['One', 'Two', 'Three', 'Four'].map((title) => ({ title }));
+  Object.assign(kitchen, { play: 'PLAYING', tracks, at: 0 });
+  const both = await Promise.all([h.taps(kitchen, 'next'), h.taps(kitchen, 'next')]);
+  assert.deepEqual([both.map((o) => o?.result), kitchen.at], [['confirmed', 'confirmed'], 2]);
+
+  Object.assign(bath, { volume: 90, muted: true, lies: false });
+  assert.equal((await h.taps(bath, { step: 1 }))?.result, 'confirmed');
+  assert.deepEqual([bath.volume, bath.muted], [20, false]);
+});
+
+test('daemon.house_speakers: two taps at once add them once, and one that is not theirs stays out with its household', async (t) => {
+  const h = await speakersAtHome(t, 'Kitchen', 'Living room');
+  const [kitchen, living] = h.all as [FakeSpeaker, FakeSpeaker];
+  const next = new FakeHousehold(2);
+  t.after(next.close);
+  const theirs = next.speaker('Next door');
+  next.speaker('Their hall');
+  for (const s of next.speakers) h.home.others.add(await next.on(s));
+  await h.d.host.port('house').find();
+  await until('they are heard as well', () =>
+    next.speakers.every((s) => now(h.d).candidates.some((c) => c.key === h.keyOf(s))),
+  );
+  const key = encodeURIComponent(h.keyOf(theirs));
+  await h.d.phone.change('PATCH', `/house/candidates/${key}`, { notMine: true });
+  const ends = await Promise.all([h.adds(kitchen), h.adds(living)]);
+  assert.deepEqual(
+    ends.map((e) => e.state),
+    ['added', 'added'],
+  );
+  const names = (): string[] =>
+    now(h.d)
+      .parts.map((p) => p.name)
+      .toSorted();
+  assert.deepEqual(names(), ['Kitchen speaker', 'Living room speaker']);
+  assert.equal((await app(h.d.phone).list()).accounts.length, 1);
+  await h.looks(kitchen);
+  assert.deepEqual(names(), ['Kitchen speaker', 'Living room speaker']);
+  assert.deepEqual(theirs.asked, [], 'it was asked nothing');
 });
 
 test('daemon.house_speakers: what others change in the app of the maker, a new name, a pulled plug and another network heal by themselves', async (t) => {

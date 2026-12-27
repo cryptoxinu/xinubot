@@ -34,12 +34,21 @@ import {
 import { nearOf } from './describe/near.ts';
 import { type Done, KEY, type Thing, doneAt, thingsOf } from './describe/run.ts';
 import { MAKERS, SPOKEN, isSpoken, makerNamed } from './makers/index.ts';
-import { HEARD_AS, type Known, Sonos, type SonosDone } from './makers/sonos/index.ts';
+import {
+  type Allowed,
+  HEARD_AS,
+  type Known,
+  Sonos,
+  type SonosDone,
+  type Sought,
+} from './makers/sonos/index.ts';
 import type { AskPlayer } from './makers/sonos/player.ts';
 import { forgetPlace } from './near-places.ts';
 import type { Home } from './nears.ts';
+import { loudestOf } from './model.ts';
 import type { PartRow } from './rows.ts';
-import { AT_HOME, goesThrough, hasGoneSilent, needsSignIn, onHold } from './words.ts';
+import { byNight } from './volume.ts';
+import { ANOTHER_SPEAKER, AT_HOME, goesThrough, hasGoneSilent, needsSignIn, onHold } from './words.ts';
 
 /** Accounts of makers, each a row of Connections (rule 68). A service of this kind is `house_maker.<slug>`. */
 export const HOUSE_MAKER = 'house_maker';
@@ -80,8 +89,8 @@ export interface AccountsOptions {
   other: () => void;
   /** The way to one thing at home. Without it none of these is asked for anything. */
   near?: NearWay;
-  /** The speakers of the house that code of ours speaks to, and the keys of all that are heard now. */
-  speakers: (r: Reader) => { known: Known[]; heard: string[] };
+  /** The speakers of the house that code of ours speaks to, how loud each may be, and what is known of the others. */
+  speakers: (r: Reader) => Sought & { known: (Known & { loudest: number })[] };
 }
 
 /** Whether a request changes something. Its method does not say it: some things are switched with a GET. */
@@ -98,8 +107,8 @@ export interface NearQuestion extends ServiceAsk {
     called?: string;
   };
 }
-/** `most`: of a volume, what it may not go above. */
-export type MakerAct = Requests['act']['params'] & { most?: number };
+/** `most`: of a volume, what it may not go above. `isNight`: what plays along is held down by night as well. */
+export type MakerAct = Requests['act']['params'] & { most?: number; isNight?: true };
 /** `words`: why it could not be done, where that is known. */
 export type MakerDone = Done & { at: number; words?: string };
 export interface NearWay {
@@ -315,11 +324,11 @@ export class Accounts {
     const ms = nearOf(d) === null ? LIST_MS : NEAR_LIST_MS;
     const until = this.#o.clock.elapsed() + ms;
     if (isSpoken(d)) {
-      const { known, heard } = this.#o.store().readTx((r) => this.#o.speakers(r));
+      const sought = this.#o.store().readTx((r) => this.#o.speakers(r));
       const from = home();
       try {
         return await within(this.#o.clock, ms, signal, (s) =>
-          this.#sonos.list(this.#wayToSpeakers(until, from, s, known), known, heard),
+          this.#sonos.list(this.#wayToSpeakers(until, from, s, sought.known), sought),
         );
       } finally {
         // Whoever has left home meanwhile has heard silence, of some or of all, and that says nothing of the speakers.
@@ -477,9 +486,15 @@ export class Accounts {
       const home = this.#homeFor(d);
       if (isSpoken(d)) {
         const { known } = this.#o.store().readTx((r) => this.#o.speakers(r));
+        // One that plays along and is not in the house has the limit that each has at first.
+        const allowed = (of: string): Allowed => {
+          const { name = ANOTHER_SPEAKER, loudest = loudestOf({}) } = known.find((k) => k.ref === of) ?? {};
+          const most = m.isNight === true ? byNight(loudest) : loudest;
+          return { name, most: of === ref ? (m.most ?? most) : most };
+        };
         return connections().use(account, HOME_SPACE, (_c, signal) =>
           within(clock, until - clock.elapsed(), signal, (s) =>
-            this.#sonos.act(this.#wayToSpeakers(until, home, s, known), { ref, value, most: m.most ?? 100 }),
+            this.#sonos.act(this.#wayToSpeakers(until, home, s, known), { ref, value, allowed }),
           ),
         );
       }

@@ -83,6 +83,8 @@ export class FakeHousehold {
   readonly #servers = new Map<string, Server>();
   /** The speakers whose number begins with this one's are of one household. */
   readonly #first: number;
+  /** Whether the others go on playing along when the one that leads begins with something else. Nobody has asked a real one. */
+  keepsGroup = false;
 
   constructor(first = 1) {
     this.#first = first;
@@ -214,7 +216,7 @@ export class FakeHousehold {
       const lead = /^x-rincon:(.+)$/.exec(uri)?.[1];
       if (lead !== undefined) this.joins(s, this.of(lead));
       else {
-        this.#leaves(s);
+        if (!this.keepsGroup || s.lead !== s.ref) this.#leaves(s);
         Object.assign(s, { lead: s.ref, uri, meta: arg('CurrentURIMetaData'), play: 'STOPPED', at: 0 });
       }
     } else {

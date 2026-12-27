@@ -89,9 +89,14 @@ export class HeardThings {
     return had;
   }
 
-  /** The ids of the speakers that are heard now. */
-  get speakers(): string[] {
-    return [...this.#things.values()].filter(isSpeaker).map((c) => c.key.slice(HEARD_AS.length));
+  /** The ids of the speakers that are heard now, and of those that are not the owner's, heard or not. */
+  speakers(r: Reader): { heard: string[]; notMine: string[] } {
+    const refOf = (key: string): string => key.slice(HEARD_AS.length);
+    const marked = r.prepare('SELECT key FROM house_seen WHERE not_mine = 1').all([]);
+    return {
+      heard: [...this.#things.values()].filter(isSpeaker).map((c) => refOf(c.key)),
+      notMine: marked.flatMap(({ key }) => (String(key).startsWith(HEARD_AS) ? [refOf(String(key))] : [])),
+    };
   }
 
   /** `hasSpeakers`: the speakers of the home came by themselves with the first of them. */

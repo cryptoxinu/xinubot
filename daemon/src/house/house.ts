@@ -45,7 +45,7 @@ import { Edits } from './edits.ts';
 import { HeardThings } from './heard.ts';
 import { Keeper } from './keeper.ts';
 import { type HouseClient, HouseFaultError } from './links.ts';
-import { type Ability, type Value, isAct, isOfNow, isOn, isWatched } from './model.ts';
+import { type Ability, type Value, isAct, isOfNow, isOn, isWatched, loudestOf } from './model.ts';
 import { isSpoken, makerNamed } from './makers/index.ts';
 import { HEARD_AS, SONOS, SONOS_PLAYS } from './makers/sonos/index.ts';
 import { ByNear } from './near-way.ts';
@@ -85,8 +85,6 @@ const FORGET_MS = 30_000;
 const WHERE_MS = 5_000;
 /** Speakers announce themselves one after the other. They are asked together. */
 const SPEAKERS_MS = 2_000;
-/** A speaker that is not there any more is one that somebody gave away, after this. */
-const GONE_MS = 30 * 24 * 60 * 60_000;
 /** Two networks at most are called home (R-464). */
 const MOST_MARKS = 2;
 
@@ -147,6 +145,8 @@ export class House {
   #held: (r: Reader) => HouseHeld | null = () => null;
   /** By this number the server came into the home for which everything here is. Null: into none yet. */
   #cameAt: number | null = null;
+  /** The speakers are being added, by a tap on this one. */
+  #adding: { ref: string; end: Promise<PairEnd> } | null = null;
   /** A speaker was heard anew, and all of them are asked a moment later. */
   #soon: { cancel(): void } | null = null;
 
@@ -191,9 +191,11 @@ export class House {
             gone: (t, account) => void this.forget(t, account),
             dropped: (t, slug) => o.onDropped?.(t, slug),
             other: () => this.#say(null),
+            // However long one is silent, it stays: it is in a drawer, or in the other house.
             speakers: (r) => ({
-              heard: this.#heard.speakers,
-              known: readParts(r).flatMap((p) => (isLongGone(p, clock.now()) ? [] : speakerOf(p))),
+              ...this.#heard.speakers(r),
+              known: readParts(r).flatMap(speakerOf),
+              tapped: this.#adding?.ref,
             }),
             ...(this.#near === null ? {} : { near: this.#near }),
           });
@@ -447,7 +449,7 @@ export class House {
     const account = key.startsWith(HEARD_AS) ? speakersAccount(r) : null;
     if (account === null || account.paused || this.#soon !== null) return;
     const isThere = readParts(r).some((p) => `${HEARD_AS}${p.via?.ref}` === key && p.reach === 'ok');
-    if (isThere) return;
+    if (isThere || this.#heard.speakers(r).notMine.includes(key.slice(HEARD_AS.length))) return;
     this.#soon = this.#o.clock.setTimer(SPEAKERS_MS, () => {
       this.#soon = null;
       this.accounts?.lookAnew([account.id]);
@@ -721,7 +723,8 @@ export class House {
   /** The code goes to the program and stands nowhere else (rule 10). */
   async pair(proof: PairProof, candidate?: string, by?: By): Promise<PairEnd> {
     this.keeper.needHome();
-    if (candidate?.startsWith(HEARD_AS) === true && by !== undefined) return this.#addSpeakers(by);
+    if (candidate?.startsWith(HEARD_AS) === true && by !== undefined)
+      return this.#addSpeakers(by, candidate.slice(HEARD_AS.length));
     if (this.#removingAll) return { state: 'failed', words: words.PAIRING.failed };
     this.#pairing += 1;
     let asked: number | undefined;
@@ -769,8 +772,21 @@ export class House {
     }
   }
 
-  /** One tap adds them all: each of them names the others. It is an account like those of other makers, with no key. */
-  async #addSpeakers(by: By): Promise<PairEnd> {
+  /** One tap adds them all: each of them names the others. A second tap meanwhile gets the end of the first one. */
+  async #addSpeakers(by: By, ref: string): Promise<PairEnd> {
+    const isIn = (r: Reader): boolean => readParts(r).some((p) => speakerOf(p).some((s) => s.ref === ref));
+    for (let first = this.#adding; first !== null; first = this.#adding) {
+      const end = await first.end;
+      // One of another household did not come with it.
+      if (first.ref === ref || end.state !== 'added' || this.#o.store().readTx(isIn)) return end;
+    }
+    // Set before anything is asked: who is asked goes by the one that was tapped.
+    const adding = { ref, end: Promise.resolve().then(() => this.#addAll(by)) };
+    this.#adding = adding;
+    return adding.end.finally(() => (this.#adding = null));
+  }
+  /** It is an account like those of other makers, with no key. */
+  async #addAll(by: By): Promise<PairEnd> {
     const { store, connections } = this.#o;
     if (this.accounts === null || connections === undefined || !this.isNearOpen) return NOTHING_ADDED;
     const there = store().readTx(speakersAccount);
@@ -1015,9 +1031,10 @@ const speakersAccount = (r: Reader): Account | null =>
   allRows(r).find(
     (a) => a.connection?.service === serviceOf(SONOS) && a.state !== 'removing' && !isUnfinished(a),
   ) ?? null;
-const speakerOf = (p: PartRow): { ref: string; name: string }[] =>
-  p.via !== undefined && p.driver === driverOf(SONOS) ? [{ ref: p.via.ref, name: p.name }] : [];
-const isLongGone = (p: PartRow, now: number): boolean => p.reach === 'no_answer' && now - p.since >= GONE_MS;
+const speakerOf = (p: PartRow): { ref: string; name: string; loudest: number }[] =>
+  p.via !== undefined && p.driver === driverOf(SONOS)
+    ? [{ ref: p.via.ref, name: p.name, loudest: loudestOf(p.limits) }]
+    : [];
 /** Reached by the program in the home, and not through the account of its maker. */
 const isHome = (p: PartRow): boolean => p.via === undefined;
 /** The same, and what a connector of a bot speaks to there. */

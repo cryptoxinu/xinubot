@@ -5,6 +5,8 @@ export interface Ceiling {
   volume: number;
   isNight?: true;
 }
+/** By night, for what the owner did not ask for themselves. */
+export const byNight = (volume: number): number => Math.round(volume / 2);
 /** The volume in what a speaker tells or is asked, where there is one. */
 export function volumeIn(v: Json | undefined): number | undefined {
   const n = typeof v === 'object' && v !== null && !Array.isArray(v) ? v['volume'] : undefined;
@@ -24,11 +26,11 @@ const LEAST = [1, 2, 4] as const;
 
 /**
  * The volume after "louder" (1 to 3) or "quieter" (-1 to -3). It goes no higher than `most`; one that is above it already
- * stays there for "louder". "Quieter" does not end in silence before it is at 1.
+ * stays there for "louder", and "quieter" brings it back under it. That does not end in silence before it is at 1.
  */
 export function stepped(now: number, step: number, most: number): number {
   const n = Math.min(3, Math.abs(step)) - 1;
   const by = Math.max(LEAST[n] ?? 2, Math.round(now * (SHARES[n] ?? 0.3)));
   if (step > 0) return Math.max(now, Math.min(most, now + by));
-  return now <= 1 ? 0 : Math.max(1, now - by);
+  return now <= 1 ? 0 : Math.min(most, Math.max(1, now - by));
 }
