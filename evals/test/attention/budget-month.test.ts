@@ -246,16 +246,24 @@ test('attention.budget_month: a month at four times the normal day never rings m
   assert.ok(!night.some((c) => rang.includes(c.id)), 'nothing rang at night');
 
   // The question in the talk has the same answer, and no model is asked for it.
-  const rows = await checkHeld();
+  const before = await checkHeld();
   assert.equal(await d.ask(await d.thread(), 'What did you hold back?'), 'succeeded');
-  const [last] = d.rows("SELECT body FROM cards WHERE kind = 'notice' ORDER BY id DESC LIMIT 1");
-  const answer = JSON.parse(String(last?.['body'])) as NoticeCard;
-  const by = (reason: string): number => rows.filter((r) => r.reason === reason).length;
-  assert.equal(answer.code, 'attention_held');
-  assert.equal(
-    answer.text,
-    `I held back ${rows.length} things in the last 7 days: ${by('quiet_hours')} came while it was quiet and ${by('budget')} came after the last notification of a day. Everything is in the inbox and in its talk.`,
+  const [last] = d.rows(
+    "SELECT body FROM cards WHERE kind = 'notice' AND body ->> '$.code' = 'attention_held' ORDER BY rowid DESC LIMIT 1",
   );
+  const answer = JSON.parse(String(last?.['body'])) as NoticeCard;
+  const { rows } = (await d.phone.call('GET', '/attention/held?days=7')) as unknown as HeldBackAnswer;
+  // One more thing can be held back while the owner asks. The page has the newest first, so each moment of the time
+  // between the two looks is a part of the later one, and the answer is that of one of them.
+  const since = rows.length - before.length;
+  assert.deepEqual(rows.slice(since), before);
+  for (const r of rows.slice(0, since)) t.diagnostic(`held back while the owner asked: ${JSON.stringify(r)}`);
+  const said = Array.from({ length: since + 1 }, (_, n) => {
+    const then = rows.slice(n);
+    const by = (reason: string): number => then.filter((r) => r.reason === reason).length;
+    return `I held back ${then.length} things in the last 7 days: ${by('quiet_hours')} came while it was quiet and ${by('budget')} came after the last notification of a day. Everything is in the inbox and in its talk.`;
+  });
+  assert.ok(said.includes(answer.text), `${answer.text}\n${said.join('\n')}`);
   assert.equal(d.script.seen.length, 0);
   for (const part of PARTS) assert.equal(await d.host.need(part), 'ready', part);
   assert.deepEqual(
