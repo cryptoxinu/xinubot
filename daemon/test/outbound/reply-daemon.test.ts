@@ -149,8 +149,11 @@ test('daemon.reply: a mail of the morning becomes a draft, waits without a grant
   const env = sameInternet(x.web, folder);
   await d.phone.snapshot();
   const running = await d.asProcess({ ...env, XINU_FAULT: 'after_effect_call:1' });
-  await d.phone.send(chat, 'Now you may. Send it.');
-  assert.equal((await running.ended).signal, 'SIGKILL');
+  const { runId } = await d.phone.send(chat, 'Now you may. Send it.');
+  // A run that comes to rest has sent nothing, and then no kill comes either.
+  const rests = d.settled(runId as string).catch(() => running.ended);
+  const end = await Promise.race([running.ended, rests]);
+  assert.deepEqual(end, { code: null, signal: 'SIGKILL' });
   assert.equal(mails.taken.length, 1);
 
   // -- The next one looks in the mailbox, and sends nothing again.
