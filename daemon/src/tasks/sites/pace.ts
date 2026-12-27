@@ -58,10 +58,11 @@ export function takeTurn(
   const waitMs = was === null ? 0 : was.lastAt + gap - now;
   if (waitMs > 0) return { waitMs, why: 'gap' };
   t.prepare(
-    `INSERT INTO site_pace (person, origin, last_at, day, count, in_work) VALUES (?, ?, ?, ?, ?, ?)
+    `INSERT INTO site_pace (person, origin, last_at, day, count, in_work, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (person, origin) DO UPDATE SET last_at = excluded.last_at, day = excluded.day,
        count = excluded.count, in_work = excluded.in_work`,
-  ).run([PERSON, siteKey(origin), now, today, count + 1, runId]);
+  ).run([PERSON, siteKey(origin), now, today, count + 1, runId, now]);
   return null;
 }
 /** The lookup is over. The next one waits from now on. */

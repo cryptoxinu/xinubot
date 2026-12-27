@@ -25,12 +25,12 @@ export const offersOf = (r: Reader, runId: string): Offer[] =>
   r.prepare('SELECT * FROM task_offers WHERE run_id = ? ORDER BY rowid').all([runId]).map(read);
 
 type Files = Pick<BlobStore, 'addRef' | 'dropRef'>;
-export function putOffers(t: Tx, files: Files, all: readonly Offer[]): void {
+export function putOffers(t: Tx, files: Files, all: readonly Offer[], now: number): void {
   const [first] = all;
   const thread = first === undefined ? null : threadOfRun(t, first.runId);
   const put = t.prepare(
     `INSERT INTO task_offers (id, run_id, source, account, seen_at, kind, fields, total, points, cash, code, link,
-       capture, fresh_until) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       capture, fresh_until, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   for (const o of all) {
     if (o.capture !== undefined) files.addRef(t, o.capture);
@@ -46,7 +46,7 @@ export function putOffers(t: Tx, files: Files, all: readonly Offer[]): void {
       ],
       ...[o.total === undefined ? null : JSON.stringify(o.total), o.points ?? null],
       ...[o.cash === undefined ? null : JSON.stringify(o.cash), o.code ?? null, o.link ?? null],
-      ...[o.capture ?? null, o.freshUntil],
+      ...[o.capture ?? null, o.freshUntil, now],
     ]);
   }
 }

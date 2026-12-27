@@ -170,6 +170,7 @@ export function lookupTool(p: LookupParts): Tool {
           t,
           p.blobs(),
           rows.map((o) => ({ ...o, id: p.newId('ofr'), runId: row.runId })),
+          now,
         );
         desk.note(t, ctx.runId, { ...s, origin: s.origin }, { used });
       }
@@ -553,7 +554,7 @@ export function lookupTool(p: LookupParts): Tool {
     );
     p.store().tx((t) => {
       if (n === 1) dropOffers(t, p.blobs(), { runId: x.row.runId, source: x.source.id, kind });
-      putOffers(t, p.blobs(), offers);
+      putOffers(t, p.blobs(), offers, seenAt);
       desk.note(t, ctx.runId, x.source, { used: w.used });
     });
     if (more) desk.draw(ctx.runId);

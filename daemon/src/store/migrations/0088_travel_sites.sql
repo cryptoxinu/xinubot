@@ -20,7 +20,9 @@ CREATE TABLE task_offers (
   code TEXT CHECK (code IN ('yes', 'no', 'unknown')),
   link TEXT,
   capture TEXT,
-  fresh_until INTEGER NOT NULL
+  fresh_until INTEGER NOT NULL,
+  -- A row that still answers is copied into the next run, and keeps the time at which it was seen.
+  created_at INTEGER NOT NULL
 ) STRICT;
 CREATE INDEX task_offers_by_run ON task_offers (run_id, source);
 CREATE INDEX task_offers_by_age ON task_offers (seen_at);
@@ -35,5 +37,6 @@ CREATE TABLE site_pace (
   in_work TEXT,
   -- When it sent the browser away, the newest last.
   refusals TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(refusals)),
+  created_at INTEGER NOT NULL,
   PRIMARY KEY (person, origin)
 ) STRICT;
