@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { until } from '../support/model-lab.ts';
-import { THREE, leftToAutomatic, threeModels } from '../support/three-models.ts';
-import { cards } from '../support/two-models.ts';
+import { ITS_ID, THREE, leftToAutomatic, threeModels } from '../support/three-models.ts';
+import { cards, sign } from '../support/two-models.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import {
   FIRST,
@@ -116,20 +116,30 @@ test('second.restart: what the last daemon was asking is not asked again by itse
 
 test('second.resumed: a question with the wish that a restart cut off is asked about once it has its answer', async (t) => {
   const first = await threeModels(t, [{ ...slow, expect: { model: 'main' } }]);
-  await first.phone.send(await first.thread(), `${QUESTION} Get a second opinion.`);
+  // The scripted provider changes ports on restart. Permission for every model is tied to the old address.
+  await first.phone.change('POST', '/models/allow', {
+    profile: ITS_ID,
+    spaces: ['personal'],
+    every: false,
+    models: ['swift-1', 'plain-1', 'grand-1'],
+  });
+  await sign(first);
+  const id = await first.thread();
+  const { runId } = await first.phone.send(id, `${QUESTION} Get a second opinion.`);
   await until('the request', () => first.script.seen.length === 1);
   await first.stop();
   const d = await wholeDaemon(t, [by('main', FIRST), by('plain-1', SECOND), compares()], {
     ...{ root: first.root, signIns: [THREE] },
   });
-  await until('the answer', () => d.rows("SELECT id FROM runs WHERE state = 'succeeded'").length === 1);
-  // What a company offers that the build does not know is read anew after a start; until then only `swift-1` is there.
-  const facts = d.host.port('modelFacts');
-  await until('the list', () => facts.all().some((k) => k.ref.model === 'plain-1'));
+  const answered = (): string[] =>
+    d.rows("SELECT id FROM runs WHERE state = 'succeeded'").map((r) => String(r['id']));
+  await until('the answer', () => answered().length === 1);
+  assert.deepEqual(answered(), [runId]);
   assert.equal(await d.host.need('second-opinion'), 'ready');
   await held(d);
   await settled(d);
   assert.deepEqual(over(d), ['Plain 1 has given a second opinion.']);
+  assert.equal((await viewIn(d, id)).title, 'Second opinion');
   d.script.check();
 });
 
