@@ -10293,7 +10293,8 @@ step 8 alone.
    owner has said of how a work is done. A rescue start (R-542) has `store`, `helper`, its own `update` and `gateway` alone.
 2. **Every other part may be missing,** also when it throws in step 5 or is not in the list. Then it is left out with its
    ports, and with whatever requires one of them; Health has one line with its name for the owner; and the next start
-   tries it again. `daemon/src/parts.ts` is the table of these parts.
+   tries it again. `daemon/src/parts.ts` is the table of these parts. The test of a backup is stricter: it ends
+   when a part cannot be wired, since a test may not look better than it is.
 3. **A module names in `requires` only ports of core modules,** and in `wants` those of the others. Whoever uses one that
    is not there answers "Not available now". A test fails when a module requires a port that may be missing.
 4. **A protection never falls away with its part.** Whatever is judged, limited, redacted or asked for by a missing part
