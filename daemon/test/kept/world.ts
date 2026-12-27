@@ -8,6 +8,7 @@ import { dataDir } from '../../src/store/datadir.ts';
 import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import { documentsModule } from '../../src/documents/module.ts';
 import { fileJobsModule } from '../../src/file-jobs/module.ts';
+import { systemsModule } from '../../src/systems/module.ts';
 import { registerConnectGuard } from '../../src/connections/registry.ts';
 import { PlainRunner } from '../documents/support/runner.ts';
 import { playedComputer } from '../support/computer-line.ts';
@@ -17,6 +18,7 @@ import { playedForms } from '../support/played-forms.ts';
 import { oneDisk } from '../support/mac-disk.ts';
 import { askedOnceRead } from '../support/mail-daemon.ts';
 import { trashIn } from '../support/open-folder.ts';
+import { plainRunner } from '../support/plain-runner.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 import { answersOf } from '../support/teach-day.ts';
 import { factsOf, fakeTool, words } from '../support/tool-start.ts';
@@ -110,6 +112,8 @@ export async function world(t: TestContext, version: string, o: WorldOptions): P
           desk.root = folder;
           // Its routes are for the macOS of the host, and this also runs where there is none.
           return fileJobsModule({ folder, version: '27.3.0' });
+        case 'systems':
+          return systemsModule({ dir: { root: folder }, ...(ON_MAC.skip ? { sandbox: plainRunner } : {}) });
         case 'core-tools':
           return coreToolsModule({
             ...{ folder, volumes: oneDisk(), toTrash: trashIn(folder) },
@@ -155,6 +159,7 @@ export async function ready(d: WholeDaemon): Promise<void> {
     'backup',
     'push',
     'scheduler',
+    'systems',
     'shipped',
     'attention',
     'browser',
