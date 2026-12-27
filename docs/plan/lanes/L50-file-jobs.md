@@ -110,7 +110,7 @@ interface JobResult { jobId: string /* fjb_ */;
   checks: { name: string; ok: boolean | null; detail?: string }[];                // null: could not run
   report?: JsonObject; notes?: string[]; code?: ErrorCode; why?: string }
 interface RouteRow { kind: JobKind; route: 'library' | 'app'; app?: string; on: boolean; why?: string;
-  versions: string[]; states: ('unlocked' | 'locked')[]; maxSeconds: number; maxPages: number; check: string }
+  versions: string[]; states: ('unlocked' | 'locked')[] /* 'locked' only for a kind that E10 names */; maxSeconds: number; maxPages: number; check: string }
 ```
 
 **Helper operations** (typed in `proto/`; none takes script text; all run in a worker without network).

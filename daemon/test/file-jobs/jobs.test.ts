@@ -703,13 +703,77 @@ describe('job.says_why', () => {
       if (kind === 'not_built') assert.equal(c.unsupported?.lane, 'L50b');
       assert.deepEqual([x.rows(), x.desk.calls], [[], []]);
     });
-  it('a locked Mac: the one thing that the owner has to do', async (t) => {
+  for (const [what, state] of [
+    ['a Mac that nobody is signed in to', { loggedIn: false, locked: true }],
+    ['a Mac with another account at its locked screen', { onConsole: false, locked: true }],
+  ] as const)
+    it(`${what}: the one thing that the owner has to do`, async (t) => {
+      const x = await jobLab(t);
+      Object.assign(x.desk, state);
+      const c = await start(x, {});
+      assert.equal(c.unsupported?.kind, 'needs_you', words(c));
+      assert.match(words(c), /Unlock the Mac/);
+      assert.deepEqual([x.rows(), x.desk.calls.map((k) => k.method)], [[], ['system.session_state']]);
+    });
+});
+
+describe('locked: a job and the screen of the Mac', () => {
+  const KINDS: readonly JsonObject[] = [
+    PAGES({ input: 1, pages: '1-2' }),
+    { kind: 'pdf.ocr' },
+    { kind: 'pdf.to_images', pages: '1-2' },
+    { kind: 'pdf.compare' },
+  ];
+  /** Each kind on its own files. `before` and `after`: the state at its start, and from the end of its first step on. */
+  const runs = async (t: TestContext, options: JsonObject, [before, after]: readonly [boolean, boolean]) => {
     const x = await jobLab(t);
-    x.desk.locked = true;
-    const c = await start(x, {});
-    assert.equal(c.unsupported?.kind, 'needs_you', words(c));
-    assert.match(words(c), /Unlock the Mac/);
-    assert.deepEqual([x.rows(), x.desk.calls.map((k) => k.method)], [[], ['system.session_state']]);
+    x.desk.words = (_, page) => [line(`Rechnung ${page}`)];
+    x.desk.locked = before;
+    x.desk.after = () => {
+      x.desk.locked = after;
+    };
+    const [was, now] = [await scanPdf([1, 2]), await scanPdf([1, 3])];
+    const files = options['kind'] === 'pdf.compare' ? [was, now] : [was];
+    return { x, c: await x.job(await x.p.atWork(), files, options) };
+  };
+  for (const [what, states] of [
+    ['with the screen open', [false, false]],
+    ['behind the lock', [true, true]],
+    ['that is locked in the middle', [false, true]],
+    ['that is unlocked in the middle', [true, false]],
+  ] as const)
+    for (const options of KINDS)
+      it(`locked.${String(options['kind'])}: ${what} it is done, with every check`, async (t) => {
+        const { x, c } = await runs(t, options, states);
+        assert.equal(answerOf(c)['state'], 'done', words(c));
+        assert.deepEqual(failedIn(c), []);
+        assert.ok(x.shown().length > 0, 'the owner sees what came of it');
+        assert.equal(x.desk.locked, states[1], 'the screen was changed before the end');
+      });
+
+  it('a step that the lock has broken gives nothing out, and the same job works afterwards', async (t) => {
+    const x = await jobLab(t);
+    const w = await x.p.atWork();
+    const file = await scanPdf([1, 2]);
+    const before = x.blobs();
+    let steps = 0;
+    x.desk.after = () => {
+      steps++;
+      if (steps < 2) return;
+      x.desk.locked = true;
+      throw new Error('the Mac was locked');
+    };
+    const c = await x.job(w, [file], PAGES({ input: 1, pages: '1-2' }));
+    assert.notEqual(answerOf(c)['state'], 'done', words(c));
+    assert.equal(steps, 2, 'it was in the middle');
+    nothingOut(x, before);
+    x.desk.after = () => undefined;
+    const again = await x.call(w, 'file_job', {
+      ...{ op: 'start', inputs: [{ path: 'a.pdf' }] },
+      options: PAGES({ input: 1, pages: '2, 1' }),
+    });
+    assert.equal(answerOf(again)['state'], 'done', words(again));
+    assert.equal(x.shown().length, 1);
   });
 });
 

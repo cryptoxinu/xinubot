@@ -13,7 +13,7 @@ import { requireGoing } from '../tools/limits.ts';
 import type { Operation, Tool, ToolContext, ToolResult } from '../tools/types.ts';
 import { type FileJobs, originOf } from './job.ts';
 import { MOST_INPUTS, OPTIONS, isLater, optionsOf } from './options.ts';
-import { APPS, type HostState, NOT_YET, choose } from './routes.ts';
+import { APPS, NOT_YET, choose, stateOf } from './routes.ts';
 import { JobRows } from './rows.ts';
 import { type JobRow, isOver } from './types.ts';
 
@@ -109,8 +109,7 @@ export function fileJobTool(p: ToolParts): Tool {
     if (isLater(kind)) return no(kind);
     const options = optionsOf(given, inputs.length);
     if (options.kind === 'pdf.pages' && options.signed !== undefined) requireOwner(p.store(), ctx.runId);
-    const { locked, loggedIn } = await p.helper().call('system.session_state', {});
-    const state: HostState = locked || !loggedIn ? 'locked' : 'unlocked';
+    const state = stateOf(await p.helper().call('system.session_state', {}));
     const chosen = choose(options.kind, { version, state });
     if ('notYet' in chosen) return no(chosen.notYet);
     const files: DocFile[] = [];

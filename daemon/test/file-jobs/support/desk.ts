@@ -44,6 +44,9 @@ export class Desk {
   readonly calls: { method: string; at: number; params: Json }[] = [];
   root = '';
   locked = false;
+  /** Whether anybody is signed in, and whether this account is the one at the screen. */
+  loggedIn = true;
+  onConsole = true;
   /** Lines on a page of a file, from 1. */
   words: (file: string, page: number) => WordsLine[] = () => [];
   /** Nothing that was started ends by itself. */
@@ -81,7 +84,10 @@ export class Desk {
     this.calls.push({ method, at: performance.now(), params: params as Json });
     switch (method) {
       case 'system.session_state':
-        return { loggedIn: true, onConsole: true, locked: this.locked, displayOn: !this.locked };
+        return {
+          ...{ loggedIn: this.loggedIn, onConsole: this.onConsole },
+          ...{ locked: this.locked, displayOn: !this.locked },
+        };
       case 'docs.start':
         return this.#start(params as DocsStartParams);
       case 'docs.status':
