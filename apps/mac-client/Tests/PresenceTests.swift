@@ -3,6 +3,7 @@ import Carbon.HIToolbox
 import Look
 import SwiftUI
 import Testing
+import UniformTypeIdentifiers
 import XinuDemo
 import XinuFeatures
 import XinuPlatform
@@ -144,6 +145,12 @@ extension WindowTests {
       Bundle.main.infoDictionary?["CFBundleDocumentTypes"] as? [[String: Any]])
     #expect(all.count == 1 && all.first?["LSHandlerRank"] as? String == "None")
     #expect(all.first?["LSItemContentTypes"] as? [String] == ["public.data"])
+  }
+
+  /// Else a bot that is let go over a field would be taken for a file.
+  @Test func aDraggedBotIsNoFile() throws {
+    let bot = try #require(UTType("dev.example.xinubot.dragged-bot"))
+    #expect(!bot.conforms(to: .item) && !bot.conforms(to: .data) && !bot.conforms(to: .content))
   }
 
   // MARK: ServicesTests

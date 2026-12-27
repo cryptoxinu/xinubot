@@ -140,7 +140,7 @@ import XinuStore
     let (desk, _, _) = try await desk()
     let provider = desk.drag("mara")
     #expect(provider.registeredTypeIdentifiers == [UTType.draggedBot.identifier])
-    #expect(provider.suggestedName == nil && !UTType.draggedBot.conforms(to: .data))
+    #expect(provider.suggestedName == nil)
   }
 
   @Test func theKeysMoveTheOpenBot() async throws {
