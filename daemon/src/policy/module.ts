@@ -77,7 +77,6 @@ export function policyModule(o: {
   readOrder?: ReadOrder;
 }): DaemonModule {
   let parts: ReturnType<typeof build> | null = null;
-  let isLooking = false;
   const built = (): ReturnType<typeof build> => {
     if (parts === null) throw new Error('the policy module is not wired');
     return parts;
@@ -95,7 +94,7 @@ export function policyModule(o: {
       h.store.tx((t) => {
         for (const run of endedRuns(t)) p.grants.endRun(t, run);
         p.changes.dropOlder(t);
-        isLooking = p.mandates.firstLook(t);
+        p.mandates.firstLook(t);
         p.mandates.settleChoices(t);
         // An acknowledged summary whose requests a crash held back.
         release(t, (t, id) => p.approvals.requestIn(t, id));
@@ -106,7 +105,8 @@ export function policyModule(o: {
       const p = built();
       p.upkeep();
       // A sheet is drawn only for a bot that is there, and the bots begin after this module.
-      if (isLooking) void h.need('bots').then(p.upkeep);
+      const isLooking = h.store.readTx((r) => p.mandates.isLooking(r));
+      if (isLooking && h.optional('botList') !== null) void h.need('bots').then(p.upkeep);
       await p.whenBroken(p.auditLog.verify());
       // One that hangs would use up the whole time that this module has to start, and leave the policy off.
       void p.attachHost();

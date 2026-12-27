@@ -337,10 +337,13 @@ export class StoredMandates implements Mandates, OfMandates {
   refresh(t: Tx): void {
     refresh(this.#p, t);
   }
-  /** After the update that keeps for whom a mandate is. True: the rest is done when the bots are there. */
-  firstLook(t: Tx): boolean {
+  /** After the update that keeps for whom a mandate is. The rest is done when the bots are there. */
+  firstLook(t: Tx): void {
     lookWhose(t);
-    return isFirstLookDue(t);
+  }
+  /** Whether that waits for the bots still. */
+  isLooking(r: Reader): boolean {
+    return isFirstLookDue(r);
   }
   withdraw(t: Tx, pendingId: string): void {
     this.#lapse(t, draftsWhere(t, "state = 'open' AND id = ?", [pendingId]));
