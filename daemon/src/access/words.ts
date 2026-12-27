@@ -58,6 +58,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'talk.card_file': TALK,
   'talk.card_progress': TALK,
   'talk.card_table': TALK,
+  'talk.card_trip': TALK,
   'talk.card_digest': TALK,
   'talk.view': VIEWS,
   'talk.view_page': VIEWS,

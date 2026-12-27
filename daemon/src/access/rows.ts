@@ -39,6 +39,7 @@ const ON: OnRow[] = [
   op('talk.card_file', 'send_card.file', 'internal_write', 'L07'),
   op('talk.card_progress', 'send_card.progress', 'internal_write', 'L07'),
   op('talk.card_table', 'send_card.table', 'internal_write', 'L07'),
+  op('talk.card_trip', 'send_card.trip', 'internal_write', 'L93'),
   op('talk.card_digest', 'send_card.digest', 'internal_write', 'L07'),
   op('talk.view', 'send_card.view', 'internal_write', 'L90a'),
   op('talk.view_page', 'send_card.page', 'internal_write', 'L90a'),
