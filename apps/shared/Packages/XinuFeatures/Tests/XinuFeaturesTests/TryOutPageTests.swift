@@ -1,6 +1,6 @@
 import Foundation
+import Look
 import Testing
-import XinuCards
 import XinuDemo
 import XinuProtocol
 import XinuSecurity
@@ -8,6 +8,7 @@ import XinuSigning
 import XinuSync
 import XinuVerify
 
+@testable import XinuCards
 @testable import XinuFeatures
 
 /// The card about the try-out, what it does, and which pages a try-out does not have (R-569).
@@ -202,14 +203,17 @@ import XinuVerify
   }
 
   @Test func whatBelongsToTheRealBotsHasNoPageInATryOut() {
-    let real: [Place] = [
+    let real: [XinuFeatures.Place] = [
       .update, .mac, .connection, .device, .rooms, .setUp, .kept, .leftOver, .folder, .waiting,
       .export,
     ]
     #expect(real.allSatisfy(\.isRealOnly))
-    let there: [Place] = [.thread("thr_1"), .bot("poppy"), .inbox, .you, .memory(nil), .limits]
+    let there: [XinuFeatures.Place] = [
+      .thread("thr_1"), .bot("poppy"), .inbox, .you, .memory(nil), .limits,
+    ]
     #expect(!there.contains(where: \.isRealOnly))
-    let surface = { (id: String) in Place.surface(SurfaceRoute(surface: id)).isRealOnly }
+    let surface = { (id: String) in XinuFeatures.Place.surface(SurfaceRoute(surface: id)).isRealOnly
+    }
     #expect([UpdateSurface.id, ConnectionsSurface.id, PutBackSurface.id].allSatisfy(surface))
     #expect([ComputersSurface.id, ImportSurface.id].allSatisfy(surface))
     #expect(!surface("another"))

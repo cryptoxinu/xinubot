@@ -6,6 +6,7 @@ import { MAC_KEYS, MAC_LICENCE, spaceOfMacKey } from './mac-items.ts';
 import { mailSwitchIn } from './mail-items.ts';
 import { SETUP_WORDS, TELEGRAM_KEYS } from './telegram-items.ts';
 import { slackItemIn } from './slack-items.ts';
+import { SHEET_KEYS, readersIn } from './sheet-items.ts';
 
 const money = (micro: unknown): string =>
   typeof micro === 'number' ? `$${(micro / 1_000_000).toFixed(2)}` : 'an amount that cannot be read';
@@ -159,6 +160,12 @@ function setting(key: string, value: Json): string {
       : value === 'write'
         ? 'Your bots may write in a Slack conversation'
         : 'Your bots only read in a Slack conversation';
+  if (key.startsWith(SHEET_KEYS)) {
+    const people = readersIn(value);
+    return people === null
+      ? 'A sheet that others can open is not followed any more'
+      : `A tracker may follow a sheet that ${and(people)} can open too`;
+  }
   if (key.startsWith('connection.')) return `A connection ${value === true ? 'stands still' : 'goes on'}`;
   if (key.startsWith('skill:')) return `Skill ${named(key.slice('skill:'.length))}: ${said(value)}`;
   const [bot = '', space = '', name = ''] = key.split('/');

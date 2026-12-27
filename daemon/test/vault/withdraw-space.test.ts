@@ -90,12 +90,12 @@ test('"Save this": the answer of the bot loses it as well (LC-23)', async (t) =>
 });
 
 test('another conversation, a result there and what memory made of it lose it, and another space keeps it (LC-24)', async (t) => {
-  const jotter = fakeTool('jotter', { read: { does: () => words(`The club list: ${VALUE}, Orla.`) } });
+  const notes = fakeTool('club_list', { read: { does: () => words(`The club list: ${VALUE}, Orla.`) } });
   const d = await wholeDaemon(
     t,
     [
       says(`Good, ${VALUE}.`),
-      calls('jotter', { op: 'read' }),
+      calls('club_list', { op: 'read' }),
       calls('memory', { op: 'save', kind: 'fact', subject: 'owner', predicate: 'club_name', value: VALUE }),
       says('I wrote it down.'),
       says(`${VALUE}, sure.`),
@@ -103,7 +103,7 @@ test('another conversation, a result there and what memory made of it lose it, a
       calls('memory', { op: 'search', query: 'club name' }),
       says('I do not know it.'),
     ],
-    { tools: [jotter], spaces: ['personal', 'work'] },
+    { tools: [notes], spaces: ['personal', 'work'] },
   );
   const [first, second] = [await d.thread(), await d.thread()];
   await d.ask(first, `they call me ${VALUE}`);

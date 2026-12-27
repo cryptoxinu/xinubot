@@ -3,9 +3,16 @@ import type { WholeTable } from '../documents/query/whole.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { findRow, liveRows, revisionsOf } from '../trackers/rows.ts';
-import type { SheetWriter } from '../trackers/sheet.ts';
+import type { OthersWriter, SheetWriter } from '../trackers/sheet.ts';
 import { Keys } from '../trackers/store.ts';
-import { type Collection, type Evidence, type RowOf, type Values, isEmpty } from '../trackers/types.ts';
+import {
+  type Collection,
+  type Evidence,
+  type RowOf,
+  type Values,
+  type Written,
+  isEmpty,
+} from '../trackers/types.ts';
 import { same } from '../trackers/values.ts';
 import { type Entry, baseOf, putBase } from './base.ts';
 import type { Counts, Link } from './link.ts';
@@ -40,12 +47,15 @@ export interface StepOf {
   /** The digest of the file. */
   tag: string;
   labels: Labels;
+  /** Others write in it as well, whom the owner has named. */
+  isShared: boolean;
   change: string;
   now: number;
 }
 
+type StepWriter = SheetWriter | OthersWriter;
 /** Brings the tracker in step with the sheet, or says why the sheet is another one now. Code alone decides. */
-export function step(t: Tx, writer: SheetWriter, w: StepOf): Stepped | Odd {
+export function step(t: Tx, writer: StepWriter, w: StepOf): Stepped | Odd {
   const { collection: c, link } = w;
   const base = baseOf(t, link);
   const isFresh = link.next === 'fresh';
@@ -77,13 +87,13 @@ class Step {
     ...{ added: 0, changed: 0, removed: 0, keptHere: 0, replacedHere: 0, leftOut: 0 },
   };
   readonly #t: Tx;
-  readonly #writer: SheetWriter;
+  readonly #writer: StepWriter;
   readonly #w: StepOf & { base: ReadonlyMap<string, Entry> };
   readonly #keys: Keys;
   readonly #byName = new Map<string, RowOf>();
   readonly #byId = new Map<string, RowOf>();
 
-  constructor(t: Tx, writer: SheetWriter, w: StepOf & { base: ReadonlyMap<string, Entry> }) {
+  constructor(t: Tx, writer: StepWriter, w: StepOf & { base: ReadonlyMap<string, Entry> }) {
     this.#t = t;
     this.#writer = writer;
     this.#w = w;
@@ -102,7 +112,8 @@ class Step {
   }
   /**
    * Whether nobody but this sheet has written in the row. Without a line of the last step to go by, what came in by a list
-   * out of it or by a step before counts: only a step writes as the owner with neither a device nor a run.
+   * out of it or by a step before counts: only a step writes with neither a device nor a run, as the owner or, where others
+   * write in the sheet too, as nobody they know.
    */
   #isOwn(row: RowOf, was: Entry | undefined): boolean {
     if (was !== undefined) return was.isOwn && was.recordId === row.id && was.rev === row.rev;
@@ -110,16 +121,18 @@ class Step {
     return revisionsOf(this.#t, row.id).every(
       (x) =>
         x.undoneBy === null &&
-        (fills.includes(x.changeId) || (x.origin === 'owner' && x.runId === null && x.deviceId === null)),
+        (fills.includes(x.changeId) ||
+          (['owner', 'untrusted'].includes(x.origin) && x.runId === null && x.deviceId === null)),
     );
   }
 
   note(line: Line): void {
     const row = this.#rowOf(line, undefined);
     const isOwn = row !== null && this.#isOwn(row, undefined);
-    const take = row === null ? {} : this.#neverSet(row, line.values);
+    // What the list of others left empty waits for the owner since then.
+    const take = row === null || this.#w.isShared ? {} : this.#neverSet(row, line.values);
     const made = Object.keys(take).length === 0 ? null : this.#write(line, rowWith(row, take));
-    if (made !== null) this.counts.changed++;
+    if (made?.change === 'changed') this.counts.changed++;
     this.next.set(line.name, {
       data: full(line.values),
       ...{ recordId: row?.id ?? null, rev: made?.rev ?? row?.rev ?? 0, isOwn },
@@ -151,7 +164,7 @@ class Step {
       return put({ recordId: made.id, rev: made.rev, isOwn: true });
     }
     const [take, isOwn]: [Values, boolean] = [{}, this.#isOwn(row, was)];
-    let replaced = 0;
+    const over: string[] = [];
     for (const [field, sheet] of Object.entries(line.values)) {
       // What the sheet alone has written is what it held.
       const before = isOwn ? (row.data[field] ?? null) : undefined;
@@ -159,13 +172,15 @@ class Step {
       const what = decide({ base, sheet, here: row.data[field] });
       if (what === 'leave') continue;
       take[field] = sheet;
-      if (what === 'replace') replaced++;
+      if (what === 'replace') over.push(field);
     }
     if (Object.keys(take).length === 0) return put({ recordId: row.id, rev: row.rev, isOwn });
     const made = this.#write(line, rowWith(row, take));
     if (made === null) return this.#keep(line, was);
-    this.counts.changed++;
-    this.counts.replacedHere += replaced;
+    if (made.change === 'changed') this.counts.changed++;
+    // Out of a sheet in which others write, what would replace a word of the owner waits for them.
+    const data = made.change === 'changed' ? (findRow(this.#t, made.id)?.data ?? {}) : {};
+    this.counts.replacedHere += over.filter((f) => same(data[f], take[f])).length;
     put({ recordId: made.id, rev: made.rev, isOwn });
   }
 
@@ -200,10 +215,7 @@ class Step {
       ...{ kind: 'file', ref: line === null ? tag : `${tag}:${line}`, digest: tag, observedAt: now },
     } as const;
   }
-  #write(
-    { line }: Line,
-    w: { key: Values; values: Values; recordId?: string },
-  ): { id: string; rev: number } | null {
+  #write({ line }: Line, w: { key: Values; values: Values; recordId?: string }): Written | null {
     const { collection: c, labels, change } = this.#w;
     const from = this.#from(line);
     const guarded = c.schema.protected.filter((f) => f in w.values || f in w.key);

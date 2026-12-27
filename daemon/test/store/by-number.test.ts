@@ -32,9 +32,6 @@ const BY_TIME: Record<string, Record<string, string>> = {
     "Number(m['created_at']) >= Number(session?.['started_at'])":
       'a session that was shortened has a time and no number',
   },
-  'daemon/src/bots/designer/asks.ts': {
-    'created_at >=': 'since a skill was loaded, which has a time alone; a wrong one allows a question more',
-  },
   'daemon/src/bots/designer/interview.ts': {
     'm.created_at >': 'since the last bot was made, which has a time alone',
     'c.created_at >=': 'since the way to make a bot was loaded, which has a time alone',

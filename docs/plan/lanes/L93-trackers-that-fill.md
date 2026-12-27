@@ -40,18 +40,21 @@ names this lane's share; the rules themselves are read there, by their numbers, 
 | A first part of this lane is built (CHANGES 1195): the templates `pipeline` and `company-metrics`, `MetricClaims` with its check at drafting, at an edit and at dispatch, `quote` in `query`, and `last_contact` from confirmed sends | `recipes/trackers/`, `daemon/src/trackers/{claims,times,contact}.ts`, `daemon/src/voices/figures.ts` | What is left is listed below |
 | The pipeline fills itself (CHANGES 1227, R-635): the step that reads an item, its gate, `last_contact` from mails, meetings and people linked later, the card that asks, the list on Friday, `journey.S3` | `daemon/src/trackers/{items,extract,reading,participant,pipeline-rows,contact-times,friday}.ts`, `daemon/src/trackers/extractors/`, `daemon/src/tools/tracker/extract.ts` | Whatever else reads mails takes the same step: an `Extractor`, a gate, and rows through `RecordStore` |
 | Trips fill themselves (CHANGES 1228, R-636): booking mails, their card and its gaps, the domains, the draft to a rental desk, the reminders, "Deadlines" of the morning card, `journey.S4` and `security/corpus/booking/` | `daemon/src/trackers/{booking-gate,listed,trip-rows,segments,gaps,trip-card,domains,rental,desks,deadlines,reminders}.ts`, `daemon/src/trackers/extractors/booking.ts`, `daemon/src/memory/days-said.ts` | `days-said.ts` reads days in several languages, and the pipeline could take it for its due days |
+| A booking that stands only in a file of its mail (CHANGES 1294): a PDF, a text, a page or a picture, read by code, whose words go to the same question and the same check as the mail | `daemon/src/connectors/shared/booking-files.ts`, `daemon/src/trackers/enclosed.ts`, `daemon.trips_in_a_file`, `trips.pictures` | An `.ics` and an `.pkpass` are not read, a `.docx` is only told of |
+| Rows that fit, at set times (CHANGES 1294): the job `tracker.list`, a query and a table with no model, and no word when no row fits | `daemon/src/trackers/list-job.ts` | |
+| A change in a tracker starts work (CHANGES 1293): one firing for a whole change, however many rows it has | `daemon/src/trackers/trigger.ts`, `daemon.tracker_trigger` | |
+| "Last month" beside a figure and the `question` card for a figure that has no approved row | `metrics.relative`, `metrics.question` | |
+| K24, K29 and K30 | `evals/src/tasks/{overdue,answers,arrives,arrival}.ts` | Proven on the scripted model; a run with a real one is the owner's |
 
 ## What is left after CHANGES 1228
 
-1. A booking that stands only in a file or picture of a mail, and a town that two mails write in two languages.
+1. A town that two mails write in two languages. An `.ics`, an `.pkpass` and the words of a `.docx` beside a booking mail.
 2. "Draft a reply" on the card of rule 19: it needs `startReplyDraft` of L13b.
 3. `last_contact` from "I sent it": nothing writes such a handover yet (L13b).
 4. Figures from a mail as draft rows from outside, and a newer mail that makes an approved figure old (`metrics.approved`,
    "stale with a newer mail").
 5. Rule 32: the card on which a figure is approved, in both apps. Until then the owner approves it in the list of rows.
-6. A `question` card when a bot needs a figure that has no approved row. Today the draft says that it is open.
-7. A time such as "last month" beside a figure counts as open; only days, months, quarters, halves and years are read.
-8. K24, K29, K30 and the gates `cost.day` and idle hour.
+6. The gates `cost.day` and idle hour.
 
 ## Out of scope
 

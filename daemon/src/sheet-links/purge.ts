@@ -31,7 +31,7 @@ export const TELLS_OF_LINK = `(kind = 'notice'
         WHERE h.record_id = k.id AND 'rch:' || h.id IN ${REFS})))))`;
 
 /** It stays until the owner was told that it ended. Of one that nobody followed there is nothing to say. */
-const ENDED = `last = NULL, seen = NULL, state = 'ended',
+const ENDED = `last = NULL, wrote = NULL, seen = NULL, state = 'ended',
   why = CASE state WHEN 'known' THEN NULL WHEN 'ended' THEN why ELSE 'gone' END`;
 /** Without its words nothing can go on from it. The changes by which its lists came in name the cards that say so. */
 const END = `UPDATE sheet_links SET rel_path = '', file_id = iif(account_id IS NULL, NULL, ''), place = '{}',

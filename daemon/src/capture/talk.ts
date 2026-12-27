@@ -16,7 +16,7 @@ import type { Trackers } from '../trackers/module.ts';
 import { findCollection, findRow } from '../trackers/rows.ts';
 import { saidOn, wordsOf } from '../trackers/said.ts';
 import type { Collection, Values } from '../trackers/types.ts';
-import { aboutOf, behind, forget, remember, settled } from './behind.ts';
+import { aboutOf, behind, forget, postponed, remember, trackerBehind } from './behind.ts';
 import { type Last, correction, lastEntry } from './correct.ts';
 import { CLOSE } from './end.ts';
 import {
@@ -41,6 +41,8 @@ export const TRACKER_STOPPED = 'tracker_stopped';
 export const TRACKER_AGAIN = 'tracker_again';
 /** The owner has chosen, and it could not be written. */
 const NOT_WRITTEN = 'I could not write that down. Say it once more, please.';
+const NOT_DONE = 'I could not do that with your log. Say it once more, please.';
+const IS_THERE = 'What stands there already is as new as that, so I wrote nothing down.';
 const CHANGED = 'I wrote nothing down, as that log has changed since. Say it once more, please.';
 /** Of more trackers than this no question is short. */
 const MOST_ASKED = 4;
@@ -213,7 +215,7 @@ export class CaptureTalk {
   answered(t: Tx, cardId: string): void {
     const [about, card] = [behind(t, cardId), choiceOn(t, cardId)];
     if (about === null) return;
-    const c = trackerOf(t, cardId);
+    const c = trackerBehind(t, cardId);
     forget(t, cardId);
     if (card === null) return;
     const [, messageId = ''] = /^message:(.+)$/.exec(about) ?? [];
@@ -245,11 +247,22 @@ export class CaptureTalk {
       t.savepoint(() => this.enter(t, m, one, at));
     } catch (e) {
       if (!(e instanceof XinuError) || e.retryable) throw e;
-      this.tells(t, m, NOT_WRITTEN);
+      if (e.details?.['reason'] !== 'unchanged') return this.tells(t, m, NOT_WRITTEN);
+      // They have named it, so it is kept again although it says the same already.
+      bringBack(t, one.c, this.#p.clock.now());
+      this.tells(t, m, IS_THERE);
     }
   }
-  /** Those that were answered while the daemon was down. */
-  readonly settled = settled;
+  /** Something else than their answer stood in the way. It is tried again, and after the last time they are told. */
+  failed(t: Tx, cardId: string): void {
+    const about = behind(t, cardId);
+    if (about === null || postponed(t, cardId, this.#p.clock.now())) return;
+    forget(t, cardId);
+    const card = t.prepare('SELECT thread_id FROM cards WHERE id = ?').get([cardId]);
+    if (card === undefined) return;
+    const threadId = String(card['thread_id']);
+    this.tells(t, { threadId }, about.startsWith('message:') ? NOT_WRITTEN : NOT_DONE);
+  }
 
   // -- "Stop tracking runs"
 
@@ -272,7 +285,7 @@ export class CaptureTalk {
     if (cardId !== null) remember(t, { cardId, about: aboutOf(c), now: this.#p.clock.now() });
   }
   onUndo: NoticeAct = (t, card: CardRecord, action) => {
-    const at = card.kind === 'notice' ? trackerOf(t, card.id) : null;
+    const at = card.kind === 'notice' ? trackerBehind(t, card.id) : null;
     if (action !== 'undo' || at === null || card.kind !== 'notice')
       throw new XinuError('unsupported', 'this notice has no such button');
     const now = this.#p.clock.now();
@@ -305,16 +318,12 @@ function choiceOn(r: Reader, cardId: string): Choice | null {
   return { answer, threadId: String(card['thread_id']) };
 }
 const stoppedLine = ({ slug }: Collection): string => `Stopped: ${nameOf(slug)}. What is there stays.`;
-function trackerOf(r: Reader, cardId: string): Collection | null {
-  const [, space = '', slug = ''] = /^tracker:([^/]+)\/(.+)$/.exec(behind(r, cardId) ?? '') ?? [];
-  return slug === '' ? null : findCollection(r, space, slug);
-}
 /** The tracker of the newest card of a talk, when that says that one was stopped or goes on. */
 function trackerAbove(r: Reader, threadId: string): Collection | null {
   const card = r
     .prepare('SELECT id FROM cards WHERE thread_id = ? ORDER BY rowid DESC LIMIT 1')
     .get([threadId]);
-  return card === undefined ? null : trackerOf(r, String(card['id']));
+  return card === undefined ? null : trackerBehind(r, String(card['id']));
 }
 
 /** Whether a reminder stands right above, so that these words may be its answer. */

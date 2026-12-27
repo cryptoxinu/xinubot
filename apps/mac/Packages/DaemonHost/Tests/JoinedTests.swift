@@ -184,7 +184,7 @@ private actor JoinedMac: Starting {
   var version: String { text("CFBundleShortVersionString", of: app) ?? "" }
 
   // What launchd does.
-  func readiness() async -> Readiness { isOff ? .off : .ready }
+  func readiness() async -> StartReadiness { isOff ? .off : .ready }
   func start(ends: Bool) async -> Bool {
     if core != nil && !ends { return true }
     await close()

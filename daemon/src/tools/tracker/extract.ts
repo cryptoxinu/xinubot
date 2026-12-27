@@ -78,12 +78,26 @@ const pipeline = (p: ExtractParts, space: string): Filling<Said | 'nobody', Know
   },
 });
 
+const NOT_IN_TRIPS = 'Not in your trips';
+/** Their names are a stranger's, so no link stands in them. */
+const notReadHere = (names: readonly string[]): string =>
+  names.length === 1
+    ? `its file “${plainName(names[0] ?? '')}” could not be read`
+    : `its files ${names.map((n) => `“${plainName(n)}”`).join(', ')} could not be read`;
+const plainName = (s: string): string => s.replaceAll(LINK, '').trim().slice(0, 80);
+
 const booking = (p: ExtractParts, space: string): Filling<Booked[], { day: string }> => ({
   ...{ collection: TRIPS, extractor: bookingExtractor, unread: 'Not read for your trips' },
   before: (r, item) => ({ more: { day: dayOf(item.at, ownerZone(r)).name } }),
   prepare: (said, item, ctx) => withDesk(p, ctx, said, item),
   write(t, said, { ctx, item, now }) {
-    if (said.length === 0) return null;
+    if (said.length === 0) {
+      // Nothing in the mail itself, and a file that can be the ticket: the owner looks, and no model guesses.
+      const { unread = [] } = item;
+      if (unread.length > 0)
+        putCard(t, ctx, item, { ...leftOver(item, notReadHere(unread)), title: NOT_IN_TRIPS });
+      return null;
+    }
     const { runId, threadId } = ctx;
     const { trips, leftOut, ...written } = writeBooked(t, p.records(), said, {
       ...{ space, threadId, runId, item, now },
@@ -95,7 +109,7 @@ const booking = (p: ExtractParts, space: string): Filling<Booked[], { day: strin
     if (leftOut.length > 0)
       putCard(t, ctx, item, {
         ...leftOver(item, 'it speaks of a booking without a code that tells which one is meant'),
-        title: 'Not in your trips',
+        title: NOT_IN_TRIPS,
       });
     return {
       ...{
@@ -116,7 +130,12 @@ export async function extractOne(
   answer: Answer,
 ): Promise<ToolResult> {
   const { space } = ctx;
-  if (a.extractor !== BOOKING) return readOne(p, pipeline(p, space), a, ctx, answer);
+  if (a.extractor !== BOOKING) {
+    // What an investor has sent along is read by nobody without a word of the owner.
+    const { enclosed: _, ...bare } = p;
+    void _;
+    return readOne(bare, pipeline(p, space), a, ctx, answer);
+  }
   return readOne(p, booking(p, space), a, ctx, answer);
 }
 

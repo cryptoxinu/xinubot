@@ -57,8 +57,30 @@ export const WHOLE: ReadonlySet<string> = new Set([
 ]);
 /** What holds a record together: kinds, states, times, digests, names of rows, models and machines. */
 export const FORM: ReadonlySet<string> = new Set([
-  ...['approvalKeyId', 'at', 'audienceDigest', 'body', 'bot', 'brand', 'bundleId', 'by', 'candidates'],
-  ...['card', 'cause', 'claimedBy', 'code', 'codeSource', 'commit', 'component', 'control', 'counts'],
+  ...[
+    'approvalKeyId',
+    'askId',
+    'at',
+    'audienceDigest',
+    'body',
+    'bot',
+    'brand',
+    'bundleId',
+    'by',
+    'candidates',
+  ],
+  ...[
+    'card',
+    'cause',
+    'channel',
+    'claimedBy',
+    'code',
+    'codeSource',
+    'commit',
+    'component',
+    'control',
+    'counts',
+  ],
   ...[
     'current',
     'date',
@@ -87,8 +109,6 @@ export const FORM: ReadonlySet<string> = new Set([
   // Of what the owner signs: digests, ids, the names of tools and of a slot in the Keychain, and a site.
   ...['digest', 'domain', 'firingId', 'grants', 'mandateId', 'packages', 'pendingId', 'replaces', 'secret'],
   'tools',
-  // The id of a question to the phone, and by which way a draft goes out.
-  ...['askId', 'channel'],
   // Of a proposed way of doing something: what becomes of it, how its programs were tried, and the names of tools.
   ...['becomes', 'mark', 'trial', 'wants'],
 ]);

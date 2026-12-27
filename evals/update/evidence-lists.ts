@@ -30,6 +30,7 @@ export const RIGHTS: Readonly<Record<RightsFile, (team: string, prefix: string) 
     'com.apple.developer.team-identifier': team,
     'com.apple.security.app-sandbox': true,
     'com.apple.security.application-groups': [`${team}.${prefix}`],
+    'com.apple.security.device.audio-input': true,
     'com.apple.security.files.user-selected.read-write': true,
     'com.apple.security.network.client': true,
     'com.apple.security.network.server': true,
@@ -76,10 +77,9 @@ export const PERMISSIONS: Readonly<Record<App, readonly string[]>> = {
     'NSContactsUsageDescription',
     'NSLocalNetworkUsageDescription',
     'NSNetworkVolumesUsageDescription',
-    'NSRemindersFullAccessUsageDescription',
     'NSRemovableVolumesUsageDescription',
   ],
-  client: ['NSLocalNetworkUsageDescription'],
+  client: ['NSLocalNetworkUsageDescription', 'NSMicrophoneUsageDescription'],
 };
 
 /** What only a build for tests holds. Each word stands in the source, so a search for it says something. */

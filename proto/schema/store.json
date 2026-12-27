@@ -2110,7 +2110,9 @@
         "thread_id": { "type": "text", "optional": true, "mark": "metadata" },
         "card_id": { "type": "text", "optional": true, "mark": "metadata" },
         "asked_by": { "type": "text", "optional": true, "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "goes": { "type": "text", "values": ["in", "both"], "mark": "metadata" },
+        "wrote": { "type": "json", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["space", "collection"]
     },

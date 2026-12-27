@@ -87,7 +87,7 @@ final class SurfaceDesk {
   }
 
   private func put<Content: Codable & Sendable & Equatable>(
-    _ content: Content, for surface: Surface, in folder: SharedFolder
+    _ content: Content, for surface: XinuShared.Surface, in folder: SharedFolder
   ) {
     let before = folder.read(Content.self, of: surface)
     let isSame = before?.content == content
