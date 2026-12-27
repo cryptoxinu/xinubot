@@ -171,8 +171,8 @@ test('mandate.private: "From now on" in a private talk holds there, and what is 
   assert.deepEqual([(await all(mac)).mandates.length, (await all(p.phone)).mandates.length], [1, 2]);
 });
 
-test('mandate.private: a shared one that a private talk changes is of that talk, and no shared talk finds or takes it', async (t) => {
-  const { lab, p, mac, own, open, ask, all, waits, cards, made, upkeep } = await start(t);
+test('mandate.private: a private talk that changes a shared one makes one of its own, and no shared talk finds or takes that', async (t) => {
+  const { lab, p, mac, own, open, ask, all, waits, cards, made, upkeep, heard } = await start(t);
   const job = { tool: 'fixture_other', operation: 'do' };
   const subject = { kind: 'job', bot: 'primary', name: 'news' } as const;
   const id = await lab.made({
@@ -197,17 +197,31 @@ test('mandate.private: a shared one that a private talk changes is of that talk,
   assert.deepEqual(choose(open), { mandateId: id });
 
   const w = await p.atWork({ thread: own });
-  const { pendingId } = ask(w, { mandateId: id, purpose: 'Files the news of the ring.' });
-  await lab.confirm(lab.sign(await waits(pendingId)));
-  assert.deepEqual([(await all(mac)).mandates, (await all(mac)).waiting], [[], []]);
-  assert.deepEqual(cards('mandate', '', 'open'), [], 'the shared talk offers it no more');
+  const change = async (purpose: string): Promise<string> => {
+    const { pendingId } = ask(w, { mandateId: id, purpose });
+    const [done] = await lab.confirm(lab.sign(await waits(pendingId)));
+    return done?.mandateId ?? assert.fail('nothing was signed');
+  };
+  const ring = await change('Files the news of the ring.');
+  assert.notEqual(ring, id);
+  const purposes = async (by: Signer): Promise<string[]> =>
+    (await all(by)).mandates.map((m) => m.purpose).toSorted();
+  assert.deepEqual(await purposes(mac), ['Files the news.'], 'the shared one stays as it was signed');
+  assert.deepEqual(await purposes(p.phone), [
+    'Buys the ring.',
+    'Files the news of the ring.',
+    'Files the news.',
+  ]);
+  assert.doesNotMatch(heard(mac), /the ring/);
+  assert.deepEqual(cards('mandate', '', 'open'), [null], 'the shared talk still offers the shared one');
   upkeep();
-  assert.deepEqual(cards('mandate', '', 'open'), [p.phone.deviceId], 'it is due in its own talk now');
-  assert.equal(choose(open), null, 'a shared talk does not take it');
-  assert.deepEqual(choose(own), { mandateId: id });
+  assert.deepEqual(cards('mandate', '', 'open'), [null, p.phone.deviceId], 'each is due in its own talk');
+  assert.deepEqual(choose(open), { mandateId: id }, 'a shared talk takes the shared one');
+  assert.deepEqual(choose(own), { mandateId: ring }, 'and the private one its own');
+  assert.equal(await change('Files the news of the ring and the box.'), ring, 'which it goes on with');
 
   const talk = await p.atWork({ thread: open });
-  for (const mandateId of [id, other])
+  for (const mandateId of [ring, other])
     assert.throws(() => ask(talk, { mandateId, add: [lab.thread('th-9')] }), NO_ONE);
   const wish = { purpose: 'Buys flowers.', add: [lab.thread('th-7')] };
   const [there, here] = [ask(w, wish), ask(talk, wish)];

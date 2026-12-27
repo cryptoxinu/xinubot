@@ -124,8 +124,13 @@ test('private.opened: only the signature on a version of a shared talk opens it,
   await rest();
   assert.deepEqual(audience('gift'), { device: b.phone.deviceId }, 'no other word opens it');
 
-  const waits = lab.propose(automation({ ...GIFT, script: LOOKS }), from(open));
-  assert.equal(waits.free, false);
+  const last = automation({ ...GIFT, script: LOOKS });
+  assert.throws(
+    () => lab.propose(last, from(open)),
+    codeIs('conflict'),
+    'no bot of a shared talk changes it',
+  );
+  const sign = (): void => b.tx((x) => void lab.versions.put(x, last, asked, { by: 'signed' }));
   let release = (): void => undefined;
   lab.scripts.answer = () =>
     new Promise((resolve) => (release = () => resolve({ result: 'report', text: 'A secret find.' })));
@@ -135,18 +140,19 @@ test('private.opened: only the signature on a version of a shared talk opens it,
   });
   await rest();
   assert.equal(lab.scripts.seen.length, 2, 'the script has begun');
-  await assert.rejects(lab.sign(waits), codeIs('conflict'));
+  assert.throws(sign, codeIs('conflict'));
   release();
   await rest();
   assert.deepEqual(cards('text', 'secret find'), [b.phone.deviceId, b.phone.deviceId]);
   const newest = lab.all('gift').at(-1)?.id ?? '';
-  const last = (state: string): void =>
+  const make = (state: string): void =>
     b.tx((x) => void x.prepare('UPDATE occurrences SET state = ? WHERE id = ?').run([state, newest]));
-  last('running');
-  await assert.rejects(lab.sign(waits), codeIs('conflict'), 'nor while a run is at it');
-  last('done');
+  make('running');
+  assert.throws(sign, codeIs('conflict'), 'nor while a run is at it');
+  make('done');
 
-  await lab.sign(waits);
+  sign();
+  await rest();
   assert.equal(audience('gift'), 'space');
   assert.equal((await listed(mac)).length, 1);
   said(lab, 'For all of you.');

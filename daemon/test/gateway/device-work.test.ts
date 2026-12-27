@@ -48,11 +48,12 @@ test('device_work.stops: what a removed device had a part in is named and goes o
   await remove(d, mac);
   assert.deepEqual(
     [theirs, hidden, mine].map((id) => stateOf(d, id)),
-    Array(3).fill('needs_owner'),
+    ['needs_owner', 'cancelled', 'needs_owner'],
+    'nobody else could answer what is private to it',
   );
-  assert.deepEqual(await workOf(d.phone, mac), work, 'and afterwards');
+  assert.deepEqual(await workOf(d.phone, mac), work.slice(0, 1), 'and afterwards');
 
-  assert.deepEqual(await stop(d.phone, mac), { stopped: 2 });
+  assert.deepEqual(await stop(d.phone, mac), { stopped: 1 });
   assert.deepEqual(
     [theirs, hidden, mine].map((id) => stateOf(d, id)),
     ['cancelled', 'cancelled', 'needs_owner'],
