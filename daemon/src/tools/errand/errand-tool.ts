@@ -172,6 +172,7 @@ export function errandTool(o: ErrandToolParts): Tool {
 
   return {
     name: TOOL,
+    about: 'a form on the web',
     description:
       'Fills in and sends a form on a web page for the owner: applications, sign-ups, requests, free bookings. `open` reads it, `plan` says what goes into each field, `ask` gets one signature, then `fill`, `step` and `submit`. It types only what the owner signed, and sends once.',
     load: 'deferred',
