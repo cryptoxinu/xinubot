@@ -6,6 +6,7 @@ import type { Automation, Trigger } from '../../src/scheduler/automation.ts';
 import { type FoundFiring, type Watch, findSource } from '../../src/scheduler/triggers/port.ts';
 import { DANA, KIM, OWNER } from '../support/fake-slack/index.ts';
 import { type SlackTest, slackStart } from '../support/slack-start.ts';
+import { randomFrom } from '../support/temp-store.ts';
 
 const MINUTE = 60_000;
 const DAY = 24 * 60 * MINUTE;
@@ -129,6 +130,31 @@ test('slack.socket_gap: what came while Slack was away starts the work once it i
     [a.ts, b.ts],
   );
   assert.deepEqual(await w.look(), []);
+});
+
+test('slack.socket_gap: over fifty broken lines every message starts the work once', async (t) => {
+  const { x, account, w } = await ready(t);
+  const random = randomFrom(22);
+  const rooms = ['C0TEAM', 'C0PLAN', 'D0DANA'] as const;
+  const said: string[] = [];
+  const roots = new Map<string, string>();
+  let failed = 0;
+  for (let n = 0; n < 50; n += 1) {
+    const room = rooms[random(rooms.length)] ?? 'C0TEAM';
+    const thread = random(3) === 0 ? roots.get(room) : undefined;
+    const { ts } = x.there.say(room, DANA, `Number ${n}`, thread === undefined ? {} : { thread });
+    if (thread === undefined) roots.set(room, ts);
+    said.push(`slack:${account}:${room}:${ts}`);
+    x.there.breaks(random);
+    await w.look().catch((e: unknown) => {
+      assert.match(String(e), /cannot be reached/);
+      failed += 1;
+    });
+    x.there.mends();
+  }
+  for (let n = 0; n < 3; n += 1) await w.look();
+  assert.ok(failed > 5 && failed < 45, `${failed} looks came to nothing`);
+  assert.deepEqual(w.got.map((f) => f.key).toSorted(), said.toSorted());
 });
 
 test('slack.poll_fallback: with more than can be read the owner is told of which times nothing started', async (t) => {

@@ -18,7 +18,7 @@ import { type FixtureWeb, startFixtureWeb } from './fixture-web.ts';
 import { textOf } from './loop-lab.ts';
 import { askedOnceRead, mayConnect, tapSend } from './mail-daemon.ts';
 import { until } from './model-lab.ts';
-import type { Turn } from './scripted-provider/script.ts';
+import type { Seen, Turn } from './scripted-provider/script.ts';
 import { systemClock } from '../../src/clock.ts';
 import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
 
@@ -60,17 +60,22 @@ export interface SlackDaemon {
 /** The daemon as it ships, with a made-up person whose workspace lies at a stand-in for Slack. */
 export async function slackDaemon(
   t: TestContext,
-  o: { space?: string; isConnected?: false } = {},
+  o: {
+    space?: string;
+    isConnected?: false;
+    /** What the model says, by what it was asked alone. Where it has nothing to say, `next` does. */
+    answers?: (seen: Seen) => Turn | undefined;
+  } = {},
 ): Promise<SlackDaemon> {
   const { space = 'personal' } = o;
   const web = await startFixtureWeb(t);
   const auth = startAuth(web, systemClock, PROFILES.slack);
   auth.clients.set(SLACK_CLIENT, null);
   const next: Turn[] = [];
-  const answers = (seen: Parameters<typeof textOf>[0]): Turn =>
+  const answers = (seen: Seen): Turn =>
     /^BRIEF /m.test(textOf(seen))
       ? says(JSON.stringify({ text: WROTE, missing: [] }))
-      : (next.shift() ?? says('Done.'));
+      : (o.answers?.(seen) ?? next.shift() ?? says('Done.'));
   const d = await wholeDaemon(t, answers, { web, rules: mayConnect, spaces: ['personal', 'work'] });
   const there = new FakeSlack(web, auth, () => d.host.clock.now());
   acorn(there, sam);
