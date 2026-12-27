@@ -28,7 +28,8 @@ test('daemon.reply: a mail of the morning becomes a draft that only the owner se
     (seen) =>
       /^BRIEF /m.test(textOf(seen))
         ? says(JSON.stringify({ text: wrote, missing: [] }))
-        : (turns.shift() ?? says('Done.')),
+        : // A question without tools is one of the daemon's own, and takes no turn of the bot.
+          ((seen.tools.length > 0 ? turns.shift() : undefined) ?? says('Done.')),
     { spaces: ['personal', 'work'] },
   );
   const { d, mails } = x;
@@ -124,6 +125,7 @@ test('daemon.reply: a mail of the morning becomes a draft that only the owner se
   turns.push(call('draft_message', letter), says('It is on the card.'));
   assert.equal(await d.ask(talk, 'Answer Dana that the plan comes tomorrow.'), 'succeeded');
   const { cardId } = draft();
+  assert.deepEqual(turns, []);
   turns.push(send());
   const folder = join(dirname(d.root), 'authority');
   mkdirSync(folder);
@@ -134,7 +136,8 @@ test('daemon.reply: a mail of the morning becomes a draft that only the owner se
   // A run that comes to rest has sent nothing, and then no kill comes either.
   const rests = d.settled(runId as string).catch(() => running.ended);
   const end = await Promise.race([running.ended, rests]);
-  assert.deepEqual(end, { code: null, signal: 'SIGKILL' });
+  const heard = d.script.seen.slice(-3).map((s) => textOf(s).slice(-1200));
+  assert.deepEqual(end, { code: null, signal: 'SIGKILL' }, heard.join('\n--\n'));
   assert.equal(mails.taken.length, 1);
 
   // -- The next one looks in the mailbox, and sends nothing again.
