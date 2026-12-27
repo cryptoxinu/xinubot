@@ -178,6 +178,8 @@ describe('what stands beside the pages of a file', () => {
       (await besidePages(bytes, NAME)).unclear.join('; ');
     assert.match(await unclear(file('<< /Filter /LZWDecode >>', Buffer.from('????'))), /cannot be unpacked/);
     assert.match(await unclear(file(FLATE, Buffer.from('no such packing'))), /cannot be unpacked/);
+    // Half a megabyte that would become a hundred: a trap, and no more of it is unpacked than a part may be.
+    assert.match(await unclear(file(FLATE, deflateSync(Buffer.alloc(100_000_000)))), /cannot be unpacked/);
     const stepped = '<< /Filter /FlateDecode /DecodeParms << /Predictor 12 >> >>';
     assert.match(await unclear(file(stepped, packed('Anna'))), /cannot be unpacked/);
     assert.match(await unclear(file('<< /OCProperties << /OCGs [2 0 R] >> >>')), /has layers/);

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { type TestContext, describe, it } from 'node:test';
 import type { FileHandoffCard, JsonObject, Labels } from '@xinu/proto';
+import { REQUEST } from '../../src/documents/request.ts';
 import { APPS } from '../../src/file-jobs/routes.ts';
 import type { Called } from '../../src/tools/types.ts';
 import type { AtWork } from '../support/engine-start.ts';
@@ -239,6 +242,22 @@ describe('handoff.return', () => {
     assert.equal(answerOf(done)['state'], 'done', words(done));
     const { checked, failed } = cardOf(x);
     assert.deepEqual([checked, failed], ['none', ['what is in the file']]);
+  });
+  it('whatever goes through the bytes of such a file does so in the parser, with its limits', async (t) => {
+    const x = await jobLab(t);
+    const w = await x.p.atWork();
+    const c = await asksFor(x, w, 'acrobat', BLACKOUT);
+    const asked: string[] = [];
+    x.runner.after = () => {
+      const folder = x.runner.jobs.at(-1)?.folder ?? '';
+      const { work } = JSON.parse(readFileSync(join(folder, REQUEST), 'utf8')) as {
+        work: { is: string; change?: { op: string } };
+      };
+      asked.push(work.is, ...(work.change === undefined ? [] : [work.change.op]));
+      return Promise.resolve();
+    };
+    assert.deepEqual(failedIn(await givesBack(x, w, c, await good())), []);
+    for (const one of ['beside', 'laid', 'pictures']) assert.ok(asked.includes(one), asked.join(', '));
   });
   it('a file is what its first bytes say, whatever its name or its app say', async (t) => {
     const images: JsonObject = { kind: 'pdf.to_images', pages: '1', maxEdge: 640 };
