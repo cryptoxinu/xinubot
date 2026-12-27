@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { keepAutomationAudience } from '../../src/engine/automation-visibility.ts';
 import {
   type LimitName,
   type NewUsage,
@@ -427,6 +428,43 @@ test('budget.cases', async (t) => {
   });
 });
 
+test('budget.report: both threads protect the name and its limit, even after removal', async (t) => {
+  const x = await limited(t, { 'automation:primary/digest': 100 }, () => setAutomationGate(() => null));
+  automation(x, 'digest', 'normal');
+  const own = x.thread();
+  const work = await automated(x, 'digest');
+  spend(work.ctx, 30);
+  await work.end();
+  const names = (device: string) => {
+    const report = x.e.budget.report(device);
+    return [
+      report.byAutomation.map((a) => a.automation),
+      report.limits.filter((l) => l.limit === 'automation').map((l) => l.scope),
+    ];
+  };
+  const visible = [['digest'], ['primary/digest']];
+  assert.deepEqual(names('dev_mac'), visible);
+  x.tx((tx) => tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run(['dev_phone', own]));
+  for (const [origin, delivery] of [
+    [work.run.threadId, own],
+    [own, work.run.threadId],
+  ] as const) {
+    x.tx((tx) =>
+      tx
+        .prepare("UPDATE automations SET origin_thread = ?, thread_id = ? WHERE slug = 'digest'")
+        .run([origin, delivery]),
+    );
+    assert.deepEqual(names('dev_mac'), [[], []]);
+    assert.deepEqual(names('dev_phone'), visible);
+  }
+  x.tx((tx) => {
+    keepAutomationAudience(tx, 'primary', 'digest');
+    tx.prepare("DELETE FROM automations WHERE slug = 'digest'").run([]);
+  });
+  assert.deepEqual(names('dev_mac'), [[], []]);
+  assert.deepEqual(names('dev_phone'), visible);
+});
+
 test('budget.handed_on: what an automation hands on counts under its day, through every step and once', async (t) => {
   const x = await limited(t, { day: 100_000, month: 1_000_000, 'automation:primary/digest': 100 }, () =>
     setAutomationGate(() => null),
@@ -465,8 +503,12 @@ test('budget.handed_on: what an automation hands on counts under its day, throug
   x.tx((tx) =>
     tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run(['dev_phone', first.run.threadId]),
   );
-  assert.deepEqual(x.e.budget.report('dev_mac').byAutomation, []);
-  assert.deepEqual(x.e.budget.report('dev_phone').byAutomation, x.e.budget.report().byAutomation);
+  const other = x.e.budget.report('dev_mac');
+  assert.deepEqual(other.byAutomation, []);
+  assert.equal(other.limits.some((l) => l.scope === 'primary/digest'), false);
+  const owner = x.e.budget.report('dev_phone');
+  assert.equal(owner.limits.some((l) => l.scope === 'primary/digest'), true);
+  assert.deepEqual(owner.byAutomation, x.e.budget.report().byAutomation);
 
   // Few runs work at once. What these have spent counts on when they are over.
   for (const w of [first, second]) await w.end();

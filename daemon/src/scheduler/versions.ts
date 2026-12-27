@@ -2,6 +2,7 @@ import type { AutomationRef, AutomationSheet, Json, Labels, Origin } from '@xinu
 import type { Accepted, Proposal, Proposals, Taken } from '../bots/proposals.ts';
 import type { CommitInfo, HomeChange } from '../bots/home-repo.ts';
 import { diffOf } from '../bots/git/lines.ts';
+import { keepAutomationAudience } from '../engine/automation-visibility.ts';
 import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
@@ -617,6 +618,7 @@ export class Versions implements Automations, AutomationDigests {
     this.disable(t, id, 'removed');
     for (const p of this.#waiting(t, id)) this.#proposals().lapse(t, p.id);
     lapseOffers(t, id, this.#proposals());
+    keepAutomationAudience(t, id.bot, id.slug);
     t.prepare('DELETE FROM automations WHERE bot = ? AND slug = ?').run([id.bot, id.slug]);
   }
 

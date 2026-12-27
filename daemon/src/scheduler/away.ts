@@ -1,4 +1,5 @@
 import type { DigestItem, Labels } from '@xinu/proto';
+import { showsAutomation } from '../engine/automation-visibility.ts';
 import { putNotice } from '../engine/health.ts';
 import { type Reader, meta } from '../engine/rows.ts';
 import { ORIGIN } from '../engine/usage.ts';
@@ -51,10 +52,9 @@ function lineOf(p: Parts, r: Reader, from: number, to: number): Line | null {
     if (s !== null) labels = unionLabels(labels, s.labels);
     let name = 'what you had asked for';
     if (x['slug'] !== null) {
-      const hidden = r
-        .prepare('SELECT 1 FROM threads WHERE id IN (?, ?) AND private_to IS NOT NULL')
-        .get([s?.originThread ?? null, s?.threadId ?? null]);
-      name = hidden === undefined ? `“${inForce(p, r, id)?.name ?? id.slug}”` : 'a private automation';
+      name = showsAutomation(r, id.bot, id.slug, null)
+        ? `“${inForce(p, r, id)?.name ?? id.slug}”`
+        : 'a private automation';
     }
     return `${name} (${dollars(Number(x['cost']))})`;
   });
