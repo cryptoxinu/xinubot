@@ -178,7 +178,7 @@ export class Challenges {
     w.busy = { asked };
     try {
       const over = await this.#p.isOver(w.tab, w.kind, asked);
-      if (this.#open.get(tab) !== w) return over !== false;
+      if (this.#open.get(tab) !== w) return this.#ends.get(w.cardId) === 'solved';
       const seen = over === true ? null : over;
       if (seen !== false && this.#settle(w, { end: 'solved', by: asked ?? 'clock', seen }))
         return this.#ends.get(w.cardId) === 'solved';
@@ -187,7 +187,7 @@ export class Challenges {
     } finally {
       w.busy = null;
     }
-    if (this.#open.get(tab) !== w) return false;
+    if (this.#open.get(tab) !== w) return this.#ends.get(w.cardId) === 'solved';
     if (w.again) {
       w.again = false;
       return this.look(tab, { asked: 'owner' });

@@ -24,7 +24,7 @@ const WHY: Readonly<Record<SignInFailure, string>> = {
   not_kept_yet: 'There is no login for this site in your vault.',
 };
 export const wordsOf = (why: SignInFailure): string => WHY[why];
-/** For `unconfirmed` after the last code that one sign-in takes. */
+/** For `unconfirmed` at the limit of code attempts. */
 export const CODES_SPENT =
-  'Three codes were typed, and the site did not say that you are signed in. Look at the page, or sign in again for a new code.';
+  'You reached the code attempt limit. Check the page to see if you’re signed in, or sign in again.';
 export const SIGNED_IN = 'You are signed in.';

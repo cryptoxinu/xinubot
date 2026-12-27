@@ -4,7 +4,7 @@ import type { FillAnswer, HelperMethod, HelperParams, JsonObject, OwnerSigned } 
 import { canonicalJson } from '@xinu/proto/signing';
 import { type CardEnd, Challenges } from '../../src/browser/challenges.ts';
 import type { Seen, Site } from '../../src/browser/sites.ts';
-import type { OpenTab } from '../../src/browser/tabs.ts';
+import { NO_PAGE, type OpenTab } from '../../src/browser/tabs.ts';
 import type { SignInFailure } from '../../src/browser/types.ts';
 import { type FillOrder, type Filled, type Released, stepOf } from '../../src/credentials/fill.ts';
 import { changeAttempt, endLeft, insertAttempt, outcomeFor } from '../../src/credentials/rows.ts';
@@ -81,6 +81,7 @@ function bench(t: TestContext) {
     lock: () => (isLocked = true),
     /** What the page makes of the login. */
     page: (): Filled => ok,
+    cover: null as (() => Promise<void>) | null,
     opens: { address: PAGE } as { address: string } | { why: 'unsafe_page' },
     /** The card that the tab waits for, where a test has real ones. */
     cards: null as Challenges | null,
@@ -113,7 +114,9 @@ function bench(t: TestContext) {
     given.wipe();
     await at.sent?.();
     const done = x.page();
-    return 'code' in done ? done : over(o, done);
+    if ('code' in done) return done;
+    if (x.cover !== null) await x.cover();
+    return over(o, done);
   };
   let last: FillOrder | null = null;
   const signIns = new SignIns({
@@ -733,6 +736,53 @@ void test('fill.codes_spent: three codes, and then the owner signs in anew', asy
   isOver(x);
 });
 
+void test('fill.code_interrupted: the third try counts even when stopped before typing', async (t) => {
+  const x = bench(t);
+  x.page = () => x.asksCode(9);
+  await x.whole();
+  for (let i = 0; i < 2; i++) {
+    const { stageId } = await x.begin('code');
+    assert.equal((await x.signIns.put(stageId, 'code', '000000', DEVICE)).result?.why, 'needs_code');
+  }
+  const { stageId } = await x.begin('code');
+  x.at.given = () => x.signIns.endAll();
+  const { result } = await x.signIns.put(stageId, 'code', '000000', DEVICE);
+  assert.equal(x.typed.length, 3, 'the password and two codes');
+  assert.equal(result?.why, 'unconfirmed');
+  assert.equal(result.words, CODES_SPENT);
+  assert.match(result.words, /code attempt limit/i);
+  await assert.rejects(x.begin('code'), codeIs('conflict'));
+  isOver(x);
+});
+
+void test('fill.code_restart: a third try left in progress reports the limit after restart', (t) => {
+  const x = bench(t);
+  x.store.tx((tx) => {
+    insertAttempt(
+      tx,
+      {
+        id: 'interrupted',
+        account: ACCOUNT,
+        card: CARD,
+        device: DEVICE,
+        run: null,
+        lease: x.tab.id,
+        document: 'doc-1',
+        binding: 3,
+        stage: 'third',
+        endsAt: x.clock.now() + 60_000,
+      },
+      x.clock.now(),
+    );
+    changeAttempt(tx, 'interrupted', { phase: 'code', codes: 3 });
+  });
+  const before = x.signIns.answerOf('third', DEVICE);
+  assert.equal(before?.why, 'unconfirmed');
+  assert.match(before.words, /code attempt limit/i);
+  x.store.tx((tx) => endLeft(tx, x.clock.now()));
+  assert.deepEqual(x.signIns.answerOf('third', DEVICE), before);
+});
+
 void test('fill.code_late: from the release a page waits five minutes for its code, and any stage of it can stop it', async (t) => {
   const x = bench(t);
   x.page = () => x.asksCode();
@@ -819,7 +869,7 @@ function withCard(t: TestContext) {
     ).run([run, run]);
   });
   Object.assign(x.tab, { runId: run, space: 'work', address: PAGE });
-  let looks: () => Seen | boolean = () => as(3);
+  let looks: () => Seen | boolean | Promise<Seen | boolean> = () => as(3);
   const cards = new Challenges({
     ...{ clock: x.clock, store: () => x.store, pin: () => undefined, unpin: () => undefined },
     isOver: () => Promise.resolve(looks()),
@@ -862,6 +912,18 @@ function withCard(t: TestContext) {
       ),
   };
 }
+
+void test('end.pending_look: Give up wins over a late observation of the account', async (t) => {
+  const a = withCard(t);
+  const seen = Promise.withResolvers<Seen>();
+  a.sees(() => seen.promise);
+  const pending = a.done();
+  a.giveUp();
+  seen.resolve(as(3));
+  assert.equal(await pending, false);
+  assert.equal(a.cards.endOf(a.x.cardId), 'expired');
+  assert.deepEqual([a.heard(), a.x.stands()], ['denied', 'needs_sign_in 3']);
+});
 
 void test('end.one_place: account, attempt, link and card say the same, whoever ends it', async (t) => {
   // The owner's word, for the account that it began with.
@@ -953,6 +1015,26 @@ void test('end.last_sent: a sheet that was closed later hides no login that went
   y.x.page = () => ok;
   await y.x.whole();
   assert.equal(y.heard(), 'ok');
+});
+
+void test('end.late_cover: a cover that finishes after a stop stays private', async (t) => {
+  const x = bench(t);
+  const covering = Promise.withResolvers<void>();
+  const document = Promise.withResolvers<string>();
+  x.cover = async () => {
+    x.tab.covered = 'doc-1';
+    covering.resolve();
+    x.tab.covered = await document.promise;
+  };
+  const pending = x.whole();
+  await covering.promise;
+  await x.signIns.endAll();
+  assert.equal(x.tab.covered, NO_PAGE);
+  document.resolve('doc-9');
+  assert.equal((await pending).why, 'unconfirmed');
+  assert.equal(x.tab.covered, NO_PAGE);
+  assert.equal(x.stands(), 'needs_sign_in 3');
+  isOver(x);
 });
 
 void test('end.covered: a page on which the owner goes on by hand is never the one that the bot gets', async (t) => {

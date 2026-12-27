@@ -346,6 +346,8 @@ export class SignIns {
             this.#sending(a);
           },
           over: (done) => {
+            // A cover that finished after a stop may have put a document back. Hide it before Fill gives the tab back.
+            if (a.phase === 'over' && tab.covered !== null) tab.covered = NO_PAGE;
             this.#over(a, done);
           },
         }),
@@ -358,6 +360,7 @@ export class SignIns {
     const { forCode } = a;
     if (forCode === null) throw busy();
     a.forCode = null;
+    // Count the try before release. After an interruption we cannot tell whether the code was typed.
     a.codes += 1;
     this.#p.store().tx((t) => {
       changeAttempt(t, a.id, { codes: a.codes });
