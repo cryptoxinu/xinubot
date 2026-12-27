@@ -9,7 +9,10 @@ import XinuSync
 final class MacPresence {
   let around: MacAround
   let kept = KeptWindows()
-  private(set) lazy var own: OwnWindows = OwnWindows(around: around) { [weak self] in
+  private let keepsWindows: Bool
+  private(set) lazy var own: OwnWindows = OwnWindows(
+    around: around, defaults: keepsWindows ? .standard : nil
+  ) { [weak self] in
     self?.showMain()
   }
   private(set) lazy var menuBar: MenuBar = MenuBar(around: around) { [weak self] _ in
@@ -33,7 +36,9 @@ final class MacPresence {
   /// SwiftUI alone can bring the main window back. It says how when that window is there for the first time.
   private var openMain: (@MainActor () -> Void)?
 
-  init(client: Client, desk: Desk, options: MacOptions) {
+  /// `keepsWindows`: which windows are open is written down for the next start.
+  init(client: Client, desk: Desk, options: MacOptions, keepsWindows: Bool = true) {
+    self.keepsWindows = keepsWindows
     around = MacAround(client: client, desk: desk, options: options)
   }
 
