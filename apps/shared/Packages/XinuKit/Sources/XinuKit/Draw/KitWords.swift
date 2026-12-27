@@ -173,6 +173,7 @@ enum KitWords {
   static func isWorking(_ bot: String) -> String { String(localized: "\(bot) is working on it") }
   static var cannotReach: String { String(localized: "Can\u{2019}t reach your Mac.") }
   static var notRefreshed: String { String(localized: "Not refreshed since.") }
+  static var notUpdated: String { String(localized: "Not updated") }
 
   // MARK: What is always said
 

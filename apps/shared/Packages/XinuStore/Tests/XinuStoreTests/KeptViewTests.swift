@@ -140,18 +140,22 @@ import XinuProtocol
   {
     let stays = keptView(2)
     let gone = keptView(1, "Gone")
+    var card = CardRecord(
+      id: gone.cardId, threadId: thread, state: .open, createdBy: .bot,
+      fallback: "Gone\nSpent: 12 EUR", body: .view(ViewCard(viewId: id, rev: 1)))
+    try await store.replace(with: snapshot(seq: 4, cards: [card]))
+    #expect(try await store.card(gone.cardId)?.fallback == card.fallback)
     if wasListed { try await set(gone, stays) }
     let asked = try await store.link()
     let copy = KitView(id: id, rev: 1, title: "Gone", blocks: [])
     try await store.keepView(copy, of: thread)
     try await store.keepView(KitView(id: stays.id, rev: 1, title: "Stays", blocks: []), of: thread)
     try await store.keepState(["day": .integer(2)], of: stays.id)
-    let card = CardRecord(
-      id: gone.cardId, threadId: thread, state: .open, createdBy: .bot,
-      body: .view(ViewCard(viewId: id, rev: 1)))
+    card.fallback = nil
     var heard = store.observeRevision(of: id).makeAsyncIterator()
     #expect(await heard.next() == .some(1))
     try await store.replace(with: snapshot(seq: 9, cards: [card]))
+    #expect(try await store.card(gone.cardId) == card)
     #expect(try await store.keptViews() == nil)
     #expect(try await store.view(id) == nil)
     #expect(await heard.next() == .some(nil))

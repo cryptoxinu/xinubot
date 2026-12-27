@@ -286,6 +286,12 @@ test('view.keep: the owner and bot can still change a kept view after its card g
     x.events('view.changed').map((e) => e['rev']),
     [2, 3, 4],
   );
+  assert.equal((await lab.get(id))['changed'], undefined, 'no card can take Undo');
+  await lab.call('POST /views/{id}/bring-back', id, { rev: 3 });
+  assert.equal(valueOf(await lab.get(id)), 11, 'Earlier versions still works');
+  await lab.call('DELETE /views/{id}', id);
+  await lab.call('POST /views/{id}/restore', id);
+  assert.equal(valueOf(await lab.get(id)), 11);
   assert.deepEqual(lab.rows("SELECT id FROM cards WHERE kind = 'view'"), []);
 });
 

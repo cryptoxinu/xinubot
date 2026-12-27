@@ -56,8 +56,10 @@ struct ShownView: View {
     let model = reader.model
     Group {
       if let why = reader.missing {
-        MissingView(words: context.card.fallback, why: why, retry: { reader.read() })
-          .modifier(Ground(isCard: place == .card))
+        MissingView(
+          words: reader.fallback(context.card), why: why, retry: { reader.read() }
+        )
+        .modifier(Ground(isCard: place == .card))
       } else {
         switch place {
         case .card:
@@ -81,7 +83,11 @@ struct ShownView: View {
     .environment(\.kitTimers, context.stage.timers)
     .modifier(ShownPicture(shown: $picture, stage: context.stage))
     .onChange(of: model.state) { reader.keep($1) }
-    .task(id: Moment(rev: sent.rev, isKept: kept?.view(sent.viewId) != nil)) {
+    .task(
+      id: Moment(
+        rev: sent.rev, isKept: kept?.view(sent.viewId) != nil,
+        hasWords: context.card.fallback != nil)
+    ) {
       await reader.follow(sent.rev)
     }
   }
@@ -90,6 +96,7 @@ struct ShownView: View {
   private struct Moment: Equatable {
     let rev: Int
     let isKept: Bool
+    let hasWords: Bool
   }
 
   private func act(_ outgoing: KitOutgoing) {

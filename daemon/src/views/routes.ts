@@ -32,6 +32,7 @@ import {
   readState,
   readView,
   versionBefore,
+  viewCard,
 } from './store.ts';
 import { shortened } from './words.ts';
 
@@ -65,14 +66,16 @@ export function mountViews(p: { host: () => Host; rows: () => ViewRows; live: ()
       if (at === null) return hidden('revision');
       const now = withoutSteps(shown(at.whole));
       const state = keptState(t, now);
-      const byBot = at.by === 'bot' && at.rev === view.rev && versionBefore(t, view) > 0;
+      // Undo is a card answer. Earlier versions can still be brought back without the card.
+      const canUndo =
+        at.by === 'bot' && at.rev === view.rev && versionBefore(t, view) > 0 && viewCard(t, view)?.open;
       return {
         status: 200,
         response: {
           ...{ view: now, cardId: view.cardId },
           ...(state === null ? {} : { state }),
           ...(unread.length === 0 ? {} : { unread }),
-          ...(byBot ? { changed: { at: at.at, line: at.change } } : {}),
+          ...(canUndo ? { changed: { at: at.at, line: at.change } } : {}),
         },
       };
     },

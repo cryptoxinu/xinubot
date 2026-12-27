@@ -110,12 +110,22 @@ export function cardOf(whole: View, asPage: boolean): { body: ViewCard; fallback
   };
 }
 
+/** A kept view can outlive the card that first showed it. */
+export function viewCard(
+  r: Reader,
+  view: Pick<StoredView, 'cardId' | 'id'>,
+): { body: ViewCard; open: boolean } | null {
+  const row = r.prepare("SELECT body, state FROM cards WHERE id = ? AND kind = 'view'").get([view.cardId]);
+  if (row === undefined) return null;
+  const body = json(row, 'body') as ViewCard;
+  return body.viewId === view.id ? { body, open: row['state'] === 'open' } : null;
+}
+
 /** Whether the bot asked for a page, or null when a kept view has outlived its card. */
 export function askedAsPage(r: Reader, view: StoredView): boolean | null {
-  const row = r.prepare('SELECT body FROM cards WHERE id = ?').get([view.cardId]);
-  if (row === undefined) return null;
-  const card = json(row, 'body') as ViewCard;
-  return card.page === true && cardOf(view.whole, false).body.page !== true;
+  const card = viewCard(r, view);
+  if (card === null) return null;
+  return card.body.page === true && cardOf(view.whole, false).body.page !== true;
 }
 
 export class ViewRows {

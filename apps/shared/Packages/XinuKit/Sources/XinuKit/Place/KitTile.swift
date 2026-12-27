@@ -40,15 +40,25 @@ public struct KitTile: View {
       .frame(minHeight: KitSize.tile.height * grown, alignment: .top)
       .clipped(to: .card).ground(.card)
       .accessibilityElement(children: .ignore)
-      .accessibilityLabel(
-        Text(
-          verbatim: [name, bot.name, words?.lead, words?.line].compactMap(\.self)
-            .joined(separator: ", ")))
+      .accessibilityLabel(Text(verbatim: spoken(words, clock)))
     }
   }
 
   /// In the largest letters two tiles are as wide as the screen, and no wider.
   private var grown: CGFloat { min(max(letter, 1), KitSize.tileMost) }
+
+  private func spoken(_ words: LeadWords?, _ clock: Clock) -> String {
+    var parts = [name, bot.name, words?.lead, words?.line]
+    if let model, case .old(let why) = model.freshness {
+      parts.append(clock.asOf(model))
+      switch why {
+      case .cannotReach: parts.append(KitWords.cannotReach)
+      case .because(let reason): parts.append(reason)
+      case .notRefreshed: break
+      }
+    }
+    return parts.compactMap(\.self).joined(separator: ", ")
+  }
 
   private func note(_ words: String) -> some View {
     Text(verbatim: words).font(Letters.small).foregroundStyle(Tint.text2)

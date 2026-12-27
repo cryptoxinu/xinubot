@@ -19,12 +19,21 @@ final class ViewReader {
   /// Why neither the daemon nor this device gives it.
   private(set) var missing: KitFreshness.Why?
   var isMissing: Bool { missing != nil }
+  /// A card can still be on screen after its view was removed or its words were taken out.
+  private var discarded = false
+
+  func fallback(_ current: CardRecord) -> String? {
+    guard missing == .cannotReach, !discarded, case .view(let body) = current.body,
+      body.viewId == id, body.rev == wanted
+    else { return nil }
+    return current.fallback
+  }
 
   @ObservationIgnored private let id: ViewId
   @ObservationIgnored private let card: CardRecord
   @ObservationIgnored private let stage: Stage
   /// The newest revision that anybody told of.
-  @ObservationIgnored private var wanted: Int
+  private var wanted: Int
   @ObservationIgnored private var shown = 0
   /// When the daemon gave it last.
   @ObservationIgnored private var readAt: ContinuousClock.Instant?
@@ -68,7 +77,8 @@ final class ViewReader {
   /// Shows the copy of this device, then every newer revision, as long as somebody looks.
   func follow(_ rev: Int) async {
     wanted = max(wanted, rev)
-    if shown == 0, let kept = await stage.host.keptView(id), shown == 0 {
+    if shown == 0, !discarded, let kept = await stage.host.keptView(id), shown == 0, !discarded {
+      missing = nil
       model = KitModel(kept.view, state: kept.state)
       shown = kept.view.rev
       if shown < wanted { model.freshness = .old(.notRefreshed) }
@@ -79,7 +89,7 @@ final class ViewReader {
         // Words went out of it that may stand here, or the Mac came back from a backup with another one under this
         // revision. So nothing of it stays on the screen until it is read again.
         guard shown > 0 else { continue }
-        (model, shown, wanted) = (Self.empty(id), 0, 0)
+        discard()
         await load(again: true)
         continue
       }
@@ -90,6 +100,14 @@ final class ViewReader {
   }
 
   func read() { Task { await load(again: true) } }
+
+  private func discard() {
+    discarded = true
+    (model, shown, wanted) = (Self.empty(id), 0, 0)
+    images.removeAll()
+    saving?.cancel()
+    readAt = nil
+  }
 
   /// The day may be another one, and nothing tells of a file that somebody saved.
   private var isDue: Bool {
@@ -111,6 +129,7 @@ final class ViewReader {
   private func fetch() async {
     do {
       let answer = try await stage.host.view(id, rev: nil, in: card.threadId)
+      discarded = false
       missing = nil
       model.said = nil
       if shown == 0 {
@@ -129,6 +148,7 @@ final class ViewReader {
       }
       offerUndo(answer.changed)
     } catch is CancellationError {} catch {
+      if case DaemonError.refused(let body) = error, body.code == .notFound { discard() }
       if shown == 0 { missing = Self.why(error) } else { model.freshness = .old(Self.why(error)) }
     }
   }
@@ -170,16 +190,18 @@ final class ViewReader {
     case .copy(let words): Compat.copy(words)
     case .retry: read()
     case .undo:
+      guard let undo else { return }
       model.changed = nil
-      perform(card.answer("undo_change", ["rev": .integer(Int64(shown))]))
+      Task { await stage.perform(undo, card: card) }
     case .ask(let act), .step(let act): Task { await send(act) }
     // The rows of other lanes take changes from L90b on.
     case .record: stage.problem = Words.refusal(.unsupported)
     }
   }
 
-  private func perform(_ effect: ActionEffect) {
-    Task { await stage.perform(effect, card: card) }
+  var undo: ActionEffect? {
+    guard model.changed != nil else { return nil }
+    return card.answer("undo_change", ["rev": .integer(Int64(shown))])
   }
 
   /// Now, where the daemon listens, so that the card can say that the bot is still at the last tap. Else it waits in

@@ -70,6 +70,41 @@ import XinuProtocol
     #expect(LeadWords(model, clock) == nil)
   }
 
+  @Test(arguments: [
+    KitFreshness.Why.cannotReach, .notRefreshed, .because("Your calendar could not be read."),
+  ]) func anOldTileMarksTheLastValueUntilItIsReadAgain(_ why: KitFreshness.Why) {
+    let stat = StatBlock(id: "t", label: "Your time", value: .number(2), unit: "weekends")
+    let model = KitModel(
+      KitView(id: "vw_01JZ0000000000000000000099", rev: 1, title: "Time", blocks: [.stat(stat)]))
+    model.freshness = .old(why)
+    let words = LeadWords(model, clock)
+    #expect(words?.lead == "2 weekends")
+    #expect(words?.line == "Not updated")
+    model.freshness = .fresh
+    #expect(LeadWords(model, clock)?.line == "Your time")
+  }
+
+  @Test func evenATileWithoutALeadSaysItIsOld() {
+    let model = KitModel(
+      KitView(id: "vw_01JZ0000000000000000000099", rev: 1, title: "Plans", blocks: []))
+    model.freshness = .old(.because("Your calendar could not be read."))
+    #expect(LeadWords(model, clock)?.lead == "Not updated")
+  }
+
+  #if os(macOS)
+    @Test func voiceOverReadsWhyTheTileWasNotUpdated() {
+      let one = Drawn.id(1)
+      let model = one.model()
+      let reason = "Your calendar could not be read."
+      model.freshness = .old(.because(reason))
+      let tile = KitTile("Plans", bot: one.look, model: model).drawnStill(at: one.date)
+      let words = Seen(tile, width: 320).parts.map(\.words)
+      #expect(
+        words.contains { $0.contains("Plans") && $0.contains("Not updated") && $0.contains(reason) }
+      )
+    }
+  #endif
+
   @Test(arguments: ComposeTests.sizes) func aTileIsAsWideAsTheOthers(_ size: DynamicTypeSize) {
     let long = "Everything that is still to be paid for the kitchen, and by when"
     let drawn = [Drawn.id(1), Drawn.id(8), Drawn.id(4)].map { one in

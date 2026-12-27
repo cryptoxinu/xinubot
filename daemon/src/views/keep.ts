@@ -7,7 +7,15 @@ import { cardBlocks } from './cut.ts';
 import { shown } from './compose.ts';
 import { learnFrom, unlearn } from './learn.ts';
 import { fold } from './rows.ts';
-import { type StoredView, type ViewRows, askedAsPage, cardOf, readRevision } from './store.ts';
+import {
+  type StoredView,
+  type ViewRows,
+  askedAsPage,
+  cardOf,
+  readRevision,
+  readView,
+  viewCard,
+} from './store.ts';
 import { cleaned, shortened } from './words.ts';
 
 /** What the owner keeps of the screens of a bot: names, places, versions, and the way back of each (R-417, R-418). */
@@ -98,6 +106,9 @@ export class KeptViews {
     const now = this.#clock.now();
     if (now - keptAt < AT_ONCE_MS) unlearn(t, view.id);
     t.prepare('UPDATE views SET removed_at = ? WHERE id = ?').run([now, view.id]);
+    // A snapshot includes open cards even when the view is gone. Keep the pointer, drop its words.
+    const card = viewCard(t, view);
+    if (card !== null) t.updateCard(view.cardId, { body: card.body });
     t.append({ type: 'view.kept', threadId: view.threadId, payload: { viewId: view.id } });
     return kept(t, view.id);
   }
@@ -114,6 +125,13 @@ export class KeptViews {
     ]);
     if (was.places.home && onHome(t).length > MOST_ON_HOME)
       this.#places(t, id, { ...was.places, home: false });
+    const card = viewCard(t, was);
+    if (card !== null) {
+      const view = readView(t, id);
+      if (view === null) throw new XinuError('not_found', 'no such view');
+      // Source rows may have changed since the card was made.
+      t.updateCard(was.cardId, { ...cardOf(view.whole, card.body.page === true), labels: view.labels });
+    }
     return this.#told(t, id);
   }
 

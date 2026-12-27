@@ -13,16 +13,24 @@ struct LeadWords {
   /// Nil while nothing of the view is there.
   init?(_ model: KitModel, _ clock: Clock) {
     if case .waiting = model.freshness { return nil }
+    guard var words = Self.current(model, clock) else {
+      guard case .old = model.freshness else { return nil }
+      self.init(KitWords.notUpdated)
+      return
+    }
+    // Keep the last value and say that it is old in the one line under it.
+    if case .old = model.freshness { words.line = KitWords.notUpdated }
+    self = words
+  }
+
+  private static func current(_ model: KitModel, _ clock: Clock) -> LeadWords? {
     let compose = Compose(model)
     if let start = compose.start {
-      self.init(KitWords.nothingYet, start.how)
-      return
+      return LeadWords(KitWords.nothingYet, start.how)
     }
     // A lead without words of its own, such as a picture, gives way to the next part that has some.
     for block in [compose.lead].compactMap(\.self) + compose.card.blocks {
-      guard let words = Self.words(block, model, clock) else { continue }
-      self = words
-      return
+      if let words = Self.words(block, model, clock) { return words }
     }
     return nil
   }

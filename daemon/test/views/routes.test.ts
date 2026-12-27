@@ -111,6 +111,31 @@ test('view.tap: over the wire it is signed by one device, has one effect, and a 
   assert.equal(await codeOf(cli.change('POST', `${path}/keep`, {})), 'policy_blocked');
 });
 
+test('view.keep: removing a page hides its words in updates and snapshots until restore', async (t) => {
+  const { phone, send } = await host(t);
+  const sent = await send('page', { view: BILL });
+  const [id, card] = [textAt(sent, 'viewId'), textAt(sent, 'cardId')];
+  const path = `/views/${id}`;
+  const snapshot = async (): Promise<string | undefined> => {
+    const found = (await phone.snapshot()).cards.find((c) => c.id === card);
+    assert.ok(found?.kind === 'view');
+    assert.deepEqual(found.body, { viewId: id, rev: 1, page: true });
+    return found.fallback;
+  };
+  const words = 'The bill\nEach: 40 EUR';
+  await phone.change('POST', `${path}/keep`, {});
+  assert.equal(await snapshot(), words);
+  await phone.change('DELETE', path, {});
+  await phone.sync();
+  const update = phone.applied().find((e) => e.type === 'card.updated');
+  assert.ok(update);
+  assert.equal(update.payload.card.id, card);
+  assert.equal(update.payload.card.fallback, undefined);
+  assert.equal(await snapshot(), undefined, 'a device that missed the removal');
+  await phone.change('POST', `${path}/restore`, {});
+  assert.equal(await snapshot(), words);
+});
+
 test('view.change: the owner takes a change back, and the bot is told before it changes on', async (t) => {
   const { g, phone, send } = await host(t);
   const sent = await send('page', { view: BILL });

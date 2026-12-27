@@ -15,10 +15,11 @@ import XinuSync
   private let host = HarnessHost()
   private let stage: Stage
   private let reader: ViewReader
+  private let card: CardRecord
   private let id = Samples.shown().id
 
   init() throws {
-    let card = Samples().card(Samples.view)
+    card = Samples().card(Samples.view, fallback: "Trains to Bergen\n8:12, direct")
     stage = Stage(host: host, catalog: Catalog(registrations))
     let context = CardContext(
       card: card, status: CardStatus(state: .open),
@@ -130,9 +131,12 @@ import XinuSync
     host.failure = TransportError.hostSilent
     await reader.follow(1)
     #expect(reader.isMissing)
+    #expect(reader.fallback(card) == "Trains to Bergen\n8:12, direct")
+    await reader.follow(2)
+    #expect(reader.fallback(card) == nil, "the card still names the first revision")
     host.failure = nil
-    host.views[id] = Samples.shown()
-    await reader.follow(1)
+    host.views[id] = Samples.shown(rev: 2)
+    await reader.follow(2)
     #expect(!reader.isMissing && reader.model.freshness == .fresh)
   }
 
@@ -155,6 +159,7 @@ import XinuSync
     host.failure = TransportError.hostSilent
     await reader.follow(1)
     #expect(reader.isMissing && reader.model.view.title.isEmpty && reader.model.view.blocks.isEmpty)
+    #expect(reader.fallback(card) == nil)
     host.failure = nil
     host.views[id] = Samples.shown()
     await reader.follow(1)
@@ -297,17 +302,27 @@ import XinuSync
     #expect(host.reads == 1)
   }
 
-  @Test func aMacThatAnswersIsNotOutOfReach() async {
+  @Test func aMissedRemovalHidesTheCardAndTheCopyUntilRestored() async {
     let gone = DaemonError.refused(ErrorBody(code: .notFound, message: "none", retryable: false))
     host.failure = gone
     await reader.follow(1)
     #expect(reader.missing == .because(Words.refusal(.notFound)))
+    #expect(reader.fallback(card) == nil)
+    host.failure = TransportError.hostSilent
+    await reader.follow(1)
+    #expect(reader.fallback(card) == nil)
     host.failure = nil
     host.views[id] = Samples.shown()
     await reader.follow(1)
+    #expect(reader.model.view.title == "Trains to Bergen")
     host.failure = gone
     await reader.follow(2)
-    #expect(reader.model.freshness == .old(.because(Words.refusal(.notFound))))
+    #expect(reader.missing == .because(Words.refusal(.notFound)))
+    #expect(reader.model.view.title.isEmpty && reader.model.view.blocks.isEmpty)
+    #expect(reader.fallback(card) == nil)
+    host.failure = nil
+    await reader.follow(1)
+    #expect(!reader.isMissing && reader.model.view.title == "Trains to Bergen")
   }
 
   @Test(arguments: [
@@ -341,6 +356,17 @@ import XinuSync
     host.changed = ViewLastChange(at: (Date.now - 31).millis, line: "Added the 14:05")
     await reader.follow(2)
     #expect(reader.model.changed == nil)
+  }
+
+  @Test func undoStopsWhenTheCardGoesEvenIfTheViewStays() async {
+    host.views[id] = Samples.shown(rev: 2)
+    host.changed = ViewLastChange(at: Date.now.millis, line: "Added the 14:05")
+    await reader.follow(2)
+    #expect(reader.model.changed != nil && reader.undo != nil)
+    host.changed = nil
+    host.views[id] = Samples.shown(rev: 3)
+    await reader.follow(3)
+    #expect(reader.model.changed == nil && reader.undo == nil)
   }
 
   @Test func theControlsAreKeptOnTheDevice() async throws {
