@@ -23,6 +23,9 @@ extension Size {
     /// A talk or "Needs you" in a window of its own.
     public static let ownWindow = CGSize(width: 560, height: 640)
     public static let smallestOwnWindow = CGSize(width: 420, height: 360)
+    /// A page that a bot made and the owner kept, in a window of its own.
+    public static let keptWindow = CGSize(width: 480, height: 540)
+    public static let smallestKeptWindow = CGSize(width: 480, height: 260)
     /// The row of the window's three buttons.
     public static var top: CGFloat { Compat.grown(52) }
     /// What the window's three buttons need for themselves. They never grow.

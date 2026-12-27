@@ -169,7 +169,8 @@ public enum QuickKey: String, CaseIterable, Identifiable, Sendable {
 extension Desk {
   /// Why nothing would happen, in words for the menu and the list. Nil: it can be done now.
   public func reason(against command: MacCommand) -> LocalizedStringResource? {
-    if isSigning { return "Answer the open request first" }
+    // The letters can grow on a sheet too.
+    if isSigning, command.needsOpenApp { return "Answer the open request first" }
     guard roster != nil, spot != nil else {
       return command.needsOpenApp ? "Xinu Bot is not open" : nil
     }
