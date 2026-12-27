@@ -100,8 +100,9 @@ export async function toLink(
   space = 'personal',
 ): Promise<{ id: string; link: string }> {
   const { id } = await x.phone.add('telegram', space);
+  const before = x.api.countOf(bot, 'getUpdates');
   assert.equal((await pasteToken(x, id, bot.token)).step?.n, 6);
-  assert.equal(x.api.count('getUpdates'), 0, 'something was read before the owner allowed it');
+  assert.equal(x.api.countOf(bot, 'getUpdates'), before, 'something was read before the owner allowed it');
   await allow(x, id);
   const { step, url = '' } = await look(x, id);
   assert.equal(step?.n, 7);
@@ -137,13 +138,15 @@ export interface Linked {
   connection: string;
 }
 /** The whole guide, as the owner goes through it. */
-export async function connectTelegram(x: TelegramDesk, space = 'personal'): Promise<Linked> {
+export async function connectTelegram(x: TelegramDesk, space = 'personal', user = SAM): Promise<Linked> {
   const bot = x.api.bot();
   const { id, link } = await toLink(x, bot, space);
-  x.api.toBot(bot, SAM, startOf(link));
+  x.api.toBot(bot, user, startOf(link));
   await quiet(x, bot);
-  assert.match((await look(x, id)).missing ?? '', /^That was Sam Acorn\. In Telegram open Settings/);
-  const connection = x.api.connect(bot, SAM);
+  const { missing = '' } = await look(x, id);
+  assert.match(missing, /^That was .+\. In Telegram open Settings/);
+  assert.ok(missing.includes(`${user.first_name} ${user.last_name ?? ''}`));
+  const connection = x.api.connect(bot, user);
   await finish(x, id);
   await quiet(x, bot);
   return { bot, id, connection };

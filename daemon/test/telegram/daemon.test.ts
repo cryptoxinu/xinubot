@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { dataDir } from '../../src/store/datadir.ts';
@@ -9,13 +9,17 @@ import {
   KIM,
   LEE,
   type TelegramDesk,
+  allow,
   cardOf,
   connectTelegram,
   drafts,
   given,
   hears,
   idOf,
+  look,
+  notices,
   passes,
+  pasteToken,
   quiet,
   telegramDesk,
   texts,
@@ -177,4 +181,72 @@ test('tg.service_delete_kill: killed right after the line of the ledger, the nex
     d.rows("SELECT rowid FROM telegram_messages_fts WHERE telegram_messages_fts MATCH 'canary'"),
     [],
   );
+});
+
+test('tg.poll_kill: killed with the answer of the service in its hands, the next one keeps each message once and in order', async (t) => {
+  const x = await telegramDesk(t);
+  const { d, api } = x;
+  const link = await connectTelegram(x);
+  const { bot, connection } = link;
+  const env = await onItsOwn(x);
+  let running = await d.asProcess(env);
+  let n = 0;
+  for (const times of [3, 60, 150]) {
+    await until('it asks', () => api.isQuiet(bot), 60_000);
+    for (let k = 0; k < times; k += 1) api.write(bot, { chat: LEE, connection, text: `Number ${n++}` });
+    // The first question of these is answered by now, and it is at work on what came.
+    running.child.kill('SIGKILL');
+    await running.ended;
+    running = await d.asProcess(env);
+  }
+  await until('it has them all', () => api.isQuiet(bot), 60_000);
+  running.child.kill('SIGKILL');
+  await running.ended;
+  assert.deepEqual(
+    texts(d),
+    Array.from({ length: n }, (_, k) => `Number ${k}`),
+  );
+});
+
+test('tg.older_copy: a database from before a deletion is put back, and the ledger takes the message out again', async (t) => {
+  const x = await telegramDesk(t);
+  const { d, api } = x;
+  const link = await connectTelegram(x);
+  const gone = await hears(x, link, LEE, 'Canary that goes.');
+  await hears(x, link, LEE, 'The one that stays.');
+  await d.stop();
+  const { database } = dataDir(d.root);
+  const older = join(dirname(d.root), 'older.sqlite');
+  copyFileSync(database, older);
+
+  const again = { root: d.root, secrets: Object.fromEntries(d.mac.secrets) };
+  const y = await telegramDesk(t, again, x);
+  api.delete(link.bot, link.connection, LEE, gone);
+  await quiet(y, link.bot);
+  assert.deepEqual(texts(y.d), ['The one that stays.']);
+  await y.d.stop();
+  for (const end of ['-wal', '-shm']) rmSync(`${database}${end}`, { force: true });
+  copyFileSync(older, database);
+  api.forget(link.bot);
+  const z = await telegramDesk(t, again, x);
+  assert.deepEqual(texts(z.d), ['The one that stays.']);
+});
+
+test('tg.two_daemons: a second one with the same token is told to take another bot, and the first one goes on', async (t) => {
+  const x = await telegramDesk(t);
+  await x.d.thread();
+  const link = await connectTelegram(x);
+  const y = await telegramDesk(t, {}, x);
+  const { id } = await y.phone.add('telegram', 'personal');
+  assert.equal((await pasteToken(y, id, link.bot.token)).step?.n, 6);
+  await allow(y, id);
+  assert.equal((await look(y, id)).step?.n, 7);
+  // It asks, which ends the question of the first one. That asks again a moment later, and ends this one for good.
+  const before = x.api.count('getUpdates');
+  await x.d.waited(3100);
+  await until('the first one asks again', () => x.api.count('getUpdates') > before);
+  await until('it is told', () => x.api.isQuiet(link.bot));
+  await hears(x, link, LEE, 'Still here.');
+  assert.match((await look(y, id)).missing ?? '', /^Another program is using this bot's token/);
+  assert.deepEqual([texts(x.d), texts(y.d), notices(x.d)], [['Still here.'], [], []]);
 });
