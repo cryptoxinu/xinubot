@@ -39,8 +39,8 @@ export interface XDesk extends XDaemon {
   /** The owner, and somebody else. */
   me: User;
   other: User;
-  /** The bot writes just this onto a card. */
-  draft(text: string, about?: About): Promise<Shown>;
+  /** The bot writes just this onto a card, asked for with these `words` of the owner. */
+  draft(text: string, about?: About, words?: string): Promise<Shown>;
   card(s: Pick<Shown, 'cardId'>): Shown;
   cards(): Shown[];
   /** One tap on "Send": the phone prepares what its editor holds, and signs what came back. */
@@ -98,9 +98,9 @@ export async function xDesk(t: TestContext, o: Parameters<typeof xDaemon>[2] = {
       }));
   const desk: XDesk = {
     ...{ ...x, account, me, other },
-    async draft(text, about) {
+    async draft(text, about, words = 'Write this for X.') {
       writes = text;
-      const { thread, state, heard } = await x.talk([drafts(account, text, about)], 'Write this for X.');
+      const { thread, state, heard } = await x.talk([drafts(account, text, about)], words);
       const [made] = found('thread_id = ?', thread);
       return made ?? assert.fail(`${state}: ${heard}\n${d.lines.slice(-8).join('')}`);
     },
