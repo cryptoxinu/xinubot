@@ -23,7 +23,7 @@ const TEXTS = { type: 'array', items: TEXT };
 const SCHEMA = {
   type: 'object',
   properties: {
-    channel: { type: 'string', description: 'mail, slack, text, or x for a post' },
+    channel: { type: 'string', description: 'mail, slack, text or x' },
     account: TEXT,
     recipients: {
       type: 'array',
@@ -188,7 +188,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
   return {
     name: 'draft_message',
     description:
-      "Write to, tell or answer someone by mail, Slack or text, or post on X (no recipients; a line --- parts the posts of a series). Give only the goal and facts for a draft in the owner's voice.",
+      "Write to, tell or answer someone by mail, Slack or text, or post on X (--- parts a series). Give only the goal and facts for a draft in the owner's voice.",
     load: 'deferred',
     isOffered: hasChannel,
     operations: {
