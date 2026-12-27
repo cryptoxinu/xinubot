@@ -336,7 +336,7 @@ private struct DraftEditor: View {
         }
         TextField("Text", text: $typing.now.text, axis: .vertical).lineLimit(6...).entryLook()
           .accessibilityIdentifier("draft.text")
-        Toggle("With your signature", isOn: $typing.now.withSignature)
+        CheckLine(Text("With your signature"), isOn: $typing.now.withSignature)
           .accessibilityIdentifier("draft.signature")
           .onChange(of: typing.now.withSignature) { _, on in
             guard on != model.draft.withSignature else { return }
@@ -391,7 +391,8 @@ private struct DraftEditor: View {
   private func entry(_ name: LocalizedStringKey, _ value: Binding<String>) -> some View {
     VStack(alignment: .leading, spacing: Space.xs) {
       Text(name).font(Letters.small).foregroundStyle(Tint.text2).accessibilityHidden(true)
-      TextField(name, text: value, prompt: Text("None"), axis: .vertical).textFieldStyle(.plain)
+      TextField(name, text: value, prompt: Text("None"), axis: .vertical)
+        .takesClicks(down: Space.xs).textFieldStyle(.plain)
       Hairline()
     }
   }

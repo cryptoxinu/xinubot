@@ -147,6 +147,7 @@ public struct Maker: View {
             ? "What should it do for you?" : "Anything it should know? You can skip this.",
           text: $wish.job, axis: .vertical
         )
+        .takesClicks(across: Space.l, down: Space.m)
         .textFieldStyle(.plain).font(Letters.message).lineLimit(Self.lines)
         .padding(.horizontal, Space.l).padding(.vertical, Space.m).ground(.bubble)
         .focused($field, equals: .job)

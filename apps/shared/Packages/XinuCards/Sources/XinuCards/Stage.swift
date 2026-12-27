@@ -47,6 +47,10 @@ public protocol StageHost: AnyObject {
   var fillsInMessages: Bool { get }
   func compose(_ request: ComposeRequest) async -> ComposeResult
   func updateStatus() async throws -> UpdateStatus
+  /// Goes up when the Mac said something new about its version.
+  var updates: Int { get }
+  /// Somebody could see the app. A screen that nobody can see asks for nothing.
+  var isInSight: Bool { get }
   /// The parts that are on trial, with their switches.
   func features() async throws -> [FeatureState]
   /// A suggestion that waits, or nil when it was answered.
@@ -64,6 +68,7 @@ public protocol StageHost: AnyObject {
 }
 
 extension Workspace: StageHost {
+  public var updates: Int { news.updates }
   public var thisDevice: DeviceId? { deviceId }
   public func queue(_ mutation: Mutation) async throws { try await outbox.enqueue(mutation) }
   public func waiting(_ mutation: Mutation) -> AsyncStream<OutboxItem?> {

@@ -458,7 +458,7 @@ private struct TimelineRowView: View {
         stage: stage)
     case .card(let card):
       TalkSide(isOwner: false, isCard: true) {
-        ThreadCard(card: card, model: model, bot: bot, stage: stage)
+        ThreadCard(given: card, model: model, bot: bot, stage: stage)
           .frame(maxWidth: Compat.isPhone ? nil : Size.macCard, alignment: .leading)
       }
     case .work(let work): LongWorkRow(work: work, model: model)
@@ -483,12 +483,14 @@ private struct TimelineRowView: View {
 
 /// A card in a thread.
 private struct ThreadCard: View {
-  let card: CardRecord
+  let given: CardRecord
   let model: ThreadModel
   let bot: BotFace
   let stage: Stage
 
   var body: some View {
+    // Observe the latest card here. A reused row can still hold the open question when its answer arrives.
+    let card = model.content.cards.last { $0.id == given.id } ?? given
     TimelineView(.periodic(from: .now, by: 30)) { _ in
       CardFrame(
         card: card, status: model.status(of: card, now: model.workspace.now()), bot: bot,

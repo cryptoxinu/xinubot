@@ -20,16 +20,16 @@ struct Composer: View {
   let didSend: () -> Void
   @State private var sent = 0
   @State private var isUnderDrop = false
+  @State private var isLongRun = false
   @Environment(\.dynamicTypeSize) private var textSize
   @Environment(Desk.self) private var desk: Desk?
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.s) {
       if let other = composer.other { offer(other) }
-      TimelineView(.periodic(from: .now, by: 5)) { context in
-        if model.offersNewThread(at: context.date) { newThread }
+      if isLongRun, model.offersNewThreadFrom != nil {
+        newThread.fixedSize(horizontal: false, vertical: true)
       }
-      .fixedSize(horizontal: false, vertical: true)
       if let about = composer.about { subject(about) }
       if let problem = composer.problem {
         Text(problem).font(Letters.small).foregroundStyle(Tint.danger)
@@ -63,6 +63,14 @@ struct Composer: View {
       return !files.isEmpty
     }
     .sensoryFeedback(.impact(weight: .light), trigger: sent)
+    .task(id: model.offersNewThreadFrom) {
+      isLongRun = false
+      guard let from = model.offersNewThreadFrom else { return }
+      let left = max(from.timeIntervalSinceNow, 0)
+      // A wait that was given up says nothing: the next one may already have said it.
+      guard (try? await Task.sleep(for: .seconds(left))) != nil else { return }
+      isLongRun = true
+    }
     .onChange(of: dropped) { _, urls in
       guard !urls.isEmpty else { return }
       dropped = []
@@ -107,7 +115,6 @@ struct Composer: View {
           maxLines: Size.fieldLines, focus: desk?.writes, calls: model.calls,
           onChange: composer.edited, onSubmit: send, onFiles: take
         )
-        .disabled(desk?.isSigning == true)
         .overlay(alignment: .topLeading) {
           if composer.text.isEmpty {
             Text(exactly: "Ask \(botName)").font(Letters.entry).foregroundStyle(Tint.text2)
@@ -116,6 +123,7 @@ struct Composer: View {
         }
         .padding(.vertical, Compat.isPhone ? Space.ten : Space.s)
         .frame(minHeight: textSize.isAccessibilitySize ? Size.fieldLargest : Size.field)
+        .background { if let desk { ClickArea { desk.write() }.padding(.leading, -Space.card) } }
         actions
       }
     }

@@ -38,7 +38,7 @@ public struct DayBars: View {
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
         .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .ignore)
+        .accessibilityElement(children: .ignore).accessibilityAddTraits(.words)
         .accessibilityLabel(Text(verbatim: day.name))
         .accessibilityValue(Text(verbatim: day.words))
       }

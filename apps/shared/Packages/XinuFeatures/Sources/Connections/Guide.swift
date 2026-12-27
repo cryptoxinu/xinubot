@@ -48,7 +48,7 @@ private struct GuideStepPage: View {
         Text("Step \(at.n) of \(at.of)").font(Letters.second).foregroundStyle(Tint.text2)
         Say(say, font: Letters.lead, colour: Tint.ink)
       }
-      .accessibilityElement(children: .ignore)
+      .accessibilityElement(children: .ignore).accessibilityAddTraits(.words)
       .accessibilityLabel(Text(verbatim: ConnectionWords.step(at.n, at.of, say)))
       if let missing = flow.missing { Say(missing, colour: Tint.danger) }
     } buttons: {

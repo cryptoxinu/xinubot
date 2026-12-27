@@ -124,14 +124,7 @@ private struct LimitCard: View {
       }
     }
     .padding(Space.l).ground(.card)
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(Text(verbatim: "\(title). \(line)"))
-    .accessibilityValue(
-      Text(verbatim: [Money.words(amount), note].compactMap(\.self).joined(separator: ". "))
-    )
-    .accessibilityAdjustableAction { direction in
-      if let next = SpendingLimit.next(amount, up: direction == .increment) { set(next) }
-    }
+    .modifier(LimitAccess(title: title, line: line, amount: amount, note: note, set: set))
     .accessibilityIdentifier("limit.\(id)")
   }
 
@@ -142,5 +135,32 @@ private struct LimitCard: View {
     }
     .background(Tint.fill, in: .circle)
     .disabled(next == nil)
+    .accessibilityValue(Text(verbatim: Money.words(amount)))
+  }
+}
+
+/// On the phone one thing that a swipe up or down moves. The Mac has no role for that, so there the card has its name,
+/// and its two buttons are pressed.
+private struct LimitAccess: ViewModifier {
+  let title: String
+  let line: String
+  let amount: Int
+  let note: String?
+  let set: (Int) -> Void
+
+  func body(content: Content) -> some View {
+    if Compat.isPhone {
+      content.accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: "\(title). \(line)"))
+        .accessibilityValue(
+          Text(verbatim: [Money.words(amount), note].compactMap(\.self).joined(separator: ". "))
+        )
+        .accessibilityAdjustableAction { direction in
+          if let next = SpendingLimit.next(amount, up: direction == .increment) { set(next) }
+        }
+    } else {
+      content.accessibilityElement(children: .contain)
+        .accessibilityLabel(Text(verbatim: title))
+    }
   }
 }

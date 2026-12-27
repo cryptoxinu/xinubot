@@ -261,9 +261,10 @@ public final class ThreadModel {
     }
   }
 
-  func offersNewThread(at now: Date) -> Bool {
-    guard isRunning, let run = content.run else { return false }
-    return now.timeIntervalSince1970 * 1000 - Double(run.startedAt) > Self.longRun * 1000
+  /// Nil while nothing runs, so that no clock has to.
+  var offersNewThreadFrom: Date? {
+    guard isRunning, let run = content.run else { return nil }
+    return Date(timeIntervalSince1970: Double(run.startedAt) / 1000 + Self.longRun)
   }
 
   @ObservationIgnored private var isAsking = false

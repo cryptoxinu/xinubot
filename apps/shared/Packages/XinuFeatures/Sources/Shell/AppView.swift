@@ -155,6 +155,7 @@ struct WorkspaceView: View {
   private let desk: Desk
   @State private var jump: Place?
   @Environment(Client.self) private var client
+  @Environment(\.avatarsHoldStill) private var holdsStill
 
   init(workspace: Workspace, scanner: CodeScanner, desk: Desk, extras: [Registration]) {
     self.workspace = workspace
@@ -190,6 +191,13 @@ struct WorkspaceView: View {
     .modifier(StageLayer(stage: stage, workspace: workspace, roster: roster))
     .environment(rooms)
     .environment(\.codeScanner, scanner)
+    .environment(\.avatarsHoldStill, holdsStill || Self.isAtRest(workspace, roster))
+  }
+
+  /// While nobody touches the app, or nobody can see it, and no bot does anything, none of them breathes: that would draw
+  /// it anew thirty times a second, all day in a window that stands open (rule 30 of L35).
+  static func isAtRest(_ workspace: Workspace, _ roster: RosterModel) -> Bool {
+    !workspace.isInSight || !workspace.isAttended && !roster.isAtWork
   }
 
   /// A notice was tapped, or an address of the app. It opens something and does nothing else. What a sheet asks at that

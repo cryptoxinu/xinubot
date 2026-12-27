@@ -90,7 +90,7 @@ private struct Chips: View {
           .target()
         } else {
           Chip(option: option, isOn: false)
-            .accessibilityElement(children: .ignore)
+            .accessibilityElement(children: .ignore).accessibilityAddTraits(.words)
             .accessibilityLabel(Text(verbatim: option.title))
             .accessibilityValue(
               Text(verbatim: option.state == .broken ? KitWords.broken : KitWords.holds))

@@ -38,7 +38,7 @@ struct WaitingView: View {
           .foregroundStyle(Tint.text2).wraps()
       }
     }
-    .accessibilityElement(children: .ignore)
+    .accessibilityElement(children: .ignore).accessibilityAddTraits(.words)
     .accessibilityLabel(Text(verbatim: line ?? KitWords.isWorking(bot.name)))
   }
 

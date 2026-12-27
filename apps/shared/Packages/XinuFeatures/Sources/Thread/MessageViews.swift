@@ -81,7 +81,7 @@ struct LiveWords: View {
       // A listener hears the whole answer when it is there, and not each word on its own.
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(Text("\(bot.name) is writing"))
-      .accessibilityAddTraits(.updatesFrequently)
+      .accessibilityAddTraits([.words, .updatesFrequently])
   }
 }
 
@@ -129,7 +129,7 @@ struct MessageView: View {
       }
       if offers.contains(.forget) { forget }
     }
-    .accessibilityIdentifier("message.\(message.role.rawValue)")
+    .partsTogether().accessibilityIdentifier("message.\(message.role.rawValue)")
   }
 
   /// The message itself stays in the talk, and its notice there has the undo.
@@ -190,7 +190,8 @@ private struct PeerNote: View {
           // The picture is hidden from who listens, so the words are on something of their own in its place.
           Avatar(.app, size: Size.Avatar.inline)
             .overlay {
-              Color.clear.accessibilityElement().accessibilityLabel("From another bot")
+              Color.clear.accessibilityElement().accessibilityAddTraits(.words)
+                .accessibilityLabel("From another bot")
             }
           MarkdownView(text)
         }

@@ -135,17 +135,15 @@ private struct LineOfBot: View {
 }
 
 extension View {
-  /// "Mara, needs you: Pay 18.40 EUR?, 9:12"
+  /// "Mara, needs you: Pay 18.40 EUR?, 9:12". It goes on the button itself: an element in its place has no act on the Mac.
   func botLabel(
     _ entry: RosterModel.Entry, state: AvatarState, line: RosterModel.Line, time: String?
   ) -> some View {
     let lead = [entry.face.name, state.word].compactMap(\.self).joined(separator: ", ")
     let unread = line.rank == .unread ? "unread" : nil
-    return accessibilityElement(children: .ignore)
-      .accessibilityLabel(
-        ["\(lead): \(line.words)", unread, time].compactMap(\.self).joined(separator: ", ")
-      )
-      .accessibilityAddTraits(.isButton)
-      .accessibilityIdentifier("bot.\(entry.id)")
+    return accessibilityLabel(
+      ["\(lead): \(line.words)", unread, time].compactMap(\.self).joined(separator: ", ")
+    )
+    .accessibilityIdentifier("bot.\(entry.id)")
   }
 }

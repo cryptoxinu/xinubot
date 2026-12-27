@@ -212,16 +212,18 @@ extension EntryView.Coordinator {
     public func updateNSView(_ scroll: NSScrollView, context: Context) {
       context.coordinator.parent = self
       guard let view = scroll.documentView as? EntryTextView else { return }
-      if context.coordinator.isCalled(calls) { Task { view.window?.makeFirstResponder(view) } }
-      guard !context.coordinator.isTelling else { return }
-      if view.string != text, !view.hasMarkedText() { view.string = text }
-      if view.font != Self.font { view.font = Self.font }
       let isEnabled = context.environment.isEnabled
       if view.isEditable != isEnabled {
         view.isEditable = isEnabled
         view.isSelectable = isEnabled
         if !isEnabled, view.window?.firstResponder === view { view.window?.makeFirstResponder(nil) }
       }
+      if context.coordinator.isCalled(calls), isEnabled {
+        Task { if view.isEditable { view.window?.makeFirstResponder(view) } }
+      }
+      guard !context.coordinator.isTelling else { return }
+      if view.string != text, !view.hasMarkedText() { view.string = text }
+      if view.font != Self.font { view.font = Self.font }
       context.coordinator.focus(view)
     }
 
@@ -286,6 +288,11 @@ extension EntryView.Coordinator {
     /// Tab leads on to the next control. A message has no use for a tab.
     public override func insertTab(_ sender: Any?) { window?.selectNextKeyView(sender) }
     public override func insertBacktab(_ sender: Any?) { window?.selectPreviousKeyView(sender) }
+
+    /// Escape is for what lies beside the talk or over it. By itself the system would offer the ends of a word with it.
+    public override func cancelOperation(_ sender: Any?) {
+      nextResponder?.doCommand(by: #selector(cancelOperation(_:)))
+    }
 
     /// A file that is dropped here goes to the talk behind this field, so the field takes words alone.
     public override var acceptableDragTypes: [NSPasteboard.PasteboardType] { [.string] }
