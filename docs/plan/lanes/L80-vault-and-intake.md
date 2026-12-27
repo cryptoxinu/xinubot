@@ -142,9 +142,10 @@ Tables, events, routes and the card are in `07-contracts.md`, section 13.16. Mod
     owner's and the question of the bot when that came last, within five minutes, with stand-ins (R-312, step 4).
 26. The reader names parts, and is then asked how sure it is of each, and of each place where code would have held words
     back. A part that is not in the text word for word is dropped, and so is the word that names a secret, an address, the
-    number of an order, a time, and anything inside a stand-in. Nothing else that it writes has an effect, so a text from
-    outside can at most have a word marked that stands in the message. **It can take back what code took by a word beside it
-    alone**, and never what has the form of a secret or what the redactor finds.
+    number of an order, a time, a part of a date or of a longer number, what stands before the colon of a value, and
+    anything inside a stand-in. Nothing else that it writes has an effect, so a text from outside can at most have a word
+    marked that stands in the message. **It can take back what code took by a word beside it alone**, several plain words
+    sooner than one, and never what has the form of a secret or what the redactor finds.
 27. It answers within 2 seconds or is not waited for: the message goes on **without its open parts** (`CHANGES.md`, 511).
     What could be a value, and up to six words behind "is" in a sentence that names a secret, lies in the vault as "Held
     back" until the answer comes. Then the message says what it would have said in time: the value has its item, the
