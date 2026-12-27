@@ -169,6 +169,26 @@ test('private.waiting: a version that waits in a private talk is on the list of 
   assert.deepEqual(await listed(mac), []);
 });
 
+test('private.counts: what removing a bot would leave alone counts for a device what that device sees', async (t) => {
+  const { lab, b, mac, open, own, from } = await start(t);
+  const counts = async (by = b.phone): Promise<{ automations: number; threads: number }> =>
+    (
+      await b.route<{ counts: { automations: number; threads: number } }>(
+        'GET /bots/{slug}',
+        { params: { slug: 'primary' } },
+        b.context(by),
+      )
+    ).counts;
+  const [mine, theirs] = [await counts(), await counts(mac)];
+  assert.equal(mine.automations, theirs.automations);
+  assert.equal(mine.threads, theirs.threads + 1);
+  await lab.make(automation({ ...GIFT, script: LOOKS }), from(own));
+  assert.equal((await counts()).automations, mine.automations + 1);
+  assert.equal((await counts(mac)).automations, theirs.automations);
+  await lab.make(automation({ slug: 'tide', name: 'The tide', script: LOOKS }), from(open));
+  assert.equal((await counts(mac)).automations, theirs.automations + 1);
+});
+
 test('private.notice: that it stands still is told on its device alone, wherever its talk has gone', async (t) => {
   const { lab, b, mac, own, from, cards, heard, head } = await start(t);
   await lab.make(automation({ ...GIFT, script: LOOKS }), from(own));
