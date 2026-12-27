@@ -222,6 +222,17 @@ owner who holds control.
 | 33 | **Lost link.** If the guest's helper stops answering for 10 seconds the computer is `unavailable` with `node_offline`; when it answers and no first picture comes within twice 10 seconds, with `timeout`; when this Xinu Host has no view, with `unsupported`. Streams close, and an act in flight follows L30's offline rules. |
 | 34 | **Targets,** on the host, locked: first picture within 60 seconds of a tap on a Mac that was off; on one that is awake, the figures spike E16 fixed for the view; 0 frames from a still screen. |
 
+**What the guest's helper has to do** (CHANGES 1333; nobody has built it, it belongs to L29's part for the guest). The host's end
+stands. It connects to port 3130 of the guest, `LinkPort.desk`, sends one `InsideAsk` as a line and waits for one
+`InsideSays` before the next (`MacCore/Desk.swift`, which both ends share). A helper that does not listen there refuses the
+connection, and the call is `unsupported`. The helper of the desktop's account
+
+- listens there for the host alone, and takes several connections at a time: one that stays for `front`, one for each other ask, one for each file;
+- answers `front` within half a second, for each picture: the name of the app in front, never the title of a window, and whether a field for a secret has the focus;
+- answers `left` and `note`, and ends with `closeOwnerItems` only the apps that the owner opened. For that it has to learn of a take, so the lane adds an ask for it beside `freeze`, which stops at the host today because nothing of a bot runs inside;
+- types with `type` the characters that no key has, all of them or none;
+- serves `~/Xinu` and nothing beside it: `files`, `open` and `next`, `lay` and `piece`, with no link followed, a taken name a `conflict` as the disk compares, a name given only once size and digest are right, and nothing left of a file whose connection ended.
+
 ### L60c: a shell and foreign code
 
 These tables carry out R-586, points 10 to 13, and the rows of L60c in `07-contracts.md`, 13.15 (CHANGES 1292 and 1333). No
@@ -431,7 +442,9 @@ L60b:
 | `awake.never_sleeps` | in the guest | Sleep, screen saver and lock are off after set-up, are put right at a start when somebody has changed them, and an hour without use leaves the guest awake |
 | `files_in_out` | unit | A path outside `~/Xinu`, a link and an oversized file are refused; outputs are `untrusted` and in quarantine |
 | `guest_takeover` | manual on a Mac, scripted | ST-142: a program that owns the guest's account finds no key, no token and no route, and its files come out `untrusted` |
-| `MacComputerTests` | UI, iPhone and Mac | The view shows the Mac as off, starting with its wait, awake, busy host and failed, from the scripted server |
+| `MacComputerTests` | UI, iPhone and Mac | The view shows the Mac as off, starting with its wait, awake, busy host, failed and without a view, from the scripted server |
+| `mac.view`, `mac.desk` | unit, macOS, played guest and played `xinu-vm` | Rules 26 to 28, 30 and 32 at the host: one picture for each change and capture, nothing without a viewer, keys and buttons let go, a file counted to `most`, and `unsupported` for what nobody inside answers |
+| `view_in_sandbox` | manual on a Mac, with the owner's word | A guest that is thrown away runs in the sandbox of `xinu-vm`: the first picture comes, on an unlocked host too, and nobody sees a window; input arrives; no service is asked for that the list lacks |
 
 ## Gate
 
