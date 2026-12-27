@@ -117,11 +117,12 @@ export class PauseSwitch implements PauseParts {
     const e = this.#e;
     const holder = holderOf(by);
     const before = holdsOf(t);
+    // Whoever says "Resume" hears why not, also when it is another one that holds everything.
+    if (holder === 'owner' && before.length > 0) requireResumable(t);
     if (!before.some((h) => h.holder === holder)) return;
     const now = e.clock.now();
     const left = before.filter((h) => h.holder !== holder);
-    if (holder === 'owner') requireResumable(t);
-    else if (left.length === 0 && !isResumable(t)) {
+    if (holder !== 'owner' && left.length === 0 && !isResumable(t)) {
       // Something else speaks against it, such as a restore that nobody has read. That ends with the word of the owner.
       dropHold(t, holder);
       putHold(t, 'owner', by, now);

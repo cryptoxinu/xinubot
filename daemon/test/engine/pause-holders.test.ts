@@ -126,6 +126,8 @@ test('pause.holders: what a guard forbids passes to the owner, and whoever let g
       registerResumeGuard('test', () => (isBarred ? { reason: 'unread', text: 'nobody has read it' } : null)),
   });
   await put(x, true, 'restart', x.clock.now() + 10 * MINUTE);
+  await assert.rejects(x.e.resume(DEVICE), { code: 'conflict' }, 'the owner hears why not');
+  assert.deepEqual(holders(x), ['restart']);
   await put(x, false, 'restart');
   assert.deepEqual(holders(x), ['owner']);
   assert.match(held(x) ?? '', /until you choose “Resume”/);
