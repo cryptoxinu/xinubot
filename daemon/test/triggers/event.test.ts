@@ -198,6 +198,114 @@ test('event_source.feed: a quiet poll during cooldown can teach the watch a GUID
   assert.deepEqual(events('news')[1]?.['items'], [{ id: 'two' }]);
 });
 
+test('event_source.feed: a link delivered at expiry keeps its pending GUID across a restart', async (t) => {
+  const { make, says, pages, events, x } = await lab(t);
+  const link = '<item><link>/shared</link></item>';
+  const a = '<item><guid>a</guid><link>/shared</link></item>';
+  const b = '<item><guid>b</guid><link>/shared</link></item>';
+  pages.set(SHOP, rss());
+  await make('news', { ...feed, cooldown: 120 });
+  await says(rss('<item><guid>first</guid></item>'));
+  await says(rss(a));
+  await x.b.crash();
+  await rest();
+  await says(rss(link));
+  assert.deepEqual(events('news')[1]?.['items'], [{ url: 'https://example.com/shared' }]);
+  const digest = (name: string) => sha256Hex(name).slice(0, 16);
+  assert.equal(
+    x.all('news')[1]?.key,
+    `e:feed:${digest(SHOP)}:${JSON.stringify([digest('url:https://example.com/shared')])}`,
+  );
+  await says(rss());
+  await says(rss(b));
+  assert.deepEqual(events('news')[2]?.['items'], [{ id: 'b', url: 'https://example.com/shared' }]);
+  await says(rss());
+  await says(rss('<item><guid>a</guid></item>', link, b));
+  assert.equal(x.all('news').length, 3);
+});
+
+test('event_source.feed: a GUID delivered at expiry remembers its link but not an absent pending post', async (t) => {
+  const { make, says, pages, events } = await lab(t);
+  pages.set(SHOP, rss());
+  await make('news', { ...feed, cooldown: 180 });
+  await says(rss('<item><guid>first</guid></item>'));
+  await says(rss('<item><guid>a</guid><link>/a</link></item>', '<item><guid>b</guid><link>/b</link></item>'));
+  await says(rss());
+  await says(rss('<item><guid>a</guid></item>'));
+  assert.deepEqual(events('news')[1]?.['items'], [{ id: 'a' }]);
+  await says(rss());
+  await says(rss());
+  await says(rss('<item><link>/a</link></item>', '<item><link>/b</link></item>'));
+  assert.deepEqual(events('news')[2]?.['items'], [{ url: 'https://example.com/b' }]);
+});
+
+test('event_source.feed: pending pairs are bounded and cleared at expiry', async (t) => {
+  const { make, says, pages, x } = await lab(t);
+  const pending = () =>
+    x.b.read(
+      (r) =>
+        r
+          .prepare(`SELECT json_array_length(state, '$.pending') AS n FROM watches WHERE automation = ?`)
+          .get(['news'])?.['n'],
+    );
+  pages.set(SHOP, rss());
+  await make('news', { ...feed, cooldown: 240 });
+  await says(rss('<item><guid>first</guid></item>'));
+  for (let start = 0; start < 1500; start += 500) {
+    await says(
+      rss(
+        ...Array.from(
+          { length: 500 },
+          (_, i) => `<item><guid>${start + i}</guid><link>/${start + i}</link></item>`,
+        ),
+      ),
+    );
+  }
+  assert.equal(pending(), 1000);
+  await says(rss());
+  assert.equal(pending(), null);
+  assert.equal(x.all('news').length, 1);
+});
+
+test('event_source.feed: a later copy on the page can identify an earlier link or GUID', async (t) => {
+  const { make, says, pages, events } = await lab(t);
+  const link = '<item><link>/a</link></item>';
+  const both = '<item><guid>a</guid><link>/a</link></item>';
+  const other = '<item><guid>other</guid><link>/a</link></item>';
+  pages.set(SHOP, rss());
+  await make('news', feed);
+  await says(rss('<item><guid>a</guid></item>', '<item><link>/b</link></item>'));
+  await says(rss(link, '<item><guid>b</guid></item>', both, '<item><guid>b</guid><link>/b</link></item>'));
+  assert.equal(events('news').length, 1);
+  await says(rss(other, both, link));
+  assert.deepEqual(events('news')[1]?.['items'], [{ id: 'other', url: 'https://example.com/a' }]);
+});
+
+test('event_source.feed: the first matching copy wins even when an incomplete copy comes first', async (t) => {
+  const { make, says, pages, events } = await lab(t);
+  pages.set(SHOP, rss());
+  await make('news', { ...feed, filter: [{ field: 'title', op: 'contains', value: 'Shop' }] });
+  const match = '<item><guid>b</guid><title>Shop opens</title></item>';
+  await says(
+    rss(
+      '<item><guid>b</guid></item>',
+      '<item><guid>b</guid><link>/b</link></item>',
+      '<item><guid>c</guid></item>',
+      match,
+      '<item><guid>b</guid><title>Shop closes</title></item>',
+    ),
+  );
+  assert.deepEqual(events('news')[0]?.['items'], [{ id: 'b', title: 'Shop opens' }]);
+  await says(
+    rss(
+      match,
+      '<item><link>/b</link><title>Shop</title></item>',
+      '<item><guid>c</guid><title>Shop</title></item>',
+    ),
+  );
+  assert.equal(events('news').length, 1, 'a later edit to a filtered-out entry stays quiet');
+});
+
 test('event_source.feed: cooldown learns a GUID beside a pending entry without counting its duplicates', async (t) => {
   const { make, says, pages, events, x } = await lab(t);
   const pending = '<item><guid>b</guid></item>';

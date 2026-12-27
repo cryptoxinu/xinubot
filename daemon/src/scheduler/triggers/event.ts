@@ -28,6 +28,9 @@ const SAID_ITEMS = 20;
 const KNOWN_ITEMS = 2000;
 /** Only names learned later. Ordinary page turnover must not displace these. */
 const LEARNED_NAMES = 2000;
+/** Keep only digests, and only until the first look outside the cooldown. */
+const PENDING_PAIRS = 1000;
+type Pair = [id: string, url: string, paired: string];
 type History = () => Pick<Store, 'readTx'>;
 
 /** What was read at the place. */
@@ -54,6 +57,8 @@ interface Was {
   known?: string[];
   /** Names learned from later sightings, including those absent from the original firing. */
   aliases?: string[];
+  /** A pending entry may have only one of its two names when the cooldown ends. */
+  pending?: Pair[];
 }
 
 const unread = (what: string): XinuError => new XinuError('tool_failed', what, { reason: 'page_unread' });
@@ -171,6 +176,7 @@ function firedBefore(store: History, w: Watch, prefix: string, names: string[]):
 interface Entries {
   known: string[];
   aliases?: string[];
+  pending?: Pair[];
   fresh: Item[];
   key?: string;
 }
@@ -199,6 +205,17 @@ function newItems(
   return { known, fresh };
 }
 
+/** A bare link can stand for just one GUID. Break ties by digest so reordering
+ * the page cannot change which GUID is still new. */
+function feedOwners(pairs: Pair[]): Map<string, string> {
+  const owner = new Map<string, string>();
+  for (const [id, url] of pairs) {
+    const other = owner.get(url);
+    if (other === undefined || id < other) owner.set(url, id);
+  }
+  return owner;
+}
+
 function newFeedItems(
   w: Watch,
   was: Was | null,
@@ -209,48 +226,95 @@ function newFeedItems(
   prefix: string,
 ): Entries {
   const settled = new Set([...(was?.known ?? []), ...(was?.aliases ?? [])]);
+  const prior = was?.pending ?? [];
+  const byPair = new Map<string, Pair>();
   const page = items.map((item) => {
-    const names = feedNames(item);
-    return { item, save: names.save.map(shortOf), match: names.match.map(shortOf) };
+    const { name, link } = feedNames(item, shortOf);
+    const save = [name];
+    if (link && name !== link.url) {
+      save.push(link.paired);
+      byPair.set(name + link.url, [name, link.url, link.paired]);
+    }
+    return { item, name, link, save };
   });
+  for (const pair of prior) byPair.set(pair[0] + pair[1], pair);
+  const pairs = [...byPair.values()];
+
   // A match in history can teach another name even when the entry no longer passes the filter.
   const missing = new Set<string>();
-  for (const { save, match } of page) {
-    if (save.every((name) => settled.has(name))) continue;
-    for (const name of [...save, ...match]) if (!settled.has(name)) missing.add(name);
+  for (const { name, link, save } of page) {
+    if (save.every((key) => settled.has(key))) continue;
+    if (!settled.has(name)) missing.add(name);
+    if (link && !settled.has(link.paired)) {
+      missing.add(link.paired);
+      if (!settled.has(link.url)) missing.add(link.url);
+    }
   }
   if (was !== null && missing.size > 0) {
     for (const name of firedBefore(store, w, prefix, [...missing])) settled.add(name);
   }
 
-  const recent = new Set<string>();
   const learned = new Set<string>();
+  const learn = (name: string): void => {
+    if (!settled.has(name)) learned.add(name);
+    settled.add(name);
+  };
+  // Known GUIDs account for their links before an unpaired URL can teach a GUID.
+  // Prefer the association from cooldown when multiple IDs share a link.
+  const owner = new Map([...feedOwners(pairs), ...feedOwners(prior)]);
+  const learnLinks = (): void => {
+    for (const [id, , paired] of pairs) if (settled.has(id)) learn(paired);
+  };
+  learnLinks();
+  for (const [id, url, paired] of pairs) {
+    if (settled.has(url) && !settled.has(paired) && owner.get(url) === id) learn(id);
+  }
+  learnLinks(); // An ID just learned can occur with another link on the same page.
+
+  const recent = new Set<string>();
+  const selected = new Set<string>();
   const fresh: Item[] = [];
   const counted: string[] = [];
-  for (const { item, save, match } of page) {
-    // Once a link has been paired, another explicit ID at that link stands for itself.
-    const [, paired] = save;
-    const names =
-      paired !== undefined && (settled.has(paired) || recent.has(paired)) ? match.slice(0, 1) : match;
-    const seen = names.some((name) => settled.has(name));
-    if (seen && paired !== undefined) {
-      for (const name of save) {
-        if (!settled.has(name)) learned.add(name);
-        settled.add(name);
-      }
-    } else if (!seen && was !== null && !names.some((name) => recent.has(name)) && inFilter(item)) {
-      fresh.push(item);
-      counted.push(...save);
-      // A duplicate on this page can teach an alias only if this entry fires now.
-      if (!cooling) {
-        for (const name of save) settled.add(name);
+  for (const { item, name, link, save } of page) {
+    for (const key of save) recent.add(key);
+    if (was === null || settled.has(name)) continue;
+    if (link && name === link.url && settled.has(link.paired)) continue;
+    const identity = owner.get(name) ?? name;
+    if (selected.has(identity) || !inFilter(item)) continue;
+    selected.add(identity);
+    fresh.push(item);
+    counted.push(...save);
+  }
+
+  // Only the selected copy goes in the occurrence key. Its other names belong to the watch.
+  const pending: Pair[] = [];
+  if (cooling) {
+    const waiting = new Set([...selected, ...prior.map(([id]) => id)]);
+    for (const pair of pairs) {
+      const [id, url, paired] = pair;
+      if (!waiting.has(id) || settled.has(id) || settled.has(paired)) continue;
+      pending.push(pair);
+      // Even a quiet poll with an incomplete copy must leave the entry eligible.
+      recent.delete(id);
+      recent.delete(url);
+      recent.delete(paired);
+    }
+  } else {
+    for (const name of counted) settled.add(name);
+    for (const [id, url, paired] of pairs) {
+      if (selected.has(id)) {
+        learn(id);
+        learn(paired);
+      } else if (recent.has(id) || (recent.has(url) && owner.get(url) === id && !settled.has(paired))) {
+        recent.add(id);
+        recent.add(paired);
       }
     }
-    for (const name of save) recent.add(name);
   }
   return {
     known: [...new Set([...recent, ...(was?.known ?? [])])].slice(0, KNOWN_ITEMS),
     aliases: [...new Set([...learned, ...(was?.aliases ?? [])])].slice(0, LEARNED_NAMES),
+    pending: pending.slice(0, PENDING_PAIRS),
     fresh,
     key: prefix + JSON.stringify(counted),
   };
@@ -293,9 +357,11 @@ function compared(w: Watch<EventTrigger>, was: Was | null, seen: Seen, now: numb
           ? difference(was.text ?? '', newest.text ?? '')
           : null;
   if (cooling) {
-    // Pending entries stay fresh until expiry. Only aliases of settled entries are safe on a mixed poll.
+    // Pending pairs describe possible duplicates without marking either name as delivered.
     const rest: Was = { ...was };
     if (entries?.aliases !== undefined) rest.aliases = entries.aliases;
+    if (entries?.pending?.length) rest.pending = entries.pending;
+    else delete rest.pending;
     if (found === null) {
       delete rest.waits;
       if (w.trigger.extract.type === 'feed' && entries !== null) rest.known = entries.known;
