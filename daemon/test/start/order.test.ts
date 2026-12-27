@@ -248,7 +248,7 @@ test('start.part_fails: a part that is not core and cannot be wired is left out 
   const no = (): never => {
     throw new Error('the words of the owner');
   };
-  const running = await f.start([
+  const modules = [
     fakeModule('heart', {
       core: true,
       wire(h) {
@@ -268,7 +268,8 @@ test('start.part_fails: a part that is not core and cannot be wired is left out 
       wire: (h) => h.extend('testLeft', (l) => l.push('needy')),
     }),
     fakeModule('whole', { wire: (h) => h.extend('testLeft', (l) => l.push('whole')) }),
-  ]);
+  ];
+  const running = await f.start(modules, { mayBeShort: true });
   assert.deepEqual(seen, ['whole'], 'nobody works with half of a part');
   assert.deepEqual(host.without(), ['torn', 'needy']);
   assert.equal(host.optional('testNobody'), null);

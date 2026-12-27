@@ -29,6 +29,7 @@ import { fakeModule } from './fake-start.ts';
 import type { FakeVault } from './fake-vault.ts';
 import type { FixtureWeb } from './fixture-web.ts';
 import type { HostMemory } from './host-memory.ts';
+import { hearsLeftOut } from './left-out.ts';
 import { until } from './model-lab.ts';
 import { onEnd } from './on-end.ts';
 import { freePort } from './program.ts';
@@ -259,7 +260,7 @@ export async function wholeDaemon(
       return { cancel };
     },
   };
-  const log = createLogger({ write: (l) => lines.push(l), clock, redactor });
+  const { log, requireWhole } = hearsLeftOut(createLogger({ write: (l) => lines.push(l), clock, redactor }));
   const main = { model: 'main', contextTokens: 200_000, maxOutputTokens: 16_000 };
   const more = o.signIns ?? [];
   const known = more.flatMap((s) =>
@@ -453,6 +454,7 @@ export async function wholeDaemon(
       assert.deepEqual(left(), [], 'the daemon has stopped, and these timers go on');
     }));
   onEnd(t, stop);
+  if (o.unwired === undefined) requireWhole();
   if (!hasSetUp && o.again === undefined) store.tx((tx) => setUp(tx));
   mac.memory.trust(owner);
   await host.port('hostRules').ask();
