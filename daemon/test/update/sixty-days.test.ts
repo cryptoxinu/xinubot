@@ -115,6 +115,13 @@ test('60 days: each date that ends is said once and in time, there is one issue,
   const cards = (what: string): Record<string, unknown>[] =>
     d.rows(`SELECT id, json_extract(body, '$.text') AS text FROM cards WHERE ${what} ORDER BY rowid`);
 
+  /** The next due time is written before a job runs, and they run one by one: none is due, so all but the last have ended. */
+  const areDue = (): boolean =>
+    d.rows(
+      "SELECT 1 FROM system_jobs WHERE next_due_at <= ? AND (schedule GLOB 'daily*' OR schedule GLOB 'weekly*')",
+      d.host.clock.now(),
+    ).length > 0;
+
   const theLook = dayOfTheLook();
   const { send, there, sent } = issues();
   const have = (): Have => ({
@@ -148,7 +155,7 @@ test('60 days: each date that ends is said once and in time, there is one issue,
     if (day === 33) shelf.put('1.3.0');
     const before = looks();
     await d.waited(DAY);
-    await until(`the look of day ${day}`, () => looks() > before);
+    await until(`the look of day ${day}`, () => looks() > before && !areDue());
     if (day === 45) await until('the card of the sign-in', () => cards("kind = 'sign_in'").length > 0);
     for (const { id, text } of cards("json_extract(body, '$.code') = 'date_near'")) {
       if (known.has(id)) continue;
@@ -205,12 +212,7 @@ test('60 days: each date that ends is said once and in time, there is one issue,
   assert.doesNotMatch(months[0] ?? '', /`node` ends on /);
   assert.match(months[2] ?? '', /`node` ends on /);
 
-  // The daemon has found both releases by itself. Each is one line for the morning, and nothing rang for it.
-  assert.deepEqual(
-    lines,
-    ['1.1.0', '1.2.0', '1.3.0'].map((v) => `Version ${v} of Xinu Bot is there`),
-  );
-  assert.deepEqual(cards("json_extract(body, '$.code') LIKE 'update%'"), []);
+  // The daemon has found both releases by itself. Nothing rang for them, and each is one line for the morning.
   await until(
     'all has gone out',
     () => apple.busy === 0 && d.rows("SELECT 1 FROM pushes WHERE state = 'waiting'").length === 0,
@@ -220,5 +222,10 @@ test('60 days: each date that ends is said once and in time, there is one issue,
     rang.map((p) => p.kind),
     ['sign_in'],
     JSON.stringify(rang),
+  );
+  assert.deepEqual(cards("json_extract(body, '$.code') LIKE 'update%'"), []);
+  assert.deepEqual(
+    lines,
+    ['1.1.0', '1.2.0', '1.3.0'].map((v) => `Version ${v} of Xinu Bot is there`),
   );
 });
