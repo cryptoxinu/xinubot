@@ -13,7 +13,9 @@
         origin: .agent, mode: .readOnly, fromBot: "poppy", toBot: "atlas",
         claimedBy: state == .claimed ? "run_1" : nil,
         leaseUntil: state == .claimed ? (now + 600).millis : nil,
-        threadId: state == .open ? nil : "thr_shop", createdAt: (now - 1800).millis)
+        threadId: state == .open ? nil : "thr_shop", createdAt: (now - 1800).millis,
+        spent: state == .open
+          ? nil : TaskSpent(costMicro: 120_000, estimated: state == .cancelled ? true : nil))
     }
 
     static func board(now: Date = .now) -> [TaskRecord] {

@@ -32,7 +32,7 @@ struct RoutinesPage: View {
   var body: some View {
     SidePage("\(RoutineWords.title)", id: "routines", isList: true) {
       if model.isLoaded {
-        OutOfReach(host: stage.host)
+        OutOfReach(host: stage.host, age: model.age, problem: model.problem, now: model.now)
         if model.routines.isEmpty { empty } else { list }
       } else if let problem = model.problem {
         Hero(
@@ -51,7 +51,7 @@ struct RoutinesPage: View {
         } words: {
           Text(verbatim: RoutineWords.approve(model.picked.count))
         }
-        .disabled(!model.isLive)
+        .disabled(!model.canAct)
       }
     }
     .refreshable { await model.load() }
@@ -197,7 +197,7 @@ struct RoutineSwitch: View {
           .accessibilityIdentifier("routines.state.\(view.slug)")
       }
     }
-    .disabled(!model.isLive || model.busy != nil)
+    .disabled(!model.canAct || model.busy != nil)
   }
 }
 
@@ -251,7 +251,7 @@ struct RoutineHolds: View {
           }
         }
         if let first = reasons.first(where: { $0.end == .approval }), view.sheet != nil {
-          act("\(RoutineWords.startAgain)", first).disabled(!model.isLive)
+          act("\(RoutineWords.startAgain)", first).disabled(!model.canAct)
         }
       }
     }
@@ -280,33 +280,32 @@ struct RoutineSaid: View {
   }
 }
 
-/// Why the controls of a page rest, and when the Mac was heard last. What stands on the page can still be read.
-struct OutOfReach: View {
-  let host: any StageHost
-
-  var body: some View {
-    if !host.link.isLive {
-      let seen = (host as? Workspace)?.lastSeen.map { " \($0)." } ?? ""
-      Text(verbatim: "Your Mac can’t be reached, so nothing can be changed here now.\(seen)")
-        .font(Letters.second).foregroundStyle(Tint.text2)
-        .fixedSize(horizontal: false, vertical: true)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Space.page).padding(.vertical, Space.s)
-        .accessibilityIdentifier("out_of_reach")
-    }
-  }
+private struct RoutineNews: Equatable {
+  let news: Int
+  let line: LineNews
 }
 
-private struct RoutineNews: Equatable {
+/// What the line to the Mac makes a page read again for, whatever it shows.
+struct LineNews: Equatable {
   let isLive: Bool
-  let news: Int
+  /// Words that were removed must not stay on a page either.
+  let purges: Int
+  let isUnsure: Bool
+  /// A snapshot can come while the line stays live, and tells of nothing that changed.
+  let jumps: Int
+
+  @MainActor init(_ host: any StageHost) {
+    (isLive, purges) = (host.link.isLive, host.purges)
+    (isUnsure, jumps) = (host.isUnsure, host.jumps)
+  }
 }
 
 extension View {
   /// Reads again when the Mac is back, when it says that a routine changed, and when the owner's sheet has closed.
   func followsRoutines(_ stage: Stage, _ load: @escaping @MainActor () async -> Void) -> some View {
-    let news = (stage.host as? Workspace)?.news.automations ?? 0
-    return task(id: RoutineNews(isLive: stage.host.link.isLive, news: news)) { await load() }
+    let heard = (stage.host as? Workspace)?.news
+    let news = RoutineNews(news: heard?.automations ?? 0, line: LineNews(stage.host))
+    return task(id: news) { await load() }
       .onChange(of: stage.signing == nil) { _, isOver in
         if isOver { Task { await load() } }
       }
