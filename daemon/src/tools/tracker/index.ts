@@ -427,10 +427,11 @@ export function trackerTool(o: TrackerToolParts): Tool {
     const line = isTold
       ? entryLine(c, findRow(t, record.id)?.data ?? all, { today: todayOf(t, ctx.clock), isFirst: w.isFirst })
       : null;
-    if (line !== null)
-      tellEntry(t, c, { text: line, changeId, threadId: ctx.threadId, runId: ctx.runId }, (...x) =>
-        records.rename(...x),
-      );
+    if (line !== null) {
+      const said = { text: line, changeId, threadId: ctx.threadId, runId: ctx.runId };
+      // The line holds what the row does, so it is no more to be trusted than the row.
+      tellEntry(t, c, { ...said, ...(isTheirs ? {} : { labels }) }, (...x) => records.rename(...x));
+    }
     return {
       ...answer(
         {
