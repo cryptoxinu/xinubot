@@ -53,6 +53,11 @@ export interface Look {
   state: Json;
   /** There is more: it is asked again at once, with the state that it gave. For whatever takes more than one look. */
   more?: true;
+  /**
+   * What the owner has to know although it starts nothing, as that something cannot be seen. Each is a line of its own,
+   * told in the transaction of the state: there the source remembers what it has said, so that it says nothing twice.
+   */
+  tells?: readonly string[];
 }
 
 /**
@@ -86,7 +91,7 @@ export interface TriggerSource<T extends Trigger = Trigger> {
   describe?(r: Reader, trigger: T): string;
   /** A time that is known, such as ten minutes before a meeting. */
   nextAt?(w: Watch<T>, state: Json): number | null;
-  /** Outside any transaction, for a minute at most. When it throws, the state stays and it is asked again later. */
+  /** Outside any transaction, for a minute at most: then its signal ends. When it throws, the state stays and it is asked again later. */
   poll(w: Watch<T>, state: Json | null, signal: AbortSignal): Promise<Look>;
   /**
    * What still holds of these firings, right before the work and again before its result goes out. Nothing left: it ends

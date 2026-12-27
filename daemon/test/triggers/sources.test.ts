@@ -660,8 +660,10 @@ test('watch.right: one that is not as the owner allowed it is told once, looks a
 
 test('watch.late: a source that never answers is cut off, and holds up no other', async (t) => {
   const never = new Feed();
-  never.poll = (w: Watch): Promise<Look> => {
+  const signals: AbortSignal[] = [];
+  never.poll = (w: Watch, _state: Json | null, signal?: AbortSignal): Promise<Look> => {
     never.looks.push(w.slug);
+    if (signal) signals.push(signal);
     return new Promise(() => undefined);
   };
   const mail = new Feed();
@@ -671,8 +673,31 @@ test('watch.late: a source that never answers is cut off, and holds up no other'
   mail.add('one');
   await lab.pass(5 * MINUTE);
   assert.deepEqual([never.looks.length, lab.states('mail')], [1, ['nothing_to_do']]);
-  await lab.pass(6 * MINUTE, MINUTE);
+  assert.equal(signals[0]?.aborted, false);
+  await lab.pass(MINUTE);
+  assert.equal(signals[0]?.aborted, true, 'nobody waits for it, so it may not go on either');
+  await lab.pass(5 * MINUTE, MINUTE);
   assert.equal(never.looks.length, 2, 'after a minute it is given up, and asked again later');
+});
+
+test('watch.tells: what a source has to say comes with its state, once, and starts nothing', async (t) => {
+  let looks = 0;
+  const lab = await triggersLab(t, {
+    'message:mail': {
+      everyMinutes: () => 5,
+      poll() {
+        looks++;
+        const tells = looks === 2 ? ['One list cannot be seen.', 'Another waits.'] : [];
+        return Promise.resolve({ firings: [], state: looks, tells });
+      },
+    },
+  });
+  await lab.make(watches('mail', byMail));
+  await lab.pass(20 * MINUTE, 5 * MINUTE);
+  assert.ok(looks > 2);
+  assert.deepEqual([lab.all('mail'), lab.runs().length, lab.pushes.sent.length], [[], 0, 0]);
+  const told = lab.notices('automation_source');
+  assert.deepEqual(told.toSorted(), ['Another waits.', 'One list cannot be seen.']);
 });
 
 test('watch.state: whatever a source keeps comes back as it was', async (t) => {
