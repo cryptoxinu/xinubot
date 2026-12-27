@@ -202,7 +202,10 @@ final class SigningModel {
 
   /// Prepare can save the edit and attach the action in separate card updates. Only the latter
   /// lets the owner sign. The store can also show it in one step.
-  enum DraftProgress { case waiting, saved, prepared }
+  enum DraftProgress: Equatable {
+    case waiting, saved, prepared
+    case review(DraftFlag)
+  }
   private(set) var draftProgress: DraftProgress?
   private var waitsForDraft: Bool { draftProgress != nil && draftProgress != .prepared }
   @ObservationIgnored private var preparing = false
@@ -238,14 +241,15 @@ final class SigningModel {
     let edited = !original.text.utf8.elementsEqual(text.utf8) || original.target != now.target
     guard edited ? (rev < Int.max && now.rev == rev + 1) : now.rev == rev else { return nil }
     if now.state == .prepared, now.actionId == approval.actionId {
-      // A later thread check can leave the action intact. Never sign past a warning the
-      // sheet did not show, even if it arrived while the face was asked.
-      let thread: [DraftFlag] = [.youReplied, .threadMoved]
-      guard now.flags.allSatisfy({ !thread.contains($0) || approval.draftFlags.contains($0) }),
-        (now.notes ?? []).allSatisfy({
-          !thread.contains($0.flag) || approval.draftNotes.contains($0)
-        })
-      else { return nil }
+      // A thread check or another draft can change a warning without replacing the action.
+      // Compare with what the sheet showed, also after the face was asked.
+      for flag in [DraftFlag.otherDraft, .youReplied, .threadMoved] {
+        let newFlag = now.flags.contains(flag) && !approval.draftFlags.contains(flag)
+        let newNote = (now.notes ?? []).contains {
+          $0.flag == flag && !approval.draftNotes.contains($0)
+        }
+        if newFlag || newNote { return .review(flag) }
+      }
       return .prepared
     }
     if waitsForDraft, now.state == .open, now.actionId == nil {
@@ -290,6 +294,10 @@ final class SigningModel {
         return refuse("The draft was changed or sent in the meantime.")
       }
       draftProgress = progress
+      if case .review(let flag) = progress {
+        let warning = String(localized: DraftNotes.words(flag))
+        refuse("\(warning). Close this sheet and check the draft again.")
+      }
     }
   }
 

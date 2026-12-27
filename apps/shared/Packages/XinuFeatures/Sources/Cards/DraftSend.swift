@@ -62,7 +62,8 @@ enum DraftSend: CardPart {
   /// Match String.trim() on the Mac, including the byte order mark but keeping zero-width spaces.
   private static func trimmed(_ text: String) -> String { text.trimmingCharacters(in: ends) }
   private static let ends = CharacterSet(
-    charactersIn: "\t\n\u{0B}\u{0C}\r \u{A0}\u{1680}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}"
+    charactersIn:
+      "\t\n\u{0B}\u{0C}\r \u{A0}\u{1680}\u{2028}\u{2029}\u{202F}\u{205F}\u{3000}\u{FEFF}"
   ).union(CharacterSet(charactersIn: "\u{2000}"..."\u{200A}"))
 
   /// Why it could not be made ready, in words for a message.
@@ -71,6 +72,11 @@ enum DraftSend: CardPart {
     switch body.code {
     case .conflict where body.details?["why"] == .string("already_approved"):
       return "A message from this draft is already approved. It may be on its way."
+    case .conflict where body.details?["state"] == .string("sending"):
+      // Dispatch and a send with no confirmation have the same draft state.
+      return "A message from this draft may already be on its way. Check the conversation."
+    case .conflict where body.details?["state"] == .string("sent"):
+      return "A message from this draft was already sent."
     case .conflict, .superseded:
       return "This draft has changed. Look at it once more, and then send it."
     case .policyBlocked where body.details?["why"] == .string("secret"):

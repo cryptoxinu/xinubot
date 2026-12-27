@@ -1,5 +1,6 @@
 import Foundation
 import Look
+import SwiftUI
 import Synchronization
 import Testing
 import XinuDemo
@@ -722,6 +723,32 @@ import XinuVerify
     #expect(model.canSign)
   }
 
+  /// Dispatch and an unconfirmed result both come back as "sending". Only confirmation says "sent".
+  @Test(arguments: [ActionState.dispatched, .unconfirmed, .confirmed])
+  func aStalePrepareAfterDispatchDoesNotSuggestAnotherSend(_ action: ActionState) async throws {
+    let (demo, workspace) = try await open(.empty)
+    let state: DraftState = action == .confirmed ? .sent : .sending
+    await demo.daemon.turn {
+      $0.refusals["/drafts/dft_1/prepare"] = ErrorBody(
+        code: .conflict, message: "draft conflict", retryable: false,
+        details: ["rev": .integer(4), "state": .string(state.rawValue)])
+    }
+    let model = await draft(demo, workspace)
+    guard case .refused(let why) = model.content else {
+      Issue.record("the stale send was offered")
+      return
+    }
+    if action == .confirmed {
+      #expect(why == "A message from this draft was already sent.")
+    } else {
+      #expect(why == "A message from this draft may already be on its way. Check the conversation.")
+    }
+    await model.sign()
+    #expect(!model.canSign && demo.vault.state.withLock { $0.prompts.isEmpty })
+    #expect(try await workspace.store.outbox().isEmpty)
+    #expect(try await decisions(demo).isEmpty)
+  }
+
   @Test func aTargetThatChangedOnTheWayIsShown() async throws {
     let (demo, workspace) = try await open(.empty)
     await demo.daemon.turn { daemon in
@@ -870,16 +897,22 @@ import XinuVerify
     return SigningModel(SigningItem(request: request, card: card), workspace: workspace) {}
   }
 
-  @Test(arguments: [Samples.draftText, "Friday works."])
-  func aRepeatedSendWaitsThroughTheThreadRefresh(_ original: String) async throws {
+  @Test(arguments: [Samples.draftText, "Friday works."], [true, false])
+  func aRepeatedSendWaitsThroughTheThreadRefresh(_ original: String, floor: Bool) async throws {
     let (demo, workspace) = try await open(.empty)
-    let card = Samples().card(Samples.draft(original, state: .prepared, action: "act_previous"))
-    let note = DraftNote(flag: .youReplied, text: "You wrote yesterday.")
+    let flags: [DraftFlag] = floor ? [.firstContact] : []
+    let card = Samples().card(
+      Samples.draft(original, state: .prepared, flags: flags, action: "act_previous"))
+    let note =
+      floor
+      ? DraftNote(flag: .threadMoved, text: "A new message came in yesterday.")
+      : DraftNote(flag: .youReplied, text: "You wrote yesterday.")
     await demo.daemon.turn { daemon in
       daemon.keepsDraftsQuiet = true
       daemon.alterPrepareAnswer = {
-        $0.choices = [.once, .never, .deny]
-        $0.flags = [.firstContact, .youReplied]
+        $0.floor = floor
+        $0.choices = floor ? [.once, .deny] : [.once, .never, .deny]
+        $0.flags = flags + [note.flag]
         $0.notes = [note]
       }
     }
@@ -923,7 +956,8 @@ import XinuVerify
       $0.body = .draft(draft)
     }
     try await eventually("the replacement is ready") { model.draftProgress == .prepared }
-    #expect(model.hint == nil && model.canSign && model.canSignNever(isLive: true))
+    #expect(model.hint == nil && model.canSign)
+    #expect(model.canSignNever(isLive: true) == !floor)
     #expect(!model.canSignNever(isLive: false))
     await model.sign()
     try await eventually("one decision") { try await decisions(demo).map(\.decision) == [.once] }
@@ -939,6 +973,47 @@ import XinuVerify
       #expect(demo.vault.state.withLock { $0.prompts.isEmpty })
     }
   }
+
+  #if os(macOS)
+    private func heardOnPage(_ model: SigningModel, in workspace: Workspace) -> [String] {
+      let stage = Stage(host: workspace, catalog: Catalog(registrations))
+      return Heard(
+        VStack(alignment: .leading, spacing: 0) {
+          SigningPage(model: model, stage: stage, workspace: workspace, bots: [])
+        }
+      ).words
+    }
+
+    @Test(arguments: [true, false])
+    func bothFootersExplainTheWaitForTheDraft(floor: Bool) async throws {
+      let (demo, workspace) = try await open(.empty)
+      let flags: [DraftFlag] = floor ? [.firstContact] : []
+      let card = Samples().card(Samples.draft(flags: flags))
+      await demo.daemon.turn { daemon in
+        daemon.keepsDraftsQuiet = true
+        daemon.alterPrepareAnswer = {
+          $0.floor = floor
+          $0.flags = flags
+          $0.choices = floor ? [.once, .deny] : [.once, .never, .deny]
+        }
+      }
+      await demo.daemon.add(card: card)
+      let model = try editedDraft(card, in: workspace)
+      await model.load()
+      model.end(of: model.reading, isVisible: true)
+      #expect(!model.canSign && !model.canSignNever(isLive: true))
+      let phone = Heard(SigningFoot(model: model, isLive: true, turn: { _ in }, toEnd: {}))
+      let mac = Heard(
+        MacSigning(model: model, isLive: true, now: workspace.now, turn: { _ in }) {
+          Text("Friday works.")
+        })
+      for words in [phone.words, mac.words] {
+        #expect(
+          words.contains { $0.contains("Waiting for your Mac to finish preparing this message.") })
+        #expect(words.contains { $0.contains("Never allow this") } == !floor)
+      }
+    }
+  #endif
 
   @Test(arguments: [
     Samples.draft("Saturday works.", rev: 4),
@@ -1002,6 +1077,88 @@ import XinuVerify
     model.end(of: model.reading, isVisible: true)
     await model.sign()
     #expect(try await decisions(demo).isEmpty)
+  }
+
+  @Test(arguments: [false, true], [false, true])
+  func anotherDraftRequiresFreshReview(duringPrompt: Bool, replacingNote: Bool) async throws {
+    let (demo, workspace) = try await open(.empty)
+    let first = DraftNote(flag: .otherDraft, text: "Sage has written another draft for this")
+    let next = DraftNote(flag: .otherDraft, text: "Poppy has written another draft for this")
+    func prepareWithWarnings(from draft: DraftCard) async {
+      await demo.daemon.turn { daemon in
+        daemon.alterPrepareAnswer = {
+          $0.flags = draft.flags
+          $0.notes = draft.notes
+        }
+      }
+    }
+    guard case .draft(var original) = Samples.draft() else { throw CancellationError() }
+    if replacingNote {
+      original.flags.append(.otherDraft)
+      original.notes = [first]
+    }
+    let card = Samples().card(.draft(original))
+    await prepareWithWarnings(from: original)
+    await demo.daemon.add(card: card)
+    let model = try editedDraft(card, in: workspace)
+    let task = try await follow(model, demo)
+    defer { task.cancel() }
+    try await eventually("the draft is ready") { model.draftProgress == .prepared }
+    model.end(of: model.reading, isVisible: true)
+    #expect(model.canSign)
+    let prepared = try #require(model.card)
+    var changed = try DraftModule.model(prepared).draft
+    if !replacingNote { changed.flags.append(.otherDraft) }
+    changed.notes = [next]
+    let body = CardRecord.Body.draft(changed)
+    if duringPrompt {
+      demo.vault.state.withLock {
+        $0.whileAsked = {
+          await demo.daemon.update(card.id) { $0.body = body }
+          for await now in workspace.store.observeCard(card.id) where now?.body == body { break }
+        }
+      }
+    } else {
+      await demo.daemon.update(card.id) { $0.body = body }
+      try await eventually("the sheet saw the competing draft") { model.card?.body == body }
+    }
+    await model.sign()
+    guard case .refused(let why) = model.content else {
+      Issue.record("the previous confirmation still stands")
+      return
+    }
+    #expect(why.contains("another draft for this conversation"))
+    #if os(macOS)
+      #expect(heardOnPage(model, in: workspace).contains { $0.contains(why) })
+    #endif
+    model.end(of: model.reading, isVisible: true)
+    await model.sign()
+    #expect(!model.canSign && !model.isDone)
+    #expect(demo.vault.state.withLock { $0.prompts.count } == (duringPrompt ? 1 : 0))
+    #expect(try await workspace.store.outbox().isEmpty)
+    #expect(try await decisions(demo).isEmpty)
+
+    // Only a fresh preparation shows the new warning and can be signed after another reading.
+    await prepareWithWarnings(from: changed)
+    let updated = try #require(model.card)
+    let fresh = try editedDraft(updated, in: workspace)
+    let again = try await follow(fresh, demo)
+    defer { again.cancel() }
+    try await eventually("the new draft is ready") { fresh.draftProgress == .prepared }
+    #expect(fresh.approval?.draftNotes == [next] && !fresh.canSign)
+    #if os(macOS)
+      let words = heardOnPage(fresh, in: workspace)
+      #expect(words.contains { $0.contains(next.text) })
+    #endif
+    fresh.end(of: fresh.reading, isVisible: true)
+    #expect(fresh.canSign)
+    await fresh.sign()
+    try await eventually("only the new approval was submitted") {
+      try await decisions(demo).count == 1
+    }
+    let action = try #require(fresh.approval?.actionId)
+    #expect(action != changed.actionId)
+    #expect(await demo.daemon.seen.contains { $0.path == "/actions/\(action)/decision" })
   }
 
   @Test(arguments: [false, true])
