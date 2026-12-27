@@ -54,7 +54,7 @@ export function viewOf(
 ): Omit<View, 'v' | 'id' | 'rev'> {
   const groups = c.groups.filter((g) => g.rows.length > 0);
   const said = [...new Set(c.said.map(({ words }) => capital(words)))].map((w) => `${w}.`);
-  const codes = c.task.sources.some((s) => (s.items ?? []).length > 0) ? [CODES_LATER] : [];
+  const codes = groups.some((g) => g.rows.some((r) => r.offer.code === 'no')) ? [CODES_LATER] : [];
   // What was not checked has rows of its own below.
   const notes = [...restText({ ...c, notChecked: [] }), ...said, ...codes];
   const blocks: Block[] = [

@@ -1,4 +1,5 @@
 import type { ProgressCard, ProgressStep } from '@xinu/proto';
+import { wantsCode } from '../compare/offer.ts';
 import { headOf } from '../inputs/resolve.ts';
 import type { TaskRun } from '../pick/runs.ts';
 import { type NotChecked, WHY_NOT } from '../plan-types.ts';
@@ -48,7 +49,7 @@ export function runCard(task: TaskJson, row: TaskRun, { doing, rows, links }: At
     const now = doing.get(s.id);
     const read = rows.get(s.id);
     const why = row.reached?.sources.find((x) => x.id === s.id)?.why;
-    const code = (s.items ?? []).length > 0 ? ' without your code' : '';
+    const code = wantsCode(task, s) ? ' without your code' : '';
     return {
       label: s.label,
       ...(now !== undefined

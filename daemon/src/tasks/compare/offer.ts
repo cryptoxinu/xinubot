@@ -61,6 +61,15 @@ export const freshFor = (task: Pick<TaskJson, 'result'>, kind: string): number =
   return own === undefined ? (FRESH.find(([form]) => form.test(kind))?.[1] ?? OTHER_MS) : own[1] * MINUTE;
 };
 
+const SAYS_CODE = /(?<!\p{L})(?<!(?:zip|post|area|dress) )codes?(?!\p{L})/iu;
+/** The owner wants a code of theirs used there: it is kept for the place, or their words for it say so. */
+export const wantsCode = ({ steps }: Pick<TaskJson, 'steps'>, s: TaskSource): boolean =>
+  (s.items ?? []).length > 0 ||
+  steps.some(
+    ({ text, source }) =>
+      SAYS_CODE.test(text) && (source === s.id || text.toLowerCase().includes(s.label.toLowerCase())),
+  );
+
 const linkIn = (lines: readonly PageLine[], page: string, origin: string): string | undefined => {
   const own = lines.flatMap(({ url }) => {
     const at = url === undefined ? null : URL.parse(url, page);
@@ -81,10 +90,12 @@ export function offerOf(
     kind: string;
     page: string;
     freshMs: number;
+    /** The owner wants a code used there (`wantsCode`). */
+    wantsCode: boolean;
     capture?: string;
   },
 ): Offer {
-  const { source, seenAt, freshMs, page, capture, ...known } = at;
+  const { source, seenAt, freshMs, page, capture, wantsCode: isWanted, ...known } = at;
   const { [TOTAL]: whole, [POINTS]: points, [CASH]: cash } = row.cells;
   const n = points === undefined ? null : pointsIn(points);
   const total = whole === undefined ? null : moneyIn(whole);
@@ -99,7 +110,7 @@ export function offerOf(
     ...(n === null ? {} : { points: n }),
     ...(n === null || money === null ? {} : { cash: money }),
     // Codes come with L89e. Until then none is typed, so none was taken.
-    ...((source.items ?? []).length === 0 ? {} : { code: 'no' as const }),
+    ...(isWanted ? { code: 'no' as const } : {}),
     ...(link === undefined ? {} : { link }),
     ...(capture === undefined ? {} : { capture }),
   };

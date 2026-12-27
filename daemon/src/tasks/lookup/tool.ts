@@ -14,7 +14,7 @@ import { requireGoing } from '../../tools/limits.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult, WaitEnd } from '../../tools/types.ts';
 import type { AddressRecord } from '../../web/address-record.ts';
 import type { Comparisons } from '../compare/make.ts';
-import { CASH, POINTS, TOTAL, freshFor, offerOf } from '../compare/offer.ts';
+import { CASH, POINTS, TOTAL, freshFor, offerOf, wantsCode } from '../compare/offer.ts';
 import { dropOffers, offersOf, putOffers } from '../compare/store.ts';
 import { type NotChecked, SAID_WHY, type SaidWhy } from '../plan-types.ts';
 import { type SiteEntry, entryOf, searchLink } from '../sites/list.ts';
@@ -547,6 +547,7 @@ export function lookupTool(p: LookupParts): Tool {
       offerOf(row, rest, {
         ...{ id: p.newId('ofr'), runId: x.row.runId, source: x.source, seenAt, kind, page: url },
         ...{ account: tab.as === 'public' ? null : tab.as.account, freshMs: freshFor(x.task, kind) },
+        wantsCode: wantsCode(x.task, x.source),
         ...(capture === undefined ? {} : { capture }),
       }),
     );
