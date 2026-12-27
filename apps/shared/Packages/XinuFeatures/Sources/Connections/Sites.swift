@@ -76,10 +76,12 @@ struct AddSite: View {
 struct SiteBotsPage: View {
   let flow: ConnectionFlow
   @State private var picked: Set<Slug>
-  @State private var bots: [Slug: String] = [:]
+  @State private var bots: [Slug: String]
 
-  init(flow: ConnectionFlow) {
+  /// `bots`: those that are known already.
+  init(flow: ConnectionFlow, bots: [Slug: String] = [:]) {
     self.flow = flow
+    _bots = State(initialValue: bots)
     _picked = State(initialValue: Set(flow.row?.bots ?? []))
   }
 

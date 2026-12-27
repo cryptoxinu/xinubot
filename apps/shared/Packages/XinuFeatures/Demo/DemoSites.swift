@@ -37,7 +37,7 @@
     public static let second: AccountId = "acc_01JZ00000000000000000SH0P2"
     public static let club: AccountId = "acc_01JZ00000000000000000C1VB1"
 
-    static let sites = [
+    public static let sites = [
       account(shop, "shop.example", label: "sam@example.com"),
       account(second, "shop.example", label: "alex@example.com"),
       account(club, "club.example") {

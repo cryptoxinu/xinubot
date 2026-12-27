@@ -151,7 +151,7 @@ struct ConnectionsList: View {
 }
 
 /// One account: whose it is, its service and space, and how it is.
-private struct ConnectedRow: View {
+struct ConnectedRow: View {
   let row: ConnectionView
   let model: ConnectionsModel
   let open: (ConnectionFlow.Page, AccountId?, _ repairs: Bool) -> Void
