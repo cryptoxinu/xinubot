@@ -81,7 +81,8 @@ struct SuggestionSource: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.m) {
-      if let words = SuggestionWords.tainted(proposal) {
+      let talk = SuggestionWords.thread(proposal).flatMap { roster.threads[$0]?.thread.title }
+      if let words = SuggestionWords.tainted(proposal, talk: talk) {
         NoteLine(symbol: "exclamationmark.triangle", text: Text(MarkedText.attributed(words)))
       }
       let origin = SuggestionWords.origin(proposal, now: roster.workspace.now()) {

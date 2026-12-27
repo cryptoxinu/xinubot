@@ -201,7 +201,11 @@ import XinuSync
     @Test func theInboxReadsTheSourceAndWarningBeforeItOffersToKeep() async throws {
       let (demo, workspace) = try await open(.empty)
       let proposal = Self.fact(
-        tainted: true, source: ["url": .string("https://blog.example/a"), "bot": .string("atlas")])
+        tainted: true,
+        source: [
+          "sourceId": .string("msg_0123456789ABCDEF"), "bot": .string("atlas"),
+          "threadId": .string("thr_1"), "kind": .string("fact"),
+        ])
       await demo.daemon.suggest(proposal)
       let roster = RosterModel(workspace: workspace)
       let stage = Stage(host: workspace, catalog: Catalog(registrations))
@@ -214,7 +218,7 @@ import XinuSync
       let words = inbox.words
       let outside = "Drawn from content you did not write"
       let warning = try #require(words.firstIndex { $0.contains(outside) })
-      #expect(words[warning].contains("https://blog.example/a"))
+      #expect(words[warning].contains("message ending in ABCDEF"))
       let origin = SuggestionWords.origin(proposal, now: workspace.now()) { roster.name(of: $0) }
       let source = try #require(words.firstIndex { $0.contains(origin) })
       let keep = try #require(words.firstIndex { $0.contains("Keep") })
@@ -241,6 +245,11 @@ import XinuSync
     #expect(
       SuggestionWords.tainted(outside)
         == "Drawn from content you did not write: https://blog.example/a")
+    let message = Self.fact(tainted: true, source: ["sourceId": .string("msg_0123456789ABCDEF")])
+    #expect(
+      SuggestionWords.tainted(message, talk: "Weekend plans")?.contains("Weekend plans") == true)
+    let unknown = Self.fact(tainted: true, source: ["sourceId": .string("private/path/to/file")])
+    #expect(SuggestionWords.tainted(unknown) == "Drawn from content you did not write.")
     var edit = Self.fact()
     (edit.kind, edit.target) = (.homeEdit, "bots/atlas/SOUL.md")
     #expect(SuggestionWords.origin(edit, now: now, name: name).hasPrefix("Changed on disk, "))

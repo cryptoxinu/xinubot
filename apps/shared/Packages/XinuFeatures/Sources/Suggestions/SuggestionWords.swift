@@ -64,13 +64,18 @@ enum SuggestionWords {
   }
 
   /// Where words come from that the owner did not write, as far as the daemon names it.
-  static func tainted(_ proposal: ProposalRecord) -> String? {
+  static func tainted(_ proposal: ProposalRecord, talk: String? = nil) -> String? {
     guard proposal.tainted else { return nil }
     let names = ["url", "title", "server", "from"].compactMap { key -> String? in
       if case .string(let name)? = source(proposal, key) { name } else { nil }
     }
     let start = "Drawn from content you did not write"
-    return names.first.map { "\(start): \($0)" } ?? "\(start)."
+    if let name = names.first(where: { !$0.isEmpty }) { return "\(start): \(name)" }
+    guard case .string(let id)? = source(proposal, "sourceId"), id.hasPrefix("msg_"),
+      id.count >= 10, id.dropFirst(4).allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) })
+    else { return "\(start)." }
+    if let talk, !talk.isEmpty { return "\(start) in “\(talk)”." }
+    return "\(start) in the message ending in \(id.suffix(6))."
   }
 
   static func thread(_ proposal: ProposalRecord) -> ThreadId? {
