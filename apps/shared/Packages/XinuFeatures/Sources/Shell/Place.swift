@@ -24,6 +24,8 @@ public enum Place: Hashable, Sendable {
   case mac
   case connection
   case ownRelay
+  /// Whether this phone may say roughly where it is.
+  case nearMe
   case device
   /// What every bot may do without asking, or one of them.
   case access(Slug?)
@@ -216,6 +218,7 @@ struct PhoneShell: View {
       case "mac": return .mac
       case "connection": return .connection
       case "relay": return .ownRelay
+      case "near_me": return .nearMe
       case "device": return .device
       case "access": return .access(nil)
       case _ where name.hasPrefix("access."): return .access(String(name.dropFirst(7)))
@@ -258,7 +261,7 @@ struct PhoneShell: View {
 #if DEBUG
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "edit.<slug>", "thread.<id>", "new_bot", "inbox", "rooms",
-    /// "you", "mandates", "mac", "log", "connection", "relay", "device", "setup", "limits", "models", "waiting", "folder",
+    /// "you", "mandates", "mac", "log", "connection", "relay", "near_me", "device", "setup", "limits", "models", "waiting", "folder",
     /// "kept", "export", "access", "access.<slug>", "rules", "rules.<slug>", "rule.<id of a rule>", "allow", "memory",
     /// "memory.<slug>", "people", "library", "library.<slug>", "suggestions", "voices", "voice.<slug>", "audiences",
     /// "file.<path>", "history.<path>", the name
@@ -348,6 +351,7 @@ struct PlaceView: View {
     case .mac: MacPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .connection: ConnectionPage(workspace: workspace, stage: stage, go: go)
     case .ownRelay: OwnRelayPage(workspace: workspace, stage: stage)
+    case .nearMe: NearMePage(workspace: workspace, stage: stage)
     case .device: DevicePage(workspace: workspace, stage: stage, roster: roster)
     case .setUp: SetUpPage(workspace: workspace, roster: roster, stage: stage, go: go)
     case .limits: LimitsPage(workspace: workspace, roster: roster, stage: stage)

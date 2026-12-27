@@ -44,7 +44,6 @@ public actor SyncEngine {
   private let live: LiveTexts
   private let news: News
   private let house: HouseFeed
-  private let whereabouts: (any Whereabouts)?
   /// Called when the daemon's own signature says that this device was revoked.
   let onRevoked: @Sendable () async -> Void
   let onEpoch: @Sendable (Int) async -> Void
@@ -78,14 +77,14 @@ public actor SyncEngine {
   private var numbered: Set<ThreadId> = []
   private var onLive: [@Sendable () async -> Void] = []
   private var onLink: @Sendable (LinkView) async -> Void = { _ in }
+  private var onPlace: @Sendable (PlaceAsked, Millis) async -> Void = { _, _ in }
   private var onConnections: [UUID: AsyncStream<Void>.Continuation] = [:]
 
   let transfers: Transfers
 
   init(
     store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts, news: News,
-    house: HouseFeed, uploads: Uploads, whereabouts: (any Whereabouts)? = nil,
-    clock: any Clock<Duration> = ContinuousClock(),
+    house: HouseFeed, uploads: Uploads, clock: any Clock<Duration> = ContinuousClock(),
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void
   ) {
@@ -95,7 +94,6 @@ public actor SyncEngine {
     self.live = live
     self.news = news
     self.house = house
-    self.whereabouts = whereabouts
     self.uploads = uploads
     transfers = Transfers(daemon.transport.carriesOn ? .system : .link)
     self.clock = clock
@@ -134,6 +132,10 @@ public actor SyncEngine {
 
   func whenLive(_ work: @escaping @Sendable () async -> Void) { onLive.append(work) }
   func whenLinkChanges(_ work: @escaping @Sendable (LinkView) async -> Void) { onLink = work }
+  /// A bot needs to know where this phone is, for one question. `Millis`: when the daemon asked.
+  func whenPlaceIsAsked(_ work: @escaping @Sendable (PlaceAsked, Millis) async -> Void) {
+    onPlace = work
+  }
 
   /// Says that a connection changed. Which one it was is read again with all others.
   func connectionChanges() -> AsyncStream<Void> {
@@ -624,18 +626,17 @@ public actor SyncEngine {
       }
     // What the house is now goes to who looks at it, and to no table.
     case .houseNow(let now): await house.say(.now(now, at: frame.at))
-    // The owner may have to allow it first, and the stream goes on meanwhile.
-    case .placeAsked(let ask): Task { await answer(ask) }
+    // The phone takes seconds to find out where it is, and the stream goes on meanwhile.
+    case .placeAsked(let ask):
+      if let at = frame.at { Task { [onPlace] in await onPlace(ask, at) } }
     case .unknown: break
     }
   }
 
   /// Says where this device is, for this one question. Without an answer the Mac waits for a while and asks in words, so
   /// one that gets lost is not sent again.
-  private func answer(_ ask: PlaceAsked) async {
-    let here = await whereabouts?.now()?.rounded
-    let answer = PlaceAnswer(
-      askId: ask.askId, place: here.map { PhonePoint(lat: $0.lat, lon: $0.lon) })
+  func answer(_ askId: String, place: PhonePoint?) async {
+    let answer = PlaceAnswer(askId: askId, place: place)
     let _: JSONObject? = try? await daemon.call("POST", "/place/answers", answer)
   }
 

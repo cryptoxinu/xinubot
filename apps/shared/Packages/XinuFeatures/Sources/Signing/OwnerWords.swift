@@ -27,6 +27,7 @@ enum OwnerWords {
     case .siteFill(let fill): "Sign in to \(site(fill))"
     case .linkRelay(let relay):
       relay.url == nil ? "Stop using your own relay" : "Use your own relay"
+    case .ownerPlace: "Let this phone say roughly where you are"
     case .export(let export): "Export all of \(Words.space(export.space))"
     case .folder(let folder):
       folder.access == .write
@@ -60,6 +61,7 @@ enum OwnerWords {
     case .houseNoHeat: "It doesn't heat anything"
     case .siteFill: "Sign in"
     case .linkRelay(let relay): relay.url == nil ? "Stop using it" : "Use this relay"
+    case .ownerPlace: "Allow"
     case .export: "Export"
     case .folder: "Give access"
     case .resolve(let resolve): resolve.outcome == .confirmed ? "It happened" : "It did not happen"
@@ -119,6 +121,7 @@ enum OwnerWords {
           ),
           ("The bill comes on day", relay.billDay.map(String.init)),
         ]
+      case .ownerPlace: NearMeWords.signed
       case .export(let export):
         [
           (

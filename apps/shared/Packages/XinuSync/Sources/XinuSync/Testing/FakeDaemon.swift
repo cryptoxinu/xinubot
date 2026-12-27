@@ -109,6 +109,8 @@
     public private(set) var updates: [OwnerBody] = []
     /// The devices at home. Nil: the module of the house is off.
     public var house: FakeHouse?
+    /// Which phones may say where they are.
+    public var ownerPlace = FakeOwnerPlace()
     /// The computers of the bots.
     public var computers: [FakeComputer] = []
     var viewers: [UUID: FakeViewer] = [:]
@@ -827,6 +829,8 @@
       let words = parts[0].split(separator: "/").map(String.init)
       switch (method, words.first ?? "", words.count) {
       case (_, "house", _): return try await answerHouse(method, words, body, device)
+      case (_, "owner-place", _), (_, "place", _):
+        return try answerOwnerPlace(method, words, fields, body, device)
       case (_, "computers", _): return try answerComputers(method, words)
       case (_, "imports", _):
         return try answerImports(method, words, fields, after: number("after"))

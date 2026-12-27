@@ -128,6 +128,37 @@
     }
   }
 
+  /// A phone at a place that a test names. It stands in the open sea.
+  @MainActor public final class TestWhereabouts: Whereabouts {
+    public var access: PlaceAccess
+    /// What the owner says to the question of the system.
+    public var allows = true
+    public var place: Here? = Here(lat: -43.8774, lon: -173.3819, accuracy: 40)
+    /// So many times it was looked for, and asked for at the system.
+    public private(set) var looks = 0
+    public private(set) var questions = 0
+    public private(set) var settings = 0
+    /// So many times nobody wanted to know any more while it was looked for.
+    public private(set) var stops = 0
+    /// While this is on, it is still being looked for.
+    public var isSlow = false
+
+    public init(_ access: PlaceAccess = .notAsked) { self.access = access }
+
+    public func ask() async -> PlaceAccess {
+      questions += 1
+      if access == .notAsked { access = allows ? .allowed : .refused }
+      return access
+    }
+    public func now(within limit: Duration) async -> Here? {
+      looks += 1
+      while isSlow, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+      if Task.isCancelled { stops += 1 }
+      return place
+    }
+    public func openSettings() { settings += 1 }
+  }
+
   public final class TestLinks: LinkOpener {
     public let opened = Mutex<[URL]>([])
     /// What the owner does at the page of a service. Without it they close the window.

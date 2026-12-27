@@ -42,6 +42,8 @@ public final class Workspace {
   public let news: News
   /// What the stream says of the house.
   public let house: HouseFeed
+  /// Whether this phone may say roughly where it is.
+  public let nearMe: NearMe
   /// How far the files of waiting messages are.
   public let shares: UploadShares
   /// Nil when no restored Mac took over, or when nothing is to be asked about the one before it any more.
@@ -179,9 +181,12 @@ public final class Workspace {
         transport: transport, signer: signers.device, deviceId: identity.deviceId,
         daemonPub: identity.daemonPub, epoch: identity.epoch, now: now),
       notifier: platform.notifier, live: live, news: news, house: house, uploads: uploads,
-      whereabouts: platform.whereabouts, clock: clock,
+      clock: clock,
       onEpoch: onEpoch,
       onRevoked: onRevoked)
+    nearMe = NearMe(
+      whereabouts: platform.whereabouts, engine: engine, deviceId: identity.deviceId,
+      kept: identity.nearMe)
     connection = Connection(
       engine: engine, transport: transport, identity: identity, clock: clock, keep: onLink)
     secret =
@@ -217,6 +222,7 @@ public final class Workspace {
           await secret.give(to: engine)
         }
       }
+      if nearMe.isPossible { await openNearMe() }
       await engine.whenLive { [weak self] in await self?.checkAudit() }
       await engine.whenLive { [weak self] in await self?.checkDevices() }
       await engine.whenLive { [weak self] in await self?.lookForHost() }
@@ -284,6 +290,13 @@ public final class Workspace {
     if !isInFront || !isInSight { await engine.set(presence: .idle) }
     await engine.start()
     if isInFront { await touched() }
+  }
+
+  private func openNearMe() async {
+    nearMe.keep = { [weak self] isOn in try self?.change { $0.nearMe = isOn } }
+    nearMe.isInFront = { [weak self] in self?.isAttended == true }
+    await engine.whenLive { [weak nearMe] in await nearMe?.settle() }
+    await engine.whenPlaceIsAsked { [weak nearMe] in await nearMe?.answer($0, at: $1) }
   }
 
   /// Whether the item was on the Mac, or refused there, before the limit.
@@ -489,6 +502,7 @@ public final class Workspace {
       try? await clock.sleep(for: Self.idleAfter)
       guard !Task.isCancelled else { return }
       self?.isAttended = false
+      self?.nearMe.withdraw()
       await engine.set(presence: .idle)
     }
     await engine.set(presence: .active)
@@ -498,6 +512,7 @@ public final class Workspace {
   func left() async {
     idling?.cancel()
     isAttended = false
+    nearMe.withdraw()
     await engine.set(presence: .idle)
   }
 
@@ -1116,6 +1131,12 @@ public final class Workspace {
     for (route, authority) in zip(routes, signed) {
       var fields = route.body
       fields["authority"] = try json(authority)
+      if route.path == Self.placeRoute {
+        try await nearMe.signing {
+          _ = try await now(Mutation(kind: .other, route: route.path, body: fields))
+        }
+        continue
+      }
       do {
         let answer = try await now(Mutation(kind: .other, route: route.path, body: fields))
         if case .object(let said) = answer, said["countsLater"] == .bool(true) { allCount = false }
@@ -1174,6 +1195,8 @@ public final class Workspace {
     return filled
   }
 
+  private static let placeRoute = "PUT /owner-place"
+
   private static func route(of body: OwnerBody) throws -> (path: String, body: JSONObject) {
     switch body {
     case .policy, .folder: ("POST /policy/confirm", [:])
@@ -1184,6 +1207,7 @@ public final class Workspace {
     case .houseNoHeat(let thing): ("POST /house/parts/\(thing.part)/no-heat", [:])
     case .siteFill(let fill): ("POST /accounts/\(fill.account)/fill", [:])
     case .linkRelay: ("PUT /link/relay", [:])
+    case .ownerPlace: (placeRoute, [:])
     case .export(let export):
       (
         "POST /exports",

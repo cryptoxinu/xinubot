@@ -2,6 +2,7 @@
   import Foundation
   import Synchronization
   import XinuCards
+  import XinuCompat
   import XinuFeatures
   import XinuPlatform
   import XinuProtocol
@@ -209,7 +210,8 @@
         platform: Platform(
           keys: vault,
           mirror: trouble.contains(.stuckData) ? StuckVault(inner: mirror) : mirror,
-          notifier: notifier, links: links, session: session),
+          notifier: notifier, links: links, session: session,
+          whereabouts: Compat.isPhone ? TestWhereabouts() : nil),
         identities: identities,
         transport: { [otherMac] place, _ in
           place == Self.otherPlace ? otherMac.transport : daemon.transport
