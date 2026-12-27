@@ -16,6 +16,8 @@ type Times = Partial<Record<List, number>> & {
   began: Partial<Record<List, number>>;
   /** The last sighting among the marks that expired. An older item may be one of them. */
   expired?: Partial<Record<Kind, number>>;
+  /** For so many looks in a row a list was not seen whole, for whatever reason. */
+  behind?: Partial<Record<List, number>>;
   /** When an unseen item was last passed over because its age did not show whether it was new. */
   unsure?: number;
 };
@@ -129,6 +131,18 @@ export function save(place: Place): Saved {
     if (data) saved.lost[kind] = { ...data, buckets: data.buckets.toString('base64') };
   }
   return saved;
+}
+
+/** More looks than the longest turn takes when every list has further pages. At one in five minutes it is a day. */
+export const LONG_BEHIND = 288;
+
+/** `whole`: the lists that were seen whole in this look, of those that are due. */
+export function countBehind(place: Place, due: readonly List[], whole: ReadonlySet<List>): void {
+  const behind: Place['behind'] = {};
+  for (const list of due)
+    if (!whole.has(list)) behind[list] = Math.min(LONG_BEHIND, (place.behind?.[list] ?? 0) + 1);
+  if (Object.keys(behind).length > 0) place.behind = behind;
+  else delete place.behind;
 }
 
 /** Pull requests by repository of which a firing waits or runs. */

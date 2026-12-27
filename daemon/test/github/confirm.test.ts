@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Credentials } from '../../src/connections/types.ts';
 import { GitHubClient } from '../../src/connectors/github/client.ts';
-import { githubConfirm, githubRecheck } from '../../src/connectors/github/confirm.ts';
+import { type GitHubTurn, githubConfirm, githubRecheck } from '../../src/connectors/github/confirm.ts';
 import type { State } from '../../src/connectors/github/watcher-state.ts';
 import { type GitHubWatch, githubLook } from '../../src/connectors/github/watcher.ts';
 import { XinuError } from '../../src/errors.ts';
@@ -365,13 +365,13 @@ test('github.slow: a read that hangs costs its own share of the time, not that o
 test('github.slow: the next pass begins with the first that was not reached', async () => {
   const { client, clock } = slowly((id) => (id < 54 ? 60_000 : 500));
   const keys = checks(8);
-  const turn = {};
+  const turn: GitHubTurn = {};
   const refused = assert.rejects(githubConfirm(client, c, watch, keys, position, clock, turn), {
     code: 'timeout',
   });
   await clock.advance(20_000);
   await refused;
-  assert.deepEqual(turn, { next: keys[4] });
+  assert.equal(turn.next, keys[4]);
   const found = githubConfirm(client, c, watch, keys, position, clock, turn);
   await clock.advance(20_000);
   assert.deepEqual(await found, { keys: keys.slice(4), later: keys.slice(0, 4) });
@@ -380,11 +380,11 @@ test('github.slow: the next pass begins with the first that was not reached', as
 test('github.slow: one that takes longer than its share is confirmed once it comes last', async () => {
   const { client, clock } = slowly((id) => (id === 50 ? 4000 : 500));
   const keys = checks(2);
-  const turn = {};
+  const turn: GitHubTurn = {};
   const first = githubConfirm(client, c, watch, keys, position, clock, turn);
   await clock.advance(20_000);
   assert.deepEqual(await first, { keys: keys.slice(1), later: keys.slice(0, 1) });
-  assert.deepEqual(turn, { next: keys[1] });
+  assert.equal(turn.next, keys[1]);
   const both = githubConfirm(client, c, watch, keys, position, clock, turn);
   await clock.advance(20_000);
   assert.deepEqual(await both, { keys });

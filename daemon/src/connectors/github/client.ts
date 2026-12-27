@@ -1,4 +1,5 @@
 import type { Json, JsonObject } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import { ConnectionError } from '../../connections/oauth.ts';
 import type { Credentials } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
@@ -59,6 +60,25 @@ export interface GitHubReads {
   left: number;
   signal?: AbortSignal;
 }
+/**
+ * How far earlier looks came with a list. It stands in the saved position, so there are only digests and counts in
+ * it, and nothing that GitHub wrote. What the pages held has been handed over in the look that read them.
+ */
+export interface GitHubReached {
+  /** Of each page that was read, in order. */
+  pages: string[];
+  rows: number;
+  total: number | null;
+  /** So many of the pages were found unchanged after the last one was read. Null: that one is still to come. */
+  checked: number | null;
+}
+/** What the first page of a list is read with. */
+export interface GitHubStart {
+  etag?: string | null | undefined;
+  /** So long at most. */
+  ms?: number | undefined;
+  reached?: GitHubReached | undefined;
+}
 /** Narrows one read. The signal of the account always counts as well. */
 interface Bounds {
   signal?: AbortSignal | undefined;
@@ -104,13 +124,12 @@ export class GitHubClient {
     return { id: id(row['id']), defaultBranch: branch(row['default_branch']) };
   }
 
-  /** Reads the first page only, for `ms` at most. The caller decides which lists go on. */
+  /** Reads the first page only. The caller decides which lists go on. */
   async runs(
     c: Credentials,
     repo: string,
     status: GitHubFailure,
-    etag?: string | null,
-    ms?: number,
+    from: GitHubStart = {},
   ): Promise<GitHubList<GitHubRun>> {
     if (status !== 'failure' && status !== 'timed_out')
       throw new XinuError('invalid_argument', 'only failed or timed out runs can be read');
@@ -120,17 +139,16 @@ export class GitHubClient {
       'runs',
       (row) => (conclusion(row) === status ? runOf(row) : null),
     );
-    await list.start(etag, ms);
+    await list.start(from);
     return list;
   }
 
-  /** Reads the first page only, for `ms` at most. The caller decides which lists go on. */
+  /** Reads the first page only. The caller decides which lists go on. */
   async reviews(
     c: Credentials,
     repo: string,
     ownerId: number,
-    etag?: string | null,
-    ms?: number,
+    from: GitHubStart = {},
   ): Promise<GitHubList<GitHubReview>> {
     if (!Number.isSafeInteger(ownerId) || ownerId <= 0)
       throw new XinuError('invalid_argument', 'give the id of the GitHub owner');
@@ -140,7 +158,7 @@ export class GitHubClient {
       'pulls',
       (row) => reviewOf(row, ownerId),
     );
-    await list.start(etag, ms);
+    await list.start(from);
     return list;
   }
 
@@ -311,19 +329,24 @@ type AskPage = (n: number, etag?: string | null, bounds?: Bounds) => Promise<Got
 
 /**
  * One list, read a page at a time, so that whoever holds the reads of a look can share them out. It is
- * whole only once nothing can have slipped across a page boundary unseen while it was read.
+ * whole only once nothing can have slipped across a page boundary unseen while it was read. That may take
+ * several looks: the next one goes on from what this one reached, as long as the first page stayed as it was.
  */
 export class GitHubList<T extends { id: number }> {
   readonly #ask: AskPage;
   readonly #kind: 'pulls' | 'runs';
   readonly #select: (row: JsonObject) => T | null;
-  readonly #pages = new Pages();
   readonly #looks: { etag: string | null; order: string }[] = [];
   readonly #items: T[] = [];
   readonly #passed = new Set<number>();
+  #pages = new Pages();
   #same: GitHubPage<never> | undefined;
   #etag: string | null = null;
-  #next = false;
+  /** What it takes to see it through: more pages, or another look at those before the last. */
+  #todo: 'pages' | 'checks' | null = null;
+  #checked = 0;
+  /** Its first pages were read in an earlier look. */
+  #isCarried = false;
   #whole = false;
 
   constructor(ask: AskPage, kind: 'pulls' | 'runs', select: (row: JsonObject) => T | null) {
@@ -332,13 +355,14 @@ export class GitHubList<T extends { id: number }> {
     this.#select = select;
   }
 
-  async start(etag?: string | null, ms?: number): Promise<void> {
+  async start({ etag, ms, reached }: GitHubStart): Promise<void> {
     const got = await this.#ask(1, etag, { ms });
     if (got.status === 304) this.#same = unchanged(got, etag);
-    else this.#add(got);
+    else if (reached === undefined || orderOf(rowsOf(got, this.#kind)) !== reached.pages[0]) this.#add(got);
+    else this.#resume(got, reached);
   }
 
-  /** What has been read so far. */
+  /** What was read in this look. */
   get page(): GitHubPage<T> {
     if (this.#same) return this.#same;
     const notRequested = new Set(this.#passed);
@@ -352,59 +376,88 @@ export class GitHubList<T extends { id: number }> {
     };
   }
 
-  /** Whether another page can be asked for. */
+  /** Whether another read can bring it further. */
   get next(): boolean {
-    return this.#next && this.#looks.length < MOST_PAGES;
+    return this.#todo !== null;
   }
 
-  /**
-   * The fewest reads that can see this list through. Without a count the next page may be the last one, and
-   * then every page before it is looked at again.
-   */
+  /** From where another look can go on. Undefined: from the beginning. */
+  get reached(): GitHubReached | undefined {
+    if (this.#todo === null || this.#looks.length < 2) return undefined;
+    return {
+      pages: this.#looks.map((look) => look.order),
+      rows: this.#pages.rows,
+      total: this.#pages.total ?? null,
+      checked: this.#todo === 'checks' ? this.#checked : null,
+    };
+  }
+
+  /** The fewest reads that can see this list through. Without a count the next page may be the last one. */
   get needs(): number {
     const read = this.#looks.length;
+    if (this.#todo !== 'pages') return this.#todo === null ? 0 : read - 1 - this.#checked;
     const { total } = this.#pages;
     if (total === undefined) return 1 + read;
-    return Math.max(1, Math.min(MOST_PAGES, Math.ceil(total / PER_PAGE)) - read);
+    const all = Math.max(read + 1, Math.min(MOST_PAGES, Math.ceil(total / PER_PAGE)));
+    return all - read + (this.#isCarried ? all - 1 : 0);
+  }
+
+  /** The most reads that it can take. */
+  get most(): number {
+    if (this.#todo !== 'pages' || this.#pages.total !== undefined) return this.needs;
+    return MOST_PAGES - this.#looks.length + MOST_PAGES - 1;
   }
 
   /**
-   * Read the next page, and after the last one see whether the earlier pages stayed as they were. Every
-   * request is taken off the reads that are left, also one that fails. With too few left to see that, the
-   * list stays partial.
+   * One more read. After the last page, the pages before it are looked at again: a list can lose a row there and
+   * pull an unread one over the boundary, and nothing repeats then. Only pages that did not change show that this
+   * did not happen. A count shows it as well, but only within one look.
+   *
+   * It is taken off the reads that are left, also when it fails.
    */
   async goOn(reads: GitHubReads): Promise<void> {
     const { signal } = reads;
     reads.left--;
-    const state = this.#add(await this.#ask(this.#looks.length + 1, null, { signal }));
-    if (state !== 'complete' || this.#whole) return;
-    // A list without a count can lose a row on an earlier page and pull an unread one over the boundary.
-    // Nothing repeats then. Only an unchanged earlier page shows that it did not happen.
-    const earlier = this.#looks.slice(0, -1);
-    if (earlier.length > reads.left) return;
-    for (const [i, look] of earlier.entries()) {
-      reads.left--;
-      const got = await this.#ask(i + 1, look.etag, { signal });
-      if (got.status === 304) continue;
-      const { rows } = rowsOf(got, this.#kind);
-      if (orderOf(rows) === look.order) continue;
-      this.#take(rows);
+    const before = this.#todo === 'checks' ? this.#looks[this.#checked] : undefined;
+    if (before === undefined) {
+      this.#add(await this.#ask(this.#looks.length + 1, null, { signal }));
       return;
     }
+    const got = await this.#ask(this.#checked + 1, before.etag, { signal });
+    if (got.status !== 304) {
+      const again = rowsOf(got, this.#kind);
+      if (orderOf(again) !== before.order) {
+        this.#take(again.rows);
+        this.#todo = null;
+        return;
+      }
+    }
+    this.#checked++;
+    if (this.#checked < this.#looks.length - 1) return;
+    this.#todo = null;
     this.#whole = true;
   }
 
-  #add(got: Got): PageState {
-    const { rows, state } = this.#pages.read(got, this.#kind);
+  #resume(got: Got, { pages, rows, total, checked }: GitHubReached): void {
+    this.#take(rowsOf(got, this.#kind).rows);
+    this.#looks.push(...pages.map((order, i) => ({ etag: i === 0 ? tag(got.headers.etag) : null, order })));
+    this.#pages = new Pages({ rows, total: total ?? undefined });
+    this.#isCarried = true;
+    this.#todo = checked === null ? 'pages' : 'checks';
+    this.#checked = checked ?? 0;
+  }
+
+  #add(got: Got): void {
+    const { rows, count, state } = this.#pages.read(got, this.#kind);
     this.#take(rows);
     const etag = tag(got.headers.etag);
-    this.#looks.push({ etag, order: orderOf(rows) });
-    const only = this.#looks.length === 1;
-    this.#next = state === 'next';
-    this.#whole = state === 'complete' && (only || this.#pages.total !== undefined);
+    this.#looks.push({ etag, order: orderOf({ rows, count }) });
+    const read = this.#looks.length;
+    this.#whole = state === 'complete' && (read === 1 || (count !== undefined && !this.#isCarried));
+    if (state === 'next') this.#todo = read < MOST_PAGES ? 'pages' : null;
+    else this.#todo = state === 'complete' && !this.#whole ? 'checks' : null;
     // A full first page can stay byte-for-byte unchanged as a second page appears.
-    this.#etag = only && this.#whole && rows.length < PER_PAGE ? etag : null;
-    return state;
+    this.#etag = read === 1 && this.#whole && rows.length < PER_PAGE ? etag : null;
   }
 
   #take(rows: readonly JsonObject[]): void {
@@ -420,15 +473,24 @@ export class GitHubList<T extends { id: number }> {
 class Pages {
   readonly #seen = new Set<number>();
   #total: number | undefined;
-  #read = 0;
+  #read: number;
   #unstable = false;
+
+  /** `before`: what earlier looks counted. */
+  constructor(before: { rows: number; total: number | undefined } = { rows: 0, total: undefined }) {
+    this.#read = before.rows;
+    this.#total = before.total;
+  }
 
   /** How many rows the list has, where GitHub says so. */
   get total(): number | undefined {
     return this.#total;
   }
+  get rows(): number {
+    return this.#read;
+  }
 
-  read(got: Got, kind: Kind): { rows: JsonObject[]; state: PageState } {
+  read(got: Got, kind: Kind): Rows & { state: PageState } {
     const { rows, count } = rowsOf(got, kind);
     const ids = rows.map((row) => id(row['id']));
     if (this.#read && (this.#total !== count || ids.some((value) => this.#seen.has(value))))
@@ -441,13 +503,17 @@ class Pages {
     const link = got.headers['link'];
     const next = /\brel\s*=\s*"?next\b/i.test(Array.isArray(link) ? link.join(',') : (link ?? ''));
     if (next || (count !== undefined && count > this.#read))
-      return { rows, state: rows.length ? 'next' : 'gap' };
+      return { rows, count, state: rows.length ? 'next' : 'gap' };
     const complete = count === undefined ? kind !== 'success' : count === this.#read;
-    return { rows, state: complete && !this.#unstable ? 'complete' : 'gap' };
+    return { rows, count, state: complete && !this.#unstable ? 'complete' : 'gap' };
   }
 }
 
-function rowsOf(got: Got, kind: Kind): { rows: JsonObject[]; count: number | undefined } {
+interface Rows {
+  rows: JsonObject[];
+  count: number | undefined;
+}
+function rowsOf(got: Got, kind: Kind): Rows {
   const body = jsonOf(got.body);
   const runs = kind === 'pulls' ? undefined : record(body);
   const rows = page(runs ? runs['workflow_runs'] : body);
@@ -456,9 +522,13 @@ function rowsOf(got: Got, kind: Kind): { rows: JsonObject[]; count: number | und
     throw unreadable();
   return { rows, count };
 }
-/** Which rows a page held, in order. The time tells a row that left and came back from one that stayed. */
-function orderOf(rows: readonly JsonObject[]): string {
-  return JSON.stringify(rows.map((row) => [id(row['id']), row['updated_at'] ?? null]));
+/**
+ * Which rows a page held, in order, and how many the list had. The time tells a row that left and came back from one
+ * that stayed. A digest, so that a saved position can hold it.
+ */
+function orderOf({ rows, count }: Rows): string {
+  const order = rows.map((row) => [id(row['id']), row['updated_at'] ?? null]);
+  return sha256Hex(JSON.stringify([count ?? null, order])).slice(0, 32);
 }
 
 const unreadable = (): XinuError => new XinuError('provider_error', 'GitHub gave an unreadable answer');

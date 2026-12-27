@@ -3,8 +3,10 @@ import type { FoundFiring, Look } from '../../scheduler/triggers/port.ts';
 import type { GitHubFailure, GitHubPage, GitHubReview, GitHubRun } from './client.ts';
 import {
   ageless,
+  LONG_BEHIND,
   begun,
   bound,
+  countBehind,
   expire,
   forgotten,
   marks,
@@ -44,7 +46,12 @@ export type GitHubPages = Partial<Record<GitHubFailure, GitHubPage<GitHubRun>>> 
 export interface GitHubLook extends Look {
   /** Repository names for code to report, never firings. */
   outside: string[];
+  /** Repositories of which this look did not see everything, or that forgot something. */
   gaps: string[];
+  /** Of these, what does not pass by itself in one of the next looks. */
+  behind: string[];
+  unsure: string[];
+  lost: string[];
 }
 
 type Saved = State['places'][string];
@@ -122,7 +129,8 @@ function recent(
     if (at !== undefined) began[list] = at;
   }
   const unsure = was?.unsure !== undefined && was.unsure >= since ? { unsure: was.unsure } : {};
-  return { ...times, ...gone, ...unsure, runs, asks, began, lost };
+  const behind = was?.behind ? { behind: was.behind } : {};
+  return { ...times, ...gone, ...unsure, ...behind, runs, asks, began, lost };
 }
 
 interface Here {
@@ -297,6 +305,9 @@ export function githubLook(
   const firings: FoundFiring[] = [];
   const outside: string[] = [];
   const gaps = new Set<string>();
+  const due: List[] = [];
+  if (what.includes('check_failed')) due.push('failure', 'timed_out');
+  if (what.includes('review_asked')) due.push('reviews');
   const open = new Map<number, Set<number>>();
   for (const [name, repo] of Object.entries(repos)) {
     if (state.places[repo.id]) continue;
@@ -312,14 +323,21 @@ export function githubLook(
       if (requests.page.items !== null && requests.page.more) gaps.add(name);
       reviews(here, requests.page, outside);
     }
+    const read = { ...pages, reviews: requests?.ownerId === owner.id ? requests.page : undefined };
+    countBehind(place, due, new Set(due.filter((list) => read[list]?.more === false)));
     state.places[repo.id] = save(place);
   }
   bound(state, reservedBytes, open);
+  const behind: string[] = [];
+  const unsure: string[] = [];
+  const lost: string[] = [];
   for (const [name, repo] of Object.entries(repos)) {
     const place = state.places[repo.id];
     if (!place) continue;
-    const { lost, began, unsure } = place;
-    if (lost.runs || lost.asks || Object.keys(began).length || unsure !== undefined) gaps.add(name);
+    if (place.lost.runs || place.lost.asks) lost.push(name);
+    if (place.unsure !== undefined) unsure.push(name);
+    if (Object.values(place.behind ?? {}).some((looks) => looks >= LONG_BEHIND)) behind.push(name);
+    if (Object.keys(place.began).length || lost.includes(name) || unsure.includes(name)) gaps.add(name);
   }
-  return { state, firings, outside, gaps: [...gaps] };
+  return { state, firings, outside, gaps: [...gaps], behind, unsure, lost };
 }

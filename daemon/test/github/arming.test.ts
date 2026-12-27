@@ -5,7 +5,7 @@ import type { Credentials } from '../../src/connections/types.ts';
 import { GitHubClient } from '../../src/connectors/github/client.ts';
 import { githubConfirm } from '../../src/connectors/github/confirm.ts';
 import { GITHUB_NOTICES } from '../../src/connectors/github/descriptor.ts';
-import { type GitHubEventWatch, githubSource } from '../../src/connectors/github/source.ts';
+import { githubSource } from '../../src/connectors/github/source.ts';
 import { registerTriggerSource } from '../../src/scheduler/triggers/port.ts';
 import type { Ask, Got } from '../../src/web/http.ts';
 import { automation } from '../support/automations.ts';
@@ -60,7 +60,7 @@ async function setup(t: TestContext) {
         const { clock } = h;
         const source = githubSource({
           ...{ clock, store: () => h.store, confirm: githubConfirm },
-          account: (params, w: GitHubEventWatch, _signal, use) =>
+          account: (params, _w, _signal, use) =>
             use({
               ...{ credentials, owner: { id: 7 } },
               client: new GitHubClient({ http, clock, repos: params.repos }),

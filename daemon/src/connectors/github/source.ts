@@ -176,11 +176,14 @@ export function githubSource(parts: GitHubSourceParts): GitHubSource {
       const position = githubCarry(before, { account, owner: { id: ownerId }, repos }, openOf(r, w, account));
       return position === null ? null : { position, retry: {} };
     },
-    poll: (w, state, signal) =>
-      using(w, signal, (access, watch) => {
+    poll(w, state, signal) {
+      const { clock } = parts;
+      const began = clock.elapsed();
+      return using(w, signal, (access, watch) => {
         const open = parts.store().readTx((r) => openOf(r, w, watch.account));
-        return poll(w, access, { ...watch, open }, state, parts.clock.now());
-      }),
+        return poll(w, access, { ...watch, open }, state, clock.now(), clock.elapsed() - began);
+      });
+    },
     confirm: (w, keys, signal) =>
       using(w, signal, ({ client, credentials }, watch) => {
         const position = parts.store().readTx((r) => positionOf(r, w, watch.account));

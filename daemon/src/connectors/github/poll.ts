@@ -7,10 +7,12 @@ import type {
   GitHubFailure,
   GitHubLimit,
   GitHubList,
+  GitHubReached,
   GitHubReads,
   GitHubReview,
   GitHubRun,
 } from './client.ts';
+import { type GitHubTold, TOLD_BYTES, githubTells } from './notices.ts';
 import type { GitHubAccess } from './source.ts';
 import { type GitHubLook, type GitHubPages, type GitHubWatch, githubLook } from './watcher.ts';
 
@@ -23,17 +25,27 @@ const MOST_READS = 60;
  * of that minute is for the sign-in before the reads and the position after them.
  */
 const READ_MS = 45_000;
+/** Of that, what first pages leave when a list has further ones. */
+const LATER_MS = 10_000;
 type List = GitHubFailure | 'reviews';
-type Last = { etag: string | null; more: boolean };
+/** `isLong`: it has further pages, so that it takes a turn to see it whole. */
+type Last = { etag: string | null; more: boolean; isLong: boolean };
 type Previous = Partial<Record<List, Last>>;
 type Saved = Record<string, Previous>;
-/**
- * What only this process knows of a position. `first` is the place of the first list that the last look had
- * no time for. The next look begins there.
- */
+/** What only this process knows of a position. `first` as in the position, after a look that came to nothing. */
 type Known = { lists: Saved; first?: number };
-/** `turn` is the place, among all lists of the watch, of the one that goes on first in the next look. */
-type Checkpoint = { position: Json; retry: Record<string, number>; turn?: number };
+/** Places are those among all lists of the watch. */
+type Checkpoint = {
+  position: Json;
+  retry: Record<string, number>;
+  /** The list that has further pages and goes on first, and how far it came. */
+  turn?: number;
+  reached?: GitHubReached;
+  /** The first one whose first page did not fit into the last look. The other lists begin here. */
+  first?: number;
+  /** What the owner has been told. */
+  told?: GitHubTold;
+};
 type Listed = { name: string; id: string; place: number };
 /** A list whose first page was read. */
 type Reading = Listed &
@@ -50,29 +62,41 @@ function ringFrom<T extends Listed>(lists: readonly T[], place: number): T[] {
   return [...lists.slice(first), ...lists.slice(0, first)];
 }
 
+/** The next look goes on with this list, from where this look came. */
+type Turn = Pick<Checkpoint, 'turn' | 'reached'>;
+
 /**
- * See one partial list through after another, beginning where the last look left off. Every look starts a
- * list at its second page again, so a page for each of them would never bring anybody to the third. A list
- * that needs more than what is left lets the shorter ones go before it, and takes what they leave.
+ * See one long list through after another. The one whose turn it is has all it needs. Of the others, one that needs
+ * more than what is left lets the shorter ones go before it, and takes what they leave.
  *
- * Returns where the next look begins: at the first list that was not seen through. The one that began this
- * look had everything there was, so it goes behind the others even when that was not enough.
+ * Only the first one keeps what it reached, and with it its turn. When it came no further, as one that moves all the
+ * time, another one begins the next look. `unread`: long lists that this look did not come to. They have a turn as well.
  */
 async function shareOut(
-  partial: readonly Reading[],
+  readings: readonly Reading[],
+  unread: readonly Listed[],
   turn: number,
   reads: GitHubReads,
   /** False when it stopped before the end of the list. */
   goOn: (r: Reading, may: () => boolean) => Promise<boolean>,
-): Promise<number> {
-  const ring = ringFrom(partial, turn);
-  if (!ring.length || reads.left <= 0) return turn;
-  const short: Reading[] = [];
-  for (const r of ring) if (!(await goOn(r, () => r.list.needs <= reads.left))) short.push(r);
-  for (const r of short) await goOn(r, () => reads.left > 0);
+): Promise<Turn> {
+  const [first, ...others] = ringFrom(inPlaces(readings), turn);
+  const open: Listed[] = [...unread];
+  if (first) {
+    const before = JSON.stringify(first.list.reached);
+    const isThrough = await goOn(first, () => reads.left > 0);
+    const short: Reading[] = [];
+    for (const r of others) if (!(await goOn(r, () => r.list.needs <= reads.left))) short.push(r);
+    for (const r of short) await goOn(r, () => reads.left > 0);
+    const { reached } = first.list;
+    if (!isThrough && reached && JSON.stringify(reached) !== before) return { turn: first.place, reached };
+    open.push(...short);
+  }
   // When every list was seen through, still let another one begin.
-  return (short.find((r) => r !== ring[0]) ?? ring[1] ?? ring[0])?.place ?? turn;
+  const next = ringFrom(inPlaces(open), turn)[0] ?? others[0] ?? first;
+  return next ? { turn: next.place } : {};
 }
+const inPlaces = <T extends Listed>(lists: readonly T[]): T[] => lists.toSorted((a, b) => a.place - b.place);
 
 /** GitHub refuses one resource to the token. Whether that goes for the account, the other answers show. */
 const isDenied = (e: unknown): e is ConnectionError =>
@@ -85,7 +109,8 @@ const isOfOneList = (e: XinuError): boolean =>
 /**
  * A validator says nothing about a position we haven't committed. Bind it to exactly what the scheduler
  * gives back, including which watch and sign-in. Eviction or restart costs one unconditional read. No
- * response header or branch name goes into the 64 KiB shared by the watcher and the daily retry times.
+ * response header or branch name goes into the 64 KiB shared by the watcher, the daily retry times and
+ * the digests of the one list that is half read.
  */
 export function githubPoll() {
   const cache = new Map<string, Known>();
@@ -152,23 +177,36 @@ export function githubPoll() {
       for (const [j, kind] of lists.entries()) waiting.push({ name, id, kind, place: i * lists.length + j });
     }
 
-    // The first page of every list comes before a second page of any.
+    // The first page of every list comes before a second page of any, except that one list is always seen
+    // through. What that takes is kept for it, and first pages that then do not fit come first in the next look.
+    const isTurn = (at: Listed) => at.place === previous?.turn;
+    const inOrder = [
+      ...waiting.filter(isTurn),
+      ...ringFrom(waiting, known?.first ?? previous?.first ?? 0).filter((at) => !isTurn(at)),
+    ];
+    const canGoOn = (r: Reading) => r.list.next && retry[r.id] === undefined;
+    const unread: Listed[] = [];
     let asked = 0;
     let cut: number | undefined;
     const denied = new Map<boolean, ConnectionError>();
-    for (const { kind, ...at } of ringFrom(waiting, known?.first ?? 0)) {
+    for (const { kind, ...at } of inOrder) {
       const { name, id, place } = at;
       if (retry[id] !== undefined) continue;
       credentials.signal?.throwIfAborted();
       const last = prior?.[name]?.[kind];
-      if (cut === undefined && limit.left() > 0) {
+      const further = readings.find(canGoOn);
+      const ms = limit.left();
+      if (
+        cut === undefined &&
+        ms > (further ? LATER_MS : 0) &&
+        asked + (further?.list.most ?? 0) < MOST_READS
+      ) {
         asked++;
         try {
-          const etag = last?.etag;
-          const ms = limit.left();
+          const from = { etag: last?.etag, ms, reached: isTurn(at) ? previous?.reached : undefined };
           if (kind === 'reviews')
-            readings.push({ ...at, kind, list: await client.reviews(credentials, name, ownerId, etag, ms) });
-          else readings.push({ ...at, kind, list: await client.runs(credentials, name, kind, etag, ms) });
+            readings.push({ ...at, kind, list: await client.reviews(credentials, name, ownerId, from) });
+          else readings.push({ ...at, kind, list: await client.runs(credentials, name, kind, from) });
           continue;
         } catch (error) {
           // Leave an unanswered list out. An empty list would withdraw every request on it.
@@ -179,10 +217,11 @@ export function githubPoll() {
           }
         }
       }
-      // No time was left for this one. What is known of it still holds.
+      // Nothing was left for this one. What is known of it still holds.
       cut ??= place;
       gaps.add(name);
       if (last) (next[name] ??= {})[kind] = last;
+      if (last?.isLong) unread.push(at);
     }
     // Runs and pull requests are permissions of their own. One that no repository gives, the token lacks.
     if (cut === undefined)
@@ -196,26 +235,22 @@ export function githubPoll() {
     }
 
     const reads: GitHubReads = { left: limit.left() > 0 ? MOST_READS - asked : 0, signal: limit.signal };
-    const turn = await shareOut(
-      readings.filter((r) => r.list.next && retry[r.id] === undefined),
-      previous?.turn ?? 0,
-      reads,
-      async ({ name, id, list }, may) => {
-        while (list.next && retry[id] === undefined) {
-          credentials.signal?.throwIfAborted();
-          if (limit.left() <= 0 || !may()) return false;
-          try {
-            await list.goOn(reads);
-          } catch (error) {
-            // The pages before this one still count. The list stays partial.
-            if (isCut(error)) return false;
-            failed(error, name, id);
-            return true;
-          }
+    const long = readings.filter(canGoOn);
+    const turn = await shareOut(long, unread, previous?.turn ?? 0, reads, async ({ name, id, list }, may) => {
+      while (list.next && retry[id] === undefined) {
+        credentials.signal?.throwIfAborted();
+        if (limit.left() <= 0 || !may()) return false;
+        try {
+          await list.goOn(reads);
+        } catch (error) {
+          // The pages before this one still count. The list stays partial.
+          if (isCut(error)) return false;
+          failed(error, name, id);
+          return true;
         }
-        return true;
-      },
-    );
+      }
+      return true;
+    });
 
     for (const r of readings) {
       const { name, kind } = r;
@@ -225,14 +260,20 @@ export function githubPoll() {
       const { items, etag, more: partial } = r.list.page;
       const more = items === null ? prior?.[name]?.[kind]?.more === true : partial;
       if (more) gaps.add(name);
-      (next[name] ??= {})[kind] = { etag, more };
+      (next[name] ??= {})[kind] = { etag, more, isLong: long.includes(r) };
     }
     credentials.signal?.throwIfAborted();
-    const reserved = Buffer.byteLength(JSON.stringify({ position: null, retry, turn }));
+    const rest = { retry, ...turn, ...first };
+    const names = Object.keys(watch.repos);
+    const reserved =
+      Buffer.byteLength(JSON.stringify({ position: null, ...rest, told: {} })) + names.length * TOLD_BYTES;
     const found = githubLook(watch, previous?.position ?? null, answers, now, reserved);
-    const checkpoint = { position: found.state, retry, turn };
-    remember(key(checkpoint), { lists: next, ...first });
-    return { ...found, state: checkpoint, gaps: [...new Set([...gaps, ...found.gaps])] };
+    const gone = names.filter((name) => retry[`${watch.account}:${ownerId}:${watch.repos[name]?.id}`]);
+    const behind = found.behind.filter((name) => !gone.includes(name));
+    const { tells, told } = githubTells(watch.repos, { ...found, gone, behind }, previous?.told ?? {}, now);
+    const checkpoint = { position: found.state, ...rest, ...(Object.keys(told).length ? { told } : {}) };
+    remember(key(checkpoint), { lists: next });
+    return { ...found, state: checkpoint, tells, gaps: [...new Set([...gaps, ...found.gaps])] };
   }
   return (
     w: Watch,
@@ -240,6 +281,8 @@ export function githubPoll() {
     watch: GitHubWatch,
     state: Json,
     now: number,
+    /** What the sign-in has taken already of the time of this look. */
+    spentMs = 0,
   ): Promise<GitHubLook> =>
-    access.client.within(READ_MS, (limit) => look(limit, w, access, watch, state, now));
+    access.client.within(READ_MS - spentMs, (limit) => look(limit, w, access, watch, state, now));
 }

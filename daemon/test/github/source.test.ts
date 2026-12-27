@@ -355,7 +355,7 @@ test('github.source: a new arming keeps only the requests of open firings of its
   assert.deepEqual(source.carry?.(reader, group, state), kept);
   // What an arming cannot read is for the first look to say.
   const unsigned = { ...w, trigger: { ...w.trigger, source: { ...w.trigger.source, params: {} } } };
-  assert.equal(source.carry?.(reader, unsigned as typeof w, state), null);
+  assert.equal(source.carry?.(reader, unsigned, state), null);
 });
 
 test('github.source: a 404 for one repository leaves the other ready to start', async () => {
