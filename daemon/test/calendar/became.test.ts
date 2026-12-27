@@ -355,7 +355,7 @@ for (const legacy of [false, true])
     s.release();
     await soon(x, x.port('engine').lookAgain(fresh.id));
     assert.equal(x.action(fresh.id).state, 'confirmed');
-    assert.deepEqual(x.action(fresh.id).receipt?.ref, original.receipt?.ref);
+    assert.deepEqual(x.action(fresh.id).receipt?.ref, { ...original.receipt?.ref, by: 'lookup' });
   });
 
 each('calendar.one_event, recreation needs a known deletion or a reusable number', async (s, p) => {
