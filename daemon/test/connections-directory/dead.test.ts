@@ -48,8 +48,8 @@ const dead: [string, (l: Lab) => void, 'not_available' | 'issuer_changed'][] = [
   [
     'takes no new programs any more',
     ({ desk }) => {
-      const { registration_endpoint: _, ...rest } = desk.metadata;
-      desk.metadata = rest;
+      const rest = Object.entries(desk.metadata).filter(([name]) => name !== 'registration_endpoint');
+      desk.metadata = Object.fromEntries(rest);
     },
     'not_available',
   ],

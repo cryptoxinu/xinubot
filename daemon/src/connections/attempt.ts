@@ -145,7 +145,8 @@ export class Attempts {
     this.#attempts.clear();
     await Promise.all(
       all.map(async ({ root, staged }) => {
-        if (staged === null || !(await this.giveBack(root, staged))) return;
+        // Of a key nothing is at the service that could be ended.
+        if (staged?.slot.tokens === undefined || !(await this.giveBack(root, staged))) return;
         const { store, clock } = this.#p;
         store().tx((t) => {
           const { staged: known } = stateOf(findRow(t, root.id) ?? root);

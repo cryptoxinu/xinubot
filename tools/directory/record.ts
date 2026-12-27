@@ -156,6 +156,7 @@ export async function look(
 ): Promise<{ entry: JsonObject; lines: string[] }> {
   const own = new OwnKey({});
   const clean = cleanerOf(own);
+  let why: string;
   try {
     const entry = readEntry(raw, { isDraft: true });
     if (entry.kind === 'closed') throw new Error('nobody can connect to it, so it has no tools to look at');
@@ -172,8 +173,9 @@ export async function look(
     return { entry: made.entry, lines: [...leftOut.map((x) => `left out: ${x}`), said].map(clean) };
   } catch (e) {
     // A service may say in its refusal what it was asked with. Of the error itself nothing goes on, its cause neither.
-    throw new Error(clean(e instanceof Error ? e.message : String(e)));
+    why = clean(e instanceof Error ? e.message : String(e));
   }
+  throw new Error(why);
 }
 
 async function toolsOf(

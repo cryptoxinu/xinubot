@@ -64,7 +64,7 @@ export class Bundles {
       const typed = this.#typed.get(id);
       if (typed === undefined) {
         const next = fn(before);
-        if (next !== null) await this.#store(id, next);
+        if (next !== null && JSON.stringify(next) !== JSON.stringify(before)) await this.#store(id, next);
         return;
       }
       const next = fn({ ...before, entered: { ...before.entered, ...typed } });

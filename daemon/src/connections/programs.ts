@@ -14,7 +14,8 @@ interface Access {
  * The connections whose access cannot be ended at the service by itself (CO-29). Many services end everything that a
  * person gave to a program when one access of it is ended. So where another connection signs in as the same program, and
  * nothing says that it is of another person, its access could end with this one. A program that entered itself did so once
- * for all that sign in there; one that the owner made for a single connection is of that one alone. `of`: only this one is looked at, which may be going already.
+ * for all that sign in there; one that the owner made for a single connection is of that one alone. `of`: only this one is
+ * looked at, which may be going already.
  */
 export async function endWithOthers(
   bundles: Pick<Bundles, 'read'>,
