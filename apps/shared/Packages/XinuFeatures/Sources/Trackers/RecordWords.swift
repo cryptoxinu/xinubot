@@ -7,6 +7,15 @@ enum RecordWords {
   static let title = "What changed"
   static let nothing = "Nothing was changed yet"
   static let gone = "Its values were deleted"
+  /// One of which no name can be said.
+  static let row = String(localized: "A row")
+
+  /// Said after an Undo of many rows.
+  static func stayed(_ rows: Int) -> String {
+    rows == 1
+      ? String(localized: "One row was changed since and stays as it is.")
+      : String(localized: "\(rows) rows were changed since and stay as they are.")
+  }
 
   /// "next_step_due" as a person writes it.
   static func field(_ name: String) -> String {
@@ -20,6 +29,8 @@ enum RecordWords {
     case .added: "added"
     case .removed: "removed"
     case .undone: "took back a change"
+    case .changed where !revision.changes.isEmpty && revision.changes.allSatisfy(\.isConfirmed):
+      "confirmed"
     case .changed, .unknown: "changed"
     }
   }
@@ -41,6 +52,11 @@ enum RecordWords {
       return RecordRow(id: parts.first ?? "", name: parts.count > 1 ? parts[1] : "")
     }
   }
+}
+
+extension RecordChange {
+  /// The value stood there already, and somebody said that it holds.
+  var isConfirmed: Bool { before == after }
 }
 
 struct RecordRow: Hashable, Identifiable {

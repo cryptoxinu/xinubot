@@ -22,6 +22,14 @@ struct RecordChangesScreen: View {
   let rows: [RecordRow]
   let stage: Stage
   @State private var path: [RecordRow] = []
+  /// The names came along when this was opened. After the next removal they may repeat what is gone.
+  @State private var opened: Int
+
+  init(rows: [RecordRow], stage: Stage) {
+    self.rows = rows
+    self.stage = stage
+    _opened = State(initialValue: stage.host.purges)
+  }
 
   var body: some View {
     NavigationStack(path: $path) {
@@ -38,8 +46,12 @@ struct RecordChangesScreen: View {
 
   private func changes(of row: RecordRow, back: (() -> Void)?) -> some View {
     RecordChanges(
-      model: RecordChangesModel(record: row.id, stage: stage), name: row.name, back: back,
-      close: { stage.surface = nil })
+      model: RecordChangesModel(record: row.id, stage: stage), name: row.name, opened: opened,
+      back: back, close: { stage.surface = nil })
+  }
+
+  private func name(of row: RecordRow) -> String {
+    stage.host.isClean(opened) ? row.name : RecordWords.row
   }
 
   private var list: some View {
@@ -52,7 +64,7 @@ struct RecordChangesScreen: View {
           Button {
             path = [row]
           } label: {
-            ListRow(Text(MarkedText.attributed(row.name))) {
+            ListRow(Text(MarkedText.attributed(name(of: row)))) {
               EmptyView()
             } end: {
               Image(systemName: "chevron.right").font(Letters.chevron).accessibilityHidden(true)
@@ -77,6 +89,8 @@ struct RecordChangesScreen: View {
 private struct RecordChanges: View {
   @State var model: RecordChangesModel
   let name: String
+  /// The count of removals that the name is from.
+  let opened: Int
   let back: (() -> Void)?
   let close: () -> Void
 
@@ -87,6 +101,10 @@ private struct RecordChanges: View {
           Text(MarkedText.attributed(title)).titleLetters().foregroundStyle(Tint.ink)
             .accessibilityAddTraits(.isHeader)
           Text(RecordWords.title).font(Letters.second).foregroundStyle(Tint.text2)
+          if model.stayed > 0 {
+            NoteLine(symbol: "info.circle", text: Text(verbatim: RecordWords.stayed(model.stayed)))
+              .accessibilityIdentifier("record.stayed")
+          }
         }
         .padding(.vertical, Space.l)
         changes
@@ -104,7 +122,7 @@ private struct RecordChanges: View {
       .padding(.top, Space.l).padding(.bottom, Space.tight)
     }
     .background(Tint.canvas)
-    .task { await model.read() }
+    .task(id: model.purges) { await model.read() }
     .accessibilityElement(children: .contain).accessibilityIdentifier("record.changes")
   }
 
@@ -132,8 +150,9 @@ private struct RecordChanges: View {
   }
 
   private var title: String {
-    let known = model.history?.title ?? name
-    return known.isEmpty ? name : known
+    let own = model.isClean(opened) ? name : RecordWords.row
+    let known = model.history?.title ?? own
+    return known.isEmpty ? own : known
   }
 
   /// Nil for all but the change that can be taken back now. True: with the other rows of the same change.
@@ -175,7 +194,7 @@ private struct RevisionView: View {
         Text(RecordWords.gone).font(Letters.second).foregroundStyle(Tint.text2)
       }
       ForEach(revision.changes, id: \.field) { change in
-        ChangeRow(change: change, isNew: revision.change == .added)
+        ChangeRow(change: change, hasBefore: revision.change != .added && !change.isConfirmed)
       }
       ForEach(Array(revision.evidence.enumerated()), id: \.offset) { _, evidence in
         source(evidence)
@@ -205,19 +224,19 @@ private struct RevisionView: View {
 
 private struct ChangeRow: View {
   let change: RecordChange
-  let isNew: Bool
+  let hasBefore: Bool
 
   var body: some View {
     FactRow(Text(MarkedText.attributed(RecordWords.field(change.field)))) {
       VStack(alignment: .leading, spacing: Space.hair) {
-        if !isNew {
+        if hasBefore {
           Text(MarkedText.attributed(RecordWords.value(change.was))).exactly()
             .strikethrough().foregroundStyle(Tint.text2)
             .accessibilityLabel("Before: \(RecordWords.value(change.was))")
         }
         Text(MarkedText.attributed(RecordWords.value(change.now))).exactly()
           .accessibilityLabel(
-            isNew ? RecordWords.value(change.now) : "After: \(RecordWords.value(change.now))")
+            hasBefore ? "After: \(RecordWords.value(change.now))" : RecordWords.value(change.now))
       }
       .fixedSize(horizontal: false, vertical: true)
     }
