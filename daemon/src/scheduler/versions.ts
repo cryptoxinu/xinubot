@@ -67,6 +67,8 @@ export interface Asked {
   threadId?: string;
   deviceId?: string;
   provenance?: Provenance;
+  /** Of a reminder: code has read in the owner's own words that they want a real alarm (R-641). */
+  alarmAsked?: true;
   /** Set in `own-jobs.ts` alone. */
   isCode?: true;
   /** The owner saves it in an app. That switches nothing on: only what they sign does, whatever it costs. */
@@ -208,7 +210,7 @@ export class Versions implements Automations, AutomationDigests {
     if (a.gate !== undefined && !isScript(a.gate)) gateOf(a.gate.builtin);
     if (a.job !== undefined) {
       const job = jobOf(a.job.runner);
-      job.check?.(a.job.params);
+      job.check?.(a.job.params, { r, bot, space: a.delivery.space });
       job.mayPropose?.(a.job.params, from.labels);
     }
     // A reminder may come at any minute (rule 53).

@@ -83,6 +83,8 @@ function whoOf(r: Reader, x: Revision): string {
   }
   // Of all that is the owner's only what a followed sheet brings has neither a device nor a run (L94).
   if (x.runId === null && x.origin === 'owner') return 'Your sheet';
+  // And of one that they share, whoever wrote in it, what it brings is from others.
+  if (x.runId === null && x.origin === 'untrusted') return 'A sheet that you share';
   const bot =
     x.runId === null ? undefined : r.prepare('SELECT bot FROM runs WHERE id = ?').get([x.runId])?.['bot'];
   return typeof bot === 'string' ? bot : 'Xinu Bot';

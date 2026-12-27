@@ -7,6 +7,7 @@ import { EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import { countingValue } from '../../policy/signed-items.ts';
 import type { Policy, ProposedAction } from '../../policy/types.ts';
+import type { AlarmDesk } from '../../scheduler/alarms.ts';
 import {
   AUTOMATION,
   type Automation,
@@ -20,7 +21,14 @@ import { digestFor, isOurs } from '../../scheduler/right.ts';
 import { inForce } from '../../scheduler/holds.ts';
 import { type FirstCost, LEARN_LOOP, offeredBudget } from '../../scheduler/offer.ts';
 import { fire } from '../../scheduler/occurrences.ts';
-import { type OwnMessage, isOwnText, isOwnWish, ownMessages } from '../../scheduler/own-words.ts';
+import {
+  type OwnMessage,
+  asksAlarm,
+  isOwnText,
+  isOwnWish,
+  ownMessages,
+  saysHere,
+} from '../../scheduler/own-words.ts';
 import type { ReminderWords } from '../../scheduler/reminder-job.ts';
 import type { WorkParts } from '../../scheduler/works.ts';
 import { CONDITION, type Condition, NAG } from '../../scheduler/reminder-form.ts';
@@ -56,6 +64,7 @@ const MAX_SHOWN_BYTES = 64 * 1024;
 export interface ScheduleParts extends WorkParts {
   versions: Versions;
   reminders: Reminders;
+  alarms: Pick<AlarmDesk, 'isWanted' | 'kind'>;
   labels: () => Pick<LabelStore, 'read'>;
   addresses: () => AddressRecord | null;
   words: () => ReminderWords | null;
@@ -94,6 +103,7 @@ interface RemindArgs extends WhenAsked {
   unless?: Condition;
   /** A local date and time, as `at`. */
   last?: string;
+  alarm?: boolean;
 }
 /** The question about a form that does not match the owner's words (rule 68). */
 export const REMINDER_FORM = 'reminder_form';
@@ -147,6 +157,8 @@ interface Plan {
   recheck?: (r: Reader) => void;
   /** Of a reminder: when it would come, and that the owner has to say first whether this is what they meant. */
   isUnsure?: true;
+  /** It was made without the alarm that the model wanted, as the owner has not asked for one. */
+  isPlain?: true;
 }
 
 /** With what a bot makes work that begins by itself, looks at it, tests it and stops it. */
@@ -209,11 +221,14 @@ export function scheduleTool(p: ScheduleParts): Tool {
       );
     return { asks: { at: found.at }, isUnsure: true };
   }
+  const messagesOf = (r: Reader, ctx: ToolContext): OwnMessage[] =>
+    ctx.attended ? ownMessages(r, ctx.runId) : [];
   function remindPlan(r: Reader, args: RemindArgs, ctx: ToolContext, source?: string): Plan {
-    const { text: words, said, last, nag, doneWhen, unless, ...asks } = args;
+    const { text: words, said, last, nag, doneWhen, unless, alarm, ...asks } = args;
     const zone = ownerZone(r);
-    const messages = ctx.attended ? ownMessages(r, ctx.runId) : [];
+    const messages = messagesOf(r, ctx);
     const read = said === undefined ? null : saidTime(r, { ...args, said }, ctx, messages);
+    const isNamed = alarm === true && messages.some(asksAlarm);
     const m = {
       ...{ bot: ctx.bot, text: words, when: { ...asks, ...read?.asks }, space: ctx.space },
       ...{ slug: reminderSlug(ctx), ...(nag === undefined ? {} : { nag }) },
@@ -222,13 +237,22 @@ export function scheduleTool(p: ScheduleParts): Tool {
       ...(last === undefined ? {} : { last: instantOf(last, zone, 'last') }),
       ...(read?.readAs === undefined ? {} : { readAs: read.readAs }),
     };
-    const { a, when } = p.reminders.plan(r, { ...m, ...(source === undefined ? {} : { source }) });
+    const planned = p.reminders.plan(r, { ...m, ...(source === undefined ? {} : { source }) });
+    const { when } = planned;
     if (said !== undefined && read !== null) sayNumbers(args.at, said, when, messages);
     const isRead = said !== undefined && messages.some((x) => isOwnText(x, words));
     const isOwn = isRead || isOwnWish(messages, words, when, zone);
-    const asked: Asked = { ...askedBy(ctx), provenance: isOwn ? 'user' : 'bot' };
+    const by = askedBy(ctx);
+    // What a mail or a page says is never an alarm, whatever the owner said beside it.
+    const isAlarm = isNamed && (isOwn || !by.labels.untrusted);
+    const asked: Asked = {
+      ...{ ...by, provenance: isOwn ? 'user' : 'bot' },
+      ...(isAlarm ? { alarmAsked: true } : {}),
+    };
     return {
-      ...{ a, asked, ...(when.from === undefined ? {} : { from: when.from }) },
+      ...{ a: isAlarm || alarm === false ? withAlarm(planned.a, isAlarm) : planned.a, asked },
+      ...(when.from === undefined ? {} : { from: when.from }),
+      ...(alarm === true && !isAlarm ? { isPlain: true } : {}),
       ...(read?.isUnsure === true ? { isUnsure: true } : {}),
     };
   }
@@ -404,8 +428,11 @@ export function scheduleTool(p: ScheduleParts): Tool {
   };
 
   async function changeInPlace(op: string, args: unknown, ctx: ToolContext): Promise<JsonObject> {
-    const isApple = wantsApple(p, op);
-    requireOwnStore(p, isApple);
+    const wantsAlarm = op === 'remind' && (args as RemindArgs).alarm === true;
+    // One of ours beside theirs, as only that can be an alarm, and only when they say so (R-641, point 7).
+    const isHere = wantsAlarm && read((r) => messagesOf(r, ctx).some((m) => asksAlarm(m) && saysHere(m)));
+    const isApple = !isHere && wantsApple(p, op);
+    requireOwnStore(p, isApple, wantsAlarm);
     const done = await change(op, args, ctx);
     return isApple ? { ...done, note: KEPT_HERE } : done;
   }
@@ -424,7 +451,10 @@ export function scheduleTool(p: ScheduleParts): Tool {
     }
     const plan = await planOf(op, args, ctx);
     const { a, asked } = plan;
-    if (op === 'remind') return plan.isUnsure === true ? ask(ctx, plan) : remind(ctx, plan);
+    if (op === 'remind') {
+      const done = plan.isUnsure === true ? ask(ctx, plan) : remind(ctx, plan);
+      return plan.isPlain === true ? { ...done, alarm: NO_ALARM } : done;
+    }
     return p.store().tx((t) => {
       const id = { bot: ctx.bot, slug: a.slug };
       const now = inForce(p, t, id);
@@ -537,7 +567,9 @@ export function scheduleTool(p: ScheduleParts): Tool {
         };
         if (op === 'remind') {
           const from = target['from'];
-          return lineOf(setNow(t, a, asked, why, typeof from === 'number' ? from : undefined, ctx));
+          // What is in it was read in the owner's words before it was shown to them.
+          const all: Asked = a.job?.params['alarm'] === true ? { ...asked, alarmAsked: true } : asked;
+          return lineOf(setNow(t, a, all, why, typeof from === 'number' ? from : undefined, ctx));
         } else {
           p.versions.check(t, a, asked);
           p.versions.put(t, a, asked, why);
@@ -566,12 +598,32 @@ export function scheduleTool(p: ScheduleParts): Tool {
           'policy_blocked',
           'this one belongs to what the owner asked for, and ends with it: a tracker stops following its sheet with `unlink`',
         );
+      const { labels } = p.labels().read(ctx.threadId);
+      if (labels.untrusted && slug.startsWith('r-') && p.alarms.isWanted(t, s))
+        throw new XinuError(
+          'policy_blocked',
+          'this one is an alarm, and something from outside was read here: the owner cancels it in the app, or in a new chat',
+        );
       const name = a?.name ?? slug;
       if (slug.startsWith('r-')) p.reminders.remove(t, s, null);
       else p.versions.disable(t, s, 'disabled', true);
-      const { labels } = p.labels().read(ctx.threadId);
       if (labels.untrusted) tellStopped(t, p.clock, { s, name, ctx, labels });
       return { status: 'off', slug };
+    });
+  }
+  /** "Flights always with an alarm": only as the owner says it, and with their own word for the kind. */
+  function alarmKind({ kind, on }: { kind: string; on: boolean }, ctx: ToolContext): JsonObject {
+    return p.store().tx((t) => {
+      const isSaid = messagesOf(t, ctx).some(
+        (m) => /\balarms?\b/i.test(m.text) && asksAlarm(m) === on && isOwnText(m, kind),
+      );
+      if (!isSaid)
+        refuse(
+          'only the owner says which kinds are alarms: copy their word for it from their message',
+          'kind',
+        );
+      const { kinds } = p.alarms.kind(t, kind, on, { runId: ctx.runId });
+      return { status: 'kept', kinds };
     });
   }
   function runNow({ slug }: { slug: string }, ctx: ToolContext): JsonObject {
@@ -695,6 +747,11 @@ export function scheduleTool(p: ScheduleParts): Tool {
             doneWhen: { ...CONDITION, description: 'It is done by itself once this holds' },
             unless: { ...CONDITION, description: 'It does not come while this holds' },
             last: text(40, 'The last moment at which it may come, as 2027-01-19T18:00'),
+            alarm: {
+              type: 'boolean',
+              description:
+                'A real alarm on their iPhone, also in silent mode. Only when the owner asks for an alarm in their own words',
+            },
           },
           'text',
         ),
@@ -703,6 +760,13 @@ export function scheduleTool(p: ScheduleParts): Tool {
       ),
       disable: op(only({ slug: SLUG }, 'slug'), 'internal_write'),
       run_now: op(only({ slug: SLUG }, 'slug'), 'internal_write'),
+      alarm_kind: op(
+        only(
+          { kind: text(40, 'Their word for it, such as flights'), on: { type: 'boolean' } },
+          ...['kind', 'on'],
+        ),
+        'internal_write',
+      ),
       create: changes('create', only({ automation: WANTED }, 'automation')),
       update: changes('update', only({ slug: SLUG, automation: WANTED }, 'slug', 'automation')),
       enable: changes('enable', only({ slug: SLUG, version: { type: 'integer', minimum: 1 } }, 'slug')),
@@ -723,6 +787,8 @@ export function scheduleTool(p: ScheduleParts): Tool {
             return { guide: GUIDE };
           case 'disable':
             return disable(args as { slug: string }, ctx);
+          case 'alarm_kind':
+            return alarmKind(args as { kind: string; on: boolean }, ctx);
           case 'run_now':
             return runNow(args as { slug: string }, ctx);
           default:
@@ -746,9 +812,16 @@ const SUMMARY: Partial<Record<string, string>> = {
     enable: 'Switching planned work on',
     disable: 'Stopping planned work',
     run_now: 'Starting planned work',
+    alarm_kind: 'Choosing what is an alarm',
   },
   test_gate: 'Testing a script',
 };
+
+const NO_ALARM =
+  'It was set as a usual reminder: only the owner asks for an alarm, in their own words. You may suggest it once.';
+/** Its version with the alarm that was asked for, or with a no that counts more than its kind. */
+const withAlarm = (a: Automation, alarm: boolean): Automation =>
+  a.job === undefined ? a : { ...a, job: { ...a.job, params: { ...a.job.params, alarm } } };
 
 const KEPT_HERE =
   'The Reminders of Apple cannot be reached yet, so this one is kept here and rings from here.';
@@ -756,11 +829,17 @@ const KEPT_HERE =
 const wantsApple = (p: ScheduleParts, op: string): boolean =>
   op === 'remind' && p.store().readTx((r) => remindersStore(r)) === 'apple';
 /** Then they are made there and nowhere else (rule 52), as soon as there is a tool for it. */
-function requireOwnStore(p: ScheduleParts, isWanted: boolean): void {
-  if (isWanted && p.tools().some((x) => x.name === 'reminders'))
-    throw new XinuError('conflict', 'the owner keeps reminders in Apple Reminders: use reminders.create', {
-      use: 'reminders.create',
-    });
+function requireOwnStore(p: ScheduleParts, isWanted: boolean, wantsAlarm: boolean): void {
+  if (!isWanted || !p.tools().some((x) => x.name === 'reminders')) return;
+  if (wantsAlarm)
+    throw new XinuError(
+      'conflict',
+      'the owner keeps reminders in Apple Reminders, and one there gets no alarm from here. Say so, and offer one that is kept here with an alarm: they say “here, with an alarm”',
+      { use: 'reminders.create' },
+    );
+  throw new XinuError('conflict', 'the owner keeps reminders in Apple Reminders: use reminders.create', {
+    use: 'reminders.create',
+  });
 }
 export function remindersStore(r: Reader): 'xinu' | 'apple' {
   return countingValue(r, 'thing_setting', 'reminders.store') === 'apple' ? 'apple' : 'xinu';

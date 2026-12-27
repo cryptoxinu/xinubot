@@ -1,5 +1,6 @@
 import type { Tx } from '../store/index.ts';
 import { laneAfterBreak } from './after-break.ts';
+import { BROKE, offerAgain } from './again.ts';
 import type { Engine } from './engine.ts';
 import { keepsAgain } from './go-on.ts';
 import { cancelAll, cancelTree } from './cancel.ts';
@@ -35,6 +36,10 @@ export function recover(e: Engine, t: Tx): Recovered {
   for (const a of inFlight) e.states.unconfirm(t, a.id, 'crash', null);
   e.budget.settleLeft(t);
   holdAll(e, t);
+  // The ONE plan-leave sweep, here at the core start and for every run that was at work, before any worker or lane takes
+  // one up (R-637 points 2, 7, 8, 9). It reads the stored mark alone. A run whose prompt went out with no answer is
+  // never run again by itself below.
+  const crashedOnPlan = new Set(reconcilePlanTurns(t));
 
   // First whatever was stopped, each with all below it: one that is over must not go on because it was read before.
   for (const run of stillActive(e, t)) {
@@ -48,7 +53,17 @@ export function recover(e: Engine, t: Tx): Recovered {
     if (!parks) cancelAll(e, t, 'pause');
     noteUnchecked(t);
   }
-  const runs = parks ? [] : takeOverAll(e, t, () => true);
+  // A run whose plan prompt was marked as sent but got no stored answer is ended here by the engine — one card, "Try
+  // again" — and no lane (plan, native, another model) takes it up to send or pay twice (R-637 points 2, 7, 8). This is
+  // the core start alone; a module restart calls `takeOverAll` without it, by which time these runs are already ended.
+  if (!parks)
+    for (const run of stillActive(e, t))
+      if (run.state === 'running' && crashedOnPlan.has(run.id))
+        orAside(e, t, run, () => {
+          offerAgain(t, run, BROKE);
+          endRun(e, t, run, { state: 'failed', reason: BROKE });
+        });
+  const runs = parks ? [] : takeOverAll(e, t, (run) => !crashedOnPlan.has(run.id));
   dropOrphans(e, t);
   return { runs, unconfirmed: inFlight.length };
 }
@@ -62,6 +77,22 @@ export function takeOverAll(e: Engine, t: Tx, isLeft: (run: Run) => boolean): Ru
     if (next?.state === 'running') runs.push(next);
   }
   return runs;
+}
+
+/**
+ * Settle the plan-leave turns the last process left (R-637 points 2, 7, 8, 9), the one sweep the core start runs. A turn
+ * whose prompt was marked as sent counts as used (it reached the vendor); one reserved but never marked is given back.
+ * A turn still held AND marked is a prompt that went out with no answer — a clean close would have settled it first — so
+ * its run crashed mid-send; its id is returned for the caller to end with "Try again" and never run again by itself.
+ */
+export function reconcilePlanTurns(t: Tx): string[] {
+  const crashed = t
+    .prepare("SELECT DISTINCT run_id AS run FROM plan_turns WHERE state = 'held' AND marked_at IS NOT NULL")
+    .all([])
+    .map((r) => String(r['run']));
+  t.prepare("UPDATE plan_turns SET state = 'used' WHERE state = 'held' AND marked_at IS NOT NULL").run([]);
+  t.prepare("UPDATE plan_turns SET state = 'released' WHERE state = 'held' AND marked_at IS NULL").run([]);
+  return crashed;
 }
 
 /**

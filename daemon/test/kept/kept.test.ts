@@ -95,6 +95,8 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
     does: `UPDATE file_jobs SET outputs = '{"files":[],"notes":[]}' WHERE state = 'done'`,
   },
   { letter: 'e', part: 'file jobs', does: 'DELETE FROM file_jobs WHERE ended_at IS NULL' },
+  // Without its row the phone would be asked for an alarm that it has.
+  { letter: 'e', part: 'alarms', does: 'DELETE FROM alarms' },
   { letter: 'e', part: 'schedule', does: 'UPDATE system_jobs SET next_due_at = next_due_at + 172800000' },
 ];
 

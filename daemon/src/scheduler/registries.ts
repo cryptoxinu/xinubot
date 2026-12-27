@@ -61,8 +61,8 @@ export interface JobOutput {
 /** Of a sentence that says what a job does: words of ours, and names and values as they are. */
 export type Span = { text: string } | { name: string };
 export interface JobParts {
-  /** Throws `invalid_argument` for parameters it cannot work with. */
-  check?(params: JsonObject): void;
+  /** Throws `invalid_argument` for parameters it cannot work with. `at`: where it would run, when that is known. */
+  check?(params: JsonObject, at?: { r: Reader; bot: string; space: string }): void;
   /**
    * `free`: it calls no model, reads and writes nothing of the owner's, tells only them and needs no network (rule 60).
    * Whoever says nothing is not free.

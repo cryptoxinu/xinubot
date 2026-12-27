@@ -70,7 +70,8 @@ export type ReminderChange =
 
 /** What code makes of a sentence with every word of it accounted for. */
 export type Reading =
-  | { form: ReminderForm; bare?: BareHour; readAs?: ReadAs }
+  /** `alarm`: the owner asked for a real one (R-641). */
+  | { form: ReminderForm; bare?: BareHour; readAs?: ReadAs; alarm?: true }
   | { snooze: When; bare?: BareHour }
   | { held: true }
   | { change: ReminderChange; ref: ReminderRef; bare?: BareHour }

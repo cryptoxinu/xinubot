@@ -199,6 +199,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'schedule.remind': PLANS,
   'schedule.stop': PLANS,
   'schedule.start': PLANS,
+  'schedule.alarm_kind': PLANS,
   'mandate.see': SHEETS,
   'mandate.propose': SHEETS,
 };

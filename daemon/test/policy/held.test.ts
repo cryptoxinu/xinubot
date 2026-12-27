@@ -5,6 +5,7 @@ import { digestOf } from '../../src/access/manifest.ts';
 import { RIGHTS } from '../../src/bots/rights.ts';
 import { worksByMode } from '../../src/policy/access.ts';
 import { mailKey } from '../../src/policy/mail-items.ts';
+import { sheetKey } from '../../src/policy/sheet-items.ts';
 import { RECIPIENT_KINDS } from '../../src/policy/types.ts';
 import { wordsOfItem } from '../../src/policy/signed-words.ts';
 import { type Call, mail, send } from '../fakes/fixture-tools.ts';
@@ -187,6 +188,8 @@ test('access.words: every item that the owner can sign is said in a sentence', a
         [mailKey(mail, 'starts_work'), true],
         [mailKey(mail, 'starts_work'), null],
         [mailKey(`acc_${'9'.repeat(26)}`, 'sends'), null],
+        [sheetKey({ account: mail, fileId: 'orchard' }), ['dana@example.com', 'eve@example.com']],
+        [sheetKey({ account: mail, fileId: 'orchard' }), null],
         ['local_only.personal', true],
         ['local_only.personal', null],
         ['skill:shared:notes', { enabled: true, bots: null, scripts: { 'a.sh': 'x' } }],

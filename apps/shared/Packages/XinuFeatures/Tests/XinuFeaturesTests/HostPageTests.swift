@@ -1,12 +1,13 @@
 import Foundation
 import SwiftUI
 import Testing
-import XinuCards
 import XinuDemo
 import XinuProtocol
 import XinuSigning
+import XinuStore
 import XinuSync
 
+@testable import XinuCards
 @testable import XinuFeatures
 
 /// The Mac that is left alone, and a restart of it (L85b).
@@ -67,7 +68,7 @@ import XinuSync
 
   @Test func whatNobodyMeasuredIsNoFault() {
     let line = { (id: String, state: String) in
-      HealthLine(HealthComponent(component: id, state: state, title: "Clock", detail: "Why."))
+      HealthLine(HealthComponent(component: id, title: "Clock", state: state, detail: "Why."))
     }
     #expect(line("host.clock", "unknown").isOpen && !line("host.clock", "unknown").isFine)
     #expect(!line("host.clock", "degraded").isOpen && line("host.clock", "degraded").needsMac)

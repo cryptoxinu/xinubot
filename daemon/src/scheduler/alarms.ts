@@ -1,0 +1,571 @@
+import type {
+  AlarmClear,
+  AlarmOrder,
+  AlarmOrders,
+  AlarmPhone,
+  AlarmReport,
+  AlarmSettings,
+  AlarmStateRequest,
+  AlarmView,
+  UpcomingFiring,
+} from '@xinu/proto';
+import { putNotice } from '../engine/health.ts';
+import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
+import { readMeta, writeMeta } from '../gateway/meta.ts';
+import { IN_HAND } from '../gateway/owner-act.ts';
+import { Visibility } from '../gateway/private.ts';
+import type { Tx } from '../store/index.ts';
+import { type AlarmRow, alarmsWhere, putAlarm, soundOf } from './alarm-rows.ts';
+import type { AutomationId } from './automation.ts';
+import { inForce } from './holds.ts';
+import type { Parts } from './parts.ts';
+import type { ReminderRows } from './reminder-form.ts';
+import { REMINDER, firingIdOf, reminderParams } from './reminder-job.ts';
+import { type Stored, announce, automationsWhere, findAutomation } from './rows.ts';
+import { revOf, upcoming } from './upcoming.ts';
+import type { Asked } from './versions.ts';
+
+/** The row of `owner_state`: whether the owner wants real alarms at all, on which phone, and for which kinds. */
+export const ALARMS = 'alarms';
+/** The phone does not let the app set alarms, or its system did not take one. */
+export const ALARM_REFUSED = 'alarm_refused';
+
+const MINUTE = 60_000;
+const DAY_MS = 24 * 60 * MINUTE;
+/** A phone answers within seconds. After this nobody knows what stands there. */
+const ANSWER_MS = MINUTE;
+/** What the system of the phone did not take is tried again after this, and not more often. */
+const AGAIN_MS = 15 * MINUTE;
+const MOST_TRIES = 3;
+/** So far ahead and so many at once. The system of a phone has a limit that Apple does not name. */
+const [DAYS, MOST] = [14, 24];
+const ALL = 1000;
+const MOST_KINDS = 20;
+const KIND_CHARS = 40;
+
+type Can = AlarmStateRequest['can'];
+/** What a phone said last. */
+type Said = { n: number; can: Can; isTold?: boolean };
+interface Wish {
+  /** Null: the owner has never asked for one, nor said no. */
+  on: boolean | null;
+  phone?: string;
+  kinds: string[];
+}
+interface Phone {
+  id: string;
+  name: string;
+}
+/** A firing that is to be an alarm: its words and its time as a digest, and when it is. */
+type Wanted = Pick<UpcomingFiring, 'rev' | 'at'>;
+
+/** What the part that sends asks about the alarms of reminders. */
+export interface Alarms {
+  /** The phone that sounds it by itself, so that everything else shows it without a sound. */
+  speaker(r: Reader, firingId: string): string | null;
+  /** Of the phone that was asked for it: the newest number that it was given, and whether it has said that it rang. */
+  of(r: Reader, deviceId: string, firingId: string): { number: number; isOver: boolean } | null;
+  /** Whether that phone has something to do or to say: since when, and until when that is of use. */
+  waits(r: Reader, deviceId: string): { since: number; until: number } | null;
+}
+declare module '../host.ts' {
+  interface PortMap {
+    alarms: Alarms;
+  }
+}
+
+const idOf = (firingId: string): AutomationId | null => {
+  const [, bot, slug] = /^rem:([^/:]+)\/([^/:]+):/.exec(firingId) ?? [];
+  return bot === undefined || slug === undefined ? null : { bot, slug };
+};
+const stemsOf = (text: string): string[] =>
+  (
+    text
+      .normalize('NFKC')
+      .toLowerCase()
+      .match(/[\p{L}\p{N}]+/gu) ?? []
+  ).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w));
+/** "Flights" is the kind of "Flight to Rome". */
+function isOfKind(text: string, kind: string): boolean {
+  const [whole, part] = [stemsOf(text), stemsOf(kind)];
+  return part.length > 0 && whole.some((_, i) => part.every((w, n) => whole[i + n] === w));
+}
+const isStanding = (h: AlarmReport | undefined): h is AlarmReport =>
+  h?.state === 'setting' || h?.state === 'set';
+const isOver = (state: string): state is 'rang' | 'stopped' => state === 'rang' || state === 'stopped';
+
+/**
+ * R-641: a reminder that the owner names sounds as a real alarm, on exactly one phone. The row that names the phone is
+ * written first. The usual reminder stands on every device until that phone has said that this alarm is set, and again as
+ * soon as it is in doubt: two sounds do less harm than none. Each phone has one row of numbers for its commands that
+ * only rises, a cancellation takes one too, and so what comes late is known as old, here and on the phone.
+ */
+export class AlarmDesk implements Alarms {
+  readonly #p: Parts;
+  readonly #rows: () => ReminderRows | null;
+
+  constructor(p: Parts, rows: () => ReminderRows | null) {
+    this.#p = p;
+    this.#rows = rows;
+  }
+
+  // -- What the owner wants
+
+  /** Also what this very transaction has written. */
+  #wish(): Wish {
+    const v = this.#p.store().ownerState({ key: ALARMS })[0]?.value as Partial<Wish> | null | undefined;
+    return {
+      on: v?.on ?? null,
+      kinds: v?.kinds ?? [],
+      ...(v?.phone === undefined ? {} : { phone: v.phone }),
+    };
+  }
+  readonly #phones = (r: Reader): Phone[] =>
+    r
+      .prepare(
+        `SELECT id, name FROM devices WHERE kind = 'phone' AND ${IN_HAND} ORDER BY last_seen_at DESC, id`,
+      )
+      .all()
+      .map((d) => ({ id: String(d['id']), name: String(d['name']) }));
+  /** The one that the owner chose, else the one that was here last. */
+  #phone(r: Reader, w: Wish): Phone | null {
+    const all = this.#phones(r);
+    return all.find((d) => d.id === w.phone) ?? all[0] ?? null;
+  }
+  #keep(t: Tx, w: Wish, deviceId: string): void {
+    t.putState({ key: ALARMS, deviceId, value: { ...w } });
+  }
+
+  /** The owner asked for an alarm. The first time that switches them on, on the phone that they asked from (point 1). */
+  asked(t: Tx, from: Pick<Asked, 'deviceId' | 'runId'>): void {
+    const w = this.#wish();
+    if (w.on !== null) return;
+    const by = this.#askedFrom(t, from);
+    if (by !== null) this.#keep(t, { ...w, ...this.#ifPhone(t, by), on: true }, by);
+  }
+  #askedFrom(r: Reader, { deviceId, runId }: Pick<Asked, 'deviceId' | 'runId'>): string | null {
+    if (deviceId !== undefined) return deviceId;
+    const row = r
+      .prepare("SELECT device_id FROM messages WHERE run_id = ? AND role = 'owner' ORDER BY n DESC LIMIT 1")
+      .get([runId ?? '']);
+    return typeof row?.['device_id'] === 'string' ? row['device_id'] : null;
+  }
+  readonly #ifPhone = (r: Reader, deviceId: string): { phone?: string } =>
+    this.#phones(r).some((d) => d.id === deviceId) ? { phone: deviceId } : {};
+
+  change(t: Tx, c: { on?: boolean; phone?: string; kinds?: readonly string[] }, deviceId: string) {
+    const w = this.#wish();
+    if (c.phone !== undefined && !this.#phones(t).some((d) => d.id === c.phone))
+      throw new XinuError('invalid_argument', 'this is no iPhone of yours', { field: 'phone' });
+    const kinds = [...new Set((c.kinds ?? w.kinds).map((k) => k.trim()))].filter(
+      (k) => stemsOf(k).length > 0,
+    );
+    if (kinds.length > MOST_KINDS || kinds.some((k) => k.length > KIND_CHARS))
+      throw new XinuError('invalid_argument', `at most ${MOST_KINDS} kinds of ${KIND_CHARS} letters`, {
+        field: 'kinds',
+      });
+    this.#keep(
+      t,
+      {
+        ...w,
+        ...(w.on === null && c.on === true ? this.#ifPhone(t, deviceId) : {}),
+        ...(c.on === undefined ? {} : { on: c.on }),
+        ...(c.phone === undefined ? {} : { phone: c.phone }),
+        kinds,
+      },
+      deviceId,
+    );
+    this.look(t);
+    return this.settings();
+  }
+  /** "Flights always with an alarm", and its end. */
+  kind(t: Tx, kind: string, isOne: boolean, from: Pick<Asked, 'deviceId' | 'runId'>): AlarmSettings {
+    const by = this.#askedFrom(t, from);
+    if (by === null) throw new XinuError('conflict', 'nobody asked for it in this chat');
+    if (isOne) this.asked(t, from);
+    const { kinds } = this.#wish();
+    const others = kinds.filter((k) => stemsOf(k).join(' ') !== stemsOf(kind).join(' '));
+    return this.change(t, { kinds: isOne ? [...others, kind] : others }, by);
+  }
+  settings(): AlarmSettings {
+    const { on, phone, kinds } = this.#wish();
+    return { on: on === true, kinds, ...(phone === undefined ? {} : { phone }) };
+  }
+
+  /**
+   * Whether this reminder is to be an alarm. Of a kind only the owner's own reminders are one: what a bot has put into words
+   * while it read something from outside is never an alarm (point 2).
+   */
+  isWanted(r: Reader, s: Stored, kinds = this.#wish().kinds): boolean {
+    const a = inForce(this.#p, r, s);
+    if (a?.job?.runner !== REMINDER) return false;
+    const { alarm, text } = reminderParams(a.job.params);
+    return alarm ?? (s.provenance === 'user' && kinds.some((k) => isOfKind(text, k)));
+  }
+
+  // -- What stands, and what is to be asked
+
+  /** The next number of this phone. No number of it comes twice, whatever becomes of the alarms. */
+  #next(t: Tx, deviceId: string): number {
+    const n = this.#highest(t, deviceId) + 1;
+    writeMeta(t, `alarm_command:${deviceId}`, n, this.#p.clock.now());
+    return n;
+  }
+  readonly #highest = (r: Reader, deviceId: string): number =>
+    readMeta<number>(r, `alarm_command:${deviceId}`, 0);
+  #said(r: Reader, deviceId: string): Said | null {
+    return readMeta<Said | null>(r, `alarms_said:${deviceId}`, null);
+  }
+  #wanted(r: Reader, w: Wish, phone: Phone): Map<string, Wanted> {
+    const mine = automationsWhere(r, "enabled = 1 AND substr(slug, 1, 2) = 'r-'").filter((s) =>
+      this.isWanted(r, s, w.kinds),
+    );
+    if (mine.length === 0) return new Map();
+    const seen = new Visibility(r, phone.id);
+    const all = upcoming(this.#p, r, {
+      ...{ limit: ALL, days: DAYS, rows: this.#rows(), sees: (id) => seen.thread(id) },
+      of: new Set(mine.map((s) => `${s.bot}/${s.slug}`)),
+    });
+    // What only says a firing again is no alarm of its own.
+    return new Map(
+      all.flatMap((f) => (f.nags === undefined ? [[f.firingId, { rev: f.rev, at: f.at }]] : [])),
+    );
+  }
+
+  /**
+   * Brings the rows in line with the reminders as they are: a new firing reserves its phone, one that changed gets a new
+   * number, and one that is wanted no more has to go from the phone. It asks nobody. Who was changed is announced.
+   */
+  look(t: Tx): void {
+    const now = this.#p.clock.now();
+    const w = this.#wish();
+    const phone = w.on === true ? this.#phone(t, w) : null;
+    t.prepare('DELETE FROM alarms WHERE due_at < ?').run([now - DAY_MS]);
+    t.prepare("UPDATE alarms SET state = 'unknown', at = ?1 WHERE state = 'asked' AND at <= ?2").run([
+      ...[now, now - ANSWER_MS],
+    ]);
+    const wanted = phone === null ? new Map<string, Wanted>() : this.#wanted(t, w, phone);
+    const own = new Set(this.#phones(t).map((d) => d.id));
+    const changed: string[] = [];
+    const put = (a: AlarmRow): void => {
+      putAlarm(t, { ...a, at: now }, now);
+      changed.push(a.firingId);
+    };
+    const rows = alarmsWhere(t, 'due_at > ?', [now]);
+    let n = 0;
+    for (const a of rows) {
+      const is = wanted.get(a.firingId);
+      const mayStand = a.sent > 0 && a.state !== 'gone' && own.has(a.deviceId);
+      const isElsewhere = a.deviceId !== phone?.id;
+      if (is === undefined || (isElsewhere && mayStand)) {
+        // Of a phone that is not the owner's any more nobody waits for a word.
+        if (a.isWanted)
+          put({
+            ...{ ...a, isWanted: false, command: this.#next(t, a.deviceId) },
+            state: mayStand ? a.state : 'gone',
+          });
+        else if (!mayStand && a.state !== 'gone') put({ ...a, state: 'gone' });
+        continue;
+      }
+      n++;
+      if (phone !== null && (isElsewhere || a.rev !== is.rev || !a.isWanted || a.state === 'gone'))
+        put({
+          ...{
+            firingId: a.firingId,
+            command: this.#next(t, phone.id),
+            deviceId: phone.id,
+            state: 'reserved',
+          },
+          ...{
+            at: now,
+            rev: is.rev,
+            dueAt: is.at,
+            isWanted: true,
+            sent: mayStand ? a.sent : 0,
+            reason: null,
+            tries: 0,
+          },
+        });
+    }
+    const there = new Set(rows.map((a) => a.firingId));
+    for (const [firingId, { rev, at }] of wanted) {
+      if (phone === null || n >= MOST) break;
+      if (there.has(firingId)) continue;
+      n++;
+      put({
+        ...{
+          firingId,
+          command: this.#next(t, phone.id),
+          deviceId: phone.id,
+          state: 'reserved',
+          at: now,
+          rev,
+        },
+        ...{ dueAt: at, isWanted: true, sent: 0, reason: null, tries: 0 },
+      });
+    }
+    this.#tell(t, changed);
+  }
+  /** Its reminder is read again by every app, so that each takes up or gives up its notice. */
+  #tell(t: Tx, firingIds: readonly string[]): void {
+    const ids = new Map(
+      firingIds.flatMap((x) => {
+        const id = idOf(x);
+        return id === null ? [] : [[`${id.bot}/${id.slug}`, id] as const];
+      }),
+    );
+    for (const id of ids.values()) if (findAutomation(t, id) !== null) announce(t, id);
+  }
+
+  /** At a start: what was asked may have been answered while nobody listened. */
+  begin(t: Tx): void {
+    t.prepare("UPDATE alarms SET state = 'unknown', at = ? WHERE state = 'asked'").run([this.#p.clock.now()]);
+    this.look(t);
+  }
+
+  /** The app may be gone from there, and its alarms with it. Until it speaks again the usual reminder stands. */
+  doubt(t: Tx, deviceId: string): void {
+    const now = this.#p.clock.now();
+    const all = alarmsWhere(t, "device_id = ? AND state = 'set' AND due_at > ?", [deviceId, now]);
+    for (const a of all) putAlarm(t, { ...a, state: 'unknown', at: now }, now);
+    this.#tell(
+      t,
+      all.map((a) => a.firingId),
+    );
+  }
+
+  // -- What the phone says, and what it is told
+
+  /** All that stands on this phone. The answer is what it has to do. A command is written before it leaves. */
+  said(t: Tx, deviceId: string, b: Pick<AlarmStateRequest, 'n' | 'known' | 'can' | 'alarms'>): AlarmOrders {
+    const now = this.#p.clock.now();
+    const before = this.#said(t, deviceId);
+    if (before !== null && b.n <= before.n)
+      return {
+        ...{ set: [], clear: [], asks: false, known: this.#highest(t, deviceId) },
+        stale: b.alarms.map((h) => h.firingId),
+      };
+    const { can } = b;
+    this.#goAbove(t, deviceId, Math.max(b.known, ...b.alarms.map((h) => h.command)));
+    this.look(t);
+
+    const stands = new Map(b.alarms.map((h) => [h.firingId, h]));
+    const changed: string[] = [];
+    const stale: string[] = [];
+    let isRefused = false;
+    const mine = alarmsWhere(t, "device_id = ? AND state <> 'gone'", [deviceId]).map((a) => {
+      const h = stands.get(a.firingId);
+      if (h !== undefined && h.command < a.command) stale.push(a.firingId);
+      const next = this.#after(t, a, h, can);
+      if (next === null) return a;
+      putAlarm(t, { ...next, at: now }, now);
+      if (next.state === 'set' || next.state === 'refused' || a.state === 'set') changed.push(a.firingId);
+      if (next.state === 'refused' && a.state !== 'refused')
+        isRefused ||= can !== 'allowed' || next.tries >= MOST_TRIES;
+      return next;
+    });
+
+    const waiting = mine.filter((a) => a.isWanted && a.state === 'reserved' && a.dueAt > now);
+    const set = (can === 'allowed' ? waiting : []).map((a): AlarmOrder => {
+      // One that went out once does not go out again under its number, and one that the phone has had is old there.
+      const isOld = a.sent === a.command || a.command <= b.known;
+      const command = isOld ? this.#next(t, deviceId) : a.command;
+      putAlarm(t, { ...a, command, state: 'asked', at: now, sent: command }, now);
+      return { firingId: a.firingId, command, rev: a.rev, at: a.dueAt };
+    });
+    const known = new Map(mine.map((a) => [a.firingId, a]));
+    const clear = b.alarms.filter(isStanding).flatMap((h): AlarmClear[] => {
+      const { firingId } = h;
+      const a = known.get(firingId);
+      if (a?.isWanted === true) return [];
+      const isNew = a !== undefined && a.command > h.command;
+      return [{ firingId, command: isNew ? a.command : this.#next(t, deviceId) }];
+    });
+    const isTold = can !== 'allowed' && before?.isTold === true;
+    if (isRefused && !isTold) this.#tellRefused(t, deviceId, can);
+    writeMeta(
+      t,
+      `alarms_said:${deviceId}`,
+      { n: b.n, can, isTold: isTold || (isRefused && can !== 'allowed') },
+      now,
+    );
+    this.#tell(t, changed);
+    return {
+      ...{ set, clear, asks: can === 'unasked' && waiting.length > 0 },
+      ...{ known: this.#highest(t, deviceId), stale },
+    };
+  }
+
+  /**
+   * This phone has had commands with higher numbers than any that is known here, so this daemon came back from an older copy.
+   * Every command that is open gets a number above them, or the phone would take it for an old one.
+   */
+  #goAbove(t: Tx, deviceId: string, known: number): void {
+    if (known <= this.#highest(t, deviceId)) return;
+    const now = this.#p.clock.now();
+    writeMeta(t, `alarm_command:${deviceId}`, known, now);
+    const open = alarmsWhere(t, "device_id = ? AND due_at > ? AND state <> 'gone'", [deviceId, now]);
+    for (const a of open) putAlarm(t, { ...a, command: this.#next(t, deviceId) }, now);
+  }
+
+  /** The row after this word of the phone, or null when it stays as it is. */
+  #after(t: Tx, a: AlarmRow, h: AlarmReport | undefined, can: Can): AlarmRow | null {
+    const isThis = h?.command === a.command && h.rev === a.rev;
+    const again = (tries = a.tries): AlarmRow => ({
+      ...{ ...a, state: 'reserved', reason: null, tries },
+      command: this.#next(t, a.deviceId),
+    });
+    if (!a.isWanted) return isStanding(h) ? null : { ...a, state: 'gone' };
+    if (a.dueAt <= this.#p.clock.now())
+      return isThis && isOver(h.state) && a.state !== h.state ? { ...a, state: h.state } : null;
+    if (can === 'denied' || can === 'unsupported')
+      return a.state === 'refused' && a.reason === can ? null : { ...a, state: 'refused', reason: can };
+    if (isThis && h.state === 'set') return a.state === 'set' ? null : { ...a, state: 'set', reason: null };
+    if (a.state === 'refused') {
+      if (a.reason === 'denied' || a.reason === 'unsupported') return again(0);
+      return a.tries < MOST_TRIES && this.#p.clock.now() - a.at >= AGAIN_MS ? again() : null;
+    }
+    // It does not stand there, or only an older one does.
+    if (!isThis) {
+      if (a.state === 'reserved') return null;
+      return a.state === 'set' ? (this.#failed(a) ?? again(a.tries + 1)) : { ...a, state: 'reserved' };
+    }
+    switch (h.state) {
+      case 'setting':
+        return a.state === 'unknown' ? null : { ...a, state: 'unknown' };
+      case 'refused':
+        return { ...a, state: 'refused', reason: h.reason ?? 'failed', tries: a.tries + 1 };
+      // It is over there, and its time is still to come.
+      case 'set':
+      case 'rang':
+      case 'stopped':
+      case 'gone':
+        return this.#failed(a) ?? again(a.tries + 1);
+    }
+  }
+  /** One that went lost again and again is left alone, and the usual reminder stands. */
+  readonly #failed = (a: AlarmRow): AlarmRow | null =>
+    a.tries + 1 >= MOST_TRIES ? { ...a, state: 'refused', reason: 'failed', tries: MOST_TRIES } : null;
+
+  #tellRefused(t: Tx, deviceId: string, can: Can): void {
+    const name = this.#nameOf(t, deviceId);
+    putNotice(t, {
+      code: ALARM_REFUSED,
+      text:
+        can === 'denied'
+          ? `${name} does not let Xinu Bot set alarms, so these reminders come as usual ones. You can allow it in the Settings of the iPhone, under Apps, Xinu Bot.`
+          : can === 'unsupported'
+            ? `${name} cannot set alarms for Xinu Bot, so these reminders come as usual ones.`
+            : `${name} did not take an alarm, so its reminder comes as a usual one.`,
+      actions: ['ack'],
+    });
+  }
+
+  // -- For the part that sends
+
+  speaker(r: Reader, firingId: string): string | null {
+    return soundOf(r, firingId)?.deviceId ?? null;
+  }
+  of(r: Reader, deviceId: string, firingId: string): { number: number; isOver: boolean } | null {
+    const [a] = alarmsWhere(r, 'firing_id = ? AND device_id = ? AND sent > 0', [firingId, deviceId]);
+    return a === undefined ? null : { number: a.sent, isOver: isOver(a.state) };
+  }
+  waits(r: Reader, deviceId: string): { since: number; until: number } | null {
+    const can = this.#said(r, deviceId)?.can ?? 'allowed';
+    const row = r
+      .prepare(
+        `SELECT max(at) AS since, max(due_at) AS until FROM alarms WHERE device_id = ?1 AND due_at > ?2
+           AND iif(is_wanted = 1, state IN ('asked', 'unknown') OR (state = 'reserved' AND ?3), state <> 'gone')`,
+      )
+      .get([deviceId, this.#p.clock.now(), Number(can === 'allowed')]);
+    const [since, until] = [row?.['since'], row?.['until']];
+    return typeof since === 'number' && typeof until === 'number' ? { since, until } : null;
+  }
+
+  // -- In words
+
+  readonly #nameOf = (r: Reader, deviceId: string): string =>
+    `“${String(r.prepare('SELECT name FROM devices WHERE id = ?').get([deviceId])?.['name'] ?? 'Your iPhone')}”`;
+  /** The devices that hold the usual reminder still. Nobody can stop them from here, so they are named (point 3). */
+  #mayRing(r: Reader, a: AlarmRow): string[] {
+    if (soundOf(r, a.firingId) === null) return [];
+    return r
+      .prepare(
+        `SELECT d.name FROM held_firings h JOIN devices d ON d.id = h.device_id AND d.state = 'enrolled'
+         WHERE h.firing_id = ? AND h.device_id <> ? ORDER BY d.name, d.id`,
+      )
+      .all([a.firingId, a.deviceId])
+      .map((d) => String(d['name']));
+  }
+  /** What stands now, the alarm or the usual reminder. "Set" is said only when the phone has said it (point 4). */
+  #line(r: Reader, a: AlarmRow): string {
+    const name = this.#nameOf(r, a.deviceId);
+    const usual = 'Until then it comes as a usual reminder.';
+    switch (a.state) {
+      case 'set': {
+        const also = this.#mayRing(r, a);
+        const more = also.length === 0 ? '' : ` It may also ring on ${also.map((x) => `“${x}”`).join(', ')}.`;
+        return `It is set as an alarm on ${name}.${more}`;
+      }
+      case 'rang':
+      case 'stopped':
+        return `It rang as an alarm on ${name}.`;
+      case 'unknown':
+        return `Whether the alarm is set on ${name} is not known yet. ${usual}`;
+      case 'refused':
+        return a.reason === 'denied'
+          ? `${name} does not allow alarms for Xinu Bot, so it comes as a usual reminder. You can allow them in the Settings of the iPhone, under Apps, Xinu Bot.`
+          : a.reason === 'unsupported'
+            ? `${name} cannot set alarms for Xinu Bot, so it comes as a usual reminder.`
+            : `${name} did not take the alarm, so it comes as a usual reminder.`;
+      case 'gone':
+      case 'reserved':
+      case 'asked':
+        return this.#said(r, a.deviceId)?.can === 'unasked'
+          ? `The alarm is not yet on ${name}: open Xinu Bot there once and allow alarms. ${usual}`
+          : `The alarm is not yet on ${name}. ${usual}`;
+    }
+  }
+  /** What is said with a reminder. Null: it is to be no alarm. `nextAt`: when it comes next. */
+  words(r: Reader, s: Stored, nextAt: number): string | null {
+    if (!this.isWanted(r, s)) return null;
+    const w = this.#wish();
+    if (w.on !== true) return 'Real alarms are switched off, so it comes as a usual reminder.';
+    const phone = this.#phone(r, w);
+    if (phone === null) return 'No iPhone of yours can set an alarm for it, so it comes as a usual reminder.';
+    const start = firingIdOf(s, '');
+    const [a] = alarmsWhere(r, 'substr(firing_id, 1, ?) = ? AND is_wanted = 1 AND due_at = ?', [
+      ...[start.length, start, nextAt],
+    ]);
+    const { text } = reminderParams(inForce(this.#p, r, s)?.job?.params ?? {});
+    if (a !== undefined && a.rev === revOf(text, nextAt)) return this.#line(r, a);
+    return nextAt > this.#p.clock.now() + DAYS * DAY_MS
+      ? `It is set as an alarm on “${phone.name}” about two weeks before it comes.`
+      : `The alarm is not yet on “${phone.name}”. Until then it comes as a usual reminder.`;
+  }
+
+  phones(r: Reader): AlarmPhone[] {
+    return this.#phones(r).map((d) => {
+      const can = this.#said(r, d.id)?.can;
+      return { ...d, ...(can === undefined ? {} : { can }) };
+    });
+  }
+  /** The alarms that this device may see, the nearest first. */
+  views(r: Reader, deviceId: string): AlarmView[] {
+    const seen = new Visibility(r, deviceId);
+    return alarmsWhere(r, 'is_wanted = 1 AND due_at > ?', [this.#p.clock.now()]).flatMap((a) => {
+      const id = idOf(a.firingId);
+      const s = id === null ? null : findAutomation(r, id);
+      if (s === null || ![s.threadId, s.originThread].every((x) => x === null || seen.thread(x))) return [];
+      const { text } = reminderParams(inForce(this.#p, r, s)?.job?.params ?? {});
+      if (typeof text !== 'string') return [];
+      return [
+        {
+          ...{ firingId: a.firingId, bot: s.bot, slug: s.slug, text, at: a.dueAt, state: a.state },
+          ...{ line: this.#line(r, a), mayRing: this.#mayRing(r, a) },
+        },
+      ];
+    });
+  }
+}

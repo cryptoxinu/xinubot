@@ -75,6 +75,8 @@ targets:
           - CFBundleURLName: dev.example.xinubot
             CFBundleURLSchemes: [xinubot]
         UIBackgroundModes: [fetch, remote-notification]
+        # Without it the system sets no alarm at all (AlarmKit). It needs no entitlement.
+        NSAlarmKitUsageDescription: A reminder for which you ask for a real alarm sounds also when this phone is silent.
         BGTaskSchedulerPermittedIdentifiers: [$(PRODUCT_BUNDLE_IDENTIFIER).refresh]
         XinuSharedGroup: $(XINU_SHARED_GROUP)
         # The workflow for TestFlight writes the moment of the build here. Such a build ends 90 days after it.

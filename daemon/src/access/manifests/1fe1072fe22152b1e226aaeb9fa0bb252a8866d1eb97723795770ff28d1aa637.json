@@ -1145,6 +1145,15 @@
       "lane": "L19a"
     },
     {
+      "rowId": "schedule.alarm_kind",
+      "kind": "operation",
+      "tool": "schedule",
+      "operation": "alarm_kind",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L25d"
+    },
+    {
       "rowId": "mandate.see",
       "kind": "operation",
       "tool": "mandate",
