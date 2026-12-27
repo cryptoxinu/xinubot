@@ -207,6 +207,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         ...{ p, versions, reminders, holds, held, pulse },
         ...{ rows: () => h.optional('reminderRows'), words: () => h.optional('reminderWords') },
         authority: () => h.port('ownerAuthority'),
+        byHand: (t, id, key) => scheduler?.byHand(t, id, key) ?? { state: 'waits' },
       });
       const hasWeb = () => h.optional('fetchPage') !== null;
       mountReady(new Ready({ p, versions, reminders, tools, disk, hasWeb }), { p, pulse });
@@ -299,6 +300,7 @@ function partsOf(h: Host, o: SchedulerOptions): SchedulerParts & { runLog: RunLo
     ...{ home: () => h.port('homeRepo'), files: new AutomationFiles(join(o.dir.root, 'home')) },
     ...{ roster: () => h.port('roster'), mandates: () => h.port('mandates'), blobs: () => h.port('blobs') },
     modelControl: () => h.optional('modelControl'),
+    modelChoice: () => h.optional('modelChoice'),
     ...{ taskForm: () => h.optional('taskForm'), runTask: () => h.optional('taskRunner') },
     ...{ scripts: () => scripts, fetchPage: () => h.optional('fetchPage') },
     ...{ probe: () => h.port('hostSample'), notify: (threadId) => h.port('engine').notify(threadId) },

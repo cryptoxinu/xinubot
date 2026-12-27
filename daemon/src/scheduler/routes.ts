@@ -1,12 +1,13 @@
 import type {
   AutomationPutAnswer,
   AutomationPutRequest,
+  AutomationRunAnswer,
+  AutomationRunRequest,
   AutomationStateRequest,
   AutomationsAnswer,
   HeldAnswer,
   HeldRequest,
   Json,
-  Operation,
   ReminderAnswer,
   ReminderRequest,
   ReminderStateRequest,
@@ -19,6 +20,7 @@ import { XinuError } from '../errors.ts';
 import { ownerActed } from '../gateway/owner-act.ts';
 import type { InboxItems } from '../gateway/ports.ts';
 import { Visibility, hidden } from '../gateway/private.ts';
+import { requireSeen } from '../gateway/seen.ts';
 import type { OwnerAuthority } from '../policy/index.ts';
 import { spacesOf } from '../policy/settings.ts';
 import type { CallContext } from '../ports.ts';
@@ -55,6 +57,8 @@ interface RouteParts {
   held: Held;
   authority: () => Pick<OwnerAuthority, 'require'>;
   pulse: () => void;
+  /** What became of a firing by hand, in the transaction that made it. */
+  byHand: (t: Tx, id: AutomationId, key: string) => Omit<AutomationRunAnswer, 'fired'>;
   rows: () => ReminderRows | null;
   words: () => ReminderWords | null;
 }
@@ -83,6 +87,11 @@ export function mountScheduler(o: RouteParts): void {
     const s = findAutomation(r, idOf(params));
     return s === null || !isShown(new Visibility(r, c.deviceId), s) ? hidden('automation') : s;
   }
+  /** Both numbers: a version that waited can be approved elsewhere without being another one. */
+  const seenBy = ({ seen }: Pick<AutomationRunRequest, 'seen'>, s: Stored): Stored => {
+    requireSeen(seen, { version: s.version, approvedVersion: s.approvedVersion ?? undefined });
+    return s;
+  };
   const asked = (bot: string, c: CallContext): Asked => ({
     ...{ bot, by: 'owner', provenance: 'user', labels: NONE, given: [], deviceId: c.deviceId },
   });
@@ -116,14 +125,18 @@ export function mountScheduler(o: RouteParts): void {
       const a = readAutomation(body.automation);
       if (a.slug !== id.slug)
         throw new XinuError('invalid_argument', 'the short name is another', { field: 'automation.slug' });
-      if (findAutomation(t, id) !== null) named(t, params, c);
+      const there = findAutomation(t, id) === null ? 0 : named(t, params, c).version;
+      // Another device was faster. Its version stands, and the owner decides with both before them.
+      requireSeen(body.baseVersion === undefined ? undefined : { version: body.baseVersion }, {
+        version: there,
+      });
       if (a.job?.runner === 'reminder')
         throw new XinuError('invalid_argument', 'a reminder has a route of its own', {
           field: 'automation.job',
         });
       // What the owner writes themself is given by them.
       const given = addressesOf(a).map((url) => ({ url, from: 'owner' }));
-      const done = versions.propose(t, a, { ...asked(id.bot, c), given });
+      const done = versions.propose(t, a, { ...asked(id.bot, c), given, isSave: true });
       const { free, ref, proposalId } = done;
       return ok({ free, ref, ...(proposalId === undefined ? {} : { proposalId }) });
     },
@@ -132,7 +145,7 @@ export function mountScheduler(o: RouteParts): void {
 
   mount<RouteInput<AutomationStateRequest>, Json>('POST /automations/{bot}/{slug}/state', {
     handle(t, { params, body }, c) {
-      const s = named(t, params, c);
+      const s = seenBy(body, named(t, params, c));
       if (body.state === 'pause') holds.add(t, s, 'owner');
       else versions.disable(t, s, 'disabled');
       return ok({ bot: s.bot, slug: s.slug, state: body.state });
@@ -140,12 +153,14 @@ export function mountScheduler(o: RouteParts): void {
     after,
   });
 
-  mount<RouteInput<Operation>, Json>('POST /automations/{bot}/{slug}/run', {
+  mount<RouteInput<AutomationRunRequest>, AutomationRunAnswer>('POST /automations/{bot}/{slug}/run', {
     handle(t, { params, body }, c) {
-      const s = named(t, params, c);
+      const s = seenBy(body, named(t, params, c));
       const why = whyNotNow(p, t, s);
       if (why !== null) throw new XinuError('conflict', why, { reason: 'not_now' });
-      return ok({ fired: fire(p, t, s, { key: `n:${body.clientOpId}`, labels: s.labels }) });
+      const key = `n:${body.clientOpId}`;
+      const fired = fire(p, t, s, { key, labels: s.labels });
+      return ok({ fired, ...o.byHand(t, s, key) });
     },
     after,
   });

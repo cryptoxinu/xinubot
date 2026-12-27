@@ -1,8 +1,9 @@
+import type { AutomationRunAnswer } from '@xinu/proto';
 import { fault } from '../engine/fault.ts';
 import { waitsFor } from '../engine/budget.ts';
 import { isClosedSpace } from '../engine/registry.ts';
-import { isPaused } from '../engine/rows.ts';
-import type { HostProbe } from '../engine/types.ts';
+import { type Reader, isPaused } from '../engine/rows.ts';
+import type { HostProbe, LimitName } from '../engine/types.ts';
 import { Wakes } from '../engine/wakes.ts';
 import { noteWrongClock } from '../engine/wrong-clock.ts';
 import { ownerZone } from '../engine/zone.ts';
@@ -33,6 +34,7 @@ import {
 import type { RunLog } from './run-log.ts';
 import { type Ended, endedRuns } from './runs.ts';
 import type { Versions } from './versions.ts';
+import { LIMITS } from './view.ts';
 import { type Found, type WorkParts, doWork } from './works.ts';
 
 const MINUTE = 60_000;
@@ -79,7 +81,8 @@ interface Unknown {
   /** For so many firings it was asked. One more is asked for at once. */
   firings: number;
 }
-type Verdict = { go: true; f: Fired } | { go: false; again?: number };
+/** `why`: a whole sentence, for an owner who has just started it by hand. */
+type Verdict = { go: true; f: Fired } | { go: false; again?: number; why?: string };
 
 /**
  * Starts work by itself. One pass reads the rows and does whatever is due; nothing is remembered between two, so a lost
@@ -225,6 +228,27 @@ export class Scheduler {
     });
   }
 
+  /**
+   * What becomes of a firing by hand, in the transaction that made it. It is judged as the next pass will, so what the
+   * owner is told is what happens and not only that they were heard.
+   */
+  byHand(t: Tx, id: AutomationId, key: string): Omit<AutomationRunAnswer, 'fired'> {
+    const [own] = occurrencesWhere(t, 'bot = ? AND automation = ? AND trigger_key = ?', [
+      ...[id.bot, id.slug, key],
+    ]);
+    if (own === undefined) return { state: 'not' };
+    const joined = own.foldedInto === undefined ? {} : { joined: true };
+    if (isPaused(t))
+      return { state: 'waits', ...joined, why: 'You have paused everything. It waits for that.' };
+    if (isAtWork(t, id))
+      return { state: 'waits', ...joined, why: 'It is at work already. This comes after that.' };
+    const head = own.foldedInto ?? own.id;
+    const v = this.#look(t, head);
+    if (v.go) return { state: mayWaitForRoom(v.f.a) ? 'next' : 'started', ...joined };
+    const why = v.why === undefined ? {} : { why: v.why };
+    return { state: readOccurrence(t, head).state === 'due' ? 'waits' : 'not', ...joined, ...why };
+  }
+
   /** What the end of this run needs of others, who take their time: it is asked for before the transaction. */
   async #askedFor(e: Ended): Promise<Asked> {
     const a = this.#p.store().readTx((r) => {
@@ -324,8 +348,7 @@ export class Scheduler {
         continue;
       }
       const { a, all } = v.f;
-      const isCode = a.prompt === undefined || a.gate !== undefined;
-      if (isCode && !isOnTime(a) && !isImmediate(a.trigger)) {
+      if (mayWaitForRoom(a)) {
         const isScript = a.script !== undefined || (a.gate !== undefined && 'source' in a.gate);
         if (isScript && [...this.#work.values()].filter((w) => w.isScript).length >= SCRIPTS_AT_ONCE)
           continue;
@@ -365,16 +388,20 @@ export class Scheduler {
     if (o.state !== 'due' || o.startedAt !== undefined) return { go: false };
     const s = findAutomation(t, o);
     const all = foldedIn(t, o);
-    const skip = (reason: string): Verdict => (move(this.#p, t, o.id, 'skipped', { reason }), { go: false });
+    const skip = (reason: string, why?: string): Verdict => {
+      move(this.#p, t, o.id, 'skipped', { reason });
+      return { go: false, ...(why === undefined ? {} : { why }) };
+    };
     if (s === null) return skip('removed');
     const j = judge(this.#p, t, s, { isExtra: all.some((x) => isExtra(x.key)) });
     if (!j.ok) return this.#mayNot(t, s, o, j.why, j.digest);
     const { a } = j;
     // Its words may be some that the owner had removed, and that a restore brought back. It is told when the space opens.
-    if (isClosedSpace(a.delivery.space)) return { go: false };
+    if (isClosedSpace(a.delivery.space))
+      return { go: false, why: 'Its space is closed. It waits until that is open.' };
     const unknown = this.#unknown.get(o.id);
     if (unknown !== undefined && now < unknown.until && all.length <= unknown.firings)
-      return { go: false, again: unknown.until };
+      return { go: false, again: unknown.until, why: 'Its check gave no answer. It is asked again soon.' };
     const isManual = all.some((x) => isByHand(x.key));
     const dueAt = Math.max(...all.map((x) => x.dueAt));
     if (isImmediate(a.trigger)) {
@@ -392,13 +419,18 @@ export class Scheduler {
       return gone;
     }
     if (a.brief === true && now < dueAt + WAIT_MS && isGathering(this.#p, t, dueAt))
-      return { go: false, again: dueAt + WAIT_MS };
+      return {
+        go: false,
+        again: dueAt + WAIT_MS,
+        why: 'It waits for what the others bring for the morning.',
+      };
     const form = formOf(a, s.bot, this.#p.taskForm());
-    if (form === 'model' && this.#ranToday(t, s, dueAt)) return skip('once_a_day');
+    if (form === 'model' && this.#ranToday(t, s, dueAt))
+      return skip('once_a_day', 'It has worked today already, and one like this works once a day.');
     // The morning card comes without money, too: then code writes all of it.
     if (form !== 'code' && a.brief !== true) {
       const limit = waitsFor(t, { ...s, priority: a.priority }, now);
-      if (limit !== null) return { go: false, again: now + LOOK_AGAIN_MS };
+      if (limit !== null) return { go: false, again: now + LOOK_AGAIN_MS, why: limitWords(limit) };
     }
     return { go: true, f: { s, a, all } };
   }
@@ -536,6 +568,19 @@ export class Scheduler {
     this.#wakes.set('next', at, () => this.pulse());
   }
 }
+
+/** Code may wait a little for a quieter Mac (rule 59). */
+const mayWaitForRoom = (a: Automation): boolean =>
+  (a.prompt === undefined || a.gate !== undefined) && !isOnTime(a) && !isImmediate(a.trigger);
+/** One of them has begun, and the next waits until it has ended. */
+const isAtWork = (r: Reader, { bot, slug }: AutomationId): boolean =>
+  occurrencesWhere(
+    r,
+    "bot = ? AND automation = ? AND (state = 'running' OR (state = 'due' AND started_at IS NOT NULL))",
+    [bot, slug],
+  ).length > 0;
+const limitWords = (limit: LimitName | 'clock'): string =>
+  `It waits for ${limit === 'clock' ? '' : 'room under '}${LIMITS[limit]}.`;
 
 /** Work for one time. A reminder of one time comes late, and says so itself (rule 51). */
 const isOneTime = (a: Automation): boolean => a.trigger.kind === 'once' && !isOnTime(a);

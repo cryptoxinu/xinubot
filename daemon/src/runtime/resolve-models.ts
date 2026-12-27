@@ -5,9 +5,8 @@ import { type ByAutomatic, meant } from '../model-control/types.ts';
 import type { ModelControl, ModelRef } from '../models/types.ts';
 import type { PromptSources } from '../prompt/types.ts';
 import type { Store } from '../store/index.ts';
-import { NONE } from '../tools/labels.ts';
+import { aloneChain, withSignIns, withoutPlans } from './alone-chain.ts';
 import { unique } from './context.ts';
-import { contextPolicy } from './provider-check.ts';
 
 /** What a model is wanted for. */
 export type ModelRole = 'talk' | 'write_out' | 'background' | 'vision';
@@ -55,35 +54,11 @@ export function modelPicker(p: {
    */
   leaveCovers?: (run: { id: string; attended: boolean }, account: string) => boolean;
 }): PickModels {
-  const named = (chain: ModelRef[], space: string): ModelRef[] => {
-    const policy = contextPolicy(NONE, space);
-    return chain.map((r) => {
-      if (r.profile !== undefined) return r;
-      const inUse = (p.control()?.choices([r], policy) ?? []).filter((c) => c.skipped?.why !== 'paused');
-      // The first that this space may use; with none, the first at all, so that its refusal is told.
-      return (inUse.find((c) => c.skipped?.why !== 'policy') ?? inUse[0])?.ref ?? r;
-    });
-  };
+  const named = (chain: ModelRef[], space: string): ModelRef[] => withSignIns(p.control(), chain, space);
   const isWriting = (threadId: string): boolean =>
     p.store().readTx((r) => r.prepare('SELECT model_choice FROM threads WHERE id = ?').get([threadId]))?.[
       'model_choice'
     ] === 'writing';
-  /**
-   * What nobody waits for draws on the owner's plan only where a leave covers it (R-637, changing R-157). A plan
-   * sign-in a leave covers for this run stays; every other plan login is dropped so the run falls to a non-plan model.
-   */
-  const withoutPlans = (chain: ModelRef[], run?: { id: string; attended: boolean }): ModelRef[] => {
-    const plans = new Set(
-      (p.control()?.profiles() ?? [])
-        .filter((x) => x.kind === 'plan_login')
-        .map((x) => `${x.provider}\n${x.profile}`),
-    );
-    return chain.filter(
-      (ref) =>
-        !plans.has(`${ref.provider}\n${ref.profile ?? ''}`) ||
-        (run !== undefined && (p.leaveCovers?.(run, ref.profile ?? '') ?? false)),
-    );
-  };
   const pick: PickModels = async (role, { id, bot, threadId, space }) => {
     // Also refuses a bot that does not work in this space.
     const { primary, fallback, writing, background } = (await p.sources().bot(bot, space)).model;
@@ -119,11 +94,11 @@ export function modelPicker(p: {
     const inBackground = role === 'talk' && work?.model === 'background';
     const found = await pick(inBackground ? 'background' : role, scope);
     const own = role === 'talk' ? named(work?.models ?? [], space) : [];
-    const keep = run ?? undefined;
-    const chain = withoutPlans(unique([...own, ...found.chain]), keep);
-    if (own.length > 0) return { chain, wanted: withoutPlans(own.slice(0, 1), keep) };
+    const isCovered = (account: string): boolean => run !== null && (p.leaveCovers?.(run, account) ?? false);
+    const chain = aloneChain(p.control(), own, found.chain, isCovered);
+    if (own.length > 0) return { chain, wanted: withoutPlans(p.control(), own.slice(0, 1), isCovered) };
     // The line under its answer says why Automatic chose so, also when nobody waited for it.
-    return { ...found, chain, wanted: withoutPlans(found.wanted, keep) };
+    return { ...found, chain, wanted: withoutPlans(p.control(), found.wanted, isCovered) };
   };
 }
 export const modelResolver =

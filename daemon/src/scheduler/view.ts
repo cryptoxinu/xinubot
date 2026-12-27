@@ -9,6 +9,7 @@ import { standInsOf } from '../model-control/stand-in.ts';
 import { type Automation, isTimed } from './automation.ts';
 import { type CostLine, costLine } from './cost-line.ts';
 import { WAITS_FOR_OWNER, holdWords, inForce } from './holds.ts';
+import { mindsOf } from './minds.ts';
 import { nextTimes } from './missed.ts';
 import type { Parts } from './parts.ts';
 import { REFUSED, judge } from './right.ts';
@@ -18,7 +19,7 @@ import { waitsIn } from './triggers/kinds.ts';
 import type { Versions } from './versions.ts';
 import { whenWords } from './words.ts';
 
-const LIMITS: Readonly<Record<LimitName | 'clock', string>> = {
+export const LIMITS: Readonly<Record<LimitName | 'clock', string>> = {
   clock: 'the clock of this Mac, which was wrong',
   ...{ run: 'the limit of one run', automation: 'its own limit for a day', bot_day: 'the limit of its bot' },
   ...{ mandate_day: 'what its mandate allows a day', mandate_month: 'what its mandate allows a month' },
@@ -45,7 +46,9 @@ export function viewOf(p: Parts, r: Reader, versions: Versions, s: Stored): Auto
   // One that came with a new bot was never approved, and is off until the owner signs the same sheet.
   const again = a !== null ? mayNot(p, r, versions, s) : {};
   const hooks = hooksOf(r, s);
+  const models = mindsOf(p, r, shown, s.bot);
   return {
+    ...(models === null ? {} : { models }),
     ...{ bot: s.bot, slug: s.slug, name: shown.name, space: s.space, version: s.version },
     ...(s.approvedVersion === null ? {} : { approvedVersion: s.approvedVersion }),
     ...{ enabled: s.enabled, holds: s.holds, provenance: s.provenance, priority: s.priority },
