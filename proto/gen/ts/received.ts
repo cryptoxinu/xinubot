@@ -2107,6 +2107,7 @@ export interface ProposalCard {
   known?: string;
   oneLine?: string;
   recordId?: RecordId;
+  metricRev?: number;
   items?: ProposalItem[];
   fullAccess?: boolean;
   task?: ProposedTask;
@@ -3660,9 +3661,16 @@ export interface StartersAnswer {
   starters: StarterBot[];
 }
 
+/** Draw a local JPEG from this device's recent image upload. Preview the returned sha256 before choosing it in look.picture. */
+export interface BotPictureRequest {
+  clientOpId: ClientOpId;
+  blob: Sha256;
+}
+
 export interface NewBotLook {
   shape: string;
   colour: string;
+  picture?: Sha256;
 }
 
 /** job: what it is for, in the owner's words. It can be left out with a starter only. */
@@ -4194,7 +4202,17 @@ export interface RecordRemove {
   rev: number;
 }
 
-export type RecordEdit = RecordUpsert | RecordRemove | UnknownMember;
+/** The owner's decision on one proposed company figure. Only change takes edits and it leaves a draft. */
+export interface RecordMetric {
+  type: "metric";
+  recordId: RecordId;
+  rev: number;
+  proposalId: ProposalId;
+  decision: "approve" | "change" | "reject" | "unknown";
+  values?: JsonObject;
+}
+
+export type RecordEdit = RecordUpsert | RecordRemove | RecordMetric | UnknownMember;
 
 export interface TrackerEditRequest {
   clientOpId: ClientOpId;
@@ -7585,6 +7603,7 @@ export interface ReceivedTypes {
   "BotsAnswer": BotsAnswer;
   "StarterBot": StarterBot;
   "StartersAnswer": StartersAnswer;
+  "BotPictureRequest": BotPictureRequest;
   "NewBotLook": NewBotLook;
   "NewBotRequest": NewBotRequest;
   "NewBotAnswer": NewBotAnswer;
@@ -7659,6 +7678,7 @@ export interface ReceivedTypes {
   "RecordHistoryAnswer": RecordHistoryAnswer;
   "RecordUpsert": RecordUpsert;
   "RecordRemove": RecordRemove;
+  "RecordMetric": RecordMetric;
   "RecordEdit": RecordEdit;
   "TrackerEditRequest": TrackerEditRequest;
   "HookRequest": HookRequest;

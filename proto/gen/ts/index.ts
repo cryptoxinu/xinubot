@@ -2741,6 +2741,7 @@ export interface ProposalCard {
   known?: string;
   oneLine?: string;
   recordId?: RecordId;
+  metricRev?: number;
   items?: ProposalItem[];
   fullAccess?: boolean;
   task?: ProposedTask;
@@ -4294,9 +4295,16 @@ export interface StartersAnswer {
   starters: StarterBot[];
 }
 
+/** Draw a local JPEG from this device's recent image upload. Preview the returned sha256 before choosing it in look.picture. */
+export interface BotPictureRequest {
+  clientOpId: ClientOpId;
+  blob: Sha256;
+}
+
 export interface NewBotLook {
   shape: string;
   colour: string;
+  picture?: Sha256;
 }
 
 /** job: what it is for, in the owner's words. It can be left out with a starter only. */
@@ -4828,7 +4836,17 @@ export interface RecordRemove {
   rev: number;
 }
 
-export type RecordEdit = RecordUpsert | RecordRemove;
+/** The owner's decision on one proposed company figure. Only change takes edits and it leaves a draft. */
+export interface RecordMetric {
+  type: "metric";
+  recordId: RecordId;
+  rev: number;
+  proposalId: ProposalId;
+  decision: "approve" | "change" | "reject";
+  values?: JsonObject;
+}
+
+export type RecordEdit = RecordUpsert | RecordRemove | RecordMetric;
 
 export interface TrackerEditRequest {
   clientOpId: ClientOpId;
@@ -7765,6 +7783,7 @@ export const ROUTES = {
   "GET /bots": {"method":"GET","path":"/bots","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /bots/{slug}": {"method":"GET","path":"/bots/{slug}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /starters": {"method":"GET","path":"/starters","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /bot-pictures": {"method":"POST","path":"/bot-pictures","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /bots": {"method":"POST","path":"/bots","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /bots/{slug}/files": {"method":"POST","path":"/bots/{slug}/files","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /bots/{slug}/archive": {"method":"POST","path":"/bots/{slug}/archive","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

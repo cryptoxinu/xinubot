@@ -964,11 +964,12 @@ public struct ProposalCard: Codable, Sendable, Equatable {
   public var known: String?
   public var oneLine: String?
   public var recordId: RecordId?
+  public var metricRev: Int?
   public var items: [ProposalItem]?
   public var fullAccess: Bool?
   public var task: ProposedTask?
 
-  public init(proposalId: ProposalId, diff: String, diffBlob: Sha256? = nil, contradicts: String? = nil, known: String? = nil, oneLine: String? = nil, recordId: RecordId? = nil, items: [ProposalItem]? = nil, fullAccess: Bool? = nil, task: ProposedTask? = nil) {
+  public init(proposalId: ProposalId, diff: String, diffBlob: Sha256? = nil, contradicts: String? = nil, known: String? = nil, oneLine: String? = nil, recordId: RecordId? = nil, metricRev: Int? = nil, items: [ProposalItem]? = nil, fullAccess: Bool? = nil, task: ProposedTask? = nil) {
     self.proposalId = proposalId
     self.diff = diff
     self.diffBlob = diffBlob
@@ -976,6 +977,7 @@ public struct ProposalCard: Codable, Sendable, Equatable {
     self.known = known
     self.oneLine = oneLine
     self.recordId = recordId
+    self.metricRev = metricRev
     self.items = items
     self.fullAccess = fullAccess
     self.task = task

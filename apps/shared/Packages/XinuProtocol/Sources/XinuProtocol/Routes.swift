@@ -2744,13 +2744,26 @@ public struct StartersAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// Draw a local JPEG from this device's recent image upload. Preview the returned sha256 before choosing it in look.picture.
+public struct BotPictureRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var blob: Sha256
+
+  public init(clientOpId: ClientOpId, blob: Sha256) {
+    self.clientOpId = clientOpId
+    self.blob = blob
+  }
+}
+
 public struct NewBotLook: Codable, Sendable, Equatable {
   public var shape: String
   public var colour: String
+  public var picture: Sha256?
 
-  public init(shape: String, colour: String) {
+  public init(shape: String, colour: String, picture: Sha256? = nil) {
     self.shape = shape
     self.colour = colour
+    self.picture = picture
   }
 }
 
@@ -4268,9 +4281,71 @@ public struct RecordRemove: Codable, Sendable, Equatable {
   }
 }
 
+/// The owner's decision on one proposed company figure. Only change takes edits and it leaves a draft.
+public struct RecordMetric: Codable, Sendable, Equatable {
+  public let type: String
+  public var recordId: RecordId
+  public var rev: Int
+  public var proposalId: ProposalId
+  public var decision: Decision
+  public var values: JSONObject?
+
+  public init(recordId: RecordId, rev: Int, proposalId: ProposalId, decision: Decision, values: JSONObject? = nil) {
+    self.type = "metric"
+    self.recordId = recordId
+    self.rev = rev
+    self.proposalId = proposalId
+    self.decision = decision
+    self.values = values
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case type, recordId, rev, proposalId, decision, values
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.type = try values.decode(String.self, forKey: .type)
+    try decoder.require(self.type == "metric", "type")
+    self.recordId = try values.decode(RecordId.self, forKey: .recordId)
+    self.rev = try values.decode(Int.self, forKey: .rev)
+    self.proposalId = try values.decode(ProposalId.self, forKey: .proposalId)
+    self.decision = try values.decode(Decision.self, forKey: .decision)
+    self.values = try values.decodeIfPresent(JSONObject.self, forKey: .values)
+  }
+
+  public enum Decision: OpenEnum {
+    case approve
+    case change
+    case reject
+    case unknown(String)
+
+    public static let known: [Self] = [.approve, .change, .reject]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "approve": self = .approve
+      case "change": self = .change
+      case "reject": self = .reject
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .approve: "approve"
+      case .change: "change"
+      case .reject: "reject"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public indirect enum RecordEdit: Codable, Sendable, Equatable {
   case upsert(RecordUpsert)
   case remove(RecordRemove)
+  case metric(RecordMetric)
   case unknown(String, JSONValue)
 
   public init(from decoder: any Decoder) throws {
@@ -4278,6 +4353,7 @@ public indirect enum RecordEdit: Codable, Sendable, Equatable {
     switch tag {
     case "upsert": self = .upsert(try RecordUpsert(from: decoder))
     case "remove": self = .remove(try RecordRemove(from: decoder))
+    case "metric": self = .metric(try RecordMetric(from: decoder))
     default: self = .unknown(tag, try JSONValue(from: decoder))
     }
   }
@@ -4286,6 +4362,7 @@ public indirect enum RecordEdit: Codable, Sendable, Equatable {
     switch self {
     case .upsert(let value): try value.encode(to: encoder)
     case .remove(let value): try value.encode(to: encoder)
+    case .metric(let value): try value.encode(to: encoder)
     case .unknown(_, let value): try value.encode(to: encoder)
     }
   }
@@ -8922,6 +8999,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/bots", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/bots/{slug}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/starters", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/bot-pictures", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/bots", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/bots/{slug}/files", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/bots/{slug}/archive", auth: .device, approvalKey: nil, mutation: true, transient: false),
