@@ -1,7 +1,7 @@
 import type { ActionState, ErrorCode, Json } from '@xinu/proto';
 import { isLookedUp } from '../engine/health.ts';
 import { byOwner, sentByEngine } from '../engine/registry.ts';
-import { type Action, EffectNotApplied, endedUnseen, isUnseen, saidOf } from '../engine/types.ts';
+import { type Action, EffectNotApplied, endedUnseen, isUnseen, saidOf, strayedIn } from '../engine/types.ts';
 import { Quoted, XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { TOOL_CALL } from './call.ts';
@@ -134,10 +134,30 @@ export function told(a: Action, ran: Outcome | null, row: Outcome): Outcome {
 
 const IN_PART =
   'only a part of it is there: the rest was not done, or somebody has changed it since. Read it again, and tell the owner what is missing';
+/** What alone was looked at, where that was not all of it. */
+const LOOKED_AT: Readonly<Record<string, string | undefined>> = {
+  text: ', of its text alone',
+  cells: ', of its cells alone',
+  own: ', of its own places alone: nobody can say whether something beside them was changed',
+};
+function partSeen({ receipt }: Action): string {
+  const of = receipt?.ref['compared'];
+  return typeof of === 'string' ? (LOOKED_AT[of] ?? '') : '';
+}
+/** Adds the places that it hit. What names them is text out of a file, and no word of ours. */
+function withStrayed(a: Action, out: Outcome): Outcome {
+  const strayed = strayedIn(a);
+  if (strayed.length === 0) return out;
+  const text = `${strayed.join('. ')}. Tell the owner which ones`;
+  const all: Outcome = { ...out, content: [...out.content, { type: 'text', text }], origin: 'untrusted' };
+  delete all.ours;
+  return { ...all, labels: out.labels ?? a.labels };
+}
 /** Nobody had seen what came of it when the tool answered, and a look has found out since. */
-const seenSince = ({ receipt }: Action, ran: Outcome): Outcome => {
-  const text = `it was looked up since: ${receipt?.ref['part'] === true ? IN_PART : 'it is there'}`;
-  return { ...ran, content: [...ran.content, { type: 'text', text }] };
+const seenSince = (a: Action, ran: Outcome): Outcome => {
+  const isPart = a.receipt?.ref['part'] === true;
+  const text = `it was looked up since: ${isPart ? IN_PART : `it is there${partSeen(a)}`}`;
+  return withStrayed(a, { ...ran, content: [...ran.content, { type: 'text', text }] });
 };
 
 /** What the owner allowed on a card belongs to the engine: it sends it when the time to take it back is over. */
@@ -275,7 +295,7 @@ function outcomeOf(a: Action): Outcome {
   switch (a.state) {
     case 'confirmed': {
       // It was given to a site, and nobody saw what the site made of it.
-      const ref = a.receipt?.ref as { outcome?: unknown; part?: unknown; compared?: unknown } | undefined;
+      const ref = a.receipt?.ref as { outcome?: unknown; part?: unknown } | undefined;
       if (ref?.outcome === 'unverified')
         return {
           ...said('it was given to the site, and what came of it is not known: look first'),
@@ -283,13 +303,11 @@ function outcomeOf(a: Action): Outcome {
         };
       if (endedUnseen(a)) return unknown('it was taken');
       const back = noUndo(a.target);
-      const of =
-        ref?.compared === 'text' || ref?.compared === 'cells' ? `, of its ${ref.compared} alone` : '';
       const done =
         ref?.part === true
           ? IN_PART
-          : `done${a.receiptLevel === undefined ? '' : `: ${a.receiptLevel}`}${of}`;
-      return { ...said(back === '' ? done : `${done}. Now ${back}`), isError: false };
+          : `done${a.receiptLevel === undefined ? '' : `: ${a.receiptLevel}`}${partSeen(a)}`;
+      return withStrayed(a, { ...said(back === '' ? done : `${done}. Now ${back}`), isError: false });
     }
     case 'refused':
       return said('the owner has refused this');

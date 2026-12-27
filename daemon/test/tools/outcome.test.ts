@@ -545,12 +545,17 @@ test('executor.draft_stands: while its card is open, a send that came to nothing
   });
 });
 
+const seenOf = (compared: string): LookedUp => ({ state: 'applied', ref: { compared } });
+
 test('executor.unseen: what nobody has seen is told as not known, until a look has found it', async (t) => {
   const does = (): ToolResult =>
     words('it was taken', { receipt: { level: 'submitted', ref: { unseen: true }, at: 1 } });
   for (const [found, says] of [
     ['applied', /^it was taken\nit was looked up since: it is there$/],
     ['in_part', /^it was taken\nit was looked up since: only a part of it is there/],
+    [seenOf('text'), /^it was taken\nit was looked up since: it is there, of its text alone$/],
+    [seenOf('cells'), /it is there, of its cells alone$/],
+    [seenOf('own'), /it is there, of its own places alone: nobody can say whether something beside them/],
   ] as const) {
     const { state, result, w } = await approved(t, 'external_effect', does, () => Promise.resolve(found));
     assert.equal(state, 'confirmed');
@@ -560,6 +565,25 @@ test('executor.unseen: what nobody has seen is told as not known, until a look h
   const { state, result, w } = await approved(t, 'external_effect', does);
   assert.deepEqual([state, result], ['unconfirmed', null]);
   assert.equal((await w.end()).state, 'outcome_unknown');
+});
+
+test('executor.unseen: the places that a look has found hit are named, as text out of a file', async (t) => {
+  const ref = { part: true, hit: ['Data!C3 held "3"'], misplaced: ['Data!A9 "B-1"'], notKnown: [] };
+  const does = (): ToolResult =>
+    words('it was taken', { receipt: { level: 'submitted', ref: { unseen: true }, at: 1 } });
+  const found = (): Promise<LookedUp> => Promise.resolve({ state: 'applied', ref });
+  const { x, result, w } = await approved(t, 'external_effect', does, found);
+  const text = textIn(result ?? words(''));
+  const names =
+    /only a part of it is there.*\nIt came into other rows than its own: Data!C3 held "3"\. The new rows stand between others than they were meant for: Data!A9 "B-1"\. Tell the owner which ones$/;
+  assert.match(text, names);
+  assert.equal(result?.origin, 'untrusted');
+  // The next run hears it from the row alone.
+  const id = x.store.readTx((r) => String(r.prepare('SELECT id FROM actions').get()?.['id']));
+  const later = x.store.readTx((r) => standing(r, x.action(id)));
+  assert.match(textIn(later), names);
+  assert.deepEqual([later.origin, later.ours], ['untrusted', undefined]);
+  await w.end();
 });
 
 test('executor.unseen: a row that says more than was seen is not told as done', async (t) => {

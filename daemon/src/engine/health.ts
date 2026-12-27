@@ -3,7 +3,7 @@ import { primaryOf } from '../policy/settings.ts';
 import type { EventRow, Tx } from '../store/index.ts';
 import { findSpec } from './registry.ts';
 import { actionsWhere, isBlanked } from './rows.ts';
-import type { Action, Labels, Unsure } from './types.ts';
+import { type Action, type Labels, type Unsure, strayedIn } from './types.ts';
 
 const NO_LABELS: Labels = { spaces: [], private: false, untrusted: false, privateSources: [] };
 
@@ -156,6 +156,8 @@ const FOUND = {
   none: 'was not done. Xinu Bot was not sure at first and has looked it up. It does not do it again by itself.',
   gone: 'was done after all, and what it made has been deleted since. Xinu Bot was not sure at first and has looked it up.',
 } as const;
+/** As much of the places that a change hit as a card of one sentence can carry. */
+const MOST_ON_CARD = 600;
 /** Older calendar notices kept the action only in the Undo cursor. Newer ones outlive that cursor. */
 export function calendarUndoId(t: Tx, a: Action): string | null {
   if (a.tool !== 'calendar' || a.account === undefined) return null;
@@ -191,11 +193,12 @@ export function noteFound(t: Tx, a: Action): void {
   const isNamed = online === true && typeof name === 'string' && name !== '';
   const about = isNamed ? `"${name.slice(0, 120)}"` : findSpec(a.tool, a.operation)?.about;
   const what = about === undefined ? 'This' : `A change to ${about}`;
+  const strayed = strayedIn(a).map((x) => `${x.slice(0, MOST_ON_CARD)}.`);
   putNotice(t, {
     code: how === 'whole' || how === 'gone' ? 'outcome_done' : 'outcome_not_done',
     ...{ actionId: a.id, runId: a.runId },
-    ...{ text: `${what} ${FOUND[how]}`, actions: UNKNOWN_ACTIONS },
-    ...(isNamed ? { labels: a.labels } : {}),
+    ...{ text: [`${what} ${FOUND[how]}`, ...strayed].join(' '), actions: UNKNOWN_ACTIONS },
+    ...(isNamed || strayed.length > 0 ? { labels: a.labels } : {}),
     ...(run === undefined ? {} : { threadId: String(run['thread_id']) }),
   });
 }

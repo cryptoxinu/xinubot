@@ -161,6 +161,22 @@ export const endedUnseen = ({ receipt, receiptLevel, target }: Action): boolean 
   isUnseen(receipt) ||
   (target['online'] === true && receiptLevel === 'submitted' && receipt?.ref['part'] !== true);
 
+/** What a look has found that an effect did beside its own work, as its receipt names it. */
+const STRAYED = {
+  hit: 'It came into other rows than its own',
+  misplaced: 'The new rows stand between others than they were meant for',
+  notKnown: 'Nobody can say what became of',
+} as const;
+/**
+ * The places that it hit, in words. They hold names and values out of a file, so whatever says them is as private and as
+ * untrusted as the action.
+ */
+export const strayedIn = ({ receipt }: Pick<Action, 'receipt'>): string[] =>
+  Object.entries(STRAYED).flatMap(([key, says]) => {
+    const all = receipt?.ref[key];
+    return Array.isArray(all) && all.length > 0 ? [`${says}: ${all.map(String).join('; ')}`] : [];
+  });
+
 export interface NewAction {
   runId: string;
   stepId: string;
