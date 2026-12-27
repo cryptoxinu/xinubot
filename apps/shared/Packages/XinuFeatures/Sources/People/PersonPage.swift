@@ -58,7 +58,7 @@ struct PersonPage: View {
       case .picking: cancel
       case .joining:
         Pill("Make them one", size: .large, id: "person.join") { run { try await model.join() } }
-          .disabled(!isIdle)
+          .disabled(!isIdle || !model.canJoin)
         cancel
       case .splitting:
         Pill("Make them two", size: .large, id: "person.split") { run { try await model.split() } }
@@ -106,7 +106,10 @@ struct PersonPage: View {
         model: others, isLive: workspace.link.isLive, isTyping: $isTyping, id: "person.other",
         without: person.entityId
       ) { turn(to: .joining($0)) }
-    case .joining(let other): JoinWords(into: person, from: other) { voices.name(of: $0) }
+    case .joining(let other):
+      JoinWords(
+        into: person, from: other, voice: { voices.name(of: $0) }, kept: model.keptName,
+        keep: { model.keepName(of: $0) })
     case .splitting(let picked):
       SplitWords(
         person: person, picked: picked,
@@ -277,6 +280,9 @@ struct JoinWords: View {
   let into: KnownPerson
   let from: KnownPerson
   let voice: (Slug) -> String
+  /// Whose name the owner has picked, where they gave both of them one.
+  var kept: EntityId?
+  var keep: (EntityId) -> Void = { _ in }
   @Environment(\.dynamicTypeSize) private var textSize
 
   var body: some View {
@@ -291,6 +297,18 @@ struct JoinWords: View {
       }
       .fixedSize(horizontal: false, vertical: true)
       .padding(.horizontal, Space.page)
+      if from.asksForName {
+        VStack(alignment: .leading, spacing: 0) {
+          GroupLabel("Which name stays?")
+          ForEach([into, from]) { one in
+            AnswerRow(
+              Text(address: MarkedText.attributed(PersonWords.name(one))),
+              isPicked: kept == one.entityId, id: "person.name.\(one.entityId)"
+            ) { keep(one.entityId) }
+          }
+          .padding(.horizontal, Space.page)
+        }
+      }
       WhatChanges(lines: PersonWords.afterJoining(into, from, voice: voice))
     }
   }

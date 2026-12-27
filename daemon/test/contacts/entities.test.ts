@@ -155,10 +155,11 @@ test('entities.names: the name that is said to stand is the one after the merge,
         const one = await post(x, 'merge', a, { from: b });
         assert.equal(said['name'], one['name'], `${mine} and ${theirs}: ${JSON.stringify(said)}`);
         const same = mine === theirs ? 'first' : 'source';
-        assert.equal(said['because'], isAddress ? 'address' : same);
+        const areGiven = mine === 'owner' && theirs === 'owner';
+        assert.equal(said['because'], isAddress ? 'address' : areGiven ? 'both_given' : same);
         reasons.add(said['because']);
       }
-  assert.equal(reasons.size, 3);
+  assert.equal(reasons.size, 4);
 });
 
 test('entities.names: beside somebody of another space no name is said to stand', async (t) => {

@@ -19,6 +19,8 @@ export interface Holder {
   isStranger: boolean;
   /** The owner has said who they are, so no address is added unasked. */
   isConfirmed: boolean;
+  /** The owner gave them this name themself. */
+  isGiven: boolean;
 }
 
 /** An address or a number stands where nobody has given a name yet. */

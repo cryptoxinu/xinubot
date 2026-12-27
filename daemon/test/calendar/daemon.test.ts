@@ -334,7 +334,11 @@ test('daemon.people_as_seen: what the owner says of people holds for those whom 
 
   // As they are now it is done, and an app that names nobody is served as before.
   await post(anna, 'split', { handles: addresses, ...seen(await person(anna)) });
-  const both = await post(anna, 'merge', { from: cleo, ...seen(await person(anna), await person(cleo)) });
+  // The owner gave both of them their names, so nothing happens before they say which one stands.
+  const two = { from: cleo, ...seen(await person(anna), await person(cleo)) };
+  await assert.rejects(post(anna, 'merge', two), { code: 'invalid_argument' });
+  const both = await post(anna, 'merge', { ...two, name: 'from' });
+  assert.equal(both['name'], 'Cleo Moss');
   assert.equal((both['handles'] as unknown[]).length, 3);
   await post(anna, 'voice', { voice: null });
 });
@@ -439,10 +443,15 @@ test('daemon.calendar_names: the phone reads where a name comes from and which o
   });
 
   assert.deepEqual((await beside())[0], ['K. Vale', 'owner', { name: 'K. Vale', because: 'source' }]);
-  await d.phone.change('POST', `/entities/${kim}/merge`, { from: other });
+  // The owner has called them so, and an "@" makes it no less their name.
+  const own = 'K. @ the mill';
+  d.store.tx((tx) => tx.prepare('UPDATE entities SET name = ? WHERE id = ?').run([own, other]));
+  const theirs = (await read(`&into=${other}`)).people.find((p) => p['entityId'] === kim);
+  assert.deepEqual(theirs?.['joined'], { name: own, because: 'source' });
+  await d.phone.change('POST', `/entities/${other}/merge`, { from: kim });
   assert.deepEqual(
     (await read()).people.map((p) => [p['name'], p['nameFrom']]),
-    [['K. Vale', 'owner']],
+    [[own, 'owner']],
   );
 });
 

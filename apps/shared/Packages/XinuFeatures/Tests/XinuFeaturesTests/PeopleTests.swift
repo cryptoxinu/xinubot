@@ -123,6 +123,18 @@ import XinuSync
       first(orla, beside(mara, "Orla", .first)) == "Which of the two names stays is not known.")
   }
 
+  /// An "@" makes a name of the owner no less a name. An address of theirs is none, whoever wrote it.
+  @Test func aNameOfTheOwnerIsNoAddress() {
+    #expect(!person("ent_1", "Kim @ Harbour", [], from: .owner).isNameless)
+    #expect(person("ent_1", "Kim @ Harbour", [], from: .message).isNameless)
+    #expect(person("ent_1", "k@post.example", ["k@post.example"], from: .owner).isNameless)
+    // Which of two such names stands is a question, and nothing is said before the answer.
+    var other = orla
+    other.nameFrom = .owner
+    #expect(
+      !joined(mara, beside(other, "Mara Lind", .bothGiven)).contains { $0.contains("called") })
+  }
+
   @Test func joiningNamesWhatWillChange() {
     #expect(
       joined(orla, beside(studio, "Orla Quist", .source)) == [
@@ -296,6 +308,31 @@ import XinuSync
     }
     #expect(other.entityId == "ent_studio")
     #expect(model.person?.handles.count == 2 && model.step == .looking)
+  }
+
+  /// The owner gave both of them their names, so they say which one stands before anything is done.
+  @Test(arguments: ["ent_orla", "ent_mara"]) func ofTwoGivenNamesTheOwnerPicksOne(
+    kept: EntityId
+  ) async throws {
+    let (demo, workspace, model) = try await openedBeside("ent_orla")
+    await demo.daemon.turn { daemon in
+      let all = daemon.people.persons["personal"] ?? []
+      for index in all.indices where all[index].entityId == "ent_orla" {
+        daemon.people.persons["personal"]?[index].nameFrom = .owner
+      }
+    }
+    await model.read()
+    model.step = .joining(try await known("ent_mara", workspace))
+    await model.read()
+    #expect(!model.canJoin && model.keptName == nil)
+    try await model.join()
+    #expect(await !demo.daemon.seen.contains { $0.path.hasSuffix("/merge") })
+    model.keepName(of: kept)
+    #expect(model.canJoin && model.keptName == kept)
+    try await model.join()
+    let isTheirs = kept == "ent_mara"
+    #expect(try await sent("merge", demo)["name"] == .string(isTheirs ? "from" : "into"))
+    #expect(model.person?.name == (isTheirs ? "Mara Lind" : "Orla Quist"))
   }
 
   @Test func neitherNoAddressNorAllOfThemMakeTwo() async throws {
@@ -633,6 +670,14 @@ import XinuSync
     looks(
       JoinWords(into: orla, from: beside(mara, "Mara Lind", .source)) { _ in "To friends" },
       "persons-join", size)
+  }
+
+  @Test(arguments: Self.sizes) func pickingANameLooksAsDrawn(size: DynamicTypeSize) {
+    let other = beside(mara, "Orla Quist", .bothGiven)
+    looks(
+      JoinWords(
+        into: orla, from: other, voice: { _ in "To friends" }, kept: mara.entityId),
+      "persons-join-names", size)
   }
 
   @Test(arguments: Self.sizes) func splittingLooksAsDrawn(size: DynamicTypeSize) {

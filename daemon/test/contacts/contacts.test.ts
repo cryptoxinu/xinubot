@@ -163,6 +163,19 @@ test('people.same_person: one tap joins two rows, and shows both before', async 
   assert.deepEqual([count(), joined], [1, [['+12125550101']]]);
 });
 
+test('people.same_person: of two names that the owner gave the tap says which one stands', async (t) => {
+  const { x, w, ask, args } = await two(t);
+  x.tx((tx) => tx.prepare("UPDATE entities SET origin = 'owner' WHERE id IN (?, ?)").run([args.a, args.b]));
+  const c = await ask();
+  assert.deepEqual(x.cards('question').at(-1)?.body['options'], ['Yes, Anna Lee', 'Yes, A. Lee', 'No']);
+  taps(x, 'Yes, A. Lee');
+  assert.equal(factsOf(await x.goOn(w, c))['joined'], true);
+  assert.deepEqual(
+    x.read((r) => x.port('people').all(r, { space: 'work' })).map((p) => [p.entityId, p.name]),
+    [[args.a, 'A. Lee']],
+  );
+});
+
 test('people.same_person: a No is kept, and nobody is asked for it again', async (t) => {
   const { x, w, ask, count } = await two(t);
   const c = await ask();

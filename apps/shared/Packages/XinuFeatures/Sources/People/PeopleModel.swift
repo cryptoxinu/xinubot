@@ -159,6 +159,8 @@ final class PersonModel {
 
   let space: Slug
   var step = Step.looking { didSet { if step != oldValue { hasChanged = false } } }
+  /// Whose name stands, of two that the owner gave.
+  private var kept: EntityId?
   /// What the owner was deciding on is something else by now, and the page shows how it is.
   private(set) var hasChanged = false
   private(set) var previewProblem: String?
@@ -313,11 +315,29 @@ final class PersonModel {
     step = .splitting(picked.symmetricDifference([handle]))
   }
 
+  /// Whose name the owner has picked, of the two before them.
+  var keptName: EntityId? {
+    guard case .joining(let other) = step, let person else { return nil }
+    return [person.entityId, other.entityId].first { $0 == kept }
+  }
+
+  func keepName(of one: EntityId) { kept = one }
+
+  /// Not before the owner has said which of their two names stands.
+  var canJoin: Bool {
+    guard case .joining(let other) = step else { return false }
+    return !other.asksForName || keptName != nil
+  }
+
   func join() async throws {
-    guard case .joining(let other) = step, let person = fresh else { return }
+    guard canJoin, case .joining(let other) = step, let person = fresh else { return }
+    var fields: JSONObject = ["from": .string(other.entityId)]
+    if other.asksForName {
+      let name: EntityMergeRequest.Name = keptName == other.entityId ? .from : .into
+      fields["name"] = .string(name.rawValue)
+    }
     try await change {
-      let now = try await say(
-        "merge", ["from": .string(other.entityId)], of: [person, other])
+      let now = try await say("merge", fields, of: [person, other])
       take(now, purges)
       (step, done) = (.looking, .joined)
     }

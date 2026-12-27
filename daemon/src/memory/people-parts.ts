@@ -1,7 +1,7 @@
 import type { Json, Origin } from '@xinu/proto';
 import type { Handle } from '../connectors/shared/handles.ts';
 import { type Entry, entriesIn, isAmong, without } from './people-handles.ts';
-import { nameOfBoth } from './people-names.ts';
+import { calledBy, isGiven, nameOfBoth } from './people-names.ts';
 
 /** Two who are one and one who is two, worked out before anything is written: the owner reads it, and then it is done. */
 
@@ -150,18 +150,21 @@ function withoutThem(
   return {
     ...called(now),
     ...sayingOf(saidOfAll([was, ...others])),
-    ...(last?.name === now.name ? nameOf(was, others) : null),
+    ...(last?.name === now.name ? nameOf(now.name, was, others) : null),
   };
 }
 
-/** The name that these make together. Nothing where a note does not say on whose word the first one was. */
-function nameOf(first: Kept, others: readonly JoinedRow[]): Named | null {
+/**
+ * The name that these make together: of two that the owner gave, the one that stands now, for they chose it. Nothing where a
+ * note does not say on whose word the first one was.
+ */
+function nameOf(now: string, first: Kept, others: readonly JoinedRow[]): Named | null {
   const { origin } = first;
   if (origin === undefined) return null;
-  return called(
-    others.reduce<Named & { origin: Origin }>((a, b) => (nameOfBoth(a, b).isTheirs ? b : a), {
-      ...first,
-      origin,
-    }),
-  );
+  const all = [{ ...first, origin }, ...others].map((x) => ({
+    x,
+    by: calledBy({ name: x.name, origin: x.origin }, entriesOf(x)),
+  }));
+  const chosen = all.find(({ by }) => isGiven(by) && by.name === now);
+  return called((chosen ?? all.reduce((a, b) => (nameOfBoth(a.by, b.by).isTheirs ? b : a))).x);
 }

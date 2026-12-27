@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
+import type { Origin } from '@xinu/proto';
 import type { Handle } from '../../src/connectors/shared/handles.ts';
 import { type Person, StoredPeople, handleFrom } from '../../src/memory/people.ts';
 import { policyStart } from './policy-start.ts';
@@ -17,10 +18,10 @@ export async function peopleStart(t: TestContext) {
     divided: (_, __, who, said) => void divided.push({ name: who.name, said: [...said] }),
   });
   people.onJoined((_, __, id, added) => void joined.push({ id, added: added.map((h) => h.value) }));
-  const make = (name: string, handles: Handle[], space = 'work'): Person =>
+  const make = (name: string, handles: Handle[], space = 'work', origin: Origin = 'owner'): Person =>
     p.tx((x) => {
       const [first = mail('nobody'), ...more] = handles;
-      const made = people.ensure(x, { space }, first, name, 'owner') ?? assert.fail('this is the owner');
+      const made = people.ensure(x, { space }, first, name, origin) ?? assert.fail('this is the owner');
       return more.reduce((_, h) => people.give(x, made.entityId, h), made);
     });
   const says = (id: string, audience: string, pin: string | null = null): void =>

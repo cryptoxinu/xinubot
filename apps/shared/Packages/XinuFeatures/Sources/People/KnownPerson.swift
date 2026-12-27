@@ -28,7 +28,11 @@ struct KnownPerson: Codable, Equatable, Identifiable, Sendable {
   var id: EntityId { entityId }
 
   /// An address stands in the place of the name.
-  var isNameless: Bool { name.contains("@") || handles.contains { $0.value == name } }
+  var isNameless: Bool {
+    handles.contains { $0.value == name } || nameFrom != .owner && name.contains("@")
+  }
+  /// The owner gave each of the two a name, so they are asked which one stands.
+  var asksForName: Bool { joined?.because == .bothGiven }
 }
 
 /// An organisation or a place. The daemon joins and splits people alone, and only people are written to in a voice.
@@ -112,7 +116,7 @@ enum PersonWords {
 
   /// The daemon says which of the two names stands, by the rule that its merge follows.
   private static func nameAfter(_ into: KnownPerson, _ from: KnownPerson) -> String? {
-    if into.name == from.name { return nil }
+    if into.name == from.name || from.asksForName { return nil }
     guard let joined = from.joined, [into.name, from.name].contains(joined.name) else {
       return "Which of the two names stays is not known."
     }
@@ -144,6 +148,8 @@ enum PersonWords {
         return "Where it comes from is not known, and the other one comes from \(theirs)."
       case (nil, nil): return "Where the two names come from is not known."
       }
+    // The page asks instead.
+    case .bothGiven: return "You gave both names."
     case .unknown: return "Why it is this one is not known."
     }
   }

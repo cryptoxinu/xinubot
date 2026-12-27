@@ -31,7 +31,7 @@ import {
   textOfEntries,
   without,
 } from './people-handles.ts';
-import { nameOfBoth, rank, sourceOf } from './people-names.ts';
+import { areBothGiven, calledIn, isGiven, nameOfBoth, rank, sourceOf } from './people-names.ts';
 import {
   type JoinedRow,
   type Kept,
@@ -101,7 +101,10 @@ export interface People {
     cards: (refs: ReadonlySet<string>) => ReadonlyMap<string, ContactCard>,
     isWhole: boolean,
   ): void;
-  merge(t: Tx, into: string, from: string, by: 'owner' | 'code'): Person;
+  /** `name`: whose stands where the owner gave each of the two one, as they say. Without it, that of `into`. */
+  merge(t: Tx, into: string, from: string, by: 'owner' | 'code', name?: 'into' | 'from'): Person;
+  /** The owner gave each of these two a name of its own, so they are asked which one stands. */
+  haveTwoNames(r: Reader, a: string, b: string): boolean;
   /** One address of somebody belongs to somebody else, as the owner says. */
   give(t: Tx, into: string, h: Handle): Person;
   sameName(r: Reader, ctx: PeopleContext, h: Handle, shown: string): Person | null;
@@ -149,6 +152,7 @@ const holderOf = (row: Row): Holder => {
     ...{ id: p.entityId, name: p.name, entries: entriesIn(row['handles']) },
     isStranger: row['origin'] === 'untrusted',
     isConfirmed: p.audienceConfirmed || p.voicePin !== null,
+    isGiven: isGiven(calledIn(row)),
   };
 };
 /** What a join or a split has changed, for the way back. */
@@ -359,7 +363,9 @@ export class StoredPeople implements People {
 
     // The owner once said that such an address is of somebody else, and a card does not know better.
     const fresh = free.filter((h) => !theirs.some((p) => this.areApart(t, p.id, h.value)));
-    const confirmed = theirs.filter((p) => p.isConfirmed);
+    // Of two names that the owner gave, only they can say which one stands.
+    const areNamed = new Set(theirs.flatMap((p) => (p.isGiven ? [p.name] : []))).size > 1;
+    const confirmed = theirs.filter((p) => p.isConfirmed || (areNamed && p.isGiven));
     // What the owner said of somebody was said of those addresses, so one more is a question to them.
     const mustAsk = confirmed.length > 0 && theirs.length + fresh.length > 1;
     const [first, ...others] = mustAsk ? theirs.filter((p) => !p.isConfirmed) : theirs;
@@ -440,7 +446,10 @@ export class StoredPeople implements People {
 
   // -- Two who are one, and one who is two
 
-  merge(t: Tx, intoId: string, fromId: string, by: 'owner' | 'code'): Person {
+  haveTwoNames(r: Reader, a: string, b: string): boolean {
+    return areBothGiven(calledIn(this.#row(r, a)), calledIn(this.#row(r, b)));
+  }
+  merge(t: Tx, intoId: string, fromId: string, by: 'owner' | 'code', name?: 'into' | 'from'): Person {
     const [a, b] = [this.#row(t, intoId), this.#row(t, fromId)];
     const [into, from] = [personOf(a), personOf(b)];
     if (into.entityId === from.entityId) return into;
@@ -449,10 +458,8 @@ export class StoredPeople implements People {
     const [mine, theirs] = [entriesIn(a['handles']), entriesIn(b['handles'])];
     const gained = without(theirs, mine);
     const { isDivided, answers, ...both } = saidOfAll([into, from]);
-    const { isTheirs } = nameOfBoth(
-      { name: into.name, origin: a['origin'] as Origin },
-      { origin: b['origin'] as Origin },
-    );
+    const names = [calledIn(a), calledIn(b)] as const;
+    const isTheirs = areBothGiven(...names) ? name === 'from' : nameOfBoth(...names).isTheirs;
     const origin = isTheirs ? b['origin'] : a['origin'];
     const labels = { ...unionLabels(labelsIn(a), labelsIn(b)), untrusted: origin === 'untrusted' };
     t.prepare(

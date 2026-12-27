@@ -57,12 +57,27 @@
 
     /// As `nameOfBoth` of `daemon/src/memory/people-names.ts`.
     private static func names(_ into: Person, _ from: Person) -> EntityJoined {
-      if into.name.contains("@") { return EntityJoined(name: from.name, because: .address) }
+      if isAddress(into) { return EntityJoined(name: from.name, because: .address) }
+      if isAddress(from) { return EntityJoined(name: into.name, because: .address) }
+      if into.nameFrom == .owner, from.nameFrom == .owner, into.name != from.name {
+        return EntityJoined(name: into.name, because: .bothGiven)
+      }
       let rank = { (person: Person) in Self.ranks.firstIndex(of: person.nameFrom) ?? 1 }
       let isTheirs = rank(from) > rank(into)
       return EntityJoined(
         name: isTheirs ? from.name : into.name,
         because: rank(from) == rank(into) ? .first : .source)
+    }
+
+    private static func isAddress(_ person: Person) -> Bool {
+      person.handles.contains { $0.value == person.name }
+        || person.nameFrom != .owner && person.name.contains("@")
+    }
+
+    /// The owner has to say which of their two names stands.
+    fileprivate func asksForName(_ id: EntityId, _ other: EntityId) -> Bool {
+      let two = present([id, other])
+      return two.count == 2 && Self.names(two[0], two[1]).because == .bothGiven
     }
 
     /// `into`: each of the others says which name stands if the two are one.
@@ -120,7 +135,9 @@
     }
 
     /// Nil: there is no such person in this space.
-    fileprivate mutating func join(_ id: EntityId, _ other: EntityId) -> Person? {
+    fileprivate mutating func join(
+      _ id: EntityId, _ other: EntityId, keepsTheirs: Bool
+    ) -> Person? {
       guard let place = place(of: id), let theirs = self.place(of: other),
         place.space == theirs.space, let into = persons[place.space]?[place.index],
         let from = persons[theirs.space]?[theirs.index]
@@ -129,7 +146,8 @@
       let pins = [into, from].compactMap(\.voicePin)
       let isDivided = Set(said).count > 1 || Set(pins).count > 1
       var now = into
-      now.name = Self.names(into, from).name
+      let names = Self.names(into, from)
+      now.name = names.because == .bothGiven && keepsTheirs ? from.name : names.name
       if now.name == from.name, now.name != into.name { now.nameFrom = from.nameFrom }
       now.handles += from.handles.filter { !into.handles.contains($0) }
       now.audience = isDivided ? nil : said.first ?? into.audience ?? from.audience
@@ -249,7 +267,13 @@
       case ("merge", .string(let other)?, _, _):
         guard other != id else { throw refusal(.invalidArgument) }
         try compare([id, other], fields["seen"])
-        guard let now = people.join(id, other) else { throw refusal(.notFound) }
+        if fields["seen"] != nil, fields["name"] == nil, people.asksForName(id, other) {
+          throw refusal(.invalidArgument)
+        }
+        let keepsTheirs = fields["name"] == .string("from")
+        guard let now = people.join(id, other, keepsTheirs: keepsTheirs) else {
+          throw refusal(.notFound)
+        }
         return try json(people.shown(now))
       case ("split", _, .array(let handles)?, _):
         let values = handles.compactMap { if case .string(let value) = $0 { value } else { nil } }

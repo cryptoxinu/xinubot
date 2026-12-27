@@ -31,7 +31,7 @@ test('people.join: the same address is one person, the same name is not', async 
 test('people.join: a card with two addresses joins their rows, and tells what was gained', async (t) => {
   const { p, people, make, joined, get, values } = await peopleStart(t);
   const a = make('Anna Lee', [mail('anna')]);
-  const b = make('Anna', [handleFrom('+447700900123')]);
+  const b = make('Anna', [handleFrom('+447700900123')], 'work', 'agent');
   joined.length = 0;
   const card = { id: 'c1', name: 'Anna Lee', emails: ['anna@post.example'], phones: ['+447700900123'] };
   const { person, shared } = p.tx((x) => people.ofCard(x, WORK, card));
@@ -42,6 +42,53 @@ test('people.join: a card with two addresses joins their rows, and tells what wa
   assert.equal(get(b.entityId)?.entityId, a.entityId);
   assert.equal(p.tx((x) => people.ofCard(x, WORK, card)).person?.entityId, a.entityId);
   assert.equal(joined.length, 1);
+});
+
+test('people.join: of two names that the owner gave a card decides nothing, and the bot is told to ask', async (t) => {
+  const { p, people, make, get } = await peopleStart(t);
+  const [a, b] = [make('Anna Lee', [mail('anna')]), make('Anna', [mail('second')])];
+  const card = {
+    id: 'c1',
+    name: 'Anna Lee',
+    emails: ['anna@post.example', 'second@post.example', 'third@post.example'],
+    phones: [],
+  };
+  const { person, maybe } = p.tx((x) => people.ofCard(x, WORK, card));
+  assert.deepEqual(
+    maybe.map((x) => x.entityId),
+    [a.entityId, b.entityId],
+  );
+  assert.deepEqual(person?.handles, [{ kind: 'email', value: 'third@post.example' }]);
+  assert.deepEqual([get(a.entityId)?.name, get(b.entityId)?.name], ['Anna Lee', 'Anna']);
+});
+
+test('people.names: a name that the owner gave stands, with an "@" in it too, and of two the one that they choose', async (t) => {
+  const { p, people, make, get } = await peopleStart(t);
+  const at = 'Kim @ Harbour';
+  const given = make(at, [mail('kim')]).entityId;
+  const book = make('Kim Vale', [mail('vale')], 'work', 'imported').entityId;
+  assert.equal(p.tx((x) => people.merge(x, given, book, 'owner')).name, at);
+  p.tx((x) => people.split(x, given, [mail('vale')]));
+  assert.equal(p.tx((x) => people.merge(x, book, given, 'owner')).name, at);
+  p.tx((x) => people.split(x, book, [mail('kim')]));
+  // Where only their address stands, whoever wrote it down, there is no name yet.
+  const bare = make('new@post.example', [mail('new')]).entityId;
+  assert.equal(p.tx((x) => people.merge(x, book, bare, 'owner')).name, 'Kim Vale');
+  // Two of the owner's own: theirs to say, and a split of somebody else later does not undo it.
+  const second = make('Kimberley', [mail('second')]).entityId;
+  const third = make('A third one', [mail('third')], 'work', 'agent').entityId;
+  assert.deepEqual(
+    [[given, second] as const, [given, book] as const].map(([a, b]) =>
+      p.read((r) => people.haveTwoNames(r, a, b)),
+    ),
+    [true, false],
+  );
+  assert.equal(p.tx((x) => people.merge(x, given, second, 'owner', 'from')).name, 'Kimberley');
+  p.tx((x) => people.merge(x, given, third, 'owner'));
+  p.tx((x) => people.split(x, given, [mail('third')]));
+  assert.equal(get(given)?.name, 'Kimberley');
+  p.tx((x) => people.split(x, given, [mail('second')]));
+  assert.deepEqual([get(given)?.name, get(second)?.name], [at, 'Kimberley']);
 });
 
 test('people.join: the telephone of a household makes nobody somebody else', async (t) => {

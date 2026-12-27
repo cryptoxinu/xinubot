@@ -8111,7 +8111,6 @@ the telephone of a household, and joining by it would give one person the messag
 9. When an address book is forgotten, the names and the addresses that only it had go with it, and those in the notes of
    each join. Whom the owner or another address book knows without it stays, with what those have of them. Whoever has no
    address left goes whole, also when the owner had said who may see what.
-
 10. A name that the owner gave somebody themself always stands, also when it has an "@" in it (CHANGES 1368). Only the very
     address that somebody has is no name, whoever wrote it down. Otherwise the name of the better source stands. Where the
     owner gave each of the two a name of its own, and only there, they are asked which one stands: on the page before the

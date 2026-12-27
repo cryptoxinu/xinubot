@@ -202,13 +202,21 @@ export function contactsTool(p: ContactsParts): Tool {
     const again = isAgain ? '\nWhat is known of them has changed since you were asked.' : '';
     return `Same person?\n${lines.join('\n')}${again}${from}`;
   };
+  /** Of two names that the owner gave, they choose the one that stands with the same tap. */
+  const optionsFor = (r: Reader, x: Person, y: Person): string[] =>
+    people.haveTwoNames(r, x.entityId, y.entityId)
+      ? [...[x, y].map((one) => yesAs(one.name)), NO]
+      : [YES, NO];
   function samePerson({ a, b }: Pair, ctx: ToolContext, isAgain = false): ToolResult {
     const asked = read((r) => {
       const [x, y] = [inSpace(r, ctx, a), inSpace(r, ctx, b)];
       if (x.entityId === y.entityId) return { joined: true };
       // Their "No" is kept, so nobody asks for the same pair until it becomes a "Yes".
       if (people.areApart(r, x.entityId, y.entityId)) return { joined: false };
-      return { prompt: questionFor(r, ctx, a, b, isAgain), shown: shownOf(r, ctx, { a, b }) ?? '' };
+      return {
+        ...{ prompt: questionFor(r, ctx, a, b, isAgain), shown: shownOf(r, ctx, { a, b }) ?? '' },
+        options: optionsFor(r, x, y),
+      };
     });
     if ('joined' in asked)
       return {
@@ -218,7 +226,7 @@ export function contactsTool(p: ContactsParts): Tool {
         }),
         labels: own(ctx),
       };
-    const body: QuestionCard = { prompt: asked.prompt, options: [YES, NO], allowFreeText: false };
+    const body: QuestionCard = { prompt: asked.prompt, options: asked.options, allowFreeText: false };
     const cardId = ctx.cards.create('question', body as unknown as Json);
     return {
       ...said({ status: 'waiting', cardId }),
@@ -237,7 +245,7 @@ export function contactsTool(p: ContactsParts): Tool {
       if (by !== 'answer' || card === null || !isTapOn(card)) return false;
       const [x, y] = [a, b].map((one) => people.get(r, { space: ctx.space }, one)?.entityId);
       // They are one by now, or are two already, so a No changes nothing any more.
-      if (card.answer !== YES && (card.answer !== NO || x === y || people.areApart(r, a, b))) return false;
+      if (!isYes(card) && (card.answer !== NO || x === y || people.areApart(r, a, b))) return false;
       const now = shownOf(r, ctx, { a, b });
       if (now === null) return false;
       return now !== (wait.needs === 'question' ? wait.shown : undefined) || people.areApart(r, a, b);
@@ -260,13 +268,14 @@ export function contactsTool(p: ContactsParts): Tool {
           ...said({ joined: false, note: 'Nobody has said so, and nothing was joined' }),
           labels: own(ctx),
         };
-      if (card.answer !== YES) {
+      if (!isYes(card)) {
         if (x.entityId === y.entityId)
           return { ...said({ joined: true, note: 'They are one already' }), labels: own(ctx) };
         if (card.answer === NO) people.apart(t, x.entityId, y.entityId);
         return { ...said({ joined: false, note: 'The owner says that these are two' }), labels: own(ctx) };
       }
-      const now = people.merge(t, x.entityId, y.entityId, 'owner');
+      const name = card.answer === yesAs(y.name) ? 'from' : 'into';
+      const now = people.merge(t, x.entityId, y.entityId, 'owner', name);
       return told(t, ctx, [now], { joined: true, person: personFacts(now) });
     });
   }
@@ -364,16 +373,21 @@ interface Asked {
   id: string;
   state: string;
   prompt: string;
+  options: string[];
   answer: string | null;
   isByOwner: boolean;
 }
+const yesAs = (name: string): string => `${YES}, ${name}`;
+/** Only an option of the card is a tap on it, whatever else the words begin with. */
+const isYes = ({ answer, options }: Asked): boolean =>
+  answer !== null && answer !== NO && options.includes(answer);
 const isTapOn = (c: Asked): boolean =>
   c.state === 'resolved' && c.isByOwner && c.prompt.startsWith('Same person?');
 /** The question of this call. A command line may answer questions, and joins nobody: a bot can have one in its hand. A run asks one at a time, so it is the last one. */
 function cardOf(r: Reader, runId: string, threadId: string): Asked | null {
   const row = r
     .prepare(
-      `SELECT c.id, c.state, c.body ->> 'prompt' AS prompt, c.body ->> 'answer' AS answer, d.is_owners = 1 AND d.kind <> 'cli' AS is_tap
+      `SELECT c.id, c.state, c.body ->> 'prompt' AS prompt, c.body -> 'options' AS options, c.body ->> 'answer' AS answer, d.is_owners = 1 AND d.kind <> 'cli' AS is_tap
        FROM cards c LEFT JOIN devices d ON d.id = c.resolved_by AND d.state = 'enrolled'
        WHERE c.run_id = ? AND c.thread_id = ? AND c.kind = 'question' ORDER BY c.rowid DESC LIMIT 1`,
     )
@@ -381,6 +395,7 @@ function cardOf(r: Reader, runId: string, threadId: string): Asked | null {
   if (row === undefined) return null;
   return {
     ...{ id: String(row['id']), state: String(row['state']), prompt: String(row['prompt']) },
+    options: JSON.parse(String(row['options'] ?? '[]')) as string[],
     answer: typeof row['answer'] === 'string' ? row['answer'] : null,
     isByOwner: row['is_tap'] === 1,
   };
