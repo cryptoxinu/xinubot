@@ -1,4 +1,4 @@
-import type { Block, Json, JsonObject, Labels, View, ViewCard } from '@xinu/proto';
+import type { Block, Json, JsonObject, Labels, View } from '@xinu/proto';
 import { dayOf, ownerZone } from '../engine/zone.ts';
 import type { Host } from '../host.ts';
 import type { JSONSchema } from '../models/types.ts';
@@ -205,7 +205,21 @@ class BotViews {
       withLabels(said(answerOf(found, now, before.cardId, read)), read.labels);
     // One that a part composes stays so until its bot has changed anything in it.
     if (sameView(omit(before.whole, 'ready'), whole)) return answer(before.whole);
-    const page = this.#isPage(before);
+    const page = store.readTx((r) => askedAsPage(r, before));
+    if (page === null) {
+      // A kept view can outlive its card. Commit the view and the tool result without making another card.
+      return ctx.commit((t) => {
+        const current = readView(t, before.id);
+        if (current === null || current.keptAt === null || !reach(t, current, ctx).mayChange)
+          return said({ faults: [{ path: 'id', code: 'missing', says: 'the view is gone' }] }, '', true);
+        // A purge can change the body without raising the revision.
+        if (current.rev !== before.rev || JSON.stringify(current.whole) !== JSON.stringify(before.whole))
+          return this.#stale(current, change['rev']);
+        const labels = unionLabels(this.#p.host().port('labels').read(ctx.threadId).labels, read.labels);
+        this.#p.rows().next(t, current, whole, { by: 'bot', labels, untrusted: labels.untrusted });
+        return answer(whole);
+      });
+    }
     const made: CardBody = (t, labels) => ({
       ...cardBody(whole, page),
       then: () => this.#p.rows().next(t, before, whole, { by: 'bot', labels, untrusted: labels.untrusted }),
@@ -297,12 +311,6 @@ class BotViews {
       },
       true,
     );
-  }
-
-  #isPage(v: StoredView): boolean {
-    const { store } = this.#p.host();
-    const row = store.readTx((r) => r.prepare('SELECT body FROM cards WHERE id = ?').get([v.cardId]));
-    return askedAsPage(JSON.parse(String(row?.['body'])) as ViewCard, v.whole);
   }
 
   /**

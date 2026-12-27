@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, KeptView, View } from '@xinu/proto';
+import { openOf } from '../../src/store/index.ts';
 import { KeptViews } from '../../src/views/keep.ts';
-import { ViewRows } from '../../src/views/store.ts';
+import { ViewRows, readView } from '../../src/views/store.ts';
 import { says } from '../support/loop-lab.ts';
 import { codeIs } from '../support/temp-store.ts';
 import { type ViewLab, sends, textAt, viewLab } from './lab.ts';
@@ -238,6 +239,54 @@ test('view.versions: ten for 90 days, each with a line, and an earlier one comes
     rows: () => new ViewRows({ clock: x.clock, blobs: () => x.h.port('blobs') }),
   }).sweep((fn) => x.tx(fn));
   assert.deepEqual(lab.rows('SELECT rev FROM view_revs WHERE view_id = ?', id), [{ rev: stands }]);
+});
+
+test('view.versions: after the sweep only redraws of the current version are still valid bases', async (t) => {
+  const lab = await started(t);
+  const { x } = lab;
+  const id = await lab.shows(spending());
+  await lab.keep(id);
+  await lab.call('POST /views/{id}/simpler', id);
+  const rows = new ViewRows({ clock: x.clock, blobs: () => x.h.port('blobs') });
+  const redraw = (): void =>
+    x.tx((tx) => {
+      const view = readView(tx, id);
+      assert.ok(view);
+      rows.redraw(tx, view, { ...view.whole, rev: view.rev + 1 }, view);
+    });
+  redraw();
+  x.clock.set(91 * DAY);
+  new KeptViews({ clock: x.clock, rows: () => rows }).sweep((fn) => x.tx(fn));
+  redraw();
+  assert.deepEqual(lab.rows('SELECT rev FROM view_revs WHERE view_id = ?', id), [{ rev: 4 }]);
+  const stale = await lab.changes({ id, rev: 1, ops: [setTo(13)] });
+  assert.equal(stale.isError, true);
+  const faults = stale.facts['faults'] as JsonObject[];
+  assert.deepEqual([faults[0]?.['code'], stale.facts['rev']], ['stale', 4]);
+  const now = await lab.get(id);
+  assert.deepEqual([now.view.rev, now.view.simple, valueOf(now)], [4, true, 11]);
+  const changed = await lab.changes({ id, rev: 2, ops: [setTo(14)] });
+  assert.deepEqual([changed.isError, changed.facts['rev'], valueOf(await lab.get(id))], [false, 5, 14]);
+});
+
+test('view.keep: the owner and bot can still change a kept view after its card goes', async (t) => {
+  const lab = await started(t);
+  const { x } = lab;
+  const id = await lab.shows(spending());
+  const { cardId } = await lab.keep(id, 'Money');
+  x.tx((tx) => openOf(tx).db.prepare('DELETE FROM cards WHERE id = ?').run([cardId]));
+
+  await lab.call('POST /views/{id}/simpler', id);
+  assert.equal((await lab.get(id)).view.simple, true);
+  await lab.call('POST /views/{id}/bring-back', id, { rev: 1 });
+  assert.equal((await lab.get(id)).view.simple, undefined);
+  const done = await lab.changes({ id: 'Money', rev: 3, ops: [setTo(20)] }, x.thread());
+  assert.deepEqual([done.isError, done.facts['rev'], valueOf(await lab.get(id))], [false, 4, 20]);
+  assert.deepEqual(
+    x.events('view.changed').map((e) => e['rev']),
+    [2, 3, 4],
+  );
+  assert.deepEqual(lab.rows("SELECT id FROM cards WHERE kind = 'view'"), []);
 });
 
 test('view.simpler: the page becomes the form of the card without a model, a change keeps it so, and the whole comes back', async (t) => {

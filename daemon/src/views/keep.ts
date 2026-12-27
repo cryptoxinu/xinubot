@@ -1,4 +1,4 @@
-import type { KeptView, View, ViewCard, ViewPlaces, ViewRevision } from '@xinu/proto';
+import type { KeptView, View, ViewPlaces, ViewRevision } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import { DAY_MS } from '../retention/night.ts';
@@ -150,9 +150,8 @@ export class KeptViews {
   /** The owner's own step to another body: the next revision, and the card that shows it. */
   next(t: Tx, view: StoredView, body: View, change?: string): number {
     const whole = { ...body, rev: view.rev + 1 };
-    const row = t.prepare('SELECT body FROM cards WHERE id = ?').get([view.cardId]);
-    const card = JSON.parse(String(row?.['body'])) as ViewCard;
-    t.updateCard(view.cardId, cardOf(whole, askedAsPage(card, view.whole)));
+    const page = askedAsPage(t, view);
+    if (page !== null) t.updateCard(view.cardId, cardOf(whole, page));
     const { labels, untrusted } = view;
     const line = change === undefined ? {} : { change };
     this.#rows().next(t, view, whole, { by: 'owner', labels, untrusted, ...line });
