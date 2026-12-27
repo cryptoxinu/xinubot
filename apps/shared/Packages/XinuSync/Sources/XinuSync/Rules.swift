@@ -93,9 +93,11 @@ public struct Rules: Codable, Equatable, Sendable {
       public let own: Bool
       public let holds: Holds
       public let news: Bool
+      /// Its mode is to only look things up. That comes before full access, which waits until the mode is another.
+      public let onlyReads: Bool?
 
-      public init(_ bot: Slug, own: Bool, _ standing: Standing) {
-        (self.bot, self.own) = (bot, own)
+      public init(_ bot: Slug, own: Bool, _ standing: Standing, onlyReads: Bool? = nil) {
+        (self.bot, self.own, self.onlyReads) = (bot, own, onlyReads)
         (self.holds, self.news) = (standing.holds, standing.news)
       }
     }

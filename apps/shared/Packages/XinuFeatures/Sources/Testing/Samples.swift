@@ -545,6 +545,7 @@
     public static let access = """
       thing_setting full_access: not set -> {"choice":"on","manifest":"c8935a8b6b5a9404f4abd6dd5f82c26d501297ac44746744e5123e2ab328c604"} (loosens)
       Full access for every bot. It works without asking about your own things, also when you are away.
+      In this version full access lets no bot send by itself, so a message still waits for you, unless a permission that you signed covers it. A tool of an outside service can also send one for a bot whose own mode is to work without asking, unless that tool is "Off" or set to "Ask each time".
       What this turns on:
       • Ask you things and show you cards, files and progress in your chats
       • Show you tables, charts and small screens it puts together, and change them
@@ -580,7 +581,7 @@
       You can take this back at any time with one tap.
       thing_setting send.known: not set -> "send" (loosens)
       People you have written to: send without showing you first.
-      In this version full access lets no bot send by itself, so a message still waits for you, unless a permission that you signed covers it. A tool of an outside service can also send one for a bot whose own mode is to work without asking, unless that tool is "Off" or set to "Ask each time". This choice counts once you have signed for a version that can send.
+      This choice counts once you have signed for a version that can send.
       """
 
     /// The same when a new version can do more than was signed for.
@@ -589,6 +590,7 @@
       thing_setting full_access: {"choice":"on","manifest":"1111111111111111111111111111111111111111111111111111111111111111"} -> {"choice":"on","manifest":"2222222222222222222222222222222222222222222222222222222222222222"} (loosens)
       Full access for every bot, with what is new in this version:
       • Search the web and read pages
+      In this version full access lets no bot send by itself, so a message still waits for you, unless a permission that you signed covers it. A tool of an outside service can also send one for a bot whose own mode is to work without asking, unless that tool is "Off" or set to "Ask each time".
       """
 
     public static func proposal(

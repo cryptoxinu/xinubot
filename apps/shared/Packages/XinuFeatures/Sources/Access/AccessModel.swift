@@ -63,6 +63,12 @@ public final class AccessModel {
   /// This bot does not follow the choice for every bot.
   func isOwn(_ bot: Slug) -> Bool { entry(bot)?.own ?? false }
   func isFull(_ bot: Slug?) -> Bool { standing(bot).holds == .full }
+  /// Full access is signed for this bot, and its mode is to only look things up. The mode comes first, so nothing is on.
+  func waitsForMode(_ bot: Slug?) -> Bool { isFull(bot) && entry(bot)?.onlyReads == true }
+  /// Those that only look things up, whatever is signed for every bot.
+  var onlyReading: [Slug] {
+    (rules?.fullAccess?.bots ?? []).filter { $0.onlyReads == true }.map(\.bot).sorted()
+  }
   /// The owner signed for a list that this version does not have, so nothing is on.
   func isOfOtherVersion(_ bot: Slug?) -> Bool { standing(bot).holds == .otherVersion }
   /// This version can do more than was signed for. Until it is signed, what is new asks.
