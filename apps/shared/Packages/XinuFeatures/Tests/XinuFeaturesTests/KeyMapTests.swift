@@ -130,6 +130,33 @@ import XinuSync
       !find.isOpen && find.words.isEmpty, "the words of one talk are not looked for in another")
   }
 
+  /// Each window looks through its own talk. The key goes to the one that has the keyboard, also without the main one.
+  @Test func aWindowOfItsOwnHasItsOwnFind() async throws {
+    let (desk, _, _) = try await desk()
+    desk.open("mara")
+    let talk = try #require(desk.ownWindow)
+    let own = try #require(desk.find(in: talk))
+    #expect(own !== desk.find && desk.find(in: talk) === own && desk.find(in: .inbox) == nil)
+    desk.cameToFront(talk)
+    desk.findInTalk()
+    #expect(own.isOpen && !desk.find.isOpen)
+    own.words = "basket"
+    desk.go(.inbox)
+    #expect(own.words == "basket", "the main window goes elsewhere")
+    #expect(desk.reason(against: .find) == nil && desk.reason(against: .findNext) == nil)
+    desk.cameToFront(.inbox)
+    desk.leftFront(talk)
+    #expect(desk.isOwnInFront, "the one before lets go later than the next one comes")
+    #expect(desk.reason(against: .find) != nil)
+    desk.leftFront(.inbox)
+    desk.open("mara")
+    desk.findInTalk()
+    #expect(desk.find.isOpen)
+    desk.cameToFront(talk)
+    desk.rest()
+    #expect(!desk.isOwnInFront && desk.find(in: talk) !== own, "no words stay behind the lock")
+  }
+
   @Test func goToFindsTalksAndPages() async throws {
     let (desk, _, _) = try await desk()
     let roster = try #require(desk.roster)

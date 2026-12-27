@@ -87,6 +87,7 @@ struct MacCommands: Commands {
     case .newWindow:
       if let openView { openView() } else if let one = desk.ownWindow { own.open(one) }
       return
+    case .find, .findNext: if !desk.isOwnInFront { showMain() }
     default: showMain()
     }
     switch command {

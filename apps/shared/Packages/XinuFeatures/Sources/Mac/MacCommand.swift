@@ -173,12 +173,14 @@ extension Desk {
   public func reason(against command: MacCommand) -> LocalizedStringResource? {
     // The letters can grow on a sheet too.
     if isSigning, command.needsOpenApp { return "Answer the open request first" }
+    // A window of its own may stand there without the main one.
+    if isOwnInFront, command == .find || command == .findNext { return reasonNotToFind(command) }
     guard roster != nil, spot != nil else {
       return command.needsOpenApp ? "Xinu Bot is not open" : nil
     }
     switch command {
-    case .newTalk, .write, .talk, .find: return isInTalk ? nil : "Open a talk first"
-    case .findNext: return isInTalk && !find.words.isEmpty ? nil : "Nothing is looked for"
+    case .newTalk, .write, .talk: return isInTalk ? nil : "Open a talk first"
+    case .find, .findNext: return reasonNotToFind(command)
     case .newWindow: return ownWindow == nil ? "Open a talk or Needs You first" : nil
     case .addDevice, .rooms: return hasRooms ? nil : "There are no rooms yet"
     case .stop: return runToStop == nil ? "Nothing is at work here" : nil
@@ -192,6 +194,11 @@ extension Desk {
     case .closePanel: return isPlain ? "No panel is open" : nil
     default: return nil
     }
+  }
+
+  private func reasonNotToFind(_ command: MacCommand) -> LocalizedStringResource? {
+    guard let find = findInFront else { return "Open a talk first" }
+    return command == .findNext && find.words.isEmpty ? "Nothing is looked for" : nil
   }
 
   /// What the middle shows, when it can have a window of its own. A kept view has another one, with its own way in.

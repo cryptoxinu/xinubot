@@ -23,6 +23,7 @@ public struct OwnWindowContent: View {
       workspace === open.workspace
     {
       content(open)
+        .environment(\.ownFind, around.desk.find(in: window))
         .environment(\.headerLead, Size.Mac.windowButtons - Space.m)
         .modifier(
           AwayFromMain(workspace: workspace, stage: open.stage, showMain: showMain)

@@ -52,7 +52,8 @@ final class OwnWindows: NSObject, NSWindowDelegate {
 
   /// The layout stays for the next unlock.
   func closeAll() {
-    for window in windows.values {
+    for (one, window) in windows {
+      around.desk.closed(one)
       window.delegate = nil
       window.contentView = nil
       window.close()
@@ -100,9 +101,23 @@ final class OwnWindows: NSObject, NSWindowDelegate {
       let one = windows.first(where: { $0.value === window })?.key
     else { return }
     window.contentView = nil
+    around.desk.closed(one)
     windows[one] = nil
     frames[one.id] = nil
     save()
+  }
+
+  /// "Find in Talk" goes to the window that has the keyboard.
+  func windowDidBecomeKey(_ notification: Notification) {
+    if let one = window(of: notification) { around.desk.cameToFront(one) }
+  }
+  func windowDidResignKey(_ notification: Notification) {
+    if let one = window(of: notification) { around.desk.leftFront(one) }
+  }
+
+  private func window(of notification: Notification) -> OwnWindow? {
+    let window = notification.object as? NSWindow
+    return windows.first { $0.value === window }?.key
   }
 
   func windowDidMove(_ notification: Notification) { remember(notification.object as? NSWindow) }

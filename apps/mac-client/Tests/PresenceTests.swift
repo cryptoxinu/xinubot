@@ -165,10 +165,12 @@ extension WindowTests {
     #expect(own.windows.count == 2 && own.windows[talk] === first, "one for each")
     #expect(!first.isRestorable && first.title == XinuMacApp.title)
     let saved = String(describing: defaults.dictionary(forKey: OwnWindows.key))
+    own.windowDidBecomeKey(Notification(name: NSWindow.didBecomeKeyNotification, object: first))
+    #expect(app.desk.isOwnInFront, "the keys of a talk go there")
     #expect(saved.contains(talk.id) && !saved.contains("Groceries") && !saved.contains("Mara"))
 
     own.turn(to: .rest)
-    #expect(own.windows.isEmpty && first.contentView == nil)
+    #expect(own.windows.isEmpty && first.contentView == nil && !app.desk.isOwnInFront)
     let next = windows()
     next.turn(to: WindowSession(app.demo.client))
     #expect(Set(next.windows.keys) == [talk, .inbox], "ids alone bring them back")

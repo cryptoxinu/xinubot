@@ -40,6 +40,10 @@ public final class Desk {
   public internal(set) var isSigning = false
   /// What is looked for in the open talk.
   let find = TalkFind()
+  /// The same for each talk that has a window of its own.
+  @ObservationIgnored private var finds: [OwnWindow: TalkFind] = [:]
+  /// The window of its own that has the keyboard. Nil: the main one, or none.
+  private(set) var ownFront: OwnWindow?
   /// The sidebar shows only the bots with something new.
   public internal(set) var unreadOnly = false
   /// A key asked for it, and the window asks once more.
@@ -84,6 +88,7 @@ public final class Desk {
     (isSigning, isSearching, sidebarFloats) = (false, false, false)
     (asks, putOff) = (nil, [])
     find.close()
+    (finds, ownFront) = ([:], nil)
   }
 
   /// This pairing is over, and the next one begins at its own start.
@@ -318,9 +323,35 @@ public final class Desk {
 
   public func toggleUnread() { if !isSigning { unreadOnly.toggle() } }
 
-  /// Looks through the open talk.
-  public func findInTalk() { if isInTalk, !isSigning { find.open() } }
-  public func findNext() { if isInTalk, !isSigning { find.next() } }
+  /// Looks through the talk that has the keyboard.
+  public func findInTalk() { if !isSigning { findInFront?.open() } }
+  public func findNext() { if !isSigning { findInFront?.next() } }
+
+  /// Nil where nothing can be looked through.
+  var findInFront: TalkFind? {
+    guard let ownFront else { return isInTalk ? find : nil }
+    return find(in: ownFront)
+  }
+
+  /// "Needs you" has no words to look through.
+  func find(in window: OwnWindow) -> TalkFind? {
+    guard case .thread = window else { return nil }
+    if let known = finds[window] { return known }
+    let new = TalkFind()
+    finds[window] = new
+    return new
+  }
+
+  // MARK: Windows of their own
+
+  /// The keys of a talk go to the window that has the keyboard.
+  public var isOwnInFront: Bool { ownFront != nil }
+  public func cameToFront(_ window: OwnWindow) { ownFront = window }
+  public func leftFront(_ window: OwnWindow) { if ownFront == window { ownFront = nil } }
+  public func closed(_ window: OwnWindow) {
+    leftFront(window)
+    finds[window] = nil
+  }
 
   /// Puts the keyboard into the composer.
   public func write() { writes += 1 }
