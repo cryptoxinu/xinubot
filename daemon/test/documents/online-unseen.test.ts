@@ -15,6 +15,7 @@ import {
   DONE,
   LOOKED_FOR,
   NO_UNDO,
+  ONEDRIVE_BOOK,
   PART,
   PRICES,
   type Place,
@@ -26,6 +27,7 @@ import {
 import { ANA, set } from './support/orders.ts';
 import { PlainRunner } from './support/runner.ts';
 import { calls } from './support/talk.ts';
+import { remarked } from './support/workbooks-online.ts';
 
 // What nobody has seen of an edit is not told as done, whenever the daemon stops, and an edit is of the file that this
 // conversation has read, with the people around it who were there when it was allowed.
@@ -148,9 +150,33 @@ for (const point of ['online_sent', 'online_taken', 'online_before_end', 'online
     assert.deepEqual([x.atDeath, x.written()], [{ times: 1, isRight: true }, x.atDeath]);
     assert.deepEqual(x.ends(), ['confirmed']);
     const [told = ''] = x.told();
-    assert.ok(PART.test(told) || LOOKED_FOR.test(told), told);
+    if (!LOOKED_FOR.test(told)) {
+      assert.match(told, /only a part of it is there: .* tell the owner what is missing/);
+      assert.match(told, /The new rows stand between others than they were meant for: .*Bread/);
+    }
     assert.deepEqual(await x.rows(), ['settled']);
-    assert.equal(x.receipt()['part'], true);
+    const { part, misplaced } = x.receipt() as { part?: boolean; misplaced?: string[] };
+    assert.equal(part, true);
+    assert.match(String(misplaced?.[0]), /Bread/, 'the receipt names the place, whoever has looked');
+  });
+
+/** OneDrive writes a mark of its own into the copy, so that its cells alone can be compared with what was sent. */
+const marked: Place = {
+  ...ONEDRIVE_BOOK,
+  put: (web) =>
+    ONEDRIVE_BOOK.put(web, (one) => {
+      one.marks = remarked;
+    }),
+};
+for (const point of ['online_copy_taken', 'online_copy_ended'])
+  test(`online.unseen: at ${point} a copy of which the cells alone were compared is told as that after a stop`, async (t) => {
+    const x = await killedAt(t, point, marked);
+    assert.deepEqual([x.atDeath, x.written()], [{ times: 1, isRight: true }, x.atDeath]);
+    assert.deepEqual(x.ends(), ['confirmed']);
+    const [told = ''] = x.told();
+    assert.ok(/^done: read_back, of its cells alone\. /.test(told) || LOOKED_FOR.test(told), told);
+    assert.deepEqual(await x.rows(), ['settled']);
+    assert.deepEqual([x.receipt()['compared'], x.receipt()['part']], ['cells', undefined]);
   });
 
 const tagIn = (result: string): string =>

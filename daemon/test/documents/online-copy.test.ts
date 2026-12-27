@@ -8,8 +8,8 @@ import type { Stored } from '../support/fake-cloud.ts';
 import { type Content, makeBook, oneSheet } from '../fixtures/workbooks/book.ts';
 import { makeWord, para, run } from '../fixtures/workbooks/docs.ts';
 import { type OnlineLab, onlineTools } from './support/online.ts';
-import { ANA, done, set } from './support/orders.ts';
-import { XLSX } from './support/workbooks-online.ts';
+import { ANA, asBefore, done, set } from './support/orders.ts';
+import { XLSX, remarked } from './support/workbooks-online.ts';
 
 const WORD = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 const RENT = oneSheet([
@@ -145,12 +145,6 @@ test('online.copy: marks that the drive of an organisation writes into a file ch
   assert.match(answer['why'] as string, /somebody has saved it since/);
 });
 
-/** A remark behind the last record of the archive, as a drive writes one. */
-const remarked = (f: Stored): void => {
-  const [own, remark] = [Buffer.from(f.body), Buffer.from('a mark of the service')];
-  own.writeUInt16LE(remark.length, own.length - 2);
-  f.body = Buffer.concat([own, remark]);
-};
 const HEADS = ['Item', 'Price', 'Weight'];
 const book = (...rows: Content[][]): Buffer =>
   makeBook({ sheets: [{ name: 'Data', rows: [HEADS, ...rows] }] });
@@ -200,8 +194,8 @@ test('online.copy: of a letter that the service has written into only the text i
   assert.equal(x.actionOf(c).receipt?.ref['compared'], 'text');
 });
 
-test('online.copy: one from before anybody wrote down whether it was seen is not known', async (t) => {
-  const x = await lab(t, 'google');
+/** The copy is made, and nobody can read it until `opens`. The run is over, and the owner asks again. */
+async function unread(x: Lab): Promise<{ actionId: string; copy: Stored; opens: () => void }> {
   let isShut = true;
   x.drive.instead = (path, r) =>
     isShut && r.path.includes('alt=media') && x.drive.files.some((f) => f !== x.f && path === `/${f.id}`)
@@ -209,20 +203,56 @@ test('online.copy: one from before anybody wrote down whether it was seen is not
       : null;
   const end = await x.unsure(x.edit(x.w, x.source, DEARER));
   assert.ok(end === null || end.isError, end === null ? '' : words(end));
-  x.p.tx((tx) => {
-    tx.prepare("UPDATE doc_edits SET earlier = NULL, online = json_remove(online, '$.isUnseen')").run([]);
-  });
-  isShut = false;
-  const [row] = x.edits();
-  const copy = x.drive.files.find((f) => f !== x.f) ?? assert.fail('no copy');
+  await x.w.end();
+  x.w = await x.p.atWork({ mode: 'ask', thread: x.w.ctx.run.threadId });
+  x.waits = () => undefined;
+  return {
+    actionId: String(x.edits()[0]?.['action_id']),
+    copy: x.drive.files.find((f) => f !== x.f) ?? assert.fail('no copy'),
+    opens: () => void (isShut = false),
+  };
+}
+
+test('online.copy: one from before anybody wrote down whether it was seen is looked for before a second one is made', async (t) => {
+  const x = await lab(t, 'google');
+  const { actionId, copy, opens } = await unread(x);
+  asBefore(x, actionId);
+  opens();
   const sent = copy.body;
   copy.body = RENT;
-  const looks = async (): Promise<string> =>
-    (await x.p.port('effects').reconcile(String(row?.['action_id']))).state;
-  assert.deepEqual([row?.['state'], await looks()], ['settled', 'unconfirmed']);
+  refusedWith(await x.edit(x.w, x.source, DEARER), 'conflict', /looked up again, in vain/);
   // Only the very bytes that went out say it now.
   copy.body = sent;
-  assert.deepEqual([await looks(), uploads(x)], ['confirmed', 1]);
+  refusedWith(await x.edit(x.w, x.source, DEARER), 'conflict', /looked up, and it is there/);
+  assert.equal(uploads(x), 1);
+  const [row] = x.edits();
+  const answer = done(
+    await x.sheet(x.w, {
+      ...{ op: 'edit', source: x.source, baseTag: await x.tag(x.w, x.source) },
+      ...{ changes: [DEARER], again: String(row?.['id']) },
+    }),
+  );
+  assert.deepEqual([answer['state'], uploads(x)], ['copy', 2]);
+});
+
+test('online.copy: where the account of a copy cannot look, another one of the same space does', async (t) => {
+  for (const isGone of [false, true]) {
+    const x = await lab(t, 'google');
+    const { actionId, copy, opens } = await unread(x);
+    opens();
+    const { account = '' } = x.source as { account?: string };
+    if (isGone) x.p.tx((tx) => tx.prepare('DELETE FROM accounts WHERE id = ?').run([account]));
+    else x.out.add(account);
+    const looks = async (): Promise<string> => (await x.p.port('effects').reconcile(actionId)).state;
+    assert.equal(await looks(), 'unconfirmed');
+    x.account('google', { label: 'Sam once more' });
+    // That another account does not see it says nothing.
+    x.drive.files.splice(x.drive.files.indexOf(copy), 1);
+    assert.equal(await looks(), 'unconfirmed');
+    x.drive.files.push(copy);
+    assert.equal(await looks(), 'confirmed', isGone ? 'gone' : 'signed out');
+    assert.equal(uploads(x), 1);
+  }
 });
 
 test('online.copy: the card says that it is a copy, how it is called and who can open it', async (t) => {

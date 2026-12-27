@@ -300,8 +300,8 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
   async outcome(actionId: string): Promise<'applied' | 'not_applied' | 'unknown'> {
     const { journal } = this.#p;
     const row = journal.ofAction(actionId);
-    // It is written down before the first byte of the file.
-    if (row === null) return 'not_applied';
+    // It is written down before the first byte of the file. No set has these rows, so after a restore that proves nothing.
+    if (row === null) return journal.standing(actionId).isOfNow ? 'not_applied' : 'unknown';
     // It is too old for anything to be left of it but its days.
     if (row.path === '') return 'unknown';
     void this.#p.files().kept.resume();

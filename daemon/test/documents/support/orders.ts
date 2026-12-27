@@ -62,6 +62,25 @@ export const allowed = async (x: Pick<Lab, 'w' | 'answer'>, c: Called): Promise<
   assert.equal(c.wait?.needs, 'approval', words(c));
   return done(await x.answer(x.w, c));
 };
+/**
+ * As an edit was kept before anybody wrote down whether it was seen: its action counts as carried out, with a receipt that
+ * says no more than that it was handed in, and nothing is left to compare the file with.
+ */
+export const asBefore = (x: Pick<OnlineLab, 'p'>, actionId: string): void =>
+  x.p.tx((tx) => {
+    tx.prepare(
+      `UPDATE doc_edits SET earlier = NULL,
+         online = json_remove(online, '$.isUnseen', '$.base', '$.steps', '$.suite') WHERE action_id = ?`,
+    ).run([actionId]);
+    const receipt = JSON.stringify({
+      level: 'submitted',
+      ref: { path: 'online:a/file', sha256: 'x' },
+      at: 1,
+    });
+    tx.prepare(
+      "UPDATE actions SET state = 'confirmed', state_reason = NULL, receipt = ?, receipt_level = 'submitted' WHERE id = ?",
+    ).run([receipt, actionId]);
+  });
 export const asked = (x: Pick<Lab, 'p' | 'actionOf'>, c: Called): string => {
   assert.equal(c.wait?.needs, 'approval', words(c));
   return JSON.stringify(x.p.card(x.actionOf(c).id).body);

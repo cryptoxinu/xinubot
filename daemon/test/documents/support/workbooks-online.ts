@@ -24,6 +24,13 @@ export const STOCK: SheetMade[] = [
   },
 ];
 
+/** A remark behind the last record of the archive, as a drive writes one. */
+export const remarked = (f: Stored): void => {
+  const [own, remark] = [Buffer.from(f.body), Buffer.from('a mark of the service')];
+  own.writeUInt16LE(remark.length, own.length - 2);
+  f.body = Buffer.concat([own, remark]);
+};
+
 export interface ExcelLab extends OnlineLab {
   excel: FakeExcel;
   book: FakeWorkbook;
