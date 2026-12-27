@@ -258,12 +258,22 @@ describe('document.start', () => {
     refusedWith(await x.doc(w, 'start', args), 'invalid_argument', /cannot be used/);
     assert.deepEqual(x.rows('SELECT * FROM documents'), []);
   });
-  it('a document of another conversation is not there', async (t) => {
+  it('the documents of this conversation can be asked for, and one of another is not there', async (t) => {
     const x = await docLab(t);
     const w = await x.p.atWork();
     const docId = await x.contract(w);
-    await w.end();
+    const listed = { docId, title: 'Agreement', kind: 'contract', current: 1, state: 'finished' };
+    // A later session of the conversation no longer sees the id, and finds the document by asking.
+    const later = await x.goesOn(w);
+    assert.deepEqual(said(await x.doc(later, 'versions', {})), { documents: [listed] });
+    const { tree } = said(await x.doc(later, 'versions', { docId }));
+    assert.deepEqual(
+      (tree as JsonObject[]).map((b) => b['id']),
+      ['title', 'parties', 'term', 'liability', 'turn', 'pay_head', 'pay', 'law', 'sign'],
+    );
+    await later.end();
     const other = await x.p.atWork();
     refusedWith(await x.doc(other, 'versions', { docId }), 'not_found', /in this conversation/);
+    assert.deepEqual(said(await x.doc(other, 'versions', {})), { documents: [] });
   });
 });

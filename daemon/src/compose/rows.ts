@@ -31,6 +31,8 @@ export interface Version {
   findings: Finding[];
 }
 export const MOST_VERSIONS = 50;
+/** Of a conversation, the newest. */
+const MOST_LISTED = 20;
 
 const json = (v: unknown): string => JSON.stringify(v);
 /** The same value as it may be stored: every word has gone through the filter, as one of this conversation. */
@@ -98,6 +100,10 @@ export class DocRows {
     if (row === null || row.threadId !== threadId)
       throw new XinuError('not_found', 'there is no such document in this conversation');
     return row;
+  }
+  all(threadId: string): DocRow[] {
+    const newest = 'SELECT * FROM documents WHERE thread_id = ? ORDER BY rowid DESC LIMIT ?';
+    return this.#store().readTx((r) => r.prepare(newest).all([threadId, MOST_LISTED]).map(docOf));
   }
   version(id: string, n: number): Version {
     const row = this.#store().readTx((r) =>

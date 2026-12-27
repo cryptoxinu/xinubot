@@ -73,7 +73,7 @@ const SCHEMAS = {
   ),
   set_field: object({ docId, base, field: name, source: SOURCE }, ['docId', 'base', 'field', 'source']),
   render: object({ docId, version }, ['docId', 'version']),
-  versions: object({ docId }, ['docId']),
+  versions: object({ docId }, []),
   compare: object({ docId, a: version, b: version }, ['docId', 'a', 'b']),
   restore: object({ docId, version }, ['docId', 'version']),
   deliver: object(
@@ -104,7 +104,7 @@ const NOT_YET = {
 } as const satisfies Readonly<Record<string, Unsupported>>;
 
 const DESCRIPTION =
-  'Letters, reports, one-pagers and contracts as a PDF, kept in versions. `start`, then `write` the whole tree of blocks. Each date, amount, percentage and other figure is a {field}, whose value code reads from its `source`: never type one yourself. A change of one value is `set_field`, never a new tree. `render` shows the version to the owner on a card and tells what the checks found; repair that with `write` until `finished`. Only a finished version that was shown can be given out with `deliver`, when the owner asks for the file. You never sign: `sign_here` leaves an empty place. An existing file is changed with `doc`.';
+  'Letters, reports, one-pagers and contracts as a PDF, kept in versions. `start`, then `write` the whole tree of blocks. Each date, amount, percentage and other figure is a {field}, whose value code reads from its `source`: never type one yourself. A change of one value is `set_field`, never a new tree. `render` shows the version to the owner on a card and tells what the checks found; repair that with `write` until `finished`. Only a finished version that was shown can be given out with `deliver`, when the owner asks for the file. You never sign: `sign_here` leaves an empty place. `versions` gives the current tree, and without a docId the documents of this conversation. An existing file is changed with `doc`.';
 
 export interface ComposeParts extends SourceParts {
   rows: () => DocRows;
@@ -334,9 +334,28 @@ export function documentTool(p: ComposeParts): Tool {
     );
   }
 
+  /** For a model that no longer sees the id: a conversation goes on in a new session after a pause. */
+  function documentsHere(ctx: ToolContext): ToolResult {
+    const all = p.rows().all(ctx.threadId);
+    const newest = all.flatMap((d) => (d.current === 0 ? [] : [p.rows().version(d.id, d.current).labels]));
+    return answer(
+      {
+        documents: all.map(({ id, title, kind, current, state }) => ({
+          docId: id,
+          title,
+          kind,
+          current,
+          state,
+        })),
+      },
+      joined([p.files().labels(ctx.threadId), ...newest]),
+    );
+  }
   function versions(args: unknown, ctx: ToolContext): ToolResult {
+    if ((args as Partial<Args>).docId === undefined) return documentsHere(ctx);
     const doc = read(args, ctx);
     const all = p.rows().versions(doc.id);
+    const newest = all.at(-1);
     return answer(
       {
         ...{ docId: doc.id, title: doc.title, kind: doc.kind, current: doc.current, state: doc.state },
@@ -344,6 +363,7 @@ export function documentTool(p: ComposeParts): Tool {
           ...{ version: v.n, finished: v.finished, findings: v.findings.length },
           ...(v.parent === null ? {} : { madeFrom: v.parent }),
         })),
+        ...(newest === undefined ? {} : { tree: newest.tree as unknown as Json }),
       },
       joined([p.files().labels(ctx.threadId), ...all.map((v) => v.labels)]),
     );
