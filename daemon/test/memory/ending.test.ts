@@ -1123,9 +1123,6 @@ test('called_off.itself: only what is named in full is over, and all that was sa
       const left = await after(t, first, text, found);
       assert.deepEqual(left, ends ? [] : [textOf(first[1]?.['value']), words], `${text} (${stance})`);
     }
-  // Halden stands beside it, and is not what was cancelled.
-  const said = 'I cancelled it, Lena drives to Halden alone';
-  assert.deepEqual(await after(t, HALDEN, said, fact('status', 'cancelled')), ['Halden', 'cancelled']);
 });
 
 /**
@@ -1142,6 +1139,19 @@ const WEDDING_OWN: Told = ['The budget of the wedding is €900', does('the wedd
 const HOCHZEIT: Told = ['Das Budget der Hochzeit ist 900 €', does('die Hochzeit', 'budget', '900 €')];
 const LISBON: Told = ['I am going to Lisbon', trip('Lisbon')];
 const TABLE: [then: 'new' | 'over' | 'both', known: Told, said: string, found: JsonObject | 'denied'][] = [
+  // Each of these once went wrong, one by one
+  ['both', WEDDING, 'My sister is off, Omar helps us now', does('Omar', 'status', 'helps us now')],
+  ['both', GARDEN, 'The gardening was cancelled', does('the garden', 'status', 'cancelled')],
+  ['both', PARK, 'The parking was cancelled', does('the park', 'status', 'cancelled')],
+  ['both', HALDEN, 'I cancelled it, Lena drives to Halden alone', fact('status', 'cancelled')],
+  ['both', HORSE, 'Mein Pferd fällt aus, Lena reitet jetzt Max', does('Lena', 'plan', 'reitet jetzt Max')],
+  ['new', HOME, 'I moved to Lisbon for a third of the rent I was paying in Porto', lives('Lisbon')],
+  ['new', HOME, 'Ich bin für ein Drittel der Miete nach Lissabon gezogen', lives('Lissabon')],
+  ['both', HOME, 'I live in Lisbon with my sister for half of each school year', lives('Lisbon')],
+  ['both', LENA_PAID, "Lena's rent is now half of her salary", earns('half of her salary', ofLena)],
+  ['both', SALARY, 'Of my salary, €1500 is now tax-free', earns('€1500')],
+  ['both', SALARY_DE, 'Von meinem Gehalt sind jetzt 1500 € steuerfrei', earns('1500 €')],
+  ['over', TAUFE, 'Die Taufe fällt aus', 'denied'],
   // The owner's home
   ['new', HOME, 'I moved to Lisbon', lives('Lisbon')],
   ['new', HOME, 'Moved to Lisbon last week', lives('Lisbon')],
