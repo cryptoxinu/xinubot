@@ -192,15 +192,13 @@ test('daemon.house_speakers: silence of all of them adds nothing, and taking the
   );
 });
 
-test('house.sonos.closed: where no way to things at home is open, a speaker is counted and not offered', async (t) => {
-  const ref = 'RINCON_00000000010101400';
-  const sign = { type: 'sonos', host: 'speaker', name: `${ref}@Kitchen`, port: 1443 };
-  for (const near of [undefined, simulatedNear()]) {
-    const h = await fakeHouse(t, near === undefined ? {} : { near });
+for (const isOpen of [false, true])
+  test(`house.sonos.closed: a speaker is ${isOpen ? 'offered where the way to things at home is open' : 'counted and not offered where no way to it is open'}`, async (t) => {
+    const ref = 'RINCON_00000000010101400';
+    const h = await fakeHouse(t, isOpen ? { near: simulatedNear() } : {});
     await h.house.find();
-    h.hears(sign);
+    h.hears({ type: 'sonos', host: 'speaker', name: `${ref}@Kitchen`, port: 1443 });
     await h.clock.advance(5_000);
     const keys = h.view().candidates.map((c) => c.key);
-    assert.deepEqual(keys, near === undefined ? [] : [`sonos:${ref}`]);
-  }
-});
+    assert.deepEqual(keys, isOpen ? [`sonos:${ref}`] : []);
+  });

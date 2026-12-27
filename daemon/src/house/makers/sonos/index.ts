@@ -313,7 +313,7 @@ async function firstOf<T>(refs: readonly string[], fn: (ref: string) => Promise<
   try {
     return await Promise.any(refs.map(fn));
   } catch (e) {
-    const all: unknown[] = e instanceof AggregateError ? e.errors : [e];
+    const all = (e instanceof AggregateError ? e.errors : [e]) as Error[];
     const other = all.find((x) => !isItsOwn(x));
     if (other !== undefined) throw other;
     return null;

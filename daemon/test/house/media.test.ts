@@ -114,7 +114,7 @@ test('house.media.undo: only what an act has moved is set back, and what nobody 
 
 test('house.media.said: every word of a sentence about music is accounted for, and any other sentence is left alone', async (t) => {
   const h = await musicHouse(t);
-  const speakers = new Set([1, 2, 3].map(prt) as string[]);
+  const speakers = new Set<string>([1, 2, 3].map(prt));
   const read = (words: string): MediaSaid | null => mediaSaid(words, h.view(), speakers);
   const says: [string, MediaSaid['wish'], (string | undefined)[] | null | 'all'][] = [
     ['Play the radio in the kitchen', { do: 'radio' }, [KITCHEN]],

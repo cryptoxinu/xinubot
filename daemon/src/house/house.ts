@@ -454,7 +454,8 @@ export class House {
       }
       setReach(t, part.device, 'ok', now);
       // It answers. What it was before the last tap is no news.
-      const counts = thing.states.filter((s) => !this.acts.isOvertaken(part.id, s.ability, began));
+      const lagsMs = isSpoken(d) ? 0 : undefined;
+      const counts = thing.states.filter((s) => !this.acts.isOvertaken(part.id, s.ability, began, lagsMs));
       for (const s of counts) {
         const value = inParts(s.value, parts);
         this.acts.told(t, { ...s, value, part: part.id, at: now, source: 'read' }, 'maker');

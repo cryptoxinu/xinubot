@@ -190,7 +190,8 @@ export class Accounts {
       stop: async (a) => {
         this.#o.other();
         const all = this.#o.store().readTx((r) => this.#thingsAt(r, slugOf(a)));
-        await Promise.all(all.map((thing) => this.#o.near?.stop(thing)));
+        const { near } = this.#o;
+        if (near !== undefined) await Promise.all(all.map((thing) => near.stop(thing)));
       },
       forget: (a) => {
         this.#looked.delete(a.id);

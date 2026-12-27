@@ -301,9 +301,10 @@ export class Acts {
 
   /**
    * Whether what was read of a part may be of before something that was asked of it, when the reading began at `since`. Of
-   * an act that is under way only what was read after the device had taken it says that it is done.
+   * an act that is under way only what was read after the device had taken it says that it is done. `lagsMs`: for so long
+   * after an act who was asked may still tell what was before it. A thing that is asked itself does not.
    */
-  isOvertaken(part: string, ability: Ability, since: number): boolean {
+  isOvertaken(part: string, ability: Ability, since: number, lagsMs = SETTLES_MS): boolean {
     const isOlder = (p: Pending): boolean => p.heardAt === undefined || since < p.heardAt;
     const own = this.#pending.get(key(part, ability));
     if (own !== undefined) return isOlder(own);
@@ -311,7 +312,7 @@ export class Acts {
     if (late?.heardAt !== undefined && since < late.heardAt) return true;
     const others = [...this.#pending.values()].filter((p) => p.part === part);
     if (others.length > 0) return others.some(isOlder);
-    return (this.#recent.get(part)?.at ?? -Infinity) >= since - SETTLES_MS;
+    return (this.#recent.get(part)?.at ?? -Infinity) >= since - lagsMs;
   }
 
   /** Whether what a part last said is of before the program began to listen to its device. */
