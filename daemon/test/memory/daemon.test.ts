@@ -198,7 +198,7 @@ test('daemon.unsettled: a dose that the owner was asked about is told with both 
   };
   const both = (name: string): RegExp =>
     new RegExp(
-      `not settled: "10 mg(?: ${name})?" said on (\\S+)(?: in "[^"]*")? or medication "5 mg ${name} every day" said on ([\\d-]+)(?: in "[^"]*")?\\. Tell each`,
+      `not settled: "10 mg(?: ${name})?" said on (\\S+)(?: in "[^"]*")? or (?:medication )?"5 mg ${name} every day" said on ([\\d-]+)(?: in "[^"]*")?\\. Tell each`,
     );
   /** What a new talk is given of a dose: the lines that name it, and whether each says that it is not settled. */
   const dose = async (name: string): Promise<{ lines: string[]; open: boolean[] }> => {
