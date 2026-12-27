@@ -42,8 +42,8 @@ test('health.kinds: nothing is taken before a signature, and then only the kinds
   // A Mac reads no Apple Health, and a command line is told nothing.
   const mac = d.device('mac');
   mac.daemonPub = d.phone.daemonPub;
-  const other = await d.device('phone').pair(d.host.port('pairing').begin().qr);
-  await other.enrol(mac.offer({ approve: true }));
+  const second = await d.device('phone').pair(d.host.port('pairing').begin().qr);
+  await second.enrol(mac.offer({ approve: true }));
   await mac.wait();
   const asked = (await inbox(d.phone)).cards.find((c) => c.body.device?.id === mac.id);
   assert.ok(asked);
