@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { once } from 'node:events';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -311,7 +312,7 @@ else gives({ result: 'report', text: import.meta.dirname });`),
 });
 
 test('step.commit: killed before or after its end is written, a run counts once with all that it kept', async (t) => {
-  for (const point of ['before_occ_settle', 'after_occ_settle'])
+  for (const point of ['before_occ_answer', 'after_occ_answer'])
     await t.test(point, async (t) => {
       const book = {
         ...{ currency: 'USD', startCash: 1000, costBps: 10, perOrder: 500, perDay: 500, loss: 500 },
@@ -333,8 +334,13 @@ gives({
       const child = join(import.meta.dirname, 'child.ts');
       const first = await d.asProcess({ XINU_FAULT: `${point}:1` }, child);
       await beginNow(d.phone);
-      await y.start('counter', 'count').catch(() => undefined);
-      assert.deepEqual(await first.ended, { code: null, signal: 'SIGKILL' });
+      const tapped = await refused(y.start('counter', 'count'));
+      // A point that this work never passes would else be waited for without an end.
+      const late = AbortSignal.timeout(90_000);
+      const alive = once(late, 'abort').then(
+        () => `it still runs: ${tapped} ${first.lines().slice(-20).join('')}`,
+      );
+      assert.deepEqual(await Promise.race([first.ended, alive]), { code: null, signal: 'SIGKILL' });
       const second = await d.asProcess({}, child);
       await beginNow(d.phone);
       const end = performance.now() + 90_000;
@@ -412,7 +418,7 @@ test('system.disowned: what a device that was never the owner’s had made stand
   });
   const { d } = y;
   const run = String(d.rows('SELECT run_id FROM system_versions')[0]?.['run_id']);
-  const say = (runs: string[]): string[] =>
+  const say = (runs: string[]): readonly string[] =>
     d.store.tx((tx) => (heard ?? assert.fail())(tx, { devices: [], runs, by: d.phone.id, deeds: [] }));
   assert.deepEqual(say(['run_other']), []);
   assert.match(say([run]).join(), /“Counter” of primary/);

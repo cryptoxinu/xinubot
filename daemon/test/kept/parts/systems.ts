@@ -29,9 +29,10 @@ const what = ({ system, runs }: SystemAnswer): JsonObject =>
 /** Starts its step and gives what is kept of it once that is over. */
 async function starts(w: World): Promise<SystemAnswer> {
   const { d } = w;
-  const before = (await seen(w)).runs.length;
+  const runs = (): number => d.rows("SELECT 1 FROM system_runs WHERE slug = 'counter'").length;
+  const before = runs();
   await d.phone.change('POST', `${AT}/steps/count/run`);
-  await until('the step', async () => (await seen(w)).runs.length > before);
+  await until('the step', () => runs() > before);
   const rests =
     "SELECT 1 FROM occurrences WHERE automation = 'sys-counter-count' AND state IN ('due', 'running')";
   await until('the end of the step', () => d.rows(rests).length === 0);

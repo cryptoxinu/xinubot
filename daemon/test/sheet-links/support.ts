@@ -106,7 +106,7 @@ const devices = (heard: OnDisowned[]): DaemonModule => ({
 });
 
 /** The automations of the links, without a scheduler. They outlive the daemon, as the rows of the real ones do. */
-export class FakeJobs implements OwnJobs {
+export class FakeJobs implements Pick<OwnJobs, 'begin' | 'end' | 'why' | 'slugs'> {
   readonly made = new Map<string, { a: Automation; state: Json | null }>();
   /** Why each of them stands still. */
   readonly stopped = new Map<string, string>();
@@ -140,7 +140,7 @@ export class FakeJobs implements OwnJobs {
 const starters = (own: FakeJobs): DaemonModule[] => [
   {
     ...{ name: 'scheduler', core: false, requires: [] },
-    wire: (h) => h.provide('ownJobs', own),
+    wire: (h) => h.provide('ownJobs', own as Partial<OwnJobs> as OwnJobs),
   },
   { name: 'triggers', core: false, requires: [], wire: () => undefined },
 ];
