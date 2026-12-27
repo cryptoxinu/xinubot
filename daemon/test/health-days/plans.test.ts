@@ -32,7 +32,9 @@ async function answered(d: WholeDaemon, isAtHome: boolean): Promise<void> {
   const thread = await d.thread();
   const runId = (await d.phone.send(thread, ASKS))['runId'] as string;
   assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-14).join(''));
-  const said = botSaid(d, thread).join('\n');
+  const all = botSaid(d, thread);
+  assert.equal(all.length, 1, all.join('\n'));
+  const said = all.join('\n');
   assert.match(said, isAtHome ? new RegExp(SAID) : /Steps: 48,213 yesterday/);
   const own = d.script.seen.filter((s) => s.provider === HOME.slug);
   assert.equal(own.length, isAtHome ? 1 : 0);
