@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Labels } from '@xinu/proto';
 import { sourceRef } from '../../src/connections/registry.ts';
-import { isSeenFirst, repliesTo } from '../../src/voices/reply-to.ts';
+import { isSeenFirst, openedFor, repliesTo } from '../../src/voices/reply-to.ts';
 import type { ThreadRef } from '../../src/voices/types.ts';
 import { rest } from '../support/engine-start.ts';
 import { COVERS, knowsThreads, told, uses } from '../support/if-allowed.ts';
@@ -203,7 +203,11 @@ test('reply.ends: with what came from the account, or what was said in the chat,
     await t.test(what, async (t) => {
       const x = await outboundStart(t);
       const [thread] = await tapped(x, talks(x), x.chat());
-      const [other] = await tapped(x, talks(x), x.chat());
+      const item = talks(x);
+      const [other] = await tapped(x, item, x.chat());
+      // Opened by the tap a moment ago: nothing was read or said there yet.
+      const fresh = x.chat();
+      x.tx((tx) => openedFor(tx, fresh, item, x.clock.now()));
       const purger = x.port('purger');
       const g = await purger.gather([of(x, thread)]);
       const id = x.tx((tx) => purger.begin(tx, g, false));
@@ -212,9 +216,10 @@ test('reply.ends: with what came from the account, or what was said in the chat,
       const now = (of: string): unknown =>
         x.store.readTx((r) => [repliesTo(r, of) === null, isSeenFirst(r, of)]);
       assert.deepEqual(
-        [now(thread), now(other)],
+        [now(thread), now(other), now(fresh)],
         [
           [true, true],
+          [what === 'the account', true],
           [what === 'the account', true],
         ],
       );
