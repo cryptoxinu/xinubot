@@ -1,8 +1,8 @@
 import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { TRIPS } from './domains.ts';
+import { couldBeOneTown, sharesPlace, townOf } from './places.ts';
 import { liveRows } from './rows.ts';
-import { countryOf } from './towns.ts';
 import { type RowOf, textOf } from './types.ts';
 import { checked, folded, momentOf } from './values.ts';
 
@@ -56,83 +56,8 @@ export const isMove = ({ kind }: Pick<Segment, 'kind'>): boolean => kind === 'fl
 /** A code without what people put between its signs. */
 export const codeOf = (text: string): string => text.replaceAll(/[^\p{L}\p{N}]/gu, '').toUpperCase();
 
-// -- Places
+// -- Names of a route
 
-/** They stand beside the name of a town and say nothing of it. */
-const NO_TOWN = new Set([
-  ...['airport', 'aeroport', 'aeroporto', 'aeropuerto', 'flughafen', 'terminal', 'station', 'bahnhof'],
-  ...['hauptbahnhof', 'hbf', 'international', 'intl', 'city', 'centre', 'center', 'downtown', 'central'],
-  ...['the', 'at', 'in', 'of', 'desk', 'arrivals', 'departures', 'north', 'south', 'east', 'west', 't'],
-]);
-const isCountry = (name: string): boolean => countryOf(name) !== null;
-interface Part {
-  /** As it is written, without its figures. */
-  text: string;
-  name: string;
-}
-/** `Lisbon Airport (LIS), Portugal` is `lisbon` and `lis`. The line of a street with its number names no town. */
-function partsOf(place: string): Part[] {
-  const all = place.split(/[,;()/|\n]|\s[-–—]\s/u).flatMap((part): Part[] => {
-    const words = part.split(/\s+/).filter((w) => w !== '');
-    if (
-      words.length > 1 &&
-      words.some((w) => /^\d{1,3}\p{L}?$/u.test(w)) &&
-      !words.some((w) => /\d{4}/.test(w))
-    )
-      return words.every((w) => /\d/.test(w) || NO_TOWN.has(folded(w))) ? [] : streetless(words);
-    const own = words.filter((w) => !/\d/.test(w) && !NO_TOWN.has(folded(w)));
-    const text = own.join(' ');
-    return text === '' ? [] : [{ text, name: folded(text) }];
-  });
-  // A town that has the name of its country, such as Singapore, is all that there is.
-  const towns = all.filter((x) => !isCountry(x.name));
-  return towns.length > 0 ? towns : all;
-}
-/** `Lisbon Terminal 1` is Lisbon, and `Rua Augusta 12` is no town. */
-const streetless = (words: readonly string[]): Part[] => {
-  const at = words.findIndex((w) => NO_TOWN.has(folded(w)));
-  const text = at <= 0 ? '' : words.slice(0, at).join(' ');
-  return text === '' ? [] : [{ text, name: folded(text) }];
-};
-/** `lisbon` and `lisbon portela`: one begins with all the words of the other. `york` and `new york` are two. */
-const isSamePart = (a: Part, b: Part): boolean =>
-  a.name === b.name || a.name.startsWith(`${b.name} `) || b.name.startsWith(`${a.name} `);
-export const sharesPlace = (a: string, b: string): boolean => {
-  const of = partsOf(b);
-  return partsOf(a).some((x) => of.some((y) => isSamePart(x, y)));
-};
-/** Keep the words and numbers that distinguish desks, streets and terminals in the same town. */
-function locationOf(place: string): { words: string; country: string } {
-  const parts = folded(place).split(/\s*,\s*/);
-  const last = parts.at(-1) ?? '';
-  const country = parts.length > 1 && isCountry(last) ? last : '';
-  if (country !== '') parts.pop();
-  const words = parts
-    .join(' ')
-    .replaceAll(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
-    .trim();
-  return { words, country };
-}
-
-/** A shorter mention cannot erase details. Adding them alone does not mean the booking moved. */
-export function placeChange(now: string, next: string): 'keep' | 'fill' | 'move' {
-  const before = locationOf(now);
-  const after = locationOf(next);
-  if (after.words === '') return 'keep';
-  if (before.words === '') return 'fill';
-  if (before.country && after.country && before.country !== after.country) return 'move';
-  if (before.words === after.words) return 'keep';
-  if (sharesPlace(now, next)) {
-    if (` ${before.words} `.includes(` ${after.words} `)) return 'keep';
-    if (` ${after.words} `.includes(` ${before.words} `)) return 'fill';
-  }
-  return 'move';
-}
-/** What a journey to there is called. */
-function townOf(place: string): string | null {
-  const all = partsOf(place);
-  return (all.findLast((x) => !/^[A-Z]{3}$/.test(x.text)) ?? all.at(-1))?.text ?? null;
-}
 /** `Lisbon – Porto, 7 May`, for a leg that has no number and shares its code with another one. */
 export function legName(
   s: Pick<Segment, 'startPlace' | 'endPlace' | 'start'>,
@@ -174,6 +99,44 @@ export function tripsFor(s: Segment, all: readonly Segment[]): string[] {
     (x) => x.id !== s.id && x.trip !== '' && x.status !== 'cancelled' && belongs(s, x),
   );
   return [...new Map(found.map((x) => [folded(x.trip), x.trip])).values()];
+}
+/** Each place with the clock that its time is on. */
+const clocksOf = (s: Segment): { place: string; timeZone: string }[] =>
+  [
+    { place: s.startPlace, w: s.start ?? (isMove(s) ? null : s.end) },
+    { place: s.endPlace, w: s.end },
+  ].flatMap(({ place, w }) => (place === '' || w === null ? [] : [{ place, timeZone: w.timeZone }]));
+/**
+ * Another journey on the same days and the same clock, whose town may be this one under another name. Nobody here can tell,
+ * so they stay two, and the later one says so.
+ */
+export function maybeSameTrip(
+  trip: readonly Segment[],
+  all: readonly Segment[],
+): { s: Segment; other: Segment[] } | null {
+  const live = (list: readonly Segment[]): Segment[] => list.filter((s) => s.status !== 'cancelled');
+  const own = live(trip);
+  const first = (list: readonly Segment[]): string => list.map((s) => s.id).sort()[0] ?? '';
+  const name = folded(trip[0]?.trip ?? '');
+  const others = new Map<string, Segment[]>();
+  for (const s of live(all)) {
+    const key = folded(s.trip);
+    if (key !== '' && key !== name) others.set(key, [...(others.get(key) ?? []), s]);
+  }
+  for (const other of others.values()) {
+    if (first(other) > first(own) || own.some((a) => other.some((b) => belongs(a, b)))) continue;
+    const s = own.find((a) =>
+      other.some(
+        (b) =>
+          isNearInTime(a, b) &&
+          clocksOf(a).some((x) =>
+            clocksOf(b).some((y) => x.timeZone === y.timeZone && couldBeOneTown(x.place, y.place)),
+          ),
+      ),
+    );
+    if (s !== undefined) return { s, other };
+  }
+  return null;
 }
 const MONTHS = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 /** `Lisbon, May 2027`, and with a number when there is another one of that name. */

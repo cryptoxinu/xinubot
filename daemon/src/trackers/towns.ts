@@ -22,7 +22,7 @@ Europe/Luxembourg: luxembourg luxemburg LUX
 Europe/Berlin: berlin berlín berlino berlim BER, munich münchen muenchen múnich monaco_di_baviera munique MUC, frankfurt francfort francoforte FRA HHN, hamburg hambourg hamburgo amburgo HAM, cologne köln koeln colonia CGN, dusseldorf düsseldorf duesseldorf DUS, stuttgart STR, hannover hanover HAJ, leipzig LEJ, dresden DRS, nuremberg nürnberg NUE, bremen BRE
 Europe/Vienna: vienna wien vienne viena wenen VIE, salzburg SZG, innsbruck INN, graz GRZ
 Europe/Zurich: zurich zürich zúrich zurigo zurique ZRH, geneva genf genève geneve ginebra ginevra genebra GVA, basel bâle basilea BSL, bern berne berna BRN, lugano LUG
-Europe/Rome: rome rom roma FCO CIA, milan mailand milano milán milão milaan MXP LIN BGY, venice venedig venezia venise venecia veneza VCE, naples neapel napoli nápoles NAP, florence florenz firenze florencia florença FLR, turin torino turín TRN, bologna BLQ, pisa PSA, palermo PMO, catania CTA, bari BRI, verona VRN
+Europe/Rome: rome rom roma FCO CIA, milan mailand milano milán milão milaan MXP LIN BGY, venice venedig venezia venise venecia veneza VCE, naples neapel napoli nápoles NAP, florence florenz firenze florencia florença FLR, turin torino turín TRN, bologna BLQ, pisa PSA, palermo PMO, catania CTA, bari BRI, verona VRN, genoa genua genova génova gênes GOA
 Europe/Copenhagen: copenhagen kopenhagen københavn copenhague copenaghen CPH|Europe/Stockholm: stockholm estocolmo stoccolma ARN BMA, gothenburg göteborg GOT
 Europe/Oslo: oslo OSL, bergen BGO|Europe/Helsinki: helsinki HEL|Atlantic/Reykjavik: reykjavik reykjavík KEF
 Europe/Warsaw: warsaw warschau warszawa varsovie varsovia varsavia WAW, krakow krakau kraków cracow cracovie cracovia KRK, gdansk danzig gdańsk GDN
@@ -74,33 +74,53 @@ interface Named {
   /** By folded name. More than one: two towns of this name. */
   zones: ReadonlyMap<string, readonly string[]>;
   codes: ReadonlyMap<string, string>;
+  /** The one name of a town, by each of its names and codes. Null: two towns have this name. */
+  towns: ReadonlyMap<string, string | null>;
 }
+const CODE = /^[A-Z]{3}$/;
 let named: Named | null = null;
 function allNamed(): Named {
   if (named !== null) return named;
   const zones = new Map<string, readonly string[]>();
   const codes = new Map<string, string>();
+  const towns = new Map<string, string | null>();
   const add = (name: string, zone: string): void => {
     zones.set(name, [...new Set([...(zones.get(name) ?? []), zone])]);
   };
   for (const entry of TOWNS.trim().split(/[|\n]/)) {
     const at = entry.indexOf(': ');
     const zone = entry.slice(0, at);
-    for (const word of entry.slice(at + 2).split(/[ ,]+/))
-      if (/^[A-Z]{3}$/.test(word)) codes.set(word, zone);
-      else add(wordsOf(word.replaceAll('_', ' ')), zone);
+    for (const town of entry.slice(at + 2).split(', ')) {
+      const words = town.split(' ');
+      const own = wordsOf((words[0] ?? '').replaceAll('_', ' '));
+      for (const word of words) {
+        const isCode = CODE.test(word);
+        const name = isCode ? word : wordsOf(word.replaceAll('_', ' '));
+        towns.set(name, towns.has(name) && towns.get(name) !== own ? null : own);
+        if (isCode) codes.set(word, zone);
+        else add(name, zone);
+      }
+    }
   }
   for (const zone of Intl.supportedValuesOf('timeZone')) {
     const name = wordsOf((zone.split('/').at(-1) ?? '').replaceAll('_', ' '));
-    if (!NO_TOWN.has(name)) add(name, zone);
+    if (NO_TOWN.has(name)) continue;
+    add(name, zone);
+    if (!towns.has(name)) towns.set(name, name);
   }
-  named = { zones, codes };
+  named = { zones, codes, towns };
   return named;
 }
 const wordsOf = (text: string): string =>
   folded(text)
     .replaceAll(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
     .trim();
+
+/** The first name of a town in the list, by any of its names in small letters. Null: nobody here knows it, or two have it. */
+export const townOfName = (name: string): string | null => allNamed().towns.get(wordsOf(name)) ?? null;
+/** The same by the code of its airport. */
+export const townOfCode = (code: string): string | null =>
+  CODE.test(code) ? (allNamed().towns.get(code) ?? null) : null;
 
 let countries: ReadonlyMap<string, string> | null = null;
 /** The code of a country by its name, as the languages of the owner's mails write it. */

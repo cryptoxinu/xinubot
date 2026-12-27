@@ -10,9 +10,10 @@ import { TRIPS, isShared, registrable } from './domains.ts';
 import type { Booked } from './extractors/booking.ts';
 import { SAME_ARRIVAL_MS, dayWords, gapsOf } from './gaps.ts';
 import type { SourceItem } from './items.ts';
+import { sharesPlace } from './places.ts';
 import { mailOf } from './rental.ts';
 import { liveRows } from './rows.ts';
-import { type Segment, codeOf, dayOfWhen, hourOfWhen, ofTrip, segmentOf, sharesPlace } from './segments.ts';
+import { type Segment, codeOf, dayOfWhen, hourOfWhen, ofTrip, segmentOf } from './segments.ts';
 import type { Evidence } from './types.ts';
 import { folded, momentOf } from './values.ts';
 

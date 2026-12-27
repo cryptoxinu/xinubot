@@ -7,6 +7,7 @@ import { TRIPS, mayChange } from './domains.ts';
 import type { Booked } from './extractors/booking.ts';
 import { dayWords } from './gaps.ts';
 import type { SourceItem } from './items.ts';
+import { placeChange } from './places.ts';
 import { type Revision, findCollection, findRow, labelsIn, liveRows, revisionsOf } from './rows.ts';
 import {
   type Segment,
@@ -18,7 +19,6 @@ import {
   legName,
   newTrip,
   ofTrip,
-  placeChange,
   rowOfBooking,
   rowWithoutCode,
   segmentOf,
