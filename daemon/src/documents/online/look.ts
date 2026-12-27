@@ -149,16 +149,18 @@ export async function lookAt(
 /** What an edit wrote goes back to what stood there before, wherever nobody has changed it since (rule 32). */
 export async function planBack(now: Book, all: readonly Watched[], tried?: Tried): Promise<OnlinePlan> {
   const pages = await pagesOf(now);
-  // After a lost answer a matching neighbour alone is no reason to rewrite its balance or remove its row.
-  if (tried !== undefined) {
-    const added = all.find((w) => w.is === 'rows');
-    if (added !== undefined && stateOf(pages, added, NOT_HEARD) !== 'after')
-      throw new DocFault('conflict', 'cannot tell which rows were added, so nothing was taken back');
-  }
   const cells = all.flatMap((w) => (w.is === 'cell' && w.follows !== true ? [w] : []));
-  const { left, ...out } = await cellsBack(now, pages, cells);
   // Whoever wants the edit again after its undo could not have such a formula: it would have to be written after the rows.
-  const isEnded = cells.some((c) => c.back !== undefined);
+  const restoresFormula = cells.some((c) => c.back !== undefined);
+  // A matching balance can settle a lost append in part, even when its rows never came.
+  const added = all.find((w) => w.is === 'rows');
+  const needsProof = tried !== undefined || restoresFormula;
+  if (added !== undefined && needsProof && stateOf(pages, added, NOT_HEARD) !== 'after')
+    throw new DocFault('conflict', 'cannot tell which rows were added, so nothing was taken back');
+  // An append is a plan of its own. Only restore its formulas if the same plan can take the rows out.
+  const on = added === undefined ? undefined : pages.get(added.sheetId);
+  const removal = added === undefined || on === undefined ? null : rowsOut(now, pages, on, added);
+  const { left, ...out } = await cellsBack(now, pages, added !== undefined && removal === null ? [] : cells);
   const [steps, watched, diff, guard]: [Step[], Watched[], OnlinePlan['diff'], Json[]] = [
     ...([out.steps, out.watched, out.diff, out.guard] as const),
   ];
@@ -169,7 +171,7 @@ export async function planBack(now: Book, all: readonly Watched[], tried?: Tried
       page === undefined
         ? null
         : w.is === 'rows'
-          ? rowsOut(now, pages, page, w)
+          ? removal
           : w.is === 'block'
             ? blockBack({ now, pages, page, left, tried }, w)
             : sortedBack(page, w);
@@ -198,7 +200,7 @@ export async function planBack(now: Book, all: readonly Watched[], tried?: Tried
     );
   return {
     ...{ steps, watched, diff: diff.slice(0, MOST_LINES), counts: { cells: diff.length }, guard },
-    ...{ stale: [], sends: sendsOf(pages), asText: [], canUndo: !isEnded && watched.every(hasBack) },
+    ...{ stale: [], sends: sendsOf(pages), asText: [], canUndo: !restoresFormula && watched.every(hasBack) },
     notes: left.length === 0 ? [] : [`These stay as they are: ${left.slice(0, 20).join('; ')}`],
   };
 }
@@ -298,7 +300,12 @@ function blockBack(
   const { back, sheetId } = w;
   const { runs } = back;
   if (back.put === 'out') {
-    if (blockState(page, w, CARRIED_OUT) !== 'after') return null;
+    const known = o.tried === undefined ? CARRIED_OUT : NOT_HEARD;
+    if (blockState(page, w, known) !== 'after') {
+      if (o.tried !== undefined)
+        throw new DocFault('conflict', 'cannot tell whether these rows were inserted, so they stay');
+      return null;
+    }
     // Somebody may have written into them: the print of a row that was empty would say so, and a formula has none.
     const own = new Map((w.gone ?? []).map((c) => [`${c.row},${c.column}`, c.holds]));
     const held = cellsOf(page, runs);

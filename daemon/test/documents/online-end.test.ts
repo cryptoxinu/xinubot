@@ -122,48 +122,85 @@ test('online.end: a balance below a row that never came is no sign that it did, 
   }
 });
 
-test('online.end: matching balances cannot settle an ambiguous append after a stop', async (t) => {
-  const rows: Typed[][] = [
-    ['Item', 'Paid', 'Balance'],
-    ['Tea', 3, 3],
-    ['Salt', 5, '=C2+B3'],
-    ['Rice', 2, '=C3+B4'],
-    ['Rice', 2, '=C4+B5'],
-    ['Rice', 2, '=C5+B6'],
-  ];
-  const x = await lab(t, { rows });
+/** The batch never reaches the sheet, and nobody can read it again until the run stops. */
+async function lostBefore(x: Lab, change: JsonObject): Promise<{ editId: string; actionId: string }> {
   x.waits = () => undefined;
   x.sheets.instead = (r, when) => {
     if (r.method !== 'POST' || when !== 'before') return null;
     x.runner.isOpen = false;
     return { status: 500, body: '' };
   };
-  const change = {
-    ...{ op: 'append', table: { sheet: 'Data', range: 'A1:C6', headerRows: 1 }, after: 3 },
-    rows: [
-      { Item: 'Bread', Paid: { n: '7' } },
-      { Item: 'Jam', Paid: { n: '8' } },
-    ],
-  };
   await x.unsure(x.edit(x.w, x.source, change));
   x.runner.isOpen = true;
   answers(x);
-  // Only one of the two rows can be found. Both the old and the new balance already fit.
-  x.s.type('A7', 'Bread');
-  x.s.type('B7', 7);
   const [edit] = x.edits();
   assert.ok(edit);
   assert.equal(edit['state'], 'staged');
-  const id = String(edit['action_id']);
-  assert.equal(await lookedUp(x, id), 'unknown');
-  assert.equal(await lookedUp(x, id), 'unknown');
+  return { editId: String(edit['id']), actionId: String(edit['action_id']) };
+}
+
+const balances: Typed[][] = [
+  ['Item', 'Paid', 'Balance'],
+  ['Tea', 3, 3],
+  ['Salt', 5, '=C2+B3'],
+  ['Rice', 2, '=C3+B4'],
+  ['Rice', 2, '=C4+B5'],
+  ['Rice', 2, '=C5+B6'],
+];
+const groceries = {
+  ...{ op: 'append', table: { sheet: 'Data', range: 'A1:C6', headerRows: 1 }, after: 3 },
+  rows: [
+    { Item: 'Bread', Paid: { n: '7' } },
+    { Item: 'Jam', Paid: { n: '8' } },
+  ],
+};
+
+test('online.end: a balance alone cannot justify undo, even after partial recovery', async (t) => {
+  for (const [row, outcome, state] of [
+    [7, 'unknown', 'staged'],
+    [4, 'in_part', 'settled'],
+  ] as const) {
+    const x = await lab(t, { rows: balances });
+    const { editId, actionId } = await lostBefore(x, groceries);
+    // At A7 both balances fit. Replacing Rice at A4 leaves only C6 looking like the new balance.
+    x.s.type(`A${row}`, 'Bread');
+    x.s.type(`B${row}`, 7);
+    assert.equal(await lookedUp(x, actionId), outcome);
+    assert.equal(await lookedUp(x, actionId), outcome);
+    await nextRun(x);
+    refusedWith(await x.undo(x.w, { editId }), 'conflict', /cannot tell which rows were added/);
+    assert.deepEqual([x.sent(), x.s.at('C6'), x.edits()[0]?.['state']], [1, '=C5+B6', state]);
+  }
+});
+
+test('online.end: a balance stays while a note keeps the added rows from going', async (t) => {
+  const x = await lab(t, { rows: balances });
+  const more = done(await x.edit(x.w, x.source, groceries));
+  x.s.gives('A5', { note: 'keep this' });
+  refusedWith(await x.undo(x.w, more), 'conflict', /changed these rows since/);
+  assert.deepEqual([x.sent(), x.s.at('A5'), x.s.at('C6')], [1, 'Jam', '=C5+B6']);
+});
+
+const insertBlank = { op: 'structure', kind: 'insert_rows', sheet: 'Data', at: '5' };
+
+test('online.end: undo after a stop leaves blank rows alone when an insertion never arrived', async (t) => {
+  const x = await lab(t);
+  const { editId, actionId } = await lostBefore(x, insertBlank);
+  assert.equal(await lookedUp(x, actionId), 'unknown');
   await nextRun(x);
-  refusedWith(
-    await x.undo(x.w, { editId: String(edit['id']) }),
-    'conflict',
-    /cannot tell which rows were added/,
-  );
-  assert.deepEqual([x.sent(), x.edits()[0]?.['state']], [1, 'staged']);
+  refusedWith(await x.undo(x.w, { editId }), 'conflict', /cannot tell whether these rows were inserted/);
+  assert.deepEqual([x.sent(), x.s.batches.length, x.edits()[0]?.['state']], [1, 0, 'staged']);
+});
+
+test('online.end: undo can remove a blank row when the service confirmed the insertion', async (t) => {
+  const x = await lab(t);
+  const [page] = x.s.pages;
+  assert.ok(page);
+  const before = page.size.rows;
+  const more = done(await x.edit(x.w, x.source, insertBlank));
+  assert.equal(page.size.rows, before + 1);
+  assert.equal(done(await x.undo(x.w, more))['state'], 'done');
+  assert.deepEqual([page.size.rows, x.sent()], [before, 2]);
 });
 
 test('online.end: a deletion of the last row that never came puts no row in twice when it is taken back', async (t) => {
