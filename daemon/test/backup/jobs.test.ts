@@ -327,14 +327,20 @@ test('a stop at each call of the disk leaves no file, also of a copy of the ledg
           };
           try {
             if (isIt && when === 'before') await wait();
-            const told = await call();
-            if (isIt && when === 'after') await wait();
-            return told;
+            return await call();
           } finally {
+            // The first reads of format.json and claim.age reject on a new disk. Count those replies too.
+            if (isIt && when === 'after') await wait();
             if (isClosed) left.push(...plainFiles(lab.dir.root));
           }
         };
         const { to } = lab;
+        const listedAfterClose: string[] = [];
+        const list = to.list.bind(to);
+        to.list = (prefix) => {
+          if (isClosed) listedAfterClose.push(prefix);
+          return list(prefix);
+        };
         const [get, put] = [to.get.bind(to), to.put.bind(to)];
         to.get = (name, path) => slow(() => get(name, path));
         to.put = (name, path) => slow(() => put(name, path));
@@ -358,6 +364,9 @@ test('a stop at each call of the disk leaves no file, also of a copy of the ledg
         assert.match(String(await work), when === 'after' ? /^(stopped|done)$/ : /^stopped$/, about);
         await b.idle();
         assert.deepEqual(left, [], about);
+        assert.deepEqual(plainFiles(lab.dir.root), [], about);
+        assert.equal(calls, at, about);
+        assert.deepEqual(listedAfterClose, [], about);
         await assert.rejects(b.copyLedger(), { details: { reason: 'stopped' } }, about);
       }
 });

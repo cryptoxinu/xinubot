@@ -130,6 +130,8 @@ export class SealedPlace {
       return path;
     } catch (e) {
       rmSync(path, { force: true });
+      // A late "not found" must not start a search through the sets for a missing claim.
+      if (this.#signal?.aborted === true) throw trouble('stopped');
       if (e instanceof XinuError && e.code === 'not_found' && reasonOf(e) === undefined) return null;
       throw e;
     }

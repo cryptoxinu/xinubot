@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
@@ -9,7 +9,7 @@ import { deriveBundle } from '../../src/backup/recovery-key.ts';
 import { BackupRunner } from '../../src/backup/service.ts';
 import { metaOf } from '../../src/backup/claim.ts';
 import { backupLab, plainFiles } from '../support/backup-lab.ts';
-import { tempStore, typed, DEVICE } from '../support/temp-store.ts';
+import { tempRoot, tempStore, typed, DEVICE } from '../support/temp-store.ts';
 
 const reasonIs =
   (reason: string) =>
@@ -162,6 +162,17 @@ test('a changed byte, a lost file and a bad write are found, and a set that fail
   lab.to.folder.put = put;
   assert.deepEqual(lab.sets(), before);
   assert.deepEqual(plainFiles(lab.dir.root), []);
+});
+
+test('a missing inbox does not mean the claim is missing from the disk', async (t) => {
+  const dataDir = tempRoot(t);
+  const root = join(dataDir, 'disk');
+  mkdirSync(root, { recursive: true });
+  const to = new FolderDestination({ root, dataDir });
+  await assert.rejects(to.get('claim.age', join(dataDir, 'claim.age')), { code: 'not_found' });
+  writeFileSync(join(root, 'claim.age'), 'ours');
+  const target = join(dataDir, 'inbox', 'claim.age');
+  await assert.rejects(to.get('claim.age', target), { code: 'ENOENT', path: target });
 });
 
 test('a destination that hangs holds up no stop, and one that is slow no answer', async (t) => {

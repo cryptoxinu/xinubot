@@ -387,6 +387,7 @@ export class BackupRunner {
       await this.#p.home();
       await this.#enter(r);
       await this.#exchange(r);
+      goOn(r.signal);
       const index = await this.#indexOf(r);
       const { manifest, bytes } =
         (await this.#leftOver(r, reason, index)) ?? (await this.#publishTwice(r, reason, index));

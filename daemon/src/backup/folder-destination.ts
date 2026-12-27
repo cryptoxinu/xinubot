@@ -93,7 +93,9 @@ export class FolderDestination implements Destination {
     try {
       return await copy(path, toInbox);
     } catch (e) {
-      if ((e as NodeJS.ErrnoException).code === 'ENOENT' && (await this.stat()).present)
+      // A stop can remove the inbox while the source is still on the disk.
+      const missing = e as NodeJS.ErrnoException;
+      if (missing.code === 'ENOENT' && missing.path === path && (await this.stat()).present)
         throw new XinuError('not_found', 'the backup has no such file');
       throw await this.#failure(e);
     }
