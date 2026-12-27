@@ -54,6 +54,9 @@ public enum Place: Hashable, Sendable {
   case kept
   /// What all bots know, or one of them.
   case memory(Slug?)
+  /// Whom the bots know in a space, and one of them.
+  case people(Slug)
+  case person(EntityId, in: Slug)
   /// The library of a bot, or a space when opened from You.
   case library(Slug?)
   /// The way to a new bot.
@@ -224,6 +227,7 @@ struct PhoneShell: View {
       case "log": return .log
       case "memory": return .memory(nil)
       case _ where name.hasPrefix("memory."): return .memory(String(name.dropFirst(7)))
+      case "people": return .people("personal")
       case "library": return .library(nil)
       case _ where name.hasPrefix("library."): return .library(String(name.dropFirst(8)))
       case "suggestions": return .suggestions
@@ -256,7 +260,7 @@ struct PhoneShell: View {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "edit.<slug>", "thread.<id>", "new_bot", "inbox", "rooms",
     /// "you", "mandates", "mac", "log", "connection", "relay", "device", "setup", "limits", "models", "waiting", "folder",
     /// "kept", "export", "access", "access.<slug>", "rules", "rules.<slug>", "rule.<id of a rule>", "allow", "memory",
-    /// "memory.<slug>", "library", "library.<slug>", "suggestions", "voices", "voice.<slug>", "audiences",
+    /// "memory.<slug>", "people", "library", "library.<slug>", "suggestions", "voices", "voice.<slug>", "audiences",
     /// "file.<path>", "history.<path>", the name
     /// of a surface, or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change
     /// of the rules, and "card.<slug>" the first card that waits there, whole.
@@ -354,6 +358,11 @@ struct PlaceView: View {
     case .kept: KeptPage(workspace: workspace, stage: stage)
     case .memory(let bot):
       MemoryPage(workspace: workspace, roster: roster, stage: stage, bot: bot, go: go).id(bot)
+    case .people(let space):
+      PeoplePage(workspace: workspace, roster: roster, stage: stage, space: space, go: go)
+        .id(space)
+    case .person(let id, in: let space):
+      PersonPage(id, in: space, workspace: workspace, stage: stage, go: go).id(id)
     case .library(let bot):
       LibraryPage(
         workspace: workspace, roster: roster, stage: stage, bot: bot, selection: desk?.library,

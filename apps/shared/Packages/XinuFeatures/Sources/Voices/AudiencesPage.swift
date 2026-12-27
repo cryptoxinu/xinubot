@@ -161,7 +161,7 @@ struct AudiencesPage: View {
   }
 
   /// The voice in which a bot talks with its owner.
-  private static let ownTalks = "owner-chat"
+  static let ownTalks = "owner-chat"
 
   private func with(_ row: Audiences.Row, _ voice: Slug) -> Audiences.Row {
     var row = row

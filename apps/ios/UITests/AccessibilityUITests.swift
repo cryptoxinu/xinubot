@@ -157,6 +157,7 @@ final class AccessibilityUITests: DemoCase {
   ]
   private static let ofTexts = [
     ("voices", "voices.audiences"), ("voice.personal-friend", "file.text"),
+    ("people", "people.search"),
     ("file.owner/STANDING.md", "file.text"), ("history.owner/STANDING.md", "history"),
   ]
   private static let ofTheMac = [

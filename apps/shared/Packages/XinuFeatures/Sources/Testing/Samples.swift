@@ -894,6 +894,25 @@
       ]
     }
 
+    /// Whom they know: one from the owner, one of whom there is only an address, one with a voice of their own, one of whom a
+    /// bot guesses who they are, and one at work.
+    public static let people: [Slug: [FakePeople.Person]] = [
+      "personal": [
+        FakePeople.Person(
+          "ent_orla", "Orla Quist", ["orla@quist.example", "+442079460101"], audience: "friend",
+          isConfirmed: true),
+        FakePeople.Person("ent_studio", "studio@quist.example", ["studio@quist.example"]),
+        FakePeople.Person(
+          "ent_mara", "Mara Lind", ["mara@example.com", "mara.lind@north.example"],
+          audience: "family", isConfirmed: true, voicePin: "personal-friend"),
+        FakePeople.Person("ent_kim", "Kim", ["+12025550143"], audience: "friend"),
+      ],
+      "work": [
+        FakePeople.Person(
+          "ent_tom", "Tom Barr", ["tom@barr.example"], audience: "colleague", isConfirmed: true)
+      ],
+    ]
+
     public static func notice(
       _ text: String = "The backup of last night did not finish. Your Mac tries again tonight.",
       code: String = "backup_failed", _ actions: [NoticeAction] = [.ack, .open],
