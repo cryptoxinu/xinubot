@@ -264,6 +264,19 @@ export class Flow {
     }
   }
 
+  /** The owner has signed for the service that a new sign-in waits for: now it is stored and works (L36 rule 34). */
+  async signed(rootId: string): Promise<void> {
+    const { attempt, staged } = this.attempts.signed(rootId);
+    try {
+      await this.#choosing.signed(attempt, staged);
+    } catch (e) {
+      await this.attempts.cameToNothing(attempt, staged);
+      throw this.#failed(rootId, attempt, e);
+    } finally {
+      this.attempts.over(attempt);
+    }
+  }
+
   /** What goes along with a sign-in: values that were kept when the row was made, or that the sign-in before had. */
   async #keptOf(root: Account): Promise<Pick<Slot, 'entries'>> {
     const { keeps = [] } = (await descriptorOf(root)) ?? {};
@@ -387,6 +400,7 @@ export class Flow {
       const proof = await good.d.proof(good.row, c, identity);
       FAULT: fault('proved');
       const passed: Passed = {
+        at: this.#p.clock.now(),
         ...{
           slot,
           identity,

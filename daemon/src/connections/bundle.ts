@@ -16,6 +16,8 @@ const codeOf = (e: unknown): string | null => (e instanceof XinuError ? e.code :
 export class Bundles {
   readonly #helper: () => Pick<Helper, 'call'>;
   readonly #turns = new Map<string, Promise<unknown>>();
+  /** What was typed for a service that the owner has not signed yet. It is read with the rest, and stored nowhere. */
+  readonly #typed = new Map<string, Record<string, string>>();
 
   constructor(helper: () => Pick<Helper, 'call'>) {
     this.#helper = helper;
@@ -34,6 +36,11 @@ export class Bundles {
   }
 
   async read(id: string): Promise<Bundle> {
+    const b = await this.#stored(id);
+    const typed = this.#typed.get(id);
+    return typed === undefined ? b : { ...b, entered: { ...b.entered, ...typed } };
+  }
+  async #stored(id: string): Promise<Bundle> {
     let text: string;
     try {
       text = (await this.#helper().call('system.secret_get', { name: NAME + id })).value;
@@ -53,8 +60,24 @@ export class Bundles {
   /** What `fn` leaves is stored before the answer. Without a change nothing is written. */
   change(id: string, fn: (b: Bundle) => Bundle | null): Promise<void> {
     return this.alone(id, async () => {
-      const next = fn(await this.read(id));
-      if (next !== null) await this.#store(id, next);
+      const before = await this.#stored(id);
+      const typed = this.#typed.get(id);
+      if (typed === undefined) {
+        const next = fn(before);
+        if (next !== null) await this.#store(id, next);
+        return;
+      }
+      const next = fn({ ...before, entered: { ...before.entered, ...typed } });
+      if (next === null) return;
+      // What was typed and is in memory alone stays there, or goes, and gets into the Keychain in no case.
+      const { entered = {}, ...rest } = next;
+      const isTyped = (name: string): boolean => Object.hasOwn(typed, name);
+      const those = Object.entries(entered);
+      const [mine, others] = [those.filter(([k]) => isTyped(k)), those.filter(([k]) => !isTyped(k))];
+      if (mine.length === 0) this.#typed.delete(id);
+      else this.#typed.set(id, Object.fromEntries(mine));
+      const left = { ...rest, ...(others.length === 0 ? {} : { entered: Object.fromEntries(others) }) };
+      if (JSON.stringify(left) !== JSON.stringify(before)) await this.#store(id, left);
     });
   }
   async #store(id: string, b: Bundle): Promise<void> {
@@ -68,8 +91,19 @@ export class Bundles {
     });
   }
 
+  /** The same for a service that the owner has not signed yet: it is gone with this process. */
+  hold(id: string, entry: string, value: string): Promise<void> {
+    return this.alone(id, () => {
+      this.#typed.set(id, { ...this.#typed.get(id), [entry]: value });
+      return Promise.resolve();
+    });
+  }
+
   delete(id: string): Promise<void> {
-    return this.alone(id, () => this.#delete(id));
+    return this.alone(id, () => {
+      this.#typed.delete(id);
+      return this.#delete(id);
+    });
   }
   async #delete(id: string): Promise<void> {
     await this.#helper().call('system.secret_delete', { name: NAME + id });
@@ -88,7 +122,7 @@ export class Bundles {
     { inForce, commit }: { inForce: () => number; commit: (n: number) => T | null },
   ): Promise<T | null> {
     return this.alone(id, async () => {
-      const b = await this.read(id);
+      const b = await this.#stored(id);
       const n = Math.max(inForce(), ...Object.keys(b.slots).map(Number)) + 1;
       const own = registration === undefined ? {} : { registration };
       await this.#store(id, { ...b, ...own, slots: { ...b.slots, [n]: slot } });

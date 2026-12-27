@@ -7,6 +7,7 @@ import { NOW } from '../support/directory-lab.ts';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { signInAt } from '../support/mcp-auth.ts';
 import { mcpStart } from '../support/mcp-start.ts';
+import { until } from '../support/model-lab.ts';
 
 const [TASKS, NOTES] = ['mcp.example_tasks', 'mcp.example_notes'];
 const OTHER = 'b.example.com';
@@ -64,4 +65,16 @@ test('directory.registration: a program that the service knows no more is entere
   await assert.rejects(x.finish(id, back), refused('client_not_accepted'));
   await connected(id);
   assert.equal(desk.registered.length, 2);
+});
+
+test('directory.registration: a sign-in that is not signed ends nothing of a connection that works as the same program', async (t) => {
+  const { x, desk, add, connected } = await two(t);
+  const tasks = await connected(await add(TASKS));
+  const notes = await add(NOTES);
+  assert.equal((await x.signIn(notes, desk.auth, sam)).status, 'connected');
+  await x.rest();
+  await x.decline(notes);
+  await until('the row is gone', () => x.row(notes)['id'] === undefined);
+  assert.equal((await x.check(tasks)).status, 'connected');
+  assert.equal((await x.view(tasks)).words, 'working');
 });

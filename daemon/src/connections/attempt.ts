@@ -53,7 +53,8 @@ export interface Attempt {
   /** On `clock.elapsed()`, and as a time of day for the apps. */
   until: number;
   ends: number;
-  phase: 'consent' | 'exchange' | 'choice';
+  /** `signature`: the access works, and waits in here until the owner has signed for the service (L36 rule 34). */
+  phase: 'consent' | 'exchange' | 'choice' | 'signature';
   start: OAuthStart | null;
   secret: { state: string; verifier: string; redirect: string } | null;
   q: OAuthRequest;
@@ -61,6 +62,7 @@ export interface Attempt {
   registration?: Record<string, string>;
   guide?: string;
   choice: Pending | null;
+  staged: Staged | null;
   timer: { cancel(): void };
 }
 /** Access that has passed and waits for the owner to choose. */
@@ -69,7 +71,13 @@ export interface Pending extends Passed {
   claim: Claim;
   answer: Extract<SignInAnswer, { status: 'pending_identity' }>;
 }
+/** Access that has passed and waits for the signature. `from`: the same person is connected there until then. */
+export interface Staged extends Passed {
+  from?: Extract<Claim, { kind: 'elsewhere' }>;
+}
 export interface Passed {
+  /** When it was shown to work. */
+  at: number;
   slot: Slot;
   registration?: Record<string, string>;
   identity: Identity | null;
@@ -130,15 +138,28 @@ export class Attempts {
     return this.#refused.get(rootId)?.has(client) === true;
   }
 
-  stop(): void {
-    for (const a of this.#attempts.values()) a.timer.cancel();
+  /** At a stop. What waits for a signature is given back while that can still be done, and the row says so. */
+  async stop(): Promise<void> {
+    const all = [...this.#attempts.values()];
+    for (const a of all) a.timer.cancel();
     this.#attempts.clear();
+    await Promise.all(
+      all.map(async ({ root, staged }) => {
+        if (staged === null || !(await this.giveBack(root, staged))) return;
+        const { store, clock } = this.#p;
+        store().tx((t) => {
+          const { staged: known } = stateOf(findRow(t, root.id) ?? root);
+          if (known !== undefined && findRow(t, root.id) !== null)
+            changeRow(t, clock, root.id, { connection: { staged: { ...known, ended: true } } });
+        });
+      }),
+    );
   }
 
   /** What the apps show of a sign-in under way. */
   shown(rootId: string): { phase: 'consent' | 'choice'; at: number; deviceId: string } | null {
     const a = this.#attempts.get(rootId);
-    if (a === undefined || a.until <= this.#p.clock.elapsed()) return null;
+    if (a === undefined || a.phase === 'signature' || a.until <= this.#p.clock.elapsed()) return null;
     return { phase: a.phase === 'choice' ? 'choice' : 'consent', at: a.ends, deviceId: a.by.deviceId };
   }
   /** The device that finished it a moment ago, or null. */
@@ -150,7 +171,7 @@ export class Attempts {
   /** A sign-in that begins ends the one before, whichever device had begun it. */
   begin(
     rootId: string,
-    o: Omit<Attempt, 'n' | 'rootId' | 'until' | 'ends' | 'timer' | 'choice' | 'start'>,
+    o: Omit<Attempt, 'n' | 'rootId' | 'until' | 'ends' | 'timer' | 'choice' | 'staged' | 'start'>,
   ): Attempt {
     const last = this.#newest.get(rootId);
     const n = (last?.n ?? 0) + 1;
@@ -158,7 +179,7 @@ export class Attempts {
     this.end(rootId);
     const { clock } = this.#p;
     const attempt: Attempt = {
-      ...{ ...o, n, rootId, choice: null, start: null },
+      ...{ ...o, n, rootId, choice: null, staged: null, start: null },
       ...{ until: clock.elapsed() + ATTEMPT_MS, ends: clock.now() + ATTEMPT_MS },
       timer: clock.setTimer(ATTEMPT_MS, () => {
         if (this.#attempts.get(rootId) !== attempt) return;
@@ -176,8 +197,21 @@ export class Attempts {
     a.timer.cancel();
     this.#attempts.delete(rootId);
     if (a.choice !== null) void this.giveBack(a.root, a.choice);
+    if (a.staged !== null) {
+      void this.giveBack(a.root, a.staged);
+      this.#unstaged(rootId);
+    }
     // One in its exchange goes on, and says itself when it is over.
     if (a.phase !== 'exchange') this.over(a);
+  }
+  /** Its access is gone, so there is nothing to sign for any more. */
+  #unstaged(rootId: string): void {
+    const { store, clock } = this.#p;
+    store().tx((t) => {
+      const root = findRow(t, rootId);
+      if (root === null || root.state === 'removing' || stateOf(root).staged === undefined) return;
+      changeRow(t, clock, rootId, { connection: { staged: undefined, shown: undefined } });
+    });
   }
   /** Whatever came of it. Nothing happens when a newer one is under way, or when it waits for the owner to choose. */
   over(attempt: Attempt): void {
@@ -197,7 +231,7 @@ export class Attempts {
   async cameToNothing(attempt: Attempt, x: Parameters<Attempts['giveBack']>[1]): Promise<void> {
     const newest = this.#newest.get(attempt.rootId);
     if (newest === undefined || newest.n === attempt.n || newest.isOver)
-      return this.giveBack(attempt.root, x);
+      return void (await this.giveBack(attempt.root, x));
     newest.waits.push(() => void this.giveBack(attempt.root, x));
   }
   /** This one is over. Another may have begun after it, and that one goes on. */
@@ -210,19 +244,22 @@ export class Attempts {
     openOf(t).afterCommit.push(() => this.end(rootId));
   }
 
-  /** `key`: whose access it is; null when the service names nobody, undefined when it was not found out. */
+  /**
+   * `key`: whose access it is; null when the service names nobody, undefined when it was not found out. True: nothing of it
+   * is left at the service.
+   */
   async giveBack(
     root: Account,
     x: Pick<Passed, 'slot' | 'registration'> & { key?: string | null | undefined },
-  ): Promise<void> {
-    if (x.slot.tokens === undefined) return;
+  ): Promise<boolean> {
+    if (x.slot.tokens === undefined) return true;
     try {
       const by = suiteOf(stateOf(root).service) ?? (await descriptorOf(root));
-      if (by?.revoke === undefined) return;
+      if (by?.revoke === undefined) return false;
       // To end it at the service would end the access of the connection that holds this identity (rule 47).
       if (typeof x.key === 'string') {
-        if (this.#p.store().readTx((r) => holderOf(r, x.key ?? '')) !== null) return;
-      } else if (this.#leftWith(root)) return;
+        if (this.#p.store().readTx((r) => holderOf(r, x.key ?? '')) !== null) return false;
+      } else if (this.#leftWith(root)) return false;
       const rows = this.#p.store().readTx(allRows);
       const isNamed = typeof x.key === 'string';
       const beside = await besideDraft(this.#p.bundles, rows, {
@@ -231,10 +268,15 @@ export class Attempts {
         isNamed,
       });
       // At another server of the same issuer a connection works as the same program, and could end with it.
-      if (beside.length > 0) return this.#leave(stateOf(root).service, beside);
+      if (beside.length > 0) {
+        this.#leave(stateOf(root).service, beside);
+        return false;
+      }
       await by.revoke(root, draftOf(x.slot), x.registration);
+      return true;
     } catch (e) {
       this.#p.log().error('connections.give_back', e, { account: root.id });
+      return false;
     }
   }
 
@@ -286,6 +328,30 @@ export class Attempts {
     return answer;
   }
 
+  /** Keeps the new access in memory until the owner has signed. The row says how long, and gives it up (L36 rule 34). */
+  stage(attempt: Attempt, x: Staged): SignInAnswer {
+    this.mustBeNewest(attempt);
+    attempt.timer.cancel();
+    Object.assign(attempt, { phase: 'signature', staged: x, choice: null, secret: null, start: null });
+    const { rootId, by } = attempt;
+    this.#attempts.set(rootId, attempt);
+    this.#finished.set(rootId, { deviceId: by.deviceId, until: this.#p.clock.elapsed() + ATTEMPT_MS });
+    return { status: 'connected', proof: x.proof };
+  }
+  isStaged(rootId: string): boolean {
+    return this.#attempts.get(rootId)?.phase === 'signature';
+  }
+  /** What waited for the signature, for the one who puts it in force. It is taken once, whatever follows. */
+  signed(rootId: string): { attempt: Attempt; staged: Staged } {
+    const attempt = this.#attempts.get(rootId);
+    const staged = attempt?.staged;
+    if (attempt === undefined || staged === undefined || staged === null)
+      throw new XinuError('conflict', 'this sign-in is over');
+    attempt.staged = null;
+    this.drop(attempt);
+    return { attempt, staged };
+  }
+
   /** Whether this device has a consent open for the row. */
   isOpen(rootId: string, deviceId: string): boolean {
     const a = this.#attempts.get(rootId);
@@ -299,6 +365,8 @@ export class Attempts {
   presentFinish(rootId: string, deviceId: string): SignInAnswer {
     const a = this.#attempts.get(rootId);
     if (a?.choice !== undefined && a.choice !== null && a.by.deviceId === deviceId) return a.choice.answer;
+    if (a?.staged !== undefined && a.staged !== null && a.by.deviceId === deviceId)
+      return { status: 'connected', proof: a.staged.proof };
     const root = this.#p.store().readTx((r) => findRow(r, rootId));
     if (a === undefined && root?.state === 'ok') return { status: 'connected' };
     throw new XinuError('conflict', 'this sign-in is over');
