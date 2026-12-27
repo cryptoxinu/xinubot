@@ -37,7 +37,15 @@ import { type Match, digests, matchOf, openPurges, putTombstone } from '../tombs
 import type { Reader } from '../types.ts';
 import { letGoOfPeople } from '../people.ts';
 import { endLeavesForPurge } from '../../runtime/plan-leaves.ts';
-import { accountsIn, cameFrom, letGoOfInvitations, letGoOfThreads, runsOf, writtenBy } from './accounts.ts';
+import {
+  accountsIn,
+  cameFrom,
+  letGoOfInvitations,
+  letGoOfReads,
+  letGoOfThreads,
+  runsOf,
+  writtenBy,
+} from './accounts.ts';
 import { copiesOf } from './copies.ts';
 import {
   BLOBS,
@@ -844,6 +852,7 @@ export class DataPurger implements Purger {
         ...this.#files(t, refs, digest).map((sha) => blobRef(digest, sha)),
       ]);
       const about = { tombstoneId: id, now: clock.now(), digest };
+      letGoOfReads(t, [...refs, ...conversations(t, refs).map((c) => c.threadId)]);
       for (const p of this.#mine()) if (p.table !== 'events') removeRows(t, p, { ...about, refs });
       removeBlobs(t, blobs(), (sha) => files.has(blobRef(digest, sha)), {
         ...{ tombstoneId: id, log: this.#p.log() },
