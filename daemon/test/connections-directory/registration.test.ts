@@ -35,7 +35,7 @@ async function two(t: TestContext) {
     assert.equal((await x.view(id)).words, 'working');
     return id;
   };
-  return { x, desk, add, connected };
+  return { x, one, desk, add, connected };
 }
 const programIn = ({ url }: { url: string }): string | null => new URL(url).searchParams.get('client_id');
 
@@ -134,7 +134,7 @@ test('directory.shared: a connection that is removed waits for one that is about
 });
 
 test('directory.shared: access that ended with another one while somebody signed in is not said to work', async (t) => {
-  const { x, desk, add, connected } = await two(t);
+  const { x, one, desk, add, connected } = await two(t);
   const [tasks, notes] = [await add(TASKS), await add(NOTES)];
   assert.equal((await x.signIn(notes, desk.auth, sam)).status, 'connected');
   await x.rest();
@@ -145,7 +145,9 @@ test('directory.shared: access that ended with another one while somebody signed
   await until('the service is asked', () => desk.auth.count.revocations === 1);
   const second = x.signIn(tasks, desk.auth, sam);
   const met = assert.rejects(second, refused('expired'));
-  await until('the second has access', () => desk.auth.grants.length === 2);
+  // It has been shown to work, and only then the access of both is over.
+  const shown = () => one.messages.some((m) => m.method === 'tools/list' && 'authorization' in m.headers);
+  await until('the second has been tried', shown);
   held.resolve(undefined);
   await met;
   await x.rest();
