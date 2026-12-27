@@ -11,7 +11,7 @@ import { type MetaKey, readMeta, writeMeta } from '../meta.ts';
 import type { NotifyPort } from '../ports.ts';
 import { Visibility } from '../private.ts';
 import { DEAD_MS } from '../stream.ts';
-import { type Apns, type ApnsAnswer, MAX_PAYLOAD } from './apns.ts';
+import { type Apns, type ApnsAnswer, type ApnsRetry, MAX_PAYLOAD } from './apns.ts';
 import type { Gate } from './gate.ts';
 import { Macs } from './macs.ts';
 import { seal } from './seal.ts';
@@ -722,6 +722,7 @@ export class Sender implements PushSender, NotifyPort {
         ...{ level: isLate ? 'passive' : level, expiresAt: Number(row['expires_at']) },
         replaces: String(row['notice_id']),
       },
+      subject,
       () => this.#begins(id, current),
     );
     // The second try is the last.
@@ -734,6 +735,7 @@ export class Sender implements PushSender, NotifyPort {
   #after(row: Row, answer: ApnsAnswer | null): void {
     if (answer === null) return;
     const id = String(row['id']);
+    if (answer.was === 'cancelled') return this.#settle(id, 'ended', 'gone');
     if (answer.was === 'taken' || answer.was === 'unknown')
       this.#settle(id, 'sent', answer.was === 'taken' ? null : 'unclear');
     else if (answer.was === 'gone' || answer.was === 'refused')
@@ -777,7 +779,7 @@ export class Sender implements PushSender, NotifyPort {
         url: 'xinubot://reminder',
       };
       const how: PushOptions = { level: 'passive', expiresAt: Number(row['expires_at']), replaces: noticeId };
-      return this.#after(row, await this.#out(to, id, m, how, () => this.#begins(id)));
+      return this.#after(row, await this.#out(to, id, m, how, null, () => this.#begins(id)));
     }
     if ('line' in to) {
       const isGot = await to.line.takeBack(deviceId, randomUUID(), [
@@ -887,12 +889,33 @@ export class Sender implements PushSender, NotifyPort {
     });
   }
 
+  /** A resend can claim an existing row under a different APNs id. Look up the claim by device and subject. */
+  #retryMessage(to: Address, subject: string): PushMessage | null {
+    return this.#h().store.readTx((r) => {
+      const sending = r
+        .prepare("SELECT 1 FROM pushes WHERE device_id = ? AND subject = ? AND state = 'sending'")
+        .get([to.deviceId, subject]);
+      if (sending === undefined) return null;
+      const current = addressOf(r, to.deviceId);
+      if (
+        current === null ||
+        current.token !== to.token ||
+        current.pushKey !== to.pushKey ||
+        current.environment !== to.environment ||
+        current.topic !== to.topic
+      )
+        return null;
+      return this.#message(r, subject, to.deviceId);
+    });
+  }
+
   /** `begins` is asked in the last moment before it goes out. On a no nothing does, and the answer is null. */
   async #out(
     to: Address | OnLine,
     id: string,
     m: PushMessage,
     o: PushOptions,
+    subject: string | null,
     begins: () => boolean,
   ): Promise<ApnsAnswer | null> {
     const { store, log } = this.#h();
@@ -908,9 +931,24 @@ export class Sender implements PushSender, NotifyPort {
     const hasKey = await this.#hasKey();
     if (!hasKey) return { was: 'again', after: NO_KEY_MS, reason: 'no_key' };
     if (!begins()) return null;
-    const answer = await this.#apns.send({
-      ...{ ...to, id, type: 'alert', expiresAt: o.expiresAt, payload },
+    const request = {
+      ...{ ...to, id, type: 'alert' as const, expiresAt: o.expiresAt, payload },
       ...(o.replaces === undefined ? {} : { collapse: o.replaces }),
+    };
+    const answer = await this.#apns.send(request, (): ApnsRetry => {
+      if (subject === null) return request;
+      if (o.expiresAt <= this.#h().clock.now()) return { was: 'cancelled' };
+      try {
+        const current = this.#retryMessage(to, subject);
+        if (current === null) return { was: 'cancelled' };
+        const badge = store.inbox(to.deviceId).badge;
+        const fresh = { ...current, badge, ...(m.once ? { once: true } : {}) };
+        return { payload: payloadOf(to, id, fresh, o.level) };
+      } catch (e) {
+        // The first request was refused and the second never went out. It is safe to try later.
+        log.error('push.failed', e);
+        return { was: 'again', reason: 'failed', after: NO_KEY_MS };
+      }
     });
     if (answer.was === 'taken') this.#minds = null;
     if ('about' in answer)
@@ -954,7 +992,7 @@ export class Sender implements PushSender, NotifyPort {
     const { clock } = this.#h();
     const id = randomUUID();
     for (let tries = 0; o.expiresAt > clock.now() && this.#open; tries++) {
-      const answer = await this.#out(to, id, m, o, () => true);
+      const answer = await this.#out(to, id, m, o, null, () => true);
       if (answer?.was !== 'again') return;
       const ms = Math.max(answer.after ?? 0, Math.min(MOST_BACKOFF_MS, BACKOFF_MS * 2 ** tries));
       await new Promise<void>((resolve) => clock.setTimer(ms, resolve));
@@ -1026,7 +1064,7 @@ export class Sender implements PushSender, NotifyPort {
     const words = JSON.stringify(found.m);
     const id = randomUUID();
     const claim: { row: string | null; before: Row | undefined } = { row: null, before: undefined };
-    const answer = await this.#out(found.to, id, found.m, how, () =>
+    const answer = await this.#out(found.to, id, found.m, how, subject, () =>
       store.tx((t) => {
         // Answered or forgotten since its words were read.
         if (JSON.stringify(this.#message(t, subject, deviceId)) !== words) return false;

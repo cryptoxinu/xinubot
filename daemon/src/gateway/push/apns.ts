@@ -71,10 +71,13 @@ export interface ApnsRequest {
  */
 export type ApnsAnswer =
   | { was: 'taken' }
+  | { was: 'cancelled' }
   | { was: 'gone'; since?: number }
   | { was: 'again'; after?: number; reason: string; about?: 'key' }
   | { was: 'refused'; reason: string; about?: 'app' }
   | { was: 'unknown' };
+
+export type ApnsRetry = { payload: JsonObject } | Extract<ApnsAnswer, { was: 'cancelled' | 'again' }>;
 
 interface Held {
   s: ClientHttp2Session;
@@ -120,14 +123,17 @@ export class Apns {
     await this.#bearer();
   }
 
-  /** Throws only without a key. */
-  async send(q: ApnsRequest): Promise<ApnsAnswer> {
+  /** After a provider refresh the sender can replace the payload, or cancel a notice that has ended. */
+  async send(q: ApnsRequest, retry: () => ApnsRetry = () => q): Promise<ApnsAnswer> {
     const token = await this.#bearer();
     const first = await this.#once(q, token);
     if (first.status !== 403) return this.#read(first);
     // A token can be out of date though we think it is not. It is made anew once, for all that were refused with it.
     const newer = await this.#bearer(token).catch(() => token);
-    return this.#read(newer === token ? first : await this.#once(q, newer));
+    if (newer === token) return this.#read(first);
+    const next = retry();
+    if ('was' in next) return next;
+    return this.#read(await this.#once({ ...q, payload: next.payload }, newer));
   }
 
   /** After `close`, when the module begins again. */

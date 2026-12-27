@@ -147,6 +147,82 @@ for (const change of ['hidden', 'replaced', 'removed'])
     assert.equal(x.apple.alerts[1]?.headers['apns-id'], row?.['id']);
   });
 
+for (const path of ['queue', 'resend'])
+  for (const change of ['hidden', 'replaced', 'removed', 'ended'])
+    test(`push: ${path} checks the notice again after a provider refresh (${change})`, async (t) => {
+      let current = bot;
+      const x = await pushLab(t, { wire: (h) => h.provide('botList', { list: () => [current] }) });
+      const thread = x.g.thread();
+      const first = putCard(x.g, thread, question());
+      await x.told(1);
+      await until(() => x.g.rows("SELECT 1 FROM pushes WHERE state = 'sent'").length === 1);
+      const notify = x.g.host.port('notify');
+      // Hold the refresh itself so a check before the wait would still see the old picture.
+      const source = x.g.host.port('secretSource');
+      const get = source.get.bind(source);
+      const wait = Promise.withResolvers<void>();
+      const refresh = t.mock.method(source, 'get', async (name: string) => {
+        if (name === 'push.apns') await wait.promise;
+        return get(name);
+      });
+      x.apple.next.push({ status: 403, reason: 'ExpiredProviderToken' });
+      const card = path === 'queue' ? putCard(x.g, thread, question()) : first;
+      const again = path === 'resend' ? notify.cardAgain(card, 'retry') : null;
+      const row = () => x.g.rows('SELECT id, state, tries FROM pushes WHERE subject = ?', `card:${card}`)[0];
+      const id = row()?.['id'];
+      const replacement = 'cd'.repeat(32);
+      try {
+        await until(() => refresh.mock.calls.some((c) => c.arguments[0] === 'push.apns'), 'provider refresh');
+        assert.equal(row()?.['state'], 'sending');
+        if (change === 'ended') x.g.host.store.tx((tx) => tx.updateCard(card, { state: 'superseded' }));
+        else if (change === 'hidden')
+          await x.phone.putState('roster', { sections: [], pinned: [], hidden: [bot.slug] });
+        else {
+          const look = { shape: 'egg', colour: 'leaf' };
+          current = { ...bot, look: change === 'removed' ? look : { ...look, picture: replacement } };
+        }
+      } finally {
+        wait.resolve();
+      }
+      if (again !== null) {
+        const sent = await again;
+        assert.deepEqual(
+          sent.map((d) => d.deviceId),
+          change === 'ended' ? [] : [x.phone.id],
+        );
+        assert.deepEqual(await notify.cardAgain(card, 'retry'), sent);
+      }
+      if (change === 'ended') {
+        await x.calm();
+        assert.equal(x.apple.alerts.length, 2);
+        assert.equal(row()?.['state'], path === 'queue' ? 'ended' : 'taken_back');
+        return;
+      }
+      const [, original, retry] = await x.told(3);
+      assert.equal(original?.picture, picture);
+      assert.ok(validatePushBody(retry));
+      assert.equal(retry.cardId, card);
+      if (change === 'hidden') {
+        assert.equal(retry.title, 'Xinu Bot has a question');
+        assert.ok(!('bot' in retry) && !('picture' in retry));
+      } else {
+        assert.equal(retry.bot, bot.slug);
+        assert.equal(retry.picture, change === 'removed' ? undefined : replacement);
+      }
+      await until(() => row()?.['state'] === 'sent');
+      assert.deepEqual(row(), { id, state: 'sent', tries: 0 });
+      const requests = x.apple.alerts.slice(1);
+      const sentId = requests[0]?.headers['apns-id'];
+      if (path === 'queue') assert.equal(sentId, id);
+      assert.deepEqual(
+        requests.map((p) => [p.headers['apns-id'], p.headers['apns-collapse-id']]),
+        [
+          [sentId, card],
+          [sentId, card],
+        ],
+      );
+    });
+
 test('push: a guest speaks for itself in the original talk, within the size Apple takes', async (t) => {
   const guest = { ...bot, slug: 'g'.repeat(64), primary: false, name: '🌱'.repeat(80) };
   const hostBot = { ...bot, look: { shape: 'egg', colour: 'leaf' } };
