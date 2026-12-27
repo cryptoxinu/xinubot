@@ -4,7 +4,7 @@ import { stateOf } from '../model.ts';
 import { listed, together, wouldDo } from '../words.ts';
 import { allTargets, partIn } from './reach.ts';
 import { whenWordsOf } from './sentence.ts';
-import type { HouseRule, RuleHouse } from './types.ts';
+import type { HouseRule, HouseWhen, RuleHouse } from './types.ts';
 import { isSo } from './when.ts';
 
 /** A rule that is on, as the owner knows it. `starts`: in the words of L19, where that starts it. */
@@ -26,11 +26,13 @@ const valuesOf = (rule: HouseRule, h: RuleHouse): Target[] => {
   const except = rule.except ?? [];
   return [...allTargets(rule.do, except, h), ...allTargets(rule.then?.do ?? [], except, h)];
 };
-const startOf = ({ rule, starts }: OtherRule, h: RuleHouse): string => {
-  if (rule.when === null) return starts ?? 'at its times';
-  const words = whenWordsOf(rule.when, h);
-  return !('sun' in rule.when) ? `when ${words}` : rule.when.offset === 0 ? `at ${words}` : words;
+/** "when Hall sensor sees motion", "at sunset", "10 minutes before sunset". */
+export const startWords = (when: HouseWhen, h: RuleHouse): string => {
+  const words = whenWordsOf(when, h);
+  return !('sun' in when) ? `when ${words}` : when.offset === 0 ? `at ${words}` : words;
 };
+const startOf = ({ rule, starts }: OtherRule, h: RuleHouse): string =>
+  rule.when === null ? (starts ?? 'at its times') : startWords(rule.when, h);
 
 /** Every other rule that sets something that this one sets (R-482, point 1). */
 export function overlaps(rule: HouseRule, others: readonly OtherRule[], h: RuleHouse): Overlap[] {

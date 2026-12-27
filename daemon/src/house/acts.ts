@@ -21,6 +21,8 @@ import {
 import { type CutOff, type End, Results, putBack, recoverActs } from './results.ts';
 import { type PartRow, readPart } from './rows.ts';
 import type { Setting } from './settings.ts';
+import type { Press } from './rules/types.ts';
+import type { News } from './rules/when.ts';
 import { Turns } from './turns.ts';
 import { changedPart, dropState, isNeverLeftOut, isUsable, newsOf, writeLog, writeState } from './values.ts';
 import {
@@ -154,6 +156,7 @@ export class Acts {
   readonly #turns: Turns;
   #counted: { part: string; at: number }[] = [];
   #onLate: (t: Tx, row: number) => void = () => undefined;
+  #onNews: (t: Tx, n: News) => void = () => undefined;
 
   constructor(o: ActsOptions) {
     this.#o = o;
@@ -164,6 +167,11 @@ export class Acts {
   /** Called when a device has said after all, once its wait was over, that an act was done. */
   onLate(fn: (t: Tx, row: number) => void): void {
     this.#onLate = fn;
+  }
+
+  /** Called in the transaction that writes it when a part has become something else, whoever made it so, or was pressed. */
+  onNews(fn: (t: Tx, n: News) => void): void {
+    this.#onNews = fn;
   }
 
   /**
@@ -294,6 +302,10 @@ export class Acts {
     for (const p of others) if (!this.#awaited.delete(p)) this.#awaited.add(p);
     return others.length > 0;
   }
+  /** Writes the turns of these parts that were kept back, for whoever asks the log what became of them. */
+  noteTurns(t: Tx, parts: readonly string[]): void {
+    for (const part of parts) this.#turns.flush(t, part);
+  }
   /** Whether an act on this value is under way. */
   isAsked = (part: string, ability: Ability): boolean => this.#pending.has(key(part, ability));
 
@@ -404,9 +416,15 @@ export class Acts {
       else if (result === 'no_answer' && p.heardAt === undefined && p.quiet !== true)
         setReach(t, part.device, 'no_answer', now);
       this.#changed(t, p.part);
+      if (result === 'confirmed') this.#tellDone(t, p, p.before?.value, to, now);
     }
     if (result === 'no_answer') this.#late.set(key(p.part, p.ability), { ...p, over: now });
     this.#endIn(t, p, result);
+  }
+  /** `value`: what the part is now that the device has said so. */
+  #tellDone(t: Tx, p: Pending, before: Value | undefined, value: Value, at: number): void {
+    const { part, ability, cause, id: row } = p;
+    this.#onNews(t, { part, ability, before, value, cause, at, row });
   }
   /** An act of the owner's was done, and by the way that is in force now. */
   #noteTried(t: Tx, p: Pending, part: PartRow): void {
@@ -502,6 +520,7 @@ export class Acts {
       if (this.#isDoneBy(pending)) this.#noteTried(t, pending, part);
       this.#changed(t, s.part);
       this.#endIn(t, pending, 'confirmed');
+      this.#tellDone(t, pending, (pending.isSafer ? before : pending.before)?.value, value, at);
       return;
     }
     if (pending !== undefined && isFailure(ability, value)) {
@@ -513,6 +532,7 @@ export class Acts {
       writeLog(t, { part: s.part, ability, from, to: value, cause: pending.cause, result: 'told', at });
       this.#changed(t, s.part);
       this.#endIn(t, pending, 'failed');
+      this.#tellDone(t, pending, from ?? undefined, value, at);
       return;
     }
     // It is on its way, and a long blind needs its time.
@@ -529,6 +549,7 @@ export class Acts {
       this.#changed(t, s.part);
       this.#endIn(t, late, 'confirmed');
       this.#onLate(t, late.id);
+      this.#tellDone(t, late, before?.value, value, at);
       return;
     }
     const news = isPress(s) ? 'turn' : newsOf(part.kind, ability, before, value, at);
@@ -538,6 +559,10 @@ export class Acts {
     this.#o.moved(s.part);
     // It has never said another word of this, so nothing has turned.
     if (value === null && before === undefined) return;
+    this.#onNews(t, {
+      ...{ part: s.part, ability, before: before?.value, value, cause, at, row: null },
+      ...pressOf(s),
+    });
     const row = { part: s.part, ability, from: before?.value ?? null, to: value, cause, at };
     if (news === 'turn')
       this.#turns.add(
@@ -636,5 +661,7 @@ const isAnswerTo = (to: { part: string; ability: string } | undefined, s: State)
 
 const isPress = (s: State): boolean =>
   s.ability === 'sensor' && typeof s.value === 'object' && s.value !== null && 'press' in s.value;
+const pressOf = (s: State): Pick<News, 'press'> =>
+  isPress(s) ? { press: (s.value as { press: Press }).press } : {};
 const isMoving = (v: Value): boolean =>
   typeof v === 'object' && v !== null && !Array.isArray(v) && v['moving'] === true;

@@ -102,6 +102,8 @@ export interface Automations {
   offers(r: Reader): { id: AutomationId; space: string; proposalId: string; offer: Offered }[];
   /** Such an offer has no reason any more. */
   withdraw(t: Tx, proposalId: string): void;
+  /** The version that waits for the owner, or else the one in force. */
+  latest(r: Reader, id: AutomationId): Automation | null;
   /** The owner changes one thing of the version that waits, or else of the one in force. */
   edit(t: Tx, id: AutomationId, change: (a: Automation) => Automation, deviceId: string): Proposed;
 }
@@ -594,6 +596,10 @@ export class Versions implements Automations, AutomationDigests {
     this.put(t, a, from, why, { version: s.approvedVersion ?? s.version });
   }
 
+  latest(r: Reader, id: AutomationId): Automation | null {
+    const [p] = this.#waiting(r, id);
+    return p === undefined ? inForce(this.#p, r, id) : textIn(p);
+  }
   edit(t: Tx, id: AutomationId, change: (a: Automation) => Automation, deviceId: string): Proposed {
     const [p] = this.#waiting(t, id);
     const w = p === undefined ? null : waitingOf(p);
