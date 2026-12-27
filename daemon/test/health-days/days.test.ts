@@ -51,7 +51,7 @@ test('health.kinds: nothing is taken before a signature, and then only the kinds
   );
 });
 
-test('health.days: a day sent twice counts once, a later look replaces it, an earlier one does not, and none is no value and no zero', async (t) => {
+test('health.days, health.no_value: a day sent twice counts once, a later look replaces it, an earlier one does not, and none is no value and no zero', async (t) => {
   const d = await wholeDaemon(t, []);
   const { today } = await withSteps(d);
   const day = plus(today, -1);

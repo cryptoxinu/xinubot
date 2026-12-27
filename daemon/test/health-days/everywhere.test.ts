@@ -51,7 +51,7 @@ test('health.every_asker: whoever asks a model is in this list and says its poli
   );
 });
 
-test('health.no_cloud: what a run with a number gives to a child, to another bot, or asks to be kept stays with models of this host', async (t) => {
+test('health.no_cloud, health.other_stores: what a run with a number gives to a child, to another bot, or asks to be kept stays with models of this host', async (t) => {
   let step = 0;
   const tries: Turn[] = [
     calls('spawn_task', {
