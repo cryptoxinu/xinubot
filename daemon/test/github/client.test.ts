@@ -128,10 +128,10 @@ test('github.read_only: before repository selection only identity is available, 
   assert.equal(sent.length, 1);
 });
 
-test('github.quiet: keep conditional reads distinct from an empty page and never follow a link', async () => {
+test('github.quiet: keep conditional reads distinct from an empty page', async () => {
   const etag = 'W/"one"';
   const { client, sent } = start(
-    reply({ workflow_runs: [run] }, { etag, link: '<https://example.com/>; rel="next"' }),
+    reply({ workflow_runs: [run] }, { etag }),
     reply(null, {}, 304),
     reply([], { etag: '"two"' }),
     reply(null, { etag: '"three"' }, 304),
@@ -139,7 +139,7 @@ test('github.quiet: keep conditional reads distinct from an empty page and never
     reply(null, {}, 304),
   );
   const first = await client.runs(c, repo, 'failure');
-  assert.equal(first.more, true);
+  assert.equal(first.more, false);
   assert.equal(first.etag, etag);
   const same = await client.runs(c, repo, 'failure', first.etag);
   assert.deepEqual(same, { items: null, etag, more: false });
@@ -173,7 +173,7 @@ test('github.outside: distinguish outside requests and forks, count only a direc
         { ...run, conclusion: 'success' },
       ],
     }),
-    reply(Array.from({ length: 100 }, () => ({ ...pull, requested_reviewers: [] }))),
+    reply(Array.from({ length: 100 }, (_, id) => ({ ...pull, id: id + 1, requested_reviewers: [] }))),
   );
   assert.deepEqual((await client.reviews(c, repo, 7)).items, [
     { id: 41, number: 3, insider: true },
@@ -183,7 +183,195 @@ test('github.outside: distinguish outside requests and forks, count only a direc
     (await client.runs(c, repo, 'failure')).items?.map((r) => r.headRepoId),
     [11],
   );
-  assert.equal((await client.reviews(c, repo, 7)).more, true);
+  assert.deepEqual(await client.reviews(c, repo, 7), {
+    items: [],
+    etag: null,
+    more: false,
+    notRequested: Array.from({ length: 100 }, (_, i) => i + 1),
+  });
+});
+
+const next = { link: '<https://example.com/other?per_page=1&page=77>; rel="next"', etag: '"first"' };
+const full = Array.from({ length: 100 }, (_, i) => ({ ...run, id: 1000 + i }));
+
+test('github.read_only: page numbers come from the client and the first validator cannot hide later pulls', async () => {
+  const first = reply(
+    full.map(({ id }) => ({ ...pull, id, requested_reviewers: [] })),
+    next,
+  );
+  const { client, sent } = start(first, reply([pull]), first, reply([{ ...pull, requested_reviewers: [] }]));
+  const baseline = await client.reviews(c, repo, 7, '"old"');
+  const others = full.map(({ id }) => id);
+  assert.deepEqual(baseline, {
+    items: [{ id: 41, number: 3, insider: true }],
+    more: false,
+    etag: null,
+    notRequested: others,
+  });
+  assert.deepEqual(await client.reviews(c, repo, 7, baseline.etag), {
+    items: [],
+    more: false,
+    etag: null,
+    notRequested: [...others, 41],
+  });
+  const path =
+    'https://api.github.com/repos/sample/project/pulls?state=open&sort=updated&direction=desc&per_page=100';
+  assert.deepEqual(
+    sent.map((q) => q.url.href),
+    [path, path + '&page=2', path, path + '&page=2'],
+  );
+  assert.deepEqual(
+    sent.map((q) => q.headers?.['if-none-match']),
+    ['"old"', undefined, undefined, undefined],
+  );
+});
+
+test('github.client: total_count covers exactly 100 failures or takes us to an older attempt', async () => {
+  const { client, sent } = start(
+    reply({ workflow_runs: full, total_count: 100 }, { etag: '"full"' }),
+    reply({ workflow_runs: full, total_count: 101 }, { etag: '"full"' }),
+    reply({ workflow_runs: [run], total_count: 101 }, { etag: '"last"' }),
+  );
+  const exact = await client.runs(c, repo, 'failure');
+  assert.equal(exact.more, false);
+  assert.equal(exact.etag, null);
+  const all = await client.runs(c, repo, 'failure', exact.etag);
+  assert.equal(all.items?.length, 101);
+  assert.equal(all.items?.at(-1)?.attempt, 2);
+  assert.equal(all.more, false);
+  assert.equal(all.etag, null);
+  assert.equal(
+    sent[2]?.url.href,
+    'https://api.github.com/repos/sample/project/actions/runs?status=failure&per_page=100&page=2',
+  );
+});
+
+test('github.client: keep room for every repository and report only observed withdrawals at the limit', async () => {
+  const { http, clock, sent } = start(
+    reply([pull, { ...pull, id: 42, requested_reviewers: [] }, { ...pull, id: 43, state: 'closed' }], next),
+    reply({ workflow_runs: full, total_count: 101 }, next),
+  );
+  const repos = [repo, ...Array.from({ length: 19 }, (_, i) => `other/p${i}`)];
+  const client = new GitHubClient({ http, clock, repos });
+  assert.deepEqual(await client.reviews(c, repo, 7), {
+    items: [{ id: 41, number: 3, insider: true }],
+    more: true,
+    etag: null,
+    notRequested: [42, 43],
+  });
+  assert.equal((await client.runs(c, repo, 'failure')).more, true);
+  assert.equal(sent.length, 2);
+});
+
+test('github.client: an overlap stays incomplete through the last page and direct requests win ties', async () => {
+  const { client } = start(
+    reply([pull], next),
+    reply([{ ...pull, requested_reviewers: [] }], next),
+    reply([{ ...pull, id: 42, requested_reviewers: [] }]),
+  );
+  assert.deepEqual(await client.reviews(c, repo, 7), {
+    items: [{ id: 41, number: 3, insider: true }],
+    more: true,
+    etag: null,
+    notRequested: [42],
+  });
+});
+
+test('github.client: nineteen repositories share three extra reads across all lists', async () => {
+  const repos = Array.from({ length: 19 }, (_, i) => `other/p${i}`);
+  const answers = repos.flatMap((_, i) => [
+    ...Array.from({ length: i === 0 ? 4 : 1 }, (_, j) =>
+      reply({ workflow_runs: [{ ...run, id: j + 1 }] }, next),
+    ),
+    reply({ workflow_runs: [] }),
+    reply([pull], next),
+  ]);
+  const { http, clock, sent } = start(...answers);
+  const client = new GitHubClient({ http, clock, repos });
+  for (const name of repos) {
+    const failures = await client.runs(c, name, 'failure');
+    assert.equal(failures.items?.length, name === repos[0] ? 4 : 1);
+    assert.equal(failures.more, true);
+    assert.equal((await client.runs(c, name, 'timed_out')).more, false);
+    assert.equal((await client.reviews(c, name, 7)).more, true);
+  }
+  assert.equal(sent.length, 60);
+});
+
+test('github.client: cap even endless next links and propagate throttling on a continuation', async () => {
+  const { client, sent } = start(
+    ...Array.from({ length: 10 }, (_, i) => reply([{ ...pull, id: i + 1 }], next)),
+    reply({ workflow_runs: [run] }, next),
+    reply({}, { 'retry-after': '60' }, 429),
+  );
+  const limited = await client.reviews(c, repo, 7);
+  assert.equal(limited.items?.length, 10);
+  assert.equal(limited.more, true);
+  assert.equal(limited.etag, null);
+  await assert.rejects(client.runs(c, repo, 'failure'), { code: 'provider_capacity' });
+  assert.equal(sent.length, 12);
+  assert.ok(sent.every((q) => q.url.origin === 'https://api.github.com'));
+});
+
+const failed = {
+  id: 30,
+  attempt: 2,
+  runNumber: 5,
+  workflowId: 20,
+  actorId: 7,
+  headRepoId: 10,
+  branch: 'topic/&status=queued#test',
+  createdAt: '2026-12-24T09:00:00Z',
+};
+const green = full.map((row) => ({ ...row, conclusion: 'success', run_number: 6 }));
+
+test('github.stale: exactly 100 other successes are conclusive, a busier workflow narrows to one branch', async () => {
+  const busy = reply({ workflow_runs: green, total_count: 5000 }, next);
+  const { client, sent } = start(
+    reply({ workflow_runs: green, total_count: 100 }),
+    busy,
+    reply({ workflow_runs: [], total_count: 0 }),
+    busy,
+    reply({
+      workflow_runs: [{ ...run, id: 31, run_number: 6, conclusion: 'success', head_branch: failed.branch }],
+      total_count: 1,
+    }),
+  );
+  assert.equal(await client.hasLaterSuccess(c, repo, failed), false);
+  assert.equal(sent.length, 1);
+  assert.equal(await client.hasLaterSuccess(c, repo, failed), false);
+  assert.equal(await client.hasLaterSuccess(c, repo, failed), true);
+  for (const index of [2, 4]) {
+    const url = sent[index]?.url;
+    assert.ok(url);
+    assert.equal(
+      url.origin + url.pathname,
+      'https://api.github.com/repos/sample/project/actions/workflows/20/runs',
+    );
+    assert.deepEqual(url.searchParams.getAll('status'), ['success']);
+    assert.equal(url.searchParams.get('branch'), failed.branch);
+    assert.equal(url.hash, '');
+  }
+});
+
+test('github.stale: a truncated list of successes cannot prove the failure stands', async () => {
+  const { client } = start(
+    reply({ workflow_runs: green, total_count: 200 }),
+    reply({ workflow_runs: [], total_count: 2 }),
+  );
+  await assert.rejects(client.hasLaterSuccess(c, repo, failed), { code: 'provider_error' });
+});
+
+test('github.stale: a run without a branch can still recover by rerun on a later page', async () => {
+  const { client, sent } = start(
+    reply({ workflow_runs: green, total_count: 101 }, next),
+    reply({
+      workflow_runs: [{ ...run, head_branch: null, conclusion: 'success', run_attempt: 3 }],
+      total_count: 101,
+    }),
+  );
+  assert.equal(await client.hasLaterSuccess(c, repo, { ...failed, branch: null }), true);
+  assert.equal(sent[1]?.url.href, sent[0]?.url.href + '&page=2');
 });
 
 test('github.client: an unreadable or oversized page cannot clear a watcher position', async () => {
