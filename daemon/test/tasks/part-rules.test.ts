@@ -47,8 +47,9 @@ test('part-rules: a part of taught work has every rule in each of its requests, 
   assert.equal(await d.ask(await d.thread(), TEACHES), 'succeeded', tail());
   assert.equal(await d.ask(await d.thread(), 'Filing round, please.'), 'succeeded', tail());
 
-  const [child] = d.rows("SELECT state FROM runs WHERE link = 'spawn'");
-  assert.equal(child?.['state'], 'succeeded', tail());
+  // Whoever gave the part away does not wait for it.
+  const [child] = d.rows("SELECT id FROM runs WHERE link = 'spawn'");
+  assert.equal(await d.settled(String(child?.['id'])), 'succeeded', tail());
   assert.equal(parts.length, 6, 'every request of the part');
   for (const [n, text] of parts.entries()) {
     assert.ok(text.includes(ORDER), `its order in request ${n + 1}`);
