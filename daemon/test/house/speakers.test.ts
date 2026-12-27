@@ -4,7 +4,16 @@ import { type TestContext, test } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
 import type { HouseActAnswer, HouseCard, HousePairAnswer, HousePart, Json } from '@xinu/proto';
 import { FakeHousehold, type FakeSpeaker } from '../../../fakes/house/index.ts';
+import { insertRow } from '../../src/connections/rows.ts';
+import type { Connections } from '../../src/connections/service.ts';
+import type { XinuError } from '../../src/errors.ts';
+import { driverOf } from '../../src/house/accounts.ts';
+import { adoptFrom } from '../../src/house/adopting.ts';
+import { SONOS } from '../../src/house/makers/sonos/index.ts';
+import { ByNear } from '../../src/house/near-way.ts';
+import { givenUp } from '../../src/house/nears.ts';
 import { simulatedNear } from '../../src/house/simulated-host.ts';
+import { idMaker } from '../../src/ids.ts';
 import { app } from '../support/connections-journey.ts';
 import { until } from '../support/model-lab.ts';
 import { fakeHouse } from './support/fake-house.ts';
@@ -190,6 +199,62 @@ test('daemon.house_speakers: silence of all of them adds nothing, and taking the
   await until('it can be added again', () =>
     now(h.d).candidates.some((c) => c.key === `sonos:${kitchen.ref}`),
   );
+});
+
+test('house.sonos.left: whoever leaves home while the speakers are asked has heard silence, and no account has failed', async (t) => {
+  const asked: PromiseWithResolvers<never>[] = [];
+  t.mock.method(ByNear.prototype, 'ask', () => {
+    const one = Promise.withResolvers<never>();
+    asked.push(one);
+    return one.promise;
+  });
+  const failures: string[] = [];
+  const connections = {
+    use: (_: string, __: string, fn: (c: unknown, s: AbortSignal) => Promise<unknown>) =>
+      fn({}, new AbortController().signal),
+    noteSync: () => undefined,
+    reportFailure: (_: string, reason: string) => void failures.push(reason),
+  } as unknown as Connections;
+  const h = await fakeHouse(t, { near: simulatedNear(), connections: () => connections });
+  const newId = idMaker(h.clock);
+  const account = newId('acc');
+  h.store.tx((x) => {
+    const now = h.clock.now();
+    insertRow(x, h.clock, {
+      ...{ id: account, space: 'personal', kind: 'house_maker', label: 'Sonos', state: 'ok', config: {} },
+      connection: { service: 'house_maker.sonos', inForce: 1, since: now, deadlines: [] },
+    });
+    adoptFrom(
+      x,
+      { account, driver: driverOf(SONOS), maker: 'Sonos', limits: {}, kind: 'speaker', isNear: true },
+      [
+        {
+          ...{ ref: 'RINCON_00000000010101400', name: 'Kitchen speaker', abilities: ['media'] },
+          ...{ answers: true, states: [] },
+        },
+      ],
+      { now, newId },
+    );
+  });
+  const accounts = h.house.accounts ?? assert.fail('no maker accounts');
+  const ask = async (): Promise<{ said: Promise<string> }> => {
+    const { length } = asked;
+    const said = accounts.read(account).then(
+      () => 'an answer',
+      (e: unknown) => (e as XinuError).code as string,
+    );
+    await until('it is asked', () => asked.length > length);
+    return { said };
+  };
+  // The same silence at home is one of the account.
+  const here = await ask();
+  asked.at(-1)?.reject(givenUp());
+  assert.deepEqual([await here.said, failures], ['house_no_answer', ['server_unreachable']]);
+  const left = await ask();
+  h.host.moves('cafe');
+  asked.at(-1)?.reject(givenUp());
+  assert.match(await left.said, /^house_(?:away|not_home)$/);
+  assert.deepEqual(failures, ['server_unreachable'], 'nothing more is said of the account');
 });
 
 for (const isOpen of [false, true])

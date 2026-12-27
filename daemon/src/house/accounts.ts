@@ -317,12 +317,14 @@ export class Accounts {
     if (isSpoken(d)) {
       const { known, heard } = this.#o.store().readTx((r) => this.#o.speakers(r));
       const from = home();
-      const things = await within(this.#o.clock, ms, signal, (s) =>
-        this.#sonos.list(this.#wayToSpeakers(until, from, s, known), known, heard),
-      );
-      // Whoever has left home meanwhile has heard silence, and that says nothing of the speakers.
-      if (this.#homeFor(d)?.turn !== from?.turn) throw new ConnectionError('server_unreachable');
-      return things;
+      try {
+        return await within(this.#o.clock, ms, signal, (s) =>
+          this.#sonos.list(this.#wayToSpeakers(until, from, s, known), known, heard),
+        );
+      } finally {
+        // Whoever has left home meanwhile has heard silence, of some or of all, and that says nothing of the speakers.
+        this.#needSame(d, from);
+      }
     }
     return within(this.#o.clock, ms, signal, (s) =>
       thingsOf(d, { ask: this.#wayTo(d, 'question', until, home()), c, signal: s }),
@@ -344,6 +346,11 @@ export class Accounts {
         throw new XinuError('house_not_home', 'the server was not at home when this was wanted');
       };
     }
+  }
+  /** What this throws is no failure of the account: nobody has been asked. */
+  #needSame(d: Description, from: Home | null): void {
+    if (this.#homeFor(d)?.turn !== from?.turn)
+      throw new XinuError('house_away', 'the server stands in another network now');
   }
   /** Each speaker is a thing of its own, with its own address and its own program. */
   #wayToSpeakers(until: number, home: Home | null, signal: AbortSignal, known: readonly Known[]): AskPlayer {
