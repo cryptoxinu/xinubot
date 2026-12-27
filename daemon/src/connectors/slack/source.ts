@@ -61,6 +61,8 @@ interface State extends Armed {
   began: string;
   /** Up to where each conversation was read. */
   places: Record<string, string>;
+  /** When each was read last, whether or not anything new stood there. A state from before this was kept has none. */
+  looked?: Record<string, number>;
   /** Which conversation is the first of the next look. */
   turn: number;
   /** Conversations with more starts of threads than one look reads. Those further back are gone through over several looks. */
@@ -171,6 +173,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
     const { slack, clock, store } = this.#p;
     const filter = filterOf(w.trigger.filter, 'trigger.filter');
     const places = { ...known.places };
+    const looked: Record<string, number> = {};
     const older = new Map(Object.entries(known.older ?? {}));
     const found: { of: Conversation; m: Read }[] = [];
     const missed: { name: string; range: Range }[] = [];
@@ -179,10 +182,14 @@ export class SlackSource implements TriggerSource<ByMessage> {
       a,
       async (c) => {
         const all = await this.#wanted(c, a, filter);
+        // Of one that has come since then nothing was missed before now.
+        const since = known.looked === undefined ? atOf(known.began) : clock.now();
+        for (const { id } of all) looked[id] ??= known.looked?.[id] ?? since;
         const start = all.length === 0 ? 0 : turn % all.length;
         const some = [...all.slice(start), ...all.slice(0, start)].slice(0, MOST_LOOKED);
         for (const of of some) {
           const afterTs = places[of.id] ?? known.began;
+          const at = clock.now();
           try {
             const news = await newsOf(slack, c, a, of, {
               ...{ window: { afterTs, untilTs: null }, now: clock.now(), pages: PAGES, back: BACK },
@@ -216,6 +223,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
             if (e instanceof SlackBusy && turn !== known.turn) break;
             if (!isShut) throw e;
           }
+          looked[of.id] = at;
           turn += 1;
         }
         if (all.length <= MOST_LOOKED && turn - known.turn === all.length) turn = 0;
@@ -235,7 +243,7 @@ export class SlackSource implements TriggerSource<ByMessage> {
     });
     if (firings === null) return { firings: [], state: armedOf(known.armed) };
     if (missed.length > 0) this.#tellMissed(a, missed);
-    return { firings, state: { ...known, places, turn, older: Object.fromEntries(older) } };
+    return { firings, state: { ...known, places, looked, turn, older: Object.fromEntries(older) } };
   }
   /** Replies in threads that began further back than a look reads. Whichever conversation has waited longest comes first. */
   async #goBack(
@@ -355,6 +363,13 @@ export class SlackSource implements TriggerSource<ByMessage> {
       });
     });
   }
+}
+
+/** When the conversation was read that was read longest ago, by the text of a state. Null: nobody can say, or there is none. */
+export function oldestLook(state: string): number | null {
+  const { looked = {} } = JSON.parse(state) as Partial<State>;
+  const all = Object.values(looked);
+  return all.length === 0 ? null : all.reduce((a, b) => Math.min(a, b));
 }
 
 /** Where a watch goes on. Under another signature or another sign-in it begins, and what lies there is no news. */

@@ -1341,6 +1341,11 @@
         },
         "mayHaveGone": { "description": "As on the card.", "type": "string" },
         "warnings": { "type": "array", "items": { "type": "string" } },
+        "facts": {
+          "description": "As on the card. The yes is for these: when one of them has changed before it goes, nothing goes.",
+          "type": "array",
+          "items": { "$ref": "cards.json#/$defs/DraftFact" }
+        },
         "grant": { "$ref": "signing.json#/$defs/GrantBody" }
       }
     },
@@ -4361,6 +4366,10 @@
         "bots": { "type": "array", "items": { "type": "string" } },
         "can": { "$ref": "#/$defs/ConnectionCan" },
         "canAdd": { "type": "array", "items": { "type": "string" } },
+        "hasConversations": {
+          "description": "The owner says for each of its conversations what bots may do there. They are the choices of this account.",
+          "type": "boolean"
+        },
         "parts": { "type": "array", "items": { "$ref": "#/$defs/ConnectionPart" } },
         "on": {
           "description": "The name of another device of the owner, where a sign-in of this row is open or was just finished.",
@@ -4468,7 +4477,20 @@
       "properties": {
         "id": { "type": "string" },
         "title": { "type": "string" },
-        "kind": { "type": "string" }
+        "kind": { "type": "string" },
+        "access": {
+          "description": "What bots may do there now: nothing, read, or read and write.",
+          "type": "string",
+          "enum": ["none", "read", "write"]
+        },
+        "setting": {
+          "description": "The key of the thing_setting with which the owner signs what bots may do there: none, write, or null for reading alone.",
+          "type": "string"
+        },
+        "external": {
+          "description": "Somebody of another company reads it too.",
+          "type": "boolean"
+        }
       }
     },
     "AccountsAnswer": {

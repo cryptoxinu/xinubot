@@ -1,4 +1,4 @@
-import type { Json, JsonObject } from '@xinu/proto';
+import type { ConnectionChoice, Json, JsonObject } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
 import type { TokenAddress } from './oauth.ts';
@@ -224,7 +224,9 @@ export interface ConnectionDescriptor {
   forget?(a: Account): Promise<void>;
   /** Of a service that is there because the owner has signed it: takes it away again, as long as no account works with it. */
   drop?(t: Tx): void;
-  choices?(a: Account): Promise<{ id: string; title: string; kind: string }[]>;
+  choices?(a: Account): Promise<ConnectionChoice[]>;
+  /** Its choices are conversations, and the owner signs for each what bots may do there. */
+  hasConversations?: true;
   removeBy?: string;
   /**
    * A thing at home, which may be without power for days. However long it is silent, no sign-in would help, so it goes on

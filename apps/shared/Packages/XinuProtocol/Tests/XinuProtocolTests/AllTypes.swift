@@ -385,6 +385,8 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "NoGrant": NoGrant.self,
   "ByHand": ByHand.self,
   "DraftNote": DraftNote.self,
+  "DraftFactKind": DraftFactKind.self,
+  "DraftFact": DraftFact.self,
   "DraftAudience": DraftAudience.self,
   "SamePerson": SamePerson.self,
   "DraftCard": DraftCard.self,

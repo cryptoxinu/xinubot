@@ -38,7 +38,7 @@ export const JOURNEYS: readonly Journey[] = [
   // It states its range and what it left out, a follow-up search asks nothing, and an empty digest stays away.
   {
     ...{ id: 'S5', title: 'Slack catch-up digest', owner: 'L22', phase: 3 },
-    needsTools: ['slack'],
+    ...{ needsTools: ['slack'], whole: true },
   },
   {
     ...{ id: 'S6', title: 'Research with the full ladder', owner: 'L17', phase: 4 },

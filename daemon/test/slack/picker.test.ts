@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { AccountsAnswer, ConnectionChoice, Json, JsonObject } from '@xinu/proto';
+import { DANA, LEE, OWNER } from '../support/fake-slack/index.ts';
+import { askedOnceRead } from '../support/mail-daemon.ts';
+import { says, slackCall, slackDaemon } from '../support/slack-daemon.ts';
+
+test('slack.picker: the list shows what bots may do in each conversation, and one signature changes several of them', async (t) => {
+  const x = await slackDaemon(t);
+  const { d, there, account, next } = x;
+  there.room('C0BOTH', 'with-birch', [OWNER, LEE], { external: true });
+  const list = async () =>
+    (await d.phone.call('GET', `/accounts?choices=${account}`)) as unknown as AccountsAnswer;
+  const { accounts, choices = [] } = await list();
+  assert.equal(accounts.find((a) => a.id === account)?.hasConversations, true);
+  const seen = (all: ConnectionChoice[]) => all.map((c) => [c.title, c.kind, c.access, c.external]);
+  assert.deepEqual(seen(choices), [
+    ['Dana Reed', 'dm', 'read', false],
+    ['#planning', 'private', 'read', false],
+    ['#team', 'public', 'read', false],
+    ['#with-birch', 'public', 'read', true],
+  ]);
+  assert.ok(!JSON.stringify(choices).includes('C0ELSE'), 'the owner is not in it');
+
+  const settingOf = (title: string): string =>
+    choices.find((c) => c.title === title)?.setting ?? assert.fail(`nothing can be signed for ${title}`);
+  const sign = async (wanted: Record<string, Json>): Promise<string> => {
+    const items = Object.entries(wanted).map(([title, value]): JsonObject => ({
+      kind: 'thing_setting',
+      key: settingOf(title),
+      value,
+    }));
+    const { pendingId = '', diffDigest = '', policyVersion = 0, diff } = await askedOnceRead(d.phone, items);
+    assert.deepEqual(accessNow(await list()), before, 'nothing counts before it is signed');
+    const authority = d.phone.own({ kind: 'policy', pendingId, diffDigest, policyVersion });
+    await d.phone.change('POST', '/policy/confirm', { authority: { ...authority } });
+    return JSON.stringify(diff ?? null);
+  };
+  const accessNow = (a: AccountsAnswer) => (a.choices ?? []).map((c) => c.access);
+  let before = accessNow(await list());
+  const diff = await sign({ '#planning': 'none', '#team': 'write' });
+  assert.match(diff, /neither read nor write in the conversation C0PLAN/);
+  assert.match(diff, /post there after your approval/);
+  before = accessNow(await list());
+  assert.deepEqual(before, ['read', 'none', 'write', 'read']);
+
+  // What was closed is closed: a bot that asks for it gets nothing of it.
+  there.say('C0PLAN', DANA, 'The plan is secret');
+  next.push(slackCall('history', { channelId: 'C0PLAN' }), says('I cannot read it.'));
+  assert.equal(await d.ask(await d.thread(), 'What is the plan?'), 'succeeded');
+  assert.doesNotMatch(x.given(), /The plan is secret/);
+
+  await sign({ '#planning': null, '#team': null });
+  assert.deepEqual(accessNow(await list()), ['read', 'read', 'read', 'read']);
+});

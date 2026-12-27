@@ -8,7 +8,8 @@ import type { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Row, Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
-import { cardBody, handoffOf, sendingOf } from './card.ts';
+import { cardBody, handoffOf, sendingOf, wholeText } from './card.ts';
+import { statedOf } from './stated.ts';
 import type { StyleEvents } from './style-events.ts';
 import type { Attachment, Draft, DraftContext, DraftState, LintReport, ThreadRef } from './types.ts';
 import { without } from './without.ts';
@@ -291,8 +292,14 @@ export class StoredDrafts implements Drafts {
     this.#tell(t, d);
     return d;
   }
+  #bodyOf(r: Reader, d: Draft, text: string): ReturnType<typeof cardBody> {
+    const stated = statedOf(r, d, wholeText(text, d));
+    // Of one that is over they would say what is so today, and not what was so when it went.
+    const now = isAlive(d.state) ? stated : { ...stated, facts: [] };
+    return cardBody(d, text, this.#o.choices(d.space), sendingOf(r, d), now);
+  }
   #putCard(t: Tx, d: Draft, text: string, labels: Labels): void {
-    const body = cardBody(d, text, this.#o.choices(d.space), sendingOf(t, d));
+    const body = this.#bodyOf(t, d, text);
     t.putCard({
       ...{ id: d.cardId, threadId: d.threadId, runId: d.runId, createdBy: 'engine', labels },
       ...{ kind: 'draft', body },
@@ -342,7 +349,7 @@ export class StoredDrafts implements Drafts {
     ]);
     if (isNew) this.#o.blobs().dropRef(t, before.textBlob);
     this.#o.styles.narrow(t, d);
-    const body = cardBody(d, o.text ?? old, this.#o.choices(d.space), sendingOf(t, d));
+    const body = this.#bodyOf(t, d, o.text ?? old);
     if (d.cardId !== before.cardId) this.#putCard(t, d, o.text ?? old, labels);
     else if (o.card !== 'later')
       t.updateCard(d.cardId, { body, ...(o.labels === undefined ? {} : { labels: o.labels }) });

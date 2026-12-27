@@ -45,6 +45,31 @@ final class ConnectionsUITests: DemoCase {
     connects()
   }
 
+  /// What bots may do in each conversation: one is changed, and what comes next is the sheet that signs.
+  private func choosesConversations() {
+    begin(["XINU_OPEN": "connections"], scene: "connections_chat")
+    reach("connection.acc_chat")
+    comesToRest("connection.conversations")
+    tap("connection.conversations")
+    comesToRest("conversation.C2")
+    shot("conversations")
+    reach("conversation.C1")
+    app.buttons["Closed"].tap()
+    comesToRest("conversations.sign")
+    shot("conversations-changed")
+    tap("conversations.sign")
+    isGone("connection.sheet")
+  }
+  func testChoosesConversationsLight() { choosesConversations() }
+  func testChoosesConversationsDark() {
+    look = "dark"
+    choosesConversations()
+  }
+  func testChoosesConversationsLargest() {
+    look = "largest"
+    choosesConversations()
+  }
+
   /// The card in the talk says that a sign-in was lost, and one tap on it repairs it.
   func testALostSignInIsRepairedFromItsCard() {
     begin()

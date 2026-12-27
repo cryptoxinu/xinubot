@@ -432,6 +432,34 @@ import XinuSync
     #expect(DraftNotes.words(DraftFlag.fromOutside) != unknown)
   }
 
+  /// The grave ones come as warnings too, for an app that does not know facts. Here each of them stands once.
+  @Test func whatIsKnownOfThePlaceIsSaidOnceInTheWordsOfTheApp() throws {
+    guard case .draft(var body) = Samples.post() else { return }
+    let facts = try #require(body.facts)
+    #expect(
+      facts.map(DraftFacts.words) == [
+        "Calls everyone in #team with @channel", "2 people from other companies read #team",
+        "First post from Xinu Bot in #team. Your bots may then draft and, after your approval, post there from now on",
+        "14 other people read #team",
+      ])
+    #expect(facts.map { DraftFacts.isWarning($0.kind) } == [true, true, false, false])
+    #expect(DraftNotes.saidByMac(body).isEmpty)
+    body.warnings?.append("It holds characters that nobody can see (U+200B).")
+    #expect(DraftNotes.saidByMac(body) == ["It holds characters that nobody can see (U+200B)."])
+
+    func words(_ kind: DraftFactKind, _ count: Int?, _ place: String? = "#team") -> String {
+      DraftFacts.words(DraftFact(kind: kind, text: "From the Mac.", count: count, place: place))
+    }
+    #expect(words(.otherCompany, nil) == "Another company shares #team")
+    #expect(words(.otherCompany, 1) == "1 person from another company reads #team")
+    #expect(words(.readers, 1) == "1 other person reads #team")
+    // What this app does not know, or not in full, it says as the Mac does.
+    #expect(words(.unknown("guests"), 2) == "From the Mac.")
+    #expect(words(.readers, nil) == "From the Mac.")
+    #expect(words(.firstPost, nil, nil) == "From the Mac.")
+    #expect(DraftFacts.isWarning(.unknown("guests")))
+  }
+
   // MARK: Send
 
   /// What "Send" on this card has the Mac freeze.

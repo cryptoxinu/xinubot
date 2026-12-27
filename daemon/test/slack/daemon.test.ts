@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { HealthAnswer, JsonObject } from '@xinu/proto';
 import { automationApp } from '../support/automation-app.ts';
 import { automation } from '../support/automations.ts';
 import { DANA, KIM, LEE, OWNER, SITE } from '../support/fake-slack/index.ts';
@@ -73,6 +73,17 @@ test('daemon.slack: what was missed is read, a mention gives one draft, one yes 
   );
   await looked();
   assert.equal(states().length, 1, 'one firing');
+  const { components } = (await d.phone.call('GET', '/health')) as unknown as HealthAnswer;
+  const reading = components.filter((c) => c.component === `reading/${account}`);
+  assert.deepEqual(
+    reading.map((c) => [c.state, c.title]),
+    [['ok', 'New messages in Slack']],
+  );
+  // The clock of this test goes on by a minute at a time.
+  assert.match(
+    reading[0]?.detail ?? '',
+    /^Every conversation was read within the last (minute|2 minutes)\.$/,
+  );
   const [draft, ...others] = x.cards();
   assert.ok(draft !== undefined, x.given().slice(-3000));
   assert.deepEqual(others, []);
