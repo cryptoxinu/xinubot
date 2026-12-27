@@ -20,9 +20,12 @@ final class PhoneAudio: AudioSessionController {
       -> any NSObjectProtocol
     { center.addObserver(forName: name, object: nil, queue: nil, using: act) }
     observers = [
-      on(AVAudioSession.interruptionNotification) { note in
-        let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
-        if type == AVAudioSession.InterruptionType.began.rawValue { told.tell(.interrupted) }
+      on(AVAudioSession.didBecomeInactiveNotification) { note in
+        let context = note.userInfo?[AVAudioSession.deactivationContextKey]
+        // The app ends its own session after each turn. Only what the system ends is an interruption.
+        if (context as? AVAudioSession.DeactivationContext)?.source == .system {
+          told.tell(.interrupted)
+        }
       },
       on(AVAudioSession.mediaServicesWereResetNotification) { _ in told.tell(.interrupted) },
       on(AVAudioSession.routeChangeNotification) { _ in told.tell(.routeChanged) },
