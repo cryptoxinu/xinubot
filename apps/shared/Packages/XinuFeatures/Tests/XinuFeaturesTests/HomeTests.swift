@@ -157,6 +157,28 @@ import XinuSync
       ])
   }
 
+  /// Beside other files a file is called by what it says and by whose it is. One without such a name keeps its path.
+  @Test func aFileIsNamedInTheWordsOfTheOwner() {
+    let name = { (bot: Slug) in bot == "poppy" ? "Poppy" : bot }
+    for (path, words) in [
+      (HomePath.profile, "About you"), (HomePath.standing, "Always"),
+      (HomePath.audiences, "Who hears which voice"),
+      (HomePath.soul("poppy"), "How Poppy is"),
+      (HomePath.settings("poppy"), "How Poppy is set up"),
+      (HomePath.memory("poppy", "personal"), "What Poppy keeps in mind in Personal"),
+      (HomePath.card("work-team"), "The voice “Work Team”"),
+      (HomePath.corrections("work-team"), "Corrections of the voice “Work Team”"),
+    ] {
+      #expect(HomeWords.title(path, name) == words, "\(path)")
+    }
+    for path in [
+      "", "b.md", "bots/poppy", "bots/poppy/skills/tea/SKILL.md", "bots/poppy/old/SOUL.md",
+      "bots/poppy/memory/personal/notes/MEMORY.md", "skills/tea/SOUL.md", "owner/voices/CARD.md",
+    ] {
+      #expect(HomeWords.title(path, name) == nil, "\(path)")
+    }
+  }
+
   // MARK: Voices
 
   @Test func aCardChangesOneHabitAndKeepsTheRest() async throws {
