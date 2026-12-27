@@ -7,7 +7,7 @@ import { NONE } from '../tools/labels.ts';
 import { readJson } from '../tools/stored.ts';
 import type { Automation, Script } from './automation.ts';
 import { isScript, nameOf } from './automation.ts';
-import { stateOf } from './occurrences.ts';
+import { retryOf, stateOf, triggerKeys } from './occurrences.ts';
 import { BRIEF_GATE, type Sections, askSections } from './brief.ts';
 import type { Parts } from './parts.ts';
 import {
@@ -83,15 +83,20 @@ export async function doWork(
   const kept: { key: string; event: JsonObject }[] = [];
   for (const { key, eventBlob } of all)
     if (eventBlob !== undefined) kept.push({ key, event: await readJson<JsonObject>(p.blobs(), eventBlob) });
-  const asked = await confirmed(p, s, a, keysOf(all), signal);
+  const prior = retryOf(o);
+  const keys = p.store().readTx((r) => triggerKeys(r, a, all));
+  if (keys.length === 0) return { is: 'gone' };
+  const asked = await confirmed(p, s, a, keys, signal);
   if (asked === null) return { is: 'unknown' };
   if (asked.isGone) return { is: 'gone' };
+  if (prior !== undefined && asked.later?.length) return { is: 'unknown' };
   const later = asked.later === undefined ? {} : { later: asked.later };
   const { still, state } = p.store().readTx((r) => ({
     still: recheck(r, s, a, asked.keys, 'start'),
     state: stateOf(r, s) as GateInput['state'],
   }));
   if (still.unknown === true) return { is: 'unknown' };
+  if (prior !== undefined && !keys.every((key) => still.keys.includes(key))) return { is: 'gone' };
   if (still.isGone && (asked.events ?? []).length === 0) return { is: 'gone', ...later };
   const events = [
     ...kept.filter((k) => still.keys.includes(k.key)).map((k) => asked.as?.[k.key] ?? k.event),
@@ -100,7 +105,8 @@ export async function doWork(
   ];
   const input: GateInput = {
     ...{ v: 1, bot: s.bot, automation: s.slug, occurrenceId: o.id, dueAt: o.dueAt, now: p.clock.now() },
-    ...{ state, events },
+    state,
+    ...(prior === undefined ? { events } : { events: [], retryOf: prior }),
   };
   // The first of those that hold stands for all of them, as it will once the others wait by themselves.
   const now = all.filter((x) => asked.later?.includes(x.key) !== true);
@@ -130,7 +136,6 @@ async function confirmed(
     over.abort();
   }
 }
-const keysOf = (all: readonly Occurrence[]): string[] => all.map((o) => o.key);
 
 async function answerOf(
   p: WorkParts,

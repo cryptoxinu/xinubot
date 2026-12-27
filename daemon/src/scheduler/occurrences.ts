@@ -40,6 +40,51 @@ export type Fired = 'created' | 'folded' | 'repeat' | 'skipped';
 const MOST_FOLDED = 20;
 /** So long after a member of a group fired the others wait, for one follow-up together (rule 35). */
 const GROUP_WINDOW_MS = 60_000;
+/** A follow-up has no event of its own. Keep new mail out of it, even while it waits for budget. */
+const BOOKING_RETRY = 'booking-retry:';
+const RETRY_AFTER_MS = 60_000;
+export const retryOf = (o: Occurrence | undefined): string | undefined =>
+  o?.key.startsWith(BOOKING_RETRY) === true ? o.key.slice(BOOKING_RETRY.length) : undefined;
+const isBooking = (a: Automation): boolean =>
+  a.brief !== true && a.gate !== undefined && 'builtin' in a.gate && a.gate.builtin === 'booking.candidate';
+
+/** A retry must pass the original mailbox and message checks, even for a folded batch. */
+export function triggerKeys(r: Reader, a: Automation, all: readonly Occurrence[]): string[] {
+  const [first] = all;
+  const prior = retryOf(first);
+  if (prior === undefined) return all.map((o) => o.key);
+  if (first === undefined || !isBooking(a)) return [];
+  const [old] = occurrencesWhere(r, "id = ? AND bot = ? AND automation = ? AND reason = 'out_of_budget'", [
+    prior,
+    first.bot,
+    first.slug,
+  ]);
+  return old === undefined ? [] : foldedIn(r, old).map((o) => o.key);
+}
+
+/** The failed run keeps its own result and cost. At most one follow-up can come from it. */
+export function retryBooking(p: Parts, t: Tx, s: Stored, a: Automation, o: Occurrence): void {
+  if (!isBooking(a) || retryOf(o) !== undefined || !s.enabled) return;
+  const pending = t
+    .prepare(
+      `SELECT 1 FROM extracted_items WHERE space = ? AND extractor = 'booking' AND state = 'open'
+       AND listed_by = ? AND pending_desks <> '[]' LIMIT 1`,
+    )
+    .get([s.space, o.id]);
+  if (pending === undefined) return;
+  fire(
+    p,
+    t,
+    s,
+    {
+      key: `${BOOKING_RETRY}${o.id}`,
+      dueAt: p.clock.now() + RETRY_AFTER_MS,
+      labels: o.labels ?? s.labels,
+    },
+    { alone: true },
+  );
+}
+
 export const STATE_STREAM = 'state';
 export const stateAccount = ({ bot, slug }: AutomationId): string => `aut:${bot}/${slug}`;
 
@@ -54,6 +99,7 @@ function waiting(r: Reader, id: AutomationId, until: number): string | null {
     .prepare(
       `SELECT id, (SELECT count(*) FROM occurrences f WHERE f.folded_into = o.id) AS n FROM occurrences o
        WHERE bot = ? AND automation = ? AND state = 'due' AND started_at IS NULL AND due_at <= ?
+         AND trigger_key NOT GLOB '${BOOKING_RETRY}*'
        ORDER BY due_at DESC, id DESC LIMIT 1`,
     )
     .get([id.bot, id.slug, until]);

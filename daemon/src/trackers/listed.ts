@@ -82,9 +82,12 @@ export function listGate(
         const wants = o.wants(t, space);
         const shelf: Shelf = { space, extractor: o.extractor };
         for (const x of heard) if (wants(x)) putWaiting(t, shelf, x, i.now);
-        const listed = takeWaiting(t, shelf, { by: i.occurrenceId, most: MOST_ITEMS, now: i.now }).map(
-          (x, n): Listed => ({ ...x, no: `item-${n + 1}` }),
-        );
+        const listed = takeWaiting(t, shelf, {
+          by: i.occurrenceId,
+          most: MOST_ITEMS,
+          now: i.now,
+          retryOf: i.retryOf,
+        }).map((x, n): Listed => ({ ...x, no: `item-${n + 1}` }));
         if (listed.length === 0) return { wake: false };
         const state: State = { extractor: o.extractor, listed };
         const labels: Labels = {

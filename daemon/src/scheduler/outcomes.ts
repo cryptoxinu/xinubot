@@ -13,7 +13,16 @@ import { MORNING, type Sections, asCard, composeBrief, takeOver } from './brief.
 import { count, deliver, deliveredBy, openResults } from './delivery.ts';
 import { type StoredHolds, inForce } from './holds.ts';
 import { lostModels } from './models.ts';
-import { foldedIn, move, putOff, saveState, splitOff, stateAccount } from './occurrences.ts';
+import {
+  foldedIn,
+  move,
+  putOff,
+  retryBooking,
+  saveState,
+  splitOff,
+  stateAccount,
+  triggerKeys,
+} from './occurrences.ts';
 import type { Parts } from './parts.ts';
 import { findJob, isOnTime, recheck } from './registries.ts';
 import { REFUSED, type Refusal, isOurs } from './right.ts';
@@ -323,6 +332,7 @@ export class Outcomes {
     const [o] = all;
     if (o === undefined) return;
     move(this.#p, t, o.id, 'failed', { reason: 'out_of_budget' });
+    retryBooking(this.#p, t, s, a, o);
     const [limit, sent] = why.split('.', 2);
     // Any other limit is not of its making, and whoever keeps it tells of it.
     if (limit !== 'run' && limit !== 'automation') return;
@@ -364,14 +374,7 @@ export class Outcomes {
 
 /** What fired it does not hold any more. */
 const CHANGED = 'changed';
-const atDelivery = (t: Tx, { s, a, all }: Fired) =>
-  recheck(
-    t,
-    s,
-    a,
-    all.map((o) => o.key),
-    'delivery',
-  );
+const atDelivery = (t: Tx, { s, a, all }: Fired) => recheck(t, s, a, triggerKeys(t, a, all), 'delivery');
 const JUDGE = 'Code has done its part and needs a judgement. Look at what it found, and do what it asks for.';
 const cardsOf = (found: Extract<Found, { is: 'job' }>) => [
   ...(found.card === undefined ? [] : [found.card]),

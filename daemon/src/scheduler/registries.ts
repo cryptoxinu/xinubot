@@ -13,6 +13,8 @@ export interface GateInput {
   bot: string;
   automation: string;
   occurrenceId: string;
+  /** Only the unfinished drafts of this earlier firing are wanted. */
+  retryOf?: string;
   dueAt: number;
   now: number;
   /** What it saved the last time. */

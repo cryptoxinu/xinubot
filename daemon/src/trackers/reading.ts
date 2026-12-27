@@ -25,7 +25,8 @@ export function putWaiting(t: Tx, s: Shelf, x: Waiting & { handles: readonly str
   t.prepare(
     `INSERT OR IGNORE INTO extracted_items (space, extractor, ref, kind, content, account_id, at, state, created_at, pending_handles)
      SELECT ?1, ?2, ?3, ?4, '', ?5, ?6, 'open', ?7, ?8 WHERE (
-       SELECT count(*) FROM extracted_items WHERE space = ?1 AND extractor = ?2 AND state = 'open') < ${MOST_WAITING}`,
+       SELECT count(*) FROM extracted_items WHERE space = ?1 AND extractor = ?2 AND state = 'open'
+         AND pending_desks = '[]') < ${MOST_WAITING}`,
   ).run([
     s.space,
     s.extractor,
@@ -42,16 +43,26 @@ export function putWaiting(t: Tx, s: Shelf, x: Waiting & { handles: readonly str
  * Hands out the oldest of those that wait, so that what is newer has the last word. Nobody else has them meanwhile, and
  * the current firing gets them again until another takes over. `by`: the firing.
  */
-export function takeWaiting(t: Tx, s: Shelf, o: { by: string; most: number; now: number }): Waiting[] {
-  const free = [s.space, s.extractor, o.now - LISTED_MS, o.by];
+export function takeWaiting(
+  t: Tx,
+  s: Shelf,
+  o: { by: string; most: number; now: number; retryOf?: string | undefined },
+): Waiting[] {
+  // Only a settled run gives up its draft lease early. A restart of the follow-up keeps the same lease.
+  const free = [s.space, s.extractor, o.retryOf ?? o.now - LISTED_MS, o.by];
+  const available =
+    o.retryOf === undefined
+      ? '(listed_at IS NULL OR listed_at <= ?3 OR listed_by = ?4)'
+      : "pending_desks <> '[]' AND listed_by IN (?3, ?4)";
   const isFree = `space = ?1 AND extractor = ?2 AND state = 'open'
-     AND (listed_at IS NULL OR listed_at <= ?3 OR listed_by = ?4)
+     AND ${available}
      AND NOT EXISTS (SELECT 1 FROM json_each(previous_firings) WHERE value = ?4)`;
   // The limit is for unread items. A booking already read can still owe a draft until the landing.
-  t.prepare(
-    `UPDATE extracted_items SET state = 'failed', pending_handles = '[]'
+  if (o.retryOf === undefined)
+    t.prepare(
+      `UPDATE extracted_items SET state = 'failed', pending_handles = '[]'
      WHERE ${isFree} AND pending_desks = '[]' AND listed_by IS NOT ?4 AND tries >= ${MOST_TRIES}`,
-  ).run(free);
+    ).run(free);
   // Give waiting drafts another turn behind unread mail. A failed writer must not block a newer cancellation.
   const all = t
     .prepare(
