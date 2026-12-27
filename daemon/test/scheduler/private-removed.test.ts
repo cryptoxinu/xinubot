@@ -108,3 +108,14 @@ test('removed.sent: an act that had gone out before keeps its honest end', async
   assert.deepEqual([actions(d, own), runs(d, own), post.ran.length], [['confirmed'], [GONE], 1]);
   assert.equal(d.script.seen.length, 1, 'no model hears of it any more');
 });
+
+test('removed.without: the runs of its private talks end, too, in a start without the scheduler', async (t) => {
+  const post = posting();
+  const x = await privateDaemon(t, [POSTS, POSTS], { missing: 'scheduler', tools: [post] });
+  const { d, other, open, own, says: ask, log } = x;
+  assert.equal(await ask(own, 'Tell the board.'), 'needs_owner', log());
+  assert.equal(await ask(open, 'Tell them all.'), 'needs_owner', log());
+  await other.change('POST', `/devices/${d.phone.id}/revoke`);
+  assert.deepEqual([runs(d, own), actions(d, own)], [[GONE], ['superseded']]);
+  assert.deepEqual([runs(d, open).join(), actions(d, open)], ['needs_owner,', ['proposed']]);
+});

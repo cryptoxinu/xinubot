@@ -37,19 +37,19 @@ const leftMandates = (r: Reader): string[] =>
 
 export interface AtWork {
   engine: () => Pick<EngineControl, 'stopRunsOf'>;
-  /** Of these no occurrence waits or works any more. */
-  drop: (t: Tx, those: readonly Stored[], reason: string) => void;
+  /** Of these no occurrence waits or works any more. Without it none can: the scheduler is off. */
+  drop?: (t: Tx, those: readonly Stored[], reason: string) => void;
 }
 /**
  * Stops what is at work for such a device, waits for an answer or may still act on a yes, with all that was begun for it. An
  * act that has gone out already is followed to its end.
  */
-function stopLeft(t: Tx, o: AtWork): void {
+export function stopLeft(t: Tx, o: AtWork): void {
   const isAny = t
     .prepare("SELECT 1 AS n FROM threads h JOIN devices d ON d.id = h.private_to WHERE d.state <> 'enrolled'")
     .get();
   if (isAny === undefined) return;
-  o.drop(t, left(t, '1'), DEVICE_REMOVED);
+  o.drop?.(t, left(t, '1'), DEVICE_REMOVED);
   const runs = t
     .prepare(
       `SELECT id FROM runs WHERE state IN (SELECT value FROM json_each(?))

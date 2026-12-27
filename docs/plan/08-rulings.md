@@ -10366,6 +10366,24 @@ by it; never a second dialling), `call.first_sentence`, `call.callback_number`, 
 dear voice stays under the signed amount; the look-ups before the sheet stand on their own line; no price of the voice:
 0 calls).
 
+**R-664. The daemon comes up without a part that is broken or off (CHANGES 1361).** Adds to R-101, which says it of
+step 8 alone.
+
+1. **Core,** and never missing: `store`, `up`, `restore`, `helper`, `host`, `agent-loop`, `bots`, `task-rules`, `policy`,
+   `access`, `silence`, `engine`, `ledger`, `purge`, `vault`, `update`, `features` and `gateway`. The start ends where one of
+   them fails. `bots` is one of them, as every answer needs to know which bot gives it, and `task-rules` holds what the
+   owner has said of how a work is done. A rescue start (R-542) has `store`, `helper`, its own `update` and `gateway` alone.
+2. **Every other part may be missing,** also when it throws in step 5 or is not in the list. Then it is left out with its
+   ports, and with whatever requires one of them; Health has one line with its name for the owner; and the next start
+   tries it again. `daemon/src/parts.ts` is the table of these parts. The test of a backup is stricter: it ends
+   when a part cannot be wired, since a test may not look better than it is.
+3. **A module names in `requires` only ports of core modules,** and in `wants` those of the others. Whoever uses one that
+   is not there answers "Not available now". A test fails when a module requires a port that may be missing.
+4. **A protection never falls away with its part.** Whatever is judged, limited, redacted or asked for by a missing part
+   stays shut: a routine and a task that was handed on wait, a proposal stays open, a task is not begun as an ordinary
+   skill, and nothing is purged before each part that may keep some of it has been there. What would hold or free a routine
+   meanwhile is written down and counts before the first routine begins again.
+
 **R-589. Features that an older rule had ruled out or put off are taken in.** Each stays off until the owner switches it
 on or signs.
 

@@ -63,6 +63,8 @@ export interface BackupsParts {
   test: () => LightTest | null;
   /** The state of the ledger, for the screens. */
   ledger: () => string;
+  /** Whether a test may begin by itself now. */
+  mayTest?: () => boolean;
   /** After each run. `why`: it did not work. */
   ran?: (done: RunResult | null, why?: string) => Promise<void>;
 }
@@ -95,7 +97,7 @@ export class Backups {
       await this.#p.ran?.(done);
       // What had not opened was sent again or may open now, which is worth a look.
       const why = this.#p.store().readTx((r) => testFailure(r));
-      if (done.mended || (why !== null && NOT_READ.includes(why))) this.beginTest();
+      if (done.mended || (why !== null && NOT_READ.includes(why))) this.#testAfter();
       return done;
     } catch (e) {
       const why = whyOf(e);
@@ -107,6 +109,10 @@ export class Backups {
     } finally {
       this.#say();
     }
+  }
+  /** By itself. While it may not begin, the test of the week looks at the same set. */
+  #testAfter(): void {
+    if (this.#p.mayTest?.() !== false) this.beginTest();
   }
   #last(): Why | null {
     return this.#p.store().readTx((r) => lastFailure(r)) as Why | null;

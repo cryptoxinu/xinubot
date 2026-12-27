@@ -109,6 +109,8 @@ export interface PurgerParts {
   actions: () => ActionPurge;
   others: Omit<Others, 'action'> & { told: (t: Tx, o: { tombstoneId: string; things: number }) => void };
   revocations: () => RevocationLedger | null;
+  /** The parts that this start is without. What one of them keeps would stay, and nobody would say so. */
+  without: () => readonly string[];
 }
 /** What a purge of some refs takes, and what else holds the same words. */
 export interface Gathered {
@@ -615,6 +617,7 @@ export class DataPurger implements Purger {
 
   /** `deviceId`: who asks. What is kept from that device is not on the card either. */
   async card(refs: readonly string[], deviceId: string): Promise<PurgeCard> {
+    this.#requireAll();
     const { store } = this.#p;
     const shown = await this.#shownTo(deviceId);
     const g = await this.gather(shown(refs.map((ref) => ({ ref }))).map((i) => i.ref));
@@ -755,7 +758,10 @@ export class DataPurger implements Purger {
     }
     this.#waiting.get(id)?.();
     FAULT: await faultAt('purge_after_ledger');
-    if (!this.#has('purge_rows', id)) await this.#removeAll(id);
+    if (!this.#has('purge_rows', id)) {
+      this.#requireAll();
+      await this.#removeAll(id);
+    }
     FAULT: await faultAt('purge_after_rows');
     const { match, objects } = this.#read(id);
     const digest = store().readTx(digests);
@@ -902,6 +908,13 @@ export class DataPurger implements Purger {
       this.#note(t, 'purge_rows', id);
       FAULT: fault('purge_before_rows_commit');
     });
+  }
+
+  /** A purge that a missing part has not seen would say that all is gone. So it waits for a start with every part. */
+  #requireAll(): void {
+    const [name] = this.#p.without();
+    if (name !== undefined)
+      throw new XinuError('unsupported', `Not available now: ${name} is off, and it may keep some of this`);
   }
 
   /** The path is not logged: its name can hold the words. */

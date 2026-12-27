@@ -105,11 +105,12 @@ test('git.pinned: a version is looked up once, and the commit behind it is shown
   assert.equal(next.state, 'ready', JSON.stringify(next.report));
   assert.equal(next.report.git?.commit, second);
   assert.deepEqual(next.report.previous, {
-    ...{ digest: report.digest, diff: 'changed: skills/sowing/SKILL.md', git: report.git },
+    ...{ digest: report.digest, git: report.git },
+    changes: [{ what: 'changed', path: 'skills/sowing/SKILL.md' }],
   });
   assert.deepEqual(
-    (await shown(d)).map((p) => [p.digest, p['git']]),
-    [[report.digest, report.git]],
+    (await shown(d)).map((p) => [p.digest, p.git, p.update?.git]),
+    [[report.digest, report.git, next.report.git]],
   );
   const change = await accept(d, next.report.proposalId);
   for (const line of [`commit ${second}`, `came from: ${URL_OF_IT}, commit ${first}`])
@@ -118,7 +119,7 @@ test('git.pinned: a version is looked up once, and the commit behind it is shown
   assert.match(change, /^ {4}\+Sow the beans in June\.$/m);
   assert.equal((await skillsOn(d)).length, 1, 'only what is the same stays on');
   assert.deepEqual(
-    (await shown(d)).map((p) => (p['git'] as JsonObject)['commit']),
+    (await shown(d)).map((p) => p.git?.commit),
     [second],
   );
 
@@ -254,6 +255,77 @@ test('git.waits: a slow server keeps no other import waiting, and a stop in the 
   assert.deepEqual((await waiting(d)).map((p) => p.id).sort(), [
     ...[near.report.proposalId ?? '', report.proposalId ?? ''].sort(),
   ]);
+});
+
+test('git.one_at_a_time: a repository waits for the one before, a folder does not, and a stop ends one that waits', async (t) => {
+  const web = await startFixtureWeb(t);
+  const at = (name: string): string => `github.com/someone/${name}`;
+  const made = new Map(
+    ['one', 'two', 'three'].map((name) => {
+      const file = blob(skill(name));
+      const root = tree(['100644', 'SKILL.md', nameOf(file)]);
+      const top = commit(root);
+      serveMade(web, at(name), { pack: () => packOf([top, root, file]) });
+      return [name, nameOf(top)];
+    }),
+  );
+  web.set(`${at('one')}/info/refs`, { stall: 'start' });
+  const x = await lab(t, [], { web });
+  const { phone } = x.d;
+  const begin = async (name: string): Promise<string> => {
+    const source = { kind: 'git', url: `https://${at(name)}`, commit: made.get(name) ?? '' };
+    return said(await phone.change('POST', '/imports', { kind: 'extension', input: { source } }), 'importId');
+  };
+  const hits = (name: string): number => web.hits(`${at(name)}/info/refs`);
+  const stopped = async (id: string): Promise<void> => {
+    await phone.change('POST', `/imports/${id}/stop`);
+    const { state, report } = await ended(x.d, id);
+    assert.deepEqual([state, /stopped/.test(report.message ?? '')], ['failed', true], JSON.stringify(report));
+  };
+  const one = await begin('one');
+  await until('the first is asked', () => hits('one') > 0);
+  const [two, three] = [await begin('two'), await begin('three')];
+  const near = await importFolder(x, 'near', { 'SKILL.md': skill('near') });
+  assert.equal(near.state, 'ready', JSON.stringify(near.report));
+  await stopped(two);
+  assert.deepEqual([hits('two'), hits('three')], [0, 0]);
+  await stopped(one);
+  const last = await ended(x.d, three);
+  assert.deepEqual([last.state, last.report.name], ['ready', 'three'], JSON.stringify(last.report));
+  assert.equal(hits('two'), 0);
+});
+
+test('git.no_key: an address with something in it that looks like a key is refused in plain words, and asked nowhere', async (t) => {
+  const web = await startFixtureWeb(t);
+  const x = await lab(t, [], { web });
+  const key = `ghp_${'a1B2'.repeat(9)}`;
+  const sha = 'a'.repeat(40);
+  const url = `https://github.com/${key}/garden`;
+  for (const source of [
+    { url, commit: sha },
+    git({ version: key }),
+    git({ commit: sha, subdir: `a/${key}` }),
+  ]) {
+    const no = JSON.stringify(
+      await refusal(
+        x.d.phone.change('POST', '/imports', {
+          kind: 'extension',
+          input: { source: { kind: 'git', ...source } },
+        }),
+      ),
+    );
+    assert.match(no, /invalid_argument.*looks like a key/);
+    assert.ok(!no.includes(key));
+  }
+  assert.deepEqual(x.d.rows("SELECT id FROM imports WHERE kind = 'extension'"), []);
+  // An entry of a catalogue can name such an address as well, which nobody has typed.
+  const plugins = [{ name: 'keyed', source: { source: 'url', url, sha } }];
+  put(x.papers, { 'list/marketplace.json': JSON.stringify({ name: 'List', plugins }) });
+  const inside = { kind: 'folder', place: { folderId: x.folderId, relPath: 'list' } };
+  const { state, report } = await readImport(x.d, { kind: 'catalogue', in: inside, entry: 'keyed' });
+  assert.equal(state, 'failed');
+  assert.match(report.message ?? '', /looks like a key/);
+  assert.equal(web.asked.length, 0);
 });
 
 test('git.catalogue: an entry that names a commit is fetched, and the folder in a repository can be the plug-in', async (t) => {

@@ -23,7 +23,7 @@ export async function privateDaemon(
   const web = await startFixtureWeb(t);
   for (const name of ['shop', 'second']) web.set(`example.org/${name}`, { body: page(`The ${name}`, LONG) });
   const d = await wholeDaemon(t, turns, { ...o, web });
-  for (const part of ['scheduler', 'triggers'] as const)
+  for (const part of o.missing === 'scheduler' ? ['bots'] : ['scheduler', 'triggers'])
     assert.equal(await d.host.need(part), 'ready', d.lines.slice(-8).join(''));
   const other = await d.clients.device('phone').pair(d.host.port('pairing').begin().qr);
   const [open, own] = [await d.thread(), await d.thread()];

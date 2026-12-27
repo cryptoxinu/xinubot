@@ -80,6 +80,10 @@ export function requireResumable(r: Pick<Tx, 'prepare'>): void {
   }
 }
 
+/** The same for what lets go by itself: nobody is there to read why not. */
+export const isResumable = (r: Pick<Tx, 'prepare'>): boolean =>
+  resumeGuards.keys().every((name) => (resumeGuards.get(name)?.(r) ?? null) === null);
+
 export function registerEffect(spec: EffectSpec): void {
   if (spec.by === 'engine' && spec.run === undefined)
     throw new XinuError(
@@ -191,10 +195,15 @@ const NO_WORK: AutomationWork = {
   ...{ tools: [], perRunMicro: 0, model: 'background', models: [] },
   labels: { spaces: [], private: false, untrusted: false, privateSources: [] },
 };
-/** Null for a run that no automation began, and while nobody knows more of its automation than its name. */
+/**
+ * Null for a run that no automation began, and while nobody knows more of its automation than its name. Without the part
+ * that keeps the automations nothing is known of its work, so it has none.
+ */
 export function automationWork(r: Reader, run: AutomationRun): AutomationWork | null {
   if (run.automation === undefined) return null;
-  const { work } = gates.get('automation') ?? {};
+  const gate = gates.get('automation');
+  if (gate === undefined) return NO_WORK;
+  const { work } = gate;
   return work === undefined ? null : (work(r, run) ?? NO_WORK);
 }
 export const automationGateOwner = (): string | null => gates.moduleOf('automation');

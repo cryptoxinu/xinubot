@@ -70,6 +70,21 @@ function versionOf(v: Json | undefined): string {
     !/\.\.|\/\/|\/\.|@\{|\.lock$|[./]$/.test(v);
   return isName ? v : wrong('version', 'this is no name of a version');
 }
+/**
+ * Refuses an address in which something looks like a key. Whatever is kept is written without it, so the owner would read
+ * another address than the one that is asked, and after a restore nobody could find it.
+ */
+export function requireNoKey(
+  { url, version = '', subdir = '' }: GitWish,
+  clean: (text: string) => string,
+): void {
+  for (const [field, text] of Object.entries({ url, version, subdir }))
+    if (clean(text) !== text)
+      wrong(
+        field,
+        'something in this looks like a key or a password, and Xinu Bot keeps none in an address. Use one without it',
+      );
+}
 /** What the repository is called: the last part of its address. */
 export const nameOfRepository = ({ url, subdir }: Pick<GitAt, 'url' | 'subdir'>): string =>
   (subdir ?? url)
