@@ -68,16 +68,17 @@ export function putBase(
 }
 
 /**
- * How it was before this step, for each row that an Undo has brought back. A row that was changed since stays as it is, and
- * so does what is known of its line.
+ * How it was before this step, for each row that an Undo has brought back. A row that stays as it is keeps what is known of
+ * its line: else the next version of the sheet would write over what the owner has put there.
  */
-export function putBack(t: Tx, { space, collection }: At, change: string): void {
+export function putBack(
+  t: Tx,
+  { space, collection }: At,
+  { change, rows: back }: { change: string; rows: ReadonlySet<string> },
+): void {
   const rows = t
     .prepare(
-      `SELECT b.key, b.was, b.record_id, r.rev,
-         EXISTS (SELECT 1 FROM record_history h WHERE h.record_id = b.record_id AND h.change_id = b.change_id
-           AND h.undone_by IS NULL) AS stands
-       FROM sheet_base b LEFT JOIN records r ON r.id = b.record_id
+      `SELECT b.key, b.was, b.record_id, r.rev FROM sheet_base b LEFT JOIN records r ON r.id = b.record_id
        WHERE b.space = ? AND b.collection = ? AND b.change_id = ?`,
     )
     .all([space, collection, change]);
@@ -89,7 +90,7 @@ export function putBack(t: Tx, { space, collection }: At, change: string): void 
     ),
   ];
   for (const row of rows) {
-    if (row['stands'] === 1) continue;
+    if (!back.has(String(row['record_id']))) continue;
     const at = [space, collection, String(row['key'])];
     if (row['was'] === null) {
       drop.run(at);

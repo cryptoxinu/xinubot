@@ -487,14 +487,14 @@ export class Follower implements SheetLinks {
   }
 
   /** A change of rows was taken back as a whole (rule 8). */
-  undone(t: Tx, change: string): void {
+  undone(t: Tx, change: string, rows: ReadonlySet<string>): void {
     for (const link of linksIn(t, 'known', 'on', 'held', 'ended')) {
       if (link.fills.includes(change)) {
         // The list itself is gone, so nothing is left to be kept in step.
         resolve(t, link.cardId);
         this.#drop(t, link);
       } else if (link.last?.change === change) {
-        putBack(t, link, change);
+        putBack(t, link, { change, rows });
         resolve(t, link.cardId);
         const held: Link = { ...link, state: 'held', why: 'undone', last: null, cardId: null };
         // A file goes on with its next version. Of a sheet online nobody hears of one while it is held.
