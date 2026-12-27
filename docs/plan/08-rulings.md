@@ -221,9 +221,10 @@ current.
 account, target, text blob, voice, voice version, why that voice was chosen, exemplar ids, model, model revision, lint
 version and result, state (`open`, `prepared`, `sending`, `sent`, `discarded`, `expired`), action id and the time of the
 last edit. `/drafts/{id}/prepare` freezes the text and target and creates the action. Any later edit moves that action
-to `superseded` and the draft back to `open`. The approval clock starts at prepare. Edit, discard and prepare are
-accepted only while the draft has no action or its action is `proposed` or `approved`; from `dispatched` on they answer
-`conflict`. The draft is `sending` while its action is `dispatched` or `unconfirmed`, becomes `sent` on `confirmed`, and
+to `superseded` and the draft back to `open`. The approval clock starts at prepare. An edit or discard can still cancel an
+approval until dispatch. A second prepare can replace a proposal, but returns `conflict` once the owner approves it,
+even if the draft revision has not changed (entry 1255). From dispatch on, all three return `conflict`.
+The draft is `sending` while its action is `dispatched` or `unconfirmed`, becomes `sent` on `confirmed`, and
 returns to `open` on `failed`, `refused` or `expired` until its own 7 days end (R-109).
 
 **R-018. Send targets.** The `target` of a send is one of:

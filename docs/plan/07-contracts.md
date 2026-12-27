@@ -230,8 +230,10 @@ time has passed. "Undo" moves it to `superseded` and the draft to `open`. After 
 is dispatched by itself: the card offers "Send now", which needs no new signature while the approval stands. An action
 of an automation or of a grant has no undo time.
 
-**Drafts** (R-017). Edit, discard and prepare are accepted while the draft has no action or its action is `proposed` or
-`approved`, which they move to `superseded`; from `dispatched` on they answer `conflict`. A draft is `sending` while its
+**Drafts** (R-017). Edit, discard and prepare can supersede a proposed action. Only edit and discard can supersede
+an approved action. Prepare checks for approval before reading external data and again when saving the action. If the
+owner has approved the send, prepare returns `conflict`. From dispatch on all three operations return `conflict`.
+A draft is `sending` while its
 action is `dispatched` or `unconfirmed`, `sent` on `confirmed`, and `open` again, with no action, on `failed`, `refused`
 or `expired`, until its own retention ends. An `expired` draft goes back to `open` through "Reopen", which resolves
 voice and target again (R-109). `handed_off` is entered from `open` or `prepared` for an `apple_messages` account only:
