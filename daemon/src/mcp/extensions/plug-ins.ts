@@ -1,7 +1,6 @@
 import { rm } from 'node:fs/promises';
 import type { Json, JsonObject, Labels } from '@xinu/proto';
 import type { ImportJob } from '../../bots/import/registry.ts';
-import { textOf } from '../../bots/import/registry.ts';
 import type { Accepted, Proposal, Proposals } from '../../bots/proposals.ts';
 import { defineFaultPoints, faultAt } from '../../engine/fault.ts';
 import { putNotice } from '../../engine/health.ts';
@@ -436,15 +435,13 @@ export class PlugIns {
       this.#tried.add(nameOfTry(p));
       return;
     }
-    const { report, blob } = this.#read((r) => ({
-      report: reportOf(r, p.importId),
-      blob: r.prepare('SELECT source_blob FROM imports WHERE id = ?').get([p.importId])?.['source_blob'],
-    }));
+    const report = this.#read((r) => reportOf(r, p.importId));
     let isOffered = false;
     try {
-      if (report === null || typeof blob !== 'string') return;
+      if (report === null) return;
       if (report.git !== undefined && got === undefined) return this.#fetchAgain(p, report.git);
-      const staged = got === undefined ? await this.#stageAgain(blob) : await stageFetched(this.#p, got);
+      const staged =
+        got === undefined ? await this.#stageAgain(report.source) : await stageFetched(this.#p, got);
       try {
         // Marked first, as every copy is: whoever cleans up knows it by that, and no other reader takes it for its own.
         await copies.claim(p.id, 'plugIn');
@@ -474,13 +471,20 @@ export class PlugIns {
     }
   }
 
-  async #stageAgain(blob: string): Promise<Staged> {
-    const { input } = JSON.parse(await textOf(this.#p.blobs(), blob)) as { input: JsonObject };
-    const { source, space } = inputOf(input);
-    const pathOf = (id: string): string | null => {
-      const row = this.#read((r) => r.prepare('SELECT path FROM folders WHERE id = ?').get([id]));
-      return row === undefined ? null : String(row['path']);
-    };
+  /**
+   * `source`: as the report of the import says it. What the owner handed over is in no set of a backup, since it can hold
+   * more than they know of, and so an archive is gone after a restore and has to be chosen again.
+   */
+  async #stageAgain(source: ImportSource): Promise<Staged> {
+    const files = filesOfSource(source);
+    const row =
+      files?.kind === 'folder'
+        ? this.#read((r) =>
+            r.prepare('SELECT path, space FROM folders WHERE id = ?').get([files.place.folderId]),
+          )
+        : undefined;
+    const space = String(row?.['space'] ?? 'personal');
+    const pathOf = (): string | null => (row === undefined ? null : String(row['path']));
     const now = sourceNow(source, () => this.#p.folders().list(space), pathOf);
     const staged = await this.#stage({ source: now, space });
     // The catalogue names a repository now, where it held the files themselves when the owner signed.

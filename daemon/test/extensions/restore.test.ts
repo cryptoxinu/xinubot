@@ -7,6 +7,7 @@ import { deriveBundle } from '../../src/backup/recovery-key.ts';
 import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
 import { until } from '../support/model-lab.ts';
 import { newMac } from '../support/new-mac.ts';
+import { zipOf } from '../support/old-assistant.ts';
 import { onOneDisk, openFolder } from '../support/open-folder.ts';
 import { gitIn } from '../support/real-git.ts';
 import { tempRoot } from '../support/temp-store.ts';
@@ -15,6 +16,7 @@ import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import { serveGit } from './git-web.ts';
 import {
   type Lab,
+  TWO,
   type Tree,
   accept,
   copies,
@@ -33,6 +35,7 @@ import {
   skillsOn,
   touch,
   turnOn,
+  upload,
   waiting,
 } from './support.ts';
 
@@ -160,6 +163,26 @@ test('restore.offered_again: a purge after a restore finds the copy that was bro
   await purge(d, ...refs);
   await until('its files are gone', () => copies(d).length === 0);
   assert.deepEqual([await shown(d), targets(d)], [[], []]);
+});
+
+test('restore.offered_again: no set holds an archive that was handed over, so its plug-in waits until the owner chooses it again', async (t) => {
+  const archive = zipOf(Object.entries(TWO).map(([name, data]) => ({ name, data })));
+  const read = async (d: WholeDaemon) =>
+    await readImport(d, { kind: 'archive', blob: await upload(d, archive) });
+  const { d } = await onNewMac(t, async (x) => {
+    await accept(x.d, (await read(x.d)).report.proposalId);
+  });
+  await resume(d.phone);
+  // Behind the look that follows a resume, as both write files.
+  const { state, report } = await read(d);
+  assert.equal(state, 'ready', JSON.stringify(report));
+  assert.deepEqual(targets(d), ['extensions/garden-helper']);
+  assert.ok(
+    !d.lines.some((l) => l.includes('plug_ins.not_offered') && l.includes('"error"')),
+    'it is no fault',
+  );
+  await accept(d, report.proposalId);
+  assert.deepEqual([await states(d), openNotices(d)], [['garden-helper installed'], []]);
 });
 
 test('restore.offered_again: a no is the last word, and leaves no copy', async (t) => {
