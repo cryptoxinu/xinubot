@@ -104,7 +104,10 @@ export interface OwnChecks {
 export function registerReminderJob(own: OwnChecks, checks: () => ReminderChecks | null): void {
   registerJob(REMINDER, run, {
     ...{ check, effectOf: () => 'free', onTime: true, endsItself: true },
-    describe: (p) => [{ text: 'Reminds you: ' }, { name: reminderParams(p).text }],
+    describe: (p) => [
+      { text: reminderParams(p).alarm === true ? 'Reminds you with an alarm: ' : 'Reminds you: ' },
+      { name: reminderParams(p).text },
+    ],
     before: (t, o) =>
       own.before(t, o) ??
       checks()?.before(t, {
