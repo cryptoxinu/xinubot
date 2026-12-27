@@ -40,6 +40,7 @@ const FRAMES_MS = 3000;
 export class ChromePages implements Pages {
   readonly #p: ChromePagesParts;
   readonly #tabs = new Map<Page, OpenTab>();
+  readonly #chromes = new WeakMap<Page, Chrome>();
   /** The same, by the name that Chrome has for the page: only those whose own rules stand before their addresses. */
   readonly #ruled = new Map<string, { o: OpenTab; guard: Guard }>();
   /**
@@ -56,21 +57,14 @@ export class ChromePages implements Pages {
     this.#p = p;
   }
 
-  async make(o: OpenTab): Promise<PageView> {
+  async make(o: OpenTab, isOpen: () => boolean): Promise<PageView> {
     for (let n = 1; ; n++) {
-      const chrome = await this.#p.running.need(o.chrome);
+      const chrome = await this.#p.running.need(o.chrome, isOpen);
       try {
-        await this.#stand(chrome);
-        const context = o.as === 'public' ? await chrome.publicFor(ownerOf(o.runId)) : chrome.profile;
-        this.#watch(context);
-        const page = await this.#own(context, async () => {
-          const made = await context.newPage();
-          this.#tabs.set(made, o);
-          return made;
-        });
-        return await this.#dress(o, page, chrome);
+        return await chrome.whileOpen(this.#opened(o, chrome));
       } catch (e) {
-        if (n === 2 || this.#p.running.chrome !== chrome) throw gone(e);
+        // A page that fails because its tab was closed says nothing of Chrome.
+        if (n === 2 || this.#p.running.chrome !== chrome || !isOpen()) throw gone(e);
         // An app that was replaced while it runs opens no more tabs. Started anew, it is the new one (H9).
         await this.#p.running.close();
         this.#p.lost(o);
@@ -78,9 +72,22 @@ export class ChromePages implements Pages {
     }
   }
 
+  async #opened(o: OpenTab, chrome: Chrome): Promise<PageView> {
+    await this.#stand(chrome);
+    const context = o.as === 'public' ? await chrome.publicFor(ownerOf(o.runId)) : chrome.profile;
+    this.#watch(context);
+    const page = await this.#own(context, async () => {
+      const made = await context.newPage();
+      this.#tabs.set(made, o);
+      return made;
+    });
+    return this.#dress(o, page, chrome);
+  }
+
   async #dress(o: OpenTab, page: Page, chrome: Chrome): Promise<PageView> {
+    this.#chromes.set(page, chrome);
     page.once('close', () => this.#tabs.delete(page));
-    const tab = await Tab.on(page, {
+    const on = Tab.on(page, {
       ...{ clock: this.#p.clock, isPublic: o.as === 'public' },
       rules: { why: (url) => this.#p.why(o, url) },
       isPlanned: (origin, text) => this.#p.isPlanned(o, origin, text),
@@ -88,6 +95,7 @@ export class ChromePages implements Pages {
       isOfAds: (host) => this.#p.isOfAds(host),
       reopenWay: () => this.#own(page.context(), () => chrome.reopenWay(page.context())),
     });
+    const tab = await chrome.whileOpen(on);
     const { guard } = tab;
     const { frame } = guard;
     this.#ruled.set(frame, { o, guard });
@@ -253,7 +261,10 @@ export class ChromePages implements Pages {
   }
 
   async close(v: PageView): Promise<void> {
-    await v.page.close({ runBeforeUnload: false }).catch(() => undefined);
+    await this.during(v, v.page.close({ runBeforeUnload: false })).catch(() => undefined);
+  }
+  during<T>(v: PageView, work: Promise<T>): Promise<T> {
+    return this.#chromes.get(v.page)?.whileOpen(work) ?? work;
   }
   async endPublic(runId: string | null): Promise<void> {
     await this.#p.running.chrome?.endPublic(ownerOf(runId));

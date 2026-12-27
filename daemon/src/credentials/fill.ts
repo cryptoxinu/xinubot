@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { Browser } from '../browser/service.ts';
-import type { Site } from '../browser/sites.ts';
+import type { Claimed, Site } from '../browser/sites.ts';
 import type { OpenTab, PageView } from '../browser/tabs.ts';
 import type { SignInFailure, SignInResult } from '../browser/types.ts';
-import { type LoginField, LoginPage, type LoginRead, isTraced } from '../browser/page/login.ts';
+import { type LoginField, LoginPage, type LoginSeen, isTraced } from '../browser/page/login.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 
@@ -45,7 +45,7 @@ export interface FillOrder {
   document?: string;
   /** Why it may not go on, asked after every wait and right before a value goes into the page. */
   halted?(): SignInFailure | null;
-  /** Called before a password or a code goes into the page. When it throws, none does. */
+  /** Called right before the one call that types a password or a code. When it throws, none is typed. */
   sending?(): void;
   /** What came of it, before anybody gets the tab back. */
   over?(done: Filled): void;
@@ -66,7 +66,8 @@ export interface Opened {
   close(): void;
 }
 export type Filled =
-  | { result: SignInResult & { ok: true }; flow: FlowStep[] }
+  /** `claimed`: which account it was noted for. */
+  | { result: SignInResult & { ok: true }; flow: FlowStep[]; claimed: Claimed }
   /** The site shows no name and asks for no login any more. The owner says whether it is them. */
   | { result: { ok: false; reason: 'to_confirm' }; flow: FlowStep[] }
   | { result: SignInResult & { ok: false } }
@@ -99,7 +100,7 @@ export class Fill {
   /** Whether this page would be typed into, before anybody is asked for anything (rule 13). */
   async check(tab: OpenTab, address: string): Promise<SignInFailure | null> {
     const { origin, pathname } = new URL(address);
-    const read = (page: PageView): Promise<LoginRead> => this.#page(page).look(origin, pathname, true);
+    const read = (page: PageView): Promise<LoginSeen> => this.#page(page).look(origin, pathname, true);
     return (await this.#p.browser.readBySignIn(tab, read)).why;
   }
 
@@ -136,11 +137,9 @@ export class Fill {
     if (at?.origin !== site.origin) return { why: 'wrong_page' };
     return this.#p.browser.readBySignIn(tab, async (view) => {
       const page = this.#page(view);
-      const document = await page.document();
-      const { why, step, fields } = await page.look(at.origin, at.pathname, true);
+      const { why, step, fields, document } = await page.look(at.origin, at.pathname, true);
       if (why !== null) return { why };
       if (step !== 'username' && step !== 'password') return { why: 'no_form' as const };
-      if ((await page.document()) !== document) return { why: 'page_changed' as const };
       // Where the name is asked for first, the password comes after it.
       const asks: LoginField[] = step === 'username' ? ['username', 'password'] : fields;
       return { address: `${at.origin}${at.pathname}`, document, fields: asks };
@@ -199,9 +198,8 @@ class Attempt {
     this.#origin = origin;
     return this.#guarded(async () => {
       const { document } = this.#o;
-      if (document !== undefined && (await this.#in((page) => page.document())) !== document)
-        return this.#end(no('page_changed'));
       let first = await this.#look(path);
+      if (document !== undefined && first.document !== document) return this.#end(no('page_changed'));
       if (first.why === 'wrong_page' && this.#o.opens === true) {
         await this.#p.browser.inDark(this.#o.tab, (page) => page.open(this.#o.address));
         first = await this.#look(path);
@@ -226,7 +224,7 @@ class Attempt {
       return await work();
     } catch (e) {
       // Not even the kind of the error is told, for it could have been made of what the page said.
-      if (this.#hasSent) return this.#end(no('unconfirmed'));
+      if (this.#hasSent) return this.#fail('unconfirmed');
       const halted = this.#halted();
       if (halted !== null) return this.#end(no(halted));
       const ended = await this.#end(no('unsafe_page'));
@@ -266,15 +264,19 @@ class Attempt {
       return act(page);
     });
   }
-  #look(path: string | null, isFirst = true): Promise<LoginRead> {
+  /** An end that is not well. Once something was sent, only the site's own clear word says more than "not known". */
+  #fail(reason: SignInFailure): Promise<Filled> {
+    return this.#end(no(this.#hasSent && reason !== 'rejected' ? 'unconfirmed' : reason));
+  }
+  #look(path: string | null, isFirst = true): Promise<LoginSeen> {
     return this.#in((page) => page.look(this.#origin, path, isFirst));
   }
-  #isKnown(at: LoginRead): boolean {
+  #isKnown(at: LoginSeen): boolean {
     const { flow } = this.#o;
     return flow === null || flow[this.#flow.length] === stepOf(at.path, at.names);
   }
 
-  async #goOn(first: LoginRead, isFirst = false): Promise<Filled> {
+  async #goOn(first: LoginSeen, isFirst = false): Promise<Filled> {
     const end = this.#p.clock.elapsed() + HOLDS_MS;
     for (let at = first; ;) {
       const { step } = at;
@@ -283,51 +285,61 @@ class Attempt {
       const isNextTry = step === 'code' && this.#hasSentCode && this.#o.flow === null;
       const isNew = !isNextTry && this.#flow.at(-1) !== page;
       const isTooLong = this.#p.clock.elapsed() > end || (isNew && this.#flow.length === MOST_PAGES);
-      if (step === null || isTooLong) return this.#end(no(this.#hasSent ? 'unconfirmed' : 'no_form'));
-      if (isNew && !this.#isKnown(at)) return this.#end(no('flow_changed'));
+      if (step === null || isTooLong) return this.#fail('no_form');
+      if (isNew && !this.#isKnown(at)) return this.#fail('flow_changed');
       const wants: LoginField[] = step === 'password' ? ['username', 'password'] : [step];
       const values: Partial<Record<LoginField, string>> = {};
       for (const name of wants) {
         const value = this.#value(name);
         if (value !== undefined) values[name] = value;
       }
-      const halted = this.#halted();
-      if (halted !== null) return this.#end(no(halted));
-      if (step !== 'username') this.#o.sending?.();
-      this.#isTyped = true;
-      const may = (): boolean => this.#halted() === null;
+      const before = [this.#hasSentPassword, this.#hasSentCode] as const;
+      const wasNotSent = (reason: SignInFailure): Promise<Filled> => {
+        [this.#hasSentPassword, this.#hasSentCode] = before;
+        return this.#fail(reason);
+      };
+      // The last word before the call that types, with no wait between them.
+      const may = (): boolean => {
+        if (this.#halted() !== null) return false;
+        if (step !== 'username') this.#o.sending?.();
+        this.#isTyped = true;
+        this.#hasSentPassword ||= step === 'password';
+        this.#hasSentCode ||= step === 'code';
+        return true;
+      };
       const how = { isFirst: isFirst && at === first, may };
-      this.#hasSentPassword ||= step === 'password';
-      this.#hasSentCode ||= step === 'code';
       const done = await this.#in((p) => p.type(this.#origin, at, values, how));
-      if (!done.sent) return this.#end(no(this.#halted() ?? done.why ?? 'unsafe_page'));
+      if (!done.sent) return wasNotSent(this.#halted() ?? done.why ?? 'unsafe_page');
       if (isNew) this.#flow.push(page);
       const answer = await this.#in((p) => p.answered({ ...at, origin: this.#origin }));
-      if (this.#p.browser.wasKeptOut(this.#o.tab)) return this.#end(no('unsafe_page'));
-      if (answer === 'refused' && step !== 'code') return this.#end(no('rejected'));
-      if (answer === 'silent') return this.#end(no(this.#hasSent ? 'unconfirmed' : 'no_form'));
+      if (this.#p.browser.wasKeptOut(this.#o.tab)) return wasNotSent('unsafe_page');
+      if (answer === 'refused' && step !== 'code') return this.#fail('rejected');
+      if (answer === 'silent') return this.#fail('no_form');
+      const halted = this.#halted();
+      if (halted !== null) return this.#fail(halted);
 
-      // Before the password went, only its field is a way on: a page that has none yet is waited for.
-      const next = await (this.#hasSentPassword
-        ? this.#look(null, false)
-        : this.#in((p) => p.next(this.#origin)));
-      if (next.why === 'new_account') return this.#end(no(this.#hasSent ? 'unconfirmed' : 'new_account'));
+      // Before the password went, only its field is a way on: a page that has none yet is waited for. After it many a site
+      // brings a field for a code a moment later.
+      const next = await this.#in((p) =>
+        this.#hasSentPassword ? p.later(this.#origin, at.document) : p.next(this.#origin),
+      );
+      if (next.why === 'new_account') return this.#fail('new_account');
       // Behind the sign-in a hidden field for a password is that of the settings, and nothing more is typed there.
-      if (next.why === 'unsafe_page' && !this.#hasSentPassword) return this.#end(no('unsafe_page'));
+      if (next.why === 'unsafe_page' && !this.#hasSentPassword) return this.#fail('unsafe_page');
       if (next.step === 'code') return this.#waitForCode(next);
-      if (next.step === null) return this.#hasSentPassword ? this.#signedIn() : this.#end(no('no_form'));
+      if (next.step === null) return this.#hasSentPassword ? this.#signedIn() : this.#fail('no_form');
       if (next.step === 'password' && !this.#hasSentPassword) {
         at = next;
         continue;
       }
       // The form is there again. Only the site's own clear word says that the login is wrong (rule 27).
       const isRefused = await this.#in((p) => p.isRefused());
-      return this.#end(no(isRefused ? 'rejected' : 'unconfirmed'));
+      return this.#fail(isRefused ? 'rejected' : 'unconfirmed');
     }
   }
 
   /** The password is typed no more. It stays with the code for one thing: to see whether the site tells it back. */
-  #waitForCode(at: LoginRead): Filled {
+  #waitForCode(at: LoginSeen): Filled {
     let isOver = false;
     const once = async (work: () => Promise<Filled>): Promise<Filled> => {
       if (isOver) throw new XinuError('conflict', 'this sign-in has ended');
@@ -341,15 +353,16 @@ class Attempt {
           // The page may have gone on while the owner looked for the code.
           const now = await this.#look(at.path, false);
           const halted = this.#halted();
-          if (halted !== null) return this.#end(no(halted));
-          if (now.step !== 'code') return this.#end(no(now.why ?? 'unconfirmed'));
+          if (halted !== null) return this.#fail(halted);
+          // The code is for the page that asked for it, and not for one that was loaded in its place.
+          if (now.step !== 'code' || now.document !== at.document) return this.#fail('unconfirmed');
           const given = await release();
-          if ('refused' in given) return this.#end(no(given.refused));
+          if ('refused' in given) return this.#fail(given.refused);
           this.#take(given);
           return this.#goOn(now);
         }),
       giveUp: async () => {
-        await once(() => this.#end(no('needs_code')));
+        await once(() => this.#fail('needs_code'));
       },
     };
   }
@@ -361,16 +374,19 @@ class Attempt {
   async #signedIn(): Promise<Filled> {
     const { browser } = this.#p;
     const { tab, site } = this.#o;
-    const isRight = await browser.inDark(tab, async (page) => {
-      if (site.identity !== null) return browser.sites.claim(site, page);
+    const flow = this.#flow;
+    if (site.identity !== null) {
+      const claimed = await browser.inDark(tab, (page) => browser.sites.claim(site, page));
+      if (claimed === null) return this.#fail('unconfirmed');
+      return this.#end({ result: { ok: true, how: 'owner' }, flow, claimed });
+    }
+    const asksNoMore = await browser.inDark(tab, async (page) => {
       // The page that came after the form can be one that still waits for something, so one is loaded anew.
       await page.open(site.signInUrl);
       return (await page.asksToSignIn()) === null;
     });
-    if (!isRight) return this.#end(no('unconfirmed'));
-    if (site.identity === null)
-      return this.#end({ result: { ok: false, reason: 'to_confirm' }, flow: this.#flow });
-    return this.#end({ result: { ok: true, how: 'owner' }, flow: this.#flow });
+    if (!asksNoMore) return this.#fail('unconfirmed');
+    return this.#end({ result: { ok: false, reason: 'to_confirm' }, flow });
   }
 
   /** The cover first, and only then the values go and the tab comes back to the light. */

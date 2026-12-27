@@ -211,7 +211,7 @@ its line in `ACTS`; both routes need a device key, so `OPEN` gains none; `runs.o
 5. Nothing else writes the column: no route, no tool, no result of a tool, no sentence of a model. A run that is
    compacted, resumed after a crash or continued in a new leg keeps it.
 
-### L18a: one sign-in is one attempt (CHANGES 1149)
+### L18a: one sign-in is one attempt (CHANGES 1149 and 1207)
 
 Two readers went through L18a as it was joined. Most of what they found has one cause: a sign-in was known to the
 route, the card, the page and the helper, and each had its own idea of whether it still ran. So it is one thing now, and
@@ -230,37 +230,50 @@ c. **Written before it happens.** The transaction that accepts the owner's signa
    kill never leaves a login given out of which nobody knows. The route answers from the row, so the same request sent
    again gets the same outcome and starts nothing.
 d. **One end in time.** Two minutes from the tap, and once, at the release, moved to five minutes from there. No step, no
-   second code and no other device moves it again. The helper counts the same five minutes from the same release.
+   second code and no other device moves it again. The helper counts the same five minutes from the same release. When it is
+   over, an attempt that has sent something is `unconfirmed`, and one that has not is `expired`: "nothing was typed" is
+   said only where that is so.
 e. **One way to stop it.** The owner's cancel under any name that a stage of it had, another device that takes over, Pause,
    a revoked device, an account that became another one, the card that is given up or over, the run that ends, the tab or
    Chrome that is gone, the stop of the daemon: each only writes its reason into the attempt. The attempt asks for it
    after every wait and once more right before a value goes into the page. Before `sent` it ends with that reason and
-   nothing is typed. A stage or a value that comes after it ended is dropped.
+   nothing is typed. A stage or a value that comes after it ended is dropped. `sent` is written in the last moment, after
+   every look at the page and right before the one call that types: a stop that comes earlier is a stop.
+   The attempt, what the account learns of it and the card end in one transaction, so none of them says something else than
+   the others, after a kill too.
 f. **Once sent, nobody guesses.** From `sent` on the outcome is `ok` when the site names the right person, `rejected`
    when the site says so in clear words, and else `unconfirmed`: "sent, not known". Code never sends a login a second time
    by itself. After a kill the start ends what was left: `unconfirmed` from `sent` on, and else `expired`, for then
-   nothing was typed.
+   nothing was typed. A run that goes on before that start is done reads the same out of the open row.
 g. **Its page.** The attempt belongs to one document of one tab. A page that was loaded anew, also at the same address, a
-   tab that was closed and opened again, and a window in front of the page get nothing: for them the owner taps again.
+   tab that was closed and opened again, and a window in front of the page get nothing: for them the owner taps again. The
+   document is asked for before and after each look, before each value and for the page of the code, so a page that changed
+   between two of these is another page. The account is held to its `binding` in the same way: one that became another
+   account meanwhile gets no result, no link to a kept login and no new flow.
 h. **A site that shows no name.** There no code can tell who is signed in. When the site asks for no login any more, the
    phase is `confirm`: the owner sees the page, and one tap on "Done" of the same card says that it is them. Only that
-   makes it `ok`.
+   makes it `ok`. A look that a run asks for never settles such a site, and a site with a name only while the page shows
+   that name.
 i. **The covered page is what the bot gets.** The page that was looked at after the sign-in is handed back as it is, or
    an empty one. It is not opened a second time. When it cannot be covered, the tab goes, and phone, card and run say
-   the same.
+   the same. A page that went on to another document after it was looked at was not looked at: the bot gets the empty one.
 j. **A second request** is looked at whole, page and device, before the first one is let go. The device that lost its
-   attempt hears `replaced`.
+   attempt hears `replaced`. While the owner's yes on the first device is being taken, the second one is refused. Each
+   request for a stage or a code names its attempt, so an old one never hears of another.
 k. **Which form.** A form is typed into only where the page shows that it is one to sign in: by its button, its heading, its
    title, its address, its own name or what its fields say of themselves. One for a new account, a new password or a
    newsletter gets nothing, and the owner is told to look. The sheet has the fields that the page has: a password alone
-   where it asks for that alone. A next step that comes late is waited for, ten seconds, and never taken for a success.
+   where it asks for that alone. A next step that comes late is waited for, ten seconds, and never taken for a success. A
+   password page that comes after the name has to show a sign of its own that somebody who has an account is asked, and a
+   button, a heading or a name of the form that speaks of registering makes it one for a new account.
 l. **What the site told back.** Everything that was released stays in memory until the cover is done, for comparison
    alone. The comparison is made in the daemon with what Chrome holds of every frame, never in the page. A short value
    counts as a word of its own. In doubt the page is empty.
 m. **The recorded steps** are a digest of each step's path and names, for a path can carry a secret as well.
 n. **While the owner signs in by hand** the bot may ask whether they are done, and nothing moves on the page for it.
 o. **Chrome's own files.** Chrome writes the text of a field and the body of a form into the file of its session, but not
-   for a form with a password in it. So the field for a code is made one of that kind right before it is sent.
+   for a form with a password in it. So every field, also that of a name or a code, is made one of that kind before its value
+   is set. A form that sends itself at the last character is sent once: code sees it go and does not press its button.
 
 What can be overwritten in memory and what cannot: the bytes of a value in the helper (`SecretBytes`) and in the fill
 module are overwritten. The text of the request that brought it, the string that goes to Chrome, the message on the way
@@ -332,7 +345,7 @@ process ends. Nobody may say more than that.
 27. **One clear refusal stops the account.** `rejected` sets the account to `needs_sign_in`, writes `refused`,
     and raises the repair card (L52a; until it is built, L17's `sign_in` card). Code does not try that version
     of that login again; a new version or the owner's own sign-in clears it. `unconfirmed` is no refusal and is
-    never tried again by code or by a model in that run.
+    never tried again by code or by a model in that run: a run that asks once more after either gets the owner's card.
 28. **What is handed back** to the run is the origin and a status. No frame, title, path or text of the tab
     reaches a model while the owner signs in, holds control or the cover is on.
 
@@ -430,6 +443,13 @@ daemon/test/fixtures/pages/lookalike/   daemon/test/support/{fake-browser-hold,s
 | `fill.flow` | integration | Rules 24 and 26: with nobody present a changed path or field name gives `flow_changed` and no release; with the owner present the same page is filled and the flow written anew |
 | `fill.cover`, `fill.observers` | integration, real Chrome | Rule 25 and ST-28, ST-135: every observation tool and the view, polled through a sign-in, give nothing of that tab until the new page is checked; a page that shows the password back is closed and opened again |
 | `fill.refused_once` | integration | Rule 27: one refusal stops the account and raises one card; the same version is not tried again in this or a later run; `unconfirmed` is not tried again and stops nothing |
+| `fill.same_look`, `fill.sent_last` | integration, real Chrome | Rules e and g: a page loaded anew between two looks, and one in place of the page that wants a code, get nothing; a cancel up to the one call that types is a cancel, and nothing is marked as sent |
+| `fill.cover_goes_on` | integration, real Chrome | Rule i: a page that forwards itself after the comparison is not given to the bot |
+| `fill.new_account`, `fill.late_code`, `fill.sends_itself` | integration, real Chrome | Rules k and o: four pages that make an account; a code field after two seconds; a form that goes by itself goes once |
+| `attempt.one_end_in_time`, `attempt.killed`, `stage.second_device` | integration | Rules d, e, f and j: one deadline, one outcome in attempt, account and card, also when the daemon ends in between |
+| `daemon.profile` | end to end, real Chrome | Rule o: neither name, password nor code in any file of the profile, while it runs and after its end |
+| `sign_ins.migrated` | integration | Accounts and runs of a daemon that was in use, over the migration |
+| `signin.refused_once` | unit | Rule 27 for the run: the login goes out once, and the account hears of a refusal alone |
 | `handback.origin_only` | integration | Rule 28 |
 | `keep.whole` | integration, real helper | Rules 29 to 31: a kill before, between and after `stage_keep` and the transaction; a repeat with the same `op`; no `keep`; each other result. The item is at "Ask me", has the signed address as its place and the origin `sheet` |
 | `keep.version` | integration | Rule 32: a second login for the account is version 2 of the same item; one for another account of the same site is a new item |

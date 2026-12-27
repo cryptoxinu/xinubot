@@ -6,9 +6,15 @@ import { dirname, join } from 'node:path';
 export interface Proc {
   pid: number;
   ppid: number;
+  /** The group it is in, named by the process that began it. */
+  pgid: number;
   /** When it began, to the second. With the id it names one process. */
   startedAt: number;
   command: string;
+  /** Present on the Mac after the kernel confirms the row. */
+  uid?: number;
+  startedMicros?: number;
+  executable?: string;
 }
 export interface SocketLine {
   pid: number;
@@ -19,8 +25,16 @@ export interface SocketLine {
 
 /** What the browser asks of the Mac. A test gives an invented one for what it plants. */
 export interface BrowserSystem {
-  /** Every process of the Chrome that has this profile folder: those that name it, and all their children. */
-  processesOf(profile: string): Promise<Proc[]>;
+  /**
+   * Every process that names this profile folder, or is in one of these groups, and all their children. Fails when the Mac
+   * does not say it: that is never an empty list.
+   */
+  processesOf(
+    profile: string,
+    groups?: ReadonlySet<number>,
+    known?: ReadonlySet<number>,
+    scope?: 'profile' | 'tree',
+  ): Promise<Proc[]>;
   /** The sum of what the system charges to them, swapped and compressed pages included (H10). */
   footprint(pids: readonly number[]): Promise<number>;
   socketsOf(pids: readonly number[]): Promise<SocketLine[]>;
@@ -31,8 +45,8 @@ export interface BrowserSystem {
   version(app: string): Promise<string>;
   /** Names this start of the Mac, for the record that Stop reads. */
   boot(): Promise<string>;
-  /** Ends those that are still the ones that were seen. */
-  end(ps: readonly Proc[], signal: 'SIGTERM' | 'SIGKILL'): Promise<void>;
+  /** Ends those that are still the ones that were seen. `may` is asked right before each signal, with no wait between. */
+  end(ps: readonly Proc[], signal: 'SIGTERM' | 'SIGKILL', may?: () => boolean): Promise<void>;
 }
 
 const TEAM = 'EQHXZ8M8AV';
@@ -40,7 +54,11 @@ const ANSWER_MS = 20_000;
 
 function out(file: string, args: readonly string[]): Promise<{ code: number; text: string }> {
   return new Promise((resolve, reject) => {
-    const o = { maxBuffer: 64 << 20, timeout: ANSWER_MS, env: { LC_ALL: 'C', PATH: '/usr/bin:/bin' } };
+    const o = {
+      maxBuffer: 64 << 20,
+      timeout: ANSWER_MS,
+      env: { LC_ALL: 'C', TZ: 'UTC', PATH: '/usr/bin:/bin' },
+    };
     execFile(file, args, o, (e, text) => {
       if (e === null) return resolve({ code: 0, text });
       // `lsof` ends with 1 when a process has nothing to list.
@@ -51,29 +69,137 @@ function out(file: string, args: readonly string[]): Promise<{ code: number; tex
 }
 
 async function all(): Promise<Proc[]> {
-  const { text } = await out('/bin/ps', ['-axww', '-o', 'pid=,ppid=,lstart=,command=']);
-  return processesIn(text);
+  const { code, text } = await out('/bin/ps', ['-axww', '-o', 'pid=,ppid=,pgid=,stat=,lstart=,command=']);
+  return wholeTable(code, text, process.pid);
 }
-/** `pid ppid Thu Dec 24 09:15:02 2026 /path/to/program --flags`. */
+
+export function wholeTable(code: number, text: string, self: number): Proc[] {
+  const ps = code === 0 ? processesIn(text) : [];
+  // This program is in every whole answer.
+  if (!ps.some((p) => p.pid === self)) throw new Error('/bin/ps gave no whole answer');
+  return ps;
+}
+/**
+ * `pid ppid pgid stat Thu Dec 24 09:15:02 2026 /path/to/program --flags`. A line that cannot be read could be any process,
+ * so then nothing is known. One that has ended and only waits to be collected is gone.
+ */
 export function processesIn(text: string): Proc[] {
   return text.split('\n').flatMap((line) => {
-    const m = /^\s*(\d+)\s+(\d+)\s+\w{3}\s+(\w{3}\s+\d+\s+[\d:]+\s+\d{4})\s+(.*)$/.exec(line);
-    if (m === null) return [];
-    const [, pid, ppid, at = '', command = ''] = m;
-    return [{ pid: Number(pid), ppid: Number(ppid), startedAt: Date.parse(at) / 1000, command }];
+    if (line.trim() === '') return [];
+    const m = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+\w{3}\s+(\w{3}\s+\d+\s+[\d:]+\s+\d{4})(?:\s+(.*))?$/.exec(
+      line,
+    );
+    const [, pid, ppid, pgid, stat = '', at = '', command = ''] = m ?? [];
+    const startedAt = Date.parse(`${at} UTC`) / 1000;
+    if (m === null || Number.isNaN(startedAt)) throw new Error('/bin/ps gave a line that cannot be read');
+    if (stat.startsWith('Z')) return [];
+    return [{ pid: Number(pid), ppid: Number(ppid), pgid: Number(pgid), startedAt, command }];
   });
 }
-/** Those that name the folder, and whatever descends from them. */
-export function familyOf(profile: string, ps: readonly Proc[], self: number): Proc[] {
-  // The path ends at a space, so `…/work` is not taken for `…/work2` or for `…/work/acc_1`.
+/** Those that name the folder or are in one of these groups, and whatever descends from them. */
+export function familyOf(
+  profile: string,
+  ps: readonly Proc[],
+  self: number,
+  groups: ReadonlySet<number> = new Set(),
+  known: ReadonlySet<number> = new Set(),
+  scope: 'profile' | 'tree' = 'profile',
+): Proc[] {
+  // Only a recursive purge includes account folders. A sibling such as work2 never matches work.
+  const names = (p: Proc): boolean =>
+    `${p.command} `.includes(`=${profile} `) || (scope === 'tree' && p.command.includes(`=${profile}/`));
   const mine = new Set(
-    ps.filter((p) => p.pid !== self && `${p.command} `.includes(`=${profile} `)).map((p) => p.pid),
+    ps
+      .filter(
+        (p) => p.pid !== self && (names(p) || groups.has(p.pgid) || groups.has(p.pid) || known.has(p.pid)),
+      )
+      .map((p) => p.pid),
   );
   for (let before = -1; before !== mine.size;) {
     before = mine.size;
-    for (const p of ps) if (mine.has(p.ppid)) mine.add(p.pid);
+    for (const p of ps) if (p.pid !== self && mine.has(p.ppid)) mine.add(p.pid);
   }
+  if (ps.some((p) => p.pid > 1 && !p.command && !mine.has(p.pid)))
+    throw new Error('the process list is missing arguments');
   return ps.filter((p) => mine.has(p.pid));
+}
+
+// As in the shell keeper, only a short-lived child has FFI. No command text is passed to it.
+// proc_bsdinfo gives the account and the exact start, proc_pidpath the executable independently of argv.
+const IDENTITIES = String.raw`
+const { functions } = process.getBuiltinModule('node:ffi').dlopen('/usr/lib/libSystem.B.dylib', {
+  proc_pidinfo: { arguments: ['int32', 'int32', 'uint64', 'pointer', 'int32'], return: 'int32' },
+  getpgid: { arguments: ['int32'], return: 'int32' },
+  proc_pidpath: { arguments: ['int32', 'pointer', 'uint32'], return: 'int32' },
+});
+for (const pid of process.argv.slice(1).map(Number)) {
+  const info = Buffer.alloc(136);
+  const path = Buffer.alloc(4096);
+  const read = () => functions.proc_pidinfo(pid, 3, 0n, info, info.length) === info.length;
+  if (!read()) process.exit(1);
+  const start = info.subarray(120).toString('hex');
+  const group = functions.getpgid(pid);
+  const length = functions.proc_pidpath(pid, path, path.length);
+  if (length <= 0 || !read() || start !== info.subarray(120).toString('hex')) process.exit(1);
+  process.stdout.write(JSON.stringify([pid, group, info.readUInt32LE(16), info.readUInt32LE(20),
+    Number(info.readBigUInt64LE(120)), Number(info.readBigUInt64LE(128)), path.toString('utf8', 0, length).replace(/\0+$/, '')]) + '\n');
+}
+`;
+
+async function identified(ps: readonly Proc[]): Promise<Proc[]> {
+  if (ps.length === 0) return [];
+  const { code, text } = await out(process.execPath, [
+    '--experimental-ffi',
+    '--disable-warning=ExperimentalWarning',
+    '-e',
+    IDENTITIES.replaceAll('\n', ' '),
+    ...ps.map((p) => String(p.pid)),
+  ]);
+  const lines = text.trimEnd().split('\n');
+  if (code !== 0 || lines.length !== ps.length) throw new Error('incomplete process identities');
+  return ps.map((p, i) => {
+    const row: unknown = JSON.parse(lines[i] ?? '');
+    if (!Array.isArray(row)) throw new Error('missing process identity');
+    const [pid, group, parent, uid, seconds, micros, executable] = row as unknown[];
+    if (
+      pid !== p.pid ||
+      group !== p.pgid ||
+      parent !== p.ppid ||
+      seconds !== p.startedAt ||
+      typeof uid !== 'number' ||
+      !Number.isSafeInteger(uid) ||
+      typeof micros !== 'number' ||
+      !Number.isInteger(micros) ||
+      micros < 0 ||
+      micros >= 1_000_000 ||
+      typeof executable !== 'string' ||
+      !executable.startsWith('/')
+    )
+      throw new Error('process changed during lookup');
+    return { ...p, uid, startedMicros: micros, executable };
+  });
+}
+
+export function identifiable(p: Proc): boolean {
+  return (
+    p.pid > 1 &&
+    p.pid !== process.pid &&
+    p.uid !== undefined &&
+    p.uid === process.getuid?.() &&
+    p.startedMicros !== undefined &&
+    p.executable !== undefined
+  );
+}
+
+export function sameProcess(a: Proc, b: Proc): boolean {
+  return (
+    identifiable(a) &&
+    a.pid === b.pid &&
+    a.uid === b.uid &&
+    a.startedAt === b.startedAt &&
+    a.startedMicros === b.startedMicros &&
+    a.executable === b.executable
+  );
 }
 
 const UNITS: Readonly<Record<string, number>> = { B: 1, K: 1024, M: 1024 ** 2, G: 1024 ** 3 };
@@ -140,7 +266,11 @@ async function isSafe(app: string): Promise<boolean> {
 }
 
 export const macBrowserSystem: BrowserSystem = {
-  processesOf: async (profile) => familyOf(profile, await all(), process.pid),
+  async processesOf(profile, groups, known, scope) {
+    const ps = await all();
+    const family = familyOf(profile, ps, process.pid, groups, known, scope);
+    return identified(family);
+  },
   async footprint(pids) {
     if (pids.length === 0) return 0;
     const fast = await out('/usr/bin/footprint', ['-f', 'bytes', ...pids.map(String)]).catch(() => null);
@@ -172,15 +302,32 @@ export const macBrowserSystem: BrowserSystem = {
     ]);
     return said.code === 0 ? said.text.trim() : '';
   },
-  boot: async () => (await out('/usr/sbin/sysctl', ['-n', 'kern.bootsessionuuid'])).text.trim(),
-  async end(ps, signal) {
-    const now = new Map((await all()).map((p) => [p.pid, p.startedAt]));
-    for (const p of ps.filter((x) => now.get(x.pid) === x.startedAt)) {
-      try {
-        process.kill(p.pid, signal);
-      } catch {
-        // It ended by itself in this moment.
-      }
-    }
+  async boot() {
+    const { code, text } = await out('/usr/sbin/sysctl', ['-n', 'kern.bootsessionuuid']);
+    return code === 0 && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(text.trim())
+      ? text.trim()
+      : '';
+  },
+  async end(ps, signal, may = () => true) {
+    const wanted = new Set(ps.map((p) => p.pid));
+    const now = await identified((await all()).filter((p) => wanted.has(p.pid)));
+    endMatching(ps, now, signal, may);
   },
 };
+
+export function endMatching(
+  ps: readonly Proc[],
+  now: readonly Proc[],
+  signal: 'SIGTERM' | 'SIGKILL',
+  may: () => boolean,
+): void {
+  for (const p of now) {
+    if (!ps.some((x) => sameProcess(x, p))) continue;
+    if (!may()) return;
+    try {
+      process.kill(p.pid, signal);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw e;
+    }
+  }
+}
