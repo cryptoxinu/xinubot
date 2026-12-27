@@ -111,22 +111,22 @@ test('daemon.slack: a post that the owner has allowed goes without a question, a
   assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'approval'"), []);
 
   // -- The answer of Slack gets lost. A bot that tries it again, with this draft or a new one, posts nothing more.
-  writes('The car stands behind the house.');
+  writes('The car stands behind the old house.');
   const car = asked('And the car?');
   there.thenSays.push({ stall: 'cut' });
   x.next.push(sends(car), sends(car), says('I cannot tell whether it went.'));
   await d.ask(chat, 'Answer that too.');
-  assert.deepEqual(texts(), [WROTE, 'The car stands behind the house.'], whyHere(x));
+  assert.deepEqual(texts(), [WROTE, 'The car stands behind the old house.'], whyHere(x));
 
   // -- A call of everybody is asked about each time.
-  writes('@channel The door is open now.');
+  writes('@channel The door is open to all of you now.');
   x.next.push(sends(asked('Is the door open?')));
   assert.equal(await d.ask(chat, 'Tell them.'), 'needs_owner', d.lines.slice(-8).join(''));
   assert.ok(open().facts?.some((f) => f.kind === 'calls_everyone'));
   assert.equal(texts().length, 2);
 
   // -- What was signed for #team is for nowhere else, and only what was read here has named this other place.
-  writes('The plan is on the table.');
+  writes('The plan is on the table by the door.');
   const elsewhere = { op: 'draft', channel: 'slack', brief: 'tell them', recipients: [{ handle: 'C0PLAN' }] };
   x.next.push(sends(elsewhere));
   assert.equal(await d.ask(chat, 'Tell the others.'), 'needs_owner', d.lines.slice(-8).join(''));
@@ -135,7 +135,7 @@ test('daemon.slack: a post that the owner has allowed goes without a question, a
 
   // -- Somebody of another company joins: what the owner signed was for those who were there.
   there.rooms.get('C0TEAM')?.members.push(LEE);
-  writes('The lamp is in the hall.');
+  writes('The lamp is in the hall by the door.');
   x.next.push(sends(asked('Where is the lamp?')));
   assert.equal(await d.ask(chat, 'Answer that.'), 'needs_owner', d.lines.slice(-8).join(''));
   assert.ok(open().facts?.some((f) => f.kind === 'other_company'));

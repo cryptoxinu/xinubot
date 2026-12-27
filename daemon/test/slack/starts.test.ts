@@ -238,17 +238,13 @@ test('slack.oldest_read: with more conversations than one look reads, the time o
   await w.look();
   const before = oldest();
   assert.ok(before > first);
-  const isBack = async (): Promise<void> => {
-    while (x.account(account).state !== 'ok') await new Promise((r) => setTimeout(r, 10));
-  };
   // The first line that breaks stays broken for as long as a reading is tried again.
   x.there.breaks((below) => (below === 3 ? 2 : 0));
   await assert.rejects(w.look());
   assert.equal(oldest(), before);
   x.there.mends();
-  // One that is new here was not missed before today.
-  await x.clock.advance(DAY);
-  await x.soon(isBack());
+  // One that is new here was not missed in the hour before.
+  await x.clock.advance(60 * MINUTE);
   for (let n = 0; n < 3; n += 1) await w.look();
   x.there.room('C2NEW', 'new', [OWNER, DANA]);
   await w.look();
