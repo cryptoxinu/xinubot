@@ -360,13 +360,14 @@ const DAY = new Intl.DateTimeFormat('en-GB', {
   year: 'numeric',
   timeZone: 'UTC',
 });
+// Seventeen significant digits round-trip a Number, however far the first digit is from the point.
+const DIGITS = new Intl.NumberFormat('en-US', { maximumSignificantDigits: 17 });
 /** An approved figure as it is told: the value, its unit and how new it is (rule 18). Null when one of them is missing. */
 export function quoteOf(row: Pick<RowOf, 'id' | 'rev' | 'data'>): string | null {
   const claim = isApproved(row.data) ? knownOf(row)?.claim : undefined;
   if (claim === undefined) return null;
   const { value, unit, asOf } = claim;
-  const digits =
-    typeof value === 'number' ? value.toLocaleString('en-US', { maximumFractionDigits: 15 }) : value;
+  const digits = typeof value === 'number' ? DIGITS.format(value) : value;
   const day = DAY.format(Date.parse(`${asOf}T00:00:00Z`));
   return `${digits}${unit === '' || unit === '%' ? unit : ` ${unit}`}, as of ${day}`;
 }

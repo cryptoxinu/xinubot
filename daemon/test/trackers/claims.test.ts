@@ -59,6 +59,24 @@ test('metrics.approved: a bot gets the approved figures with the words to quote,
   assert.deepEqual([port.approved('personal'), port.approved('work', ['churn'])], [[], []]);
 });
 
+test('metrics.quote: the approved decimal survives a query even beyond fifteen fractional places', async (t) => {
+  const x = await lab(
+    t,
+    ['margin', '2025', 1e-16, '%', '2025-12-31'],
+    ['revenue', '2025', 1.0000000000000002, 'EUR m', '2025-12-31'],
+    ['balance', '2025', -1234.5, 'EUR', '2025-12-31'],
+  );
+  const { value } = await x.use(x.talk, 'query', { collection: 'company-metrics' });
+  const quotes = Object.fromEntries(
+    value.records?.map((r) => [textOf(r.data['metric']), r['quote']] as const) ?? [],
+  );
+  assert.deepEqual(quotes, {
+    margin: '0.0000000000000001%, as of 31 December 2025',
+    revenue: '1.0000000000000002 EUR m, as of 31 December 2025',
+    balance: '-1,234.5 EUR, as of 31 December 2025',
+  });
+});
+
 test('metrics.claims: a figure in digits or in words is held against the approved value, its unit and its time', async (t) => {
   const x = await lab(
     t,
