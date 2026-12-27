@@ -6,6 +6,7 @@ import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import { type Got, type Http, retryAfter } from '../../web/http.ts';
 import { ProviderRefused, isObject, jsonOf, textIn } from '../shared/api-reader.ts';
+import { mayRecover } from './inside.ts';
 
 const ORIGIN = 'https://api.github.com';
 const ANSWER_MS = 30_000;
@@ -26,6 +27,8 @@ export interface GitHubRun {
   headRepoId: number | null;
   /** Private outside text. May only filter successes in this same workflow. */
   branch: string | null;
+  /** What caused it, such as `push`. It decides whether a stranger can have. Empty when GitHub did not say. */
+  event: string;
   /** When the run was first created. Further attempts keep it. Absent when GitHub gave no readable time. */
   createdAt?: string;
 }
@@ -529,6 +532,7 @@ function runOf(row: JsonObject): GitHubRun {
     actorId: idOf(row['actor']),
     headRepoId: idOf(row['head_repository']),
     branch: row['head_branch'] === null ? null : branch(row['head_branch']),
+    event: textIn(row, 'event'),
     ...createdOf(row),
   };
 }
@@ -538,7 +542,8 @@ function recovered(row: JsonObject, run: GitHubFailedRun): boolean {
   if (other.workflowId !== run.workflowId || other.headRepoId !== run.headRepoId) return false;
   // A rerun can finish between reads. Two absent branches never identify the same branch.
   if (other.id === run.id) return other.attempt >= run.attempt;
-  return run.branch !== null && other.branch === run.branch && id(row['run_number']) > run.runNumber;
+  if (run.branch === null || other.branch !== run.branch || !mayRecover(other, run)) return false;
+  return id(row['run_number']) > run.runNumber;
 }
 function reviewOf(row: JsonObject, own: number, ownerId: number): GitHubReview | null {
   ofRepo(row, 'base', own);

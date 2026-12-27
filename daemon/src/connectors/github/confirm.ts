@@ -4,6 +4,7 @@ import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import type { StillTrue } from '../../scheduler/registries.ts';
 import type { GitHubClient, GitHubReads } from './client.ts';
+import { isWatched } from './inside.ts';
 import type { Open, Withdrawn } from './watcher-state.ts';
 import { type GitHubWatch, githubReviewStatus } from './watcher.ts';
 
@@ -90,8 +91,7 @@ async function stillAsked(
     !run ||
     run.id !== id ||
     run.attempt !== firing.attempt ||
-    run.headRepoId !== repo.id ||
-    (watch.everyonesChecks !== true && run.actorId !== owner.id && run.branch !== repo.defaultBranch)
+    !isWatched(run, { repo, owner: owner.id, isEveryones: watch.everyonesChecks === true })
   )
     return false;
   const isGreen = await client.hasLaterSuccess(c, name, run, reads);

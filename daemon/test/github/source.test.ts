@@ -78,7 +78,7 @@ const run = (id: number, head = 11) => ({
   run_attempt: 1,
   workflow_id: 42,
   head_repository: { id: head },
-  head_branch: 'main',
+  ...{ head_branch: 'main', event: 'push' },
   status: 'completed',
   conclusion: 'failure',
 });

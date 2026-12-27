@@ -41,23 +41,33 @@ const json = (body: unknown): Answer => ({ type: 'application/json', body: JSON.
 const RUN = {
   ...{ id: 50, run_attempt: 2, run_number: 15, workflow_id: 8, name: 'Checks', display_title: 'Add a page' },
   ...{ repository: { id: 11 }, head_repository: { id: 11 }, actor: { id: 7 } },
-  ...{ head_branch: 'topic', head_sha: SHA },
+  ...{ head_branch: 'topic', head_sha: SHA, event: 'pull_request' },
   pull_requests: [{ number: 4, base: { sha: BASE, repo: { id: 11 } }, head: { sha: SHA, repo: { id: 11 } } }],
   ...{ created_at: '2026-12-24T09:00:00Z', status: 'completed', conclusion: 'failure' },
 };
 
+/** Failed checks on the default branch that comments of somebody unknown have caused. */
+const STRANGE = [60, 61, 62, 63, 64].map((id) => ({
+  ...{ ...RUN, id, actor: { id: 9 }, head_branch: 'main', event: 'issue_comment', pull_requests: [] },
+}));
+
 /** As GitHub is by now: whether the newest check of its repository has failed, and which repository has that name. */
 interface Now {
   fails: boolean;
+  strange: boolean;
   id: number;
 }
 function gitHub(web: FixtureWeb): Now {
-  const now: Now = { fails: false, id: 11 };
+  const now: Now = { fails: false, strange: false, id: 11 };
   const run = () => ({ ...RUN, repository: { id: now.id }, head_repository: { id: now.id } });
   web.set('api.github.com/user', json({ id: 7, login: 'sample' }));
   web.set(API, json({ id: 11, full_name: REPO, default_branch: 'main' }));
   web.set(`${API}/actions/runs`, (_, { path }) =>
-    json({ workflow_runs: now.fails && path.includes('status=failure') ? [run()] : [] }),
+    json({
+      workflow_runs: path.includes('status=failure')
+        ? [...(now.fails ? [run()] : []), ...(now.strange ? STRANGE : [])]
+        : [],
+    }),
   );
   web.set('api.github.com/user/repos', json([{ full_name: REPO, private: true }]));
   web.set(`${API}/commits`, json([]));
@@ -281,6 +291,28 @@ test('daemon.github_off: switched off again, what was found waits and nothing is
   assert.deepEqual(cardsOf(back.d), [['One is not two.', 'engine']]);
   assert.equal(firingsOf(back.d).length, 1);
   back.d.script.check();
+});
+
+test('daemon.github: what strangers cause on the default branch starts nothing and leaves the day to the checks of the owner', async (t) => {
+  const x = await start(t, [says('One is not two.')], true);
+  const { d, github, toGitHub } = x;
+  await follow(x, { maxRunsPerDay: 1 });
+  github.strange = true;
+  const looks = () => toGitHub().filter(({ path }) => path.startsWith(`/repos/${REPO}/actions/runs?`)).length;
+  for (let i = 0; i < 2; i++) {
+    const before = looks();
+    await d.waited(5 * MINUTE + 1000);
+    await until('it has looked at both lists', () => looks() >= before + 2);
+  }
+  assert.deepEqual(firingsOf(d), []);
+  assert.ok(toGitHub().every(({ path }) => !/\/runs\/6\d/.test(path)));
+
+  github.fails = true;
+  await d.waited(5 * MINUTE + 1000);
+  await until('the one of the owner is told', () => firingsOf(d)[0]?.['state'] === 'done');
+  assert.equal(firingsOf(d).length, 1);
+  assert.deepEqual(cardsOf(d), [['One is not two.', 'engine']]);
+  d.script.check();
 });
 
 test('daemon.github: another repository under the signed name starts nothing, and nothing of it is read', async (t) => {
