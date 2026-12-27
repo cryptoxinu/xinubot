@@ -14,6 +14,7 @@ struct YouPage: View {
   @State private var hasComputers = false
   @State private var update: UpdateStatus?
   @State private var export: ExportState?
+  @Environment(\.isTryOut) private var isTryOut
 
   var body: some View {
     ScrollView {
@@ -58,22 +59,25 @@ struct YouPage: View {
           PageCard(
             "hand.raised", "What bots may do", line: access, id: "you.access"
           ) { go(.access(nil)) }
-          PageCard(
-            "arrow.down.circle", "Update",
-            line: UpdateLook.waits(update)
-              ?? (Compat.isPhone ? "The version on your Mac" : "The version on your bots’ Mac"),
-            id: "you.update"
-          ) {
-            go(.update)
-          } mark: {
-            // The line says it in words, so the dot is not read out.
-            if UpdateLook.waits(update) != nil {
-              Circle().fill(Tint.ink).frame(width: Size.House.dot, height: Size.House.dot)
-                .accessibilityHidden(true)
+          if !isTryOut {
+            PageCard(
+              "arrow.down.circle", "Update",
+              line: UpdateLook.waits(update)
+                ?? (Compat.isPhone ? "The version on your Mac" : "The version on your bots’ Mac"),
+              id: "you.update"
+            ) {
+              go(.update)
+            } mark: {
+              // The line says it in words, so the dot is not read out.
+              if UpdateLook.waits(update) != nil {
+                Circle().fill(Tint.ink).frame(width: Size.House.dot, height: Size.House.dot)
+                  .accessibilityHidden(true)
+              }
             }
-          }
-          PageCard("link", "Connections", line: "What your bots may read", id: "you.connections") {
-            go(.surface(SurfaceRoute(surface: ConnectionsSurface.id)))
+            PageCard("link", "Connections", line: "What your bots may read", id: "you.connections")
+            {
+              go(.surface(SurfaceRoute(surface: ConnectionsSurface.id)))
+            }
           }
           PageCard("lightbulb", "Wishes", line: "What no bot can do yet", id: "you.wishes") {
             go(.surface(SurfaceRoute(surface: WishesSurface.id)))
@@ -89,14 +93,16 @@ struct YouPage: View {
           PageCard(
             "hand.raised", "Without asking", line: "What your bots may do alone", id: "you.mandates"
           ) { go(.mandates) }
-          PageCard(
-            Compat.isPhone ? "display" : "network", MacPage.title, line: mac, id: "you.mac"
-          ) { go(.mac) }
-          PageCard(
-            Compat.isPhone ? "faceid" : "touchid", "This \(Compat.deviceWord)",
-            line: String(localized: workspace.approving.short),
-            id: "you.device"
-          ) { go(.device) }
+          if !isTryOut {
+            PageCard(
+              Compat.isPhone ? "display" : "network", MacPage.title, line: mac, id: "you.mac"
+            ) { go(.mac) }
+            PageCard(
+              Compat.isPhone ? "faceid" : "touchid", "This \(Compat.deviceWord)",
+              line: String(localized: workspace.approving.short),
+              id: "you.device"
+            ) { go(.device) }
+          }
         }
       }
       .padding(.top, Compat.isPhone ? Space.xxl : Size.Mac.pageTop).padding(.bottom, Space.xl)

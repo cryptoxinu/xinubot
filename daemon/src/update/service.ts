@@ -43,6 +43,7 @@ import { sizeOf } from './folders.ts';
 import { handWords, leftWords } from './hand-words.ts';
 import { type BackJournal, UpdateFiles, type UpdateJournal } from './journal.ts';
 import type { Waits } from './listener.ts';
+import { layToTry } from './lay.ts';
 import { type Night, isQuiet, nightAfter } from './night.ts';
 import { type ProvenanceCheck, claimOf } from './provenance.ts';
 import { FORGED, WHY, type Why, because, isWhy, waitsForWord, whyOf } from './release.ts';
@@ -369,6 +370,24 @@ export class Updates {
         'Open "Update" to see what it brings. With "Tonight" your Mac puts it in place while you sleep.';
       forMorning(t, 'update', { title, text }, now);
     }
+  }
+
+  // -- One that is only tried
+
+  /** The release that is offered, for whoever tries it before it is installed. */
+  offered(r: Reader, version: string): ReleaseEntry {
+    const offer = this.#p.waits === null ? rows.offerIn(r) : null;
+    if (offer?.version !== version || !isNewer(version, this.#p.version())) throw other();
+    return offer;
+  }
+  /** Lays the app of it in this folder, checked. The owner has asked for that, so a pause does not stand in its way. */
+  async layToTry(release: ReleaseEntry, folder: string, signal: AbortSignal): Promise<void> {
+    const seen = await this.see();
+    if (seen === null || !isRepository(seen.repository)) throw because('not_reached');
+    await layToTry({
+      ...{ release, folder, signal, repository: seen.repository, proves: this.#p.proves },
+      ...{ releases: this.#p.releases(), helper: this.#h.port('helper') },
+    });
   }
 
   // -- An update

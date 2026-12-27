@@ -2735,6 +2735,7 @@
     "vm/": { "mark": "content", "tools": "none" },
     "run/": { "mark": "metadata", "tools": "none" },
     "previous/": { "mark": "content", "tools": "none" },
+    "try/": { "mark": "content", "tools": "none" },
     "update/": { "mark": "content", "tools": "none" },
     "backup/": { "mark": "content", "tools": "none" },
     "restore/": { "mark": "content", "tools": "none" },

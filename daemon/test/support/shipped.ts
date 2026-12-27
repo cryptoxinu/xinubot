@@ -7,6 +7,7 @@ import type { Logger } from '../../src/log.ts';
 import { modules } from '../../src/modules.ts';
 import type { Clock, Redactor } from '../../src/ports.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
+import type { TryOutParts } from '../../src/try/out.ts';
 import type { ProvenanceCheck } from '../../src/update/provenance.ts';
 import type { WebOptions } from '../../src/web/module.ts';
 import { FakeHelper } from './fake-helper.ts';
@@ -24,6 +25,7 @@ interface Options {
   apple?: PushOptions;
   proves?: ProvenanceCheck;
   freeForUpdate?: () => Promise<number>;
+  tries?: Pick<TryOutParts, 'program' | 'laid' | 'free'>;
   hookPort?: number;
   importer?: boolean;
 }

@@ -128,7 +128,7 @@ public struct BuildFiles: Sendable {
     }
     await detach()
   }
-  private func detach() async {
+  func detach() async {
     guard exists(mount) else { return }
     _ = await commands.run("/usr/bin/hdiutil", ["detach", "-quiet", "-force", path(mount)])
     try? FileManager.default.removeItem(at: mount)

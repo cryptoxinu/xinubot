@@ -12,6 +12,7 @@ public struct FittedSheet<Content: View, Foot: View>: View {
   @State private var footHeight: CGFloat = 0
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.dynamicTypeSize) private var textSize
+  @Environment(\.isTryOut) private var isTryOut
 
   /// `onEnd` hears whether the end of the content is on screen. Another `end` is a new one, which has to come on screen
   /// again. The foot gets a way to go there.
@@ -53,7 +54,7 @@ public struct FittedSheet<Content: View, Foot: View>: View {
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { footHeight = $0 }
       }
     }
-    .presentationDetents([.height(max(Self.smallest, contentHeight + footHeight))])
+    .presentationDetents([.height(max(Self.smallest, contentHeight + footHeight) + band)])
   }
 
   private func buttons(_ scroll: ScrollViewProxy) -> some View {
@@ -65,6 +66,7 @@ public struct FittedSheet<Content: View, Foot: View>: View {
     .frame(maxWidth: .infinity)
   }
 
+  private var band: CGFloat { isTryOut ? Size.banner + Space.l : 0 }
   /// Below the grabber.
   private static var head: CGFloat { 30 }
   private static var smallest: CGFloat { 120 }

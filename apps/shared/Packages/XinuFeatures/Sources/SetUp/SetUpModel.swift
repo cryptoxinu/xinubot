@@ -10,6 +10,8 @@ final class SetUpModel {
   private(set) var unconfirmed: ModelSignIn?
 
   func read(from workspace: Workspace) async {
+    // The Mac was set up for the real bots.
+    guard !workspace.isTryOut else { return }
     guard let answer: SetupAnswer = try? await workspace.load("/setup") else { return }
     var found: ModelSignIn?
     if answer.rows.first(where: { $0.state == .next })?.name == .modelKey {

@@ -58,6 +58,7 @@ approval key. `POST /update/again` needs none. Events `update.state` with `check
 the signed body itself (SEC-291), when the update is ordered, and takes nothing else as leave to install (R-542).
 `system.update.again` brings back the newer build that gave way to the one that waits. `system.update.forget` takes an
 order away once the owner has said "Not tonight" (L95c).
+`system.update.lay` (L95, rule 48) lays a release that is only tried. It takes no signature and installs nothing.
 
 ## Behaviour
 

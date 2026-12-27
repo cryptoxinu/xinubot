@@ -80,6 +80,7 @@ public struct CardFrame: View {
       if fullScreen, case .draft = card.body, action.usesDraftWords { return false }
       return true
     }
+    .map { status.isTryOut && $0.effect.needsApprovalKey ? $0.wouldAsk : $0 }
   }
 
   @ViewBuilder private var footer: some View {

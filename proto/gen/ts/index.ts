@@ -3481,6 +3481,28 @@ export interface UpdateUndoAnswer {
   commit?: string;
 }
 
+/** no_room: too little is free on the Mac. purge_running: something is being forgotten just now. not_up: it did not start. fell: it stopped by itself. Of a newer build: not_reached: it could not be fetched. not_ours: it did not pass a check. macos_old: it needs a newer macOS. */
+export type TryFault = "no_room" | "purge_running" | "not_up" | "fell" | "failed" | "not_reached" | "not_ours" | "macos_old";
+
+/** model: whether the bots of the try-out may ask a model, which costs what it costs, up to the limit. version: the release that is offered, to be tried before it is installed; without it the build that runs. */
+export interface TryStart {
+  clientOpId: ClientOpId;
+  model: boolean;
+  version?: string;
+}
+
+/** at to spentMicro: while there is a copy. version: also while it is being made. endsAt: when it goes by itself. fault: why the last one did not come up, or stopped. */
+export interface TryStatus {
+  state: "none" | "making" | "on" | "stopped";
+  limitMicro: number;
+  at?: Millis;
+  endsAt?: Millis;
+  version?: string;
+  model?: boolean;
+  spentMicro?: number;
+  fault?: TryFault;
+}
+
 /** A part that is on trial. on: for every bot that bots does not say otherwise of. until: the day by which its switch goes. */
 export interface FeatureState {
   id: string;
@@ -6545,6 +6567,11 @@ export interface UpdateBuildParams {
   digest: string;
 }
 
+/** A newer release, to be tried on a copy of the data. Its image lies in try/build of the data folder, under its digest. */
+export interface UpdateLayParams {
+  release: ReleaseEntry;
+}
+
 export interface UpdateBackParams {
   authority: OwnerSigned;
 }
@@ -7906,6 +7933,9 @@ export const ROUTES = {
   "POST /update/back": {"method":"POST","path":"/update/back","auth":"device","approvalKey":["rollback"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /update/again": {"method":"POST","path":"/update/again","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "DELETE /update/tonight": {"method":"DELETE","path":"/update/tonight","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /try": {"method":"GET","path":"/try","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /try": {"method":"POST","path":"/try","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "DELETE /try": {"method":"DELETE","path":"/try","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /features": {"method":"GET","path":"/features","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /features/{id}": {"method":"POST","path":"/features/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "DELETE /update/aside/{id}": {"method":"DELETE","path":"/update/aside/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -7983,6 +8013,7 @@ export interface HelperParams {
   "system.update.back": UpdateBackParams;
   "system.update.again": Nothing;
   "system.update.forget": Nothing;
+  "system.update.lay": UpdateLayParams;
   "system.policy_known": Nothing;
   "system.policy_seen": PolicyRule;
   "system.policy_closed": PolicyClosed;
@@ -8115,6 +8146,7 @@ export interface HelperResults {
   "system.update.back": Done;
   "system.update.again": Done;
   "system.update.forget": Done;
+  "system.update.lay": Done;
   "system.policy_known": PolicyKnown;
   "system.policy_seen": PolicyVerdict;
   "system.policy_closed": PolicyVerdict;

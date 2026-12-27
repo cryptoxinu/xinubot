@@ -531,6 +531,13 @@
       "required": ["digest"],
       "properties": { "digest": { "type": "string", "maxLength": 64 } }
     },
+    "UpdateLayParams": {
+      "description": "A newer release, to be tried on a copy of the data. Its image lies in try/build of the data folder, under its digest.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["release"],
+      "properties": { "release": { "$ref": "#/$defs/ReleaseEntry" } }
+    },
     "UpdateBackParams": {
       "type": "object",
       "additionalProperties": false,
@@ -2286,6 +2293,12 @@
       "from": "daemon",
       "changes": true,
       "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "system.update.lay": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/UpdateLayParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
     "system.policy_known": {

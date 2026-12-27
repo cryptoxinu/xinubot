@@ -12,6 +12,10 @@ public struct AppView: View {
   private let client: Client
   private let scanner: CodeScanner
   private let desk: Desk
+  /// The window of a try-out has its own places.
+  @State private var deskOfTryOut = Desk()
+  /// Out of a try-out the owner comes back to the page that led there.
+  @State private var wasInTryOut = false
 
   /// `desk` is what the window of the Mac shows, for its menus. `extras` are the screens that only a demo has.
   public init(
@@ -21,6 +25,7 @@ public struct AppView: View {
     self.scanner = scanner
     self.desk = desk
     desk.extras = extras
+    deskOfTryOut.extras = extras
   }
 
   public var body: some View {
@@ -39,7 +44,20 @@ public struct AppView: View {
         OfferScreen(offering: item.offering) { Task { await client.endOffer() } }.tint(Tint.ink)
       }
       .task { await client.start() }
-      .onChange(of: isOpen) { if !isOpen { desk.rest() } }
+      .onChange(of: isOpen) {
+        guard !isOpen else { return }
+        desk.rest()
+        wasInTryOut = false
+      }
+      .onChange(of: client.tryOut != nil) { _, isInTryOut in
+        guard isInTryOut else { return deskOfTryOut.forget() }
+        desk.rest()
+        wasInTryOut = true
+      }
+      .onChange(of: client.destination) { _, asked in
+        // What a notice or an address leads to is of the real bots.
+        if asked != nil, client.tryOut != nil { leaveTryOut() }
+      }
       .onChange(of: isUnpaired) { if isUnpaired { desk.forget() } }
       .onOpenURL { url in client.destination = AppLink(url) ?? client.destination }
   }
@@ -67,6 +85,8 @@ public struct AppView: View {
       get: { isOpen ? client.offering.map(OfferingItem.init) : nil }, set: { _ in })
   }
 
+  private func leaveTryOut() { Task { await client.closeTryOut() } }
+
   /// The iPhone scans a code. A Mac shows one.
   private func pair() {
     if Compat.isPhone {
@@ -88,9 +108,21 @@ public struct AppView: View {
       }
     case .locked: LockScreen { Task { await client.unlock() } }
     case .open(let workspace):
-      WorkspaceView(workspace: workspace, scanner: scanner, desk: desk)
+      if let tryOut = client.tryOut {
+        VStack(spacing: 0) {
+          TryOutBand(leave: leaveTryOut)
+          WorkspaceView(workspace: tryOut, scanner: scanner, desk: deskOfTryOut)
+        }
+        .background(Tint.canvas)
+        .environment(client).environment(\.isTryOut, true)
+        .id(ObjectIdentifier(tryOut))
+      } else {
+        WorkspaceView(
+          workspace: workspace, scanner: scanner, desk: desk, start: wasInTryOut ? .update : nil
+        )
         .environment(client)
         .id(ObjectIdentifier(workspace))
+      }
     case .broken:
       Steps {
         Hero(
@@ -158,7 +190,10 @@ struct WorkspaceView: View {
   @Environment(Client.self) private var client
   @Environment(\.avatarsHoldStill) private var holdsStill
 
-  init(workspace: Workspace, scanner: CodeScanner, desk: Desk) {
+  /// `start`: where it opens, unless a notice or an address leads elsewhere.
+  init(
+    workspace: Workspace, scanner: CodeScanner, desk: Desk, start: Place? = nil
+  ) {
     self.workspace = workspace
     self.scanner = scanner
     self.desk = desk
@@ -167,6 +202,7 @@ struct WorkspaceView: View {
     _kept = State(initialValue: KeptViewsModel(stage: stage))
     _roster = State(initialValue: RosterModel(workspace: workspace))
     _rooms = State(initialValue: RoomsModel(host: workspace))
+    _jump = State(initialValue: start)
   }
 
   var body: some View {
@@ -216,7 +252,8 @@ struct WorkspaceView: View {
   /// A notice was tapped, or an address of the app. It opens something and does nothing else. What a sheet asks at that
   /// moment is not answered by it, and goes.
   private func follow(_ link: AppLink?) {
-    guard let link else { return }
+    // They are of the real bots, and the app leaves the try-out for them.
+    guard let link, !workspace.isTryOut else { return }
     client.destination = nil
     stage.endSigning()
     stage.surface = nil
@@ -294,7 +331,7 @@ struct StageLayer: ViewModifier {
         .sheetLook()
       }
       .sheet(item: surface) { route in
-        stage.catalog.screen(route, stage).sheetLook()
+        stage.screen(route, isSheet: true).sheetLook()
       }
       .sheet(item: $stage.link) { prompt in
         LinkQuestion(url: prompt.url) {

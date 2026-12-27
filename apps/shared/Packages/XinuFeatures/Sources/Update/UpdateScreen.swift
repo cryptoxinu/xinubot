@@ -21,6 +21,7 @@ enum UpdateSurface: Surface {
 final class UpdateModel {
   private(set) var status: UpdateStatus?
   private(set) var features: [FeatureState] = []
+  private var tryStatus: TryStatus?
   private(set) var problem: String?
   private var taps = 0
   @ObservationIgnored private let stage: Stage
@@ -62,6 +63,13 @@ final class UpdateModel {
     isAtWork && status?.available == nil ? (status?.news ?? []).filter { !$0.notes.isEmpty } : []
   }
 
+  /// `end`: why this device could not go on in the last one.
+  func tryOut(_ end: TryOutEnd?) -> TryOutLook? {
+    guard isAtWork, let tryStatus else { return nil }
+    return .now(
+      tryStatus, end: end, runs: status?.current.version, offered: status?.available?.version)
+  }
+
   /// Where the newest Mac app lies. A build that was not told has no button for it.
   static let releases: URL? = {
     guard let place = Bundle.main.object(forInfoDictionaryKey: "XinuRepository") as? String,
@@ -79,6 +87,17 @@ final class UpdateModel {
     {
       features = now
     }
+    if isAtWork, stage.host.isInSight, !Task.isCancelled { await readTryOut() }
+  }
+
+  private func readTryOut() async {
+    do {
+      let answer = try await stage.host.read("/try")
+      tryStatus = try JSONDecoder().decode(JSONValue.self, from: answer).read(TryStatus.self)
+    } catch DaemonError.refused {
+      // An older Mac knows of none.
+      tryStatus = nil
+    } catch {}
   }
 
   /// Runs while the page is open, and begins again with each `moment`. What changes comes as an event. The looks in
@@ -140,6 +159,21 @@ final class UpdateModel {
     await ask("POST /features/\(feature)", body)
   }
 
+  /// Makes one, or starts the one that is there with what was chosen for it.
+  /// `version`: the one that is offered, to try it before it is installed.
+  func makeTryOut(answering: Bool, version: String? = nil) async {
+    var body: JSONObject = ["model": .bool(tryStatus?.model ?? answering)]
+    if let version { body["version"] = .string(version) }
+    await ask("POST /try", body)
+  }
+
+  func deleteTryOut() async { await ask("DELETE /try") }
+
+  func open(_ client: Client?) async {
+    problem = nil
+    do { try await client?.openTryOut() } catch { problem = Words.problem(error) }
+  }
+
   private func ask(_ route: String, _ body: JSONObject = [:]) async {
     problem = nil
     do {
@@ -156,6 +190,7 @@ final class UpdateModel {
 struct UpdateScreen: View {
   @State private var model: UpdateModel
   @State private var goes: UpdateLook.Aside?
+  @Environment(Client.self) private var client: Client?
   private let isSheet: Bool
 
   init(stage: Stage, isSheet: Bool = false) {
@@ -189,6 +224,15 @@ struct UpdateScreen: View {
           }
         }
         if !model.endings.isEmpty { EndingsPart(endings: model.endings) }
+        if let tryOut = model.tryOut(client?.tryOutEnd) {
+          TryOutPart(look: tryOut) { answers, version in
+            Task { await model.makeTryOut(answering: answers, version: version) }
+          } open: {
+            Task { await model.open(client) }
+          } delete: {
+            Task { await model.deleteTryOut() }
+          }
+        }
         ForEach(look.asides) { aside in
           UpdateCard(title: aside.title, id: "update.aside") {
             Text(verbatim: aside.text)

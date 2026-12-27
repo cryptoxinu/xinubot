@@ -147,6 +147,7 @@ struct InboxScreen: View {
     return CardStatus(
       state: card.state, outbox: item?.state, held: item?.held?.id, link: model.workspace.link,
       refusal: item?.lastError, canApprove: model.workspace.canApprove,
+      isTryOut: model.workspace.isTryOut,
       noOK: model.workspace.whyNoOK(card), now: model.workspace.now())
   }
 

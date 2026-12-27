@@ -38,6 +38,7 @@ import type { AuditSink, CallContext, EngineControl } from '../ports.ts';
 import { Registry } from '../registry.ts';
 import type { Visibility } from './private.ts';
 import type { CardContent, OpAnswer, SqlDriver, TransientOp, Tx } from '../store/index.ts';
+import type { Way } from '../try/way.ts';
 
 /** The daemon's own key, loaded at the start. */
 export interface IdentityKey {
@@ -440,6 +441,11 @@ export interface OpenStreams {
 /** Those that this device may see. */
 export type InboxItems = (r: Reader, seen: Visibility) => JsonObject[];
 
+/** The way into a try-out (L95), for the routes under `/try/on`. Null while there is none. */
+export interface TryPort {
+  way(): Pick<Way, 'ask' | 'join'> | null;
+}
+
 declare module '../host.ts' {
   interface PortMap {
     // Required.
@@ -453,6 +459,7 @@ declare module '../host.ts' {
     linkHost: LinkHost;
     linkSwitch: LinkSwitch;
     secretCarrier: SecretCarrier;
+    tryOut: TryPort;
     decision: DecisionPort;
     hostApproval: HostApproval;
     ledgerPort: LedgerPort;

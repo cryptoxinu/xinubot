@@ -24,12 +24,16 @@ public final class UpdateDesk: Sendable {
     public var repository: String
     /// `update/staging` in the data folder.
     public var staging: URL
+    /// `try/build` in the data folder, and who lays the app of a release there that is only tried.
+    public var tryBuild: URL?
+    public var layer: (any TryLaying)?
     /// Whether macOS starts Xinu Host at login. Only then does anything start it after a change of builds (R-542).
     public var startsAtLogin: @Sendable () async -> Bool
     public var macos: @Sendable () -> OperatingSystemVersion
     public init(
       state: StateBox, placer: any Placing, clock: any HostClock, version: String, bundleId: String,
-      repository: String, staging: URL, startsAtLogin: @escaping @Sendable () async -> Bool,
+      repository: String, staging: URL, tryBuild: URL? = nil, layer: (any TryLaying)? = nil,
+      startsAtLogin: @escaping @Sendable () async -> Bool,
       macos: @escaping @Sendable () -> OperatingSystemVersion = {
         ProcessInfo.processInfo.operatingSystemVersion
       }
@@ -41,6 +45,8 @@ public final class UpdateDesk: Sendable {
       self.bundleId = bundleId
       self.repository = repository
       self.staging = staging
+      self.tryBuild = tryBuild
+      self.layer = layer
       self.startsAtLogin = startsAtLogin
       self.macos = macos
     }
@@ -86,6 +92,7 @@ public final class UpdateDesk: Sendable {
       case .systemUpdateBack:
         try await back(try fromJSON(UpdateBackParams.self, params).authority)
       case .systemUpdateAgain: try await again()
+      case .systemUpdateLay: try await lay(try fromJSON(UpdateLayParams.self, params).release)
       // "Not tonight". It takes something away and gives nothing, so it needs no signature.
       case .systemUpdateForget: ordered.withLock { $0 = nil }
       default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
@@ -125,18 +132,35 @@ public final class UpdateDesk: Sendable {
     guard body.version == r.version, body.commit == r.commit, body.digest == r.sha256,
       r.bundleId == parts.bundleId
     else { throw PlaceFault.notSigned }
+    try mayRun(r)
+    let until = parts.clock.millis() + Self.orderLasts
+    ordered.withLock { $0 = Order(release: r, keyId: p.authority.keyId, until: until) }
+  }
+
+  /// One that comes after this build, and that this macOS can start.
+  private func mayRun(_ r: ReleaseEntry) throws {
     guard let new = ReleaseVersion(r.version),
       ReleaseVersion(parts.version).map({ $0 < new }) ?? false
     else { throw PlaceFault.notNewer }
     guard Self.runs(on: parts.macos(), r.minMacos) else { throw PlaceFault.oldMacos }
-    let until = parts.clock.millis() + Self.orderLasts
-    ordered.withLock { $0 = Order(release: r, keyId: p.authority.keyId, until: until) }
+  }
+
+  /// Nobody has signed for this one: it is put in no place, and only the sandbox of a try-out starts it (rule 48 of L95).
+  private func lay(_ r: ReleaseEntry) async throws {
+    guard let folder = parts.tryBuild, let layer = parts.layer else {
+      throw HelperFailure(.unsupported, "this build tries no other one")
+    }
+    guard r.bundleId == parts.bundleId else { throw PlaceFault.wrongDigest }
+    try mayRun(r)
+    let image = try open(r.sha256, in: folder)
+    defer { try? image.close() }
+    try await layer.lay(r, image: image)
   }
 
   private func verify(_ digest: String) async throws {
     ordered.withLock { $0?.isReady = false }
     let release = try taken(digest).release
-    let image = try open(release.sha256)
+    let image = try open(release.sha256, in: parts.staging)
     defer { try? image.close() }
     try await parts.placer.stage(release, image: image)
     ordered.withLock { if $0?.release == release { $0?.isReady = true } }
@@ -227,11 +251,11 @@ public final class UpdateDesk: Sendable {
   }
 
   /// The file that the daemon has fetched. It has no other name than its digest, and is no link.
-  private func open(_ digest: String) throws -> FileHandle {
+  private func open(_ digest: String, in folder: URL) throws -> FileHandle {
     guard digest.utf8.count == 64,
       digest.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) })
     else { throw PlaceFault.wrongDigest }
-    let path = parts.staging.appending(path: digest).path(percentEncoded: false)
+    let path = folder.appending(path: digest).path(percentEncoded: false)
     let file = Darwin.open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
     var facts = stat()
     guard file >= 0 else { throw PlaceFault.wrongDigest }
