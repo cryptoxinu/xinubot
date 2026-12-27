@@ -90,7 +90,8 @@ extension Store {
       try db.execute(
         sql: """
           UPDATE link SET last_seq = ?, state_seq = ?, ledger_n = ?, epoch = ?, next_expected_at = ?, inbox = sealed(?),
-            paused = ifnull(?, paused), needs_snapshot = 0, view_generation = view_generation + 1
+            paused = ifnull(?, paused), needs_snapshot = 0, view_generation = view_generation + 1,
+            snapshot_generation = snapshot_generation + 1
           """,
         arguments: [
           snapshot.seq, snapshot.stateSeq, snapshot.ledgerN, snapshot.epoch,

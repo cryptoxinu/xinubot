@@ -1134,6 +1134,116 @@ import XinuVerify
     #expect(try await decisions(demo).isEmpty)
   }
 
+  @Test(arguments: [false, true])
+  func anEditCanKeepThePreviousWriterUntilPreparationFinishes(repeated: Bool) async throws {
+    let (demo, workspace) = try await open(.empty)
+    let old = DraftNote(flag: .otherDraft, text: "Sage has written another draft for this")
+    let final = DraftNote(flag: .otherDraft, text: "Poppy has written another draft for this")
+    guard
+      case .draft(var original) = Samples.draft(
+        state: repeated ? .prepared : .open, flags: [.otherDraft],
+        action: repeated ? "act_previous" : nil)
+    else { throw CancellationError() }
+    original.notes = [old]
+    let card = Samples().card(.draft(original))
+    await demo.daemon.turn { daemon in
+      daemon.keepsDraftsQuiet = true
+      daemon.alterPrepareAnswer = {
+        $0.floor = false
+        $0.choices = [.once, .never, .deny]
+        $0.flags = [.otherDraft]
+        $0.notes = [final]
+      }
+    }
+    await demo.daemon.add(card: card)
+    let model = try editedDraft(card, in: workspace)
+    let task = try await follow(model, demo)
+    defer { task.cancel() }
+    try await eventually("the proposal was returned") { model.approval != nil }
+    let approval = try #require(model.approval)
+    model.end(of: model.reading, isVisible: true)
+    await demo.daemon.update(card.id) {
+      guard case .draft(var draft) = $0.body else { return }
+      (draft.text, draft.rev, draft.state, draft.actionId) = ("Friday works.", 4, .open, nil)
+      $0.body = .draft(draft)
+    }
+    try await eventually("the edit with the old writer arrived") { model.draftProgress == .saved }
+    #expect(model.approval == approval && approval.draftNotes == [final])
+    #expect(!model.canSign && !model.canSignNever(isLive: true))
+    await model.sign()
+    await model.never()
+    #expect(demo.vault.state.withLock { $0.prompts.isEmpty })
+    #expect(try await workspace.store.outbox().isEmpty)
+
+    await demo.daemon.update(card.id) {
+      guard case .draft(var draft) = $0.body else { return }
+      (draft.state, draft.actionId, draft.notes) = (.prepared, approval.actionId, [final])
+      $0.body = .draft(draft)
+    }
+    try await eventually("only the final proposal can be signed") { model.canSign }
+    #expect(model.approval == approval && model.canSignNever(isLive: true))
+  }
+
+  @Test(arguments: [false, true], [false, true])
+  func aSnapshotSettlesAMissingPreparedEcho(edited: Bool, stillPrepared: Bool) async throws {
+    let (demo, workspace) = try await open(.empty)
+    let card = Samples().card(
+      Samples.draft(edited ? Samples.draftText : "Friday works.", flags: []))
+    await demo.daemon.turn { daemon in
+      daemon.keepsDraftsQuiet = true
+      daemon.alterPrepareAnswer = {
+        $0.floor = false
+        $0.choices = [.once, .never, .deny]
+      }
+    }
+    await demo.daemon.add(card: card)
+    try await eventually("the card is here") { try await workspace.store.card(card.id) != nil }
+    let model = try editedDraft(card, in: workspace)
+    await model.load()
+    let approval = try #require(model.approval)
+    model.end(of: model.reading, isVisible: true)
+    var task: Task<Void, Never>?
+    defer { task?.cancel() }
+    if edited {
+      task = Task { await model.run() }
+      await demo.daemon.update(card.id) {
+        $0.body = Samples.draft("Friday works.", rev: 4, flags: [])
+      }
+      try await eventually("the sheet saw the edit") { model.draftProgress == .saved }
+    }
+    #expect(!model.canSign && !model.canSignNever(isLive: true))
+
+    // The snapshot can arrive before observation starts, or while the sheet waits on the
+    // identical saved edit. It contains no history of the competitor or the supersession.
+    var latest = card
+    latest.body = Samples.draft(
+      "Friday works.", rev: edited ? 4 : 3, state: stillPrepared ? .prepared : .open,
+      flags: [], action: stillPrepared ? approval.actionId : nil)
+    let link = try await workspace.store.link()
+    let snapshot = Snapshot(
+      epoch: link.epoch, seq: link.lastSeq + 10, stateSeq: link.stateSeq, ledgerN: link.ledgerN,
+      missed: [], nextExpectedAt: .null, threads: await demo.daemon.threads, messages: [], bots: [],
+      inbox: InboxChanged(counts: [:], badge: 0), cards: [latest], runs: [], state: [], next: .null)
+    try await workspace.store.replace(with: snapshot)
+    if !edited { task = Task { await model.run() } }
+    if stillPrepared {
+      try await eventually("the snapshot confirms the proposal") { model.canSign }
+      #expect(model.approval == approval && model.canSignNever(isLive: true))
+    } else {
+      try await eventually("the snapshot ends the wait") { model.draftProgress == .withdrawn }
+      guard case .refused = model.content else {
+        Issue.record("Still waiting for Send")
+        return
+      }
+      #expect(!model.canSign && !model.canSignNever(isLive: true))
+      await model.sign()
+      await model.never()
+      #expect(demo.vault.state.withLock { $0.prompts.isEmpty })
+      #expect(try await workspace.store.outbox().isEmpty)
+      #expect(try await decisions(demo).isEmpty)
+    }
+  }
+
   @Test(arguments: [false, true], [false, true])
   func aReopenedDraftRequiresReviewWithOrWithoutThePreparedEcho(echo: Bool, edited: Bool)
     async throws

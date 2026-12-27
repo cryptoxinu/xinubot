@@ -8,6 +8,8 @@ public struct Link: Sendable, Equatable {
   public var stateSeq = 0
   public var ledgerN = 0
   public var epoch = 0
+  /// Only replacing the mirror clears the action history while keeping open cards.
+  public let snapshotGeneration: Int
   /// A removal or a snapshot can invalidate a view answer without advancing the ledger.
   let viewGeneration: Int
   public var nextExpectedAt: Millis?
@@ -23,6 +25,7 @@ public struct Link: Sendable, Equatable {
     stateSeq = row["state_seq"]
     ledgerN = row["ledger_n"]
     epoch = row["epoch"]
+    snapshotGeneration = row["snapshot_generation"]
     viewGeneration = row["view_generation"]
     nextExpectedAt = row["next_expected_at"]
     lastContact = row["last_contact"]

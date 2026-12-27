@@ -104,6 +104,8 @@ public struct ThreadContent: Sendable, Equatable {
 public struct SigningCard: Sendable, Equatable {
   public let card: CardRecord?
   public let superseded: Bool
+  /// Read with the card so even a byte-identical replacement reaches a waiting sheet.
+  public let snapshotGeneration: Int?
 }
 
 extension Store {
@@ -220,7 +222,7 @@ extension Store {
     stream { try readCard(id, $0) }
   }
 
-  /// Read both together so coalescing card updates cannot hide a withdrawn proposal.
+  /// Read together so coalescing card updates cannot hide a withdrawn proposal.
   public func observeSigningCard(_ id: CardId, proposal: ActionId?) -> AsyncStream<SigningCard> {
     stream { try readSigningCard(id, proposal, $0) }
   }
@@ -568,10 +570,17 @@ private func readSigningCard(_ id: CardId, _ proposal: ActionId?, _ db: Database
   -> SigningCard
 {
   let card = try readCard(id, db)
-  guard let proposal else { return SigningCard(card: card, superseded: false) }
-  let state = try String.fetchOne(
-    db, sql: "SELECT state FROM actions WHERE id = ?", arguments: [proposal])
-  return SigningCard(card: card, superseded: state == ActionState.superseded.rawValue)
+  guard let proposal else {
+    return SigningCard(card: card, superseded: false, snapshotGeneration: nil)
+  }
+  let row = try Row.fetchOne(
+    db,
+    sql: """
+      SELECT snapshot_generation, (SELECT state FROM actions WHERE id = ?) AS state FROM link
+      """, arguments: [proposal])!
+  return SigningCard(
+    card: card, superseded: row["state"] as String? == ActionState.superseded.rawValue,
+    snapshotGeneration: row["snapshot_generation"])
 }
 
 private func actionId(_ card: CardRecord) -> ActionId? {

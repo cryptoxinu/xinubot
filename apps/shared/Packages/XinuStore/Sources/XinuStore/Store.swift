@@ -258,6 +258,10 @@ public final class Store: Sendable {
           ON CONFLICT (run_id) DO UPDATE SET bot = coalesce(asides.bot, excluded.bot)
           """)
     }
+    migrator.registerMigration("snapshot generation") { db in
+      try db.execute(
+        sql: "ALTER TABLE link ADD COLUMN snapshot_generation INTEGER NOT NULL DEFAULT 0")
+    }
     return migrator
   }
 }

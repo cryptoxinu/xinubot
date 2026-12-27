@@ -288,6 +288,24 @@ import XinuProtocol
     #expect(await states.next() == .some(nil))
   }
 
+  @Test func onlyAMirrorReplacementBreaksTheHistoryOfAProposal() async throws {
+    let open = CardRecord(
+      id: "crd_1", threadId: thread, state: .open, createdBy: .bot,
+      body: .text(TextCard(markdown: "Hi")))
+    try await store.replace(with: snapshot(cards: [open]))
+    var updates = store.observeSigningCard(open.id, proposal: "act_1").makeAsyncIterator()
+    let first = try #require(await updates.next())
+    // Removing a kept view also changes the view generation, but leaves this proposal alone.
+    try await store.apply([event(1, .viewKept(ViewKept(viewId: ulid("vw", 1), view: nil)))])
+    #expect(try await store.signingCard(open.id, proposal: "act_1") == first)
+
+    try await store.replace(with: snapshot(seq: 1, cards: [open]))
+    let next = try #require(await updates.next())
+    #expect(next.card == first.card && !next.superseded)
+    #expect(next.snapshotGeneration != first.snapshotGeneration)
+    #expect(try await store.signingCard(open.id, proposal: "act_1") == next)
+  }
+
   /// On reopening an empty mirror the first read cannot say that a saved row is gone.
   @Test(arguments: [false, true]) func aTalkIsKnownOnceItsSnapshotArrives(stillHere: Bool)
     async throws

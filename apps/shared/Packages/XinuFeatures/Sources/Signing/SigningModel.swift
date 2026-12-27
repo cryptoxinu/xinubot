@@ -199,7 +199,7 @@ final class SigningModel {
     newest = latest
     guard let now = latest.card, now.state == .open else { return false }
     if case .draft = item.request {
-      return progress(of: now, superseded: latest.superseded) == .prepared
+      return progress(of: now, in: latest) == .prepared
     }
     return isShown(now)
   }
@@ -217,8 +217,9 @@ final class SigningModel {
   private(set) var draftProgress: DraftProgress?
   private var waitsForDraft: Bool { draftProgress != nil && draftProgress != .prepared }
   @ObservationIgnored private var preparing = false
+  @ObservationIgnored private var snapshotAtPrepare: Int?
 
-  private func progress(of card: CardRecord, superseded: Bool) -> DraftProgress? {
+  private func progress(of card: CardRecord, in latest: SigningCard) -> DraftProgress? {
     guard case .draft(let id, let rev, _, let text, let signature) = item.request,
       let original = draft, original.draftId == id, original.rev == rev,
       case .draft(let now) = card.body, now.draftId == id, card.runId == item.card?.runId,
@@ -230,14 +231,16 @@ final class SigningModel {
 
     let open = now.state == .open && now.actionId == nil
     let prepared = now.state == .prepared && now.actionId == approval.actionId
-    // A repeat can reopen the previous proposal with its old warnings before refreshing them.
-    let previousWarnings =
-      draftProgress == .waiting && original.state == .prepared
-      && now.rev == rev && now.flags == original.flags && now.notes == original.notes
-    // The prepared card can be skipped entirely. Check the reopened card before treating
-    // it as an intermediate edit, even if only the name in a warning changed.
-    if prepared || (open && !previousWarnings) {
+    if prepared || open {
       for flag in [DraftFlag.otherDraft, .youReplied, .threadMoved] {
+        // Saving the edit can carry a warning from the editor until the action is attached.
+        // A different writer on a reopened card still needs review, even if sync skipped the action.
+        if open, waitsForDraft, original.flags.contains(flag),
+          (now.notes ?? []).filter({ $0.flag == flag })
+            == (original.notes ?? []).filter({ $0.flag == flag })
+        {
+          continue
+        }
         let newFlag = now.flags.contains(flag) && !approval.draftFlags.contains(flag)
         let newNote = (now.notes ?? []).contains {
           $0.flag == flag && !approval.draftNotes.contains($0)
@@ -245,7 +248,13 @@ final class SigningModel {
         if newFlag || newNote { return .review(flag) }
       }
     }
-    if superseded || (open && draftProgress == .prepared) { return .withdrawn }
+    // A snapshot contains every open card but drops the supersession events. An intermediate
+    // edit and its preparation commit together, so the snapshot must name this exact proposal.
+    if latest.superseded || (open && draftProgress == .prepared)
+      || (!prepared && latest.snapshotGeneration != snapshotAtPrepare)
+    {
+      return .withdrawn
+    }
 
     if draftProgress == .waiting, now.rev == rev,
       now.target == original.target, now.text.utf8.elementsEqual(original.text.utf8)
@@ -287,7 +296,9 @@ final class SigningModel {
       answered = now
       return refuse(Self.answer(now, by: nil, workspace))
     }
-    guard card != nil, newest.superseded || !isShown(now) else { return }
+    guard card != nil,
+      newest.superseded || newest.snapshotGeneration != snapshotAtPrepare || !isShown(now)
+    else { return }
     card = now
     switch item.request {
     case .decision:
@@ -309,7 +320,7 @@ final class SigningModel {
       do { show(.errand(try verify(errand: now))) } catch { refuse(Words.problem(error)) }
     case .draft:
       guard approval != nil else { return }
-      guard let progress = progress(of: now, superseded: newest.superseded) else {
+      guard let progress = progress(of: now, in: newest) else {
         return refuse("The draft was changed or sent in the meantime.")
       }
       draftProgress = progress
@@ -412,6 +423,8 @@ final class SigningModel {
       preparing = true
       defer { preparing = false }
       do {
+        // The mirror can be replaced before run() starts observing the returned proposal.
+        if card != nil { snapshotAtPrepare = try await workspace.store.link().snapshotGeneration }
         let (approval, differences) = try await workspace.prepare(
           draft: draft, rev: rev, text: text, signature: signature, target: target)
         guard differences.allSatisfy({ $0 == .recipients || $0 == .copies }) else {
