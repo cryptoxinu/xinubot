@@ -3,7 +3,7 @@ import type { MessageBlock } from '@xinu/proto';
 import { openThread } from '../gateway/open-thread.ts';
 import type { Host } from '../host.ts';
 import { type Tx, openOf } from '../store/index.ts';
-import { openedFor } from '../voices/ports.ts';
+import { openedFor } from '../voices/reply-to.ts';
 import type { ThreadRef } from '../voices/types.ts';
 
 export interface ReplyAsked {

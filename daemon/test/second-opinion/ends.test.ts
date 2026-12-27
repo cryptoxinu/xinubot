@@ -17,6 +17,7 @@ import {
   compares,
   held,
   label,
+  offers,
   over,
   saidTo,
   settled,
@@ -78,56 +79,159 @@ test('second.back_inside: the question gets its answer, but the wish was already
   d.script.check();
 });
 
-test('second.back_before_answer: a later withdrawal cancels the wish in the question', async (t) => {
-  const d = await threeModels(t, [
-    { events: [{ stall_ms: 10_000 }, { text: FIRST }, { stop: 'end' }] },
-    by('main', 'The first answer stands.'),
-  ]);
+/** The question is being answered, and asks for the opinion by itself. */
+const NAMED = 'Get a second opinion on whether I should buy the flat';
+const slowly: Turn = { events: [{ stall_ms: 10_000 }, { text: FIRST }, { stop: 'end' }] };
+const beforeAnswer = async (
+  t: Parameters<typeof threeModels>[0],
+  ...more: Turn[]
+): Promise<{ d: WholeDaemon; id: string; runId: string }> => {
+  const d = await threeModels(t, [slowly, ...more]);
+  assert.equal(await d.host.need('second-opinion'), 'ready');
   const id = await d.thread();
-  const { runId } = await d.phone.send(id, `${QUESTION} ${WISH}.`);
+  const { runId } = await d.phone.send(id, NAMED);
   await until('the first request', () => d.script.seen.length === 1);
-  assert.equal((await d.phone.send(id, 'Cancel the second opinion.'))['runId'], runId);
-  await d.waited(10_000);
-  assert.equal(await d.settled(runId as string), 'succeeded');
-  assert.deepEqual(asking(d), []);
-  assert.deepEqual(over(d), []);
-  d.script.check();
-});
+  return { d, id, runId: runId as string };
+};
 
-test('second.back_steered: a withdrawal beside other steering supersedes the original wish', async (t) => {
-  const d = await threeModels(t, [
-    { events: [{ stall_ms: 10_000 }, { text: FIRST }, { stop: 'end' }] },
-    by('main', 'The fees are included.'),
-  ]);
-  const id = await d.thread();
-  const { runId } = await d.phone.send(id, `${QUESTION} ${WISH}.`);
-  await until('the first request', () => d.script.seen.length === 1);
-  const steering = 'Include the fees. Cancel the second opinion. She wrote “Ask another model.”';
-  assert.equal((await d.phone.send(id, steering))['runId'], runId);
-  assert.ok(typeof runId === 'string');
-  d.store.readTx((r) => {
-    const run = findRun(r, runId);
-    assert.ok(run);
-    assert.deepEqual(toldBeside(r, run), []);
+for (const no of ['No thanks', 'Nein, danke', 'Doch nicht', 'Include the fees. No second opinion, please.'])
+  test(`second.no_steered: “${no}” to the run that answers the question ends the wish in it`, async (t) => {
+    const { d, id, runId } = await beforeAnswer(t, by('main', 'The first answer stands.'));
+    assert.equal((await d.phone.send(id, no))['runId'], runId);
+    d.store.readTx((r) => {
+      const run = findRun(r, runId);
+      assert.ok(run);
+      assert.deepEqual(toldBeside(r, run), []);
+    });
+    await d.waited(10_000);
+    assert.equal(await d.settled(runId), 'succeeded');
+    await d.waited(HOLD_MS);
+    assert.deepEqual([asking(d), over(d), offers(d)], [[], [], []]);
+    assert.equal(d.script.seen.length, 2);
+    viewless(d);
+    d.script.check();
   });
-  await d.waited(10_000);
-  assert.equal(await d.settled(runId), 'succeeded');
-  await d.waited(HOLD_MS);
+
+for (const no of ['No thanks', 'Nein, danke', 'Leave it', 'Doch nicht', 'Never mind'])
+  test(`second.no_next: “${no}” as the next message ends the one that waits, and costs nothing`, async (t) => {
+    const d = await threeModels(t, [by('main', FIRST)]);
+    const { id, run } = await asked(d);
+    assert.equal(asking(d).length, 1);
+    await d.ask(id, no);
+    assert.deepEqual(asking(d), []);
+    assert.match(over(d).at(-1) ?? '', /The second opinion was stopped/);
+    await d.waited(10_000);
+    assert.equal(d.script.seen.length, 1);
+    assert.equal(spentOn(d, run), 0);
+    viewless(d);
+    d.script.check();
+  });
+
+test('second.no_doubt: a next message that may be a no ends it too, and the bot reads the message', async (t) => {
+  const d = await threeModels(t, [by('main', FIRST), by('main', 'Take your time.')]);
+  const { id, run } = await asked(d);
+  await d.ask(id, 'Hmm, wait, I have to think about the price');
   assert.deepEqual(asking(d), []);
-  assert.deepEqual(over(d), []);
+  assert.deepEqual(over(d), ['Taken back. Nobody else was asked.']);
+  await d.waited(10_000);
   assert.equal(d.script.seen.length, 2);
+  assert.equal(spentOn(d, run), 0);
   d.script.check();
 });
 
-test('second.ask_again: a new request after a withdrawal counts once, and quoted words do not undo it', async (t) => {
-  const d = await threeModels(t, [by('main', FIRST), by('plain-1', SECOND), compares()]);
-  const id = await d.thread();
-  await d.ask(id, `${QUESTION} ${WISH}. Never mind. Ask another model. “Never mind.”`);
+test('second.no_doubt: a next message about something else leaves it as it is', async (t) => {
+  const d = await threeModels(t, [
+    by('main', FIRST),
+    by('main', 'Two percent.'),
+    by('plain-1', SECOND),
+    compares(),
+  ]);
+  const { id } = await asked(d);
+  await d.ask(id, 'And how high are the fees?');
   await held(d);
   await settled(d);
   assert.deepEqual(over(d), ['Plain 1 has given a second opinion.']);
   d.script.check();
 });
+
+test('second.no_at_work: a no to a run that is at work with something else ends it as well', async (t) => {
+  const d = await threeModels(t, [by('main', FIRST), slowly, by('main', 'Fine.')]);
+  const { id, run } = await asked(d);
+  const { runId } = await d.phone.send(id, 'And how high are the fees?');
+  await until('the request about the fees', () => d.script.seen.length === 2);
+  assert.equal((await d.phone.send(id, 'Nein, danke'))['runId'], runId);
+  await until('the end of the wish', () => asking(d).length === 0);
+  assert.deepEqual(over(d), ['Taken back. Nobody else was asked.']);
+  await d.waited(10_000);
+  assert.equal(await d.settled(runId as string), 'succeeded');
+  assert.equal(spentOn(d, run), 0);
+  viewless(d);
+  d.script.check();
+});
+
+test('second.ask_again: a new request after a no counts once', async (t) => {
+  const { d, id, runId } = await beforeAnswer(
+    t,
+    by('main', 'The first answer stands.'),
+    by('plain-1', SECOND),
+    compares(),
+  );
+  await d.phone.send(id, 'No thanks');
+  await d.phone.send(id, 'Frag ein anderes Modell');
+  await d.waited(10_000);
+  assert.equal(await d.settled(runId), 'succeeded');
+  await held(d);
+  await settled(d);
+  assert.deepEqual(over(d), ['Plain 1 has given a second opinion.']);
+  d.script.check();
+});
+
+test('second.offer: beside a question it buys nothing, and a tap on the card asks', async (t) => {
+  const d = await threeModels(t, [by('main', FIRST), by('plain-1', SECOND), compares()]);
+  assert.equal(await d.host.need('second-opinion'), 'ready');
+  const id = await d.thread();
+  await d.ask(id, `${QUESTION} ${WISH}.`);
+  assert.match(saidTo(d, 0), /so nobody else has been asked/);
+  await until('the card', () => offers(d).length === 1);
+  await d.waited(10_000);
+  assert.equal(d.script.seen.length, 1);
+  assert.deepEqual([asking(d), over(d)], [[], []]);
+  await d.phone.answer(offers(d)[0] ?? '', { option: 'Ask another model' });
+  await held(d);
+  await settled(d);
+  assert.equal((await viewIn(d, id)).title, 'Second opinion');
+  assert.deepEqual(offers(d), []);
+  d.script.check();
+});
+
+test('second.offer: a no puts the card away, and the bot reads it', async (t) => {
+  const d = await threeModels(t, [by('main', FIRST), by('main', 'Fine.')]);
+  const id = await d.thread();
+  await d.ask(id, `${QUESTION} ${WISH}.`);
+  await until('the card', () => offers(d).length === 1);
+  await d.ask(id, 'No thanks');
+  assert.deepEqual([offers(d), asking(d), over(d)], [[], [], []]);
+  assert.equal(d.script.seen.length, 2);
+  viewless(d);
+});
+
+for (const text of [
+  'Do not under any circumstances\nask another model',
+  'What does\nGet a second opinion\nmean?',
+  'Translate this email into German:\nGet a second opinion.',
+  'Get a second opinion on this, no thanks',
+])
+  test(`second.not_asked: ${JSON.stringify(text)} buys nothing and offers nothing`, async (t) => {
+    const d = await threeModels(t, [by('main', FIRST), by('main', 'Fine.')]);
+    assert.equal(await d.host.need('second-opinion'), 'ready');
+    const id = await d.thread();
+    await d.ask(id, QUESTION);
+    await d.ask(id, text);
+    await d.waited(10_000);
+    assert.deepEqual([asking(d), over(d), offers(d)], [[], [], []]);
+    assert.equal(d.script.seen.length, 2);
+    d.script.check();
+  });
 
 test('second.back_said: "never mind" takes it back without a model, and means nothing here when nobody is asked', async (t) => {
   const d = await threeModels(t, [by('main', FIRST), by('main', 'Fine.')]);
@@ -205,7 +309,7 @@ test('second.resumed: a question with the wish that a restart cut off is asked a
   });
   await sign(first);
   const id = await first.thread();
-  const { runId } = await first.phone.send(id, `${QUESTION} Get a second opinion.`);
+  const { runId } = await first.phone.send(id, NAMED);
   await until('the request', () => first.script.seen.length === 1);
   await first.stop();
   const d = await wholeDaemon(t, [by('main', FIRST), by('plain-1', SECOND), compares()], {

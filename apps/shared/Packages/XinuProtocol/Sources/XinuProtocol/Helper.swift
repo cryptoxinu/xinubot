@@ -533,18 +533,20 @@ public struct ReadinessResult: Codable, Sendable, Equatable {
   }
 }
 
-/// Null for what could not be read. percent is null for a Mac without a battery too.
+/// Null for what could not be read. percent is null for a Mac without a battery too. n rises with each reading, in the order in which they were taken, so that an older one never takes the place of a newer one.
 public struct HostPowerState: Codable, Sendable, Equatable {
   public var onMains: Nullable<Bool>
   public var hasBattery: Nullable<Bool>
   public var percent: Nullable<Int>
   public var minutesLeft: Int?
+  public var n: Int?
 
-  public init(onMains: Nullable<Bool>, hasBattery: Nullable<Bool>, percent: Nullable<Int>, minutesLeft: Int? = nil) {
+  public init(onMains: Nullable<Bool>, hasBattery: Nullable<Bool>, percent: Nullable<Int>, minutesLeft: Int? = nil, n: Int? = nil) {
     self.onMains = onMains
     self.hasBattery = hasBattery
     self.percent = percent
     self.minutesLeft = minutesLeft
+    self.n = n
   }
 }
 

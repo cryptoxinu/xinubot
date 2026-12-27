@@ -365,11 +365,17 @@ export class Reminders {
       ...[id.bot, id.slug],
     ]);
 
-  list(r: Reader, bot: string, spaces: readonly string[]): Reminder[] {
+  /** `shows`: those that whoever reads the list may hear of. */
+  list(
+    r: Reader,
+    bot: string,
+    spaces: readonly string[],
+    shows: (s: Stored) => boolean = () => true,
+  ): Reminder[] {
     return automationsWhere(r, "bot = ? AND enabled = 1 AND substr(slug, 1, 2) = 'r-'", [bot]).flatMap(
       (s) => {
         const a = inForce(this.#p, r, s);
-        if (a?.job?.runner !== REMINDER || !spaces.includes(s.space)) return [];
+        if (a?.job?.runner !== REMINDER || !spaces.includes(s.space) || !shows(s)) return [];
         const params = reminderParams(a.job.params);
         const { text, every } = params;
         const nextAt = this.nextAt(r, s);

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { brotliCompressSync, gzipSync } from 'node:zlib';
+import { insertStored } from '../../src/scheduler/rows.ts';
+import { storedAs } from '../support/automations.ts';
 import { page, redirect } from '../support/fixture-web.ts';
 import { words } from '../support/core-tools.ts';
 import { PRIVATE_NAMES, pdfOf } from '../support/hostile-pages.ts';
@@ -300,9 +302,19 @@ test('fetch.owner: one address that the owner gave outside a run has the same gu
   assert.ok(a.status === 'ok' && a.title === 'A' && a.text.includes('tent'));
   await x.p.clock.advance(61_000);
   await fetchPage(SPACE, at('/a'), 'owner');
-  assert.equal(x.web.hits('/a'), 1);
-  await fetchPage(SPACE, at('/a'), 'owner', undefined, 60_000);
-  assert.equal(x.web.hits('/a'), 2, 'a watch asks for a copy that is new');
+  assert.equal(
+    x.web.hits('/a'),
+    2,
+    'nobody can say from which device they ask, so there is no copy for them',
+  );
+  x.p.tx((t) => insertStored(t, storedAs('watch', { space: SPACE })));
+  const watch = { bot: 'primary', slug: 'watch' };
+  await fetchPage(SPACE, at('/a'), watch);
+  await x.p.clock.advance(61_000);
+  await fetchPage(SPACE, at('/a'), watch);
+  assert.equal(x.web.hits('/a'), 3);
+  await fetchPage(SPACE, at('/a'), watch, undefined, 60_000);
+  assert.equal(x.web.hits('/a'), 4, 'a watch asks for a copy that is new');
   for (const url of ['https://127.0.0.1/', 'file:///etc/hosts', 'https://sam:pw@example.com/']) {
     const r = await fetchPage(SPACE, url, 'owner');
     assert.ok(r.status === 'error' && r.error.code === 'policy_blocked', url);

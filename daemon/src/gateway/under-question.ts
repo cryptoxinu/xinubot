@@ -162,6 +162,10 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /house/pair': 'refused',
   'DELETE /house/devices/{id}': 'refused',
   'POST /house/scenes': 'refused',
+  // Who is home, what a rule says and a try of it are the owner's own.
+  'POST /house/presence': 'refused',
+  'PATCH /house/rules/{bot}/{slug}': 'refused',
+  'POST /house/rules/{bot}/{slug}/try': 'refused',
   'POST /house/remove': 'refused',
   'POST /house/parts/{id}/no-heat': 'refused',
   'PATCH /house/parts/{id}': 'refused',
@@ -183,6 +187,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /automations/ready/{id}': 'refused',
   'PUT /automations/{bot}/{slug}': 'refused',
   'POST /automations/{bot}/{slug}/state': 'named',
+  'POST /systems/{bot}/{slug}/state': 'named',
+  'POST /systems/{bot}/{slug}/steps/{step}/run': 'refused',
   'POST /automations/enable': 'refused',
   'POST /automations/{bot}/{slug}/run': 'refused',
   // Whoever holds it can start that work from any program on this Mac.

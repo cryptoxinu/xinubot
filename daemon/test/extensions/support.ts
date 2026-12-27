@@ -13,8 +13,9 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
+import type { ExtensionShown, JsonObject } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { validateExtensionsAnswer } from '@xinu/proto/validators';
 import type { TrustReport } from '../../src/mcp/extensions/types.ts';
 import { sign } from '../support/choice.ts';
 import { onEnd } from '../support/on-end.ts';
@@ -151,9 +152,12 @@ export const skillsOn = async (d: WholeDaemon): Promise<string[]> =>
     .filter((s) => s.origin === 'plugin')
     .map((s) => s.qualifiedName);
 
-type Shown = JsonObject & { id: string; state: string; digest: string; items: JsonObject[] };
-export const shown = async (d: WholeDaemon): Promise<Shown[]> =>
-  (await d.phone.call('GET', '/extensions'))['extensions'] as unknown as Shown[];
+/** `GET /extensions`, held against the contract each time. */
+export async function shown(d: WholeDaemon): Promise<ExtensionShown[]> {
+  const answer: unknown = await d.phone.call('GET', '/extensions');
+  if (validateExtensionsAnswer(answer)) return answer.extensions;
+  return assert.fail(JSON.stringify([validateExtensionsAnswer.faults, answer]));
+}
 
 /** What lies in the folder of the copies: `<id>/<digest>`, and nothing for an id without any. */
 export function copies(d: Pick<WholeDaemon, 'root'>): string[] {
@@ -166,16 +170,22 @@ export function copies(d: Pick<WholeDaemon, 'root'>): string[] {
   );
 }
 /** Somebody changes a file of a copy. The copies are not to be written to, so they take that away first. */
-export function touch(d: WholeDaemon, { id, digest }: TrustReport, path: string): void {
+export function touch(
+  d: Pick<WholeDaemon, 'root'>,
+  { id, digest }: Pick<TrustReport, 'id' | 'digest'>,
+  path: string,
+): void {
   const at = join(d.root, 'extensions', id, digest, path);
   chmodSync(at, 0o600);
   appendFileSync(at, 'x');
 }
-/** What the owner has signed of skills and parts of the plug-in, as far as it is in force. */
-export const rights = (d: WholeDaemon): string[] =>
+/** What the owner has signed of skills and parts of a plug-in, as far as it is in force. An empty `id`: of all of them. */
+export const rights = (d: WholeDaemon, id = 'garden-helper'): string[] =>
   d
     .rows(
-      "SELECT key FROM policy_items WHERE key LIKE '%:garden-helper%' AND state = 'in_force' AND value <> 'null'",
+      `SELECT key FROM policy_items WHERE (key LIKE 'skill:' || ? || '%' OR key LIKE 'extension:%')
+         AND state = 'in_force' AND value <> 'null'`,
+      id,
     )
     .map((r) => String(r['key']));
 /** One text out of an answer. */
@@ -196,3 +206,14 @@ export const notices = (d: WholeDaemon): string[] =>
   d
     .rows(`SELECT body ->> '$.text' AS text FROM cards WHERE body ->> '$.code' = 'plug_in_changed'`)
     .map((r) => String(r['text']));
+export const openNotices = (d: WholeDaemon): string[] =>
+  d
+    .rows(
+      `SELECT body ->> '$.text' AS text FROM cards WHERE body ->> '$.code' = 'plug_in_changed' AND state = 'open'`,
+    )
+    .map((r) => String(r['text']));
+/** The owner has this import purged. */
+export async function purge(d: WholeDaemon, ...refs: string[]): Promise<void> {
+  const authority = d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
+  await d.phone.change('POST', '/memory/purge', { refs, authority });
+}

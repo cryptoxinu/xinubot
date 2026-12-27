@@ -30,7 +30,8 @@ export function exportModule(o: { dir: DataDir }): DaemonModule {
   return {
     name: 'export',
     core: false,
-    requires: ['copyTurns', 'homeRepo'],
+    requires: ['homeRepo'],
+    wants: ['copyTurns'],
     wire(h) {
       const made = new Exports({
         ...{ clock: h.clock, log: h.log, newId: idMaker(h.clock), dir: o.dir, store: () => h.store },

@@ -1,4 +1,4 @@
-import type { ProposedLine } from '@xinu/proto';
+import type { Json, ProposedLine } from '@xinu/proto';
 import { withFront } from '../bots/front-matter.ts';
 import { hunksOf, linesOf } from '../bots/git/lines.ts';
 import { requirePath } from '../bots/home-paths.ts';
@@ -37,6 +37,10 @@ export interface PlannedChange {
   scripts: string[];
   /** The tools that it names and did not name before. */
   tools: string[];
+  /** It could be used where it is not used now, which takes a signature. */
+  isWider: boolean;
+  /** What the owner is told beside the text, in words of ours. */
+  notes: string[];
 }
 
 const wrong = (field: string, why: string): never => {
@@ -68,16 +72,19 @@ export function planned(
   const after = applied(ask, before);
   const main = after.get(SKILL_FILE);
   if (main === undefined) return wrong('files', `there has to be a ${SKILL_FILE}`);
-  if (ask.change === 'create') after.set(SKILL_FILE, Buffer.from(forSpace(textOf(main), o.space)));
+  const isEdit = ask.change === 'edit';
+  const was = textOf(before.get(SKILL_FILE));
+  const text = isEdit ? switchedAs(was, textOf(main)) : forSpace(textOf(main), o.space);
+  after.set(SKILL_FILE, Buffer.from(text));
   requireSize(
     after.size,
     [...after.values()].reduce((n, d) => n + d.byteLength, 0),
   );
   const skill = read(after, ask, o.key);
-  if (skill.off === true) wrong('files', 'one that is off from the start would do nothing');
+  if (!isEdit && skill.off === true) wrong('files', 'one that is off from the start would do nothing');
   if (!hidesNothing(skill.hidden) || [...after.values()].some((d) => hasUnshown(textOf(d))))
     wrong('files', 'it holds characters or comments that nobody sees on a screen; take them out');
-  if (ask.change === 'edit') requireNotWider(read(before, ask, o.key), skill);
+  if (isEdit) requireNotWider(read(before, ask, o.key), skill);
 
   const scripts = newScripts(before, after);
   for (const path of scripts)
@@ -96,14 +103,16 @@ export function planned(
     return [{ path: `${o.folder}/${name}`, text: is === undefined ? null : textOf(is) }];
   });
   if (files.length === 0) throw new XinuError('conflict', 'nothing would change', { reason: 'unchanged' });
-  return { skill, before, after, files, scripts, tools };
+  const isWider = isEdit && isUsedMore(was, text);
+  const notes = isEdit ? notesOf({ was, wanted: textOf(main), isWider }) : [];
+  return { skill, before, after, files, scripts, tools, isWider, notes };
 }
 
 function retired(ask: SkillProposal, o: { before: SkillFiles; key: string }): PlannedChange {
   for (const field of ['files', 'removed'] as const)
     if ((ask[field] ?? []).length > 0) wrong(field, 'nothing is changed or deleted when it is retired');
   const { before } = o;
-  const none = { files: [], scripts: [], tools: [] };
+  const none = { files: [], scripts: [], tools: [], isWider: false, notes: [] };
   return { skill: read(before, ask, o.key), before, after: before, ...none };
 }
 
@@ -144,9 +153,17 @@ function applied(ask: SkillProposal, before: SkillFiles): Map<string, Uint8Array
 
 /** The text of a new skill, for the space in which it was thought of. Only the owner widens it (rule 15). */
 function forSpace(text: string, space: string): string {
+  const marked = withKeys(text, [[['metadata', 'xinu-spaces'], space]]);
+  const now = readSkill(marked).spaces;
+  return now.length === 1 && now[0] === space ? marked : unclear();
+}
+const unclear = (): never =>
+  wrong('files', 'the lines above the text are not plain YAML: put a sentence with a colon in quotes');
+type Path = readonly string[];
+/** The text with these keys above it, and nothing else of it changed. Undefined takes one away. */
+function withKeys(text: string, keys: readonly (readonly [Path, Json | undefined])[]): string {
   const said = readSkill(text); // It throws for a text that is none.
-  const unclear = (): never =>
-    wrong('files', 'the lines above the text are not plain YAML: put a sentence with a colon in quotes');
+  if (keys.length === 0) return text;
   try {
     const metadata = skillFront(text)?.front['metadata'];
     if (
@@ -155,15 +172,60 @@ function forSpace(text: string, space: string): string {
       (typeof metadata !== 'object' || Array.isArray(metadata))
     )
       wrong('files', 'metadata has lines of its own below it');
-    const marked = withFront(text, ['metadata', 'xinu-spaces'], space);
+    const marked = keys.reduce((all, [path, value]) => withFront(all, path, value), text);
     const now = readSkill(marked, said.name);
-    const isSame = now.body === said.body && now.description === said.description;
-    return isSame && now.spaces.length === 1 && now.spaces[0] === space ? marked : unclear();
+    return now.body === said.body && now.description === said.description ? marked : unclear();
   } catch (e) {
     if (e instanceof NotPlain) return unclear();
     throw e;
   }
 }
+
+/** What keeps a skill from being used. Only the owner turns that on or off, in its settings. */
+const SWITCHES: readonly Path[] = [['metadata', 'xinu-enabled'], ['disable-model-invocation']];
+/** When it is meant, and when it is not. One that an edit leaves out was forgotten and not taken away. */
+const TIMES: readonly Path[] = [
+  ['metadata', 'xinu-when'],
+  ['metadata', 'xinu-not-for'],
+];
+function keyAt(text: string, [first = '', second]: Path): Json | undefined {
+  const front = skillFront(text)?.front ?? {};
+  return (second === undefined ? front[first] : metadataOf(front)[second]) as Json | undefined;
+}
+const isKept = (was: string, now: string, path: Path): boolean =>
+  JSON.stringify(keyAt(was, path)) === JSON.stringify(keyAt(now, path));
+
+/** The new text of an edit, switched as the old one is, whatever the edit says of it. */
+function switchedAs(was: string, text: string): string {
+  readSkill(text);
+  const lost = [
+    ...SWITCHES.filter((path) => !isKept(was, text, path)),
+    ...TIMES.filter((path) => keyAt(text, path) === undefined && keyAt(was, path) !== undefined),
+  ];
+  return withKeys(
+    text,
+    lost.map((path) => [path, keyAt(was, path)] as const),
+  );
+}
+/** Whether it could be picked up where it is not now: by another description, one more occasion, or one exception less. */
+function isUsedMore(was: string, now: string): boolean {
+  const [a, b] = [readSkill(was), readSkill(now)];
+  const isIn = (all: readonly string[]) => (x: string) => all.some((y) => y.trim() === x.trim());
+  return (
+    sentenceOf(was) !== sentenceOf(now) || !b.when.every(isIn(a.when)) || !a.notFor.every(isIn(b.notFor))
+  );
+}
+function notesOf({ was, wanted, isWider }: { was: string; wanted: string; isWider: boolean }): string[] {
+  const { off, onlyByName } = readSkill(was);
+  const isTouched = SWITCHES.some((path) => !isKept(was, wanted, path));
+  return [
+    ...(off ? ['It is switched off and stays so. Only you turn it on, in its settings.'] : []),
+    ...(onlyByName ? ['It is still used only when it is called by its name.'] : []),
+    ...(isTouched && !off && !onlyByName ? ['It stays switched on, as it is now.'] : []),
+    ...(isWider ? ['It would be used at other times than now, so it takes your signature.'] : []),
+  ];
+}
+
 /** No space named is every space. */
 function requireNotWider(before: ListedSkill, after: ListedSkill): void {
   if (before.spaces.length === 0) return;
@@ -195,7 +257,10 @@ const MOST_CHARS = 1000;
  * them, except for its description: when others of them change, or a file that is no plain text, `isCut` says that there
  * is more. Of a skill that is new nothing is marked, for all of it is.
  */
-export function linesFor({ before, after, files }: PlannedChange): { text: ProposedLine[]; isCut?: true } {
+export function linesFor({ before, after, files, notes }: PlannedChange): {
+  text: ProposedLine[];
+  isCut?: true;
+} {
   const isNew = before.size === 0;
   const paths = files.length === 0 ? [SKILL_FILE] : files.map((f) => nameIn(f.path));
   const words = (from: SkillFiles, path: string): string[] => {
@@ -219,6 +284,7 @@ export function linesFor({ before, after, files }: PlannedChange): { text: Propo
   const text = all
     .slice(0, MOST_LINES)
     .map((l) => ({ ...l, text: l.text.slice(0, MOST_CHARS).toWellFormed() }));
+  if (notes.length > 0) text.push({ text: '' }, ...notes.map((note) => ({ text: note })));
   return isLong ? { text, isCut: true } : { text };
 }
 /**

@@ -12,17 +12,33 @@ import { unionLabels } from '../store/tx.ts';
 import { type Day, dayIn, startOf, whenWords, withIsoDays } from './dates.ts';
 import { holdsSecret } from './secrets.ts';
 import { NONE as OF_OWNER } from '../tools/labels.ts';
-import { besideKey, predicateKey, shownKey, spoken } from './predicates.ts';
+import {
+  besideKey,
+  isOneKey,
+  isTimed,
+  mayBeOne,
+  nameOf,
+  predicateKey,
+  predicateOf,
+  secondOf,
+  shownKey,
+  spoken,
+} from './predicates.ts';
+import { lineOf, tie, untie } from './rivals.ts';
 import { HIDDEN, between, isTombstoned, plain } from './tombstones.ts';
 import type { Audience, AudienceCause, Fact, Kept, Key, NewFact, Reader } from './types.ts';
 
 /** The value of a key that the owner said is no longer so. */
 export const NONE_VALUE = '(none)';
+/** The key of words of the owner that speak of another row: each stands for itself. */
+export const SAID_OF = 'status/said';
 /** The id of what holds now in the place of a row that was replaced, also under another key. */
 export const CURRENT = `WITH RECURSIVE line(id) AS (VALUES (?) UNION SELECT f.superseded_by FROM facts f JOIN line
   ON f.id = line.id WHERE f.superseded_by IS NOT NULL) SELECT f.id FROM line JOIN facts f ON f.id = line.id
   WHERE f.valid_to IS NULL`;
 export const MOST_VALUE = 500;
+/** In the log: `target` ended by a model's answer about the words that `after` was kept from. */
+export const ENDED_BY_ANSWER = 'ended_by_answer';
 
 export function factOf(r: Row): Fact {
   const text = (c: string): string | null => (typeof r[c] === 'string' ? r[c] : null);
@@ -139,9 +155,9 @@ export class Ledger {
 
   /**
    * Keeps one fact. A row of the owner ends only when the new one names it (`instead`): any other of the same key stays,
-   * and the new one stands beside it. Anything of a lesser origin that would stand in the place of a fact, or beside one
-   * of the owner's, waits as a proposal and names it. What was said later wins, whenever it is read: older words are
-   * history.
+   * and the new one stands beside it, tied to it as one that may not hold at the same time. Anything of a lesser origin
+   * that would stand in the place of a fact, or beside one of the owner's, waits as a proposal and names it. What was said
+   * later wins, whenever it is read: older words are history.
    */
   write(t: Tx, f: NewFact): Kept {
     let clean = this.#cleaned(t, f);
@@ -149,31 +165,62 @@ export class Ledger {
     const saidAt = clean.saidAt ?? clean.validFrom;
     if (isTombstoned(t, clean, owner ? saidAt : 0))
       throw new XinuError('conflict', 'the owner had this forgotten');
-    let there = this.inForce(t, clean) ?? this.#ending(t, clean);
+    const rivals = owner && clean.validTo === undefined ? this.#rivals(t, clean) : [];
+    let there =
+      (owner ? null : this.#counts(t, this.#sides(t, clean), clean)) ??
+      this.inForce(t, clean) ??
+      this.#ending(t, clean);
+    const isTwin = (x: Key): boolean => mayBeOne(x.predicate, clean.predicate);
+    const twin = rivals.find((x) => this.same(t, x.value, clean.value) && isOneMatter(x, clean) && isTwin(x));
+    if (twin !== undefined && (there === null || !this.same(t, there.value, clean.value))) {
+      there = twin;
+      clean = { ...clean, predicate: twin.predicate };
+    }
     const older = owner && there?.origin === 'owner' && saidAt < this.saidAt(t, there);
     // What the owner said of who knows it holds for its history too, until words of theirs change it.
-    if (there?.knownBy === 'owner' && clean.knownBy !== 'owner' && clean.scope.startsWith('space:'))
+    const isNamed = there !== null && [clean.instead, ...(clean.beside ?? [])].includes(there.id);
+    if (
+      there?.knownBy === 'owner' &&
+      (there.knownTo !== null || isNamed || this.same(t, there.value, clean.value)) &&
+      clean.knownBy !== 'owner' &&
+      clean.scope.startsWith('space:') &&
+      (clean.knownTo === null || !isApart(there, clean))
+    )
       clean = { ...clean, knownTo: there.knownTo, knownBy: 'owner' };
-    if (there !== null && clean.validTo === undefined && this.same(t, there.value, clean.value)) {
+    const isSaidAgain = there !== null && this.same(t, there.value, clean.value) && isTwin(there);
+    if (there !== null && clean.validTo === undefined && isSaidAgain) {
       // Said again by the owner, a forgotten thing is back, as a row that no tombstone names.
       if (owner && this.isHidden(t, there.id)) return this.#replace(t, there, clean);
       if (!owner && there.origin === 'owner') return { status: 'duplicate', id: there.id };
-      return !older && hasNews(there, clean)
-        ? this.#replace(t, there, renewed(there, clean))
-        : this.#again(t, there, clean);
+      const isNews = !older && (hasNews(there, clean) || (owner && this.#isBehind(t, there)));
+      const kept = isNews ? this.#replace(t, there, renewed(there, clean)) : this.#again(t, there, clean);
+      if (owner && clean.instead !== undefined) this.end(t, clean.instead, kept.id, clean.runId);
+      this.#tieAll(t, rivals, kept.id, clean);
+      return kept;
     }
     if (older && there !== null && clean.validTo === undefined) {
       const until = Math.max(clean.validFrom, there.validFrom);
-      return { status: 'applied', id: this.#insert(t, clean, until, there.id) };
+      const id = this.#insert(t, clean, until, there.id);
+      this.#tieAll(t, [there, ...rivals], id, clean);
+      return { status: 'applied', id };
     }
     if (owner) {
       if (clean.validTo === undefined && this.#isKept(t, there, clean)) {
         there = this.#ending(t, clean);
         clean = { ...clean, predicate: this.#freeKey(t, clean) };
       }
+      const [named] = rivals.filter((x) => clean.beside?.includes(x.id) === true && isOneMatter(x, clean));
+      if (
+        there === null &&
+        named !== undefined &&
+        clean.knownBy !== 'owner' &&
+        named.scope.startsWith('space:')
+      )
+        clean = { ...clean, ...knowingOf(named, clean) };
       const kept = this.#replace(t, there, clean);
       if (clean.instead !== undefined && clean.validTo === undefined)
         this.end(t, clean.instead, kept.id, clean.runId);
+      this.#tieAll(t, rivals, kept.id, clean);
       return kept;
     }
     const against = there ?? this.#ofOwner(t, clean);
@@ -199,6 +246,78 @@ export class Ledger {
       ...{ validFrom: by.at, source: by.source, origin: 'owner', labels: OF_OWNER },
       ...(due === null ? {} : { due }),
     });
+  }
+
+  /**
+   * What may not hold beside a new fact: the rows that it names, and those of its key where one value rules out the
+   * next. One that it ends is no rival, unless it names that too.
+   */
+  #rivals(r: Reader, f: NewFact): Fact[] {
+    if (f.value === NONE_VALUE) return [];
+    const named = (f.beside ?? []).flatMap((id) => this.read(r, id) ?? []);
+    return [...new Map([...named, ...this.#sides(r, f)].map((x) => [x.id, x])).values()];
+  }
+  /**
+   * The rows of the owner of which one rules out the next, under the key of a fact: the second of them has a key of its
+   * own. `isWide`: in any place that lies over or beside that of the fact.
+   */
+  #sides(r: Reader, f: NewFact, isWide = false): Fact[] {
+    const [head, kind] = [f.predicate.split('/')[0] ?? '', predicateOf(f.predicate)];
+    const key = shownKey(f.predicate).toLowerCase();
+    if (head === 'said' || key === SAID_OF || (kind?.many === true && !kind.each)) return [];
+    // Where the key does not say what it is the amount of, the value does.
+    const isUnnamed = kind?.many === true && secondOf(key) === '';
+    return r
+      .prepare(
+        `SELECT * FROM facts WHERE subject = ? COLLATE NOCASE AND predicate >= ? COLLATE NOCASE
+           AND predicate < ? COLLATE NOCASE AND valid_to IS NULL AND origin = 'owner' AND value <> '${NONE_VALUE}'
+           AND id NOT IN (${HIDDEN}) AND ${isWide ? "(scope = 'owner' OR space IS ? OR ? = 'owner')" : 'scope = ?'}
+         ORDER BY n`,
+      )
+      .all([f.subject, head, `${head}0`, ...(isWide ? [f.space, f.scope] : [f.scope])])
+      .map(factOf)
+      .filter(
+        (x) =>
+          shownKey(x.predicate).toLowerCase() === key &&
+          x.id !== f.instead &&
+          (!isUnnamed || plain(nameOf(x.value)) === plain(nameOf(f.value))) &&
+          // Of two doses in one breath each may have its own time of day.
+          !(kind?.many === true && x.source === f.source && isTimed(x.value) && isTimed(f.value)),
+      );
+  }
+  /** Of what the owner said of one thing the row that says the same as a fact, else what they said last. */
+  #counts(r: Reader, sides: readonly Fact[], f: NewFact): Fact | null {
+    const same = sides.find((x) => this.same(r, x.value, f.value));
+    const [last = null] = sides.toSorted((a, b) => this.saidAt(r, b) - this.saidAt(r, a) || b.n - a.n);
+    return same ?? last;
+  }
+  /** Whether something was said after this row that may not hold beside it. */
+  #isBehind(r: Reader, f: Fact): boolean {
+    const at = this.saidAt(r, f);
+    return lineOf(r, f.id)
+      .flatMap((id) => this.read(r, id) ?? [])
+      .some((x) => x.id !== f.id && x.validTo === null && x.value !== NONE_VALUE && this.saidAt(r, x) > at);
+  }
+  #tieAll(t: Tx, rows: readonly Fact[], id: string, { from }: NewFact): void {
+    for (const row of rows) this.tie(t, row.id, id, from);
+  }
+  /**
+   * Two rows that speak of one thing and may not both hold: neither ends by it, and recall gives them together. `from`:
+   * the day from which the second one holds.
+   */
+  tie(t: Tx, id: string, by: string, from: Day | null = null): void {
+    const [row, now] = [this.read(t, id), this.read(t, by)];
+    if (row === null || now === null || row.id === now.id) return;
+    if (this.same(t, row.value, now.value) && isOneMatter(row, now)) return;
+    const [a, b] = [this.saidAt(t, row), this.saidAt(t, now)];
+    const isFirst = a === b ? row.n < now.n : a < b;
+    const [older, newer] = isFirst ? [row.id, now.id] : [now.id, row.id];
+    tie(t, { older, newer, from }, this.#p.clock.now());
+  }
+  /** Both hold, as the owner has said. */
+  untie(t: Tx, id: string, by: string): void {
+    const all = (x: string): string[] => [x, ...this.before(t, x).map((f) => f.id)];
+    untie(t, all(id), all(by));
   }
 
   /** The row that a fact names as the one whose place it takes: of the same subject, place and kind, or none. */
@@ -265,9 +384,14 @@ export class Ledger {
     this.audit(t, { op: 'replace', target: id, after: first.by, origin: 'owner' });
   }
 
+  /** Whether this is among what holds of its key, also as one of two values that nobody has settled. */
+  isKnown(r: Reader, f: NewFact): boolean {
+    const there = this.#counts(r, this.#sides(r, f), f) ?? this.inForce(r, f);
+    return there !== null && !this.isHidden(r, there.id) && this.same(r, there.value, f.value);
+  }
   /** The fact in force that says something else of the same thing, for the owner to decide between the two. */
   against(r: Reader, f: NewFact): Fact | null {
-    const there = this.inForce(r, f) ?? this.#ofOwner(r, f);
+    const there = this.#counts(r, this.#sides(r, f), f) ?? this.inForce(r, f) ?? this.#ofOwner(r, f);
     return there === null || this.isHidden(r, there.id) || this.same(r, there.value, f.value) ? null : there;
   }
 
@@ -297,6 +421,8 @@ export class Ledger {
 
   /** A fact of the owner about the same thing, in any scope that lies over or beside this one. */
   #ofOwner(r: Reader, f: NewFact): Fact | null {
+    const last = this.#counts(r, this.#sides(r, f, true), f);
+    if (last !== null) return last;
     const row = r
       .prepare(
         `SELECT * FROM facts WHERE origin = 'owner' AND valid_to IS NULL AND subject = ? COLLATE NOCASE
@@ -348,19 +474,54 @@ export class Ledger {
   }
   /**
    * The owner takes an end back: what was, holds again just as it was, and what had taken its place stands beside it. A
-   * row that was replaced stays, so both are copies.
+   * row that was replaced stays, so both are copies. `stood`: the row that stood beside it until then, which comes back
+   * instead, under its own subject and key, where the other one got something from it.
    */
-  restore(t: Tx, was: string, now: string): { back: string; beside: string | null } {
-    const [old, there] = [this.read(t, was), this.read(t, now)];
+  restore(t: Tx, was: string, now: string, stood = now): { back: string; beside: string | null } {
+    const [old, there, own] = [this.read(t, was), this.read(t, now), this.read(t, stood)];
     if (old === null || there === null || there.validTo !== null || this.current(t, old.id)?.id !== there.id)
       throw new XinuError('conflict', 'it has changed since');
     if (this.isHidden(t, old.id)) throw new XinuError('not_found', 'the owner had this forgotten');
     // What the owner has had forgotten in between does not come back beside it.
-    const isGone = there.value === NONE_VALUE || this.isHidden(t, there.id);
+    const isGone =
+      there.value === NONE_VALUE || own === null || [there, own].some((f) => this.isHidden(t, f.id));
     const { id } = this.#succeed(t, there, asNew(old), Math.max(old.validFrom, there.validFrom));
     if (isGone) return { back: id, beside: null };
-    const next = asNew(there);
+    const next = asNew(own);
+    // About somebody or something else it was over by a row of its own.
+    const over = own.id === there.id ? null : this.current(t, own.id);
+    if (over?.value === NONE_VALUE && own.supersededBy === over.id)
+      return { back: id, beside: this.#succeed(t, over, next, Math.max(own.validFrom, over.validFrom)).id };
     return { back: id, beside: this.#insert(t, { ...next, predicate: this.#freeKey(t, next) }, null) };
+  }
+  /**
+   * These have just been forgotten. What had ended only because an answer of a model said that their words end it, holds
+   * again, unless the owner has said something else since.
+   */
+  forgotten(t: Tx, refs: readonly string[]): void {
+    const ends = endedByAnswer(t);
+    const ended = (id: string): string[] => ends.get(id) ?? [];
+    // One that is forgotten too gives way to what it had ended itself.
+    const shown = (id: string): string[] => (this.isHidden(t, id) ? ended(id).flatMap(shown) : [id]);
+    for (const id of new Set(refs.flatMap(ended).flatMap(shown))) {
+      const now = this.current(t, id);
+      const isOver = now?.value === NONE_VALUE && this.read(t, id)?.supersededBy === now.id;
+      if (now !== null && now.id !== id && (isOver || this.isHidden(t, now.id))) this.restore(t, id, now.id);
+    }
+  }
+  /** The owner has taken that back: both stand, as only that answer had settled which of them does. */
+  remembered(t: Tx, refs: readonly string[]): void {
+    const ends = endedByAnswer(t);
+    for (const ref of refs) {
+      const now = ends.has(ref) ? this.current(t, ref) : null;
+      if (now === null || now.id === ref || [ref, now.id].some((id) => this.isHidden(t, id))) continue;
+      const isBack = (ends.get(ref) ?? [])
+        .flatMap((id) => this.read(t, id) ?? [])
+        .some((f) => f.source === now.source && f.predicate === now.predicate && f.value === now.value);
+      if (!isBack) continue;
+      const { back, beside } = this.restore(t, ref, now.id);
+      if (beside !== null) this.tie(t, back, beside);
+    }
   }
 
   /** The other names of its subject and the words for its day, for the index alone. */
@@ -601,6 +762,14 @@ export function note(t: Tx, a: Noted, now: number): string {
   ).run([id, a.op, a.target, a.before ?? null, a.after ?? null, a.origin, a.runId ?? null, now]);
   return id;
 }
+/** What an answer of a model has ended, by the row that was kept from the words. */
+function endedByAnswer(r: Reader): ReadonlyMap<string, string[]> {
+  const all = r
+    .prepare('SELECT target, after FROM memory_audit WHERE op = ? ORDER BY rowid')
+    .all([ENDED_BY_ANSWER]);
+  const by = Map.groupBy(all, (x) => String(x['after']));
+  return new Map([...by].map(([id, of]) => [id, of.map((x) => String(x['target']))]));
+}
 export const noted = (r: Reader, op: string, target: string): boolean =>
   r.prepare('SELECT 1 AS n FROM memory_audit WHERE op = ? AND target = ?').get([op, target]) !== undefined;
 
@@ -637,10 +806,14 @@ function renewed(there: Fact, f: NewFact): NewFact {
 
 /** Who knows a new value that comes without a word about it. */
 function knowingOf(there: Fact, f: NewFact): Pick<NewFact, 'knownTo' | 'knownBy'> {
+  if (isApart(there, f)) return f;
   if (there.knownTo === null) return f.sensitive ? f : { knownTo: null, knownBy: there.knownBy };
   const both = f.knownTo === null ? null : [...new Set([...there.knownTo, ...f.knownTo])];
   return { knownTo: both, knownBy: f.sensitive ? f.knownBy : there.knownBy };
 }
+
+/** Something protected that is not the very thing of a row: whoever knows that one does not for that know this. */
+const isApart = (there: Fact, f: NewFact): boolean => f.sensitive && !isOneKey(there.predicate, f.predicate);
 
 type Known = { knownTo: string[] | null; by: Fact['knownBy'] };
 const only = (bots: readonly string[]): Audience => ({ to: 'bot', bot: bots[0] ?? '' });

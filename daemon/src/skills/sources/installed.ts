@@ -1,5 +1,3 @@
-import { lstatSync } from 'node:fs';
-import { dirname, join } from 'node:path';
 import { XinuError } from '../../errors.ts';
 import type { ListedSkill, SkillFiles, SkillSource } from '../types.ts';
 
@@ -8,31 +6,27 @@ export interface Installed {
   id: string;
   digest: string;
 }
-/** A skill of one, with the files of the copy that it was read from. */
+/** A skill of one, with its files as they were read. */
 export interface OpenSkill {
   skill: ListedSkill;
   files: SkillFiles;
-  paths: readonly string[];
 }
 export interface InstalledParts {
   installed(): Installed[];
-  /** The folder of its copy. */
-  pathOf(p: Installed): string;
+  /** Another one as soon as any file of its copy was written, put there or taken away. Null: the copy is gone. */
+  stateOf(p: Installed): string | null;
   /** Reads its skills out of files that are held against the signed digest. Null: it is off, or has just been put off. */
   open(id: string): Promise<OpenSkill[] | null>;
 }
 
 /**
  * The skills of plug-ins. Each is off until the owner has signed its digest, as every skill of somebody else is. A look at
- * the list asks the disk only whether a file was touched; whoever loads one has every byte of the plug-in checked.
+ * the list asks the disk only whether any file of a plug-in was touched; whoever loads a skill has every byte checked.
  */
 export class InstalledSkills implements SkillSource {
   readonly origin = 'plugin';
   readonly #p: InstalledParts;
-  readonly #known = new Map<
-    string,
-    { digest: string; as: string; watched: string[]; skills: ListedSkill[] }
-  >();
+  readonly #known = new Map<string, { digest: string; as: string; skills: ListedSkill[] }>();
 
   constructor(p: InstalledParts) {
     this.#p = p;
@@ -46,16 +40,15 @@ export class InstalledSkills implements SkillSource {
     return lists.flat();
   }
   async #of(p: Installed): Promise<ListedSkill[]> {
+    // Taken before the files are read, so that a change while they are is one that the next look sees.
+    const as = this.#p.stateOf(p);
     const known = this.#known.get(p.id);
-    if (known?.digest === p.digest && known.as === stateOf(known.watched)) return known.skills;
+    if (known !== undefined && known.digest === p.digest && known.as === as) return known.skills;
     this.#known.delete(p.id);
     const open = await this.#p.open(p.id);
     if (open === null) return [];
-    const root = this.#p.pathOf(p);
-    const files = open.flatMap((s) => s.paths).map((path) => join(root, path));
-    const watched = [...new Set([root, ...files, ...files.map((f) => dirname(f))])];
     const skills = open.map((s) => s.skill);
-    this.#known.set(p.id, { digest: p.digest, as: stateOf(watched), watched, skills });
+    if (as !== null) this.#known.set(p.id, { digest: p.digest, as, skills });
     return skills;
   }
 
@@ -69,12 +62,3 @@ export class InstalledSkills implements SkillSource {
     );
   }
 }
-
-/** Another one as soon as a file was written, put there or taken away. */
-const stateOf = (paths: readonly string[]): string =>
-  paths
-    .map((path) => {
-      const s = lstatSync(path, { bigint: true, throwIfNoEntry: false });
-      return s === undefined ? 'gone' : [s.ino, s.size, s.mtimeNs, s.ctimeNs].join(' ');
-    })
-    .join('\n');

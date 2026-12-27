@@ -59,11 +59,18 @@ const digestIn = (v: Json | undefined): Json | undefined => (isObject(v) ? v['to
 export function registerSettings(o: {
   bots: (r: Reader) => Pick<BotRecord, 'slug' | 'name' | 'state' | 'spaces'>[];
   after: (t: Tx, servers: SignedNow[], deviceId: string) => void;
+  /** Why nothing of this server can be signed now, or null. */
+  refuses: (r: Reader, s: Server) => string | null;
 }): void {
   onPolicyChange(
     'thing_setting',
     {
-      check,
+      check(t, item, all) {
+        check(t, item, all);
+        const s = item.value === null ? null : findServer(t, partsOfKey(item.key)?.server ?? '');
+        const why = s === null ? null : o.refuses(t, s);
+        if (why !== null) changed(why);
+      },
       words: (r, item, all) => words(r, item, all, o.bots(r)),
       after(t, items, deviceId, before) {
         const servers = new Map<string, SignedNow>();
@@ -91,6 +98,12 @@ export function registerSettings(o: {
       if (at === null || at.tool === null || s === null || !isInForce(r, s)) return null;
       // What a server publishes changes at any time. Signed is that the server may be read.
       return at.tool === RESOURCES ? s.digest : (openTool(r, s, at.tool)?.offered.digest ?? null);
+    },
+    schemaOf(r, name) {
+      const at = partsOfKey(name);
+      const s = at === null ? null : findServer(r, at.server);
+      if (at === null || at.tool === null || s === null) return null;
+      return openTool(r, s, at.tool)?.offered.schema ?? null;
     },
     sourceOf(r, name) {
       const at = partsOfKey(name);

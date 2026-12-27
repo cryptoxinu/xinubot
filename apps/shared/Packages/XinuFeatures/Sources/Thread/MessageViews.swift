@@ -202,6 +202,8 @@ struct WaitingMessage: View {
   let stage: Stage
   let outbox: any Outbox
   let isLive: Bool
+  /// The Mac is made ready for a restart, and this goes out after it.
+  var waitsForRestart = false
   /// How far its files are, by digest.
   let shares: UploadShares
   let takeBack: () -> Void
@@ -251,6 +253,7 @@ struct WaitingMessage: View {
   /// Nothing while it is on its way: the pale bubble says that.
   private var words: String? {
     switch item.state {
+    case .queued where waitsForRestart: "Goes out after the restart of your Mac"
     case .queued, .sending: isLive ? Self.progress(item.files, shares.bySha) : "Waiting to send"
     case .accepted: nil
     case .expired, .kept: "Not sent"

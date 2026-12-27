@@ -546,6 +546,61 @@ test('learn-rejected: the finding behind a rejected proposal is left alone for 9
   assert.equal(isLeft(), false, 'day 91');
 });
 
+test('learn-rejected: a late no holds for 90 days against new cases of the same thing, and for this bot alone', async (t) => {
+  const lab = await learnLab(t);
+  await lab.b.made('atlas', { spaces: ['personal'] });
+  await threeFindings(lab);
+  await inLoop(lab, async (propose) => {
+    const series = lab.findings().find((f) => f.kind === 'series')?.refs ?? [];
+    for (const ask of [create(casesOf(lab)), create(series, 'my-week')])
+      assert.equal(said(await propose(ask))['status'], 'queued');
+  });
+  const proposed = lab.b.proposals('skill').map((p) => p.id);
+  // By the time of the answer the cases are too old, and the week has other findings.
+  await lab.leap(35 * DAY);
+  await lab.week();
+  assert.deepEqual(lab.findings(), []);
+  for (const id of proposed) await lab.b.reject(id);
+
+  const again = async (threadId: string): Promise<void> => {
+    for (const what of ['Wrong, the hotel has no parking', 'No, a hotel with parking please']) {
+      await lab.turn('Plan the trip to Graz', { threadId });
+      await lab.turn(what, { threadId });
+    }
+    for (let i = 0; i < 3; i++)
+      await lab.turn('My week', {
+        ...{ threadId, steps: [['calendar.list'], ['mail.search'], ['sheet.create']] },
+      });
+  };
+  const found = (bot: string) => {
+    const [at, now] = [{ bot, space: 'personal' }, lab.b.clock.now()];
+    return lab.b.read((r) => {
+      const all = collect(r, { ...at, now }, { home: null, spaces: ['personal'] });
+      const wanted = wantedOnes(r, at, all, now);
+      return [all, wanted].map((x) => x.map((f) => f.kind).sort());
+    });
+  };
+  const both = ['corrected', 'series'];
+  await lab.leap(40 * DAY);
+  await again(lab.threadId);
+  assert.deepEqual(found('primary'), [both, []], 'day 40, with none of the old cases');
+  const theirs = lab.b.thread('personal', 'atlas');
+  await again(theirs);
+  assert.deepEqual(found('atlas'), [both, both], 'cases of its own, about the same thing');
+  // Something else that the owner corrects is a finding.
+  for (const what of ['No, the red shoes', 'Wrong, I said red shoes']) {
+    await lab.turn('Order shoes');
+    await lab.turn(what);
+  }
+  assert.deepEqual(found('primary')[1], ['corrected']);
+
+  await lab.leap(45 * DAY);
+  await again(lab.threadId);
+  assert.deepEqual(found('primary'), [both, []], 'day 85');
+  await lab.leap(10 * DAY);
+  assert.deepEqual(found('primary'), [both, both], 'day 95');
+});
+
 test('learn: asked for in a chat it is a card, and neither the bot nor a program turns it on', async (t) => {
   const lab = await learnLab(t);
   lab.fullAccess();

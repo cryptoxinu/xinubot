@@ -31,8 +31,11 @@ export const PRICES = [
 ];
 export const [ORDER, AGAIN] = ['Tea costs 5 from today.', 'It is not in there yet. Do it now.'];
 
-/** What the bot reads of a call that was cut off, and what the owner is told on the strength of it. */
-export const DONE = /^done: (read_back|submitted)\. Now tell the owner that /;
+/**
+ * What the bot reads of a call that was cut off, and what the owner is told on the strength of it. That it was handed in
+ * is not enough: somebody has read it there.
+ */
+export const DONE = /^done: read_back\. Now tell the owner that /;
 /** The number by which it is undone went with the answer of the tool, so the owner hears where the file is as it was. */
 export const NO_UNDO =
   /undo is not possible here, and that the history of versions at the service has the file as it was$/;

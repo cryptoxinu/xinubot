@@ -26,6 +26,11 @@ const CLOSED: readonly string[] = [
     'GET /devices/{id}/work',
     'POST /devices/{id}/stop',
     'POST /devices/{id}/drop-approval',
+    // Nor does it run what a bot has built.
+    'GET /systems',
+    'GET /systems/{bot}/{slug}',
+    'POST /systems/{bot}/{slug}/state',
+    'POST /systems/{bot}/{slug}/steps/{step}/run',
     // A copy sets no alarm on a real phone.
     'GET /alarms',
     'POST /alarms',
@@ -128,6 +133,9 @@ const CLOSED: readonly string[] = [
     'WS /computer/{id}',
     'GET /house',
     'POST /house/act',
+    'POST /house/presence',
+    'PATCH /house/rules/{bot}/{slug}',
+    'POST /house/rules/{bot}/{slug}/try',
     'POST /house/read',
     'POST /house/find',
     'POST /house/pair',

@@ -1,4 +1,6 @@
 import type { Labels } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
+import { type Audience, audienceOfThreads, isSameAudience } from '../engine/automation-visibility.ts';
 import { type Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Row, Tx } from '../store/index.ts';
@@ -17,6 +19,8 @@ export type HoldCause =
   | `account:${string}`
   // The reasons are an open list: whoever adds one gives its words.
   | (string & {});
+/** The device of its private talk is no longer the owner's. No other device sees it, so all of it is told at once. */
+export const DEVICE_REMOVED: HoldCause = 'device_removed';
 export interface Hold {
   cause: HoldCause;
   since: number;
@@ -113,6 +117,17 @@ export function readStored(r: Reader, id: AutomationId): Stored {
   if (found === null) throw new XinuError('not_found', 'no such automation');
   return found;
 }
+const LONGEST_STEM = 57;
+/**
+ * The place for new work of this short name. Where one has it that whoever asks may not hear of, the new one gets another,
+ * the same each time, so that a call made again finds what it made, and nobody is told why.
+ */
+export function placeFor(r: Reader, id: AutomationId, shows: (s: Stored) => boolean): AutomationId {
+  const there = findAutomation(r, id);
+  if (there === null || shows(there)) return id;
+  const slug = `${id.slug.slice(0, LONGEST_STEM)}-${sha256Hex(id.slug).slice(0, 6)}`;
+  return placeFor(r, { bot: id.bot, slug }, shows);
+}
 export const automationsWhere = (
   r: Reader,
   where: string,
@@ -134,11 +149,29 @@ export function patchStored(t: Tx, { bot, slug }: AutomationId, patch: Partial<P
   ).run([...fields.map((f) => cell(f, patch[f])), bot, slug]);
 }
 
-/** Tells the apps that something about it is another than before. */
+/** Whose it is: of the talk that asked for it and of the one in which it works. */
+export const audienceOf = (r: Reader, s: Pick<Stored, 'threadId' | 'originThread'>): Audience =>
+  audienceOfThreads(r, [s.originThread, s.threadId]);
+/** The talk in which this one may be spoken of, the one where it works before the one that asked. Null: there is none. */
+export function talkOf(r: Reader, s: Pick<Stored, 'threadId' | 'originThread'>): string | null {
+  const its = audienceOf(r, s);
+  return (
+    [s.threadId, s.originThread].find(
+      (id) => id !== null && isSameAudience(audienceOfThreads(r, [id]), its),
+    ) ?? null
+  );
+}
+
+/**
+ * Tells the apps that something about it is another than before. Of one that is private it is told in its talk, so no
+ * other device hears its name.
+ */
 export function announce(t: Tx, id: AutomationId): void {
   const a = readStored(t, id);
+  const threadId = audienceOf(t, a) === 'space' ? null : (talkOf(t, a) ?? a.threadId);
   t.append({
     type: 'automation.changed',
+    ...(threadId === null ? {} : { threadId }),
     payload: {
       ...{ bot: a.bot, slug: a.slug, version: a.version, enabled: a.enabled, holds: a.holds },
       ...(a.approvedVersion === null ? {} : { approvedVersion: a.approvedVersion }),
@@ -167,6 +200,8 @@ export interface Occurrence {
   startedAt?: number;
   endedAt?: number;
   labels?: Labels;
+  /** Since when nobody can say whether what fired it still holds. */
+  unknownSince?: number;
   createdAt: number;
 }
 export const occurrenceOf = (r: Row): Occurrence => ({
@@ -180,6 +215,7 @@ export const occurrenceOf = (r: Row): Occurrence => ({
   ...(r['started_at'] === null ? {} : { startedAt: Number(r['started_at']) }),
   ...(r['ended_at'] === null ? {} : { endedAt: Number(r['ended_at']) }),
   ...(r['labels'] === null ? {} : { labels: JSON.parse(String(r['labels'])) as Labels }),
+  ...(r['unknown_since'] === null ? {} : { unknownSince: Number(r['unknown_since']) }),
 });
 export const occurrencesWhere = (
   r: Reader,

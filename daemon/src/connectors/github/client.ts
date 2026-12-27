@@ -13,6 +13,8 @@ const MOST_BYTES = 16 * 1024 * 1024;
 const PER_PAGE = 100;
 const MOST_REPOS = 20;
 const MOST_PAGES = 10;
+/** GitHub gives the files of a commit or a comparison all at once. */
+const MOST_FILES = 300;
 
 export type GitHubFailure = 'failure' | 'timed_out';
 export interface GitHubRun {
@@ -34,6 +36,7 @@ export interface GitHubFailedRun extends GitHubRun {
 export interface GitHubReview {
   id: number;
   number: number;
+  /** Somebody of the repository wrote it, on a branch of the repository itself. What stands in a fork is from outside. */
   insider: boolean;
   /** When the pull request was opened, not when the review was asked for. Absent as for a run. */
   createdAt?: string;
@@ -59,9 +62,24 @@ export interface GitHubJob {
 export interface GitHubRunAbout {
   workflow: string;
   title: string;
-  /** The pull request of the same repository that it checked, if there is one. */
-  pullNumber: number | null;
+  /** The commit that it checked. */
+  sha: string;
+  branch: string | null;
+  /** The pull request within the same repository that it belongs to, if there is one, with the commit that it goes into. */
+  pull: { number: number; base: string } | null;
 }
+/** What was committed when a check failed. */
+export interface GitHubChecked {
+  change: GitHubChange;
+  /** Something newer is on its branch by now, or the branch is gone. */
+  isOld: boolean;
+}
+/** What the token of a connection can read, tried on one repository that it shows. */
+export interface GitHubReach {
+  hasRepository: boolean;
+  refused: readonly GitHubKind[];
+}
+export type GitHubKind = 'runs' | 'pulls' | 'commits';
 export interface GitHubChange {
   title: string;
   description: string;
@@ -119,13 +137,24 @@ const LOG_BYTES = 128 * 1024;
 export class GitHubClient {
   readonly #http: Pick<Http, 'ask'>;
   readonly #clock: Clock;
-  readonly #repos: ReadonlySet<string>;
+  /** By name the id that was signed with it. Null: only its id can be looked up. */
+  readonly #repos: ReadonlyMap<string, number | null>;
 
-  /** At sign-in the owner alone can be read, before any repositories have been chosen. */
-  constructor(o: { http: Pick<Http, 'ask'>; clock: Clock; repos: readonly string[] }) {
-    if (o.repos.length > MOST_REPOS || !o.repos.every(validRepo))
+  /**
+   * At sign-in the owner alone can be read, before any repositories have been chosen. By their names alone they can only be
+   * identified: a name can be given to another repository later, so all else needs the ids that were signed.
+   */
+  constructor(o: {
+    http: Pick<Http, 'ask'>;
+    clock: Clock;
+    repos: readonly string[] | Readonly<Record<string, { id: number }>>;
+  }) {
+    const all = isNames(o.repos)
+      ? o.repos.map((name) => [name, null] as const)
+      : Object.entries(o.repos).map(([name, repo]) => [name, repo.id] as const);
+    if (all.length > MOST_REPOS || !all.every(([name, own]) => validRepo(name) && (own === null || own > 0)))
       throw new XinuError('invalid_argument', 'give GitHub repository names as owner/repository');
-    this.#repos = new Set(o.repos);
+    this.#repos = new Map(all);
     this.#http = o.http;
     this.#clock = o.clock;
   }
@@ -154,6 +183,36 @@ export class GitHubClient {
     return { id: id(row['id']), defaultBranch: branch(row['default_branch']) };
   }
 
+  /** One thing of each kind that the notices need. What fails for another reason than the token says so. */
+  async reach(c: Credentials): Promise<GitHubReach> {
+    const got = await this.#get(c, `/user/repos?sort=pushed&per_page=${PER_PAGE}`);
+    const rows = page(jsonOf(got.body));
+    // Anybody may read a public one, so a private one says more.
+    const row = rows.find((x) => x['private'] === true) ?? rows[0];
+    if (row === undefined) return { hasRepository: false, refused: [] };
+    const name = textIn(row, 'full_name');
+    if (!validRepo(name)) throw unreadable();
+    const refused: GitHubKind[] = [];
+    for (const [kind, path] of [
+      ['runs', 'actions/runs'],
+      ['pulls', 'pulls'],
+      ['commits', 'commits'],
+    ] as const) {
+      const got = await this.#ask(c, `/repos/${name}/${path}?per_page=1`, {}, (x) => x === 200);
+      // 409: there is no commit yet, and only who may read them is told so.
+      if (got.status === 200 || (kind === 'commits' && got.status === 409)) continue;
+      try {
+        this.#refuse(got);
+      } catch (error) {
+        const isRefused =
+          (error instanceof ConnectionError && error.reason === 'more_access_needed') || got.status === 404;
+        if (!isRefused) throw error;
+        refused.push(kind);
+      }
+    }
+    return { hasRepository: true, refused };
+  }
+
   /** Reads the first page only. The caller decides which lists go on. */
   async runs(
     c: Credentials,
@@ -163,11 +222,12 @@ export class GitHubClient {
   ): Promise<GitHubList<GitHubRun>> {
     if (status !== 'failure' && status !== 'timed_out')
       throw new XinuError('invalid_argument', 'only failed or timed out runs can be read');
+    const own = this.#signed(repo);
     const path = `${this.#path(repo)}/actions/runs?status=${status}&per_page=${PER_PAGE}`;
     const list = new GitHubList(
       (n, last, bounds) => this.#get(c, numbered(path, n), last, bounds),
       'runs',
-      (row) => (conclusion(row) === status ? runOf(row) : null),
+      (row) => (conclusion(ofRepo(row, 'repository', own)) === status ? runOf(row) : null),
     );
     await list.start(from);
     return list;
@@ -182,11 +242,12 @@ export class GitHubClient {
   ): Promise<GitHubList<GitHubReview>> {
     if (!Number.isSafeInteger(ownerId) || ownerId <= 0)
       throw new XinuError('invalid_argument', 'give the id of the GitHub owner');
+    const own = this.#signed(repo);
     const path = `${this.#path(repo)}/pulls?state=open&sort=updated&direction=desc&per_page=${PER_PAGE}`;
     const list = new GitHubList(
       (n, last, bounds) => this.#get(c, numbered(path, n), last, bounds),
       'pulls',
-      (row) => reviewOf(row, ownerId),
+      (row) => reviewOf(row, own, ownerId),
     );
     await list.start(from);
     return list;
@@ -200,14 +261,14 @@ export class GitHubClient {
   ): Promise<GitHubReview | null> {
     requireId(pullNumber);
     requireId(ownerId);
+    const own = this.#signed(repo);
     const got = await this.#get(c, `${this.#path(repo)}/pulls/${pullNumber}`);
-    return reviewOf(record(jsonOf(got.body)), ownerId);
+    return reviewOf(record(jsonOf(got.body)), own, ownerId);
   }
 
   async failedRun(c: Credentials, repo: string, runId: number): Promise<GitHubFailedRun | null> {
     requireId(runId);
-    const got = await this.#get(c, `${this.#path(repo)}/actions/runs/${runId}`);
-    const row = record(jsonOf(got.body));
+    const row = await this.#run(c, repo, runId);
     const result = conclusion(row);
     if (result !== 'failure' && result !== 'timed_out') return null;
     const createdAt = textIn(row, 'created_at');
@@ -215,8 +276,22 @@ export class GitHubClient {
     return { ...runOf(row), runNumber: id(row['run_number']), createdAt };
   }
 
-  /** Include the same second, then order by workflow run number. */
-  async hasLaterSuccess(c: Credentials, repo: string, run: GitHubFailedRun): Promise<boolean> {
+  async #run(c: Credentials, repo: string, runId: number): Promise<JsonObject> {
+    const own = this.#signed(repo);
+    const got = await this.#get(c, `${this.#path(repo)}/actions/runs/${runId}`);
+    return ofRepo(record(jsonOf(got.body)), 'repository', own);
+  }
+
+  /**
+   * Include the same second, then order by workflow run number. Each page is taken off `reads`. Null: they were used up
+   * before it was known.
+   */
+  async hasLaterSuccess(
+    c: Credentials,
+    repo: string,
+    run: GitHubFailedRun,
+    reads: GitHubReads,
+  ): Promise<boolean | null> {
     const { workflowId, createdAt } = run;
     requireId(workflowId);
     if (!validTime(createdAt)) throw new XinuError('invalid_argument', 'give the start of the GitHub run');
@@ -225,12 +300,14 @@ export class GitHubClient {
     let query = `${path}?status=success&created=${since}&per_page=${PER_PAGE}`;
     let pages = new Pages();
     let n = 1;
-    for (let reads = 1; reads <= MOST_PAGES; reads++) {
+    for (let read = 1; read <= MOST_PAGES; read++) {
+      if (reads.left <= 0) return null;
+      reads.left--;
       const { rows, state } = pages.read(await this.#get(c, numbered(query, n)), 'success');
       if (rows.some((row) => recovered(row, run))) return true;
       if (state === 'complete') return false;
       if (state === 'gap') break;
-      if (reads === 1 && run.branch !== null) {
+      if (read === 1 && run.branch !== null) {
         // Restart at page one of this branch so unrelated traffic cannot crowd out its runs.
         query += '&' + new URLSearchParams({ branch: branch(run.branch) }).toString();
         pages = new Pages();
@@ -260,29 +337,70 @@ export class GitHubClient {
 
   async runAbout(c: Credentials, repo: string, runId: number): Promise<GitHubRunAbout> {
     requireId(runId);
-    const row = record(jsonOf((await this.#get(c, `${this.#path(repo)}/actions/runs/${runId}`)).body));
-    const [pull] = Array.isArray(row['pull_requests']) ? row['pull_requests'] : [];
+    const own = this.#signed(repo);
+    const row = await this.#run(c, repo, runId);
+    const pulls = Array.isArray(row['pull_requests']) ? row['pull_requests'].map(record) : [];
+    // GitHub names every open pull request with that branch, also those between other repositories.
+    const pull = pulls.find((x) => repoOf(x, 'base') === own && repoOf(x, 'head') === own);
     return {
       ...{ workflow: textIn(row, 'name'), title: textIn(row, 'display_title') },
-      pullNumber: pull === undefined ? null : id(record(pull)['number']),
+      sha: sha(row['head_sha']),
+      branch: typeof row['head_branch'] === 'string' ? branch(row['head_branch']) : null,
+      pull:
+        pull === undefined ? null : { number: id(pull['number']), base: sha(record(pull['base'])['sha']) },
     };
   }
 
-  /** The words of a pull request and its first files. */
+  /** The words of a pull request and its first files, as it stands now. */
   async change(c: Credentials, repo: string, pullNumber: number): Promise<GitHubChange> {
-    requireId(pullNumber);
-    const path = `${this.#path(repo)}/pulls/${pullNumber}`;
+    const { title, description, count } = await this.#pull(c, repo, pullNumber);
+    const path = `${this.#path(repo)}/pulls/${pullNumber}/files?per_page=${PER_PAGE}`;
+    const files = page(jsonOf((await this.#get(c, path)).body));
+    return { title, description, files: files.map(fileOf), more: count > files.length };
+  }
+
+  /** What the commit of a check changed: all that its pull request held by then, or else what it did to the commit before. */
+  async checked(c: Credentials, repo: string, run: GitHubRunAbout): Promise<GitHubChecked> {
+    const { pull } = run;
+    if (pull === null) {
+      const row = record(jsonOf((await this.#get(c, `${this.#path(repo)}/commits/${run.sha}`)).body));
+      const [title = '', ...lines] = textIn(record(row['commit']), 'message').split('\n');
+      const change = { title, description: lines.join('\n').trim(), ...filesOf(row) };
+      return { change, isOld: await this.#hasMoved(c, repo, run) };
+    }
+    const { title, description, head } = await this.#pull(c, repo, pull.number);
+    // Three dots: from where the branch began, and nothing that others have added to its base since.
+    const path = `${this.#path(repo)}/compare/${pull.base}...${run.sha}?per_page=1`;
     const row = record(jsonOf((await this.#get(c, path)).body));
-    const files = page(jsonOf((await this.#get(c, `${path}/files?per_page=${PER_PAGE}`)).body));
+    return { change: { title, description, ...filesOf(row) }, isOld: head !== run.sha };
+  }
+
+  async #hasMoved(c: Credentials, repo: string, run: GitHubRunAbout): Promise<boolean> {
+    if (run.branch === null) return false;
+    const name = run.branch.split('/').map(encodeURIComponent).join('/');
+    try {
+      const got = await this.#get(c, `${this.#path(repo)}/git/ref/heads/${name}`);
+      return sha(record(record(jsonOf(got.body))['object'])['sha']) !== run.sha;
+    } catch (error) {
+      // The branch is not there any more, or it was a tag.
+      if (error instanceof XinuError && error.code === 'not_found') return true;
+      throw error;
+    }
+  }
+
+  async #pull(
+    c: Credentials,
+    repo: string,
+    pullNumber: number,
+  ): Promise<{ title: string; description: string; head: string; count: number }> {
+    requireId(pullNumber);
+    const own = this.#signed(repo);
+    const got = await this.#get(c, `${this.#path(repo)}/pulls/${pullNumber}`);
+    const row = ofRepo(record(jsonOf(got.body)), 'base', own);
     const count = row['changed_files'];
     return {
       ...{ title: textIn(row, 'title'), description: textIn(row, 'body') },
-      files: files.map((file) => ({
-        ...{ name: textIn(file, 'filename'), status: textIn(file, 'status') },
-        // A file that is not text, or that is very large, has none.
-        patch: textIn(file, 'patch'),
-      })),
-      more: typeof count === 'number' && count > files.length,
+      ...{ head: sha(record(row['head'])['sha']), count: typeof count === 'number' ? count : 0 },
     };
   }
 
@@ -313,6 +431,11 @@ export class GitHubClient {
   #path(repo: string): string {
     if (!this.#repos.has(repo)) throw new XinuError('policy_blocked', 'this repository was not chosen');
     return `/repos/${repo}`;
+  }
+  #signed(repo: string): number {
+    const own = this.#repos.get(repo);
+    if (typeof own !== 'number') throw new XinuError('policy_blocked', 'this repository was not chosen');
+    return own;
   }
 
   // ApiReader.json accepts objects only and does not expose 304 or the headers a watcher needs.
@@ -417,7 +540,8 @@ function recovered(row: JsonObject, run: GitHubFailedRun): boolean {
   if (other.id === run.id) return other.attempt >= run.attempt;
   return run.branch !== null && other.branch === run.branch && id(row['run_number']) > run.runNumber;
 }
-function reviewOf(row: JsonObject, ownerId: number): GitHubReview | null {
+function reviewOf(row: JsonObject, own: number, ownerId: number): GitHubReview | null {
+  ofRepo(row, 'base', own);
   if (row['state'] === 'closed') return null;
   const reviewers = row['requested_reviewers'];
   if (row['state'] !== 'open' || !Array.isArray(reviewers)) throw unreadable();
@@ -426,10 +550,38 @@ function reviewOf(row: JsonObject, ownerId: number): GitHubReview | null {
   return {
     id: id(row['id']),
     number: id(row['number']),
-    insider: ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(textIn(row, 'author_association')),
+    insider:
+      ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(textIn(row, 'author_association')) &&
+      repoOf(row, 'head') === own,
     ...createdOf(row),
   };
 }
+
+/** The id of the repository on this side of a pull request. Null: it is gone, as a fork that was deleted. */
+const repoOf = (row: JsonObject, side: 'base' | 'head'): number | null =>
+  isObject(row[side]) ? idOf(row[side]['repo']) : null;
+/**
+ * The answer, when it is of the repository that was signed. Its name may stand for another one by now, or lead there: then
+ * the signed one is not to be found, and nothing of the other is used.
+ */
+function ofRepo(row: JsonObject, of: 'base' | 'repository', own: number): JsonObject {
+  const found = of === 'base' ? repoOf(row, 'base') : idOf(row['repository']);
+  if (found !== own)
+    throw new XinuError('not_found', 'this is another GitHub repository than the signed one');
+  return row;
+}
+const fileOf = (file: JsonObject): GitHubChange['files'][number] => ({
+  ...{ name: textIn(file, 'filename'), status: textIn(file, 'status') },
+  // A file that is not text, or that is very large, has none.
+  patch: textIn(file, 'patch'),
+});
+function filesOf(row: JsonObject): Pick<GitHubChange, 'files' | 'more'> {
+  const files = page(row['files'], MOST_FILES);
+  // GitHub does not say here how many there are.
+  return { files: files.map(fileOf), more: files.length === MOST_FILES };
+}
+const isNames = (repos: readonly string[] | Readonly<Record<string, unknown>>): repos is readonly string[] =>
+  Array.isArray(repos);
 
 function validRepo(repo: string): boolean {
   return typeof repo === 'string' && /^[\w-]{1,39}\/[\w.-]{1,100}$/.test(repo) && !/\/\.+$/.test(repo);
@@ -659,8 +811,8 @@ function record(v: Json | undefined): JsonObject {
   if (!isObject(v)) throw unreadable();
   return v;
 }
-function page(v: Json | undefined): JsonObject[] {
-  if (!Array.isArray(v) || v.length > PER_PAGE) throw unreadable();
+function page(v: Json | undefined, most = PER_PAGE): JsonObject[] {
+  if (!Array.isArray(v) || v.length > most) throw unreadable();
   return v.map(record);
 }
 function id(v: Json | undefined): number {
@@ -669,6 +821,11 @@ function id(v: Json | undefined): number {
 }
 function idOf(v: Json | undefined): number | null {
   return v === null || v === undefined ? null : id(record(v)['id']);
+}
+/** It goes into an address, so it is nothing but a digest. */
+function sha(v: Json | undefined): string {
+  if (typeof v !== 'string' || !/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(v)) throw unreadable();
+  return v;
 }
 function branch(v: Json | undefined): string {
   if (typeof v !== 'string' || v.length === 0 || v.length > 1024) throw unreadable();

@@ -372,7 +372,7 @@ test('memory.search says of a dose that is not settled that it is not, with each
   assert.equal(more.length, 0);
   assert.match(
     textOf(one?.['unsettled']),
-    /^not settled: "10 mg Quokkaril" since \S+ or "5 mg Quokkaril" since \S+\. Tell each with its day, never one alone/,
+    /^not settled: "10 mg Quokkaril" said on \S+ at \S+ in "[^"]*" or "5 mg Quokkaril" said on \S+ at \S+ in "[^"]*"\. Tell each with its day, never one alone/,
   );
 
   // Ada was told another one, and learns of the first two only that there is a doubt.

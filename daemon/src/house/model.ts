@@ -46,12 +46,29 @@ const ACTS: Partial<Record<Ability, (v: unknown, limits: Limits) => boolean>> = 
   mode: (v, limits) => typeof v === 'string' && (limits.modes ?? []).includes(v),
   lock: oneOf('locked', 'unlocked'),
   cover: (v) => v === 'stop' || whole(v, 0, 100),
-  media: (v) =>
-    v === 'playing' ||
-    v === 'paused' ||
-    (isObject(v) && Object.keys(v).length === 1 && whole(v['volume'], 0, 100)),
+  media: isMediaAct,
   vacuum: oneOf('cleaning', 'paused', 'docked'),
 };
+
+/** What a speaker may be asked beside play, pause and a volume, by the word for it in its limits. */
+type Plays = NonNullable<Limits['plays']>[number];
+/** "A bit louder" is 1 and "much quieter" is -3. */
+export const MOST_STEP = 3;
+/** The volume above which nothing here sets a speaker, until the owner says otherwise: loud, and nobody is hurt by it. */
+export const LOUDEST = 50;
+export const loudestOf = ({ loudest }: Limits): number => loudest ?? LOUDEST;
+
+function isMediaAct(v: unknown, { plays = [] }: Limits): boolean {
+  const can = (x: Plays): boolean => plays.includes(x);
+  if (v === 'playing' || v === 'paused') return true;
+  if (v === 'next' || v === 'radio') return can(v);
+  if (v === 'alone') return can('together');
+  if (!isObject(v) || Object.keys(v).length !== 1) return false;
+  if (v['with'] !== undefined) return can('together') && typeof v['with'] === 'string';
+  if (v['step'] !== undefined)
+    return can('step') && whole(v['step'], -MOST_STEP, MOST_STEP) && v['step'] !== 0;
+  return whole(v['volume'], 0, 100);
+}
 
 /** Whether an act may ask this of a part. */
 export const isAct = (ability: Ability, value: Value, limits: Limits): boolean =>
@@ -79,11 +96,26 @@ const TOLD: Readonly<Record<Ability, (v: unknown) => boolean>> = {
   lock: oneOf('locked', 'unlocked', 'jammed'),
   cover: (v) => isObject(v) && whole(v['position'], 0, 100) && typeof v['moving'] === 'boolean',
   sensor: (v) => isObject(v) && Object.entries(v).every(([n, x]) => READINGS[n]?.(x) ?? false),
-  media: (v) => isObject(v) && oneOf('playing', 'paused')(v['play']),
+  media: isMedia,
   vacuum: oneOf('docked', 'cleaning', 'paused', 'returning', 'stuck'),
   energy: (v) => isObject(v) && whole(v['watts'], -100_000, 1_000_000),
   camera: (v) => v === 'present',
 };
+/** What a speaker tells: a title and who it is by are text from outside, and `with` are the parts that play the same. */
+function isMedia(v: unknown): boolean {
+  if (!isObject(v) || !oneOf('playing', 'paused')(v['play'])) return false;
+  const { volume, title, by, radio, muted, with: others } = v;
+  const isText = (x: unknown): boolean => x === undefined || (typeof x === 'string' && x.length <= SHOWN);
+  const isYes = (x: unknown): boolean => x === undefined || typeof x === 'boolean';
+  return (
+    (volume === undefined || whole(volume, 0, 100)) &&
+    isText(title) &&
+    isText(by) &&
+    isYes(radio) &&
+    isYes(muted) &&
+    (others === undefined || (Array.isArray(others) && others.every((x) => typeof x === 'string')))
+  );
+}
 /** The ability whose word says whether a way into the house is shut. */
 const WAYS: Partial<Record<Kind, Ability>> = { lock: 'lock', garage: 'cover', gate: 'cover' };
 export const wayOf = (kind: Kind): Ability | undefined => WAYS[kind];
@@ -120,10 +152,20 @@ export function isWhatWasAsked(ability: Ability, asked: Value, told: Value): boo
   }
   if (ability === 'cover' && isObject(told))
     return asked === 'stop' ? told['moving'] === false : near(asked, told['position'], 2);
-  if (ability === 'media' && isObject(told))
-    return isObject(asked) ? near(asked['volume'], told['volume'], 1) : told['play'] === asked;
+  if (ability === 'media' && isObject(told)) return isMediaAsAsked(asked, told);
   if (ability === 'vacuum') return asked === told || (asked === 'docked' && told === 'returning');
   return asked === told;
+}
+
+/** Of "next" and of a step nothing that is told says that it was done: the speaker's own answer does. */
+function isMediaAsAsked(asked: Value, told: JsonObject): boolean {
+  const others = Array.isArray(told['with']) ? told['with'] : [];
+  if (asked === 'next') return false;
+  if (asked === 'radio') return told['play'] === 'playing' && told['radio'] === true;
+  if (asked === 'alone') return told['with'] !== undefined && others.length === 0;
+  if (!isObject(asked)) return told['play'] === asked;
+  if (asked['with'] !== undefined) return others.includes(asked['with']);
+  return asked['step'] === undefined && near(asked['volume'], told['volume'], 1);
 }
 
 /** Whether a device says that it tried and did not get there. Every other word may still be on the way to it. */
@@ -137,19 +179,52 @@ export function asTold(ability: Ability, asked: Value, before: Value | undefined
     return asked === 'stop'
       ? { position: Number(was['position'] ?? 0), moving: false }
       : { position: asked, moving: false };
-  if (ability === 'media')
-    return isObject(asked) ? { play: 'paused', ...was, ...asked } : { ...was, play: asked };
+  if (ability === 'media') return mediaAsTold(asked, { play: 'paused', ...was });
   return asked;
 }
+function mediaAsTold(asked: Value, was: JsonObject): JsonObject {
+  // What comes next nobody knows yet.
+  if (asked === 'next' || (asked === 'radio' && was['radio'] !== true))
+    return { ...without(was, ['title', 'by']), play: 'playing' };
+  if (asked === 'radio') return { ...was, play: 'playing' };
+  if (asked === 'alone') return { ...was, with: [] };
+  if (!isObject(asked)) return { ...was, play: asked };
+  if (typeof asked['with'] === 'string') return { ...was, with: [asked['with']] };
+  // How far a step goes the speaker says: it alone knows where it begins.
+  if (asked['step'] !== undefined) return was;
+  return { ...was, ...asked };
+}
+const without = (v: JsonObject, names: readonly string[]): JsonObject =>
+  Object.fromEntries(Object.entries(v).filter(([k]) => !names.includes(k)));
 
 /** What must be asked of a part to have it as it was told before, in this order. Nothing for what cannot be set back. */
 export function asActs(ability: Ability, told: Value): Value[] {
   if (ability === 'cover' && isObject(told)) return only(told['position']);
-  if (ability === 'media' && isObject(told))
-    return [...(told['volume'] === undefined ? [] : [{ volume: told['volume'] }]), ...only(told['play'])];
+  if (ability === 'media' && isObject(told)) return mediaActs(told);
   if (ability === 'vacuum')
     return [told === 'cleaning' ? 'cleaning' : told === 'paused' ? 'paused' : 'docked'];
   return ACTS[ability] === undefined || told === 'jammed' ? [] : [told];
+}
+function mediaActs(told: JsonObject): Value[] {
+  // Of those that play together one is enough to be with all of them.
+  const [first] = Array.isArray(told['with']) ? told['with'] : [];
+  // A whole word of a speaker, as an older card keeps it, says who plays along only beside the rest.
+  if (told['with'] !== undefined && told['play'] === undefined)
+    return first === undefined ? ['alone'] : [{ with: first }];
+  return [...(told['volume'] === undefined ? [] : [{ volume: told['volume'] }]), ...only(told['play'])];
+}
+/** What of a speaker an act moves, as it is now. Null for what cannot be set back: the title before, or what was lined up. */
+export function mediaBefore(asked: Value, now: Value): JsonObject | null {
+  if (!isObject(now) || asked === 'next') return null;
+  const names =
+    asked === 'alone' || (isObject(asked) && asked['with'] !== undefined)
+      ? ['with']
+      : isObject(asked)
+        ? ['volume']
+        : ['play'];
+  if (asked === 'radio' && now['play'] === 'playing') return null;
+  const was = Object.fromEntries(Object.entries(now).filter(([k]) => names.includes(k)));
+  return Object.keys(was).length === 0 ? null : was;
 }
 const only = (v: Value | undefined): Value[] => (v === undefined || v === null ? [] : [v]);
 

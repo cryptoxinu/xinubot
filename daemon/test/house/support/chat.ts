@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import type { CardRecord, HouseCard, Json, Labels, MessageBlock } from '@xinu/proto';
+import type { Audience } from '../../../src/engine/automation-visibility.ts';
 import type { Tx } from '../../../src/store/index.ts';
 import { Describing } from '../../../src/house/describing.ts';
+import type { Fault } from '../../../src/house/rules/check.ts';
+import type { RanBy, Wished } from '../../../src/house/rules/maker.ts';
+import type { Place } from '../../../src/house/rules/types.ts';
 import { HouseTalk } from '../../../src/house/talk.ts';
 import { houseTool } from '../../../src/house/tool.ts';
 import type { ActionFacts, LabelStore, Tool, ToolContext, ToolResult } from '../../../src/tools/types.ts';
@@ -35,7 +39,25 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
     copy: () => undefined,
     thingAtHome: () => Promise.resolve({ shown: '' }),
   });
-  const tool = houseTool({ house: h.house, talk, describing, store: () => h.store, labels: () => labels });
+  /** Stands for what makes the rules: it keeps what it was given, and finds wrong what a test says. */
+  const rules = {
+    ...{ wished: [] as Wished[], faults: [] as Fault[], places: [] as (Place & { label: string })[] },
+    make(_: unknown, w: Wished) {
+      if (rules.faults.length > 0) return { faults: rules.faults };
+      rules.wished.push(w);
+      return { slug: 'home-rule' };
+    },
+    place: (_: unknown, p: Place & { label: string }): void => void rules.places.push(p),
+    /** The rule is of a talk that is not for who asks, and who asked. */
+    ...{ hides: false, heardBy: [] as Audience[] },
+    ranBy(_: unknown, __: string, there: Audience): RanBy {
+      rules.heardBy.push(there);
+      return rules.hides ? 'hidden' : { name: 'Evening', how: 'at sunset' };
+    },
+  };
+  const tool = houseTool({
+    ...{ house: h.house, talk, describing, store: () => h.store, labels: () => labels, rules: () => rules },
+  });
   let n = 0;
   const opens = (id: string, space: string): void =>
     h.store.tx((x) => {
@@ -85,7 +107,7 @@ export async function chatHouse(t: TestContext, has: (d: FakeDriver) => void) {
   };
   return {
     ...h,
-    ...{ talk, tool, opens, wrote, cards, last, ctxOf, effectOf, thread: THREAD },
+    ...{ talk, tool, rules, opens, wrote, cards, last, ctxOf, effectOf, thread: THREAD },
     /** The owner writes. True: code has answered, and no model is asked. */
     says(words: string, o: { at?: ReturnType<typeof wrote>; space?: string } = {}): boolean {
       const { at = wrote(words) } = o;

@@ -1,7 +1,7 @@
 import type { ActionState, ErrorCode, Json } from '@xinu/proto';
 import { isLookedUp } from '../engine/health.ts';
 import { byOwner, sentByEngine } from '../engine/registry.ts';
-import { type Action, EffectNotApplied, saidOf } from '../engine/types.ts';
+import { type Action, EffectNotApplied, endedUnseen, isUnseen, saidOf } from '../engine/types.ts';
 import { Quoted, XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { TOOL_CALL } from './call.ts';
@@ -124,13 +124,21 @@ export function told(a: Action, ran: Outcome | null, row: Outcome): Outcome {
   if (ran === null) return row;
   if (a.state === 'failed') return ran.applied === false ? ran : row;
   if (a.state !== 'confirmed') return row;
-  if (ran.isError !== true) return ran;
+  if (ran.isError !== true) return isUnseen(ran.receipt) ? seenSince(a, ran) : ran;
   // It was done, and the tool had something to say against it.
   if (ran.receipt === undefined) return row;
   const { origin, labels, receipt } = ran;
   const content = [...row.content, ...ran.content];
   return { content, origin, receipt, isError: false, ...(labels === undefined ? {} : { labels }) };
 }
+
+const IN_PART =
+  'only a part of it is there: the rest was not done, or somebody has changed it since. Read it again, and tell the owner what is missing';
+/** Nobody had seen what came of it when the tool answered, and a look has found out since. */
+const seenSince = ({ receipt }: Action, ran: Outcome): Outcome => {
+  const text = `it was looked up since: ${receipt?.ref['part'] === true ? IN_PART : 'it is there'}`;
+  return { ...ran, content: [...ran.content, { type: 'text', text }] };
+};
 
 /** What the owner allowed on a card belongs to the engine: it sends it when the time to take it back is over. */
 export const sendsItself = (): Outcome => ({
@@ -188,6 +196,11 @@ const draftStands = (a: Action): Outcome => ({
   ),
   isError: false,
 });
+/** This try came to nothing, and the same draft has gone out by a later one. */
+const wentSince = (): Outcome => ({
+  ...said('the draft has been sent since, from its card. Do not write it or send it again'),
+  isError: false,
+});
 const NOT_SENT: ReadonlySet<ActionState> = new Set(['refused', 'expired', 'superseded', 'failed']);
 
 /**
@@ -199,20 +212,30 @@ export function standing(r: Pick<Tx, 'prepare'>, a: Action, wait?: ToolWait): Ou
   if (isLookedUp(r, a)) return beingLookedUp(a);
   if (!sentByEngine(a)) return outcomeOf(a);
   if (a.state === 'proposed' || a.state === 'approved') return onItsCard();
-  return NOT_SENT.has(a.state) && hasOpenDraft(r, a, wait) ? draftStands(a) : outcomeOf(a);
+  if (!NOT_SENT.has(a.state)) return outcomeOf(a);
+  // One try came to nothing, and another one can have followed it: the draft knows how it ended.
+  const draft = draftBehind(r, a, wait);
+  if (draft?.state === 'sent') return wentSince();
+  if (draft?.state === 'sending') return underWay();
+  return draft?.isOnCard === true ? draftStands(a) : outcomeOf(a);
 }
 
-/** By the draft itself, or by the action that it or its card had last. */
-function hasOpenDraft(r: Pick<Tx, 'prepare'>, a: Action, wait?: ToolWait): boolean {
+/** By the draft itself, by the action that it or its card had last, or by the step that wrote it. */
+function draftBehind(
+  r: Pick<Tx, 'prepare'>,
+  a: Action,
+  wait?: ToolWait,
+): { state: string; isOnCard: boolean } | null {
   const draftId = wait?.needs === 'draft_review' ? wait.draftId : '';
   const found = r
     .prepare(
-      `SELECT 1 AS n FROM drafts d JOIN cards c ON c.id = d.card_id
-       WHERE (d.id = ?1 OR d.action_id = ?2 OR c.action_id = ?2)
-         AND c.state = 'open' AND d.state NOT IN ('sent', 'discarded', 'expired') LIMIT 1`,
+      `SELECT d.state, c.state = 'open' AND d.state NOT IN ('discarded', 'expired') AS is_on_card
+       FROM drafts d JOIN cards c ON c.id = d.card_id
+       WHERE d.id = ?1 OR d.action_id = ?2 OR c.action_id = ?2 OR ?3 IN (d.step_id, d.context ->> 'step')
+       ORDER BY d.id = ?1 DESC, is_on_card DESC LIMIT 1`,
     )
-    .get([draftId, a.id]);
-  return found !== undefined;
+    .get([draftId, a.id, a.stepId]);
+  return found === undefined ? null : { state: String(found['state']), isOnCard: found['is_on_card'] === 1 };
 }
 
 export function fieldsOf(args: unknown): { op: string; rest: Json } {
@@ -267,17 +290,20 @@ function outcomeOf(a: Action): Outcome {
   switch (a.state) {
     case 'confirmed': {
       // It was given to a site, and nobody saw what the site made of it.
-      const ref = a.receipt?.ref as { outcome?: unknown; part?: unknown } | undefined;
+      const ref = a.receipt?.ref as { outcome?: unknown; part?: unknown; compared?: unknown } | undefined;
       if (ref?.outcome === 'unverified')
         return {
           ...said('it was given to the site, and what came of it is not known: look first'),
           isError: false,
         };
+      if (endedUnseen(a)) return unknown('it was taken');
       const back = noUndo(a.target);
+      const of =
+        ref?.compared === 'text' || ref?.compared === 'cells' ? `, of its ${ref.compared} alone` : '';
       const done =
         ref?.part === true
-          ? 'only a part of it is there: the rest was not done, or somebody has changed it since. Read it again, and tell the owner what is missing'
-          : `done${a.receiptLevel === undefined ? '' : `: ${a.receiptLevel}`}`;
+          ? IN_PART
+          : `done${a.receiptLevel === undefined ? '' : `: ${a.receiptLevel}`}${of}`;
       return { ...said(back === '' ? done : `${done}. Now ${back}`), isError: false };
     }
     case 'refused':

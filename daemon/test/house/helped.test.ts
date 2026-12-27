@@ -4,7 +4,7 @@ import type { MessageBlock } from '@xinu/proto';
 import type { Connections } from '../../src/connections/service.ts';
 import { HOUSE_STEP, Helped } from '../../src/house/helped.ts';
 import { KNOWN_MAKERS, makerAskedFor } from '../../src/house/known-makers.ts';
-import { MAKERS } from '../../src/house/makers/index.ts';
+import { MAKERS, SPOKEN } from '../../src/house/makers/index.ts';
 import type { HandlerAnswer } from '../../src/runtime/turn-handlers.ts';
 import { chatHouse } from './support/chat.ts';
 
@@ -89,9 +89,9 @@ test('house.helped: a sentence that tells of a thing of a maker, and nothing els
     assert.match(m.checked, /^20\d\d-\d\d-\d\d$/);
     for (const r of m.routes) {
       if (r.by === 'matter') assert.ok(r.says !== undefined || r.some !== undefined, m.name);
-      if (r.by === 'account')
+      if (r.by === 'account' || r.by === 'near')
         assert.ok(
-          MAKERS.some((d) => `house_maker.${d.slug}` === r.service),
+          [...MAKERS, ...SPOKEN].some((d) => `house_maker.${d.slug}` === r.service),
           m.name,
         );
     }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { HouseCard } from '@xinu/proto';
+import { enrol, newSigner } from '../support/signer.ts';
 import { codeIs } from '../support/temp-store.ts';
 import { type FakeDriver, HUB, FABRIC, dev, fakeHouse, prt } from './support/fake-house.ts';
 import { HouseError } from '../../src/house/local/fault.ts';
@@ -166,6 +167,13 @@ test('house.pair: "Remove the house" leaves no row and no process (rule 34)', as
         .has(2, { name: 'Two', kind: 'light', told: { power: 'on' } }, HUB),
   });
   h.hears({ host: 'other' });
+  const phone = newSigner(dev(9));
+  h.store.tx((x) => {
+    enrol(x, phone, { at: h.clock.now() });
+    x.prepare("INSERT INTO house_presence (device_id, state, at, created_at) VALUES (?, 'home', 1, 1)").run([
+      phone.deviceId,
+    ]);
+  });
   await h.clock.advance(200);
   assert.deepEqual(await h.house.removeAll(), { unanswered: 0 });
   await h.clock.advance(10);
@@ -176,7 +184,7 @@ test('house.pair: "Remove the house" leaves no row and no process (rule 34)', as
       )
       .all([]),
   );
-  assert.equal(tables.length, 12);
+  assert.equal(tables.length, 13);
   for (const { name } of tables)
     assert.equal(
       h.store.readTx((r) => r.prepare(`SELECT 1 FROM ${String(name)}`).all([])).length,

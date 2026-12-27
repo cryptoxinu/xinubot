@@ -14,7 +14,10 @@ export function resolve(t: Tx, cardId: string | null): void {
   if (cardId !== null && isOpen(t, cardId)) t.updateCard(cardId, { state: 'resolved', resolvedBy: null });
 }
 
-/** Where the owner asked for the link, while that chat is there, else where notices of its space go. */
+/**
+ * Where the owner asked for the link, while that chat is there, else where notices of its space go. What a private chat had
+ * asked for is told there alone, also when it was put away.
+ */
 export function tell(
   t: Tx,
   link: Pick<Link, 'space' | 'collection' | 'threadId'> & Partial<Pick<Link, 'file'>>,
@@ -24,7 +27,7 @@ export function tell(
   const isThere =
     threadId !== null &&
     t
-      .prepare('SELECT 1 AS n FROM threads WHERE id = ? AND archived_at IS NULL AND private_to IS NULL')
+      .prepare('SELECT 1 AS n FROM threads WHERE id = ? AND (archived_at IS NULL OR private_to IS NOT NULL)')
       .get([threadId]) !== undefined;
   const at = isThere ? threadId : noticeThread(t, [space]);
   if (at === null) return null;

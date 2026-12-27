@@ -1,6 +1,9 @@
 import type { Reader } from '../../engine/rows.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { type Day, dayIn } from '../../memory/dates.ts';
+import { standingOf } from '../../memory/now.ts';
+import { plain } from '../../memory/tombstones.ts';
+import type { Fact } from '../../memory/types.ts';
 import type { Labels, MessageBlock } from '@xinu/proto';
 import type { TaskInput, TaskJson } from '../schema/types.ts';
 import { inputWords, listed } from '../teach/receipt.ts';
@@ -12,6 +15,8 @@ export interface InputValue {
   name: string;
   value: string;
   from: From;
+  /** Of what is remembered: the owner has said something else of it too, and it is not settled which of them holds. */
+  isOpen?: true;
 }
 export interface Resolved {
   inputs: InputValue[];
@@ -60,33 +65,43 @@ const GENERAL = new Set(
     ' ',
   ),
 );
-/** A row that the owner said and this bot may know, whose predicate is what the input is called: "home airport". */
-function remembered(r: Reader, i: TaskInput, w: { bot: string; space: string }): string | null {
+/**
+ * What the owner said and this bot may know, under a key that is what the input is called: "home airport". The newest of
+ * two values that may not both hold, with the doubt (R-644).
+ */
+function remembered(
+  r: Reader,
+  i: TaskInput,
+  w: { bot: string; space: string; at: number },
+): Pick<InputValue, 'value' | 'isOpen'> | null {
   const name = i.name
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim();
   if (name.split(' ').every((x) => GENERAL.has(x))) return null;
-  const rows = r
-    .prepare(
-      `SELECT value FROM facts WHERE origin = 'owner' AND valid_to IS NULL AND unsure = 0 AND subject = 'owner' COLLATE NOCASE
-         AND sensitivity = 'normal' AND vault_ref IS NULL
-         AND replace(replace(lower(predicate), '_', ' '), '/', ' ') = ? AND scope IN ('owner', ?, ?)
-         AND (known_to IS NULL OR EXISTS (SELECT 1 FROM json_each(known_to) WHERE value = ?))
-         AND id NOT IN (SELECT x.value FROM tombstones t, json_each(t.match, '$.refs') x)`,
-    )
-    .all([name, `space:${w.space}`, `bot:${w.bot}@${w.space}`, w.bot]);
-  return rows.length === 1 ? String(rows[0]?.['value']) : null;
+  const scopes = ['owner', `space:${w.space}`, `bot:${w.bot}@${w.space}`];
+  const fits = (f: Fact): boolean =>
+    f.origin === 'owner' &&
+    !(f.unsure || f.sensitive) &&
+    f.vaultRef === null &&
+    scopes.includes(f.scope) &&
+    (f.knownTo === null || f.knownTo.includes(w.bot));
+  const today = dayIn(w.at, ownerZone(r));
+  const [first, ...more] = standingOf(r, { subject: 'owner', key: name, today, fits });
+  // Of several things under one name nobody can say which is meant.
+  if (first === undefined || more.some((x) => plain(x.f.value) !== plain(first.f.value))) return null;
+  return { value: first.f.value, ...([first, ...more].some((x) => x.isOpen) ? { isOpen: true } : {}) };
 }
 
 /**
  * The inputs of a task for one run, each from the first of these that has it: the message, the thread, a row of memory
  * that the owner said, and what the task assumes in their words (R-375, point 3). `known` is what they answered before.
+ * `at`: this moment.
  */
 export function resolveInputs(
   r: Reader,
   task: Pick<TaskJson, 'title' | 'inputs'>,
-  w: { bot: string; space: string; threadId: string; runId: string },
+  w: { bot: string; space: string; threadId: string; runId: string; at: number },
   known: readonly InputValue[] = [],
 ): Resolved {
   const { now, before, today } = wordsOf(r, w.threadId, w.runId);
@@ -119,17 +134,19 @@ export function resolveInputs(
       missing.push(i.name);
       continue;
     }
-    const sources: [From, () => string | null][] = [
-      ['answer', () => given?.value ?? null],
-      ['message', () => said.value],
-      ['thread', () => (i.type === 'text' ? null : find(i, before).value)],
+    const plainly = (value: string | null | undefined): Pick<InputValue, 'value'> | null =>
+      value == null ? null : { value };
+    const sources: [From, () => Pick<InputValue, 'value' | 'isOpen'> | null][] = [
+      ['answer', () => plainly(given?.value)],
+      ['message', () => plainly(said.value)],
+      ['thread', () => (i.type === 'text' ? null : plainly(find(i, before).value))],
       ['memory', () => remembered(r, i, w)],
-      ['default', () => i.assume?.value ?? null],
+      ['default', () => plainly(i.assume?.value)],
     ];
     const found = sources
-      .map(([from, get]) => ({ from, value: get() }))
-      .find((x) => x.value !== null && (x.from === 'answer' || !isOver(i, x.value)));
-    if (found?.value != null) inputs.push({ name: i.name, value: found.value, from: found.from });
+      .map(([from, get]) => ({ from, is: get() }))
+      .find((x) => x.is !== null && (x.from === 'answer' || !isOver(i, x.is.value)));
+    if (found?.is != null) inputs.push({ name: i.name, from: found.from, ...found.is });
     else if (i.required) missing.push(i.name);
   }
   return { inputs, missing };
@@ -144,11 +161,19 @@ export const labelsOfInputs = (inputs: readonly InputValue[], space: string): La
   };
 };
 
-/** The one question of a run, with everything that is missing in it. */
-export function questionFor(task: TaskJson, missing: readonly string[]): string {
+/** The one question of a run, with everything that is missing in it, and what is not settled of the rest. */
+export function questionFor(
+  task: TaskJson,
+  missing: readonly string[],
+  known: readonly InputValue[] = [],
+): string {
   const words = task.inputs.filter((i) => missing.includes(i.name)).map(inputWords);
-  return `For ${task.title} I need ${listed(words)}.`;
+  const open = known.filter((i) => i.isOpen === true).map((i) => `${i.name} (is it ${shownValue(i.value)}?)`);
+  return `For ${task.title} I need ${listed([...words, ...open])}.`;
 }
+/** What a card says of a value that the owner has not settled. The other one is not named: this bot may not know it. */
+export const doubtOf = (i: InputValue): string =>
+  `it goes by ${shownValue(i.value)} for "${i.name}", and you have said something else of that too, which is not settled`;
 const monthDay = (d: Day): string =>
   Temporal.PlainDate.from(d).toLocaleString('en-GB', { day: 'numeric', month: 'long' });
 /** A value as the owner reads it: "12 to 19 March". */
@@ -163,4 +188,6 @@ export function shownValue(value: string): string {
 }
 /** "Trip search · Lisbon · 12 to 19 March" (rule 20 of the lane). */
 export const headOf = (title: string, inputs: readonly InputValue[]): string =>
-  [title, ...inputs.map((i) => shownValue(i.value))].join(' · ');
+  [title, ...inputs.map((i) => `${shownValue(i.value)}${i.isOpen === true ? ' (not settled)' : ''}`)].join(
+    ' · ',
+  );

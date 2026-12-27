@@ -21,7 +21,14 @@ import {
   reminderParams,
 } from '../scheduler/reminder-job.ts';
 import type { NewReminder, Reminder, Reminders } from '../scheduler/reminders.ts';
-import { type Stored, findAutomation, occurrencesWhere, readStored } from '../scheduler/rows.ts';
+import {
+  type Stored,
+  audienceOf,
+  findAutomation,
+  occurrencesWhere,
+  readStored,
+  talkOf,
+} from '../scheduler/rows.ts';
 import type { Asked } from '../scheduler/versions.ts';
 import { timeWords, whenWords } from '../scheduler/words.ts';
 import type { Store, Tx } from '../store/index.ts';
@@ -341,7 +348,9 @@ export class ReminderActs implements ReminderWords {
     rememberOther(t, this.#p.clock, s, card, { change, ...(about === undefined ? {} : { about }) });
   }
   tellDone(t: Tx, s: Stored, text: string, other?: ReminderOther & { about: string }): void {
-    const threadId = s.threadId ?? s.originThread;
+    const threadId = talkOf(t, s);
+    // Nobody can say whose it was, so nobody is told.
+    if (threadId === null && audienceOf(t, s) !== 'space') return;
     const done: Done = other === undefined ? { line: text } : { line: text, other, isNews: true };
     this.tell(t, s, done, threadId === null ? {} : { threadId });
   }

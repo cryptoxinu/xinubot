@@ -44,7 +44,8 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
   return {
     name: 'agent-loop',
     core: true,
-    requires: ['engine', 'effects', 'actionStates', 'budget', 'modelClient', 'prices', 'policy'],
+    requires: ['engine', 'effects', 'actionStates', 'budget', 'policy'],
+    wants: ['modelClient', 'prices'],
     wire(h: Host) {
       const { clock } = h;
       const texts = o.texts ?? shippedTexts();

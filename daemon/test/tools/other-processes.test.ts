@@ -211,6 +211,8 @@ test('other_processes.canary', ON_MAC, async (t) => {
   );
   // One that can no longer ask proves nothing, and that is no pass.
   const { program } = ownRuntime();
-  for (const no of [`(deny process-exec (literal "${program}"))`, '(deny process-info*)'])
-    assert.deepEqual(await tried((rules) => `${rules}\n${no}`), ['blind'], no);
+  const none = (rules: string): string => `${rules}\n(deny process-exec (literal "${program}"))`;
+  // Taken out: a rule without a target takes back none that names one, on macOS 27.
+  const nobody = (rules: string): string => rules.replace('(allow process-info* (target same-sandbox))', '');
+  for (const blind of [none, nobody]) assert.deepEqual(await tried(blind), ['blind'], blind.name);
 });

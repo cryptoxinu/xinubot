@@ -1,5 +1,6 @@
 import type { Json, Operation, SecondOpinionAsked } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
+import { onQuestion } from '../gateway/asked.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
 import { ownerActed } from '../gateway/owner-act.ts';
 import { Visibility, hidden } from '../gateway/private.ts';
@@ -8,7 +9,7 @@ import { HIDDEN } from '../memory/tombstones.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import { registerBeside } from '../runtime/beside.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
-import { ASKING, SecondOpinions } from './opinions.ts';
+import { ASKING, OFFER, SecondOpinions, headOf } from './opinions.ts';
 import { toldBeside } from './told.ts';
 
 /** The same question to a model of another company, when the owner asks for it (L96, R-591). It does nothing else. */
@@ -19,7 +20,8 @@ export function secondOpinionModule(): DaemonModule {
   return {
     name: 'second-opinion',
     core: false,
-    requires: ['modelChoice', 'modelClient', 'allowedChain', 'budget', 'linkedRuns', 'redactor', 'viewCards'],
+    requires: ['budget', 'linkedRuns', 'redactor'],
+    wants: ['modelChoice', 'modelClient', 'allowedChain', 'viewCards'],
     wire(h: Host) {
       const all = new SecondOpinions({
         ...{ clock: h.clock, store: () => h.store, log: () => h.log },
@@ -40,6 +42,7 @@ export function secondOpinionModule(): DaemonModule {
         all.takeBack(t, card.id, c.deviceId);
         return 'stays';
       });
+      onQuestion(OFFER, (t, card, w, c) => all.offered(t, card.id, w, c.deviceId));
       mount<RouteInput<Operation>, SecondOpinionAsked>('POST /messages/{id}/second-opinion', {
         handle(t, { params }, c) {
           const row = t
@@ -51,7 +54,13 @@ export function secondOpinionModule(): DaemonModule {
             throw new XinuError('invalid_argument', 'a second opinion is about an answer of a bot');
           ownerActed(t, c.deviceId, h.clock.now());
           const [threadId, runId] = [String(row['thread_id']), row['run_id']];
-          const cardId = all.ask(t, { threadId, runId, about: runId, deviceId: c.deviceId });
+          const cardId = all.ask(t, {
+            threadId,
+            runId,
+            about: runId,
+            deviceId: c.deviceId,
+            since: headOf(t),
+          });
           return { status: 202, response: { cardId } };
         },
         present: (_, r) => r as unknown as Json,

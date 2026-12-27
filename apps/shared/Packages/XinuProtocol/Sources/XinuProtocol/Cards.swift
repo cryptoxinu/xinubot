@@ -975,8 +975,9 @@ public struct ProposalCard: Codable, Sendable, Equatable {
   public var items: [ProposalItem]?
   public var fullAccess: Bool?
   public var task: ProposedTask?
+  public var rule: ProposedRule?
 
-  public init(proposalId: ProposalId, diff: String, diffBlob: Sha256? = nil, contradicts: String? = nil, known: String? = nil, oneLine: String? = nil, recordId: RecordId? = nil, metricRev: Int? = nil, items: [ProposalItem]? = nil, fullAccess: Bool? = nil, task: ProposedTask? = nil) {
+  public init(proposalId: ProposalId, diff: String, diffBlob: Sha256? = nil, contradicts: String? = nil, known: String? = nil, oneLine: String? = nil, recordId: RecordId? = nil, metricRev: Int? = nil, items: [ProposalItem]? = nil, fullAccess: Bool? = nil, task: ProposedTask? = nil, rule: ProposedRule? = nil) {
     self.proposalId = proposalId
     self.diff = diff
     self.diffBlob = diffBlob
@@ -988,6 +989,57 @@ public struct ProposalCard: Codable, Sendable, Equatable {
     self.items = items
     self.fullAccess = fullAccess
     self.task = task
+    self.rule = rule
+  }
+}
+
+/// A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. version: what a pill and a try send back. A card without it is of before it was there, and offers neither.
+public struct ProposedRule: Codable, Sendable, Equatable {
+  public var bot: Slug
+  public var slug: Slug
+  public var version: Int?
+  public var name: String
+  public var spans: [RuleSpan]
+  public var tested: String
+  public var changes: String
+  public var overlaps: [String]
+  public var isTapEnough: Bool
+
+  public init(bot: Slug, slug: Slug, version: Int? = nil, name: String, spans: [RuleSpan], tested: String, changes: String, overlaps: [String], isTapEnough: Bool) {
+    self.bot = bot
+    self.slug = slug
+    self.version = version
+    self.name = name
+    self.spans = spans
+    self.tested = tested
+    self.changes = changes
+    self.overlaps = overlaps
+    self.isTapEnough = isTapEnough
+  }
+}
+
+/// A piece of the sentence of a rule. One with field is a pill: value is what the rule says there, and a choice is sent back with the same field. A name in text can come from a device.
+public struct RuleSpan: Codable, Sendable, Equatable {
+  public var text: String
+  public var field: String?
+  public var value: JSONValue?
+  public var choices: [RuleChoice]?
+
+  public init(text: String, field: String? = nil, value: JSONValue? = nil, choices: [RuleChoice]? = nil) {
+    self.text = text
+    self.field = field
+    self.value = value
+    self.choices = choices
+  }
+}
+
+public struct RuleChoice: Codable, Sendable, Equatable {
+  public var text: String
+  public var value: JSONValue
+
+  public init(text: String, value: JSONValue) {
+    self.text = text
+    self.value = value
   }
 }
 

@@ -112,7 +112,9 @@ actor Uploads {
       await engine.daemon.transport.endUpload(sha)
       pauses[sha] = nil
       await done(sha)
-      await engine.flush()
+      // A look at the store that came before `done` found the file up and ended this task. In an ended task the store
+      // answers nothing, and the message would wait for the next reason to send.
+      Task { await engine.flush() }
     } catch {
       guard !Task.isCancelled else { return }
       await shares.set(sha, 0)

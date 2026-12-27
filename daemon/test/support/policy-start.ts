@@ -28,6 +28,7 @@ import { offerOf } from '../../src/policy/approvals.ts';
 import { everydayOf } from '../../src/policy/mandates/rows.ts';
 import { mint, putGrant } from '../../src/policy/minting.ts';
 import { policyModule } from '../../src/policy/module.ts';
+import type { ReadOrder } from '../../src/policy/order-reader.ts';
 import { modeOf } from '../../src/policy/settings.ts';
 import {
   type ApprovalOutcome,
@@ -214,6 +215,8 @@ export async function policyStart(
     ships?: Partial<Pick<BotsOptions, 'version' | 'starterOf' | 'free'>>;
     /** The data folder of an earlier one, with all that is in it. */
     dir?: DataDir;
+    /** Plays the model that reads an order of the owner. */
+    readOrder?: ReadOrder;
   } = {},
 ): Promise<PolicyTest> {
   const f = fakeStart(t, { dir: o.dir, open: quickStore });
@@ -224,6 +227,16 @@ export async function policyStart(
   const { clock } = f;
   let host: Host | null = null;
   let running: Running | null = null;
+  let hasAccounts = o.dir !== undefined;
+  const putAccounts = (t: Tx): void => {
+    if (hasAccounts) return;
+    hasAccounts = true;
+    for (const [name, kind] of ACCOUNTS)
+      t.prepare(
+        `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
+         VALUES (?, 'work', ?, ?, 'ok', 0, 1, 1, 1, '{}', ?)`,
+      ).run([accountId(name), kind, name, clock.now()]);
+  };
   /** Of the core tools the real bots want no more than this, where the real ones are not there. */
   const workspaces = fakeModule('workspaces', {
     wire: (h) => {
@@ -250,6 +263,8 @@ export async function policyStart(
     reconcile(h) {
       // The stores of the tests begin as if there were none.
       if (h.optional('policyHost') !== null) h.store.tx((t) => t.prepare('DELETE FROM host_heard').run());
+      // The real bots write them into their first commit, and are a core module: they do so as soon as they work.
+      if (o.bots === 'real') h.store.tx(putAccounts);
       return Promise.resolve();
     },
   });
@@ -270,7 +285,13 @@ export async function policyStart(
   const start = async (): Promise<void> => {
     running = await f.start([
       fakes,
-      { module: policyModule({ dir: f.dir }), whenPaused: true },
+      {
+        module: policyModule({
+          dir: f.dir,
+          ...(o.readOrder === undefined ? {} : { readOrder: o.readOrder }),
+        }),
+        whenPaused: true,
+      },
       { module: engineModule({ folder: f.dir.root }), whenPaused: true },
       ...(o.bots === 'real'
         ? [
@@ -598,11 +619,7 @@ export async function policyStart(
   await start();
   if (o.dir !== undefined) return p;
   tx((t) => {
-    for (const [name, kind] of ACCOUNTS)
-      t.prepare(
-        `INSERT INTO accounts (id, space, kind, label, state, paused, binding, generation, rev, config, created_at)
-         VALUES (?, 'work', ?, ?, 'ok', 0, 1, 1, 1, '{}', ?)`,
-      ).run([accountId(name), kind, name, clock.now()]);
+    putAccounts(t);
     enrol(t, p.phone, { at: clock.now() });
   });
   return p;

@@ -342,7 +342,7 @@
       }
     },
     "HostPowerState": {
-      "description": "Null for what could not be read. percent is null for a Mac without a battery too.",
+      "description": "Null for what could not be read. percent is null for a Mac without a battery too. n rises with each reading, in the order in which they were taken, so that an older one never takes the place of a newer one.",
       "type": "object",
       "additionalProperties": false,
       "required": ["onMains", "hasBattery", "percent"],
@@ -350,7 +350,8 @@
         "onMains": { "type": "boolean", "x-nullable": true },
         "hasBattery": { "type": "boolean", "x-nullable": true },
         "percent": { "type": "integer", "minimum": 0, "maximum": 100, "x-nullable": true },
-        "minutesLeft": { "type": "integer", "minimum": 0 }
+        "minutesLeft": { "type": "integer", "minimum": 0 },
+        "n": { "type": "integer", "minimum": 0 }
       }
     },
     "KeepAwakeParams": {

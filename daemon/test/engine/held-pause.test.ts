@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, writeFileSync } from 'node:fs';
 import { type TestContext, test } from 'node:test';
+import { mayBegin } from '../../src/engine/background.ts';
 import { XinuError } from '../../src/errors.ts';
 import type { Parts } from '../../src/gateway/parts.ts';
 import { mountSystem } from '../../src/gateway/routes/system.ts';
@@ -85,10 +86,12 @@ test('pause.full_disk: nothing begins while it is held, and a resume of the owne
   const run = x.say(x.thread(), 'Are you there?');
   await rest();
   assert.equal(x.run(run).state, 'queued');
+  assert.deepEqual([mayBegin(x.e.h, 'desk-ready'), mayBegin(x.e.h, 'retention')], [false, true]);
   await answered(x, press('POST /resume', 'three'));
   assert.deepEqual([x.e.barrier, x.e.pauseSwitch.isHeld, written()], [false, false, '0']);
   assert.equal(existsSync(x.dir.startPaused), false);
   assert.equal(x.run(run).state, 'succeeded');
+  assert.equal(mayBegin(x.e.h, 'desk-ready'), true);
   await x.clock.advance(60_000);
   assert.deepEqual([x.e.barrier, written()], [false, '0'], 'the pause that was held does not come back');
 });

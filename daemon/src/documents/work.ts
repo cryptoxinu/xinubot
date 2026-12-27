@@ -37,7 +37,7 @@ import { cutOuts, ownersPart, requirePlain, valuesIn } from './pdf/read.ts';
 import { type WordsOnPage, areaOf, withWords } from './pdf/words.ts';
 import { type OnlineAsk, onlineWork } from './online/work.ts';
 import { type Given, type InputName, type Request, SOURCES } from './request.ts';
-import { isSameContent } from './same.ts';
+import { sameContent } from './same.ts';
 import type { OwnersWord } from './signed.ts';
 import type { Doc } from './text.ts';
 import { verifyText } from './verify-text.ts';
@@ -130,7 +130,7 @@ export async function carryOut(
   }
   if (work.is === 'same') {
     const [a, b] = [await opened(read('input')), await opened(read('other'))];
-    return { kind: 'book' in a ? a.book.kind : a.doc.kind, answer: { isSame: await isSameContent(a, b) } };
+    return { kind: 'book' in a ? a.book.kind : a.doc.kind, answer: { ...(await sameContent(a, b)) } };
   }
   if (work.is === 'check')
     return check(work.change, request.stated ?? { manifest: [] }, read).catch((e: unknown) => {
