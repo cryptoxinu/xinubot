@@ -114,6 +114,7 @@ final class SigningModel {
     } else {
       handOver = nil
     }
+    if case .draft = item.request, item.card != nil { draftProgress = .waiting }
   }
 
   // MARK: In front
@@ -191,7 +192,7 @@ final class SigningModel {
     let now = try await workspace.store.card(card.id)
     newest = .some(now)
     guard let now, now.state == .open else { return false }
-    if case .draft = item.request { return isDraft(now) }
+    if case .draft = item.request { return progress(of: now) == .prepared }
     return isShown(now)
   }
 
@@ -199,21 +200,39 @@ final class SigningModel {
     now.body == card?.body && now.runId == card?.runId
   }
 
-  /// Prepare can save an edit. Once we see the new action only that action can still be signed,
-  /// even when another device prepares the very same words at the very same revision.
-  @ObservationIgnored private var sawPrepared = false
+  /// Prepare can save the edit and attach the action in separate card updates. Only the latter
+  /// lets the owner sign. The store can also show it in one step.
+  enum DraftProgress { case waiting, saved, prepared }
+  private(set) var draftProgress: DraftProgress?
+  private var waitsForDraft: Bool { draftProgress != nil && draftProgress != .prepared }
   @ObservationIgnored private var preparing = false
 
-  private func isDraft(_ card: CardRecord) -> Bool {
-    guard case .draft(let id, let rev, _, _, _) = item.request,
-      case .draft(let draft) = card.body, draft.draftId == id,
-      DraftSend.isOffered(draft, CardStatus()), let approval
-    else { return false }
-    if draft.state == .prepared, draft.actionId == approval.actionId {
-      sawPrepared = true
-      return true
+  private func progress(of card: CardRecord) -> DraftProgress? {
+    guard case .draft(let id, let rev, _, let text, let signature) = item.request,
+      let original = draft, original.draftId == id, original.rev == rev,
+      case .draft(let now) = card.body, now.draftId == id, card.runId == item.card?.runId,
+      DraftSend.isOffered(now, CardStatus()), let approval,
+      now.withSignature == original.withSignature
+    else { return nil }
+    let block = now.withSignature ? DraftSend.signature(now.lint) : nil
+    guard block.map({ Data($0.utf8) }) == signature.map({ Data($0.utf8) }) else { return nil }
+
+    // An earlier Send can be taken back before the edit is saved.
+    if draftProgress == .waiting, now.state == .open, now.actionId == nil, now.rev == rev,
+      now.target == original.target, now.text.utf8.elementsEqual(original.text.utf8)
+    {
+      return .waiting
     }
-    return !sawPrepared && draft.rev == rev && card.body == item.card?.body
+    guard now.text.utf8.elementsEqual(text.utf8),
+      (try? workspace.json(now.target)) == .object(approval.content.target)
+    else { return nil }
+    let edited = !original.text.utf8.elementsEqual(text.utf8) || original.target != now.target
+    guard edited ? (rev < Int.max && now.rev == rev + 1) : now.rev == rev else { return nil }
+    if now.state == .prepared, now.actionId == approval.actionId { return .prepared }
+    if waitsForDraft, now.state == .open, now.actionId == nil {
+      return .saved
+    }
+    return nil
   }
 
   /// Not while the face is asked: what is signed then is what was shown.
@@ -248,9 +267,10 @@ final class SigningModel {
       do { show(.errand(try verify(errand: now))) } catch { refuse(Words.problem(error)) }
     case .draft:
       guard approval != nil else { return }
-      guard isDraft(now) else {
+      guard let progress = progress(of: now) else {
         return refuse("The draft was changed or sent in the meantime.")
       }
+      draftProgress = progress
     }
   }
 
@@ -344,9 +364,11 @@ final class SigningModel {
         let (approval, differences) = try await workspace.prepare(
           draft: draft, rev: rev, text: text, signature: signature, target: target)
         guard differences.allSatisfy({ $0 == .recipients || $0 == .copies }) else {
-          return refuse("This draft changed. Check the sender, subject and files, then tap Send again.")
+          return refuse(
+            "This draft changed. Check the sender, subject and files, then tap Send again.")
         }
-        let same = differences.isEmpty || DraftTyping.sameReaders(target, as: approval.content.target)
+        let same =
+          differences.isEmpty || DraftTyping.sameReaders(target, as: approval.content.target)
         show(.decision(approval, differences: same ? [] : differences))
       } catch { refuse(DraftSend.problem(error)) }
     }
@@ -620,7 +642,8 @@ final class SigningModel {
     else { return false }
     switch content {
     case .decision(let approval, let differences):
-      return differences.isEmpty && approval.payloadText != nil && standingChoices.contains(choice)
+      return !waitsForDraft && differences.isEmpty && approval.payloadText != nil
+        && standingChoices.contains(choice)
         && approval.expiresAt > workspace.now()
     case .renewal(let grants, _): return grants.contains { takes($0.body.grantId) }
     case .mandate(let sheets, _): return !sheets.isEmpty
@@ -712,7 +735,8 @@ final class SigningModel {
 
   /// "Never" is a rule for the time to come, so it is signed, and read before that. A plain "Deny" is neither.
   func never() async {
-    guard wasReadToTheEnd, let approval, approval.choices.contains(.never), !isStopped,
+    guard !waitsForDraft, wasReadToTheEnd, let approval, approval.choices.contains(.never),
+      !isStopped,
       workspace.link.isLive, isMeant
     else { return }
     await signing { [workspace, item] in
