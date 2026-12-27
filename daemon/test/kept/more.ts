@@ -1,13 +1,21 @@
 import assert from 'node:assert/strict';
 import type { JsonObject, NewBotAnswer } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
-import { validateComputerChanged, validateComputerInfo, validateReadyDone } from '@xinu/proto/validators';
+import {
+  validateComputerChanged,
+  validateComputerInfo,
+  validateNoticeCard,
+  validateReadyDone,
+  validateSecondOpinionAsked,
+} from '@xinu/proto/validators';
 import { PROTOCOL } from '@xinu/proto/wire';
+import { QUESTION } from '../second-opinion/lab.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { automation } from '../support/automations.ts';
 import { mandateApp } from '../support/mandate-app.ts';
 import { until } from '../support/model-lab.ts';
 import { SCREEN } from '../support/scripted-source.ts';
+import { cards } from '../support/two-models.ts';
 import type { World } from './part.ts';
 import { eyes } from './parts/pictures.ts';
 import { tripOf } from './parts/tasks.ts';
@@ -149,6 +157,18 @@ async function doesMore(w: World): Promise<void> {
       await w.ask(thread, TOLD);
       const isKept = "SELECT 1 FROM events WHERE type = 'memory.kept'";
       await until('the memory', () => d.rows(isKept).length > 0);
+    },
+    // One company is set up here, so the line says why nobody else is asked, and no request is on its way.
+    async opinion() {
+      const thread = await w.thread();
+      await w.ask(thread, QUESTION);
+      const [answer] = d.rows("SELECT id FROM messages WHERE thread_id = ? AND role = 'bot'", thread);
+      const asked = await phone.change('POST', `/messages/${String(answer?.['id'])}/second-opinion`);
+      assert.ok(validateSecondOpinionAsked(asked), JSON.stringify(asked));
+      const line = cards(d, 'notice', thread).find((c) => c.id === asked.cardId)?.body;
+      assert.ok(validateNoticeCard(line), JSON.stringify(line));
+      assert.deepEqual([line.code, line.actions], ['second_opinion_over', ['ack']]);
+      assert.match(line.text, /^Only models of .+ can be used here, so there is nobody else to ask\.$/);
     },
     async view() {
       await phone.change('POST', `/cards/${only('SELECT card_id AS id FROM views')}/seen`);
