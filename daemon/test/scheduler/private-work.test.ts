@@ -6,7 +6,8 @@ import { Visibility } from '../../src/gateway/private.ts';
 import { meant } from '../../src/reminders/which.ts';
 import type { Asked } from '../../src/scheduler/versions.ts';
 import { tell } from '../../src/sheet-links/notices.ts';
-import { automation, every } from '../support/automations.ts';
+import type { OpenedStore } from '../../src/store/index.ts';
+import { WHY, automation, every } from '../support/automations.ts';
 import { rest } from '../support/engine-start.ts';
 import {
   DAY,
@@ -28,6 +29,7 @@ async function start(t: Parameters<typeof schedulerLab>[0]) {
   const lab = await schedulerLab(t);
   const { b } = lab;
   const mac = b.device('A Mac');
+  const store = (): OpenedStore => b.f.store ?? assert.fail('it has not begun');
   const talk = (privateTo: string | null): string => {
     const thread = b.thread('personal');
     b.tx((x) => x.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([privateTo, thread]));
@@ -56,10 +58,12 @@ async function start(t: Parameters<typeof schedulerLab>[0]) {
       JSON.stringify(
         b.read((r) => {
           const seen = new Visibility(r, deviceId);
-          return b.store.readEvents({ after, limit: 100_000 }).filter((e) => seen.event(e));
+          return store()
+            .readEvents({ after, limit: 100_000 })
+            .filter((e) => seen.event(e));
         }),
       ),
-    head: (): number => b.store.readEvents({ after: 0, limit: 100_000 }).at(-1)?.seq ?? 0,
+    head: (): number => store().readEvents({ after: 0, limit: 100_000 }).at(-1)?.seq ?? 0,
     listed: async (by = b.phone) =>
       (await b.route<AutomationsAnswer>('GET /automations', {}, b.context(by))).automations,
   };
@@ -124,11 +128,11 @@ test('private.opened: only the signature on a version of a shared talk opens it,
     params: { bot: 'primary', slug: 'gift' },
     body: { clientOpId: 'op-run' },
   });
-  await rest();
+  await lab.pass(1000);
   assert.deepEqual(lab.states('gift').at(-1), 'running');
   await assert.rejects(lab.sign(waits), codeIs('conflict'));
   release();
-  await rest();
+  await lab.pass(1000);
   assert.deepEqual(cards('text', 'secret find'), [b.phone.deviceId, b.phone.deviceId]);
 
   await lab.sign(waits);
@@ -142,7 +146,7 @@ test('private.opened: only the signature on a version of a shared talk opens it,
 test('private.waiting: a version that waits in a private talk is on the list of no other device', async (t) => {
   const { lab, b, mac, own, audience, listed } = await start(t);
   await lab.make(automation({ ...GIFT, script: LOOKS }));
-  const next = automation({ ...GIFT, name: 'The ring', prompt: 'Look for a ring.' });
+  const next = automation({ ...GIFT, name: 'The ring', prompt: 'Look for a ring.', why: WHY });
   const waits = lab.propose(next, { by: 'bot', provenance: 'bot', threadId: own });
   assert.equal(waits.free, false);
   const [seen, there] = [(await listed())[0], (await listed(mac))[0]];
@@ -177,7 +181,10 @@ test('private.notice: that it stands still is told on its device alone, wherever
 test('private.mandate: at the end of its mandate the shared notice does not name it, and its own talk does', async (t) => {
   const { lab, b, own, cards } = await start(t);
   const mandateId = await jobMandate(lab, 'gift', 1);
-  const made = lab.propose(automation({ ...GIFT, prompt: 'Look for it.' }), { by: 'bot', threadId: own });
+  const made = lab.propose(automation({ ...GIFT, prompt: 'Look for it.', why: WHY }), {
+    by: 'bot',
+    threadId: own,
+  });
   const why = { by: 'mandate', mandateId, grantId: 'grn_1' } as const;
   b.tx((x) => lab.versions.install(x, id('gift'), made.version, why));
   b.clock.set(DAY);

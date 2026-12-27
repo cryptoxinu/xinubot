@@ -169,12 +169,16 @@ test('page.audience: a copy from before that says of nobody is given to nobody',
   await open(x, first, SHOP);
   await first.end();
   // As it was kept until now: under a key without an audience, and later without a word on it.
-  const old = new WebCache({ store: () => x.p.store, blobs: () => x.p.port('blobs'), clock: x.p.clock });
+  const store = () => x.p.f.store ?? assert.fail('it has not begun');
+  const old = new WebCache({ store, blobs: () => x.p.port('blobs'), clock: x.p.clock });
   const kept = { finalUrl: SHOP, title: 'Old', text: 'An old copy.', via: 'local' };
   old.forget({ kind: 'fetch', space: SPACE, privateTo: '', url: SHOP });
   const about = { value: { page: kept }, labels: NONE, ttl: DAY_MS };
-  old.put({ kind: 'fetch', space: SPACE, url: SHOP } as unknown as CacheKey, about);
-  old.put({ kind: 'fetch', space: SPACE, privateTo: null, url: SHOP }, about);
+  const unsaid = { kind: 'fetch' as const, space: SPACE, privateTo: null, url: SHOP };
+  old.put(unsaid, about);
+  const before = WebCache.key({ kind: 'fetch', space: SPACE, url: SHOP } as unknown as CacheKey);
+  x.p.tx((tx) => tx.prepare('UPDATE cache SET key = ? WHERE key = ?').run([before, WebCache.key(unsaid)]));
+  old.put(unsaid, about);
   for (const whose of [null, 'dev_a', GONE]) {
     const w = await reader(x, whose);
     const { pages } = await open(x, w, SHOP);

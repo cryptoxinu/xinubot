@@ -38,7 +38,7 @@ export const asking = (d: WholeDaemon): { id: string; body: JsonObject }[] =>
 /** The open cards that ask whether to ask. */
 export const offers = (d: WholeDaemon): string[] =>
   cards(d, 'question')
-    .filter((c) => c.state === 'open' && /^Shall another model look/.test(String(c.body['prompt'])))
+    .filter((c) => c.state === 'open' && /^Shall another model look/.test(c.body['prompt'] as string))
     .map((c) => c.id);
 export const over = (d: WholeDaemon): string[] =>
   cards(d, 'notice').flatMap((c) =>

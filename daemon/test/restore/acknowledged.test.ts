@@ -6,6 +6,7 @@ import type { RestoreAnswer, RestoreView } from '@xinu/proto';
 import { mayCall } from '../../src/gateway/permissions.ts';
 import type { RestoreReport } from '../../src/restore/report.ts';
 import { insertStored } from '../../src/scheduler/rows.ts';
+import { storedAs } from '../support/automations.ts';
 import { setsIn } from '../support/backup-lab.ts';
 import { type NewMac, newMac } from '../support/new-mac.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
@@ -95,21 +96,13 @@ test('restore.unread: until the owner has read what a restore changed, no way to
 
   // Work that a private talk had asked for rests too, and only the device of that talk reads its name.
   const rests = async (slug: string, privateTo: string): Promise<unknown[]> => {
-    const thread = `thr_${slug}`;
+    const thread = `thr_${slug.padEnd(26, '-')}`;
     d.store.tx((t) => {
       t.prepare(
         `INSERT INTO threads (id, bot, space, title, session_no, labels, taint_sources, private_to, created_at)
          VALUES (?, 'primary', 'personal', '', 1, ?, '[]', ?, 0)`,
       ).run([thread, JSON.stringify(NO_LABELS), privateTo]);
-      insertStored(t, {
-        ...{ bot: 'primary', slug, space: 'personal', originThread: thread },
-        ...{ fileSha: '', version: 1, approvedVersion: 1, approvedDigest: null, enabled: true },
-        ...{ priority: 'normal', provenance: 'user', unread: 0, failures: 0, budgetHits: 0 },
-        ...{ holds: [{ cause: 'restore', since: 0 }], nextDueAt: null, nextKey: null, zone: null },
-        ...{ mandateId: null, authority: null, addresses: [], labels: NO_LABELS, threadId: null },
-        ...{ perRunMicro: 0, perDayMicro: 0, results: 0, toldDigest: null, offerAfter: null },
-        ...{ offByBot: false, createdAt: 0 },
-      });
+      insertStored(t, storedAs(slug, { originThread: thread, holds: [{ cause: 'restore', since: 0 }] }));
     });
     return ((await shown(phone))?.automations ?? []).map((a) => a.slug);
   };
