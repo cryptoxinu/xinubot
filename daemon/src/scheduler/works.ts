@@ -290,7 +290,7 @@ const READ_AGE_MS = 60_000;
 async function readPage(p: WorkParts, s: Stored, url: string, signal: AbortSignal): Promise<ReadPage> {
   const fetch = p.fetchPage();
   if (fetch === null) throw new XinuError('unsupported', 'no page can be read now', { reason: 'web_off' });
-  const page = await fetch(s.space, url, 'owner', signal, READ_AGE_MS);
+  const page = await fetch(s.space, url, { bot: s.bot, slug: s.slug }, signal, READ_AGE_MS);
   if (page.status !== 'ok') throw failed('a page that it reads could not be read', 'page_unread');
   return { url, text: page.text };
 }
