@@ -10369,10 +10369,10 @@ dear voice stays under the signed amount; the look-ups before the sheet stand on
 **R-664. The daemon comes up without a part that is broken or off (CHANGES 1361).** Adds to R-101, which says it of
 step 8 alone.
 
-1. **Core,** and never missing: `store`, `up`, `restore`, `helper`, `host`, `agent-loop`, `bots`, `task-rules`, `policy`,
-   `access`, `silence`, `engine`, `ledger`, `purge`, `vault`, `update`, `features` and `gateway`. The start ends where one of
-   them fails. `bots` is one of them, as every answer needs to know which bot gives it, and `task-rules` holds what the
-   owner has said of how a work is done. A rescue start (R-542) has `store`, `helper`, its own `update` and `gateway` alone.
+1. **Core,** and never missing: `store`, `up`, `restore`, `helper`, `host`, `agent-loop`, `bots`, `policy`, `access`,
+   `silence`, `attention-rules`, `engine`, `ledger`, `purge`, `vault`, `update` and `gateway`. The start ends where one of
+   them fails. `bots` is one of them, as every answer needs to know which bot gives it. A rescue start (R-542) has `store`,
+   `helper`, its own `update` and `gateway` alone. (`task-rules` and `features` were core until R-665.)
 2. **Every other part may be missing,** also when it throws in step 5 or is not in the list. Then it is left out with its
    ports, and with whatever requires one of them; Health has one line with its name for the owner; and the next start
    tries it again. `daemon/src/parts.ts` is the table of these parts. The test of a backup is stricter: it ends
@@ -10383,6 +10383,32 @@ step 8 alone.
    stays shut: a routine and a task that was handed on wait, a proposal stays open, a task is not begun as an ordinary
    skill, and nothing is purged before each part that may keep some of it has been there. What would hold or free a routine
    meanwhile is written down and counts before the first routine begins again.
+
+**R-665. What limits a bot holds in every start, whichever part is missing (CHANGES 1418).** Adds to R-664, point 4.
+
+1. **What is taken back is owed.** "This was not me" reaches each part that has something of that device. For one that is
+   missing it is written down (`take_back_owed`) and done at the next start that has the part, before it works. The card
+   names what is not looked at yet, and is completed then. `TAKES_BACK` in `daemon/src/parts.ts` is the list of these parts,
+   and a test finds one that is not in it. Whatever stands in the rows, an automation that a key of such a device signed
+   does not start.
+2. **Quiet hours, the most that a day may ring, and "less" and "never" are core** (`attention-rules`). Until they stand
+   only what the owner waits for or has to know at once goes out. Work whose routine nobody can look up makes no sound.
+3. **`features` may be missing: then all that is on trial is off.** What a rescue switches off is switched off by `update`.
+4. **`task-rules` may be missing: then the strictest holds.** Nothing is done for a work that was taught, nor in its chat for
+   a day after it, and what the owner sends by their own hand asks. An action of such a work that ends meanwhile is written
+   down (`work_owed`) and told to its steps before anything goes on, so that no step is done twice.
+5. **What a way back has still to put to rest counts at once,** whether or not the part is there that does it.
+6. **Signed anew or stopped without the scheduler:** at each of its starts it compares every routine with its mandate, and
+   frees or holds it.
+7. **A restart is let go by its own return alone:** another start of the daemon on the same run of the Mac ends no hold. No
+   change of the build begins while a restart holds, as neither does the other way round.
+8. **The hold of an empty battery ends** above 15 percent, or after 30 minutes on mains in which the level did not fall,
+   also when it cannot be read; and on mains by the owner's "Resume" at once. While it holds and the Mac is not plugged in,
+   the Mac may fall asleep. A UPS of a Mac without a battery has the same steps and its own words.
+9. **The clock** is compared with the time in every answer over TLS that the daemon gets anyway. "Wrong" needs two companies
+   that agree. "Right" needs one that agrees with this Mac while none contradicts: a wrong clock that a foreign answer
+   confirms by chance is not to be feared, and with one company alone the row would never say anything. Until then the row
+   says what it waits for.
 
 **R-589. Features that an older rule had ruled out or put off are taken in.** Each stays off until the owner switches it
 on or signs.
