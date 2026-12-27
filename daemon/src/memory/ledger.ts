@@ -12,12 +12,15 @@ import { unionLabels } from '../store/tx.ts';
 import { type Day, dayIn, startOf, whenWords, withIsoDays } from './dates.ts';
 import { holdsSecret } from './secrets.ts';
 import { NONE as OF_OWNER } from '../tools/labels.ts';
-import { besideKey, predicateKey, shownKey, spoken } from './predicates.ts';
+import { besideKey, predicateKey, predicateOf, secondOf, shownKey, spoken } from './predicates.ts';
+import { lineOf, tie, untie } from './rivals.ts';
 import { HIDDEN, between, isTombstoned, plain } from './tombstones.ts';
 import type { Audience, AudienceCause, Fact, Kept, Key, NewFact, Reader } from './types.ts';
 
 /** The value of a key that the owner said is no longer so. */
 export const NONE_VALUE = '(none)';
+/** The key of words of the owner that speak of another row: each stands for itself. */
+export const SAID_OF = 'status/said';
 /** The id of what holds now in the place of a row that was replaced, also under another key. */
 export const CURRENT = `WITH RECURSIVE line(id) AS (VALUES (?) UNION SELECT f.superseded_by FROM facts f JOIN line
   ON f.id = line.id WHERE f.superseded_by IS NOT NULL) SELECT f.id FROM line JOIN facts f ON f.id = line.id
@@ -139,7 +142,7 @@ export class Ledger {
 
   /**
    * Keeps one fact. A row of the owner ends only when the new one names it (`instead`): any other of the same key stays,
-   * and the new one stands beside it. Anything of a lesser origin that would stand in the place of a fact, or beside one
+   * and the new one stands beside it, tied to it as one that may not hold at the same time. Anything of a lesser origin that would stand in the place of a fact, or beside one
    * of the owner's, waits as a proposal and names it. What was said later wins, whenever it is read: older words are
    * history.
    */
@@ -149,31 +152,53 @@ export class Ledger {
     const saidAt = clean.saidAt ?? clean.validFrom;
     if (isTombstoned(t, clean, owner ? saidAt : 0))
       throw new XinuError('conflict', 'the owner had this forgotten');
+    const rivals = owner && clean.validTo === undefined ? this.#rivals(t, clean) : [];
     let there = this.inForce(t, clean) ?? this.#ending(t, clean);
+    const twin = rivals.find((x) => this.same(t, x.value, clean.value) && isOneMatter(x, clean));
+    if (twin !== undefined && (there === null || !this.same(t, there.value, clean.value))) {
+      there = twin;
+      clean = { ...clean, predicate: twin.predicate };
+    }
     const older = owner && there?.origin === 'owner' && saidAt < this.saidAt(t, there);
     // What the owner said of who knows it holds for its history too, until words of theirs change it.
-    if (there?.knownBy === 'owner' && clean.knownBy !== 'owner' && clean.scope.startsWith('space:'))
+    const isNamed = there !== null && [clean.instead, ...(clean.beside ?? [])].includes(there.id);
+    if (
+      there?.knownBy === 'owner' &&
+      (there.knownTo !== null || isNamed || this.same(t, there.value, clean.value)) &&
+      clean.knownBy !== 'owner' &&
+      clean.scope.startsWith('space:')
+    )
       clean = { ...clean, knownTo: there.knownTo, knownBy: 'owner' };
     if (there !== null && clean.validTo === undefined && this.same(t, there.value, clean.value)) {
       // Said again by the owner, a forgotten thing is back, as a row that no tombstone names.
       if (owner && this.isHidden(t, there.id)) return this.#replace(t, there, clean);
       if (!owner && there.origin === 'owner') return { status: 'duplicate', id: there.id };
-      return !older && hasNews(there, clean)
+      const isNews = !older && (hasNews(there, clean) || (owner && this.#isBehind(t, there)));
+      const kept = isNews
         ? this.#replace(t, there, renewed(there, clean))
         : this.#again(t, there, clean);
+      if (owner && clean.instead !== undefined) this.end(t, clean.instead, kept.id, clean.runId);
+      this.#tieAll(t, rivals, kept.id, clean);
+      return kept;
     }
     if (older && there !== null && clean.validTo === undefined) {
       const until = Math.max(clean.validFrom, there.validFrom);
-      return { status: 'applied', id: this.#insert(t, clean, until, there.id) };
+      const id = this.#insert(t, clean, until, there.id);
+      this.#tieAll(t, [there, ...rivals], id, clean);
+      return { status: 'applied', id };
     }
     if (owner) {
       if (clean.validTo === undefined && this.#isKept(t, there, clean)) {
         there = this.#ending(t, clean);
         clean = { ...clean, predicate: this.#freeKey(t, clean) };
       }
+      const [named] = rivals.filter((x) => clean.beside?.includes(x.id) === true && isOneMatter(x, clean));
+      if (there === null && named !== undefined && clean.knownBy !== 'owner' && named.scope.startsWith('space:'))
+        clean = { ...clean, ...knowingOf(named, clean) };
       const kept = this.#replace(t, there, clean);
       if (clean.instead !== undefined && clean.validTo === undefined)
         this.end(t, clean.instead, kept.id, clean.runId);
+      this.#tieAll(t, rivals, kept.id, clean);
       return kept;
     }
     const against = there ?? this.#ofOwner(t, clean);
@@ -199,6 +224,63 @@ export class Ledger {
       ...{ validFrom: by.at, source: by.source, origin: 'owner', labels: OF_OWNER },
       ...(due === null ? {} : { due }),
     });
+  }
+
+  /**
+   * What may not hold beside a new fact: the rows that it names, and those of its key where one value rules out the
+   * next. One that it ends is no rival, unless it names that too.
+   */
+  #rivals(r: Reader, f: NewFact): Fact[] {
+    if (f.value === NONE_VALUE) return [];
+    const named = (f.beside ?? []).flatMap((id) => this.read(r, id) ?? []);
+    const [head, kind] = [f.predicate.split('/')[0] ?? '', predicateOf(f.predicate)];
+    const key = shownKey(f.predicate).toLowerCase();
+    if (head === 'said' || key === SAID_OF || (kind?.many === true && (!kind.each || secondOf(key) === '')))
+      return named;
+    const own = r
+      .prepare(
+        `SELECT * FROM facts WHERE scope = ? AND subject = ? COLLATE NOCASE AND predicate >= ? COLLATE NOCASE
+           AND predicate < ? COLLATE NOCASE AND valid_to IS NULL AND origin = 'owner' AND value <> '${NONE_VALUE}'
+           AND id NOT IN (${HIDDEN}) ORDER BY n`,
+      )
+      .all([f.scope, f.subject, head, `${head}0`])
+      .map(factOf)
+      .filter(
+        (x) =>
+          shownKey(x.predicate).toLowerCase() === key &&
+          x.id !== f.instead &&
+          // Of two doses in one breath each has its own time of day.
+          !(kind?.many === true && x.source === f.source),
+      );
+    return [...new Map([...named, ...own].map((x) => [x.id, x])).values()];
+  }
+  /** Whether something was said after this row that may not hold beside it. */
+  #isBehind(r: Reader, f: Fact): boolean {
+    const at = this.saidAt(r, f);
+    return lineOf(r, f.id)
+      .flatMap((id) => this.read(r, id) ?? [])
+      .some((x) => x.id !== f.id && x.validTo === null && x.value !== NONE_VALUE && this.saidAt(r, x) > at);
+  }
+  #tieAll(t: Tx, rows: readonly Fact[], id: string, { from }: NewFact): void {
+    for (const row of rows) this.tie(t, row.id, id, from);
+  }
+  /**
+   * Two rows that speak of one thing and may not both hold: neither ends by it, and recall gives them together. `from`:
+   * the day from which the second one holds.
+   */
+  tie(t: Tx, id: string, by: string, from: Day | null = null): void {
+    const [row, now] = [this.read(t, id), this.read(t, by)];
+    if (row === null || now === null || row.id === now.id) return;
+    if (this.same(t, row.value, now.value) && isOneMatter(row, now)) return;
+    const [a, b] = [this.saidAt(t, row), this.saidAt(t, now)];
+    const isFirst = a === b ? row.n < now.n : a < b;
+    const [older, newer] = isFirst ? [row.id, now.id] : [now.id, row.id];
+    tie(t, { older, newer, from }, this.#p.clock.now());
+  }
+  /** Both hold, as the owner has said. */
+  untie(t: Tx, id: string, by: string): void {
+    const all = (x: string): string[] => [x, ...this.before(t, x).map((f) => f.id)];
+    untie(t, all(id), all(by));
   }
 
   /** The row that a fact names as the one whose place it takes: of the same subject, place and kind, or none. */

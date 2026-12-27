@@ -18,6 +18,7 @@ import type { Capture } from './pass/capture.ts';
 import type { Result } from './pass/apply.ts';
 import { UNAVAILABLE, blockOf, fitting, tokensOf } from './retrieve/block.ts';
 import { type Found, type HybridRetriever, LIMITS } from './retrieve/retriever.ts';
+import { refsOf } from './retrieve/together.ts';
 import { ASKED_IN_TALK } from './retrieve/unsettled.ts';
 import { staysInside } from './rounds.ts';
 import { masked } from './secrets.ts';
@@ -132,23 +133,26 @@ export class TurnRecall {
     };
     // Nothing waits between the search and the block, so that nobody reads what was taken from them meanwhile.
     const found = gated
-      ? await reading.then((): Found => ({ items: [], by: 'words', asked: [] }))
+      ? await reading.then((): Found => ({ items: [], by: 'words', asked: [], isCut: false }))
       : await retriever.find(q, undefined, reading);
     if (o.wait.isOver) return { block: '', labels: NONE };
     return store().tx((t) => {
       const zone = ownerZone(t);
       const now = this.#corrected(t, about, q, prefix);
-      const shown = new Set(now.map((i) => i.ref));
-      const items = fitting([...now, ...found.items.filter((i) => !shown.has(i.ref))], { ...FITS, zone });
-      const asked = found.asked.filter((ref) => items.some((i) => i.ref === ref));
+      const shown = new Set(now.flatMap(refsOf));
+      const all = [...now, ...found.items.filter((i) => !shown.has(i.ref))];
+      const { items, isCut } = fitting(all, { ...FITS, zone });
+      const given = new Set(items.flatMap(refsOf));
+      const asked = found.asked.filter((ref) => given.has(ref));
       if (asked.length > 0) ledger.widen(t, asked, [ctx.bot], 'asked', runId);
-      const asks = items.flatMap(({ unsettled: u }) => (u?.asks === 'talk' ? [u.cardId] : []));
+      const asks = items.flatMap(({ unsettled: u }) => (u?.asks === 'talk' ? [u.cardId ?? ''] : []));
       for (const target of new Set(asks))
         ledger.audit(t, { op: ASKED_IN_TALK, target, origin: 'system', runId });
       if (about.byOwner && !gated)
         markWanted(t, { ctx, text: o.text, runId, stems: retriever.stems, now: clock.now() });
       if (items.length > 0 || o.text.trim() !== '') this.#logged(t, { runId, text: o.text, items, gated });
-      return { block: blockOf(items, zone), labels: items.map((i) => i.labels).reduce(unionLabels, NONE) };
+      const block = blockOf(items, zone, isCut || found.isCut);
+      return { block, labels: items.map((i) => i.labels).reduce(unionLabels, NONE) };
     });
   }
 
@@ -219,7 +223,7 @@ export class TurnRecall {
   }
 
   #logged(t: Tx, o: { runId: string; text: string; items: readonly RecallItem[]; gated: boolean }): void {
-    const items = o.items.map(({ ref, kind, score }): JsonObject => ({ ref, kind, score }));
+    const items = o.items.flatMap((i) => refsOf(i).map((ref): JsonObject => ({ ref, kind: i.kind, score: i.score })));
     const labels = o.items.map((i) => i.labels).reduce(unionLabels, NONE);
     const threadId = t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([o.runId])?.['thread_id'];
     // Of a chat that is private to a device not even the question is written down here (R-140).
