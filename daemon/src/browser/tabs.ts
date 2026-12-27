@@ -1,6 +1,7 @@
 import type { ComputerId, Labels } from '@xinu/proto';
 import { Quoted, XinuError } from '../errors.ts';
 import type { ResourceLeases } from '../engine/types.ts';
+import { sourceRef } from '../connections/registry.ts';
 import type { Clock } from '../ports.ts';
 import { NONE } from '../tools/labels.ts';
 import { type Keeps, Line, type Want } from './line.ts';
@@ -46,6 +47,8 @@ export interface OpenTab {
   readonly as: TabAs;
   /** The profile folder that it needs. */
   readonly chrome: string;
+  /** The `binding` of its account when it was opened: of whoever is another one since it shows nothing. */
+  bound: number | null;
   page: PageView | null;
   /** Where it stands, or stood when its page went. Empty: it was never anywhere. */
   address: string;
@@ -72,7 +75,7 @@ export interface OpenTab {
 
 /** Of whatever comes from this tab: strangers wrote it, and a signed-in site shows what is the owner's. */
 export function labelsOfTab({ as, space }: Pick<OpenTab, 'as' | 'space'>): Labels {
-  const mine = as === 'public' ? {} : { private: true, privateSources: [`account:${as.account}`] };
+  const mine = as === 'public' ? {} : { private: true, privateSources: [sourceRef(as.account)] };
   return { ...NONE, spaces: [space], untrusted: true, ...mine };
 }
 
@@ -128,7 +131,7 @@ export class Tabs {
 
   /** Waits in the line and answers when the tab may open. */
   async lease(
-    w: { runId: string | null; space: string; as: TabAs; chrome: string },
+    w: { runId: string | null; space: string; as: TabAs; chrome: string; bound?: number | null },
     o: { wait: boolean; signal: AbortSignal },
   ): Promise<OpenTab> {
     const { runId } = w;
@@ -137,7 +140,17 @@ export class Tabs {
       ...(runId === null ? {} : { runId }),
     });
     const mine: OpenTab = {
-      ...{ ...w, id, page: null, address: '', title: '', pin: null, hold: null, reopened: false },
+      ...{
+        bound: null,
+        ...w,
+        id,
+        page: null,
+        address: '',
+        title: '',
+        pin: null,
+        hold: null,
+        reopened: false,
+      },
       ...{
         above: [],
         ...{ keepsOut: null, covered: null, isEnding: false },
@@ -308,11 +321,11 @@ export class Tabs {
    * has a lease, since its document can come long after the act that opened it.
    */
   async adopt(from: OpenTab, make: (o: OpenTab) => Promise<PageView>): Promise<boolean> {
-    const { runId, space, as, chrome } = from;
+    const { runId, space, as, chrome, bound } = from;
     let mine: OpenTab | null = null;
     try {
       const signal = new AbortController().signal;
-      mine = await this.lease({ runId, space, as, chrome }, { wait: false, signal });
+      mine = await this.lease({ runId, space, as, chrome, bound }, { wait: false, signal });
       from.opened.push(mine.id);
       const adopted = mine;
       await this.#made(adopted, () => make(adopted));

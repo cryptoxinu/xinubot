@@ -37,7 +37,7 @@ describe('searches in the browser', { skip: noChrome }, () => {
     const w = await x.p.atWork();
     const c = await x.call(w, 'web_search', { op: 'search', query: 'the secret tent' });
     assert.match(words(c), /example\.org\/members/);
-    assert.deepEqual([c.labels?.private, c.labels?.privateSources], [true, [`account:${account}`]]);
+    assert.deepEqual([c.labels?.private, c.labels?.privateSources], [true, [account]]);
     await w.end();
 
     isIn = false;

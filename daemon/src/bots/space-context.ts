@@ -81,10 +81,11 @@ export class SpaceContexts {
       });
     inSpace(() => undefined);
     const askedBy = typeof row['asked_by'] === 'string' && row['asked_by'] !== bot ? row['asked_by'] : null;
+    // A site where the owner signs in is not among them: who may know of it is asked where it is opened (1340).
     const accounts = (r: Reader): SpaceAccount[] =>
       r
         .prepare(
-          `SELECT id, kind, label, state, paused FROM accounts WHERE space = ? AND kind <> 'provider' ORDER BY id`,
+          `SELECT id, kind, label, state, paused FROM accounts WHERE space = ? AND kind NOT IN ('provider', 'site') ORDER BY id`,
         )
         .all([space])
         .map((a) => ({

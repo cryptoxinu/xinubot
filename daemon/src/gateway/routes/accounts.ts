@@ -98,7 +98,7 @@ export function mountAccounts(o: { connections: () => Connections; store: () => 
       const { mode, redirect, use } = q.body;
       const by = noted('POST /accounts/{id}/reauth', q, c);
       if (mode === 'check') return answer(await all().check(idOf(q), by, use));
-      if (redirect === undefined) throw new XinuError('invalid_argument', 'a sign-in names its way back');
+      if (redirect === undefined) return answer(await all().openPage(idOf(q)));
       return answer(await all().start(idOf(q), { redirect, ...(use === undefined ? {} : { use }) }, by));
     },
     present: (op, c) =>

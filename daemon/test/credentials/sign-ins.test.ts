@@ -83,6 +83,8 @@ function bench(t: TestContext) {
     ...{ clock, store, stage, tab, site, typed, bytes, order, at, gaveUp: 0, answered: 0, refused: 0 },
     audits: [] as JsonObject[],
     lock: () => (isLocked = true),
+    /** Whether the page still belongs to the account, and its bot may use it. */
+    isTheirs: true,
     /** What the page makes of the login. */
     page: (): Filled => ok,
     cover: null as (() => Promise<void>) | null,
@@ -148,7 +150,7 @@ function bench(t: TestContext) {
       },
     },
     tabOf: (card) => (card === x.cardId && x.cards?.isWaiting(tab.id) !== false ? tab : null),
-    siteOf: () => site,
+    siteOf: () => (x.isTheirs ? site : null),
     lighten: light,
     signedIn(tx) {
       x.answered += 1;
@@ -342,6 +344,19 @@ void test('fill.superseded: an account that became another one, or a pause, gets
   assert.deepEqual(x.typed, []);
 });
 
+void test('fill.no_right: a signature that comes after a pause, or after the bot lost its right, signs in nobody', async (t) => {
+  const x = bench(t);
+  const a = await x.begin();
+  const token = await x.enter(a.stageId);
+  x.change('UPDATE accounts SET paused = 1');
+  assert.throws(() => x.accept(x.body(a, token)), codeIs('paused'));
+  await assert.rejects(x.begin(), codeIs('paused'));
+  x.change('UPDATE accounts SET paused = 0');
+  x.isTheirs = false;
+  assert.throws(() => x.accept(x.body(a, token)), codeIs('conflict'));
+  assert.deepEqual([x.typed, x.audits], [[], []]);
+});
+
 void test('stage.ends: after two minutes, a cancel or a stop nothing is left', async (t) => {
   const x = bench(t);
   const late = await x.begin();
@@ -376,6 +391,18 @@ const CAUSES: Record<string, [SignInFailure, (x: Bench, stage: string) => unknow
     },
   ],
   'its time is over': ['expired', (x) => x.clock.advance(300_000)],
+  'the owner pauses the account': [
+    'account_changed',
+    (x) => {
+      x.change('UPDATE accounts SET paused = 1');
+    },
+  ],
+  'the account is removed': [
+    'account_changed',
+    (x) => {
+      x.change("UPDATE accounts SET state = 'removing'");
+    },
+  ],
   'the account is another one': [
     'account_changed',
     (x) => {

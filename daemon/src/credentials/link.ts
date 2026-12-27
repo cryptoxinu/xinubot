@@ -13,11 +13,13 @@ export interface SignInLink {
 export function linkOf(r: Reader, account: string): SignInLink {
   const row = r
     .prepare(
-      `SELECT binding, json_extract(config, '$.loginUrl') AS login_url FROM accounts
+      `SELECT binding, paused, json_extract(config, '$.loginUrl') AS login_url FROM accounts
        WHERE id = ? AND kind = 'site' AND state <> 'removing'`,
     )
     .get([account]);
   if (row === undefined) throw new XinuError('not_found', 'there is no such site');
+  // A pause ends what is under way, and nothing begins until it is over (R-619).
+  if (row['paused'] === 1) throw new XinuError('paused', 'the owner has paused this site');
   const url = row['login_url'];
   return { binding: Number(row['binding']), loginUrl: typeof url === 'string' ? url : null };
 }

@@ -1,4 +1,5 @@
 import type { Json, JsonObject } from '@xinu/proto';
+import { sourceRef } from '../../connections/registry.ts';
 import { XinuError } from '../../errors.ts';
 import type { JSONSchema } from '../../models/types.ts';
 import { isLocalOnly } from '../../policy/settings.ts';
@@ -208,7 +209,7 @@ export function searchTool(p: SearchParts): Tool {
         ...(isWayless(answer) ? { noRoute: kind } : {}),
         ...(account === undefined
           ? {}
-          : { labels: { ...FROM_WEB, private: true, privateSources: [`account:${account}`] } }),
+          : { labels: { ...FROM_WEB, private: true, privateSources: [sourceRef(account)] } }),
       };
     },
   };

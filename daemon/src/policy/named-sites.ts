@@ -11,11 +11,11 @@ const MAX_MESSAGES = 1000;
 const MAX_ADDRESS = 2048;
 
 /**
- * The name under which an origin is compared and counted: with and without `www.` is one site. Scheme and port are part
- * of it. What a grant covers is compared exactly, elsewhere.
+ * The name under which an origin is compared and counted: with and without `www.` is one site, and so it is with the dot
+ * that may end a host. Scheme and port are part of it. What a grant covers is compared exactly, elsewhere.
  */
 export function siteKey(origin: string): string {
-  return origin.replace(/^(https?:\/\/)www\.(?=[^./]+\.)/, '$1');
+  return origin.replace(/^(https?:\/\/)www\.(?=[^./]+\.)/, '$1').replace(/(?<=[^./])\.(?=:\d+$|$)/, '');
 }
 /** The two spellings of a site. */
 const spellings = (origin: string): [string, string] => {

@@ -6,7 +6,8 @@ import type { JsonObject } from '@xinu/proto';
 import { type BrowserOptions, browserModule } from '../../src/browser/module.ts';
 import type { Browser } from '../../src/browser/service.ts';
 import type { SiteConnections, SiteIdentity } from '../../src/browser/sites.ts';
-import { SITES, SiteAccounts, siteIdentityKey } from '../../src/connections/sites.ts';
+import { SITE, SITES, SiteAccounts, siteIdentityKey } from '../../src/connections/sites.ts';
+import { idMaker } from '../../src/ids.ts';
 import type { Tx } from '../../src/store/index.ts';
 import type { Called, Resumed } from '../../src/tools/types.ts';
 import { CHROME_APP, type Ends, HEADLESS, spki } from './chrome-lab.ts';
@@ -27,8 +28,20 @@ export class WatchedSites implements SiteConnections {
   owns(id: string, who: SiteIdentity): boolean | null {
     return this.#real.owns(id, who);
   }
-  signedIn(t: Tx, id: string, who: SiteIdentity | null, from: number): number | null {
-    const to = this.#real.signedIn(t, id, who, from);
+  add(t: Tx, q: Parameters<SiteConnections['add']>[1]): string {
+    return this.#real.add(t, q);
+  }
+  begins(t: Tx, id: string): void {
+    this.#real.begins(t, id);
+  }
+  signedIn(
+    t: Tx,
+    id: string,
+    who: SiteIdentity | null,
+    from: number,
+    o: { same?: boolean } = {},
+  ): number | null {
+    const to = this.#real.signedIn(t, id, who, from, o);
     if (to !== null) this.told.push(`signed in ${who?.shown ?? 'without a name'}`);
     return to;
   }
@@ -109,7 +122,7 @@ export async function browserLab(
         new SiteAccounts({
           ...{ clock: h.clock, store: () => h.store, signals: () => h.optional('signals') },
           ...{ grants: () => h.optional('grants'), audit: () => h.optional('audit') },
-          holds: () => h.optional('accountHolds'),
+          ...{ holds: () => h.optional('accountHolds'), newId: idMaker(h.clock) },
         }),
       );
       h.provide('siteConnections', made.connections);
@@ -144,6 +157,7 @@ export async function browserLab(
     const config = {
       ...{ signInUrl: `${origin}/login`, origins: [] },
       identity: { url: `${origin}/me`, selector: '#who' },
+      connection: { service: SITE, inForce: 1, since: 0, deadlines: [] },
       ...more,
     };
     account(x.p, id, 'site', { state, config });
