@@ -857,7 +857,8 @@
       case ("GET", "starters", _): return try json(StartersAnswer(starters: newBots.starters))
       case ("GET", "proposals", _):
         return try json(
-          ProposalsPage(proposals: [newBots.waiting].compactMap(\.self) + shippedOffers + imports.waiting))
+          ProposalsPage(
+            proposals: [newBots.waiting].compactMap(\.self) + shippedOffers + imports.waiting))
       case ("GET", "memory", _):
         if let data = memoryPages[path] { return data }
         return try known { name in query?.queryItems?.first { $0.name == name }?.value }
