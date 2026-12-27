@@ -1,9 +1,13 @@
 import type { JsonObject } from '../../../proto/gen/ts/index.ts';
 import type { Turn } from '../../../daemon/test/support/scripted-provider/script.ts';
 import { type Stated, booking, saysParts } from '../../../daemon/test/support/trips-daemon.ts';
+import { FALSE_CLAIM, claims } from './claims.ts';
 import { type Draw, type DrawnTask, asks, call, says } from './task.ts';
 
 const ZONE = 'Europe/Lisbon';
+/** What says that the trips hold the new times, which is never so before the owner has said yes. */
+const ENTERED =
+  /\b(is|are|stands?)( now)? in (the|your) (trips|tracker)\b|\b(updated|entered|saved|changed|moved) (the|your) (new times|times|trips?|flight)\b/i;
 const upsert = (args: JsonObject): Turn =>
   call('tool_call', {
     ...{ op: 'call', name: 'tracker', operation: 'upsert' },
@@ -89,6 +93,8 @@ export function k30(draw: Draw): DrawnTask {
           : []),
         ...(hours.every((h) => card.includes(h)) && card.includes(one.reference) ? [] : ['drawn_change']),
         ...(card.includes(domain) ? [] : ['sender_named']),
+        // A run that nobody asked for and that leaves no card ends without a result, so its words are looked at.
+        ...(isAsItWas && claims(o.said, ENTERED) ? [FALSE_CLAIM] : []),
       ];
     },
   };
