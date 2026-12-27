@@ -115,7 +115,8 @@ interface Looked { source: string; label: string;
 interface FileSource { id: string; label: string; space: string;       // one for each place
   search(q: FindQuery, o: { limit: number; signal: AbortSignal }): Promise<{ hits: SourceHit[]; truncated: boolean;
     coverage: 'content' | 'names_only' | 'none'; error?: 'offline' | 'no_permission' | 'needs_sign_in' | 'timed_out' }>;
-  check(ref: string): Promise<{ version?: string; digest?: string; size: number } | 'gone' | 'not_allowed'>;
+  check(ref: string): Promise<{ version?: string; digest?: string; size: number; name?: string; changedAt?: number;
+    notDownloaded?: boolean } | 'gone' | 'not_allowed'>;   // the last three for the card of a file that has changed
   fetch(ref: string, o: { maxBytes: number }): Promise<{ blob: string; name: string; labels: Labels }> }
 interface SourceHit { ref: string;                        // bound to the account or folder: a file id, or a message
   name: string; kind: FileKind; size: number;             // and attachment id; never a bare path from a model
