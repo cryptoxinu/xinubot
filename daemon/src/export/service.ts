@@ -126,7 +126,8 @@ export class Exports {
       const database = join(folder, 'db.sqlite');
       await a.copyInto(database);
       const works = this.#p.store().readTx(this.#p.works);
-      return a.worker.do('lookAtExport', { database, root: this.#p.dir.root, space, device, works });
+      const at = this.#p.clock.now();
+      return a.worker.do('lookAtExport', { database, root: this.#p.dir.root, space, device, works, at });
     });
     const short = await this.#short(size);
     const recovery = this.#p.store().readTx(exportPubOf);
@@ -347,13 +348,13 @@ export class Exports {
     const at = clock.now();
     await aside.copyInto(database);
     const works = store().readTx(this.#p.works);
-    const from = { database, root: dir.root, space: e.space, device: e.deviceId, works };
+    const from = { database, root: dir.root, space: e.space, device: e.deviceId, works, at };
     const look = await aside.worker.do('lookAtExport', from);
     this.#now.size = look.size;
     await this.#needs(roomFor(look.size));
     FAULT: await faultAt('before_export_made');
     const recipients = [e.locks.key, ...(e.locks.recovery === undefined ? [] : [e.locks.recovery])];
-    const made = await aside.worker.do('makeExport', { ...from, to: part, recipients, at });
+    const made = await aside.worker.do('makeExport', { ...from, to: part, recipients });
     FAULT: await faultAt('after_export_made');
     if (aside.signal.aborted) throw trouble('stopped');
     // From here to the end nothing waits: whoever ended it a moment ago finds no trace of it.
