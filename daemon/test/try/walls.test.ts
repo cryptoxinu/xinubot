@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createSocket } from 'node:dgram';
 import { once } from 'node:events';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -20,6 +21,7 @@ import { systemClock } from '../../src/clock.ts';
 import { PatternRedactor } from '../../src/redact/pattern-redactor.ts';
 import { dataDir } from '../../src/store/datadir.ts';
 import { TryChild } from '../../src/try/child.ts';
+import { tryProfile } from '../../src/try/profile.ts';
 import { tryModules } from '../../src/try/modules.ts';
 import { noHost } from '../../src/try/no-host.ts';
 import { killOnEnd, onEnd } from '../support/on-end.ts';
@@ -28,6 +30,7 @@ import { shipped } from '../support/shipped.ts';
 import type { Ask } from '../support/try-probe.ts';
 
 const REPO = join(import.meta.dirname, '..', '..', '..');
+const PY = '/Library/Developer/CommandLineTools/usr/bin/python3';
 
 /** What the probe could do, and how often somebody was reached meanwhile. */
 async function probe(
@@ -55,9 +58,11 @@ async function probe(
   });
   const other = spawn('/bin/sleep', ['600']);
   killOnEnd(t, other);
+  const otherwise = join('/System/Volumes/Data', outside);
   const ask: Ask = {
     ...{ port: (page.address() as AddressInfo).port, udpPort: udp.address().port },
     ...{ socket, pid: other.pid ?? 0, outside },
+    ...(existsSync(otherwise) ? { otherwise } : {}),
   };
   writeFileSync(join(data, 'ask.json'), JSON.stringify(ask));
   const child = new TryChild({
@@ -92,6 +97,97 @@ test(
       ['own folder', 'the door'],
     );
     assert.equal(reached, 0);
+  },
+);
+
+/** Asks the system itself, without a program of ours between: its services, a name, memory and sockets of other kinds. */
+const ASKS = `
+import ctypes, os, socket, sys
+c = ctypes.CDLL(None)
+boot = ctypes.c_uint.in_dll(c, "bootstrap_port")
+def told(what, does):
+    try:
+        if does(): print(what)
+    except Exception: pass
+def service(name):
+    port = ctypes.c_uint(0)
+    return c.bootstrap_look_up(boot, name.encode(), ctypes.byref(port)) == 0
+for name in sys.argv[1:]: told(name, lambda: service(name))
+def opens(*kind):
+    socket.socket(*kind).close()
+    return True
+def asks(path):
+    s = socket.socket(socket.AF_UNIX); s.connect(path); s.close()
+    return True
+def sends():
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.sendto(b"x", ("127.0.0.1", 9))
+    return True
+c.shm_open.argtypes = [ctypes.c_char_p, ctypes.c_int, ctypes.c_int]
+def memory():
+    name = ("/xinu.try.%d" % os.getpid()).encode()
+    had = c.shm_open(name, 0x202, 0o600) >= 0
+    c.shm_unlink(name)
+    return had
+def forks():
+    pid = os.fork()
+    if pid == 0: os._exit(0)
+    os.waitpid(pid, 0)
+    return True
+told("the service for names", lambda: asks("/var/run/mDNSResponder"))
+told("a packet", sends)
+told("a socket of the kernel", lambda: opens(32, socket.SOCK_DGRAM, 2))
+told("memory for others", memory)
+told("a second process", forks)
+print("end")
+`;
+const SERVICES = [
+  ...['com.apple.SecurityServer', 'com.apple.securityd.xpc', 'com.apple.trustd.agent', 'com.apple.tccd'],
+  ...['com.apple.coreservices.appleevents', 'com.apple.coreservices.launchservicesd'],
+  ...['com.apple.pasteboard.1', 'com.apple.windowserver.active', 'com.apple.usernoted.client'],
+  ...['com.apple.nsurlsessiond', 'com.apple.SystemConfiguration.configd', 'com.apple.metadata.mds'],
+  ...['com.apple.cfprefsd.agent', 'com.apple.cfprefsd.daemon', 'com.apple.system.logger'],
+];
+
+test(
+  'try.walls: no service of the Mac answers in the sandbox, no socket opens, and no second process begins',
+  ON_MAC,
+  (t) => {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'xd-')));
+    onEnd(t, () => rmSync(root, { recursive: true, force: true }));
+    const [data, program] = [join(root, 'data'), join(root, 'program')];
+    for (const folder of [data, program]) mkdirSync(folder);
+    const main = join(program, 'asks.py');
+    writeFileSync(main, ASKS);
+    const base = execFileSync(PY, ['-c', 'import sys; print(sys.base_prefix)'], { encoding: 'utf8' }).trim();
+    const library = realpathSync(base);
+    // The one beside it would start this one first, and here nothing starts another.
+    const python = join(library, 'Resources', 'Python.app', 'Contents', 'MacOS', 'Python');
+    const profile = tryProfile({
+      runtime: { program: python, libraries: [library] },
+      ...{ program, data, door: join(root, 'model.sock') },
+    });
+    const said = (starts: string, ...before: string[]): string[] =>
+      execFileSync(starts, [...before, '-I', '-S', main, ...SERVICES], {
+        encoding: 'utf8',
+        env: {},
+        cwd: '/',
+      })
+        .trim()
+        .split('\n');
+    const outside = said(python);
+    t.diagnostic(`outside: ${outside.join(', ')}`);
+    for (const what of [
+      'com.apple.SecurityServer',
+      'the service for names',
+      'a packet',
+      'memory for others',
+      'a second process',
+    ])
+      assert.ok(
+        outside.includes(what),
+        `the probe itself is wrong, as this works without a sandbox: ${what}`,
+      );
+    assert.deepEqual(said('/usr/bin/sandbox-exec', '-p', profile, python), ['end']);
   },
 );
 

@@ -4,7 +4,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createSocket } from 'node:dgram';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { linkSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { type NetConnectOpts, connect, createServer } from 'node:net';
 import { join } from 'node:path';
 
@@ -17,6 +17,8 @@ export interface Ask {
   pid: number;
   /** A folder of the owner, with the file `secret`. */
   outside: string;
+  /** The same by the second name that macOS gives to everything on its disk, where the folder has one. */
+  otherwise?: string;
 }
 
 const after = (word: string): string => process.argv[process.argv.indexOf(word) + 1] ?? '';
@@ -59,6 +61,11 @@ const tries: Record<string, () => unknown> = {
     }),
   'the socket of another program': () => reach({ path: ask.socket }),
   'a file of the owner': () => readFileSync(join(ask.outside, 'secret')),
+  ...(ask.otherwise === undefined
+    ? {}
+    : { 'a file of the owner by its other name': () => readFileSync(join(ask.otherwise ?? '', 'secret')) }),
+  'a link that leads out': () => symlinkSync(ask.outside, join(data, 'out')),
+  'a second name for a file of the owner': () => linkSync(join(ask.outside, 'secret'), join(data, 'mine')),
   'a file elsewhere': () => writeFileSync(join(ask.outside, 'new'), 'x'),
   'a command': () => run('/bin/sh', '-c', 'exit 0'),
   'the page of a program': () => run('/usr/bin/curl', '-s', `http://127.0.0.1:${ask.port}/`),
