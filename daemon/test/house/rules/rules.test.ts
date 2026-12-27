@@ -443,8 +443,11 @@ test('K58: asked while the act of a rule is not confirmed yet, the answer names 
 });
 
 test('house.rules: full access writes a rule for the home and turns none on, for that takes the tap of the owner', async (t) => {
-  const l = await lab(t);
-  setAccessManifest(manifests(PRESENT));
+  const all = manifests(PRESENT);
+  const l = await rulesLab(t, things, undefined, (h) => {
+    h.provide('accessManifest', all);
+    setAccessManifest(all);
+  });
   l.b.item('thing_setting', 'full_access', { choice: 'on', manifest: digestOf(PRESENT) });
   assert.ok(PRESENT.on.some((r) => r.rowId === 'house.rule'));
   const { slug, id } = l.wishes('Evening', { when: MOTION, do: [power(HALL, 'on')] });
