@@ -223,6 +223,8 @@
         expectWhole(EarlierNeed(card: card, bot: bot, now: samples.now) {}, "\(card.kind), earlier")
         expectWhole(CardFrame(card: card, status: status, bot: bot, stage: stage), card.kind)
       }
+      let form = samples.card(samples.errand(.proposed) { $0.site = "https://\(site)" })
+      expectWhole(NeedText(card: form), "where the form goes")
       let digest = samples.card(samples.digest())
       expectWhole(CardFrame(card: digest, status: status, bot: bot, stage: stage), digest.kind)
       let long = Text(verbatim: site + site + site).lineLimit(1)

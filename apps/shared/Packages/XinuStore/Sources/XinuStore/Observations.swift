@@ -48,6 +48,8 @@ public struct RosterContent: Sendable, Equatable {
   public var waiting: [CardRecord] = []
   /// Cards of the same kinds that were answered or ran out, the newest first.
   public var earlier: [CardRecord] = []
+  /// Those that nobody answered in time, the newest first. One that is asked again leaves them.
+  public var ranOut: [CardRecord] = []
   /// The mirror was read from the daemon. Before that an empty list says nothing.
   public var isRead = false
 
@@ -151,7 +153,14 @@ extension Store {
       content.earlier = try rows(
         db,
         """
-        SELECT opened(json) FROM cards WHERE state IN ('resolved', 'expired', 'dismissed')
+        SELECT opened(json) FROM cards WHERE state IN ('resolved', 'dismissed')
+        AND \(asked) ORDER BY id DESC LIMIT 20
+        """
+      ).filter { (card: CardRecord) in shown.contains(card.threadId) }
+      content.ranOut = try rows(
+        db,
+        """
+        SELECT opened(json) FROM cards WHERE state IN ('expired', 'lost')
         AND \(asked) ORDER BY id DESC LIMIT 20
         """
       ).filter { (card: CardRecord) in shown.contains(card.threadId) }
@@ -192,6 +201,34 @@ extension Store {
   public func card(_ id: CardId) async throws -> CardRecord? {
     try await db.read { db in
       try rows(db, "SELECT opened(json) FROM cards WHERE id = ?", [id]).first
+    }
+  }
+
+  /// What this device has of some tasks and acts: the bot of each task, and the card that asked for each act.
+  public func doing(runs: [RunId], actions: [ActionId]) async throws
+    -> (bots: [RunId: Slug], cards: [ActionId: CardRecord])
+  {
+    try await db.read { db in
+      var bots: [RunId: Slug] = [:]
+      for row in try Row.fetchAll(
+        db,
+        sql: """
+          SELECT runs.id, opened(threads.json) ->> '$.bot' AS bot
+          FROM runs JOIN threads ON threads.id = runs.thread_id
+          WHERE runs.id IN (SELECT value FROM json_each(?))
+          """, arguments: [try encoded(runs)])
+      {
+        bots[row["id"]] = row["bot"] as String?
+      }
+      let asked: [CardRecord] = try rows(
+        db,
+        """
+        SELECT opened(json) FROM cards WHERE kind IN ('approval', 'draft')
+        AND opened(json) ->> '$.body.actionId' IN (SELECT value FROM json_each(?)) ORDER BY id
+        """, [try encoded(actions)])
+      var cards: [ActionId: CardRecord] = [:]
+      for card in asked { if let id = actionId(card) { cards[id] = card } }
+      return (bots, cards)
     }
   }
 
@@ -450,11 +487,13 @@ private let asked =
   """
 /// Open cards of these wait for the owner. The daemon counts the same ones (`daemon/src/store/inbox.ts`): no notice of
 /// what was done and can be taken back, a digest only while something in it asks, and found files only when a run
-/// waits for the choice.
+/// waits for the choice. An errand stays open even at steps where the bot has the next turn.
 private let waits = """
   (\(asked) OR (kind = 'notice' AND opened(json) ->> '$.body.code' NOT IN ('files_changed', 'reminder_made',
       'reminder_changed', 'daypart_changed', 'attention_less', 'attention_held'))
     OR (kind = 'files' AND opened(json) ->> '$.body.waits' = 1)
+    OR (kind = 'errand' AND opened(json) ->> '$.body.step' IN (
+      'proposed', 'sheet', 'more', 'class', 'puzzle', 'sign_in', 'view', 'unconfirmed', 'handed_over'))
     OR (kind = 'digest' AND EXISTS (
       SELECT 1 FROM json_each(opened(cards.json), '$.body.items')
       WHERE value ->> '$.asksOwner' AND value ->> '$.done' IS NOT 1)))

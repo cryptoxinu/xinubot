@@ -227,6 +227,9 @@
       desk = NoticeDesk(client: client, catalog: Catalog(registrations))
       desk.open()
       if other != nil { return }
+      // First the usual ones: a scene can have some of its own.
+      let isNew = [.fresh, .new].contains(scenario)
+      await daemon.set { $0 = isNew ? .fresh : Self.settings }
       switch scenario {
       case .empty: await daemon.turn { $0.bots = [] }
       case .talks, .unpaired: await DemoTalks(daemon).fill()
@@ -244,8 +247,6 @@
           return isFull ? Samples.access : settings.map(\.key).joined(separator: "\n")
         }
       }
-      let isNew = [.fresh, .new].contains(scenario)
-      await daemon.set { $0 = isNew ? .fresh : Self.settings }
       if trouble.contains(.inQuestion) { await daemon.set { $0.sayFirst = Self.sayFirst } }
       if !isNew, scenario != .empty { await DemoTalks(daemon).know() }
       await daemon.quietly(link: Self.relays)
@@ -365,7 +366,11 @@
       (all.folders, all.grants) = (Samples.folders, Samples().grants)
       all.limits["month"]?.reachedOn = FakeDaemon.day(Date() + 9 * day)
       all.askedMost = (6, "create events in your calendar")
+      (all.items, all.denials) = (Samples.rulesInForce, Samples.denials)
       all.dates = [
+        DateRow(
+          kind: "connection", name: "Sign-in of me@example.com", at: (Date() + 9 * day).millis,
+          action: "Open Connections and sign in again."),
         DateRow(
           kind: "build", name: "The app on your phone", at: (Date() + 41 * day).millis,
           action: "Install the newer one before then."),
@@ -373,6 +378,16 @@
           kind: "certificate", name: "Xinu Host", at: (Date() + 220 * day).millis,
           action: "Update it on your Mac."),
       ]
+      let run = "act_01JZ0000000000000000000001"
+      all.note(
+        "decision",
+        [
+          "tool": .string("calendar"), "operation": .string("create"), "actionId": .string(run),
+          "answer": .string("ask"), "rules": .array([.string("mode.ask")]),
+        ], at: (Date() - 3_600).millis)
+      all.note(
+        "approval", ["actionId": .string(run), "decision": .string("once")],
+        at: (Date() - 3_500).millis)
       all.faults = [
         HealthComponent(component: "permission.calendar", state: "missing"),
         HealthComponent(

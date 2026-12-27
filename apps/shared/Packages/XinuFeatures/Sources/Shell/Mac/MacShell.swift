@@ -80,6 +80,14 @@ struct MacShell: View {
       stage.page = nil
       desk.go(to: .card(card))
     }
+    .onChange(of: stage.rule) { _, rule in
+      guard let rule else { return }
+      stage.rule = nil
+      // The card or the sheet that it was asked from is over.
+      stage.open(nil)
+      desk.isSigning = stage.signing != nil
+      desk.go(to: .rule(rule))
+    }
     .onChange(of: jump, initial: true) {
       guard let place = jump else { return }
       jump = nil

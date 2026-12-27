@@ -41,6 +41,14 @@ enum ChangeWords {
     return line.contains(" -> ") && kind.allSatisfy { $0 == "_" || ("a"..."z").contains($0) }
   }
 
+  /// A bot may do more with it, as the daemon says at the end of the setting itself. A sentence in which somebody's words
+  /// stand does not say so.
+  static func loosens(_ text: String) -> Bool {
+    text.split(separator: "\n").map(String.init).contains { line in
+      (isSetting(line) || line.hasPrefix("No longer \"Never\"")) && line.hasSuffix("(loosens)")
+    }
+  }
+
   /// Its own sentences say what it does. A list of lines that came and went does not.
   static func saysItself(_ text: String) -> Bool {
     !isDiff(text) && lines(text).contains { if case .exact = $0 { false } else { true } }

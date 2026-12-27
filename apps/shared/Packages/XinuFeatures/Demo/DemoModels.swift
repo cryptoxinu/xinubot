@@ -116,7 +116,11 @@
         case ("GET", "doors", _):
           Self.lookAgain(&state)
           return ModelDoorsAnswer(signIns: state.signIns, doors: Self.doors)
-        case ("POST", "choice", _): return try Self.choose(&state, body, at: text("scope") ?? "")
+        case ("POST", "choice", _):
+          let made = try Self.choose(&state, body, at: text("scope") ?? "")
+          // The page of a bot says it too, and that one is of the daemon itself.
+          _ = try? daemon.assumeIsolated { try $0.choose(model: body) }
+          return made
         case ("POST", "everyone/preview", _):
           return Self.preview(state, keepsOwn: body["keepPerBot"] != .bool(false), body)
         case ("POST", "everyone/apply", _):
@@ -179,11 +183,16 @@
     private static func choose(_ state: inout State, _ body: JSONObject, at place: String) throws
       -> JSONValue
     {
-      guard place != "everyone", case .object(let choice)? = body["choice"],
-        case .array(let refs)? = choice["refs"]
-      else { throw Refusal(.invalidArgument) }
+      guard place != "everyone" else { throw Refusal(.invalidArgument) }
       let id = "chg_\(state.next())"
       (state.changes[id], state.before[id]) = (place, .some(state.chosen[place]))
+      guard let asked = body["choice"] else {
+        state.chosen[place] = nil
+        return .object(["changeId": .string(id)])
+      }
+      guard case .object(let choice) = asked, case .array(let refs)? = choice["refs"] else {
+        throw Refusal(.invalidArgument)
+      }
       state.chosen[place] = try refs.first.map {
         try JSONDecoder().decode(ModelRef.self, from: JSONEncoder().encode($0))
       }

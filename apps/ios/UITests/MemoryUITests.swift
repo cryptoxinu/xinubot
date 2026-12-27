@@ -62,6 +62,17 @@ final class MemoryUITests: DemoCase {
     picture("memory-offline-dark")
   }
 
+  func testSomethingIsWrittenDownByHand() {
+    memory()
+    tap("memory.add")
+    tap("add.text")
+    app.typeText("Never plan anything on Thursday evenings")
+    picture("memory-add")
+    tap("add.save")
+    isGone("add.text")
+    openThing("Never plan anything on Thursday evenings")
+  }
+
   func testMemoryWithTheLargestLetters() {
     app.launchArguments = Self.largestText
     memory()

@@ -26,7 +26,7 @@ const VOICES = 'owner/voices/';
 export const cardPath = (voice: string): string => `${VOICES}${voice}/CARD.md`;
 export const correctionsPath = (voice: string): string => `${VOICES}${voice}/corrections.md`;
 export const exemplarFolder = (voice: string): string => `${VOICES}${voice}/exemplars`;
-const MOST_CARD = 1500;
+export const MOST_CARD = 1500;
 const MOST_PATTERN = 400;
 
 /** What is wrong with one of these files, in words for whoever wrote it. */

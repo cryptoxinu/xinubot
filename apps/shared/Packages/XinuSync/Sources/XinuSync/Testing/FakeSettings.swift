@@ -35,12 +35,20 @@
       public let id: String
       let diff: String
       public let words: [String]
+      /// Those whose digest the change alters.
+      public var automations: [AutomationRef] = []
       /// Where a model may answer once it is signed.
       let spaces: Set<Slug>
+      /// What holds once it is signed.
+      var changes: [Rules.Item] = []
       /// The version of the rules that it was put down over. Nil: that of today, whatever it is.
       public var version: Int?
-      public init(id: String, diff: String, words: [String] = [], spaces: Set<Slug> = []) {
+      public init(
+        id: String, diff: String, words: [String] = [], automations: [AutomationRef] = [],
+        spaces: Set<Slug> = []
+      ) {
         (self.id, self.diff, self.words, self.spaces) = (id, diff, words, spaces)
+        self.automations = automations
       }
     }
 
@@ -53,9 +61,15 @@
     public var folders: [Rules.Folder] = []
     public var grants: [Rules.Grant] = []
     var shares: [FakeShare] = []
+    /// What is in force of the rules for single acts, of the rights of bots and of the other kinds.
+    public var items: [Rules.Item] = []
+    /// What the owner refused for good.
+    public var denials: [Rules.Denial] = []
     /// Which service copies a folder, by its path.
     public var copiedBy: [String: String] = [:]
     public var policyVersion = 3
+    /// Those that the last signed change named.
+    public internal(set) var signedAutomations: [AutomationRef] = []
     /// The spaces in which a model may answer.
     public var answers: Set<Slug> = ["personal", "work"]
     public var hasAsked = true
@@ -103,12 +117,14 @@
       return new
     }
 
-    public mutating func note(_ kind: String) {
+    public var auditPage = 200
+
+    public mutating func note(_ kind: String, _ body: JSONObject = [:], at: Millis? = nil) {
       let (n, before) = (audit.count + 1, audit.last?.hash ?? "")
       audit.append(
         AuditEntry(
           n: n, prevHash: before, hash: sha256Hex("\(before) \(n) \(kind)"), kind: kind,
-          body: .object([:]), bodyDigest: sha256Hex(kind), at: n * 1000))
+          body: .object(body), bodyDigest: sha256Hex(kind), at: at ?? n * 1000))
     }
 
     /// The rows of "Set up", as `daemon/src/gateway/setup.ts` works them out.
@@ -182,9 +198,15 @@
           AuditHead(n: settings.audit.last?.n ?? 0, hash: settings.audit.last?.hash ?? ""))
       case ["audit"]:
         let after = query("after").flatMap(Int.init) ?? 0
-        let kind = query("q")
-        let found = settings.audit.filter { $0.n > after && (kind == nil || $0.kind == kind) }
-        return try json(AuditPage(entries: found, more: false))
+        let words = query("q")
+        // As `daemon/src/audit/log.ts`: the kind, a blank and the body, a page at a time and the oldest first.
+        let found = try settings.audit.filter { entry in
+          guard entry.n > after else { return false }
+          return try words.map { "\(entry.kind) \(try canonicalJson(entry.body))".contains($0) }
+            ?? true
+        }
+        let page = found.prefix(settings.auditPage)
+        return try json(AuditPage(entries: Array(page), more: page.count < found.count))
       case ["devices"]:
         return try json(
           DevicesAnswer(
@@ -202,6 +224,8 @@
         ])
       case ["models", "usage"]:
         return try plain(["profiles": settings.answers.isEmpty ? [] : [signIn]])
+      case ["models", "choice"] where query("scope") == "bot":
+        return try modelPage(of: query("id") ?? "")
       default: return nil
       }
     }
@@ -271,12 +295,20 @@
           sha256Hex(change.diff) == body.diffDigest
         else { throw refusal(.approvalMismatch) }
         try check(body, over: change.version)
+        // One that this change does not touch, or that is another version by now, is not signed with it.
+        guard (body.automations ?? []).allSatisfy(change.automations.contains) else {
+          throw refusal(.conflict)
+        }
+        settings.signedAutomations = body.automations ?? []
         set {
           $0.waiting.removeAll { $0.id == change.id }
           $0.answers.formUnion(change.spaces)
-          $0.policyVersion += 1
-          $0.note("policy")
+          if change.changes.isEmpty {
+            $0.policyVersion += 1
+            $0.note("policy")
+          }
         }
+        if !change.changes.isEmpty { put(change.changes) }
         if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
       case ("folders", "close"): close(folder: words[1])
       case ("grants", "revoke"): revoke(grant: words[1])
@@ -300,7 +332,9 @@
       guard case .array(let items)? = fields["items"], !items.isEmpty else {
         throw refusal(.invalidArgument)
       }
-      if let answer = try stageAccess(items) ?? stageShare(items) { return answer }
+      if let answer = try stageAccess(items) ?? stageShare(items) ?? stageRules(items) {
+        return answer
+      }
       throw refusal(.unsupported)
     }
 
@@ -312,10 +346,11 @@
         }
         var all: [String: Any] = [
           "policyVersion": settings.policyVersion,
-          "items": try (loose(others?.items ?? []) + loose(accessItems)).map {
+          "items": try (loose(settings.items) + loose(others?.items ?? []) + loose(accessItems)).map
+          {
             $0.merging(["counts": true]) { given, _ in given }
           },
-          "pending": waitingChanges + asked + accessPending + (try sharesPending),
+          "pending": try waitingChanges + asked + accessPending + (try sharesPending),
           "fullAccess": try loose([fullAccess])[0],
         ]
         all["folders"] =
@@ -326,6 +361,9 @@
         all["grants"] = try zip(settings.grants, loose(settings.grants)).map { grant, shown in
           shown.merging(["state": "in_force", "uses": 0, "notAfter": end(of: grant)]) { $1 }
         }
+        all["denials"] = try loose(settings.denials)
+        all["hostApproval"] =
+          settings.item("thing_setting", "mac_approval_on_host")?.value == .string("allow")
         return all
       }
     }
@@ -340,12 +378,23 @@
     }
 
     private var waitingChanges: [[String: Any]] {
-      settings.waiting.map {
-        [
-          "pendingId": $0.id, "diff": $0.diff, "diffDigest": sha256Hex($0.diff),
-          "createdAt": now().millis, "fromDisk": false,
-          "policyVersion": $0.version ?? settings.policyVersion, "words": $0.words,
-        ]
+      get throws {
+        // What was asked for over the rules of before has lapsed, so it is on no list any more.
+        try settings.waiting.filter {
+          $0.version ?? settings.policyVersion == settings.policyVersion
+        }.map {
+          var row: [String: Any] = [
+            "pendingId": $0.id, "diff": $0.diff, "diffDigest": sha256Hex($0.diff),
+            "createdAt": now().millis, "fromDisk": false,
+            "policyVersion": $0.version ?? settings.policyVersion, "words": $0.words,
+          ]
+          if !$0.automations.isEmpty { row["automations"] = try loose($0.automations) }
+          if !$0.changes.isEmpty {
+            row["items"] = try loose(
+              $0.changes.map { PolicyNow.Item(kind: $0.kind, key: $0.key, value: $0.value) })
+          }
+          return row
+        }
       }
     }
 
@@ -370,26 +419,43 @@
           ? zip(bots, shares).map { ["bot": $0.slug, "costMicro": $1] as [String: Any] } : [],
         "byAutomation": hasSpent && !bots.isEmpty
           ? [["bot": bots[0].slug, "automation": "morning-overview", "costMicro": 2_300_000]] : [],
-        "byProvider": [["provider": "anthropic", "costMicro": hasSpent ? 34_200_000 : 0]],
-        "limits": keys.map { key -> [String: Any] in
-          let limit = settings.limits[key] ?? .init(0)
-          let parts = key.split(separator: ":", maxSplits: 1).map(String.init)
-          var row: [String: Any] = [
-            "limit": parts[0], "spentMicro": limit.spent, "heldMicro": 0,
-            "ceilingMicro": limit.ceiling, "leftMicro": limit.ceiling - limit.spent,
-          ]
-          if parts.count > 1 { row["scope"] = parts[1] }
-          if let day = limit.reachedOn { row["reachedOn"] = day }
-          return row
-        },
+        "byProvider": hasSpent
+          ? [
+            ["provider": "anthropic", "costMicro": 31_900_000],
+            ["provider": "openai", "costMicro": 2_300_000, "estimated": true],
+          ] : [],
+        "limits":
+          (keys.map { key -> [String: Any] in
+            let limit = settings.limits[key] ?? .init(0)
+            let parts = key.split(separator: ":", maxSplits: 1).map(String.init)
+            var row: [String: Any] = [
+              "limit": parts[0], "spentMicro": limit.spent, "heldMicro": 0,
+              "ceilingMicro": limit.ceiling, "leftMicro": limit.ceiling - limit.spent,
+            ]
+            if parts.count > 1 { row["scope"] = parts[1] }
+            if let day = limit.reachedOn { row["reachedOn"] = day }
+            return row
+          }) + share,
         "credits": [], "possibleOverrunMicro": 0,
       ]
       if let asked = settings.askedMost, let bot = bots.first {
         answer["askedMost"] = [
-          "ruleId": "rul_1", "count": asked.count, "bot": bot.slug, "words": asked.words,
+          "ruleId": "mode.ask", "count": asked.count, "bot": bot.slug, "words": asked.words,
         ]
       }
       return answer
+    }
+
+    /// The part of the month for work without the owner. The Mac works it out and nobody sets it.
+    private var share: [[String: Any]] {
+      guard let month = settings.limits["month"] else { return [] }
+      let ceiling = month.ceiling * 60 / 100
+      return [
+        [
+          "limit": "unattended_month", "spentMicro": 3_100_000, "heldMicro": 0,
+          "ceilingMicro": ceiling, "leftMicro": max(0, ceiling - 3_100_000),
+        ]
+      ]
     }
 
     private var signIn: [String: Any] {

@@ -2561,9 +2561,9 @@ export interface NoticeRaise {
   ceilingMicro: number;
 }
 
-/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). */
+/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). Opening it changes nothing. */
 export interface NoticePlace {
-  place: "connection_sheet";
+  place: "connection_sheet" | "editor_at";
   id?: string;
   values?: JsonObject;
 }
@@ -3809,9 +3809,18 @@ export interface HomeFileQuery {
   path: string;
 }
 
+/** commit is empty for a file that ships with Xinu Bot and that nobody has changed. For a folder text is empty, and files names what lies below it. */
 export interface HomeFile {
   path: string;
   text: string;
+  commit: string;
+  files?: HomeEntry[];
+  data?: Json;
+  cap?: number;
+}
+
+export interface HomeEntry {
+  path: string;
   commit: string;
 }
 

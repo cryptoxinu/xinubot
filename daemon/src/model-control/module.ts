@@ -97,7 +97,10 @@ export function modelControlModule(): DaemonModule {
         askForWriting: (t, a) => talk.askForWriting(t, a),
       });
 
-      mountRoutes({ clock, control, roster, places, resolver, changes });
+      mountRoutes({
+        ...{ clock, control, roster, places, resolver, changes },
+        prices: () => h.optional('prices'),
+      });
       const need = (): ModelFacts => h.port('modelFacts');
       // One that is off or paused says so itself, at its door.
       const plansKnown = async (): Promise<void> => {

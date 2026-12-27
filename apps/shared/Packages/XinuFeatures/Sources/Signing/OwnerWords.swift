@@ -82,7 +82,7 @@ enum OwnerWords {
       // Its whole text stands below.
       case .policy: []
       case .limit(let limit):
-        [("Counts for", SpendingLimit(key: limit.limit).line), ("Only for the run", limit.runId)]
+        [("Counts for", SpendingLimit(key: limit.limit).line), ("The task", limit.runId)]
       case .proposal: []
       case .automation: []
       case .purge(let purge):
@@ -188,6 +188,14 @@ enum OwnerWords {
     case .proposal(let proposal): proposal.automations ?? []
     case .automation(let automation): automation.items
     default: []
+    }
+  }
+
+  /// A change of a bot holds without each of its automations. One that is itself what gets signed has no tick.
+  static func offersTicks(_ body: OwnerBody) -> Bool {
+    switch body {
+    case .policy, .proposal: true
+    default: false
     }
   }
 

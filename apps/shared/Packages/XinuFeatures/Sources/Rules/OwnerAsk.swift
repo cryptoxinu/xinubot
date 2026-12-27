@@ -7,8 +7,13 @@ enum OwnerAsk {
   static func limit(_ key: String, _ micro: Int) -> OwnerBody { .limit(amount(key, micro)) }
 
   /// One amount speaks for itself, and several stand on one sheet.
-  static func limits(_ all: [(key: String, micro: Int)]) -> SigningRequest {
-    let amounts = all.map { amount($0.key, $0.micro) }
+  static func limits(_ all: [(key: String, micro: Int)], ofRun run: RunId? = nil) -> SigningRequest
+  {
+    let amounts = all.map { limit in
+      var one = amount(limit.key, limit.micro)
+      if limit.key == SpendingLimit.task.key { one.runId = run }
+      return one
+    }
     return amounts.count == 1 ? .owner(.limit(amounts[0])) : .limits(amounts)
   }
 

@@ -36,7 +36,8 @@ struct InboxScreen: View {
           if model.workspace.link == .paused { paused }
           ForEach(newDevices, id: \.id) { device in
             newDevice(device)
-            if device.id != newDevices.last?.id || !kept.isEmpty || !cards.isEmpty {
+            if device.id != newDevices.last?.id || !kept.isEmpty || !alone.isEmpty || !cards.isEmpty
+            {
               Hairline().padding(.horizontal, Space.page)
             }
           }
@@ -44,26 +45,27 @@ struct InboxScreen: View {
             neverSent
             if !cards.isEmpty { Hairline().padding(.horizontal, Space.page) }
           }
-          if isQuiet, textSize.isAccessibilitySize {
-            nothing.padding(.top, Space.l)
-            if !model.earlier.isEmpty { earlier }
+          if !alone.isEmpty {
+            suggestions
+            if !cards.isEmpty { Hairline().padding(.horizontal, Space.page) }
           }
+          if isQuiet, !isCentred { nothing.padding(.top, Space.l) }
           ForEach(cards, id: \.id) { card in
             block(card)
             if card.id != cards.last?.id { Hairline().padding(.horizontal, Space.page) }
           }
-          if !isQuiet, !model.earlier.isEmpty { earlier.padding(.top, Space.xl) }
+          if !isCentred { past.padding(.top, Space.xl) }
         }
         .padding(.top, -Space.s).padding(.bottom, Space.xxl).pageWidth()
       }
       .swipeActionsContainer()
     }
     .overlay {
-      if isQuiet, !textSize.isAccessibilitySize {
+      if isCentred {
         VStack(spacing: 0) {
-          nothing.padding(.bottom, model.earlier.isEmpty ? Size.emptyLift : Size.emptyLiftOverMore)
+          nothing.padding(.bottom, pastCount == 0 ? Size.emptyLift : Size.emptyLiftOverMore)
             .frame(maxHeight: .infinity)
-          if !model.earlier.isEmpty { earlier }
+          past
         }
       }
     }
@@ -92,13 +94,25 @@ struct InboxScreen: View {
         ) { $1 }
       }
     }
+    .rereads(model.workspace, stage, on: model.workspace.news.rules) {
+      await model.suggestions.load()
+    }
     .onDisappear { for id in Array(passed.keys) { send(id) } }
   }
 
   private var cards: [CardRecord] { model.needs }
   private var newDevices: [DeviceRecord] { model.workspace.newDevices }
   private var kept: [OutboxItem] { model.workspace.kept }
-  private var isQuiet: Bool { cards.isEmpty && newDevices.isEmpty && kept.isEmpty }
+  /// Suggestions that no card shows.
+  private var alone: [ProposalRecord] { model.suggestions.alone(beside: cards) }
+  private var isQuiet: Bool {
+    cards.isEmpty && newDevices.isEmpty && kept.isEmpty && alone.isEmpty
+  }
+
+  private var ranOut: [CardRecord] { model.ranOut(now: model.workspace.now()) }
+  /// That nothing waits stands in the middle of the page, unless there is more below it than one line.
+  private var isCentred: Bool { isQuiet && !textSize.isAccessibilitySize && pastCount < 2 }
+  private var pastCount: Int { ranOut.count + (model.earlier.isEmpty ? 0 : 1) }
 
   /// The page says "Paused" when the Mac says so, and not before. Without a connection there is no button: a tap that
   /// waits would be a promise.
@@ -123,7 +137,6 @@ struct InboxScreen: View {
     .accessibilityElement(children: .contain).accessibilityIdentifier("inbox.paused")
   }
 
-  /// It stands in the middle of the page, and at large letters in the list, where it can be scrolled.
   private var nothing: some View {
     Hero(
       model.pinned.first?.face ?? .app, state: .done, title: Text("Nothing needs you"),
@@ -176,6 +189,22 @@ struct InboxScreen: View {
     .accessibilityElement(children: .combine).accessibilityIdentifier("inbox.kept")
   }
 
+  private var suggestions: some View {
+    Button {
+      go(.suggestions)
+    } label: {
+      ListRow(
+        Text(alone.count == 1 ? "1 suggestion" : "\(alone.count) suggestions"),
+        line: Text("What your bots would like to remember or change.")
+      ) {
+        Tile("lightbulb")
+      } end: {
+      }
+    }
+    .buttonStyle(RowStyle())
+    .accessibilityElement(children: .combine).accessibilityIdentifier("inbox.suggestions")
+  }
+
   @ViewBuilder private func block(_ card: CardRecord) -> some View {
     let bot = model.face(of: card.threadId)
     if let pending = passed[card.id], pending.intent.card == card {
@@ -217,15 +246,29 @@ struct InboxScreen: View {
       .buttonStyle(RowStyle())
       .accessibilityElement(children: .combine)
       .accessibilityIdentifier("inbox.\(card.kind)")
-      if stage.catalog.actions(card, status(card)).isEmpty, card.state == .open {
-        Pill("Answer", .pale, id: "inbox.answer") { go(.thread(card.threadId)) }
-          .frame(maxWidth: .infinity, alignment: .trailing).padding(.top, Space.m)
+      let state = status(card)
+      let canAnswer = card.state == .open && !state.isWaiting && !stage.busy.contains(card.id)
+      if canAnswer, case .question(let question) = card.body, (question.options ?? []).count > 2 {
+        // More than two answers are read before one is chosen, so they stand in the talk.
+        answer(card)
+      } else if canAnswer, let proposal = model.suggestions.record(of: card),
+        proposal.kind != .rule
+      {
+        SuggestionActs(proposal: proposal, roster: model, stage: stage, go: go)
+          .padding(.top, Space.m)
+      } else if canAnswer, stage.catalog.actions(card, state).isEmpty {
+        answer(card)
       } else {
-        CardActs(card, status: status(card), stage: stage) { pass(card, $0) }
+        CardActs(card, status: state, stage: stage) { pass(card, $0) }
           .padding(.top, Space.m)
       }
     }
     .padding(.horizontal, Space.page).padding(.vertical, Space.l)
+  }
+
+  private func answer(_ card: CardRecord) -> some View {
+    Pill("Answer", .pale, id: "inbox.answer") { go(.thread(card.threadId)) }
+      .frame(maxWidth: .infinity, alignment: .trailing).padding(.top, Space.m)
   }
 
   /// The time stands beside the name, and below it when the letters are large.
@@ -276,22 +319,48 @@ struct InboxScreen: View {
 
   // MARK: What was
 
+  private var past: some View {
+    VStack(alignment: .leading, spacing: Space.l) {
+      if !ranOut.isEmpty { expired }
+      if !model.earlier.isEmpty { earlier }
+    }
+  }
+
   private var earlier: some View {
     VStack(alignment: .leading, spacing: 0) {
       GroupLabel("Earlier")
       ForEach(model.earlier.prefix(cards.isEmpty ? 1 : 3), id: \.id) { card in
-        let again = stage.catalog.actions(card, status(card)).first {
-          ["ask_again", "reopen"].contains($0.id)
-        }
+        EarlierNeed(card: card, bot: model.face(of: card.threadId), now: model.workspace.now()) {}
+      }
+    }
+  }
+
+  /// Nothing here is signed or sent by a tap: a draft and an approval come back as a new card, and for all else a request
+  /// stands ready in the talk.
+  private var expired: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      GroupLabel("Recently expired")
+      ForEach(ranOut, id: \.id) { card in
         EarlierNeed(card: card, bot: model.face(of: card.threadId), now: model.workspace.now()) {
-          if let again {
-            WordButton("Ask again", .ink, id: "inbox.ask_again") {
+          if let again = stage.catalog.actions(card, status(card)).first(where: \.afterExpiry) {
+            WordButton(
+              again.id == "reopen" ? "Reopen" : "Ask again", .ink, id: "inbox.\(again.id)"
+            ) {
               Task { await stage.perform(again.effect, card: card) }
+            }
+            .disabled(stage.busy.contains(card.id) || status(card).isWaiting)
+          } else if !status(card).isWaiting {
+            WordButton("Ask about it", .ink, id: "inbox.ask") {
+              Task {
+                await model.prepareToAsk(about: card)
+                go(.thread(card.threadId))
+              }
             }
           }
         }
       }
     }
+    .accessibilityElement(children: .contain).accessibilityIdentifier("inbox.expired")
   }
 }
 
@@ -364,6 +433,8 @@ struct EarlierNeed<End: View>: View {
   }
 
   private var ending: String {
+    // Only a check on a website can be lost, with its page.
+    if card.state == .lost { return Words.pageIsGone }
     let isOver = card.state == .expired
     let words = isOver ? "Ran out of time" : Words.done(card)
     guard let end = isOver ? card.endsAt : card.resolvedAt else { return words }

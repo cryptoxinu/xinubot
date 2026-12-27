@@ -63,6 +63,9 @@ private struct QuestionView: View {
               .allowsHitTesting(false).accessibilityRemoveTraits(.isButton)
             }
           }
+        } else if let ranges = question.answerRanges, ranges.contains(where: { $0.kind == .vault })
+        {
+          SavedAnswer(answer: answer, ranges: ranges, context: context)
         } else {
           FieldLine("Your answer", answer)
         }

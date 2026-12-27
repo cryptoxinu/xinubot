@@ -4,15 +4,45 @@ import XinuStore
 
 /// The owner's rules as `GET /policy` tells them: what is in force, and what waits for a signature.
 public struct Rules: Codable, Equatable, Sendable {
-  public struct Item: Codable, Equatable, Sendable {
+  public struct Item: Codable, Equatable, Sendable, Identifiable {
     public let kind: String
     public let key: String
     public let value: JSONValue
     /// False when its signature no longer holds. It then gives nobody anything.
     public let counts: Bool
+    /// What it does, as the daemon says it in a sentence.
+    public let words: String?
+    /// Why it does not count, as `not_confirmed` or `unsigned`.
+    public let why: String?
+    public var id: String { "\(kind) \(key)" }
 
-    public init(kind: String, key: String, value: JSONValue, counts: Bool = true) {
+    public init(
+      kind: String, key: String, value: JSONValue, counts: Bool = true, words: String? = nil,
+      why: String? = nil
+    ) {
       (self.kind, self.key, self.value, self.counts) = (kind, key, value, counts)
+      (self.words, self.why) = (words, why)
+    }
+  }
+
+  /// A "Never" of the owner's. The bot does not even ask.
+  public struct Denial: Codable, Equatable, Sendable, Identifiable {
+    public let id: String
+    public let tool: String
+    public let operation: String
+    /// Nil: every bot.
+    public let bot: Slug?
+    public let since: Millis
+    /// Whom or what it is about. One of a kind that nobody here knows is still shown and can be taken back.
+    public let subject: JSONValue
+    /// Nil: exactly the one act that was refused, or something of a newer daemon.
+    public var about: Subject? { Lenient.decode(subject) }
+
+    public init(
+      id: String, tool: String, operation: String, bot: Slug?, since: Millis, subject: JSONValue
+    ) {
+      (self.id, self.tool, self.operation) = (id, tool, operation)
+      (self.bot, self.since, self.subject) = (bot, since, subject)
     }
   }
 
@@ -111,6 +141,10 @@ public struct Rules: Codable, Equatable, Sendable {
     public let body: GrantBody?
     /// Its folder was taken back or shared again since, so the permission stopped.
     public let folder: ClosedFolder?
+    /// How often it was used.
+    public let uses: Int?
+    /// `in_force`, or `suspended` when only a new signature brings it back.
+    public let state: String?
 
     public struct ClosedFolder: Codable, Equatable, Sendable {
       public let label: String
@@ -120,8 +154,12 @@ public struct Rules: Codable, Equatable, Sendable {
       public init(label: String, now: FolderId?) { (self.label, self.now) = (label, now) }
     }
 
-    public init(id: String, counts: Bool, body: GrantBody?, folder: ClosedFolder? = nil) {
+    public init(
+      id: String, counts: Bool, body: GrantBody?, folder: ClosedFolder? = nil, uses: Int? = nil,
+      state: String? = nil
+    ) {
       (self.id, self.counts, self.body, self.folder) = (id, counts, body, folder)
+      (self.uses, self.state) = (uses, state)
     }
 
     public init(from decoder: any Decoder) throws {
@@ -130,6 +168,8 @@ public struct Rules: Codable, Equatable, Sendable {
       counts = try fields.decode(Bool.self, forKey: .counts)
       body = try? fields.decodeIfPresent(GrantBody.self, forKey: .body)
       folder = try? fields.decodeIfPresent(ClosedFolder.self, forKey: .folder)
+      uses = try? fields.decodeIfPresent(Int.self, forKey: .uses)
+      state = try? fields.decodeIfPresent(String.self, forKey: .state)
     }
   }
 
@@ -138,13 +178,17 @@ public struct Rules: Codable, Equatable, Sendable {
   public let fullAccess: FullAccess?
   public let folders: [Folder]?
   public let grants: [Grant]?
+  public let denials: [Denial]?
+  /// Whether the Mac itself may approve, beside the other devices.
+  public let hostApproval: Bool?
 
   public init(
     items: [Item], pending: [Change] = [], fullAccess: FullAccess? = nil, folders: [Folder]? = nil,
-    grants: [Grant]? = nil
+    grants: [Grant]? = nil, denials: [Denial]? = nil, hostApproval: Bool? = nil
   ) {
     (self.items, self.pending, self.fullAccess) = (items, pending, fullAccess)
     (self.folders, self.grants) = (folders, grants)
+    (self.denials, self.hostApproval) = (denials, hostApproval)
   }
 }
 

@@ -147,6 +147,30 @@ import XinuSync
     #expect(sent != nil)
   }
 
+  @Test func whatIsWrittenByHandStandsAsItWasWritten() async throws {
+    let (demo, model) = try await open()
+    await model.read()
+    let count = model.things.count
+    let words = "Never plan anything on Thursday evenings."
+    #expect(try await model.add(words, by: "atlas") == .applied)
+    let new = try #require(model.things.first)
+    #expect(model.things.count == count + 1)
+    #expect(KnownWords(new, bots: Self.bots, now: Date()).sentence == words)
+    let sent = await demo.daemon.seen.last { $0.path == "/memory/facts" }
+    let body = try JSONDecoder().decode(JSONObject.self, from: try #require(sent?.body))
+    #expect(body["bot"] == .string("atlas") && body["to"] == .string("all"))
+    // The same once more is not kept twice, and the owner is told so.
+    #expect(try await model.add(words, by: "atlas") == .duplicate)
+    #expect(model.things.count == count + 1)
+    #expect(AddSheet.note(.applied) == nil && AddSheet.note(.queued) != nil)
+    // On the page of one bot the daemon decides who else knows it.
+    model.asked.bot = "poppy"
+    #expect(try await model.add("Mara likes tea", by: "atlas") == .applied)
+    let next = await demo.daemon.seen.last { $0.path == "/memory/facts" }
+    let one = try JSONDecoder().decode(JSONObject.self, from: try #require(next?.body))
+    #expect(one["bot"] == .string("poppy") && one["to"] == nil)
+  }
+
   @Test func theOwnerSaysWhoKnowsIt() async throws {
     let (_, model) = try await open()
     await model.read()

@@ -15,6 +15,7 @@ struct MemoryPage: View {
   @State private var model: MemoryModel
   @State private var opened: String?
   @State private var correcting: KnownThing?
+  @State private var adding: Adding?
   @FocusState private var isTyping: Bool
 
   init(
@@ -36,16 +37,27 @@ struct MemoryPage: View {
         SearchField(text: $model.asked.words, isTyping: $isTyping, id: "memory.search")
           .padding(.horizontal, Space.l)
         if !workspace.link.isLive { offline }
+        ways
         found
       }
       .padding(.top, Space.l)
     } buttons: {
+      if let reader {
+        Pill("Add something", .pale, size: .large, id: "memory.add") { adding = Adding(by: reader) }
+          .disabled(!workspace.link.isLive)
+      }
     }
-    .rereads(workspace, stage, on: workspace.news.rules) { await model.read() }
+    .rereads(workspace, stage, on: workspace.news.rules) {
+      await model.read()
+      await roster.suggestions.load()
+    }
     .task(id: model.asked) {
       // Each letter is a new question. Only the last one is asked.
       try? await Task.sleep(for: Self.pause)
       if !Task.isCancelled, workspace.link.isLive, !model.isAnswered { await model.read() }
+    }
+    .sheet(item: $adding) { adding in
+      AddSheet { try await model.add($0, by: adding.by) }.sheetLook()
     }
     .sheet(item: $correcting) { thing in
       CorrectSheet(thing: thing) {
@@ -85,6 +97,37 @@ struct MemoryPage: View {
   private func ask(bot: Slug?) {
     model.asked.bot = bot
     opened = nil
+  }
+
+  /// What waits for a yes, and what the owner wrote for all bots by hand.
+  @ViewBuilder private var ways: some View {
+    if !model.isSearch {
+      let facts = roster.suggestions.all.count { $0.kind == .fact }
+      if facts > 0 {
+        QuietAction(
+          to: Text(facts == 1 ? "1 waits for your yes" : "\(facts) wait for your yes"),
+          id: "memory.suggestions"
+        ) { go(.suggestions) }
+        .padding(.horizontal, Space.page)
+      }
+      if model.asked.bot == nil {
+        ScrollView(.horizontal) {
+          HStack(spacing: Space.s) {
+            Pill("About you", .pale, id: "memory.profile") { go(.file(HomePath.profile)) }
+            Pill("Always", .pale, id: "memory.standing") { go(.file(HomePath.standing)) }
+            Pill("Your voices", .pale, id: "memory.voices") { go(.voices) }
+          }
+          .padding(.horizontal, Space.page)
+        }
+        .scrollIndicators(.hidden)
+      }
+    }
+  }
+
+  /// The bot that reads what is written by hand: the one of the page, or the first one of the space.
+  private var reader: Slug? {
+    let here = roster.bots(in: model.asked.space).map(\.slug)
+    return model.asked.bot ?? here.first { roster.entry($0)?.bot.primary == true } ?? here.first
   }
 
   private var offline: some View {

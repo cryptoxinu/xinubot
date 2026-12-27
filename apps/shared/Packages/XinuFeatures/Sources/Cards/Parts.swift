@@ -101,7 +101,10 @@ struct DiffView: View {
         .padding(.vertical, Space.hair)
         .background(line.hasPrefix("-") ? Tint.dangerSoft : Tint.fillSoft)
         .accessibilityLabel(
-          word.map { Text("\(Text($0)): \(String(line.dropFirst()))") } ?? Text(line))
+          word.map { Text("\(Text($0)): \(String(line.dropFirst()))") } ?? Text(line)
+        )
+        // An empty line has nothing to say, and would be an element without a name.
+        .accessibilityHidden(line.isEmpty)
     }
   }
 }

@@ -79,9 +79,10 @@
         next: end < all.count ? all[end].ref : nil)
     }
 
+    /// Never that of a thing that was there before: those are counted from one.
     private mutating func id(_ prefix: String) -> String {
       count += 1
-      return "\(prefix)_\(count)"
+      return "\(prefix)_new\(count)"
     }
 
     /// A message takes along what was kept from it.
@@ -119,13 +120,25 @@
       return true
     }
 
+    /// A sentence that the owner wrote by hand. The same one is kept once.
+    mutating func add(
+      _ text: String, in space: Slug, knownTo: [Slug]?, at: Millis, source: String
+    ) -> AddFactAnswer {
+      if let there = things.first(where: { $0.value == text && $0.closed != true }) {
+        return AddFactAnswer(status: .duplicate, id: there.ref)
+      }
+      var thing = Thing(id("fct"), "said", text, since: at, scope: "space:\(space)", source: source)
+      thing.knownTo = knownTo
+      things.insert(thing, at: 0)
+      return AddFactAnswer(status: .applied, id: thing.ref)
+    }
+
     mutating func correct(_ ref: String, _ value: String, at: Millis, source: String) -> String? {
       guard let index = things.firstIndex(where: { $0.ref == ref && $0.closed != true }),
         things[index].forgotten != true
       else { return nil }
-      // A name of its own: the invented things count from "fct_1" too.
       var now = Thing(
-        id("fct_new"), things[index].predicate, value, since: at, scope: things[index].scope,
+        id("fct"), things[index].predicate, value, since: at, scope: things[index].scope,
         source: source)
       (now.kind, now.subject) = (things[index].kind, things[index].subject)
       now.knownTo = things[index].knownTo
@@ -174,9 +187,19 @@
         }
         return try json(AudienceAnswer(auditId: audit))
       case "facts":
-        guard let ref = words("instead"), let text = words("text"), !text.isEmpty,
-          let new = memory.correct(ref, text, at: now().millis, source: "op:\(op)")
-        else { throw refusal(.notFound) }
+        guard let text = words("text"), !text.isEmpty else { throw refusal(.invalidArgument) }
+        guard let ref = words("instead") else {
+          guard let space = words("space"), let bot = words("bot") else {
+            throw refusal(.invalidArgument)
+          }
+          return try json(
+            memory.add(
+              text, in: space, knownTo: words("to") == "bot" ? [bot] : nil, at: now().millis,
+              source: "op:\(op)"))
+        }
+        guard let new = memory.correct(ref, text, at: now().millis, source: "op:\(op)") else {
+          throw refusal(.notFound)
+        }
         return try json(AddFactAnswer(status: .applied, id: new))
       default: throw refusal(.unsupported)
       }

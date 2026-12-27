@@ -30,6 +30,14 @@ struct BotPage: View {
           }
         }
         .padding(.top, Space.xl).padding(.bottom, Space.xxl).pageWidth()
+      } else if model.isLoaded {
+        // It was archived or removed, here or on another device.
+        HeroWords(
+          title: Text("Not in your list any more"),
+          line: Text("Search your bots to bring back one that is archived.")
+        )
+        .padding(.horizontal, Space.page).padding(.top, Space.xxl).pageWidth()
+        .accessibilityIdentifier("bot.gone")
       }
     }
     .safeAreaBar(edge: .top, spacing: 0) {
@@ -72,6 +80,10 @@ struct BotPage: View {
         "book", "Memory", line: "What \(entry.face.name) knows about you", id: "bot.memory"
       ) { go(.memory(bot)) }
       PageCard("hand.raised", "May do", line: mayDo, id: "bot.access") { go(.access(bot)) }
+      PageCard("slider.horizontal.3", "How it works", line: "Character and model", id: "bot.change")
+      {
+        go(.botEdit(bot))
+      }
     }
   }
 

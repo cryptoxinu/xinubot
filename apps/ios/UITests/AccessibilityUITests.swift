@@ -15,8 +15,12 @@ final class AccessibilityUITests: DemoCase {
   private var clear: ClosedRange<CGFloat> {
     let above = [element("header.back"), element("roster.you")]
     let below = ["composer.text", "signing.scroll", "signing.approve"].map(element)
+    // Over the button at the foot of a page the words fade out.
+    let foot = ["rules.allow", "allow.sign", "file.save", "memory.add"].map(element)
     let top = above.first(where: \.exists)?.frame.maxY ?? 0
-    return top...(below.filter(\.exists).map(\.frame.minY).min() ?? app.frame.maxY)
+    let ends =
+      below.filter(\.exists).map(\.frame.minY) + foot.filter(\.exists).map { $0.frame.minY - 44 }
+    return top...(ends.min() ?? app.frame.maxY)
   }
 
   /// A screen comes in with a movement, and half-clear words have no contrast yet. So it has to stand still first. `bars`
@@ -41,6 +45,7 @@ final class AccessibilityUITests: DemoCase {
       let control = see(id)
       return (id: id, label: control.label, frame: control.frame.insetBy(dx: -1, dy: -1))
     }
+    let pill = element("allow.bot").exists ? element("allow.bot").frame : nil
     let seen = types.contains(.contrast) ? app.screenshot() : nil
     try app.performAccessibilityAudit(for: types) { issue in
       guard let element = issue.element else { return true }
@@ -56,10 +61,12 @@ final class AccessibilityUITests: DemoCase {
       }
       // The letter in a face and the mark of a list are decoration that VoiceOver passes over.
       if element.label.count == 1 { return true }
+      let hasFace = element.identifier == "allow.bot" || frame == pill
       switch issue.auditType {
       case .contrast where !element.isEnabled: return true
-      // On the glass of a bar the audit called words weak that stand out 5.5 to 1. There the picture decides.
-      case .contrast where isOnBar && (seen?.contrast(in: frame) ?? 0) >= 4.5: return true
+      // The audit can mistake the face in a pill or glass behind the words for lettering.
+      case .contrast where (isOnBar || hasFace) && (seen?.contrast(in: frame) ?? 0) >= 4.5:
+        return true
       case .dynamicType where Self.capped.contains(element.label): return true
       // The list of bots and the row of an approval show the beginning. The rest is one tap away.
       case .textClipped where element.label.count > 40 || element.identifier.hasPrefix("bot."):
@@ -134,6 +141,46 @@ final class AccessibilityUITests: DemoCase {
     try audit("signing for longer", with: "signing.limits", bars: foot, without: left)
     tap("signing.limits")
     try audit("its limits", with: "signing.covers.tainted", bars: foot, without: left)
+  }
+
+  func testMemory() throws {
+    start("talks", ["XINU_FACTS": "0", "XINU_OPEN": "memory"])
+    tap("memory.thing")
+    try audit("memory", with: "memory.search")
+  }
+
+  /// The pages on which the owner changes something: each with a part that is there when it is loaded.
+  private static let ofRules = [
+    ("suggestions", "suggestion.prp_1"), ("rules.mara", "rules.mode"),
+    ("rule.floor.money", "rule.all"),
+    ("allow", "allow.whom"), ("access.mara", "access.rules"), ("edit.mara", "bot.edit.text"),
+  ]
+  private static let ofTexts = [
+    ("voices", "voices.audiences"), ("voice.personal-friend", "file.text"),
+    ("file.owner/STANDING.md", "file.text"), ("history.owner/STANDING.md", "history"),
+  ]
+  private static let ofTheMac = [
+    ("models", "models.numbers"), ("limits", "limits.routines"), ("log", "log.entry"),
+    ("memory", "memory.search"),
+    ("mandates", "mandates.change.man_01JZ0000000000000000000001"),
+  ]
+
+  func testEditorsOfRules() throws { try editors(Self.ofRules) }
+  func testEditorsOfTexts() throws { try editors(Self.ofTexts) }
+  func testEditorsOfTheMac() throws { try editors(Self.ofTheMac) }
+  func testEditorsOfRulesWithLargeLetters() throws { try editors(Self.ofRules, areLarge: true) }
+  func testEditorsOfTextsWithLargeLetters() throws { try editors(Self.ofTexts, areLarge: true) }
+  func testEditorsOfTheMacWithLargeLetters() throws { try editors(Self.ofTheMac, areLarge: true) }
+
+  private func editors(_ pages: [(String, String)], areLarge: Bool = false) throws {
+    if areLarge { app.launchArguments = Self.largeText }
+    let left: XCUIAccessibilityAuditType = areLarge ? .textClipped : [.dynamicType, .textClipped]
+    for (place, part) in pages {
+      start("scene.suggestions", ["XINU_FACTS": "0", "XINU_OPEN": place])
+      comesToRest(part)
+      picture("audit-\(place.replacingOccurrences(of: "/", with: "-"))")
+      try audit(place, with: part, without: left)
+    }
   }
 
   /// Pages with little on them show every word at the largest letters. The audit names whole words on these pages too, so

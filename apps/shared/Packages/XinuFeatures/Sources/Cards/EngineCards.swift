@@ -418,6 +418,15 @@ public enum NoticeModule: CardModule {
       var parameters = ["service": service]
       if case .string(let space)? = place.values?["space"] { parameters["space"] = space }
       return .open(surface: ConnectionsSurface.id, parameters)
+    case .editorAt:
+      let values = (place.values ?? [:]).compactMapValues { value -> String? in
+        switch value {
+        case .string(let text): text
+        case .integer(let number): String(number)
+        default: nil
+        }
+      }
+      return RuleAsk(values) == nil ? nil : .open(surface: Stage.ruleSurface, values)
     case .unknown: return nil
     }
   }

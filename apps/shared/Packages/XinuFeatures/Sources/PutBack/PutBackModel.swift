@@ -57,6 +57,7 @@ final class PutBackModel {
         return
       }
     }
+    problem = nil
     stage.surface = nil
     await stage.perform(.sign(.owner(Self.resume)), card: nil)
   }

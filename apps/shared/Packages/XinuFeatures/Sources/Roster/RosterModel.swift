@@ -58,10 +58,13 @@ public final class RosterModel {
 
   /// What the bots may do without asking.
   let access: AccessModel
+  /// What waits for a yes. It outlives a page, for a decision is sent only when the time to take it back is over.
+  let suggestions: Suggestions
 
   public init(workspace: Workspace) {
     self.workspace = workspace
     access = AccessModel(workspace: workspace)
+    suggestions = Suggestions(workspace: workspace)
   }
 
   public func follow() async {
@@ -119,6 +122,10 @@ public final class RosterModel {
 
   /// The number of things in "Needs you". Every place that shows a number shows this one.
   public var needsCount: Int { content.waiting.count }
+  /// The one card that offers to sign those permissions again that end soon.
+  var renewal: CardRecord? {
+    content.waiting.first { if case .grantRenewal = $0.body { true } else { false } }
+  }
   /// What a bot cannot go on without stands first, then what only waits. Of one kind the first to run out is on top.
   public var needs: [CardRecord] {
     content.waiting.sorted {
@@ -126,13 +133,32 @@ public final class RosterModel {
     }
   }
   private static let order: [CardKind] = [
-    .approval, .challenge, .signIn, .question, .files, .draft, .reminder, .proposal,
+    .approval, .challenge, .signIn, .question, .files, .draft, .reminder, .digest, .proposal,
     .mandate, .errand, .grantRenewal, .notice,
   ]
   private static func rank(_ card: CardRecord) -> Int {
     order.firstIndex { $0.rawValue == card.kind } ?? order.count
   }
   public var earlier: [CardRecord] { content.earlier }
+
+  static let recently: TimeInterval = 7 * 24 * 60 * 60
+  /// What ran out in the last week. A draft does not say when it did, so it stays for as long as this device has it.
+  func ranOut(now: Date) -> [CardRecord] {
+    content.ranOut.filter { card in
+      card.endsAt.map { now.timeIntervalSince(Date(millis: $0)) < Self.recently } ?? true
+    }
+  }
+
+  /// Puts a request into the empty field of the talk of a card that ran out. What the owner has begun to write there
+  /// stays.
+  func prepareToAsk(about card: CardRecord) async {
+    guard let there = try? await workspace.store.composer(card.threadId).text,
+      there.text.isEmpty, there.attachments.isEmpty
+    else { return }
+    let words = NeedWords.askAgain(card, now: workspace.now())
+    await workspace.ownerState.type(
+      UnsentText(text: words, ranges: [], attachments: []), in: card.threadId)
+  }
 
   /// The bots that need the owner, each once.
   public var needing: [BotFace] {
@@ -143,7 +169,16 @@ public final class RosterModel {
     }
   }
 
-  func entry(_ bot: Slug) -> Entry? { (pinned + others + hidden).first { $0.id == bot } }
+  /// Those that the owner put away, by name.
+  var archived: [BotRecord] {
+    content.bots.filter { $0.state == .archived }
+      .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+  }
+
+  /// All that are not archived, in the order of the list.
+  var entries: [Entry] { pinned + others + hidden }
+
+  func entry(_ bot: Slug) -> Entry? { entries.first { $0.id == bot } }
 
   func state(_ entry: Entry) -> AvatarState {
     AvatarState(
@@ -199,6 +234,11 @@ public final class RosterModel {
       ?? BotFace(slug: slug, name: Words.space(slug))
   }
 
+  /// Also of a bot that is archived, and the words of its slug when it is gone.
+  func name(of bot: Slug) -> String {
+    content.bots.first { $0.slug == bot }?.name ?? Words.space(bot)
+  }
+
   public var faces: [BotFace] { content.bots.map(BotFace.init) }
 
   public func siblings(of thread: ThreadId) -> [ThreadSummary] {
@@ -235,7 +275,7 @@ public final class RosterModel {
   }
 
   /// The bot that keeps the house: the owner's first one, wherever it stands in the list.
-  var keeper: Entry? { (pinned + others + hidden).first { $0.bot.primary } }
+  var keeper: Entry? { entries.first { $0.bot.primary } }
 
   /// The newest talk with a bot, or its first one.
   func talk(with entry: Entry) async throws -> ThreadId {
@@ -256,12 +296,4 @@ public final class RosterModel {
     return try await newThread(with: entry.bot, in: space)
   }
 
-  /// Puts the words about a rule that asks too often into the field of its bot. The owner sends them.
-  func offer(toChange asked: Usage.Asked) async throws -> ThreadId? {
-    guard let entry = entry(asked.bot), let thread = try await talk(with: entry) else { return nil }
-    await workspace.offer(
-      "You asked me \(SpendingWords.times(asked.count)) this week because of the rule “\(asked.words)”. I want to change it: ",
-      in: thread)
-    return thread
-  }
 }

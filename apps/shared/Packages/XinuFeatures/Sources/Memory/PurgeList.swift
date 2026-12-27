@@ -1,6 +1,7 @@
 import Foundation
 import XinuCards
 import XinuProtocol
+import XinuSync
 
 /// What goes with a purge, and what else has the same words, as the daemon answers it. It is never kept: it would be one
 /// more copy of what is to go.
@@ -35,15 +36,7 @@ struct PurgeList: Decodable, Equatable, Sendable {
   let notOpened: [String]
 
   static func path(_ refs: [String]) -> String {
-    var parts = URLComponents()
-    parts.path = "/memory/search"
-    parts.queryItems = [
-      URLQueryItem(name: "places", value: "1"),
-      URLQueryItem(name: "refs", value: refs.joined(separator: ",")),
-    ]
-    // A plus sign in a query is read as a space.
-    parts.percentEncodedQuery = parts.percentEncodedQuery?.replacing("+", with: "%2B")
-    return parts.string ?? parts.path
+    ReadPath.path("/memory/search", ["places": "1", "refs": refs.joined(separator: ",")])
   }
 
   /// What gets signed: all that goes by itself, and what the owner ticked.

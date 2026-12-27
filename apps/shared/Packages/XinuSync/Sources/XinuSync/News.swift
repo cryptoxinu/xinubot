@@ -7,7 +7,7 @@ public final class News {
   /// The parts of the Mac, and the rows of "Set up".
   public private(set) var health = 0
   public private(set) var spending = 0
-  /// Permissions, and changes that wait for a signature.
+  /// Permissions, changes that wait for a signature, and the owner's files.
   public private(set) var rules = 0
   public private(set) var devices = 0
   /// Reminders and other work that begins by itself.
@@ -20,7 +20,8 @@ public final class News {
       switch event.payload {
       case .healthChanged: health += 1
       case .usageRecorded, .budgetWarning, .budgetReached: spending += 1
-      case .grantChanged, .proposalCreated, .proposalResolved, .homeChanged: rules += 1
+      case .grantChanged, .proposalCreated, .proposalResolved, .homeChanged, .botChanged:
+        rules += 1
       case .automationChanged: automations += 1
       case .deviceChanged:
         devices += 1

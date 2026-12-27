@@ -70,7 +70,10 @@ struct MandatesScreen: View {
     .safeAreaBar(edge: .top, spacing: 0) { header }
     .background(isSheet ? Tint.raised : Tint.canvas)
     .refreshable { await model.load() }
-    .task { await model.load() }
+    // The page may be there before the connection is, so each connection reads anew.
+    .task(id: stage.host.link.isLive) {
+      if stage.host.link.isLive || stage.host.link.isOutOfReach { await model.load() }
+    }
     // A sheet that was signed over this page is on it at once.
     .onChange(of: stage.signing == nil) { _, isOver in
       if isOver { Task { await model.load() } }
@@ -174,6 +177,35 @@ struct MandatesScreen: View {
           .foregroundStyle(Tint.text2)
       }
       .accessibilityElement(children: .combine)
+      if let edit = model.edit, edit.mandate == mandate {
+        MandateEditor(
+          edit: Binding(get: { model.edit ?? edit }, set: { model.edit = $0 }), now: .now
+        ) {
+          model.edit = nil
+        } keep: {
+          keep()
+        }
+        .padding(.top, Space.m)
+      } else {
+        standing(mandate)
+      }
+    }
+    .foregroundStyle(Tint.ink)
+    .disabled(model.busy != nil)
+    .padding(.horizontal, Space.page).padding(.vertical, Space.l)
+  }
+
+  private func keep() {
+    Task {
+      guard let edit = model.edit, let sheet = await model.keep(edit) else { return }
+      await stage.perform(.sign(.mandate([sheet])), card: nil)
+      await model.load()
+    }
+  }
+
+  /// Each thing that it may do with a way to take it off, and what is left of the numbers.
+  private func standing(_ mandate: MandateView) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
       VStack(alignment: .leading, spacing: 0) {
         ForEach(mandate.terms, id: \.grant.grantId) { term in
           HStack(spacing: Space.s) {
@@ -193,7 +225,12 @@ struct MandatesScreen: View {
       Acts {
         Text(verbatim: MandateWords.left(mandate)).font(Letters.small).foregroundStyle(Tint.text2)
       } words: {
-        EmptyView()
+        // One that rests goes on only as it was signed.
+        if mandate.state == .inForce {
+          WordButton("Change", .ink, id: "mandates.change.\(mandate.mandateId)") {
+            model.edit = MandateEdit(mandate)
+          }
+        }
       } main: {
         WordButton("Stop", .danger, id: "mandates.stop.\(mandate.mandateId)") {
           asked = .stop(mandate)
@@ -201,9 +238,6 @@ struct MandatesScreen: View {
       }
       .padding(.top, Space.m)
     }
-    .foregroundStyle(Tint.ink)
-    .disabled(model.busy != nil)
-    .padding(.horizontal, Space.page).padding(.vertical, Space.l)
   }
 
   private func head(_ bot: BotFace, _ state: AvatarState, note: String) -> some View {

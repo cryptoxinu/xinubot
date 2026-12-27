@@ -1,3 +1,4 @@
+import Foundation
 import Look
 import XinuCards
 import XinuProtocol
@@ -19,7 +20,7 @@ enum NeedWords {
 
   /// The words name where an act goes or which site asks. That is never cut: by it the owner decides whom to trust.
   static func namesPlace(_ card: CardRecord) -> Bool {
-    [CardKind.approval, .challenge].map(\.rawValue).contains(card.kind)
+    [CardKind.approval, .challenge, .errand].map(\.rawValue).contains(card.kind)
   }
 
   private static func approval(_ card: CardRecord) -> VerifiedApproval? {
@@ -90,6 +91,24 @@ enum NeedWords {
     case .digest(let digest): return digest.items.first(where: \.asks)?.summary
     default: return nil
     }
+  }
+
+  /// What the owner can send for something that ran out. It never repeats what the card says: these would be the owner's
+  /// own words, and a website or a mail may have written that.
+  static func askAgain(_ card: CardRecord, now: Date) -> String {
+    let what =
+      switch card.body {
+      case .approval: "what you wanted to do"
+      case .question: "your question"
+      case .challenge: "the check on a website"
+      case .signIn: "the sign-in"
+      case .proposal: "the change that you suggested"
+      case .grantRenewal: "the permissions that were to be renewed"
+      case .draft: "your draft"
+      default: "what you asked"
+      }
+    let end = card.endsAt.map { " " + Words.at(Date(millis: $0), now: now) } ?? ""
+    return "The time for \(what) ran out\(end). If it still matters, please ask me again."
   }
 
   static func recipient(_ draft: DraftCard) -> String? {

@@ -63,6 +63,14 @@ class DemoCase: XCTestCase {
 
   func tap(_ id: String, _ line: UInt = #line) { see(id, line).tap() }
 
+  /// Further down on a long page, where nothing is made before it comes near.
+  func goDown(to id: String, _ line: UInt = #line) {
+    // The page itself is there first, or the first look would be at an empty one.
+    see("header.back", line)
+    for _ in 0..<8 where !element(id).exists || !element(id).isHittable { app.swipeUp() }
+    see(id, line)
+  }
+
   /// The page of the camera slides in, and a touch on the way goes beside the button.
   func reads(_ code: String, _ line: UInt = #line) {
     comesToRest(code, line)

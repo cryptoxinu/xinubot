@@ -2,6 +2,7 @@ import Foundation
 import Look
 import Testing
 import XinuCards
+import XinuProtocol
 
 @testable import XinuFeatures
 
@@ -23,8 +24,7 @@ import XinuCards
   @Test func theListIsRight() {
     let catalog = Catalog(registrations)
     #expect(catalog.problems.isEmpty)
-    #expect(catalog.kinds.count == 18)
-    #expect(!catalog.kinds.contains("digest"))
+    #expect(catalog.kinds == Set(CardKind.known.map(\.rawValue)))
   }
 
   @Test func featuresNameNoSignerAndNoPlatform() throws {
@@ -70,8 +70,9 @@ import XinuCards
   }
 
   /// A module draws a card and lays nothing over the app. Only the frame of the app has sheets, and only it shows the
-  /// one that the owner signs. The four other sheets say words of the app alone: the owner's own page, why nothing is
-  /// live, what a connection may do, and whose the other devices are when this one leaves.
+  /// one that the owner signs. The other sheets say words of the app alone: the owner's own page, why nothing is live, what
+  /// a connection may do, whose the other devices are when this one leaves, what the owner tells their bots or puts
+  /// right, and what ends with a device.
   @Test func noModulePresentsASheet() throws {
     let covers = [
       ".sheet(", ".fullScreenCover(", ".popover(", ".inspector(", ".alert(", ".ignoresSafeArea(",
@@ -88,7 +89,11 @@ import XinuCards
       if file.name != "MacShell.swift" {
         #expect(!file.text.contains(" SigningSheet("), "\(file.name) has the signing sheet")
       }
-      if !["Place.swift", "LinkBanner.swift", "List.swift", "Unpair.swift"].contains(file.name) {
+      let own = [
+        "Place.swift", "LinkBanner.swift", "List.swift", "Unpair.swift", "MemoryPage.swift",
+        "OtherDevices.swift",
+      ]
+      if !own.contains(file.name) {
         #expect(!file.text.contains(".sheet("), "\(file.name) has a sheet")
       }
     }

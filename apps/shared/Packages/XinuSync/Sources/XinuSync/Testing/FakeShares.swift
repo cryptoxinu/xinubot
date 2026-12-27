@@ -65,9 +65,8 @@
 
     /// What the rules say of a sheet that they list already: its new terms, each in the place of the one before.
     func list(_ sheet: MandateBody, _ offer: MandateOffer) {
-      guard settings.grants.contains(where: { $0.body?.mandateId == sheet.mandateId }) else {
-        return
-      }
+      let isListed = settings.grants.contains { $0.body?.mandateId == sheet.mandateId }
+      guard isListed || lists.contains(sheet.pendingId) else { return }
       set {
         for term in offer.terms where term.digest == nil {
           $0.grants.removeAll { old in
@@ -80,6 +79,38 @@
         }
         $0.note("policy")
       }
+    }
+
+    /// What the owner allows on a page, without a question of a bot. It goes on the list of that bot, or starts one.
+    func newList(_ draft: MandateDraft) throws -> MandateOffer {
+      let old = settings.grants.filter(\.counts).compactMap(\.body).filter { grant in
+        grant.mandateId != nil && grant.bot == draft.bot && grant.space == draft.space
+          && draft.add?.contains {
+            $0.tool == grant.tool && $0.operation == grant.operation && $0.subject == grant.subject
+          } != true
+      }
+      let terms = try old.map { MandateTerm(grant: $0, digest: sha256Hex(try canonicalJson($0))) }
+      let (pending, mandate) = (
+        draft.pendingId ?? id("prp"), old.first?.mandateId ?? id("mnd")
+      )
+      let fresh = (draft.add ?? []).map { wish in
+        let covers: [GrantSwitch] =
+          (wish.coversTainted == true ? [.tainted] : [])
+          + (wish.coversDisclosure == true ? [.disclosure] : [])
+        let grant = GrantBody(
+          grantId: id("grt"), tool: wish.tool, operation: wish.operation, subject: wish.subject,
+          binding: 1, bot: draft.bot, space: draft.space,
+          coversTainted: wish.coversTainted == true,
+          coversDisclosure: wish.coversDisclosure == true,
+          scope: .standing, issuedAt: now().millis,
+          notAfter: now().addingTimeInterval(180 * 86_400).millis, epoch: epoch,
+          mandateId: mandate, covers: wish.covers, perDay: wish.perDay, sameText: wish.sameText,
+          deviceId: "", nonce: "")
+        return MandateTerm(grant: grant, switches: covers)
+      }
+      guard !fresh.isEmpty else { throw refusal(.invalidArgument) }
+      lists.insert(pending)
+      return offer(draft, terms + fresh, pending, mandate, base: old.isEmpty ? 0 : 1)
     }
 
     /// An edit of a sheet that is in force, as `mandates/draw.ts` draws it.
@@ -109,17 +140,24 @@
           switches: (grant.coversTainted ? [.tainted] : [])
             + (grant.coversDisclosure ? [.disclosure] : []))
       }
-      let (terms, pending) = (stays + fresh, id("prp"))
+      return offer(draft, stays + fresh, id("prp"), mandate, base: 1)
+    }
+
+    private func offer(
+      _ draft: MandateDraft, _ terms: [MandateTerm], _ pending: ProposalId, _ mandate: MandateId,
+      base: Int
+    ) -> MandateOffer {
       let sheet = MandateBody(
         expiresAt: 0, epoch: epoch, deviceId: "", nonce: "", pendingId: pending,
-        mandateId: mandate, version: 2, baseRevision: 1, bot: draft.bot, space: draft.space,
+        mandateId: mandate, version: base + 1, baseRevision: base, bot: draft.bot,
+        space: draft.space,
         everyday: true, purpose: "What you allowed from now on.", purposeBy: .owner,
         grants: terms.map { $0.digest ?? "" },
         reach: MandateReach(uses: [], reads: [], writes: [], tools: [], forms: [], diskMb: 0),
         balance: MandateBalance(modelDayMicro: 0, modelMonthMicro: 0), report: .brief, awayDays: 3,
         notAfter: now().addingTimeInterval(90 * 86_400).millis)
       return MandateOffer(
-        pendingId: pending, why: .new, baseRevision: 1, sheet: sheet, terms: terms, changes: [],
+        pendingId: pending, why: .new, baseRevision: base, sheet: sheet, terms: terms, changes: [],
         bounds: [])
     }
 
