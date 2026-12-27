@@ -135,6 +135,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'GET /systems/{bot}/{slug}': 'read',
   'POST /systems/{bot}/{slug}/state': 'write',
   'POST /systems/{bot}/{slug}/steps/{step}/run': 'write',
+  'GET /systems/{bot}/{slug}/pages/{page}': 'read',
+  'POST /systems/{bot}/{slug}/pages/{page}/submit': 'write',
   'GET /automations': 'read',
   'GET /automations/ready': 'read',
   'POST /automations/ready/{id}': 'write',

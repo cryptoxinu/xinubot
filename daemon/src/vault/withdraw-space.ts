@@ -238,6 +238,15 @@ export const OF_SPACE = {
     change: ({ t }, x, swaps) =>
       void rewrite(t, 'system_runs', x, ['as_of', 'because', 'rows', 'log'], swaps),
   },
+  system_pages: {
+    ...{
+      columns: ['view', 'as_of'],
+      from: `system_pages x ${NO_TALK}`,
+      space: 'x.space',
+      at: 'x.created_at',
+    },
+    change: ({ t }, x, swaps) => void rewrite(t, 'system_pages', x, ['view', 'as_of'], swaps),
+  },
   entities: {
     columns: ['name', 'handles', 'card_names'],
     ...{ from: `entities x ${NO_TALK}`, space: 'x.space', at: 'x.created_at' },

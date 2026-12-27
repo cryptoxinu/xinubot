@@ -2199,18 +2199,20 @@ public struct ViewActRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// Either a message and the run that reads it, or held: nothing was started and nothing waits.
+/// Either a message and the run that reads it, or fired: a step was started, or held: nothing was started and nothing waits.
 public struct ViewActAnswer: Codable, Sendable, Equatable {
   public var messageId: MessageId?
   public var runId: RunId?
   public var seq: Int?
   public var held: ViewHeld?
+  public var fired: String?
 
-  public init(messageId: MessageId? = nil, runId: RunId? = nil, seq: Int? = nil, held: ViewHeld? = nil) {
+  public init(messageId: MessageId? = nil, runId: RunId? = nil, seq: Int? = nil, held: ViewHeld? = nil, fired: String? = nil) {
     self.messageId = messageId
     self.runId = runId
     self.seq = seq
     self.held = held
+    self.fired = fired
   }
 }
 
@@ -5275,6 +5277,61 @@ public struct SystemBook: Codable, Sendable, Equatable {
   }
 }
 
+/// A page of a system and the view that shows it. removed: the owner has taken that view away, and it can be brought back.
+public struct SystemPagePlace: Codable, Sendable, Equatable {
+  public var name: String
+  public var title: String
+  public var step: String
+  public var viewId: ViewId?
+  public var removed: Bool?
+  public var writtenAt: Millis?
+
+  public init(name: String, title: String, step: String, viewId: ViewId? = nil, removed: Bool? = nil, writtenAt: Millis? = nil) {
+    self.name = name
+    self.title = title
+    self.step = step
+    self.viewId = viewId
+    self.removed = removed
+    self.writtenAt = writtenAt
+  }
+}
+
+/// One page as the version in force has drawn it last.
+public struct SystemPage: Codable, Sendable, Equatable {
+  public var name: String
+  public var title: String
+  public var digest: Sha256
+  public var writtenAt: Millis?
+  public var view: KitView?
+
+  public init(name: String, title: String, digest: Sha256, writtenAt: Millis? = nil, view: KitView? = nil) {
+    self.name = name
+    self.title = title
+    self.digest = digest
+    self.writtenAt = writtenAt
+    self.view = view
+  }
+}
+
+/// A form or a button of a page. An older digest is refused, and the page is read again.
+public struct SystemPageRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var form: ViewActionId
+  public var step: String?
+  public var digest: Sha256
+  public var values: JSONValue?
+  public var row: RowId?
+
+  public init(clientOpId: ClientOpId, form: ViewActionId, step: String? = nil, digest: Sha256, values: JSONValue? = nil, row: RowId? = nil) {
+    self.clientOpId = clientOpId
+    self.form = form
+    self.step = step
+    self.digest = digest
+    self.values = values
+    self.row = row
+  }
+}
+
 /// A system that a bot has built (L41).
 public struct SystemView: Codable, Sendable, Equatable {
   public var bot: Slug
@@ -5292,11 +5349,12 @@ public struct SystemView: Codable, Sendable, Equatable {
   public var inputs: [String]
   public var steps: [SystemStep]
   public var book: SystemBook?
+  public var pages: [SystemPagePlace]?
   public var canRollBack: Bool
   public var threadId: ThreadId?
   public var removedAt: Millis?
 
-  public init(bot: Slug, slug: Slug, name: String, purpose: String, space: Slug, version: Int, digest: String, state: State, health: Health, healthWords: String? = nil, since: Millis, why: Why, inputs: [String], steps: [SystemStep], book: SystemBook? = nil, canRollBack: Bool, threadId: ThreadId? = nil, removedAt: Millis? = nil) {
+  public init(bot: Slug, slug: Slug, name: String, purpose: String, space: Slug, version: Int, digest: String, state: State, health: Health, healthWords: String? = nil, since: Millis, why: Why, inputs: [String], steps: [SystemStep], book: SystemBook? = nil, pages: [SystemPagePlace]? = nil, canRollBack: Bool, threadId: ThreadId? = nil, removedAt: Millis? = nil) {
     self.bot = bot
     self.slug = slug
     self.name = name
@@ -5312,6 +5370,7 @@ public struct SystemView: Codable, Sendable, Equatable {
     self.inputs = inputs
     self.steps = steps
     self.book = book
+    self.pages = pages
     self.canRollBack = canRollBack
     self.threadId = threadId
     self.removedAt = removedAt
@@ -10920,6 +10979,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/systems/{bot}/{slug}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/systems/{bot}/{slug}/state", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/systems/{bot}/{slug}/steps/{step}/run", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/systems/{bot}/{slug}/pages/{page}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/systems/{bot}/{slug}/pages/{page}/submit", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/automations", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/automations/ready", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/automations/ready/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),

@@ -3534,12 +3534,13 @@ export interface ViewActRequest {
   digest?: Sha256;
 }
 
-/** Either a message and the run that reads it, or held: nothing was started and nothing waits. */
+/** Either a message and the run that reads it, or fired: a step was started, or held: nothing was started and nothing waits. */
 export interface ViewActAnswer {
   messageId?: MessageId;
   runId?: RunId;
   seq?: number;
   held?: ViewHeld;
+  fired?: string;
 }
 
 export interface ViewHeld {
@@ -4620,6 +4621,35 @@ export interface SystemBook {
   note: string;
 }
 
+/** A page of a system and the view that shows it. removed: the owner has taken that view away, and it can be brought back. */
+export interface SystemPagePlace {
+  name: string;
+  title: string;
+  step: string;
+  viewId?: ViewId;
+  removed?: boolean;
+  writtenAt?: Millis;
+}
+
+/** One page as the version in force has drawn it last. */
+export interface SystemPage {
+  name: string;
+  title: string;
+  digest: Sha256;
+  writtenAt?: Millis;
+  view?: View;
+}
+
+/** A form or a button of a page. An older digest is refused, and the page is read again. */
+export interface SystemPageRequest {
+  clientOpId: ClientOpId;
+  form: ViewActionId;
+  step?: string;
+  digest: Sha256;
+  values?: Json;
+  row?: RowId;
+}
+
 /** A system that a bot has built (L41). */
 export interface SystemView {
   bot: Slug;
@@ -4637,6 +4667,7 @@ export interface SystemView {
   inputs: string[];
   steps: SystemStep[];
   book?: SystemBook;
+  pages?: SystemPagePlace[];
   canRollBack: boolean;
   threadId?: ThreadId;
   removedAt?: Millis;
@@ -8568,6 +8599,9 @@ export interface ReceivedTypes {
   "SystemHolding": SystemHolding;
   "SystemReason": SystemReason;
   "SystemBook": SystemBook;
+  "SystemPagePlace": SystemPagePlace;
+  "SystemPage": SystemPage;
+  "SystemPageRequest": SystemPageRequest;
   "SystemView": SystemView;
   "SystemsAnswer": SystemsAnswer;
   "SystemRun": SystemRun;
