@@ -58,6 +58,66 @@ const isKeyOfProduct = (groups: readonly string[]): boolean =>
   groups.filter((g) => /\d/.test(g) && /[A-Z]/.test(g)).length >= 2 ||
   (groups.every((g) => g.length === groups[0]!.length) && (groups.length > 3 || /\d/.test(groups.join(''))));
 
+const MONEY =
+  /(?<!\p{L})(?:bank\p{L}*|account|acct|transfer|wire|pay|paid|send|deposit|refund|rent|sort|routing|konto\p{L}*|\p{L}*konto|überweis\p{L}*|zahl\p{L}*|kaution|miete|blz|erstattung|cuenta|banco|transferencia|paga\p{L}*)(?!\p{L})/iu;
+const BESIDE = String.raw`(?:[ \t]*[,;/|\n][ \t]*|[ \t]+(?:(?:and|und|y)[ \t]+)?)`;
+/** An order or an invoice has a date and a number as well. */
+const OF_AN_ORDER =
+  /(?<!\p{L})(?:order|invoice|ticket|booking|rechnung|bestellung|auftrag|factura|pedido)(?!\p{L})/iu;
+interface Two {
+  bank: string;
+  account: string;
+  /** The two prove each other only where the message speaks of money. */
+  isWeak: (bank: string) => boolean;
+}
+const isAba = (s: string): boolean =>
+  [...s].reduce((sum, d, i) => sum + Number(d) * ([3, 7, 1][i % 3] ?? 0), 0) % 10 === 0 && !/^0+$/.test(s);
+const isDate = (s: string): boolean => {
+  const [a = 0, b = 0] = s.split('-').map(Number);
+  return a <= 31 && b <= 12;
+};
+/** The two numbers of an account at a British, an American and a German bank, side by side and in either order. */
+const ACCOUNTS: readonly (Two & { isOne?: (bank: string) => boolean })[] = [
+  { bank: String.raw`\d{2}-\d{2}-\d{2}`, account: String.raw`\d{8}`, isWeak: isDate },
+  { bank: String.raw`\d{9}`, account: String.raw`\d{6,12}`, isWeak: () => true, isOne: isAba },
+  { bank: String.raw`[1-8]\d{7}`, account: String.raw`\d{10}`, isWeak: () => true },
+];
+/** "Fern Studio, 10-20-91, 44556671": nobody names the sort code, and beside the account it is one. */
+function accounts(text: string): Found[] {
+  const hasMoney = MONEY.test(text) && !OF_AN_ORDER.test(text);
+  return ACCOUNTS.flatMap(({ bank, account, isWeak, isOne }) =>
+    [
+      `(?<bank>${bank})${BESIDE}(?<account>${account})`,
+      `(?<account>${account})${BESIDE}(?<bank>${bank})`,
+    ].flatMap((form) =>
+      [...text.matchAll(new RegExp(String.raw`(?<![\w.-])${form}(?![\w-]|\.\d)`, 'dg'))].flatMap((m) => {
+        const [b, a] = [m.indices?.groups?.['bank'], m.indices?.groups?.['account']];
+        const said = m.groups?.['bank'] ?? '';
+        if (b === undefined || a === undefined || isOne?.(said) === false) return [];
+        if (!hasMoney && isWeak(said)) return [];
+        const as = (p: readonly number[], field: string): Found => ({
+          ...{ start: p[0] ?? 0, end: p[1] ?? 0, kind: 'bank', field },
+          by: 'form',
+        });
+        return [as(b, 'routing'), as(a, 'number')];
+      }),
+    ),
+  );
+}
+/** An account in Spain without the letters before it: two of its figures check the others. */
+function isSpanish(said: string): boolean {
+  const s = said.replace(/\D/g, '');
+  const check = (digits: string): number => {
+    const rest = 11 - ([...digits].reduce((sum, d, i) => sum + Number(d) * (2 ** i % 11), 0) % 11);
+    return rest === 11 ? 0 : rest === 10 ? 1 : rest;
+  };
+  return (
+    s.length === 20 &&
+    !/^0+$/.test(s) &&
+    `${check(`00${s.slice(0, 8)}`)}${check(s.slice(10))}` === s.slice(8, 10)
+  );
+}
+
 /** Forms that prove themselves: a check digit, a prefix, a fixed layout (R-312, step 1). */
 export function forms(text: string): Found[] {
   const found: Found[] = [];
@@ -68,6 +128,9 @@ export function forms(text: string): Found[] {
   };
   for (const { start, end } of ibans(text))
     found.push({ start, end, kind: 'bank', field: 'number', by: 'form' });
+  found.push(...accounts(text));
+  for (const m of text.matchAll(/(?<![\w-])\d{4}[ -]?\d{4}[ -]?\d{2}[ -]?\d{10}(?![\w-])/g))
+    if (isSpanish(m[0])) add(m, 'bank', 'number');
   for (const m of text.matchAll(/(?<![\w-])\d{3}-\d{2}-\d{4}(?![\w-])/g)) add(m, 'identity', 'number');
   // A card in the grouping of its scheme.
   for (const m of text.matchAll(

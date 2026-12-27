@@ -19,11 +19,29 @@ const SETS_A_CLOCK =
 const ORDINAL = /^(?:\d{1,2}(?:st|nd|rd|th)|\d{1,2}\.)$/i;
 const NAMES_A_CODE = /(?<!\p{L})(?:code|pin|combo|combination|kombination|código|clave|codice)(?!\p{L})/iu;
 
+/** The names of the months as seven languages have them, whole and in short. */
+const MONTHS = [
+  ...new Set(
+    ['en', 'de', 'es', 'fr', 'it', 'pt', 'nl'].flatMap((language) =>
+      (['long', 'short'] as const).flatMap((month) => {
+        const name = new Intl.DateTimeFormat(language, { month, timeZone: 'UTC' });
+        return Array.from({ length: 12 }, (_, i) => name.format(Date.UTC(2026, i, 15)).replace(/\.$/, ''));
+      }),
+    ),
+  ),
+].join('|');
+/** "June 2032", "until March 2027", "12. Mai 2019", "junio de 2032": a day or a month with its year. */
+const MONTH_AND_YEAR = new RegExp(
+  String.raw`^(?:\p{L}+[ :]+){0,3}(?:\d{1,2}(?:st|nd|rd|th|\.|er)?[ ]+(?:de |of )?)?(?:${MONTHS})\.?(?:,| de)?[ ]+(?:\d{1,2},? )?(?:19|20)\d\d$`,
+  'iu',
+);
+
 /** `value` says when or how long, in the words of `said`. */
 export const isMoment = (value: string, said: string): boolean =>
   (LEADS.test(value) && !hasDigit(value)) ||
   WHILE.test(value) ||
   ORDINAL.test(value) ||
+  (MONTH_AND_YEAR.test(value) && !NAMES_A_CODE.test(value)) ||
   (CLOCK.test(value) && (OF_A_DAY.test(said) || SETS_A_CLOCK.test(said)) && !NAMES_A_CODE.test(said));
 /** "Alarm for tomorrow": a clock, and what comes next is a time. */
 export const isOfAClock = (text: string): boolean =>
