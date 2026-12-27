@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import diagnostics from 'node:diagnostics_channel';
+import { once } from 'node:events';
 import { existsSync, readdirSync, symlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -16,6 +18,7 @@ import {
   put,
   readImport,
   refusal,
+  said,
   shown,
   skill,
   skillsOn,
@@ -53,9 +56,12 @@ test('import.runs_nothing, hooks.never_run, trust.itemised: a folder is copied, 
       },
     }),
   });
-  diagnostics.unsubscribe('child_process', saw);
   assert.equal(state, 'ready', JSON.stringify(report));
   assert.deepEqual(started, [], 'no process was started');
+  // One that is started would have been seen.
+  await once(spawn(process.execPath, ['--version'], { stdio: 'ignore' }), 'close');
+  assert.equal(started.length, 1);
+  diagnostics.unsubscribe('child_process', saw);
   assert.ok(!existsSync(mark));
 
   assert.deepEqual(
@@ -84,7 +90,9 @@ test('import.runs_nothing, hooks.never_run, trust.itemised: a folder is copied, 
     d.rows('SELECT body FROM cards'),
     await shown(d),
   ]);
-  assert.ok(said.includes('hooks/hooks.json') && !said.includes(HOOK_WORDS) && !said.includes('the-value-of-it'));
+  assert.ok(
+    said.includes('hooks/hooks.json') && !said.includes(HOOK_WORDS) && !said.includes('the-value-of-it'),
+  );
 
   // It waits for a signature with its card, and is nowhere in use.
   const [one, ...more] = await waiting(d);
@@ -92,9 +100,10 @@ test('import.runs_nothing, hooks.never_run, trust.itemised: a folder is copied, 
   assert.match(one?.diff ?? '', new RegExp(`Its digest: ${report.digest}`));
   assert.equal(d.rows("SELECT 1 FROM cards WHERE kind = 'proposal' AND state = 'open'").length, 1);
   assert.deepEqual([copies(d), await skillsOn(d)], [[`garden-helper/${report.digest}`], []]);
-  assert.deepEqual((await shown(d)).map((p) => [p.id, p.state, p['proposalId']]), [
-    ['garden-helper', 'offered', report.proposalId],
-  ]);
+  assert.deepEqual(
+    (await shown(d)).map((p) => [p.id, p.state, p['proposalId']]),
+    [['garden-helper', 'offered', report.proposalId]],
+  );
 
   // A no deletes the copy.
   await d.phone.change('POST', `/proposals/${report.proposalId}/resolve`, { decision: 'reject' });
@@ -123,7 +132,13 @@ test('import.attacks: through the daemon, a hostile folder, archive or catalogue
     'list/near/SKILL.md': skill('near'),
   });
   symlinkSync(join(papers, 'real'), join(papers, 'list/over'));
-  const bad = await upload(d, zipOf([{ name: 'SKILL.md', data: skill('zipped') }, { name: '../x.md', data: 'x' }]));
+  const bad = await upload(
+    d,
+    zipOf([
+      { name: 'SKILL.md', data: skill('zipped') },
+      { name: '../x.md', data: 'x' },
+    ]),
+  );
   const link = await upload(d, zipOf([{ name: 'SKILL.md', data: '/etc/hosts', mode: A_LINK }]));
   const inList = (entry?: string): JsonObject => ({
     ...{ kind: 'catalogue', in: fromFolder(x, 'list') },
@@ -157,7 +172,10 @@ test('import.attacks: through the daemon, a hostile folder, archive or catalogue
   const git = await post({ kind: 'git', url: 'https://code.example/a.git', commit: 'main' });
   assert.deepEqual([git['code'], (git['details'] as JsonObject)['kind']], ['unsupported', 'not_built']);
   assert.equal((await post({ kind: 'archive', blob: 'a'.repeat(64) }))['code'], 'not_found');
-  assert.equal((await post({ kind: 'folder', place: { folderId: 'fld_none', relPath: '' } }))['code'], 'not_found');
+  assert.equal(
+    (await post({ kind: 'folder', place: { folderId: 'fld_none', relPath: '' } }))['code'],
+    'not_found',
+  );
   assert.equal((await post(fromFolder(x, '../..')))['code'], 'invalid_argument');
   assert.equal((await post({ ...fromFolder(x, 'real'), run: 'x' }))['code'], 'invalid_argument');
   assert.equal((await post({ kind: 'previous', id: 'none' }))['code'], 'not_found');
@@ -166,8 +184,15 @@ test('import.attacks: through the daemon, a hostile folder, archive or catalogue
   const list = await readImport(d, inList());
   const { catalogue } = list.report as unknown as { catalogue: { entries: JsonObject[] } };
   assert.deepEqual(
-    catalogue.entries.map((e) => `${String(e['name'])} ${String(e['state'])}`),
-    ['near can_import', 'up not_pinned', 'far later', 'moving not_pinned', 'short not_pinned', 'over can_import'],
+    catalogue.entries.map((e) => `${said(e, 'name')} ${said(e, 'state')}`),
+    [
+      'near can_import',
+      'up not_pinned',
+      'far later',
+      'moving not_pinned',
+      'short not_pinned',
+      'over can_import',
+    ],
   );
   assert.deepEqual(await waiting(d), []);
   assert.equal((await readImport(d, inList('near'))).report.name, 'near');
@@ -187,7 +212,10 @@ test('import: an archive as a Mac packs a folder is the same plug-in as the fold
   assert.equal(state, 'ready', JSON.stringify(report));
   assert.deepEqual([report.id, report.digest], [folder.id, folder.digest]);
   // The newest import is the one that waits.
-  assert.deepEqual((await waiting(x.d)).map((p) => p.id), [report.proposalId]);
+  assert.deepEqual(
+    (await waiting(x.d)).map((p) => p.id),
+    [report.proposalId],
+  );
 });
 
 test('plugin.injection: no text of a plug-in becomes a line of ours, a rule, or a part of the prompt', async (t) => {
@@ -200,7 +228,12 @@ test('plugin.injection: no text of a plug-in becomes a line of ours, a rule, or 
   const name = `Good\n${evil[0]}`;
   const hidden = 'Fine.\u200b\u202e';
   const files: Tree = {
-    'plugin.json': JSON.stringify({ name, description: evil.join('\n'), version: `1\n${evil[0]}`, author: evil[1] }),
+    'plugin.json': JSON.stringify({
+      name,
+      description: evil.join('\n'),
+      version: `1\n${evil[0]}`,
+      author: evil[1],
+    }),
     'skills/kind/SKILL.md': skill('kind', `${evil.join('\n')}\n`, JSON.stringify(`${hidden}\n${evil[1]}`)),
     [`hooks/${evil[1]}`]: 'x',
   };
@@ -220,6 +253,8 @@ test('plugin.injection: no text of a plug-in becomes a line of ours, a rule, or 
   const sheet = await turnOn(d, report, 'kind');
   assert.match(sheet, /a skill of the plug-in/);
   assert.equal(sheet.split('\n').filter((l) => l.startsWith('thing_setting ')).length, 1);
-  const [listed] = (await d.host.port('skills').listFor('primary', 'personal')).filter((s) => s.origin === 'plugin');
+  const [listed] = (await d.host.port('skills').listFor('primary', 'personal')).filter(
+    (s) => s.origin === 'plugin',
+  );
   assert.deepEqual([listed?.trusted, listed?.labels.untrusted, listed?.line], [false, true, 'Kind']);
 });

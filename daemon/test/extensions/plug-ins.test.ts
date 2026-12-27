@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
@@ -16,10 +16,12 @@ import {
   put,
   readImport,
   refusal,
+  rights,
   settingOf,
   shown,
   skill,
   skillsOn,
+  touch,
   turnOn,
   waiting,
 } from './support.ts';
@@ -40,16 +42,22 @@ test('install.signed: the device key alone installs nothing, and what is install
     d.phone.change('POST', `/proposals/${report.proposalId}/resolve`, { decision: 'accept' }),
   );
   assert.equal(bare['code'], 'needs_approval');
-  assert.deepEqual((await shown(d)).map((p) => p.state), ['offered']);
+  assert.deepEqual(
+    (await shown(d)).map((p) => p.state),
+    ['offered'],
+  );
 
   await accept(d, report.proposalId);
   const [one] = await shown(d);
   assert.deepEqual([one?.state, one?.digest, one?.['files']], ['installed', report.digest, 5]);
-  assert.deepEqual(one?.items.filter((i) => i['kind'] === 'skill').map((i) => i['enabled']), [false, false]);
-  assert.deepEqual(d.rows("SELECT key FROM policy_items WHERE key LIKE 'skill:garden%'"), []);
+  assert.deepEqual(
+    one?.items.filter((i) => i['kind'] === 'skill').map((i) => i['enabled']),
+    [false, false],
+  );
+  assert.deepEqual(rights(d), []);
   const off = await d.host.port('skills').listFor('primary', 'personal');
   assert.ok(!off.some((s) => s.origin === 'plugin'));
-  assert.equal(d.rows("SELECT 1 FROM audit WHERE kind = 'extension'").length, 1);
+  assert.equal(d.rows("SELECT 1 FROM audit_log WHERE kind = 'extension'").length, 1);
 
   // Another digest than the one that is installed is no skill of it.
   assert.equal((await pending(item.key, settingOf('a'.repeat(64))))['code'], 'conflict');
@@ -79,7 +87,7 @@ test('parts.need_container: a program of a plug-in cannot be turned on, and says
   }
   const [one] = await shown(d);
   assert.deepEqual(one?.items.find((i) => i['kind'] === 'script')?.['unsupported'], notBuilt);
-  assert.deepEqual(d.rows("SELECT key FROM policy_items WHERE key LIKE '%garden%'"), []);
+  assert.deepEqual(rights(d), []);
 });
 
 test('digest.checked: one byte on the disk puts the plug-in off at once, with one notice', async (t) => {
@@ -89,13 +97,16 @@ test('digest.checked: one byte on the disk puts the plug-in off at once, with on
   await turnOn(d, report, 'sowing', 'watering');
   assert.deepEqual(await skillsOn(d), ['garden-helper:sowing', 'garden-helper:watering']);
   // The change is in the file of ONE skill, and the hook that nobody reads would do as well.
-  appendFileSync(join(d.root, 'extensions/garden-helper', report.digest, 'skills/watering/SKILL.md'), 'x');
+  touch(d, report, 'skills/watering/SKILL.md');
   assert.deepEqual(await skillsOn(d), []);
-  assert.deepEqual((await shown(d)).map((p) => p.state), ['files_changed']);
+  assert.deepEqual(
+    (await shown(d)).map((p) => p.state),
+    ['files_changed'],
+  );
   assert.deepEqual(await skillsOn(d), []);
   assert.equal(notices(d).length, 1);
   assert.match(notices(d)[0] ?? '', /"Garden Helper" is off/);
-  assert.deepEqual(d.rows("SELECT key FROM policy_items WHERE key LIKE 'skill:garden%' AND value <> 'null'"), []);
+  assert.deepEqual(rights(d), []);
 
   // The owner installs it again, and turns each on again.
   const { report: next } = await readImport(d, fromFolder(x, 'garden'));
@@ -122,7 +133,10 @@ test('update.blocks_new: what is the same stays on, what is new or changed is of
   assert.equal(report.id, first.id);
   // Until the signature the version before is the one in use.
   assert.deepEqual(await skillsOn(d), ['garden-helper:sowing', 'garden-helper:watering']);
-  assert.deepEqual((await shown(d)).map((p) => [p.digest, p['proposalId']]), [[first.digest, report.proposalId]]);
+  assert.deepEqual(
+    (await shown(d)).map((p) => [p.digest, p['proposalId']]),
+    [[first.digest, report.proposalId]],
+  );
   assert.deepEqual(report.previous, {
     digest: first.digest,
     diff: 'changed: hooks/hooks.json\nchanged: skills/watering/SKILL.md\nnew: skills/weeding/SKILL.md',
@@ -130,7 +144,10 @@ test('update.blocks_new: what is the same stays on, what is new or changed is of
 
   // The same question asked twice waits once, and the older one cannot be signed any more.
   const newer = await readImport(d, fromFolder(x, 'garden'));
-  assert.deepEqual((await waiting(d)).map((p) => p.id), [newer.report.proposalId]);
+  assert.deepEqual(
+    (await waiting(d)).map((p) => p.id),
+    [newer.report.proposalId],
+  );
   const diff = await accept(d, newer.report.proposalId);
   assert.match(diff, /^ {4}-Water in the evening\.$/m);
   assert.match(diff, /^ {4}\+Water in the morning\.$/m);
@@ -177,10 +194,16 @@ test('remove.complete: Remove leaves no file, no skill, no right and no question
   assert.deepEqual(await d.phone.change('DELETE', '/extensions/garden-helper', {}), { id: 'garden-helper' });
   assert.ok(!existsSync(join(d.root, 'extensions/garden-helper')));
   assert.deepEqual([await skillsOn(d), await waiting(d)], [['other:other'], []]);
-  assert.deepEqual((await shown(d)).map((p) => p.id), ['other']);
+  assert.deepEqual(
+    (await shown(d)).map((p) => p.id),
+    ['other'],
+  );
   assert.deepEqual(d.rows("SELECT id FROM extensions WHERE id = 'garden-helper'"), []);
-  assert.deepEqual(d.rows("SELECT key FROM policy_items WHERE key LIKE 'skill:garden%' AND value <> 'null'"), []);
-  assert.equal((await refusal(d.phone.change('DELETE', '/extensions/garden-helper', {})))['code'], 'not_found');
+  assert.deepEqual(rights(d), []);
+  assert.equal(
+    (await refusal(d.phone.change('DELETE', '/extensions/garden-helper', {})))['code'],
+    'not_found',
+  );
   // It can come again, and is as new.
   const again = await installed(x, 'garden', TWO);
   assert.deepEqual([again.digest, await skillsOn(d)], [report.digest, ['other:other']]);
@@ -197,7 +220,7 @@ test('remove.complete: a purge of the import takes the plug-in, its files and it
   await d.phone.change('POST', '/memory/purge', { refs, authority });
   await until('the files are gone', () => !existsSync(join(d.root, 'extensions/garden-helper')));
   assert.deepEqual([await shown(d), await skillsOn(d)], [[], []]);
-  assert.deepEqual(d.rows("SELECT key FROM policy_items WHERE key LIKE 'skill:garden%' AND value <> 'null'"), []);
+  assert.deepEqual(rights(d), []);
 });
 
 test('import: what the owner says no to is not asked again, and names that others have are not taken', async (t) => {

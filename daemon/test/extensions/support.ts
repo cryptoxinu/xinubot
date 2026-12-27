@@ -1,5 +1,13 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
@@ -19,7 +27,11 @@ export const skill = (name: string, body = 'Do it.\n', description = `Does ${nam
   `---\nname: ${name}\ndescription: ${description}\n---\n${body}`;
 /** The made-up plug-in of the brief: two skills, one program and one hook. */
 export const TWO: Tree = {
-  '.claude-plugin/plugin.json': JSON.stringify({ name: 'Garden Helper', version: '1.0.0', author: 'Someone' }),
+  '.claude-plugin/plugin.json': JSON.stringify({
+    name: 'Garden Helper',
+    version: '1.0.0',
+    author: 'Someone',
+  }),
   'skills/sowing/SKILL.md': skill('sowing', 'Sow the beans in May.\n'),
   'skills/sowing/scripts/count.sh': '#!/bin/sh\necho beans\n',
   'skills/watering/SKILL.md': skill('watering', 'Water in the evening.\n'),
@@ -68,14 +80,14 @@ export interface Read {
   report: TrustReport & { error?: string; message?: string };
 }
 export async function readImport(d: WholeDaemon, source: JsonObject): Promise<Read> {
-  const { importId } = await d.phone.change('POST', '/imports', { kind: 'extension', input: { source } });
-  return await ended(d, String(importId));
+  const answer = await d.phone.change('POST', '/imports', { kind: 'extension', input: { source } });
+  return await ended(d, said(answer, 'importId'));
 }
 export async function ended(d: WholeDaemon, id: string): Promise<Read> {
   for (;;) {
-    const said = await d.phone.call('GET', `/imports/${id}`);
-    if (said['state'] !== 'reading')
-      return { id, state: String(said['state']), report: said['report'] as unknown as Read['report'] };
+    const one = await d.phone.call('GET', `/imports/${id}`);
+    if (one['state'] !== 'reading')
+      return { id, state: said(one, 'state'), report: one['report'] as unknown as Read['report'] };
     await new Promise((resolve) => setImmediate(resolve));
   }
 }
@@ -127,10 +139,10 @@ export async function turnOn(d: WholeDaemon, report: TrustReport, ...names: stri
       : [],
   );
   assert.equal(items.length, names.length);
-  const shown = await d.phone.change('POST', '/policy/pending', { items });
-  const { pendingId, diffDigest, policyVersion } = shown;
+  const sheet = await d.phone.change('POST', '/policy/pending', { items });
+  const { pendingId, diffDigest, policyVersion } = sheet;
   await sign(d, { kind: 'policy', pendingId, diffDigest, policyVersion } as JsonObject);
-  return String(shown['diff']);
+  return said(sheet, 'diff');
 }
 export const skillsOn = async (d: WholeDaemon): Promise<string[]> =>
   (await d.host.port('skills').listFor('primary', 'personal'))
@@ -150,6 +162,24 @@ export function copies(d: Pick<WholeDaemon, 'root'>): string[] {
       .filter((name) => name !== '.plug-in')
       .map((name) => `${id}/${name}`),
   );
+}
+/** Somebody changes a file of a copy. The copies are not to be written to, so they take that away first. */
+export function touch(d: WholeDaemon, { id, digest }: TrustReport, path: string): void {
+  const at = join(d.root, 'extensions', id, digest, path);
+  chmodSync(at, 0o600);
+  appendFileSync(at, 'x');
+}
+/** What the owner has signed of skills and parts of the plug-in, as far as it is in force. */
+export const rights = (d: WholeDaemon): string[] =>
+  d
+    .rows(
+      "SELECT key FROM policy_items WHERE key LIKE '%:garden-helper%' AND state = 'in_force' AND value <> 'null'",
+    )
+    .map((r) => String(r['key']));
+/** One text out of an answer. */
+export function said(answer: JsonObject, key: string): string {
+  const text = answer[key];
+  return typeof text === 'string' ? text : assert.fail(`${key} is no text`);
 }
 export const refusal = async (work: Promise<unknown>): Promise<JsonObject> => {
   try {

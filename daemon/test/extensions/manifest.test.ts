@@ -25,7 +25,10 @@ test('manifest.order: the first manifest counts, and none works too', async (t) 
   // A broken first one is not passed over for the next: they could say different things.
   const root = newFolder(t);
   put(root, { ...all, 'plugin.json': '{' });
-  await assert.rejects(readManifest(root, () => true), /plugin\.json is no JSON/);
+  await assert.rejects(
+    readManifest(root, () => true),
+    /plugin\.json is no JSON/,
+  );
 });
 
 test('manifest.order: the usual folders, those that a manifest names, and a folder that is one skill', () => {
@@ -62,9 +65,15 @@ test('a command becomes a skill that only the owner starts, whatever its first l
   const { files, hasHooks } = commandSkill('commands/Git/Commit it.md', told);
   const text = Buffer.from(files.get('SKILL.md') ?? []).toString();
   const read = readSkill(text);
-  assert.deepEqual([read.name, read.onlyByName, read.body, hasHooks], ['git-commit-it', true, 'Go on.', false]);
+  assert.deepEqual(
+    [read.name, read.onlyByName, read.body, hasHooks],
+    ['git-commit-it', true, 'Go on.', false],
+  );
   assert.equal(read.declaredTools.length, 0);
-  assert.equal(readSkill(Buffer.from(commandSkill('go.md', 'Plain.').files.get('SKILL.md') ?? []).toString()).name, 'go');
+  assert.equal(
+    readSkill(Buffer.from(commandSkill('go.md', 'Plain.').files.get('SKILL.md') ?? []).toString()).name,
+    'go',
+  );
   assert.throws(() => commandSkill('commands/ß.md', 'x'), /gives no name/);
 });
 
@@ -74,5 +83,8 @@ test('trust.itemised: words of an author are one line, cut, and show what nobody
   assert.equal(line(same, 'a\u202Eb\u200Bc'), 'a<U+202E>b<U+200B>c');
   assert.equal([...line(same, '🌱'.repeat(500))].length, 200);
   assert.equal(line(same, { no: 'text' }), '');
-  assert.equal(line((x) => x.replaceAll('secret', '***'), 'a secret'), 'a ***');
+  assert.equal(
+    line((x) => x.replaceAll('secret', '***'), 'a secret'),
+    'a ***',
+  );
 });
