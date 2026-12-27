@@ -22,6 +22,18 @@ export interface KnownModel {
   ownTerms?: boolean;
   prices: (Dollars & { validFrom?: string; steps?: (Dollars & { above: number })[] })[];
 }
+/** A model that makes pictures and answers no question. No chooser of the models that bots think with shows it. */
+export interface Maker {
+  id: string;
+  /** For the owner. */
+  name: string;
+  /** What it is asked for: a new picture, or a change of one. */
+  does: ('make' | 'change')[];
+  /** Of one picture as it is asked for here. */
+  outputTokens: number;
+  /** `input` and `output` are of pictures; `words`: what the same tokens cost when they are words. */
+  price: Dollars & { words?: { input?: number; output?: number } };
+}
 /** When a person last read these pages, and which. */
 interface Checked {
   on: string;
@@ -57,6 +69,8 @@ export type Vendor = {
   limitsFrom: Checked;
   pricesFrom: Checked;
   models: KnownModel[];
+  makersFrom?: Checked;
+  makers?: Maker[];
 };
 /** The dated list in `daemon/data`: what the vendors publish on their pages and not in their catalogues. */
 export interface VendorList {
@@ -107,6 +121,13 @@ export function knownModels(l: VendorList, p: Place, now: number): KnownModel[] 
   return v === undefined || expired(Date.parse(v.limitsFrom.on), now) ? [] : v.models;
 }
 
+/** The models that make pictures at this address. */
+export const makersAt = (l: VendorList, p: Profile): Maker[] =>
+  p.kind === 'plan_login' ? [] : (vendorOf(l, p)?.makers ?? []);
+/** What the owner calls the vendors that have such models. */
+export const vendorsThatMake = (l: VendorList): string[] =>
+  l.vendors.flatMap((v) => (v.makers === undefined || v.name === undefined ? [] : [v.name]));
+
 /** What the owner should know about the age of the limits for this address; null when they are new enough. */
 export function ageOfLimits(l: VendorList, p: Place, now: number): string | null {
   const on = vendorOf(l, p)?.limitsFrom.on;
@@ -143,7 +164,17 @@ export function publishedPrices(
   const v = vendorOf(l, p);
   if (v === undefined) return [];
   const checkedAt = Date.parse(v.pricesFrom.on);
-  return v.models.flatMap((m) =>
+  const madeAt = Date.parse((v.makersFrom ?? v.pricesFrom).on);
+  const makers = (v.makers ?? []).map(({ id, price }) => ({
+    ...{ model: id, validFrom: madeAt, checkedAt: madeAt },
+    set: {
+      ...{ ...NO_PRICE, ...rates(price) },
+      ...(price.words === undefined
+        ? {}
+        : { words: { input: micro(price.words.input), output: micro(price.words.output) } }),
+    },
+  }));
+  const models = v.models.flatMap((m) =>
     m.prices.map((d) => ({
       model: m.id,
       validFrom: d.validFrom === undefined ? checkedAt : Date.parse(d.validFrom),
@@ -151,4 +182,5 @@ export function publishedPrices(
       set: { ...NO_PRICE, ...rates(d), steps: (d.steps ?? []).map((s) => ({ above: s.above, ...rates(s) })) },
     })),
   );
+  return [...models, ...makers];
 }

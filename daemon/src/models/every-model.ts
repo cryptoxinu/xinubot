@@ -54,7 +54,9 @@ export class Covering {
     if (yes.at !== placeOf(p)) return 'other_place';
     const vendor = vendorAt(list, p);
     if (familyOf(vendor, model)?.strength === 'top') return 'top';
-    const known = vendor?.models.find((m) => m.id === model || m.id === model.replace(/-\d{8}$/, ''));
+    const known: { ownTerms?: boolean } | undefined =
+      vendor?.models.find((m) => m.id === model || m.id === model.replace(/-\d{8}$/, '')) ??
+      (p.kind === 'endpoint' ? vendor?.makers?.find((m) => m.id === model) : undefined);
     if (p.kind === 'endpoint') {
       const upTo = yes.outputUpTo * 1_000_000;
       const now = prices.current(ref);
