@@ -37,6 +37,7 @@ import { mcpModule } from './mcp/module.ts';
 import { memoryModule } from './memory/module.ts';
 import { purgeModule } from './memory/purge/module.ts';
 import { modelControlModule } from './model-control/module.ts';
+import { hostModule } from './host/module.ts';
 import { upModule } from './host/up.ts';
 import { houseModule } from './house/module.ts';
 import { moneyModule } from './money/module.ts';
@@ -144,6 +145,8 @@ export const modules = (o: {
     ...(o.waits === undefined ? [{ module: upModule({ dir: o.dir }), whenPaused: true as const }] : []),
     { module: restoreModule({ dir: o.dir, isCopy: o.waits !== undefined }), whenPaused: true },
     { module: helperModule({ ...o, run: join(o.dir.root, 'run') }), whenPaused: true },
+    // The Mac itself (L85b): right behind its helper, so that the first news after a restart is how long it was away.
+    ...(o.waits === undefined ? [{ module: hostModule(o), whenPaused: true as const }] : []),
     { module: modelsModule(o.models) },
     // Model control (L40): the owner's scoped model choices and the Fixed/Balanced switching orders, above L04. Nothing is
     // chosen while a daemon waits, and no sign-in of a plan is used then.
