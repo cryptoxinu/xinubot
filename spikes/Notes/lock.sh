@@ -43,7 +43,9 @@ place() { parts | sed -n 's/^AXButton .* at \([0-9]*\),\([0-9]*\)$/\2 \1/p' | so
 look before; pick; look asked
 parts
 read -r y x <<<"$(place)"
-mouse "${x:-512}" "${y:-626}"; look password; parts
+mouse "${x:-512}" "${y:-626}"; look password
+# "About Creating a Password": Return is its "Continue".
+ui 'key code 36'; look continued
 ui 'keystroke "trial-pass-1"
 keystroke tab
 keystroke "trial-pass-1"
@@ -51,5 +53,8 @@ keystroke tab
 keystroke "made up"'
 look typed; ui 'key code 36'; look after
 echo "the menu now: $(ui 'get name of every menu item of menu 1 of menu bar item "File" of menu bar 1 whose name contains "Lock"')"
-# With the password there, the note itself may still have to be locked.
-pick; look again
+# With the password there, the note itself may still have to be locked, and the password be typed once more.
+if ui 'return (exists (first menu item of menu 1 of menu bar item "File" of menu bar 1 whose name is "Lock Note")) as text' | grep -q true; then
+  pick; look again
+  if ui 'return (exists sheet 1 of window 1) as text' | grep -q true; then ui 'keystroke "trial-pass-1"'; ui 'key code 36'; look last; fi
+fi
