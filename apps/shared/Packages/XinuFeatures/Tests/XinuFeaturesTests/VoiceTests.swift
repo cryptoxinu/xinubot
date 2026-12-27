@@ -138,6 +138,7 @@ private final class Booth {
     try await booth.say("Stop")
     try await eventually("it ended") { booth.model.content.run?.isActive != true }
     #expect(booth.model.text == "And later")
+    #expect(!booth.model.composer.isSpoken, "these words were typed")
   }
 
   @Test func aSentenceWithTheWordInItWaitsInTheField() async throws {

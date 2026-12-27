@@ -18,6 +18,7 @@ final class VoiceField: TurnSink {
   private(set) var wasEmpty = true
   /// What stands in front of the words of this turn, and how the field looked when they were last put there.
   private var base = ""
+  private var wasSpoken = false
   private var shown = ""
   /// Of the words of this turn, those that are part of `base`: the field was changed by hand or by another device while
   /// they came.
@@ -37,7 +38,7 @@ final class VoiceField: TurnSink {
   }
 
   func begin() {
-    wasEmpty = !composer.holdsSend && composer.about == nil
+    (wasEmpty, wasSpoken) = (!composer.holdsSend && composer.about == nil, composer.isSpoken)
     (base, shown, settled, held) = (composer.text, composer.text, "", "")
   }
 
@@ -57,7 +58,7 @@ final class VoiceField: TurnSink {
 
   func drop() {
     // Whatever else came into the field meanwhile stays.
-    if composer.text == shown, shown != base { composer.dictate(base) }
+    if composer.text == shown, shown != base { composer.dictate(base, isSpoken: wasSpoken) }
     (shown, settled, held) = (base, "", "")
   }
 

@@ -181,10 +181,10 @@ final class ComposerState {
 
   func edited(_ change: TextChange) { ranges = Composition.apply(change, to: ranges) }
 
-  /// The words of a turn by voice, with what stood in the field before them.
-  func dictate(_ words: String) {
-    isSpoken = !words.isEmpty
+  /// The words of a turn by voice, with what stood in the field before them, or only that when they are taken out again.
+  func dictate(_ words: String, isSpoken: Bool = true) {
     text = words
+    self.isSpoken = isSpoken && !words.isEmpty
   }
 
   private func changed() {
