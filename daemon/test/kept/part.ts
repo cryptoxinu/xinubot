@@ -1,5 +1,6 @@
 import type { ApprovalDecision, JsonObject } from '@xinu/proto';
 import type { TestContext } from 'node:test';
+import type { FakeLine } from '../calls/support/fake-line.ts';
 import type { FixtureWeb } from '../support/fixture-web.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
@@ -18,6 +19,8 @@ export interface World {
   /** The version of Xinu Host under which it runs: that of the release when it is made, a newer one when it is opened. */
   version: string;
   web: FixtureWeb;
+  /** The phone line of this daemon, which is not real. */
+  line: FakeLine;
   /** A new conversation. Gives its id. */
   thread(bot?: string, space?: string): Promise<string>;
   /** The owner says this and the run ends. Throws, with the end of the log, for one that ends in another way. */
