@@ -14,9 +14,9 @@ import { type Stored, automationsWhere, findAutomation } from '../rows.ts';
 import { findSource } from '../triggers/port.ts';
 import type { Asked, Versions } from '../versions.ts';
 import { whenWords } from '../words.ts';
-import { canRunReceipts, usableTools } from './capabilities.ts';
+import { canRunIdea, usableTools } from './capabilities.ts';
 import { DISK_ROOM, type Disk, leastOf, roomNow } from './free-disk.ts';
-import { IDEAS, type Idea } from './ideas.ts';
+import { IDEAS, type Idea, isStarter } from './ideas.ts';
 import type { Filled, Made } from './made.ts';
 
 const ABOUT_CHARS = 200;
@@ -65,18 +65,16 @@ export class Ready {
     const isPrimary = primaryOf(r) === bot;
     const tools = this.#o.tools();
     return IDEAS.filter(
-      ({ web, needs = [], id }) =>
-        (web !== true || (this.#o.hasWeb() && findSource('event:web') !== null)) &&
-        (isPrimary || id !== 'morning-brief') &&
-        (id === 'receipts'
-          ? canRunReceipts(r, bot, space, tools)
-          : usableTools(r, bot, space, tools, needs).length === needs.length),
+      (idea) =>
+        (idea.web !== true || (this.#o.hasWeb() && findSource('event:web') !== null)) &&
+        (isPrimary || idea.id !== 'morning-brief') &&
+        canRunIdea(r, bot, space, tools, idea),
     );
   }
 
   /** Reserve both starter paths even on older homes where the morning file could not be indexed. */
   #slug(r: Reader, bot: string, id: string): string {
-    if (id !== 'week-ahead' && id !== 'morning-brief') return id;
+    if (!isStarter(id)) return id;
     const old = findAutomation(r, { bot, slug: id });
     if (old?.provenance === 'template') {
       // A pending template owns its row, but an unreadable starter may still own the file.

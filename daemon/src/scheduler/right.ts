@@ -8,7 +8,7 @@ import { type Rights, digestOf, rightsOf } from './digest.ts';
 import { formOf } from './forms.ts';
 import { LEARNING, LEARN_LOOP } from './offer.ts';
 import type { Parts } from './parts.ts';
-import { canRunReceipts } from './ready/capabilities.ts';
+import { type TemplateRefusal, templateProblem } from './ready/capabilities.ts';
 import { findJob } from './registries.ts';
 import type { Authority, Stored } from './rows.ts';
 
@@ -62,7 +62,7 @@ export type Refusal =
   | 'held'
   | 'archived'
   | 'digest'
-  | 'receipt_access'
+  | TemplateRefusal
   | 'mandate'
   | 'full_access'
   | 'not_free'
@@ -93,13 +93,8 @@ export function judge(p: Parts, r: Reader, s: Stored, { isExtra = false } = {}):
   const digest = digestFor(r, s.bot, a, s.authority.by);
   if (digest !== s.approvedDigest) return no('digest', digest);
   if (!isExtra && a.expiresAt !== undefined && a.expiresAt <= p.clock.now()) return no('expired');
-  // The daily cron names no account, and the tracker writers are outside the signed digest.
-  if (
-    a.provenance === 'template' &&
-    a.slug === 'receipts' &&
-    !canRunReceipts(r, s.bot, a.delivery.space, new Tools().all())
-  )
-    return no('receipt_access');
+  const problem = templateProblem(r, s.bot, a, () => new Tools().all());
+  if (problem !== null) return no(problem);
   if (isOurs(a)) return isWanted(r, a) ? { ok: true, a } : no('unwanted');
   switch (s.authority.by) {
     case 'free':
@@ -131,6 +126,7 @@ export const REFUSED: Readonly<Record<Refusal, string>> = {
   archived: 'Its bot is put away, or does not work in this space any more.',
   digest: 'It is not as you allowed it: its file, the tools or mode of its bot, or a connection has changed.',
   receipt_access: 'This bot needs access to mail and permission to save receipts in this space.',
+  template_access: 'Check that this bot can use the required tools and accounts in this space.',
   mandate: 'The mandate that it works under does not count any more.',
   full_access: 'It ran under full access, which is off.',
   not_free: 'It does more now than what needs no question.',

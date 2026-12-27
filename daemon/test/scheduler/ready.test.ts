@@ -516,6 +516,109 @@ test('ready.meetings: only an active calendar here is read, without permission t
   assert.equal((await x.automations()).find((a) => a.slug === 'next-meeting')?.enabled, false);
 });
 
+test('ready.mail: a pending sheet needs a working mailbox in its space, even on the proposal card', async (t) => {
+  const x = await start(t);
+  const { b, lab } = x;
+  const slug = 'unanswered-mails';
+  x.connect('personal');
+  const ref = (await x.act(slug, 'on', { at: '10:00' })).sheet?.ref ?? assert.fail();
+  const pending = () => b.read((r) => lab.versions.waitingSheet(r, id(slug))?.proposalId);
+  const proposal = pending() ?? assert.fail();
+  b.tx((tx) => tx.prepare('UPDATE accounts SET paused = 1 WHERE id = ?').run([b.mail]));
+  await assert.rejects(x.sign(ref), { code: 'invalid_argument', details: { field: 'tools' } });
+  b.tx((tx) => tx.prepare("UPDATE accounts SET kind = 'mail' WHERE id = ?").run([b.slack]));
+  await assert.rejects(b.accept(proposal), codeIs('invalid_argument'));
+  assert.equal(pending(), proposal);
+  assert.equal(lab.stored(slug).enabled, false);
+  assert.equal(b.text(fileOf(id(slug))), null);
+
+  // A different mailbox in this space suffices. The sheet names no particular account.
+  b.tx((tx) => tx.prepare("UPDATE accounts SET space = 'personal' WHERE id = ?").run([b.slack]));
+  await x.sign(ref);
+  assert.equal(lab.stored(slug).approvedVersion, ref.version);
+  assert.equal(pending(), undefined);
+});
+
+test('ready.mail: the automation itself must allow both search and read', async (t) => {
+  const x = await start(t);
+  x.connect('personal');
+  const slug = 'unanswered-mails';
+  const sheet = (await x.act(slug, 'on', { at: '10:00' })).sheet ?? assert.fail();
+  const a = readAutomation(sheet.automation);
+  assert.throws(() => x.lab.propose({ ...a, tools: ['mail.search'] }, { provenance: 'template' }), {
+    code: 'invalid_argument',
+    details: { field: 'tools' },
+  });
+  // A tool name alone permits all of its operations. The rest of the tools are optional.
+  await x.lab.make({ ...a, tools: ['mail'] }, { provenance: 'template' });
+  assert.equal(x.lab.stored(slug).enabled, true);
+});
+
+test('ready.meetings: restore needs the calendar again, but mail on the signed sheet is optional', async (t) => {
+  const x = await start(t);
+  const { b, lab } = x;
+  const slug = 'next-meeting';
+  x.connect('personal');
+  b.tx((tx) =>
+    tx.prepare("UPDATE accounts SET kind = 'calendar', space = 'personal' WHERE id = ?").run([b.slack]),
+  );
+  const sheet = (await x.act(slug, 'on', { at: '10:00' })).sheet ?? assert.fail();
+  assert.deepEqual(sheet.automation['tools'], [
+    'calendar.list',
+    'mail.search',
+    'mail.read',
+    'memory.search',
+    'tracker.query',
+  ]);
+  await x.sign(sheet.ref);
+  b.tx((tx) => {
+    b.port('holds').add(tx, id(slug), 'restore');
+    tx.prepare("UPDATE accounts SET state = 'needs_sign_in' WHERE space = 'personal'").run([]);
+  });
+  const resting = async () =>
+    (await b.route<AutomationsAnswer>('GET /automations')).resting?.map((s) => s.ref) ?? [];
+  assert.deepEqual(await resting(), []);
+  await assert.rejects(x.sign(sheet.ref, 'restore'), {
+    code: 'invalid_argument',
+    details: { field: 'tools' },
+  });
+  assert.deepEqual(
+    lab.stored(slug).holds.map((h) => h.cause),
+    ['restore'],
+  );
+  b.tx((tx) => tx.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([b.slack]));
+  assert.deepEqual(await resting(), [sheet.ref]);
+  await x.sign(sheet.ref, 'restore');
+  assert.deepEqual(lab.stored(slug).holds, []);
+  await lab.pass(HOUR);
+  assert.equal(lab.runs().length, 1);
+});
+
+test('ready.subscriptions: losing mail blocks manual and timed starts until it returns', async (t) => {
+  const x = await start(t);
+  const { b, lab } = x;
+  const slug = 'subscription-dearer';
+  x.connect('personal');
+  const ref = (await x.act(slug, 'on', { at: '10:00' })).sheet?.ref ?? assert.fail();
+  await x.sign(ref);
+  x.connect('work');
+  const run = () =>
+    b.route('POST /automations/{bot}/{slug}/run', {
+      params: { bot: 'primary', slug },
+      body: { clientOpId: `run-${b.clock.now()}` },
+    });
+  await assert.rejects(run(), { code: 'conflict', details: { reason: 'not_now' } });
+  await lab.pass(HOUR);
+  assert.deepEqual(lab.states(slug), ['skipped']);
+  assert.equal(lab.all(slug)[0]?.reason, 'template_access');
+  assert.deepEqual(lab.runs(), []);
+  assert.equal(lab.stored(slug).enabled, true);
+  x.connect('personal');
+  await run();
+  await rest();
+  assert.equal(lab.runs().length, 1);
+});
+
 test('ready.web: a page needs a reader and a signed address before the first check', async (t) => {
   const pages = new FakePages();
   const { b } = await triggersLab(t, {}, { wire: (h) => h.provide('fetchPage', pages.fetch) });

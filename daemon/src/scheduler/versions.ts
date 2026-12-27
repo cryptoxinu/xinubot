@@ -36,7 +36,7 @@ import { lostModels } from './models.ts';
 import { nextFiring, nextTimes } from './missed.ts';
 import { setNext, skipWaiting } from './occurrences.ts';
 import type { Parts } from './parts.ts';
-import { canRunReceipts } from './ready/capabilities.ts';
+import { templateProblem } from './ready/capabilities.ts';
 import { digestFor, isFree, isOurs, isWanted } from './right.ts';
 import { findJob, gateOf, jobOf, triggerOf } from './registries.ts';
 import { LEARNING, LEARN_LOOP } from './offer.ts';
@@ -226,12 +226,11 @@ export class Versions implements Automations, AutomationDigests {
   }
   /** These can change without changing the approved digest, even while a sheet waits or a job is off. */
   #startProblem(r: Reader, a: Automation, bot: string): [message: string, field: string] | null {
-    if (
-      a.provenance === 'template' &&
-      a.slug === 'receipts' &&
-      !canRunReceipts(r, bot, a.delivery.space, this.#tools())
-    )
+    const problem = templateProblem(r, bot, a, this.#tools);
+    if (problem === 'receipt_access')
       return ['this bot needs access to mail and permission to save receipts in this space', 'tools'];
+    if (problem !== null)
+      return ['this bot needs access to the required tools and accounts in this space', 'tools'];
     if (a.brief !== true) return null;
     if (primaryOf(r) !== bot) return ['the morning card is the primary bot’s', 'brief'];
     const other = automationsWhere(r, 'enabled = 1').find(

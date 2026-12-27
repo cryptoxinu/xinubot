@@ -29,6 +29,8 @@ export interface Idea {
 }
 
 const WEEKDAYS = '1-5';
+/** These ideas share their names with starter files in older homes. */
+export const isStarter = (id: string): boolean => id === 'week-ahead' || id === 'morning-brief';
 /** What the owner wrote, as a part of what they sign. */
 const first = (about: string): string => `The owner said what matters to them here: “${about}”.`;
 
