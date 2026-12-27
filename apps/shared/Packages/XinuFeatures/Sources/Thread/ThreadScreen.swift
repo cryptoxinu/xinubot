@@ -155,7 +155,7 @@ public struct ThreadScreen: View {
   /// A talk waiting for its saved row has not been read to the end, even if it still fits in the window.
   private var readKey: ReadKey? {
     guard wanted == nil, isAtEnd,
-      ReadingVisibility(desk: desk, phase: scenePhase).showsTalk(model.id)
+      ReadingVisibility(stage: stage, desk: desk, phase: scenePhase).showsTalk(model.id)
     else { return nil }
     return ReadKey(seq: model.content.lastSeq)
   }
@@ -568,7 +568,7 @@ private struct TimelineRowView: View {
       TalkSide(isOwner: false) {
         PictureStrip(files: cards.compactMap(Self.file), stage: stage)
       }
-      .modifier(Seen(cards: cards, model: model))
+      .modifier(Seen(cards: cards, model: model, stage: stage))
     case .waiting(let item):
       WaitingMessage(
         item: item, stage: stage, outbox: model.workspace.outbox,
@@ -598,28 +598,30 @@ private struct ThreadCard: View {
         card: card, status: model.status(of: card, now: model.workspace.now()), bot: bot,
         stage: stage, labels: model.content.thread?.labels, thisDevice: model.workspace.deviceId)
     }
-    .modifier(Seen(cards: [card], model: model))
+    .modifier(Seen(cards: [card], model: model, stage: stage))
   }
 }
 
-/// A panel can hide the talk while its own card is still in front.
+/// A phone sheet or Mac panel can hide the talk while its own card is still in front.
 @MainActor struct ReadingVisibility {
+  let stage: Stage
   let desk: Desk?
   let phase: ScenePhase
 
   private var isActive: Bool {
-    phase == .active && desk?.isSigning != true && desk?.stage?.signing == nil
+    phase == .active && desk?.isSigning != true && stage.signing == nil
   }
 
   func showsTalk(_ thread: ThreadId) -> Bool {
-    guard let desk else { return isActive }
+    guard let desk else { return isActive && stage.opened == nil }
     return isActive && desk.spot == .thread(thread) && !desk.isTalkBehind
   }
 
   func showsCard(_ id: CardId, in thread: ThreadId, isWhole: Bool, isVisible: Bool) -> Bool {
     guard isWhole else { return isVisible && showsTalk(thread) }
     guard isActive else { return false }
-    guard let desk, desk.isTalkBehind else { return true }
+    guard let desk else { return stage.opened == nil || stage.opened == id }
+    guard desk.isTalkBehind else { return true }
     return desk.panel?.surface == Stage.cardSurface && desk.panel?.parameters["id"] == id
   }
 }
@@ -629,6 +631,7 @@ struct Seen: ViewModifier {
   let cards: [CardRecord]
   /// Nil until the talk of a kept view is here.
   let model: ThreadModel?
+  let stage: Stage
   /// It has the screen for itself and can be longer than that, so no part of it is asked for.
   var isWhole = false
   @State private var isVisible = false
@@ -650,7 +653,7 @@ struct Seen: ViewModifier {
 
   private var isInFront: Bool {
     guard let model, model.workspace.link.isLive, let first = cards.first else { return false }
-    return ReadingVisibility(desk: desk, phase: scenePhase)
+    return ReadingVisibility(stage: stage, desk: desk, phase: scenePhase)
       .showsCard(first.id, in: model.id, isWhole: isWhole, isVisible: isVisible)
   }
 }

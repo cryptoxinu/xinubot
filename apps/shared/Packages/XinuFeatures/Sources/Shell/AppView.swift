@@ -408,7 +408,7 @@ struct OpenedCard: View {
           bot: bot, kind: card.map { Words.kind($0.kind) }
         ) {
           if let card, let whole {
-            whole.modifier(Seen(cards: [card], model: model, isWhole: true))
+            whole.modifier(Seen(cards: [card], model: model, stage: stage, isWhole: true))
           } else {
             noCard
           }
@@ -421,7 +421,7 @@ struct OpenedCard: View {
         CardScreen(whole, kind: Words.kind(card.kind), isPage: place == .page, close: close) {
           menu
         }
-        .modifier(Seen(cards: [card], model: model, isWhole: true))
+        .modifier(Seen(cards: [card], model: model, stage: stage, isWhole: true))
         .saysDone(stage)
       } else {
         noCard

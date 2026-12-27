@@ -1,15 +1,19 @@
 import SwiftUI
 import Testing
+import XinuCards
+import XinuCardsTesting
 
 @testable import XinuFeatures
 
 @MainActor @Suite struct ThreadReadingTests {
+  private let stage = Stage(host: HarnessHost(), catalog: Catalog([]))
+
   @Test func onlyTheVisibleTalkAndCardsCountAsRead() {
     let desk = Desk()
     desk.go(.thread("thr_1"))
     desk.width = 1280
     desk.open(card: "crd_panel", in: nil)
-    let view = ReadingVisibility(desk: desk, phase: .active)
+    let view = ReadingVisibility(stage: stage, desk: desk, phase: .active)
     #expect(view.showsTalk("thr_1"))
     #expect(view.showsCard("crd_row", in: "thr_1", isWhole: false, isVisible: true))
 
@@ -35,13 +39,44 @@ import Testing
   }
 
   @Test func aPhoneStillNeedsAnActiveSceneAndAVisibleRow() {
-    let active = ReadingVisibility(desk: nil, phase: .active)
+    let active = ReadingVisibility(stage: stage, desk: nil, phase: .active)
     #expect(active.showsTalk("thr_1"))
     #expect(!active.showsCard("crd_1", in: "thr_1", isWhole: false, isVisible: false))
     #expect(active.showsCard("crd_1", in: "thr_1", isWhole: true, isVisible: false))
-    let inactive = ReadingVisibility(desk: nil, phase: .inactive)
+    let inactive = ReadingVisibility(stage: stage, desk: nil, phase: .inactive)
     #expect(!inactive.showsTalk("thr_1"))
     #expect(!inactive.showsCard("crd_1", in: "thr_1", isWhole: true, isVisible: true))
+  }
+
+  @Test func signingOnThePhoneHidesTheTalkAndItsCards() async {
+    let view = ReadingVisibility(stage: stage, desk: nil, phase: .active)
+    await stage.perform(.sign(.owner(Samples.rules)), card: nil)
+    #expect(!view.showsTalk("thr_1"))
+    #expect(!view.showsCard("crd_1", in: "thr_1", isWhole: false, isVisible: true))
+    #expect(!view.showsCard("crd_1", in: "thr_1", isWhole: true, isVisible: true))
+
+    stage.endSigning()
+    #expect(view.showsTalk("thr_1"))
+    #expect(view.showsCard("crd_1", in: "thr_1", isWhole: false, isVisible: true))
+  }
+
+  @Test func onlyTheCardOnThePhoneSheetCountsAsRead() async {
+    let view = ReadingVisibility(stage: stage, desk: nil, phase: .active)
+    stage.open("crd_sheet", in: "thr_1")
+    #expect(!view.showsTalk("thr_1"))
+    #expect(!view.showsCard("crd_sheet", in: "thr_1", isWhole: false, isVisible: true))
+    #expect(!view.showsCard("crd_other", in: "thr_1", isWhole: true, isVisible: true))
+    #expect(view.showsCard("crd_sheet", in: "thr_1", isWhole: true, isVisible: false))
+
+    await stage.perform(.sign(.owner(Samples.rules)), card: nil)
+    #expect(!view.showsCard("crd_sheet", in: "thr_1", isWhole: true, isVisible: false))
+    stage.endSigning()
+    #expect(view.showsCard("crd_sheet", in: "thr_1", isWhole: true, isVisible: false))
+    #expect(!view.showsTalk("thr_1"))
+
+    stage.open(nil)
+    #expect(view.showsTalk("thr_1"))
+    #expect(view.showsCard("crd_other", in: "thr_1", isWhole: false, isVisible: true))
   }
 
   @Test(arguments: [false, true])
