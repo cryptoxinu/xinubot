@@ -48,6 +48,9 @@ struct YouPage: View {
             "chart.bar", "Company figures", line: "Review the figures your bots can quote",
             id: "you.figures"
           ) { go(.surface(SurfaceRoute(surface: MetricApprovalSurface.id))) }
+          PageCard(TrackerPlaces.symbol, "Trackers", line: TrackerPlaces.card, id: "you.trackers") {
+            go(.surface(TrackersSurface.route()))
+          }
           PageCard("repeat", "Routines", line: RoutineWords.card, id: "you.routines") {
             go(.surface(RoutinesSurface.route()))
           }
