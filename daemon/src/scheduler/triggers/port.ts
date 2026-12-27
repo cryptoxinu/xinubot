@@ -20,6 +20,7 @@ export type SourceName =
   | 'bot'
   | 'time'
   | 'file'
+  | 'house'
   | 'event:web'
   | 'event:file';
 

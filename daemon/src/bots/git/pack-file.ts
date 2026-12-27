@@ -67,7 +67,7 @@ export async function* readPack(pack: Uint8Array): AsyncGenerator<GitObject> {
 }
 
 /** Unpacks what starts here and says how many bytes that took: a pack does not name the packed size. */
-async function inflated(data: Buffer, size: number): Promise<{ body: Buffer; used: number }> {
+export async function inflated(data: Buffer, size: number): Promise<{ body: Buffer; used: number }> {
   if (size > MAX_OBJECT_BYTES) throw damaged('the pack');
   const inflate = createInflate();
   inflate.end(data);

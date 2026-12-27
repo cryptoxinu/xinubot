@@ -9,6 +9,7 @@ import type {
   ConnectionDescriptor,
   ConnectionReason,
   Credentials,
+  Questions,
   ServiceAsk,
   ServiceSaid,
 } from '../connections/types.ts';
@@ -108,8 +109,8 @@ export class Accounts {
   readonly #looked = new Map<string, number>();
   /** How many questions for all things of an account were begun, of whatever account. */
   #questions = 0;
-  /** By account: the number of the question by whose end the house stands now. */
-  readonly #standing = new Map<string, number>();
+  /** By account: the newest question that has ended, and what it met. Null: all is well. */
+  readonly #standing = new Map<string, { n: number; met: ConnectionReason | null }>();
 
   constructor(o: AccountsOptions) {
     this.#o = o;
@@ -187,11 +188,24 @@ export class Accounts {
   }
   #descriptor(d: Description): ConnectionDescriptor {
     // Why a thing at home was not asked says nothing of its key, which stays for the next try.
-    const list = (c: Credentials): Promise<Thing[]> =>
-      this.#list(d, c).catch((e: unknown) => {
+    const list = (c: Credentials, home: () => Home | null): Promise<Thing[]> =>
+      this.#list(d, c, { home }).catch((e: unknown) => {
         const isSilent = nearOf(d) !== null && e instanceof XinuError && reasonOf(e) === null;
         throw isSilent ? new ConnectionError('server_unreachable') : e;
       });
+    const begins = (a: Account): Questions => {
+      const [began, home] = [this.#begins(), this.#homeNow(d)];
+      return {
+        async proof(_a, c) {
+          const things = await list(c, home);
+          const [first] = things;
+          const more = things.length - 1;
+          const item = first === undefined ? 'Nothing in it yet' : first.name;
+          return { account: d.name, item: more > 0 ? `${item} and ${more} more` : item };
+        },
+        health: (_a, c) => this.#health(a, d, began, () => list(c, home)),
+      };
+    };
     return {
       ...{ id: serviceOf(d), name: d.name, group: 'other', accountKind: HOUSE_MAKER },
       ...{ route: 'built_in', can: d.can, removeBy: removeByOf(d) },
@@ -201,26 +215,9 @@ export class Accounts {
       ...(d.key?.page === undefined ? {} : { keyPage: d.key.page }),
       // A maker's interface seldom says whose account it is. What it has says enough to who looks at it.
       identity: () => Promise.resolve(null),
-      async proof(_a, c) {
-        const things = await list(c);
-        const [first] = things;
-        const more = things.length - 1;
-        const item = first === undefined ? 'Nothing in it yet' : first.name;
-        return { account: d.name, item: more > 0 ? `${item} and ${more} more` : item };
-      },
-      health: async (a, c): Promise<ConnectionReason | null> => {
-        const began = this.#begins();
-        try {
-          const things = await list(c);
-          // After an hour without power this may be the first word of it, and no screen is open.
-          if (stateOf(a).inForce > 0) this.#took(a.id, d, things, began);
-          return null;
-        } catch (e) {
-          const reason = this.#reasonOf(d, e);
-          if (reason === null) throw e;
-          return reason;
-        }
-      },
+      begins,
+      proof: (a, c) => begins(a).proof(a, c),
+      health: (a, c) => begins(a).health(a, c),
       catchUp: (a) => this.look(a.id),
       ...this.#ends(),
       ...(nearOf(d) === null ? { note: goesThrough(d.name) } : { note: AT_HOME, isOftenOff: true }),
@@ -248,11 +245,42 @@ export class Accounts {
     for (const slug of slugs(t, at)) this.#drop(t, slug);
   }
 
-  async #list(d: Description, c: Credentials, signal = c.signal, home = this.#homeFor(d)): Promise<Thing[]> {
+  /** How the account is. What a question met that began before the newest one that has ended says nothing of now. */
+  async #health(
+    a: Account,
+    d: Description,
+    began: Began,
+    ask: () => Promise<Thing[]>,
+  ): Promise<ConnectionReason | null> {
+    const isInForce = stateOf(a).inForce > 0;
+    const newer = (): { met: ConnectionReason | null } | undefined =>
+      this.#isNewest(a.id, began) ? undefined : this.#standing.get(a.id);
+    try {
+      const things = await ask();
+      const stands = newer();
+      if (stands !== undefined) return stands.met;
+      // After an hour without power this may be the first word of it, and no screen is open.
+      if (isInForce) this.#took(a.id, d, things, began);
+      return null;
+    } catch (e) {
+      const stands = newer();
+      if (stands !== undefined) return stands.met;
+      if (isInForce) this.#failed(a.id, d, e, began);
+      const reason = this.#reasonOf(d, e);
+      if (reason === null) throw e;
+      return reason;
+    }
+  }
+
+  async #list(
+    d: Description,
+    c: Credentials,
+    { signal = c.signal, home }: { signal?: AbortSignal | undefined; home: () => Home | null },
+  ): Promise<Thing[]> {
     const ms = nearOf(d) === null ? LIST_MS : NEAR_LIST_MS;
     const until = this.#o.clock.elapsed() + ms;
     return within(this.#o.clock, ms, signal, (s) =>
-      thingsOf(d, { ask: this.#wayTo(d, 'question', until, home), c, signal: s }),
+      thingsOf(d, { ask: this.#wayTo(d, 'question', until, home()), c, signal: s }),
     );
   }
 
@@ -261,6 +289,17 @@ export class Accounts {
    * number. Null: what is asked is not at home.
    */
   #homeFor = (d: Description): Home | null => (nearOf(d) === null ? null : (this.#o.near?.home() ?? null));
+  /** The same for a question that is only prepared here. Away from home it fails when it is asked. */
+  #homeNow(d: Description): () => Home | null {
+    try {
+      const home = this.#homeFor(d);
+      return () => home;
+    } catch {
+      return () => {
+        throw new XinuError('house_not_home', 'the server was not at home when this was wanted');
+      };
+    }
+  }
   #wayTo(d: Description, what: NearAsk, until: number, home: Home | null): AskService {
     const thing = nearOf(d);
     if (thing === null) return (q) => this.#o.connections().ask(q);
@@ -271,7 +310,8 @@ export class Accounts {
 
   /**
    * Asks an account once for all of its things, and sets the rows of the house by its answer. Whoever asks meanwhile gets
-   * the same answer. Throws when the account does not work; who called says so to Connections.
+   * the same answer. Throws when the account does not work; who called says so to Connections. It says nothing of what a
+   * question met that began before one that has ended since.
    */
   look(id: string): Promise<void> {
     const under = this.#looking.get(id);
@@ -288,27 +328,32 @@ export class Accounts {
     await this.look(id);
   }
   async #look(id: string): Promise<void> {
-    const { clock, connections, store } = this.#o;
+    const { clock, connections } = this.#o;
     const d = this.#needed(id);
     const began = this.#begins();
     this.#looked.set(id, clock.elapsed());
     try {
       const home = this.#homeFor(d);
-      const things = await connections().use(id, HOME_SPACE, (c, signal) => this.#list(d, c, signal, home));
+      const things = await connections().use(id, HOME_SPACE, (c, signal) =>
+        this.#list(d, c, { signal, home: () => home }),
+      );
       this.#took(id, d, things, began);
       connections().noteSync(id);
     } catch (e) {
-      const isSilent = reasonOf(e) !== null || nearOf(d) !== null;
-      if (isSilent && this.#isNewest(id, began)) {
-        store().tx((t) => this.#o.silent(t, id));
-        this.#standing.set(id, began.n);
-      }
+      if (!this.#isNewest(id, began)) return;
+      this.#failed(id, d, e, began);
       throw e;
     }
   }
+  #failed(id: string, d: Description, e: unknown, began: Began): void {
+    const met = this.#reasonOf(d, e) ?? (nearOf(d) === null ? null : 'server_unreachable');
+    if (met === null) return;
+    this.#o.store().tx((t) => this.#o.silent(t, id));
+    this.#standing.set(id, { n: began.n, met });
+  }
   #begins = (): Began => ({ n: ++this.#questions, at: this.#o.clock.now() });
-  /** Answers may overtake each other. Of what an account has, only a question counts that began after the one before. */
-  #isNewest = (id: string, { n }: Began): boolean => n > (this.#standing.get(id) ?? 0);
+  /** Answers may overtake each other. Only a question counts that began after the newest one that has ended. */
+  #isNewest = (id: string, { n }: Began): boolean => n > (this.#standing.get(id)?.n ?? 0);
   #took(id: string, d: Description, things: readonly Thing[], began: Began): void {
     if (!this.#isNewest(id, began)) return;
     const counts = this.#o.store().tx((t) => {
@@ -318,7 +363,7 @@ export class Accounts {
       this.#o.took(t, a, d, things, began.at);
       return true;
     });
-    if (counts) this.#standing.set(id, began.n);
+    if (counts) this.#standing.set(id, { n: began.n, met: null });
   }
   #descriptionOf(a: Pick<Account, 'connection'>): Description | undefined {
     const slug = slugOf(a);
@@ -369,7 +414,7 @@ export class Accounts {
     const { ability, value, quiet = false } = m;
     // One time for all of it, from the tap on. Fetching the key is a part of it.
     const until = clock.elapsed() + m.deadlineMs;
-    const done = await this.#met(account, () => {
+    const act = (): Promise<Done> => {
       const home = this.#homeFor(d);
       return connections().use(account, HOME_SPACE, (c, signal) =>
         within(clock, until - clock.elapsed(), signal, (s) =>
@@ -380,7 +425,8 @@ export class Accounts {
           ),
         ),
       );
-    });
+    };
+    const done = await this.#met(account, act, this.#begins());
     const at = clock.now();
     // It has taken it and has not said what the thing is now, so it is asked once.
     if (done.result === 'sent') this.#met(account, () => this.#lookAnew(account)).catch(() => undefined);
@@ -389,9 +435,9 @@ export class Accounts {
 
   /**
    * What an account met goes to Connections, which alone says what becomes of it (rule 19 of L36), and to who asked in the
-   * words of the house.
+   * words of the house. `began`: when what `fn` asks began, where that is not looked at in there.
    */
-  async #met<T>(id: string, fn: () => Promise<T>): Promise<T> {
+  async #met<T>(id: string, fn: () => Promise<T>, began?: Began): Promise<T> {
     const a = this.#o.store().readTx((r) => findRow(r, id));
     const slot = a === null ? undefined : stateOf(a).inForce;
     try {
@@ -403,7 +449,8 @@ export class Accounts {
         throw e;
       }
       const isEnded = e instanceof XinuError && e.code === 'paused';
-      if (!isEnded) this.#o.connections().reportFailure(id, reason, 'house', slot);
+      const isOld = began !== undefined && !this.#isNewest(id, began);
+      if (!isEnded && !isOld) this.#o.connections().reportFailure(id, reason, 'house', slot);
       const isKey = reason === 'expired';
       throw new XinuError(isEnded || isKey ? 'house_refused' : 'house_no_answer', `the maker: ${reason}`);
     }

@@ -29,6 +29,8 @@ import { UNANSWERED } from '../retrieve/unsettled.ts';
 import { isAcknowledgement, ownWords, sentencesOf } from './own-words.ts';
 import { type Phrase, phrasesIn, saysLittle } from './phrases.ts';
 import { choicesOf, justKept, near, pointedAt, recalled, shownTo, speaksOf } from './pointed.ts';
+import { heard } from '../retrieve/together.ts';
+import { askWhatEnds, settledBy, toSettle } from './settle.ts';
 import { asTheOwnerSaid, giveWay, sentencesKept } from './provisional.ts';
 import {
   type Message,
@@ -38,7 +40,6 @@ import {
   lastOfBot,
   markRead,
   promisesOf,
-  saidOf,
   sessionDue,
   standsAsRead,
 } from './turns.ts';
@@ -187,19 +188,19 @@ export class Capture {
       ...(to === undefined ? {} : { told: to === 'bot' ? ('only_you' as const) : ('everyone' as const) }),
       ...{ today: store().readTx((r) => ledger.today(r)), shared: (p) => this.#p.shared(o.space, p) },
       known: (kind) => store().readTx((r) => ledger.ofKind(r, group, kind)),
-      saidOf: (f) => store().readTx((r) => saidOf(r, ledger, f)),
     };
     // What it costs is booked on the last run of that bot. No model is shown the rows of a space that is closed.
     const read =
       o.run === null || isClosedSpace(o.space)
         ? { items: null }
         : await this.#ask(group, turn, 'turn', o.run.id);
-    const found = decide(
+    const made = decide(
       (read.items ?? []).map((i) => (i.about === 'work' ? { ...i, about: 'person' as const } : i)),
       turn,
     ).decisions.filter((d) => d.do !== 'teach');
+    const found = await this.#settle(group, turn, made, 'turn', o.run?.id);
     const whole = [first, ...others].map((s): Phrase => ({
-      ...{ class: 'fact', sentence: s, about: [s], rest: s.text, said: '', star: '' },
+      ...{ class: 'fact', sentence: s, about: [s], rest: s.text, said: '' },
     }));
     const asItStands = byCode({ ...turn, phrases: whole }, (s) => stems.predicates(s));
     return (t) => {
@@ -260,10 +261,11 @@ export class Capture {
     const turn = store().readTx((r) => this.#turn(r, group));
     const nothing = isAcknowledgement(turn.words) || turn.words.trim() === '';
     const read = nothing ? { items: [] } : await this.#ask(group, turn, 'turn');
-    const { decisions, dropped } =
+    const { decisions: made, dropped } =
       read.items !== null
         ? decide(read.items, turn)
         : { decisions: byCode(turn, (s) => stems.predicates(s)), dropped: 0 };
+    const decisions = await this.#settle(group, turn, made, 'turn');
     const results = store().tx((t) => {
       // Another start, or the turn that was held, may have been faster, and the owner may have had it removed.
       if (!standsAsRead(t, 'first', group, turn.previous)) return null;
@@ -324,6 +326,42 @@ export class Capture {
     return { items };
   }
 
+  /**
+   * Whether the owner's words end the rows that something new was said of. No answer, and an error, leave both sides. Where
+   * outside text was read, the owner is asked on a card and no model is.
+   */
+  async #settle(
+    g: Group,
+    turn: Turn & { heard?: string },
+    decisions: Decision[],
+    what: 'turn' | 'session',
+    runId = g.messages.at(-1)?.runId ?? '',
+  ): Promise<Decision[]> {
+    const { store, ledger } = this.#p;
+    const rows = g.labels.untrusted ? [] : toSettle(decisions, turn.shown);
+    if (rows.length === 0) return decisions;
+    const notes = store().readTx((r) =>
+      rows.map((row) => ({
+        ...{ row, day: ledger.dayOf(r, ledger.saidAt(r, row)) },
+        words: heard(r, { ctx: g }, row),
+      })),
+    );
+    const verdicts = await askWhatEnds(
+      this.#p.ask,
+      {
+        ...{ runId, key: `over:${what}:${g.messages.at(-1)?.id ?? ''}`, labels: g.labels, notes },
+        ...{ bot: g.bot, space: g.space, threadId: g.threadId, today: turn.today },
+        words: turn.heard ?? turn.words,
+      },
+      this.#stop.signal,
+    ).catch((e: unknown) => {
+      this.#p.log().error('memory.settle', e, { thread: g.threadId });
+      return null;
+    });
+    this.#stop.signal.throwIfAborted();
+    return verdicts === null ? decisions : settledBy(decisions, verdicts, turn);
+  }
+
   #turn(r: Reader, g: Group): Turn & { heard?: string } {
     const { ledger } = this.#p;
     const words = g.messages.map((m) => m.words).join('\n');
@@ -350,7 +388,6 @@ export class Capture {
       shown: shown.filter((f) => !parts.some((p) => p.id === f.source)).slice(0, SHOWN),
       ...{ today, parts, shared: (predicate) => this.#p.shared(g.space, predicate) },
       known: (kind) => this.#p.store().readTx((x) => ledger.ofKind(x, g, kind)),
-      saidOf: (f) => this.#p.store().readTx((x) => saidOf(x, ledger, f)),
       ...(new Set(days).size < 2
         ? {}
         : {
@@ -570,20 +607,26 @@ export class Capture {
       const ref = p.options[answer];
       if (p.do === 'amend') {
         const [row, beside] = [ref === undefined ? null : ledger.read(t, ref), ledger.read(t, p.beside)];
+        // The owner keeps both.
+        if (ref === undefined) for (const id of Object.values(p.options)) ledger.untie(t, id, p.beside);
         if (row === null || beside === null) return [];
         // Another thing in the place of the first: it has a row already, and the first is over.
-        if (isInstead(row, beside, p.fact)) {
+        if (answer === p.over || isInstead(row, p.fact)) {
           ledger.end(t, row.id, beside.id);
+          ledger.tie(t, row.id, beside.id);
           if (ledger.read(t, row.id)?.supersededBy === beside.id)
             settled(t, ledger, g, row, beside.id, p.fact);
           return [];
         }
         const kept = ledger.write(t, { ...amended(row, p.fact), instead: row.id });
+        ledger.tie(t, row.id, kept.id);
+        // What stands beside it may say just that already.
         ledger.end(t, beside.id, kept.id);
         // One about somebody else is not replaced by it, and over all the same.
-        if (ledger.read(t, beside.id)?.validTo === null)
+        if (beside.id !== kept.id && ledger.read(t, beside.id)?.validTo === null)
           finish(t, ledger, beside, { id: p.messageId, runId: '', at: this.#p.clock.now() });
-        if (kept.replaced === row.id) settled(t, ledger, g, row, kept.id, p.fact);
+        if (ledger.read(t, row.id)?.supersededBy === kept.id)
+          settled(t, ledger, g, row, kept.id, p.fact, beside);
         t.append({
           ...{ type: 'memory.kept', threadId },
           payload: { threadId, messageId: p.messageId, refs: [kept.id] },
@@ -649,7 +692,8 @@ export class Capture {
     const turn = store().readTx((r) => this.#turn(r, group));
     const read = await this.#ask(group, { ...turn, previous: promisesOf(said) }, 'session');
     if (read.items === null) return 'no_model';
-    const { decisions, dropped } = decide(read.items, { ...turn, previous: said });
+    const { decisions: made, dropped } = decide(read.items, { ...turn, previous: said });
+    const decisions = await this.#settle(group, turn, made, 'session');
     return store().tx((t) => {
       if (!standsAsRead(t, 'second', group, said)) return 'changed';
       const kept = sentencesKept(t, ledger, turn);

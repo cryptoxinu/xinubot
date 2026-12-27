@@ -229,11 +229,13 @@ test('try.walls: the parts that send or reach out are not in it, and a new part 
     all.filter((name) => !inTry.includes(name)).sort(),
     [
       // They reach a page, an account, a service, the house or the owner's devices.
-      ...['web', 'browser', 'connections', 'cloud-files', 'mcp', 'mail', 'lookups', 'house', 'push'],
+      ...['web', 'browser', 'connections', 'cloud-files', 'mcp', 'mail', 'lookups', 'push'],
+      ...['house', 'houseRules'],
       ...['sheet-links', 'pictures', 'find', 'outbound', 'calendar-contacts', 'credentials', 'errands'],
       ...['telegram', 'slack', 'github-notices'],
       // They start programs, or are brought by somebody else.
       ...['core-shell', 'documents', 'file-jobs', 'claude-plan', 'codex-plan', 'mac', 'extensions'],
+      'systems',
       // They open files of the owner, hand some out, or ask somebody else.
       ...['importer', 'export', 'second-opinion', 'computers'],
       // They are about the real installation.

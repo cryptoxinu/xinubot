@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { HIDDEN, matchOf, putTombstone } from '../../src/memory/tombstones.ts';
-import { type CaptureLab, captureLab, item, row } from '../support/capture-lab.ts';
+import { type CaptureLab, captureLab, isOver, item, row } from '../support/capture-lab.ts';
 
 const STILL = 15 * 60_000;
 const inForce = (s: CaptureLab): string[] =>
@@ -168,6 +168,7 @@ const MOSS = item({ predicate: 'dentist', value: 'Dr Moss', sensitive: true, upd
 async function unread(t: TestContext, words: string): Promise<{ s: CaptureLab; chat: string }> {
   const s = captureLab(t);
   const chat = s.chat();
+  s.settles = (_, said) => isOver(said);
   s.writer = () => [PELL];
   await s.say(chat, 'My dentist is Dr Pell.');
   s.writer = () => new Error('gone');

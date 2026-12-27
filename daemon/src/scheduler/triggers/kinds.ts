@@ -64,6 +64,7 @@ export function sourceNameOf(r: Reader, { trigger: t }: Watch): SourceName | nul
     case 'tracker':
     case 'bot':
     case 'file':
+    case 'house':
       return t.kind;
     case 'webhook':
       return `webhook:${t.hook}`;
@@ -100,7 +101,7 @@ export function nextLook(source: TriggerSource, w: Watch, state: unknown, now: n
   return at === Infinity ? null : at;
 }
 
-const OURS: readonly SourceName[] = ['bot', 'time', 'tracker'];
+const OURS: readonly SourceName[] = ['bot', 'time', 'tracker', 'house'];
 /** What the owner's own things stand behind: a connection, a folder, or a program that they gave the key of a hook. */
 function privateOf(t: Trigger): string | null {
   if (t.kind === 'file') return `folder:${t.path.folderId}`;
@@ -292,6 +293,8 @@ const wordsOf =
         const what = from.type === 'web' ? from.url : placed(from.path);
         return `when ${what} ${SEEN[t.state]}, looked at every ${long(from.everyMinutes)}${matching(t.filter ?? [])}`;
       }
+      case 'house':
+        return (r && findSource('house')?.describe?.(r, t)) ?? 'when something happens at home';
       case 'webhook':
         return `when another program calls ${quoted(t.hook)}`;
       case 'group':

@@ -4,6 +4,7 @@ import type {
   HouseActOutcome,
   HouseAsk,
   HouseCandidatePatch,
+  HouseHeld,
   HouseNow,
   HousePairAnswer,
   HousePart,
@@ -123,6 +124,10 @@ export class House {
   readonly #reading = new Set<string>();
   /** What is another than it was, and not told yet to who looks at it. Null: more than the values of parts. */
   readonly #moved = new Set<string | null>();
+  /** What the rules of the house want to hear of (L92b). */
+  #scene: (t: Tx, group: string, cause: Cause) => void = () => undefined;
+  #placed: () => void = () => undefined;
+  #held: (r: Reader) => HouseHeld | null = () => null;
   /** By this number the server came into the home for which everything here is. Null: into none yet. */
   #cameAt: number | null = null;
 
@@ -189,8 +194,25 @@ export class House {
       onOther: () => {
         this.#stands();
         this.#say(null);
+        this.#placed();
       },
     });
+  }
+
+  /** Called when a scene is set, by whomever. */
+  onScene(fn: (t: Tx, group: string, cause: Cause) => void): void {
+    this.#scene = fn;
+  }
+  sceneRan(t: Tx, group: string, cause: Cause): void {
+    if (readGroups(t).some((g) => g.id === group && g.kind === 'scene')) this.#scene(t, group, cause);
+  }
+  /** Called when the server is somewhere else, or when what speaks with the things came or went. */
+  onPlaced(fn: () => void): void {
+    this.#placed = fn;
+  }
+  /** Who says how many rules stand still, and why. */
+  heldBy(fn: (r: Reader) => HouseHeld | null): void {
+    this.#held = fn;
   }
 
   async begin(): Promise<void> {
@@ -267,6 +289,7 @@ export class House {
     if (all.damaged !== undefined && all.damaged !== this.#damaged) this.#wasDamaged(t, all.damaged);
     this.#damaged = all.damaged;
     this.#say(null);
+    this.#placed();
   }
 
   /** A file of the program was cut off, by a loss of power say. It goes on, and the owner is told what that means. */
@@ -315,7 +338,10 @@ export class House {
       const { device, state, since, isAwaited } = e.reach;
       const parts = partsOf(t, device);
       const isOther = this.acts.awaits(parts, isAwaited === true);
-      if (setReach(t, device, state, since) || isOther) this.#say(...parts);
+      if (setReach(t, device, state, since) || isOther) {
+        this.#say(...parts);
+        this.#placed();
+      }
     } else if (e.event === 'paired') this.#settleAdds(t, this.#adopted(t, e.paired).added, false);
     else if (e.event === 'candidate') {
       if (this.#heard.took(t, e.candidate, e.gone === true)) {
@@ -465,12 +491,14 @@ export class House {
     const candidates = this.#heard.list(r);
     const on = parts.filter(isOn).length;
     const { hubs, speakers } = this.#heard.counted;
+    const held = this.#held(r);
     const often = this.#use.often(r, this.#o.clock.now(), new Set(parts.map((p) => p.id)));
     return {
       ...{ asOf: this.#o.clock.now(), place: this.keeper.place, parts, candidates },
       line: this.#line(r, rows, parts),
       bare: readBare(r),
       ...(often.length === 0 ? {} : { often }),
+      ...(held === null ? {} : { held }),
       ...{ rooms: readRooms(r), groups: readGroups(r), links: readLinks(r), names: readNames(r) },
       counts: {
         ...{ on, candidates: candidates.length, hubs, speakers },
@@ -819,7 +847,14 @@ export class House {
       this.forget(t, id);
       this.#o.connections?.().remove(t, id);
     }
-    for (const table of ['house_groups', 'house_rooms', 'house_names', 'house_seen', 'house'])
+    for (const table of [
+      'house_groups',
+      'house_rooms',
+      'house_names',
+      'house_seen',
+      'house_presence',
+      'house',
+    ])
       t.prepare(`DELETE FROM ${table}`).run([]);
     // Those with an account go when its key has gone.
     this.accounts?.dropUnused(t, Number.MAX_SAFE_INTEGER);

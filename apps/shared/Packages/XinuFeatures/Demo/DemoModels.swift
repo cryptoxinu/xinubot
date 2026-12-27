@@ -271,11 +271,29 @@
       let closes = ends.map { "\($0.capitalized) may not use this sign-in any more." }
       var change = FakeSettings.Waiting(
         id: id, diff: (came + went).joined(separator: "\n"), words: opens + closes,
-        spaces: Set(asked.trainsNot == true ? asked.spaces : []))
+        spaces: Set(asked.trainsNotIn ?? (asked.trainsNot == true ? asked.spaces : [])))
       change.version = daemon.assumeIsolated { $0.settings.policyVersion }
       daemon.assumeIsolated { [change] in $0.set { $0.waiting.append(change) } }
       state.asked[id] = asked
       return ModelAllowAnswer(pendingId: id)
+    }
+
+    /// The word on training is stored for each space, and one that is new to the sign-in begins without it.
+    private static func confirm(
+      _ signIn: inout ModelSignIn, _ asked: ModelAllowRequest, had before: [Slug]
+    ) {
+      var open = Set(signIn.onlyPublic ?? (signIn.trainsNot == true ? [] : before))
+      for space in asked.spaces {
+        let isSaid = asked.trainsNotIn.map { $0.contains(space) } ?? asked.trainsNot
+        if isSaid == true {
+          open.remove(space)
+        } else if isSaid == false || !before.contains(space) {
+          open.insert(space)
+        }
+      }
+      let left = (signIn.spaces ?? []).filter(open.contains)
+      signIn.trainsNot = left.isEmpty ? true : nil
+      signIn.onlyPublic = left.isEmpty ? nil : left
     }
 
     /// What waits no longer was signed.
@@ -290,9 +308,7 @@
             let before = state.signIns[at].spaces ?? []
             state.signIns[at].spaces = (before + asked.spaces.filter { !before.contains($0) })
               .filter { asked.without?.contains($0) != true }
-            if let trainsNot = asked.trainsNot {
-              state.signIns[at].trainsNot = trainsNot ? true : nil
-            }
+            if !asked.spaces.isEmpty { Self.confirm(&state.signIns[at], asked, had: before) }
             if asked.noExtraUse == true { state.signIns[at].noExtraUse = true }
             Self.show(&state, state.signIns[at])
           }

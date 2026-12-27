@@ -86,6 +86,8 @@ export type Trigger =
     }
   | { kind: 'message'; account: string; filter: Filter }
   | { kind: 'calendar'; account: string; before?: true; after?: true; offset: number }
+  /** Something in the house. `when` is that of the rule which it starts, and the house alone reads it (L92b). */
+  | { kind: 'house'; when: JsonObject }
   | { kind: 'group'; any: Trigger[] };
 export type TriggerKind = Trigger['kind'];
 export type TimeTrigger = Trigger & { kind: 'cron' | 'once' };
@@ -171,6 +173,7 @@ const TRIGGERS: Readonly<Record<TriggerKind, JSONSchema>> = {
     { kind: text(20), account: text(64), before: YES, after: YES, offset: int(0, MINUTES_A_YEAR) },
     ...['before', 'after'],
   ),
+  house: only({ kind: text(20), when: free }),
   group: only({ kind: text(20), any: { type: 'array', items: free, minItems: 2, maxItems: 5 } }),
 };
 const SOURCES: Readonly<Record<Source['type'], JSONSchema>> = {

@@ -89,6 +89,22 @@ export interface TypedText {
   fromResults?: true;
 }
 
+/**
+ * What a model has read out of a message of the owner about one act: each text a quotation of that message. It allows
+ * nothing by itself. Code holds it against the message and the act each time that it judges (`ordered-share.ts`).
+ */
+export interface OrderRead {
+  /** The id of the message. */
+  message: string;
+  /** The one word that says what to do. */
+  act: string;
+  receivers: string[];
+  content: string[];
+  time: 'now' | 'not_now';
+  /** Set by the code alone, where the order names several things: which of them this act is. */
+  part?: string;
+}
+
 /** Kept in `actions.facts` and judged again at dispatch. */
 export interface StoredFacts extends EffectFacts {
   subject: Subject | null;
@@ -112,6 +128,8 @@ export interface StoredFacts extends EffectFacts {
   canShare?: boolean;
   /** Set by the policy engine from the registered rule: who it was judged for. At dispatch it is taken again. */
   audience?: Audience;
+  /** Set by the policy engine alone, where the owner may have ordered this very act (R-023). */
+  order?: OrderRead;
   /** Of a drafted message: its check passed the first time, and all else of SEC-177 holds. Missing: it goes out shown. */
   draftHolds?: boolean;
   /**
@@ -159,6 +177,8 @@ export interface Decision {
   store?: StoreAccess;
   /** Whom it was judged for, kept in the same way. */
   audience?: Audience;
+  /** What was read of the owner's order, kept in the same way. */
+  order?: OrderRead;
 }
 
 export type ApprovalOutcome =
@@ -254,7 +274,10 @@ export interface DispatchGate {
   requestApproval(p: ProposedAction): Promise<ApprovalOutcome>;
 }
 
-/** Answers allow, ask or block for every action of every bot. No model takes part. */
+/**
+ * Answers allow, ask or block for every action of every bot. No model decides anything here. One may say which words of the
+ * owner order an act that would ask, and code checks each of them.
+ */
 export interface PolicyEngine extends DispatchGate {
   /** Never rejects: whatever goes wrong is a block. */
   evaluate(p: ProposedAction): Promise<Decision>;

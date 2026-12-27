@@ -113,7 +113,7 @@ export class HouseTalk {
         return { targets: parts.flatMap((part) => set.map((s) => ({ part: String(part), ...s }))) };
       const name = readGroups(r).find((g) => g.id === scene)?.name ?? '';
       const says = { sent: `${name}: sent and not confirmed yet.`, done: `${name}: done.` };
-      return { targets: this.#p.house.targetsOf(r, scene), says };
+      return { targets: this.#p.house.targetsOf(r, scene), says, scene };
     });
   }
 
@@ -146,9 +146,13 @@ export class HouseTalk {
     const { ability, value } = first;
     this.#askFirst(t, at, [{ parts: ids(targets.map((x) => x.part)), set: [{ ability, value }] }]);
   }
-  /** What a bot does. */
+  /** What a bot does, or a rule that the owner tries. */
   do(t: Tx, at: Asked, targets: readonly Target[], cause: Cause): Started {
     return this.#do(t, at, { groups: [{ targets }], cause, ...taint(at) });
+  }
+  /** One sentence of ours, with the things that it speaks of. */
+  says(t: Tx, at: Place, line: string, parts: readonly string[]): void {
+    this.#put(t, at, { line, parts });
   }
 
   #do(t: Tx, at: Place, d: Parameters<Doings['begin']>[1]): Started {
