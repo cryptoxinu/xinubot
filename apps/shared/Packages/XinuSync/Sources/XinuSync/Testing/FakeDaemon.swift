@@ -936,7 +936,7 @@
         if let data = memoryPages[path] { return data }
         return try known { name in query?.queryItems?.first { $0.name == name }?.value }
       case ("GET", "entities", _):
-        return try known(people: { name in query?.queryItems?.first { $0.name == name }?.value })
+        return try knownPeople { name in query?.queryItems?.first { $0.name == name }?.value }
       case ("GET", "home", 2):
         return try homePage(words[1]) { name in
           query?.queryItems?.first { $0.name == name }?.value

@@ -131,7 +131,7 @@
       let others: [JSONObject]
     }
 
-    func known(people query: (String) -> String?) throws -> Data {
+    func knownPeople(_ query: (String) -> String?) throws -> Data {
       guard let space = query("space") else { throw refusal(.invalidArgument) }
       return try json(People(people: people.found(in: space, query("q") ?? ""), others: []))
     }
