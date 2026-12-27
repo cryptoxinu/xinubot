@@ -12,7 +12,7 @@ protocol ConnectionsHost: AnyObject, Sendable {
   var link: LinkState { get }
   var canApprove: Bool { get }
   var now: @Sendable () -> Date { get }
-  func connections() async throws -> AccountsAnswer
+  func connections(choicesOf account: AccountId?) async throws -> AccountsAnswer
   func policy() async throws -> PolicyNow
   func connectionChanges() async -> AsyncStream<Void>
   func botNames() async -> [Slug: String]
@@ -48,7 +48,7 @@ final class ConnectionsModel {
   func load() async {
     bots = await host.botNames()
     do {
-      answer = try await host.connections()
+      answer = try await host.connections(choicesOf: nil)
       problem = nil
     } catch is CancellationError {} catch { problem = Words.problem(error) }
   }

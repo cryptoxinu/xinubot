@@ -50,12 +50,37 @@ private struct GuideStepPage: View {
       }
       .accessibilityElement(children: .ignore).accessibilityAddTraits(.words)
       .accessibilityLabel(Text(verbatim: ConnectionWords.step(at.n, at.of, say)))
+      // The owner's Telegram may be on their phone.
+      if step.kind == .open, let page = flow.ownPage, !Compat.isPhone {
+        CodePicture(text: page.absoluteString)
+      }
       if let missing = flow.missing { Say(missing, colour: Tint.danger) }
+      if let found = flow.found { Say(found, colour: Tint.ink) }
     } buttons: {
       buttons
       WordButton("Not now", id: "guide.later") { flow.close() }
     }
     .fileImporter(isPresented: $choosesFile, allowedContentTypes: [.json]) { take($0) }
+    .onChange(of: flow.row?.rev) { if looksItself { Task { await flow.lookAgain() } } }
+    .task(id: looksItself) {
+      if looksItself { await Compat.eachReturn { await flow.lookAgain() } }
+    }
+  }
+
+  /// The Mac hears of it when the owner has done this step, or can ask the service.
+  private var looksItself: Bool {
+    switch step.kind {
+    case .open: flow.ownPage != nil
+    case .check: flow.found != nil || (hasActed && (step.url ?? place?.absoluteString) != nil)
+    default: false
+    }
+  }
+
+  /// Where the page of this one set-up led, without what was good for one use.
+  private var place: URL? {
+    var parts = flow.ownPage.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }
+    parts?.query = nil
+    return parts?.url
   }
 
   private var say: String {
@@ -65,7 +90,7 @@ private struct GuideStepPage: View {
   @ViewBuilder private var buttons: some View {
     switch step.kind {
     case .open:
-      if let page = flow.ownPage ?? step.url.flatMap({ URL(string: $0) }) {
+      if let page = step.url.flatMap({ URL(string: $0) }) ?? flow.ownPage {
         acting("Open \(flow.name)", id: "guide.open") { await flow.browse(page) }
       } else {
         // It goes on at the page that is open already.
@@ -82,8 +107,17 @@ private struct GuideStepPage: View {
         await flow.enter($0)
       }
     case .sign:
-      BigPill("Review", id: "guide.sign") { if let key = step.key { await flow.signStep(key) } }
-    case .check, .unknown: BigPill("Check", id: "guide.check") { await flow.check() }
+      BigPill("Review", id: "guide.sign") { await flow.signStep(step.key) }
+    case .check where step.url == nil && place != nil:
+      acting("Open \(flow.name)", id: "guide.open") { await flow.browse(place) }
+    case .check, .unknown:
+      BigPill("Check", id: "guide.check") { await flow.check() }
+      if let page = step.url.flatMap({ URL(string: $0) }) {
+        BigPill("Open \(flow.name)", .pale, id: "guide.open") {
+          hasActed = true
+          await flow.browse(page)
+        }
+      }
     }
   }
 
@@ -111,6 +145,12 @@ private struct GuideStepPage: View {
     case .success(let values): Task { await flow.enter(values) }
     case .failure(let why): flow.miss(why.sentence)
     }
+  }
+}
+
+extension ServiceGuide {
+  func kind(at step: ConnectionStep) -> GuideStep.Kind? {
+    steps.indices ~= step.n - 1 ? steps[step.n - 1].kind : nil
   }
 }
 
