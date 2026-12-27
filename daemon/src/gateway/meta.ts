@@ -24,7 +24,9 @@ export type MetaKey =
   | `card_notify:${string}`
   | `trip_desk:${string}`
   | `card_notify_op:${string}`
-  | `blob_upload:${string}`;
+  | `blob_upload:${string}`
+  /** Which conversation a chat was opened to answer (L13b). */
+  | `reply_to:${string}`;
 
 export function readMeta<T extends Json>(r: Reader, key: MetaKey, empty: T): T {
   const row = r.prepare('SELECT value FROM meta WHERE key = ?').get([key]);

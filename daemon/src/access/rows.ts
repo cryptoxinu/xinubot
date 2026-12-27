@@ -46,6 +46,7 @@ const ON: OnRow[] = [
   op('talk.view_change', 'send_card.change', 'internal_write', 'L90a'),
   op('talk.view_help', 'send_card.help', 'read', 'L90a'),
   op('talk.draft', 'draft_message.draft', 'internal_write', 'L13a'),
+  op('talk.conversation', 'draft_message.conversation', 'read', 'L13b'),
   op('tools.search', 'tool_search.search', 'read', 'L05'),
   op('tools.call', 'tool_call.call', 'by_call', 'L05'),
   op('tools.wishes', 'wish.list', 'read', 'L87'),

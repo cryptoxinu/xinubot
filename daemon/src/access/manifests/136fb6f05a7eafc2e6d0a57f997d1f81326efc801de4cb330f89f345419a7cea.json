@@ -128,6 +128,15 @@
       "lane": "L13a"
     },
     {
+      "rowId": "talk.conversation",
+      "kind": "operation",
+      "tool": "draft_message",
+      "operation": "conversation",
+      "reach": "own",
+      "effect": "read",
+      "lane": "L13b"
+    },
+    {
       "rowId": "tools.search",
       "kind": "operation",
       "tool": "tool_search",
