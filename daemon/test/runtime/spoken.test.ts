@@ -134,7 +134,7 @@ test('daemon.spoken: a spoken "remember that" is kept as the owner\'s word, and 
   // The model that reads the messages finds both each time. What of it counts is not for the model to say.
   const found = [
     item({ subject: 'the umbrella', predicate: 'place', value: 'behind the door' }),
-    item({ subject: 'the gate', predicate: 'colour', value: 'dark green' }),
+    item({ subject: 'the fence', predicate: 'colour', value: 'dark green' }),
   ];
   const d = await wholeDaemon(
     t,
@@ -149,10 +149,10 @@ test('daemon.spoken: a spoken "remember that" is kept as the owner\'s word, and 
     return d.rows('SELECT value, origin FROM facts ORDER BY created_at, id').map((f) => ({ ...f }));
   };
   const umbrella = { value: 'behind the door', origin: 'owner' };
-  const gate = 'The gate is dark green';
-  assert.deepEqual(await kept(`Remember that the umbrella is behind the door. ${gate}`, gate), [umbrella]);
+  const fence = 'The fence is dark green';
+  assert.deepEqual(await kept(`Remember that the umbrella is behind the door. ${fence}`, fence), [umbrella]);
   // The same sentence counts once it is spoken.
-  assert.deepEqual(await kept(`Remember this too. ${gate}`), [
+  assert.deepEqual(await kept(`Remember this too. ${fence}`), [
     umbrella,
     { value: 'dark green', origin: 'owner' },
   ]);
