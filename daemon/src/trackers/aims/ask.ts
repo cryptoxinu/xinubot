@@ -135,10 +135,11 @@ export function whatOf(
   if (isLevel && every !== undefined) refuse('every', 'is for what is counted or added up');
   if (every !== undefined && time.within !== undefined) refuse('until', 'is said already by every');
   const days = every === undefined ? time : { ...time, since: periodOf(every, today).from };
-  const base = {
-    ...{ counts: isLevel ? 'now' : counts, where, ...(field === undefined ? {} : { field }) },
+  const base: Omit<What, 'start'> = {
+    counts: counts === 'more' || counts === 'less' ? 'now' : counts,
+    ...{ where, ...(field === undefined ? {} : { field }) },
     ...{ goal: given, ...days, ...(every === undefined ? {} : { every }) },
-  } as const;
+  };
   const now = levelOf(r, c, keepers, base, { since: base.since, to: today });
   if (isLevel && now.day === null)
     refuse('counts', 'is held against the figure that is there, and there is none yet. Write it down first');

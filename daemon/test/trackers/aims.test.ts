@@ -63,7 +63,8 @@ async function aimDay(t: TestContext, first: string): Promise<AimDay> {
   };
   d.writes = async (slug, values, of) => {
     const op = { type: 'upsert', ...of, values };
-    return String((await d.phone.change('POST', `/trackers/personal/${slug}/records`, { op }))['id']);
+    const { id } = await d.phone.change('POST', `/trackers/personal/${slug}/records`, { op });
+    return id as string;
   };
   d.heard = (...codes) =>
     d
