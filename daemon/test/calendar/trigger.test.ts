@@ -314,7 +314,10 @@ test('trigger.calendar: a reminder due between the first two pages starts work o
   assert.deepEqual(first.firings, []);
   await clock.advance(2 * MINUTE);
   const second = await source.poll(w, first.state, signal);
-  assert.deepEqual(second.firings.map((f) => f.dueAt), [from + MINUTE]);
+  assert.deepEqual(
+    second.firings.map((f) => f.dueAt),
+    [from + MINUTE],
+  );
   diary.page = Infinity;
   assert.deepEqual((await source.poll(w, second.state, signal)).firings, []);
 });
@@ -543,7 +546,10 @@ test('trigger.calendar: migration 75 charges old starts to every space and sende
   }
   assert.equal(attempt('work', 'tomorrow', '2027-01-16'), null);
   store.tx((tx) => dropStarts(tx, now + 3 * 24 * HOUR));
-  assert.equal(store.readTx((r) => r.prepare('SELECT 1 FROM invited_starts').get([])), undefined);
+  assert.equal(
+    store.readTx((r) => r.prepare('SELECT 1 FROM invited_starts').get([])),
+    undefined,
+  );
 });
 
 test('trigger.calendar: two spellings of a mail domain share one invitation limit', async (t) => {
@@ -623,9 +629,10 @@ test('trigger.calendar: an accepted meeting that is moved again and again starts
   assert.ok(lab.all('soon').some((o) => o.reason === 'too_many'));
 });
 
-test('trigger.calendar: a moved invitation starts the whole group at most three times', async (t) => {
+test('trigger.calendar: a moved invitation starts the whole group at most three times per binding', async (t) => {
   const { diary, lab, from } = await start(t);
-  await lab.make(watches('either', { kind: 'group', any: [before(10), after(0)] }));
+  const group = watches('either', { kind: 'group', any: [before(10), after(0)] });
+  await lab.make(group);
   const yes = { isMine: false, organiser: SPY, myResponse: 'accepted' as const };
   const e = diary.put('moved', from + 30 * MINUTE, 5, yes);
   await lab.pass(40 * MINUTE, MINUTE);
@@ -642,6 +649,29 @@ test('trigger.calendar: a moved invitation starts the whole group at most three 
     ],
   );
   assert.equal(rows.at(-1)?.reason, 'too_many');
+
+  // Sign the same group for somebody else whose calendar uses the same ids.
+  lab.b.tx((tx) => tx.prepare('UPDATE accounts SET binding = 2 WHERE id = ?').run([e.accountId]));
+  diary.move(e, from + 100 * MINUTE);
+  await lab.make(group);
+  await lab.pass(25 * MINUTE, MINUTE);
+  const next = lab.all('either').at(-1);
+  assert.equal(next?.dueAt, from + 90 * MINUTE);
+  assert.equal(next?.state, 'nothing_to_do');
+});
+
+test('trigger.calendar: a new binding shares the sender limit but cannot retry the old binding’s start', async (t) => {
+  const { diary, lab, from } = await start(t);
+  const when = { by: diary.vouches, day: '2027-01-15', now: from };
+  const at = { bot: 'primary', slug: 'soon', member: 0, space: 'personal', side: 'before' as const };
+  const attempt = (key: string) => {
+    const e = diary.put(key, from + HOUR, 30, { isMine: false, organiser: SPY });
+    return lab.b.tx((tx) => countStart(tx, e, { ...at, key }, when));
+  };
+  assert.deepEqual(['a', 'b', 'c', 'a'].map(attempt), [null, null, null, null]);
+  lab.b.tx((tx) => tx.prepare('UPDATE accounts SET binding = 2 WHERE id = ?').run([ACCOUNTS.calendar]));
+  assert.equal(attempt('a'), 'too_many');
+  assert.equal(attempt('d'), 'too_many');
 });
 
 test('trigger.calendar: before and after share three starts for one accepted event', async (t) => {
@@ -682,16 +712,24 @@ test('trigger.calendar: starts kept by member count even after the group changes
       const event = old(name, at.bot, at.slug, member, side);
       put.run([start, e.accountId, event, when.day, from]);
     }
+    // The next format shared the count across members and included the space in the retry key.
+    const retry = old('start', at.bot, at.slug, '0', 'b', 'personal');
+    put.run([retry, e.accountId, old(name, at.bot, at.slug), when.day, from]);
   });
   const attempt = (member: number, key: string, space = 'personal', day = when.day) =>
     lab.b.tx((tx) => countStart(tx, e, { ...at, member, space, key, side: 'after' }, { ...when, day }));
-  assert.equal(attempt(0, 'b'), null, 'the same key of a different member takes the third place');
+  assert.equal(attempt(0, 'b'), null, 'a retry of the start kept with its space takes no place');
   assert.equal(attempt(4, 'b'), null, 'a retry of an earlier start takes no place');
-  assert.equal(attempt(0, 'b'), null);
+  assert.equal(attempt(1, 'b'), 'too_many', 'the same key of a different member needs a place');
   assert.equal(attempt(1, 'c'), 'too_many');
   assert.equal(attempt(1, 'c', 'personal', '2027-01-16'), null);
   const work = ['b', 'c', 'd', 'e'].map((key) => attempt(0, key, 'work'));
   assert.deepEqual(work, [null, null, null, 'too_many']);
+  lab.b.tx((tx) => tx.prepare('UPDATE accounts SET binding = 2 WHERE id = ?').run([e.accountId]));
+  assert.deepEqual(
+    ['b', 'c', 'd', 'e'].map((key) => attempt(0, key)),
+    [null, null, null, 'too_many'],
+  );
 });
 
 test('trigger.calendar: the limits count for each space, and nothing of them stays for longer than it is needed', async (t) => {
