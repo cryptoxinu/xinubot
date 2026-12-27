@@ -313,7 +313,8 @@ import XinuVerify
     let model = try MandateModule.model(card)
     func dismissal(_ now: Date) throws -> CardAction {
       let status = CardStatus(state: .open, outbox: nil, held: nil, now: now)
-      return try #require(MandateModule.actions(model, status).first(where: \.putsAway))
+      let action = MandateModule.actions(model, status).first(where: \.putsAway)
+      return try #require(action)
     }
     let before = try dismissal(samples.now.addingTimeInterval(-3600))
     let after = try dismissal(samples.now)
