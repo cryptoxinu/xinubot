@@ -100,13 +100,21 @@ export function audienceOfRun(r: Reader, runId: string): Audience {
   return audienceOf(rows.flatMap((x) => [x['owner'], ...listed(x['asked'])]));
 }
 
-/** For whom an automation looks at something, without a run. */
-export function audienceOfAutomation(r: Reader, a: { bot: string; slug: string }): Audience {
+/** Whose the talks of an automation are. Undefined: it has no row. */
+function ownersOf(r: Reader, a: { bot: string; slug: string }): unknown[] | undefined {
   const row = r
     .prepare(`SELECT ${audience} AS owners FROM automations a ${threads} WHERE a.bot = ? AND a.slug = ?`)
     .get([a.bot, a.slug]);
-  return row === undefined ? 'nobody' : audienceOf(listed(row['owners']));
+  return row === undefined ? undefined : listed(row['owners']);
 }
+/** For whom an automation looks at something, without a run. */
+export function audienceOfAutomation(r: Reader, a: { bot: string; slug: string }): Audience {
+  const owners = ownersOf(r, a);
+  return owners === undefined ? 'nobody' : audienceOf(owners);
+}
+/** Whether this device may be told of an automation. One without a row is of no private talk, and is not left out unsaid. */
+export const showsAutomation = (r: Reader, a: { bot: string; slug: string }, deviceId: string): boolean =>
+  (ownersOf(r, a) ?? []).every((owner) => owner === null || owner === deviceId);
 
 const FILE = /^bots\/([^/]+)\/automations\/([^/]+)(?:\/|$)/;
 /** The owners of the automation that a file belongs to, as it is now and, where it is gone or `before`, as it was. */

@@ -1,7 +1,7 @@
 import type { AutomationRef, Json, Labels, OwnerSigned, PolicyPendingAnswer } from '@xinu/proto';
 import { isLocalOnlyKey } from './settings.ts';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
-import { audienceOfAutomation } from '../engine/automation-visibility.ts';
+import { showsAutomation } from '../engine/automation-visibility.ts';
 import { type Reader, epochOf } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { idMaker } from '../ids.ts';
@@ -653,10 +653,7 @@ export class PolicyChanges {
       for (const ref of digests.affected(after.bot, { tools: after.tools, mode: after.mode }))
         found.set(`${ref.bot}/${ref.slug}`, ref);
     }
-    return [...found.values()].filter((ref) => {
-      const its = audienceOfAutomation(r, ref);
-      return its === 'space' || (its !== 'nobody' && its.device === deviceId);
-    });
+    return [...found.values()].filter((ref) => showsAutomation(r, ref, deviceId));
   }
 
   /** Rule 34: each automation that was signed is still touched by this change, and is the one that was shown. */
