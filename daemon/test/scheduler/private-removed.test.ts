@@ -5,7 +5,7 @@ import { FakeClock } from '../support/fake-clock.ts';
 import { until } from '../support/model-lab.ts';
 import { QUIET, privateDaemon, schedule, tool } from '../support/private-daemon.ts';
 import { POSTS, posting, says } from '../support/strangers.ts';
-import { factsOf, fakeTool } from '../support/tool-start.ts';
+import { factsOf, fakeTool, words } from '../support/tool-start.ts';
 import { type WholeDaemon, inTwoHalves } from '../support/whole-daemon.ts';
 
 const runs = (d: WholeDaemon, thread: string): unknown[] =>
@@ -84,9 +84,10 @@ test('removed.sent: an act that had gone out before keeps its honest end', async
     {
       send: {
         effect: 'external_effect',
-        does: () => {
+        does: async () => {
           out.resolve(undefined);
-          return held.promise;
+          await held.promise;
+          return words('It is on the board.');
         },
       },
     },

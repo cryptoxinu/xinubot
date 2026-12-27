@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { JsonObject, MandatesAnswer } from '@xinu/proto';
+import type { JsonObject, MandateDraft, MandatesAnswer } from '@xinu/proto';
 import { Visibility } from '../../../src/gateway/private.ts';
 import { shownTo } from '../../../src/memory/purge/shown.ts';
 import type { OpenedStore } from '../../../src/store/index.ts';
 import { DAY, mandateLab } from '../../support/mandate-lab.ts';
 import type { Signer } from '../../support/signer.ts';
 
-const DOLLAR = 1_000_000;
 const RING = 'Finds the ring.';
 const NEWS = 'Files the news.';
 
@@ -19,14 +18,38 @@ async function start(t: TestContext) {
   devices.signIn(mac);
   const [open, own] = [p.thread(), p.thread()];
   const hides = (): void =>
-    p.tx((x) => x.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([p.phone.deviceId, own]));
+    p.tx(
+      (x) => void x.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([p.phone.deviceId, own]),
+    );
   const ofPhone = (id: string): void =>
-    p.tx((x) => x.prepare('UPDATE mandates SET private_to = ? WHERE id = ?').run([p.phone.deviceId, id]));
+    p.tx(
+      (x) => void x.prepare('UPDATE mandates SET private_to = ? WHERE id = ?').run([p.phone.deviceId, id]),
+    );
+  const all = (by: Signer): Promise<MandatesAnswer> => p.route('GET /mandates', {}, p.context(by));
   const policy = (by: Signer): Promise<Record<'grants' | 'denials', JsonObject[]>> =>
     p.route('GET /policy', {}, p.context(by));
   return {
     ...{ lab, p, mac, open, own, hides, ofPhone, policy },
-    all: (by: Signer): Promise<MandatesAnswer> => p.route('GET /mandates', {}, p.context(by)),
+    all,
+    /** What a run at work asks for, and the phone signs. */
+    asked: async (w: Awaited<ReturnType<typeof p.atWork>>, draft: Partial<MandateDraft>): Promise<string> => {
+      const { id: runId, threadId } = w.ctx.run;
+      const { pendingId } = p.tx((x) =>
+        lab.m.propose(
+          x,
+          { bot: 'primary', space: 'work', add: [lab.thread('th-1')], ...draft },
+          {
+            ...{ bot: 'primary', runId, threadId, source: 'It asked in a chat' },
+            labels: p.labels.read(threadId).labels,
+          },
+        ),
+      );
+      const offer = (await all(p.phone)).waiting.find((x) => x.pendingId === pendingId);
+      const [done] = await lab.confirm(lab.sign(offer ?? assert.fail('it does not wait')));
+      return done?.mandateId ?? assert.fail('nothing was signed');
+    },
+    /** As an older version had it, which kept for nobody whose a mandate is. */
+    forgets: (): void => p.tx((x) => void x.prepare('UPDATE mandates SET private_to = NULL').run([])),
     /** Of each card of this kind with these words: for whom it is. Null: for all. */
     cards: (words: string, state = '%'): unknown[] =>
       p
@@ -54,17 +77,21 @@ async function start(t: TestContext) {
 
 for (const isMineFirst of [true, false])
   test(`apart.renewal: a card from before the update offers private work on its own device alone (${isMineFirst ? 'the private' : 'the shared'} one is due first)`, async (t) => {
-    const { lab, p, mac, ofPhone, all, cards, first, upkeep } = await start(t);
+    const { lab, p, mac, own, hides, asked, forgets, all, cards, first, upkeep } = await start(t);
+    hides();
     const at = (days: number): number => p.clock.now() + days * DAY;
-    const mine = await lab.made({ purpose: RING, notAfter: at(isMineFirst ? 5 : 9) });
+    const w = await p.atWork({ thread: own });
+    const balance = { modelDayMicro: 1_000_000, modelMonthMicro: 5_000_000 };
+    const mine = await asked(w, { purpose: RING, balance, notAfter: at(isMineFirst ? 5 : 9) });
+    await w.end();
     const shared = await lab.made({ purpose: NEWS, notAfter: at(isMineFirst ? 9 : 5) });
+    forgets();
     upkeep();
     p.tx((x) => (lab.m as unknown as { offerMore(...a: unknown[]): void }).offerMore(x, mine, 'mandate_day'));
     p.clock.set(3 * DAY);
     upkeep();
     assert.ok(cards(RING, 'open').length > 0 && cards(RING, 'open').every((x) => x === null), 'as it was');
 
-    ofPhone(mine);
     first();
     assert.deepEqual(cards(RING, 'open'), [p.phone.deviceId]);
     assert.deepEqual(cards(NEWS, 'open'), [null]);
@@ -80,30 +107,20 @@ for (const isMineFirst of [true, false])
   });
 
 test('apart.first_look: a mandate of before is for whom its work is, also where the run was in a shared talk', async (t) => {
-  const { lab, p, mac, open, own, hides, all, first } = await start(t);
+  const { lab, p, mac, open, own, hides, asked, forgets, all, first } = await start(t);
   hides();
   const above = await p.atWork({ thread: own });
   const w = await p.atWork({ thread: open });
-  p.tx((x) =>
-    x
-      .prepare('UPDATE runs SET parent_id = ?, root_id = ? WHERE id = ?')
-      .run([...[above.ctx.run.id, above.ctx.run.id, w.ctx.run.id]]),
+  p.tx(
+    (x) =>
+      void x
+        .prepare('UPDATE runs SET parent_id = ?, root_id = ? WHERE id = ?')
+        .run([...[above.ctx.run.id, above.ctx.run.id, w.ctx.run.id]]),
   );
-  const { pendingId } = p.tx((x) =>
-    lab.m.propose(
-      x,
-      { bot: 'primary', space: 'work', purpose: RING, add: [lab.thread('th-1')] },
-      {
-        ...{ bot: 'primary', runId: w.ctx.run.id, threadId: open, source: 'It asked in a chat' },
-        labels: p.labels.read(open).labels,
-      },
-    ),
-  );
-  const offer = (await all(p.phone)).waiting.find((x) => x.pendingId === pendingId);
-  await lab.confirm(lab.sign(offer ?? assert.fail('it does not wait')));
+  await asked(w, { purpose: RING });
   await lab.made({ purpose: NEWS });
   // The column came with 0147, which went by the talk of the run alone.
-  p.tx((x) => x.prepare('UPDATE mandates SET private_to = NULL').run([]));
+  forgets();
   first();
   const purposes = async (by: Signer): Promise<string[]> =>
     (await all(by)).mandates.map((m) => m.purpose).toSorted();
@@ -185,7 +202,8 @@ test('apart.list: another device is told that something is allowed there, and no
     },
   ]);
 
-  const grantId = String(hidden[0]?.['id']);
+  const grantId = hidden[0]?.['id'];
+  assert.ok(typeof grantId === 'string');
   await p.route(
     'POST /grants/{id}/revoke',
     {
