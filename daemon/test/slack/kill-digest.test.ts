@@ -6,7 +6,7 @@ import { automation, every } from '../support/automations.ts';
 import { DANA } from '../support/fake-slack/index.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { type SlackDaemon, call, says, slackCall, slackDaemon } from '../support/slack-daemon.ts';
-import { cardOnPhone, ends, programsOf } from '../support/slack-killed.ts';
+import { cardOnPhone, diesAt, ends, programsOf } from '../support/slack-killed.ts';
 
 /** From the firing to the end of its run: each point that a digest comes by. */
 const LANES = [
@@ -82,7 +82,7 @@ async function killed({ x, points, start }: Gathers): Promise<void> {
     said.push({ point, ts });
     const first = await start(point);
     await app.run(SLUG).catch(() => undefined);
-    assert.equal((await first.ended).signal, 'SIGKILL', point);
+    await diesAt(first, point);
 
     const next = await start();
     // What had fired before is made up for later, or as soon as the owner asks for it.

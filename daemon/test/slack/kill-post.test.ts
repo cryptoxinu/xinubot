@@ -4,7 +4,7 @@ import type { DraftCard } from '@xinu/proto';
 import { DANA, OWNER } from '../support/fake-slack/index.ts';
 import { askedOnceRead } from '../support/mail-daemon.ts';
 import { type Shown, type SlackDaemon, WROTE, slackDaemon } from '../support/slack-daemon.ts';
-import { cardOnPhone, ends, programsOf } from '../support/slack-killed.ts';
+import { cardOnPhone, diesAt, ends, programsOf } from '../support/slack-killed.ts';
 
 /**
  * Where the daemon is killed on the way of one post, whether Slack had it by then, and what the next daemon finds:
@@ -64,7 +64,7 @@ async function killed({ x, drafts, start }: Desk, kills: readonly Kill[]): Promi
     const first = await start(point);
     // It may be gone before it has answered.
     await x.tap(s, textAt(point)).catch(() => undefined);
-    assert.equal((await first.ended).signal, 'SIGKILL', point);
+    await diesAt(first, point);
     assert.equal(wentAt(point), went, point);
 
     const next = await start();

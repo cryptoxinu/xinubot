@@ -29,6 +29,21 @@ export async function ends(p: DaemonProcess): Promise<void> {
   assert.equal((await p.ended).code, 0, p.lines().slice(-5).join('\n'));
 }
 
+/** Waits until it was killed at its point. Where it never comes by, this fails and says what the daemon did instead. */
+export async function diesAt(p: DaemonProcess, point: string): Promise<void> {
+  const over = new AbortController();
+  const never = wait(60_000, undefined, { signal: over.signal }).then(
+    () => assert.fail(`it never came to ${point}: ${p.lines().slice(-12).join('\n')}`),
+    () => undefined,
+  );
+  try {
+    await Promise.race([p.ended, never]);
+  } finally {
+    over.abort();
+  }
+  assert.equal((await p.ended).signal, 'SIGKILL', point);
+}
+
 /** The cards of this kind as the phone has them, each in its last state. */
 export function cardsOnPhone<K extends CardRecord['kind']>(
   { d: { phone } }: Pick<SlackDaemon, 'd'>,
