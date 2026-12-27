@@ -248,6 +248,26 @@ private let makers: [String: [String]] = {
     #expect(catalog.actions(samples.card(card.body, by: .bot), CardStatus()).isEmpty)
   }
 
+  /// When two limits stand in the way of the same work, one tap signs both, and the sheet names each.
+  @Test func oneTapRaisesAllThatIsNarrow() throws {
+    let card = samples.card(
+      .notice(
+        NoticeCard(
+          code: "long_work_waits", text: "“Sort all my photos” waits for you.",
+          actions: [.raise, .stopHere],
+          raise: NoticeRaise(
+            limit: .day, ceilingMicro: 6_000_000,
+            also: [NoticeRaisePart(limit: .month, ceilingMicro: 60_000_000)]))))
+    let raise = try #require(catalog.actions(card, CardStatus()).first)
+    #expect(String(localized: raise.title) == "Raise both")
+    guard case .sign(.limits(let limits)) = raise.effect else {
+      Issue.record("it does not ask for both")
+      return
+    }
+    #expect(limits.map(\.limit) == ["day", "month"])
+    #expect(limits.map(\.ceilingMicro) == [6_000_000, 60_000_000])
+  }
+
   /// An OK that the daemon would refuse is grey and says why. "This was not me" is always taken.
   @Test func anOKThatWouldBeRefusedIsGrey() throws {
     let body = Samples.notice("A device was added.", code: "device_enrolled", [.ack, .notMe])
