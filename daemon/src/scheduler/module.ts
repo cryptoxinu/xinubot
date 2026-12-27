@@ -14,6 +14,7 @@ import { Decisions } from '../attention/log.ts';
 import type { DataDir } from '../store/datadir.ts';
 import type { Tx } from '../store/index.ts';
 import { wireSchedule } from '../tools/schedule/wire.ts';
+import { registerBuilder } from '../tools/not-yet.ts';
 import { developerTools } from '../tools/shell/developer.ts';
 import { type AutomationId, accountsOf } from './automation.ts';
 import { morningCard, tellHeld, workBehind } from './attention.ts';
@@ -209,6 +210,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       });
       const hasWeb = () => h.optional('fetchPage') !== null;
       mountReady(new Ready({ p, versions, reminders, tools, disk, hasWeb }), { p, pulse });
+      registerBuilder('job');
       wireSchedule(h, {
         ...{
           ...p,
