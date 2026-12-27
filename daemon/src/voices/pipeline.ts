@@ -409,11 +409,12 @@ export class Pipeline {
       ...(isSeenFirst(t, by.threadId) ? { seeFirst: true as const } : {}),
     };
     const people = withPeople(t, account.id, base, target, place.resolved);
-    const { claims, context, needsFigure } = this.#marked(t, people, w, by);
+    const { claims, context, needs } = this.#marked(t, people, w, by);
     const made = (d: Draft): Made => {
-      if (needsFigure === undefined || !context.flags.includes('claim_open')) return this.#made(t, d);
+      const [what] = needs;
+      if (what === undefined || !context.flags.includes('claim_open')) return this.#made(t, d);
       const now = this.#p.clock.now();
-      return this.#made(t, askForFigure(t, this.#p, { d, labels, what: needsFigure, now }));
+      return this.#made(t, askForFigure(t, this.#p, { d, labels, what, now }));
     };
     const said = {
       ...{ target, language: w.language, claims, lint: w.lint, voice: w.voice.slug },
@@ -501,11 +502,11 @@ export class Pipeline {
     c: DraftContext,
     w: Composed,
     { runId, space }: { runId: string; space: string },
-  ): { claims: Json[]; context: DraftContext; needsFigure: string | undefined } {
+  ): { claims: Json[]; context: DraftContext; needs: string[] } {
     const { labels, text, figures, missing } = w;
     const { untrusted } = labels;
     const given = givenBy({ space, ask: c.ask, owner: [ownerWords(r, runId)], untrusted });
-    const { claims, open, needsFigure } = claimsOf(this.#p.metricClaims(), {
+    const { claims, open, needs } = claimsOf(this.#p.metricClaims(), {
       space,
       text,
       figures,
@@ -525,7 +526,7 @@ export class Pipeline {
         ['claim_open', open.length > 0, open.join('. ')],
       ] as const
     ).reduce((all, [flag, on, text]) => flagged(all, flag, on, text), c);
-    return { claims, context, needsFigure };
+    return { claims, context, needs };
   }
   /** After something else has changed it. */
   asItIs({ draft }: Made): Made {

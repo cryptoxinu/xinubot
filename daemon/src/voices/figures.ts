@@ -1,23 +1,34 @@
 import type { Json, JsonObject, Labels } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { onQuestion, putQuestion } from '../gateway/asked.ts';
+import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import {
   type Claim,
   type ClaimState,
   type MetricClaims,
   FIGURES,
+  THIS_DRAFT,
   claimsOf,
   figuresFor,
   givenBy,
   newFigures,
 } from './claims.ts';
 import { type StoredDrafts, flagged } from './drafts.ts';
-import { CHECK, OF_DRAFTS, PROMPTS, answerFor, isNamed, openQuestion } from './figure-question.ts';
+import {
+  CHECK,
+  OF_DRAFTS,
+  PROMPTS,
+  answerFor,
+  isNamed,
+  openQuestion,
+  wakeWaiting,
+} from './figure-question.ts';
 import { ownerWords } from './relations.ts';
 import type { Draft } from './types.ts';
 
 export interface FigureParts {
+  clock: Clock;
   drafts: StoredDrafts;
   metricClaims: () => MetricClaims | null;
 }
@@ -86,13 +97,16 @@ export function onFigureAnswer(o: FigureParts): void {
   onQuestion(OF_DRAFTS, (t, _, { answer, kept }) => {
     if (answer !== CHECK) return;
     const { drafts } = keptIn(kept);
-    const waiting = o.drafts.alive(t).filter((d) => drafts.some((x) => x.id === d.id && x.rev === d.rev));
+    const waiting = o.drafts.alive(t).filter((d) => drafts.some((x) => x.id === d.id));
     if (waiting.length > 0) figuresAgain(t, o, waiting);
   });
 }
 
-/** A question goes when its figure is approved, or when no draft is left that needs it. */
-function closeAnswered(t: Tx, o: FigureParts): void {
+/**
+ * A question lives as long as a draft that needs its figure, however long ago its run has ended. It goes when the figure
+ * is approved, and when each of its drafts is over or says it no more.
+ */
+export function closeAnswered(t: Tx, o: FigureParts): void {
   const all = t
     .prepare(
       `SELECT c.id, c.state, r.space, q.position FROM cursors q JOIN cards c ON q.stream = 'card:' || c.id
@@ -100,20 +114,46 @@ function closeAnswered(t: Tx, o: FigureParts): void {
     )
     .all([]);
   if (all.length === 0) return;
-  const needy = new Set(
-    o.drafts
-      .alive(t)
-      .filter((d) => d.context.flags.includes('claim_open'))
-      .map((d) => d.id),
+  const open = new Map(
+    o.drafts.alive(t).flatMap((d) => (d.context.flags.includes('claim_open') ? [[d.id, d] as const] : [])),
   );
+  const isIn = (x: Kept['drafts'][number], what: string): boolean => {
+    const d = open.get(x.id);
+    if (d === undefined) return false;
+    // Another text can have another figure open, which is not the one that was asked for.
+    return d.rev === x.rev || what === THIS_DRAFT || judged(t, o, d).needs.includes(what);
+  };
   for (const row of all) {
     const id = String(row['id']);
     const { what, drafts } = keptIn(JSON.parse(String(row['position'])) as JsonObject);
     const approved = o.metricClaims()?.approved(String(row['space'])) ?? [];
-    const isWanted = drafts.some((x) => needy.has(x.id)) && !approved.some((c) => isNamed(what, c));
-    if (row['state'] === 'open' && isWanted) continue;
-    if (row['state'] === 'open') t.updateCard(id, { state: 'superseded' });
+    const isThere = approved.some((c) => isNamed(what, c));
+    const isOpen = row['state'] === 'open';
+    if (isOpen && !isThere && drafts.some((x) => isIn(x, what))) continue;
+    if (isOpen) t.updateCard(id, { state: 'superseded' });
     t.prepare(`DELETE FROM cursors WHERE ${OF_CARD}`).run([id]);
+    // One question names one figure. A draft that waits for another one as well is asked about that now.
+    if (isOpen && isThere) for (const x of drafts) if (open.has(x.id)) askNext(t, o, x.id, what);
+  }
+}
+/** Asks for the first figure that a draft still needs, unless it is the one that was just dealt with. */
+function askNext(t: Tx, o: FigureParts, id: string, done?: string): void {
+  const d = o.drafts.read(t, id);
+  const [what] = judged(t, o, d).needs;
+  if (what === undefined || what === done) return;
+  askForFigure(t, o, { d, labels: o.drafts.labelsOf(t, d), what, now: o.clock.now() });
+}
+/**
+ * A draft has no question of its own where a run waited for the same figure. When that one ends without an answer, the
+ * draft asks for itself.
+ */
+export function askForThemselves(t: Tx, o: FigureParts): void {
+  for (const d of o.drafts.alive(t)) {
+    const asked = d.context.flags.includes('claim_open') ? d.context.askedOn?.at(-1) : undefined;
+    if (asked === undefined) continue;
+    const { created_by: by, state } =
+      t.prepare('SELECT created_by, state FROM cards WHERE id = ?').get([asked]) ?? {};
+    if (by === 'bot' && state !== 'open' && state !== 'resolved') askNext(t, o, d.id);
   }
 }
 
@@ -159,7 +199,10 @@ export function figuresAgain(t: Tx, o: FigureParts, only?: readonly Draft[]): vo
     const context = flagged(d.context, 'claim_open', s.open.length > 0, linesOf(s));
     o.drafts.save(t, { ...d, context, claims: s.open.length > 0 ? d.claims : s.claims });
   }
-  if (only === undefined) closeAnswered(t, o);
+  if (only !== undefined) return;
+  closeAnswered(t, o);
+  wakeWaiting(t, (space) => o.metricClaims()?.approved(space) ?? []);
+  askForThemselves(t, o);
 }
 
 /** Whether a draft may leave as its card stands: nothing is open that the card did not say. */
