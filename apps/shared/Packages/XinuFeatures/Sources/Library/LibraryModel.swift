@@ -21,7 +21,7 @@ final class LibraryModel {
   @ObservationIgnored private var generation = 0
   @ObservationIgnored private var requests: [Part: Int] = [:]
   @ObservationIgnored private var cursors: [Part: Set<String>] = [:]
-  @ObservationIgnored private var filePages = 1
+  @ObservationIgnored private var depth: [Part: Int] = [:]
   private(set) var search: LibrarySearch?
   private(set) var files: [LibraryDocument] = []
   private(set) var tasks: [LibraryTask] = []
@@ -45,16 +45,17 @@ final class LibraryModel {
     notes = []
     abilities = []
     cursors = [:]
+    depth = [:]
     next = [:]
     reading = []
     problems = [:]
   }
 
   /// The four answers arrive independently. A slow search through notes cannot hold up opening a file.
-  func read(_ question: LibrarySearch) async {
+  func read(_ question: LibrarySearch, keepingPages: Bool = false) async {
     guard !Task.isCancelled else { return }
     search = question
-    await start(Set(Part.allCases), question)
+    await start(Set(Part.allCases), question, keepingPages: keepingPages)
   }
 
   /// A purge can remove or reword any of the four kinds of result. Other events leave unrelated pages intact.
@@ -64,7 +65,11 @@ final class LibraryModel {
   ) async {
     guard let search, !Task.isCancelled else { return }
     if before.purges != now.purges { return await read(search) }
+    if before.access != now.access { return await read(search, keepingPages: true) }
     var changed: Set<Part> = []
+    if before.notesByFolder[search.folder] != now.notesByFolder[search.folder] {
+      changed.insert(.notes)
+    }
     let filesChanged = now.filesChanged(since: before) { id in
       guard let talk = thread(id) else { return true }
       return search.bot == talk.bot || search.space == talk.space
@@ -80,10 +85,10 @@ final class LibraryModel {
       changed.insert(.abilities)
     }
     guard !changed.isEmpty else { return }
-    await start(changed, search, keepingFilePages: true)
+    await start(changed, search, keepingPages: true)
   }
 
-  private func start(_ parts: Set<Part>, _ question: LibrarySearch, keepingFilePages: Bool = false)
+  private func start(_ parts: Set<Part>, _ question: LibrarySearch, keepingPages: Bool)
     async
   {
     generation += 1
@@ -94,12 +99,10 @@ final class LibraryModel {
       next[part] = nil
       cursors[part] = nil
       problems[part] = nil
+      if keepingPages && (part == .files || part == .tasks) { continue }
+      depth[part] = nil
       switch part {
-      case .files:
-        if !keepingFilePages {
-          files = []
-          filePages = 1
-        }
+      case .files: files = []
       case .tasks: tasks = []
       case .abilities: abilities = []
       case .notes: notes = []
@@ -118,7 +121,7 @@ final class LibraryModel {
     else {
       return
     }
-    if part == .files, problems[part] == nil { filePages += 1 }
+    if problems[part] == nil { depth[part, default: 1] += 1 }
     reading.insert(part)
     problems[part] = nil
     await load(part, search, request)
@@ -137,62 +140,63 @@ final class LibraryModel {
     do {
       try check(part, request)
       switch part {
-      case .files: try await readFiles(question, request)
-      case .tasks:
-        // This route has no text filter. Keep going past pages with no matches.
-        let before = tasks.count
-        var seen = Set(tasks.map(\.id))
-        repeat {
-          let page = try await host.load(question.tasks(after: next[part]), as: TasksPage.self)
-          try check(part, request)
-          try advance(part, to: page.next)
-          for row in page.tasks {
-            let task = LibraryTask(record: row)
-            if question.includes(task), seen.insert(task.id).inserted { tasks.append(task) }
+      case .files:
+        let rows = try await readPages(part, request, current: files) { after in
+          let page = try await host.load(question.files(after: after), as: LibraryFilesPage.self)
+          let items = page.files.compactMap { row -> LibraryDocument? in
+            if let bot = question.bot, row.bot != bot { return nil }
+            if let space = question.space, row.space != space { return nil }
+            return LibraryDocument(record: row)
           }
-        } while tasks.count == before && next[part] != nil
+          return (items, page.next)
+        }
+        try check(part, request)
+        files = rows
+      case .tasks:
+        let rows = try await readPages(part, request, current: tasks) { after in
+          let page = try await host.load(question.tasks(after: after), as: TasksPage.self)
+          let items = page.tasks.map { LibraryTask(record: $0) }.filter { question.includes($0) }
+          return (items, page.next)
+        }
+        try check(part, request)
+        tasks = rows
       case .notes: try await readNotes(question, request)
       case .abilities: try await readAbilities(question, request)
       }
     } catch {
       guard request == requests[part], !Task.isCancelled else { return }
-      // A failed revalidation cannot vouch for files the owner may have let go.
-      if part == .files, next[part] == nil { files = [] }
+      // On a failed revalidation the old rows may no longer be visible to this device.
+      if next[part] == nil {
+        if part == .files { files = [] }
+        if part == .tasks { tasks = [] }
+      }
       problems[part] = Words.problem(error)
     }
   }
 
-  /// File events need not identify the bot or space. Revalidate the requested depth from the
-  /// top, keeping the current rows visible until all replacement pages are ready.
-  private func readFiles(_ question: LibrarySearch, _ request: Int) async throws {
-    var after = next[.files]
-    var pages = cursors[.files] ?? []
-    var rows = after == nil ? [] : files
+  /// Rebuild from the top on a live change. Publish once so expanded rows keep their identity.
+  private func readPages<Row: Identifiable>(
+    _ part: Part, _ request: Int, current: [Row],
+    fetch: @MainActor (String?) async throws -> ([Row], String?)
+  ) async throws -> [Row] {
+    var after = next[part]
+    var pages = cursors[part] ?? []
+    var rows = after == nil ? [] : current
+    let before = rows.count
     var seen = Set(rows.map(\.id))
     repeat {
-      let page = try await host.load(question.files(after: after), as: LibraryFilesPage.self)
-      try check(.files, request)
-      for row in page.files {
-        if let bot = question.bot, row.bot != bot { continue }
-        if let space = question.space, row.space != space { continue }
-        let item = LibraryDocument(record: row)
-        if seen.insert(item.id).inserted { rows.append(item) }
-      }
-      after = page.next
+      let (items, cursor) = try await fetch(after)
+      try check(part, request)
+      for item in items where seen.insert(item.id).inserted { rows.append(item) }
+      after = cursor
       guard let after else { break }
       guard pages.insert(after).inserted else { throw DaemonError.unreadable }
-    } while pages.count < filePages
-    filePages = pages.count + (after == nil ? 1 : 0)
-    cursors[.files] = pages
-    next[.files] = after
-    files = rows
-  }
-
-  private func advance(_ part: Part, to cursor: String?) throws {
-    if let cursor, !cursors[part, default: []].insert(cursor).inserted {
-      throw DaemonError.unreadable
-    }
-    next[part] = cursor
+      // Tasks are filtered here. Read past pages without a new match.
+    } while pages.count < (depth[part] ?? 1) || (part == .tasks && rows.count == before)
+    depth[part] = pages.count + (after == nil ? 1 : 0)
+    cursors[part] = pages
+    next[part] = after
+    return rows
   }
 
   private func readNotes(_ question: LibrarySearch, _ request: Int) async throws {

@@ -16,7 +16,25 @@ public final class News {
     public fileprivate(set) var tasksByBot: [Slug: Int] = [:]
     public fileprivate(set) var tasksBySpace: [Slug: Int] = [:]
     public fileprivate(set) var abilitiesByBot: [Slug: Int] = [:]
+    public fileprivate(set) var notesByFolder: [String: Int] = [:]
+    public fileprivate(set) var access = 0
     public fileprivate(set) var purges = 0
+
+    /// A commit may name a single file or the common folder of several edits.
+    /// Keep only the folder, never individual note names.
+    fileprivate mutating func homeChanged(_ path: String) {
+      let parts = path.split(separator: "/")
+      guard parts.isEmpty || parts.first == "bots" || parts.first == "spaces" else { return }
+      if parts.count < 3 {
+        access += 1
+      } else if parts[2] == "notes" {
+        notesByFolder[parts.prefix(3).joined(separator: "/"), default: 0] += 1
+      } else if parts[0] == "bots", parts[2] == "skills" {
+        abilitiesByBot[String(parts[1]), default: 0] += 1
+      } else if parts[2] == "sharing.yaml" || parts[2] == "BOT.yaml" {
+        access += 1
+      }
+    }
 
     /// Several frames can arrive between two observations. Keep a bounded window of talk IDs.
     /// An unknown talk, a digest change or a gap longer than the window needs a fresh read.
@@ -52,8 +70,16 @@ public final class News {
         library.fileChanged(in: nil)
       case .healthChanged: health += 1
       case .usageRecorded, .budgetWarning, .budgetReached: spending += 1
-      case .grantChanged, .proposalCreated, .proposalResolved, .homeChanged, .botChanged:
+      case .homeChanged(let change):
         rules += 1
+        library.homeChanged(change.path)
+      case .grantChanged, .botChanged:
+        rules += 1
+        library.access += 1
+      case .proposalResolved(let change):
+        rules += 1
+        if change.proposal.state == .accepted { library.access += 1 }
+      case .proposalCreated: rules += 1
       case .computerChanged: computers += 1
       case .exportState: exports += 1
       case .automationChanged: automations += 1
@@ -81,7 +107,12 @@ public final class News {
         if case .file = change.card.body { library.fileChanged(in: change.card.threadId) }
       case .cardSeen(let change):
         if case .file = change.card.body { library.fileChanged(in: change.card.threadId) }
-      case .deviceChanged:
+      case .deviceChanged(let change):
+        // Attachments sent before the owner confirms a device can become visible later.
+        switch change.change {
+        case .renamed, .approvalKeyReplaced, .approvalKeyDropped: break
+        case .vouched, .revoked, .paired, .unknown: library.fileChanged(in: nil)
+        }
         devices += 1
         onDevices?()
       case .deviceEnrolled(let new):

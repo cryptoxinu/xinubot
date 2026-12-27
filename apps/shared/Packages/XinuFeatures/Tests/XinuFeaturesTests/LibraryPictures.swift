@@ -96,6 +96,7 @@ import XinuSync
   ) throws {
     try #require(roster.workspace.link.isLive)
     try #require(model.reading.isEmpty && model.problems.isEmpty)
+    let search = try #require(model.search)
     let phone = Size.target == Size.touch
     let width: CGFloat = phone ? (largest ? 320 : 393) : Size.Mac.page
     // Leave room for the full filename and the source below it at the narrowest width.
@@ -107,6 +108,8 @@ import XinuSync
         .environment(\.colorScheme, scheme).environment(\.locale, Locale(identifier: "en_GB"))
         .environment(\.timeZone, .gmt).dynamicTypeSize(largest ? .accessibility5 : .large)
       let image = try #require(WindowPicture.take(page, scheme))
+      // Dismissing a picture window must not clear the model used by the next one.
+      try #require(model.search == search)
       #expect(image.width == Int(width))
       #expect(image.height == Int(height))
       // The header and search field alone must not count as a picture of the results.

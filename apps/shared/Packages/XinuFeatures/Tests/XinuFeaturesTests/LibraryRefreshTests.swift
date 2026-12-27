@@ -1,5 +1,7 @@
 import Testing
+import XinuDemo
 import XinuProtocol
+import XinuStore
 
 @testable import XinuFeatures
 @testable import XinuSync
@@ -51,14 +53,156 @@ import XinuProtocol
       let middle = news.library
       var done = second
       done.state = .done
-      try host.answer(question.tasks(after: nil), TasksPage(tasks: [done]))
+      try host.answer(question.tasks(after: nil), TasksPage(tasks: [first], next: "changed"))
+      try host.answer(question.tasks(after: "changed"), TasksPage(tasks: [done], next: "more"))
+      host.beforeReturning[question.tasks(after: "changed")] = {
+        #expect(model.tasks.map(\.record) == [first, second])
+      }
       news.take([
         EventFrame(seq: 2, at: 2, payload: .taskChanged(TaskChanged(task: done))),
         EventFrame(seq: 3, at: 3, payload: .taskChanged(TaskChanged(task: other))),
       ])
       await model.refresh(from: middle, to: news.library)
-      #expect(model.tasks.map(\.record) == [done])
+      #expect(model.tasks.map(\.record) == [first, done])
+      #expect(model.next[.tasks] == "more")
+      try host.answer(question.tasks(after: "more"), TasksPage(tasks: [done]))
+      await model.more(.tasks)
+      #expect(model.tasks.map(\.record) == [first, done])
+      #expect(model.next[.tasks] == nil)
     }
+  }
+
+  @Test func failedTaskRevalidationRetriesTheWholeFilteredDepth() async throws {
+    let host = LibraryFixture()
+    let model = LibraryModel(host: host)
+    let news = News()
+    let question = LibrarySearch(.bot("atlas"), words: "route")
+    let first = task("tsk_first", from: "atlas", to: "elm", in: "work")
+    let second = task("tsk_second", from: "elm", to: "atlas", in: "work")
+    var skipped = task("tsk_other", from: "atlas", to: "fern", in: "work")
+    skipped.title = "Find a train"
+    let older = question.tasks(after: "older")
+    try host.answer(question.tasks(after: nil), TasksPage(tasks: [first], next: "skip"))
+    try host.answer(question.tasks(after: "skip"), TasksPage(tasks: [skipped], next: "older"))
+    try host.answer(older, TasksPage(tasks: [second], next: "last"))
+    await model.read(question)
+    await model.more(.tasks)
+    #expect(model.tasks.map(\.record) == [first, second])
+
+    let before = news.library
+    host.beforeReturning[older] = { throw DaemonError.down }
+    news.take([EventFrame(seq: 1, at: 1, payload: .taskChanged(TaskChanged(task: first)))])
+    await model.refresh(from: before, to: news.library)
+    #expect(model.tasks.isEmpty && model.problems[.tasks] != nil && model.next[.tasks] == nil)
+    await model.more(.tasks)
+    #expect(model.problems.isEmpty)
+    #expect(model.tasks.map(\.record) == [first, second])
+    #expect(model.next[.tasks] == "last")
+  }
+
+  @Test func homeEditsRefreshOnlyTheChosenNotesAndGrantsRecheckBothPages() async throws {
+    for question in [LibrarySearch(.bot("atlas")), LibrarySearch(.space("work", bots: ["atlas"]))] {
+      let host = LibraryFixture()
+      let model = LibraryModel(host: host)
+      let news = News()
+      let first = task("tsk_first", from: "atlas", to: "elm", in: "work")
+      let second = task("tsk_second", from: "elm", to: "atlas", in: "work")
+      try host.answer(question.tasks(after: nil), TasksPage(tasks: [first], next: "older"))
+      try host.answer(question.tasks(after: "older"), TasksPage(tasks: [second], next: "last"))
+      try host.answer(
+        question.files(after: nil), LibraryFilesPage(files: [file("a")], next: "older"))
+      try host.answer(
+        question.files(after: "older"), LibraryFilesPage(files: [file("b")], next: "last"))
+      await model.read(question)
+      await model.more(.files)
+      await model.more(.tasks)
+      let loaded = host.loaded
+      let before = news.library
+      let other = HomeChanged(bot: "fern", path: "bots/fern/notes/trains.md", commit: "other")
+      news.take([EventFrame(seq: 1, at: 1, payload: .homeChanged(other))])
+      await model.refresh(from: before, to: news.library)
+      #expect(news.rules == 1)
+      #expect(host.home == [question.folder])
+      let path = question.folder + "/route.md"
+      host.entries = [path]
+      let edit = HomeChanged(bot: question.bot, path: path, commit: "edit")
+      news.take([
+        EventFrame(seq: 2, at: 2, payload: .homeChanged(edit)),
+        EventFrame(seq: 3, at: 3, payload: .homeChanged(other)),
+      ])
+      await model.refresh(from: before, to: news.library)
+      #expect(model.notes.map(\.id) == [path])
+      #expect(host.loaded == loaded)
+      #expect(model.next == [.tasks: "last", .files: "last"])
+
+      let middle = news.library
+      try host.answer(question.files(after: "older"), LibraryFilesPage(files: []))
+      try host.answer(question.tasks(after: "older"), TasksPage(tasks: []))
+      let grant = GrantChanged(grantId: "grt_route", state: .revoked, uses: 0, notAfter: 1)
+      news.take([EventFrame(seq: 4, at: 4, payload: .grantChanged(grant))])
+      await model.refresh(from: middle, to: news.library)
+      #expect(host.loaded.count == loaded.count + 4)
+      #expect(model.files.map(\.record.name) == ["a"])
+      #expect(model.tasks.map(\.record) == [first])
+      #expect(model.next.isEmpty)
+    }
+  }
+
+  @Test func vouchingForADeviceRevealsEarlierAttachments() async throws {
+    let host = LibraryFixture()
+    let model = LibraryModel(host: host)
+    let news = News()
+    let question = LibrarySearch(.bot("atlas"))
+    await model.read(question)
+    let before = news.library
+    let device = DeviceRecord(
+      id: "dev_new", name: "Mac", kind: .mac, state: .enrolled, canApprove: false,
+      hostInstalled: false, presence: .active)
+    try host.answer(question.files(after: nil), LibraryFilesPage(files: [file("map")]))
+    news.take([
+      EventFrame(
+        seq: 1, at: 1, payload: .deviceChanged(DeviceChanged(device: device, change: .vouched)))
+    ])
+    await model.refresh(from: before, to: news.library)
+    #expect(model.files.map(\.record.name) == ["map"])
+    #expect(host.loaded.filter { $0 == question.tasks(after: nil) }.count == 1)
+    #expect(host.home == [question.folder])
+    #expect(news.devices == 1)
+  }
+
+  @Test func archivingTheSelectedBotClearsEvenItsOnlyAbilityMatch() async throws {
+    let (demo, workspace) = try await open(.empty)
+    defer { withExtendedLifetime(demo) {} }
+    let roster = RosterModel(workspace: workspace)
+    var content = RosterContent()
+    content.bots = [
+      BotRecord(slug: "atlas", name: "Atlas", state: .active, primary: false, spaces: ["work"])
+    ]
+    roster.take(content)
+    let selection = LibrarySelection(bot: "atlas", roster: roster)
+    selection.words = "ticket"
+    let host = LibraryFixture()
+    host.taught["atlas"] = [
+      TaskRow(
+        name: "fares", title: "Ticket prices", when: "Daily", line: "Compare trains",
+        used: 1, madeBy: .owner, space: "work")
+    ]
+    let model = LibraryModel(host: host)
+    let active = LibraryPage.Request(selection: selection, roster: roster)
+    await model.read(active.search)
+    #expect(model.abilities.map(\.id) == ["atlas/fares"])
+    let other = HomeChanged(bot: "fern", path: "bots/fern/notes/trains.md", commit: "other")
+    workspace.news.take([EventFrame(seq: 1, at: 1, payload: .homeChanged(other))])
+    #expect(LibraryPage.Request(selection: selection, roster: roster) == active)
+    let loaded = host.loaded
+    content.bots[0].state = .archived
+    roster.take(content)
+    let archived = LibraryPage.Request(selection: selection, roster: roster)
+    #expect(active != archived)
+    await archived.read(into: model)
+    #expect(model.isEmpty && model.search == nil)
+    #expect(model.next.isEmpty && model.problems.isEmpty && model.reading.isEmpty)
+    #expect(host.loaded == loaded)
   }
 
   @Test func anotherTalkCannotCollapseTheFilesBeingRead() async throws {

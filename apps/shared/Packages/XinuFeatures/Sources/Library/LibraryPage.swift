@@ -25,10 +25,10 @@ struct LibraryPage: View {
     _selection = State(initialValue: selection ?? LibrarySelection(bot: bot, roster: roster))
   }
 
-  #if DEBUG
-    // A window picture needs the loaded page before its first layout, without a second read.
-    private var isPicture = false
+  // Picture windows borrow the same preloaded model across sizes and colour schemes.
+  private var isPicture = false
 
+  #if DEBUG
     init(pictureOf model: LibraryModel, roster: RosterModel, stage: Stage) {
       let selection = LibrarySelection(bot: model.search?.bot, roster: roster)
       if let space = model.search?.space { selection.scope = .space(space) }
@@ -42,17 +42,39 @@ struct LibraryPage: View {
     }
   #endif
 
-  private struct Request: Equatable {
+  struct Request: Equatable {
     let search: LibrarySearch
     let live: Bool
-    let news: Int
+    let available: Bool
+
+    @MainActor init(selection: LibrarySelection, roster: RosterModel) {
+      search = selection.search(in: roster)
+      live = roster.workspace.link.isLive
+      available = search.bot.map { roster.entry($0) != nil } ?? true
+    }
+
+    @MainActor func read(into model: LibraryModel) async {
+      guard !Task.isCancelled else { return }
+      guard live, available, search.words.unicodeScalars.count <= LibraryPage.limit else {
+        model.clear()
+        return
+      }
+      // Names and membership can change while the owner is looking at the same search.
+      if model.search?.folder == search.folder, model.search?.words == search.words {
+        return await model.read(search, keepingPages: true)
+      }
+      model.clear()
+      if !search.words.isEmpty {
+        try? await Task.sleep(for: .milliseconds(250))
+      }
+      await model.read(search)
+    }
   }
 
   private var bot: Slug? { selection.scope.bot }
 
   var body: some View {
-    let request = Request(
-      search: selection.search(in: roster), live: workspace.link.isLive, news: workspace.news.rules)
+    let request = Request(selection: selection, roster: roster)
     SidePage("Library", id: "library", isList: true) {
       LazyVStack(alignment: .leading, spacing: 0) {
         picker
@@ -70,10 +92,14 @@ struct LibraryPage: View {
         } else if request.search.words.unicodeScalars.count > Self.limit {
           Text("Search with up to 255 characters.").font(Letters.second).foregroundStyle(Tint.text2)
             .padding(.horizontal, Space.page)
-        } else if model.search != request.search || (model.isEmpty && !model.reading.isEmpty) {
+        } else if request.available
+          && (model.search != request.search || (model.isEmpty && !model.reading.isEmpty))
+        {
           ComingRows("Looking in the library")
-        } else if model.isEmpty, model.problems.isEmpty, model.next.isEmpty {
-          let empty = request.search.words.isEmpty
+        } else if !request.available
+          || (model.isEmpty && model.problems.isEmpty && model.next.isEmpty)
+        {
+          let empty = !request.available || request.search.words.isEmpty
           Hero(
             face ?? .app, title: Text(empty ? "Nothing here yet" : "Nothing matches"),
             line: Text(empty ? "Choose another bot or space." : "Try another name or word.")
@@ -86,21 +112,13 @@ struct LibraryPage: View {
       .padding(.top, Space.l)
     }
     .task(id: request) {
-      #if DEBUG
-        if isPicture { return }
-      #endif
-      guard !Task.isCancelled else { return }
-      model.clear()
-      guard request.live, request.search.words.unicodeScalars.count <= Self.limit else { return }
-      if !request.search.words.isEmpty {
-        try? await Task.sleep(for: .milliseconds(250))
-      }
-      await model.read(request.search)
+      if !isPicture { await request.read(into: model) }
     }
     .onChange(of: workspace.news.library) { before, now in
+      guard !isPicture, request.available else { return }
       Task { await model.refresh(from: before, to: now) { roster.threads[$0]?.thread } }
     }
-    .onDisappear { model.clear() }
+    .onDisappear { if !isPicture { model.clear() } }
     .refreshable { await model.refresh() }
   }
 
