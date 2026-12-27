@@ -165,15 +165,16 @@ extension Store {
           (try? decoded(Roster.self, encoded(entry.value))) ?? content.roster
       }
       let threads: [ThreadRecord] = try rows(db, "SELECT opened(json) FROM threads")
-      // A run that is over is not among what a new device is given, but the words that began it are.
+      // A run that is over is not among what a new device is given, but the words that began it are. There are few asides
+      // and many messages, and SQLite does not know that: CROSS JOIN makes it begin with the asides (each by its index).
       let asides = try Set(
         ThreadId.fetchAll(
           db,
           sql: """
-            SELECT r.thread_id FROM asides a JOIN runs r ON r.id = a.run_id
+            SELECT r.thread_id FROM asides a CROSS JOIN runs r ON r.id = a.run_id
             WHERE r.thread_id != a.thread_id
             UNION
-            SELECT m.thread_id FROM asides a JOIN messages m ON m.run_id = a.run_id
+            SELECT m.thread_id FROM asides a CROSS JOIN messages m ON m.run_id = a.run_id
             WHERE m.thread_id != a.thread_id
             """))
       let all = try threads.map { thread in
