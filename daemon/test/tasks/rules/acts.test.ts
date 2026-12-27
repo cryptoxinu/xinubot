@@ -80,6 +80,7 @@ test('acts: what one tool does by an argument, and whom it invites, counts too',
   assert.equal(shown(doingOf(ofServer('update_event', { action: 'delete' }))), 'delete | -');
   assert.equal(shown(doingOf(ofServer('create_event', { title: 'Lunch' }))), '- | -');
   assert.equal(shown(doingOf(ofServer('create_event', { attendees: ['a@example.org'] }))), '- | send');
+  assert.equal(shown(doingOf(ofServer('move_thread', { id: '7', to: 'a@example.org' }))), '- | send');
 });
 
 test('acts: a control of a page is read by its name, and by what code found out about it', () => {
@@ -125,7 +126,9 @@ test('acts: what only looks something up on a page is none of them, whatever it 
   assert.equal(as('sign', { risks: ['sign'] }), 'submit | book buy send delete');
   assert.equal(as('lookup', { risks: ['unclassified_control'] }), '- | any');
   assert.equal(
-    shown(doingOf(call({ tool: 'sign_in', operation: 'sign_in', effect: 'external_effect' }))),
+    shown(
+      doingOf(call({ tool: 'sign_in', operation: 'sign_in', effect: 'external_effect', deletes: false })),
+    ),
     '- | -',
   );
 });
@@ -146,7 +149,11 @@ test('acts: a message is a message, wherever it goes, and money is money', () =>
     'send | book buy submit delete',
   );
   assert.equal(
-    shown(doingOf(call({ tool: 'bank', operation: 'move', effect: 'external_effect', reach: 'money' }))),
+    shown(
+      doingOf(
+        call({ tool: 'bank', operation: 'move', effect: 'external_effect', reach: 'money', deletes: false }),
+      ),
+    ),
     'book buy | -',
   );
 });
@@ -210,6 +217,7 @@ test('acts: a tool of a server deletes by where it puts a thing, whatever it is 
 const ORDINARY: [string, JsonObject][] = [
   ['move_file', { source: '/disk/In/a.txt', destination: '/disk/Archive/2026/a.txt' }],
   ['move_file', { source: '/disk/In/a.txt', destination: '/disk/Trash talk/bin/a.txt' }],
+  ['move_file', { path: 'In/a.txt', to: 'My Drive/Archive/2026' }],
   ['move_message', { id: '7', from: 'Trash', mailbox: 'Invoices-2026' }],
   ['move_card', { card: ID, list: 'Done', position: 1 }],
   ['rename_file', { path: '/disk/a.txt', new_name: 'Trash.txt' }],

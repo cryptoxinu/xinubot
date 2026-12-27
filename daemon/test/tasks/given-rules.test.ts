@@ -35,9 +35,9 @@ interface Day {
   /** What the other bot answers next, and each of its requests but those for a checkpoint. */
   ada: Turn[];
   asked: string[];
-  tail(): string;
+  tail: () => string;
   /** The rules as they stand in a request, each as often as it is there. */
-  counts(text: string): number[];
+  counts: (text: string) => number[];
 }
 async function day(t: TestContext, more: Parameters<typeof teachDay>[1] = {}): Promise<Day> {
   const [talk, ada, heard, asked]: [Turn[], Turn[], string[], string[]] = [[], [], [], []];
@@ -83,22 +83,17 @@ test('given-rules: work that is handed on has every rule in each request, over a
   const web = await startFixtureWeb(t);
   web.set(DEAL, { body: '<p>A deal.</p>' });
   const swap: NonNullable<Parameters<typeof teachDay>[1]>['swap'] = (m) =>
-    m.name === 'agent-loop' ? withShortLegs(m, 4) : m;
+    m.name === 'agent-loop' ? withShortLegs(m, 12) : m;
   const { d, talk, ada, asked, tail, counts } = await day(t, { web, swap });
   const fetches = calls('web_fetch', { op: 'fetch', urls: [`https://${DEAL}`] });
   talk.push(HANDS_ON);
-  // The first try breaks off, and the second one too, but only after a stretch of its own.
-  ada.push(page(1), fails, ...[2, 3, 4, 5, 6, 7].map(page), fetches, fails);
+  ada.push(page(1), fails, ...[2, 3, 4].map(page), fetches, fails);
   assert.equal(await d.ask(await d.thread(), 'Filing round, please.'), 'succeeded', tail());
   await over(d, 2);
   assert.equal(ada.length, 0, tail());
-  assert.ok(asked.length >= 10, String(asked.length));
-  const legs = d.rows(
-    "SELECT max(leg) AS n FROM run_legs WHERE run_id IN (SELECT id FROM runs WHERE link = 'handoff')",
-  );
-  assert.ok(Number(legs[0]?.['n']) > 1, 'it had more than one stretch');
+  assert.equal(asked.length, 7);
   for (const [n, text] of asked.entries()) {
-    assert.ok(text.includes(ORDER) || n > 5, `its order in request ${n + 1}`);
+    assert.ok(text.includes(ORDER), `its order in request ${n + 1}`);
     assert.deepEqual(counts(text), [1, 1, 1], `request ${n + 1}`);
   }
   assert.ok(asked.some((text) => text.includes('An earlier try did not come to an end')));
@@ -108,10 +103,15 @@ test('given-rules: work that is handed on has every rule in each request, over a
   const [task] = d.rows('SELECT state, thread_id FROM tasks WHERE root_run_id IS NOT NULL');
   assert.equal(task?.['state'], 'open');
   asked.length = 0;
-  ada.push(fetches);
+  ada.push(fetches, ...[5, 6, 7, 8, 9, 10, 11].map(page));
   assert.equal(await d.ask(String(task['thread_id']), 'Go on with it.'), 'succeeded', tail());
-  assert.ok(asked.length >= 2);
-  assert.deepEqual(counts(asked[0] ?? ''), [1, 1, 1]);
+  assert.ok(asked.length >= 9, String(asked.length));
+  // Only work that the owner has begun themselves goes on in more than one stretch.
+  const [legs] = d.rows(
+    "SELECT max(leg) AS n FROM run_legs WHERE run_id IN (SELECT id FROM runs WHERE bot = 'ada')",
+  );
+  assert.ok(Number(legs?.['n']) > 1, 'it had more than one stretch');
+  for (const [n, text] of asked.entries()) assert.deepEqual(counts(text), [1, 1, 1], `request ${n + 1}`);
   assert.match(asked[1] ?? '', /the owner's rule for this work forbids it: \\*"never open example\.net/);
   assert.equal(web.hits(DEAL), 0);
 });

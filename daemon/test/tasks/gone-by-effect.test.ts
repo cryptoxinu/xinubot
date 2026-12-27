@@ -49,9 +49,9 @@ async function tidyDay(t: Parameters<typeof teachDay>[0], o: Parameters<typeof t
     assert.equal(await d.ask(await d.thread(), TEACHES), 'succeeded', tail(d));
     assert.deepEqual(d.task('tidying')?.rules[0]?.check, { kind: 'never_act', act: ['delete'] });
   };
-  /** One call in a new talk about the work, and what the bot was answered. */
-  const tidies = async (turn: Turn): Promise<{ state: string; answer: string }> => {
-    queue.push(turn, says('It is tidy.'));
+  /** One call in a new talk about the work, after what it has to look at first, and what the bot was answered. */
+  const tidies = async (turn: Turn, ...looks: Turn[]): Promise<{ state: string; answer: string }> => {
+    queue.push(...looks, turn, says('It is tidy.'));
     answers.length = 0;
     const state = await d.ask(await d.thread(), 'Tidying, please.');
     if (state === 'needs_owner') return { state, answer: '' };
@@ -86,6 +86,11 @@ test('gone: files and tables of the owner are changed as ever, and nothing that 
     const args = { source: { path: bills }, baseTag: sha256(readFileSync(bills)), changes: [change] };
     return calls('tool_call', { op: 'call', name: 'sheet', operation: 'edit', args });
   };
+  // Of a table that this talk has not seen nothing is told, and so nothing is changed.
+  const looks = (): Turn =>
+    calls('tool_call', {
+      ...{ op: 'call', name: 'sheet', operation: 'describe', args: { source: { path: bills } } },
+    });
   const files = (args: JsonObject): Turn => {
     const isThere = args['op'] === 'write' || args['op'] === 'edit';
     const known = isThere ? { expectedSha256: sha256(readFileSync(plan)) } : {};
@@ -104,7 +109,7 @@ test('gone: files and tables of the owner are changed as ever, and nothing that 
     ],
     ['moved into a Trash', () => files({ op: 'move', from: plan, to: join(folder, 'Trash', 'plan.md') })],
   ] as const) {
-    const { answer } = await tidies(turn());
+    const { answer } = await tidies(turn(), looks());
     assert.match(answer, FORBIDDEN, what);
     assert.deepEqual([readFileSync(bills, 'utf8'), readFileSync(plan, 'utf8')], [BILLS, PLAN], what);
   }
@@ -131,7 +136,7 @@ test('gone: files and tables of the owner are changed as ever, and nothing that 
       () => existsSync(join(folder, 'old', 'plan.md')) && !existsSync(plan),
     ],
   ] as const) {
-    const { state, answer } = await tidies(turn());
+    const { state, answer } = await tidies(turn(), looks());
     assert.ok(isDone(), `${what}: ${state} ${answer} ${tail(d)}`);
   }
   assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'approval'"), [], 'and nobody was asked');

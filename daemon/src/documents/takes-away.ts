@@ -7,7 +7,8 @@ const isBlank = (s: string): boolean => s.trim() === '';
 /**
  * Whether something that stands in a file is gone once it was changed in its place: rows that go, a cell or a field that is
  * emptied, words with nothing in their place. A value that another one takes the place of is changed and not deleted, and
- * what an undo takes away is only what the edit had written itself. `lines`: what the owner reads of the change; there can
+ * what an undo takes away is only what the edit had written itself. `fill` and `pages` write a new file beside the old
+ * one. `lines`: what the owner reads of the change; there can
  * be more than are shown.
  */
 export function takesAway(ask: EditAsk | OnlineEditAsk, lines: readonly DiffLine[]): boolean {
@@ -15,7 +16,6 @@ export function takesAway(ask: EditAsk | OnlineEditAsk, lines: readonly DiffLine
     case 'undo':
     case 'make':
     case 'given':
-    // These two write a new file, and the old one stays.
     case 'fill':
     case 'pages':
       return false;

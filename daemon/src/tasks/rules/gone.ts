@@ -37,6 +37,9 @@ const NOT_TO =
 const ORDER = set('position index row order rank before after offset');
 const CONTENT = set('content contents text body value values data markdown html');
 
+/** Whether the name says that a thing goes from one place to another. */
+export const isMove = (names: readonly string[]): boolean => names.some((w) => MOVES.has(w));
+
 /** An id, which says nothing of what it is the id of: letters behind figures, in one long word. "Invoices-2026" is a name. */
 const isId = (s: string): boolean =>
   /^(?:\d+|label_\d+)$/i.test(s) ||
@@ -122,7 +125,7 @@ const isEmpty = (v: Json): boolean =>
  */
 export function goneBy(names: readonly string[], args: Json): boolean | undefined {
   const first = names.find((w) => LEAVES.has(w) || MOVES.has(w) || WRITES.has(w) || DELETES.has(w));
-  const moves = names.some((w) => MOVES.has(w));
+  const moves = isMove(names);
   if (first !== undefined && LEAVES.has(first) && !moves) return false;
   const seen = lookedAt(args, { moves, writes: names.some((w) => WRITES.has(w)) });
   if (seen.gone) return true;

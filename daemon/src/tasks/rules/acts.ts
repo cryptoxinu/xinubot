@@ -4,7 +4,7 @@ import { mcpServer } from '../../policy/settings.ts';
 import type { ProposedAction } from '../../policy/types.ts';
 import type { Act } from '../schema/types.ts';
 import { ACTS, inOrder } from '../teach/bans.ts';
-import { goneBy, wordsOf } from './gone.ts';
+import { goneBy, isMove, wordsOf } from './gone.ts';
 
 /** What code knows of one call before it is done. Nothing in it is the model's word for what the call is. */
 export type Proposed = Pick<
@@ -156,8 +156,12 @@ function ofServer(p: Proposed): Doing {
   const names = [p.tool.split(':').slice(2).join(':'), ...what];
   const all = names.map(doingIn);
   const known = all.filter((d) => d !== null);
-  const people = TO.some((k) => isFull(args[k])) ? (['send'] as const) : [];
-  const gone = goneBy(names.flatMap(wordsOf), args);
+  const words = names.flatMap(wordsOf);
+  // Where a thing is moved to is a place, unless it is the address of somebody.
+  const isPlace = (k: string): boolean =>
+    k === 'to' && isMove(words) && !JSON.stringify(args[k]).includes('@');
+  const people = TO.some((k) => isFull(args[k]) && !isPlace(k)) ? (['send'] as const) : [];
+  const gone = goneBy(words, args);
   return doing(
     [...known.flatMap((d) => d.is), ...(gone === true ? (['delete'] as const) : [])],
     [
