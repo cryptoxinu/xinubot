@@ -1,4 +1,7 @@
 import type { MessageBlock } from '@xinu/proto';
+import { purgeRows } from '../audit/purge.ts';
+import { emptyAction } from '../engine/purge.ts';
+import { isBlanked, readAction } from '../engine/rows.ts';
 import { blobsFrom, letGoOfThreads, rowsFrom } from '../memory/purge/came.ts';
 import { type Others, type RowPlace, removeRows, rowPlaces } from '../memory/purge/rows.ts';
 import { digests } from '../memory/tombstones.ts';
@@ -13,20 +16,14 @@ const LEFT: MessageBlock[] = [{ type: 'text', text: NOT_KEPT }];
 /** In the place of the id of a purge, in what is emptied here. */
 const BY = 'health';
 const GONE = `purged:${BY}`;
-const MARKER = JSON.stringify({ purged: BY });
 
 /** The rows of other parts, in a copy: only the content goes, as no part is there that could settle anything. */
 const IN_COPY: Others = {
   action(t, id) {
-    t.prepare(
-      `UPDATE actions SET target = ?1, facts = ?1, payload_blob = ?2, receipt = iif(receipt IS NULL, NULL, ?1)
-       WHERE id = ?3`,
-    ).run([MARKER, GONE, id]);
+    const a = readAction(t, id);
+    if (!isBlanked(a)) emptyAction(t, a, BY);
   },
-  audit(t, rows) {
-    const blank = t.prepare("UPDATE audit_log SET body = ?, salt = '' WHERE n = ?");
-    for (const n of rows) blank.run([MARKER, n]);
-  },
+  audit: (t, rows) => purgeRows(t, rows, BY),
   mandate(t, what, id) {
     if (what === 'draft') t.prepare('DELETE FROM mandate_drafts WHERE id = ?').run([id]);
   },
