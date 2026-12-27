@@ -24,6 +24,13 @@ final class TryOutUITests: DemoCase {
     XCTAssertFalse(element("you.update").exists, "it has no part in a try-out")
     XCTAssertTrue(element("tryout.band").exists)
     picture("tryout-you")
+    // The page goes on below the place where the export of the real bots would be.
+    for _ in 0..<6 where !element("you.mandates").exists { app.swipeUp() }
+    see("you.mandates")
+    for id in ["you.export", "you.computers", "you.connections", "you.mac"] {
+      XCTAssertFalse(element(id).exists, id)
+    }
+    for _ in 0..<6 where !element("tryout.leave").isHittable { app.swipeDown() }
     tap("tryout.leave")
     isGone("tryout.band")
     see("update.tryout.step")
