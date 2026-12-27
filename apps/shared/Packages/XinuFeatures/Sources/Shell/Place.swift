@@ -288,7 +288,7 @@ struct PlaceView: View {
     case .update: UpdateScreen(stage: stage)
     case .surface(let route):
       stage.catalog.screen(route, stage)
-        .environment(\.leavesPage, Act(back)).environment(\.botFaces, roster.faces)
+        .environment(\.leavesPage, Act { back() }).environment(\.botFaces, roster.faces)
         .id(route)
     }
   }
