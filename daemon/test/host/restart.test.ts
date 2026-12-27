@@ -269,7 +269,7 @@ test('daemon.host_returns: after a restart that was signed, the gap is told firs
   assert.ok(after >= from);
   const [first] = await heard(d, after);
   assert.equal(first?.type, 'host.returned');
-  const gap = first.payload as { from: number; until: number; isPlanned: boolean };
+  const gap = first.payload;
   assert.equal(gap.isPlanned, true);
   assert.ok(gap.until - gap.from > 6 * MINUTE && gap.until - gap.from < 10 * MINUTE, JSON.stringify(gap));
   assert.equal(pausedBy(d), null);
@@ -297,7 +297,7 @@ test('daemon.host_returns: without a word before it, the card says that the Mac 
   const d = await returns(t, old, { awayMs: 20 * MINUTE, restarted: true });
   const [first] = await heard(d, old.phone.cursor);
   assert.equal(first?.type, 'host.returned');
-  assert.equal((first.payload as JsonObject)['isPlanned'], false);
+  assert.equal(first.payload.isPlanned, false);
   await tells(d, () => notices(d, 'host_restart').length === 1);
   assert.match(
     notices(d, 'host_restart')[0]?.text ?? '',
