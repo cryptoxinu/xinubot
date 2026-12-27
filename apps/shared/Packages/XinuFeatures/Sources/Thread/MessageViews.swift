@@ -113,6 +113,14 @@ struct MessageView: View {
       if offers.contains(.quote) {
         Button("Quote", systemImage: "text.quote") { quote(message.words) }
       }
+      if offers.contains(.notes) {
+        // No program reaches Notes (R-520). The owner saves it there, so nothing here says that it was saved.
+        ShareLink(item: message.words) {
+          Label("Save in Notes", systemImage: "note.text")
+          Text("Pick Notes in the list that opens.")
+        }
+        .accessibilityIdentifier("message.notes")
+      }
       if offers.contains(.secondOpinion), let secondOpinion {
         Button("Ask for a second opinion", systemImage: "text.bubble", action: secondOpinion)
           .accessibilityIdentifier("message.secondOpinion")
