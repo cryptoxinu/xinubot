@@ -37,6 +37,7 @@ test(
     await d.fills({ 'What is your salary?': { text: '70000' } });
     assert.deepEqual(d.card().record?.changes, [
       { what: 'Sent to', to: `POST ${SITE}/asks/3` },
+      { what: 'Pressed', to: `“Next” on page 2, to POST ${SITE}/asks/3` },
       { what: 'What is your salary?', to: '70000' },
     ]);
     assert.equal(d.card().record?.releases.submit, true, 'the box stays as the owner left it');

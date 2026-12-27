@@ -1,0 +1,329 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
+import { canonicalAddress, formDigestOf } from '../../src/errands/app-key.ts';
+import {
+  asksFor,
+  fillsForm,
+  formCard,
+  formState,
+  goes,
+  goesThrough,
+  inOrder,
+  lastIn,
+  signsForm,
+} from '../support/form-owner.ts';
+import { until } from '../support/model-lab.ts';
+import {
+  FORMS,
+  type PlayedForms,
+  type PlayedPage,
+  type PlayedSite,
+  THANKED,
+  playedForms,
+  sends,
+} from '../support/played-forms.ts';
+import type { Seen, Turn } from '../support/scripted-provider/script.ts';
+import { finds } from '../support/spellings.ts';
+import { purges } from '../support/strangers.ts';
+import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
+import { everywhere, says } from '../vault/catch-lab.ts';
+
+/** What an audit found in the forms, played on a machine without Chrome: the page, the site and the bot are made up. */
+const AT = `${FORMS}/form`;
+const NAME = { ref: 'e1', label: 'Full name' };
+const FREE = 'Applying is free of charge.';
+type Do = (seen: Seen) => Turn;
+
+interface Day extends WholeDaemon {
+  forms: PlayedForms;
+  /** The conversation in which the form is asked for. */
+  talk: string;
+}
+async function dayOf(t: TestContext, site: PlayedSite | null, turns: readonly Do[]): Promise<Day> {
+  const now: { d?: Day } = {};
+  const d = (await wholeDaemon(
+    t,
+    inOrder(() => now.d ?? assert.fail('it has not started'), turns),
+    { forms: true },
+  )) as Day;
+  now.d = d;
+  d.forms = playedForms(site === null ? {} : { [AT]: site });
+  assert.equal(await d.host.need('errands'), 'ready');
+  Object.assign(d.host.port('browser'), d.forms.browser);
+  d.talk = await d.thread();
+  return d;
+}
+const story = (d: WholeDaemon): string => d.lines.slice(-12).join('');
+const open: Do = goesThrough(AT)[0] ?? assert.fail();
+const ends: Do = () => says('That is how it stands.');
+const press = (op: 'step' | 'submit', ref = 'e3'): Do =>
+  goes(op, (seen) => ({ snapshotId: lastIn(seen, 'snapshotId'), ref }));
+const releases = (d: WholeDaemon): string[] =>
+  d
+    .rows('SELECT kind, state FROM errand_releases ORDER BY n')
+    .map((r) => `${String(r['kind'])} ${String(r['state'])}`);
+const outcomeIn = (d: WholeDaemon, id: string): string =>
+  String(d.rows('SELECT outcome FROM errands WHERE id = ?', id)[0]?.['outcome']);
+
+/** Asks for the form, answers what the sheet wants, signs, and waits until the errand is in one of these states. */
+async function goesTo(d: Day, states: string[], values: Record<string, string>): Promise<string> {
+  assert.equal(await d.ask(d.talk, asksFor(AT)), 'needs_owner', story(d));
+  const id = await fillsForm(d, d.talk, values);
+  await signsForm(d, d.talk);
+  await until(`the form is ${states.join(' or ')}`, () => states.includes(formState(d, id))).catch(
+    (e: unknown) => assert.fail(`${String(e)} it is ${formState(d, id)}\n${story(d)}`),
+  );
+  return id;
+}
+
+const steps = (press: PlayedSite['press']): PlayedSite => ({
+  pages: [
+    { text: `Step 1 of 3\n${FREE}`, fields: [NAME], controls: [sends('e3', 'Next', '/2')] },
+    {
+      text: `Step 2 of 3\n${FREE}`,
+      fields: [{ ref: 'e5', label: 'Note' }],
+      controls: [sends('e3', 'Next', '/3')],
+    },
+  ],
+  press,
+});
+const STEPS: Do[] = [open, goes('ask'), goes('fill'), press('step'), goes('fill'), press('step'), ends, ends];
+
+test('step.unknown: after a page that the server failed on, nothing more is sent, whatever form it shows', async (t) => {
+  // The site answers with an error, and shows a page that looks like the next one.
+  const d = await dayOf(
+    t,
+    steps(() => ({ page: 1, status: 500 })),
+    STEPS,
+  );
+  await goesTo(d, ['unconfirmed'], { 'Full name': 'Robin Lark' });
+  assert.equal(d.forms.sent.length, 1, story(d));
+  assert.deepEqual(releases(d), ['fill done', 'step unknown']);
+});
+
+test('step.refused: a page that the site did not take is not sent once more under the same signature', async (t) => {
+  const d = await dayOf(
+    t,
+    steps((_ref, page) => ({ page, status: 422 })),
+    STEPS,
+  );
+  const id = await goesTo(d, ['refused_by_site'], { 'Full name': 'Robin Lark' });
+  await until('the run is over', () => d.rows("SELECT 1 FROM runs WHERE state = 'succeeded'").length > 0);
+  assert.equal(d.forms.sent.length, 1, story(d));
+  assert.deepEqual([formState(d, id), releases(d)], ['refused_by_site', ['fill done', 'step done']]);
+});
+
+/** Two buttons with one word. What they add and where they send the form is not the same. */
+const TWO: PlayedSite = {
+  pages: [
+    {
+      text: FREE,
+      fields: [NAME],
+      controls: [
+        sends('e3', 'Send application', '/founder', ['role', 'founder']),
+        sends('e4', 'Send application', '/investor', ['role', 'investor']),
+      ],
+    },
+    THANKED,
+  ],
+  press: () => ({ page: 1, status: 200 }),
+};
+test('sheet.button: of two buttons one is named before the sheet, stands on it, and no other one is pressed', async (t) => {
+  const idOf = (seen: Seen): string => {
+    const said = JSON.stringify(seen.blocks).replaceAll('\\', '');
+    // The bot means the first of the two.
+    return /"undecided":\[.*?"id":"(b[0-9a-f]{16})"/.exec(said)?.[1] ?? assert.fail(said.slice(-3000));
+  };
+  const d = await dayOf(t, TWO, [
+    ...[open, goes('ask'), goes('plan', (seen) => ({ buttons: [idOf(seen)] })), goes('ask'), goes('fill')],
+    // The other one first, and then the one that was signed for.
+    ...[press('submit', 'e4'), press('submit', 'e3'), ends],
+  ]);
+  assert.equal(await d.ask(d.talk, asksFor(AT)), 'needs_owner', story(d));
+  assert.deepEqual(formCard(d, d.talk).body.record?.carries, {
+    ...{ to: [`POST ${FORMS}/founder`], names: [] },
+    buttons: [
+      { page: 1, label: 'Send application', to: `POST ${FORMS}/founder`, sends: 'role = founder' },
+    ],
+  });
+  const id = await fillsForm(d, d.talk, { 'Full name': 'Robin Lark' });
+  await signsForm(d, d.talk);
+  await until('it is sent', () => formState(d, id) === 'accepted').catch(() => assert.fail(story(d)));
+  assert.deepEqual(
+    d.forms.sent.map((x) => x.ref),
+    ['e3'],
+    'another button than the signed one was pressed',
+  );
+});
+
+test('errands.key: the key of the digests is a secret of this Mac, and nothing in the store makes them anew', async (t) => {
+  const d = await dayOf(t, null, goesThrough(`${FORMS}/one`));
+  await d.ask(d.talk, asksFor(`${FORMS}/one`));
+  const { errandId } = formCard(d, d.talk).body;
+  const key = d.mac.secrets.get('errands.key') ?? assert.fail('there is no such secret');
+  const canonical = canonicalAddress(`${FORMS}/one`) ?? assert.fail();
+  const digest = String(d.rows('SELECT form_digest FROM errands WHERE id = ?', errandId)[0]?.['form_digest']);
+  assert.equal(formDigestOf(key, canonical), digest);
+  for (const row of d.rows('SELECT value FROM meta'))
+    assert.notEqual(formDigestOf(String(row['value']), canonical), digest, 'a row of the store is the key');
+  assert.deepEqual(finds(key, await everywhere(d)), [], 'the key is written down');
+});
+
+test('errands.key: without its key no form is begun, and the bot is told why', async (t) => {
+  const d = await dayOf(t, null, [goesThrough(`${FORMS}/one`)[0] ?? assert.fail(), ends]);
+  // What lies there is no key, and it is not replaced: somebody has to look at it.
+  d.mac.secrets.set('errands.key', 'worn');
+  assert.equal(await d.ask(d.talk, asksFor(`${FORMS}/one`)), 'succeeded', story(d));
+  assert.deepEqual(d.rows('SELECT 1 FROM errands'), []);
+  assert.equal(d.mac.secrets.get('errands.key'), 'worn');
+  assert.match(JSON.stringify(d.script.seen.at(-1)?.blocks), /so no form is begun/);
+});
+
+test('errand.purge: a forgotten form is known again at its address, also when that asks one more question now', async (t) => {
+  const site = { ...TWO, pages: [{ text: FREE, fields: [NAME] }, THANKED] as PlayedPage[] };
+  const all = [open, goes('ask'), goes('fill'), press('submit'), ends];
+  const d = await dayOf(t, site, [...all, open, goes('ask'), ends]);
+  const id = await goesTo(d, ['accepted'], { 'Full name': 'Robin Lark' });
+  const [message] = d.rows("SELECT id FROM messages WHERE role = 'owner' AND thread_id = ?", d.talk);
+  await purges(d.phone, String(message?.['id']));
+  await d.host.port('purger').idle();
+  assert.deepEqual({ ...d.rows('SELECT address FROM errands WHERE id = ?', id)[0] }, { address: '' });
+
+  site.pages[0] = { text: FREE, fields: [NAME, { ref: 'e5', label: 'Who sent you?' }] };
+  const thread = await d.thread();
+  assert.equal(await d.ask(thread, asksFor(AT)), 'needs_owner', story(d));
+  assert.deepEqual(
+    formCard(d, thread).body.earlier.map((e) => e.errandId),
+    [id],
+  );
+});
+
+/** The owner sends these files with the words that ask for the form. Gives their digests. */
+async function asksWithFiles(d: Day, names: readonly string[]): Promise<string[]> {
+  const all = names.map((name) => ({ name, bytes: new TextEncoder().encode(`%PDF-1.4 ${name}`) }));
+  for (const { bytes } of all)
+    await d.phone.raw('POST', '/blobs', bytes, { headers: { 'content-type': 'application/pdf' } });
+  const blocks = [
+    { type: 'text', text: asksFor(AT), inputKind: 'typed' },
+    ...all.map(({ name, bytes }) => ({
+      ...{ type: 'attachment', blob: sha256Hex(bytes), name, mediaType: 'application/pdf' },
+      ...{ size: bytes.length, inputKind: 'attached' },
+    })),
+  ] as unknown as JsonObject[];
+  await d.phone.change('POST', `/threads/${d.talk}/messages`, { blocks });
+  return all.map(({ bytes }) => sha256Hex(bytes));
+}
+const deck = (upload: NonNullable<PlayedSite['upload']>): PlayedSite => ({
+  pages: [{ text: FREE, fields: [{ ref: 'e6', label: 'Deck', type: 'file' }] }, THANKED],
+  ...{ press: () => ({ page: 1, status: 200 }), upload },
+});
+const digestOf = (name: string): string => sha256Hex(new TextEncoder().encode(`%PDF-1.4 ${name}`));
+/** The bot puts this file on the sheet, asks for the signature and gives it to the page. */
+const gives = (name: string): Do[] => [
+  goes('plan', (seen) => {
+    const field = /"id":"(f[0-9a-f]{20})"/.exec(JSON.stringify(seen.blocks).replaceAll('\\', ''))?.[1];
+    return { lines: [{ field: field ?? assert.fail('no field was shown'), file: digestOf(name) }] };
+  }),
+  ...[goes('ask'), goes('fill')],
+];
+/** Signs the sheet with this number, with "Send it" ticked, as soon as it is there. */
+async function signsNext(d: Day, n: number): Promise<string> {
+  const sheets = (): Record<string, unknown>[] =>
+    d.rows("SELECT id FROM errands WHERE state = 'waiting_owner' AND rev = ?", n);
+  await until(`sheet ${n}`, () => sheets().length === 1, 20_000).catch(() => assert.fail(story(d)));
+  if (n === 1) await fillsForm(d, d.talk, {});
+  await signsForm(d, d.talk);
+  return formCard(d, d.talk).body.errandId;
+}
+
+for (const [what, sent, state, ledger] of [
+  ['refuses', { is: 'refused', status: 422 }, 'refused_by_site', ['fill done', 'file done']],
+  ['gives no answer to', { is: 'lost' }, 'unconfirmed', ['fill unknown', 'file unknown']],
+  ['fails on', { is: 'refused', status: 503 }, 'unconfirmed', ['fill unknown', 'file unknown']],
+] as const)
+  test(`release.file: a form is not sent with a file that the site ${what}, though its name stands there`, async (t) => {
+    const d = await dayOf(
+      t,
+      deck(() => sent),
+      [open, ...gives('a.pdf'), press('submit'), ends, ends],
+    );
+    await asksWithFiles(d, ['a.pdf']);
+    const id = await signsNext(d, 1);
+    await until(`the form is ${state}`, () => formState(d, id) === state).catch(() =>
+      assert.fail(`it is ${formState(d, id)}\n${story(d)}`),
+    );
+    assert.deepEqual([d.forms.sent, releases(d)], [[], ledger], story(d));
+  });
+
+test('release.file: a file that went up goes up once, also when another one was given in between', async (t) => {
+  const d = await dayOf(
+    t,
+    deck(() => ({ is: 'taken', status: 200 })),
+    [open, ...['a.pdf', 'b.pdf', 'a.pdf'].flatMap(gives), ends],
+  );
+  const [a, b] = await asksWithFiles(d, ['a.pdf', 'b.pdf']);
+  const given = (): string[] => d.forms.files.map((f) => f.sha256);
+  await signsNext(d, 1);
+  // The first edit of the owner is a revision of its own.
+  await until('the first file', () => given().length === 1);
+  await signsNext(d, 3);
+  await until('the second file', () => given().length === 2);
+  await signsNext(d, 4);
+  await until('the run is over', () => d.rows("SELECT 1 FROM runs WHERE state = 'succeeded'").length > 0);
+  assert.deepEqual(given(), [a, b], story(d));
+});
+
+const SENDS: Do[] = [open, goes('ask'), goes('fill'), press('submit'), ends, ends];
+const after = (text: string, before = FREE): PlayedSite => ({
+  pages: [
+    { text: before, fields: [NAME] },
+    { text, fields: [], controls: [] },
+  ],
+  press: () => ({ page: 1, status: 200 }),
+});
+
+test('release.lookup: the page of a press in doubt stays open for the late looks, and a receipt that comes then is found', async (t) => {
+  const site = after('One moment, please.');
+  const d = await dayOf(t, { pages: [...site.pages, THANKED], press: () => ({ page: 1 }) }, SENDS);
+  const id = await goesTo(d, ['unconfirmed'], { 'Full name': 'Robin Lark' });
+  assert.deepEqual(d.forms.unpinned, [], 'its page was let go before anybody looked');
+  d.forms.shows(AT, 2, 200);
+  await d.waited(5_000);
+  await until('it has arrived', () => formState(d, id) === 'accepted').catch(() => assert.fail(story(d)));
+  await until('its page is let go', () => d.forms.unpinned.length > 0);
+  assert.deepEqual([d.forms.sent.length, releases(d)], [1, ['fill done', 'final done']]);
+});
+
+test('release.lookup: after the last look in vain the page is let go', async (t) => {
+  const d = await dayOf(t, { ...after('One moment, please.'), press: () => ({ page: 1 }) }, SENDS);
+  const id = await goesTo(d, ['unconfirmed'], { 'Full name': 'Robin Lark' });
+  assert.deepEqual(d.forms.unpinned, []);
+  await d.waited(30_000);
+  await until('its page is let go', () => d.forms.unpinned.length > 0).catch(() => assert.fail(story(d)));
+  assert.equal(formState(d, id), 'unconfirmed');
+});
+
+const THANKS = 'Thank you, we have received your application.';
+const FAILED = 'Something went wrong. Please try again.';
+for (const [what, site] of [
+  ['a word of failure from before the press still stands there', after(`${FAILED}\n${THANKS}`, `${FAILED}\n${FREE}`)],
+  ['the page only says what is left to do', after('Complete your application.')],
+] as const)
+  test(`outcome.site_said: nobody says "sent" when ${what}`, async (t) => {
+    const d = await dayOf(t, site, SENDS);
+    const id = await goesTo(d, ['unconfirmed', 'accepted'], { 'Full name': 'Robin Lark' });
+    assert.equal(formState(d, id), 'unconfirmed', outcomeIn(d, id));
+    assert.equal(d.forms.sent.length, 1);
+  });
+
+test('fill.read_back: a form is not sent with a number that the page has rounded', async (t) => {
+  // As a script does that counts with it: the last digit is another one.
+  const shows = (typed: string): string => (typed === '' ? '' : String(Number(typed)));
+  const site = after(THANKS);
+  const pages = [{ text: FREE, fields: [{ ref: 'e1', label: 'Amount', type: 'number', shows }] }, THANKED];
+  const d = await dayOf(t, { ...site, pages }, SENDS);
+  await goesTo(d, ['interrupted', 'accepted'], { Amount: '9007199254740993' });
+  assert.deepEqual([d.forms.sent, releases(d)], [[], ['fill done']], story(d));
+});
