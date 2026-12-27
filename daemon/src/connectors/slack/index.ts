@@ -27,6 +27,7 @@ import {
   isConversation,
   isTs,
   newestOf,
+  tsAt,
 } from './types.ts';
 
 export type * from './types.ts';
@@ -42,6 +43,13 @@ export interface SlackParts extends WorkParts {
 /** Of one workspace. Whoever is in more has the rest left out, and is told so. */
 const MOST_CONVERSATIONS = 2000;
 const MOST_REPLIES = 1000;
+/** Of a thread that is longer than one page, at least so many of the newest replies are read, and one page at most. */
+const NEWEST = 100;
+const PAGE = 200;
+/** So many questions find the newest replies of any thread, however unevenly they came. */
+const MOST_LOOKS = 40;
+/** After so many, whatever was found of them is enough. */
+const USUAL_LOOKS = 12;
 const AT_ONCE = 5;
 const NAME_LASTS_MS = 10 * 60_000;
 /** Whether somebody is a guest is known for so long, or a draft, its yes and its post would ask of each three times. */
@@ -145,22 +153,24 @@ export class SlackConnector {
       o,
     );
   }
-  /** The first message of the thread and the newest of its replies, oldest first. */
+  /** The first message of the thread and the newest of its replies, oldest first, and how many lie between them. */
   async thread(
     a: Account,
     channelId: string,
     threadTs: string,
     limit: number,
     o?: Under,
-  ): Promise<SlackMessage[]> {
-    const all = await this.at(
+  ): Promise<{ messages: SlackMessage[]; leftOut: number | null }> {
+    const { all, leftOut } = await this.at(
       a,
       async (c) => this.threadOf(c, a, await this.open(c, a, channelId), threadTs),
       o,
     );
     const [first, ...rest] = all.map(shownOf);
     if (first === undefined) throw new XinuError('not_found', 'there is no such thread in this conversation');
-    return [first, ...(limit > 1 ? rest.slice(-(limit - 1)) : [])];
+    const newest = limit > 1 ? rest.slice(-(limit - 1)) : [];
+    const cut = rest.length - newest.length;
+    return { messages: [first, ...newest], leftOut: leftOut === null ? null : leftOut + cut };
   }
   async search(a: Account, query: string, limit: number, o?: Under): Promise<SlackMessage[]> {
     return this.at(
@@ -227,19 +237,74 @@ export class SlackConnector {
     if (this.#accessOf(a, id) === 'none')
       throw new XinuError('policy_blocked', 'the owner has closed this conversation to bots');
   }
-  /** Every message of a thread, the first one with it. */
+  /**
+   * The first message of a thread and its newest replies: all of them, or at least the last hundred. `leftOut`: so many
+   * replies lie between the first message and the next one here. Null: some do, and Slack did not say how many.
+   */
   async threadOf(
     c: Credentials,
     a: Account,
     of: Conversation,
     threadTs: string,
-    q: { after?: string } & ReadOptions = {},
-  ): Promise<Read[]> {
-    const { items } = await this.#replies(c, a, of, threadTs, q);
-    return this.read(c, a, of, items.filter(isSaid), q);
+  ): Promise<{ all: Read[]; leftOut: number | null }> {
+    const begin = await this.#replies(c, a, of, threadTs, { most: PAGE });
+    if (begin.isWhole) return { all: await this.read(c, a, of, begin.items.filter(isSaid)), leftOut: 0 };
+    const root = begin.items.find((m) => textIn(m, 'ts') === threadTs);
+    if (root === undefined)
+      throw new XinuError('provider_error', 'Slack did not say how this thread began');
+    const { newest, isNext } = await this.#newestReplies(c, a, of, root, begin.items);
+    const raw = [...(isNext ? begin.items : [root]), ...newest];
+    const count = Number(root['reply_count'] ?? 0) || 0;
+    const between = count - newest.length;
+    return {
+      all: await this.read(c, a, of, raw.filter(isSaid)),
+      leftOut: isNext ? 0 : between > 0 ? between : null,
+    };
+  }
+  /** Whether anybody has answered this message in a thread. */
+  async hasReplies(c: Credentials, a: Account, of: Conversation, threadTs: string): Promise<boolean> {
+    const { items } = await this.#replies(c, a, of, threadTs, { most: PAGE });
+    return items.filter(isSaid).length > 1;
   }
   /**
-   * The same for whoever must miss no reply after `after`. `upTo`: more stands there than is read at once, and of what is new
+   * Slack gives the oldest replies of a time first and has no way to ask for the newest. So the time is halved until all
+   * that was written since then fits on one page. `isNext`: these follow right after `begin`.
+   */
+  async #newestReplies(
+    c: Credentials,
+    a: Account,
+    of: Conversation,
+    root: RawMessage,
+    begin: readonly RawMessage[],
+  ): Promise<{ newest: RawMessage[]; isNext: boolean }> {
+    const threadTs = textIn(root, 'ts');
+    const latest = textIn(root, 'latest_reply');
+    const lastOf = (all: readonly RawMessage[], from: string): string =>
+      all.map((m) => textIn(m, 'ts')).reduce(newestOf, from);
+    const end = lastOf(begin, threadTs);
+    // More than one page stands after `early`; what stands after `late` is on one page.
+    let [early, late] = [end, isTs(latest) ? atOf(latest) : this.#p.clock.now()];
+    let newest: RawMessage[] = [];
+    let after = end;
+    for (let n = 0; n < MOST_LOOKS; n += 1) {
+      const page = await this.#replies(c, a, of, threadTs, { after, most: PAGE });
+      const items = page.items.filter((m) => textIn(m, 'ts') !== threadTs);
+      if (page.isWhole) {
+        if (after === end) return { newest: items, isNext: true };
+        if (items.length > newest.length) newest = items;
+        if (newest.length >= NEWEST || (newest.length > 0 && n >= USUAL_LOOKS)) break;
+        late = atOf(after);
+      } else early = lastOf(items, after);
+      const middle = Math.floor((atOf(early) + late) / 2);
+      if (middle <= atOf(early)) break;
+      after = tsAt(middle);
+    }
+    if (newest.length === 0)
+      throw new XinuError('provider_error', 'Slack did not say which replies of this thread are the newest');
+    return { newest, isNext: false };
+  }
+  /**
+   * All of a thread, for whoever must miss no reply after `after`. `upTo`: more stands there than is read at once, and of what is new
    * everything up to here is among it. Null: all of it is.
    */
   async threadSince(
@@ -250,10 +315,10 @@ export class SlackConnector {
     after: string,
     o: ReadOptions = {},
   ): Promise<{ all: Read[]; upTo: string | null }> {
-    const first = await this.#replies(c, a, of, threadTs, o);
+    const first = await this.#replies(c, a, of, threadTs, { ...o, most: MOST_REPLIES });
     if (first.isWhole) return { all: await this.read(c, a, of, first.items.filter(isSaid), o), upTo: null };
     // Slack gives the oldest first, so what is new is asked for by itself.
-    const fresh = await this.#replies(c, a, of, threadTs, { ...o, after });
+    const fresh = await this.#replies(c, a, of, threadTs, { ...o, after, most: MOST_REPLIES });
     const upTo = fresh.isWhole ? null : fresh.items.map((m) => textIn(m, 'ts')).reduce(newestOf, after);
     if (upTo === after)
       throw new XinuError('provider_error', 'Slack did not say which replies stand in this thread');
@@ -265,13 +330,13 @@ export class SlackConnector {
     a: Account,
     of: Conversation,
     threadTs: string,
-    q: { after?: string } & ReadOptions,
+    { after, ...q }: { after?: string; most: number } & ReadOptions,
   ): Promise<{ items: RawMessage[]; isWhole: boolean }> {
     mustBeTs(threadTs);
     return this.#p.api.all(
       ...([c, a.id, 'conversations.replies', 'messages'] as const),
-      { channel: of.id, ts: threadTs, oldest: q.after },
-      { ...q, most: MOST_REPLIES },
+      { channel: of.id, ts: threadTs, oldest: after },
+      q,
     );
   }
   /** One message, or null when it is not there. */
