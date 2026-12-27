@@ -186,11 +186,11 @@ public struct CardActs: View {
   private let card: CardRecord
   private let status: CardStatus
   private let stage: Stage
-  private let later: () -> Void
+  private let later: (CardAction) -> Void
 
   /// `later` puts the card away, so that it can be taken back.
   public init(
-    _ card: CardRecord, status: CardStatus, stage: Stage, later: @escaping () -> Void
+    _ card: CardRecord, status: CardStatus, stage: Stage, later: @escaping (CardAction) -> Void
   ) {
     self.card = card
     self.status = status
@@ -204,7 +204,7 @@ public struct CardActs: View {
       busy: stage.busy.contains(card.id)
     ) { action in
       if action.putsAway {
-        later()
+        later(action)
       } else {
         Task { await stage.perform(action.effect, card: card) }
       }

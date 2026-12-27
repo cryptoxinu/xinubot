@@ -190,7 +190,8 @@
         let card = samples.card(body)
         let status = CardStatus(state: .open, now: samples.now)
         expectNone(NeedText(card: card), "the question of \(card.kind)")
-        expectNone(CardActs(card, status: status, stage: stage) {}, "the acts of \(card.kind)")
+        expectNone(
+          CardActs(card, status: status, stage: stage) { _ in }, "the acts of \(card.kind)")
         expectNone(PassedNeed(card: card, bot: bot) {}, "\(card.kind), put off")
         expectNone(EarlierNeed(card: card, bot: bot, now: samples.now) {}, "\(card.kind), earlier")
         expectNone(CardFrame(card: card, status: status, bot: bot, stage: stage), card.kind)

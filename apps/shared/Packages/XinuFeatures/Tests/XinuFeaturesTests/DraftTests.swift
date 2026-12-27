@@ -78,6 +78,14 @@ import XinuProtocol
     #expect(words(.nowhere) == "Not sent. This version cannot send it.")
   }
 
+  @Test func aRestoredDraftMakesNoPromiseThatItWasNotSent() {
+    var mail = draft()
+    mail.mayHaveGone = "This may have gone before."
+    for way in [DraftWay.Way.send, .messages, .copy, .nowhere] {
+      #expect(DraftWay.words(way, mail) == nil)
+    }
+  }
+
   @Test func onlyTheOwnerJoinsTwoAddresses() throws {
     var body = draft()
     #expect(try model(body).twin == nil)

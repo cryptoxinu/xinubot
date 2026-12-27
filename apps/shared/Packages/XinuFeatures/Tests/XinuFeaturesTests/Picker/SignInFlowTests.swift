@@ -174,6 +174,25 @@ import XinuSync
     #expect(flow.signIn?.spaces == ["personal"])
   }
 
+  @Test func aMissingPlanQuestionBlocksConsentButNotTurningItOff() async throws {
+    let scene = try await PickerScene()
+    let flow = await scene.signIn("acc_openai")
+    flow.show(.allow)
+    var plan = try #require(flow.signIn)
+    plan.extraUseAsk = nil
+    flow.model.take(plan)
+    #expect(flow.doesNotTrain && flow.hasNoExtraUse)
+    #expect(!flow.canAllow)
+    #expect(
+      flow.missing == "The question about extra use is missing. You can’t allow this plan yet.")
+    await flow.allow()
+    #expect(!flow.isDone)
+    flow.hasNoExtraUse = false
+    #expect(!flow.canAllow && flow.missing?.contains("extra use") == true)
+    flow.spaces = []
+    #expect(flow.turnsOff && flow.canAllow && flow.missing == nil)
+  }
+
   /// The page of this plan shows a code, which goes to the Mac and stays nowhere here.
   @Test func aPlanTakesTheCodeOfItsPage() async throws {
     let scene = try await PickerScene("models_none")

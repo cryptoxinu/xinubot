@@ -308,6 +308,26 @@ import XinuVerify
     #expect(rests.style != .main)
   }
 
+  @Test func undoCannotTurnNotNowIntoEndIt() throws {
+    let card = samples.card(samples.mandates[8])
+    let model = try MandateModule.model(card)
+    func dismissal(_ now: Date) throws -> CardAction {
+      let status = CardStatus(state: .open, outbox: nil, held: nil, now: now)
+      return try #require(MandateModule.actions(model, status).first(where: \.putsAway))
+    }
+    let before = try dismissal(samples.now.addingTimeInterval(-3600))
+    let after = try dismissal(samples.now)
+    let pending = InboxDismissal(card: card, action: before)
+    #expect(before.isNotNow && after.ends && before.id == after.id)
+    #expect(pending.matches(card, before))
+    #expect(!pending.matches(card, after))
+    #expect(!pending.matches(card, nil))
+    #expect(InboxDismissal(card: card, action: after).matches(card, after))
+    var replacement = card
+    replacement.body = samples.mandates[0]
+    #expect(!pending.matches(replacement, before))
+  }
+
   /// What waits for a signature or is due counts in "Needs you", on every screen.
   @Test func bothKindsWaitForTheOwner() async throws {
     let (demo, workspace) = try await open()

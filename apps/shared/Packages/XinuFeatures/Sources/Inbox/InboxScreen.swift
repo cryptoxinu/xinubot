@@ -6,14 +6,23 @@ import XinuProtocol
 import XinuStore
 import XinuSync
 
+/// The same dismiss answer can end a renewal once the old permission runs out.
+struct InboxDismissal {
+  let card: CardRecord
+  let action: CardAction
+
+  func matches(_ current: CardRecord, _ offered: CardAction?) -> Bool {
+    current == card && offered?.id == action.id && offered?.ends == action.ends
+  }
+}
+
 /// Everything that waits for the owner, across all bots, the soonest first.
 struct InboxScreen: View {
   let model: RosterModel
   let stage: Stage
   let go: (Place) -> Void
   @State private var outbox: [CardId: OutboxItem] = [:]
-  /// Said "Not now" to a moment ago. It goes out when the time to take it back is over.
-  @State private var passed: [CardId: Task<Void, Never>] = [:]
+  @State private var passed: [CardId: (intent: InboxDismissal, timer: Task<Void, Never>)] = [:]
   @State private var isPausing = false
   @Environment(\.dismiss) private var dismiss
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -83,7 +92,7 @@ struct InboxScreen: View {
         ) { $1 }
       }
     }
-    .onDisappear { for card in cards where passed[card.id] != nil { send(card) } }
+    .onDisappear { for id in Array(passed.keys) { send(id) } }
   }
 
   private var cards: [CardRecord] { model.needs }
@@ -169,14 +178,14 @@ struct InboxScreen: View {
 
   @ViewBuilder private func block(_ card: CardRecord) -> some View {
     let bot = model.face(of: card.threadId)
-    if passed[card.id] != nil {
-      PassedNeed(card: card, bot: bot, answer: away(card)?.title) { take(back: card) }
+    if let pending = passed[card.id], pending.intent.card == card {
+      PassedNeed(card: card, bot: bot, answer: pending.intent.action.title) { take(back: card) }
     } else {
       question(card, bot)
         .swipeActions(edge: .trailing) {
           // Where the card would end something, its own button says so, and no swipe does it.
-          if away(card)?.isNotNow == true {
-            Button("Not now", systemImage: "clock") { pass(card) }.tint(Tint.fill)
+          if let action = away(card), action.isNotNow {
+            Button("Not now", systemImage: "clock") { pass(card, action) }.tint(Tint.fill)
           }
         }
     }
@@ -212,7 +221,7 @@ struct InboxScreen: View {
         Pill("Answer", .pale, id: "inbox.answer") { go(.thread(card.threadId)) }
           .frame(maxWidth: .infinity, alignment: .trailing).padding(.top, Space.m)
       } else {
-        CardActs(card, status: status(card), stage: stage) { pass(card) }
+        CardActs(card, status: status(card), stage: stage) { pass(card, $0) }
           .padding(.top, Space.m)
       }
     }
@@ -238,26 +247,30 @@ struct InboxScreen: View {
     stage.catalog.actions(card, status(card)).first(where: \.putsAway)
   }
 
-  private func pass(_ card: CardRecord) {
+  private func pass(_ card: CardRecord, _ action: CardAction) {
+    passed[card.id]?.timer.cancel()
+    let timer = Task {
+      try? await Task.sleep(for: Self.undo)
+      if !Task.isCancelled { send(card.id) }
+    }
     withAnimation(Motion.unless(reduceMotion, Motion.settle)) {
-      passed[card.id] = Task {
-        try? await Task.sleep(for: Self.undo)
-        if !Task.isCancelled { send(card) }
-      }
+      passed[card.id] = (InboxDismissal(card: card, action: action), timer)
     }
   }
 
   private func take(back card: CardRecord) {
-    passed[card.id]?.cancel()
+    passed[card.id]?.timer.cancel()
     withAnimation(Motion.unless(reduceMotion, Motion.settle)) { passed[card.id] = nil }
   }
 
-  private func send(_ card: CardRecord) {
-    passed[card.id]?.cancel()
-    guard let action = away(card) else { return }
+  private func send(_ id: CardId) {
+    guard let pending = passed.removeValue(forKey: id) else { return }
+    pending.timer.cancel()
+    let intent = pending.intent
     Task {
-      await stage.perform(action.effect, card: card)
-      passed[card.id] = nil
+      guard let card = cards.first(where: { $0.id == id }), intent.matches(card, away(card))
+      else { return }
+      await stage.perform(intent.action.effect, card: card)
     }
   }
 

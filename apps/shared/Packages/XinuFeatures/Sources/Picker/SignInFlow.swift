@@ -284,8 +284,11 @@ final class SignInFlow {
 
   /// Why the button of the page is grey, in the words of what is still to be tapped.
   var missing: String? {
-    guard signIn != nil, isLive, !isBusy, !canAllow else { return nil }
+    guard let signIn, isLive, !isBusy, !canAllow else { return nil }
     if spaces.isEmpty { return "Pick first who may use it." }
+    if signIn.paid == .plan && signIn.extraUseAsk == nil {
+      return "The question about extra use is missing. You can’t allow this plan yet."
+    }
     return doesNotTrain || hasNoExtraUse
       ? "Tick the other one too to go on." : "Tick both to go on."
   }
@@ -295,7 +298,7 @@ final class SignInFlow {
   var canAllow: Bool {
     guard let signIn, isLive, !isBusy else { return false }
     guard !spaces.isEmpty else { return turnsOff }
-    return signIn.paid != .plan || (doesNotTrain && hasNoExtraUse)
+    return signIn.paid != .plan || (signIn.extraUseAsk != nil && doesNotTrain && hasNoExtraUse)
   }
 
   /// One signature for all of it, those models that come later too.
