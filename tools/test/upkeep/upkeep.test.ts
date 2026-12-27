@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { ROOT } from '../../src/lib.ts';
 import { type Have, haveOf } from '../../src/upkeep/have.ts';
 import { type Issue, TITLE, wordsOf, writeIssue } from '../../src/upkeep/issue.ts';
-import { type List, type Thing, readList } from '../../src/upkeep/list.ts';
+import { type List, type Thing, isDay, readList } from '../../src/upkeep/list.ts';
 import { type Ask, lookAround } from '../../src/upkeep/look.ts';
 import { parsed } from '../../src/workflows.ts';
 import { issues } from './issues.ts';
@@ -13,6 +13,7 @@ import { issues } from './issues.ts';
 const DAY = 24 * 60 * 60_000;
 const NOW = Date.parse('2027-02-03T05:20:00Z');
 const ago = (days: number): string => new Date(NOW - days * DAY).toISOString();
+const on = (days: number): string => ago(days).slice(0, 10);
 const newer: Thing = {
   kind: 'package',
   name: '@some/thing',
@@ -74,6 +75,7 @@ test('upkeep.issue: only names, versions and days get through, and each of them 
     'ends',
     'gone',
     'read',
+    'marks',
     'node',
     'system',
     'action',
@@ -172,7 +174,6 @@ test('upkeep.look: it finds what is newer for a week, what has a fault, what end
   const said = things.map(({ kind, name, newest = '', on = '' }) =>
     [kind, name, newest, on].join(' ').trim(),
   );
-  const on = (days: number): string => ago(days).slice(0, 10);
   assert.deepEqual(said.sort(), [
     `action one/act 7.1.0 ${on(10)}`,
     'ends old-model  2027-03-01',
@@ -218,6 +219,82 @@ test('upkeep.look: a first try is never named, also where its maker has nothing 
   assert.deepEqual(unread, ['model-server', 'silent']);
 });
 
+const TRIES = 'three/server/releases?per_page=100&page=1';
+/** The server of the list, whose maker was seen to mark every release as a first try. */
+const server = { name: 'model-server', repository: 'three/server', have: 'b100' };
+const marksAll = { ...server, allMarkedFirstTry: on(60) };
+const ofServer = async (page: object[], more: Partial<Have> = {}) => {
+  const all = { ...have, programs: [marksAll], ...more };
+  const list = await lookAround({ have: all, ask: asks({ ...PAGES, [TRIES]: page }), faults, now: NOW });
+  const said = list.things
+    .filter(({ kind }) => kind === 'program' || kind === 'marks')
+    .map(({ kind, name, newest = '', on = '' }) => [kind, name, newest, on].join(' '));
+  return { list, said, unread: list.unread.filter((name) => name !== 'silent') };
+};
+
+test('upkeep.marks: where the maker marks every release as a first try, those count, and a draft does not', async () => {
+  const page = [
+    release('b301', 3, early),
+    release('b300', 8, early),
+    release('b299', 9, early),
+    release('b400', 30, { ...early, draft: true }),
+    release('b399', 30, { draft: true }),
+    // From before the day on which that was seen.
+    release('b90', 100),
+  ];
+  const { said, unread } = await ofServer(page);
+  assert.deepEqual([said, unread], [[`program model-server 300 ${on(8)}`], []]);
+  // The word is for that one maker. Another one with the same page has nothing to name.
+  const other = { ...server, name: 'other-server' };
+  const both = await ofServer(page.slice(0, 5), { programs: [marksAll, other] });
+  assert.deepEqual([both.said, both.unread], [said, ['other-server']]);
+  // A page of drafts alone, or of what is younger than a week, is still nothing that could be read.
+  assert.deepEqual((await ofServer([release('b301', 3, early)])).unread, ['model-server']);
+});
+
+test('upkeep.marks: one release without the mark, and only those without it count, and the entry has to change', async () => {
+  const marked = [release('b300', 8, early), release('b299', 9, early)];
+  const old = await ofServer([...marked, release('b250', 20)]);
+  assert.deepEqual(old.said, [`marks model-server  ${on(20)}`, `program model-server 250 ${on(20)}`]);
+  // One of this week is not named, and shows it all the same.
+  const young = await ofServer([release('b301', 2), ...marked]);
+  assert.deepEqual([young.said, young.unread], [[`marks model-server  ${on(2)}`], []]);
+  // It may stand on a later page than the first that counts.
+  const full = Array.from({ length: 100 }, (_, i) => release(`b${400 - i}`, 8, early));
+  const later = await ofServer(full);
+  assert.deepEqual(later.said, [`marks model-server  ${on(8)}`, `program model-server 200 ${on(8)}`]);
+  const words = wordsOf(readList(JSON.stringify(young.list))) ?? '';
+  assert.match(
+    words,
+    /^- `model-server`: its maker no longer .* Take `allMarkedFirstTry` out of its entry in `tools\/pinned-tools\.json`\.$/m,
+  );
+  assert.ok(words.indexOf('Needed now') < words.indexOf('allMarkedFirstTry'));
+});
+
+test('upkeep.marks: with that word the issue closes by itself once all is up to date', async () => {
+  const calm: Have = {
+    ...{ ...have, node: '26.2.0', systems: ['ubuntu-26.04'], actions: [], swift: [], ends: [], read: [] },
+    packages: [{ name: '@some/thing', have: '1.10.0' }],
+  };
+  const pages = {
+    ...PAGES,
+    'nodejs.org/dist/index.json': [{ version: 'v26.2.0', date: on(20), security: false }],
+    [TRIES]: [release('b301', 3, early), release('b300', 8, early)],
+  };
+  const { send, there } = issues();
+  const month = async (program: Have['programs'][number]): Promise<string> => {
+    const now = { have: { ...calm, programs: [{ ...program, have: 'b300' }] }, now: NOW };
+    const list = await lookAround({ ...now, ask: asks(pages), faults: () => Promise.resolve([]) });
+    return writeIssue(send, readList(JSON.stringify(list)));
+  };
+  assert.equal(await month(server), 'written');
+  assert.match(there[0]?.body ?? '', /## Not known[^#]*`model-server`/);
+  assert.equal(await month(server), 'brought up to date', 'without it the issue would stay for ever');
+  assert.equal(await month(marksAll), 'closed, as nothing is left to do');
+  assert.deepEqual([there.length, there[0]?.state], [1, 'closed']);
+  assert.equal(await month(marksAll), 'nothing is left to do');
+});
+
 test('upkeep.look: an answer without days that can be read is named, and is not "nothing new"', async () => {
   const nodes = PAGES['nodejs.org/dist/index.json'] as object[];
   const forms: [name: string, page: string, answer: unknown][] = [
@@ -249,6 +326,12 @@ test('upkeep.look: it reads all that this repository stands on', () => {
     ours.programs.map((p) => p.name).filter((n) => n === 'gitleaks'),
     ['gitleaks'],
   );
+  // One maker marks each of theirs, and only of that one we say so.
+  assert.deepEqual(
+    ours.programs.flatMap((p) => (p.allMarkedFirstTry === undefined ? [] : [[p.name, p.repository]])),
+    [['llama-server', 'ggml-org/llama.cpp']],
+  );
+  for (const { allMarkedFirstTry: seen } of ours.programs) assert.ok(seen === undefined || isDay(seen), seen);
 });
 
 test('upkeep.apart: the job that looks writes nothing, and the one that writes installs nothing', () => {

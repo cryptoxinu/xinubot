@@ -66,19 +66,47 @@ interface Release {
   draft: boolean;
   prerelease: boolean;
 }
-/** The newest full one. What its maker calls a draft or a first try is never named, also when there is nothing else. */
-async function released(ask: Ask, { repository }: Pinned, now: number): Promise<Out> {
+/** `unmarked`: the day of a release that shows that the entry of a maker who marks each of theirs is out of date. */
+interface Released {
+  newest: Out | undefined;
+  unmarked?: string;
+}
+/**
+ * The newest full one. What its maker calls a draft or a first try is never named, also when there is nothing else. Only
+ * where our entry says that its maker marks each of them so does the mark say nothing, until one comes without it.
+ */
+async function released(
+  ask: Ask,
+  { repository, allMarkedFirstTry: seen }: Pinned,
+  now: number,
+): Promise<Released> {
+  const [full, marked]: [Out[], Out[]] = [[], []];
+  let unmarked: string | undefined;
   for (let page = 1; page <= PAGES; page += 1) {
     const url = `https://api.github.com/repos/${repository}/releases?per_page=100&page=${page}`;
     const releases = JSON.parse(await ask(url)) as Release[];
-    const full = releases.flatMap(({ tag_name, published_at: at, draft, prerelease }) => {
-      const version = plain(tag_name);
-      return version === undefined || draft !== false || prerelease !== false ? [] : [{ version, at }];
-    });
-    const newest = newestOf(aged(full, now));
-    if (newest !== undefined) return newest;
+    const of = (isMarked: boolean): Release[] =>
+      releases.filter(({ draft, prerelease }) => draft === false && prerelease === isMarked);
+    const old = (some: Release[]): Out[] =>
+      aged(
+        some.flatMap(({ tag_name, published_at: at }) => {
+          const version = plain(tag_name);
+          return version === undefined ? [] : [{ version, at }];
+        }),
+        now,
+      );
+    full.push(...old(of(false)));
+    if (seen === undefined) {
+      if (full.length > 0) return { newest: newestOf(full) };
+    } else {
+      marked.push(...old(of(true)));
+      // Those from before that day were known when the entry was written.
+      unmarked ??= of(false).find((r) => Date.parse(r.published_at) >= Date.parse(seen))?.published_at;
+    }
     if (releases.length < 100) break;
   }
+  if (unmarked !== undefined) return { newest: newestOf(full), unmarked };
+  if (marked.length > 0) return { newest: newestOf(marked) };
   throw new Error('it has no full release that has been out for a week');
 }
 
@@ -163,7 +191,13 @@ export async function lookAround(o: {
   const pinned = (kind: Thing['kind'], of: readonly Pinned[]): [string, () => Promise<Thing[]>][] =>
     of.map((one) => [
       one.name,
-      async () => newerThan({ kind, name: one.name, have: one.have }, await released(ask, one, now)),
+      async () => {
+        const { name, have } = one;
+        const { newest, unmarked } = await released(ask, one, now);
+        const marks: Thing[] =
+          unmarked === undefined ? [] : [{ kind: 'marks', name, have, on: dayOf(unmarked) }];
+        return [...marks, ...newerThan({ kind, name, have }, newest)];
+      },
     ]);
   const looks: [string, () => Promise<Thing[]>][] = [
     ['advisories', async () => (await o.faults()).map((f) => ({ kind: 'fault', ...f }))],

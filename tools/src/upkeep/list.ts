@@ -3,7 +3,7 @@
  * read came from outside, so only names, versions and days get through. This file needs no package.
  */
 export const KINDS = [
-  ...['fault', 'roots', 'ends', 'gone', 'read'],
+  ...['fault', 'roots', 'ends', 'gone', 'read', 'marks'],
   ...['node', 'system', 'action', 'package', 'swift', 'program'],
 ] as const;
 export type Kind = (typeof KINDS)[number];

@@ -19,6 +19,11 @@ const NOW: readonly [Kind, (t: Thing) => string][] = [
   ['ends', ({ name, on = '' }) => `${code(name)} ends on ${on}, and nothing here may need it then.`],
   ['gone', ({ name }) => `GitHub has no machine ${code(name)} any more.`],
   ['read', ({ name, on = '' }) => `${code(name)}: nobody has read its pages since ${on}.`],
+  [
+    'marks',
+    ({ name, on = '' }) =>
+      `${code(name)}: its maker no longer marks every release as a first try, as one of ${on} shows. Take \`allMarkedFirstTry\` out of its entry in \`tools/pinned-tools.json\`.`,
+  ],
 ];
 const LATER: readonly [Kind, string][] = [
   ['node', 'Node'],
