@@ -100,6 +100,8 @@ test('offer_long_talk.plan: a typed message goes through no talk again for each 
     const plan = x
       .planOf(sql)
       .map((s) => s.does)
+      // Whether its run had a number from Apple Health is one look by its key (R-642).
+      .filter((does) => does !== 'USING INDEX sqlite_autoindex_health_runs_1 FOR IN-OPERATOR')
       .join('\n');
     // By the number of the message, or by its id.
     assert.match(

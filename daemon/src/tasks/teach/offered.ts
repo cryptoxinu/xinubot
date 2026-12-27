@@ -39,8 +39,8 @@ export function answersBefore(r: Reader, threadId: string, messageId: string): M
   );
   return r
     .prepare(
-      `SELECT blocks FROM messages m WHERE +thread_id = ? AND role = 'bot' AND n > ? AND n < ?
-         AND NOT ${SAID_HEALTH('m')} ORDER BY n`,
+      `SELECT blocks FROM messages WHERE +thread_id = ? AND role = 'bot' AND n > ? AND n < ?
+         AND NOT ${SAID_HEALTH('messages')} ORDER BY n`,
     )
     .all([threadId, since, n])
     .map((x) => JSON.parse(String(x['blocks'])) as MessageBlock[]);
