@@ -219,6 +219,13 @@ export async function tripsDaemon(
       .rows("SELECT body FROM cards WHERE kind = ? AND state = 'open' ORDER BY id", kind)
       .map((c) => String(c['body']));
   const nextDue = (): number => base.place(`registered:${REMINDERS}`, 'next');
+  // The fake mailbox answers over a socket. Let each due poll finish before another jump expires its deadline.
+  const advance = async (ms: number): Promise<void> => {
+    const due = d.rows("SELECT next_at FROM watches WHERE source = 'message:mail'")[0]?.['next_at'];
+    await d.waited(ms);
+    if (typeof due === 'number' && due <= d.host.clock.now())
+      await until('the mailbox poll to finish', () => base.place('message:mail', 'at') >= due, 60_000);
+  };
   const told = (): DigestCard['items'] =>
     d
       .rows(
@@ -238,9 +245,9 @@ export async function tripsDaemon(
     told,
     nextDue,
     async to(moment) {
-      await d.waited(Math.max(0, moment - d.host.clock.now()) + 1000);
+      await advance(Math.max(0, moment - d.host.clock.now()) + 1000);
       await until('the reminders saw the hour', () => nextDue() === 0 || nextDue() > moment);
-      await d.waited(CAUGHT_UP);
+      await advance(CAUGHT_UP);
     },
     async hasTold(n) {
       await until(`${n} things were told`, () => told().length >= n, 60_000);
