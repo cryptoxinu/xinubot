@@ -6832,10 +6832,6 @@ export interface TextHistoryParams {
   limit: number;
 }
 
-export interface CursorParams {
-  cursor: string | null;
-}
-
 export interface TextNewParams {
   cursor: string | null;
   limit: number;
@@ -6867,75 +6863,6 @@ export interface TextNewResult {
   items: TextMessage[];
   cursor: string;
   reset: boolean;
-}
-
-/** local is a date and time without a zone; timeZone is an IANA name. */
-export interface TimedEvent {
-  kind: "timed";
-  local: string;
-  timeZone: string;
-}
-
-export interface AllDayEvent {
-  kind: "all_day";
-  date: string;
-}
-
-export type EventTime = TimedEvent | AllDayEvent;
-
-export interface ChangesResult {
-  changed: Json[];
-  removedIds: string[];
-  cursor: string;
-}
-
-export interface IdParams {
-  id: string;
-}
-
-export interface ReminderListParams {
-  list?: string;
-  dueBefore?: string;
-  completed?: boolean;
-  limit?: number;
-}
-
-export interface ReminderCreateParams {
-  list?: string;
-  title: string;
-  notes?: string;
-  due?: EventTime;
-}
-
-export interface ReminderUpdateParams {
-  id: string;
-  version: string;
-  changes: JsonObject;
-}
-
-export interface RemindersResult {
-  reminders: Json[];
-}
-
-export interface NoteListParams {
-  folder?: string;
-  text?: string;
-  limit?: number;
-}
-
-export interface NoteCreateParams {
-  folder?: string;
-  title: string;
-  text: string;
-}
-
-export interface NoteAppendParams {
-  id: string;
-  text: string;
-}
-
-export interface NotesResult {
-  notes: Json[];
 }
 
 /** relPath uses / and has no empty, . or .. part. */
@@ -8185,15 +8112,6 @@ export interface HelperParams {
   "apple.messages.history": TextHistoryParams;
   "apple.messages.new_since": TextNewParams;
   "apple.messages.send": SignedParams;
-  "apple.reminders.list": ReminderListParams;
-  "apple.reminders.get": IdParams;
-  "apple.reminders.create": ReminderCreateParams;
-  "apple.reminders.update": ReminderUpdateParams;
-  "apple.reminders.changes_since": CursorParams;
-  "apple.notes.list": NoteListParams;
-  "apple.notes.get": IdParams;
-  "apple.notes.create": NoteCreateParams;
-  "apple.notes.append": NoteAppendParams;
   "files.stat": FileStatParams;
   "files.list": FileListParams;
   "files.read": FileReadParams;
@@ -8332,15 +8250,6 @@ export interface HelperResults {
   "apple.messages.history": TextMessages;
   "apple.messages.new_since": TextNewResult;
   "apple.messages.send": Receipt;
-  "apple.reminders.list": RemindersResult;
-  "apple.reminders.get": Json;
-  "apple.reminders.create": Json;
-  "apple.reminders.update": Json;
-  "apple.reminders.changes_since": ChangesResult;
-  "apple.notes.list": NotesResult;
-  "apple.notes.get": Json;
-  "apple.notes.create": Json;
-  "apple.notes.append": Json;
   "files.stat": FileStat;
   "files.list": FileListResult;
   "files.read": FileReadResult;

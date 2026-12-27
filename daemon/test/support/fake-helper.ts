@@ -58,8 +58,7 @@ export interface FakeHelperOptions {
 }
 
 const NAMESPACES = [
-  ...['apple.calendar', 'apple.contacts', 'apple.messages', 'apple.notes', 'apple.reminders'],
-  ...['backup', 'desktop', 'files', 'node'],
+  ...['apple.calendar', 'apple.contacts', 'apple.messages', 'backup', 'desktop', 'files', 'node'],
 ];
 const ACCOUNT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const str = (v: Json | undefined): string => (typeof v === 'string' ? v : '');

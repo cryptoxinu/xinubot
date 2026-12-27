@@ -27,7 +27,12 @@ export function notesTool(): Tool {
     operations: {
       list: op(
         'read',
-        { folder: text(200), text: text(200), id: text(512), limit: { type: 'integer', minimum: 1, maximum: 100 } },
+        {
+          folder: text(200),
+          text: text(200),
+          id: text(512),
+          limit: { type: 'integer', minimum: 1, maximum: 100 },
+        },
         [],
       ),
       create: op('external_effect', { folder: text(200), title: text(200), text: text(100_000) }, [

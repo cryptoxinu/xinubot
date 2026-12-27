@@ -118,18 +118,10 @@ extension PermissionRegistry {
         _ = try? await EKEventStore().requestFullAccessToEvents()
       })
     all.register(
-      .reminders, .events(.reminder),
-      .init(.privacy("Privacy_Reminders")) {
-        _ = try? await EKEventStore().requestFullAccessToReminders()
-      })
-    all.register(
       .contacts, .contacts,
       .init(.privacy("Privacy_Contacts")) {
         _ = try? await CNContactStore().requestAccess(for: .contacts)
       })
-    all.register(
-      .notes, .namespace("apple.notes", permissions),
-      .init(.privacy("Privacy_Automation")) { _ = await permissions.ask("apple.notes") })
     for row in [PermissionRow.backup, .otherMacs, .textGrants] {
       all.register(row, .namespace(row.namespace ?? "", permissions), .ours)
     }

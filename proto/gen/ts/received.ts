@@ -6198,10 +6198,6 @@ export interface TextHistoryParams {
   limit: number;
 }
 
-export interface CursorParams {
-  cursor: string | null;
-}
-
 export interface TextNewParams {
   cursor: string | null;
   limit: number;
@@ -6233,75 +6229,6 @@ export interface TextNewResult {
   items: TextMessage[];
   cursor: string;
   reset: boolean;
-}
-
-/** local is a date and time without a zone; timeZone is an IANA name. */
-export interface TimedEvent {
-  kind: "timed";
-  local: string;
-  timeZone: string;
-}
-
-export interface AllDayEvent {
-  kind: "all_day";
-  date: string;
-}
-
-export type EventTime = TimedEvent | AllDayEvent | UnknownMember;
-
-export interface ChangesResult {
-  changed: Json[];
-  removedIds: string[];
-  cursor: string;
-}
-
-export interface IdParams {
-  id: string;
-}
-
-export interface ReminderListParams {
-  list?: string;
-  dueBefore?: string;
-  completed?: boolean;
-  limit?: number;
-}
-
-export interface ReminderCreateParams {
-  list?: string;
-  title: string;
-  notes?: string;
-  due?: EventTime;
-}
-
-export interface ReminderUpdateParams {
-  id: string;
-  version: string;
-  changes: JsonObject;
-}
-
-export interface RemindersResult {
-  reminders: Json[];
-}
-
-export interface NoteListParams {
-  folder?: string;
-  text?: string;
-  limit?: number;
-}
-
-export interface NoteCreateParams {
-  folder?: string;
-  title: string;
-  text: string;
-}
-
-export interface NoteAppendParams {
-  id: string;
-  text: string;
-}
-
-export interface NotesResult {
-  notes: Json[];
 }
 
 /** relPath uses / and has no empty, . or .. part. */
@@ -8143,25 +8070,11 @@ export interface ReceivedTypes {
   "CodeResult": CodeResult;
   "TextSearchParams": TextSearchParams;
   "TextHistoryParams": TextHistoryParams;
-  "CursorParams": CursorParams;
   "TextNewParams": TextNewParams;
   "NotRead": NotRead;
   "TextMessage": TextMessage;
   "TextMessages": TextMessages;
   "TextNewResult": TextNewResult;
-  "TimedEvent": TimedEvent;
-  "AllDayEvent": AllDayEvent;
-  "EventTime": EventTime;
-  "ChangesResult": ChangesResult;
-  "IdParams": IdParams;
-  "ReminderListParams": ReminderListParams;
-  "ReminderCreateParams": ReminderCreateParams;
-  "ReminderUpdateParams": ReminderUpdateParams;
-  "RemindersResult": RemindersResult;
-  "NoteListParams": NoteListParams;
-  "NoteCreateParams": NoteCreateParams;
-  "NoteAppendParams": NoteAppendParams;
-  "NotesResult": NotesResult;
   "Place": Place;
   "FileStatParams": FileStatParams;
   "FileStat": FileStat;

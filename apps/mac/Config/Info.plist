@@ -23,7 +23,7 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Xinu Bot reads and writes notes, and sends the texts you approve, through the apps on this Mac.</string>
+	<string>Xinu Bot sends the texts you approve through Messages on this Mac.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key>
 	<string>Xinu Bot reads your calendar and adds the events you ask for.</string>
 	<key>NSContactsUsageDescription</key>
@@ -50,8 +50,6 @@
 		<string>_airplay._tcp</string>
 		<string>_googlecast._tcp</string>
 	</array>
-	<key>NSRemindersFullAccessUsageDescription</key>
-	<string>Xinu Bot reads your reminders and adds the ones you ask for.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
 	<string>Xinu Bot keeps your backups on the disk you chose. Without this no backup is made.</string>
 	<key>XinuAgentLabel</key>

@@ -857,12 +857,6 @@
         "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
       }
     },
-    "CursorParams": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["cursor"],
-      "properties": { "cursor": { "type": "string", "maxLength": 8192, "x-nullable": true } }
-    },
     "TextNewParams": {
       "type": "object",
       "additionalProperties": false,
@@ -913,111 +907,6 @@
         "cursor": { "type": "string" },
         "reset": { "type": "boolean" }
       }
-    },
-    "TimedEvent": {
-      "description": "local is a date and time without a zone; timeZone is an IANA name.",
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["kind", "local", "timeZone"],
-      "properties": {
-        "kind": { "const": "timed" },
-        "local": { "type": "string", "maxLength": 32 },
-        "timeZone": { "type": "string", "maxLength": 64 }
-      }
-    },
-    "AllDayEvent": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["kind", "date"],
-      "properties": { "kind": { "const": "all_day" }, "date": { "type": "string", "maxLength": 10 } }
-    },
-    "EventTime": { "oneOf": [{ "$ref": "#/$defs/TimedEvent" }, { "$ref": "#/$defs/AllDayEvent" }] },
-    "ChangesResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["changed", "removedIds", "cursor"],
-      "properties": {
-        "changed": { "type": "array", "items": { "x-json": true } },
-        "removedIds": { "type": "array", "items": { "type": "string" } },
-        "cursor": { "type": "string" }
-      }
-    },
-    "IdParams": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["id"],
-      "properties": { "id": { "type": "string", "maxLength": 512 } }
-    },
-    "ReminderListParams": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "list": { "type": "string", "maxLength": 512 },
-        "dueBefore": { "type": "string", "maxLength": 64 },
-        "completed": { "type": "boolean" },
-        "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
-      }
-    },
-    "ReminderCreateParams": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["title"],
-      "properties": {
-        "list": { "type": "string", "maxLength": 512 },
-        "title": { "type": "string", "maxLength": 1000 },
-        "notes": { "type": "string", "maxLength": 20000 },
-        "due": { "$ref": "#/$defs/EventTime" }
-      }
-    },
-    "ReminderUpdateParams": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["id", "version", "changes"],
-      "properties": {
-        "id": { "type": "string", "maxLength": 512 },
-        "version": { "type": "string", "maxLength": 128 },
-        "changes": { "$ref": "common.json#/$defs/JsonObject", "x-maxSize": 100000 }
-      }
-    },
-    "RemindersResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["reminders"],
-      "properties": { "reminders": { "type": "array", "items": { "x-json": true } } }
-    },
-    "NoteListParams": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "folder": { "type": "string", "maxLength": 512 },
-        "text": { "type": "string", "maxLength": 1000 },
-        "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
-      }
-    },
-    "NoteCreateParams": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["title", "text"],
-      "properties": {
-        "folder": { "type": "string", "maxLength": 512 },
-        "title": { "type": "string", "maxLength": 1000 },
-        "text": { "type": "string", "maxLength": 100000 }
-      }
-    },
-    "NoteAppendParams": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["id", "text"],
-      "properties": {
-        "id": { "type": "string", "maxLength": 512 },
-        "text": { "type": "string", "maxLength": 100000 }
-      }
-    },
-    "NotesResult": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["notes"],
-      "properties": { "notes": { "type": "array", "items": { "x-json": true } } }
     },
     "Place": {
       "description": "relPath uses / and has no empty, . or .. part.",
@@ -2557,60 +2446,6 @@
       "changes": true,
       "params": { "$ref": "#/$defs/SignedParams" },
       "result": { "$ref": "entities.json#/$defs/Receipt" }
-    },
-    "apple.reminders.list": {
-      "from": "daemon",
-      "changes": false,
-      "params": { "$ref": "#/$defs/ReminderListParams" },
-      "result": { "$ref": "#/$defs/RemindersResult" }
-    },
-    "apple.reminders.get": {
-      "from": "daemon",
-      "changes": false,
-      "params": { "$ref": "#/$defs/IdParams" },
-      "result": { "x-json": true }
-    },
-    "apple.reminders.create": {
-      "from": "daemon",
-      "changes": true,
-      "params": { "$ref": "#/$defs/ReminderCreateParams" },
-      "result": { "x-json": true }
-    },
-    "apple.reminders.update": {
-      "from": "daemon",
-      "changes": true,
-      "params": { "$ref": "#/$defs/ReminderUpdateParams" },
-      "result": { "x-json": true }
-    },
-    "apple.reminders.changes_since": {
-      "from": "daemon",
-      "changes": false,
-      "params": { "$ref": "#/$defs/CursorParams" },
-      "result": { "$ref": "#/$defs/ChangesResult" }
-    },
-    "apple.notes.list": {
-      "from": "daemon",
-      "changes": false,
-      "params": { "$ref": "#/$defs/NoteListParams" },
-      "result": { "$ref": "#/$defs/NotesResult" }
-    },
-    "apple.notes.get": {
-      "from": "daemon",
-      "changes": false,
-      "params": { "$ref": "#/$defs/IdParams" },
-      "result": { "x-json": true }
-    },
-    "apple.notes.create": {
-      "from": "daemon",
-      "changes": true,
-      "params": { "$ref": "#/$defs/NoteCreateParams" },
-      "result": { "x-json": true }
-    },
-    "apple.notes.append": {
-      "from": "daemon",
-      "changes": true,
-      "params": { "$ref": "#/$defs/NoteAppendParams" },
-      "result": { "x-json": true }
     },
     "files.stat": {
       "from": "daemon",
