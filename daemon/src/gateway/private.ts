@@ -148,8 +148,13 @@ export function frameFor(e: EventRow, v: Visibility, store: Store, deviceId: str
   // for both live delivery and replay. Its original blocks stay in order with later edits.
   if (e.type === 'message.created' && e.threadId !== undefined && isObject(e.payload)) {
     const message = e.payload['message'];
-    if (isObject(message) && message['beside'] === true && message['runId'] === undefined) {
-      const runId = v.besideRun(String(message['id']), e.threadId);
+    if (
+      isObject(message) &&
+      typeof message['id'] === 'string' &&
+      message['beside'] === true &&
+      message['runId'] === undefined
+    ) {
+      const runId = v.besideRun(message['id'], e.threadId);
       if (runId !== null) return { ...e, payload: { ...e.payload, message: { ...message, runId } } };
     }
   }

@@ -37,11 +37,14 @@ async function start(t: TestContext, o: { tools?: string[] } = {}) {
     disk: () => Promise.resolve({ ...room }),
     modules: () => [
       fakeModule('tools-of-other-lanes', {
+        requires: ['toolRegistry'],
         wire(h) {
-          for (const name of tools) {
-            const operations = { search: {}, read: {}, query: {}, upsert: {}, list: {} };
-            h.port('toolRegistry').register(fakeTool(name, operations));
-          }
+          h.extend('toolRegistry', (registry) => {
+            for (const name of tools) {
+              const operations = { search: {}, read: {}, query: {}, upsert: {}, list: {} };
+              registry.register(fakeTool(name, operations));
+            }
+          });
         },
       }),
     ],
