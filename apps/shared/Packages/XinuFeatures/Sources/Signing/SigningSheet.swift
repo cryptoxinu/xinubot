@@ -466,7 +466,7 @@ private struct RenewalPage: View {
           "Renew it", isOn: Binding(get: { model.takes(id) }, set: { model.take(id, $0) })
         )
         .font(Letters.message.medium).padding(.top, Space.s)
-        .accessibilityHint(Text(MarkedText.attributed(GrantWords.what(grant.body))))
+        .accessibilityLabel(Text(verbatim: GrantWords.renewalLabel(grant.body, bot: bot?.name)))
         .accessibilityIdentifier("signing.renew.\(id)")
       }
     }

@@ -26,6 +26,12 @@ enum GrantWords {
     return ActionWords.connector(target) ?? "the add-on “\(tool.dropFirst(4))”"
   }
 
+  static func renewalLabel(_ grant: GrantBody, bot: String?) -> String {
+    let act = ActionWords.inSentence(what(grant))
+    return MarkedText.legible(
+      "Renew permission for \(bot ?? grant.bot) to \(act) \(subject(grant.subject))")
+  }
+
   static func subject(_ subject: Subject) -> String {
     switch subject {
     case .contact(let contact): "to \(contact.handle), from \(contact.account)"
