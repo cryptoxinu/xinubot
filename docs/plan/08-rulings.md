@@ -4245,13 +4245,16 @@ and the car companies Rondo, Kestrel and Wayline.
    and the names in the site list (R-379). No page, mail, file, tool result or other bot's text is in it.
 4. **Code checks what comes back.** Every site, address, account, person, amount, name of an item and the words of
    every rule must stand in his words, spelling and dates normalised. A step names the words it came from. What fails
-   is left out and stands under the answer as "Not sure", as one question for all of it.
+   is left out and stands under the answer as "Not sure", as one question for all of it. Code also looks the other way:
+   whatever the owner said of the task and the writer left out goes back to it once, within the time of point 5. What is
+   missing after that code keeps by itself, in his words, as a step or a rule.
 5. **Saved at once.** One commit of origin `owner`, in force from the next turn; when the same message asked for the
    thing itself, the run starts with the new task. The answer waits at most 5 seconds for it.
 6. **The bot's short answer is the receipt.** There is no card and no question unless point 4 left one. Code makes
    the sentence from the task: "Learnt as **Trip search**: award seats at Larkwing, fares on Farefinch, cars at
    Rondo, Kestrel and Wayline with your codes, then one pick. Give me a place and dates." That is the name, the
-   sources in his words, the result, and what it asks for. Under it stands a quiet "Undo". Only where needed, at
+   sources in his words, the result, and what it asks for. "With your codes" stands only at a place for which the vault
+   holds a code or a member number; a login is none. Under it stands a quiet "Undo". Only where needed, at
    most three lines follow, each with one button: what will still ask each time (R-372), a site whose terms say no
    (R-379), and "Not sure: ...".
 7. **A change is the same act.** "Always skip basic economy." is answered "Done. No basic economy from now on.", with
@@ -4352,7 +4355,10 @@ products of this kind. A task run is therefore held by a plan that lives outside
    request, in a block of at most 700 tokens that no compaction shortens and no model writes. It is built at the
    start of a run and of each leg and sent unchanged on every step of it, as everything in the newest part is (L05,
    rule 5); where the run stands is said by code after each step, as a result. The block stands first in every
-   checkpoint of a leg (R-338), and every child run gets its own part of the plan and all the rules.
+   checkpoint of a leg (R-338), and every child run gets its own part of the plan and all the rules. So does every other
+   run to which work goes: one that a bot is asked, a hand-off, its next try and its later legs. All of them take the
+   rules from one place, in a room of their own of 4,000 tokens. None is left out: rules that do not fit there, or that
+   cannot be read, keep the work where it is, and the bot is told why.
 3. **A rule is his words and, where code can make one, a check.** The checks of the first version, a closed list:
    every source tried; every code tried; never an act of a named class (book, buy, send, submit, delete); only these
    sites, never this site; this account at this site; rows left out by a field; a ceiling or floor on a field; the
@@ -4366,7 +4372,9 @@ products of this kind. A task run is therefore held by a plan that lives outside
    of it is done or closed with a reason, and no step counts as done without what it must show.
 7. **Never a silent stop.** A run ends as `done`, `partly`, `needs_you`, `stopped` or `failed`. Every end but `done`
    says in one sentence why, lists what is missing, and offers how to go on: "Go on", "Sign in", "Without it". A
-   budget, a deadline, a limit and a block end as `partly`, never as an answer that looks whole.
+   budget, a deadline, a limit and a block end as `partly`, never as an answer that looks whole. A run that has reached
+   none of the task's places is never `done`, whatever it says and however short it was; each place that was not reached
+   is named in his words. Work that others still have in hand is reported when they are ready.
 8. **Long plans** run in the legs of R-338. The plan row is the checkpoint, so a kill or a restart goes on at the
    step it was at.
 9. **Gate:** a plan of 300 steps with 12 rules, six compactions, two kills and four children: the rules stand byte
@@ -9002,10 +9010,13 @@ rules 28 and 29 of L89 want the rules of a task held before every action of its 
 9. **The Trash is a deletion to its owner.** "Never delete anything" also forbids moving anything of the owner to the
    Trash, whatever tool or button does it, though it could be brought back from there. What the bot made for itself in its
    workspace is not the owner's, and it goes on tidying that. One thing of the owner among several is enough to stop the
-   call.
+   call. Whether something is gone follows from what a call does and not from its name: each operation of ours states it,
+   and "by the call" where that depends on what is in it, such as an empty text over a full file or rows taken out of a
+   table. For a tool of a server code looks at where it puts a thing. Where that cannot be known, the owner is asked, and
+   the card says so. A plain move, edit or read asks nothing.
 
 *Tests:* `no-trash` (in an opened folder, alone, beside a file of the bot, and in a talk without the task), `rule-before-act` (each kind of check in `run_everything` with a standing permission; through a child, a page that
-leads on, and a kill while the card waits), `in-force`, `bans`, `rules.no_way_round` (a link, a script and a redirect in a real
+leads on, and a kill while the card waits), `gone-by-effect` (every operation in the registry, and 14 ordinary acts that ask nothing), `given-rules`, `in-force`, `bans`, `rules.no_way_round` (a link, a script and a redirect in a real
 browser).
 
 **R-612. A device that rings by itself is told when that is no longer right, until it says that it knows.** A phone or a
