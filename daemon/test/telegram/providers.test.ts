@@ -40,7 +40,10 @@ for (const trains of ['yes', 'unknown'] as const)
     const made = await app.put(
       automation({
         ...{ slug: 'lee', name: 'When Lee writes', prompt: 'Say in one line what Lee wants.' },
-        trigger: { kind: 'message', account: id },
+        trigger: {
+          ...{ kind: 'message', account: id },
+          filter: [{ field: 'from', op: 'equals', value: idOf(LEE) }],
+        },
       }),
     );
     if (!made.free) await app.enable(made.ref);

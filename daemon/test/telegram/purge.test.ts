@@ -32,7 +32,7 @@ const mirrored = ({ d }: TelegramDesk, word: string): number =>
 test('tg.purge: a fact that goes for good shows the messages that say the same, and with them go their words and the mirror', async (t) => {
   const x = await telegramDesk(t, { background: true });
   const link = await connectTelegram(x);
-  await hears(x, link, LEE, 'Your spare key lies below the blue flower pot again.');
+  await hears(x, link, LEE, 'Remember: The spare key lies below the blue flower pot. See you!');
   await hears(x, link, LEE, 'See you on Friday.');
   x.kept.push(item({ subject: 'the spare key', predicate: 'place', value: 'below the blue flower pot' }));
   const text = 'The spare key lies below the blue flower pot.';
@@ -40,7 +40,7 @@ test('tg.purge: a fact that goes for good shows the messages that say the same, 
     ...{ space: 'personal', bot: 'primary', text, to: 'all' },
   });
   assert.equal(added['status'], 'applied', JSON.stringify(added));
-  const fact = String(added['id']);
+  const fact = typeof added['id'] === 'string' ? added['id'] : assert.fail('it has no id');
   const card = await shown(x, [fact]);
   const same = card.places.filter((p) => p.ref.startsWith('tgm:'));
   assert.deepEqual(

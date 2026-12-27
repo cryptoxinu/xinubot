@@ -9,6 +9,7 @@ import {
   connectTelegram,
   drafts,
   hears,
+  idOf,
   onItsOwn,
   telegramDesk,
   texts,
@@ -31,8 +32,11 @@ async function reading(t: TestContext, lane: number): Promise<void> {
   const app = automationApp(d.phone);
   const made = await app.put(
     automation({
-      ...{ slug: 'lee', name: 'When somebody writes', prompt: 'Say in one line what they want.' },
-      trigger: { kind: 'message', account: id },
+      ...{ slug: 'lee', name: 'When Lee writes', prompt: 'Say in one line what Lee wants.' },
+      trigger: {
+        ...{ kind: 'message', account: id },
+        filter: [{ field: 'from', op: 'equals', value: idOf(LEE) }],
+      },
     }),
   );
   if (!made.free) await app.enable(made.ref);
