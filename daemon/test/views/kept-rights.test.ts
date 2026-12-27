@@ -18,25 +18,30 @@ fields:
 key: [place]
 writers: [primary]
 `;
+const TRIPS_ROWS: JsonObject = { id: 'trips', name: 'tracker', query: { tracker: 'trips' } };
+const NOTE_AND_TRIPS: JsonObject[] = [
+  { type: 'text', id: 'note', text: 'Every trip counts.' },
+  { type: 'list', id: 'went', source: 'trips', rows: [] },
+  {
+    ...{ type: 'stat', id: 'far', label: 'All trips', unit: 'km' },
+    value: { rule: 'sum', of: { source: 'trips', field: 'km' } },
+  },
+  {
+    ...{ type: 'stat', id: 'ends', label: 'Trips' },
+    value: { rule: 'count', of: { block: 'went' } },
+  },
+];
+const OF_ADA: JsonObject = { title: 'How things are', sources: [TRIPS_ROWS], blocks: NOTE_AND_TRIPS };
 const VIEW: JsonObject = {
   title: 'How things are',
   sources: [
-    { id: 'trips', name: 'tracker', query: { tracker: 'trips' } },
+    TRIPS_ROWS,
     { id: 'money', name: 'usage', query: { show: 'bots', days: 7 } },
     { id: 'parts', name: 'health' },
     { id: 'waits', name: 'waiting' },
   ],
   blocks: [
-    { type: 'text', id: 'note', text: 'Every trip counts.' },
-    { type: 'list', id: 'went', source: 'trips', rows: [] },
-    {
-      ...{ type: 'stat', id: 'far', label: 'All trips', unit: 'km' },
-      value: { rule: 'sum', of: { source: 'trips', field: 'km' } },
-    },
-    {
-      ...{ type: 'stat', id: 'ends', label: 'Trips' },
-      value: { rule: 'count', of: { block: 'went' } },
-    },
+    ...NOTE_AND_TRIPS,
     { type: 'list', id: 'by_bot', source: 'money', rows: [] },
     { type: 'list', id: 'mac', source: 'parts', rows: [] },
     { type: 'list', id: 'open', source: 'waits', rows: [] },
@@ -44,6 +49,8 @@ const VIEW: JsonObject = {
 };
 const OF_TRIPS = ['went', 'far', 'ends'];
 const OF_STATE = ['by_bot', 'mac', 'open'];
+/** Whole numbers only, since a time or an id can have the same digits in it. */
+const OF_ROWS = /Quokkatown|Wombat|\b(?:412|507)\b/;
 const read = sends('change', { change: { id: 'How things are' } });
 const retitle = sends('change', {
   change: { id: 'How things are', rev: 1, ops: [{ op: 'title', title: 'All of it' }] },
@@ -68,6 +75,10 @@ test('view.kept_rights: a part of the work, and later the bot itself, read of a 
   const id = String(made?.['id']);
   await d.phone.change('POST', `/views/${id}/keep`, {});
 
+  const talk = async (bot: string): Promise<string> => {
+    const { thread } = await d.phone.change('POST', '/threads', { bot, space: 'personal' });
+    return (thread as { id: string }).id;
+  };
   /** What the calls of a run gave it, oldest first. */
   const given = (runId: string): JsonObject[] =>
     d
@@ -98,18 +109,20 @@ test('view.kept_rights: a part of the work, and later the bot itself, read of a 
       'the part is done',
       () => d.rows("SELECT id FROM runs WHERE link = 'spawn' AND state = 'succeeded'").length === before + 1,
     );
+    // The bot hears of it in a run of its own, which would take the next turns.
+    await until('nothing runs', () => d.rows('SELECT 1 FROM runs WHERE ended_at IS NULL').length === 0);
     return given(newest("link = 'spawn'"));
   };
-  const idsIn = (facts: JsonObject | undefined, name: string): string[] =>
-    ((facts?.[name] ?? []) as JsonObject[]).map((b) => String(b['id']));
+  const idsIn = (facts: JsonObject | undefined, name: string): unknown[] =>
+    ((facts?.[name] ?? []) as JsonObject[]).map((b) => b['id']);
 
   // It may read views, and none of what this one is made of.
   const [bare, refused] = await byPart(['send_card'], read, retitle);
   assert.deepEqual(idsIn(bare, 'blocks'), ['note']);
   assert.deepEqual(idsIn(bare, 'mayNotShow'), [...OF_TRIPS, ...OF_STATE]);
-  assert.match(String(bare?.['mayNotSays']), /may not read here/);
+  assert.match(JSON.stringify(bare), /may not read here/);
   assert.match(JSON.stringify(refused), /may not read in this run/);
-  assert.doesNotMatch(JSON.stringify([bare, refused]), /Quokkatown|Wombat|412|507/);
+  assert.doesNotMatch(JSON.stringify([bare, refused]), OF_ROWS);
   assert.equal(d.rows('SELECT title FROM views')[0]?.['title'], 'How things are');
 
   // One right opens the rows of its own source and nothing else.
@@ -118,25 +131,34 @@ test('view.kept_rights: a part of the work, and later the bot itself, read of a 
   assert.deepEqual(idsIn(some, 'mayNotShow'), OF_STATE);
   assert.match(JSON.stringify(some), /Quokkatown/);
 
-  // The bot itself reads all of it, from any conversation.
-  const byBot = async (): Promise<JsonObject | undefined> => {
+  /** What a bot reads of its own view of this name, from another conversation. */
+  const readBy = async (bot: string): Promise<JsonObject | undefined> => {
     own.push(read, says('So it is.'));
-    assert.equal(await d.ask(await d.thread(), 'What does it say?'), 'succeeded', tail());
+    assert.equal(await d.ask(await talk(bot), 'What does it say?'), 'succeeded', tail());
     return given(newest('link IS NULL')).at(-1);
   };
-  const whole = await byBot();
-  assert.deepEqual(idsIn(whole, 'blocks'), ['note', ...OF_TRIPS, ...OF_STATE]);
+  const all = ['note', ...OF_TRIPS, ...OF_STATE];
+  const whole = await readBy('primary');
+  assert.deepEqual(idsIn(whole, 'blocks'), all);
   assert.equal(whole?.['mayNotShow'], undefined);
 
-  // The tracker is another bot's alone from now on. What was drawn before is still the owner's, and not this bot's.
+  // Another bot has a view of the same tracker, which is the first bot's alone from then on.
   d.store.tx((tx) => {
     putBot(d.host, tx, { ...{ slug: 'ada', spaces: ['personal'], soul: 'Ada walks.\n' }, at: Date.now() });
   });
-  d.tracker('trips', `${TRIPS.replace('[primary]', '[ada]')}private: true\n`);
-  const later = await byBot();
-  assert.deepEqual(idsIn(later, 'mayNotShow'), OF_TRIPS, JSON.stringify(later));
-  assert.doesNotMatch(JSON.stringify(later), /Quokkatown|Wombat|412|507/);
-  const app = (await d.phone.call('GET', `/views/${id}`)) as unknown as { view: View; unread?: string[] };
+  own.push(sends('view', { view: OF_ADA }), says('Here it is.'));
+  assert.equal(await d.ask(await talk('ada'), 'How are the trips?'), 'succeeded', tail());
+  const hers = String(d.rows("SELECT id FROM views WHERE bot = 'ada'")[0]?.['id']);
+  await d.phone.change('POST', `/views/${hers}/keep`, {});
+  assert.deepEqual(idsIn(await readBy('ada'), 'blocks'), ['note', ...OF_TRIPS]);
+  d.tracker('trips', `${TRIPS}private: true\n`);
+  const later = await readBy('ada');
+  assert.deepEqual(idsIn(later, 'blocks'), ['note'], JSON.stringify(later));
+  assert.deepEqual(idsIn(later, 'mayNotShow'), OF_TRIPS);
+  assert.doesNotMatch(JSON.stringify(later), OF_ROWS);
+  // What was drawn before is still the owner's, and the first bot may see every tracker.
+  const app = (await d.phone.call('GET', `/views/${hers}`)) as unknown as { view: View; unread?: string[] };
   assert.deepEqual(app.unread, ['trips']);
   assert.match(JSON.stringify(app.view), /Quokkatown/);
+  assert.deepEqual(idsIn(await readBy('primary'), 'blocks'), all);
 });
