@@ -105,11 +105,12 @@ test('git.pinned: a version is looked up once, and the commit behind it is shown
   assert.equal(next.state, 'ready', JSON.stringify(next.report));
   assert.equal(next.report.git?.commit, second);
   assert.deepEqual(next.report.previous, {
-    ...{ digest: report.digest, diff: 'changed: skills/sowing/SKILL.md', git: report.git },
+    ...{ digest: report.digest, git: report.git },
+    changes: [{ what: 'changed', path: 'skills/sowing/SKILL.md' }],
   });
   assert.deepEqual(
-    (await shown(d)).map((p) => [p.digest, p['git']]),
-    [[report.digest, report.git]],
+    (await shown(d)).map((p) => [p.digest, p.git, p.update?.git]),
+    [[report.digest, report.git, next.report.git]],
   );
   const change = await accept(d, next.report.proposalId);
   for (const line of [`commit ${second}`, `came from: ${URL_OF_IT}, commit ${first}`])
@@ -118,7 +119,7 @@ test('git.pinned: a version is looked up once, and the commit behind it is shown
   assert.match(change, /^ {4}\+Sow the beans in June\.$/m);
   assert.equal((await skillsOn(d)).length, 1, 'only what is the same stays on');
   assert.deepEqual(
-    (await shown(d)).map((p) => (p['git'] as JsonObject)['commit']),
+    (await shown(d)).map((p) => p.git?.commit),
     [second],
   );
 

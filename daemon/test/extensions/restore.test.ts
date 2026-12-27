@@ -70,7 +70,7 @@ async function onNewMac(t: TestContext, uses: (x: Lab) => Promise<void>, web?: F
   return { ...old, d: { ...next, phone } };
 }
 const states = async (d: WholeDaemon): Promise<string[]> =>
-  (await shown(d)).map((p) => `${p.id} ${p.state}${p['proposalId'] === undefined ? '' : ' asked'}`);
+  (await shown(d)).map((p) => `${p.id} ${p.state}${p.proposalId === undefined ? '' : ' asked'}`);
 const targets = (d: WholeDaemon): string[] =>
   d
     .rows("SELECT target FROM proposals WHERE kind = 'extension' AND state = 'open' ORDER BY target")

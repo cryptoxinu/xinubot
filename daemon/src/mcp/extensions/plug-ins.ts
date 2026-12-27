@@ -1,5 +1,5 @@
 import { rm } from 'node:fs/promises';
-import type { Json, JsonObject, Labels } from '@xinu/proto';
+import type { ExtensionOff, Json, JsonObject, Labels } from '@xinu/proto';
 import type { ImportJob } from '../../bots/import/registry.ts';
 import type { Accepted, Proposal, Proposals } from '../../bots/proposals.ts';
 import { defineFaultPoints, faultAt } from '../../engine/fault.ts';
@@ -53,12 +53,16 @@ import { type Clean, type ImportSource, type TrustReport, notNow } from './types
 
 FAULT: defineFaultPoints('plug-ins', ['plug_in_unpacked', 'plug_in_copied', 'plug_in_told']);
 
-/** What accepting puts in force. `base`: the version that the owner was shown beside this one. */
+/**
+ * What accepting puts in force. `base`: the version that the owner was shown beside this one. `toldBy`: the import whose
+ * report says what is different, which is another one than that of the files when the owner goes back.
+ */
 interface Change {
   id: string;
   digest: string;
   importId: string;
   base: string | null;
+  toldBy: string;
 }
 type Why = 'install' | 'update' | 'back' | 'again';
 
@@ -76,7 +80,7 @@ export interface PlugInParts extends SourceParts {
   git: Pick<GitFetcher, 'fetch'>;
 }
 const LABELS: Labels = { spaces: [], private: false, untrusted: true, privateSources: [] };
-const changeOf = (p: Pick<Proposal, 'change'>): Change => p.change as unknown as Change;
+export const changeOf = (p: Pick<Proposal, 'change'>): Change => p.change as unknown as Change;
 const skillKeys = (r: Reader, id: string): string[] => settingKeysOf(r, `skill:${id}`);
 
 /**
@@ -94,8 +98,8 @@ export class PlugIns {
   readonly #fetching = new Map<string, Promise<void>>();
   /** What the disk said of each copy when its bytes were last those that the owner signed. */
   readonly #whole = new Map<string, string>();
-  /** Plug-ins that are off and whose source was looked at since: it holds other files now, or the owner said no. */
-  readonly #tried = new Set<string>();
+  /** What was seen at the source of each plug-in that is off, by `nameOfTry`. `isOver`: nobody looks there again. */
+  readonly #seen = new Map<string, { found: ExtensionOff['found']; isOver: boolean }>();
   /** Those whose source was away, by `nameOfTry`: when it is looked at again, and how often that was so. */
   readonly #later = new Map<string, { timer: { cancel: () => void } | null; times: number }>();
 
@@ -147,8 +151,20 @@ export class PlugIns {
   }
   /** A folder was opened, or Xinu Bot goes on: what is off may be there to be offered again. */
   offerSoon(): void {
-    if (this.#read(allPlugIns).some((p) => p.state === 'files_changed' && !this.#tried.has(nameOfTry(p))))
+    if (this.#read(allPlugIns).some((p) => p.state === 'files_changed' && !this.#isOver(p)))
       this.#soon(() => this.#offerAll());
+  }
+  #isOver(p: PlugIn): boolean {
+    return this.#seen.get(nameOfTry(p))?.isOver === true;
+  }
+  #saw(p: PlugIn, found: ExtensionOff['found'], isOver = true): void {
+    this.#seen.set(nameOfTry(p), { found, isOver });
+  }
+  /** Whether what the owner signed is still where it came from, for a plug-in that is off. */
+  foundOf(r: Reader, p: PlugIn): ExtensionOff['found'] {
+    if (this.#isAsked(r, p)) return 'offered';
+    if (this.#fetching.has(keyOf(p))) return 'looking';
+    return this.#seen.get(nameOfTry(p))?.found ?? 'not_looked';
   }
   async #offerAll(): Promise<void> {
     if (this.#p.proposals() === null) return;
@@ -320,7 +336,8 @@ export class PlugIns {
         also: (t) => {
           if (current === null && this.#idFor(t, name, id) !== id) throw changedMeanwhile();
           offerPlugIn(t, { id, digest, importId: job.importId, skills }, this.#p.clock.now());
-          report.proposalId = this.#ask(t, { report, importId: job.importId, why, whole, base: current });
+          const from = { importId: job.importId, toldBy: job.importId };
+          report.proposalId = this.#ask(t, { report, ...from, why, whole, base: current });
         },
       });
       FAULT: await faultAt('plug_in_told');
@@ -336,10 +353,7 @@ export class PlugIns {
     const git = this.#read((r) => reportOf(r, current.importId))?.git;
     const from = git === undefined ? {} : { git };
     if (files === null) {
-      report.previous = {
-        ...{ digest: current.digest, ...from },
-        diff: 'The files of the version before are no longer here.',
-      };
+      report.previous = { digest: current.digest, ...from };
       return '  The files of the version before are no longer here, so nothing can be compared.';
     }
     const root = copies.pathOf(current.id, current.digest);
@@ -347,8 +361,8 @@ export class PlugIns {
       root,
       files.map((f) => f.path),
     );
-    const { short, whole } = await changesOf({ root, files, hooks }, next, clean);
-    report.previous = { digest: current.digest, diff: short, ...from };
+    const { changes, whole } = await changesOf({ root, files, hooks }, next, clean);
+    report.previous = { digest: current.digest, changes, ...from };
     return whole;
   }
   /** The plug-in of this name that is here already, or an id that nothing else has. `held`: by whoever asks. */
@@ -374,13 +388,14 @@ export class PlugIns {
     o: {
       report: TrustReport;
       importId: string;
+      toldBy: string;
       why: Why;
       whole: string;
       base: PlugIn | null;
       again?: number;
     },
   ): string {
-    const { report, importId, why, whole, base } = o;
+    const { report, importId, toldBy, why, whole, base } = o;
     const { id, digest, name } = report;
     const { clean } = this.#p;
     const now = currentOf(t, id);
@@ -389,7 +404,7 @@ export class PlugIns {
       throw new XinuError('conflict', 'this plug-in is installed already, exactly as it is here', { id });
     this.#lapse(t, id);
     dropOffered(t, id, digest);
-    const change: Change = { id, digest, importId, base: base?.digest ?? null };
+    const change: Change = { id, digest, importId, toldBy, base: base?.digest ?? null };
     return (this.#p.proposals() ?? notNow('proposals')).queue(t, {
       ...{ kind: 'extension', target: `extensions/${id}`, origin: 'imported', tainted: true, labels: LABELS },
       // Each part was cleaned by itself. Side by side two of them can look like a secret.
@@ -430,7 +445,7 @@ export class PlugIns {
     job.report(report as unknown as JsonObject, 'ready', {
       also: (t) => {
         report.proposalId = this.#ask(t, {
-          ...{ report, importId: before.importId, why: 'back', whole, base: current },
+          ...{ report, importId: before.importId, toldBy: job.importId, why: 'back', whole, base: current },
           again: this.#p.clock.now(),
         });
       },
@@ -447,15 +462,13 @@ export class PlugIns {
   async #offerAgain(p: PlugIn, got?: Fetched): Promise<void> {
     const { copies, store, log } = this.#p;
     const isAsked = this.#read((r) => this.#isAsked(r, p));
-    if (this.#tried.has(nameOfTry(p)) || this.#read((r) => this.#isAskedOther(r, p))) return;
-    if (isAsked && (await copies.check(p.id, p.digest, null))) {
-      this.#tried.add(nameOfTry(p));
-      return;
-    }
+    if (this.#isOver(p) || this.#read((r) => this.#isAskedOther(r, p))) return;
+    if (isAsked && (await copies.check(p.id, p.digest, null))) return this.#saw(p, 'same_files');
     const report = this.#read((r) => reportOf(r, p.importId));
     let isOffered = false;
+    let found: ExtensionOff['found'] = 'unreachable';
     try {
-      if (report === null) return;
+      if (report === null) return this.#saw(p, 'not_known', false);
       if (report.git !== undefined && got === undefined) return this.#fetchAgain(p, report.git);
       const staged =
         got === undefined ? await this.#stageAgain(report.source) : await stageFetched(this.#p, got);
@@ -463,6 +476,7 @@ export class PlugIns {
         // Marked first, as every copy is: whoever cleans up knows it by that, and no other reader takes it for its own.
         await copies.claim(p.id, 'plugIn');
         const { digest } = await copies.copy(staged.root, p.id, null, leaving(new Set()));
+        found = digest === p.digest ? 'same_files' : 'other_files';
         if (digest === p.digest && !isAsked) {
           const { previous, proposalId, ...own } = report;
           // They tell of the version that was installed when this one was signed, and of that question.
@@ -471,14 +485,14 @@ export class PlugIns {
             // Asked for while the files were copied. Once that is answered, this one is looked at again.
             if (this.#isAskedOther(t, p)) return false;
             this.#ask(t, {
-              ...{ report: own, importId: p.importId, why: 'again', whole: '', base: p },
+              ...{ report: own, importId: p.importId, toldBy: p.importId, why: 'again', whole: '', base: p },
               again: p.changedAt ?? 0,
             });
             return true;
           });
           if (!isOffered) return;
         } else isOffered = digest === p.digest;
-        this.#tried.add(nameOfTry(p));
+        this.#saw(p, found);
         this.#notLater(p);
       } finally {
         await staged.done();
@@ -487,8 +501,9 @@ export class PlugIns {
       // The notice has told the owner that it is off. One that cannot be offered keeps no other from it.
       if (e instanceof XinuError) log().info('plug_ins.not_offered', { id: p.id, code: e.code });
       else log().error('plug_ins.not_offered', e, { id: p.id });
-      if (!(e instanceof XinuError) || e.code !== 'not_found') this.#tried.add(nameOfTry(p));
-      else this.#lookLater(p);
+      const isAway = e instanceof XinuError && e.code === 'not_found';
+      this.#saw(p, found, !isAway);
+      if (isAway) this.#lookLater(p);
     } finally {
       // A question whose files are gone could be signed for nothing.
       if (isAsked && !isOffered)
@@ -514,7 +529,7 @@ export class PlugIns {
       this.#soon(async () => {
         const now = this.#read((r) => currentOf(r, p.id));
         if (now?.state === 'files_changed' && nameOfTry(now) === name) {
-          this.#tried.delete(name);
+          this.#saw(p, this.#seen.get(name)?.found ?? 'not_looked', false);
           await this.#offerAgain(now);
         } else this.#notLater(p);
       });
@@ -562,7 +577,7 @@ export class PlugIns {
         if (this.#isClosed) return;
         const code = e instanceof XinuError ? e.code : 'internal';
         log().info('plug_ins.not_fetched', { id: p.id, code });
-        if (!isBusy.includes(code)) this.#tried.add(nameOfTry(p));
+        this.#saw(p, 'unreachable', !isBusy.includes(code));
         this.#lookLater(p);
         return;
       }
