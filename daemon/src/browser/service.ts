@@ -13,6 +13,7 @@ import type { BlobStore, EventRow, Store } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import type { Http } from '../web/http.ts';
 import { AdList } from './ad-list.ts';
+import { endLeft } from '../credentials/rows.ts';
 import { type Asker, Challenges } from './challenges.ts';
 import type { ChromeStart, Chrome } from './chrome/chrome.ts';
 import type { BrowserSystem } from './chrome/system.ts';
@@ -25,7 +26,7 @@ import { LoginPage, isTraced } from './page/login.ts';
 import { ELSEWHERE, type RefusalSeen, refusalText } from './page/refusals.ts';
 import type { Judged } from './page/tab.ts';
 import { NO_CHROME, Running } from './running.ts';
-import { type Site, type SiteConnections, Sites, listKey, namedTo, ownRule } from './sites.ts';
+import { type Seen, type Site, type SiteConnections, Sites, listKey, namedTo, ownRule } from './sites.ts';
 import { type OpenTab, type PageView, Tabs, isByHand, labelsOfTab } from './tabs.ts';
 import type {
   ActResult,
@@ -116,6 +117,7 @@ export class Browser implements BrowserService {
   #planned: ((runId: string, origin: string, text: string) => boolean) | null = null;
   #isReady = false;
   #begun: Promise<void> | null = null;
+  #isRecovered = false;
   /** When somebody last did something in a tab. */
   usedAt = -Infinity;
   #awakeAt = -Infinity;
@@ -187,6 +189,7 @@ export class Browser implements BrowserService {
       pin: (id, until, why) => this.tabs.pin(id, until, why),
       unpin: (id) => this.tabs.unpin(id),
       isOver: (o, kind, asked) => (kind === 'challenge' ? this.#isPassed(o) : this.#isSignedIn(o, asked)),
+      claim: (t, seen) => this.sites.claim(t, seen) !== null,
     });
   }
 
@@ -591,7 +594,7 @@ export class Browser implements BrowserService {
       { holder: true, asOwner: true },
     );
   }
-  async #isSignedIn(o: OpenTab, asked: Asker): Promise<boolean> {
+  async #isSignedIn(o: OpenTab, asked: Asker): Promise<boolean | Seen> {
     // While code types there, it alone says how that ended.
     if (asked === null || o.hold === 'fill') return false;
     const isAtWork = (): boolean => this.#frozen.has(o.space) || o.above.length > 0;
@@ -600,9 +603,13 @@ export class Browser implements BrowserService {
       async (page) => {
         const site = this.siteOf(o);
         // The page stands still under the hands of the owner: a run that asks only looks at what is there.
-        if (asked === 'run')
-          return !isAtWork() && (site === null || (await this.sites.claim(site, page, { moves: false })));
-        if (site === null || (await this.sites.claim(site, page))) return true;
+        if (asked === 'run') {
+          if (isAtWork() || site === null) return false;
+          return (await this.sites.see(site, page, { moves: false })) ?? false;
+        }
+        if (site === null) return true;
+        const seen = await this.sites.see(site, page);
+        if (seen !== null) return seen;
         // Back from where the site shows who somebody is.
         if (site.identity !== null) await page.open(site.signInUrl);
         return false;
@@ -638,28 +645,44 @@ export class Browser implements BrowserService {
         o,
         async (page) => {
           const site = this.siteOf(o);
-          const login = new LoginPage(page, this.#p.clock);
-          if (o.covered !== null) {
-            if ((await login.document()) !== o.covered) await page.page.goto('about:blank');
-          }
+          if (o.covered !== null) await this.#stays(o, page);
           // The page that shows the name was opened for that a moment ago.
           else if (site !== null && !(site.identity !== null && this.sites.isKnown(site)))
             await this.#toPage(site, page, `${site.origin}/`);
-          await login.forgetWay();
+          await new LoginPage(page, this.#p.clock).forgetWay();
         },
         { opens: true, holder: true, asOwner: true },
       );
       // One that came while the page was loaded.
       await this.tabs.clearAbove(o);
+      // The last look, and no wait lies between it and the tab of the bot.
+      await this.#in(
+        o,
+        async (page) => {
+          if (o.covered !== null) await this.#stays(o, page);
+          o.covered = null;
+          if (o.hold === 'owner_sign_in') o.hold = null;
+        },
+        { stays: true, holder: true, asOwner: true },
+      );
     } catch (e) {
       await this.drop(o).catch(() => undefined);
       throw e;
     } finally {
       o.isEnding = false;
     }
-    o.covered = null;
-    if (o.hold === 'owner_sign_in') o.hold = null;
     await this.#in(o, () => Promise.resolve());
+  }
+  /** The covered document stands there, or an empty one in its place. Throws when neither can be shown. */
+  async #stays(o: OpenTab, page: PageView): Promise<void> {
+    const login = new LoginPage(page, this.#p.clock);
+    for (let n = 0; n < 3; n++) {
+      if ((await login.document()) === o.covered) return;
+      await page.page.goto('about:blank');
+      await login.forgetWay();
+      o.covered = await login.document();
+    }
+    throw new XinuError('tool_failed', 'the page does not stand still');
   }
   async #toPage(site: Site, page: PageView, url: string): Promise<void> {
     const isThere = await page.open(url).then(
@@ -715,12 +738,27 @@ export class Browser implements BrowserService {
     isBad: (page: PageView) => Promise<boolean>,
   ): Promise<void> {
     await this.inDark(o, async (page) => {
-      await this.#toPage(site, page, url);
-      if ((await page.holdsPassword()) || (await isBad(page))) await page.page.goto('about:blank');
-      page.guard.take();
       const login = new LoginPage(page, this.#p.clock);
+      await this.#toPage(site, page, url);
+      const looked = await login.document();
+      const isEmpty = (await page.holdsPassword()) || (await isBad(page));
+      if (isEmpty) await page.page.goto('about:blank');
+      page.guard.take();
       await login.forgetWay();
-      o.covered = await login.document();
+      let covered = await login.document();
+      // It went on by itself meanwhile, and nobody has looked at what stands there now.
+      if (!isEmpty && covered !== looked) {
+        await page.page.goto('about:blank');
+        await login.forgetWay();
+        covered = await login.document();
+      }
+      o.covered = covered;
+    });
+  }
+  /** The site said in clear words that a login is wrong. */
+  refused(account: string): void {
+    this.#p.store().tx((t) => {
+      this.sites.refused(t, account);
     });
   }
   /** The end of the dark. The tab is the owner's again, to sign in by hand, or nobody's. */
@@ -838,11 +876,11 @@ export class Browser implements BrowserService {
   }
   /** Within two seconds nothing of it is left (rule 16). */
   async pause(): Promise<void> {
-    const closing = this.running.close({ atOnce: true });
-    await this.tabs.endAll();
-    await closing;
+    // Both are heard from the beginning: one that fails while the other is at work would stop the daemon.
+    const ends = await Promise.allSettled([this.running.close({ atOnce: true }), this.tabs.endAll()]);
     this.sites.forget();
     this.#changed();
+    for (const e of ends) if (e.status === 'rejected') throw e.reason;
   }
   #stayAwake(o: OpenTab): void {
     const now = this.#p.clock.elapsed();
@@ -853,12 +891,24 @@ export class Browser implements BrowserService {
       ?.call('system.keep_awake', { on: true, reason: 'run', ttlSeconds: AWAKE_S })
       .catch(() => undefined);
   }
+  /**
+   * The cards and the sign-ins that the last process had under way have their end, also while everything is paused. Once, and
+   * before the first tab.
+   */
+  recover(): void {
+    if (this.#isRecovered) return;
+    this.challenges.begin((t) => {
+      endLeft(t, this.#p.clock.now());
+    });
+    this.#isRecovered = true;
+  }
   /** Clears away what the last process has left, once, before the first tab. */
   begin(): Promise<void> {
     return (this.#begun ??= this.#begin());
   }
   async #begin(): Promise<void> {
-    this.challenges.begin();
+    // First of all: a run that goes on by its card asks how its sign-in went.
+    this.recover();
     // Pinned ones of a process that is gone: their pages went with it.
     const left = this.#read((r) => r.prepare("SELECT id FROM leases WHERE kind = 'tab'").all());
     for (const { id } of left) this.#p.leases().release(String(id));

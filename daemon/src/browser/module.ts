@@ -134,7 +134,7 @@ export function browserModule(o: BrowserOptions): DaemonModule {
       onPolicyChange('thing_setting', { check: (_t, i) => checkSetting(i.key, i.value) }, SETTINGS);
       onPolicyConfirm('thing_setting', SETTINGS, () => undefined);
       for (const kind of ['challenge', 'sign_in'] as const)
-        onCardAnswer(kind, (_t, card, answer) => answered(made, card, answer));
+        onCardAnswer(kind, (t, card, answer) => answered(t, made, card, answer));
 
       registerSystemJob('browser.upkeep', 'every@60m', async () => {
         await made.files.tidy(clock.now(), false);
@@ -174,11 +174,11 @@ export function browserModule(o: BrowserOptions): DaemonModule {
 }
 
 /** What the owner says on the card: at the Mac, or in the view. The look itself comes after this transaction. */
-function answered(browser: Browser, card: CardRecord, answer: Json): 'final' | 'stays' {
+function answered(t: Tx, browser: Browser, card: CardRecord, answer: Json): 'final' | 'stays' {
   const action =
     typeof answer === 'object' && answer !== null && !Array.isArray(answer) ? answer['action'] : undefined;
   if (action === 'give_up') {
-    browser.challenges.giveUp(card.id);
+    browser.challenges.giveUp(t, card.id);
     return 'final';
   }
   if (action !== 'done' && action !== 'done_at_mac')

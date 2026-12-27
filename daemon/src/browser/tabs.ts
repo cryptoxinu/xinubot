@@ -21,9 +21,11 @@ const MOST_ABOVE = 3;
 export type PageView = Pick<Tab, keyof Tab>;
 /** Where pages come from: the one Chrome, or what a test puts in its place. */
 export interface Pages {
-  /** A page of its own in the Chrome of this tab, which is started if need be. */
-  make(o: OpenTab): Promise<PageView>;
+  /** A page of its own in the Chrome of this tab, which is started if need be. `isOpen`: nobody has closed the tab yet. */
+  make(o: OpenTab, isOpen: () => boolean): Promise<PageView>;
   close(v: PageView): Promise<void>;
+  /** Settles as `work` in this page does, or fails when its Chrome has ended: the library does not always say that. */
+  during<T>(v: PageView, work: Promise<T>): Promise<T>;
   /** The last public tab of this run is closed: nothing of what it did there stays. */
   endPublic(runId: string | null): Promise<void>;
   /** The last tab of all is closed. */
@@ -32,6 +34,8 @@ export interface Pages {
   used(): void;
 }
 
+/** No document has this name: whatever stands in the tab, the bot gets an empty page. */
+export const NO_PAGE = '';
 /** One tab under its lease. Its page can go while the lease stands, and is then opened again at its address. */
 export interface OpenTab {
   readonly id: string;
@@ -50,7 +54,7 @@ export interface OpenTab {
   above: PageView[];
   /** What was typed to sign in, for as long as that lasts: an address that carries it is not opened. */
   keepsOut: ((url: URL) => boolean) | null;
-  /** The document that code looked at after it had typed a login. The bot gets this one or an empty page. */
+  /** The document that code looked at after it had typed a login, or `NO_PAGE`. The bot gets this one or an empty page. */
   covered: string | null;
   /** The hand of the owner ends: no window comes any more. */
   isEnding: boolean;
@@ -214,7 +218,7 @@ export class Tabs {
               throw new XinuError('not_found', 'the page of this tab is gone', { reason: 'page_gone' });
             const page = await this.#pageOf(o, opens);
             signal.throwIfAborted();
-            return await act(page);
+            return await this.#p.pages.during(page, act(page));
           } catch (e) {
             if (o.page?.page.isClosed() === true) o.page = null;
             throw e;
@@ -237,7 +241,7 @@ export class Tabs {
     if (o.page !== null && !o.page.page.isClosed()) return o.page;
     if (this.#all.get(o.id) !== o) return this.#gone(o);
     const { address } = o;
-    const page = await this.#made(o, () => this.#p.pages.make(o));
+    const page = await this.#made(o, () => this.#p.pages.make(o, () => this.#all.get(o.id) === o));
     if (address === '' || opens) return page;
     o.reopened = true;
     await this.#p.go(o, page, address);

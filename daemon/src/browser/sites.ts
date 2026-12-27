@@ -5,7 +5,7 @@ import { isControlSite, isPrivateHost } from '../policy/hard-blocks.ts';
 import { findItem, itemsInForce } from '../policy/signed-items.ts';
 import { type Doubt, doubtOf, isBegunByOwner } from '../policy/steps.ts';
 import type { Clock } from '../ports.ts';
-import type { Store } from '../store/index.ts';
+import { type Store, type Tx, openOf } from '../store/index.ts';
 import type { SiteRule } from './classify.ts';
 import type { PageView } from './tabs.ts';
 
@@ -20,9 +20,14 @@ export interface SiteIdentity {
 export interface SiteConnections {
   /** Whether the connection belongs to this person. Null: nobody has signed in there yet. */
   owns(account: string, who: SiteIdentity): boolean | null;
-  /** After a sign-in. With null the site shows no name: the owner confirmed the account, and `binding` rises. */
-  signedIn(account: string, who: SiteIdentity | null): Promise<void>;
-  reportFailure(account: string, reason: 'expired', detail?: string): void;
+  /**
+   * After a sign-in, in the transaction that ends it. With null the site shows no name: the owner confirmed the account, and
+   * `binding` rises. `from` is the `binding` that the account had when the sign-in began: when it has another one, or belongs
+   * to somebody else, nothing is written. Gives the one that stands after it, or null for an account that is another one since.
+   */
+  signedIn(t: Tx, account: string, who: SiteIdentity | null, from: number): number | null;
+  /** `rejected`: the site said in clear words that the login is wrong. Both leave the account at `needs_sign_in`. */
+  reportFailure(t: Tx, account: string, reason: 'expired' | 'rejected', detail?: string): void;
 }
 declare module '../host.ts' {
   interface PortMap {
@@ -33,6 +38,8 @@ declare module '../host.ts' {
 /** A site where the owner is signed in: a row of `accounts` of the kind `site`. */
 export interface Site {
   account: string;
+  /** Rises when the account becomes another one. */
+  binding: number;
   space: string;
   label: string;
   origin: string;
@@ -45,6 +52,18 @@ export interface Site {
   /** What that search finds. Null: the site's own things alone, which is no search of the web. */
   searches: 'web' | 'x' | null;
   isSignedIn: boolean;
+}
+
+/** Who was seen to be signed in, and under which `binding` of the account. It is noted only in the transaction of the end. */
+export interface Seen {
+  account: string;
+  binding: number;
+  who: SiteIdentity | null;
+}
+/** A sign-in that was noted: the `binding` that the account had when it began, and the one that it has by it. */
+export interface Claimed {
+  from: number;
+  to: number;
 }
 
 /** The settings of the owner for pages, as keys of `thing_setting`. */
@@ -231,6 +250,13 @@ export class Sites {
     this.forget(account);
     this.#asks.add(account);
   }
+  /** The site itself said that the login is wrong (L18, rule 27): the account waits for its owner. */
+  refused(t: Tx, account: string): void {
+    this.#connections().reportFailure(t, account, 'rejected');
+    openOf(t).afterCommit.push(() => {
+      this.signedOut(account);
+    });
+  }
   /**
    * Whether the owner's word that they are signed in still stands, at a site that shows no name. It does until the site
    * asks for a password.
@@ -251,7 +277,9 @@ export class Sites {
       this.#seen.set(site.account, this.#p.clock.elapsed());
       return;
     }
-    connections.reportFailure(site.account, 'expired', ...(who === null ? [] : [who.shown]));
+    this.#p.store().tx((t) => {
+      connections.reportFailure(t, site.account, 'expired', ...(who === null ? [] : [who.shown]));
+    });
     throw new XinuError(
       'needs_sign_in',
       who === null ? `nobody is signed in to ${site.label}` : `somebody else is signed in to ${site.label}`,
@@ -278,25 +306,29 @@ export class Sites {
   }
 
   /**
-   * After the owner signed in by hand. `moves: false`: they may still be at it, so the page stays where it is. False: it is not
-   * the person whom the connection belongs to, or nobody.
+   * After a sign-in: a look, and nothing is written. `moves: false`: a run asks, and the owner may still be at it, so the page
+   * stays where it is. Null: it is not the person whom the connection belongs to, or nobody.
    */
-  async claim(site: Site, page: PageView, { moves = true } = {}): Promise<boolean> {
+  async see(site: Site, page: PageView, { moves = true } = {}): Promise<Seen | null> {
     const connections = this.#connections();
-    // Without a move it is only seen where it stands already.
-    if (
-      !moves &&
-      (site.identity === null ? !(await looksSignedIn(site, page)) : page.url !== site.identity.url)
-    )
-      return false;
+    // Without a move it is only seen where it stands already. Where the site shows no name nobody but the owner can say it,
+    // and a name beside a field for a code is a sign-in that is not over.
+    if (!moves && (page.url !== site.identity?.url || (await page.asksToSignIn()) === 'form')) return null;
     const who = await this.whoIn(site, page, { moves });
     // Where the site shows no name, the owner has confirmed the account with "Done", unless the page still asks.
-    if (site.identity === null ? await isAsking(site, page) : who === null) return false;
-    if (who !== null && connections.owns(site.account, who) === false) return false;
-    await connections.signedIn(site.account, who);
-    this.#seen.set(site.account, this.#p.clock.elapsed());
-    this.#asks.delete(site.account);
-    return true;
+    if (site.identity === null ? await isAsking(site, page) : who === null) return null;
+    if (who !== null && connections.owns(site.account, who) === false) return null;
+    return { account: site.account, binding: site.binding, who };
+  }
+  /** Notes what was seen, in the transaction that ends the sign-in. Null: the account is another one since. */
+  claim(t: Tx, { account, binding: from, who }: Seen): Claimed | null {
+    const to = this.#connections().signedIn(t, account, who, from);
+    if (to === null) return null;
+    openOf(t).afterCommit.push(() => {
+      this.#seen.set(account, this.#p.clock.elapsed());
+      this.#asks.delete(account);
+    });
+    return { from, to };
   }
   #connections(): SiteConnections {
     const c = this.#p.connections();
@@ -365,7 +397,8 @@ function siteOf(row: Record<string, unknown>): Site {
   const searchUrl = text(config['searchUrl']) || null;
   const isX = /^https:\/\/(?:www\.)?(?:x|twitter)\.com$/.test(origin);
   return {
-    ...{ account: text(row['id']), space: text(row['space']), label: text(row['label']), origin },
+    ...{ account: text(row['id']), binding: Number(row['binding']), space: text(row['space']) },
+    ...{ label: text(row['label']), origin },
     origins: new Set([origin, ...more].filter((o) => o !== null && o !== '') as string[]),
     signInUrl: text(config['signInUrl']) || `${origin}/`,
     identity: text(url) === '' || text(selector) === '' ? null : { url: text(url), selector: text(selector) },

@@ -4,14 +4,14 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { FillAnswer, JsonObject, StageAnswer, StageFieldAnswer } from '@xinu/proto';
 import { dataDir } from '../../src/store/datadir.ts';
-import { FakeConnections } from '../support/browser-lab.ts';
-import { cards, says, started } from '../support/browser-turns.ts';
+import { FakeConnections, testChrome } from '../support/browser-lab.ts';
+import { cards, says } from '../support/browser-turns.ts';
 import { noChrome } from '../support/chrome-lab.ts';
 import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { filesIn, finds, withTables } from '../support/spellings.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
-import type { WholeDaemon } from '../support/whole-daemon.ts';
+import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 const SHOP = 'https://shop.example.com';
 const NAME = 'canary-robin@example.com';
@@ -33,11 +33,11 @@ const lies = (d: WholeDaemon, secret: string): string[] => [
 /** The daemon with a Chrome, invented sites, and connections that note who is signed in. */
 async function shop(t: TestContext, web: FixtureWeb, turns: Turn[], again?: WholeDaemon) {
   const connections = new FakeConnections();
-  let d: WholeDaemon | null = null;
-  connections.onSignedIn = (id) => {
-    d?.store.tx((x) => x.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([id]));
+  connections.onSignedIn = (id, x) => {
+    x.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([id]);
   };
-  d = await started(t, web, turns, {
+  const d = await wholeDaemon(t, turns, {
+    ...{ web, browser: testChrome(web) },
     swap: (m) =>
       m.name === 'browser'
         ? {
@@ -52,7 +52,8 @@ async function shop(t: TestContext, web: FixtureWeb, turns: Turn[], again?: Whol
       ? {}
       : { again: { root: again.root, secrets: Object.fromEntries(again.mac.secrets), mac: again.mac } }),
   });
-  assert.equal(await d.host.need('credentials'), 'ready');
+  // After a restart nobody asks for this part by name: the run that waited goes on when it goes on.
+  if (again === undefined) assert.equal(await d.host.need('credentials'), 'ready');
   return d;
 }
 const ASKS_TO: Turn = {
@@ -198,5 +199,110 @@ test(
     assert.deepEqual({ ...(isIn(next) as object) }, { phase: 'over', outcome: 'unconfirmed' });
     assert.match(textOf(next.script.seen.at(-1)), /nobody knows whether it worked/);
     assert.equal(sent, 1);
+  },
+);
+
+test(
+  'daemon.profile: neither the name, the password nor the code is in a file of Chrome, also where a form sends itself',
+  { skip: noChrome },
+  async (t) => {
+    const web = await startFixtureWeb(t);
+    let isThere = false;
+    const sent: string[] = [];
+    // Each page has one plain field, and goes on by itself at the last character of what belongs there.
+    const asks = (title: string, to: string, input: string, length: number): string =>
+      `<title>${title}</title><form method=post action="${to}"><label>${title} <input ${input}></label><button>Go on</button></form>
+      <script>const i = document.querySelector('input');
+      i.addEventListener('input', () => { if (i.value.length === ${length}) i.form.requestSubmit() })</script>`;
+    web.set('/', () => ({
+      body: isThere
+        ? '<title>Club</title><h1>Your orders</h1>'
+        : asks('Sign in', '/name', 'name=mail type=text autocomplete=username', NAME.length),
+    }));
+    web.set('/name', (_n, r) => {
+      sent.push(r.body);
+      return {
+        body: `<title>Login</title><h1>Enter your password</h1><form method=post action="/session">
+          <label>Password <input name=pass type=password autocomplete=current-password></label><button>Sign in</button></form>`,
+      };
+    });
+    web.set('/session', (_n, r) => {
+      sent.push(r.body);
+      return { body: asks('Code', '/code', 'name=otp type=text autocomplete=one-time-code', CODE.length) };
+    });
+    web.set('/code', (_n, r) => {
+      sent.push(r.body);
+      isThere = new URLSearchParams(r.body).get('otp') === CODE;
+      return { body: '<h1>Hello</h1>' };
+    });
+    const d = await shop(t, web, [ASKS_TO, says('You are signed in to the shop.')]);
+    const { card, account, change, put, run } = await sheet(d);
+    const { phone } = d;
+    const a = await change<StageAnswer>('POST', `/accounts/${account}/stage`, { card, from: 'sheet' });
+    let token = '';
+    for (const field of a.fields)
+      token = (await put(a, field, field === 'username' ? NAME : PASSWORD)).token ?? token;
+    const authority = phone.own({
+      ...{ kind: 'site_fill', account, address: a.address, attempt: a.attempt, token, keep: false },
+    }) as unknown as JsonObject;
+    const went = await change<FillAnswer>('POST', `/accounts/${account}/fill`, { authority });
+    assert.equal(went.why, 'needs_code');
+    const code = await change<StageAnswer>('POST', `/accounts/${account}/stage`, { card, from: 'code' });
+    assert.equal((await put(code, 'code', CODE)).result?.why, 'to_confirm');
+    await change('POST', `/cards/${card}/answer`, { answer: { action: 'done' } });
+    assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+    assert.deepEqual(
+      sent.map((body) => [...new URLSearchParams(body).values()]),
+      [[NAME], [PASSWORD], [CODE]],
+      'each went once',
+    );
+    for (const secret of [NAME, PASSWORD, CODE]) assert.deepEqual(lies(d, secret), [], 'while it runs');
+    // At its end Chrome writes down what it had open, with what was sent there.
+    await d.stop();
+    for (const secret of [NAME, PASSWORD, CODE])
+      assert.deepEqual(finds(secret, filesIn(d.root)), [], 'when all has ended');
+  },
+);
+
+test(
+  'daemon.profile_site: what the site itself does with the name or the code is its own, and the password is in no file even then',
+  { skip: noChrome },
+  async (t) => {
+    const web = await startFixtureWeb(t);
+    let isThere = false;
+    web.set('/', () => ({
+      body: isThere
+        ? '<title>Club</title><h1>Your orders</h1>'
+        : `<title>Sign in</title><form method=get action="/password"><label>Mail <input name=email type=email autocomplete=username></label><button>Go on</button></form>`,
+    }));
+    // The name stands in the address of the next page.
+    web.set('/password', {
+      body: `<title>Login</title><h1>Enter your password</h1><form method=post action="/session">
+        <label>Password <input name=pass type=password autocomplete=current-password></label><button>Sign in</button></form>`,
+    });
+    // Its script copies the boxes of the code into a hidden field.
+    const box = '<input inputmode=numeric maxlength=1 aria-label=Digit>';
+    web.set('/session', {
+      body: `<title>Code</title><form method=post action="/code">${box.repeat(6)}<input type=hidden name=otp><button>Verify</button></form>
+        <script>const f = document.forms[0]; f.addEventListener('input', () => { f.otp.value = [...f.querySelectorAll('[maxlength]')].map((e) => e.value).join('') })</script>`,
+    });
+    const code = '738291';
+    web.set('/code', (_n, r) => {
+      isThere = new URLSearchParams(r.body).get('otp') === code;
+      return { body: '<h1>Hello</h1>' };
+    });
+    const d = await shop(t, web, [ASKS_TO, says('You are signed in to the shop.')]);
+    const { card, change, begin, put, entered, run } = await sheet(d);
+    assert.equal((await (await entered())()).why, 'needs_code');
+    assert.equal((await put(await begin('code'), 'code', code)).result?.why, 'to_confirm');
+    await change('POST', `/cards/${card}/answer`, { answer: { action: 'done' } });
+    assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+    await d.stop();
+    assert.deepEqual(finds(PASSWORD, filesIn(d.root)), []);
+    // Nothing of ours can keep these out, so what Chrome does with them is only told (rule o).
+    for (const [what, secret] of Object.entries({ name: NAME, code }))
+      t.diagnostic(
+        `${what} by the site itself: ${finds(secret, filesIn(d.root)).join(', ') || 'in no file'}`,
+      );
   },
 );

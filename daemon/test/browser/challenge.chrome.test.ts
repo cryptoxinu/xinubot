@@ -82,8 +82,10 @@ describe('a site asks for a person', { skip: noChrome }, () => {
     const c = await x.b(w, 'open', { url: url('/guarded') });
     const [card] = open();
     // As the answer of the owner does it: the card in the same transaction.
-    x.p.tx((t) => t.updateCard(card?.id ?? '', { state: 'resolved', resolvedBy: null }));
-    x.browser.challenges.giveUp(card?.id ?? '');
+    x.p.tx((t) => {
+      t.updateCard(card?.id ?? '', { state: 'resolved', resolvedBy: null });
+      x.browser.challenges.giveUp(t, card?.id ?? '');
+    });
     await new Promise((resolve) => setImmediate(resolve));
     const no = await x.goOn(w, c, 'answer');
     refusedWith(no, 'challenge', /did not pass/);
@@ -126,8 +128,10 @@ describe('a site asks for a person', { skip: noChrome }, () => {
     // The owner does not pass it: what went before is told then too.
     const two = await pressed();
     const [card] = open();
-    x.p.tx((t) => t.updateCard(card?.id ?? '', { state: 'resolved', resolvedBy: null }));
-    x.browser.challenges.giveUp(card?.id ?? '');
+    x.p.tx((t) => {
+      t.updateCard(card?.id ?? '', { state: 'resolved', resolvedBy: null });
+      x.browser.challenges.giveUp(t, card?.id ?? '');
+    });
     await new Promise((resolve) => setImmediate(resolve));
     refusedWith(await x.goOn(two.w, two.c, 'answer'), 'challenge', /did not pass.*The press was made/);
     assert.equal(x.web.hits('/taken'), 2);

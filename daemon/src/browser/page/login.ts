@@ -1,4 +1,4 @@
-import type { CDPSession } from 'playwright-core';
+import type { CDPSession, Request } from 'playwright-core';
 import { withDeadline } from '../../clock.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
@@ -8,13 +8,19 @@ import {
   type LoginAsk,
   type LoginField,
   type LoginRead,
+  type LoginWhy,
   clearLogin,
   loginAfter,
   loginStep,
 } from './login-in-page.ts';
-import type { Tab } from './tab.ts';
+import { type Tab, isOneSite, siteOf } from './tab.ts';
 
-export type { LoginField, LoginRead, LoginWhy } from './login-in-page.ts';
+export type { LoginField } from './login-in-page.ts';
+/** What a page asks for, and the document that says so. `page_changed`: another one came while it was looked at. */
+export interface LoginSeen extends Omit<LoginRead, 'why'> {
+  why: LoginWhy | 'page_changed' | null;
+  document: string;
+}
 
 /** Longer than the function in the page waits for a button. */
 const TELL_MS = 5000;
@@ -23,14 +29,28 @@ const ANSWER_MS = 15_000;
 const LOOK_AGAIN_MS = 150;
 /** So long a page has to bring the next step, after the one before went. */
 const NEXT_MS = 10_000;
+/** A page often allows its button only a moment after the last character: so often it is looked at again, and so long apart. */
+const MOST_LOOKS = 20;
+const BUTTON_MS = 50;
 const WORLD = 'xinu-login';
 
 /** The library of the browser writes every message to the browser down when this is set (rule 34). */
 export const isTraced = (): boolean => /pw:|\*/.test(process.env['DEBUG'] ?? '');
 
 const gone = (): XinuError => new XinuError('tool_failed', 'the page does not answer');
-const NOWHERE: LoginRead = { path: '', step: null, names: [], fields: [], why: 'wrong_page', sent: false };
+const NOWHERE: LoginSeen = {
+  ...{ path: '', step: null, names: [], fields: [], why: 'wrong_page', sent: false, document: '' },
+};
 const code = CODE_WORDS.source;
+
+/** Whether a script of the page may have sent the code with this: it changes something at the site, or the code is in it. */
+function maySend(q: Request, value: string): boolean {
+  if (q.isNavigationRequest()) return false;
+  const [url, body] = [q.url(), q.postData() ?? ''];
+  if (value !== '' && (url.includes(value) || body.includes(value))) return true;
+  const onlyAsks = ['GET', 'HEAD', 'OPTIONS'].includes(q.method());
+  return !onlyAsks && isOneSite(siteOf(url), siteOf(q.frame().url()));
+}
 
 /**
  * The page to sign in at, for code alone. It works in one document: when another one is loaded, nothing that was looked
@@ -88,24 +108,43 @@ export class LoginPage {
 
   /**
    * What the page asks for. A new look, so whatever stood there before is forgotten. `isFirst`: nothing says yet that
-   * somebody signs in here but the page.
+   * somebody signs in here but the page. What it says is of the document that it names, from the first question to the last.
    */
-  async look(origin: string, path: string | null, isFirst: boolean): Promise<LoginRead> {
+  async look(origin: string, path: string | null, isFirst: boolean): Promise<LoginSeen> {
     this.#world = null;
-    const at = await this.#top();
-    if (!origin.startsWith('https://') || at.origin !== origin) return NOWHERE;
-    if (path !== null && at.path !== path) return { ...NOWHERE, path: at.path };
-    return this.#call(loginStep, { origin, path, code, isFirst, type: null });
+    const { document, ...at } = await this.#top();
+    if (!origin.startsWith('https://') || at.origin !== origin) return { ...NOWHERE, document };
+    if (path !== null && at.path !== path) return { ...NOWHERE, path: at.path, document };
+    const seen = await this.#call(loginStep, { origin, path, code, isFirst, type: null });
+    const now = await this.document();
+    return now === document
+      ? { ...seen, document }
+      : { ...NOWHERE, why: 'page_changed' as const, document: now };
   }
   /** The next step. Many a page brings it a while after it was loaded. */
-  async next(origin: string): Promise<LoginRead> {
+  async next(origin: string): Promise<LoginSeen> {
     const end = this.#clock.elapsed() + NEXT_MS;
     for (;;) {
       const now = await this.look(origin, null, false).catch(() => null);
       // A field that nobody can see is often one that is still on its way.
       const isComing =
-        now === null || (now.step === null && ['no_form', 'unsafe_page'].includes(now.why ?? ''));
+        now === null ||
+        (now.step === null && ['no_form', 'unsafe_page', 'page_changed'].includes(now.why ?? ''));
       if (!isComing || this.#clock.elapsed() >= end) return now ?? NOWHERE;
+      await this.#tab.pause(LOOK_AGAIN_MS);
+    }
+  }
+
+  /**
+   * After the password: a field for a code that comes late, or the form once more. Else what stands there when the time is
+   * over. A new page takes nothing from that time: many a site loads one and brings the field after it (rule k).
+   */
+  async later(origin: string): Promise<LoginSeen> {
+    const end = this.#clock.elapsed() + NEXT_MS;
+    for (;;) {
+      const now = await this.look(origin, null, false).catch(() => null);
+      if (now?.step === 'code' || now?.step === 'password' || now?.why === 'new_account') return now;
+      if (this.#clock.elapsed() >= end) return now ?? NOWHERE;
       await this.#tab.pause(LOOK_AGAIN_MS);
     }
   }
@@ -114,29 +153,56 @@ export class LoginPage {
    * Types and sends in one call, after the same function has looked at all of it once more. An answer that does not come
    * says nothing: the page can be gone because the form was sent, so it counts as sent. `may` is asked last of all: no wait
    * lies between its answer and the call.
+   *
+   * A code is good once, and many a page sends it by itself with the last character. So it is typed first, and the form is sent
+   * only when no request has left the page since that may have had it. Where one has, the site has the word.
    */
   async type(
     origin: string,
-    seen: LoginRead,
+    seen: LoginSeen,
     values: Partial<Record<LoginField, string>>,
     { isFirst, may }: { isFirst: boolean; may: () => boolean },
-  ): Promise<LoginRead> {
-    const { step } = seen;
-    if (step === null || this.#world === null || (await this.#top()).origin !== origin)
-      return { ...seen, why: 'unsafe_page' };
+  ): Promise<LoginSeen> {
+    const { step, document } = seen;
+    if (step === null || this.#world === null) return { ...seen, why: 'unsafe_page' };
+    const at = await this.#top();
+    if (at.origin !== origin || at.document !== document) return { ...seen, why: 'unsafe_page' };
     // Another document came: nothing was typed into it.
     if ((await this.#after(true).catch(() => null)) === null) return { ...seen, why: 'unsafe_page' };
     const type = { step, names: seen.names, values };
-    const ask: LoginAsk = { origin, path: seen.path, code, isFirst, type };
-    if (!may()) return { ...seen, why: 'unsafe_page' };
-    return this.#call(loginStep, ask).catch(() => ({ ...seen, sent: true }));
+    const ask = (part: 'type' | 'send' | null): LoginAsk => ({
+      ...{ origin, path: seen.path, code, isFirst, type: { ...type, part } },
+    });
+    const sent = { ...seen, sent: true };
+    const go = (part: 'type' | 'send' | null): Promise<LoginSeen> =>
+      this.#call(loginStep, ask(part)).then(
+        (done) => ({ ...done, document }),
+        () => sent,
+      );
+    if (step !== 'code') return may() ? go(null) : { ...seen, why: 'unsafe_page' };
+
+    let isOut = false;
+    const watch = (q: Request): void => void (isOut ||= maySend(q, values.code ?? ''));
+    const { page } = this.#tab;
+    page.on('request', watch);
+    try {
+      if (!may()) return { ...seen, why: 'unsafe_page' };
+      let done = await go('type');
+      for (let n = 0; done.isTyped === true && !isOut && n < MOST_LOOKS; n++) {
+        if (n > 0) await this.#tab.pause(BUTTON_MS);
+        if (!isOut) done = await go('send');
+      }
+      return done.isTyped === true ? sent : done;
+    } finally {
+      page.off('request', watch);
+    }
   }
 
   #after(isBefore = false): Promise<LoginAfter> {
     return this.#call(loginAfter, { isBefore });
   }
   /** Until the site has answered: another page, another step, or a word that the login is wrong. */
-  async answered(before: LoginRead & { origin: string }): Promise<'next' | 'refused' | 'silent'> {
+  async answered(before: LoginSeen & { origin: string }): Promise<'next' | 'refused' | 'silent'> {
     const end = this.#clock.elapsed() + ANSWER_MS;
     while (this.#clock.elapsed() < end) {
       await this.#tab.pause(LOOK_AGAIN_MS);

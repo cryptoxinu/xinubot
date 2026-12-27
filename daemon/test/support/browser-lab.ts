@@ -6,6 +6,7 @@ import type { JsonObject } from '@xinu/proto';
 import { type BrowserOptions, browserModule } from '../../src/browser/module.ts';
 import type { Browser } from '../../src/browser/service.ts';
 import type { SiteConnections, SiteIdentity } from '../../src/browser/sites.ts';
+import type { Tx } from '../../src/store/index.ts';
 import type { Called, Resumed } from '../../src/tools/types.ts';
 import { CHROME_APP, type Ends, HEADLESS, spki } from './chrome-lab.ts';
 import { onRealTime, said, words } from './core-tools.ts';
@@ -18,19 +19,26 @@ import { SPACE, type WebLab, account, webLab } from './web-lab.ts';
 export class FakeConnections implements SiteConnections {
   readonly owners = new Map<string, string>();
   readonly told: string[] = [];
-  onSignedIn: (account: string) => void = () => undefined;
+  /** In the transaction that notes it. */
+  onSignedIn: (account: string, t: Tx) => void = () => undefined;
 
   owns(id: string, who: SiteIdentity): boolean | null {
     const owner = this.owners.get(id);
     return owner === undefined ? null : owner === who.principal;
   }
-  signedIn(id: string, who: SiteIdentity | null): Promise<void> {
+  /** The account that it began with, or none: a site without a name raises `binding` by one. */
+  signedIn(t: Tx, id: string, who: SiteIdentity | null, from: number): number | null {
+    const to = who === null ? from + 1 : from;
+    const { changes } = t
+      .prepare('UPDATE accounts SET binding = ? WHERE id = ? AND binding = ?')
+      .run([to, id, from]);
+    if (Number(changes) === 0) return null;
     this.told.push(`signed in ${who?.shown ?? 'without a name'}`);
     if (who !== null) this.owners.set(id, who.principal);
-    this.onSignedIn(id);
-    return Promise.resolve();
+    this.onSignedIn(id, t);
+    return to;
   }
-  reportFailure(_id: string, reason: 'expired', detail = 'nobody'): void {
+  reportFailure(_t: Tx, _id: string, reason: 'expired' | 'rejected', detail = 'nobody'): void {
     this.told.push(`${reason}: ${detail}`);
   }
 }
