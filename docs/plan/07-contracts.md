@@ -672,6 +672,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `calendar` | deferred | read: `list`, `free_busy`. external_effect: `create`, `update`, `delete`, `respond` | private, untrusted | L21 |
 | `earlier_assistant` | deferred | internal_write: `offer`, which only puts the card before the owner that opens the picker of the system, and only in a run that they began | none | L15 |
 | `connections` | deferred | read: `state`. internal_write: `offer`, which only puts a card before the owner and only for a service that the owner's own words name (R-575) | per_result: those of the run; `state` tells no address of an account | L36d |
+| `health_numbers` | deferred | read: `read`, the owner's steps, sleep, resting pulse and training of each day, only in Personal and only while they are switched on | per_result: private, with the source `health`, which only a model on a socket of this host may read (R-642) |
 | `contacts` | deferred | read: `search`, `get`. internal_write: `set_audience_proposal`, `same_person` | per_result; private | L21 |
 | `slack` | deferred | read: `channels`, `history`, `thread`, `search`. external_effect: `react`, `delete_own` (a message Xinu Bot posted, within the time of section 11) | private, untrusted | L22 |
 | `messages` | deferred | read: `search`, `history` | private, untrusted | L23 |
