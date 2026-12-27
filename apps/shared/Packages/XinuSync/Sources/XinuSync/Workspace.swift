@@ -86,7 +86,7 @@ public final class Workspace {
   /// `VaultSetUp.isOn`, except in tests and the demo.
   @ObservationIgnored public let setsUpVault: Bool
   @ObservationIgnored let engine: SyncEngine
-  @ObservationIgnored private let uploads: Uploads
+  @ObservationIgnored let uploads: Uploads
   @ObservationIgnored private let vault: any KeyVault
   @ObservationIgnored private let keys: KeyRef
   /// The key of Xinu Host from the QR code, under which it says whom the vault may be closed for.
