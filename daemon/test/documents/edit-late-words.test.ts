@@ -104,5 +104,6 @@ test('late.documents: every text that the documents keep of a conversation is kn
   assert.deepEqual(own.sort(), [
     ['doc_edits', ['path', 'diff', 'earlier', 'online']],
     ['doc_files', ['place', 'name']],
+    ['doc_versions', ['tree', 'fields', 'findings']],
   ]);
 });

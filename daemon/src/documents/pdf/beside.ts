@@ -1,5 +1,4 @@
 import { inflateSync } from 'node:zlib';
-import { DocFault } from '../limits.ts';
 import { type Library, library, loaded } from './library.ts';
 import { type Target, hitsIn, targetOf } from './targets.ts';
 
@@ -160,8 +159,8 @@ async function overPages(bytes: Buffer): Promise<string[]> {
       : [
           `remarks, stamps or fields lie over ${pages.length === 1 ? 'page' : 'pages'} ${pages.slice(0, 10).join(', ')}`,
         ];
-  } catch (e) {
-    if (!(e instanceof DocFault)) throw e;
+  } catch {
+    // The library also throws faults of its own where a file is not whole. None of them says that it is good.
     return ['its parts cannot be followed'];
   }
 }

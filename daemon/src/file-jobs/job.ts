@@ -30,6 +30,7 @@ import {
   placeOf,
   plainName,
   putNew,
+  putParts,
   readIn,
   sha256Of,
 } from './folder.ts';

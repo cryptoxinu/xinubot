@@ -299,7 +299,7 @@ describe('redact.review_bound', () => {
     const w = await x.p.atWork();
     const first = await listed(x, w, await letter());
     const second = await listed(x, w, await textPdf([`To ${NAME}`]));
-    const [one, two] = [first, second].map((c) => String(answerOf(c)['jobId']));
+    const [one, two] = [first, second].map((c) => answerOf(c)['jobId'] as string);
     const { digest } = listOf(x, one);
     x.replies('redact_review', { action: 'all', digest }, { jobId: one ?? '' });
     // The engine wakes every call of the run that waits.
@@ -339,12 +339,12 @@ describe('answered.goes_on: what the owner has answered goes on by itself, whoev
     assert.equal(next.unsupported?.kind, 'needs_you', words(next));
     assert.match(words(next), /by itself/);
     assert.ok(!opsOf(x).includes('rebuild'));
-    return { x, w, id: String(answerOf(c)['jobId']) };
+    return { x, w, id: answerOf(c)['jobId'] as string };
   }
   const isOver = (x: JobLab): boolean => ['done', 'failed', 'cancelled'].includes(String(stateOf(x)));
   const asLate = (x: JobLab, what: string): void =>
     x.p.tx((tx) => tx.prepare('UPDATE file_jobs SET outputs = json_set(outputs, ?, 1)').run([what]));
-  const notices = (x: JobLab): string[] => x.p.cards('notice').map((c) => String(c.body['code']));
+  const notices = (x: JobLab): string[] => x.p.cards('notice').map((c) => c.body['code'] as string);
 
   it('the run is still there: it hears of the file, and the owner sees it once', async (t) => {
     const { x, w, id } = await answered(t);
@@ -455,7 +455,7 @@ describe('redact.fits: a new file never becomes larger than anybody here reads b
     assert.equal(answerOf(done)['state'], 'done', words(done));
     assert.deepEqual(dpis(x), [300, 200]);
     const [card] = x.p.cards('file');
-    assert.match(String(card?.body['note']), /Drawn at 200 dots an inch, so that it stays under 50 MB/);
+    assert.match(card?.body['note'] as string, /Drawn at 200 dots an inch, so that it stays under 50 MB/);
     const looked = x.desk.of('docs.start').map((s) => s.params as { form?: string; dpi?: number });
     assert.deepEqual([...new Set(looked.flatMap((s) => (s.form === 'raw' ? [s.dpi] : [])))], [200]);
   });

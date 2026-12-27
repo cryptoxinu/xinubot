@@ -138,7 +138,7 @@ test('daemon.blackout: the Mac is locked at the yes, the bot has long answered, 
   desk.locked = true;
   await answers(d, { action: 'all', digest: reviewOf(d).body.digest });
   assert.equal(await d.settled(runId, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
-  assert.match(seen(), /goes on by itself as soon as it is unlocked/);
+  assert.match(seen(), /goes on by itself once it is unlocked/);
   assert.deepEqual([painted(desk), files(d)], [0, []]);
   desk.locked = false;
   await until('the file is there', () => files(d).length === 1);
