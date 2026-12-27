@@ -15,10 +15,10 @@ export interface Found {
   /** Only a piece of a value: its ending, or a sign that was missing. */
   isPart?: true;
   /**
-   * Several words without quotes, so nobody can be sure that all of them are the password. `first`: how long the
-   * shorter reading is, which is tried before the longer one.
+   * Nobody can be sure that all of it is the value: several words without quotes, or a sign at its edge that may be of
+   * the sentence. The shorter reading, which is tried before the longer one, goes from `skip` to `first`.
    */
-  doubt?: { first?: number };
+  doubt?: { first?: number; skip?: number };
 }
 
 interface KindRow {

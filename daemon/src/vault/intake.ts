@@ -200,6 +200,7 @@ export class Intake {
     const [more, drop] = look?.how === 'read' ? [look.more, look.drop] : [[], []];
     const found = texts.map((text, i) => {
       const own = withReader(
+        text,
         // What the reader read may be of an earlier try, so a find is told by its place.
         (byCode[i] ?? []).filter((f) => !drop[i]?.some((d) => d.start === f.start && d.end === f.end)),
         (more[i] ?? []).filter((f) => isOpen(text, f)).map((f) => endOfWords(text, f)),
@@ -345,6 +346,7 @@ export class Intake {
     const anew = m.groups.filter((g) => !isNone(g) && isAnew(g)).flatMap((g) => g.fields);
     const more = names.map((list, block) =>
       withReader(
+        m.texts[block] ?? '',
         (m.byCode[block] ?? []).filter((f) => anew.some((x) => x.block === block && x.start === f.start)),
         list,
       ),

@@ -11,6 +11,7 @@ import { type Known, isStillHeld, knownIn } from './holding.ts';
 import { type Other, elsewhere, keysOf, openIn, rewritten, swapsOf, wordsOf } from './elsewhere.ts';
 import { type SealedItem, type Source, heldIn, readTake, sourceId } from './items.ts';
 import { type LookInput, type Read, type SecondLook, holdUnread } from './reader/look.ts';
+import { KINDS } from './kinds.ts';
 import { quoted } from './reader/marks.ts';
 import { withReader } from './recognise.ts';
 import type { Sealing } from './sealing.ts';
@@ -128,7 +129,7 @@ export class Late {
       const more = (read?.more[i] ?? []).map((f) => (isAsAsked ? f : endOfWords(text, f)));
       this.#o.count.added += more.length;
       const again = knownIn(text, before).filter((f) => !standsIn(blocks[i]).some((r) => isOver(r, f)));
-      return withReader(again, more).filter((f) => !this.#isKept(text, f, said));
+      return withReader(text, again, more).filter((f) => !this.#isKept(text, f, said));
     });
     const groups = gather(texts, own);
     const now = groups.flatMap((g) => g.places);
@@ -141,7 +142,7 @@ export class Late {
     const known = [
       ...groups.flatMap((g) =>
         g.fields.flatMap((f) =>
-          f.secret ? [{ words: wordsAt(f), is: { kind: g.kind, field: nameOf(f.name) } }] : [],
+          f.secret ? [{ words: wordsAt(f), is: { kind: g.kind, field: nameOf(g.kind, f.name) } }] : [],
         ),
       ),
       ...stay.map((p) => ({ words: wordsAt(p), is: null })),
@@ -213,8 +214,9 @@ export class Late {
 }
 
 const NOTHING: Outcome = { todo: null, known: [] };
-/** The longer reading of a password is one as well. */
-const nameOf = (field: string): string => (field === LONGER ? 'password' : field);
+/** The longer reading of a value is one as well. */
+const nameOf = (kind: Gathered['kind'], field: string): string =>
+  field === LONGER ? (KINDS[kind].secret[0] ?? field) : field;
 const isOver = (a: Pick<Place, 'start' | 'end'>, b: Pick<Place, 'start' | 'end'>): boolean =>
   a.start < b.end && b.start < a.end;
 
