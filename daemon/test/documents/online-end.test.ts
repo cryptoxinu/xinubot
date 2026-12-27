@@ -398,10 +398,13 @@ test('online.end: rows that a look has found go out once more only for a call th
       refusedWith(c, 'conflict', new RegExp(`it is there.*again: "${idOf(x)}"`));
   }
   assert.deepEqual([orders(x), x.sent()], [[...ALL, 'B-1'], 1]);
-  assert.equal(done(await again(x, append, idOf(x)))['state'], 'done');
+  // The account has asked its service 60 things in this minute, and who can open the sheet is one more.
+  await x.p.clock.advance(60_000);
+  assert.equal(done(await again(x, append, idOf(x)))['state'], 'done', 'the owner is not asked for it');
   assert.deepEqual([orders(x), x.sent()], [[...ALL, 'B-1', 'B-1'], 2]);
-  // Whoever wanted them twice has not to name that one any more. That the owner is asked is a rule for whatever comes often.
-  assert.equal((await allowed(x, await x.edit(x.w, x.source, append)))['state'], 'done');
+  // Whoever wanted them twice has not to name that one any more.
+  await x.p.clock.advance(60_000);
+  assert.equal(done(await x.edit(x.w, x.source, append))['state'], 'done');
   assert.equal(x.sent(), 3);
 });
 
