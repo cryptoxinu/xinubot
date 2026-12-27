@@ -185,7 +185,12 @@ export function settled(
     said === undefined || said.subject !== now.subject
       ? {}
       : { said: { predicate: said.predicate, value: said.value } };
-  const after = JSON.stringify({ was: row.id, now: now.id, ...(fact === undefined ? {} : { fact }), ...stood });
+  const after = JSON.stringify({
+    was: row.id,
+    now: now.id,
+    ...(fact === undefined ? {} : { fact }),
+    ...stood,
+  });
   ledger.audit(t, { op: 'settled', target: card ?? '', after, origin: 'system' });
 }
 function lineOfHealth(row: Fact, now: Fact, bot: string): string {
