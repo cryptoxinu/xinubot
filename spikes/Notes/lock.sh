@@ -38,8 +38,8 @@ return found'; }
 mouse() { perl -e 'alarm 25; exec @ARGV' osascript -l JavaScript -e "ObjC.import('CoreGraphics');
 for (const kind of [5, 1, 2]) { \$.CGEventPost(0, \$.CGEventCreateMouseEvent(null, kind, { x: $1, y: $2 }, 0)); delay(0.2) }
 'clicked at $1,$2'" 2>&1; }
-# "Create Password" is the lowest button of the sheet.
-place() { parts | sed -n 's/^AXButton .* at \([0-9]*\),\([0-9]*\)$/\2 \1/p' | sort -n | tail -1; }
+# "Create Password" is the lowest button of the sheet, in its lower half; the close button is never taken for it.
+place() { parts | sed -n 's/^AXButton .* at \([0-9]*\),\([0-9]*\)$/\2 \1/p' | sort -n | awk '$1 > 500' | tail -1; }
 look before; pick; look asked
 parts
 read -r y x <<<"$(place)"
