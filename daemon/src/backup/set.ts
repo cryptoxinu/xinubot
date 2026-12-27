@@ -49,6 +49,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   // Since when the owner keeps something from a bot: without it an old yes would hold again.
   'kept_back',
   'told_facts',
+  // Which facts may not both hold: without it a restore would give each of them as certain.
+  'fact_rivals',
   ...['recall_log', 'tasks', 'automations', 'occurrences', 'deliveries', 'system_jobs', 'attention_log'],
   // Without it what the owner wants less of would ring again after a restore.
   'attention_rates',
