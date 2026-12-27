@@ -659,21 +659,22 @@ export function lookupTool(p: LookupParts): Tool {
       op === 'compare'
         ? 'Comparing'
         : `Looking at ${(args as { source?: string }).source ?? 'a place'}`.slice(0, 80),
-    async facts(op, args, ctx): Promise<ActionFacts> {
-      const payload = new TextEncoder().encode(`${op} a place of a task`);
-      const none = { subject: null, risks: [], machine: 'host' as const, account: null, payload };
-      if (op === 'compare' || op === 'close') return { ...none, target: {} };
-      const { source: s, row, task } = at(ctx, (args as { source: string }).source);
-      const url = `${s.origin}/`;
-      const target = { origin: s.origin, url };
-      if (op === 'open') return { ...none, target, address: addressOf(task, url) };
-      if (op !== 'search') return { ...none, target };
-      const typed = (args as SearchArgs).fill.flatMap(({ input, part, as }) => {
-        const value = row.inputs.find((i) => i.name === input)?.value;
-        return value === undefined ? [] : (spelt(value, part, as) ?? []);
-      });
-      return { ...none, target, typed: { origin: s.origin, text: typed.join('\n'), planned: true } };
-    },
+    facts: (op, args, ctx) =>
+      Promise.try((): ActionFacts => {
+        const payload = new TextEncoder().encode(`${op} a place of a task`);
+        const none = { subject: null, risks: [], machine: 'host' as const, account: null, payload };
+        if (op === 'compare' || op === 'close') return { ...none, target: {} };
+        const { source: s, row, task } = at(ctx, (args as { source: string }).source);
+        const url = `${s.origin}/`;
+        const target = { origin: s.origin, url };
+        if (op === 'open') return { ...none, target, address: addressOf(task, url) };
+        if (op !== 'search') return { ...none, target };
+        const typed = (args as SearchArgs).fill.flatMap(({ input, part, as }) => {
+          const value = row.inputs.find((i) => i.name === input)?.value;
+          return value === undefined ? [] : (spelt(value, part, as) ?? []);
+        });
+        return { ...none, target, typed: { origin: s.origin, text: typed.join('\n'), planned: true } };
+      }),
     async run(op, args, ctx) {
       if (op === 'read') {
         const odd = Object.keys((args as ReadArgs).cells).find((name) => !field.test(name));
