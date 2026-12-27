@@ -455,10 +455,8 @@ test('pipeline.asks_owner: a suppressed repeat at 36 hours does not hide a reque
   const start = x.d.host.clock.now();
   for (const hours of [0, 36, 72]) {
     const at = start + hours * 3_600_000;
-    if (hours > 0) {
-      await x.d.waited(at - x.d.host.clock.now());
-      await x.aged();
-    }
+    // Queue the mail before the next poll. Only looked() advances the pending timers.
+    if (hours > 0) x.d.later(at - x.d.host.clock.now());
     x.mail({ from: FROM_DANA, subject: 'Deck', text: line, at });
     await x.looked();
   }
