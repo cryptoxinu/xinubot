@@ -29,8 +29,7 @@ export function telegramPlace(store: () => Store): PurgePlace {
     ids: [CHAT],
     find: () => Promise.resolve([]),
     derived: (refs) => Promise.try(() => ({ items: itemsOf(refs).map((x) => x.item), digests: [] })),
-    read: (refs) =>
-      Promise.try(() => itemsOf(refs).map((x) => ({ ...x, isShort: !isOwnText(x.text) }))),
+    read: (refs) => Promise.try(() => itemsOf(refs).map((x) => ({ ...x, isShort: !isOwnText(x.text) }))),
     remove: (refs) => Promise.try(() => store().tx((t) => forgetChats(t, refs))),
     dropDeleted: (e) => Promise.try(() => store().tx((t) => dropDeleted(t, e))),
   };
