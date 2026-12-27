@@ -14,7 +14,7 @@ script can prove that a folder is the owner's alone or see who reads it. A share
 | May a sandboxed, signed app ask for the folders | **Yes** | With the two entitlements below, and after the question |
 | Read one note | **Yes** | Its text, or its body as HTML |
 | Make one | **Yes** | In a folder that is named by its id |
-| A locked note | **Unknown** | Runs so far did not get one locked on the runner |
+| A locked note | **Unknown** | None could be locked in time on the runner. Each note does tell `password protected`, and it was `false` for all of these. What text a locked one gives, open or closed, was not seen |
 | A shared note | **Unknown** | It needs an iCloud account, and a runner has none |
 | 5,000 notes | **Fast enough** | Below |
 
@@ -100,10 +100,12 @@ still fetching from iCloud were not measured.
 |---|---|
 | 52144452509 | The entitlements, the question both ways, folders, reading, making, ids, marks, 5,000 notes |
 | 52148669564 | `scripting-targets` after "Allow", the folder of a note, what is thrown away |
-| 52151713399 | How far the lock of a note gets: the question for a password is reached, no note was locked |
+| 52151713399, 52156416540, 52168156506 | The way to a locked note at the window of Notes. The last one reached the window for the password, and a question before it had taken the typed words. No note was locked |
 | 52141238230, 52142879855 | Red: faults of the script, before Notes was asked anything |
 
 The scripts are in `spikes/Notes`.
+`lock.sh` answers that question now, but this last change has **not run**: no Mac of GitHub's was free.
+`trial.sh <folder> short` is the run that is left.
 
 ## What waits for the owner
 
@@ -118,6 +120,7 @@ connection is built, or with a signed copy of the small app of `spikes/Notes`:
 
 ## What follows
 
+- Until a locked note was seen, the connection asks for `password protected` first and, at yes, asks for no text at all.
 - **The connection can be built** (L23, on the way of L91b): search, read and make, in folders that say they are not shared.
 - The share sheet is the way for a shared folder, for one of which `shared` cannot be read, and for a note that exists.
 - An answer that was lost leaves the note **unknown**. If that is too weak, the note carries a short visible line or link with
