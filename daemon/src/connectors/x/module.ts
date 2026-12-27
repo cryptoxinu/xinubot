@@ -83,7 +83,7 @@ export function xModule(o: {
       const drafting = new XDrafting(about);
       const sender = new XSender({ ...about, drafting, meter, log, blobs: () => h.port('blobs') });
       const drafts = () => h.port('drafts');
-      const card = xCardPart({ claims: book, sender, labelsOf: (r, d) => drafts().labelsOf(r, d) });
+      const card = xCardPart({ claims: book, sender });
       registerSender(X, sender);
       registerThreadSource(X, drafting);
       registerTargetBuilder(X, drafting);

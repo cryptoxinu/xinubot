@@ -291,12 +291,12 @@ export class StoredDrafts implements Drafts {
     this.#tell(t, d);
     return d;
   }
-  #bodyOf(t: Tx, d: Draft, text: string): ReturnType<typeof cardBody> {
+  #bodyOf(t: Tx, d: Draft, text: string, labels: Labels): ReturnType<typeof cardBody> {
     const body = cardBody(d, text, this.#o.choices(d.space), sendingOf(t, d));
-    return { ...body, ...cardPart(d.channel)?.(t, d, text) };
+    return { ...body, ...cardPart(d.channel)?.(t, d, text, labels) };
   }
   #putCard(t: Tx, d: Draft, text: string, labels: Labels): void {
-    const body = this.#bodyOf(t, d, text);
+    const body = this.#bodyOf(t, d, text, labels);
     t.putCard({
       ...{ id: d.cardId, threadId: d.threadId, runId: d.runId, createdBy: 'engine', labels },
       ...{ kind: 'draft', body },
@@ -346,7 +346,7 @@ export class StoredDrafts implements Drafts {
     ]);
     if (isNew) this.#o.blobs().dropRef(t, before.textBlob);
     this.#o.styles.narrow(t, d);
-    const body = this.#bodyOf(t, d, o.text ?? old);
+    const body = this.#bodyOf(t, d, o.text ?? old, labels);
     if (d.cardId !== before.cardId) this.#putCard(t, d, o.text ?? old, labels);
     else if (o.card !== 'later')
       t.updateCard(d.cardId, { body, ...(o.labels === undefined ? {} : { labels: o.labels }) });

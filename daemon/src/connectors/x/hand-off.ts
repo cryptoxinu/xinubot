@@ -77,7 +77,8 @@ export function xHandoff(p: HandoffParts): HandoffWay {
     asShown(t, d) {
       const text = p.drafts().textOf(t, d);
       const card = t.prepare("SELECT body -> 'x' AS x FROM cards WHERE id = ?").get([d.cardId])?.['x'];
-      if (typeof card !== 'string' || !sameJson(said(JSON.parse(card)), said(p.card(t, d, text).x)))
+      const now = p.card(t, d, text, p.drafts().labelsOf(t, d)).x;
+      if (typeof card !== 'string' || !sameJson(said(JSON.parse(card)), said(now)))
         conflict(d, 'something about this has changed since you saw it, so read it once more');
       const { account, replyTo } = xIn(d.target as unknown as SendTarget);
       const seen = replyTo === undefined ? null : p.seen.get(account, replyTo.postId);

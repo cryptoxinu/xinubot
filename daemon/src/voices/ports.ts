@@ -1,4 +1,4 @@
-import type { DraftCard, JsonObject, SendTarget } from '@xinu/proto';
+import type { DraftCard, JsonObject, Labels, SendTarget } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { CardAnswer } from '../gateway/ports.ts';
 import type { AccountKind } from '../policy/types.ts';
@@ -70,8 +70,11 @@ export const peopleSource = (kind: string): PeopleSource | null => people.get(ki
 export const sampleSource = (kind: string): SampleSource | null => samples.get(kind) ?? null;
 export const peopleKinds = (): string[] => people.keys();
 
-/** What a card shows of a draft for one channel beside what it shows of every draft. It only reads. */
-export type CardPart = (r: Reader, d: Draft, text: string) => Partial<DraftCard>;
+/**
+ * What a card shows of a draft for one channel beside what it shows of every draft. It only reads. The card may not be
+ * there yet, so the labels that it has or gets come along.
+ */
+export type CardPart = (r: Reader, d: Draft, text: string, labels: Labels) => Partial<DraftCard>;
 const parts = new Registry<Channel, CardPart>('part of the card of a draft');
 export const registerCardPart = (channel: Channel, fn: CardPart): void => parts.add(channel, fn);
 export const cardPart = (channel: Channel): CardPart | null => parts.get(channel) ?? null;

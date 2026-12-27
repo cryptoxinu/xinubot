@@ -26,10 +26,9 @@ const KNOWN: Readonly<Record<string, string>> = {
   ...{ tracker: 'a tracker', files: 'your files' },
 };
 /** What the card of a draft for X shows beside its text: each post as it will stand, and what became of it. */
-export function xCardPart(p: { claims: Claims; sender: XSender; labelsOf: (r: Reader, d: Draft) => Labels }) {
+export function xCardPart(p: { claims: Claims; sender: XSender }) {
   /** What everybody would read of what only the owner knows (rule 6). */
-  function drawsOn(r: Reader, d: Draft): string[] {
-    const labels = p.labelsOf(r, d);
+  function drawsOn(r: Reader, d: Draft, labels: Labels): string[] {
     if (!labels.private) return [];
     const names = labels.privateSources.flatMap((s) => {
       const id = s.split('/')[0] ?? '';
@@ -47,7 +46,7 @@ export function xCardPart(p: { claims: Claims; sender: XSender; labelsOf: (r: Re
     const state = r.prepare('SELECT state FROM actions WHERE id = ?').get([actionId])?.['state'];
     return BECAME.get(String(state)) ?? 'waits';
   }
-  return (r: Reader, d: Draft, text: string): Partial<DraftCard> => {
+  return (r: Reader, d: Draft, text: string, labels: Labels): Partial<DraftCard> => {
     const target = d.target as unknown as XTarget;
     const row = rowOf(r, d.accountId);
     const handle = row === null ? undefined : whoOf(row)?.handle;
@@ -64,7 +63,7 @@ export function xCardPart(p: { claims: Claims; sender: XSender; labelsOf: (r: Re
       ? []
       : [
           ...(mustLook ? [LOOK_FIRST] : []),
-          ...drawsOn(r, d),
+          ...drawsOn(r, d, labels),
           ...looks.flatMap((one, n) => {
             const no = wouldRefuse(one, n === 0 ? target.attachments.length : 0);
             const which = looks.length === 1 ? '' : `Post ${n + 1}: `;
