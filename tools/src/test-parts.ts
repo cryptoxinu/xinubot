@@ -248,6 +248,7 @@ const SLOW: Readonly<Record<string, number>> = {
   'evals/test/live/tasks.test.ts': 24,
   'evals/test/memory/figures.test.ts': 57,
   'evals/test/models/probe.test.ts': 26,
+  'evals/test/plan-300/plan.test.ts': 23,
   'evals/test/runner/can-fail.test.ts': 117,
   'evals/test/runner/results.test.ts': 133,
   'evals/test/style/review.test.ts': 21,
