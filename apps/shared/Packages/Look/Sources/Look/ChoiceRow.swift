@@ -11,6 +11,7 @@ public struct ChoiceRow: View {
   private let id: String
   private let action: () -> Void
   @SwiftUI.State private var picks = 0
+  @Environment(\.dynamicTypeSize) private var textSize
 
   public init(
     key: String, text: Text, state: State = .open, id: String, action: @escaping () -> Void
@@ -46,6 +47,8 @@ public struct ChoiceRow: View {
           .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
           .frame(maxWidth: .infinity, alignment: .leading)
       }
+      // Large letters fill the height of a row, and one choice would run on into the next.
+      .padding(.vertical, textSize.isAccessibilitySize ? Space.s : 0)
       .frame(minHeight: Compat.isPhone ? Size.touch : Size.choice)
     }
     .buttonStyle(RowStyle())
