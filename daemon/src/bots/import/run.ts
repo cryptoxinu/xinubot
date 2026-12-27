@@ -1,4 +1,5 @@
 import type { Json, JsonObject } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import { othersFirst } from '../../clock.ts';
 import type { Indexer } from '../../memory/indexer.ts';
 import type { IdPrefix } from '../../ids.ts';
@@ -8,6 +9,7 @@ import type { Logger } from '../../log.ts';
 import { LONGEST_ENTRY, type OldMemory } from '../../memory/imported.ts';
 import { NotPlain } from '../../plain-yaml.ts';
 import type { Clock, Redactor } from '../../ports.ts';
+import { digests } from '../../memory/tombstones.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { sameHandle } from '../../voices/addresses.ts';
 import { peopleOf } from '../../voices/relations.ts';
@@ -27,7 +29,7 @@ import { skillFront, spacesOfSkillText } from '../skill-front.ts';
 import { type About, Asking, type Asked, refused, skip } from './asking.ts';
 import { type OldBot, type Sorted, botFor, sorted } from './classify.ts';
 import { REST, type OldTexts, profileOf, slugOf } from './convert/identity.ts';
-import { fitting, hasOddCharacters, partsOf, type Part } from './convert/memory.ts';
+import { ODD_NOTE, fitting, hasOddCharacters, partsOf, type Part } from './convert/memory.ts';
 import { audienceIn, peopleIn } from './convert/people.ts';
 import { MOST_JOBS, type OldJob, automationOf, cannotBeRead, isOwnFile, jobsIn } from './convert/schedule.ts';
 import { type OldFile, skillOf } from './convert/skill.ts';
@@ -595,7 +597,7 @@ export class Run {
           ...{ ...item, as: 'fact', target: `space:${space}` },
           notes: [
             ...item.notes,
-            ...(hasOddCharacters(p.text) ? ['it holds characters that nobody sees'] : []),
+            ...(hasOddCharacters(p.text) ? [ODD_NOTE] : []),
           ],
         };
         if (++this.#facts > MOST_FACTS) return skip(said, 'over_limit', `more than ${MOST_FACTS} things`);
@@ -661,7 +663,7 @@ export class Run {
         [{ path: `spaces/${space}/notes/${name}.md`, text }],
         (t, [clean = '']) => {
           const from = about.part === undefined ? about.source : `${about.source}, ${about.part}`;
-          const path = this.#freeNote(t, name, from);
+          const { path, replaces } = this.#freeNote(t, name, from);
           const file = {
             path,
             text: marked(clean, { space, imported_from: from, ...(day === undefined ? {} : { date: day }) }),
@@ -674,8 +676,11 @@ export class Run {
             kind: 'memory_file' as const,
           };
           return {
-            ...{ id: this.#ask.queue(t, from, draft, { sensitive }), target: path },
-            notes: sensitive ? ['it says something sensitive, so it is not ticked for you'] : [],
+            ...{ id: this.#ask.queue(t, from, draft, { sensitive, from: this.#from(t) }), target: path },
+            notes: [
+              ...replaces,
+              ...(sensitive ? ['it says something sensitive, so it is not ticked for you'] : []),
+            ],
           };
         },
         answer,
@@ -683,8 +688,17 @@ export class Run {
     );
   }
 
-  /** Only reuse the exact text we imported. An owner edit can leave the source marker intact. */
-  #freeNote(t: Tx, name: string, from: string): string {
+  /** By what this folder or archive is known again, with a key of this installation. A pasted text is one of its own. */
+  #from(r: Reader): string {
+    return digests(r)(sha256Hex(this.#source.at ?? this.#o.importId));
+  }
+  /**
+   * A path that nothing has, or that of the same file of the same folder. There only the exact text that an import has
+   * brought is replaced, as an edit of the owner can leave the mark of its source as it is. `replaces`: what of that the
+   * line on the list says.
+   */
+  #freeNote(t: Tx, name: string, from: string): { path: string; replaces: string[] } {
+    const folder = this.#from(t);
     const home = this.#p.makers().home();
     const view = home.view(t);
     for (let n = 1; ; n++) {
@@ -697,15 +711,21 @@ export class Run {
           .prepare(
             `SELECT change ->> '$.files[0].text' AS text FROM proposals
              WHERE id = ? AND state = 'accepted' AND kind = 'memory_file' AND target = ?
-               AND origin = 'imported' AND source ->> '$.path' = ?`,
+               AND origin = 'imported' AND source ->> '$.path' = ? AND source ->> '$.from' = ?`,
           )
-          .get([last.proposalId, path, from]);
+          .get([last.proposalId, path, from, folder]);
         if (prior?.['text'] !== there) continue;
       }
       const waiting = this.#ask.waitingOn(t, path);
-      if (waiting.some((w) => w.source !== from)) continue;
+      if (waiting.some((w) => w.source !== from || w.from !== folder)) continue;
       for (const w of waiting) this.#p.proposals().lapse(t, w.id);
-      return path;
+      return {
+        path,
+        replaces: [
+          ...(there === null ? [] : ['it takes the place of the note that an earlier import of this file brought']),
+          ...(waiting.length === 0 ? [] : ['it takes the place of an older line of this file that still waited']),
+        ],
+      };
     }
   }
 

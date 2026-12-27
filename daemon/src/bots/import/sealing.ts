@@ -41,6 +41,17 @@ export class Sealing {
     return this.#o.redactor().redact(text, 'store', { thread: null }).hits.length > 0;
   }
 
+  /**
+   * What the old assistant called something, for a line of a report. A key can stand there too, and half a key is known to
+   * nobody, so it is cut only when that is out.
+   */
+  nameOf(name: string, most: number): string {
+    const redactor = this.#o.redactor();
+    const without = masked(redactor, 'notes/name.md', name);
+    const { text } = redactor.redact(without, 'store', { thread: null });
+    return text.length <= most ? text : `${text.slice(0, most).replace(/[\uD800-\uDBFF]$/, '')}…`;
+  }
+
   /** Which parts of a text hold a value, also one that goes on over several of them. */
   secretsIn(path: string, text: string): (p: { start: number; end: number; text: string }) => boolean {
     const { edits } = this.#o.redactor().redact(text, 'store', { thread: null });
