@@ -8,6 +8,8 @@ export interface Match {
   refs: string[];
   keyDigests: string[];
   valueDigests: string[];
+  /** Of what the owner refused of corrections: for each of them the digests of its words, by which a new one is known. */
+  about?: string[][];
 }
 
 /** Without case and quotation marks, whichever way they are written. */

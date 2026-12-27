@@ -1,0 +1,16 @@
+import type { HomeRepo } from '../bots/home-repo.ts';
+import type { Logger } from '../log.ts';
+import type { Clock } from '../ports.ts';
+import type { OwnJobs } from '../scheduler/own-jobs.ts';
+import type { Store } from '../store/index.ts';
+
+/** What every part of the systems works with. */
+export interface SystemParts {
+  store: () => Store;
+  clock: Clock;
+  log: () => Pick<Logger, 'error' | 'info'>;
+  home: () => HomeRepo;
+  /** The folder `home/` on the disk. */
+  root: string;
+  jobs: () => OwnJobs;
+}

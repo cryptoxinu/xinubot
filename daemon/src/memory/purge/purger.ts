@@ -36,7 +36,16 @@ import { note, noted } from '../ledger.ts';
 import { type Match, digests, matchOf, openPurges, putTombstone } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
 import { letGoOfPeople } from '../people.ts';
-import { accountsIn, cameFrom, letGoOfInvitations, letGoOfThreads, runsOf, writtenBy } from './accounts.ts';
+import { endLeavesForPurge } from '../../runtime/plan-leaves.ts';
+import {
+  accountsIn,
+  cameFrom,
+  letGoOfInvitations,
+  letGoOfReads,
+  letGoOfThreads,
+  runsOf,
+  writtenBy,
+} from './accounts.ts';
 import { copiesOf } from './copies.ts';
 import {
   BLOBS,
@@ -638,7 +647,8 @@ export class DataPurger implements Purger {
     const refs = both(g.match.refs, o.as?.from.refs);
     const others = both(g.match.others, old?.others);
     // They stand beside the tombstone, as every search reads what is in it.
-    const kept = new Set(this.#given.flatMap((p) => p.bars?.(t, refs, id, others) ?? []));
+    const said = o.as === undefined ? null : others;
+    const kept = new Set(this.#given.flatMap((p) => p.bars?.(t, refs, id, said) ?? []));
     const match: PurgeMatch = {
       refs,
       keyDigests: both(g.match.keyDigests, old?.keyDigests),
@@ -843,6 +853,7 @@ export class DataPurger implements Purger {
         ...this.#files(t, refs, digest).map((sha) => blobRef(digest, sha)),
       ]);
       const about = { tombstoneId: id, now: clock.now(), digest };
+      letGoOfReads(t, [...refs, ...conversations(t, refs).map((c) => c.threadId)]);
       for (const p of this.#mine()) if (p.table !== 'events') removeRows(t, p, { ...about, refs });
       removeBlobs(t, blobs(), (sha) => files.has(blobRef(digest, sha)), {
         ...{ tombstoneId: id, log: this.#p.log() },
@@ -862,6 +873,7 @@ export class DataPurger implements Purger {
       letGoOfInvitations(t, accountsIn(refs));
       letGoOfPeople(t, accountsIn(refs));
       letGoOfGroups(t, accountsIn(refs), clock.now());
+      endLeavesForPurge(t, accountsIn(refs), clock.now());
       clearState(t, refs);
       const proof = this.#p.revocations()?.proof(id);
       t.append({

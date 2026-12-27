@@ -22,7 +22,7 @@ export function waitEnd(e: Engine, t: Pick<Tx, 'prepare'>, run: Run, w: Wait): R
   // While the owner has the computer nothing else counts: not a message, not a card, not a time.
   if (w.needs === 'owner_takeover')
     return storedInputs(t, run.id).some((i) => i.kind === 'handed_back' && i.past !== true) ? 'answer' : null;
-  if (isAskedToGoOn(t, w)) return goOnEnd(t, run);
+  if (isAskedToGoOn(t, w)) return goOnEnd(t, run, w.ref);
   const unread = t
     .prepare("SELECT 1 AS n FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL LIMIT 1")
     .get([run.threadId]);

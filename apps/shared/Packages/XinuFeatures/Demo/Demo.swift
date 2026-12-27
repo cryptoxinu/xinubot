@@ -170,7 +170,8 @@
       _ scenario: Scenario = .talks, beside other: Demo? = nil, trouble: Trouble = [],
       session: any SessionGuard = TestSession(),
       mirror: any MirrorVault = MemoryVault(persistent: true), biometry: Biometry = .faceID,
-      pace: Duration = .milliseconds(60), clock: any Clock<Duration> = ContinuousClock()
+      pace: Duration = .milliseconds(60), clock: any Clock<Duration> = ContinuousClock(),
+      alarms: TestAlarms? = nil
     ) async throws {
       let daemon = other?.daemon ?? FakeDaemon()
       let device = other == nil ? Self.first : "dev_01JZ0000000000000000000002"
@@ -215,7 +216,7 @@
           keys: vault,
           mirror: trouble.contains(.stuckData) ? StuckVault(inner: mirror) : mirror,
           notifier: notifier, links: links, session: session,
-          whereabouts: Compat.isPhone ? TestWhereabouts() : nil),
+          whereabouts: Compat.isPhone ? TestWhereabouts() : nil, alarms: alarms),
         identities: identities,
         transport: { [otherMac] place, _ in
           place == Self.otherPlace ? otherMac.transport : daemon.transport

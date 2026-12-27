@@ -13,6 +13,11 @@ export type MetaKey =
   | `push_again:${string}`
   | `notices_heard:${string}`
   | 'device_notices'
+  /** The highest number of a command about an alarm to this phone, and what it last said of its alarms (R-641). */
+  | `alarm_command:${string}`
+  | `alarms_said:${string}`
+  /** The newest list of reminders from which a device has said what it holds. */
+  | `held_seq:${string}`
   | 'link'
   | 'successors'
   /** Which phones may say roughly where they are, and how often that has changed (R-589). Never where that is. */
@@ -23,12 +28,16 @@ export type MetaKey =
   | `house_near:${string}`
   /** Who has a bot's computer (L54). */
   | `computer:${string}`
+  /** What the owner has said of a bot that is being made, by where it stands (L27b). */
+  | `bot_interview:${string}`
   | `card_notify:${string}`
   | `trip_desk:${string}`
   | `card_notify_op:${string}`
   /** A picture of a link card that a device was told of. */
   | `link_picture:${string}`
-  | `blob_upload:${string}`;
+  | `blob_upload:${string}`
+  /** Which conversation a chat was opened to answer (L13b). */
+  | `reply_to:${string}`;
 
 export function readMeta<T extends Json>(r: Reader, key: MetaKey, empty: T): T {
   const row = r.prepare('SELECT value FROM meta WHERE key = ?').get([key]);

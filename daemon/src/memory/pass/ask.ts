@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Json, JsonObject, Labels } from '@xinu/proto';
 import type { Budget } from '../../engine/types.ts';
-import type { AllowedChain, ModelClient, ModelRef } from '../../models/types.ts';
+import type { AllowedChain, ModelClient, ModelRef, ModelRequest, SystemBlock } from '../../models/types.ts';
 import type { Clock, Redactor } from '../../ports.ts';
 import { BudgetGate } from '../../runtime/budget-gate.ts';
 import { checked, contextPolicy } from '../../runtime/provider-check.ts';
@@ -118,31 +118,44 @@ const AT_END = `This talk is over. Here \`procedure\` is also a job of several p
 assistant do and that they are likely to want done the same way again. \`span\` is then the owner's words that asked for
 it. A question, one look at one thing and a job that can only come once are none.`;
 
-const weekday = (day: string): string =>
+export const weekday = (day: string): string =>
   Temporal.PlainDate.from(day).toLocaleString('en', { weekday: 'long' });
 
 /** Quoted text cannot end its own marks. */
-const marked = (name: string, body: string): string =>
-  `<${name}>\n${body.replace(/<(?=\/?\s*(?:assistant_said|stored_rows|owner_said))/gi, '(')}\n</${name}>`;
+export const marked = (name: string, body: string): string =>
+  `<${name}>\n${body.replace(/<(?=\/?\s*(?:assistant_said|stored_rows|owner_said|stored_notes|new_words))/gi, '(')}\n</${name}>`;
 
 /** One request without tools for what is worth keeping. Its cost is quiet: nobody waits for it. */
 export async function readTurn(p: AskParts, q: Asked, signal: AbortSignal): Promise<Read> {
-  const policy = contextPolicy(q.labels, q.space);
-  const all = await p.chain(q);
-  const { chain, refusal } = checked(p.allowed(), all, policy);
-  if (refusal !== null) return { items: null, why: refusal };
-  const gate = new BudgetGate(p.budget().quiet());
-  gate.step = { runId: q.runId, stepId: `memory:${q.key}` };
   const rows = q.shown.map(
     (f) => `[${f.id}] ${f.kind} | ${f.subject} | ${shownKey(f.predicate)} | ${f.value}`,
   );
-  const whole = [
+  const body = [
     ...(q.previous.trim() === '' ? [] : [marked('assistant_said', q.previous.slice(-PREVIOUS))]),
     ...(rows.length === 0 ? [] : [marked('stored_rows', rows.join('\n'))]),
     `Today is ${weekday(q.today)}, ${q.today}.`,
     marked('owner_said', q.words),
   ].join('\n\n');
-  const { text: body } = p.redactor().redact(whole, 'provider', { thread: q.threadId });
+  const system: SystemBlock[] = [{ text: SYSTEM, cacheMark: true }, ...(q.isEnd ? [{ text: AT_END }] : [])];
+  const read = await request(p, q, { system, body, output: OUTPUT }, signal);
+  if ('why' in read) return { items: null, why: read.why };
+  const items = itemsIn(read.said);
+  return items === null ? { items: null, why: 'no_items' } : { items };
+}
+
+/** What a model of the pass answers to one request, or why there is no answer. */
+export async function request(
+  p: AskParts,
+  q: Pick<Asked, 'runId' | 'key' | 'bot' | 'space' | 'threadId' | 'labels'>,
+  { system, body, output }: Pick<ModelRequest, 'system'> & { body: string; output: JsonObject },
+  signal: AbortSignal,
+): Promise<{ said: string } | { why: string }> {
+  const policy = contextPolicy(q.labels, q.space);
+  const { chain, refusal } = checked(p.allowed(), await p.chain(q), policy);
+  if (refusal !== null) return { why: refusal };
+  const gate = new BudgetGate(p.budget().quiet());
+  gate.step = { runId: q.runId, stepId: `memory:${q.key}` };
+  const { text: content } = p.redactor().redact(body, 'provider', { thread: q.threadId });
   const stop = new AbortController();
   const timer = p.clock.setTimer(MOST_MS, () => stop.abort());
   let said = '';
@@ -150,26 +163,23 @@ export async function readTurn(p: AskParts, q: Asked, signal: AbortSignal): Prom
     const answer = p.client().stream(
       {
         ...{ threadId: q.threadId, chain, policy, tools: [], maxOutputTokens: MOST_OUTPUT },
-        ...{ cacheTtl: 'long', attempts: gate },
-        system: [{ text: SYSTEM, cacheMark: true }, ...(q.isEnd ? [{ text: AT_END }] : [])],
-        messages: [{ role: 'user', content: [{ type: 'text', text: body }] }],
-        output: OUTPUT,
+        ...{ cacheTtl: 'long', attempts: gate, system, output },
+        messages: [{ role: 'user', content: [{ type: 'text', text: content }] }],
       },
       AbortSignal.any([signal, stop.signal]),
     );
     for await (const e of answer) {
       if (e.type === 'text') said += e.text;
-      else if (e.type === 'error') return { items: null, why: e.code };
-      else if (e.type === 'stop' && e.reason === 'refused') return { items: null, why: 'refused' };
+      else if (e.type === 'error') return { why: e.code };
+      else if (e.type === 'stop' && e.reason === 'refused') return { why: 'refused' };
     }
+    return { said };
   } catch (e) {
-    if (signal.aborted || stop.signal.aborted) return { items: null, why: 'timeout' };
+    if (signal.aborted || stop.signal.aborted) return { why: 'timeout' };
     throw e;
   } finally {
     timer.cancel();
   }
-  const items = itemsIn(said);
-  return items === null ? { items: null, why: 'no_items' } : { items };
 }
 
 /** The items of an answer, also of one that was cut in the middle: those that are whole count. */
@@ -192,14 +202,15 @@ export function itemsIn(said: string): PassItem[] | null {
   }
   return found;
 }
-function parsed(s: string): Json {
+export function parsed(s: string): Json {
   try {
     return JSON.parse(s) as Json;
   } catch {
     return null;
   }
 }
-const isRecord = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isRecord = (v: unknown): v is JsonObject =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
 const KINDS = ['fact', 'decision', 'promise', 'preference', 'rule', 'procedure'];
 const STANCES = ['affirmed', 'guessed', 'asked', 'past', 'denied', 'done', 'forget'];
 const WHO = ['only_you', 'everyone', 'every_space'];

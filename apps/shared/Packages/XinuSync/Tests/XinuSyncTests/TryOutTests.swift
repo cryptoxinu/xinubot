@@ -72,7 +72,7 @@ import XinuStore
     let before = try #require(try device.identities.identity())
     let state = device.notifier.state.withLock { ($0.shown.count, $0.badge, $0.withdrawn.count) }
     let tryOut = try await openTryOut(device)
-    let notice = Notice(id: "a", category: "x", title: "From the try-out", body: "")
+    let notice = Notice(id: "a", title: "From the try-out", body: "", category: "x")
     await tryOut.notices.show(notice)
     await tryOut.notices.setBadge(7)
     await tryOut.notices.withdraw(["b"])

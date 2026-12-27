@@ -5,16 +5,16 @@ import rows from './makers.json' with { type: 'json' };
 // What large makers offer today, as it was read on the day that stands in each row (R-463), and the sentences of the
 // owner that ask for it. Code answers them, with no request to a model.
 
-/** `driver`, `local`, `cloud` and `home_assistant` are ways that exist and that no part of this build goes yet. */
+/** `near`: code of ours speaks to its things at home, where that is open. `driver`, `local`, `cloud` and `home_assistant` are ways that exist and that no part of this build goes yet. */
 export interface Route {
-  by: 'matter' | 'account' | 'driver' | 'local' | 'cloud' | 'home_assistant';
+  by: 'matter' | 'account' | 'near' | 'driver' | 'local' | 'cloud' | 'home_assistant';
   /** What the way is, in a sentence. */
   says?: string;
   /** Only some of its things go this way, in a sentence. */
   some?: string;
   /** What he does before the last step, which code writes. */
   steps?: readonly string[];
-  /** In Connections, for `account`. */
+  /** In Connections, for `account` and `near`. */
   service?: string;
 }
 export interface KnownMaker {

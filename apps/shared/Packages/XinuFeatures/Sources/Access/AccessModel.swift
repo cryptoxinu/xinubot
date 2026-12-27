@@ -64,7 +64,9 @@ public final class AccessModel {
   func isOwn(_ bot: Slug) -> Bool { entry(bot)?.own ?? false }
   func isFull(_ bot: Slug?) -> Bool { standing(bot).holds == .full }
   /// Full access is signed for this bot, and its mode is to only look things up. The mode comes first, so nothing is on.
-  func waitsForMode(_ bot: Slug?) -> Bool { isFull(bot) && entry(bot)?.onlyReads == true }
+  func waitsForMode(_ bot: Slug?) -> Bool { isFull(bot) && (bot.map(onlyReads) ?? false) }
+  /// The mode of this bot is to only look things up, whatever is signed or not.
+  func onlyReads(_ bot: Slug) -> Bool { entry(bot)?.onlyReads == true }
   /// Those that only look things up, whatever is signed for every bot.
   var onlyReading: [Slug] {
     (rules?.fullAccess?.bots ?? []).filter { $0.onlyReads == true }.map(\.bot).sorted()

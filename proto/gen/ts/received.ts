@@ -1461,7 +1461,7 @@ export interface HouseState {
   source: "told" | "read" | "set" | "assumed" | "unknown";
 }
 
-/** min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it. */
+/** min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it. plays: what a speaker can do beside play, pause and a volume; a control is drawn only for what stands here. loudest: the volume above which nothing here sets it, 0 to 100; without it 50. */
 export interface HouseLimits {
   min?: number;
   max?: number;
@@ -1470,6 +1470,8 @@ export interface HouseLimits {
   tellsOnly?: HouseAbility[];
   unsaid?: boolean;
   missed?: boolean;
+  plays?: ("next" | "radio" | "together" | "step" | "unknown")[];
+  loudest?: number;
 }
 
 /** since is when the reach began. A name can come from the device: it is shown as text and never read as a command. asked, for a thing that is safer when it is done (a lock, a door, an alarm, what heats): what is being asked of it now, while state stays the last word of the thing itself. */
@@ -1575,6 +1577,13 @@ export interface HouseView {
   bare?: HouseDevice[];
   often?: PartId[];
   counts: HouseCounts;
+  held?: HouseHeld;
+}
+
+/** So many rules for the home stand still, and why. Without it none does. */
+export interface HouseHeld {
+  rules: number;
+  words: string;
 }
 
 export interface HouseName {
@@ -1811,6 +1820,16 @@ export interface AutomationChanged {
   approvedVersion?: number;
   enabled: boolean;
   holds: AutomationHold[];
+}
+
+/** A system that a bot has built (L41) has another version, state or health. */
+export interface SystemChanged {
+  bot: Slug;
+  slug: Slug;
+  version: number;
+  digest: string;
+  state: "on" | "paused" | "held" | "stopped" | "removed" | "unknown";
+  health: "ok" | "late" | "failing" | "held" | "paused" | "stopped" | "unknown";
 }
 
 /** A job on files of the owner (L50) has another state. */
@@ -2208,6 +2227,32 @@ export interface ProposalCard {
   items?: ProposalItem[];
   fullAccess?: boolean;
   task?: ProposedTask;
+  rule?: ProposedRule;
+}
+
+/** A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. */
+export interface ProposedRule {
+  bot: Slug;
+  slug: Slug;
+  name: string;
+  spans: RuleSpan[];
+  tested: string;
+  changes: string;
+  overlaps: string[];
+  isTapEnough: boolean;
+}
+
+/** A piece of the sentence of a rule. One with field is a pill: value is what the rule says there, and a choice is sent back with the same field. A name in text can come from a device. */
+export interface RuleSpan {
+  text: string;
+  field?: string;
+  value?: Json;
+  choices?: RuleChoice[];
+}
+
+export interface RuleChoice {
+  text: string;
+  value: Json;
 }
 
 /** What a proposed way of doing something means for the owner, made by code out of the files that diff holds. pasted: whose words it is made of, when they are not the bot's own. sharedBy: it would hold for all bots, or for the one that asks. */
@@ -4026,6 +4071,8 @@ export interface ImportedChats {
   importId?: string;
   kept?: number;
   leftOut?: number;
+  pickAgain?: boolean;
+  since?: number;
 }
 
 /** What an import asks for (L15, rules 31 and 32). `next`: more lines come after these; bots, tasks, routines and people stand on the first page alone. */
@@ -4572,6 +4619,110 @@ export interface AutomationPutRequest {
   automation: JsonObject;
 }
 
+/** One step of a system. when, delivery and tells are its own words; line says in a sentence of code how it went last. */
+export interface SystemStep {
+  name: string;
+  when: string;
+  delivery: "none" | "inbox" | "push" | "brief" | "unknown";
+  tells?: string;
+  byHand: boolean;
+  failures: number;
+  line?: string;
+  lastAt?: Millis;
+  lastOk?: Millis;
+  lastResult?: "nothing" | "report" | "failed" | "unknown";
+  reason?: string;
+  asOf?: string;
+  next?: Millis;
+  held?: string;
+}
+
+/** The same money held in one instrument from the first day. */
+export interface SystemAgainst {
+  instrument: string;
+  value: string;
+  difference: string;
+}
+
+export interface SystemHolding {
+  instrument: string;
+  quantity: string;
+  price?: string;
+  value?: string;
+  jumped?: boolean;
+}
+
+export interface SystemReason {
+  field: string;
+  value: string;
+}
+
+/** The book on paper, beside the same money held in one instrument. Amounts are decimal texts in the currency of the book. */
+export interface SystemBook {
+  currency: string;
+  start: string;
+  value: string;
+  cash: string;
+  against?: SystemAgainst;
+  days: number;
+  held: SystemHolding[];
+  note: string;
+}
+
+/** A system that a bot has built (L41). */
+export interface SystemView {
+  bot: Slug;
+  slug: Slug;
+  name: string;
+  purpose: string;
+  space: Slug;
+  version: number;
+  digest: string;
+  state: "on" | "paused" | "held" | "stopped" | "removed" | "unknown";
+  health: "ok" | "late" | "failing" | "held" | "paused" | "stopped" | "unknown";
+  healthWords?: string;
+  since: Millis;
+  why: "free" | "signed" | "unknown";
+  inputs: string[];
+  steps: SystemStep[];
+  book?: SystemBook;
+  canRollBack: boolean;
+  threadId?: ThreadId;
+  removedAt?: Millis;
+}
+
+export interface SystemsAnswer {
+  systems: SystemView[];
+}
+
+export interface SystemRun {
+  step: string;
+  at: Millis;
+  result: "nothing" | "report" | "failed" | "unknown";
+  reason?: string;
+  asOf?: string;
+  because?: SystemReason[];
+}
+
+/** One system with its last runs, the newest first. */
+export interface SystemAnswer {
+  system: SystemView;
+  runs: SystemRun[];
+}
+
+export interface SystemStateRequest {
+  clientOpId: ClientOpId;
+  state: "pause" | "resume" | "stop" | "rollback" | "remove" | "restore" | "unknown";
+}
+
+export interface SystemStateAnswer {
+  system: SystemView;
+}
+
+export interface SystemStepAnswer {
+  fired: string;
+}
+
 export interface AutomationStateRequest {
   clientOpId: ClientOpId;
   state: "pause" | "disable" | "unknown";
@@ -4805,6 +4956,7 @@ export interface ReminderRequest {
   nag?: NagWish;
   doneWhen?: RowCondition;
   last?: Millis;
+  alarm?: boolean;
 }
 
 export interface ReminderAnswer {
@@ -4870,6 +5022,7 @@ export interface ReminderStateRequest {
   nag?: NagWish;
   doneWhen?: RowCondition;
   last?: Millis;
+  alarm?: boolean;
   without?: ("unless" | "nag" | "doneWhen" | "last" | "unknown")[];
 }
 
@@ -4907,6 +5060,7 @@ export interface HeldFiring {
 export interface HeldRequest {
   clientOpId: ClientOpId;
   deviceId: DeviceId;
+  seq?: number;
   held: HeldFiring[];
   shown?: string[];
 }
@@ -4914,6 +5068,89 @@ export interface HeldRequest {
 /** The firings of held and shown that are wrong by now. The device takes them away. */
 export interface HeldAnswer {
   gone: string[];
+  stale?: boolean;
+}
+
+/** One alarm in the phone's own record, compared with the list of its system. setting: it had begun, and the list could not be read. refused: the system did not take it. */
+export interface AlarmReport {
+  firingId: string;
+  command: number;
+  rev: string;
+  state: "setting" | "set" | "rang" | "stopped" | "gone" | "refused" | "unknown";
+  reason?: "limit" | "failed" | "unknown";
+}
+
+/** All that a phone knows of its alarms. A firing that is not named does not stand there. n rises with each one, so that an older one that comes late changes nothing. known: the highest number of a command that this phone has ever had, so that a daemon which came back from an older copy goes on above it. */
+export interface AlarmStateRequest {
+  clientOpId: ClientOpId;
+  deviceId: DeviceId;
+  n: number;
+  known: number;
+  can: "allowed" | "denied" | "unasked" | "unsupported" | "unknown";
+  alarms: AlarmReport[];
+}
+
+/** The words are those of the same firing with the same rev in GET /reminders/upcoming. */
+export interface AlarmOrder {
+  firingId: string;
+  command: number;
+  rev: string;
+  at: Millis;
+}
+
+export interface AlarmClear {
+  firingId: string;
+  command: number;
+}
+
+/** The phone carries out what has a higher number than its record of the firing, and says after that what stands there. asks: an alarm waits for the permission, so the app asks for it when the owner is in front of it. known: the highest number of a command to this phone. stale: the firings whose report named an older command, which changed nothing. */
+export interface AlarmOrders {
+  set: AlarmOrder[];
+  clear: AlarmClear[];
+  asks: boolean;
+  known: number;
+  stale: string[];
+}
+
+/** What is left out stays. kinds: words of the owner, such as flights; a reminder of theirs with one of them is an alarm. */
+export interface AlarmSettingsRequest {
+  clientOpId: ClientOpId;
+  on?: boolean;
+  phone?: DeviceId;
+  kinds?: string[];
+}
+
+export interface AlarmSettings {
+  on: boolean;
+  phone?: DeviceId;
+  kinds: string[];
+}
+
+export interface AlarmPhone {
+  id: DeviceId;
+  name: string;
+  can?: "allowed" | "denied" | "unasked" | "unsupported" | "unknown";
+}
+
+/** mayRing names the devices that hold the usual reminder still, so they may ring too. */
+export interface AlarmView {
+  firingId: string;
+  bot: Slug;
+  slug: Slug;
+  text: string;
+  at: Millis;
+  state: "reserved" | "asked" | "set" | "refused" | "unknown" | "rang" | "stopped" | "gone";
+  line: string;
+  mayRing: string[];
+}
+
+/** on is false until the owner first asks for an alarm. phone: the one that sets them. */
+export interface AlarmsAnswer {
+  on: boolean;
+  phone?: DeviceId;
+  phones: AlarmPhone[];
+  kinds: string[];
+  alarms: AlarmView[];
 }
 
 export interface HeldBackQuery {
@@ -5324,7 +5561,7 @@ export interface ModelAutomaticRequest {
   strongToday?: boolean;
 }
 
-/** Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then. */
+/** Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. trainsNotIn: the same where it holds for some of the spaces and not for all: these have that word, and in the others of spaces it is taken back; not with trainsNot, and not for a plan. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then. */
 export interface ModelAllowRequest {
   clientOpId: ClientOpId;
   profile: AccountId;
@@ -5334,6 +5571,7 @@ export interface ModelAllowRequest {
   models?: string[];
   automatic?: boolean;
   trainsNot?: boolean;
+  trainsNotIn?: Slug[];
   noExtraUse?: boolean;
 }
 
@@ -5537,6 +5775,7 @@ export interface PushBody {
   ids?: string[];
   held?: HeldGone[];
   once?: boolean;
+  alarm?: number;
 }
 
 /** Notices that the device set by itself and that are wrong by now, whether they wait or have rung. One that it set from a list with a seq of before or newer is right and stays. */
@@ -6047,6 +6286,7 @@ export interface HousePartPatch {
   runs?: string;
   heats?: boolean;
   notCalled?: string;
+  loudest?: number;
   leaveAlone?: boolean;
   order?: number;
 }
@@ -6061,6 +6301,20 @@ export interface HouseGroupPatch {
   clientOpId: ClientOpId;
   name?: string;
   members?: HouseMember[];
+}
+
+/** The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone. */
+export interface HousePresenceRequest {
+  clientOpId: ClientOpId;
+  state: "home" | "away" | "unknown";
+  at: Millis;
+}
+
+/** One pill of the sentence of a rule: its field, and the value of the choice. */
+export interface HouseRulePatch {
+  clientOpId: ClientOpId;
+  field: string;
+  value: Json;
 }
 
 /** Saves the lights, plugs and blinds as they are now, all of them or those of parts. A scene of this name is made anew. */
@@ -7579,6 +7833,7 @@ export type EventFrame =
   | (EventFields & { type: "device.enrolled"; payload: DeviceEnrolled })
   | (EventFields & { type: "connection.changed"; payload: ConnectionChanged })
   | (EventFields & { type: "automation.changed"; payload: AutomationChanged })
+  | (EventFields & { type: "system.changed"; payload: SystemChanged })
   | (EventFields & { type: "filejob.changed"; payload: FileJobChanged })
   | (EventFields & { type: "record.changed"; payload: RecordChanged })
   | (EventFields & { type: "view.changed"; payload: ViewChanged })
@@ -7946,6 +8201,7 @@ export interface ReceivedTypes {
   "HouseCounts": HouseCounts;
   "HouseDevice": HouseDevice;
   "HouseView": HouseView;
+  "HouseHeld": HouseHeld;
   "HouseName": HouseName;
   "EventFields": EventFields;
   "LiveFields": LiveFields;
@@ -7982,6 +8238,7 @@ export interface ReceivedTypes {
   "DeviceEnrolled": DeviceEnrolled;
   "ConnectionChanged": ConnectionChanged;
   "AutomationChanged": AutomationChanged;
+  "SystemChanged": SystemChanged;
   "FileJobChanged": FileJobChanged;
   "RecordChanged": RecordChanged;
   "VaultSaved": VaultSaved;
@@ -8035,6 +8292,9 @@ export interface ReceivedTypes {
   "ChallengeCard": ChallengeCard;
   "SignInCard": SignInCard;
   "ProposalCard": ProposalCard;
+  "ProposedRule": ProposedRule;
+  "RuleSpan": RuleSpan;
+  "RuleChoice": RuleChoice;
   "ProposedTask": ProposedTask;
   "ProposedLine": ProposedLine;
   "ProposedProgram": ProposedProgram;
@@ -8375,6 +8635,18 @@ export interface ReceivedTypes {
   "RecordUndoRequest": RecordUndoRequest;
   "RecordHistoryQuery": RecordHistoryQuery;
   "AutomationPutRequest": AutomationPutRequest;
+  "SystemStep": SystemStep;
+  "SystemAgainst": SystemAgainst;
+  "SystemHolding": SystemHolding;
+  "SystemReason": SystemReason;
+  "SystemBook": SystemBook;
+  "SystemView": SystemView;
+  "SystemsAnswer": SystemsAnswer;
+  "SystemRun": SystemRun;
+  "SystemAnswer": SystemAnswer;
+  "SystemStateRequest": SystemStateRequest;
+  "SystemStateAnswer": SystemStateAnswer;
+  "SystemStepAnswer": SystemStepAnswer;
   "AutomationStateRequest": AutomationStateRequest;
   "AutomationSeen": AutomationSeen;
   "AutomationRunRequest": AutomationRunRequest;
@@ -8416,6 +8688,16 @@ export interface ReceivedTypes {
   "HeldFiring": HeldFiring;
   "HeldRequest": HeldRequest;
   "HeldAnswer": HeldAnswer;
+  "AlarmReport": AlarmReport;
+  "AlarmStateRequest": AlarmStateRequest;
+  "AlarmOrder": AlarmOrder;
+  "AlarmClear": AlarmClear;
+  "AlarmOrders": AlarmOrders;
+  "AlarmSettingsRequest": AlarmSettingsRequest;
+  "AlarmSettings": AlarmSettings;
+  "AlarmPhone": AlarmPhone;
+  "AlarmView": AlarmView;
+  "AlarmsAnswer": AlarmsAnswer;
   "HeldBackQuery": HeldBackQuery;
   "HeldBackRow": HeldBackRow;
   "HeldBackAnswer": HeldBackAnswer;
@@ -8568,6 +8850,8 @@ export interface ReceivedTypes {
   "HousePartPatch": HousePartPatch;
   "HouseRoomPatch": HouseRoomPatch;
   "HouseGroupPatch": HouseGroupPatch;
+  "HousePresenceRequest": HousePresenceRequest;
+  "HouseRulePatch": HouseRulePatch;
   "HouseSceneRequest": HouseSceneRequest;
   "HouseSceneAnswer": HouseSceneAnswer;
   "HouseGoneAnswer": HouseGoneAnswer;

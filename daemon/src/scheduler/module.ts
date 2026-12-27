@@ -1,5 +1,6 @@
 import { statfs } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { Labels } from '@xinu/proto';
 import { idMaker } from '../ids.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { registerSystemJob, setAutomationGate } from '../engine/module.ts';
@@ -16,10 +17,18 @@ import type { Tx } from '../store/index.ts';
 import { wireSchedule } from '../tools/schedule/wire.ts';
 import { registerBuilder } from '../tools/not-yet.ts';
 import { developerTools } from '../tools/shell/developer.ts';
+import { AlarmDesk } from './alarms.ts';
 import { type AutomationId, accountsOf } from './automation.ts';
 import { morningCard, tellHeld, workBehind } from './attention.ts';
 import { ownerBack } from './away.ts';
-import { REPLY, askSections, composeBrief, digestAnswer, registerBriefGate } from './brief.ts';
+import {
+  type StartReply,
+  REPLY,
+  askSections,
+  composeBrief,
+  digestAnswer,
+  registerBriefGate,
+} from './brief.ts';
 import { convert, offerCode } from './convert-offer.ts';
 import { AutomationFiles } from './digest.ts';
 import { takeBackAutomations } from './disowned.ts';
@@ -27,7 +36,16 @@ import { nextExpected } from './expected.ts';
 import type { TaskForm } from './forms.ts';
 import { Held } from './held.ts';
 import { type Holds, StoredHolds, accountHolds, inForce } from './holds.ts';
-import { type Fired, type Firing, fire, foldedIn, labelsOfAll, latestOccurrence } from './occurrences.ts';
+import {
+  type Fired,
+  type Firing,
+  fire,
+  fireLater,
+  foldedIn,
+  labelsOfAll,
+  latestOccurrence,
+  triggerKeys,
+} from './occurrences.ts';
 import { Outcomes } from './outcomes.ts';
 import { StoredOwnJobs } from './own-jobs.ts';
 import type { Parts } from './parts.ts';
@@ -36,11 +54,11 @@ import { Ready } from './ready/ready.ts';
 import { mountReady } from './ready/routes.ts';
 import { registerReminderJob } from './reminder-job.ts';
 import { Reminders } from './reminders.ts';
-import { isImmediate } from './registries.ts';
+import { awayOf, isImmediate } from './registries.ts';
 import { restsAgain } from './rests-again.ts';
 import { judge } from './right.ts';
 import { mountScheduler, waitingItems } from './routes.ts';
-import { automationsWhere, findAutomation, patchStored, readOccurrence } from './rows.ts';
+import { audienceOf, automationsWhere, findAutomation, patchStored, readOccurrence } from './rows.ts';
 import { RunLog } from './run-log.ts';
 import { Scheduler, type SchedulerParts } from './scheduler.ts';
 import { SandboxedScripts, type Scripts } from './scripts.ts';
@@ -49,9 +67,12 @@ import { Versions } from './versions.ts';
 
 /** Starts an automation once for this key, in the transaction of whoever saw why. */
 export type Fire = (t: Tx, id: AutomationId, f: Firing) => Fired;
+/** The later step of a firing that has begun, in the transaction of its first one. */
+export type FireLater = (t: Tx, id: AutomationId, f: { of: string; dueAt: number; labels: Labels }) => void;
 declare module '../host.ts' {
   interface PortMap {
     fire: Fire;
+    fireLater: FireLater;
     holds: Holds;
     /** For the module that watches what starts an automation (L19b). */
     triggerHost: TriggerHost;
@@ -73,6 +94,11 @@ export interface SchedulerOptions {
   scripts?: Scripts;
   disk?: Disk;
 }
+
+/** What can change which reminders are an alarm, and on which phone. */
+const OF_ALARMS: ReadonlySet<string> = new Set([
+  ...['automation.changed', 'device.enrolled', 'device.changed'],
+]);
 
 /** Work that begins by itself: reminders, jobs and prompts, at their time or when something happens. */
 export function schedulerModule(o: SchedulerOptions): DaemonModule {
@@ -106,13 +132,32 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       });
       const outcomes = new Outcomes(p, { holds, versions });
       scheduler = new Scheduler(p, { holds, versions, outcomes });
+      const alarms = new AlarmDesk(p, () => h.optional('reminderRows'));
+      h.provide('alarms', alarms);
       const reminders = new Reminders(p, {
-        ...{ versions, holds, pulse },
+        ...{ versions, holds, pulse, alarms },
         rows: () => h.optional('reminderRows'),
         seen: (t, s, text, other) => h.optional('reminderWords')?.tellDone(t, s, text, other),
       });
-      follow = () =>
-        h.store.onCommit((events) => {
+      /** In a transaction of its own, after the one that changed something. */
+      const lookAtAlarms = (how: (t: Tx) => void): void => {
+        try {
+          h.store.tx(how);
+        } catch (e) {
+          h.log.error('scheduler.alarms', e);
+        }
+      };
+      let isLooking = false;
+      follow = () => {
+        lookAtAlarms((t) => alarms.begin(t));
+        return h.store.onCommit((events) => {
+          if (!isLooking && events.some((e) => OF_ALARMS.has(e.type))) {
+            isLooking = true;
+            queueMicrotask(() => {
+              isLooking = false;
+              lookAtAlarms((t) => alarms.look(t));
+            });
+          }
           const changed = new Map(
             events.flatMap(({ type, payload }) => {
               if (type !== 'record.changed') return [];
@@ -130,10 +175,15 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
               }
             });
         });
+      };
       registerReminderJob(reminders, () => h.optional('reminderChecks'));
       const disk = o.disk ?? (() => roomAt(o.dir.root));
       registerDiskRoom(disk);
       registerSystemJob('reminders.sweep', 'daily@04:35', () => Promise.try(() => reminders.sweep()));
+      // One that was too far ahead to be set comes near.
+      registerSystemJob('alarms.look', 'daily@04:50', () =>
+        Promise.try(() => h.store.tx((t) => alarms.look(t))),
+      );
 
       h.provide('automations', versions);
       h.provide('ownJobs', new StoredOwnJobs(p, versions));
@@ -183,8 +233,12 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       onClockRight((t) => {
         if (setTimesRight(p, t)) queueMicrotask(pulse);
       });
-      // Its port comes with the way out (L13b).
-      onCardAnswer('digest', digestAnswer({ start: () => null }));
+      onCardAnswer('digest', (t, card, answer, c) => {
+        const replies = h.optional('replyDrafts');
+        const start: StartReply | null =
+          replies === null ? null : (tx, i) => replies.start(tx, { ...i, from: card.threadId });
+        return digestAnswer({ start: () => start })(t, card, answer, c);
+      });
       registerAnswerRef(REPLY, (_t, threadId) => ({ threadId }));
       h.provide('reminders', reminders);
       h.provide('fire', (t, id, f) => {
@@ -196,15 +250,20 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         pulse();
         return how;
       });
+      h.provide('fireLater', (t, id, f) => {
+        fireLater(p, t, id, f);
+        pulse();
+      });
       const held = new Held(p, {
         reminders,
         rows: () => h.optional('reminderRows'),
         rang: (t, deviceId, firingIds) => h.optional('pushStatus')?.rang(t, deviceId, firingIds),
+        doubt: (t, deviceId) => alarms.doubt(t, deviceId),
       });
       h.provide('heldFirings', held);
       h.provide('inboxItems', waitingItems(p));
       mountScheduler({
-        ...{ p, versions, reminders, holds, held, pulse },
+        ...{ p, versions, reminders, holds, held, alarms, pulse },
         ...{ rows: () => h.optional('reminderRows'), words: () => h.optional('reminderWords') },
         authority: () => h.port('ownerAuthority'),
         byHand: (t, id, key) => scheduler?.byHand(t, id, key) ?? { state: 'waits' },
@@ -217,6 +276,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
           ...p,
           versions,
           reminders,
+          alarms,
           pulse,
           labels: () => h.port('labels'),
           policy: () => h.port('policy'),
@@ -244,7 +304,9 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         m.onStop((t, id) => {
           const all = automationsWhere(t, 'mandate_id = ?', [id]);
           for (const s of all) holds.add(t, s, 'mandate');
-          return all.map((s) => inForce(p, t, s)?.name ?? s.slug);
+          // The names go on a notice that every device reads.
+          const shared = all.filter((s) => audienceOf(t, s) === 'space');
+          return shared.map((s) => inForce(p, t, s)?.name ?? s.slug);
         });
         m.onSigned((t, id) => {
           for (const s of automationsWhere(t, 'mandate_id = ?', [id])) {
@@ -257,6 +319,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       setAutomationGate((t, run) => whyNot(p, t, run), {
         accounts: (run) => accountsIn(p, run),
         work: (r, run) => workOf(p, r, run),
+        takesBack: (t, run) => takesBack(p, t, run),
       });
     },
     async work(_, attempt) {
@@ -315,8 +378,29 @@ function whyNot(p: SchedulerParts, t: Tx, run: Run): string | null {
   const o = readOccurrence(t, run.occurrenceId);
   if (o.state !== 'running' || o.runId !== run.rootId) return 'over';
   const j = judge(p, t, s);
-  return j.ok ? null : j.why;
+  if (!j.ok) return j.why;
+  // It waits as under a hold, and its firing begins again once its source is back.
+  return awayOf(t, s, j.a, triggerKeys(t, j.a, foldedIn(t, o))) === 'none' ? null : 'held';
 }
+/**
+ * One that was at work when the daemon stopped, and whose source is not here any more, begins again once that is back.
+ * What it has shown or done would be there twice then, so one that has come so far goes on.
+ */
+function takesBack(p: SchedulerParts, t: Tx, run: Run): boolean {
+  if (run.id !== run.rootId || run.automation === undefined || run.occurrenceId === undefined) return false;
+  const s = findAutomation(t, { bot: run.bot, slug: run.automation });
+  const a = s === null ? null : inForce(p, t, s);
+  if (s === null || a === null) return false;
+  const all = foldedIn(t, readOccurrence(t, run.occurrenceId));
+  return awayOf(t, s, a, triggerKeys(t, a, all)) !== 'none' && !hasBegunToAct(t, run.id);
+}
+const hasBegunToAct = (r: Reader, rootId: string): boolean =>
+  ['actions', 'cards'].some(
+    (table) =>
+      r
+        .prepare(`SELECT 1 FROM ${table} WHERE run_id IN (SELECT id FROM runs WHERE root_id = ?) LIMIT 1`)
+        .get([rootId]) !== undefined,
+  );
 const accountsIn = (p: SchedulerParts, run: Run): string[] => {
   const { automation: slug } = run;
   if (slug === undefined) return [];

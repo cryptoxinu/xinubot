@@ -42,6 +42,8 @@ export interface SkillsTest extends BotsTest {
   load(w: AtWork, name: string): Promise<Called>;
   /** The owner answers the last thing that this run asked leave for, and the call goes on. */
   answer(w: { ctx: RunContext }, decision?: ApprovalDecision): Promise<Called>;
+  /** The run is taken up again, and gives what came of the call of that step. */
+  goOn(w: { ctx: RunContext }, stepId: string): Promise<Called>;
 }
 
 const NO_TRIALS: Trials = { run: (_, path) => Promise.resolve({ path, trial: 'no_sandbox' }) };
@@ -110,17 +112,19 @@ export async function skillsStart(
   };
   x.load = (w, name) =>
     x.call(w, 'tool_call', { op: 'call', name: 'skill', operation: 'load', args: { name } });
+  x.goOn = async (w, stepId) => {
+    const all = await got.executor?.resume(w.ctx);
+    const mine = all?.find((r) => r.result.stepId === stepId);
+    if (mine === undefined) throw new Error('the call did not go on');
+    return mine.result;
+  };
   x.answer = async (w, decision = 'once') => {
-    const { executor } = got;
     const last = b.read((r) =>
       r.prepare('SELECT id, step_id FROM actions WHERE run_id = ? ORDER BY id DESC').get([w.ctx.run.id]),
     );
-    if (executor === undefined || last === undefined) throw new Error('nothing was asked');
+    if (last === undefined) throw new Error('nothing was asked');
     b.decide(String(last['id']), decision);
-    const all = await executor.resume(w.ctx);
-    const mine = all.find((r) => r.result.stepId === last['step_id']);
-    if (mine === undefined) throw new Error('the call did not go on');
-    return mine.result;
+    return x.goOn(w, String(last['step_id']));
   };
   return x;
 }

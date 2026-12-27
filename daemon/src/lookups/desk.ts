@@ -58,7 +58,7 @@ export class LookupDesk {
   async ask<T extends Json>(q: Question<T>): Promise<Answered<T>> {
     this.#requireOn(q.service);
     const values = Object.fromEntries(Object.entries(q.values).map(([k, v]) => [k, String(v)]));
-    const key: CacheKey = { kind: 'fetch', space: q.space, row: q.row, values };
+    const key: CacheKey = { kind: 'fetch', space: q.space, privateTo: null, row: q.row, values };
     if (q.isKept === false) return this.#fetch(q, key, q.signal);
     const cache = this.#p.cache();
     const kept = async (maxAge: number): Promise<Answered<T> | null> => {

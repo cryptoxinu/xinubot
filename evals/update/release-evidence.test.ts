@@ -248,7 +248,7 @@ const WRONG: Readonly<Record<string, Bend[]>> = {
   notarisation: [put(['apps', 'host', 'app'], 3), put(['apps', 'client', 'image'], 1)],
   ticket: [put(['apps', 'client', 'app'], 65), put(['apps', 'host', 'image'], 65)],
   entitlements: [
-    put([...CLIENT, BOT, 'com.apple.security.device.audio-input'], true),
+    put([...CLIENT, BOT, 'com.apple.security.device.camera'], true),
     cut(...CLIENT, BOT, 'com.apple.security.app-sandbox'),
     put([...HOST, DAEMON, 'com.apple.security.get-task-allow'], true),
     put([...HOST, VM], {}),

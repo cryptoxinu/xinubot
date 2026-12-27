@@ -1,4 +1,5 @@
 import type { AutomationSheet } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
 import { type Automation, accountsOf, isScript } from './automation.ts';
 import { dollars } from './cost-line.ts';
 import { mindWords } from './minds.ts';
@@ -29,7 +30,7 @@ export function sheetText(
   s: AutomationSheet,
   a: Automation,
   zone = 'UTC',
-  about: { mode?: string } = {},
+  about: { mode?: string; r?: Reader } = {},
 ): string {
   const lines: string[] = [`${a.name} (${s.ref.bot}/${a.slug})`, '', s.cost.words, ''];
   const say = (name: string, value: string | undefined): void => {
@@ -43,7 +44,7 @@ export function sheetText(
   long('Does', a.prompt);
   long(`Runs this script (${a.script?.language ?? ''})`, a.script?.source);
   if (a.job !== undefined) {
-    const spans = findJob(a.job.runner)?.describe?.(a.job.params);
+    const spans = findJob(a.job.runner)?.describe?.(a.job.params, about.r);
     if (spans !== undefined) say('Does', spans.map((x) => ('text' in x ? x.text : x.name)).join(''));
     long(`Job "${a.job.runner}" with`, JSON.stringify(a.job.params, null, 2));
   }

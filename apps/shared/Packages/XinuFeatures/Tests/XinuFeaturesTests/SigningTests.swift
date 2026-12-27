@@ -405,12 +405,12 @@ import XinuVerify
     }
     let narrow = lines()
     #expect(narrow.contains { $0.contains("C0123") && $0.contains("mara, tom") })
-    #expect(narrow.contains { $0.hasPrefix("Not when the bot has read") })
-    #expect(narrow.contains { $0.hasPrefix("Not when private") })
+    #expect(narrow.contains { $0.hasPrefix("It asks you first once the bot has read") })
+    #expect(narrow.contains { $0.hasPrefix("It asks you first before private") })
     grant.coversTainted = true
     grant.coversDisclosure = true
-    #expect(lines().contains(GrantWords.sentence(.tainted)))
-    #expect(lines().contains(GrantWords.sentence(.disclosure)))
+    #expect(lines().contains { $0.hasPrefix("It also works after the bot has read outside text") })
+    #expect(lines().contains("It may send private information along."))
   }
 
   @Test func aFileIsShownAsItIsSigned() throws {

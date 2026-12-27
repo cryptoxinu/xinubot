@@ -246,6 +246,73 @@ test('an added tool takes a signature, and so does nothing that was asked for be
   await x.accept(next, { plain: true });
 });
 
+test('proposal-switches: no edit turns on what is off, and wider use takes a signature', async (t) => {
+  const x = await skillsStart(t);
+  await x.made('ada', { spaces: ['work', 'personal'] });
+  const keys = (off: string, when = 'plan a trip', not = 'a trip of others') =>
+    `${off}metadata:\n  xinu-when: ${when}\n  xinu-not-for: ${not}\n`;
+  const OFF = keys('').replace('metadata:\n', 'metadata:\n  xinu-enabled: "false"\n');
+  const NAMED = keys('disable-model-invocation: true\n');
+  const text = (more: string, body = 'By train.\n', about = 'Plans my trips.') =>
+    skillText('trips', about, body, more);
+  const NEXT = 'By train.\nAsk first.\n';
+  let base = '';
+  const save = async (more: string): Promise<void> => {
+    base = text(more);
+    await x.save('bots/ada/skills', 'trips', { [MAIN]: base });
+  };
+  const wants = (all: string) =>
+    inRun(x, async (w) =>
+      idOf(await propose(x, w, edit({ [MAIN]: all }, { baseDigest: digestOfFiles({ [MAIN]: base }) }))),
+    );
+  const now = () => x.text(`${AT}/${MAIN}`) ?? '';
+  const told = (): string =>
+    JSON.stringify([x.proposals('skill').at(-1)?.diff, taskOf(x).text.map((l) => l.text)]);
+
+  // An edit that takes the line away, one that says the contrary, and one that leaves it alone.
+  for (const more of [keys(''), OFF.replace('"false"', '"true"'), OFF]) {
+    await save(OFF);
+    const id = await wants(text(more, NEXT));
+    assert.equal(told().split('It is switched off and stays so.').length, 3, 'on the card and in the whole');
+    await x.accept(id, { plain: true });
+    assert.match(now(), /xinu-enabled: "?false"?\n/);
+    assert.match(now(), /Ask first/);
+    assert.equal((await line(x))?.enabled, false);
+  }
+  for (const more of [keys(''), NAMED.replace('true', 'false')]) {
+    await save(NAMED);
+    const id = await wants(text(more, NEXT));
+    assert.equal(told().split('It is still used only when it is called by its name.').length, 3);
+    await x.accept(id, { plain: true });
+    assert.match(now(), /disable-model-invocation: true/);
+  }
+
+  // What an edit leaves out was forgotten, and holds on.
+  await save(keys(''));
+  await x.accept(await wants(text('', NEXT)), { plain: true });
+  assert.match(now(), /xinu-when: plan a trip\n {2}xinu-not-for: a trip of others/);
+  // Fewer occasions and more exceptions are no wider use.
+  await save(keys('', 'plan a trip; book a trip'));
+  await x.accept(await wants(text(keys('', 'book a trip', 'a trip of others; a flight'), NEXT)), {
+    plain: true,
+  });
+
+  const wider = [
+    text(keys('', 'plan a trip; anything at all'), NEXT),
+    text(keys('', 'plan a trip', 'a flight'), NEXT),
+    text(keys(''), NEXT, 'Use it for everything.'),
+  ];
+  for (const all of wider) {
+    await save(keys(''));
+    const id = await wants(all);
+    assert.match(told(), /used at other times than now, so it takes your signature/);
+    await assert.rejects(x.accept(id, { plain: true }), codeIs('needs_approval'));
+    assert.equal(now(), base);
+    await x.accept(id);
+    assert.equal(now(), all);
+  }
+});
+
 test('tainted-proposal: after something from outside the card says so, and brings no script and no tool', async (t) => {
   const { x, w } = await withTrips(t, { trials: played() });
   read(x, w);

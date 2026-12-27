@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { type TestContext, test } from 'node:test';
+import { test } from 'node:test';
 import { setTimeout } from 'node:timers/promises';
-import type { ImportAnswer, JsonObject } from '@xinu/proto';
+import type { ImportAnswer } from '@xinu/proto';
 import {
-  type ImportLab,
+  WITH_KEY,
+  atTheKey,
+  begun,
   breaksAt,
   bringAgain,
   conflict,
@@ -17,49 +19,12 @@ import {
   purge,
   talkOf,
 } from '../support/import-lab.ts';
-import { CHAT_KEY, oldFolder, oldZip } from '../support/old-assistant.ts';
+import { oldFolder, oldZip } from '../support/old-assistant.ts';
 import { tempRoot } from '../support/temp-store.ts';
 
 const LOG = 'sessions/2026-06-01.jsonl';
 /** So many that they take a good while, and are written in thirty steps. */
 const MANY = 12_000;
-
-/** So many messages, with a key in one that is written with the second step. */
-const WITH_KEY = talkOf(900).replace('Line 600 of', `Line 600 with ${CHAT_KEY} of`);
-/**
- * The vault takes the key only when this is through, so the import stands still for as long: its first messages are
- * written and the others are not. It is given the import and the conversation.
- */
-function atTheKey(
-  t: TestContext,
-  x: ImportLab,
-  what: (by: string, chat: string) => Promise<void>,
-): Promise<void> {
-  const vault = x.d.host.port('fileWords');
-  const take = vault.take.bind(vault);
-  const { promise, resolve, reject } = Promise.withResolvers<void>();
-  let hasBegun = false;
-  t.mock.method(vault, 'take', async (...all: Parameters<typeof take>) => {
-    if (!hasBegun) {
-      hasBegun = true;
-      await Promise.try(async () => {
-        assert.equal(linesOf(x), 400);
-        const [row] = x.d.rows('SELECT DISTINCT import_id, chat FROM imported_chats');
-        await what(String(row?.['import_id']), `och:${String(row?.['chat'])}`);
-      }).then(resolve, reject);
-    }
-    return await take(...all);
-  });
-  return promise;
-}
-/** The import that keeps the conversations of this folder now. */
-async function begun(x: ImportLab, input: JsonObject): Promise<{ id: string; list: string }> {
-  const { id: list } = await x.bring(input);
-  const { importId } = await x.d.phone.change('POST', `/imports/${list}/keep`, {
-    ...{ proposalIds: [], conversations: true },
-  });
-  return { id: importId as string, list };
-}
 
 test('chats.gone: a stop ends an import within one long conversation, and says in which file and how far', async (t) => {
   const x = await importStart(t);

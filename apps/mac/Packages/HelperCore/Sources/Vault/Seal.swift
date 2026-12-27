@@ -145,6 +145,7 @@ public final class VaultSealer: NamespaceHandling {
     init(login fields: [VaultFieldBytes], item: String, over known: VaultKnown?) {
       self.item = item
       kind = .login
+      title = nil
       self.fields = fields
       self.known = known.map { [$0] } ?? []
       (ending, said, elsewhere, held) = (nil, [], [], false)

@@ -148,6 +148,12 @@ export function setClockRight(t: Tx, now: number): void {
     'UPDATE usage SET created_at = :now, period_day = :day, period_month = :month WHERE created_at > :now',
   ).run({ now, day: day.name, month: month.name });
   t.prepare('UPDATE reservations SET created_at = :now WHERE created_at > :now').run({ now });
+  // A plan-leave turn reserved under a day that never came moves onto the day that counts now, the same way usage does,
+  // so none linger on a date the correction took away (R-637 point 8).
+  t.prepare('UPDATE plan_turns SET created_at = :now, day = :day WHERE created_at > :now').run({
+    now,
+    day: day.name,
+  });
   t.prepare('UPDATE actions SET dispatched_at = :now WHERE dispatched_at > :now').run({ now });
   t.prepare('UPDATE devices SET last_owner_act_at = :now WHERE last_owner_act_at > :now').run({ now });
   doubt(t, now, 'clock');

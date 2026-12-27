@@ -93,6 +93,17 @@ async function lab(
     says: (card, answer) => said(x, card, answer),
   };
 }
+/** A wait that forgets its card is an error of the compiler: with none here, the type would take it. */
+export const NAMELESS: ToolWait[] = [
+  // @ts-expect-error a question names its card
+  { needs: 'question', expiresAt: 0 },
+  // @ts-expect-error a challenge does
+  { needs: 'challenge', expiresAt: 0 },
+  // @ts-expect-error an unlock does
+  { needs: 'unlock', expiresAt: 0 },
+  // @ts-expect-error a sign-in names its card or the account
+  { needs: 'sign_in', expiresAt: 0 },
+];
 const TWO = ['May Sam know?', 'May Kim know?'];
 
 for (const [what, prompts] of Object.entries({

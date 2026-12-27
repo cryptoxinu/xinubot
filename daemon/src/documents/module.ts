@@ -44,6 +44,8 @@ export interface DocumentWork {
   isAltered: (tag: string) => boolean;
   /** Writes checked bytes to a place of the owner, under a new name and with a version to go back to. */
   editor: DocumentEditor;
+  /** The same for files at a service. */
+  online: OnlineEditor;
 }
 
 /** Who reads what, for the words beside an attachment. */
@@ -186,6 +188,7 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
           store: () => h.store,
           documents: editor,
         },
+        reconcile: (actionId) => h.port('effects').reconcile(actionId),
         wantsProof: (account) => besides(h, 'documents.excel_proof', (signal) => proof.find(account, signal)),
       });
       reader = made;
@@ -194,7 +197,7 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
       h.provide('documentWork', {
         work: (files, how) => parser.work(files, how),
         isAltered: (tag) => journal.isAltered(tag),
-        editor,
+        ...{ editor, online },
       });
       h.provide('formats', {
         build: (file, how) => editor.build(file, how),

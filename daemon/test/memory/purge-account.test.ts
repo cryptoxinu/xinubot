@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
@@ -79,6 +80,66 @@ test('purge.account: every table that can name an account is known to the purge 
     tablesOfAccounts(x).filter((table) => !COVERED.includes(table)),
     [],
   );
+});
+
+test('purge.account: a leave of the sign-in ends, its held turns are settled, and the record names it no more (R-637)', async (t) => {
+  const x = await memoryStart(t);
+  const leave = (account: string): string => {
+    const id = `pll_${randomUUID()}`;
+    x.tx((tx) =>
+      tx
+        .prepare(
+          `INSERT INTO plan_leaves (id, account_id, work, turns_a_day, signed_at, created_at)
+           VALUES (?, ?, 'all', 10, 0, 0)`,
+        )
+        .run([id, account]),
+    );
+    return id;
+  };
+  const turn = (account: string, leaveId: string, step: string, marked: number | null): string => {
+    const id = `plt_${randomUUID()}`;
+    x.tx((tx) =>
+      tx
+        .prepare(
+          `INSERT INTO plan_turns
+             (id, leave_id, account_id, work, day, run_id, root_id, step_id, attempt, state, marked_at, created_at)
+           VALUES (?, ?, ?, 'all', '2026-01-01', 'run', 'run', ?, 0, 'held', ?, 0)`,
+        )
+        .run([id, leaveId, account, step, marked]),
+    );
+    return id;
+  };
+  const leaveA = leave(ACCOUNT);
+  const sent = turn(ACCOUNT, leaveA, 'stp-sent', 7); // marked: its prompt went out
+  const unsent = turn(ACCOUNT, leaveA, 'stp-unsent', null); // reserved, never sent
+  const leaveO = leave(OTHER);
+  const theirs = turn(OTHER, leaveO, 'stp-other', 9);
+
+  await forgetAll(x);
+
+  const one = (sql: string, id: string): Record<string, unknown> =>
+    x.store.readTx((r) => ({ ...(r.prepare(sql).get([id]) as Record<string, unknown>) }));
+  // The sign-in's leave ends, by the sign-in, and names the account no more.
+  const endedA = one('SELECT account_id, ended_by, ended_at FROM plan_leaves WHERE id = ?', leaveA);
+  assert.deepEqual([endedA['account_id'], endedA['ended_by']], ['', 'sign_in']);
+  assert.ok(endedA['ended_at'] !== null, 'the leave is ended');
+  // A marked turn counts as used, an unmarked one is given back; both stay as a record, naming the account no more.
+  assert.deepEqual(one('SELECT state, account_id FROM plan_turns WHERE id = ?', sent), {
+    ...{ state: 'used', account_id: '' },
+  });
+  assert.deepEqual(one('SELECT state, account_id FROM plan_turns WHERE id = ?', unsent), {
+    ...{ state: 'released', account_id: '' },
+  });
+  // Not a byte of the account's name is left in either table.
+  assert.equal(x.count('SELECT count(*) FROM plan_leaves WHERE account_id = ?', ACCOUNT), 0);
+  assert.equal(x.count('SELECT count(*) FROM plan_turns WHERE account_id = ?', ACCOUNT), 0);
+  // Another sign-in keeps its own live leave and held turn, untouched.
+  assert.deepEqual(one('SELECT ended_at, account_id FROM plan_leaves WHERE id = ?', leaveO), {
+    ...{ ended_at: null, account_id: OTHER },
+  });
+  assert.deepEqual(one('SELECT state, account_id FROM plan_turns WHERE id = ?', theirs), {
+    ...{ state: 'held', account_id: OTHER },
+  });
 });
 
 test('purge.account: what was read there, and everything made with it, is gone from every byte', async (t) => {

@@ -41,8 +41,10 @@ import { modelControlModule } from './model-control/module.ts';
 import { hostModule } from './host/module.ts';
 import { upModule } from './host/up.ts';
 import { houseModule } from './house/module.ts';
+import { houseRulesModule } from './house/rules/module.ts';
 import { moneyModule } from './money/module.ts';
 import { sheetLinksModule } from './sheet-links/module.ts';
+import { systemsModule } from './systems/module.ts';
 import { trackersModule } from './trackers/module.ts';
 import { type ModelsOptions, modelsModule } from './models/module.ts';
 import { outboundModule } from './outbound/module.ts';
@@ -178,6 +180,8 @@ export const modules = (o: {
     ...(o.waits === undefined ? [{ module: captureModule() }] : []),
     // Trackers that stay in step with a sheet that the owner keeps (L94).
     ...(o.waits === undefined ? [{ module: sheetLinksModule() }] : []),
+    // Systems that a bot builds, on paper alone: code with tests, whose steps the clock starts (L41a).
+    ...(o.waits === undefined ? [{ module: systemsModule({ dir: o.dir }) }] : []),
     // What the owner teaches a bot by talking (L89a), above skills and memory. The copy of a daemon that waits has no memory.
     ...(o.waits === undefined ? [{ module: tasksModule() }] : []),
     { module: webModule({ folder: o.dir.root, ...o.web }) },
@@ -228,7 +232,13 @@ export const modules = (o: {
             }),
           },
           // Plug-ins of somebody else (L28b): their instructions alone are used, and nothing in them is run.
-          { module: extensionsModule({ folder: o.dir.root }), whenPaused: true as const },
+          {
+            module: extensionsModule({
+              ...{ folder: o.dir.root },
+              ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
+            }),
+            whenPaused: true as const,
+          },
           // The owner's mail at Google, Microsoft 365 and iCloud or another server of IMAP (L20a). It reads and has no way to
           // send.
           { module: mailModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
@@ -288,6 +298,8 @@ export const modules = (o: {
           // Nothing begins by itself while a daemon waits.
           { module: schedulerModule({ dir: o.dir }) },
           { module: triggersModule({ dir: o.dir, hookPort: o.hookPort ?? besides(o.address) }) },
+          // What the owner says that his home does by itself (L92b).
+          { module: houseRulesModule() },
           // What the owner says about reminders (L91a), above the scheduler that keeps them.
           { module: attentionModule() },
         ]

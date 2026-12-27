@@ -6,13 +6,14 @@ extension Place {
   /// It is about the owner's Mac, its devices, its accounts or this device, and a try-out has none of them (R-569).
   var isRealOnly: Bool {
     switch self {
-    case .rooms, .leftOver, .mac, .connection, .ownRelay, .device, .setUp, .waiting, .folder, .kept,
+    case .rooms, .vault, .vaultItem, .vaultAdd, .leftOver, .mac, .connection, .ownRelay, .device,
+      .setUp, .waiting, .folder, .kept,
       .update, .export:
       true
     case .surface(let route): route.isRealOnly
     case .thread, .bot, .botEdit, .card, .view, .inbox, .you, .mandates, .access, .rules, .rule,
       .allow, .log, .voices, .voice, .audiences, .file, .history, .suggestions, .limits, .models,
-      .memory, .library, .newBot:
+      .memory, .people, .person, .library, .newBot:
       false
     }
   }

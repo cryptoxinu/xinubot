@@ -34,7 +34,11 @@ export function signInAt(
   };
   const desk: Desk = {
     auth: new FakeAuth(x.web, x.clock, profile),
-    resource: { resource: s.url, authorization_servers: [issuer], scopes_supported: ['tasks.read'] },
+    resource: {
+      ...{ resource: s.url, authorization_servers: [issuer] },
+      // Who is named in the answer has to be asked for, so a desk that names people says that one can.
+      scopes_supported: ['tasks.read', ...(more.claims === undefined ? [] : ['openid'])],
+    },
     metadata: {
       ...{ issuer, authorization_endpoint: profile.authorize, token_endpoint: profile.token },
       ...{ revocation_endpoint: `${issuer}/revoke`, code_challenge_methods_supported: ['S256'] },

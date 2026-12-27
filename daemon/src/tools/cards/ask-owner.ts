@@ -1,10 +1,9 @@
 import type { Json, JsonObject, QuestionCard } from '@xinu/proto';
-import { requireFewAsks } from '../../bots/designer/asks.ts';
 import { XinuError } from '../../errors.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
 import { cardOf } from '../outcome.ts';
-import type { Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
+import type { Tool, ToolContext, ToolResult, ToolWait, WaitEnd } from '../types.ts';
 import { type HelpPort, afterHelp, askForHelp, screenHelp } from './screen-help.ts';
 
 interface AskArgs {
@@ -21,6 +20,12 @@ export interface QuestionPort {
   answered(ctx: ToolContext, answer: string): Promise<JsonObject | null>;
 }
 const ANSWER_MS = 24 * 60 * 60_000;
+/** The wait of a run for the answer to its question on that card. */
+export const forAnswer = (ctx: Pick<ToolContext, 'clock'>, card: string): ToolWait => ({
+  needs: 'question',
+  card,
+  expiresAt: ctx.clock.now() + ANSWER_MS,
+});
 const KINDS = ['connection', 'permission', 'file', 'fact', 'decision', 'tool', 'machine', 'refused'];
 
 /** Asks one question on a card, and the run waits. An answer is what the owner says and never an approval (rule 26). */
@@ -73,9 +78,6 @@ export function askOwnerTool(o: {
           askForHelp({ place: o.computers?.() ?? null }, args as { question: string }, ctx),
         );
       const { prompt: asked, options, allowFreeText: free = true, missing } = args as AskArgs;
-      o.store().readTx((r) => {
-        requireFewAsks(r, { threadId: ctx.threadId, runId: ctx.runId, prompt: asked });
-      });
       const whole = o.tasks?.()?.question(ctx.runId, asked) ?? null;
       // For what a task needs, the owner can always answer in a sentence, and a chip is only a guess.
       const [prompt, allowFreeText] = whole === null ? [asked, free] : [whole, true];
@@ -88,45 +90,51 @@ export function askOwnerTool(o: {
       });
       return Promise.resolve({
         ...{ origin: 'system', content: facts({ cardId, status: 'waiting' }) },
-        wait: { needs: 'question', card: cardId, expiresAt: ctx.clock.now() + ANSWER_MS },
+        wait: forAnswer(ctx, cardId),
       });
     },
     async resume(op, _, ctx, end: WaitEnd): Promise<ToolResult> {
       if (op === 'screen_help') return afterHelp(o.store(), end);
-      const { by, wait } = end;
-      const card = o.store().tx((t) => {
-        const row = t
-          .prepare("SELECT id, state, body FROM cards WHERE id = ? AND kind = 'question'")
-          .get([cardOf(wait) ?? '']);
-        if (row === undefined) return null;
-        const open = row['state'] === 'open';
-        // Nobody waits for an answer any more, so the card takes none.
-        if (open) t.updateCard(String(row['id']), { state: by === 'expired' ? 'expired' : 'superseded' });
-        return {
-          ...{ id: String(row['id']), state: open ? 'open' : String(row['state']) },
-          body: JSON.parse(String(row['body'])) as QuestionCard,
-        };
-      });
-      const cardId = card?.id ?? null;
-      if (card?.state === 'resolved') {
-        const { answer = '', options = [] } = card.body;
-        const said = options.includes(answer) ? { option: answer } : { text: answer };
-        const task = (await o.tasks?.()?.answered(ctx, answer)) ?? null;
-        const known = task === null ? {} : { task };
-        return { origin: 'owner', content: facts({ cardId, status: 'answered', ...said, ...known }) };
-      }
-      if (by === 'expired') return { origin: 'system', content: facts({ cardId, status: 'expired' }) };
-      const note =
-        by === 'owner_message'
-          ? 'It got no answer. What the owner did instead follows. If it does not answer the question, answer it first and then ask again if you still need to know.'
-          : undefined;
-      return {
-        origin: 'system',
-        content: facts({ cardId, status: 'cancelled', ...(note === undefined ? {} : { note }) }),
-      };
+      const { answer, told } = questionEnded(o.store(), end);
+      if (answer === null) return { origin: 'system', content: facts(told) };
+      const task = (await o.tasks?.()?.answered(ctx, answer)) ?? null;
+      return { origin: 'owner', content: facts({ ...told, ...(task === null ? {} : { task }) }) };
     },
     facts: (_, args) => Promise.resolve(wordsOnly(args)),
     summary: (op) => (op === 'screen_help' ? 'Asking you for a hand' : 'Asking you a question'),
+  };
+}
+
+/** How the wait for that question ended, and what the model is told of it. Without an answer `answer` is null. */
+export function questionEnded(
+  store: Store,
+  { by, wait }: Pick<WaitEnd, 'by' | 'wait'>,
+): { answer: string | null; told: JsonObject } {
+  const card = store.tx((t) => {
+    const row = t
+      .prepare("SELECT id, state, body FROM cards WHERE id = ? AND kind = 'question'")
+      .get([cardOf(wait) ?? '']);
+    if (row === undefined) return null;
+    const open = row['state'] === 'open';
+    // Nobody waits for an answer any more, so the card takes none.
+    if (open) t.updateCard(String(row['id']), { state: by === 'expired' ? 'expired' : 'superseded' });
+    return {
+      ...{ id: String(row['id']), state: open ? 'open' : String(row['state']) },
+      body: JSON.parse(String(row['body'])) as QuestionCard,
+    };
+  });
+  const cardId = card?.id ?? null;
+  if (card?.state === 'resolved') {
+    const { answer = '', options = [] } = card.body;
+    const said = options.includes(answer) ? { option: answer } : { text: answer };
+    return { answer, told: { cardId, status: 'answered', ...said } };
+  }
+  if (by === 'expired') return { answer: null, told: { cardId, status: 'expired' } };
+  const note =
+    'It got no answer. What the owner did instead follows. If it does not answer the question, answer it first and then ask again if you still need to know.';
+  return {
+    answer: null,
+    told: { cardId, status: 'cancelled', ...(by === 'owner_message' ? { note } : {}) },
   };
 }
 

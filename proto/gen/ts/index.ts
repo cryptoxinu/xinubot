@@ -2249,7 +2249,7 @@ export interface HouseState {
   source: "told" | "read" | "set" | "assumed";
 }
 
-/** min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it. */
+/** min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it. plays: what a speaker can do beside play, pause and a volume; a control is drawn only for what stands here. loudest: the volume above which nothing here sets it, 0 to 100; without it 50. */
 export interface HouseLimits {
   min?: number;
   max?: number;
@@ -2258,6 +2258,8 @@ export interface HouseLimits {
   tellsOnly?: HouseAbility[];
   unsaid?: boolean;
   missed?: boolean;
+  plays?: ("next" | "radio" | "together" | "step")[];
+  loudest?: number;
 }
 
 /** since is when the reach began. A name can come from the device: it is shown as text and never read as a command. asked, for a thing that is safer when it is done (a lock, a door, an alarm, what heats): what is being asked of it now, while state stays the last word of the thing itself. */
@@ -2363,6 +2365,13 @@ export interface HouseView {
   bare?: HouseDevice[];
   often?: PartId[];
   counts: HouseCounts;
+  held?: HouseHeld;
+}
+
+/** So many rules for the home stand still, and why. Without it none does. */
+export interface HouseHeld {
+  rules: number;
+  words: string;
 }
 
 export interface HouseName {
@@ -2599,6 +2608,16 @@ export interface AutomationChanged {
   approvedVersion?: number;
   enabled: boolean;
   holds: AutomationHold[];
+}
+
+/** A system that a bot has built (L41) has another version, state or health. */
+export interface SystemChanged {
+  bot: Slug;
+  slug: Slug;
+  version: number;
+  digest: string;
+  state: "on" | "paused" | "held" | "stopped" | "removed";
+  health: "ok" | "late" | "failing" | "held" | "paused" | "stopped";
 }
 
 /** A job on files of the owner (L50) has another state. */
@@ -2996,6 +3015,32 @@ export interface ProposalCard {
   items?: ProposalItem[];
   fullAccess?: boolean;
   task?: ProposedTask;
+  rule?: ProposedRule;
+}
+
+/** A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. */
+export interface ProposedRule {
+  bot: Slug;
+  slug: Slug;
+  name: string;
+  spans: RuleSpan[];
+  tested: string;
+  changes: string;
+  overlaps: string[];
+  isTapEnough: boolean;
+}
+
+/** A piece of the sentence of a rule. One with field is a pill: value is what the rule says there, and a choice is sent back with the same field. A name in text can come from a device. */
+export interface RuleSpan {
+  text: string;
+  field?: string;
+  value?: Json;
+  choices?: RuleChoice[];
+}
+
+export interface RuleChoice {
+  text: string;
+  value: Json;
 }
 
 /** What a proposed way of doing something means for the owner, made by code out of the files that diff holds. pasted: whose words it is made of, when they are not the bot's own. sharedBy: it would hold for all bots, or for the one that asks. */
@@ -4814,6 +4859,8 @@ export interface ImportedChats {
   importId?: string;
   kept?: number;
   leftOut?: number;
+  pickAgain?: boolean;
+  since?: number;
 }
 
 /** What an import asks for (L15, rules 31 and 32). `next`: more lines come after these; bots, tasks, routines and people stand on the first page alone. */
@@ -5360,6 +5407,110 @@ export interface AutomationPutRequest {
   automation: JsonObject;
 }
 
+/** One step of a system. when, delivery and tells are its own words; line says in a sentence of code how it went last. */
+export interface SystemStep {
+  name: string;
+  when: string;
+  delivery: "none" | "inbox" | "push" | "brief";
+  tells?: string;
+  byHand: boolean;
+  failures: number;
+  line?: string;
+  lastAt?: Millis;
+  lastOk?: Millis;
+  lastResult?: "nothing" | "report" | "failed";
+  reason?: string;
+  asOf?: string;
+  next?: Millis;
+  held?: string;
+}
+
+/** The same money held in one instrument from the first day. */
+export interface SystemAgainst {
+  instrument: string;
+  value: string;
+  difference: string;
+}
+
+export interface SystemHolding {
+  instrument: string;
+  quantity: string;
+  price?: string;
+  value?: string;
+  jumped?: boolean;
+}
+
+export interface SystemReason {
+  field: string;
+  value: string;
+}
+
+/** The book on paper, beside the same money held in one instrument. Amounts are decimal texts in the currency of the book. */
+export interface SystemBook {
+  currency: string;
+  start: string;
+  value: string;
+  cash: string;
+  against?: SystemAgainst;
+  days: number;
+  held: SystemHolding[];
+  note: string;
+}
+
+/** A system that a bot has built (L41). */
+export interface SystemView {
+  bot: Slug;
+  slug: Slug;
+  name: string;
+  purpose: string;
+  space: Slug;
+  version: number;
+  digest: string;
+  state: "on" | "paused" | "held" | "stopped" | "removed";
+  health: "ok" | "late" | "failing" | "held" | "paused" | "stopped";
+  healthWords?: string;
+  since: Millis;
+  why: "free" | "signed";
+  inputs: string[];
+  steps: SystemStep[];
+  book?: SystemBook;
+  canRollBack: boolean;
+  threadId?: ThreadId;
+  removedAt?: Millis;
+}
+
+export interface SystemsAnswer {
+  systems: SystemView[];
+}
+
+export interface SystemRun {
+  step: string;
+  at: Millis;
+  result: "nothing" | "report" | "failed";
+  reason?: string;
+  asOf?: string;
+  because?: SystemReason[];
+}
+
+/** One system with its last runs, the newest first. */
+export interface SystemAnswer {
+  system: SystemView;
+  runs: SystemRun[];
+}
+
+export interface SystemStateRequest {
+  clientOpId: ClientOpId;
+  state: "pause" | "resume" | "stop" | "rollback" | "remove" | "restore";
+}
+
+export interface SystemStateAnswer {
+  system: SystemView;
+}
+
+export interface SystemStepAnswer {
+  fired: string;
+}
+
 export interface AutomationStateRequest {
   clientOpId: ClientOpId;
   state: "pause" | "disable";
@@ -5593,6 +5744,7 @@ export interface ReminderRequest {
   nag?: NagWish;
   doneWhen?: RowCondition;
   last?: Millis;
+  alarm?: boolean;
 }
 
 export interface ReminderAnswer {
@@ -5658,6 +5810,7 @@ export interface ReminderStateRequest {
   nag?: NagWish;
   doneWhen?: RowCondition;
   last?: Millis;
+  alarm?: boolean;
   without?: ("unless" | "nag" | "doneWhen" | "last")[];
 }
 
@@ -5695,6 +5848,7 @@ export interface HeldFiring {
 export interface HeldRequest {
   clientOpId: ClientOpId;
   deviceId: DeviceId;
+  seq?: number;
   held: HeldFiring[];
   shown?: string[];
 }
@@ -5702,6 +5856,89 @@ export interface HeldRequest {
 /** The firings of held and shown that are wrong by now. The device takes them away. */
 export interface HeldAnswer {
   gone: string[];
+  stale?: boolean;
+}
+
+/** One alarm in the phone's own record, compared with the list of its system. setting: it had begun, and the list could not be read. refused: the system did not take it. */
+export interface AlarmReport {
+  firingId: string;
+  command: number;
+  rev: string;
+  state: "setting" | "set" | "rang" | "stopped" | "gone" | "refused";
+  reason?: "limit" | "failed";
+}
+
+/** All that a phone knows of its alarms. A firing that is not named does not stand there. n rises with each one, so that an older one that comes late changes nothing. known: the highest number of a command that this phone has ever had, so that a daemon which came back from an older copy goes on above it. */
+export interface AlarmStateRequest {
+  clientOpId: ClientOpId;
+  deviceId: DeviceId;
+  n: number;
+  known: number;
+  can: "allowed" | "denied" | "unasked" | "unsupported";
+  alarms: AlarmReport[];
+}
+
+/** The words are those of the same firing with the same rev in GET /reminders/upcoming. */
+export interface AlarmOrder {
+  firingId: string;
+  command: number;
+  rev: string;
+  at: Millis;
+}
+
+export interface AlarmClear {
+  firingId: string;
+  command: number;
+}
+
+/** The phone carries out what has a higher number than its record of the firing, and says after that what stands there. asks: an alarm waits for the permission, so the app asks for it when the owner is in front of it. known: the highest number of a command to this phone. stale: the firings whose report named an older command, which changed nothing. */
+export interface AlarmOrders {
+  set: AlarmOrder[];
+  clear: AlarmClear[];
+  asks: boolean;
+  known: number;
+  stale: string[];
+}
+
+/** What is left out stays. kinds: words of the owner, such as flights; a reminder of theirs with one of them is an alarm. */
+export interface AlarmSettingsRequest {
+  clientOpId: ClientOpId;
+  on?: boolean;
+  phone?: DeviceId;
+  kinds?: string[];
+}
+
+export interface AlarmSettings {
+  on: boolean;
+  phone?: DeviceId;
+  kinds: string[];
+}
+
+export interface AlarmPhone {
+  id: DeviceId;
+  name: string;
+  can?: "allowed" | "denied" | "unasked" | "unsupported";
+}
+
+/** mayRing names the devices that hold the usual reminder still, so they may ring too. */
+export interface AlarmView {
+  firingId: string;
+  bot: Slug;
+  slug: Slug;
+  text: string;
+  at: Millis;
+  state: "reserved" | "asked" | "set" | "refused" | "unknown" | "rang" | "stopped" | "gone";
+  line: string;
+  mayRing: string[];
+}
+
+/** on is false until the owner first asks for an alarm. phone: the one that sets them. */
+export interface AlarmsAnswer {
+  on: boolean;
+  phone?: DeviceId;
+  phones: AlarmPhone[];
+  kinds: string[];
+  alarms: AlarmView[];
 }
 
 export interface HeldBackQuery {
@@ -6112,7 +6349,7 @@ export interface ModelAutomaticRequest {
   strongToday?: boolean;
 }
 
-/** Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then. */
+/** Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. trainsNotIn: the same where it holds for some of the spaces and not for all: these have that word, and in the others of spaces it is taken back; not with trainsNot, and not for a plan. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then. */
 export interface ModelAllowRequest {
   clientOpId: ClientOpId;
   profile: AccountId;
@@ -6122,6 +6359,7 @@ export interface ModelAllowRequest {
   models?: string[];
   automatic?: boolean;
   trainsNot?: boolean;
+  trainsNotIn?: Slug[];
   noExtraUse?: boolean;
 }
 
@@ -6325,6 +6563,7 @@ export interface PushBody {
   ids?: string[];
   held?: HeldGone[];
   once?: boolean;
+  alarm?: number;
 }
 
 /** Notices that the device set by itself and that are wrong by now, whether they wait or have rung. One that it set from a list with a seq of before or newer is right and stays. */
@@ -6835,6 +7074,7 @@ export interface HousePartPatch {
   runs?: string;
   heats?: boolean;
   notCalled?: string;
+  loudest?: number;
   leaveAlone?: boolean;
   order?: number;
 }
@@ -6849,6 +7089,20 @@ export interface HouseGroupPatch {
   clientOpId: ClientOpId;
   name?: string;
   members?: HouseMember[];
+}
+
+/** The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone. */
+export interface HousePresenceRequest {
+  clientOpId: ClientOpId;
+  state: "home" | "away";
+  at: Millis;
+}
+
+/** One pill of the sentence of a rule: its field, and the value of the choice. */
+export interface HouseRulePatch {
+  clientOpId: ClientOpId;
+  field: string;
+  value: Json;
 }
 
 /** Saves the lights, plugs and blinds as they are now, all of them or those of parts. A scene of this name is made anew. */
@@ -8367,6 +8621,7 @@ export type EventFrame =
   | (EventFields & { type: "device.enrolled"; payload: DeviceEnrolled })
   | (EventFields & { type: "connection.changed"; payload: ConnectionChanged })
   | (EventFields & { type: "automation.changed"; payload: AutomationChanged })
+  | (EventFields & { type: "system.changed"; payload: SystemChanged })
   | (EventFields & { type: "filejob.changed"; payload: FileJobChanged })
   | (EventFields & { type: "record.changed"; payload: RecordChanged })
   | (EventFields & { type: "view.changed"; payload: ViewChanged })
@@ -8455,6 +8710,7 @@ export interface EventPayloads {
   "device.enrolled": DeviceEnrolled;
   "connection.changed": ConnectionChanged;
   "automation.changed": AutomationChanged;
+  "system.changed": SystemChanged;
   "filejob.changed": FileJobChanged;
   "record.changed": RecordChanged;
   "view.changed": ViewChanged;
@@ -8484,7 +8740,7 @@ export interface LiveEventPayloads {
   "place.asked": PlaceAsked;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","system.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","route_unavailable","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device","owner_in_control","stale_control"] as const satisfies ErrorCode[];
 
@@ -8619,6 +8875,10 @@ export const ROUTES = {
   "PUT /wiki/{space}/pages/{id}/lines/{line}": {"method":"PUT","path":"/wiki/{space}/pages/{id}/lines/{line}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /records/{id}/undo": {"method":"POST","path":"/records/{id}/undo","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /records/{id}/history": {"method":"GET","path":"/records/{id}/history","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /systems": {"method":"GET","path":"/systems","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /systems/{bot}/{slug}": {"method":"GET","path":"/systems/{bot}/{slug}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /systems/{bot}/{slug}/state": {"method":"POST","path":"/systems/{bot}/{slug}/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /systems/{bot}/{slug}/steps/{step}/run": {"method":"POST","path":"/systems/{bot}/{slug}/steps/{step}/run","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /automations": {"method":"GET","path":"/automations","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /automations/ready": {"method":"GET","path":"/automations/ready","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /automations/ready/{id}": {"method":"POST","path":"/automations/ready/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -8631,6 +8891,9 @@ export const ROUTES = {
   "POST /reminders/{bot}/{slug}/state": {"method":"POST","path":"/reminders/{bot}/{slug}/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /reminders/upcoming": {"method":"GET","path":"/reminders/upcoming","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /reminders/held": {"method":"POST","path":"/reminders/held","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /alarms": {"method":"GET","path":"/alarms","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /alarms": {"method":"POST","path":"/alarms","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /alarms/state": {"method":"POST","path":"/alarms/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /reminders/dayparts": {"method":"POST","path":"/reminders/dayparts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /today": {"method":"GET","path":"/today","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /attention/held": {"method":"GET","path":"/attention/held","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
@@ -8741,6 +9004,9 @@ export const ROUTES = {
   "POST /house/pair": {"method":"POST","path":"/house/pair","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "DELETE /house/devices/{id}": {"method":"DELETE","path":"/house/devices/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /house/scenes": {"method":"POST","path":"/house/scenes","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /house/presence": {"method":"POST","path":"/house/presence","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "PATCH /house/rules/{bot}/{slug}": {"method":"PATCH","path":"/house/rules/{bot}/{slug}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /house/rules/{bot}/{slug}/try": {"method":"POST","path":"/house/rules/{bot}/{slug}/try","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /house/remove": {"method":"POST","path":"/house/remove","auth":"device","approvalKey":["house_remove"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /house/parts/{id}/no-heat": {"method":"POST","path":"/house/parts/{id}/no-heat","auth":"device","approvalKey":["house_no_heat"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "PATCH /house/parts/{id}": {"method":"PATCH","path":"/house/parts/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

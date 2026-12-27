@@ -15,6 +15,7 @@ export const LATER = 'no part of this version does this yet';
 const NO_VAULT_KEY = 'no device of the kept installation has a key of the vault yet';
 /** The routes that are not asked, each with its reason. */
 export const UNASKED: Readonly<Record<string, string>> = {
+  'GET /entities/{id}/parts': 'nobody in the kept installation has two addresses yet',
   'GET /pair/status': 'only for a device that is not paired yet',
   'GET /vault/items/{id}/envelope': NO_VAULT_KEY,
   'GET /vault/items/{id}/words': NO_VAULT_KEY,
@@ -95,7 +96,9 @@ async function knownPaths(w: World): Promise<Record<string, string[]>> {
     ),
     'GET /vault/keys': ['/vault/keys?nonce=kept'],
     'GET /trackers/{space}/{slug}': ['/trackers/personal/answers'],
+    'GET /systems/{bot}/{slug}': ['/systems/primary/counter'],
     'GET /records/{id}/history': of('SELECT id FROM records', (id) => `/records/${id}/history`),
+    'GET /entities': ['/entities?space=personal'],
     'GET /models': ['/models?provider=fake&spaces=personal'],
     'GET /models/picker': ['/models/picker?scope=everyone', '/models/picker?scope=bot&id=travel'],
   };

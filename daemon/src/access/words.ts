@@ -55,6 +55,8 @@ const TOGETHER =
   'Ask your other bots, share work with them and keep a list of tasks. Telling one something sensitive it does not know still asks';
 const BOTS = 'Read and export your bots, and suggest changes to them';
 const PLANS = 'Remind you, show you what is planned, and start or stop work that you allowed';
+const SYSTEMS =
+  'Build and test code for work that repeats, run it on paper, and pause it, go back a version or remove it';
 const SHEETS = 'See what you signed for it to do alone, and suggest changes that you then sign';
 const PLANNING = 'Planning new work that begins by itself, except a reminder or a check that costs nothing';
 
@@ -78,6 +80,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'talk.view_change': VIEWS,
   'talk.view_help': VIEWS,
   'talk.draft': 'Write mails and messages for you as drafts, the way you write. Drafting sends nothing',
+  'talk.conversation': 'Read the one conversation that you tapped to have it answered',
   'tools.search': TOOLS,
   'tools.call': TOOLS,
   'tools.wishes': 'Look up what you asked for that it cannot do yet',
@@ -153,6 +156,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'bots.read': BOTS,
   'bots.propose': BOTS,
   'bots.export': BOTS,
+  'bots.design': 'Note what you say about a bot that you want, and ask you what is missing',
   'memory.search': MEMORY,
   'memory.save': MEMORY,
   'memory.forget': MEMORY,
@@ -198,6 +202,17 @@ const ROWS: Readonly<Record<string, string>> = {
   'schedule.remind': PLANS,
   'schedule.stop': PLANS,
   'schedule.start': PLANS,
+  'schedule.alarm_kind': PLANS,
+  'systems.list': SYSTEMS,
+  'systems.status': SYSTEMS,
+  'systems.logs': SYSTEMS,
+  'systems.checkout': SYSTEMS,
+  'systems.guide': SYSTEMS,
+  'systems.try': SYSTEMS,
+  'systems.run_step': SYSTEMS,
+  'systems.pause': SYSTEMS,
+  'systems.rollback': SYSTEMS,
+  'systems.remove': SYSTEMS,
   'mandate.see': SHEETS,
   'mandate.propose': SHEETS,
 };
@@ -239,6 +254,7 @@ const NEVER: Readonly<Record<string, string>> = {
   'schedule.create': PLANNING,
   'schedule.update': PLANNING,
   'schedule.enable': PLANNING,
+  'system.propose': PLANNING,
   'calendar.respond': 'Answering an invitation in your name',
   'mail.leave_list': 'Asking a mailing list to take you off',
   'slack.react': 'Putting a reaction on a Slack message in your name',

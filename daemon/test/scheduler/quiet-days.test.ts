@@ -124,7 +124,7 @@ test('idle.away: who comes back after two days is told once, in one line, what w
   assert.equal(lab.pushes.kinds().filter((k) => k === 'away_report').length, 1);
 });
 
-test('idle.away: the shared cost line leaves out the name from a private talk', async (t) => {
+test('idle.away: the shared cost line says nothing of what a private talk had asked for', async (t) => {
   const lab = await schedulerLab(t);
   const { b } = lab;
   const act = (): void => b.tx((x) => ownerActed(x, b.phone.deviceId, b.clock.now()));
@@ -144,15 +144,19 @@ test('idle.away: the shared cost line leaves out the name from a private talk', 
       }),
       { by: 'bot', provenance: 'user', threadId },
     );
+  await lab.make(
+    automation({ slug: 'news', name: 'The news', gate, prompt: 'Look.', trigger: every('0 14 * * *') }),
+  );
   b.worker.usual = billed(0.01);
   await lab.pass(2 * DAY, HOUR);
   const stored = lab.stored('gift');
   b.tx((x) => lab.versions.remove(x, stored, { bot: 'primary', by: 'owner', labels: NO_LABELS }));
   act();
   await rest();
-  const [away] = lab.notices('away_report');
-  assert.equal(away?.match(/a private automation \(0\.02 dollars\)/g)?.length, 2);
-  assert.doesNotMatch(away ?? '', /ring|gift/);
+  assert.deepEqual(lab.notices('away_report'), [
+    'You were away for 2 days. Meanwhile a model worked in 2 runs, for 0.02 dollars. Most of it: ' +
+      '“The news” (0.02 dollars).',
+  ]);
 });
 
 test('idle.away: a shared replacement names only its own cost', async (t) => {
@@ -176,8 +180,8 @@ test('idle.away: a shared replacement names only its own cost', async (t) => {
   await lab.pass(DAY, HOUR);
   act();
   await rest();
-  const [away] = lab.notices('away_report');
-  assert.match(away ?? '', /a private automation \(0\.01 dollars\)/);
-  assert.match(away ?? '', /“Shared list” \(0\.02 dollars\)/);
-  assert.doesNotMatch(away ?? '', /gift/);
+  assert.deepEqual(lab.notices('away_report'), [
+    'You were away for 2 days. Meanwhile a model worked in 1 run, for 0.02 dollars. Most of it: ' +
+      '“Shared list” (0.02 dollars).',
+  ]);
 });

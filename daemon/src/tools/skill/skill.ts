@@ -22,8 +22,6 @@ export interface SkillToolParts {
   lacking: (names: readonly string[], ctx: ToolContext) => Promise<Lacking>;
   /** The lane of what the owner teaches (L89a). Null while it is switched off: then a task is an ordinary skill. */
   tasks: () => TaskPort | null;
-  /** What code knows of the work that this skill is for, by the key of its setting. */
-  beside?: (key: string, ctx: ToolContext) => JsonObject | null;
 }
 /** What `tasks` does for this tool. */
 export interface TaskPort {
@@ -77,7 +75,6 @@ export function skillTool(o: SkillToolParts): Tool {
             ...(hidesNothing(hidden) ? {} : { takenOut: { ...hidden } }),
             ...(trusted ? {} : { note: FOREIGN }),
             ...(task === null ? {} : { inputs: task.inputs, missing: task.missing }),
-            ...(o.beside?.(ref.key, ctx) ?? {}),
           },
           body,
         ),

@@ -260,7 +260,10 @@ export class FakeGoogleDrive extends FakeCloud {
     });
     const permissions: JsonObject[] = [
       { type: 'user', role: 'owner' },
-      ...f.others.map(({ role, kind }) => ({ role, type: kind === 'link' ? 'anyone' : kind })),
+      ...f.others.map(({ role, kind, email }) => ({
+        ...{ role, type: kind === 'link' ? 'anyone' : kind },
+        ...(email === undefined || !fields.includes('emailAddress') ? {} : { emailAddress: email }),
+      })),
     ];
     const all: JsonObject = {
       ...{ id: f.id, name: f.name, mimeType: f.type, version: String(f.rev + 40) },
@@ -505,10 +508,14 @@ export class FakeOneDrive extends FakeCloud {
   #permissions(f: Stored): JsonObject[] {
     return [
       OWNER,
-      ...f.others.map(({ role, kind }, i): JsonObject => {
+      ...f.others.map(({ role, kind, email }, i): JsonObject => {
         const roles = [role === 'reader' ? 'read' : 'write'];
         if (kind === 'link') return { id: `l${i}`, roles, link: { scope: 'anonymous', type: 'view' } };
-        return { id: `p${i}`, roles, grantedToV2: { [kind]: { id: `x${i}`, displayName: 'Somebody' } } };
+        const who = {
+          ...{ id: `x${i}`, displayName: 'Somebody' },
+          ...(email === undefined ? {} : { email }),
+        };
+        return { id: `p${i}`, roles, grantedToV2: { [kind]: who } };
       }),
     ];
   }

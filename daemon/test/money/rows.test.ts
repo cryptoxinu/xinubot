@@ -144,6 +144,27 @@ test('rows.said: a holding, a balance and a payment are rows from the words of t
   assert.throws(() => write({}), codeIs('policy_blocked'));
 });
 
+test('rows.direction: which way an amount went is what the words prove, and else what was given, never a guess', async (t) => {
+  const x = await moneyLab(t);
+  const said: [text: string, given: number, what: string, kept: number][] = [
+    ['I was paid 75 euros for tutoring', 7_500, 'tutoring', 7_500],
+    ["I've been paid 76 euros for gardening", -7_600, 'gardening', 7_600],
+    ['Ich habe 90 Euro für Nachhilfe bezahlt bekommen', 9_000, 'Nachhilfe', 9_000],
+    // Somebody was paid, and the words do not say by whom.
+    ['The plumber was paid 80 euros', -8_000, 'plumber', -8_000],
+    ['The deposit was paid, 81 euros', 8_100, 'deposit', 8_100],
+    ['I paid the baker 12 euros', 1_200, 'baker', -1_200],
+  ];
+  for (const [text, given, what, kept] of said) {
+    assert.equal(await x.tries(text, pay({ amount: eur(given), text: what })), 'ok', text);
+    assert.deepEqual(x.held('money-transactions').at(-1)?.['amount'], eur(kept), text);
+  }
+  const before = x.held('money-transactions');
+  for (const text of ['“Paid 9 euros for lunch”', '„Bezahlt 9 Euro für lunch“'])
+    assert.notEqual(await x.tries(text, pay({ amount: eur(-900), text: 'lunch' })), 'ok', text);
+  assert.deepEqual(x.held('money-transactions'), before, 'nobody has said that of themselves');
+});
+
 test('rows.once: a payment that is written again out of the same message is no second one, a day later either', async (t) => {
   const x = await moneyLab(t);
   await x.tell(x.talk, 'Paid 24.50 euros for lunch');

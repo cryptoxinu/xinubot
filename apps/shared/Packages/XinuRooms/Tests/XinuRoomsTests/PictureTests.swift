@@ -137,6 +137,22 @@ import XinuSync
       "held-unlocked", width: 393)
   }
 
+  @Test(arguments: Self.sizes) func speakers(size: DynamicTypeSize) {
+    check(list(model(.speakers())), "rooms-speakers", size)
+  }
+
+  @Test(arguments: Self.sizes) func aSpeakerHeld(size: DynamicTypeSize) {
+    let house = SampleHouse.speakers()
+    let model = model(house)
+    let sheets = VStack(spacing: Space.xxl) {
+      ForEach(["Kitchen speaker", "Bedroom speaker"], id: \.self) { name in
+        PartView(model: model, part: model.part(house.id(name))!)
+        Hairline()
+      }
+    }
+    check(sheets.padding(Space.page), "held-speaker", size, width: 393)
+  }
+
   // MARK: Adding
 
   @Test(arguments: Self.sizes) func adding(size: DynamicTypeSize) {

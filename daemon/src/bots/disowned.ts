@@ -46,7 +46,8 @@ export function takeBackBots(t: Tx, p: TakeBackBotsParts, d: Disowned): string[]
   const held = hold(t, changed, p.holds());
   const isTold = (path: string): boolean => {
     const bot = botOf(path);
-    return kindOf(path) !== 'automation' && !(bot !== null && made.has(bot));
+    // Those two are held by what runs them, and named there.
+    return !['automation', 'system'].includes(kindOf(path) ?? '') && !(bot !== null && made.has(bot));
   };
   const files = [...changed].filter(isTold);
   const touched = d.deeds.flatMap((x) => (x.route === 'POST /bots/{slug}/archive' ? [x.what] : []));

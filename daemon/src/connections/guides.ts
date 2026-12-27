@@ -2,7 +2,7 @@ import type { Reader } from '../engine/rows.ts';
 import { signedItem } from '../policy/signed-items.ts';
 import { untyped } from './bundle.ts';
 import type { Parts } from './parts.ts';
-import { descriptorOf, guideOf } from './registry.ts';
+import { beginning, descriptorOf, guideOf } from './registry.ts';
 import { type Access, draftOf } from './renewal.ts';
 import { changeRow, findRow, rowOf, stateOf } from './rows.ts';
 import type { Account, GuideAnswer, SetupGuide, SetupStep } from './types.ts';
@@ -139,6 +139,7 @@ export class Guides {
   ): Promise<'done' | { missing: string; at: number }> {
     const d = await descriptorOf(a);
     if (d === null) return { missing: 'This part of Xinu Bot is not there any more.', at };
+    const asks = beginning(d, a);
     const { entered = {} } = await this.#p.bundles.read(a.id);
     const c =
       stateOf(a).inForce > 0 ? await this.#access.credentials(a.id, true) : draftOf({ entries: entered });
@@ -146,7 +147,7 @@ export class Guides {
       const { missing } = (await d.ownStep?.(a, c, at)) ?? {};
       return missing === undefined ? 'done' : { missing, at };
     }
-    return (await d.health(a, c)) === null ? 'done' : { missing: `${d.name} did not answer.`, at };
+    return (await asks.health(a, c)) === null ? 'done' : { missing: `${d.name} did not answer.`, at };
   }
 
   /** A page that the service makes for this one set-up. */

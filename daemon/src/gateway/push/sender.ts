@@ -55,6 +55,8 @@ const MAKE_UP_MS = 2 * 60_000;
 const RANG_WORTH_MS = 60 * 60_000;
 /** The subject of a firing that a device says by itself and that is wrong by now. */
 const HELD = 'held:';
+/** The subject of the wake for a phone that has to set, take away or tell of an alarm (R-641). */
+const ALARMS = 'alarms';
 /** The answer for a notice that a Mac did not confirm. */
 const UNHEARD = 'unheard';
 const ADDRESS_CHANGED = 'address_changed';
@@ -155,6 +157,7 @@ export class Sender implements PushSender, NotifyPort {
       t.prepare("DELETE FROM meta WHERE key LIKE 'push_again:%' AND created_at < ?").run([now - KEEP_MS]);
       this.#catchUp(t);
       this.#outdated(t, null);
+      this.#wake(t);
     });
     this.#pump();
     this.look();
@@ -330,9 +333,10 @@ export class Sender implements PushSender, NotifyPort {
     else if (type === 'run.state') this.#run(t, p as unknown as RunStateChanged);
     else if (type === 'device.enrolled') this.#device(t, p, 'enrolled');
     else if (type === 'device.changed' && p['change'] === 'revoked') this.#device(t, p, 'revoked');
-    else if (type === 'automation.changed')
+    else if (type === 'automation.changed') {
       this.#outdated(t, { bot: p['bot'] as string, slug: p['slug'] as string });
-    else if (type === 'purge.applied') {
+      this.#wake(t);
+    } else if (type === 'purge.applied') {
       this.#forgotten(t, p['refs'] as string[]);
       this.#reworded(t, p['seqs'] as number[]);
     }
@@ -359,6 +363,28 @@ export class Sender implements PushSender, NotifyPort {
           ...[randomUUID(), deviceId, `${HELD}${firingId}`, noticeOfFiring(firingId)],
           ...[isOpen ? Math.min(now + LIVE_MS, dueAt + RANG_MS) : now, dueAt + RANG_WORTH_MS, now],
         ]);
+    }
+  }
+
+  /**
+   * A phone whose app is closed is woken without a sound while something about its alarms waits for it: only its app can set one
+   * or take one away, and only it knows what stands there. Until it has said so the usual reminder comes.
+   */
+  #wake(t: Tx): void {
+    const alarms = this.#h().optional('alarms');
+    if (alarms === null) return;
+    const now = this.#h().clock.now();
+    for (const deviceId of this.#phones(t)) {
+      const waits = alarms.waits(t, deviceId);
+      if (waits === null) continue;
+      // An open app hears of the change itself, unless its stream is dead.
+      const due = this.#h().port('presence').connected(deviceId) ? now + LIVE_MS : now;
+      t.prepare(
+        `INSERT INTO pushes (id, device_id, subject, notice_id, level, state, due_at, expires_at, created_at)
+         VALUES (?1, ?2, '${ALARMS}', '${ALARMS}', 'passive', 'waiting', ?3, ?4, ?5)
+         ON CONFLICT (device_id, subject) DO UPDATE SET state = 'waiting', reason = NULL, tries = 0, sent_at = NULL,
+           due_at = ?3, expires_at = ?4, created_at = ?5 WHERE state <> 'waiting' OR created_at < ?6`,
+      ).run([randomUUID(), deviceId, due, waits.until, now, waits.since]);
     }
   }
 
@@ -447,12 +473,17 @@ export class Sender implements PushSender, NotifyPort {
     if (card.kind === 'sign_in' && card.body.name !== undefined && !mayPush(t, this.#h().clock, card.id))
       return;
     const held = card.kind === 'reminder' ? this.#h().optional('heldFirings') : null;
+    const alarms = card.kind === 'reminder' ? this.#h().optional('alarms') : null;
     this.#put(t, item, {
       ...{ threadId: card.threadId, noticeId: noticeOf(card), expiresAt: endOf(card), but: null },
-      // A device that holds this reminder rings by itself, so that it rings once.
-      ...(card.kind === 'reminder' && held !== null
+      // A device that holds this reminder rings by itself, and so does a phone with its alarm, so that it rings once.
+      ...(card.kind === 'reminder'
         ? {
-            notBefore: (deviceId) => (held.speaks(deviceId, card.body) ? card.body.dueAt + MAKE_UP_MS : 0),
+            notBefore: (deviceId) =>
+              held?.speaks(deviceId, card.body) === true ||
+              alarms?.speaker(t, card.body.firingId) === deviceId
+                ? card.body.dueAt + MAKE_UP_MS
+                : 0,
           }
         : {}),
     });
@@ -689,6 +720,7 @@ export class Sender implements PushSender, NotifyPort {
     const { store, clock } = this.#h();
     const [id, deviceId, subject] = [String(row['id']), String(row['device_id']), String(row['subject'])];
     if (subject.startsWith(HELD)) return this.#correct(row, subject.slice(HELD.length));
+    if (subject === ALARMS) return this.#wakes(row);
     const { to, m } = store.readTx((r) => ({
       to: this.#to(r, deviceId),
       m: this.#message(r, subject, deviceId),
@@ -710,7 +742,9 @@ export class Sender implements PushSender, NotifyPort {
     if (why !== null || to === null || m === null) return this.#settle(id, 'ended', why ?? 'gone');
     // Perhaps nobody is at the other end of that stream any more.
     if (isLive) return this.#wait(id, LIVE_MS);
-    const level = row['level'] as PushLevel;
+    const level = store.readTx((r) => this.#isQuiet(r, subject, deviceId))
+      ? 'passive'
+      : (row['level'] as PushLevel);
     const isLate = onLine && level === 'active' && Number(row['due_at']) + LATE_MS < clock.now();
     // A device sets some of these by itself, and one goes out twice when nobody knows whether it arrived.
     const isReminder = m.kind === 'reminder';
@@ -732,6 +766,27 @@ export class Sender implements PushSender, NotifyPort {
     const isFirst = isReminder && row['reason'] !== 'unclear';
     if (isFirst && answer?.was === 'unknown' && this.#later(id, BACKOFF_MS, 'unclear', true)) return;
     this.#after(row, answer);
+  }
+
+  /** One phone sounds this reminder as an alarm, so it makes no sound elsewhere, and none there once it rang (R-641). */
+  #isQuiet(r: Reader, subject: string, deviceId: string): boolean {
+    const firingId = firingOf(r, subject);
+    const alarms = this.#h().optional('alarms');
+    const speaker = firingId === null ? null : (alarms?.speaker(r, firingId) ?? null);
+    if (firingId === null || speaker === null) return false;
+    return speaker !== deviceId || alarms?.of(r, deviceId, firingId)?.isOver === true;
+  }
+
+  /** It goes out again and again, as Apple promises nothing for one without a sound, until nothing waits for the phone. */
+  #wakes(row: Row): void {
+    const { store } = this.#h();
+    const [id, deviceId] = [String(row['id']), String(row['device_id'])];
+    const waits = store.readTx((r) => this.#h().optional('alarms')?.waits(r, deviceId) ?? null);
+    if (waits === null) return this.#settle(id, 'ended', 'known');
+    void this.#track(this.#quietly(deviceId, [], [])).catch((e: unknown) =>
+      this.#h().log.error('push.alarms', e),
+    );
+    this.#later(id, AGAIN_MS * 2 ** Math.min(Number(row['tries']), 10), UNHEARD, true);
   }
 
   /** What Apple or the Mac said about one that went out. Null: it did not. */
@@ -886,6 +941,13 @@ export class Sender implements PushSender, NotifyPort {
   }
 
   #message(r: Reader, subject: string, deviceId: string): PushMessage | null {
+    const m = this.#words(r, subject, deviceId);
+    const firingId = m?.kind === 'reminder' ? firingOf(r, subject) : null;
+    const alarm = firingId === null ? null : this.#h().optional('alarms')?.of(r, deviceId, firingId);
+    // The phone compares it with its own record, and makes no sound for what its alarm has said.
+    return m === null || alarm == null ? m : { ...m, alarm: alarm.number };
+  }
+  #words(r: Reader, subject: string, deviceId: string): PushMessage | null {
     return messageOf(r, subject, new Visibility(r, deviceId), (slug) => {
       const h = this.#h();
       const bot = h
@@ -1118,6 +1180,15 @@ const OF_INTEREST: ReadonlySet<string> = new Set([
   ...['card.created', 'card.seen', 'card.updated', 'run.state', 'device.enrolled', 'device.changed'],
   ...['purge.applied', 'automation.changed', 'computer.changed'],
 ]);
+
+/** The firing that the card of this subject is about, or null for anything but a reminder. */
+function firingOf(r: Reader, subject: string): string | null {
+  if (!subject.startsWith('card:')) return null;
+  const row = r
+    .prepare("SELECT body ->> '$.firingId' AS id FROM cards WHERE id = ? AND kind = 'reminder'")
+    .get([subject.slice('card:'.length)]);
+  return typeof row?.['id'] === 'string' ? row['id'] : null;
+}
 
 const runRow = (r: Reader, id: string): Row | undefined =>
   r

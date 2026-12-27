@@ -35,6 +35,11 @@ export const saidTo = (d: WholeDaemon, n: number): string => {
 
 export const asking = (d: WholeDaemon): { id: string; body: JsonObject }[] =>
   cards(d, 'notice').filter((c) => c.state === 'open' && c.body['code'] === 'second_opinion');
+/** The open cards that ask whether to ask. */
+export const offers = (d: WholeDaemon): string[] =>
+  cards(d, 'question')
+    .filter((c) => c.state === 'open' && /^Shall another model look/.test(c.body['prompt'] as string))
+    .map((c) => c.id);
 export const over = (d: WholeDaemon): string[] =>
   cards(d, 'notice').flatMap((c) =>
     c.body['code'] === 'second_opinion_over' ? [c.body['text'] as string] : [],

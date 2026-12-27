@@ -1,4 +1,4 @@
-import type { CardRecord, HouseAsk, HouseAskStep, HouseCard, Json, PartId } from '@xinu/proto';
+import type { CardRecord, HouseAsk, HouseAskStep, HouseCard, HouseSetting, Json, PartId } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
@@ -113,7 +113,7 @@ export class HouseTalk {
         return { targets: parts.flatMap((part) => set.map((s) => ({ part: String(part), ...s }))) };
       const name = readGroups(r).find((g) => g.id === scene)?.name ?? '';
       const says = { sent: `${name}: sent and not confirmed yet.`, done: `${name}: done.` };
-      return { targets: this.#p.house.targetsOf(r, scene), says };
+      return { targets: this.#p.house.targetsOf(r, scene), says, scene };
     });
   }
 
@@ -146,9 +146,44 @@ export class HouseTalk {
     const { ability, value } = first;
     this.#askFirst(t, at, [{ parts: ids(targets.map((x) => x.part)), set: [{ ability, value }] }]);
   }
-  /** What a bot does. */
+  // For `media/talk.ts`, which reads what is said of music.
+
+  /** There is nothing to do, and the owner hears why. */
+  say(t: Tx, at: Place, line: string): undefined {
+    this.#put(t, at, { line, parts: [] });
+  }
+  /** Any of these can be meant. The answer holds for this once: "it" is no name for a thing. */
+  which(t: Tx, at: Place, parts: readonly string[], set: HouseSetting): undefined {
+    const ask = { kind: 'which' as const, parts: ids(parts), set: [set] };
+    this.#put(t, at, { line: WHICH, parts: ask.parts, ask });
+  }
+  /** Does what a sentence of the owner asks, or asks first where any other sentence would. */
+  carry(
+    t: Tx,
+    at: Place,
+    targets: readonly Target[],
+    { cause, age, isFree, also }: { cause: Cause; age: number; isFree: boolean; also: string },
+  ): undefined {
+    const isLate = age > FRESH_MS;
+    if (isLate || (targets.length > MOST_AT_ONCE && !isFree)) {
+      const wishes = [...new Map(targets.map((x) => [JSON.stringify(x.value), x])).values()];
+      const steps = wishes.map(({ ability, value }) => ({
+        parts: ids(
+          targets.flatMap((x) => (JSON.stringify(x.value) === JSON.stringify(value) ? [x.part] : [])),
+        ),
+        set: [{ ability, value }],
+      }));
+      this.#askFirst(t, at, steps, { also, ...(isLate ? { age } : {}) });
+    } else this.#do(t, at, { groups: [{ targets }], cause, also });
+  }
+
+  /** What a bot does, or a rule that the owner tries. */
   do(t: Tx, at: Asked, targets: readonly Target[], cause: Cause): Started {
     return this.#do(t, at, { groups: [{ targets }], cause, ...taint(at) });
+  }
+  /** One sentence of ours, with the things that it speaks of. */
+  says(t: Tx, at: Place, line: string, parts: readonly string[]): void {
+    this.#put(t, at, { line, parts });
   }
 
   #do(t: Tx, at: Place, d: Parameters<Doings['begin']>[1]): Started {
