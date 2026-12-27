@@ -19,7 +19,7 @@ import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { BotModels } from '../../runtime/planner.ts';
 import { type RouteInput, mount } from '../../routes.ts';
-import { Visibility } from '../private.ts';
+import { Visibility, hidden } from '../private.ts';
 import type { Store, Tx } from '../../store/index.ts';
 
 export interface BotRoutes {
@@ -129,6 +129,7 @@ export function editFile(
     throw new XinuError('invalid_argument', 'a rule changes as a change of the policy', {
       ...{ field: 'path', route: 'POST /policy/pending' },
     });
+  if (!new Visibility(t, deviceId).file(path)) return hidden('file');
   o.edits.requireBase(t, path, baseCommit);
   const file = prepared as SealedFile | undefined;
   o.words()?.write(t, file);
