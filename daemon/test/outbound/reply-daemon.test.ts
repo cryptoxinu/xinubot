@@ -56,7 +56,11 @@ test('daemon.reply: a mail of the morning becomes a draft, waits without a grant
   // -- A mail comes, and the work of the morning finds it.
   mails.box(samAtWork).put({
     ...{ id: 'm-1', thread: 't-1', at: d.host.clock.now() - HOUR },
-    ...{ subject: 'The plan', text: 'When does the plan come?', headers: proofLines('google', 'firm.example') },
+    ...{
+      subject: 'The plan',
+      text: 'When does the plan come?',
+      headers: proofLines('google', 'firm.example'),
+    },
   });
   const app = automationApp(d.phone);
   const made = await app.put(
@@ -68,7 +72,11 @@ test('daemon.reply: a mail of the morning becomes a draft, waits without a grant
   );
   if (!made.free) await app.enable(made.ref);
   const item = {
-    ...{ title: 'Dana asks for the plan', summary: 'When it comes.', source: { kind: 'mail', ref: 'mail-1' } },
+    ...{
+      title: 'Dana asks for the plan',
+      summary: 'When it comes.',
+      source: { kind: 'mail', ref: 'mail-1' },
+    },
     ...{ asksOwner: true, actions: ['open', 'draft_reply', 'dismiss'] },
   };
   turns.push(
@@ -95,10 +103,10 @@ test('daemon.reply: a mail of the morning becomes a draft, waits without a grant
     call('draft_message', letter),
     says('It is on the card.'),
   );
-  const { threadId: answered } = await d.phone.answer(String(morning?.['id']), {
+  const answered = await d.phone.answer(String(morning?.['id']), {
     ...{ item: asks?.id ?? '', action: 'draft_reply' },
   });
-  const chat = String(answered);
+  const { threadId: chat } = answered as { threadId: string };
   assert.notEqual(chat, morning?.['thread_id']);
   const [begun] = d.rows('SELECT id FROM runs WHERE thread_id = ?', chat);
   assert.equal(await d.settled(String(begun?.['id'])), 'succeeded', d.lines.slice(-8).join(''));
