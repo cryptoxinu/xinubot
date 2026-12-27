@@ -22,6 +22,8 @@ import { type FromStarter, recordGiven } from './shipped.ts';
 export interface NewBot {
   slug: string;
   files: HomeFile[];
+  /** Of one that was worked out with the owner: what they said of it, each on a line that code wrote (L27b). */
+  talk?: string[];
 }
 /** What the owner gives a new bot. All else stands at its default, so that it asks (R-030). */
 const GIVEN = ['spaces', 'allow'] as const satisfies (keyof Rights)[];
@@ -41,7 +43,8 @@ const diffsOf = ({ files }: NewBot): { path: string; diff: string }[] =>
   [...files]
     .sort((a, b) => (a.path < b.path ? -1 : 1))
     .map((f) => ({ path: f.path, diff: diffOf(f.path, null, f.text) }));
-function headOfNew({ slug, files }: NewBot): string {
+const [TALK, SAYS] = ['What you said of it, and what is only assumed:', '· '];
+function headOfNew({ slug, files, talk = [] }: NewBot): string {
   const { file, says } = readBot(files.find((f) => f.path === `bots/${slug}/BOT.yaml`)?.text ?? '');
   return [
     newBotLine(slug),
@@ -49,15 +52,19 @@ function headOfNew({ slug, files }: NewBot): string {
     ...itemsOf(slug, says).map(
       ({ key, value }) => `${itemLine('bot_permission', key, undefined, value, value.length > 0)}\n`,
     ),
+    ...(talk.length === 0 ? [] : [`\n${TALK}\n`, ...talk.map((line) => `${SAYS}${line}\n`)]),
   ].join('');
 }
 /** What `textOfNew` made. */
 export function newFrom(text: string): NewBot {
   const [, slug] = /^A new bot: ([a-z0-9-]+)\n/.exec(text) ?? [];
   const files = filesOf(text);
-  if (slug === undefined || textOfNew({ slug, files }) !== text)
+  // No line of a file begins like one of these.
+  const talk = text.split('\n').flatMap((l) => (l.startsWith(SAYS) ? [l.slice(SAYS.length)] : []));
+  const bot = { ...{ slug: slug ?? '', files }, ...(talk.length === 0 ? {} : { talk }) };
+  if (slug === undefined || textOfNew(bot) !== text)
     throw new XinuError('approval_mismatch', 'this is not a new bot as it was shown');
-  return { slug, files };
+  return bot;
 }
 
 /** Told in the transaction that makes a bot. */

@@ -11,6 +11,8 @@ import type { Home } from '../home-repo.ts';
 import { parsed } from '../import/recipe.ts';
 import { isBotSlug, isSpace } from '../names.ts';
 import { type Makers, type NewBot, requireNew, textOfNew } from '../new-bot.ts';
+import type { Clock } from '../../ports.ts';
+import { talkOf } from './talk.ts';
 import { MAX_RECIPE_BYTES, RECIPE_FORM, folderOf, readRecipe } from '../recipe.ts';
 
 /** An approval shows no more than this, so a larger bot can only come as an import. */
@@ -32,6 +34,24 @@ export interface DraftParts {
   tools: () => readonly Tool[];
   /** Whether this connection works in that space. */
   connects: (r: Reader, server: string, space: string) => boolean;
+}
+
+/** The file of a draft, and the interview that it says it comes from. That is a word to us and no part of the bot. */
+export function draftOf(text: string): { given: unknown; interview?: unknown } {
+  const all = parsed(text);
+  if (!isObject(all) || !Object.hasOwn(all, 'interview')) return { given: all };
+  const { interview, ...given } = all;
+  return { given, interview };
+}
+/** Of a call and of the draft that it is for: both name one interview, or one of the two does. */
+export function interviewOf(named: string | undefined, draft: unknown): string | undefined {
+  if (draft !== undefined && (typeof draft !== 'string' || draft.length > 64))
+    throw new XinuError('invalid_argument', 'interview is the id that design gave', { field: 'interview' });
+  if (named !== undefined && draft !== undefined && named !== draft)
+    throw new XinuError('invalid_argument', `the draft is of another interview, ${plain(draft)}`, {
+      field: 'interview',
+    });
+  return named ?? draft;
 }
 
 const isObject = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -114,7 +134,7 @@ export function checkedDraft(
 ): Draft {
   const { slug, spaces } = d;
   if (Buffer.byteLength(d.text) > MAX_RECIPE_BYTES) throw faulty(['it is larger than 2 MB']);
-  const given = parsed(d.text);
+  const { given } = draftOf(d.text);
   if (!isObject(given)) throw faulty(['it is no object']);
   const faults = forbidden(given);
   if (!isBotSlug(slug)) faults.push(`the file is called <short name>${RECIPE_FORM}, with small letters`);
@@ -186,6 +206,9 @@ function faulty(all: readonly string[]): XinuError {
   );
 }
 
+/** The bot with what the owner said of it, on the card and in what is signed. */
+export const withTalk = (bot: NewBot, talk: string[]): NewBot => (talk.length === 0 ? bot : { ...bot, talk });
+
 /** The spaces of a draft before anybody named them: that of the chat, and those that it has a voice for. */
 export function spacesOfDraft(given: unknown, space: string): string[] {
   const profile = isObject(given) ? given['profile'] : undefined;
@@ -196,14 +219,21 @@ export function spacesOfDraft(given: unknown, space: string): string[] {
 
 /** Shows the folder of a draft as it will stand on the card that is signed, or says what is wrong and shows no card. */
 export const draftPreview =
-  (o: DraftParts & { read: <T>(fn: (r: Reader) => T) => T }): FilePreview =>
-  ({ name, data, space }) =>
+  (o: DraftParts & { read: <T>(fn: (r: Reader) => T) => T; clock: Clock }): FilePreview =>
+  ({ name, data, threadId, space }) =>
     Promise.try(() => {
       const text = new TextDecoder().decode(data);
-      const given = parsed(text);
+      const { given, interview: named } = draftOf(text);
       // A bot that was saved as a file is no draft: its skills are in it, and it comes back as an import.
       if (isObject(given) && given['exportedAt'] !== undefined) return null;
       const slug = name.slice(0, -RECIPE_FORM.length);
       const spaces = spacesOfDraft(given, space);
-      return textOfNew(o.read((r) => checkedDraft(r, o, { text, slug, spaces })).bot);
+      return o.read((r) => {
+        const { bot } = checkedDraft(r, o, { text, slug, spaces });
+        const interview = interviewOf(undefined, named);
+        const about = { threadId, now: o.clock.now(), isDraft: true };
+        return textOfNew(
+          withTalk(bot, talkOf(r, { ...about, ...(interview === undefined ? {} : { interview }) })),
+        );
+      });
     });

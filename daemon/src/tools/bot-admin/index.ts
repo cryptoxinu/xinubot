@@ -1,6 +1,13 @@
 import type { BotRecipe, JsonObject, Labels } from '@xinu/proto';
 import { readBot, writeBot } from '../../bots/bot-file.ts';
-import { type DraftParts, MAX_SHOWN_BYTES, checkedDraft } from '../../bots/designer/draft.ts';
+import {
+  type DraftParts,
+  MAX_SHOWN_BYTES,
+  checkedDraft,
+  draftOf,
+  interviewOf,
+  withTalk,
+} from '../../bots/designer/draft.ts';
 import type { Edits } from '../../bots/edits.ts';
 import { draftOfFiles } from '../../bots/file-proposals.ts';
 import { spacesOfFiles, spacesOfName } from '../../bots/file-spaces.ts';
@@ -33,7 +40,8 @@ import { registerFacts } from '../../policy/index.ts';
 import { names } from '../../policy/settings.ts';
 import type { Clock, Redactor } from '../../ports.ts';
 import type { BlobStore, Store } from '../../store/index.ts';
-import { endInterview } from '../../bots/designer/interview.ts';
+import { endInterview, requireTold } from '../../bots/designer/interview.ts';
+import { talkOf } from '../../bots/designer/talk.ts';
 import type { LabelStore, Tool, ToolContext, ToolResult } from '../types.ts';
 import { correctionsIn, hasForeignLine } from './corrections.ts';
 import { DESIGN, type DesignArgs, designing } from './design.ts';
@@ -90,7 +98,10 @@ const CREATE = {
     },
     mode: { type: 'string', description: 'Ignored: only the owner sets it' },
     grants: { type: 'array', items: {}, description: 'Ignored: only the owner gives them' },
-    interview: { ...text(64), description: 'Of design, when it led to this bot: it ends here' },
+    interview: {
+      ...text(64),
+      description: 'Of design, when it led to this bot: it ends here. Not needed when the draft names it',
+    },
     reason: text(300),
   },
   required: ['slug', 'reason'],
@@ -170,13 +181,19 @@ export function botAdmin(o: BotAdminParts): Tool {
   async function wanted(args: CreateArgs, ctx: ToolContext): Promise<NewBot> {
     const { slug } = args;
     const spaces = spacesOf(args, ctx);
+    const now = o.clock.now();
     if (!isBotSlug(slug)) wrong('slug', 'is no short name');
     if (!spaces.every(isSpace) || new Set(spaces).size < spaces.length) wrong('spaces', 'are work, personal');
-    const { recipe, draft } = await recipeFor(args, ctx);
-    const { bot } =
-      draft === undefined
-        ? folderOf(recipe, { slug, spaces, check: (p, t) => o.repo.check(p, t) })
-        : o.store().readTx((r) => checkedDraft(r, o.draft, { text: draft, slug, spaces }));
+    const { recipe, draft, interview } = await recipeFor(args, ctx);
+    const bot = o.store().readTx((r) => {
+      const made =
+        draft === undefined
+          ? folderOf(recipe, { slug, spaces, check: (p, t) => o.repo.check(p, t) })
+          : checkedDraft(r, o.draft, { text: draft, slug, spaces });
+      const isDraft = draft !== undefined || args.name !== undefined;
+      const about = { threadId: ctx.threadId, now, isDraft };
+      return withTalk(made.bot, talkOf(r, { ...about, ...(interview === undefined ? {} : { interview }) }));
+    });
     if (args.model === undefined) return bot;
     const models = Object.entries(args.model).map(([role, ref]) => {
       const cut = ref.indexOf('/');
@@ -184,7 +201,7 @@ export function botAdmin(o: BotAdminParts): Tool {
     });
     const path = `bots/${slug}/BOT.yaml`;
     return {
-      slug,
+      ...bot,
       files: bot.files.map((f) => {
         if (f.path !== path) return f;
         const { file, says } = readBot(f.text ?? '');
@@ -198,17 +215,20 @@ export function botAdmin(o: BotAdminParts): Tool {
   async function recipeFor(
     args: CreateArgs,
     ctx: ToolContext,
-  ): Promise<{ recipe: BotRecipe; draft?: string }> {
+  ): Promise<{ recipe: BotRecipe; draft?: string; interview?: string }> {
     const { recipeBlob, name, soul } = args;
+    const named = args.interview === undefined ? {} : { interview: args.interview };
     const ways = [args.starter, recipeBlob, name].filter((x) => x !== undefined);
     if (ways.length !== 1) wrong('starter', 'or recipeBlob or name: give one of the three');
-    if (args.starter !== undefined) return { recipe: starter(args.starter) };
+    if (args.starter !== undefined) return { recipe: starter(args.starter), ...named };
     if (recipeBlob !== undefined) {
       if (!o.store().readTx((r) => isAttached(r, ctx.threadId, recipeBlob)))
         throw new XinuError('not_found', 'no such file in this chat', { field: 'recipeBlob' });
       const draft = await textOf(o.blobs(), recipeBlob, MAX_RECIPE_BYTES);
-      const { recipe } = readRecipe(parsed(draft));
-      return isDraft(ctx, recipeBlob, draft) ? { recipe, draft } : { recipe };
+      if (!isDraft(ctx, recipeBlob, draft)) return { ...readRecipe(parsed(draft)), ...named };
+      const { given, interview: ofDraft } = draftOf(draft);
+      const interview = interviewOf(args.interview, ofDraft);
+      return { ...readRecipe(given), draft, ...(interview === undefined ? {} : { interview }) };
     }
     if (name === undefined || soul === undefined) return wrong('soul', 'goes with name');
     const { recipe } = readRecipe({
@@ -221,15 +241,16 @@ export function botAdmin(o: BotAdminParts): Tool {
       memory: { core: args.memory ?? '', notes: [] },
       ...{ skills: [], automations: [], plugins: [], gettingStarted: '', tools: args.tools ?? [] },
     });
-    return { recipe };
+    return { recipe, ...named };
   }
   const isDraft = (ctx: ToolContext, sha: string, text: string): boolean =>
     (parsed(text) as { exportedAt?: unknown } | null)?.exportedAt === undefined &&
     o.store().readTx((r) => writtenHere(r, ctx.threadId, sha)) !== null;
 
-  function create(args: CreateArgs & JsonObject, ctx: ToolContext): ToolResult {
+  async function create(args: CreateArgs & JsonObject, ctx: ToolContext): Promise<ToolResult> {
     const { key, approved } = ctx;
     if (key === undefined || approved === undefined) throw new EffectNotApplied();
+    const { interview } = await recipeFor(args, ctx);
     const made = o.store().tx((t) => {
       const row = t
         .prepare(
@@ -241,8 +262,11 @@ export function botAdmin(o: BotAdminParts): Tool {
       const { labels } = o.labels().read(ctx.threadId);
       const { recipeBlob } = args;
       const file = recipeBlob === undefined ? { isOutside: false } : writtenHere(t, ctx.threadId, recipeBlob);
-      if (args.starter === undefined && file !== null)
-        endInterview(t, args.interview, { threadId: ctx.threadId, now: o.clock.now() });
+      if (interview !== undefined) {
+        const here = { threadId: ctx.threadId, now: o.clock.now() };
+        requireTold(t, interview, here);
+        endInterview(t, interview, here);
+      }
       return makeBot(t, o, {
         text: new TextDecoder().decode(approved.payload),
         signed: {
@@ -475,7 +499,7 @@ export function botAdmin(o: BotAdminParts): Tool {
         if (op === 'propose_edit') return proposeEdit(args as EditArgs, ctx);
         return exported(args as { bot: string; includeNotes?: boolean }, ctx);
       }),
-    resume: (_, args, ctx, end) => Promise.try(() => design.resume(args as DesignArgs, ctx, end)),
+    resume: (_op, _args, ctx, end) => Promise.try(() => design.resume(ctx, end)),
     about: 'your bots',
     lookup: (_, action) =>
       Promise.try(() => (o.store().readTx((r) => wasMade(r, action)) ? 'applied' : 'not_applied')),

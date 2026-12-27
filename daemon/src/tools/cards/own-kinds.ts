@@ -144,7 +144,9 @@ export function registerOwnKinds(p: FileParts): void {
         shown = Buffer.from(cleaned.text);
       } else refuseLoads(at.real, data);
     }
-    const preview = await previewOf(name)?.({ name, data: shown, space: ctx.space });
+    const preview = await previewOf(name)?.({
+      ...{ name, data: shown, threadId: ctx.threadId, space: ctx.space },
+    });
     // eslint-disable-next-line @typescript-eslint/require-await -- the store takes a stream
     const stream = (async function* () {
       yield shown;

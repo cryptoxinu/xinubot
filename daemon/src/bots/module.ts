@@ -234,7 +234,7 @@ function build(h: Host, { dir, free = freeAt, version, starterOf = shippedStarte
       return there !== null && there.space === space && isInForce(r, there);
     },
   };
-  registerFilePreview(RECIPE_FORM, draftPreview({ ...draft, read: (fn) => h.store.readTx(fn) }));
+  registerFilePreview(RECIPE_FORM, draftPreview({ ...draft, clock, read: (fn) => h.store.readTx(fn) }));
   onBotCreated((t, e) => {
     openTalk(t, { ...{ home: repo, roster, clock, newId }, labels: () => h.port('labels') }, e);
     askForAudiences(
