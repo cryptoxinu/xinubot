@@ -254,6 +254,7 @@ export class Outcomes {
       );
     }
     this.#countFailure(t, s, a.name);
+    findJob(a.job?.runner ?? '')?.failed?.(t, a.job?.params ?? {});
   }
   /**
    * The work is done, and nobody can say whether what fired it still holds. It is not told, for it may be wrong; it is not

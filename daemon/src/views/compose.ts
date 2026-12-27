@@ -222,8 +222,9 @@ export function shown(view: View, drawn: ReadonlySet<string> = DRAWN, report = n
   return { ...now, ...leadOf(now, report) };
 }
 
-/** No system declares a step yet (L41), so a tap on one could only be refused, and no app gets one. */
+/** Only what a system composes has steps behind it (L41). Elsewhere a tap on one could only be refused, so no app gets it. */
 export function withoutSteps(view: View): View {
+  if (view.ready !== undefined) return view;
   const steps = (view.actions ?? []).filter((a) => a.does.step !== undefined);
   return steps.length === 0 ? view : withoutActions(view, new Set(steps.map((a) => a.id)));
 }

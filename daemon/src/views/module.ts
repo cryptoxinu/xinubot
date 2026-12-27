@@ -36,6 +36,8 @@ export interface ViewCards {
 declare module '../host.ts' {
   interface PortMap {
     viewCards: ViewCards;
+    /** For a part whose views come and go with a thing of its own, as the pages of a system (L41). */
+    keptViews: Pick<KeptViews, 'keep' | 'remove' | 'restore'>;
   }
 }
 
@@ -70,6 +72,7 @@ export function viewsModule(): DaemonModule {
       });
       mountViews(p);
       mountKept(() => kept);
+      h.provide('keptViews', kept);
       registerSystemJob('views.sweep', 'daily@04:35', () =>
         Promise.try(() => kept.sweep((fn) => h.store.tx(fn))),
       );

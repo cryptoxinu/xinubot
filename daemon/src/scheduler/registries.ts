@@ -76,6 +76,8 @@ export interface JobParts {
   before?(t: Tx, o: Occurrence, params: JsonObject): 'fire' | 'skip' | { moveTo: number };
   /** In the transaction that ends the firing, with its card if it has one. */
   ended?(t: Tx, o: Occurrence, params: JsonObject, cardId: string | null): void;
+  /** In the transaction that counts a firing as failed. */
+  failed?(t: Tx, params: JsonObject): void;
   /** The owner asked for this time and no other, so nothing makes it wait: no start-up pause and no busy host. */
   onTime?: true;
   /**

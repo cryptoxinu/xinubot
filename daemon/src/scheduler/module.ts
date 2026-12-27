@@ -230,7 +230,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       h.provide('reminders', reminders);
       h.provide('fire', (t, id, f) => {
         const a = inForce(p, t, id);
-        const alone = a !== null && isImmediate(a.trigger);
+        const alone = f.alone === true || (a !== null && isImmediate(a.trigger));
         const how = fire(p, t, id, f, { alone, inGroup: a?.trigger.kind === 'group' });
         // It looks after this transaction, and finds nothing when that is rolled back.
         if (alone) scheduler?.startNow(id);

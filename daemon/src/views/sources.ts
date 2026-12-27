@@ -66,10 +66,8 @@ export function withSources(view: View, bad: ReadonlySet<string>, ctx: CheckCont
     [...read].filter(([, r]) => r === null || !('writes' in r && r.writes)).map(([id]) => id),
   );
   const waiting = (view.actions ?? []).filter(
-    // Nothing declares a step of a bot yet (L41), so one that names it goes the same way as a source that no tap changes.
-    (a) =>
-      (readOnly.has(a.does.record?.source ?? '') || (ctx.by === 'bot' && a.does.step !== undefined)) &&
-      !bad.has(a.id),
+    // A step that no system declared for this view goes the same way as a source that no tap changes.
+    (a) => (readOnly.has(a.does.record?.source ?? '') || isNoStep(a, ctx)) && !bad.has(a.id),
   );
   if (waiting.length === 0) return now;
   const ids = new Set(waiting.map((a) => a.id));
@@ -83,6 +81,9 @@ export function withSources(view: View, bad: ReadonlySet<string>, ctx: CheckCont
   const closedForms = now.blocks.map((b) => (forms.includes(b) ? notYet(b) : b));
   return withoutActions(without({ ...now, blocks: closedForms }, inside), ids);
 }
+
+const isNoStep = ({ does }: Action, { by, steps }: CheckContext): boolean =>
+  by === 'bot' && does.step !== undefined && steps?.includes(does.step) !== true;
 
 type Worked = Exclude<Value, string | number>;
 const KEYS = ['aside', 'value', 'note', 'change', 'goal'];

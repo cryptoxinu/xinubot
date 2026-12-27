@@ -51,6 +51,8 @@ export interface CheckContext {
   untouched?: ReadonlyMap<string, Block>;
   /** Whether the bot was asked this before, and sent the view as it was. */
   asked?: (question: Fault) => boolean;
+  /** The steps that the system behind the view has declared for it (L41). A view of a bot has none. */
+  steps?: readonly string[];
 }
 
 export interface ViewCheck {
