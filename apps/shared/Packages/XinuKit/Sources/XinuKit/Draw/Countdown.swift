@@ -25,7 +25,7 @@ struct Countdown: Equatable {
   /// "3 days", "2 d 4 h", "4 h 15", "12:05", or nil once it is over.
   func left(_ clock: Clock) -> String? {
     if isDay {
-      let days = clock.calendar.dateComponents([.day], from: clock.today, to: until).day ?? 0
+      let days = clock.days(from: clock.today, to: until)
       return days < 0 ? nil : days == 0 ? KitWords.today : KitWords.days(days)
     }
     let seconds = until.timeIntervalSince(clock.now).rounded(.up)

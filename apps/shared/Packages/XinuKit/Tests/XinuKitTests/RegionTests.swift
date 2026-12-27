@@ -94,7 +94,11 @@ import XinuProtocol
   // MARK: The day that the clocks change
 
   private static func newYork(_ now: String) throws -> Clock {
-    let zone = try #require(TimeZone(identifier: "America/New_York"))
+    try local("America/New_York", now)
+  }
+
+  private static func local(_ place: String, _ now: String) throws -> Clock {
+    let zone = try #require(TimeZone(identifier: place))
     func clock(_ now: Date) -> Clock {
       Clock(
         now: now, locale: Locale(identifier: "en_US"), calendar: Calendar(identifier: .gregorian),
@@ -137,6 +141,64 @@ import XinuProtocol
     #expect(Countdown("09:00", clock)?.left(clock) == "30:00")
     // The end of the day, on a day of 23, 25 and 24 hours.
     #expect(Countdown("24:00", clock)?.left(clock) == "15 h 30")
+  }
+
+  private func day(_ day: String, _ events: String, _ clock: Clock) throws -> CalendarWords {
+    let view = try view(
+      "{\"type\":\"calendar\",\"id\":\"d\",\"kind\":\"day\",\"day\":\"\(day)\",\"events\":[\(events)]}"
+    )
+    let block = try #require(view.block("d"))
+    guard case .calendar(let calendar) = block else { throw CocoaError(.coderInvalidValue) }
+    let model = KitModel(view)
+    let rows = try #require(model.view.rows(of: block, state: model.standing))
+    return CalendarWords(calendar, rows: rows, clock)
+  }
+
+  /// New York skips the hour from two to three on this day, and Nairobi never does. An event stands at the hour that its
+  /// text says, in both.
+  @Test(arguments: ["America/New_York", "Africa/Nairobi"])
+  func anEventStandsAtItsHour(place: String) throws {
+    let clock = try Self.local(place, "2027-03-14T00:10")
+    let words = try day(
+      "2027-03-14",
+      """
+      {"at":"2027-03-14T02:30","until":"2027-03-14T03:30","title":"Call"},
+      {"at":"2027-03-14T15:00","until":"2027-03-14T16:30","title":"Visit"},
+      {"at":"2027-03-14T23:00","until":"2027-03-14T24:00","title":"Train"}
+      """, clock)
+    #expect(words.events.map(\.start) == [2.5, 15, 23])
+    #expect(words.events.map(\.end) == [3.5, 16.5, 24])
+  }
+
+  /// From a quarter to two it is 25 minutes until ten past three where an hour is skipped, and 85 elsewhere. Where an hour
+  /// comes twice, it is 90 minutes from half past one until two, and 30 elsewhere.
+  @Test(arguments: [
+    ("America/New_York", "2027-03-14T01:45", "03:10", Optional(25)),
+    ("Africa/Nairobi", "2027-03-14T01:45", "03:10", nil),
+    ("America/New_York", "2027-11-07T01:30", "02:00", nil),
+    ("Africa/Nairobi", "2027-11-07T01:30", "02:00", Optional(30)),
+  ])
+  func howLongUntilTheNextOne(place: String, now: String, at: String, minutes: Int?) throws {
+    let clock = try Self.local(place, now)
+    let today = String(now.prefix(10))
+    let words = try day(today, "{\"at\":\"\(today)T\(at)\",\"title\":\"Call\"}", clock)
+    let event = try #require(words.events.first)
+    #expect(words.detail(event) == minutes.map(KitWords.inMinutes))
+  }
+
+  /// In Santiago this Sunday starts at one, as the clocks skip midnight. The week has seven days all the same.
+  @Test(arguments: ["America/Santiago", "Africa/Nairobi"])
+  func aDayWithoutMidnightIsADay(place: String) throws {
+    let clock = try Self.local(place, "2027-09-05T09:00")
+    #expect(clock.near(clock.stamp("2027-09-06")) == KitWords.tomorrow)
+    #expect(Countdown("2027-09-06", clock)?.left(clock) == KitWords.days(1))
+    let view = try view(
+      #"{"type":"calendar","id":"w","kind":"week","from":"2027-09-05","to":"2027-09-11"}"#)
+    guard case .calendar(let week)? = view.block("w") else { throw CocoaError(.coderInvalidValue) }
+    let words = CalendarWords(week, clock)
+    let days = words.days(words.from, words.to)
+    #expect(days.map(clock.key) == (5...11).map { "2027-09-\($0 < 10 ? "0" : "")\($0)" })
+    #expect(days == days.map(clock.calendar.startOfDay))
   }
 
   // MARK: Countdown

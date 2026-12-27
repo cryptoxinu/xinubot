@@ -66,7 +66,7 @@ struct CalendarView: View {
     let rows = (model.view.rows(of: .calendar(block), state: model.ruling) ?? []).enumerated()
     let hidden = rows.filter { !shown.contains($0.offset) && $0.element["pick"]?.flag == true }
     let words = CalendarWords(block, rows: hidden.map(\.element), clock)
-    let next = words.events.first { $0.detail != nil && $0.end > words.now ?? 0 }
+    let next = words.events.first { $0.detail != nil && !words.isOver($0) }
     return next.flatMap { event in event.detail.map { "\(event.title): \($0)" } }
   }
 
@@ -80,7 +80,7 @@ struct CalendarView: View {
       guard let date = stamp.date, stamp.minute != nil,
         clock.calendar.isDate(date, inSameDayAs: day)
       else { return nil }
-      return clock.hours(date)
+      return clock.hours(stamp)
     }.first
   }
 
@@ -123,9 +123,8 @@ struct CalendarWords {
   }
 
   func days(_ from: Date, _ to: Date) -> [Date] {
-    let count = clock.calendar.dateComponents([.day], from: from, to: to).day ?? 0
-    return (0...max(min(count, 366), 0)).compactMap {
-      clock.calendar.date(byAdding: .day, value: $0, to: from)
+    (0...max(min(clock.days(from: from, to: to), 366), 0)).compactMap {
+      clock.calendar.date(byAdding: .day, value: $0, to: from).map(clock.calendar.startOfDay)
     }
   }
 
@@ -166,6 +165,9 @@ struct CalendarWords {
     /// Where it began, if nothing says when it ends.
     let end: Double
     let hasEnd: Bool
+    /// The moments of both. On the day that the clocks change, the hours between them are not the time between them.
+    var begins: Date?
+    var ends: Date?
   }
 
   var events: [Event] {
@@ -174,18 +176,21 @@ struct CalendarWords {
         at.date.map({ clock.calendar.isDate($0, inSameDayAs: chosen) }) ?? true
       else { return nil }
       // A time with no date is one of the day that is shown.
-      let start = at.date.map(clock.hours) ?? Double(minute) / 60
+      let start = clock.hours(at) ?? 0
       let until = row["until"]?.text.map(clock.stamp)
       let end: Double =
         if let date = until?.date, until?.minute != nil {
-          clock.calendar.isDate(date, inSameDayAs: chosen) ? clock.hours(date) : 24
+          clock.calendar.isDate(date, inSameDayAs: chosen)
+            ? until.flatMap(clock.hours) ?? start : 24
         } else {
           until?.minute.map { Double($0) / 60 } ?? start
         }
+      let begins = at.date ?? clock.moment(minute)
+      let ends = until?.minute.flatMap { until?.date ?? clock.moment($0) }
       return Event(
         id: row["id"]?.text, title: row["title"]?.text ?? "", detail: row["detail"]?.text,
         isPick: row["pick"]?.flag == true, action: row["action"]?.text, start: start,
-        end: max(end, start), hasEnd: until?.minute != nil)
+        end: max(end, start), hasEnd: until?.minute != nil, begins: begins, ends: ends ?? begins)
     }.sorted { ($0.start, $0.end) < ($1.start, $1.end) }
   }
 
@@ -210,10 +215,18 @@ struct CalendarWords {
     clock.calendar.isDate(chosen, inSameDayAs: clock.now) ? clock.hours(clock.now) : nil
   }
 
+  /// Only today something can be over.
+  func isOver(_ event: Event) -> Bool {
+    guard now != nil, let ends = event.ends else { return false }
+    return ends <= clock.now
+  }
+
   /// "Room 2, until 12:30"
   func detail(_ event: Event) -> String? {
-    if event.detail == nil, let now, event.start > now, event.start - now <= 1 {
-      return KitWords.inMinutes(Rules.whole(((event.start - now) * 60).rounded()))
+    if event.detail == nil, now != nil, let left = event.begins?.timeIntervalSince(clock.now),
+      left > 0, left <= 60 * 60
+    {
+      return KitWords.inMinutes(max(1, Rules.whole((left / 60).rounded())))
     }
     let until = event.end - event.start > 1 ? until(event) : nil
     return [event.detail, until].compactMap(\.self).nonEmpty?.joined(separator: ", ").begun
@@ -371,8 +384,9 @@ private struct MonthGrid: View {
   }
 
   private func cell(_ day: Int, _ date: Date, _ level: Int) -> some View {
-    let isLater = date > words.clock.today
-    let isToday = date == words.clock.today
+    let calendar = words.clock.calendar
+    let isToday = calendar.isDate(date, inSameDayAs: words.clock.now)
+    let isLater = !isToday && date > words.clock.today
     let shape = RoundedRectangle.kit(isSmall ? KitCorner.cellSmall : KitCorner.cell)
     return Text(verbatim: isSmall ? "" : "\(day)").letters(isToday ? .cellToday : .cell)
       .foregroundStyle(isLater && level == 0 ? Tint.faint : Tint.ink)
