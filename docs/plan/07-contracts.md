@@ -61,7 +61,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 
 | Table | Columns |
 |---|---|
-| `meta` | `key`, `value` (holds `epoch`, `paused`, `expected_back_at` (of a pause before a planned stop), `policy_version`, schema version, daemon identity key id, `home_commit`, `home_applied` and `home_swap` (how far the files on the disk are, L11), `home_words` (texts without a value that files on the disk still have to get, as the vault has it already), `digest_key`, the random key of the digests in tombstones and the ledger, `former_identity_keys`, the public halves of earlier daemon keys, `spent_offers`, the ids of pairing offers used or declined until they lapse, `retention_at`, the time of the last night of the job `retention`, `night_at`, the time of the night before the last one that counted (`sureTime`), and the backup and restore values that the L34 brief lists) |
+| `meta` | `key`, `value` (holds `epoch`, `paused`, `paused_by.owner`, `paused_by.update`, `paused_by.restart` and `paused_by.power` (each who holds the pause, by itself, and by whose hand; the pause is over when none is left; migration 0128), `expected_back_at` (of a pause before a planned stop), `holds_owed` (what holds or frees a routine while the scheduler is missing, R-664), `policy_version`, schema version, daemon identity key id, `home_commit`, `home_applied` and `home_swap` (how far the files on the disk are, L11), `home_words` (texts without a value that files on the disk still have to get, as the vault has it already), `digest_key`, the random key of the digests in tombstones and the ledger, `former_identity_keys`, the public halves of earlier daemon keys, `spent_offers`, the ids of pairing offers used or declined until they lapse, `retention_at`, the time of the last night of the job `retention`, `night_at`, the time of the night before the last one that counted (`sureTime`), and the backup and restore values that the L34 brief lists) |
 | `devices` | `id`, `name`, `kind` (phone, mac, cli, node), `host_installed` (a chat app on a Mac where Xinu Host is installed; its approval key is refused unless the policy item `mac_approval_on_host` is in force, SEC-159), `host_tag?` (kept only until the device's first signed request), `state` (enrolled, revoked), `sign_pub`, `sign_key_id`, `link_pub?` (the device's link key, 13.18), `namespaces` (json, for a node), `capabilities` (json, for a node), `revoked_at?`, `last_seen_at`, `time_zone?` (from its last contact; that of the phone last used is the owner's zone), `build_expires_at?` (the installed phone build, R-090), `last_owner_act_at?` (a message, a card answer, a `seen` report or a decision; the silence limit reads it, R-084), `let_in_by?` (the device that signed its offer; none for one that paired at Xinu Host), `continuity?` (its secret for the time after a restore, section 14; `content`), `disowned_at?` (when the owner said that it was never theirs: what it wrote is told to no model as the owner's words, and names no site, task or address for them), `out_run?` and `out_session?` (the numbers of the last run and the last session there were then: what has a higher one began after it), `vouched_at?` (when it was settled that it is the owner's; none for one that another device let in and that the owner has not answered for), `is_owners` (computed from the three: whether its word and its signature are the owner's, R-541). Pairing states before enrolment live in memory only (R-080) |
 | `device_deeds` | `n`, `device_id`, `route`, `what` (the id or name of the thing, never what was said), `created_at`. What a device did while the owner was still asked about it (R-530): read by `not_me`, and gone with the answer |
 | `approval_keys` | `key_id` (primary key, never used again), `device_id`, `pub`, `state` (pending, active, retired), `owner?` (json: the `OwnerSigned` that enrolled it; empty when it was confirmed at Xinu Host), `offer?` (json), `replaces?` (key id), `activated_at?`, `retired_at?`, `retired_why?` (dropped, replaced, revoked). At most one `active` for each device. A row is never deleted, so that no id comes back (R-111) |
@@ -524,7 +524,7 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /runtime/install/{runtime}` | Fetches the pinned program of a plan from the public registry through the one guarded way out, verifies every file by digest and lays it down under `runtimes/<runtime>/<version>/`. Answers at once with `runtime`, `step` and `reason`; the rest is followed through `GET /runtime/status`. A second time does nothing, and one that is stopped leaves the working one. Beginning a sign-in does the same when the program is missing. A `setup` route (L39, R-579) |
 | `GET /health` | Component and permission states, automatic macOS restarts among them, and `dates[]`, `{kind, name, at, action}`: every clock that can stop something (phone build, Mac profile, developer membership, the relay's bill, sign-ins, grants, restore drill) (R-122). A disk without room is the first row, and Xinu Host gets that row with `daemon.status` |
 | `GET /link`, `PUT /link/choice`, `PUT /link/relay` **K**, `POST /link/more` | The page "Connection" (section 13.18): which relay may help, the address of the owner's own, 10 GB more for this month. A device that is asked about can only read (R-530) |
-| `POST /pause`, `POST /resume` **K** | Kill switch level one. **K** applies to `resume`, which answers `conflict` with the reason `restore_unread` until the owner has read what a restore changed (R-564), `ledger_owed` while something that was removed is still being removed after it, and `update_settles` while what the owner had switched off or put away before a way back is being switched off again (R-542, point 14) |
+| `POST /pause`, `POST /resume` **K** | Kill switch level one. **K** applies to `resume`, which answers `conflict` with the reason `restore_unread` until the owner has read what a restore changed (R-564), `ledger_owed` while something that was removed is still being removed after it, and `update_settles` while what the owner had switched off or put away before a way back is being switched off again (R-542, point 14). Resume lets go of the owner's own hold; signed with `only: 'restart'` it is "Do not restart it" and lets go of that hold alone. It answers `{paused, held?}`, where `held` says in a sentence for each what still holds everything back |
 | `GET /host` | The rows of what this Mac needs to be left alone, each `{id, title, state: right \| wrong \| unknown, detail, since, isChosen}`; `ready`, the answer to "Is the Mac ready to be left alone?"; `next`, the row that "Set up" walks; `restart`, where a prepared restart stands and the steps for the administrator (L85b) |
 | `POST /host/readiness/{id}/leave` | "Leave it" for a row that is wrong. Any other answers `conflict` |
 | `POST /host/restart/prepare` **K** | Signed with an `OwnerBody` of kind `restart`, `{expectedBackAt}`, at most 2 hours ahead. Pauses, waits up to 30 seconds for what is on its way, parks the runs at work and emits `host.restarting`. It restarts nothing: no route does (SEC-340). `conflict` with `details.reason` `update` while a build is put in place |
@@ -750,13 +750,14 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `mcp:<server>:<tool>` | deferred | as set by the owner for each tool; `external_effect` until set; its arguments can be a disclosure | untrusted; private as set by the owner | L28 |
 
 `draft_message.draft` takes `intent`: `review` (the card waits for the owner) or `send_if_allowed` (R-018), with which
-the engine is to send without asking when policy allows it or a grant covers that exact kind of send. That way is not
-built yet (rule 31 of L13b): in this version a run with `send_if_allowed` waits for the review of its draft each time,
-whatever is signed, and the sheets of full access and of permissions say so (CHANGES 1356). Sends never have their own
-tool. A message to another person exists only as a draft, and its send is the action `tool: draft_message`,
-`operation: send`. A rewrite carries `replaces: {draftId, rev}` and is dropped when the draft has moved (R-112).
-A rental request carries the tracker's `desk` key and requires `review`. Saving the draft and its card completes
-that request in the same transaction.
+the engine sends without asking when policy allows it or a grant covers that exact kind of send (rule 31 of L13b). So a
+message goes without the owner's Send in two cases: a permission that they signed covers it, or the mode of the bot is
+`run_everything`, which needs no permission. Full access by itself sends none (R-164, L42d). The sheets keep these three
+apart, and a test holds their words against what goes out (CHANGES 1404). Sends never have their own tool. A message to
+another person exists only as a draft, and its send is the action `tool: draft_message`, `operation: send`. A rewrite
+carries `replaces: {draftId, rev}` and is dropped when the draft has moved (R-112). A rental request carries the
+tracker's `desk` key and requires `review`. Saving the draft and its card completes that request in the same
+transaction.
 
 **Registered floors** (R-104). Each lane states its floors in code with `registerFloor` (section 7):
 
@@ -865,7 +866,7 @@ type OwnerBody = { v: 1; expiresAt: number; epoch: number; deviceId: string; non
   | { kind: 'limit'; limit: string; runId?: string; ceilingMicro: number }
   | { kind: 'proposal'; proposalId: string; diffDigest: string; confirmReplace: boolean; automations?: AutomationRef[] }
   | { kind: 'automation'; purpose: 'enable' | 'restore'; items: AutomationRef[] }      // each digest named, R-120, R-132
-  | { kind: 'purge'; refs: string[] } | { kind: 'resume' } | { kind: 'house_remove' }
+  | { kind: 'purge'; refs: string[] } | { kind: 'resume'; only?: 'restart' } | { kind: 'house_remove' }
   | { kind: 'house_no_heat'; part: PartId; name: string }
   | { kind: 'takeover'; computer: ComputerId; takeId: string; gen: number; resumeHash: string; force: boolean;
       scope: 'full' | 'challenge'; record: boolean }        // control of a bot's computer, used once; R-199, R-500
@@ -1389,7 +1390,7 @@ owner's key as the paper key opens it, sealed), `daemon.vault_opened` (Xinu Host
 device that waits is let in and what the paper alone opens is sealed for the owner), `daemon.restore_status`,
 `daemon.restore_seen(epoch)` (the owner has read the report of that restore at the Mac, R-564) and
 `daemon.shutdown`. `daemon.power_changed` says, with the answer of `system.power`, that the Mac was plugged in or out or that its
-battery changed by 5 points or crossed 20 or 10 (L85b). `daemon.network_moved(mark?, unknown?)` says within 5 seconds that this Mac stands in another network, and to each
+battery changed by 5 points or crossed 20 or 10 (L85b). Both carry `n`, the place of the reading in the order in which Xinu Host took them since it began: an older one never replaces a newer one. `daemon.network_moved(mark?, unknown?)` says within 5 seconds that this Mac stands in another network, and to each
 daemon that begins in which one. `daemon.link_seen` says how it stands with each relay and what ours has sent this month, and
 `daemon.link_choose` is the switch in the menu (section 13.18). For the page of the bot's own Mac there are
 `daemon.mac_look(space, op, memoryMb?)`, `daemon.mac_ask(space, memoryMb?)`, `daemon.mac_make(space, memoryMb?)`, `daemon.mac_start(space)`, `daemon.mac_stop(force)`,

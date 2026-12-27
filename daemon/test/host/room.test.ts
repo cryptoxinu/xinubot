@@ -1,9 +1,24 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  renameSync,
+  symlinkSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { HostSpace } from '../../src/host/room.ts';
+import type { Clock } from '../../src/ports.ts';
+import type { BlobStore } from '../../src/store/blobs.ts';
+import { killOnEnd } from '../support/on-end.ts';
 import { until } from '../support/model-lab.ts';
+import { DEVICE, type TempStore, tempStore, typed } from '../support/temp-store.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 const MINUTE = 60_000;
@@ -85,4 +100,144 @@ test('disk.makes_room: when that is not enough, one notice names what takes the 
     'Programs of the model providers: 101 MB',
   ]);
   assert.match(text ?? '', /^The disk is nearly full\. Xinu Bot answers your questions/);
+});
+
+test('disk.makes_room: under the last mark too it clears before it tells, and again when it gets worse, at most once an hour', async (t) => {
+  const d = await wholeDaemon(t, []);
+  await d.thread();
+  let clears = 0;
+  const said: number[] = [];
+  const space = d.host.port('makesRoom');
+  space.clear = () => {
+    clears += 1;
+    said.push(notices(d).length);
+    return Promise.resolve();
+  };
+  space.largest = () => Promise.resolve(['Logs: 200 MB']);
+  const looks = async (n: number): Promise<void> => {
+    for (let i = 0; i < n; i++) {
+      await d.waited(MINUTE);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  };
+  // Xinu Host has a moment to answer between two looks, which a clock that only jumps would not give it.
+  const tells = async (n: number): Promise<void> => {
+    for (let i = 0; i < 20 && notices(d).length < n; i++) await looks(1);
+    assert.equal(notices(d).length, n);
+  };
+  d.mac.freeDisk = 4e9;
+  await tells(1);
+  assert.deepEqual([clears, said], [1, [0]]);
+  await looks(5);
+  assert.equal(clears, 1, 'not at each look');
+  d.mac.freeDisk = 100 * MB;
+  await tells(2);
+  assert.deepEqual([clears, said], [2, [0, 1]], 'first it clears, and then it tells');
+  assert.match(notices(d)[1] ?? '', /^The disk is full\.[^]+Logs: 200 MB$/);
+  await looks(20);
+  assert.equal(clears, 2);
+  await looks(45);
+  assert.equal(clears, 3, 'an hour later');
+  assert.equal(notices(d).length, 2, 'and nobody hears the same twice');
+});
+
+const HOUR = 60 * MINUTE;
+/** The clearing alone, on a folder of its own. */
+interface Clearing {
+  s: TempStore;
+  space: HostSpace;
+  /** Writes a file now, in the data folder. */
+  file: (name: string) => string;
+  /** So much time goes by. When a file was changed cannot be set back, so the clock goes ahead. */
+  later: (ms?: number) => void;
+  now: () => number;
+}
+function clearing(t: TestContext): Clearing {
+  const s = tempStore(t);
+  let ahead = 0;
+  const now = (): number => Date.now() + ahead;
+  const clock: Clock = { now, elapsed: now, setTimer: (ms, fn) => s.clock.setTimer(ms, fn) };
+  const blobs = { dropNow: () => undefined } as unknown as BlobStore;
+  const space = new HostSpace({ dir: s.dir, clock, log: s.log, store: () => s.store, blobs: () => blobs });
+  space.begin();
+  t.after(() => space.stop());
+  return {
+    ...{ s, space, now },
+    file(name) {
+      const path = join(s.dir.root, name);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, 'x');
+      return path;
+    },
+    later: (ms = 30 * HOUR) => void (ahead += ms),
+  };
+}
+const areThere = (paths: readonly string[]): boolean[] => paths.map((path) => existsSync(path));
+
+test('disk.clears: what is old goes, and what nobody can read stays', async (t) => {
+  const { space, file, later } = clearing(t);
+  const paths = [file('tmp/job/page'), file('logs/runs/a.log'), file('tmp/locked/deep/part')];
+  const locked = dirname(paths[2] ?? '');
+  chmodSync(locked, 0o000);
+  t.after(() => existsSync(locked) && chmodSync(locked, 0o700));
+  later();
+  await space.clear();
+  chmodSync(locked, 0o700);
+  assert.deepEqual(areThere(paths), [false, false, true]);
+});
+
+test('disk.clears: what a living run may hold stays, however old it is', async (t) => {
+  const { s, space, file, later, now } = clearing(t);
+  const thread = s.thread();
+  s.store.tx((tx) => {
+    tx.acceptOwnerMessage({
+      ...{ deviceId: DEVICE, clientOpId: 'op-1', threadId: thread, blocks: typed('Tidy up') },
+    });
+    tx.prepare('UPDATE runs SET created_at = ?').run([now()]);
+  });
+  const kept = [file('tmp/job/page'), file('logs/runs/a.log')];
+  later();
+  for (const [state, stays] of [
+    ['running', true],
+    ['needs_owner', true],
+    ['succeeded', false],
+  ] as const) {
+    s.store.tx((tx) => tx.prepare('UPDATE runs SET state = ?').run([state]));
+    await space.clear();
+    assert.deepEqual(areThere(kept), [stays, stays], state);
+  }
+});
+
+test('disk.clears: what a living program of ours may hold stays, until it has ended', async (t) => {
+  const { space, file, later } = clearing(t);
+  const child = spawn(process.execPath, ['-e', 'process.stdin.resume()'], {
+    stdio: ['pipe', 'ignore', 'ignore'],
+  });
+  killOnEnd(t, child);
+  await once(child, 'spawn');
+  const kept = [file('tmp/job/page'), file('logs/runs/a.log')];
+  later();
+  await space.clear();
+  assert.deepEqual(areThere(kept), [true, true]);
+  child.kill();
+  await once(child, 'exit');
+  await space.clear();
+  assert.deepEqual(areThere(kept), [false, false]);
+});
+
+test('disk.clears: a tmp or logs that was replaced, by a link or by a folder, loses nothing', async (t) => {
+  for (const name of ['tmp', 'logs'])
+    for (const how of ['link', 'folder'] as const)
+      await t.test(`${name}, by a ${how}`, async (t) => {
+        const { s, space, file, later } = clearing(t);
+        const place = join(s.dir.root, name);
+        file(`${name}/before.log`);
+        const theirs = file('workspaces/theirs/runs/a.log');
+        renameSync(place, `${place}.before`);
+        if (how === 'link') symlinkSync(join(s.dir.root, 'workspaces', 'theirs'), place);
+        const kept = how === 'link' ? theirs : file(`${name}/runs/a.log`);
+        later();
+        await space.clear();
+        assert.deepEqual(areThere([kept, theirs]), [true, true]);
+      });
 });

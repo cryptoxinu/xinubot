@@ -12,6 +12,7 @@ import { says } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
 import { plainRunner } from '../support/plain-runner.ts';
 import { beginNow } from '../support/triggers-now.ts';
+import { wholeDaemon } from '../support/whole-daemon.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { DAY, answers, counter, logOf, reads, refused, system, systemDay, tries } from './day.ts';
 import { COUNTS, PRICES, type Sample, byHand, cron, pricesOf, pull } from './samples.ts';
@@ -496,3 +497,25 @@ test('system.disowned: what it only signed stands still too, and its sheet cover
     inputs: [],
   });
 });
+
+for (const isPrivate of [false, true])
+  test(`system.disowned: ${isPrivate ? 'one of a private talk that was put away' : 'it'} stands still also in a start without the scheduler`, async (t) => {
+    const { d, thread } = await counter(t, [], byHand(COUNTS), { isPrivate });
+    const run = String(d.rows('SELECT run_id FROM system_versions')[0]?.['run_id']);
+    if (isPrivate)
+      d.store.tx((tx) => tx.prepare('UPDATE threads SET archived_at = 1 WHERE id = ?').run([thread]));
+    await d.stop();
+    const { swapSystems, takesBack } = listening();
+    const next = await wholeDaemon(t, [], {
+      again: {
+        ...{ root: d.root, secrets: Object.fromEntries(d.mac.secrets) },
+        mac: { memory: d.mac.memory, vault: d.mac.vault },
+      },
+      missing: 'scheduler',
+      swap: (m, root) => (m.name === 'systems' ? swapSystems(root) : m),
+    });
+    assert.equal(await next.host.need('systems'), 'ready');
+    // The list that everybody may read does not name one of a private talk.
+    assert.match(takesBack(next, [run]), isPrivate ? /^$/ : /“Counter” of primary/);
+    assert.equal(next.rows('SELECT state FROM systems')[0]?.['state'], 'held');
+  });
