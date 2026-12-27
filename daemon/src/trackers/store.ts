@@ -58,6 +58,8 @@ export interface StoreParts {
   givenOn(r: Reader, messageId: string, space: string): string | null;
   /** The part that checks the rows of this tracker. Null: none does. */
   keeperOf(slug: string, by: WrittenBy): Keeper | null;
+  /** The tracker as it is with this row in it: it may be for few eyes from now on (rule 60 of L91). */
+  guarded(t: Tx, c: Collection, w: { row: Values; changeId: string; said?: string } & By): Collection;
 }
 export interface By {
   runId?: string;
@@ -261,7 +263,19 @@ export class RecordStore {
     };
   }
 
-  #write(t: Tx, c: Collection, w: WriteRequest & { changeId: string }, way: Way): WriteResult {
+  #write(t: Tx, found: Collection, asked: WriteRequest & { changeId: string }, way: Way): WriteResult {
+    const { runId, deviceId, said, changeId } = asked;
+    const c = this.#p.guarded(t, found, {
+      ...{ row: { ...asked.key, ...asked.values }, changeId },
+      ...(runId === undefined ? {} : { runId }),
+      ...(deviceId === undefined ? {} : { deviceId }),
+      ...(said === undefined ? {} : { said }),
+    });
+    // Whoever asks knew it as it was before.
+    const w =
+      c.schema.private && !found.schema.private
+        ? { ...asked, labels: { ...asked.labels, private: true } }
+        : asked;
     const { schema } = c;
     for (const f of Object.keys({ ...w.key, ...w.values }))
       // Not even in a clean run: only a hand on a device says that something is approved (rule 34).

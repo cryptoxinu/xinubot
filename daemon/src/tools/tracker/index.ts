@@ -24,7 +24,7 @@ import type { Clock } from '../../ports.ts';
 import type { BlobStore, Store, Tx } from '../../store/index.ts';
 import { threadOfRun } from '../../store/talks.ts';
 import { unionLabels } from '../../store/tx.ts';
-import { type DefineParts, type Wanted, define, guardFirst } from '../../trackers/define.ts';
+import { type DefineParts, type Wanted, define } from '../../trackers/define.ts';
 import { isApproved, keepsDrafts } from '../../trackers/drafts.ts';
 import { evidenceFor, givenIn } from '../../trackers/evidence.ts';
 import {
@@ -46,7 +46,15 @@ import { quoteOf } from '../../trackers/claims.ts';
 import { labelsOfRows, query, sourceOf } from '../../trackers/query.ts';
 import { MOST_PATTERNS } from '../../trackers/capture-form.ts';
 import { sumsOf } from '../../trackers/sums.ts';
-import { collectionsIn, countRows, findCollection, findRow, maySee, titleOf } from '../../trackers/rows.ts';
+import {
+  collectionsIn,
+  countRows,
+  findCollection,
+  findRow,
+  maySee,
+  originIn,
+  titleOf,
+} from '../../trackers/rows.ts';
 import { askedBy } from '../../trackers/said.ts';
 import { checkedValues, conditionsOf, refuse, sortOf, writeSchema } from '../../trackers/schema.ts';
 import { Keys, type RecordStore, requireRight, requireSight } from '../../trackers/store.ts';
@@ -317,15 +325,12 @@ export function trackerTool(o: TrackerToolParts): Tool {
     return ctx.commit((t) =>
       t.savepoint(() => {
         const changeId = o.records().newChange();
-        const there = requireSight(
+        const c = requireSight(
           t,
           o.records().collectionFor(t, { space: ctx.space, slug, changeId, runId: ctx.runId }),
           ...([slug, ctx.bot] as const),
         );
-        requireRight(t, there, ctx.bot);
-        const c = guardFirst(t, o.files, there, {
-          ...{ words: wordsAbout(t, ctx.runId, a), bot: ctx.bot, runId: ctx.runId },
-        });
+        requireRight(t, c, ctx.bot);
         const given =
           a['key'] === undefined
             ? partedBy(c, a['values'] as Values)
@@ -339,20 +344,14 @@ export function trackerTool(o: TrackerToolParts): Tool {
       }),
     );
   }
-  /** What the owner says in this run, and what is to be written of it. */
-  const wordsAbout = (t: Tx, runId: string, a: JsonObject): string[] => [
-    ...askedBy(t, runId).flatMap((m) => (m.isTheirs ? [m.words] : [])),
-    ...[a['key'], a['values']].flatMap((v) =>
-      Object.values((v ?? {}) as Values).filter((x) => typeof x === 'string'),
-    ),
-  ];
   /** The newest are the ones that the owner says now. */
   function withPatterns(t: Tx, c: Collection, more: readonly Pattern[], ctx: ToolContext): Collection {
     const kept = (c.schema.capture ?? []).filter((x) => !more.some((p) => same(p as never, x as never)));
     const schema = { ...c.schema, capture: [...more, ...kept].slice(0, MOST_PATTERNS) };
     if (writeSchema(schema) === writeSchema(c.schema)) return c;
     o.files.put(t, {
-      ...{ space: c.space, slug: c.slug, schema, origin: 'agent' },
+      // Whose file it is does not change by this.
+      ...{ space: c.space, slug: c.slug, schema, origin: originIn(t, c) ?? 'agent' },
       actor: { kind: 'bot', bot: ctx.bot, runId: ctx.runId },
     });
     return findCollection(t, c.space, c.slug) ?? c;
@@ -429,6 +428,8 @@ export function trackerTool(o: TrackerToolParts): Tool {
             together: keys.find(key) === null ? ['value', 'unit'] : ['value', 'unit', 'source'],
           },
     );
+    // It may be for few eyes since this row.
+    const kept = findCollection(t, c.space, c.slug) ?? c;
     const nothing = [...empty, ...from.unsaid];
     const isTold =
       record.change === 'added' && (isTheirs || (isEntry && ctx.attended && source === undefined));
@@ -436,7 +437,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
       ? entryLine(c, findRow(t, record.id)?.data ?? all, { today: todayOf(t, ctx.clock), isFirst: w.isFirst })
       : null;
     if (line !== null)
-      tellEntry(t, c, { text: line, changeId, threadId: ctx.threadId, runId: ctx.runId }, (...x) =>
+      tellEntry(t, kept, { text: line, changeId, threadId: ctx.threadId, runId: ctx.runId }, (...x) =>
         records.rename(...x),
       );
     return {
@@ -644,7 +645,10 @@ export function trackerTool(o: TrackerToolParts): Tool {
         const at = place ?? (isShut ? online : undefined);
         const links = c.schema.writers.length === 0 ? null : o.links();
         const canFollow = at !== undefined && links !== null && links.of(t, c.space, c.slug) === null;
-        const notice = isDone ? tell(t, c, { text, changeId, ctx, canFollow }) : null;
+        // It may be for few eyes since this list.
+        const notice = isDone
+          ? tell(t, findCollection(t, c.space, c.slug) ?? c, { text, changeId, ctx, canFollow })
+          : null;
         if (canFollow || online !== undefined)
           links?.remember(t, {
             ...{
