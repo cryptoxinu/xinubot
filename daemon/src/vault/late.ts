@@ -43,7 +43,7 @@ export interface Settled {
   stamp: string | null;
   others: Other[];
   /** Whether no other words of the owner hold the value by now. */
-  isStill(r: Reader): boolean;
+  isStill: (r: Reader) => boolean;
   /** Items that go: what was held back, and what is no secret after all. */
   gone: string[];
   /** Words that a model has not seen stand in it again. */

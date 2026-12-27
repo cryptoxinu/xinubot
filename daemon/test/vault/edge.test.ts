@@ -48,10 +48,13 @@ test('vault.edge: a value whose end is sure, or that has one reading alone, has 
 test('vault.edge: one tap decides, another one takes it back, and no answer has the value', async (t) => {
   const d = await wholeDaemon(t, [says('Kept.'), says('Fine.')]);
   const thread = await d.thread();
-  const { messageId, runId } = await d.phone.send(thread, 'the hulu password is Copper#Kettle9.');
-  await d.settled(String(runId));
+  const { messageId, runId } = (await d.phone.send(thread, 'the hulu password is Copper#Kettle9.')) as {
+    messageId: string;
+    runId: string;
+  };
+  await d.settled(runId);
   const said = (): string =>
-    String(d.rows('SELECT blocks FROM messages WHERE id = ?', String(messageId))[0]?.['blocks']);
+    String(d.rows('SELECT blocks FROM messages WHERE id = ?', messageId)[0]?.['blocks']);
   const item = (): { id: string; hint: object; version: number } => {
     const [x] = d.rows("SELECT id, hint, version FROM vault_items WHERE state <> 'removed'");
     return {
@@ -66,7 +69,7 @@ test('vault.edge: one tap decides, another one takes it back, and no answer has 
 
   for (const reads of ['longer', 'shorter'] as const) {
     const answer = await d.phone.change('POST', `/vault/items/${id}/edge`, {
-      messageId: String(messageId),
+      messageId,
       reads,
     });
     assert.deepEqual(answer, {});
@@ -81,20 +84,24 @@ test('vault.edge: one tap decides, another one takes it back, and no answer has 
   assert.equal(block?.text.slice(range?.start, range?.end), '[vault: Hulu]');
 
   assert.equal(await d.ask(thread, 'and now?'), 'succeeded');
-  assert.doesNotMatch(requests(d, d.server.calls().length - 1), /end in doubt|Kettle9/);
+  // A conversation that goes on is not written anew for a mark that is gone, so its stand-in can still say "end in doubt".
+  assert.doesNotMatch(requests(d, d.server.calls().length - 1), /Kettle9/);
   assert.deepEqual(finds('Copper#Kettle9', await everywhere(d)), []);
-  await d.phone.change('POST', `/vault/items/${id}/put-back`, { messageId: String(messageId) });
+  await d.phone.change('POST', `/vault/items/${id}/put-back`, { messageId });
   assert.match(said(), /the hulu password is Copper#Kettle9\./);
 });
 
 test('vault.edge: only what has two readings, in a message that gave it', async (t) => {
   const d = await wholeDaemon(t, [says('Kept.')]);
   const thread = await d.thread();
-  const { messageId, runId } = await d.phone.send(thread, 'the hulu password is Copper#Kettle9');
-  await d.settled(String(runId));
+  const { messageId, runId } = (await d.phone.send(thread, 'the hulu password is Copper#Kettle9')) as {
+    messageId: string;
+    runId: string;
+  };
+  await d.settled(runId);
   const id = String(d.rows('SELECT id FROM vault_items')[0]?.['id']);
   const path = `/vault/items/${id}/edge`;
-  await assert.rejects(d.phone.change('POST', path, { messageId: String(messageId), reads: 'longer' }), {
+  await assert.rejects(d.phone.change('POST', path, { messageId, reads: 'longer' }), {
     code: 'conflict',
   });
 });

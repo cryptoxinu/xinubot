@@ -268,7 +268,7 @@ export const isHeldUp = (r: Reader, { item, version }: Pick<SealedItem, 'item' |
     .prepare('SELECT 1 FROM vault_versions WHERE item_id = ? AND version = ? AND held_by IS NOT NULL')
     .get([item, version]) !== undefined;
 /** What came of it: such a version waits beside the one in force, and what others gave is only offered, also from there. */
-const cameAs = (r: Reader, s: SealedItem): How | 'offered' => {
+const cameAs = (r: Reader, s: Pick<SealedItem, 'item' | 'version' | 'how' | 'isTheirs'>): How | 'offered' => {
   if (isOffered(s)) return 'offered';
   return s.how === 'version' && isHeldUp(r, s) ? 'pending' : s.how;
 };

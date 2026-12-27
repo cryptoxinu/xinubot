@@ -91,7 +91,7 @@ export const openAt = (said: Said, finds: Finds, isKept: IsKept): (Place & { ite
 export interface Others {
   others: Elsewhere[];
   /** Whether that is still all of it: no other words of the owner hold a value by now. */
-  isStill(r: Reader): boolean;
+  isStill: (r: Reader) => boolean;
 }
 /** Looks through all that the owner said in the space, a page at a time. */
 export async function elsewhere(

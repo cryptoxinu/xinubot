@@ -59,10 +59,13 @@ test('vault.slices: the message is stored before its history is clean, and then 
   });
   t.after(() => watchFaults(null));
 
-  const { messageId, runId } = await d.phone.send(thread, `my netflix password is ${VALUE}`);
+  const { messageId, runId } = (await d.phone.send(thread, `my netflix password is ${VALUE}`)) as {
+    messageId: string;
+    runId: string;
+  };
   assert.ok(left(d) > 0, 'the app has waited for the whole history');
-  assert.match(blocksOf(d, String(messageId)), /my netflix password is \[vault: Netflix[^\]]*\]/);
-  assert.equal(await d.settled(String(runId)), 'succeeded');
+  assert.match(blocksOf(d, messageId), /my netflix password is \[vault: Netflix[^\]]*\]/);
+  assert.equal(await d.settled(runId), 'succeeded');
   await done(d);
 
   assert.ok(slices >= 5, `it was done in ${slices} slices`);
@@ -103,13 +106,16 @@ test('vault.slices: what the model catches in a long history goes the same way, 
 
 test('vault.slices: "that is no secret" while the history is cleaned ends it, and no word is lost', async (t) => {
   const { d, thread, old } = await lab(t, [says('Kept.'), says('Fine.')]);
-  const { messageId, runId } = await d.phone.send(thread, `my netflix password is ${VALUE}`);
+  const { messageId, runId } = (await d.phone.send(thread, `my netflix password is ${VALUE}`)) as {
+    messageId: string;
+    runId: string;
+  };
   assert.ok(left(d) > 0);
   const item = String(items(d)[0]?.['id']);
-  await d.phone.change('POST', `/vault/items/${item}/put-back`, { messageId: String(messageId) });
+  await d.phone.change('POST', `/vault/items/${item}/put-back`, { messageId });
   await done(d);
-  await d.settled(String(runId));
-  assert.match(blocksOf(d, String(messageId)), new RegExp(`my netflix password is ${VALUE}`));
+  await d.settled(runId);
+  assert.match(blocksOf(d, messageId), new RegExp(`my netflix password is ${VALUE}`));
   for (const id of old)
     assert.match(blocksOf(d, id), /they call it (?:Copper#Kettle9|\[vault: [^\]]+\]) there/);
 });
@@ -158,7 +164,7 @@ test('vault.slices: the vault is set up while older messages wait, and the owner
   assert.match(x.text(first.id), /^the door said Copper#Kettle9 and \[vault: Spotify[^\]]*\] on day 0$/);
 });
 
-describe('a history that is cleaned while the process is killed', { concurrency: 2 }, () => {
+describe('a history that is cleaned while the process is killed', () => {
   for (const point of ['withdrawal.slice:1', 'withdrawal.slice:4', 'withdrawal.last_slice:1'])
     void test(`vault.slices.kill: at ${point} the message is clean, and the next start does the rest`, async (t) => {
       const answers = (): ReturnType<typeof says> => says('Kept.');

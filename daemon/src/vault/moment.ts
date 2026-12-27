@@ -39,6 +39,15 @@ const MONTH_AND_YEAR = new RegExp(
 /** "1983-04-25" */
 export const isDay = (value: string): boolean =>
   /^(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/.test(value);
+/** "The codes for the seasons 2024-2025": a year and the next one, unless it stands right behind the word for a code. */
+export function isSeason(value: string, lead: string): boolean {
+  const [, first, next] = /^((?:19|20)\d\d) ?[-–/] ?((?:\d\d)?\d\d)$/.exec(value) ?? [];
+  if (first === undefined || next === undefined) return false;
+  if (!String(Number(first) + 1).endsWith(next)) return false;
+  return !/(?:codes?|pins?|combo|combination|kombination|código|clave|codice)(?:\s+(?:is|ist|es|est|è))?\s*[:=]?\s*$/iu.test(
+    lead,
+  );
+}
 /** `value` says when or how long, in the words of `said`. */
 export const isMoment = (value: string, said: string): boolean =>
   (LEADS.test(value) && !hasDigit(value)) ||

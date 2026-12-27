@@ -63,7 +63,7 @@ export interface NewBlob extends Blob {
 }
 /** What was read and worked out before the transaction, as files are read apart from it. */
 export interface Withdrawal {
-  threads: string[];
+  threads: readonly string[];
   /** The first time that the words stand somewhere; else when they were said. */
   from: number;
   /** What was looked at: each step with its file, and each action with its state. */

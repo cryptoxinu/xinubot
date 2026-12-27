@@ -25,9 +25,9 @@ interface CleaningOptions {
   parts: WithdrawParts;
   withdrawals: Withdrawals;
   /** Writes one message or answer of the owner anew. */
-  write(t: Tx, one: Rewritten): void;
+  write: (t: Tx, one: Rewritten) => void;
   /** The end of one, for the audit, the ledger and the apps. */
-  tell(t: Tx, done: Withdrawn, job: Job): void;
+  tell: (t: Tx, done: Withdrawn, job: Job) => void;
 }
 
 /**

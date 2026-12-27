@@ -52,6 +52,15 @@ const isInBrackets = (text: string, start: number, close: string): boolean => {
   return line.split(open).length > line.split(close).length;
 };
 
+/** "“Maple7!”", when the marks were taken along with it. */
+function outOfMarks(text: string, f: Found): Found {
+  const [, inner, close] =
+    /^["'“”„«»‘’`]([^"'“”„«»‘’`]*[\p{L}\d][^"'“”„«»‘’`]*)(["'“”»«’‘`]?)[.,;:!?]*$/u.exec(
+      text.slice(f.start, f.end),
+    ) ?? [];
+  if (inner === undefined || (close === '' && !/["'“”»«’‘`]/.test(text[f.end] ?? ''))) return f;
+  return { ...sure(f), start: f.start + 1, end: f.start + 1 + inner.length };
+}
 /** Marks around the value say where it ends. Null: there are none. */
 function inMarks(text: string, f: Found): Found | null {
   const open = text[f.start - 1] ?? '';
@@ -390,7 +399,8 @@ function edged(text: string, given: Found, limit: number): Found[] {
   if (given.by === 'owner' || (given.by === 'form' && given.kind !== 'code')) return [given];
   const isSecret = MADE_UP.test(given.field) || given.field === 'codes' || given.field === 'code';
   if (!isSecret) return [given];
-  const marked = isSetIn(text, given) ? given : inMarks(text, given);
+  const own = outOfMarks(text, given);
+  const marked = isSetIn(text, own) ? own : inMarks(text, own);
   if (marked !== null) return [marked];
   return parted(text, withoutWords(text, given)).map((f) => {
     if (f.field === 'code') return withLetter(text, withLead(text, bounded(f, wordEnd(text, f, limit))));

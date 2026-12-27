@@ -32,11 +32,11 @@ export interface Rewritten {
 interface Ways {
   isKept: IsKept;
   /** Writes one message or answer of the owner. */
-  write(t: Tx, one: Rewritten): void;
+  write: (t: Tx, one: Rewritten) => void;
 }
 
 /** So many numbers of a table go into one step. */
-const [MESSAGES, EVENTS] = [50, 100];
+const [MESSAGES, EVENTS] = [50, 40];
 
 export class Slowly {
   readonly #p: WithdrawParts;

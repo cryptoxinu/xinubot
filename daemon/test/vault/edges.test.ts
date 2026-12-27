@@ -71,6 +71,7 @@ describe('edges: code alone', () => {
       ['codes: front door 5582, garage 3361, cellar 94', '5582', '3361', '94'],
       ['Backup-Codes: 5932-8841, 6629-3105, 7713-2298', '5932-8841', '6629-3105', '7713-2298'],
       ['the codes for the seasons 2024-2025, 2025-2026 are lost'],
+      ['the shed code is 2024-2025', '2024-2025'],
       [
         'recovery phrase of the Wallet - kettle ribbon canyon walnut lantern saddle pepper violin harbor mitten cradle falcon',
         'kettle ribbon canyon walnut lantern saddle pepper violin harbor mitten cradle falcon',
