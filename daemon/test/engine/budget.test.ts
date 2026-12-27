@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { keepAutomationAudience } from '../../src/engine/automation-visibility.ts';
+import { keepAutomationAudience, markPriorRuns } from '../../src/engine/automation-visibility.ts';
 import {
   type LimitName,
   type NewUsage,
@@ -465,6 +465,49 @@ test('budget.report: both threads protect the name and its limit, even after rem
   assert.deepEqual(names('dev_phone'), visible);
 });
 
+test('budget.report: the sole owner of a legacy removal can still read its costs', async (t) => {
+  const x = await limited(t, { 'automation:primary/digest': 100 }, () => setAutomationGate(() => null));
+  const work = await automated(x, 'digest');
+  spend(work.ctx, 30);
+  await work.end();
+  x.tx((tx) =>
+    tx
+      .prepare('INSERT INTO meta (key,value,created_at) VALUES (?,?,?)')
+      .run(['automation_audience:primary/digest', JSON.stringify(['dev_phone', null]), x.clock.now()]),
+  );
+  const phone = x.e.budget.report('dev_phone');
+  assert.deepEqual(
+    phone.byAutomation.map((a) => a.costMicro),
+    [30],
+  );
+  assert.ok(phone.limits.some((l) => l.scope === 'primary/digest'));
+  assert.deepEqual(x.e.budget.report('dev_mac').byAutomation, []);
+  x.tx((tx) =>
+    tx
+      .prepare('UPDATE meta SET value = ? WHERE key = ?')
+      .run([JSON.stringify(['dev_phone', 'dev_mac']), 'automation_audience:primary/digest']),
+  );
+  assert.deepEqual(x.e.budget.report('dev_phone').byAutomation, []);
+});
+
+test('budget.report: a rollback after creation keeps new costs visible through removal', async (t) => {
+  const x = await limited(t, { 'automation:primary/digest': 100 }, () => setAutomationGate(() => null));
+  const createdAt = x.clock.now() + 60000;
+  x.tx((tx) => markPriorRuns(tx, { bot: 'primary', slug: 'digest', createdAt }));
+  automation(x, 'digest', 'normal');
+  x.tx((tx) => tx.prepare("UPDATE automations SET created_at = ? WHERE slug = 'digest'").run([createdAt]));
+  const work = await automated(x, 'digest');
+  spend(work.ctx, 30);
+  await work.end();
+  const costs = () => x.e.budget.report('dev_mac').byAutomation.map((a) => a.costMicro);
+  assert.deepEqual(costs(), [30]);
+  x.tx((tx) => {
+    keepAutomationAudience(tx, 'primary', 'digest');
+    tx.prepare("DELETE FROM automations WHERE slug = 'digest'").run([]);
+  });
+  assert.deepEqual(costs(), [30]);
+});
+
 test('budget.report: only visible runs count by slug, but its signed balance spans owners', async (t) => {
   const x = await limited(t, { 'automation:primary/digest': 100 }, () => setAutomationGate(() => null));
   const bill = async (owner: string | null, cost: number): Promise<void> => {
@@ -488,7 +531,10 @@ test('budget.report: only visible runs count by slug, but its signed balance spa
     });
   const costs = (device: string): number[] => {
     const report = x.e.budget.report(device);
-    assert.equal(report.limits.some((l) => l.scope === 'primary/digest'), false);
+    assert.equal(
+      report.limits.some((l) => l.scope === 'primary/digest'),
+      false,
+    );
     return report.byAutomation.map((a) => a.costMicro);
   };
   await bill('dev_phone', 10);
@@ -520,7 +566,10 @@ test('budget.report: an old shared run with unknown creation thread stays hidden
   await work.end();
   const report = x.e.budget.report('dev_mac');
   assert.deepEqual(report.byAutomation, [{ bot: 'primary', automation: 'digest', costMicro: 20 }]);
-  assert.equal(report.limits.some((l) => l.scope === 'primary/digest'), false);
+  assert.equal(
+    report.limits.some((l) => l.scope === 'primary/digest'),
+    false,
+  );
 });
 
 test('budget.handed_on: what an automation hands on counts under its day, through every step and once', async (t) => {
@@ -563,9 +612,15 @@ test('budget.handed_on: what an automation hands on counts under its day, throug
   );
   const other = x.e.budget.report('dev_mac');
   assert.deepEqual(other.byAutomation, []);
-  assert.equal(other.limits.some((l) => l.scope === 'primary/digest'), false);
+  assert.equal(
+    other.limits.some((l) => l.scope === 'primary/digest'),
+    false,
+  );
   const owner = x.e.budget.report('dev_phone');
-  assert.equal(owner.limits.some((l) => l.scope === 'primary/digest'), true);
+  assert.equal(
+    owner.limits.some((l) => l.scope === 'primary/digest'),
+    true,
+  );
   assert.deepEqual(owner.byAutomation, x.e.budget.report().byAutomation);
 
   // Few runs work at once. What these have spent counts on when they are over.
