@@ -1,0 +1,301 @@
+import type { Json, JsonObject, Labels } from '@xinu/proto';
+import { type DateText, dateText, monthOf } from '../documents/dates.ts';
+import { docFile } from '../documents/files.ts';
+import { DocFault } from '../documents/limits.ts';
+import type { DocumentWork } from '../documents/module.ts';
+import { Unread } from '../documents/parser-process.ts';
+import type { Reader } from '../engine/rows.ts';
+import { XinuError } from '../errors.ts';
+import type { Store } from '../store/index.ts';
+import type { FileParts } from '../tools/files/parts.ts';
+import { NONE } from '../tools/labels.ts';
+import type { ToolContext } from '../tools/types.ts';
+import { labelsOfRows } from '../trackers/query.ts';
+import { findCollection, findRow, isGone, titleOf } from '../trackers/rows.ts';
+import { saidOn, wordsOf } from '../trackers/said.ts';
+import { requireSight } from '../trackers/store.ts';
+import type { FieldDef } from '../trackers/types.ts';
+import { shown } from '../trackers/values.ts';
+import { withoutUnseen } from '../documents/make/letters.ts';
+import type { FieldType } from './template.ts';
+
+/** Where a value comes from. A model names the place, and code reads the value there (rule 4). */
+export type SourceRef =
+  | { tracker: { collection: string; record: string; field: string; rev: number } }
+  | { file: { path: string; page?: number }; quote: string }
+  | { ownerWords: { messageId?: string; quote: string } };
+/** The value of a field as a version keeps it, with the place it was read at. */
+export interface Field {
+  type: FieldType;
+  /** As it stands on the page. */
+  value: string;
+  /** Of a date. */
+  day?: string;
+  /** The place, with the revision of a row or the digest of a file. */
+  source: JsonObject;
+  /** The same in words, for the owner. */
+  from: string;
+}
+export type Fields = Readonly<Record<string, Field>>;
+
+const object = (properties: Record<string, Json>, required: string[]): Json => ({
+  ...{ type: 'object', properties, required, additionalProperties: false },
+});
+const QUOTE: Json = { type: 'string', minLength: 1, maxLength: 500 };
+/** One of three forms. `refOf` holds it to one, as most providers take no choice between forms. */
+export const SOURCE: Json = {
+  ...{ type: 'object', additionalProperties: false },
+  properties: {
+    tracker: object(
+      {
+        ...{ collection: { type: 'string', maxLength: 64 }, record: { type: 'string', maxLength: 64 } },
+        ...{ field: { type: 'string', maxLength: 64 }, rev: { type: 'integer', minimum: 1 } },
+      },
+      ['collection', 'record', 'field', 'rev'],
+    ),
+    file: object(
+      { path: { type: 'string', minLength: 1, maxLength: 4096 }, page: { type: 'integer', minimum: 1 } },
+      ['path'],
+    ),
+    quote: QUOTE,
+    ownerWords: object({ messageId: { type: 'string', maxLength: 40 }, quote: QUOTE }, ['quote']),
+  },
+  description:
+    'one of: {tracker} a cell at its revision; {file, quote}; {ownerWords} what the owner wrote in this conversation, the newest message that has it. quote: the value alone, letter for letter, such as "3 March 2027"',
+};
+
+const wrong = (why: string, field = 'source'): never => {
+  throw new XinuError('invalid_argument', why, { field });
+};
+const unclear = (why: string): never => {
+  throw new XinuError('ambiguous_target', why, { field: 'source' });
+};
+export function refOf(given: unknown): SourceRef {
+  const keys = Object.keys(given as object)
+    .sort()
+    .join();
+  return keys === 'tracker' || keys === 'ownerWords' || keys === 'file,quote'
+    ? (given as SourceRef)
+    : wrong('a source is a tracker, or a file with its quote, or ownerWords');
+}
+
+export interface SourceParts {
+  store: () => Store;
+  files: () => FileParts;
+  documents: () => DocumentWork;
+}
+export interface Read {
+  field: Field;
+  labels: Labels;
+  /** Of the owner's words: the whole message that holds the quote. */
+  message?: string;
+}
+/** `before`: what the field holds now. A date without a year keeps the year of that. */
+export async function readSource(
+  p: SourceParts,
+  ref: SourceRef,
+  ctx: ToolContext,
+  o: { type?: FieldType; before?: Field },
+): Promise<Read> {
+  if ('tracker' in ref) return p.store().readTx((r) => cell(r, ref.tracker, ctx, o.type));
+  if ('ownerWords' in ref) {
+    const { quote } = ref.ownerWords;
+    const { id, words } = p.store().readTx((r) => messageWith(r, ref.ownerWords, ctx));
+    const field = {
+      ...formed(quote, words, o),
+      ...{ source: { ownerWords: { messageId: id, quote } }, from: 'What you wrote in this chat' },
+    };
+    return { field, labels: NONE, message: words };
+  }
+  const { quote } = ref;
+  const { path, page } = ref.file;
+  const file = await docFile(p.files(), path, ctx);
+  const { answer, tags } = await p
+    .documents()
+    .work({ input: file }, { work: { is: 'texts' }, signal: AbortSignal.any([ctx.signal, ctx.stopping]) })
+    .catch(notRead);
+  const pages = answer['pages'] as string[];
+  if (page !== undefined && page > pages.length) wrong(`the file has ${pages.length} pages`);
+  const at = page ?? pages.findIndex((text) => holds(text, quote)) + 1;
+  const text = pages[at - 1];
+  if (text === undefined || !holds(text, quote)) return wrong('the quote does not stand in this file');
+  const tag = tags.input ?? '';
+  const { labels } = await file.knownOf(tag);
+  const name = file.name.split('/').at(-1) ?? '';
+  return {
+    field: {
+      ...formed(quote, text, o),
+      ...{ source: { file: { sha256: tag, page: at }, quote }, from: `${name}, page ${at}`.slice(-300) },
+    },
+    labels,
+  };
+}
+
+/** The row of the tool that says so to the owner. */
+export const UNREAD = 'unread';
+function notRead(e: unknown): never {
+  const fault = e instanceof Unread ? e.fault : e;
+  if (!(fault instanceof DocFault)) throw e;
+  const { code, message } = fault;
+  throw new XinuError(code, message, code === 'unsupported' ? { notYet: UNREAD } : {});
+}
+
+function cell(
+  r: Reader,
+  { collection, record, field: name, rev }: Extract<SourceRef, { tracker: unknown }>['tracker'],
+  ctx: ToolContext,
+  wanted: FieldType | undefined,
+): Read {
+  const c = requireSight(r, findCollection(r, ctx.space, collection), collection, ctx.bot);
+  const row = findRow(r, record);
+  if (row === null || row.space !== ctx.space || row.collection !== collection || row.deletedAt !== null)
+    throw new XinuError('not_found', 'there is no such row in this tracker');
+  const def = c.schema.fields.find((f) => f.name === name);
+  if (def === undefined) return wrong(`the tracker has no field ${name}`);
+  if (row.rev !== rev)
+    throw new XinuError('conflict', `the row has changed: it is at revision ${row.rev}. Read it again`, {
+      rev: row.rev,
+    });
+  const value = row.data[name];
+  if (value === undefined || value === null || value === '' || isGone(value))
+    return wrong(`${name} is empty in this row`);
+  const type = wanted ?? TYPES[def.type] ?? 'text';
+  const text = shown(value);
+  // A number of a tracker has one meaning. Only a text of it has to be read.
+  const isRead = def.type === 'number' || def.type === 'money';
+  return {
+    field: {
+      ...(isRead && type !== 'date' ? { type, value: text } : formed(text, text, { type })),
+      source: { tracker: { collection, record, field: name, rev } },
+      from: `${collection}: ${titleOf(c, row.data)}, ${name}`.slice(0, 300),
+    },
+    labels: labelsOfRows(r, c, [row]),
+  };
+}
+const TYPES: Partial<Record<FieldDef['type'], FieldType>> = {
+  ...{ date: 'date', money: 'money', number: 'number' },
+};
+
+/** The message of the owner that holds the words, in this conversation alone. */
+function messageWith(
+  r: Reader,
+  { messageId, quote }: { messageId?: string; quote: string },
+  { threadId, space }: ToolContext,
+): { id: string; words: string } {
+  const all = ownMessages(r, threadId, space).filter((m) => messageId === undefined || m.id === messageId);
+  return (
+    all.find((m) => holds(m.words, quote)) ??
+    wrong('the owner has not written this in this conversation. Quote their own words, or ask them')
+  );
+}
+/** What the owner has typed or spoken in this conversation, the newest first. */
+export const ownMessages = (r: Reader, threadId: string, space: string): { id: string; words: string }[] =>
+  r
+    .prepare("SELECT id FROM messages WHERE thread_id = ? AND role = 'owner' ORDER BY n DESC")
+    .all([threadId])
+    .map((m) => String(m['id']))
+    .filter((id) => saidOn(r, id, space) !== null)
+    .map((id) => ({ id, words: wordsOf(r, id) }));
+
+const squeezed = (text: string): string => withoutUnseen(text).replaceAll(/\s+/g, ' ').trim();
+/** The places of a quote that are no part of a longer word or number: "3 March" is not in "13 March". */
+function placesOf(text: string, quote: string): number[] {
+  const [all, one] = [squeezed(text), squeezed(quote)];
+  const out: number[] = [];
+  if (one === '') return out;
+  for (let at = all.indexOf(one); at >= 0; at = all.indexOf(one, at + 1)) {
+    const [before, after] = [all.slice(0, at), all.slice(at + one.length)];
+    const isCut =
+      (/^[\p{L}\p{N}]/u.test(one) && /(?:[\p{L}\p{N}]|\d[.,'’/-]|(?:^|\s)[-−])$/u.test(before)) ||
+      (/[\p{L}\p{N}]$/u.test(one) && /^(?:[\p{L}\p{N}]|[.,'’/-]\d)/u.test(after));
+    if (!isCut) out.push(at);
+  }
+  return out;
+}
+const holds = (text: string, quote: string): boolean => placesOf(text, quote).length > 0;
+
+const MONTHS = [
+  ...['January', 'February', 'March', 'April', 'May', 'June', 'July'],
+  ...['August', 'September', 'October', 'November', 'December'],
+];
+/** The one form of a day in the look that ships. */
+export function dayWords(day: string): string {
+  const [y, m, d] = day.split('-').map(Number);
+  return `${d ?? 0} ${MONTHS[(m ?? 1) - 1] ?? ''} ${y ?? 0}`;
+}
+const DAY_ALONE = /^(\d{1,2})(?:st|nd|rd|th)?\.? (?:of )?(\p{L}+)\.?$/u;
+const MONTH_ALONE = /^(\p{L}+)\.? (\d{1,2})(?:st|nd|rd|th)?$/u;
+
+/** The value in the form of the page. What can be read in two ways is not guessed (rule 15). */
+function formed(
+  quote: string,
+  text: string,
+  { type = 'text', before }: { type?: FieldType; before?: Field },
+): Pick<Field, 'type' | 'value' | 'day'> {
+  const value = squeezed(quote);
+  if (type === 'text') return { type, value };
+  if (type === 'date') {
+    const day = dayOf(value, text, before?.day);
+    return { type, value: dayWords(day), day };
+  }
+  if (!/\d/.test(value)) return wrong(`"${value}" is no ${type === 'money' ? 'amount' : 'number'}`);
+  // 1.234 is a little more than one, or more than a thousand.
+  if (/^[^\d]*\d{1,3}[.,]\d{3}[^\d]*$/.test(value))
+    return unclear(`"${value}" can be read in two ways. Ask the owner which number is meant`);
+  return { type, value };
+}
+function dayOf(value: string, text: string, before: string | undefined): string {
+  const [, d, m] = DAY_ALONE.exec(value) ?? [];
+  const [, m2, d2] = MONTH_ALONE.exec(value) ?? [];
+  const [day, month] = [d ?? d2, monthOf(m ?? m2 ?? '')];
+  if (day !== undefined && month > 0) {
+    // The year may stand right behind it, and belongs to it then.
+    const all = squeezed(text);
+    if (placesOf(text, value).some((at) => /^,? \d{4}\b/.test(all.slice(at + value.length))))
+      return wrong('the quote leaves out the year that stands behind it');
+    if (before === undefined)
+      return unclear(`"${value}" has no year. Ask the owner which one, and quote the whole date`);
+    return onlyDay(dateText(`${day} ${MONTHS[month - 1] ?? ''} ${before.slice(0, 4)}`), value);
+  }
+  return onlyDay(dateText(value.replace(/(\d)(?:st|nd|rd|th)\b/, '$1')), value);
+}
+function onlyDay(read: DateText | null, value: string): string {
+  const days = [...new Set(Object.values(read?.days ?? {}))];
+  if (read === null || days.length === 0) return wrong(`"${value}" is no date`);
+  const [day = ''] = days;
+  if (days.length > 1 || read.isShort === true)
+    return unclear(`"${value}" can be read in two ways. Ask the owner which day is meant`);
+  return day;
+}
+
+/**
+ * Whether the owner's words mean this field and no other one of its kind (rule 15). A field is meant when the words name
+ * it better than each other: with more of the words of its name, and nearer to the value.
+ */
+export function requireMeant(message: string, quote: string, name: string, others: readonly string[]): void {
+  if (others.length === 0) return;
+  const text = squeezed(message).toLowerCase();
+  const [at = 0] = placesOf(text, quote.toLowerCase());
+  const own = fitOf(text, at, name);
+  if (others.map((o) => fitOf(text, at, o)).every((o) => own.words > o.words || isNearer(own, o))) return;
+  unclear(
+    `the owner's words fit more than one field: ${[name, ...others].join(', ')}. Ask which one is meant`,
+  );
+}
+interface Fit {
+  words: number;
+  isWhole: boolean;
+  away: number;
+}
+/** Two that are both named in full: the one that is named nearer to the value is meant. */
+const isNearer = (own: Fit, other: Fit): boolean =>
+  own.isWhole && other.isWhole && own.words === other.words && own.away < other.away;
+function fitOf(text: string, at: number, name: string): Fit {
+  const words = name.split('_').filter((w) => w !== '');
+  const inFront = text.slice(0, at);
+  const isInFront = words.every((w) => inFront.includes(w));
+  const where = isInFront ? inFront : text;
+  const found = words.filter((w) => where.includes(w));
+  const away = found.map((w) => (isInFront ? at - where.lastIndexOf(w) : text.length + where.indexOf(w)));
+  return { words: found.length, isWhole: found.length === words.length, away: Math.max(0, ...away) };
+}

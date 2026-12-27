@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { DocumentCard, JsonObject } from '@xinu/proto';
+import { sha256 } from '../../src/tools/files/hash.ts';
+import { calls, seen, then } from '../documents/support/talk.ts';
+import { ownerRoot } from '../support/folders.ts';
+import { openFolder } from '../support/open-folder.ts';
+import type { Turn } from '../support/scripted-provider/script.ts';
+import type { WholeDaemon } from '../support/whole-daemon.ts';
+import { type TrackerDay, trackerDay } from '../trackers/support/day.ts';
+
+const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
+const CLIENTS = `
+fields:
+  - { name: firm, type: text }
+  - { name: start, type: date }
+key: [firm]
+protected: []
+views: []
+writers: [primary]
+`;
+/** As a model goes on: with the id that the tool has told it. */
+const next = (op: string, args: JsonObject): Turn =>
+  then((all) =>
+    calls('document', {
+      op,
+      docId: /doc_[0-9A-Z]{26}/.exec(all)?.[0] ?? assert.fail(all.slice(-500)),
+      ...args,
+    }),
+  );
+const letter = (more = ''): JsonObject[] => [
+  { id: 'to', t: 'para', text: ['Dear Dana,'] },
+  {
+    id: 'body',
+    t: 'para',
+    text: ['we confirm that the work begins on ', { field: 'start_date' }, `.${more}`],
+  },
+];
+const cards = (d: WholeDaemon): DocumentCard[] =>
+  d
+    .rows("SELECT body FROM cards WHERE kind = 'document' ORDER BY id")
+    .map((c) => JSON.parse(String(c['body'])) as DocumentCard);
+const versions = (d: WholeDaemon): Record<string, unknown>[] =>
+  d.rows('SELECT n, sha256, finished FROM doc_versions ORDER BY n');
+
+/** The tracker as the owner keeps it, with one row. Gives where its start stands. */
+async function withRow(d: TrackerDay): Promise<JsonObject> {
+  d.tracker('clients', CLIENTS);
+  const op = { type: 'upsert', values: { firm: 'Heron Works', start: '2027-02-01' } };
+  await d.phone.change('POST', '/trackers/personal/clients/records', { op });
+  const { rows } = await d.page('clients');
+  const [row] = rows;
+  assert.ok(row);
+  return { tracker: { collection: 'clients', record: row.id, field: 'start', rev: row.rev } };
+}
+
+test('daemon.document: a letter takes its date from the tracker, one word changes that alone, and the file is the shown one', async (t) => {
+  const owner = ownerRoot(t);
+  const d = await trackerDay(t, []);
+  const source = await withRow(d);
+  await openFolder(d, owner);
+  const thread = await d.thread();
+  d.script.add(
+    calls('document', { op: 'start', kind: 'letter', title: 'Start of the work' }),
+    next('write', { base: 0, tree: letter(), fields: [{ name: 'start_date', source }] }),
+    next('render', { version: 1 }),
+    says('Here is the letter.'),
+  );
+  assert.equal(await d.ask(thread, 'Write Dana a letter that confirms the start date'), 'succeeded');
+  const [one, ...more] = cards(d);
+  assert.deepEqual(more, []);
+  assert.deepEqual([one?.finished, one?.findings], [true, []], seen().slice(-800));
+  assert.deepEqual(
+    one?.fields.map((f) => [f.name, f.value]),
+    [['start_date', '1 February 2027']],
+  );
+  // The app reads the file that the card names.
+  const shown = await d.phone.raw('GET', `/blobs/${one?.digest ?? ''}`);
+  assert.equal(shown.status, 200);
+
+  // Over a new start of the daemon.
+  await d.stop();
+  const again = await trackerDay(t, [], { root: d.root });
+  again.script.add(
+    next('set_field', { base: 1, field: 'start_date', source: { ownerWords: { quote: '3 March' } } }),
+    next('render', { version: 2 }),
+    says('It says 3 March now.'),
+  );
+  assert.equal(await again.ask(thread, 'Change the start date to 3 March'), 'succeeded');
+  const [, two] = cards(again);
+  assert.deepEqual(
+    [two?.version, two?.finished, two?.fields.map((f) => f.value)],
+    [2, true, ['3 March 2027']],
+  );
+  const trees = again.rows('SELECT DISTINCT tree FROM doc_versions');
+  assert.equal(trees.length, 1, 'nothing but the field is another one');
+
+  again.script.add(
+    next('deliver', { version: 2, to: join(owner, 'Letter.pdf') }),
+    says('It is in your folder.'),
+  );
+  let state = await again.ask(thread, 'Give me the file');
+  if (state !== 'succeeded') state = await again.settled(await again.approve());
+  assert.equal(state, 'succeeded', seen().slice(-800));
+  assert.deepEqual(readdirSync(owner), ['Letter v2.pdf']);
+  assert.equal(sha256(readFileSync(join(owner, 'Letter v2.pdf'))), two?.digest);
+  assert.doesNotMatch(again.lines.join(''), /Dana|Heron|Letter/, 'the log holds no word of it');
+});
+
+test('daemon.document: a figure that no source holds stops the build, and nothing is called finished or given out', async (t) => {
+  const d = await trackerDay(t, []);
+  const source = await withRow(d);
+  d.script.add(
+    calls('document', { op: 'start', kind: 'letter', title: 'Start of the work' }),
+    next('write', { base: 0, tree: letter(' It costs 900 EUR.'), fields: [{ name: 'start_date', source }] }),
+    next('render', { version: 1 }),
+    next('deliver', { version: 1, to: 'Letter.pdf' }),
+    says('One figure has no source yet.'),
+  );
+  const asked = 'Write Dana a letter that confirms the start date';
+  assert.equal(await d.ask(await d.thread(), asked), 'succeeded');
+  const [card] = cards(d);
+  assert.deepEqual([card?.finished, card?.findings.map((f) => f.check)], [false, ['unsourced_figure']]);
+  assert.deepEqual(
+    versions(d).map((v) => v['finished']),
+    [0],
+  );
+  assert.match(seen(), /this version is not finished/);
+  assert.deepEqual(d.rows("SELECT id FROM actions WHERE operation = 'deliver'"), []);
+});
