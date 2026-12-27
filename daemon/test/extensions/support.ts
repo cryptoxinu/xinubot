@@ -54,6 +54,7 @@ export async function lab(
   const papers = newFolder(t);
   const d = await wholeDaemon(t, turns, { swap: onOneDisk, ...o });
   assert.equal(await d.host.need('extensions'), 'ready', d.lines.slice(-8).join(''));
+  assert.equal(await d.host.need('core-tools'), 'ready');
   await openFolder(d, papers);
   const [folder] = d.rows('SELECT id FROM folders');
   // A notice needs a chat to stand in.
