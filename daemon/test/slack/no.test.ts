@@ -25,7 +25,9 @@ test('slack.first_post: a no to the first post posts nothing and opens nothing, 
   assert.deepEqual(there.writes(), []);
   assert.equal(d.rows('SELECT state FROM actions WHERE id = ?', actionId)[0]?.['state'], 'refused');
   const config = (): JsonObject =>
-    JSON.parse(String(d.rows('SELECT config FROM accounts WHERE id = ?', x.account)[0]?.['config']));
+    JSON.parse(
+      String(d.rows('SELECT config FROM accounts WHERE id = ?', x.account)[0]?.['config']),
+    ) as JsonObject;
   assert.ok(!JSON.stringify(config()['conversations'] ?? []).includes('C0TEAM'), 'bots only read there');
 
   const next = await x.draft('C0TEAM', { ts: said.ts });

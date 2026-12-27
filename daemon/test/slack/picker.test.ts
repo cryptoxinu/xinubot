@@ -25,14 +25,16 @@ test('slack.picker: the list shows what bots may do in each conversation, and on
   const settingOf = (title: string): string =>
     choices.find((c) => c.title === title)?.setting ?? assert.fail(`nothing can be signed for ${title}`);
   const sign = async (wanted: Record<string, Json>): Promise<string> => {
-    const items = Object.entries(wanted).map(
-      ([title, value]): JsonObject => ({ kind: 'thing_setting', key: settingOf(title), value }),
-    );
+    const items = Object.entries(wanted).map(([title, value]): JsonObject => ({
+      kind: 'thing_setting',
+      key: settingOf(title),
+      value,
+    }));
     const { pendingId = '', diffDigest = '', policyVersion = 0, diff } = await askedOnceRead(d.phone, items);
     assert.deepEqual(accessNow(await list()), before, 'nothing counts before it is signed');
     const authority = d.phone.own({ kind: 'policy', pendingId, diffDigest, policyVersion });
     await d.phone.change('POST', '/policy/confirm', { authority: { ...authority } });
-    return String(diff);
+    return JSON.stringify(diff ?? null);
   };
   const accessNow = (a: AccountsAnswer) => (a.choices ?? []).map((c) => c.access);
   let before = accessNow(await list());

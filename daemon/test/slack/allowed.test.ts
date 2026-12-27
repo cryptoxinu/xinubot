@@ -12,16 +12,15 @@ interface Desk {
   x: SlackDaemon;
   chat: string;
   /** The writer of drafts writes this from now on. */
-  writes(text: string): void;
+  writes: (text: string) => void;
   /** Dana asks something in #team. Gives the draft with which the bot answers it by itself, as far as it may. */
-  asked(text: string): JsonObject;
+  asked: (text: string) => JsonObject;
   /** The owner signs that the bot may answer in #team without a question. */
-  allow(): Promise<void>;
+  allow: () => Promise<void>;
   /** The card of the draft that is still the owner's. */
-  open(): Shown;
+  open: () => Shown;
 }
-const sends = (draft: JsonObject): Turn =>
-  call('draft_message', { ...draft, intent: 'send_if_allowed' });
+const sends = (draft: JsonObject): Turn => call('draft_message', { ...draft, intent: 'send_if_allowed' });
 
 /** Bots may post in #team since a first post of the owner, and the voice for it knows how the owner writes. */
 async function deskOf(t: TestContext): Promise<Desk> {
@@ -152,9 +151,9 @@ test('slack.post_once: killed when a post that was allowed has just gone, the ne
 
   const start = await programsOf(x);
   const running = await start('after_effect_call');
-  const { runId } = await d.phone.send(chat, 'Now you may.');
+  const { runId } = (await d.phone.send(chat, 'Now you may.')) as { runId: string };
   // A run that comes to rest has posted nothing, and then no kill comes either.
-  const rests = d.settled(String(runId)).catch(() => running.ended);
+  const rests = d.settled(runId).catch(() => running.ended);
   assert.deepEqual(await Promise.race([running.ended, rests]), { code: null, signal: 'SIGKILL' });
   assert.equal(there.posted.length, 2);
 

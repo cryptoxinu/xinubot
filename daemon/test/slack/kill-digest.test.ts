@@ -14,8 +14,20 @@ const LANES = [
     ...['before_occ_start', 'after_occ_start', 'before_occ_answer', 'after_occ_answer'],
     ...['before_lease_commit', 'after_occ_settle'],
   ],
-  ['after_lease_commit', 'before_reserve_commit', 'after_settle_commit', 'before_step_begin', 'after_step_begin'],
-  ['before_step_end', 'after_step_end', 'before_terminal_commit', 'after_terminal_commit', 'before_occ_settle'],
+  [
+    'after_lease_commit',
+    'before_reserve_commit',
+    'after_settle_commit',
+    'before_step_begin',
+    'after_step_begin',
+  ],
+  [
+    'before_step_end',
+    'after_step_end',
+    'before_terminal_commit',
+    'after_terminal_commit',
+    'before_occ_settle',
+  ],
 ];
 const SLUG = 'slack';
 const OF_CHECK = 'Read it with the tool slack, operation history';

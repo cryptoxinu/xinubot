@@ -90,7 +90,11 @@ async function killed({ x, drafts, start }: Desk, kills: readonly Kill[]): Promi
   }
   const all = there.posted.map(({ post }) => post.text);
   assert.equal(new Set(all).size, all.length, 'none twice');
-  assert.deepEqual(there.writes(), Array(all.length).fill('chat.postMessage'), 'and none was asked for twice');
+  assert.deepEqual(
+    there.writes(),
+    Array(all.length).fill('chat.postMessage'),
+    'and none was asked for twice',
+  );
 }
 
 test('slack.post_once: killed at each point of a post, the next daemon posts nothing by itself and nothing twice', async (t) => {

@@ -130,7 +130,8 @@ export class FakeSlack {
   }
   /** One of the next questions finds the line cut, and so do some after it: for a moment, or longer than anybody asks again. */
   breaks(random: (below: number) => number): void {
-    let [left, times] = [random(8), [1, 2, 12][random(3)] ?? 1];
+    let left = random(8);
+    const times = [1, 2, 12][random(3)] ?? 1;
     this.before = () => {
       if (left-- === 0) this.refuse({ stall: 'cut' }, { times });
     };
