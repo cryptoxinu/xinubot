@@ -57,8 +57,30 @@ export const WHOLE: ReadonlySet<string> = new Set([
 ]);
 /** What holds a record together: kinds, states, times, digests, names of rows, models and machines. */
 export const FORM: ReadonlySet<string> = new Set([
-  ...['approvalKeyId', 'at', 'audienceDigest', 'body', 'bot', 'brand', 'bundleId', 'by', 'candidates'],
-  ...['card', 'cause', 'claimedBy', 'code', 'codeSource', 'commit', 'component', 'control', 'counts'],
+  ...[
+    'approvalKeyId',
+    'askId',
+    'at',
+    'audienceDigest',
+    'body',
+    'bot',
+    'brand',
+    'bundleId',
+    'by',
+    'candidates',
+  ],
+  ...[
+    'card',
+    'cause',
+    'channel',
+    'claimedBy',
+    'code',
+    'codeSource',
+    'commit',
+    'component',
+    'control',
+    'counts',
+  ],
   ...['current', 'date', 'day', 'decidedBy', 'deviceId', 'emoji', 'ending', 'field', 'folderId', 'from'],
   ...['grantId', 'handoffId', 'icon', 'id', 'key', 'keyId', 'kind', 'language', 'letter', 'lines', 'lint'],
   ...['machine', 'marks', 'mediaType', 'membersDigest', 'messageId', 'model', 'nodeId', 'nonce', 'of'],
