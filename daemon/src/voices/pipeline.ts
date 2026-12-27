@@ -24,7 +24,7 @@ import { askForFigure } from './figures.ts';
 import { lintVersion } from './lint.ts';
 import { allWritten } from './ours.ts';
 import { type Chosen, type Placed, type Placing, areSame, chosenFor, withPeople } from './placing.ts';
-import { isBuilt, targetBuilder, threadSource } from './ports.ts';
+import { isBuilt, repliesTo, targetBuilder, threadSource } from './ports.ts';
 import { ownerWords } from './relations.ts';
 import { aboutStyle } from './remarks.ts';
 import { readAgain } from './thread-flags.ts';
@@ -168,6 +168,20 @@ export class Pipeline {
         ...{ channel: builder.channel, subject, block },
       }),
     );
+  }
+
+  /** The conversation that this chat was opened for. No other can be named, so a ref from outside reads nothing. */
+  async conversation(by: Pick<Asker, 'runId' | 'threadId'>): Promise<{ ref: ThreadRef; excerpt: Excerpt }> {
+    const ref = this.#p.store().readTx((r) => repliesTo(r, by.threadId));
+    if (ref === null) throw new XinuError('not_found', 'this chat was not opened to answer a conversation');
+    const account = this.#p
+      .contextOf(by.runId)
+      .accounts()
+      .find((x) => x.id === ref.account);
+    if (account === undefined) throw new NoWay('account');
+    const source = threadSource(account.kind);
+    if (source === null) throw new NoWay('thread');
+    return { ref, excerpt: await source.excerpt(ref, THREAD_TOKENS) };
   }
 
   /**
@@ -452,6 +466,10 @@ export class Pipeline {
       ] as const
     ).reduce((all, [flag, on, text]) => flagged(all, flag, on, text), c);
     return { claims, context, needsFigure };
+  }
+  /** After something else has changed it. */
+  asItIs({ draft }: Made): Made {
+    return this.#p.store().readTx((r) => this.#made(r, this.#p.drafts.read(r, draft.id)));
   }
   #made(r: Reader, d: Draft): Made {
     return { draft: d, text: this.#p.drafts.textOf(r, d), labels: this.#p.drafts.labelsOf(r, d) };

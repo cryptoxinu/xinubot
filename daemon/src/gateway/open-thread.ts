@@ -12,11 +12,14 @@ import { threadRecord } from './records.ts';
 /** As long as a client may send one. */
 const LONGEST_TITLE = 200;
 
-/** A new talk with a bot, in a space that the bot may use. `isCut`: its title was too long. */
+/**
+ * A new talk with a bot, in a space that the bot may use. `isCut`: its title was too long. `privateTo`: the one device that
+ * sees it, for a talk that begins from something that only this one sees.
+ */
 export function openThread(
   t: Tx,
   h: Host,
-  { bot, space, title, from }: { bot: string; space: string; title?: string; from?: Origin },
+  { bot, space, title, from, privateTo }: { bot: string; space: string; title?: string; from?: Origin; privateTo?: string },
 ): { thread: ThreadAnswer['thread']; isCut: boolean } {
   h.optional('roster')?.require(t, bot, space);
   if (from !== undefined && (from.bot !== bot || from.space !== space))
@@ -32,7 +35,7 @@ export function openThread(
   ).run([
     ...[id, bot, space, t.clean(short, from?.threadId ?? null), JSON.stringify(labels)],
     // What only one device may see stays with it, however it goes on.
-    ...[from?.privateTo ?? null, from?.threadId ?? null, from?.messageId ?? null, from?.seq ?? null],
+    ...[from?.privateTo ?? privateTo ?? null, from?.threadId ?? null, from?.messageId ?? null, from?.seq ?? null],
     h.clock.now(),
   ]);
   if (from !== undefined) {

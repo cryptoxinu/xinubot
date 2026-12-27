@@ -18,7 +18,14 @@ import { developerTools } from '../tools/shell/developer.ts';
 import { type AutomationId, accountsOf } from './automation.ts';
 import { morningCard, tellHeld, workBehind } from './attention.ts';
 import { ownerBack } from './away.ts';
-import { REPLY, askSections, composeBrief, digestAnswer, registerBriefGate } from './brief.ts';
+import {
+  type StartReply,
+  REPLY,
+  askSections,
+  composeBrief,
+  digestAnswer,
+  registerBriefGate,
+} from './brief.ts';
 import { convert, offerCode } from './convert-offer.ts';
 import { AutomationFiles } from './digest.ts';
 import { takeBackAutomations } from './disowned.ts';
@@ -182,8 +189,12 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       onClockRight((t) => {
         if (setTimesRight(p, t)) queueMicrotask(pulse);
       });
-      // Its port comes with the way out (L13b).
-      onCardAnswer('digest', digestAnswer({ start: () => null }));
+      onCardAnswer('digest', (t, card, answer, c) => {
+        const replies = h.optional('replyDrafts');
+        const start: StartReply | null =
+          replies === null ? null : (tx, i) => replies.start(tx, { ...i, from: card.threadId });
+        return digestAnswer({ start: () => start })(t, card, answer, c);
+      });
       registerAnswerRef(REPLY, (_t, threadId) => ({ threadId }));
       h.provide('reminders', reminders);
       h.provide('fire', (t, id, f) => {
