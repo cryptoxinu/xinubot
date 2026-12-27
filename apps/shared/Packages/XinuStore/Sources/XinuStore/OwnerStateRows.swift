@@ -148,6 +148,14 @@ extension Store {
     }
   }
 
+  /// Words that the owner gave outside the app, below what stands here now. It takes no word away.
+  public func write(_ words: String, in thread: ThreadId) async throws {
+    try await change(thread) {
+      $0.text = $0.text.followed(by: UnsentText(text: words, ranges: [], attachments: []))
+      $0.dirty = true
+    }
+  }
+
   /// So many files are being read for this text. The app can be locked or ended before they are here.
   public func expect(_ count: Int, in thread: ThreadId) async throws {
     try await change(thread) { $0.awaited = count }

@@ -371,6 +371,49 @@ public final class Client {
     return true
   }
 
+  /// For work that was asked for outside the app: with the workspace that is open, or with one that is open for this
+  /// alone. Nothing is shown and no face is asked for, so nothing can be signed. The second argument says whether it may
+  /// still wait: the owner may open the app meanwhile, and that has to wait for the end of this.
+  func borrow<Value: Sendable>(
+    connects: Bool = true,
+    _ work: @escaping @MainActor (Workspace, @escaping @MainActor () -> Bool) async throws -> Value
+  ) async throws -> Value {
+    if let workspace = present { return try await lend(workspace, connects, work) }
+    var (wasRevoked, value) = (false, Value?.none)
+    try await alone {
+      if let workspace = self.present {
+        value = try await self.lend(workspace, connects, work)
+        return
+      }
+      wasRevoked = try await self.quietly { workspace in
+        if connects { await workspace.open(isInFront: false) }
+        value = try await work(workspace) { !self.asking }
+      }
+    }
+    if wasRevoked { await wipe(revoked: true) }
+    guard let value else { throw CancellationError() }
+    return value
+  }
+
+  private func lend<Value: Sendable>(
+    _ workspace: Workspace, _ connects: Bool,
+    _ work: @MainActor (Workspace, @escaping @MainActor () -> Bool) async throws -> Value
+  ) async throws -> Value {
+    guard connects, isAway || resting === workspace else {
+      return try await work(workspace) { true }
+    }
+    carrying += 1
+    await workspace.resumeForAMoment()
+    do {
+      let value = try await work(workspace) { true }
+      await carried(over: workspace)
+      return value
+    } catch {
+      await carried(over: workspace)
+      throw error
+    }
+  }
+
   /// Over a store that is open for this alone and closed again. Returns whether the daemon ended this pairing meanwhile.
   private func quietly(_ work: @MainActor (Workspace) async throws -> Void) async throws -> Bool {
     guard let record = try identities.load(), let identity = record.identity, identity.isBound

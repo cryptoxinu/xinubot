@@ -748,10 +748,10 @@ public final class Workspace {
 
   /// Kept on this device in one step, which also takes `typed` out of the composer it was written in, if that still
   /// holds it. Text typed after this stays. Without `from` that is the composer of the same thread. `beside`: a question
-  /// that the work of the talk does not read.
+  /// that the work of the talk does not read. `id`: the daemon takes one message for each, however often it is sent.
   public func send(
     _ blocks: [MessageBlock], in thread: ThreadId, typed: UnsentText? = nil,
-    from composer: ThreadId? = nil, beside: Bool = false
+    from composer: ThreadId? = nil, beside: Bool = false, id: UUID = UUID()
   ) async throws {
     var body: JSONObject = ["blocks": try json(blocks)]
     if beside { body["beside"] = .bool(true) }
@@ -762,7 +762,7 @@ public final class Workspace {
     try await store.enqueue(
       Mutation(
         kind: .message, route: "POST /threads/\(thread)/messages", body: body, threadId: thread),
-      id: UUID(), at: now().millis, emptying: typed.map { ($0, composer) })
+      id: id, at: now().millis, emptying: typed.map { ($0, composer) })
     Task { await engine.flush() }
     if typed != nil { Task { await ownerState.putUnsent(composer) } }
   }

@@ -1,3 +1,4 @@
+import AppIntents
 import BackgroundTasks
 import SwiftUI
 import XinuCards
@@ -28,7 +29,12 @@ struct XinuPhoneApp: App {
         root
       #endif
     }
-    .onChange(of: scene) { if scene == .background { PhoneDelegate.askForRefresh() } }
+    .onChange(of: scene) {
+      guard scene == .background else { return }
+      PhoneDelegate.askForRefresh()
+      // Siri knows the bots by the names that they have now, and none after this phone was unpaired.
+      BotShortcuts.updateAppShortcutParameters()
+    }
     .backgroundTask(.appRefresh(PhoneDelegate.refresh)) { await phone.refreshed() }
     // The system wakes the app when the last file is up, for the message that waits for it.
     .backgroundTask(.urlSession(Self.uploads)) { await phone.client.filesArrived() }
@@ -81,6 +87,9 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
       identities: identities, carrier: carrier, transport: AppWays.standard(carrier))
     desk = NoticeDesk(client: client, catalog: catalog)
     super.init()
+    // The system can start the app for an intent alone, and looks for this before any screen is there.
+    let intents = IntentDesk(client: client)
+    AppDependencyManager.shared.add(dependency: intents)
   }
 
   func application(
