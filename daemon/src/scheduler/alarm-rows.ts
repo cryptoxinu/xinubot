@@ -47,11 +47,13 @@ export function putAlarm(t: Tx, a: AlarmRow, now: number): void {
   ]);
 }
 
+/** The reason beside `set`: no notice of that phone stands behind the alarm, so nobody relies on it alone. */
+export const BARE = 'bare';
 /**
  * Only what the phone itself has reported lets the others be silent. In every other state the usual reminder stands on all
  * devices, so that there is never a moment in which nobody rings.
  */
-const SOUNDS = `is_wanted = 1 AND state IN ('set', 'rang', 'stopped')
+const SOUNDS = `is_wanted = 1 AND (state IN ('rang', 'stopped') OR (state = 'set' AND reason IS NOT '${BARE}'))
   AND device_id IN (SELECT id FROM devices WHERE ${IN_HAND})`;
 
 /**

@@ -560,6 +560,117 @@ test('alarm.late_push: a push is silent only where an alarm as new as its own st
   assert.equal(a.isLoud(id, body, 'active'), true, 'gone');
 });
 
+test('alarm.late_push: an alarm that rang for the old time keeps the reminder at its new time not silent', async (t) => {
+  const { x, app, a, b, alarm, comes, cameTo, row, state } = await start(t);
+  const { slug, id: first } = await alarm('Catch the flight', '20m');
+  await comes(first, 20 * MINUTE + 1000);
+  await app.reminder(slug, { state: 'snooze', until: '40m' });
+  const id = (await app.upcoming()).find((f) => f.slug === slug)?.firingId ?? assert.fail();
+  await until('it is seen', () => row(id) !== undefined);
+  await a.wakes();
+  assert.equal(state(id), 'set');
+  const old = a.record.get(id)?.command;
+
+  // Put off again on another device while the app of the phone is dead. The old alarm rings there at its old time.
+  await automationApp(b.it).reminder(slug, { state: 'snooze', until: '130m' });
+  await until('it is seen', () => state(id) === 'reserved');
+  await x.waited(41 * MINUTE);
+  assert.deepEqual(a.sounds(id), ['alarm']);
+  a.stops(id);
+  const sent = (): number =>
+    x.rows(
+      "SELECT 1 FROM pushes WHERE device_id = ? AND state = 'sent' AND notice_id = ?",
+      ...[a.it.id, noticeIdOf(id)],
+    ).length;
+  await comes(id, 90 * MINUTE);
+  await until('the push comes', () => sent() === 1);
+  const { body, level } = (await cameTo(a.it, id))[0] ?? assert.fail();
+  assert.equal(level === 'passive', false);
+  assert.equal(body.alarm, undefined, `the phone knows only the command ${String(old)}, of another time`);
+  assert.equal(a.isLoud(id, body, level), true);
+});
+
+test('alarm.others_told_after: an alarm with no notice behind it keeps nobody silent', async (t) => {
+  const { x, a, b, m, alarm, lineOf, state, comes, cameTo } = await start(t);
+  const { id } = await alarm('Catch the flight');
+  a.hasNotices = false;
+  await a.wakes();
+  await b.reads();
+  await m.reads();
+  assert.equal(state(id), 'set');
+  assert.match(
+    await lineOf(id),
+    /no usual notice could be set behind it there, so your other devices ring as well\.$/,
+  );
+  assert.deepEqual([b.notices.has(id), m.notices.has(id)], [true, true]);
+  // The owner lets the notices come again: now the alarm has its net, and the others give up theirs.
+  a.hasNotices = true;
+  await a.wakes();
+  await a.wakes();
+  await b.reads();
+  assert.deepEqual([state(id), b.notices.has(id)], ['set', false]);
+  a.hasNotices = false;
+  await a.wakes();
+  await a.wakes();
+  await comes(id);
+  const sent = (): number =>
+    x.rows("SELECT 1 FROM pushes WHERE state = 'sent' AND notice_id = ?", noticeIdOf(id)).length;
+  await until('the pushes come', () => sent() >= 2);
+  for (const it of [a.it, b.it]) assert.notEqual((await cameTo(it, id))[0]?.level, 'passive');
+});
+
+test('alarm.phone_offline: a phone without an address at Apple cannot be woken, and the line says what to do', async (t) => {
+  const { a, alarm, lineOf } = await start(t, { hasPush: false });
+  const { id } = await alarm('Catch the flight');
+  await a.wakes();
+  assert.match(
+    await lineOf(id),
+    /^It is set as an alarm on (“.+”)\. \1 takes no notices from here, so after a change open Xinu Bot there, or the alarm rings as it was set\.$/,
+  );
+});
+
+test('alarm.nearest: of more than a phone takes, the nearest have a place, whichever was there first', async (t) => {
+  const { x, app, a } = await start(t);
+  const far: string[] = [];
+  for (let i = 0; i < 24; i++) {
+    const { slug } = await app.remind({ text: `Far off ${i}`, at: `${600 + i}m`, alarm: true });
+    far.push(slug);
+  }
+  await until('they are seen', () => x.rows('SELECT 1 FROM alarms WHERE is_wanted = 1').length === 24);
+  await a.wakes();
+  assert.equal(a.system.size, 24);
+  const { slug } = await app.remind({ text: 'Soon', at: '40m', alarm: true });
+  const has = (s: string): boolean => [...a.system.keys()].some((id) => id.includes(`/${s}:`));
+  await until('it is seen', () => x.rows('SELECT 1 FROM alarms').length === 25);
+  await a.wakes();
+  assert.deepEqual([a.system.size, has(slug), has(far.at(-1) ?? '')], [24, true, false]);
+  assert.ok(
+    [...a.notices.keys()].some((id) => id.includes(`/${far.at(-1)}:`)),
+    'the farthest is a usual reminder again',
+  );
+});
+
+test('alarm.never_silent: the permission goes and the app wakes right after the time: nothing counts as rung', async (t) => {
+  const { x, a, alarm, comes, cameTo } = await start(t);
+  const { id } = await alarm('Catch the flight');
+  await a.wakes();
+  await comes(id);
+  a.can = 'denied';
+  a.system.clear();
+  await a.wakes();
+  assert.equal(a.record.get(id)?.state, 'gone');
+  assert.deepEqual(a.sounds(id), ['net'], 'it stays until it has sounded');
+  await x.waited(2 * MINUTE);
+  const sent = (): number =>
+    x.rows(
+      "SELECT 1 FROM pushes WHERE device_id = ? AND state = 'sent' AND notice_id = ?",
+      ...[a.it.id, noticeIdOf(id)],
+    ).length;
+  await until('it is made up for', () => sent() === 1);
+  const { body, level } = (await cameTo(a.it, id))[0] ?? assert.fail();
+  assert.equal(a.isLoud(id, body, level), true);
+});
+
 test('alarm.phone_offline: before, during and after, the usual reminder stands, and the phone is woken until it has said', async (t) => {
   const { x, app, a, b, alarm, quietTo, state, row, comes, cameTo } = await start(t);
   const { slug, id } = await alarm('Catch the flight', '3h');
@@ -644,11 +755,9 @@ test('alarm.restart: the daemon is killed after the order and before the word of
   const line = async (): Promise<string> =>
     ((await a.it.call('GET', '/alarms')) as unknown as AlarmsAnswer).alarms.find((v) => v.firingId === id)
       ?.line ?? '';
-  let said = '';
-  await until('it does not know', () => {
-    void line().then((l) => (said = l));
-    return said.includes('is not known yet');
-  });
+  // One question after the other: the program is killed soon, and none may be on its way then.
+  for (const end = performance.now() + 15_000; !(await line()).includes('is not known yet');)
+    assert.ok(performance.now() < end, 'it does not say that it does not know');
   await b.reads();
   assert.ok(b.notices.has(id), 'the usual reminder stands');
   await a.wakes();

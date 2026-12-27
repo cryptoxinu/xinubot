@@ -16,7 +16,7 @@ import { readMeta, writeMeta } from '../gateway/meta.ts';
 import { IN_HAND } from '../gateway/owner-act.ts';
 import { Visibility } from '../gateway/private.ts';
 import type { Tx } from '../store/index.ts';
-import { type AlarmRow, alarmsWhere, isAnswered, putAlarm, soundOf } from './alarm-rows.ts';
+import { type AlarmRow, BARE, alarmsWhere, isAnswered, putAlarm, soundOf } from './alarm-rows.ts';
 import { inForce } from './holds.ts';
 import type { Parts } from './parts.ts';
 import type { ReminderRows } from './reminder-form.ts';
@@ -61,12 +61,18 @@ interface Phone {
 /** A firing that is to be an alarm: its words and its time as a digest, and when it is. */
 type Wanted = Pick<UpcomingFiring, 'rev' | 'at'>;
 
+/** A firing with the words and the time with which it comes. */
+export type Firing = { firingId: string; text: string; dueAt: number };
+
 /** What the part that sends asks about the alarms of reminders. */
 export interface Alarms {
   /** The phone that sounds it by itself, so that everything else shows it without a sound. */
-  speaker(r: Reader, firingId: string): string | null;
-  /** Of the phone that was asked for it: the newest number that it was given, and whether it has said that it rang. */
-  of(r: Reader, deviceId: string, firingId: string): { number: number; isOver: boolean } | null;
+  speaker(r: Reader, firing: Firing): string | null;
+  /**
+   * Of the phone that was asked for an alarm with these words at this time: the number of that very command, and whether it has
+   * said that it rang. Null when the phone was not given it, whatever it was given for the same firing before.
+   */
+  of(r: Reader, deviceId: string, firing: Firing): { number: number; isOver: boolean } | null;
   /** Whether that phone has something to do or to say: since when, and until when that is of use. */
   waits(r: Reader, deviceId: string): { since: number; until: number } | null;
 }
@@ -197,6 +203,15 @@ export class AlarmDesk implements Alarms {
    * while it read something from outside is never an alarm (point 2).
    */
   isWanted(r: Reader, s: Stored, kinds = this.#wish().kinds): boolean {
+    return this.#isNamed(r, s, kinds) && !this.#isChecked(r, s);
+  }
+  /**
+   * It does not come when something is so. Only the Mac can look at that, at the time itself, and an alarm would ring before
+   * anybody knows, or later than the time that is shown. So it stays a usual reminder.
+   */
+  readonly #isChecked = (r: Reader, s: Stored): boolean =>
+    reminderParams(inForce(this.#p, r, s)?.job?.params ?? {}).unless !== undefined;
+  #isNamed(r: Reader, s: Stored, kinds: readonly string[]): boolean {
     const a = inForce(this.#p, r, s);
     if (a?.job?.runner !== REMINDER) return false;
     const { alarm, text } = reminderParams(a.job.params);
@@ -226,10 +241,9 @@ export class AlarmDesk implements Alarms {
       ...{ limit: ALL, days: DAYS, rows: this.#rows(), sees: (id) => seen.thread(id) },
       of: new Set(mine.map((s) => `${s.bot}/${s.slug}`)),
     });
-    // What only says a firing again is no alarm of its own.
-    return new Map(
-      all.flatMap((f) => (f.nags === undefined ? [[f.firingId, { rev: f.rev, at: f.at }]] : [])),
-    );
+    // What only says a firing again is no alarm of its own. The nearest come first, and only so many have a place.
+    const own = all.filter((f) => f.nags === undefined).slice(0, MOST);
+    return new Map(own.map((f) => [f.firingId, { rev: f.rev, at: f.at }]));
   }
 
   /**
@@ -252,11 +266,11 @@ export class AlarmDesk implements Alarms {
       changed.push(a.firingId);
     };
     // It may sound at this moment. Answered on another device, it is to stop.
-    for (const a of alarmsWhere(t, `is_wanted = 1 AND sent > 0 AND due_at <= ? AND state IN (${MAY_SOUND})`, [now]))
-      if (isAnswered(t, a.firingId))
-        put({ ...a, isWanted: false, command: this.#next(t, a.deviceId) });
+    for (const a of alarmsWhere(t, `is_wanted = 1 AND sent > 0 AND due_at <= ? AND state IN (${MAY_SOUND})`, [
+      now,
+    ]))
+      if (isAnswered(t, a.firingId)) put({ ...a, isWanted: false, command: this.#next(t, a.deviceId) });
     const rows = alarmsWhere(t, 'due_at > ?', [now]);
-    let n = 0;
     for (const a of rows) {
       const is = wanted.get(a.firingId);
       const mayStand = a.sent > 0 && a.state !== 'gone' && own.has(a.deviceId);
@@ -271,7 +285,6 @@ export class AlarmDesk implements Alarms {
         else if (!mayStand && a.state !== 'gone') put({ ...a, state: 'gone' });
         continue;
       }
-      n++;
       if (phone !== null && (isElsewhere || a.rev !== is.rev || !a.isWanted || a.state === 'gone'))
         put({
           ...{
@@ -293,9 +306,8 @@ export class AlarmDesk implements Alarms {
     }
     const there = new Set(rows.map((a) => a.firingId));
     for (const [firingId, { rev, at }] of wanted) {
-      if (phone === null || n >= MOST) break;
+      if (phone === null) break;
       if (there.has(firingId)) continue;
-      n++;
       put({
         ...{
           firingId,
@@ -424,7 +436,10 @@ export class AlarmDesk implements Alarms {
       return isThis && isOver(h.state) && a.state !== h.state ? { ...a, state: h.state } : null;
     if (can === 'denied' || can === 'unsupported')
       return a.state === 'refused' && a.reason === can ? null : { ...a, state: 'refused', reason: can };
-    if (isThis && h.state === 'set') return a.state === 'set' ? null : { ...a, state: 'set', reason: null };
+    if (isThis && h.state === 'set') {
+      const reason = h.bare === true ? BARE : null;
+      return a.state === 'set' && a.reason === reason ? null : { ...a, state: 'set', reason };
+    }
     if (a.state === 'refused') {
       if (a.reason === 'denied' || a.reason === 'unsupported') return again(0);
       return a.tries < MOST_TRIES && this.#p.clock.now() - a.at >= AGAIN_MS ? again() : null;
@@ -467,11 +482,14 @@ export class AlarmDesk implements Alarms {
 
   // -- For the part that sends
 
-  speaker(r: Reader, firingId: string): string | null {
-    return soundOf(r, firingId)?.deviceId ?? null;
+  speaker(r: Reader, { firingId, text, dueAt }: Firing): string | null {
+    const a = soundOf(r, firingId);
+    return a?.rev === revOf(text, dueAt) ? a.deviceId : null;
   }
-  of(r: Reader, deviceId: string, firingId: string): { number: number; isOver: boolean } | null {
-    const [a] = alarmsWhere(r, 'firing_id = ? AND device_id = ? AND sent > 0', [firingId, deviceId]);
+  of(r: Reader, deviceId: string, f: Firing): { number: number; isOver: boolean } | null {
+    const [a] = alarmsWhere(r, 'firing_id = ? AND device_id = ? AND rev = ? AND sent = command', [
+      ...[f.firingId, deviceId, revOf(f.text, f.dueAt)],
+    ]);
     return a === undefined ? null : { number: a.sent, isOver: isOver(a.state) };
   }
   waits(r: Reader, deviceId: string): { since: number; until: number } | null {
@@ -508,15 +526,24 @@ export class AlarmDesk implements Alarms {
       .all([a.firingId, a.deviceId])
       .map((d) => String(d['name']));
   }
+  /** A phone that takes no notices has no address at Apple, so nothing here can wake it to take an alarm away. */
+  #unreached(r: Reader, a: AlarmRow, name: string): string {
+    const has = r.prepare("SELECT 1 AS n FROM push_tokens WHERE device_id = ? AND kind = 'alert'");
+    return has.get([a.deviceId]) !== undefined
+      ? ''
+      : ` ${name} takes no notices from here, so after a change open Xinu Bot there, or the alarm rings as it was set.`;
+  }
   /** What stands now, the alarm or the usual reminder. "Set" is said only when the phone has said it (point 4). */
   #line(r: Reader, a: AlarmRow): string {
     const name = this.#nameOf(r, a.deviceId);
     const usual = 'Until then it comes as a usual reminder.';
     switch (a.state) {
       case 'set': {
+        if (a.reason === BARE)
+          return `It is set as an alarm on ${name}, but no usual notice could be set behind it there, so your other devices ring as well.${this.#unreached(r, a, name)}`;
         const also = this.#mayRing(r, a);
         const more = also.length === 0 ? '' : ` It may also ring on ${also.map((x) => `“${x}”`).join(', ')}.`;
-        return `It is set as an alarm on ${name}.${more}`;
+        return `It is set as an alarm on ${name}.${more}${this.#unreached(r, a, name)}`;
       }
       case 'rang':
       case 'stopped':
@@ -539,8 +566,10 @@ export class AlarmDesk implements Alarms {
   }
   /** What is said with a reminder. Null: it is to be no alarm. `nextAt`: when it comes next. */
   words(r: Reader, s: Stored, nextAt: number): string | null {
-    if (!this.isWanted(r, s)) return null;
     const w = this.#wish();
+    if (!this.#isNamed(r, s, w.kinds)) return null;
+    if (this.#isChecked(r, s))
+      return 'It has a condition that is looked at when it comes, so it is a usual reminder and no real alarm.';
     if (w.on !== true) return 'Real alarms are switched off, so it comes as a usual reminder.';
     const phone = this.#phone(r, w);
     if (phone === null) return 'No iPhone of yours can set an alarm for it, so it comes as a usual reminder.';

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { AlarmsAnswer, JsonObject } from '@xinu/proto';
+import type { AlarmsAnswer, JsonObject, NoticeCard } from '@xinu/proto';
 import { AlarmPhone } from '../support/alarm-phone.ts';
 import { signed } from '../support/engine-start.ts';
 import { calls, says } from '../support/loop-lab.ts';
+import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 import { fakeTool } from '../support/tool-start.ts';
@@ -78,6 +79,40 @@ test('alarm.named_only: a model makes one when the owner asked for an alarm, and
   assert.deepEqual(await kinds(), ['flights']);
   await ask('It was too much. Flights without an alarm, from now on.');
   assert.deepEqual(await kinds(), []);
+});
+
+test('alarm.named_only: a yes to what a bot proposed sets none, and the button under the reminder does', async (t) => {
+  const { x, ask, back, alarms } = await lab(
+    t,
+    [
+      ...[says('Shall I use a real alarm for it?'), remind('Call your mom'), says('Tap the button for it.')],
+      ...[readsPage(), remind('Renew your pass'), says('Done.')],
+    ],
+    { tools: [page()] },
+  );
+  const thread = await ask('I have to call my mom in 20 minutes.');
+  await ask('Yes please', thread);
+  assert.match(back(), /only the owner asks for an alarm/);
+  assert.deepEqual(await alarms(), []);
+  const buttons = () =>
+    x
+      .rows(
+        "SELECT id, body FROM cards WHERE kind = 'notice' AND json_extract(body, '$.other.label') IS NOT NULL",
+      )
+      .map((c) => ({
+        id: String(c['id']),
+        label: (JSON.parse(String(c['body'])) as NoticeCard).other?.label,
+      }));
+  const [button, ...more] = buttons();
+  assert.deepEqual([button?.label, more], ['Use a real alarm', []]);
+  await x.phone.answer(button?.id ?? assert.fail(), { action: 'other' });
+  await until('it is seen', () => x.rows('SELECT 1 FROM alarms').length === 1);
+  assert.deepEqual(await alarms(), ['Call your mom']);
+
+  // Behind a wish in a chat that has read a page may be the page, so nothing is offered there.
+  await ask('What does the page say?');
+  assert.match(back(), /only the owner asks for an alarm/);
+  assert.equal(buttons().length, 1);
 });
 
 test('alarm.injection: what a page says sets, moves and stops no alarm, whatever the owner said beside it', async (t) => {

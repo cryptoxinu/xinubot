@@ -57,14 +57,78 @@ export function isOwnWish(messages: readonly OwnMessage[], text: string, when: W
 }
 export const isOwnText = (m: OwnMessage, text: string): boolean => stands(wordsOf(text), wordsOf(m.text));
 
-/** Whether the owner asked for a real alarm in this message (R-641). "No alarm" and "without an alarm" ask for none. */
-export const asksAlarm = ({ text }: OwnMessage): boolean => {
-  const said = text.normalize('NFKC').toLowerCase().replaceAll('’', "'");
-  return (
-    /\balarms?\b/.test(said) &&
-    !/\b(?:no|not|never|without|don't|stop|cancel)\b[^.!?\n]*\balarms?\b/.test(said)
-  );
-};
+/** Words that may stand between a no and the alarm that it is about. With any other the no is about something else. */
+const BETWEEN = `(?:${[
+  ...['an?', 'the', 'any', 'another', 'one', 'my', 'your', 'this', 'that', 'its?', 'real', 'loud', 'such'],
+  ...[
+    'of',
+    'for',
+    'to',
+    'with',
+    'as',
+    'be',
+    'by',
+    'on',
+    'up',
+    'me',
+    'us',
+    'please',
+    'also',
+    'even',
+    'longer',
+  ],
+  ...[
+    'set',
+    'use',
+    'make',
+    'want',
+    'need',
+    'needed',
+    'have',
+    'put',
+    'give',
+    'get',
+    'turn',
+    'switch',
+    'rather',
+  ],
+  ...['reason', 'necessary', 'more', '\\d{1,2}(?:[:.]\\d{2})?(?: ?[ap]m)?', "o'clock", '\\w+ (?:or|nor|and)'],
+].join('|')})`;
+const REFUSES = new RegExp(
+  `\\b(?:no|not|never|without|don't|dont|needn't|can't|cannot|won't|instead of|rather than)(?: ${BETWEEN})* alarms?\\b` +
+    `|\\balarms? (?:(?:is|are|be|should|must|will|would) )?(?:not|never|isn't|aren't|won't|shouldn't|unnecessary)\\b(?! (?:only|just|yet|set|ring|ringing|working|loud|there|on)\\b)`,
+);
+const ENDS = new RegExp(
+  `\\b(?:stop|cancel|delete|remove|end|drop|skip|forget|mute|disable|turn off|switch off)(?: ${BETWEEN})* alarms?\\b` +
+    `|\\b(?:turn|switch)(?: ${BETWEEN})* alarms? off\\b`,
+);
+/** "Don't forget the alarm" is a wish for one. */
+const KEEPS = /\b(?:not|never|don't|dont)\b(?: \S+){0,3} (?:forget|skip|drop|cancel|stop|delete|remove)\b/;
+
+/**
+ * Whether the owner asked for a real alarm in this message (R-641). Only a no that belongs to the alarm says no: "I must not miss
+ * my flight, set an alarm" asks for one. What is said in one breath with `about`, the text of the reminder or the kind, counts
+ * more than what is said elsewhere. Where one alarm is wanted and another is not, and nothing tells which, there is none.
+ */
+export function asksAlarm({ text }: OwnMessage, about: string): boolean {
+  const said = text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replaceAll('’', "'")
+    .replaceAll(/\b([ap])\.m\b\.?/g, '$1m')
+    .replaceAll(/[^\S\n]+/g, ' ');
+  const isAbout = (part: string): boolean => stands(wordsOf(about), wordsOf(part));
+  const sentences = said.split(/[.!?](?=\s|$)|[;\n]/).map((sentence) => {
+    const parts = sentence.split(/[,:](?=\s|$)|[()–—]| - |\b(?:but|so|then|because)\b|\band\b(?! alarms?\b)/);
+    return { isAbout: isAbout(sentence), parts: parts.filter((x) => /\balarms?\b/.test(x)) };
+  });
+  const all = sentences.flatMap((s) => s.parts);
+  const near = [all.filter(isAbout), sentences.flatMap((s) => (s.isAbout ? s.parts : []))];
+  const parts = near.find((x) => x.length > 0) ?? all;
+  if (parts.some((x) => REFUSES.test(x) && !KEEPS.test(x))) return false;
+  // One that stands is ended, which says nothing of the one that is asked for beside it.
+  return parts.some((x) => !ENDS.test(x) || KEEPS.test(x));
+}
 /** Whether they want it kept here, where another place keeps their reminders. */
 export const saysHere = ({ text }: OwnMessage): boolean => /\b(?:here|xinu)\b/i.test(text);
 
