@@ -2577,6 +2577,18 @@
       },
       "primaryKey": ["part_id", "day"]
     },
+    "health_days": {
+      "columns": {
+        "kind": { "type": "text", "mark": "metadata" },
+        "day": { "type": "text", "mark": "metadata" },
+        "value": { "type": "integer", "mark": "content" },
+        "unit": { "type": "text", "mark": "metadata" },
+        "read_at": { "type": "integer", "mark": "metadata" },
+        "device_id": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["kind", "day"]
+    },
     "pushes": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },

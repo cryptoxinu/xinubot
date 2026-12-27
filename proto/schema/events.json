@@ -314,6 +314,13 @@
         "from": { "$ref": "common.json#/$defs/Millis" }
       }
     },
+    "NumbersChanged": {
+      "description": "What the owner allows of their own numbers changed, or days came or went. It holds no number: an app drops those that it shows and asks again.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state"],
+      "properties": { "state": { "$ref": "common.json#/$defs/HealthState" } }
+    },
     "HealthChanged": {
       "type": "object",
       "additionalProperties": false,
@@ -588,6 +595,7 @@
     "task.saved": { "payload": { "$ref": "#/$defs/TaskSaved" } },
     "purge.applied": { "payload": { "$ref": "#/$defs/PurgeApplied" } },
     "lease.changed": { "payload": { "$ref": "#/$defs/LeaseChanged" } },
+    "numbers.changed": { "payload": { "$ref": "#/$defs/NumbersChanged" } },
     "health.changed": { "payload": { "$ref": "#/$defs/HealthChanged" } },
     "device.changed": { "payload": { "$ref": "#/$defs/DeviceChanged" } },
     "link.changed": { "payload": { "$ref": "#/$defs/LinkChanged" } },

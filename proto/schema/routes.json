@@ -4076,6 +4076,71 @@
         "dates": { "type": "array", "items": { "$ref": "common.json#/$defs/DateRow" } }
       }
     },
+    "HealthDaysQuery": {
+      "description": "Without both: the last thirty days.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "from": { "$ref": "common.json#/$defs/OwnDay" },
+        "to": { "$ref": "common.json#/$defs/OwnDay" }
+      }
+    },
+    "HealthDay": {
+      "description": "steps: a count. sleep and training: minutes. pulse: beats a minute.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "day", "value"],
+      "properties": {
+        "kind": { "$ref": "common.json#/$defs/HealthKind" },
+        "day": { "$ref": "common.json#/$defs/OwnDay" },
+        "value": { "type": "integer", "minimum": 0, "maximum": 1000000 }
+      }
+    },
+    "HealthSaid": {
+      "description": "One sentence of code about one number: the last value and how it stands to the days before, or that nothing came.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "text"],
+      "properties": {
+        "kind": { "$ref": "common.json#/$defs/HealthKind" },
+        "text": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "HealthDaysAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "from", "to", "days", "said"],
+      "properties": {
+        "state": { "$ref": "common.json#/$defs/HealthState" },
+        "from": { "$ref": "common.json#/$defs/OwnDay" },
+        "to": { "$ref": "common.json#/$defs/OwnDay" },
+        "days": { "type": "array", "items": { "$ref": "#/$defs/HealthDay" }, "maxItems": 1600 },
+        "said": { "type": "array", "items": { "$ref": "#/$defs/HealthSaid" }, "maxItems": 4 }
+      }
+    },
+    "HealthReading": {
+      "description": "Without a value Health has none for this day now, and an earlier one goes.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "day"],
+      "properties": {
+        "kind": { "$ref": "common.json#/$defs/HealthKind" },
+        "day": { "$ref": "common.json#/$defs/OwnDay" },
+        "value": { "type": "integer", "minimum": 0, "maximum": 1000000 }
+      }
+    },
+    "HealthDaysReport": {
+      "description": "What the phone read at readAt, by the days of zone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "zone", "readAt", "days"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "zone": { "type": "string", "maxLength": 64 },
+        "readAt": { "$ref": "common.json#/$defs/Millis" },
+        "days": { "type": "array", "items": { "$ref": "#/$defs/HealthReading" }, "maxItems": 400 }
+      }
+    },
     "BlobAnswer": {
       "type": "object",
       "additionalProperties": false,
@@ -5697,6 +5762,31 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/Operation" },
       "response": { "x-json": true }
+    },
+    "GET /health-days": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/HealthDaysQuery" },
+      "response": { "$ref": "#/$defs/HealthDaysAnswer" }
+    },
+    "POST /health-days": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HealthDaysReport" },
+      "response": { "$ref": "common.json#/$defs/HealthState" }
+    },
+    "PUT /health-days/kinds": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["health_kinds"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "common.json#/$defs/HealthState" }
+    },
+    "POST /health-days/off": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "common.json#/$defs/HealthState" }
     },
     "GET /link": {
       "auth": "device",

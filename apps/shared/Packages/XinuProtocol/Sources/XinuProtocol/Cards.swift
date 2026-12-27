@@ -1263,8 +1263,9 @@ public struct NoticeCard: Codable, Sendable, Equatable {
   public var opens: NoticePlace?
   public var other: NoticeOther?
   public var chips: [VaultChip]?
+  public var health: HealthSpan?
 
-  public init(code: String, text: String, actions: [NoticeAction], device: NoticeDevice? = nil, raise: NoticeRaise? = nil, opens: NoticePlace? = nil, other: NoticeOther? = nil, chips: [VaultChip]? = nil) {
+  public init(code: String, text: String, actions: [NoticeAction], device: NoticeDevice? = nil, raise: NoticeRaise? = nil, opens: NoticePlace? = nil, other: NoticeOther? = nil, chips: [VaultChip]? = nil, health: HealthSpan? = nil) {
     self.code = code
     self.text = text
     self.actions = actions
@@ -1273,6 +1274,20 @@ public struct NoticeCard: Codable, Sendable, Equatable {
     self.opens = opens
     self.other = other
     self.chips = chips
+    self.health = health
+  }
+}
+
+/// Which days of the owner's own numbers an app draws here. It asks `GET /health-days` each time; no number stands in the card.
+public struct HealthSpan: Codable, Sendable, Equatable {
+  public var kinds: HealthKinds
+  public var from: OwnDay
+  public var to: OwnDay
+
+  public init(kinds: HealthKinds, from: OwnDay, to: OwnDay) {
+    self.kinds = kinds
+    self.from = from
+    self.to = to
   }
 }
 
