@@ -45,6 +45,35 @@ const cardsOf = (b: BotsTest, id: string): Card[] =>
   );
 const badge = (b: BotsTest, deviceId = b.phone.deviceId) => b.f.store?.inbox(deviceId);
 
+test('proposal.wanted: only a device that sees every chat gets the count, from the queue', async (t) => {
+  const b = await withClient(t);
+  const hidden = b.thread('work');
+  b.tx((x) => x.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([b.phone.deviceId, hidden]));
+  const source = { bot: 'ada', reason: 'Asked before', wantedCount: 99 };
+  const ask = () =>
+    b.tx((x) =>
+      b.port('proposals').queue(x, {
+        kind: 'soul',
+        target: 'bots/ada/SOUL.md',
+        diff: '+ Be brief.',
+        origin: 'agent',
+        source,
+        change: { text: 'Be brief.' },
+        tainted: false,
+      }),
+    );
+  const id = ask();
+  assert.equal(ask(), id);
+  const listed = async (device: typeof b.phone) => {
+    const c = b.context(device);
+    const { proposals } = await b.route<{ proposals: ProposalRecord[] }>('GET /proposals', {}, c);
+    return proposals.find((p) => p.id === id)?.source;
+  };
+  assert.deepEqual(await listed(b.phone), { ...source, wantedCount: 1 });
+  assert.deepEqual(await listed(newSigner(b.newId('dev'))), { bot: 'ada', reason: 'Asked before' });
+  assert.deepEqual(b.proposals().find((p) => p.id === id)?.source, source);
+});
+
 test('proposal.private: what a private chat asked for is told to its own device alone', async (t) => {
   const b = await withClient(t);
   await b.made('ada');
