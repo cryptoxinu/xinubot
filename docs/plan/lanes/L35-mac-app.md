@@ -103,7 +103,10 @@ Read on `build/next` after the vault was merged (L80a). Where the plan and the c
 Bot.app`, macOS 27, Apple silicon: Developer ID, notarised, hardened runtime, App Sandbox, library validation, an
 embedded Developer ID profile for the Keychain access group. Its only entitlements: sandbox, outgoing network, files the
 owner selects, the access group, the application group of rule 4; L36a adds incoming network for its loopback listener
-and L26 the microphone.
+and L26 the microphone. With CHANGES 1415 come two more, for Apple's Notes and no other app:
+`com.apple.security.automation.apple-events` and the temporary exception for apple events to `com.apple.Notes`. In the
+sandbox neither works without the other (`docs/plan/spike-results/Notes.md`), so until then the check of a release allows
+both together with their permission text, and demands none of it.
 ```
 apps/shared/Packages/   XinuProtocol XinuPlatform XinuSecurity XinuStore XinuSync XinuCards XinuDesign XinuFeatures
                         XinuSpeech, each built and tested for iOS 27 and macOS 27
