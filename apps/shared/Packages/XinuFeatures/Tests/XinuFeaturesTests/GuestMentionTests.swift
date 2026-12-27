@@ -1,0 +1,72 @@
+import Testing
+import XinuProtocol
+
+@testable import XinuFeatures
+
+@Suite("phone.guest_mentions") struct GuestMentionTests {
+  private static func bot(_ slug: Slug, _ name: String) -> BotRecord {
+    BotRecord(slug: slug, name: name, state: .active, primary: false, spaces: ["personal"])
+  }
+
+  private static let home = bot("atlas", "Home")
+  private static let maps = bot("maps", "Atlas")
+  private static let bots = [home, maps]
+
+  private func help(_ text: String, _ ranges: [TextSpan]) -> Mentions.Help {
+    Mentions.help(
+      for: UnsentText(text: text, ranges: ranges, attachments: []),
+      among: Self.bots, besides: "atlas", in: "personal")
+  }
+
+  @Test func aNameSharedWithTheCurrentSlugCanStillBeCompleted() {
+    #expect(help("Ask @Atlas", []) == .choices([Self.maps]))
+    #expect(Mentions.label(for: Self.maps, among: Self.bots) == "Atlas @maps")
+    #expect(Mentions.completed("Ask @At", with: Self.maps, among: Self.bots) == "Ask @maps ")
+    #expect(help("Ask @maps", []) == .none)
+  }
+
+  @Test func aDisplayNameCannotIntroduceASecondCall() {
+    let guest = Self.bot("guide", "Guide @maps")
+    #expect(Mentions.completed("@gu", with: guest, among: Self.bots + [guest]) == "@guide ")
+  }
+
+  @Test func anotherGuestsSlugAlsoCounts() {
+    let guide = Self.bot("guide", "MAPS")
+    let bots = Self.bots + [guide]
+    #expect(Mentions.completed("@ma", with: guide, among: bots) == "@guide ")
+    // Neither @Atlas nor @maps can address the maps bot alone.
+    #expect(Mentions.offered(for: "@at", among: bots, besides: "atlas", in: "personal").isEmpty)
+    #expect(Mentions.completed("@at", with: Self.maps, among: bots) == "@at")
+  }
+
+  @Test func copiedMentionsDoNotAskForACompletionOrAWarning() {
+    let copied = TextSpan(start: 0, end: 3, kind: .pasted)
+    #expect(help("@At", [copied]) == .none)
+    #expect(help("@At mail me@maps", [copied]) == .none)
+    #expect(help("@At and @ma", [copied]) == .copied)
+  }
+
+  @Test func aQuoteBlocksEvenAMentionWrittenSeparately() {
+    let quote = "“🗺️ @maps”"
+    let quoted = TextSpan(start: 0, end: quote.utf16.count, kind: .quoted)
+    #expect(help(quote, [quoted]) == .none)
+    #expect(help(quote + "\n@ma", [quoted]) == .copied)
+    #expect(help(quote + "\n@maps can you help?", [quoted]) == .copied)
+    #expect(help("@ma", []) == .choices([Self.maps]))
+  }
+
+  @Test func pastingAfterCompletionChangesTheRouteOnlyIfThePasteWillBeSent() {
+    let start = "@maps ".utf16.count
+    let pasted = TextSpan(start: start, end: start + 2, kind: .pasted)
+    #expect(help("@maps go", [pasted]) == .copied)
+    #expect(help("@maps   ", [pasted]) == .none)
+    #expect(help("  @ma", [TextSpan(start: 0, end: 2, kind: .pasted)]) == .choices([Self.maps]))
+  }
+
+  @Test func aCompletionNeverOverwritesPastedSpaceInsideTheName() {
+    let draft = UnsentText(
+      text: "@City ", ranges: [TextSpan(start: 5, end: 6, kind: .pasted)], attachments: [])
+    let bots = Self.bots + [Self.bot("guide", "City Guide")]
+    #expect(Mentions.help(for: draft, among: bots, besides: "atlas", in: "personal") == .none)
+  }
+}

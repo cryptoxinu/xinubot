@@ -32,7 +32,16 @@ struct Composer: View {
       if isLongRun, model.offersNewThreadFrom != nil {
         newThread.fixedSize(horizontal: false, vertical: true)
       }
-      if !called.isEmpty { callable } else if model.canStop { beside }
+      let help = mentions
+      if case .choices(let choices) = help {
+        callable(choices)
+      } else {
+        if model.canStop { beside }
+        if help == .copied {
+          note(mentionNote, id: "composer.mentions.copied")
+            .fixedSize(horizontal: false, vertical: true)
+        }
+      }
       if let about = composer.about { subject(about) }
       if let problem = composer.problem {
         Text(problem).font(Letters.small).foregroundStyle(Tint.danger)
@@ -96,24 +105,37 @@ struct Composer: View {
   // MARK: Parts
 
   /// Who may be meant by the @ that is being written.
-  private var called: [BotRecord] {
-    guard let talk = model.content.thread else { return [] }
-    return Mentions.offered(for: composer.text, among: bots, besides: talk.bot, in: talk.space)
+  private var mentions: Mentions.Help {
+    guard let talk = model.content.thread else { return .none }
+    return Mentions.help(for: composer.typed, among: bots, besides: talk.bot, in: talk.space)
   }
 
-  private var callable: some View {
+  private var mentionNote: Text {
+    if model.canStop {
+      return composer.isBeside
+        ? Text(
+          "Only \(botName) will answer beside the work. To call another bot, remove pasted or quoted text."
+        )
+        : Text("This goes to the running job. To call another bot, remove pasted or quoted text.")
+    }
+    return Text("This goes to \(botName). To call another bot, remove pasted or quoted text.")
+  }
+
+  private func callable(_ called: [BotRecord]) -> some View {
     ScrollView(.horizontal) {
       HStack(spacing: Space.m) {
         ForEach(called, id: \.slug) { bot in
+          let label = Mentions.label(for: bot, among: bots)
           Pill(.pale, size: .small, id: "composer.call.\(bot.slug)") {
+            guard case .choices(let current) = mentions, current.contains(bot) else { return }
             composer.text = Mentions.completed(composer.text, with: bot, among: bots)
           } words: {
             HStack(spacing: Space.xs) {
               Avatar(BotFace(bot), size: Size.Avatar.inline).accessibilityHidden(true)
-              Text(verbatim: bot.name).exactly()
+              Text(verbatim: label).exactly()
             }
           }
-          .accessibilityLabel(Text("Call \(bot.name) into this talk"))
+          .accessibilityLabel(Text("Call \(label) into this talk"))
         }
       }
     }
