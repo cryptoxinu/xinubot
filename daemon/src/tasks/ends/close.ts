@@ -7,7 +7,7 @@ import { type Reader, readRun } from '../../engine/rows.ts';
 import type { Run } from '../../engine/types.ts';
 import type { Tx } from '../../store/index.ts';
 import { type TaskRun, isNotFor, taskRunsOf, waitingIn, writeEnd, writeNote } from '../pick/runs.ts';
-import { saysNotThis, wordsThatBegan } from '../pick/not-this.ts';
+import { hasOnlyTaught, saysNotThis, wordsThatBegan } from '../pick/not-this.ts';
 import type { TaskJson } from '../schema/types.ts';
 import { taskOf } from '../teach/files.ts';
 import { meant } from '../teach/words.ts';
@@ -188,9 +188,10 @@ export function closeRunOf(t: Tx, view: View, runId: string, over: RunIsOver, no
   const all: Said[] = [];
   // Such a run was at work, also where it came to no place of its task: nobody needs a second stretch or a tool to speak
   // of a task, and nobody talks where nobody reads along. One that has found nothing to do says so by itself.
+  const isOrder = !hasOnlyTaught(t, runId);
   const isAtWork =
     (run.leg ?? 1) > 1 ||
-    (over.state !== 'nothing_to_do' && (hasDone(t, runId) || (isWell && !run.attended)));
+    (over.state !== 'nothing_to_do' && ((isOrder && hasDone(t, runId)) || (isWell && !run.attended)));
   const own = tasksIn(t, view, runId);
   // Who asks something back has not said that it is done.
   const hasAnswered = isWell && answers[0]?.trim().endsWith('?') === false;
@@ -205,7 +206,7 @@ export function closeRunOf(t: Tx, view: View, runId: string, over: RunIsOver, no
     const at = { ...atEnd(x, answers), hasWorked };
     const closing = closingOf(x.task, at);
     const isWorked =
-      hasWorked || isBegun(x) || at.result !== null || (hasAnswered && isAskedFor(t, runId, x));
+      hasWorked || isBegun(x) || at.result !== null || (isOrder && hasAnswered && isAskedFor(t, runId, x));
     const missing = missingLines(x.task, at, closing);
     const end = endOf(wasLeft && how !== 'stopped' ? 'well' : how, at, closing, missing);
     writeEnd(t, x.row, closing, { end, at: now });
