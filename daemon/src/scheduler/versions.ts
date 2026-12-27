@@ -2,7 +2,7 @@ import type { AutomationRef, AutomationSheet, Json, Labels, Origin } from '@xinu
 import type { Accepted, Proposal, Proposals, Taken } from '../bots/proposals.ts';
 import type { CommitInfo, HomeChange } from '../bots/home-repo.ts';
 import { diffOf } from '../bots/git/lines.ts';
-import { keepAutomationAudience } from '../engine/automation-visibility.ts';
+import { keepAutomationAudience, markPriorRuns } from '../engine/automation-visibility.ts';
 import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
@@ -303,6 +303,7 @@ export class Versions implements Automations, AutomationDigests {
       offByBot: false,
       createdAt: this.#p.clock.now(),
     };
+    markPriorRuns(t, s);
     insertStored(t, s);
     return s;
   }
