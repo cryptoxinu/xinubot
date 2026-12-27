@@ -54,6 +54,8 @@ export const TRIP: JsonObject = proposal({
   result: { form: 'comparison', fields: [] },
 });
 export const ASKS = 'Lisbon, 12 to 19 March.';
+/** 11 January 2027: from every day on which this runs, those days in March are the same ones. */
+export const fromJanuary = (): number => Date.UTC(2027, 0, 11, 9) - Date.now();
 
 /** What a request says, as one reads it. */
 export const plainly = (said: string): string => said.replaceAll('\\"', '"').replaceAll('\\n', '\n');
@@ -72,6 +74,9 @@ const refOf = (outline: string, name: string): string => {
 
 export const lookup = (operation: string, args: JsonObject = {}): Turn =>
   calls('tool_call', { op: 'call', name: 'lookup', operation, args });
+/** Words that do not name the task leave it to the model to take it up, from the list that it is shown (rule 19). */
+export const takesUp = (): Turn =>
+  calls('tool_call', { op: 'call', name: 'skill', operation: 'load', args: { name: 'trip-search' } });
 export const opens = (source: string, more: JsonObject = {}): Turn => lookup('open', { source, ...more });
 /** Which input goes into which field, by the name that the page gives it. */
 type Fill = Record<string, { input: string; part?: string; as?: string }>;
@@ -190,7 +195,7 @@ export async function travelDay(
   const heard: string[] = [];
   const swap = travelParts(web, connections);
   const d = await teachDay(t, {
-    ...{ web, browser: testChrome(web), swap, writes: () => TRIP },
+    ...{ web, browser: testChrome(web), swap, writes: () => TRIP, clockOff: fromJanuary() },
     chat: decidesBy(
       (words) => (words.startsWith('When I give you') ? { as: 'task' } : (o.decides?.(words) ?? null)),
       (seen) => {

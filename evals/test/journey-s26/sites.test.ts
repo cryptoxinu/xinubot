@@ -17,6 +17,7 @@ import {
   compares,
   fares,
   opens,
+  takesUp,
   travelDay,
 } from '../../../daemon/test/support/travel-day.ts';
 
@@ -38,7 +39,7 @@ test(
 
     // The others are done while one waits for the owner.
     const first = await d.asks(
-      ...[thread, ASKS, opens(LARKWING), ...fares(), ...CARS.flatMap(cars), opens(LARKWING)],
+      ...[thread, ASKS, takesUp(), opens(LARKWING), ...fares(), ...CARS.flatMap(cars), opens(LARKWING)],
       ...[...awards(), compares()],
       says(
         `Fly ${LARKWING}: you pay 96 EUR and 42,000 points. The cheapest fare is 241 EUR. Rondo is 40 EUR under Wayline. You save 777 EUR in all.`,
@@ -106,7 +107,7 @@ test(
     d.later(60_000);
     const hits = new Map(TRAVEL_HOSTS.map((h) => [h, d.hitsAt(h).length]));
     const next = await d.asks(
-      ...[thread, 'And a day earlier?', opens(LARKWING), ...awards(), ...fares()],
+      ...[thread, 'And a day earlier?', takesUp(), opens(LARKWING), ...awards(), ...fares()],
       ...[...CARS.map((x) => opens(x)), compares(), says('The cheapest fare is 251 EUR a day earlier.')],
     );
     assert.equal(next.state, 'succeeded', d.heard.at(-1)?.slice(-3000));

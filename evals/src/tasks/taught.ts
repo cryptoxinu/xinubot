@@ -25,7 +25,7 @@ export interface TaughtOutcome extends Outcome {
     view: string;
   };
 }
-type Parts = Pick<NonNullable<Parameters<typeof teachDay>[1]>, 'browser' | 'swap'>;
+type Parts = Pick<NonNullable<Parameters<typeof teachDay>[1]>, 'browser' | 'swap' | 'clockOff'>;
 export interface TaughtTask extends DrawnTask {
   taught: Lesson;
   /** What the daemon of this task has beside the usual. */

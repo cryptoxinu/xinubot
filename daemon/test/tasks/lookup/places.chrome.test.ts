@@ -19,6 +19,7 @@ import {
   lookup,
   opens,
   searches,
+  takesUp,
   travelDay,
 } from '../../support/travel-day.ts';
 
@@ -36,7 +37,7 @@ test(
     });
     const thread = await d.thread();
     const { run, state } = await d.asks(
-      ...[thread, ASKS, opens(LARKWING), opens('Kestrel'), opens('Kestrel', { again: true })],
+      ...[thread, ASKS, takesUp(), opens(LARKWING), opens('Kestrel'), opens('Kestrel', { again: true })],
       calls('browser', { op: 'open', url: `https://${KESTREL}/` }),
       calls('web_fetch', { op: 'fetch', urls: [`https://${KESTREL}/results`] }),
       ...[opens('Wayline'), ...cars('Rondo'), ...fares(), opens(LARKWING), compares()],
@@ -78,7 +79,7 @@ test(
     });
     const [, ...afterwards] = cars('Rondo');
     const { run, state } = await d.asks(
-      ...[await d.thread(), ASKS, opens('Rondo'), opens(LARKWING), ...awards(), ...fares()],
+      ...[await d.thread(), ASKS, takesUp(), opens('Rondo'), opens(LARKWING), ...awards(), ...fares()],
       ...[...cars('Kestrel'), ...cars('Wayline'), opens('Rondo'), ...afterwards, compares()],
       says('Rondo is the best car.'),
     );
@@ -108,7 +109,7 @@ test(
   async (t) => {
     const d = await travelDay(t);
     const { run, state } = await d.asks(
-      ...[await d.thread(), ASKS, opens('Rondo'), opens('Farefinch'), opens('Wayline')],
+      ...[await d.thread(), ASKS, takesUp(), opens('Rondo'), opens('Farefinch'), opens('Wayline')],
       searches('Rondo', { ...OF_CARS, 'Company code': { input: 'place' } }),
       lookup('open', { source: 'partner.example' }),
       lookup('close', { source: 'Farefinch', why: 'page_changed' }),

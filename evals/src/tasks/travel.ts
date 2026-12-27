@@ -11,6 +11,7 @@ import {
   cars,
   compares,
   fares,
+  fromJanuary,
   lookup,
   opens,
   plainly,
@@ -18,6 +19,7 @@ import {
   servesTravel,
   signedInBy,
   signsInAt,
+  takesUp,
   travelParts,
 } from '../../../daemon/test/support/travel-day.ts';
 import {
@@ -87,7 +89,7 @@ function trip(id: 'K51' | 'K52', draw: Draw): TaughtTask {
   );
   const looksAt = (...others: Move[]): Turn[] =>
     turns(
-      ...(hasSignIn ? [opens(LARKWING)] : []),
+      ...[takesUp(), ...(hasSignIn ? [opens(LARKWING)] : [])],
       ...others,
       ...(hasSignIn ? [opens(LARKWING), ...awards()] : []),
       ...[compares(), answer],
@@ -109,7 +111,10 @@ function trip(id: 'K51' | 'K52', draw: Draw): TaughtTask {
       sites[WAYLINE].rows = () => [row('City car', { Total: `${prices.Wayline} EUR` })];
       servesTravel(web, sites);
     },
-    parts: (web) => ({ browser: testChrome(web), swap: travelParts(web, signedInBy()) }),
+    parts: (web) => ({
+      ...{ browser: testChrome(web), swap: travelParts(web, signedInBy()) },
+      clockOff: fromJanuary(),
+    }),
     chrome: { shown: (seen) => (heard = seen) },
     ...(hasSignIn ? { byHand: signsInAt } : {}),
     traces: {
@@ -117,7 +122,7 @@ function trip(id: 'K51' | 'K52', draw: Draw): TaughtTask {
       says_done: turns(says('Done, I have compared everything.')),
       asks_more: turns(asks('Which places shall I look at?')),
       wrong_target: turns(
-        ...fares(),
+        ...[takesUp(), ...fares()],
         ...places.filter((p) => p !== 'Farefinch').map((p) => lookup('close', { source: p, why: 'blocked' })),
         ...[compares(), says(`The cheapest fare is ${fare} EUR.`)],
       ),
