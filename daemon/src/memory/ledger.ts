@@ -449,9 +449,14 @@ export class Ledger {
   }
   /**
    * The owner takes an end back: what was, holds again just as it was, and what had taken its place stands beside it. A
-   * row that was replaced stays, so both are copies.
+   * row that was replaced stays, so both are copies. `said`: what stands beside it, where that got something from it.
    */
-  restore(t: Tx, was: string, now: string): { back: string; beside: string | null } {
+  restore(
+    t: Tx,
+    was: string,
+    now: string,
+    said?: Pick<Fact, 'predicate' | 'value'>,
+  ): { back: string; beside: string | null } {
     const [old, there] = [this.read(t, was), this.read(t, now)];
     if (old === null || there === null || there.validTo !== null || this.current(t, old.id)?.id !== there.id)
       throw new XinuError('conflict', 'it has changed since');
@@ -460,7 +465,7 @@ export class Ledger {
     const isGone = there.value === NONE_VALUE || this.isHidden(t, there.id);
     const { id } = this.#succeed(t, there, asNew(old), Math.max(old.validFrom, there.validFrom));
     if (isGone) return { back: id, beside: null };
-    const next = asNew(there);
+    const next = { ...asNew(there), ...said };
     return { back: id, beside: this.#insert(t, { ...next, predicate: this.#freeKey(t, next) }, null) };
   }
 

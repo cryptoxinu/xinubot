@@ -625,7 +625,8 @@ export class Capture {
         // One about somebody else is not replaced by it, and over all the same.
         if (beside.id !== kept.id && ledger.read(t, beside.id)?.validTo === null)
           finish(t, ledger, beside, { id: p.messageId, runId: '', at: this.#p.clock.now() });
-        if (ledger.read(t, row.id)?.supersededBy === kept.id) settled(t, ledger, g, row, kept.id, p.fact);
+        if (ledger.read(t, row.id)?.supersededBy === kept.id)
+          settled(t, ledger, g, row, kept.id, p.fact, beside);
         t.append({
           ...{ type: 'memory.kept', threadId },
           payload: { threadId, messageId: p.messageId, refs: [kept.id] },
