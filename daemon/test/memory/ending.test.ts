@@ -72,6 +72,15 @@ const does = (subject: string, predicate: string, value: string): JsonObject =>
 const MEMBERS: Told = ['Members pay full price', does('Members', 'price', 'full price')];
 const PARTY: Told = ['The budget of the party is €900', does('the party', 'budget', '€900')];
 const LENA_BORN: Told = ["Lena's birthday is on 5 May", does('Lena', 'birthday', '5 May')];
+const HALDEN: Told = ['I work at Halden', fact('works_at', 'Halden')];
+const GARDEN: Told = ['The budget of the garden is €900', does('the garden', 'budget', '€900')];
+const PARK: Told = ['The budget of the park is €900', does('the park', 'budget', '€900')];
+const QUOKKA: Told = ['The deadline of Project Quokka is 5 May', does('Project Quokka', 'deadline', '5 May')];
+const WEDDING: Told = [
+  "The budget of my sister's wedding is €900",
+  does("my sister's wedding", 'budget', '€900'),
+];
+const KONZERT: Told = ['Das Konzert hat ein Budget von €900', does('Konzert', 'budget', '€900')];
 const SHOE: Told = ['Idris has shoe size 44', fact('size/shoe', '44', { subject: 'Idris' })];
 
 const CASES: Record<string, Case[]> = {
@@ -457,6 +466,28 @@ const CASES: Record<string, Case[]> = {
       ...{ right: '€5000', ends: false, cards: [1, 0] },
     },
   ],
+  // A share of something else says nothing of the value beside it.
+  'a share of something else': [
+    ...(
+      [
+        [HOME, 'I moved to Lisbon with most of my family', fact('lives_in', 'Lisbon')],
+        [HOME, 'I moved to Lisbon with half of my family', fact('lives_in', 'Lisbon')],
+        [SALARY, 'My salary is now €1500 since they cut half of my hours', grave('salary', '€1500')],
+        [SALARY, 'After they cut half of my hours my salary is now €1500', grave('salary', '€1500')],
+        [SALARY, 'My salary is now half of my old salary', grave('salary', 'half of my old salary')],
+        [
+          SALARY,
+          'My salary is now fifty percent of the old one',
+          grave('salary', 'fifty percent of the old one'),
+        ],
+        // The sum is all of it, and the share is the rent.
+        [SALARY, 'My rent is now half of my €3500 salary', grave('salary', '€3500')],
+        [MEMBERS, 'They now pay half the price', does('Members', 'price', 'half the price')],
+      ] as [Told, string, JsonObject][]
+    ).map(([told, said, found]) => ({
+      ...{ known: [told], said, found, right: textOf(told[1]?.['value']), ends: true },
+    })),
+  ],
   'a value of a share only': [
     ...(
       [
@@ -474,6 +505,15 @@ const CASES: Record<string, Case[]> = {
         [MEMBERS, 'A quarter of the members pay half price', does('Members', 'price', 'half price')],
         [MEMBERS, '30 percent of the members now pay half price', does('Members', 'price', 'half price')],
         [HOME, 'I live in Lisbon two thirds of the year', fact('lives_in', 'Lisbon')],
+        [HOME, 'I live in Lisbon with my sister most of the year', fact('lives_in', 'Lisbon')],
+        // It stands in the clause before, or the sum itself is the share.
+        [SALARY, 'Half of my salary, which is €1500, goes to rent', grave('salary', '€1500')],
+        [SALARY, '€1500 of my salary is now taxed', grave('salary', '€1500')],
+        [SALARY, '€1500 of my salary is now taxed', grave('salary', '€1500 of my salary')],
+        [SALARY, 'Jetzt sind €1500 meines Gehalts steuerfrei', grave('salary', '€1500')],
+        [SALARY, 'Fifty percent of my salary is now €1500', grave('salary', '€1500')],
+        [SALARY, 'My rent is now half of my salary', grave('salary', 'half of my salary')],
+        [SALARY, 'My rent is now fifty percent of my salary', grave('salary', 'fifty percent of my salary')],
         // The share is of the sum, and is said of something else, moves, or adds to it.
         [SALARY, 'The rent is now half of the salary', grave('salary', 'half of the salary')],
         [SALARY, 'My salary is now a third more', grave('salary', 'a third more')],
@@ -557,6 +597,20 @@ const CASES: Record<string, Case[]> = {
         ...{ right: '€900', ends: true, other: CARAVAN },
       }),
     ),
+    ...(
+      [
+        [QUOKKA, 'Project Quokka is off, Omar gives a concert', does('Omar', 'plan', 'gives a concert')],
+        [QUOKKA, "Project Quokka's cancelled, Omar gives a concert", does('Omar', 'plan', 'gives a concert')],
+        [
+          WEDDING,
+          "My sister's wedding is off, Omar gives a concert",
+          does('Omar', 'plan', 'gives a concert'),
+        ],
+        [KONZERT, 'Das Konzert fällt aus, Omar gibt ein Fest', does('Omar', 'plan', 'gibt ein Fest')],
+      ] as [Told, string, JsonObject][]
+    ).map(([told, said, found]) => ({
+      ...{ known: [told], said, found, right: textOf(told[1]?.['value']), ends: true, other: CARAVAN },
+    })),
     {
       known: [['Lena is coming for coffee', does('Lena', 'visit', 'coming for coffee')]],
       said: 'Lena cancelled, Omar helps us now',
@@ -605,6 +659,32 @@ const CASES: Record<string, Case[]> = {
           'My sister is off, Omar helps us now',
           does('Omar', 'status', 'helps us now'),
         ],
+        ...['cousin', 'neighbour', 'friend', 'uncle', 'aunt'].map((who): [Told, string, JsonObject] => [
+          [`My ${who}'s birthday is on 9 June`, does(`my ${who}`, 'birthday', '9 June')],
+          `My ${who} is off, Omar helps us now`,
+          does('Omar', 'status', 'helps us now'),
+        ]),
+        [
+          ['Meine Schwester trainiert die Bambini', does('meine Schwester', 'role', 'trainiert die Bambini')],
+          'Meine Schwester fällt aus, Omar hilft',
+          does('Omar', 'status', 'hilft'),
+        ],
+        // What no kind is known of can last too.
+        [
+          ['Lena plays the violin', does('Lena', 'plays', 'the violin')],
+          'Lena cancelled, Omar helps us now',
+          does('Omar', 'status', 'helps us now'),
+        ],
+        // What the owner called off is not said, and is not where they work.
+        ...['I cancelled', 'I cancelled it', 'We are off'].map((said): [Told, string, JsonObject] => [
+          HALDEN,
+          `${said}, Lena drives to Halden alone`,
+          does('Lena', 'plan', 'drives to Halden alone'),
+        ]),
+        // Another thing with a name that is much like it.
+        [GARDEN, 'The gardening was cancelled, Omar helps us now', does('Omar', 'status', 'helps us now')],
+        [PARK, 'The parking was cancelled, Omar helps us now', does('Omar', 'status', 'helps us now')],
+        [PARK, 'The parks were cancelled, Omar helps us now', does('Omar', 'status', 'helps us now')],
         // It is somebody or something else that is gone.
         [LENA, "Lena's sister quit the under-tens", does("Lena's sister", 'status', 'quit the under-tens')],
         [LENA, 'Lena told me Omar left the under-tens', does('Omar', 'status', 'left the under-tens')],
@@ -972,6 +1052,30 @@ test('stance.alone: "denied" and "done" end nothing that the words do not call o
       if (card === undefined) continue;
       await s.tap(card.id, (card.body['options'] as string[])[0] ?? '');
       assert.deepEqual(open(s), [], about);
+    }
+});
+
+test('called_off.itself: a thing that is off ends when the reading says so of it, and what the owner called off without a name does not', async (t) => {
+  for (const [first, text, ends] of [
+    [QUOKKA, 'Project Quokka is off', true],
+    [QUOKKA, 'Project Quokka is cancelled', true],
+    [WEDDING, "My sister's wedding is off", true],
+    [KONZERT, 'Das Konzert fällt aus', true],
+    [HALDEN, 'I cancelled', false],
+    [LENA_BORN, 'Lena is off', false],
+  ] as const)
+    for (const stance of ['denied', 'done']) {
+      const [said, i] = first;
+      const known = textOf(i?.['value']);
+      const s = captureLab(t);
+      const chat = s.chat();
+      s.writer = () => first.slice(1) as JsonObject[];
+      await s.say(chat, said);
+      s.writer = () => [{ ...i, value: '', span: text, stance, updates: row(known) }];
+      await s.say(chat, text);
+      const about = `${text} (${stance}): ${open(s).join(' | ')}`;
+      assert.ok(s.requests.at(-1)?.includes(` | ${known}`), about);
+      assert.deepEqual([open(s), s.cards()], [ends ? [] : [known], []], about);
     }
 });
 

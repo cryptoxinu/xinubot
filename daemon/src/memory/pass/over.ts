@@ -1,7 +1,8 @@
 import { plain } from '../tombstones.ts';
-import { PREDICATES, amountsIn } from '../predicates.ts';
+import { amountsIn } from '../predicates.ts';
 import { endsAtTimes, isIn, namesIn } from './names.ts';
 import { clausesOf, sentencesOf } from './own-words.ts';
+import { isPerson } from './persons.ts';
 import { type EndClass, type Place, endingsIn, plainQuotes } from './phrases.ts';
 
 /** It has not happened yet, or not at all, or only a part of it has. */
@@ -92,33 +93,27 @@ const IS_CALLED_OFF = new RegExp(
 /** "The dinner's cancelled" is said of a thing. "Lena's cancelled" says what Lena did. */
 const IS_SHORT = new RegExp(`'(?:s|re)(?:\\s\\p{L}+)?\\s${CALLED_OFF}`, 'iu');
 
-/** Words for people: family, colleagues and what somebody works as. */
-const PEOPLE = PREDICATES.flatMap((p) => {
-  if (p.slug === 'role') return [...p.meant];
-  const isOne = ['spouse', 'child', 'parent', 'sibling', 'reports_to', 'works_with', 'doctor'].includes(
-    p.slug,
-  );
-  return isOne ? [p.slug, ...p.words].filter((w) => !/[ _]/.test(w)) : [];
-});
-const WITH_ARTICLE =
-  /^(?:the|an?|der|die|das|el|la|los|las|le|les|il|lo|het|de|my|our|his|her|their|mein\p{L}*|unser\p{L}*)\s/iu;
-const isPerson = (subject: string): boolean =>
-  (!WITH_ARTICLE.test(subject) && /^\p{Lu}/u.test(subject)) || namesIn(subject).some((w) => isIn(PEOPLE, w));
+/** What was called off, when only a word points to it: "I cancelled it". */
+const IT =
+  /(?<!\p{L})(?:it|that|this|them|these|those|everything|all|both|es|das|ihn|alles|lo|la|los|las|les?|tout|todo|tutto)(?!\p{L})/iu;
 
 /**
  * Whether the words say of the subject of a row that they called something off, or have the day off: "Lena cancelled",
- * "Lena is off". That ends nothing else that is known of Lena. "The dinner is off" does, and so does "we cancelled it".
+ * "Lena is off", and of the owner "I cancelled". That ends nothing else that is known of them. "The dinner is off" does,
+ * and so does "we cancelled it".
  */
 export function isCalledOffBy(o: Over, subject: string): boolean {
   if (o.class !== 'off') return false;
+  if (plain(subject) === 'owner')
+    return SPEAKER.test(o.rest) && namesIn(o.rest).length === 0 && !IT.test(o.rest);
   const own = namesIn(subject);
   const isOwn = (text: string): boolean => {
     const said = namesIn(text);
     return said.length > 0 && said.every((w) => isIn(own, w));
   };
   const at = CALLS_OFF.exec(o.clause)?.index;
-  if (at === undefined) return isPerson(subject) && isOwn(o.rest);
+  if (at === undefined) return isPerson(subject, o.clause) && isOwn(o.rest);
   const before = o.clause.slice(0, at);
   if (SPEAKER.test(before) || !isOwn(before)) return false;
-  return !IS_CALLED_OFF.test(o.clause) && (isPerson(subject) || !IS_SHORT.test(o.clause));
+  return !IS_CALLED_OFF.test(o.clause) && (isPerson(subject, o.clause) || !IS_SHORT.test(o.clause));
 }

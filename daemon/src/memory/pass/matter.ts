@@ -15,7 +15,7 @@ import {
 } from './over.ts';
 import { clausesOf, sentencesOf } from './own-words.ts';
 import { type Phrase, type Place, isSaidOf, phrasesIn, saysShare } from './phrases.ts';
-import { beside, besideMeasure, isOfShare } from './shares.ts';
+import { beside, besideAsides, besideMeasure, isOfShare } from './shares.ts';
 
 /** One thing that the reading found, with the owner's words in which it stands. */
 export interface Said {
@@ -148,9 +148,23 @@ function replaces(s: Said, row: Fact): 'same' | 'other' | null {
 }
 /** Whether a sum is a part of the one that is known, or moves, and is no new one. */
 const isShare = (s: Said, clause: string, kind: Predicate | undefined): boolean =>
-  isOfShare(clause, s.value) || saysShare(isDebt(s.key) ? clause : besideMeasure(clause, s.value, kind));
+  isOfShare(withLast(s, clause, kind), s.value, s.key, s.subject) ||
+  saysShare(isDebt(s.key) ? clause : besideMeasure(clause, s.value, kind));
+/** A clause with the one before it, when it only goes on about that: "half of my salary, which is €1500, goes to rent". */
+function withLast(s: Said, clause: string, kind: Predicate | undefined): string {
+  const start = GOES_ON_ABOUT.test(clause) ? clausePlace(s.words, s.at, kind)?.start : undefined;
+  return start === undefined
+    ? clause
+    : `${clauseAt(s.words, { start: start - 1, end: start }, undefined)}${clause}`;
+}
+const GOES_ON_ABOUT =
+  /^[^\p{L}\p{N}]*(?:(?:of )?which|(?:that|this)(?:['’]s| is| makes)|(?:das|die|was) (?:ist|sind|macht|wären)|welche\p{L}*|lo que|que|ce qui|qui|che)(?!\p{L})/iu;
 /** Where one choice rules out the next. */
 const CHOICES = new Set(['trip', 'appointment', 'decision']);
+/** Other words under which a reading keeps what somebody is going to do. */
+const PLANS = new Set(
+  'promise plan plans planned coming arrives arrival meets joins event booking reservation'.split(' '),
+);
 
 const isAdded = ({ phrases, at }: Said): boolean =>
   phrases.some(
@@ -213,8 +227,8 @@ const NOT_BUT =
 function isPart(s: Said, kind: Predicate | undefined): boolean {
   const clause = clauseAt(s.words, s.at, kind);
   // "Half price" is a price of its own, unless only some pay it.
-  const around = saysPart(s.value) ? sentenceAt(s.words, s.at) : clause;
-  if (saysPart(beside(around, s.value)) || isOfShare(around, s.value)) return true;
+  const around = saysPart(s.value) ? sentenceAt(s.words, s.at) : withLast(s, clause, kind);
+  if (saysPart(besideAsides(around, s.value)) || isOfShare(around, s.value, s.key, s.subject)) return true;
   // The day can be the value itself, or that of a change that is over.
   const rest = kind?.many === true ? clause : beside(clause, s.value);
   return isAtTimes(rest) && !(isChange(s) || MOVED.test(rest));
@@ -240,10 +254,13 @@ function endsPlainly(s: Said, row: Fact, known: (key: string) => Fact[]): 'over'
     return isDebt(row.predicate) && settles(row) && !known(row.predicate).some(isOther) ? 'over' : null;
   }
   const kind = predicateOf(row.predicate);
-  // A visit or a promise of somebody is over when they call it off, and their birthday is not.
-  const isPlan = row.kind === 'promise' || kind === undefined || CHOICES.has(kind.slug);
+  // A visit or a promise of somebody is over when they call it off. Their birthday is not, nor what no kind is known of.
+  const isPlan = row.kind === 'promise' || CHOICES.has(kind?.slug ?? '') || PLANS.has(headOf(row.predicate));
+  /** "It was cancelled, Lena drives to Halden alone": what that was is not said, and Halden is no plan. */
+  const isUnnamed = (o: Over): boolean =>
+    o.class === 'off' && s.over === null && namesIn(o.rest).length === 0;
   const fits = (o: Over): boolean => {
-    if (!isPlan && isCalledOffBy(o, row.subject)) return false;
+    if (!isPlan && (isUnnamed(o) || isCalledOffBy(o, row.subject))) return false;
     // "Paid" and "packed" are said of a trip that takes place.
     if ((o.class === 'paid' && row.kind !== 'promise') || !speaksOf(s, row, o.sentence)) return false;
     if (s.over !== null && namesIn(o.rest).length === 0) return true;
@@ -294,8 +311,10 @@ function namesIt(text: string, row: Fact): boolean {
  */
 function isOfSubject(o: Over, row: Fact): boolean {
   const subject = row.subject === 'owner' ? [] : namesIn(row.subject);
-  const said = namesIn(o.rest);
-  if ((o.class === 'gone' || o.class === 'off') && said.length > 0 && said.every((w) => isIn(subject, w)))
+  // The very thing, but for "the party's cancelled": the gardening is not the garden.
+  const [said, thing] = [o.rest, row.subject].map((x) => namesIn(x.replace(/['’]s(?!\p{L})/giu, '')));
+  const isIt = said !== undefined && said.length > 0 && said.every((w) => thing?.includes(w) === true);
+  if ((o.class === 'gone' || o.class === 'off') && row.subject !== 'owner' && isIt)
     return !NOT_OURS.test(o.rest);
   const all = namesIn(o.sentence);
   const value = namesOf(row.predicate, row.value, predicateOf(row.predicate)).filter(
