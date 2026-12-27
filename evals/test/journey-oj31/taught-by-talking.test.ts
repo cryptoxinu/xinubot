@@ -36,6 +36,8 @@ test('OJ31: taught by talking, changed for the next request, and one tap gives b
     return done;
   };
 
+  // The daemon runs all the time. What only the first message after a start pays, such as loading the tools, is printed.
+  const cold = await ownSeconds(async () => tell(d, await d.thread(), 'Good morning.'));
   await timed(FIRST);
   const learnt = await timed(SECOND);
   assert.equal(learnt.text, WHOLE);
@@ -44,7 +46,8 @@ test('OJ31: taught by talking, changed for the next request, and one tap gives b
   const changed = await timed(SKIPS);
   assert.equal(changed.text, 'Done. No basic economy from now on.');
   // The scripted model answers at once, so all of this is time that the product adds.
-  t.diagnostic(`its own seconds: ${times.map((x) => x.toFixed(2)).join(', ')}`);
+  const said = times.map((x) => x.toFixed(2)).join(', ');
+  t.diagnostic(`its own seconds: ${said}; the first message after the start: ${cold.seconds.toFixed(2)}`);
   assert.ok(Math.max(...times) <= OURS, `the product took ${times.join(', ')} s of ${OURS}`);
 
   /** The one request that the model got for the task, in a talk that knows nothing of the teaching. */
