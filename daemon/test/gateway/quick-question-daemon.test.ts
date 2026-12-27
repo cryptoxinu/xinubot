@@ -16,7 +16,10 @@ const calls = (name: string, args: { [key: string]: Json }): Turn => ({
 });
 const MAKES_ADA = calls('tool_call', {
   ...{ op: 'call', name: 'bot_admin', operation: 'create' },
-  args: { slug: 'ada', spaces: ['work'], name: 'Ada', soul: 'You read a lot.\n', reason: 'You asked for it' },
+  args: {
+    ...{ slug: 'ada', spaces: ['work'], name: 'Ada', soul: 'You read a lot.\n', reason: 'You asked for it' },
+    tools: ['post'],
+  },
 });
 
 /** The panel puts the selection in quotation marks and marks that part (L35, rule 36). */
