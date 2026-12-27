@@ -338,6 +338,8 @@ test('house.lifecycle.look: home again the lamp is really asked, also when a loo
   const h = await fakeHouse(t, { near: NOBODY, connections: () => played({ ready: Promise.resolve() }) });
   const { part, account } = await tappedLamp(h);
   const reach = () => h.store.readTx((r) => readPart(r, part.id))?.reach;
+  // Right after a tap a thing may still tell its old value, and nothing that it says then is taken.
+  await h.clock.advance(10_000);
   h.house.accounts?.refresh([account]);
   await until('the first look asks', () => looks.length === 1);
   h.host.moves('unknown');
@@ -699,11 +701,11 @@ test('house.near.moves: what is kept of an address and cannot be read stops noth
     await t.test(kept.slice(0, 24), async (own) => {
       const { at, ask, by, store, cards, says } = way(own);
       const put = (): void =>
-        store.tx((x) =>
-          x
-            .prepare('INSERT OR REPLACE INTO meta (key, value, created_at) VALUES (?, ?, 1)')
-            .run([`house_near:${THING}`, kept]),
-        );
+        store.tx((x) => {
+          x.prepare('INSERT OR REPLACE INTO meta (key, value, created_at) VALUES (?, ?, 1)').run([
+            ...[`house_near:${THING}`, kept],
+          ]);
+        });
       put();
       // Nobody can say where it was, so its key goes nowhere before a yes.
       await assert.rejects(ask(), isRefused);
