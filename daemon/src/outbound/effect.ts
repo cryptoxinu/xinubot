@@ -1,6 +1,6 @@
 import type { SendTarget } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
-import { findRow, signInOf, stateOf } from '../connections/rows.ts';
+import { findRow, rootOf, signInOf, stateOf } from '../connections/rows.ts';
 import { type Account, mayPass } from '../connections/types.ts';
 import type { Reader } from '../engine/rows.ts';
 import { type Action, EffectNotApplied, type EffectSpec } from '../engine/types.ts';
@@ -45,12 +45,16 @@ export function accountRow(r: Reader, id: string): SendingAccount {
   const row = findRow(r, id);
   if (row === null) throw new XinuError('needs_sign_in', 'this account is not connected any more');
   const { kind, label, binding } = row;
-  return { ...{ id, kind, label, binding }, signIn: signInOf(r, row), why: whyNotReady(row) };
+  return { ...{ id, kind, label, binding }, signIn: signInOf(r, row), why: whyNotReady(r, row) };
 }
-/** Whoever is only silent has refused nobody, and a sign-in would change nothing. */
-function whyNotReady(a: Account): XinuError | null {
+/**
+ * Whoever is only silent has refused nobody, and a sign-in would change nothing. What a suite as a whole has met stands in its
+ * own row, and those below it have only stopped.
+ */
+function whyNotReady(r: Reader, a: Account): XinuError | null {
   if (a.state === 'ok') return null;
-  return mayPass(stateOf(a).reason ?? null)
+  const root = rootOf(r, a);
+  return mayPass(stateOf(root.state === 'ok' ? a : root).reason ?? null)
     ? new XinuError('timeout', 'this account does not answer now: Xinu Bot asks it again by itself')
     : new XinuError('needs_sign_in', 'this account needs you to sign in again');
 }
