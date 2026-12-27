@@ -110,14 +110,15 @@ public struct PagePreview<Row: View>: View {
 /// The name of a file with its kind and size.
 public struct FileWords: View {
   private let title: AttributedString
-  private let name: String
+  private let name: String?
   private let line: AttributedString
   private let isWhole: Bool
   @Environment(\.dynamicTypeSize) private var textSize
 
-  /// `title` is what is read; the letters of the tile come from `name`. A whole title is never cut.
+  /// The tile takes its letters from `name`. Pass nil when the tile stands above the words.
+  /// A whole title is never cut.
   public init(
-    _ title: AttributedString, name: String, line: AttributedString, isWhole: Bool = false
+    _ title: AttributedString, name: String?, line: AttributedString, isWhole: Bool = false
   ) {
     self.title = title
     self.name = name
@@ -127,7 +128,7 @@ public struct FileWords: View {
 
   public var body: some View {
     HStack(spacing: Space.m) {
-      FileTile(name: name, mime: "")
+      if let name { FileTile(name: name, mime: "") }
       VStack(alignment: .leading, spacing: Space.hair) {
         Text(title).exactly().font(Letters.message.medium).foregroundStyle(Tint.ink)
           .lineLimit(lines).truncationMode(.middle)

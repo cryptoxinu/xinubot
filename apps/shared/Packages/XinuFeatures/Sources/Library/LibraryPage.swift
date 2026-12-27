@@ -168,14 +168,8 @@ struct LibraryPage: View {
     }
     group(.files, "Files", empty: model.files.isEmpty, more: "More files") {
       ForEach(model.files) { item in
-        let file = item.file
         VStack(alignment: .leading, spacing: Space.s) {
-          if file.isPicture {
-            PictureStrip(files: [file], stage: stage)
-            Text(MarkedText.attributed(file.name)).font(Letters.message).foregroundStyle(Tint.ink)
-          } else {
-            FileView(file: file, stage: stage, hasPage: false)
-          }
+          LibraryFileView(file: item.file, stage: stage)
           let row = item.record
           let source = bot == nil ? roster.name(of: row.bot) : Words.space(row.space)
           Text(
@@ -215,6 +209,23 @@ struct LibraryPage: View {
         }
         .padding(.horizontal, Space.page)
       }
+    }
+  }
+}
+
+struct LibraryFileView: View {
+  let file: ShownFile
+  let stage: Stage
+
+  var body: some View {
+    if file.isPicture {
+      PictureStrip(files: [file], stage: stage)
+      Text(MarkedText.attributed(file.name)).exactly().font(Letters.message).foregroundStyle(
+        Tint.ink
+      )
+      .fixedSize(horizontal: false, vertical: true)
+    } else {
+      FileRow(file: file, stage: stage, inLibrary: true).card
     }
   }
 }

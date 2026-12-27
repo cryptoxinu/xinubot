@@ -16,6 +16,20 @@ import XinuSync
 
 /// The page in a window, including the system search field and the menus for scope and files.
 @MainActor @Suite struct LibraryPictures {
+  private let timetable =
+    "North Coast rail timetable and replacement bus stops — September (revision 3).pdf"
+
+  @Test(arguments: [DynamicTypeSize.large, .accessibility1, .accessibility5])
+  func fileKeepsTheSearchTermAndRevision(size: DynamicTypeSize) {
+    let stage = Stage(host: HarnessHost(), catalog: Catalog(registrations))
+    let file = ShownFile(name: timetable, blob: String(repeating: "a", count: 64), size: 484_352)
+    let result = LibraryFileView(file: file, stage: stage).padding(.horizontal, Space.l)
+    let found = AddedHyphens.look(
+      at: result, width: size.isAccessibilitySize ? 320 : 393, size: size)
+    #expect(found.texts >= 3, "The file tile, title and facts must all be drawn.")
+    #expect(found.cut == 0)
+  }
+
   @Test func aSpaceAndItsBots() async throws {
     let (demo, workspace) = try await open(.empty)
     defer { withExtendedLifetime(demo) {} }
@@ -34,7 +48,7 @@ import XinuSync
     let search = LibrarySearch(.bot("atlas"), words: "timetable")
     let file = LibraryFile(
       blob: String(repeating: "a", count: 64),
-      name: "North Coast rail timetable and replacement bus stops — September (revision 3).pdf",
+      name: timetable,
       mediaType: "application/pdf", size: 484_352, threadId: "thr_coast", bot: "atlas",
       space: "work", createdAt: 1_795_000_000_000)
     let task = TaskRecord(
@@ -84,7 +98,8 @@ import XinuSync
     try #require(model.reading.isEmpty && model.problems.isEmpty)
     let phone = Size.target == Size.touch
     let width: CGFloat = phone ? (largest ? 320 : 393) : Size.Mac.page
-    let height: CGFloat = phone ? (largest ? 1100 : 852) : Size.Mac.window.height
+    // Leave room for the full filename and the source below it at the narrowest width.
+    let height: CGFloat = phone ? (largest ? 1500 : 852) : Size.Mac.window.height
     for scheme in [ColorScheme.light, .dark] {
       let page = LibraryPage(pictureOf: model, roster: roster, stage: stage)
         .frame(width: width, height: height)

@@ -49,8 +49,7 @@ struct FileView: View {
       if let page = drawn.image(of: file) {
         PagePreview(page: page) { FileRow(file: file, stage: stage) }
       } else {
-        FileRow(file: file, stage: stage).padding(Space.card)
-          .frame(maxWidth: .infinity, alignment: .leading).ground(.card)
+        FileRow(file: file, stage: stage).card
       }
     }
     .draws(file, from: stage, into: $drawn) {
@@ -156,15 +155,40 @@ struct ShownFile: Sendable, Equatable {
 struct FileRow: View {
   let file: ShownFile
   let stage: Stage
+  var inLibrary = false
+  @Environment(\.dynamicTypeSize) private var textSize
   @State private var viewed: URL?
   @State private var saved: SavedFile?
   @State private var isLoading = false
 
+  var card: some View {
+    padding(Space.card).frame(maxWidth: .infinity, alignment: .leading).ground(.card)
+  }
+
+  @ViewBuilder private func layout(@ViewBuilder actions: () -> some View) -> some View {
+    let stacked = inLibrary && textSize.isAccessibilitySize
+    let words = FileWords(
+      MarkedText.attributed(file.title), name: stacked ? nil : file.name,
+      line: MarkedText.attributed(file.facts), isWhole: inLibrary || file.isSigned)
+    if stacked {
+      VStack(alignment: .leading, spacing: Space.s) {
+        HStack(spacing: Space.m) {
+          FileTile(name: file.name, mime: "")
+          Spacer()
+          actions()
+        }
+        words
+      }
+    } else {
+      HStack(spacing: Space.m) {
+        words
+        actions()
+      }
+    }
+  }
+
   var body: some View {
-    HStack(spacing: Space.m) {
-      FileWords(
-        MarkedText.attributed(file.title), name: file.name, line: MarkedText.attributed(file.facts),
-        isWhole: file.isSigned)
+    layout {
       if file.isLost {
         EmptyView()
       } else if isLoading {
