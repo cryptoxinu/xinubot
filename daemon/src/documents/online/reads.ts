@@ -33,14 +33,14 @@ export class OnlineReads {
         .run([threadId, sourceRef(account, fileId), tag, account, clock.now()]),
     );
   }
-  /** The digests that this conversation knows the file by. */
+  /** The digests that this conversation knows the file by. The days count also where nobody has tidied up. */
   of(threadId: string, { account, fileId }: OnlinePlace): string[] {
-    return this.#p
-      .store()
+    const { clock, store } = this.#p;
+    return store()
       .readTx((r) =>
         r
-          .prepare('SELECT tag FROM online_reads WHERE thread_id = ? AND source = ?')
-          .all([threadId, sourceRef(account, fileId)]),
+          .prepare('SELECT tag FROM online_reads WHERE thread_id = ? AND source = ? AND created_at > ?')
+          .all([threadId, sourceRef(account, fileId), sureTime(r, clock.now()) - KEPT_DAYS * DAY_MS]),
       )
       .map((x) => String(x['tag']));
   }

@@ -22,6 +22,21 @@ export function requireGoing({ stopping, signal }: { stopping: AbortSignal; sign
   if (stopping.aborted || signal.aborted) throw new NeverBegun(null);
 }
 
+/** Whoever is stopped does not wait for `work` any more, which goes on for whoever else needs it. */
+export async function unlessStopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  const over = new AbortController();
+  const stop = new Promise<never>((_, reject) => {
+    const end = (): void => reject(new NeverBegun(null));
+    if (signal.aborted) end();
+    else signal.addEventListener('abort', end, { once: true, signal: over.signal });
+  });
+  try {
+    return await Promise.race([work, stop]);
+  } finally {
+    over.abort();
+  }
+}
+
 /**
  * The time and the signal of one call. Its clock runs from the start and stops for nothing but `outside`, the wait for
  * other calls. So whatever is done for the call counts, also what nobody thought of here: finding the tool, its facts,

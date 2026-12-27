@@ -186,6 +186,7 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
           store: () => h.store,
           documents: editor,
         },
+        reconcile: (actionId) => h.port('effects').reconcile(actionId),
         wantsProof: (account) => besides(h, 'documents.excel_proof', (signal) => proof.find(account, signal)),
       });
       reader = made;
