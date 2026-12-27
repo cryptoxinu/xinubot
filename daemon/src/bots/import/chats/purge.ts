@@ -6,7 +6,7 @@ import type { PlaceItem, PurgePlace } from '../../../ports.ts';
 import type { BlobStore, Store, Tx } from '../../../store/index.ts';
 import { purgeArchives } from '../archives.ts';
 import { dropParts } from '../parts.ts';
-import { type Gone, digestsOf, goneBy, goneIn, isDigest, putGone, shortOf } from './gone.ts';
+import { type Gone, digestsOf, goneBy, goneIn, isDigest, isShort, putGone, shortOf } from './gone.ts';
 import { dropFromIndex, indexAgain } from './index.ts';
 
 const REFS = '(SELECT value FROM json_each(?1))';
@@ -99,7 +99,8 @@ function goneWith(r: Reader, refs: readonly string[]): Gone[] {
     if (last?.chat === chat && last.to + 1 === position) last.to = position;
     else runs.push({ chat, from: position, to: position });
   }
-  return [...all.values(), ...[...parts, ...runs].filter(({ chat }) => !all.has(chat))];
+  const some = [...parts, ...runs].filter(({ chat }) => !all.has(chat));
+  return [...all.values(), ...some].filter(({ chat }) => isShort(chat));
 }
 const wholeOf = (chat: string): [string, Gone] => [chat, { chat, from: 0, to: null }];
 

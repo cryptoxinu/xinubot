@@ -132,6 +132,14 @@ test('chats.gone: a purge of the tap that brought the rest keeps the rest away, 
   assert.equal(x.count("SELECT count(*) FROM imported_chats WHERE text LIKE 'Line 45_ of the log.'"), 0);
 });
 
+test('chats.gone: a purge that also names a conversation by something that is no key goes through', async (t) => {
+  const x = await importStart(t);
+  const { id } = await x.bring({ root: oldFolder(t, { [LOG]: talkOf(3) }) });
+  const by = await x.keepChats(id);
+  await purge(x, by.id, 'och:none');
+  assert.equal(linesOf(x), 0);
+});
+
 test('chats.gone: a stop that was answered holds, also when the program is killed right after its commit', async (t) => {
   const x = await importStart(t);
   const main = join(import.meta.dirname, 'child.ts');

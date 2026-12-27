@@ -9,6 +9,9 @@ import type { Row, Tx } from '../../../store/index.ts';
 /** So much of the key of a conversation names it here: 96 bits of a digest. */
 const SHORT = 24;
 export const shortOf = (chat: string): string => chat.slice(0, SHORT);
+const KEY = new RegExp(`^[0-9a-f]{${SHORT}}$`);
+/** Whether that is the short form of a key. What somebody else names in a purge can be anything, and must not end it. */
+export const isShort = (chat: string): boolean => KEY.test(chat);
 
 /** From which message to which. Null: to the end, whatever follows later. */
 export interface Span {
