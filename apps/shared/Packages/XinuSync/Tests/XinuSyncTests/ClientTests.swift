@@ -361,12 +361,18 @@ private func newClient(
     try await eventually("the talk is there") { try await first.store.thread(thread).thread != nil }
     var woken: [Workspace] = []
     #expect(await device.client.wake { woken.append($0) } == false, "in front it needs none")
-    await daemon.turn { $0.unreachable = .hostSilent }
+    #expect(woken.isEmpty)
+    // Keep the message pending through the lock without making wake race a new connection.
+    await daemon.turn { $0.holds = "/threads/\(thread)/messages" }
     try await first.say("Hi")
     await device.client.take(.locked)
-    await daemon.turn { $0.unreachable = nil }
-    await first.retry()
-    #expect(await device.client.wake { woken.append($0) })
+    #expect(device.client.isLocked)
+    let handled = await device.client.wake { workspace in
+      #expect(device.client.isLocked)
+      woken.append(workspace)
+    }
+    await daemon.letGo()
+    #expect(handled)
     #expect(woken.count == 1 && woken.first === first)
     #expect(device.client.isLocked)
   }
