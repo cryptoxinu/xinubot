@@ -144,7 +144,7 @@ import XinuSync
     let pending = FakeSettings.Waiting(
       id: "prp_1", diff: text,
       words: ["Claude may answer in Personal, with every model of this sign-in, on your plan."])
-    await scene.demo.daemon.set { $0.waiting.append(pending) }
+    await scene.demo.daemon.set { $0.waiting = [pending] }
     let policy = OwnerPolicy(
       expiresAt: 0, epoch: 0, deviceId: "", nonce: "", pendingId: pending.id,
       diffDigest: sha256Hex(text), policyVersion: 3)
