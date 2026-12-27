@@ -8,7 +8,9 @@ import { DAY, pass, soon } from './calendar-stops.ts';
 import { VIENNA, davStart } from './dav-start.ts';
 import type { AtWork } from './engine-start.ts';
 import { sam } from './fake-auth/profiles.ts';
+import { no as noGoogle } from './fake-calendar/google.ts';
 import type { Entry } from './fake-calendar/index.ts';
+import { no as noGraph } from './fake-mail/graph.ts';
 
 // One calendar service of each kind with the same handles, for what can happen to a change on its way.
 
@@ -28,6 +30,8 @@ export interface Side {
   account: string;
   /** An hour of the owner's own at noon, or a meeting that somebody else called. */
   put: (title: string, isInvitation?: boolean) => void;
+  /** The service receives the next creation and refuses it without making the event. */
+  rejectCreate: () => void;
   /** The next change never gets there until `release`. `then`: what somebody does at that moment. */
   holds: (then?: () => void) => void;
   release: () => void;
@@ -74,6 +78,10 @@ async function suiteSide(t: TestContext, p: 'google' | 'microsoft'): Promise<Sid
         ...{ title, start: { at: `${DAY}T12:00`, zone: 'Europe/Vienna' } },
         ...(isInvitation ? { by: DANA, guests: [{ address: sam.email, answer: 'none' }] } : {}),
       });
+    },
+    rejectCreate() {
+      const answer = p === 'google' ? noGoogle(400, 'badRequest') : noGraph(400, 'ErrorInvalidRequest');
+      calendars.refuse(answer, { when: /\/calendars\/[^/]+\/events$/ });
     },
     holds(then = () => undefined) {
       calendars.holdsNext = true;
@@ -171,6 +179,7 @@ async function davSide(t: TestContext): Promise<Side> {
       dav.put(home, `${title.toLowerCase().replaceAll(' ', '-')}.ics`, [
         ...[`${VIENNA}${DAY.replaceAll('-', '')}T120000`, 'DURATION:PT1H', `SUMMARY:${title}`],
       ]),
+    rejectCreate: () => dav.refuse('PUT', { status: 400, body: '' }),
     holds(then = () => undefined) {
       dav.holdsNext = true;
       dav.before = (asked) => {

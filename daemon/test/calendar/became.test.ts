@@ -326,6 +326,62 @@ each('calendar.one_event, five refused extras do not displace a pending creation
   assert.equal(markOf(s, x.actionOf(retry).id), original.target['mark']);
 });
 
+each('calendar.one_event, five extras rejected by the service do not hide a confirmed event', async (s) => {
+  const { x } = s;
+  const original = x.actionOf(await x.alone('create', gym));
+  assert.equal(original.state, 'confirmed');
+  const marks = new Set([original.target['mark']]);
+  for (let n = 0; n < 5; n += 1) {
+    s.rejectCreate();
+    const extra = await x.alone('create', { ...gym, another: true });
+    const failed = x.actionOf(extra);
+    assert.equal(failed.state, 'failed', textOf(extra));
+    assert.ok(failed.dispatchedAt !== undefined);
+    marks.add(failed.target['mark']);
+  }
+  assert.equal(marks.size, 6);
+  assert.deepEqual(
+    s
+      .writes()
+      .slice(1)
+      .map((w) => w.status),
+    [400, 400, 400, 400, 400],
+  );
+  assert.equal(s.count('Gym'), 1);
+
+  const retry = await x.alone('create', gym);
+  assert.equal(retry.code, 'conflict', textOf(retry));
+  assert.match(textOf(retry), /is in the calendar, so nothing was made/);
+  assert.equal(s.writes().length, 6);
+  assert.equal(s.count('Gym'), 1);
+});
+
+test('calendar.one_event, a full history of failures still leaves room for a confirmed creation', async (t) => {
+  const s = await sideOf(t, 'google');
+  const { x } = s;
+  const original = x.actionOf(await x.alone('create', gym));
+  assert.equal(original.state, 'confirmed');
+  const kind = original.target['mark'];
+  assert.ok(typeof kind === 'string');
+  x.tx((tx) => {
+    const fail = tx.prepare(
+      `INSERT INTO actions (id, run_id, step_id, bot, space, tool, operation, account, binding, target, machine,
+         payload_blob, digest, labels, facts, policy_version, decision, epoch, state, dispatched_at, expires_at, created_at)
+       SELECT ?, ?, step_id, bot, space, tool, operation, account, binding, json_set(target, '$.mark', ?), machine,
+         payload_blob, digest, labels, facts, policy_version, decision, epoch, 'failed', dispatched_at, expires_at, created_at
+       FROM actions WHERE id = ?`,
+    );
+    for (let n = 0; n < 50; n += 1) {
+      const id = String(n).padStart(26, '0');
+      fail.run([`act_${id}`, `run_${id}`, `${kind}.r${id.slice(-8)}`, original.id]);
+    }
+  });
+  const retry = await x.alone('create', gym);
+  assert.equal(retry.code, 'conflict', textOf(retry));
+  assert.equal(s.writes().length, 1);
+  assert.equal(s.count('Gym'), 1);
+});
+
 test('calendar.one_event, an earlier binding supplies neither a retry number nor a second-event warning', async (t) => {
   const s = await sideOf(t, 'google');
   const { x } = s;

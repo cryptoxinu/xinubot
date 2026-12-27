@@ -39,7 +39,7 @@ import type { StoreAccess } from '../../policy/facts.ts';
 import type { ActionFacts, ToolContext } from '../types.ts';
 import type { CalendarToolParts } from './read.ts';
 import { cardText } from './card.ts';
-import { anotherOf, isOpen, kindOf, nextNumber, numberNow, triesOf } from './number.ts';
+import { type Try, anotherOf, isOpen, kindOf, nextNumber, numberNow, triesOf } from './number.ts';
 
 /** More events than this at once go only with a signature on just that, as with files (rule 9). */
 export const MOST_AT_ONCE = 20;
@@ -51,8 +51,10 @@ const HOUR_MS = 60 * 60_000;
 export const LATE_MS = 10 * 60_000;
 /** The clocks of the service and of this machine are not the same. */
 export const APART_MS = 15 * 60_000;
-/** How many recent numbers to check in addition to any still awaiting an answer. */
+/** Check the latest numbers and the latest confirmed ones, besides any still awaiting an answer. */
 const MOST_NUMBERS = 5;
+const recentNumbers = (tries: Try[]): string[] =>
+  [...new Set(tries.map((x) => x.mark))].slice(0, MOST_NUMBERS);
 
 export type Scope = 'this' | 'all';
 /** A time as a model writes it. Without a zone it is on the clock of the owner. */
@@ -395,11 +397,12 @@ export class Planner {
     const kind = kindOf(a.id, calendarId, after, calendar.zone());
     const tries = store().readTx((r) => triesOf(r, a, kind));
     if (o.isAnother) return { mark: anotherOf(kind), ...(tries.some(isOpen) ? { beside: 'unsure' } : {}) };
-    const recent = [...new Set(tries.map((x) => x.mark))].slice(0, MOST_NUMBERS);
+    const recent = recentNumbers(tries);
+    const confirmed = recentNumbers(tries.filter((x) => x.state === 'confirmed'));
     const pending = tries.filter(isOpen).map((x) => x.mark);
     const free: string[] = [];
     const { numbersPerPlace = false } = calendar.backend(a);
-    for (const mark of new Set([...recent, ...pending])) {
+    for (const mark of new Set([...recent, ...confirmed, ...pending])) {
       const sent = tries.filter((x) => x.mark === mark);
       const open = sent.filter(isOpen);
       const key = store().readTx((r) => numberNow(r, a, mark));
