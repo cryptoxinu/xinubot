@@ -77,9 +77,9 @@ test('attention.budget_month: a month at four times the normal day never rings m
 
   /** What was held back in the last week, as the page shows it, is every card that did not ring, and no other. */
   const checkHeld = async (): Promise<HeldBackAnswer['rows']> => {
-    // The page counts its week from the moment at which it is asked, a little later than this. What came right on
-    // that edge may be on either side of it, so the hour there is left out.
-    const from = now() - 7 * DAY + HOUR;
+    // The daemon looks at its own clock a moment later, so nothing may lie where the week begins.
+    d.later(HOUR);
+    const from = now() - 7 * DAY;
     const { rows } = (await d.phone.call('GET', '/attention/held?days=7')) as unknown as HeldBackAnswer;
     const offered = cards().filter((c) => c.at >= from);
     const silent = offered.filter((c) => !rang.includes(c.id)).map((c) => c.id);

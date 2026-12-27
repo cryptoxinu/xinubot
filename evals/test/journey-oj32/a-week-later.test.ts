@@ -137,7 +137,7 @@ test('OJ32: a week later five other words start the task, one question fills the
   const standing = (): { end: unknown; rules: string[] } => {
     const [row, ...others] = d.rows('SELECT end, plan FROM task_runs');
     assert.equal(others.length, 0, 'one row, whichever run works on it');
-    const { rules = [] } = JSON.parse(String(row?.['plan'] ?? '{}')) as { rules?: { state: string }[] };
+    const { rules = [] } = JSON.parse((row?.['plan'] ?? '{}') as string) as { rules?: { state: string }[] };
     return { end: row?.['end'], rules: rules.map((r) => r.state) };
   };
   assert.deepEqual(standing(), { end: 'partly', rules: ['kept', 'not_checked', 'kept'] });
