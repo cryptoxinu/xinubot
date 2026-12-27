@@ -620,11 +620,12 @@ export class Capture {
         }
         const kept = ledger.write(t, { ...amended(row, p.fact), instead: row.id });
         ledger.tie(t, row.id, kept.id);
+        // What stands beside it may say just that already.
         ledger.end(t, beside.id, kept.id);
         // One about somebody else is not replaced by it, and over all the same.
-        if (ledger.read(t, beside.id)?.validTo === null)
+        if (beside.id !== kept.id && ledger.read(t, beside.id)?.validTo === null)
           finish(t, ledger, beside, { id: p.messageId, runId: '', at: this.#p.clock.now() });
-        if (kept.replaced === row.id) settled(t, ledger, g, row, kept.id, p.fact);
+        if (ledger.read(t, row.id)?.supersededBy === kept.id) settled(t, ledger, g, row, kept.id, p.fact);
         t.append({
           ...{ type: 'memory.kept', threadId },
           payload: { threadId, messageId: p.messageId, refs: [kept.id] },

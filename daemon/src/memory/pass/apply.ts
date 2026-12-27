@@ -252,7 +252,9 @@ function keep(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): Result | 
       ledger,
       g,
       there,
-      s.isEnd === true ? isOver(there, m) : { ...fact, instead: there.id },
+      s.isEnd === true
+        ? isOver(there, m)
+        : { ...fact, beside: [...new Set([there.id, ...fact.beside])], instead: there.id },
       m,
     );
   // What was said after these words stands.

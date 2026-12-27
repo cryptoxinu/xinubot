@@ -2,8 +2,8 @@ import { type Day, absolute, firstDay, saysOnlyWhen, statedTimes, withIsoDays } 
 import { SAID_OF } from '../ledger.ts';
 import { type Place, type Word, placeOf } from '../place.ts';
 import {
-  besideAmounts,
   isOneKey,
+  mayBeOne,
   predicateKey,
   predicateOf,
   secondOf,
@@ -36,6 +36,7 @@ import {
   isMoney,
   isOneMatter,
   isOneSubject,
+  namesNothing,
   whoOwes,
   withPeriod,
 } from './matter.ts';
@@ -204,6 +205,7 @@ function one(i: PassItem, t: Turn, { own, said, where, at, others }: Seen): Deci
     (x) =>
       isOneSubject(x.subject, subject) &&
       plain(x.value) === value &&
+      mayBeOne(x.predicate, key) &&
       (withAmount(x.value, x.value) === null || x.predicate === key),
   );
   const isNews = i.stance === 'affirmed' && !byBot;
@@ -365,7 +367,7 @@ function inWords(
   const isBare = withAmount(value, value) !== null;
   const isUnnamed = isBare && predicateOf(predicate)?.many === true && secondOf(predicate) === '';
   const isWhole =
-    place !== null && isOpen(place) && text.length <= MOST_AROUND && !saysLittle(besideAmounts(text));
+    place !== null && isOpen(place) && text.length <= MOST_AROUND && !namesNothing({ predicate, value: text });
   if (isWhole && (isUnnamed || (isDebt(predicate) && whoOwes(text) === null))) return text;
   return withPeriod(words, at, value);
 }

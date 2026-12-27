@@ -18,7 +18,8 @@ type Named = Pick<Fact, 'predicate' | 'value'>;
 
 /** The words that tell a thing from others of its kind: its name in the key and in the value, without its amount. */
 function namesOf({ predicate, value }: Named): string[] {
-  const kind = new Set(plain(headOf(predicate).replaceAll('_', ' ')).split(' '));
+  const kinds = [headOf(predicate).replaceAll('_', ' '), ...(predicateOf(predicate)?.same ?? [])];
+  const kind = new Set(kinds.flatMap((w) => plain(w).split(' ')));
   const said = plain(`${secondOf(predicate).replaceAll('_', ' ')} ${besideAmounts(value)}`);
   const words = (said.match(/[\p{L}\p{N}]+/gu) ?? []).filter(
     (w) => (w.length > 2 || UNSPACED.test(w)) && !/^\d+$/.test(w) && !saysLittle(w) && !kind.has(w),
@@ -28,6 +29,8 @@ function namesOf({ predicate, value }: Named): string[] {
 const isWithin = (a: readonly string[], b: readonly string[]): boolean => a.every((w) => b.includes(w));
 /** Whether a row names something that the other does not: "metformin instead of ramipril" is no new dose of ramipril. */
 export const isOtherThing = (now: Named, row: Named): boolean => !isWithin(namesOf(now), namesOf(row));
+/** Whether words say nothing beside an amount of a kind of thing: "the dose is 10 mg now". */
+export const namesNothing = (of: Named): boolean => namesOf(of).length === 0;
 /** Whether something said has the name of what a row is about, whatever else it says. */
 export const isNameIn = (row: Named, said: Named): boolean =>
   namesOf(row).length > 0 && isWithin(namesOf(row), namesOf(said));

@@ -73,6 +73,9 @@ export const isOneKey = (a: string, b: string): boolean =>
   a.toLowerCase() === b.toLowerCase() ||
   (shownKey(a).toLowerCase() === shownKey(b).toLowerCase() &&
     (secondOf(a) !== '' || predicateOf(a)?.many !== true));
+/** Whether the same value under both can be one thing said twice: one name can be that of the dentist and of the therapist. */
+export const mayBeOne = (a: string, b: string): boolean =>
+  isOneKey(a, b) || predicateOf(a)?.many === true || [a, b].some((x) => secondOf(x) === '');
 /** A key for a thing that stands beside one of the same key. */
 export const besideKey = (key: string, value: string): string =>
   `${shownKey(key)}${secondOf(key) === '' ? '/' : '_'}${valueKey(`${key} ${value}`)}`;

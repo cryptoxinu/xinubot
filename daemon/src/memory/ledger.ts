@@ -16,6 +16,7 @@ import {
   besideKey,
   isOneKey,
   isTimed,
+  mayBeOne,
   nameOf,
   predicateKey,
   predicateOf,
@@ -164,9 +165,7 @@ export class Ledger {
       throw new XinuError('conflict', 'the owner had this forgotten');
     const rivals = owner && clean.validTo === undefined ? this.#rivals(t, clean) : [];
     let there = this.inForce(t, clean) ?? this.#ending(t, clean);
-    // One name can be that of the dentist and of the therapist.
-    const isTwin = (x: Key): boolean =>
-      isOneKey(x.predicate, clean.predicate) || [x, clean].some((f) => secondOf(f.predicate) === '');
+    const isTwin = (x: Key): boolean => mayBeOne(x.predicate, clean.predicate);
     const twin = rivals.find((x) => this.same(t, x.value, clean.value) && isOneMatter(x, clean) && isTwin(x));
     if (twin !== undefined && (there === null || !this.same(t, there.value, clean.value))) {
       there = twin;
