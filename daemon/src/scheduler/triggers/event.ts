@@ -6,6 +6,7 @@ import { NONE } from '../../tools/labels.ts';
 import type { FetchPage } from '../../tools/web/fetch-tool.ts';
 import { openable } from '../../web/fetch/pipeline.ts';
 import type { Trigger } from '../automation.ts';
+import { feedItems } from './feed.ts';
 import type { OwnPlaces } from './places.ts';
 import type { Look, TriggerSource, Watch } from './port.ts';
 import { type Item, atPointer, fieldsOf, itemOf, nameIn, numberOf, passes } from './values.ts';
@@ -111,6 +112,11 @@ function seenIn(
   beside: Seen['beside'],
   parts?: readonly string[],
 ): Seen {
+  if (extract.type === 'feed') {
+    const url = beside['url'];
+    if (url === undefined) throw unread('a feed needs a web address');
+    return { text: '', items: feedItems(text, url), beside };
+  }
   if (extract.type === 'text') {
     const lines = text.split('\n').flatMap((l) => (l.trim() === '' ? [] : [l.trim()]));
     if (lines.length === 0) throw unread('it is empty');
@@ -141,7 +147,9 @@ const shortOf = (item: Item): string => digestOf(nameIn(item)).slice(0, 16);
 /** What is new since the last firing, or since the first look, which only remembers. */
 function compared(w: Watch<EventTrigger>, was: Was | null, seen: Seen, now: number): Look {
   const { state: kind, filter = [], cooldown } = w.trigger;
-  const inFilter = (item: Item): boolean => passes(filter, fieldsOf(item, seen.beside));
+  // A missing entry title or link must not match the title or address of the feed itself.
+  const beside = w.trigger.extract.type === 'feed' ? {} : seen.beside;
+  const inFilter = (item: Item): boolean => passes(filter, fieldsOf(item, beside));
   const isCrossed = (): boolean => {
     // A price that is not there says nothing of whether it is low.
     const asks = filter.filter((f) => f.op === 'above' || f.op === 'below');

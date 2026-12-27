@@ -127,6 +127,72 @@ test('event_source.cases: crossed fires when it begins to hold, and new entries 
   assert.equal(events('jobs').length, 1, 'what comes back is not new');
 });
 
+const feed = on({ extract: { type: 'feed' }, state: 'new_items' });
+
+test('event_source.feed: a replay, an edit and a returning entry are quiet across a restart', async (t) => {
+  const { make, says, pages, events, x } = await lab(t);
+  const rss = (...items: string[]) => `<rss version="2.0"><channel>${items.join('')}</channel></rss>`;
+  const first = '<item><guid>a</guid><title>First</title></item>';
+  const second = '<item><guid>b</guid><title>Tea &amp; coffee</title><link>/b</link></item>';
+  pages.set(SHOP, rss(first));
+  await make('news', feed);
+  await says(rss(first));
+  assert.deepEqual(events('news'), []);
+  await says(rss(second, first.replace('First', 'Edited'), second));
+  assert.deepEqual(events('news'), [
+    {
+      ...{ address: SHOP, title: 'Shop', url: SHOP, state: 'new_items', count: 1 },
+      items: [{ id: 'b', title: 'Tea & coffee', url: 'https://example.com/b' }],
+    },
+  ]);
+  assert.equal(x.all('news')[0]?.labels?.untrusted, true);
+  await says(rss());
+  await x.b.crash();
+  await rest();
+  await says(rss(first, second));
+  assert.equal(x.all('news').length, 1);
+  assert.ok(pages.asked.every((p) => p.url === SHOP && p.whole === true));
+});
+
+test('event_source.feed: a broken response neither fires nor moves past a new entry', async (t) => {
+  const { make, says, pages, events } = await lab(t);
+  const old = '<entry><id>old</id></entry>';
+  const next = '<entry><id>new</id><title><![CDATA[Next]]></title></entry>';
+  pages.set(SHOP, `<feed>${old}</feed>`);
+  await make('news', feed);
+  await says(`<feed>${next}`);
+  assert.deepEqual(events('news'), []);
+  await says(`<feed>${old}${next}</feed>`);
+  assert.deepEqual(events('news')[0]?.['items'], [{ id: 'new', title: 'Next' }]);
+});
+
+test('event_source.feed: JSON Feed filters entries and remembers those known by link alone', async (t) => {
+  const { make, says, pages, events } = await lab(t);
+  const json = (...items: Record<string, string>[]) =>
+    JSON.stringify({ version: 'https://jsonfeed.org/version/1.1', items });
+  pages.set(SHOP, json());
+  await make('offers', {
+    ...feed,
+    filter: [{ field: 'title', op: 'contains', value: 'Shop' }],
+  });
+  await says(json({ id: 'no-title' }, { url: '/one#here', title: 'Shop opens', content_html: 'ignored' }));
+  await says(json({ url: 'https://example.com/one', title: 'Shop closes' }));
+  assert.equal(events('offers').length, 1);
+  assert.deepEqual(events('offers')[0]?.['items'], [{ url: 'https://example.com/one', title: 'Shop opens' }]);
+});
+
+test('event_source.feed: only a web watch of a given address can ask for entries', async (t) => {
+  const { x, pages } = await lab(t);
+  assert.throws(() => x.propose(watches('unknown', feed)), /nobody gave the address/);
+  const wrong = [
+    on({ ...feed, state: 'changed' }),
+    on({ ...feed, source: { type: 'registered', name: 'other', params: {} } }),
+    on({ ...feed, source: { type: 'file', path: { folderId: 'own', relPath: 'feed' }, everyMinutes: 60 } }),
+  ];
+  for (const trigger of wrong) assert.throws(() => x.propose(watches('wrong', trigger)), /new_items/);
+  assert.deepEqual(pages.asked, []);
+});
+
 test('event_source.cooldown: quiet for its time, and then what is there then is told once', async (t) => {
   const { x, make, says, pages, events } = await lab(t);
   pages.set(SHOP, 'one');

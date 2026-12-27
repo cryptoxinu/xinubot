@@ -63,7 +63,10 @@ type Source =
   | { type: 'registered'; name: string; params: JsonObject }
   | { type: 'file'; path: InFolder; everyMinutes: number };
 type Extract =
-  { type: 'text' } | { type: 'css'; selector: string } | { type: 'json_pointer'; pointer: string };
+  | { type: 'text' }
+  | { type: 'feed' }
+  | { type: 'css'; selector: string }
+  | { type: 'json_pointer'; pointer: string };
 type Filter = { field: string; op: 'contains' | 'equals' | 'above' | 'below'; value: string | number }[];
 export type Trigger =
   | ({ kind: 'cron'; expr: string; tz: string; window?: number } & CronMore)
@@ -177,6 +180,7 @@ const SOURCES: Readonly<Record<Source['type'], JSONSchema>> = {
 };
 const EXTRACTS: Readonly<Record<Extract['type'], JSONSchema>> = {
   text: only({ type: text(20) }),
+  feed: only({ type: text(20) }),
   css: only({ type: text(20), selector: text(500) }),
   json_pointer: only({ type: text(20), pointer: text(500, 0) }),
 };
@@ -250,6 +254,8 @@ function checkTrigger(v: unknown, field: string, inGroup = false): void {
   } else if (t.kind === 'event_source') {
     fits(named(SOURCES, (t.source as { type?: unknown }).type), t.source, `${field}.source`);
     fits(named(EXTRACTS, (t.extract as { type?: unknown }).type), t.extract, `${field}.extract`);
+    if (t.extract.type === 'feed' && (t.source.type !== 'web' || t.state !== 'new_items'))
+      refuse('a feed needs a web source and the state new_items', `${field}.extract`);
   }
 }
 /** A day, or the first and the last of several. */
