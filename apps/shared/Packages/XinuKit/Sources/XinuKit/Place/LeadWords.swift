@@ -109,9 +109,9 @@ struct LeadWords {
 
   /// "14:30" today, "Tomorrow 14:30", "Fri 5 Mar 14:30".
   private static func moment(_ stamp: Stamp, _ clock: Clock) -> String {
-    guard let date = stamp.date, stamp.minute != nil,
+    guard let date = stamp.date, let hour = clock.hour(stamp),
       !clock.calendar.isDate(date, inSameDayAs: clock.now)
     else { return clock.near(stamp) }
-    return "\(clock.near(stamp)) \(clock.time(date))"
+    return "\(clock.near(stamp)) \(hour)"
   }
 }

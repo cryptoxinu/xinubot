@@ -6,8 +6,10 @@ struct Stamp: Equatable, Sendable {
   let words: String
   /// The start of the day, or the moment itself when there is a time too.
   let date: Date?
-  /// Minutes since midnight.
+  /// Minutes since midnight, as the text says them.
   let minute: Int?
+  /// It names the zone of its time, so that this can be said on the clock of the device.
+  private(set) var hasOffset = false
 
   var isDay: Bool { date != nil && minute == nil }
   var isTime: Bool { date == nil && minute != nil }
@@ -34,6 +36,7 @@ struct Stamp: Equatable, Sendable {
     var used = calendar
     if let offset = time?.offset, let zone = TimeZone(secondsFromGMT: offset * 60) {
       used.timeZone = zone
+      hasOffset = true
     }
     date = used.date(from: day)
   }
@@ -69,6 +72,23 @@ struct Stamp: Equatable, Sendable {
   }
 }
 
+/// An hour of the day in words, for the kit and for whoever writes one beside it: "9:41", or "9:41 AM" where the day has
+/// two halves.
+public enum KitHour {
+  /// `minute`: since midnight, on a day of 24 hours.
+  public static func words(_ minute: Int, _ locale: Locale = .current) -> String {
+    switch locale.hourCycle {
+    case .oneToTwelve, .zeroToEleven:
+      var even = Calendar(identifier: .gregorian)
+      even.timeZone = .gmt
+      return Date(timeIntervalSinceReferenceDate: Double(minute) * 60)
+        .formatted(
+          Date.FormatStyle(locale: locale, calendar: even, timeZone: .gmt).hour().minute())
+    default: return "\(minute / 60):" + (minute % 60 < 10 ? "0" : "") + "\(minute % 60)"
+    }
+  }
+}
+
 /// The time, the place and the language that a view is drawn in.
 struct Clock: Equatable, Sendable {
   let now: Date
@@ -92,16 +112,14 @@ struct Clock: Equatable, Sendable {
 
   /// "9:41", or "9:41 AM" where the day has two halves. It is written on a day of 24 hours: on the day that the clocks
   /// change, 15 hours after midnight is not 15:00.
-  func time(_ minute: Int) -> String {
-    switch locale.hourCycle {
-    case .oneToTwelve, .zeroToEleven:
-      var even = calendar
-      even.timeZone = .gmt
-      return Date(timeIntervalSinceReferenceDate: Double(minute) * 60)
-        .formatted(
-          Date.FormatStyle(locale: locale, calendar: even, timeZone: .gmt).hour().minute())
-    default: return "\(minute / 60):" + (minute % 60 < 10 ? "0" : "") + "\(minute % 60)"
-    }
+  func time(_ minute: Int) -> String { KitHour.words(minute, locale) }
+
+  /// The hour of a stamp, exactly as the text says it. A clock without a zone is never read on that of the device, which
+  /// may skip this very hour on that day.
+  func hour(_ stamp: Stamp) -> String? {
+    guard let minute = stamp.minute else { return nil }
+    guard let date = stamp.date else { return time(minute) }
+    return stamp.hasOffset ? time(date) : time(minute % (24 * 60))
   }
 
   func time(_ date: Date) -> String {
@@ -185,17 +203,13 @@ struct Clock: Equatable, Sendable {
 
   /// A stamp in one short word for an axis, a row or the rail of a timeline.
   func short(_ stamp: Stamp) -> String {
-    if let minute = stamp.minute {
-      if let date = stamp.date { return time(date) }
-      return time(minute)
-    }
-    return stamp.date.map(shortDay) ?? stamp.words
+    hour(stamp) ?? stamp.date.map(shortDay) ?? stamp.words
   }
 
   /// A stamp said in full: "9 February", "9 February, 14:30".
   func long(_ stamp: Stamp) -> String {
-    guard let date = stamp.date else { return stamp.minute.map(time) ?? stamp.words }
-    return stamp.minute == nil ? day(date) : "\(day(date)), \(time(date))"
+    guard let date = stamp.date else { return short(stamp) }
+    return hour(stamp).map { "\(day(date)), \($0)" } ?? day(date)
   }
 
   /// "Today", "Tomorrow", "Yesterday" or "Fri 5 Mar"; the time where it is today.
@@ -203,7 +217,7 @@ struct Clock: Equatable, Sendable {
     guard let date = stamp.date else { return short(stamp) }
     let from = calendar.startOfDay(for: now)
     switch calendar.dateComponents([.day], from: from, to: calendar.startOfDay(for: date)).day {
-    case 0: return stamp.minute == nil ? KitWords.today : time(date)
+    case 0: return hour(stamp) ?? KitWords.today
     case 1: return KitWords.tomorrow
     case -1: return KitWords.yesterday
     default: return "\(weekday(date)) \(shortDay(date))"
@@ -212,7 +226,9 @@ struct Clock: Equatable, Sendable {
 
   func wasDue(_ stamp: Stamp) -> String {
     guard let date = stamp.date else { return KitWords.wasDue(on: short(stamp)) }
-    if calendar.isDate(date, inSameDayAs: now) { return KitWords.wasDue(at: time(date)) }
+    if calendar.isDate(date, inSameDayAs: now) {
+      return KitWords.wasDue(at: hour(stamp) ?? time(date))
+    }
     return KitWords.wasDue(on: near(stamp))
   }
 }
