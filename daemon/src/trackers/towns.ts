@@ -123,8 +123,8 @@ export function countryOf(name: string): string | null {
   return countries.get(name) ?? null;
 }
 
-/** Every zone that a name in these words can mean. */
-function zonesIn(text: string): string[] {
+/** Every zone that a name in these words can mean: `near` by a town, an airport or a state, `all` by a country too. */
+function zonesIn(text: string): { near: string[]; all: string[] } {
   const { zones, codes } = allNamed();
   const found = new Set<string>();
   for (const [, code = ''] of text.matchAll(/(?<![\p{L}\p{N}])([A-Z]{3})(?![\p{L}\p{N}])/gu)) {
@@ -135,6 +135,7 @@ function zonesIn(text: string): string[] {
     zonesOf('US', `US-${s}`).length < zonesOf('US').length ? zonesOf('US', `US-${s}`) : [],
   );
   for (const zone of states) found.add(zone);
+  const lands = new Set<string>();
   const words = wordsOf(text).split(' ');
   for (let from = 0; from < words.length; from += 1)
     for (let most = 1; most <= MOST_WORDS && from + most <= words.length; most += 1) {
@@ -143,9 +144,9 @@ function zonesIn(text: string): string[] {
       const country = countryOf(name);
       // The country says little where the state is named, and nothing about a word such as "us".
       if (country !== null && name !== 'us' && (country !== 'US' || states.length === 0))
-        for (const zone of zonesOf(country)) found.add(zone);
+        for (const zone of zonesOf(country)) lands.add(zone);
     }
-  return [...found];
+  return { near: [...found], all: [...new Set([...found, ...lands])] };
 }
 
 /**
@@ -156,14 +157,14 @@ export function clockAt(
   place: string | null,
   w: When,
 ): { is: 'yes' | 'unknown' } | { is: 'no'; own: When | null } {
-  const zones = place === null ? [] : zonesIn(place);
-  if (zones.length === 0) return { is: 'unknown' };
-  if (isOneOf(w, zones)) return { is: 'yes' };
-  const [zone, ...more] = zones;
+  const { near, all } = place === null ? { near: [], all: [] } : zonesIn(place);
+  if (all.length === 0) return { is: 'unknown' };
+  if (isOneOf(w, all)) return { is: 'yes' };
+  const [zone, ...more] = near.length > 0 ? near : all;
   return { is: 'no', own: zone === undefined || more.length > 0 ? null : { ...w, timeZone: zone } };
 }
 /** Whether anything in this text speaks for the clock. */
-export const speaksFor = (text: string, w: When): boolean => isOneOf(w, zonesIn(text));
+export const speaksFor = (text: string, w: When): boolean => isOneOf(w, zonesIn(text).all);
 /** Two zones with one hour at that moment are one clock. */
 function isOneOf(w: When, zones: readonly string[]): boolean {
   if (zones.includes(w.timeZone)) return true;

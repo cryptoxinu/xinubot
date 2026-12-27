@@ -112,23 +112,71 @@ test('trips.pictures: a ticket in a photo and on a scanned page is read by this 
   ]);
 });
 
-test('trips.unread: a file that nobody can open is told, but not where the mail itself has the booking', async (t) => {
+test('trips.unread: every file that was not read is told, also where the mail itself has a booking', async (t) => {
   const x = await tripsDaemon(t, { eyes: new Eyes() });
   const whole = ticket(x);
   readsWell(x, whole);
   const broken = { name: 'ticket.pdf', type: 'application/pdf', data: Buffer.from('%PDF-1.7 and no more') };
   sends(x, [broken], whole.lines.join('\n'));
   await x.looked();
-  assert.deepEqual([(await x.rowsOf()).length, cardsOf(x)], [1, []]);
+  assert.equal((await x.rowsOf()).length, 1);
+  const first = [
+    'Not all of a booking was read',
+    ['Look at it yourself: its file “ticket.pdf” could not be read.'],
+    'engine',
+  ];
+  assert.deepEqual(cardsOf(x), [first]);
   sends(x, [broken, { name: 'plan.docx', type: 'application/octet-stream', data: Buffer.from('PK') }]);
   await x.looked();
   assert.equal((await x.rowsOf()).length, 1);
   assert.deepEqual(cardsOf(x), [
+    first,
     [
       'Not in your trips',
       ['Look at it yourself: its files “ticket.pdf”, “plan.docx” could not be read.'],
       'engine',
     ],
+  ]);
+});
+
+test('trips.many_files: long terms hide no ticket behind them, and a file too many is told by its name', async (t) => {
+  const x = await tripsDaemon(t, { eyes: new Eyes() });
+  const all = Array.from({ length: 6 }, (_, i) =>
+    ticket(x, { reference: `KM${i}T9P`, service: `BA 90${i}`, day: 20 + 3 * i }),
+  );
+  readsWell(x, ...all);
+  const [first, second, ...rest] = all;
+  assert.ok(first !== undefined && second !== undefined);
+  const terms = Buffer.from('The carrier may change these terms at any time. '.repeat(600));
+  sends(x, [
+    await pdf(first.lines, 'one.pdf'),
+    { name: 'terms.txt', type: 'text/plain', data: terms },
+    await pdf(second.lines, 'two.pdf'),
+  ]);
+  await x.looked();
+  const codes = async (): Promise<unknown[]> => (await x.rowsOf()).map((r) => r.data['reference']).sort();
+  assert.deepEqual(await codes(), ['KM0T9P', 'KM1T9P']);
+  assert.deepEqual(cardsOf(x), [
+    [
+      'Not all of a booking was read',
+      ['Look at it yourself: only the beginning of its file “terms.txt” was read.'],
+      'engine',
+    ],
+  ]);
+
+  // Four tickets are four rows. Of more than five the names of the others are told.
+  const files = await Promise.all(rest.map((t, i) => pdf(t.lines, `ticket-${i + 1}.pdf`)));
+  sends(x, files, 'Your four tickets are in the files.');
+  await x.looked();
+  assert.equal((await codes()).length, 6);
+  assert.equal(cardsOf(x).length, 1, 'all of them were read');
+  const more = await Promise.all(['a', 'b'].map((n) => pdf([`Seat plan ${n}`], `plan-${n}.pdf`)));
+  sends(x, [...files, ...more], 'Your tickets once more, with two plans.');
+  await x.looked();
+  assert.deepEqual(cardsOf(x).at(-1), [
+    'Not all of a booking was read',
+    ['Look at it yourself: its file “plan-b.pdf” could not be read.'],
+    'engine',
   ]);
 });
 

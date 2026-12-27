@@ -19,7 +19,7 @@ const ONE_WAY = word(
   ].join('|'),
 );
 const INTO_SHEET =
-  /(?<!\p{L})(?:writ|chang|touch|edit|updat|alter|modif|schreib|änder|anfass|anrühr|escrib|cambi|toqu|toca|écri|touche|scriv|tocc|modific|escrev|mex|schrijv|wijzig)\p{L}*(?!\p{L}).*(?<!\p{L})(?:sheets?|spreadsheet|file|list|csv|tabelle|datei|liste|blatt|hoja|archivo|lista|feuille|fichier|tableau|foglio|planilha|folha|ficheiro|blad|bestand|lijst)(?!\p{L})|(?<!\p{L})(?:tabelle|datei|liste|blatt)(?!\p{L}).*(?<!\p{L})(?:schreib|änder|anfass|anrühr)/iu;
+  /(?<!\p{L})(?:writ|chang|touch|edit|updat|alter|modif|schreib|änder|anfass|anrühr|escrib|cambi|toqu|toca|écri|touche|scriv|tocc|modific|escrev|mex|schrijv|wijzig)\p{L}*(?!\p{L}).*(?<!\p{L})(?:sheets?|spreadsheet|file|list|csv|tabelle|datei|liste|blatt|hoja|archivo|lista|feuille|fichier|tableau|foglio|planilha|folha|ficheiro|blad|bestand|lijst)(?!\p{L})|(?<!\p{L})(?:tabelle|datei|liste|blatt)(?!\p{L}).*(?:schrei|schrie|änder|fass|rühr)/iu;
 const NO = new RegExp(
   [
     'no|not|never|nothing|none|nor|neither|cannot|without|only|avoid|stop|end|undo|disable|instead of|rather than',
