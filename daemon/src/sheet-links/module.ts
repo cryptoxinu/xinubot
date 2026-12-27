@@ -24,7 +24,7 @@ const noButton = (): XinuError => new XinuError('unsupported', 'this notice has 
 /** What may have stopped the automation of a link, or let it go on, or have ended the link itself. */
 const MOVES_IT: ReadonlySet<string> = new Set([
   ...['automation.changed', 'bot.changed'],
-  ...['vault.saved', 'vault.changed'],
+  ...['vault.saved', 'vault.changed', 'connection.changed'],
 ]);
 
 /** Trackers that stay in step with a sheet that the owner keeps themselves (L94). */

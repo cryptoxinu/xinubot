@@ -1,3 +1,4 @@
+import { findRow, rootOf } from '../connections/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Reader } from '../engine/rows.ts';
 import { type ChangedItem, onPolicyChange, onPolicyConfirm } from '../policy/registries.ts';
@@ -16,6 +17,13 @@ export const readersOf = (r: Reader, at: Place): string[] | null =>
 export const endReaders = (t: Tx, at: Place): void => {
   dropSettings(t, settingKeysOf(t, sheetKey(at)));
 };
+
+/** What was signed for sheets of accounts that are gone, or that are being removed. */
+export const orphansIn = (r: Reader): string[] =>
+  settingKeysOf(r, SHEET_KEYS.slice(0, -1)).filter((key) => {
+    const a = findRow(r, key.split(':')[1] ?? '');
+    return a === null || a.state === 'removing' || rootOf(r, a).state === 'removing';
+  });
 
 export const linksWith = (r: Reader, key: string): Link[] =>
   linksIn(r, 'known', 'on', 'held').filter(({ file }) => isOnline(file) && sheetKey(file) === key);

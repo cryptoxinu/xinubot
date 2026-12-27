@@ -13,6 +13,7 @@ import { isClosedSpace } from '../engine/registry.ts';
 import { type Reader, isPaused } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { PolicyChanges } from '../policy/changes.ts';
+import { dropSettings } from '../policy/setting-rows.ts';
 import { MOST_READERS, sheetKey } from '../policy/sheet-items.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
@@ -43,7 +44,7 @@ import { beginNow, marksOf, wantTold } from './marks.ts';
 import { isOpen, openOf, resolve, tell } from './notices.ts';
 import type { OnlineSheets } from './online.ts';
 import { type Out, type Stay, cellsFor, differencesOf, digestOfOuts, isTold } from './out.ts';
-import { endReaders, linksWith, readersOf } from './readers.ts';
+import { endReaders, linksWith, orphansIn, readersOf } from './readers.ts';
 import { digestOf, reviewOf, wouldOf } from './review.ts';
 import { runsOfVersion } from './runs.ts';
 import { clearSent, dropSent, hasEdit, noteSent, takeSent } from './sent.ts';
@@ -568,10 +569,14 @@ export class Follower implements SheetLinks {
     return links.map((l) => `${nameOf(l.collection)} had been told to follow a file. It does not any more.`);
   }
 
-  /** The vault ends a link as well, when it takes something out that came by it, and tells nobody of that. */
+  /**
+   * The vault ends a link as well, when it takes something out that came by it, and tells nobody of that. Neither does an
+   * account that goes, and what the owner had signed of its sheets goes with it.
+   */
   tellNow(): void {
     const store = this.#p.store();
     if (store.readTx(untold).length > 0) store.tx((t) => this.tellEnded(t));
+    if (store.readTx(orphansIn).length > 0) store.tx((t) => dropSettings(t, orphansIn(t)));
   }
   /** Links that have ended: the owner is told once, as the sheet would have brought back what they deleted. */
   tellEnded(t: Tx): void {
