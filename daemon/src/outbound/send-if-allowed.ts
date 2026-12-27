@@ -192,7 +192,9 @@ export function sendIfAllowedBy(o: SendIfParts): (draftId: string, by: ToSend) =
     const ways = waysOf(account.kind);
     const service = <T>(work: () => Promise<T>): Promise<T> => read('the service', work);
     const canSend: CanSend =
-      ways === null ? 'unsupported' : await service(async () => (await ways.canSend?.(target, payload)) ?? 'ok');
+      ways === null
+        ? 'unsupported'
+        : await service(async () => (await ways.canSend?.(target, payload)) ?? 'ok');
     const no = refusalOf(canSend);
     if (no !== null) return { refused: not(no.code, no.message), canSend };
     const live = await service(async () => (await ways?.liveTarget?.(target)) ?? target);
@@ -250,7 +252,8 @@ export function sendIfAllowedBy(o: SendIfParts): (draftId: string, by: ToSend) =
       const a = o.store().tx((t) => {
         const a = readAction(t, actionId);
         // Nobody comes back for it, so it may not stay allowed: the draft is the owner's again.
-        if (a.state === 'approved') o.states().supersede(t, actionId, e instanceof XinuError ? e.code : 'failed');
+        if (a.state === 'approved')
+          o.states().supersede(t, actionId, e instanceof XinuError ? e.code : 'failed');
         return readAction(t, actionId);
       });
       if (['confirmed', 'unconfirmed', 'dispatched'].includes(a.state)) return stands(a);

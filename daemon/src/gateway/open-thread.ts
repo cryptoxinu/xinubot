@@ -19,7 +19,13 @@ const LONGEST_TITLE = 200;
 export function openThread(
   t: Tx,
   h: Host,
-  { bot, space, title, from, privateTo }: { bot: string; space: string; title?: string; from?: Origin; privateTo?: string },
+  {
+    bot,
+    space,
+    title,
+    from,
+    privateTo,
+  }: { bot: string; space: string; title?: string; from?: Origin; privateTo?: string },
 ): { thread: ThreadAnswer['thread']; isCut: boolean } {
   h.optional('roster')?.require(t, bot, space);
   if (from !== undefined && (from.bot !== bot || from.space !== space))
@@ -35,7 +41,12 @@ export function openThread(
   ).run([
     ...[id, bot, space, t.clean(short, from?.threadId ?? null), JSON.stringify(labels)],
     // What only one device may see stays with it, however it goes on.
-    ...[from?.privateTo ?? privateTo ?? null, from?.threadId ?? null, from?.messageId ?? null, from?.seq ?? null],
+    ...[
+      from?.privateTo ?? privateTo ?? null,
+      from?.threadId ?? null,
+      from?.messageId ?? null,
+      from?.seq ?? null,
+    ],
     h.clock.now(),
   ]);
   if (from !== undefined) {

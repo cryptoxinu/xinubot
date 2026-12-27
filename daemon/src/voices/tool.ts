@@ -50,7 +50,7 @@ const SCHEMA = {
       required: ['draftId', 'rev'],
     },
     intent: { enum: ['review', 'send_if_allowed'] },
-    desk: { type: 'string', description: 'Trips tracker value only. Set intent to review.' },
+    desk: { type: 'string', description: 'Trips tracker value; intent: review.' },
   },
   required: ['channel', 'recipients', 'brief'],
   additionalProperties: false,
@@ -149,7 +149,8 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
         ...{ origin, labels },
       };
     } catch (e) {
-      if (e instanceof NoWay) return { content: [], origin: 'system', isError: true, notYet: e.row, labels: NONE };
+      if (e instanceof NoWay)
+        return { content: [], origin: 'system', isError: true, notYet: e.row, labels: NONE };
       throw e;
     }
   }
@@ -168,7 +169,8 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
     if ('sent' in came) return told(made, came, 'It has gone out. Do not send it again.');
     const { id, state } = made.draft;
     // Of one that nobody knows the outcome of the run ends, and one that is over ends no wait any more.
-    const isOver = came.notSent.code === 'outcome_unknown' || ['sent', 'discarded', 'expired'].includes(state);
+    const isOver =
+      came.notSent.code === 'outcome_unknown' || ['sent', 'discarded', 'expired'].includes(state);
     return {
       ...told(made, came),
       ...(isOver
@@ -215,7 +217,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
   return {
     name: 'draft_message',
     description:
-      "Write to, tell or answer someone by mail, Slack or text. Give only the goal and facts for a draft in the owner's voice. `conversation` reads what this chat was opened to answer.",
+      "Write to, tell or answer someone by mail, Slack or text in the owner's voice. Give only goal and facts. `conversation`: what to answer here.",
     load: 'deferred',
     isOffered: hasChannel,
     operations: {
@@ -245,8 +247,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
         nearest: 'I can write a new message.',
       },
     },
-    run: async (op, args, ctx) =>
-      op === 'conversation' ? conversation(ctx) : draft(checkedArgs(args), ctx),
+    run: async (op, args, ctx) => (op === 'conversation' ? conversation(ctx) : draft(checkedArgs(args), ctx)),
     async resume(_, args, ctx, { by, wait }: WaitEnd) {
       if (wait.needs === 'draft_review') return reviewed(wait.draftId, by);
       if (by === 'answer') return draft(checkedArgs(args), ctx);
