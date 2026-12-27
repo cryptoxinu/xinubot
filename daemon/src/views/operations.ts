@@ -3,16 +3,22 @@ import { dayOf, ownerZone } from '../engine/zone.ts';
 import type { Host } from '../host.ts';
 import type { JSONSchema } from '../models/types.ts';
 import type { Tx } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
 import type { CardBody, ToolContext, ToolResult } from '../tools/types.ts';
 import { CHANGE_EXAMPLE, allFresh, changed, difference, opsOf, sameView, standsOut } from './change.ts';
 import { resultsOf } from './agree.ts';
 import { type CheckContext, type ViewCheck, checkView } from './check.ts';
 import { DRAWN, shown } from './compose.ts';
 import { isObject } from './form.ts';
-import { help } from './help.ts';
+import { helpWith } from './help.ts';
+import { keptAs } from './keep.ts';
+import { asksForKept, keptList, reach } from './kept-words.ts';
+import { examplesOf } from './learn.ts';
 import { lessonJson, lessonOf } from './lesson.ts';
-import { picturesFor } from './pictures.ts';
+import { filesOf, picturesFor } from './pictures.ts';
+import type { LiveViews } from './live.ts';
 import { type Fault, Report, type Typed } from './report.ts';
+import { askedReady } from './ready.ts';
 import { type Sources, readSources } from './read-sources.ts';
 import { omit, textOf } from './rows.ts';
 import { readable } from './spoken.ts';
@@ -22,6 +28,7 @@ import {
   type ViewRows,
   askedAsPage,
   cardOf,
+  isOfVersion,
   newestOf,
   readRevision,
   readView,
@@ -48,6 +55,7 @@ const SEND_CARD_LINE = 'For numbers, plans, choices: help, then view.';
 export function viewOperations(p: {
   host: () => Host;
   rows: () => ViewRows;
+  live: () => LiveViews;
   guide: string;
 }): Record<'view' | 'page' | 'change' | 'help', SendOperation> {
   const views = new BotViews(p);
@@ -61,11 +69,8 @@ export function viewOperations(p: {
     change: { schema: object('change'), run: (args, ctx) => views.change(args['change'] ?? null, ctx) },
     help: {
       ...{ schema: object('words', false), effect: 'read' },
-      run: (args) => {
-        const { words } = args;
-        const text = help(p.guide, typeof words === 'string' ? { words } : {});
-        return Promise.resolve({ origin: 'system', content: [{ type: 'text', text }] });
-      },
+      run: ({ words }, ctx) =>
+        Promise.resolve(views.help(p.guide, typeof words === 'string' ? words : '', ctx)),
     },
   };
 }
@@ -99,30 +104,48 @@ const cardBody = (whole: View, asPage: boolean): { body: JsonObject; fallback: s
 const AGAIN = 'Nothing was shown. Put this right and send the whole view once more.';
 const CHANGE_AGAIN = 'Nothing was changed. Put this right and send the change once more.';
 const NOT_CHANGED = 'Nothing was changed: the view stands as it was. Say what is new in words.';
+const ONE_DEVICE =
+  'this conversation and the one that the view was made in are not seen by the same devices, so it is changed there and not from here';
+const UNREAD =
+  'The sources in `unread` could not be read now. All of the view stands as it was at `asOf`; say so if you use it.';
 const MOST_RUNS = 1000;
 
 class BotViews {
-  readonly #p: { host: () => Host; rows: () => ViewRows };
+  readonly #p: { host: () => Host; rows: () => ViewRows; live: () => LiveViews };
   /** The runs whose last view, or last change, was sent back. */
   readonly #sentBack = new Set<string>();
 
   /** What the cards of a run warn of: its page says it too. */
   readonly #warned = new Map<string, Json[]>();
 
-  constructor(p: { host: () => Host; rows: () => ViewRows }) {
+  constructor(p: { host: () => Host; rows: () => ViewRows; live: () => LiveViews }) {
     this.#p = p;
   }
 
+  /** The guide, or what is wanted: with the examples that this bot has learnt, and with the views that are kept. */
+  help(guide: string, words: string, ctx: ToolContext): ToolResult {
+    const { store } = this.#p.host();
+    if (asksForKept(words)) return store.readTx((r) => keptList(r, ctx));
+    const own = words.trim() === '' ? [] : store.readTx((r) => examplesOf(r, ctx));
+    const { text, used } = helpWith(guide, { words }, { own });
+    const said: ToolResult = { origin: 'system', content: [{ type: 'text', text }] };
+    return used.length === 0 ? said : withLabels(said, used.map((e) => e.labels).reduce(unionLabels));
+  }
+
   async send(given: Json, ctx: ToolContext, asPage: boolean): Promise<ToolResult> {
-    const clean = await this.#clean(given, ctx);
+    const asked = askedReady(given);
+    const composed = asked && this.#p.host().store.readTx((r) => asked.ready.make(r, ctx));
+    if (composed?.none !== undefined)
+      return said({ faults: [{ path: 'ready', code: 'missing', says: composed.none }] }, '', true);
+    const clean = await this.#clean(composed?.view ?? given, ctx);
     const lacks = asPage ? this.#unsaid(clean, ctx.runId) : [];
     const raw = lacks.length === 0 ? clean : withBlocks(clean, lacks);
     const last = this.#sentBack.has(`view ${ctx.runId}`);
     const id = this.#p.rows().newId();
     const read = await readSources(this.#p.host(), raw, ctx);
     const found = checkView(raw, await this.#around(raw, ctx, read, { id, rev: 1, last }));
-    const { whole } = found;
-    if (whole === undefined) return withLabels(this.#sendBack('view', ctx, found), read.labels);
+    if (found.whole === undefined) return withLabels(this.#sendBack('view', ctx, found), read.labels);
+    const whole: View = { ...found.whole, ...(asked === undefined ? {} : { ready: asked.name }) };
     const made: CardBody = (t, labels) => ({
       ...cardBody(whole, asPage),
       then: (card) => {
@@ -141,18 +164,27 @@ class BotViews {
 
   async change(given: Json, ctx: ToolContext): Promise<ToolResult> {
     const asked = await this.#clean(given, ctx);
+    const { store } = this.#p.host();
     const before = this.#mine(asked, ctx);
     if ('faults' in before) return said(before, '', true);
     const change = isObject(asked) ? asked : {};
     const ops = opsOf(change);
-    if (ops === undefined) return saidOf(before, readBack(before.whole, askedToRead(change)));
-    if (change['rev'] !== before.rev) return this.#stale(before, change['rev']);
+    if (ops === undefined) return this.#read(before, change);
+    const elsewhere = before.threadId !== ctx.threadId;
+    if (elsewhere && !store.readTx((r) => reach(r, before, ctx)).mayChange)
+      return saidOf(before, { faults: [{ path: 'id', code: 'missing', says: ONE_DEVICE }] }, true);
+    // Rows that have come from a source since are no other version, and a change says nothing of them.
+    if (!store.readTx((r) => isOfVersion(r, before, change['rev'])))
+      return this.#stale(before, change['rev']);
     const report = new Report(() => this.#sentBack.has(`change ${ctx.runId}`));
     const now = changed(before.whole, ops, report);
     if (now === undefined) return this.#sendBack('change', ctx, { faults: report.faults, kinds: new Map() });
     const { view: raw, parts } = now;
-    const read = await readSources(this.#p.host(), raw, ctx);
-    const around = await this.#around(raw, ctx, read, { id: before.id, rev: before.rev + 1, last: false });
+    const fresh = await readSources(this.#p.host(), raw, ctx);
+    // What the view brought along from its own conversation counts here too.
+    const read = { ...fresh, labels: unionLabels(fresh.labels, before.labels) };
+    const next = { id: before.id, rev: before.rev + 1, last: false };
+    const around = await this.#around(raw, ctx, read, next, filesOf(before.whole));
     const found = checkView(raw, {
       ...{ ...around, out: standsOut(before.whole), asked: this.#wasAsked(before.whole, around, ctx.runId) },
       ...{ stood: resultsOf(before.whole), untouched: untouched(before.whole, raw) },
@@ -161,23 +193,39 @@ class BotViews {
     // A part that is at fault never takes the place of one that was right.
     if (found.whole === undefined) return withLabels(this.#sendBack('change', ctx, found), read.labels);
     // What was not sent again is as old as it was.
-    const fresh = allFresh(before.whole, found.whole, parts);
+    const isFresh = allFresh(before.whole, found.whole, parts);
     const asOf = Math.min(
       found.whole.asOf ?? around.now,
-      fresh ? Infinity : (before.whole.asOf ?? around.now),
+      isFresh ? Infinity : (before.whole.asOf ?? around.now),
     );
-    const whole: View = { ...found.whole, asOf };
+    const { simple } = before.whole;
+    const whole: View = { ...found.whole, asOf, ...(simple === undefined ? {} : { simple }) };
     this.#sentBack.delete(`change ${ctx.runId}`);
     const answer = (now: View): ToolResult =>
       withLabels(said(answerOf(found, now, before.cardId, read)), read.labels);
-    if (sameView(before.whole, whole)) return answer(before.whole);
+    // One that a part composes stays so until its bot has changed anything in it.
+    if (sameView(omit(before.whole, 'ready'), whole)) return answer(before.whole);
     const page = this.#isPage(before);
     const made: CardBody = (t, labels) => ({
       ...cardBody(whole, page),
       then: () => this.#p.rows().next(t, before, whole, { by: 'bot', labels, untrusted: labels.untrusted }),
     });
-    ctx.cards.update(before.cardId, made, read.labels);
+    ctx.cards.update(before.cardId, made, read.labels, { elsewhere });
     return answer(whole);
+  }
+
+  /** The view as an app would get it now, with the rows that its sources have. */
+  async #read({ id, whole }: StoredView, change: JsonObject): Promise<ToolResult> {
+    const { store } = this.#p.host();
+    const { unread } = await this.#p.live().look(id);
+    const view = store.readTx((r) => readView(r, id));
+    if (view === null)
+      return said({ faults: [{ path: 'id', code: 'missing', says: 'the view is gone' }] }, '', true);
+    const names = (whole.sources ?? []).filter((s) => unread.includes(s.id)).map((s) => s.id);
+    return saidOf(view, {
+      ...readBack(view.whole, askedToRead(change)),
+      ...(names.length === 0 ? {} : { unread: names, asOf: view.whole.asOf ?? null, unreadSays: UNREAD }),
+    });
   }
 
   /** What a change does not touch is asked about no second time. */
@@ -202,19 +250,30 @@ class BotViews {
     return (this.#warned.get(runId) ?? []).filter((b) => isObject(b) && !words.includes(textOf(b['text'])));
   }
 
-  /** The view that a change names, or why it cannot be changed: it is not this bot's here. */
+  /**
+   * The view that a change names by its id, or by the name under which the owner keeps it, or why it cannot be changed.
+   * One that is kept is the bot's in every conversation of the space, any other only where it was made.
+   */
   #mine(asked: Json, ctx: ToolContext): StoredView | { faults: Json; [k: string]: Json } {
     const { id } = isObject(asked) ? asked : {};
-    const { bot, threadId } = ctx;
+    const { bot, space, threadId } = ctx;
     const store = this.#p.host().store;
     const fault = (path: string, code: Fault['code'], says: string): { faults: Json } => ({
       faults: [{ path, code, says, example: CHANGE_EXAMPLE }],
     });
-    const view = typeof id === 'string' ? store.readTx((r) => readView(r, id)) : null;
-    if (view === null || view.bot !== bot || view.threadId !== threadId) {
+    const view = store.readTx((r) => {
+      if (typeof id !== 'string') return null;
+      const named = readView(r, id) ?? readView(r, keptAs(r, { bot, space }, id)?.id ?? '');
+      return named !== null && reach(r, named, ctx).mayRead ? named : null;
+    });
+    if (view === null) {
       const newest = store.readTx((r) => newestOf(r, { bot, threadId }));
       const hint = newest === null ? 'send one with `view` first' : `the newest is ${newest}`;
-      return fault('id', 'missing', `\`id\` names a view that you made in this conversation; ${hint}`);
+      return fault(
+        'id',
+        'missing',
+        `\`id\` names a view that you made in this conversation, or one that is kept: \`help\` with "kept" lists those; ${hint}`,
+      );
     }
     return view;
   }
@@ -267,6 +326,7 @@ class BotViews {
     ctx: ToolContext,
     read: Sources,
     o: { id: string; rev: number; last: boolean },
+    held: readonly string[] = [],
   ): Promise<CheckContext> {
     const h = this.#p.host();
     const now = ctx.clock.now();
@@ -277,7 +337,7 @@ class BotViews {
       ...{ ...o, by: 'bot', bot: { id: ctx.bot, name: nameOf(h, r, ctx.bot) } },
       ...{ now, today: dayOf(now, ownerZone(r)).name, drawn: DRAWN },
       untrusted: labels.untrusted || read.labels.untrusted,
-      picture: (blob) => pictures.has(blob),
+      picture: (blob) => pictures.has(blob) || held.includes(blob),
       rows: ({ id }) => read.answers.get(id) ?? null,
     }));
   }
@@ -309,7 +369,7 @@ const withBlocks = (view: Json, more: Json[]): Json =>
   isObject(view) && Array.isArray(view['blocks']) ? { ...view, blocks: [...view['blocks'], ...more] } : view;
 
 /** The name that the sentences of code use: that of the list of bots, else the short one with a capital. */
-function nameOf(h: Host, r: Pick<Tx, 'prepare'>, bot: string): string {
+export function nameOf(h: Host, r: Pick<Tx, 'prepare'>, bot: string): string {
   const all = h.optional('botList')?.list(r) ?? [];
   const name = all.find((b) => b.slug === bot)?.name ?? bot;
   return name.replace(/^\p{Ll}/u, (c) => c.toUpperCase());

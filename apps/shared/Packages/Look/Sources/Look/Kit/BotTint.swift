@@ -39,12 +39,31 @@ public struct BotTint: Sendable {
     Mix(0xFFFFFF).contrast(Mix(ground)) >= 3 ? 0xFFFFFF : Tint.inkLight
   }
 
-  /// The strength of a value from 1 to 4.
-  public func level(_ level: Int) -> Color {
-    let wanted = Self.levels[min(max(level, 1), Self.levels.count) - 1]
-    return Compat.colour(
+  /// A letter on the full colour, such as the first one of a name. White where it reads, else ink, else black.
+  public var wordsOnFull: Color {
+    Compat.colour(light: Self.words(on: light), dark: Self.words(on: dark))
+  }
+
+  static func words(on ground: UInt32) -> UInt32 {
+    [0xFFFFFF, Tint.inkLight].first { Mix($0).contrast(Mix(ground)) >= readable } ?? 0
+  }
+
+  func seatMix(isDark: Bool) -> Mix {
+    let share = most(isDark ? 0.42 : 0.16, isDark: isDark, words: 1)
+    return Mix(isDark ? dark : light).over(Self.ground(isDark), share)
+  }
+
+  static let lanes = [0.42, 0.20]
+
+  func part(_ wanted: Double) -> Color {
+    Compat.colour(
       light: light, dark: dark,
       opacity: (share(wanted, isDark: false), share(wanted, isDark: true)))
+  }
+
+  /// The strength of a value from 1 to 4.
+  public func level(_ level: Int) -> Color {
+    part(Self.levels[min(max(level, 1), Self.levels.count) - 1])
   }
 
   static let levels = [0.16, 0.30, 0.44, 0.58]

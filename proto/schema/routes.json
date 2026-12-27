@@ -684,7 +684,13 @@
           "description": "What stood in the controls when a tap last reached the host, by their ids.",
           "x-json": true
         },
-        "changed": { "$ref": "#/$defs/ViewLastChange" }
+        "changed": { "$ref": "#/$defs/ViewLastChange" },
+        "unread": {
+          "description": "The ids of those of its `sources` that could not be read now. All of the view stands as it was at its `asOf`.",
+          "type": "array",
+          "items": { "type": "string", "maxLength": 40 },
+          "maxItems": 8
+        }
       }
     },
     "ViewLastChange": {
@@ -696,6 +702,91 @@
         "at": { "$ref": "common.json#/$defs/Millis" },
         "line": { "type": "string", "maxLength": 400 }
       }
+    },
+    "ViewsQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "removed": {
+          "description": "Those that can still be brought back, in the place of those that are kept. A query holds words and whole numbers, so yes is a word.",
+          "type": "string",
+          "enum": ["true"]
+        }
+      }
+    },
+    "KeptViewsAnswer": {
+      "description": "The one that was changed last stands first.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["views"],
+      "properties": { "views": { "type": "array", "items": { "$ref": "entities.json#/$defs/KeptView" } } }
+    },
+    "KeptViewAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["view"],
+      "properties": { "view": { "$ref": "entities.json#/$defs/KeptView" } }
+    },
+    "ViewKeepRequest": {
+      "description": "Keeps a view, or gives a kept one another name. Without `name` it has the title of the view.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "name": { "type": "string", "maxLength": 80 }
+      }
+    },
+    "ViewPlacesRequest": {
+      "description": "Where a kept view stands beside the list of its bot. A place that is not named stays as it is.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "pin": { "type": "boolean" },
+        "home": { "type": "boolean" },
+        "widget": { "type": "boolean" }
+      }
+    },
+    "ViewRevisionsAnswer": {
+      "description": "The newest first.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rev", "revisions"],
+      "properties": {
+        "rev": { "type": "integer", "minimum": 1 },
+        "revisions": { "type": "array", "items": { "$ref": "#/$defs/ViewRevision" } }
+      }
+    },
+    "ViewRevision": {
+      "description": "line: what was new in it, made by code. The oldest that is there may have none.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rev", "at", "by", "line"],
+      "properties": {
+        "rev": { "type": "integer", "minimum": 1 },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "by": { "type": "string", "enum": ["bot", "owner", "code"] },
+        "line": { "type": "string", "maxLength": 400 }
+      }
+    },
+    "ViewBringBackRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "rev"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "rev": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "ViewMovedAnswer": {
+      "description": "The revision that stands now.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rev"],
+      "properties": { "rev": { "type": "integer", "minimum": 1 } }
     },
     "ViewActRequest": {
       "description": "A tap whose action is a step or a question. A change of the view itself never leaves the app.",
@@ -4205,6 +4296,53 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/ViewActRequest" },
       "response": { "$ref": "#/$defs/ViewActAnswer" }
+    },
+    "GET /views": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/ViewsQuery" },
+      "response": { "$ref": "#/$defs/KeptViewsAnswer" }
+    },
+    "GET /views/{id}/revs": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/ViewRevisionsAnswer" }
+    },
+    "POST /views/{id}/keep": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ViewKeepRequest" },
+      "response": { "$ref": "#/$defs/KeptViewAnswer" }
+    },
+    "POST /views/{id}/places": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ViewPlacesRequest" },
+      "response": { "$ref": "#/$defs/KeptViewAnswer" }
+    },
+    "POST /views/{id}/bring-back": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ViewBringBackRequest" },
+      "response": { "$ref": "#/$defs/ViewMovedAnswer" }
+    },
+    "POST /views/{id}/simpler": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/ViewMovedAnswer" }
+    },
+    "DELETE /views/{id}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/KeptViewAnswer" }
+    },
+    "POST /views/{id}/restore": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/KeptViewAnswer" }
     },
     "POST /drafts/{id}/prepare": {
       "auth": "device",

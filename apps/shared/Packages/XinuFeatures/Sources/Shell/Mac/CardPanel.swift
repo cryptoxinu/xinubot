@@ -32,10 +32,11 @@ struct CardPanel: View {
 }
 
 /// The frame of that panel, also while the card is read and when it is gone.
-struct CardPanelFrame<Content: View>: View {
+struct CardPanelFrame<Content: View, Foot: View>: View {
   let bot: BotFace
   let kind: String?
   @ViewBuilder let content: Content
+  @ViewBuilder let foot: Foot
   @Environment(Desk.self) private var desk: Desk?
   @State private var title: PageTitle?
 
@@ -52,6 +53,8 @@ struct CardPanelFrame<Content: View>: View {
     ) {
       content.padding(.horizontal, Space.xs).padding(.vertical, Space.m)
         .frame(maxWidth: Size.column).frame(maxWidth: .infinity)
+    } foot: {
+      foot
     }
     .onPreferenceChange(PageTitle.self) { title = $0 }
     .accessibilityElement(children: .contain).accessibilityIdentifier("card.panel")

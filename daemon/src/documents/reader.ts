@@ -12,6 +12,7 @@ import {
   type FolderPlace,
   type Looked,
   type PlainText,
+  type ReadFor,
   docFile,
   folderFile,
   keptFile,
@@ -42,15 +43,14 @@ export type Answer = { known: Known } & (
 /** A path on this Mac, or a file of an account in the cloud. */
 export type DocSource = string | NamedFile;
 
+/** Without `progress` nobody is told of a wait: a view that is read anew has no run (R-620). */
+export type RowsFor = ReadFor & Pick<ToolContext, 'signal'> & Partial<Pick<ToolContext, 'progress'>>;
+
 /** Tables of workbooks and CSV files, worked out by code (L45). */
 export interface Workbooks {
   ask(from: DocSource, ask: SheetAsk, ctx: ToolContext): Promise<Answer>;
   /** Every row of one table for code that writes them down. `tag`: the digest of what was read. */
-  rows(
-    from: DocSource | PlainText,
-    o: WholeArgs & { separator?: Separator },
-    ctx: ToolContext,
-  ): Promise<Whole>;
+  rows(from: DocSource | PlainText, o: WholeArgs & { separator?: Separator }, ctx: RowsFor): Promise<Whole>;
   /** The facts of a file in a folder of the owner, for code that waits for it to change. Nothing of it is read. */
   look(space: string, at: FolderPlace): Looked;
   /** `rows` of such a file when no run has asked. Null: it cannot be read now. */
@@ -115,7 +115,7 @@ export class DocumentReader implements Workbooks, DocText {
   async rows(
     from: DocSource | PlainText,
     o: WholeArgs & { separator?: Separator },
-    ctx: ToolContext,
+    ctx: RowsFor,
   ): Promise<Whole> {
     const got = await this.#answer(from, { op: 'rows', ...o }, ctx);
     return 'fault' in got
@@ -185,7 +185,7 @@ export class DocumentReader implements Workbooks, DocText {
     return scans === undefined ? {} : { scans: (tag) => scans(tag, at) };
   }
 
-  async #answer(from: DocSource | PlainText, ask: Ask, ctx: ToolContext): Promise<Answer> {
+  async #answer(from: DocSource | PlainText, ask: Ask, ctx: RowsFor): Promise<Answer> {
     const file: DocFile & { online?: OnlinePlace } =
       typeof from === 'object' && 'text' in from ? textFile(from) : await this.#file(from, ctx);
     const second = await this.#second(ask, ctx);
@@ -219,7 +219,7 @@ export class DocumentReader implements Workbooks, DocText {
     }
   }
 
-  async #file(from: DocSource, ctx: ToolContext): Promise<DocFile & { online?: OnlinePlace }> {
+  async #file(from: DocSource, ctx: RowsFor): Promise<DocFile & { online?: OnlinePlace }> {
     if (typeof from === 'string') return docFile(this.#p.files(), from, ctx);
     const cloud = this.#p.cloud();
     const file = await tellingWaits(cloud, ctx, this.#p.store, () => onlineFile(cloud, from, ctx));
@@ -228,7 +228,7 @@ export class DocumentReader implements Workbooks, DocText {
   }
 
   /** The other file that a lookup reads its table from. */
-  async #second(ask: Ask, ctx: ToolContext): Promise<DocFile | null> {
+  async #second(ask: Ask, ctx: RowsFor): Promise<DocFile | null> {
     const source = ask.op === 'query' ? ask.query.lookup?.source : undefined;
     if (source === undefined) return null;
     return this.#file(sourceOf(source), ctx);

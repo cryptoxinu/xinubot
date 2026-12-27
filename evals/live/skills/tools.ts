@@ -39,7 +39,8 @@ type Json = Tool['operations'][string]['schema'][string];
 function sendCard(): Tool {
   registeringAs('model-control', () => registerModelCard(unused()));
   registeringAs('core-tools', () => registerOwnKinds(unused()));
-  registeringAs('views', () => void viewsModule().wire(unused<Host>({ provide: () => undefined })));
+  const host = unused<Host>({ provide: () => undefined, clock: unused() });
+  registeringAs('views', () => void viewsModule().wire(host));
   return sendCardTool();
 }
 

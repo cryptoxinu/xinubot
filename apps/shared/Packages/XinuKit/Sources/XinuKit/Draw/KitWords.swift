@@ -91,8 +91,10 @@ enum KitWords {
   }
   static var broken: String { String(localized: "Not kept") }
   static var holds: String { String(localized: "Kept") }
+  static var unchecked: String { String(localized: "Not checked since the move") }
   static var less: String { String(localized: "Less") }
   static var more: String { String(localized: "More") }
+  static var theRest: String { String(localized: "Show the rest") }
   static var edit: String { String(localized: "Edit") }
   static var choose: String { String(localized: "Choose") }
 
@@ -119,6 +121,30 @@ enum KitWords {
   static var before: String { String(localized: "Before") }
   static var after: String { String(localized: "After") }
   static func shows(_ share: Int) -> String { String(localized: "\(share)% of it is after") }
+
+  // MARK: Boards, plans, trees and maps
+
+  static var moveUp: String { String(localized: "Move up") }
+  static var moveDown: String { String(localized: "Move down") }
+  static func swap(with name: String) -> String { String(localized: "Swap with \(name)") }
+  /// The owner's own seat, as a bot names it.
+  static var you: String { String(localized: "You") }
+  static var freeSeat: String { String(localized: "Free seat") }
+  static func hidden(_ count: Int) -> String { String(localized: "\(count) more") }
+  static var map: String { String(localized: "Map") }
+  static var showMap: String { String(localized: "Show map") }
+
+  // MARK: Timers
+
+  static var start: String { String(localized: "Start") }
+  static var pause: String { String(localized: "Pause") }
+  static var goOn: String { String(localized: "Go on") }
+  static var ring: String { String(localized: "Ring when it is over") }
+  static var doNotRing: String { String(localized: "Don\u{2019}t ring") }
+  static var timer: String { String(localized: "Timer") }
+  static var mayNotRing: String {
+    String(localized: "It won\u{2019}t ring: notices are off for Xinu Bot on this device.")
+  }
 
   // MARK: States
 

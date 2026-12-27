@@ -110,6 +110,33 @@ function putView(db: DatabaseSync, thread: string, n: number, keptAt: number | n
 const TABLES = ['cards', 'views', 'view_revs', 'view_state'];
 const contents = (db: DatabaseSync): unknown => TABLES.map((name) => all(db, `SELECT * FROM ${name}`));
 
+test('migration.views: a later store gains examples and the live index without losing its cards', (t) => {
+  const shipped = shippedMigrations();
+  const lane = new Set(['0055_view_examples.sql', '0066_live_views.sql']);
+  const old = tempStore(t, { migrations: shipped.filter((m) => !lane.has(m.name)) });
+  const thread = old.thread();
+  const before = old.raw((db) => {
+    putView(db, thread, 1);
+    putView(db, thread, 2, 5);
+    const body = JSON.stringify({ sources: [{ id: 'due', name: 'reminders' }] });
+    db.prepare('UPDATE views SET body = ? WHERE id = ?').run(body, viewId(2));
+    return contents(db);
+  });
+  tempStore(t, { dir: old.dir, migrations: shipped }).raw((db) => {
+    assert.deepEqual(contents(db), before);
+    assert.deepEqual(all(db, 'SELECT * FROM view_examples'), []);
+    const live = `SELECT id FROM views INDEXED BY views_with_sources
+                  WHERE json_type(body, '$.sources') IS NOT NULL`;
+    assert.deepEqual(all(db, live), [{ id: viewId(2) }]);
+    db.exec('PRAGMA foreign_keys = ON');
+    const add = db.prepare('INSERT INTO view_examples VALUES (?, ?, ?, ?, ?, ?)');
+    add.run(viewId(2), 'main', 'msg_2', 'What is due?', 1, 5);
+    db.prepare('DELETE FROM views WHERE id = ?').run(viewId(2));
+    assert.deepEqual(all(db, 'SELECT * FROM view_examples'), []);
+    assert.deepEqual(all(db, 'PRAGMA foreign_key_check'), []);
+  });
+});
+
 test('migration.views: `cards` can be made anew once more on top of a stored view, and nothing is lost', (t) => {
   const shipped = shippedMigrations();
   const old = tempStore(t);

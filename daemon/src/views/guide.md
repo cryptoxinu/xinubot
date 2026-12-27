@@ -47,4 +47,4 @@ Times on a card are the next ones, in order. A comparison shows what it ranks by
 
 {"local":{"op":"sort",…}} changes the view. The app itself asks for paying, sending and signing in.
 
-`help` with words gives fields and examples; with "sources", rows that code reads from a tracker, a file or reminders. `change` {id, rev, ops}: set, row, put_after, remove, title, lead, action; without `ops` you read the view.
+`help` with words: fields, examples; with "sources": rows from trackers, files or reminders; with "kept": kept views. `change` {id, rev, ops}: set, row, put_after, remove, title, lead, action; without `ops` you read the view.

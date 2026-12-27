@@ -23,6 +23,7 @@ public struct KitPage: View {
   private let bot: BotFace
   private let act: @MainActor @Sendable (KitOutgoing) -> Void
   @Environment(\.dynamicTypeSize) private var size
+  @State private var showsRest = false
 
   public init(
     _ model: KitModel, bot: BotFace, act: @escaping @MainActor @Sendable (KitOutgoing) -> Void
@@ -33,23 +34,28 @@ public struct KitPage: View {
   }
 
   public var body: some View {
-    let compose = Compose(model)
+    let isSimple = model.view.simple == true && Compose(model).hasRest
+    let compose = Compose(model, isShort: isSimple && !showsRest)
     KitContent(compose: compose) {
-      if size.isAccessibilitySize || Size.target == Size.touch {
-        one(compose)
-      } else if !compose.fillsTwo {
-        // In the middle, as the talk is.
-        one(compose).frame(maxWidth: KitSize.oneColumn).frame(maxWidth: .infinity)
-      } else {
-        ViewThatFits(in: .horizontal) {
-          two(compose)
-            .frame(minWidth: KitSize.pageWide, idealWidth: KitSize.pageWide, maxWidth: .infinity)
-          one(compose)
-        }
-      }
+      WithRest(isThere: isSimple, isOpen: $showsRest) { parts(compose) }
     }
     .environment(\.kitForm, .page)
     .kitScreen(model, bot: bot, act: act)
+  }
+
+  @ViewBuilder private func parts(_ compose: Compose) -> some View {
+    if size.isAccessibilitySize || Size.target == Size.touch {
+      one(compose)
+    } else if !compose.fillsTwo {
+      // In the middle, as the talk is.
+      one(compose).frame(maxWidth: KitSize.oneColumn).frame(maxWidth: .infinity)
+    } else {
+      ViewThatFits(in: .horizontal) {
+        two(compose)
+          .frame(minWidth: KitSize.pageWide, idealWidth: KitSize.pageWide, maxWidth: .infinity)
+        one(compose)
+      }
+    }
   }
 
   private var gap: CGFloat { Size.target == Size.touch ? KitSpace.page : KitSpace.macPage }
@@ -99,11 +105,36 @@ public struct KitPage: View {
   }
 }
 
+/// The parts of a page, and where the owner made it simpler the way to the rest of it. How much that is is not said: not
+/// to see it each time was the point.
+private struct WithRest<Parts: View>: View {
+  let isThere: Bool
+  @Binding var isOpen: Bool
+  @ViewBuilder let parts: Parts
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+  var body: some View {
+    if isThere {
+      VStack(spacing: KitSpace.page) {
+        parts
+        Pill(.pale, size: .small, id: "kit.rest") {
+          withAnimation(Motion.unless(reduceMotion, Motion.settle)) { isOpen.toggle() }
+        } words: {
+          Text(verbatim: isOpen ? KitWords.less : KitWords.theRest)
+        }
+      }
+    } else {
+      parts
+    }
+  }
+}
+
 /// A view beside the talk on the Mac.
 public struct KitPanel: View {
   private let model: KitModel
   private let bot: BotFace
   private let act: @MainActor @Sendable (KitOutgoing) -> Void
+  @State private var showsRest = false
 
   public init(
     _ model: KitModel, bot: BotFace, act: @escaping @MainActor @Sendable (KitOutgoing) -> Void
@@ -114,27 +145,32 @@ public struct KitPanel: View {
   }
 
   public var body: some View {
-    let compose = Compose(model)
+    let isSimple = model.view.simple == true && Compose(model).hasRest
+    let compose = Compose(model, isShort: isSimple && !showsRest)
     let columns = compose.panel
     KitContent(compose: compose) {
-      VStack(alignment: .leading, spacing: KitSpace.panel) {
-        each(columns.wide, compose)
-        if !columns.first.isEmpty {
-          HStack(alignment: .top, spacing: KitSpace.panelColumns) {
-            VStack(alignment: .leading, spacing: KitSpace.edgeTop) { each(columns.first, compose) }
-              .frame(width: KitSize.panelFirstColumn, alignment: .leading)
-            VStack(alignment: .leading, spacing: KitSpace.edgeTop) { each(columns.second, compose) }
-              .frame(maxWidth: .infinity, alignment: .leading)
-          }
-        }
-        FixedNotes()
-        FootLines()
-        KitFoot(actions: compose.pageFoot)
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
+      WithRest(isThere: isSimple, isOpen: $showsRest) { parts(compose, columns) }
     }
     .environment(\.kitForm, .panel)
     .kitScreen(model, bot: bot, act: act)
+  }
+
+  private func parts(_ compose: Compose, _ columns: Compose.Columns) -> some View {
+    VStack(alignment: .leading, spacing: KitSpace.panel) {
+      each(columns.wide, compose)
+      if !columns.first.isEmpty {
+        HStack(alignment: .top, spacing: KitSpace.panelColumns) {
+          VStack(alignment: .leading, spacing: KitSpace.edgeTop) { each(columns.first, compose) }
+            .frame(width: KitSize.panelFirstColumn, alignment: .leading)
+          VStack(alignment: .leading, spacing: KitSpace.edgeTop) { each(columns.second, compose) }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+      }
+      FixedNotes()
+      FootLines()
+      KitFoot(actions: compose.pageFoot)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   private func each(_ blocks: [Block], _ compose: Compose) -> some View {

@@ -27,7 +27,7 @@ public protocol StageHost: AnyObject {
   func discard(_ item: String) async throws
   func blob(_ sha: Sha256) async throws -> Data
   /// A view as it was read last, without asking the daemon.
-  func keptView(_ id: ViewId) async -> KeptView?
+  func keptView(_ id: ViewId) async -> ViewCopy?
   /// Reads a view and keeps it: the revision that is named, or the newest.
   func view(_ id: ViewId, rev: Int?, in thread: ThreadId) async throws -> ViewAnswer
   func keep(state: JSONObject, of view: ViewId) async
@@ -36,6 +36,8 @@ public protocol StageHost: AnyObject {
   func keep(halfWritten words: JSONObject?, on card: CardId) async
   /// The newest revision that the daemon told of, now and at every change. Nil: this device keeps none of it, or no more.
   func revisions(of view: ViewId) -> AsyncStream<Int?>
+  /// The views that the owner keeps, now and at every change. Nil: the daemon never gave a list of them.
+  func keptViews() -> AsyncStream<[KeptView]?>
   /// For what is shown without a tap. A large file is not loaded: `AnswerTooLarge`.
   func unaskedBlob(_ sha: Sha256) async throws -> Data
   /// The same when they are on this device already, and nil otherwise.
@@ -61,6 +63,18 @@ public protocol StageHost: AnyObject {
   func entriesLost(by restore: RestoreView) -> Int?
   /// What this device says was removed, and that Mac could not check.
   func openLedger() async throws -> [ClientEntry]
+  /// Sets the notice of a timer that the owner started. The first one asks whether the app may. False: it will not ring.
+  func ring(_ id: String, title: String, body: String, at date: Date) async -> Bool
+  func silence(_ ids: [String]) async
+  /// The timers that did not ring yet.
+  func ringing() async -> [String]
+}
+
+/// A picture and a test have nothing that rings.
+extension StageHost {
+  public func ring(_ id: String, title: String, body: String, at date: Date) async -> Bool { false }
+  public func silence(_ ids: [String]) async {}
+  public func ringing() async -> [String] { [] }
 }
 
 extension Workspace: StageHost {
@@ -69,7 +83,7 @@ extension Workspace: StageHost {
   public func waiting(_ mutation: Mutation) -> AsyncStream<OutboxItem?> {
     store.observeWaiting(mutation)
   }
-  public func keptView(_ id: ViewId) async -> KeptView? { try? await store.view(id) }
+  public func keptView(_ id: ViewId) async -> ViewCopy? { try? await store.view(id) }
   public func keep(state: JSONObject, of view: ViewId) async {
     try? await store.keepState(state, of: view)
   }
@@ -80,8 +94,29 @@ extension Workspace: StageHost {
     try? await store.keep(halfWritten: words, on: card)
   }
   public func revisions(of view: ViewId) -> AsyncStream<Int?> { store.observeRevision(of: view) }
+  public func keptViews() -> AsyncStream<[KeptView]?> { store.observeKeptViews() }
   public func sendAgain(_ item: String) async throws { try await outbox.resend(item) }
   public func discard(_ item: String) async throws { try await outbox.discard(item) }
+  public func ring(_ id: String, title: String, body: String, at date: Date) async -> Bool {
+    if noticePermission == .notAsked { await allowNotices() }
+    guard noticePermission == .allowed else { return false }
+    let notice = Notice(
+      id: id, title: showsPreviews ? title : Notice.plainTitle,
+      body: showsPreviews ? body : Notice.plainBody, level: .timeSensitive, rings: true,
+      comesOverApp: true)
+    do {
+      try await notices.schedule(notice, .at(date))
+      return true
+    } catch {
+      return false
+    }
+  }
+  public func silence(_ ids: [String]) async {
+    if !ids.isEmpty { await notices.withdraw(ids) }
+  }
+  public func ringing() async -> [String] {
+    await notices.pending().filter { $0.hasPrefix(Notice.timers) }
+  }
   /// A large file takes a while to write, so it is done beside the main actor.
   @concurrent nonisolated public func viewerCopy(
     _ data: Data, named name: String
@@ -168,6 +203,9 @@ public final class Stage {
 
   @ObservationIgnored private var shared: [String: Weak] = [:]
 
+  /// What goes on while no screen shows it.
+  @ObservationIgnored private var kept: [String: AnyObject] = [:]
+
   private struct Weak { weak var object: AnyObject? }
 
   public init(host: any StageHost, catalog: Catalog) {
@@ -182,6 +220,14 @@ public final class Stage {
     let object = make()
     shared = shared.filter { $0.value.object != nil }
     shared[name] = Weak(object: object)
+    return object
+  }
+
+  /// The one object of this name, for as long as the app is open with this device.
+  public func lasting<Object: AnyObject>(_ name: String, _ make: () -> Object) -> Object {
+    if let found = kept[name] as? Object { return found }
+    let object = make()
+    kept[name] = object
     return object
   }
 

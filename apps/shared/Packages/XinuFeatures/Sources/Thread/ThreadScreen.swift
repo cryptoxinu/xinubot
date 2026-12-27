@@ -36,6 +36,7 @@ public struct ThreadScreen: View {
   @Environment(\.dismiss) private var dismiss
   /// The window of the Mac.
   @Environment(Desk.self) private var desk: Desk?
+  @Environment(KeptViewsModel.self) private var keptViews: KeptViewsModel?
   @State private var dropped: [URL] = []
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -73,6 +74,11 @@ public struct ThreadScreen: View {
           header
           LinkBanner(workspace: workspace, stage: stage)
           if !isBlocked { modelPill }
+          if let keptViews, let space = model.content.thread?.space {
+            KeptPins(
+              views: keptViews.pinned(to: bot.slug, in: space), bot: bot, model: keptViews,
+              stage: stage, go: go)
+          }
         }
         .padding(.bottom, Space.s)
       }
@@ -501,7 +507,8 @@ private struct ThreadCard: View {
 /// A card counts as seen after a second on the screen, or when the Mac can be told of it again.
 struct Seen: ViewModifier {
   let cards: [CardRecord]
-  let model: ThreadModel
+  /// Nil until the talk of a kept view is here.
+  let model: ThreadModel?
   /// It has the screen for itself and can be longer than that, so no part of it is asked for.
   var isWhole = false
   @State private var isVisible = false
@@ -511,7 +518,7 @@ struct Seen: ViewModifier {
     content
       .onScrollVisibilityChange(threshold: 0.5) { isVisible = $0 }
       .task(id: isInFront) {
-        guard isInFront else { return }
+        guard isInFront, let model else { return }
         try? await Task.sleep(for: .seconds(1))
         guard !Task.isCancelled else { return }
         for card in cards { await model.saw(card) }
@@ -519,6 +526,6 @@ struct Seen: ViewModifier {
   }
 
   private var isInFront: Bool {
-    (isWhole || isVisible) && scenePhase == .active && model.workspace.link.isLive
+    (isWhole || isVisible) && scenePhase == .active && model?.workspace.link.isLive == true
   }
 }

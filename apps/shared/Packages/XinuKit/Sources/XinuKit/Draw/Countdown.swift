@@ -20,6 +20,8 @@ struct Countdown: Equatable {
     }
   }
 
+  init(until: Date) { (self.until, isDay) = (until, false) }
+
   /// "3 days", "2 d 4 h", "4 h 15", "12:05", or nil once it is over.
   func left(_ clock: Clock) -> String? {
     if isDay {

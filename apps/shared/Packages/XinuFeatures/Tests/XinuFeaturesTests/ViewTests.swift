@@ -35,7 +35,7 @@ import XinuSync
   }
 
   @Test func theCopyOnTheDeviceIsShownWithoutTheDaemon() async {
-    host.kept[id] = KeptView(view: Samples.shown(), state: ["most": .integer(80)])
+    host.kept[id] = ViewCopy(view: Samples.shown(), state: ["most": .integer(80)])
     host.failure = TransportError.hostSilent
     await reader.follow(2)
     #expect(reader.model.view.title == "Trains to Bergen")
@@ -45,8 +45,64 @@ import XinuSync
   }
 
   @Test func theCopyIsNotReadAgainWhenItIsTheNewest() async {
-    host.kept[id] = KeptView(view: Samples.shown())
+    host.kept[id] = ViewCopy(view: Samples.shown())
     host.failure = TransportError.hostSilent
+    await reader.follow(1)
+    #expect(reader.model.freshness == .fresh)
+  }
+
+  @Test func aReadyPageThatHadNoRowsIsReadAgainWhenOpened() async {
+    var empty = Samples.shown()
+    empty.ready = "money"
+    empty.sources = []
+    host.kept[id] = ViewCopy(view: empty)
+    host.views[id] = withRows(rev: 2)
+    await reader.follow(1)
+    #expect(host.reads == 1 && reader.model.view.rev == 2)
+  }
+
+  private func withRows(rev: Int = 1, of name: Source.Name = .tracker, _ query: JSONObject = [:])
+    -> KitView
+  {
+    var view = Samples.shown(rev: rev)
+    view.sources = [Source(id: "runs", name: name, query: query)]
+    return view
+  }
+
+  /// Nobody tells of a new day or of a file that was saved, so the copy alone would stand as fresh.
+  @Test func aViewWithRowsOfASourceIsReadAnewWhenItIsOpened() async {
+    host.kept[id] = ViewCopy(view: withRows())
+    host.views[id] = withRows()
+    await reader.follow(1)
+    #expect(host.reads == 1 && reader.model.freshness == .fresh)
+    await reader.follow(1)
+    #expect(host.reads == 1, "it was read a moment ago")
+    reader.readsAgainAfter = .zero
+    await reader.follow(1)
+    #expect(host.reads == 2)
+    host.failure = TransportError.hostSilent
+    await reader.follow(1)
+    #expect(reader.model.freshness == .old(.cannotReach))
+  }
+
+  @Test(
+    arguments: [
+      (Source.Name.tracker, ["tracker": .string("runs")], "The tracker “runs” could not be read."),
+      (.file, ["file": .string("files/in/shops.csv")], "The file “shops.csv” could not be read."),
+      (.file, ["file": .string("a1b2c3")], "Its file could not be read."),
+      (.reminders, [:], "Your reminders could not be read."),
+      (.unknown("later"), [:], "What it shows could not be read."),
+    ] as [(Source.Name, JSONObject, String)])
+  func aSourceThatCannotBeReadIsNamed(_ name: Source.Name, _ query: JSONObject, _ words: String)
+    async
+  {
+    host.views[id] = withRows(of: name, query)
+    host.unread = ["runs"]
+    await reader.follow(1)
+    #expect(reader.model.freshness == .old(.because(words)))
+    #expect(reader.model.view.title == "Trains to Bergen", "all of it stands as it was")
+    host.unread = nil
+    reader.readsAgainAfter = .zero
     await reader.follow(1)
     #expect(reader.model.freshness == .fresh)
   }
@@ -62,7 +118,7 @@ import XinuSync
   }
 
   @Test func aNewerRevisionLeavesWhatTheOwnerChose() async {
-    host.kept[id] = KeptView(view: Samples.shown(), state: ["most": .integer(80)])
+    host.kept[id] = ViewCopy(view: Samples.shown(), state: ["most": .integer(80)])
     host.views[id] = Samples.shown(rev: 2, first: "7:58, direct")
     await reader.follow(2)
     #expect(reader.model.view.rev == 2)
@@ -269,7 +325,7 @@ import XinuSync
   }
 
   @Test func theControlsAreKeptOnTheDevice() async throws {
-    host.kept[id] = KeptView(view: Samples.shown())
+    host.kept[id] = ViewCopy(view: Samples.shown())
     reader.keep(["most": .integer(60)])
     reader.keep(["most": .integer(55)])
     try await settle("kept") { host.kept[id]?.state == ["most": .integer(55)] }

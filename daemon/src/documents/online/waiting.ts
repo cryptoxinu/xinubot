@@ -67,7 +67,7 @@ export async function untilWritten<T>(
  */
 export async function tellingWaits<T>(
   cloud: CloudFiles | null,
-  ctx: Pick<ToolContext, 'progress' | 'signal'>,
+  ctx: Pick<ToolContext, 'signal'> & Partial<Pick<ToolContext, 'progress'>>,
   store: () => Store,
   work: () => Promise<T>,
 ): Promise<T> {
@@ -77,11 +77,11 @@ export async function tellingWaits<T>(
   try {
     return await cloud.telling((wait) => {
       if (isOver || ctx.signal.aborted) return;
-      if (wait === null) return ctx.progress('It goes on with the file');
+      if (wait === null) return ctx.progress?.('It goes on with the file');
       const { service, until } = wait;
       // Never a time that is over before the wait is.
       const by = clockTime(Math.ceil(until / MINUTE) * MINUTE, store().readTx(ownerZone));
-      ctx.progress(
+      ctx.progress?.(
         `${service} takes no more requests of this account for now. It waits until ${by} and goes on by itself`,
       );
     }, work);

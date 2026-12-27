@@ -168,7 +168,7 @@ public final class Desk {
   var isInSettings: Bool {
     guard case .page(let place)? = spot else { return false }
     return switch place {
-    case .thread, .inbox, .bot, .card, .rooms, .newBot, .access(.some), .memory(.some): false
+    case .thread, .inbox, .bot, .card, .view, .rooms, .newBot, .access(.some), .memory(.some): false
     default: true
     }
   }

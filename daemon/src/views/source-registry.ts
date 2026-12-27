@@ -1,8 +1,8 @@
 import type { EventType, JsonObject, Labels, Source } from '@xinu/proto';
+import type { RowsFor } from '../documents/reader.ts';
 import type { Host } from '../host.ts';
 import type { JSONSchema } from '../models/types.ts';
 import { Registry } from '../registry.ts';
-import type { ToolContext } from '../tools/types.ts';
 import { type As, querySchema } from './source-query.ts';
 
 /**
@@ -22,7 +22,9 @@ export interface Read {
   rows: Held[];
   /** Every field that a row can have, in the order of the source. */
   fields: string[];
-  /** Which of them stand where in a list, unless the query says so. */
+  /** More that a query can choose and sort by. They are shown only where they are named. */
+  also?: string[];
+  /** Which of the fields stand where in a list, unless the query says so. */
   as?: As;
   labels: Labels;
 }
@@ -41,8 +43,8 @@ export interface SourceContext {
   /** The day it is where the owner is, and the time zone there. */
   today: string;
   zone: string;
-  /** The call in which the view is made. */
-  call: ToolContext;
+  /** The call in which the view is made, or for a view that is drawn anew the run that made it. */
+  call: RowsFor;
 }
 
 export interface ViewSource {
@@ -53,6 +55,8 @@ export interface ViewSource {
   read(query: JsonObject, c: SourceContext): Promise<Read | Refused | null>;
   /** The events after which a view of these rows is drawn anew. */
   changedOn: readonly EventType[];
+  /** Whether such an event is about the rows of this query. Without it each of them is. */
+  touches?(query: JsonObject, event: JsonObject, view: { bot: string; space: string }): boolean;
 }
 
 export const viewSources = new Registry<SourceName, ViewSource>('view source');

@@ -56,6 +56,7 @@ const GOES: Record<string, Record<string, string>> = {
   // The tables came with other lanes, and the list of what L12 purges names them at its join.
   'the screens of a talk and the versions of files that were kept in it (L12, by its list of rows)': {
     ...{ views: 'title body name', view_revs: 'body change', view_state: 'state' },
+    view_examples: 'wish',
     kept_files: 'path moved_to temporary old_blob made_folders put_aside',
   },
   'the documents (L45a and L45b, their own rows in the list of L12)': {
@@ -96,12 +97,9 @@ const GOES: Record<string, Record<string, string>> = {
 };
 
 /** Tables that lanes under way bring along. Such a table is red until its columns stand above with who drops them. */
-const COMING: Record<string, string> = Object.fromEntries(
-  ['view_examples', 'view_bundles'].map((name) => [
-    name,
-    'L90a: all of it is content, purged by bot, space and source',
-  ]),
-);
+const COMING: Record<string, string> = {
+  view_bundles: 'L90a: all of it is content, purged by bot, space and source',
+};
 
 interface Column {
   mark: string;

@@ -44,6 +44,8 @@
       }
     }
 
+    /// False: a daemon from before the owner could keep a view.
+    public var keepsViews = true
     public var limits: [String: Limit] = [
       "month": Limit(100_000_000, spent: 34_200_000), "day": Limit(10_000_000, spent: 1_850_000),
       "unattended_day": Limit(2_000_000, spent: 400_000),

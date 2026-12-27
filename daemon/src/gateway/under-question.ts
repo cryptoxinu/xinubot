@@ -35,6 +35,13 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /cards/{id}/seen': 'own',
   'POST /drafts/{id}/prepare': 'refused',
   'POST /views/{id}/act': 'named',
+  // What the owner keeps, and how it looks, is theirs to say, and a bot learns from it.
+  'POST /views/{id}/keep': 'refused',
+  'POST /views/{id}/places': 'refused',
+  'POST /views/{id}/bring-back': 'refused',
+  'POST /views/{id}/simpler': 'refused',
+  'DELETE /views/{id}': 'refused',
+  'POST /views/{id}/restore': 'refused',
   'POST /blobs': 'back',
   'POST /blobs/parts': 'back',
   'POST /blobs/join': 'back',

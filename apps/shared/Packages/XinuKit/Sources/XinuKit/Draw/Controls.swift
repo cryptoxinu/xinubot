@@ -133,7 +133,7 @@ struct PickerView: View {
   }
 
   private var one: some View {
-    let options = (block.options ?? []).map(KitOption.init)
+    let options = (block.options ?? []).map { KitOption($0) }
     let title = options.first { $0.id == value }?.title ?? KitWords.choose
     return InlinePill(title, id: "kit.pick.\(block.id)") {
       ForEach(options) { option in

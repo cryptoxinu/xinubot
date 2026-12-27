@@ -62,6 +62,8 @@ export interface Keeper {
   isOlder(now: Values, next: Values): boolean;
   /** What has to be said with a row, because it is old. */
   age(r: Reader, data: Values): string | null;
+  /** How a bot shows the owner all of it. It is said with the rows that the bot reads. */
+  readonly shows?: string;
   /** What has to be said with a row, because it may count something for the second time. */
   doubt(data: Values): string | null;
   /** The fields whose amounts make a sum over the rows. A price for one piece makes none. */

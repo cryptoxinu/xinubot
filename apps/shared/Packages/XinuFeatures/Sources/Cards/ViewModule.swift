@@ -41,6 +41,7 @@ struct ShownView: View {
   /// Asked for in full size.
   @State private var picture: Sha256?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(KeptViewsModel.self) private var kept: KeptViewsModel?
 
   init(body: ViewCard, context: CardContext, place: Place) {
     self.context = context
@@ -60,7 +61,12 @@ struct ShownView: View {
       } else {
         switch place {
         case .card:
-          KitCard(model, bot: context.bot, act: act).modifier(Ground(isCard: true))
+          VStack(alignment: .leading, spacing: 0) {
+            KitCard(model, bot: context.bot, act: act)
+            KeptViewFoot(id: sent.viewId, bot: context.bot, stage: context.stage)
+              .padding(.horizontal, KitSpace.edgeSide).padding(.bottom, KitSpace.edgeBottom)
+          }
+          .modifier(Ground(isCard: true))
         case .page:
           KitRead(model) { read in
             KitPage(model, bot: context.bot, act: act).pageTitle(model.view.title, note: read)
@@ -72,9 +78,18 @@ struct ShownView: View {
     .animation(Motion.unless(reduceMotion, Motion.settle), value: reader.model.view.rev)
     .animation(Motion.unless(reduceMotion), value: reader.model.changed)
     .environment(\.kitPictures, reader.pictures)
+    .environment(\.kitTimers, context.stage.timers)
     .modifier(ShownPicture(shown: $picture, stage: context.stage))
     .onChange(of: model.state) { reader.keep($1) }
-    .task(id: sent.rev) { await reader.follow(sent.rev) }
+    .task(id: Moment(rev: sent.rev, isKept: kept?.view(sent.viewId) != nil)) {
+      await reader.follow(sent.rev)
+    }
+  }
+
+  /// One that was removed is on this device no more, and one that is brought back is read again.
+  private struct Moment: Equatable {
+    let rev: Int
+    let isKept: Bool
   }
 
   private func act(_ outgoing: KitOutgoing) {
@@ -96,6 +111,27 @@ struct ShownView: View {
       }
     }
   }
+}
+
+extension Stage {
+  /// The timers of all views. A card and its page show the same one, and it goes on when neither is seen.
+  var timers: KitTimers {
+    lasting("kit.timers") {
+      let timers = KitTimers(StageBell(host: host))
+      Task { await timers.recover() }
+      return timers
+    }
+  }
+}
+
+@MainActor private struct StageBell: KitBell {
+  let host: any StageHost
+
+  func ring(_ id: String, title: String, body: String, at date: Date) async -> Bool {
+    await host.ring(id, title: title, body: body, at: date)
+  }
+  func silence(_ ids: [String]) async { await host.silence(ids) }
+  func waiting() async -> [String] { await host.ringing() }
 }
 
 /// The view is on the other computer, and that does not give it. Its words came with the card.

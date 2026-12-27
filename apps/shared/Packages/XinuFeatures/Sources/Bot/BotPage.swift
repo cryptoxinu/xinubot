@@ -14,6 +14,7 @@ struct BotPage: View {
   let stage: Stage
   let go: (Place) -> Void
   @State private var models: ModelPickerAnswer?
+  @Environment(KeptViewsModel.self) private var kept: KeptViewsModel?
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
@@ -22,6 +23,10 @@ struct BotPage: View {
         LazyVStack(alignment: .leading, spacing: 0) {
           Hero(entry.face, state: model.state(entry), title: Text(verbatim: entry.face.name))
           cards(entry).padding(.top, Space.page)
+          if let kept {
+            KeptViewRows(
+              bot: entry.face, model: kept, stage: stage, now: model.workspace.now(), go: go)
+          }
           if !entry.threads.isEmpty {
             GroupLabel("Threads").padding(.top, Space.m)
             ForEach(entry.threads) { thread in
@@ -46,7 +51,16 @@ struct BotPage: View {
     .background(Tint.canvas)
     .readsModels(for: .bot(bot), model.workspace, stage, into: $models)
     .task(id: model.workspace.link.isLive) { await model.access.load() }
+    .task(id: ListMoment(isLive: model.workspace.link.isLive, kept: kept?.views(of: bot).count)) {
+      if model.workspace.link.isLive { await kept?.readRemoved(of: bot) }
+    }
     .accessibilityElement(children: .contain).accessibilityIdentifier("bot.page")
+  }
+
+  /// Another device can remove one, or bring it back.
+  private struct ListMoment: Equatable {
+    let isLive: Bool
+    let kept: Int?
   }
 
   private func cards(_ entry: RosterModel.Entry) -> some View {

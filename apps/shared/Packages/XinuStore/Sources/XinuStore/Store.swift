@@ -221,6 +221,12 @@ public final class Store: Sendable {
             card_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, json TEXT NOT NULL);
           """)
     }
+    migrator.registerMigration("kept") { db in
+      try db.execute(
+        sql: """
+          CREATE TABLE kept_views (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL)
+          """)
+    }
     return migrator
   }
 }
