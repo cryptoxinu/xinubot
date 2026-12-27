@@ -110,7 +110,10 @@ test('ready.comes_back: switching to always ready at the same size takes a new p
   assert.equal(x.room.taken, 0);
   await x.clock.advance(10 * SECOND);
   assert.deepEqual([x.mac.started, x.room.taken], [2, 1]);
-  assert.deepEqual(x.room.needs.map((need) => need.isKept), [false, true]);
+  assert.deepEqual(
+    x.room.needs.map((need) => need.isKept),
+    [false, true],
+  );
   await desktop(x);
 });
 
