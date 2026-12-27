@@ -1,10 +1,47 @@
 import Foundation
+import Synchronization
 import Testing
 import XinuPlatform
 import XinuProtocol
 import XinuStore
 
 @testable import XinuSync
+
+/// The way of the fake daemon, on which the word that a transfer is over takes as long as a test wants.
+private final class SlowEnd: Transport {
+  private let inner: any Transport
+  private let state = Mutex<(isHeld: Bool, waiting: CheckedContinuation<Void, Never>?)>((true, nil))
+  init(_ inner: any Transport) { self.inner = inner }
+  var path: PathState { inner.path }
+  var pathChanges: AsyncStream<PathState> { inner.pathChanges }
+  var isWaiting: Bool { state.withLock { $0.waiting != nil } }
+  func letGo() {
+    state.withLock {
+      defer { $0 = (false, nil) }
+      return $0.waiting
+    }?.resume()
+  }
+
+  func send(_ request: WireRequest) async throws -> WireAnswer { try await inner.send(request) }
+  func open(_ request: WireRequest) async throws -> any Socket { try await inner.open(request) }
+  func upload(
+    _ request: WireRequest, _ file: Store.OwnFile, name: String, nonce: String,
+    share: @escaping @Sendable (Double) -> Void
+  ) async throws -> (answer: WireAnswer, nonce: String) {
+    try await inner.upload(request, file, name: name, nonce: nonce, share: share)
+  }
+  /// Only the first one is held.
+  func endUpload(_ name: String) async {
+    await withCheckedContinuation { end in
+      let isHeld = state.withLock {
+        guard $0.isHeld else { return false }
+        $0 = (false, end)
+        return true
+      }
+      if !isHeld { end.resume() }
+    }
+  }
+}
 
 /// After Send the outbox owns the files: whatever happens then ends in one message with all of them, or in none and a
 /// plain word about it (L48, rules 2, 5 and 6).
@@ -153,6 +190,25 @@ import XinuStore
       try await workspace.outbox.resend(item.id)
       try await eventually("the tap sends it") { await daemon.messages.count == 1 }
     }
+    await workspace.close()
+  }
+
+  /// The last file is up, and before its own task says so to the outbox something else looks at what the messages need.
+  /// That look finds nothing to carry any more. The message goes all the same.
+  @Test func aLookAtTheRightMomentHoldsNoMessageBack() async throws {
+    defer { clean() }
+    await daemon.add(thread: plainThread())
+    let way = SlowEnd(daemon.transport)
+    let workspace = try await Device(
+      daemon, id: "dev_1", mirror: FolderVault(folder: folder), way: way
+    ).open()
+    let blocks = try await files(1, workspace)
+    try await workspace.send(blocks, in: thread)
+    try await eventually("the file is up") { way.isWaiting }
+    await workspace.uploads.look()
+    way.letGo()
+    try await eventually("it arrives") { await daemon.messages.map(\.blocks) == [blocks] }
+    try await eventually("nothing waits") { try await workspace.store.outbox().isEmpty }
     await workspace.close()
   }
 

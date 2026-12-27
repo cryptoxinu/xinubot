@@ -75,7 +75,7 @@ public final class Workspace {
 
   @ObservationIgnored public let now: @Sendable () -> Date
   @ObservationIgnored let engine: SyncEngine
-  @ObservationIgnored private let uploads: Uploads
+  @ObservationIgnored let uploads: Uploads
   @ObservationIgnored private let vault: any KeyVault
   @ObservationIgnored private let keys: KeyRef
   @ObservationIgnored private let daemonPub: String
