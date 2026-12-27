@@ -2175,7 +2175,8 @@
         "labels": { "type": "json", "mark": "metadata" },
         "fetched_at": { "type": "integer", "mark": "metadata" },
         "ttl": { "type": "integer", "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "private_to": { "type": "text", "optional": true, "mark": "metadata" }
       }
     },
     "breakers": {
