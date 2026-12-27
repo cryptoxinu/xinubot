@@ -62,6 +62,12 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: dev.example.xinubot
             CFBundleURLSchemes: [xinubot]
+        # A bot that is dragged to another place in the sidebar. It conforms to nothing, so that no other app takes it.
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: dev.example.xinubot.dragged-bot
+            UTTypeDescription: Bot of Xinu Bot
+            UTTypeConformsTo: []
+            UTTypeTagSpecification: {}
         # The words that are selected in another app go into the quick question. Nothing comes back.
         NSServices:
           - NSMenuItem: { default: Ask Xinu Bot }

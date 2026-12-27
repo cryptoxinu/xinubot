@@ -14,7 +14,12 @@ struct SharedFile: Transferable, Sendable {
 
   @MainActor init(_ file: ShownFile, host: any StageHost) {
     name = file.name
-    copy = { try await host.viewerCopy(try await host.blob(file.blob), named: file.name) }
+    copy = {
+      guard !host.isOver else { throw CancellationError() }
+      let data = try await host.blob(file.blob)
+      guard !host.isOver else { throw CancellationError() }
+      return try await host.viewerCopy(data, named: file.name)
+    }
     type = UTType(filenameExtension: (file.name as NSString).pathExtension)
   }
 

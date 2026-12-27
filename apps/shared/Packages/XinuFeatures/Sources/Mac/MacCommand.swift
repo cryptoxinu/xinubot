@@ -50,6 +50,7 @@ public enum MacCommand: String, CaseIterable, Identifiable, Sendable {
   case newTalk, newWindow, newBot, addDevice, goTo
   case find, findNext, stop, notNow, pause
   case bigger, smaller, usualSize, unread, sidebar, computer, closePanel
+  case pinBot, botUp, botDown
   case inbox, rooms, write, talk, nextBot, previousBot
 
   public enum Menu: CaseIterable, Sendable {
@@ -75,6 +76,7 @@ public enum MacCommand: String, CaseIterable, Identifiable, Sendable {
     case .newTalk, .newWindow, .newBot, .addDevice, .goTo: .file
     case .find, .findNext, .stop, .notNow, .pause: .edit
     case .bigger, .smaller, .usualSize, .unread, .sidebar, .computer, .closePanel: .view
+    case .pinBot, .botUp, .botDown: .view
     case .inbox, .rooms, .write, .talk, .nextBot, .previousBot: .go
     }
   }
@@ -99,6 +101,9 @@ public enum MacCommand: String, CaseIterable, Identifiable, Sendable {
     case .sidebar: "Show or Hide Sidebar"
     case .computer: "Computer"
     case .closePanel: "Close Panel"
+    case .pinBot: "Pin or Unpin Bot"
+    case .botUp: "Move Bot Up"
+    case .botDown: "Move Bot Down"
     case .inbox: "Needs You"
     case .rooms: "Rooms"
     case .write: "Write"
@@ -129,6 +134,9 @@ public enum MacCommand: String, CaseIterable, Identifiable, Sendable {
     case .sidebar: MacKey("s", [.command, .control])
     case .computer: MacKey("i", [.command, .option])
     case .closePanel: MacKey("w", [.command, .option])
+    case .pinBot: MacKey("p", [.command, .option])
+    case .botUp: MacKey(KeyEquivalent.upArrow.character, [.command, .control])
+    case .botDown: MacKey(KeyEquivalent.downArrow.character, [.command, .control])
     case .inbox: MacKey("j")
     case .rooms: MacKey("r")
     case .write: MacKey("l")
@@ -192,6 +200,9 @@ extension Desk {
     case .computer:
       return isInTalk && hasScreen(Self.computer) ? nil : "Open a talk first"
     case .closePanel: return isPlain ? "No panel is open" : nil
+    case .pinBot: return bot == nil ? "Open a talk first" : nil
+    case .botUp: return reasonNotToMove(-1)
+    case .botDown: return reasonNotToMove(1)
     default: return nil
     }
   }

@@ -46,6 +46,9 @@ public final class Desk {
   private(set) var ownFront: OwnWindow?
   /// The sidebar shows only the bots with something new.
   public internal(set) var unreadOnly = false
+  /// The bot that is dragged in the sidebar. A drag that was given up tells nobody, so it stays until the pointer moves
+  /// over the sidebar again.
+  var dragged: Slug?
   /// A key asked for it, and the window asks once more.
   var asks: MacAsk?
   /// Answered with "Not now" from a key, until the list comes without them.
@@ -86,7 +89,7 @@ public final class Desk {
   func rest() {
     (stage, roster, rooms) = (nil, nil, nil)
     (isSigning, isSearching, sidebarFloats) = (false, false, false)
-    (asks, putOff) = (nil, [])
+    (asks, putOff, dragged) = (nil, [], nil)
     find.close()
     (finds, ownFront) = ([:], nil)
   }

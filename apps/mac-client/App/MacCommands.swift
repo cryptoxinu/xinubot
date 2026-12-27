@@ -105,6 +105,9 @@ struct MacCommands: Commands {
     case .sidebar: desk.toggleSidebar()
     case .computer: if isComputerOpen { desk.closePanel() } else { toggleComputer?() }
     case .closePanel: desk.closePanel()
+    case .pinBot: desk.pinOpenBot()
+    case .botUp: desk.moveOpenBot(-1)
+    case .botDown: desk.moveOpenBot(1)
     case .inbox: desk.go(.inbox)
     case .rooms: desk.go(to: .rooms)
     case .write: desk.write()
