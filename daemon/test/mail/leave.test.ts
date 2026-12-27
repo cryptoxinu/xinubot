@@ -179,9 +179,7 @@ test('leave.refusal: only the caller sees the mailbox name when the mail cannot 
   const id = await x.link('google', sam);
   const ref = refOf(id, put(x, 'google'));
   const label = x.account(id).label;
-  t.mock.method(x.mailPort.connector, 'whole', async () => {
-    throw new XinuError('paused', 'paused');
-  });
+  t.mock.method(x.mailPort.connector, 'whole', () => Promise.reject(new XinuError('paused', 'paused')));
   const start = x.f.lines.length;
   const c = await x.alone('leave_list', { ref });
   assert.equal(c.code, 'paused');
