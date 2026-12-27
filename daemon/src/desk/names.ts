@@ -96,7 +96,10 @@ export class Names {
       const { known } = was;
       // The same as before, so nobody has written into it. While a private run is inside it may still do so.
       if (known?.sha256 === whole.sha256)
-        return { by: this.#isPrivate([who.runId]).length === 0 ? [known.by] : unique([known.by, who.runId]), known };
+        return {
+          by: this.#isPrivate([who.runId]).length === 0 ? [known.by] : unique([known.by, who.runId]),
+          known,
+        };
       return { by: was.by, known: { by: who.runId, ...whole } };
     });
   }
@@ -107,7 +110,10 @@ export class Names {
 
   async #change(who: Holder, name: string, to: (was: Entry) => Entry): Promise<void> {
     const { seq, names } = await this.#caughtUp(who);
-    await this.#write({ seq, names: new Map([...names, [name, to(names.get(name) ?? { by: [who.runId] })]]) });
+    await this.#write({
+      seq,
+      names: new Map([...names, [name, to(names.get(name) ?? { by: [who.runId] })]]),
+    });
   }
 
   /** With everybody who has held the Mac since the last look. */
@@ -116,7 +122,9 @@ export class Names {
     const resource = `vm:${who.space}`;
     const { seq, isOther, since } = this.#store().readTx((r) => {
       const last = r.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'mac_holds'").get();
-      const holds = r.prepare('SELECT seq, run_id FROM mac_holds WHERE resource = ? ORDER BY seq').all([resource]);
+      const holds = r
+        .prepare('SELECT seq, run_id FROM mac_holds WHERE resource = ? ORDER BY seq')
+        .all([resource]);
       return {
         seq: Number(last?.['seq'] ?? 0),
         // What was counted has gone from the table. If it is there, or its numbers are lower, this is another database.
