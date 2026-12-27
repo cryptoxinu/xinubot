@@ -11,6 +11,7 @@ struct YouPage: View {
   let roster: RosterModel
   let go: (Place) -> Void
   @State private var restore: RestoreView?
+  @State private var hasComputers = false
   @State private var update: UpdateStatus?
 
   var body: some View {
@@ -66,6 +67,11 @@ struct YouPage: View {
           PageCard("lightbulb", "Wishes", line: "What no bot can do yet", id: "you.wishes") {
             go(.surface(SurfaceRoute(surface: WishesSurface.id)))
           }
+          if hasComputers {
+            PageCard(
+              "cursorarrow", "Computers", line: "What your bots do there", id: "you.computers"
+            ) { go(.surface(SurfaceRoute(surface: ComputersSurface.id))) }
+          }
           PageCard(
             "hand.raised", "Without asking", line: "What your bots may do alone", id: "you.mandates"
           ) { go(.mandates) }
@@ -81,6 +87,12 @@ struct YouPage: View {
       }
       .padding(.top, Compat.isPhone ? Space.xxl : Size.Mac.pageTop).padding(.bottom, Space.xl)
       .pageWidth()
+    }
+    .task(id: workspace.link) {
+      hasComputers = false
+      if workspace.link.isLive, let computers = try? await workspace.computers() {
+        hasComputers = !computers.isEmpty
+      }
     }
     .task(id: workspace.link) {
       if let now = try? await workspace.restore() { restore = now }

@@ -1543,6 +1543,76 @@ public struct OwnerLinkRelay: Codable, Sendable, Equatable {
   }
 }
 
+/// Control of a bot's computer, once (R-199, R-500). gen is the number it replaces. resumeHash: SHA-256 of a secret that stays in the memory of the device. force takes it from another device.
+public struct OwnerTakeover: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var computer: String
+  public var takeId: String
+  public var gen: Int
+  public var resumeHash: String
+  public var force: Bool
+  public var scope: Scope
+  public var record: Bool
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, computer: String, takeId: String, gen: Int, resumeHash: String, force: Bool, scope: Scope, record: Bool) {
+    self.v = 1
+    self.kind = "takeover"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.computer = computer
+    self.takeId = takeId
+    self.gen = gen
+    self.resumeHash = resumeHash
+    self.force = force
+    self.scope = scope
+    self.record = record
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, computer, takeId, gen, resumeHash, force, scope, record
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "computer", "takeId", "gen", "resumeHash", "force", "scope", "record"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "takeover", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.computer = try values.decode(String.self, forKey: .computer)
+    try decoder.require(self.computer.utf16.count <= 100, "computer")
+    self.takeId = try values.decode(String.self, forKey: .takeId)
+    try decoder.require(self.takeId.utf16.count <= 64, "takeId")
+    self.gen = try values.decode(Int.self, forKey: .gen)
+    try decoder.require((0...9007199254740991).contains(self.gen), "gen")
+    self.resumeHash = try values.decode(String.self, forKey: .resumeHash)
+    try decoder.require(self.resumeHash.utf16.count <= 64, "resumeHash")
+    self.force = try values.decode(Bool.self, forKey: .force)
+    self.scope = try values.decode(Scope.self, forKey: .scope)
+    self.record = try values.decode(Bool.self, forKey: .record)
+  }
+
+  public enum Scope: String, Codable, Sendable, CaseIterable {
+    case full = "full"
+    case challenge = "challenge"
+  }
+}
+
 public struct OwnerResume: Codable, Sendable, Equatable {
   public let v: Int
   public let kind: String
@@ -2154,6 +2224,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case houseNoHeat(OwnerHouseNoHeat)
   case linkRelay(OwnerLinkRelay)
   case siteFill(OwnerSiteFill)
+  case takeover(OwnerTakeover)
 
   public init(from decoder: any Decoder) throws {
     let tag = try decoder.tag("kind")
@@ -2174,6 +2245,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case "house_no_heat": self = .houseNoHeat(try OwnerHouseNoHeat(from: decoder))
     case "link_relay": self = .linkRelay(try OwnerLinkRelay(from: decoder))
     case "site_fill": self = .siteFill(try OwnerSiteFill(from: decoder))
+    case "takeover": self = .takeover(try OwnerTakeover(from: decoder))
     default: throw decoder.fault("a kind that is not known")
     }
   }
@@ -2196,6 +2268,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case .houseNoHeat(let value): try value.encode(to: encoder)
     case .linkRelay(let value): try value.encode(to: encoder)
     case .siteFill(let value): try value.encode(to: encoder)
+    case .takeover(let value): try value.encode(to: encoder)
     }
   }
 }

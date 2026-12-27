@@ -33,6 +33,7 @@ public final class Connection {
 
   @ObservationIgnored private let engine: SyncEngine
   @ObservationIgnored private let line: (any RelayedTransport)?
+  @ObservationIgnored private let transport: any Transport
   @ObservationIgnored private let clock: any Clock<Duration>
   /// Writes down what the daemon said, so that the next start finds the host, and can ask the owner without it.
   @ObservationIgnored private let keep: @Sendable (LinkView) async -> Void
@@ -47,6 +48,7 @@ public final class Connection {
   ) {
     self.engine = engine
     line = transport as? any RelayedTransport
+    self.transport = transport
     self.clock = clock
     self.keep = keep
     way = line?.way
@@ -54,6 +56,9 @@ public final class Connection {
     view = identity.link
     if let view { follow(view) }
   }
+
+  /// Whether each byte costs the owner, as on mobile data.
+  var isCostly: Bool { transport.isCostly }
 
   func open() async {
     await engine.whenLinkChanges { [weak self] view in await self?.heard(view) }

@@ -16,22 +16,26 @@ public struct RoundButton: View {
   private let name: LocalizedStringKey
   private let symbol: String
   private let place: RoundPlace
+  private let bot: BotFace?
   private let id: String
   private let action: () -> Void
 
+  /// `bot`: at work in what the button leads to, so the symbol has its colour.
   public init(
-    _ name: LocalizedStringKey, _ symbol: String, place: RoundPlace = .glass, id: String,
+    _ name: LocalizedStringKey, _ symbol: String, place: RoundPlace = .glass,
+    of bot: BotFace? = nil, id: String,
     action: @escaping () -> Void
   ) {
     self.name = name
     self.symbol = symbol
     self.place = place
+    self.bot = bot
     self.id = id
     self.action = action
   }
 
   public var body: some View {
-    Button(action: action) { RoundLabel(name, symbol, place: place) }
+    Button(action: action) { RoundLabel(name, symbol, place: place, of: bot) }
       .buttonStyle(.plain).help(name).accessibilityIdentifier(id)
   }
 }
@@ -41,13 +45,15 @@ public struct RoundLabel: View {
   private let name: LocalizedStringKey
   private let symbol: String
   private let place: RoundPlace
+  private let bot: BotFace?
   private let drawn: CGFloat
   @Environment(\.dynamicTypeSize) private var textSize
 
   public init(
     _ name: LocalizedStringKey, _ symbol: String, place: RoundPlace = .glass,
-    side: CGFloat = Size.header
+    side: CGFloat = Size.header, of bot: BotFace? = nil
   ) {
+    self.bot = bot
     self.name = name
     self.symbol = symbol
     self.place = place
@@ -59,7 +65,7 @@ public struct RoundLabel: View {
     let label = Label(name, systemImage: symbol).labelStyle(.iconOnly)
       .symbolRenderingMode(.monochrome)
       .font(Letters.headerSymbol).dynamicTypeSize(...DynamicTypeSize.accessibility1)
-      .foregroundStyle(Tint.ink)
+      .foregroundStyle(bot.map { BotTint($0.colour).full } ?? Tint.ink)
       .frame(width: side, height: side)
       .contentShape(.circle)
     if place == .glass { label.floating(.button) } else { label }

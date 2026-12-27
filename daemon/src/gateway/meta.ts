@@ -19,6 +19,8 @@ export type MetaKey =
   | `house_step:${string}`
   | `house_connector:${string}`
   | `house_near:${string}`
+  /** Who has a bot's computer (L54). */
+  | `computer:${string}`
   | `card_notify:${string}`
   | `card_notify_op:${string}`
   | `blob_upload:${string}`;

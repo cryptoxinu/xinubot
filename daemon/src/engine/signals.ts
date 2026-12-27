@@ -7,8 +7,8 @@ import { cancelledBy } from './fence.ts';
 import { answerHold, openNext, reworded } from './go-on.ts';
 import { sentByEngine } from './registry.ts';
 import { actionsWhere, findRun, isPaused, readRun, runsWhere } from './rows.ts';
-import { pushInput } from './run-states.ts';
-import type { EngineSignals, ReviewEnd, TakenUp } from './types.ts';
+import { pushInput, storedInputs, writeInputs } from './run-states.ts';
+import type { EngineSignals, GivenBack, ReviewEnd, TakenUp } from './types.ts';
 import { sendNow } from './undo.ts';
 
 /** What other lanes tell the engine. What must not be lost is a row; the call only wakes the engine to read it. */
@@ -61,9 +61,19 @@ export class Signals implements EngineSignals {
     this.#e.queue.pulse();
   }
 
-  handedBack(t: Tx, runId: string): void {
-    pushInput(t, findRun(t, runId), { kind: 'handed_back' });
+  handedBack(t: Tx, runId: string, back?: GivenBack): void {
+    pushInput(t, findRun(t, runId), { kind: 'handed_back', ...(back === undefined ? {} : { back }) });
     openOf(t).afterCommit.push(() => this.#e.queue.pulse());
+  }
+
+  takenOver(t: Tx, runId: string): void {
+    const inputs = storedInputs(t, runId);
+    if (!inputs.some((i) => i.kind === 'handed_back')) return;
+    writeInputs(
+      t,
+      runId,
+      inputs.map((i) => (i.kind === 'handed_back' ? { ...i, past: true } : i)),
+    );
   }
 
   nextLeg(t: Tx, runId: string): number {

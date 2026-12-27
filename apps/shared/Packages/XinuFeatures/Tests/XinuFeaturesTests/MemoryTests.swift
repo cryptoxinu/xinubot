@@ -120,6 +120,53 @@ import XinuSync
     #expect(Set(model.things.map(\.ref)).count == 10)
   }
 
+  /// Rules 37 and 39: the owner searches them, reads one, and removes all of them with one signature.
+  @Test func earlierConversationsAreFoundReadAndRemoved() async throws {
+    let (demo, model) = try await open()
+    let ref = "och:" + String(repeating: "a", count: 64)
+    await demo.daemon.turn { daemon in
+      daemon.memory.earlier = [
+        [
+          "ref": .string(ref),
+          "said": .array([
+            .object([
+              "ref": .string("och_1"), "who": .string("owner"),
+              "text": .string("What about the lease?"), "at": .integer(1_775_203_200_000),
+            ]),
+            .object([
+              "ref": .string("och_2"), "who": .string("assistant"),
+              "text": .string("You renew it for two years."),
+            ]),
+          ]),
+        ]
+      ]
+      daemon.memory.oldChats = [
+        "count": .integer(1), "imports": .array([.string("imp_1"), .string("imp_2")]),
+        "from": .integer(1_775_203_200_000), "to": .integer(1_775_203_200_000),
+      ]
+    }
+    await model.read()
+    let old = try #require(model.oldChats)
+    #expect(
+      ImportWords.conversations(old.count, from: old.from, to: old.to)
+        == "1 conversation, April 2026")
+    #expect(model.earlier.isEmpty)
+    model.asked.words = "lease"
+    await model.read()
+    #expect(model.oldChats == nil && model.earlier.map(\.ref) == [ref] && !model.isEmpty)
+    let talk = try await model.talk(ref)
+    #expect(talk.said.map(\.isOwners) == [true, false])
+    #expect(EarlierLines.head(talk.said[1], now: Self.now) == "Your earlier assistant")
+    guard
+      case .open(let surface, let parameters) =
+        MessageAct.purge(old.imports.joined(separator: "\n"))
+    else {
+      Issue.record("no sheet")
+      return
+    }
+    #expect(surface == "purge" && parameters["refs"] == "imp_1\nimp_2")
+  }
+
   // MARK: Changing
 
   @Test func aForgottenThingStaysWithItsWayBack() async throws {
@@ -217,11 +264,20 @@ import XinuSync
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
   }
 
+  @Test func aMissingReplyDoesNotSayTheCorrectionWasLost() {
+    let missing = CorrectSheet.saveProblem(NoWord())
+    #expect(missing.contains("Check the memory"))
+    #expect(!missing.contains("wasn’t saved"))
+    #expect(CorrectSheet.saveProblem(DaemonError.down).contains("wasn’t saved"))
+    #expect(
+      CorrectSheet.saveProblem(DaemonError.notVerified) == Words.problem(DaemonError.notVerified))
+  }
+
   @Test(arguments: Self.sizes) func puttingRightLooksAsDrawn(size: DynamicTypeSize) throws {
     let thing = try #require(Self.things().first)
     let page = CorrectWords(
       thing: thing, value: .constant("cashews"),
-      problem: "Your Mac cannot be reached right now.")
+      problem: CorrectSheet.saveProblem(DaemonError.down))
     let problems = LookPicture.check(
       page.padding(Space.l), "correct-\(size == .large ? "usual" : "largest")", size: size,
       hasField: true)

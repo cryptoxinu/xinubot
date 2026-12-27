@@ -25,7 +25,8 @@
         "view",
         "reminder",
         "errand",
-        "files"
+        "files",
+        "screen_help"
       ]
     },
     "CardState": {
@@ -652,12 +653,12 @@
       }
     },
     "NoticePlace": {
-      "description": "Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58).",
+      "description": "Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31).",
       "type": "object",
       "additionalProperties": false,
       "required": ["place"],
       "properties": {
-        "place": { "type": "string", "enum": ["connection_sheet"] },
+        "place": { "type": "string", "enum": ["connection_sheet", "import_folder", "import_list"] },
         "id": { "type": "string" },
         "values": { "$ref": "common.json#/$defs/JsonObject" }
       }
@@ -893,6 +894,17 @@
         "undo": { "$ref": "#/$defs/HouseUndo" },
         "ask": { "$ref": "#/$defs/HouseAsk" },
         "taintSource": { "type": "string" }
+      }
+    },
+    "ScreenHelpCard": {
+      "description": "A stuck bot asks the owner to look at its computer (R-198). question is the bot's, plain text. at: the tab. The app opens the computer; the card ends when control has gone back.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["computer", "question"],
+      "properties": {
+        "computer": { "$ref": "common.json#/$defs/ComputerId" },
+        "question": { "type": "string", "maxLength": 200 },
+        "at": { "$ref": "common.json#/$defs/LeaseId" }
       }
     },
     "ViewCard": {
@@ -1642,6 +1654,7 @@
     "view": { "$ref": "#/$defs/ViewCard" },
     "reminder": { "$ref": "#/$defs/ReminderCard" },
     "errand": { "$ref": "#/$defs/ErrandCard" },
-    "files": { "$ref": "#/$defs/FilesCard" }
+    "files": { "$ref": "#/$defs/FilesCard" },
+    "screen_help": { "$ref": "#/$defs/ScreenHelpCard" }
   }
 }

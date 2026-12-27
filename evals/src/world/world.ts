@@ -58,6 +58,7 @@ export interface StartOptions {
   /** The part of a dispatch that cannot be written. */
   fails?: string;
   hangs?: string;
+  importer?: true;
   /** Leads a group of its own, as Xinu Host starts it, so that Stop finds what belongs to it. */
   leads?: true;
 }
@@ -234,12 +235,13 @@ export class World {
     const before = this.daemon as DaemonRun | undefined;
     if (before !== undefined) this.#lines.push(...before.lines);
     const secrets = before?.helper.secrets ?? new Map([[KEY, 'a-key-of-the-test']]);
-    const { hangs, ...rest } = o;
+    const { hangs, importer, ...rest } = o;
     const plant = plantAsked();
     this.daemon = new DaemonRun(
       ...([this.#t, this.#main] as const),
       {
         ...{ data: this.root, port: this.port, outside: this.outside.port, ahead: this.clock.ahead },
+        ...(importer === true ? { importer } : {}),
         ...{ mail: this.mail, ...(hangs === undefined ? {} : { hangs }) },
         ...(plant === undefined ? {} : { plant }),
       },

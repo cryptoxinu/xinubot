@@ -132,8 +132,8 @@ export class StepRecords {
 
   /** Keeps what a tool waits for, with the labels of what it has brought. A second time changes nothing. */
   park(at: At, op: Operation | null, given: Outcome, wait: ToolWait): Called {
-    // An action that waits is known by its step, which was noted before it was proposed.
-    if (given.ours === true) return { ...given, wait, stepId: at.stepId };
+    // An action that waits is known by its step, which was noted before it was proposed. A call that has not begun has none.
+    if (given.ours === true && wait.needs !== 'owner_takeover') return { ...given, wait, stepId: at.stepId };
     const { out, flags } = this.#cleaned(at, op, given);
     const { labels } = this.#p.labels.read(at.ctx.run.threadId);
     const value = { ...this.of(at), wait, ...lateOf(at) };

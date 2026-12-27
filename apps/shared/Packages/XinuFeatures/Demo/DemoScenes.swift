@@ -55,15 +55,32 @@
       case "back":
         await quiet()
         await daemon.cameBack(Samples(now: now).restored())
+      case "import": await earlierAssistant()
       case "names": await names()
       // The window of the Mac shows more bots at once.
       case _ where scene.hasPrefix("mac."):
         await morning(String(scene.dropFirst(4)), bots: Self.bots + Self.more)
+        await DemoComputers(daemon: daemon).fill("", run: daemon.id("run"))
       case "long": await long()
       case "strange": await strange()
       case _ where scene.hasPrefix("house"): await house(String(scene.dropFirst(6)))
+      case _ where scene.hasPrefix("computer"): await computer(String(scene.dropFirst(9)))
       default: await morning(scene)
       }
+    }
+
+    // MARK: The computer
+
+    private func computer(_ kind: String) async {
+      await quiet()
+      let talk = await talk("poppy", "Booking the table", "9:38")
+      await talk.say("9:38", .owner, "A table for four on Friday, around seven.")
+      let run = await daemon.id("run")
+      await daemon.run(run, .running, in: talk.id)
+      if kind == "help" {
+        await talk.show("9:39", Samples(now: now), Samples.screenHelp())
+      }
+      await DemoComputers(daemon: daemon).fill(kind, run: run)
     }
 
     // MARK: The house
@@ -297,6 +314,25 @@
       QuestionCard(
         prompt: "Three trains fit. Which one?", options: ["9:12", "11:42", "14:05"],
         allowFreeText: true))
+
+    /// An assistant from before has been read, and its list waits.
+    private func earlierAssistant() async {
+      await quiet()
+      let (samples, talk) = (
+        Samples(now: now), await talk("poppy", "Bring my old assistant over", "9:39")
+      )
+      await talk.say("9:39", .owner, "Bring my old assistant over")
+      await daemon.turn { _ = $0.imports.begin(["dryRun": .bool(false)]) }
+      await talk.show(
+        "9:40", samples,
+        .notice(
+          NoticeCard(
+            code: "import_list",
+            text:
+              "Your earlier assistant has been read. The list shows what you can keep of it, and nothing holds before you say so.",
+            actions: [.open, .ack],
+            opens: NoticePlace(place: .importList, values: ["import": .string("imp_1")]))))
+    }
 
     private func quiet() async {
       await prepare(Self.bots.dropLast() + Self.more, pinned: ["poppy", "mara", "post"])

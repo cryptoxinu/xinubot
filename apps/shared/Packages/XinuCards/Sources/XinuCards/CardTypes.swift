@@ -53,12 +53,15 @@ public protocol CardPart {
 public protocol Surface {
   associatedtype Screen: View
   static var id: String { get }
-  /// Where the window of the Mac has it. On the phone every one is a sheet.
+  /// On the phone it opens as a page, as a talk does, and not as a sheet over it.
+  static var opensAsPage: Bool { get }
+  /// Where the window of the Mac has it.
   static var place: SurfacePlace { get }
   @MainActor static func screen(_ parameters: [String: String], _ context: SurfaceContext) -> Screen
 }
 
 public enum SurfacePlace: Sendable, Equatable {
+  /// A page or a sheet, as on the phone.
   case sheet
   /// In the place of the talk.
   case middle
@@ -67,6 +70,7 @@ public enum SurfacePlace: Sendable, Equatable {
 }
 
 extension Surface {
+  public static var opensAsPage: Bool { false }
   public static var place: SurfacePlace { .sheet }
 }
 

@@ -102,6 +102,16 @@ export function successorProof(secret: Uint8Array, o: { nonce: string; daemonKey
   return createHmac('sha256', secret).update(canonicalJson({ daemonKeyHash, nonce })).digest('base64url');
 }
 
+/** What a device answers that goes on with its take after a lost line (R-199). `key`: the 32 bytes of `resumeHash`. */
+export function resumeProof(
+  key: Uint8Array,
+  { computer, takeId, gen, fresh }: { computer: string; takeId: string; gen: number; fresh: string },
+): string {
+  return createHmac('sha256', key)
+    .update(canonicalJson({ computer, fresh, gen, takeId }))
+    .digest('base64url');
+}
+
 function parseCanonical(body: string): Json {
   const value = JSON.parse(body) as Json;
   // This also refuses a key given twice, an escape that is not needed and any space outside a string.

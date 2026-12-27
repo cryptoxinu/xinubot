@@ -30,6 +30,7 @@ public enum Words {
     case .files: "Found files"
     case .house: "House"
     case .errand: "Form"
+    case .screenHelp: "Help at the computer"
     case .view: "Overview"
     case .unknown:
       kind.hasPrefix("unreadable:") ? Self.kind(String(kind.dropFirst(11))) : "New kind of card"
@@ -189,6 +190,10 @@ public enum Words {
     case .daemonTooOld: "Update Xinu Bot on your Mac first. Nothing was done."
     case .notFound: "This is no longer there."
     case .diskLow: "The disk of your Mac is almost full."
+    case .hostBusy: "Your Mac has other large work to do right now."
+    case .ownerInControl: "Another of your devices has this computer."
+    case .staleControl: "Something changed there a moment ago. Try once more."
+    case .challengeLost: "This check is not there any more."
     // It was asked, and whether it did it nobody knows.
     case .houseNoAnswer: "It did not answer."
     case .houseTooLate: "Not sent: it was too late."

@@ -32,6 +32,8 @@ enum OwnerWords {
     case .release(let release):
       "Install version \(release.version) on your Mac\(release.tonight == true ? " tonight" : "")"
     case .rollback(let rollback): "Go back to version \(rollback.version)"
+    case .takeover(let take):
+      take.scope == .full ? "Take over your bot's computer" : "Solve the check on this page"
     case .mandate(let sheet): "Let \(sheet.bot) work without asking"
     }
   }
@@ -56,6 +58,7 @@ enum OwnerWords {
     case .device: "Let it in"
     case .release(let release): release.tonight == true ? "Install tonight" : "Install"
     case .rollback: "Go back"
+    case .takeover(let take): take.scope == .full ? "Take over" : "Solve it"
     case .mandate: "Let it do this"
     }
   }
@@ -128,6 +131,12 @@ enum OwnerWords {
         [("Version", release.version), ("Commit", release.commit), ("Its digest", release.digest)]
       case .mandate(let sheet): [("What it is for", sheet.purpose)]
       case .rollback(let rollback): [("Version", rollback.version)]
+      case .takeover(let take):
+        [
+          ("Your bot", take.scope == .full ? "Waits until you hand back" : "Goes on elsewhere"),
+          ("Your steps", take.record ? "Are written down for your bot" : nil),
+          ("The phone or Mac that has it now", take.force ? "Loses it" : nil),
+        ]
       }
     return pairs.compactMap { name, value in
       value.map { ActionWords.Field(id: name, name: name, value: $0) }

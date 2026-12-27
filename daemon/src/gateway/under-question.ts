@@ -68,6 +68,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /home/revert': 'refused',
   'POST /bots/{slug}/shipped/{version}/undo': 'refused',
   'POST /imports': 'refused',
+  'POST /imports/{id}/keep': 'refused',
+  'POST /imports/{id}/stop': 'refused',
   'DELETE /extensions/{id}': 'refused',
   // A "no". It accepts none.
   'POST /proposals/{id}/resolve': 'named',
@@ -117,6 +119,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'WS /notices': 'own',
   'WS /node': 'refused',
   'WS /computer/{id}': 'refused',
+  'POST /computers/{id}/start': 'refused',
+  'POST /computers/{id}/stop': 'refused',
   // Connections: whose account it is, only the owner can say.
   'POST /accounts': 'refused',
   'DELETE /accounts/{id}': 'refused',

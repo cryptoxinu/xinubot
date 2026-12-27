@@ -33,6 +33,9 @@ public typealias ViewId = String
 
 public typealias ProposalId = String
 
+/// One message of a talk with an earlier assistant (L15b).
+public typealias OldMessageId = String
+
 public typealias TombstoneId = String
 
 public typealias StyleEventId = String
@@ -52,6 +55,9 @@ public typealias WikiSourceId = String
 public typealias WikiPageId = String
 
 public typealias WikiLineId = String
+
+/// A bot's computer: its source and its space.
+public typealias ComputerId = String
 
 public typealias LeaseId = String
 
@@ -372,9 +378,11 @@ public enum ErrorCode: OpenEnum {
   case vaultUnavailable
   case intakeMissed
   case needsDevice
+  case ownerInControl
+  case staleControl
   case unknown(String)
 
-  public static let known: [Self] = [.unauthenticated, .deviceRevoked, .badSignature, .staleEpoch, .stalePolicy, .snapshotRequired, .pairingPending, .notFound, .conflict, .superseded, .invalidArgument, .ambiguousTarget, .policyBlocked, .needsApproval, .approvalExpired, .approvalMismatch, .duplicateUnresolved, .useSearch, .outOfBudget, .accountingFailed, .priceUnknown, .providerCapacity, .providerNotAllowed, .providerAuth, .providerQuota, .contextTooLong, .providerError, .toolFailed, .timeout, .outcomeUnknown, .permissionMissing, .hostLocked, .nodeOffline, .needsSignIn, .challenge, .challengeLost, .leaseLimit, .staleReference, .voiceNotQualified, .paused, .diskLow, .hostBusy, .sandboxUnavailable, .unsupported, .invalidFile, .tooLarge, .needsApp, .routeUnavailable, .clientTooOld, .daemonTooOld, .houseAway, .houseNoAnswer, .houseRefused, .houseNotHome, .houseTooLate, .unreachable, .vaultUnavailable, .intakeMissed, .needsDevice]
+  public static let known: [Self] = [.unauthenticated, .deviceRevoked, .badSignature, .staleEpoch, .stalePolicy, .snapshotRequired, .pairingPending, .notFound, .conflict, .superseded, .invalidArgument, .ambiguousTarget, .policyBlocked, .needsApproval, .approvalExpired, .approvalMismatch, .duplicateUnresolved, .useSearch, .outOfBudget, .accountingFailed, .priceUnknown, .providerCapacity, .providerNotAllowed, .providerAuth, .providerQuota, .contextTooLong, .providerError, .toolFailed, .timeout, .outcomeUnknown, .permissionMissing, .hostLocked, .nodeOffline, .needsSignIn, .challenge, .challengeLost, .leaseLimit, .staleReference, .voiceNotQualified, .paused, .diskLow, .hostBusy, .sandboxUnavailable, .unsupported, .invalidFile, .tooLarge, .needsApp, .routeUnavailable, .clientTooOld, .daemonTooOld, .houseAway, .houseNoAnswer, .houseRefused, .houseNotHome, .houseTooLate, .unreachable, .vaultUnavailable, .intakeMissed, .needsDevice, .ownerInControl, .staleControl]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -437,6 +445,8 @@ public enum ErrorCode: OpenEnum {
     case "vault_unavailable": self = .vaultUnavailable
     case "intake_missed": self = .intakeMissed
     case "needs_device": self = .needsDevice
+    case "owner_in_control": self = .ownerInControl
+    case "stale_control": self = .staleControl
     default: self = .unknown(rawValue)
     }
   }
@@ -502,6 +512,8 @@ public enum ErrorCode: OpenEnum {
     case .vaultUnavailable: "vault_unavailable"
     case .intakeMissed: "intake_missed"
     case .needsDevice: "needs_device"
+    case .ownerInControl: "owner_in_control"
+    case .staleControl: "stale_control"
     case .unknown(let value): value
     }
   }

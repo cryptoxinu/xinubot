@@ -13,6 +13,7 @@ const GOES: Record<string, Record<string, string>> = {
     ...{ entities: 'name handles card_names', contacts_sent: 'handle', recall_log: 'query items' },
     ...{ memory_audit: 'target before after', tombstones: 'reason', imports: 'source_blob report' },
     ...{ wiki_pages: 'title aliases', wiki_sources: 'ref title blob text', wiki_lines: 'text' },
+    imported_chats: 'text',
     // The automations (L19a) are the first to write it.
     ...{ occurrences: 'event_blob', watches: 'state' },
     proposals: 'target diff source diff_blob change',

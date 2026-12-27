@@ -15,6 +15,7 @@ struct MemoryPage: View {
   @State private var model: MemoryModel
   @State private var opened: String?
   @State private var correcting: KnownThing?
+  @State private var reading: EarlierTalk?
   @FocusState private var isTyping: Bool
 
   init(
@@ -53,6 +54,18 @@ struct MemoryPage: View {
         opened = nil
       }
       .sheetLook()
+    }
+    .sheet(item: $reading) { talk in
+      EarlierSheet(
+        now: workspace.now(),
+        canPurge: stage.catalog.hasSurface(MessageAct.purgeSheet)
+      ) {
+        try await model.talk(talk.ref, after: $0)
+      } purge: {
+        // One sheet at a time: the one that shows what goes takes the place of this one.
+        reading = nil
+        Task { await stage.perform(MessageAct.purge(talk.ref), card: nil) }
+      }
     }
   }
 
@@ -150,6 +163,9 @@ struct MemoryPage: View {
     case .openThread(let thread): go(.thread(thread))
     case .purge(let thing):
       await stage.perform(MessageAct.purge(thing.ref), card: nil)
+    case .openEarlier(let talk): reading = talk
+    case .purgeEarlier(let imports):
+      await stage.perform(MessageAct.purge(imports.joined(separator: "\n")), card: nil)
     }
   }
 }
@@ -195,7 +211,7 @@ struct CorrectSheet: View {
           do {
             try await save(said)
             dismiss()
-          } catch { problem = Words.problem(error) }
+          } catch { problem = Self.saveProblem(error) }
           isBusy = false
         }
       }
@@ -203,6 +219,16 @@ struct CorrectSheet: View {
       WordButton("Not now", id: "correct.close") { dismiss() }
     }
     .accessibilityElement(children: .contain).accessibilityIdentifier("correct")
+  }
+
+  static func saveProblem(_ error: any Error) -> String {
+    switch error {
+    case is NoWord:
+      "Xinu Bot didn’t confirm the change. Check the memory before trying again."
+    case DaemonError.down, TransportError.unreachable:
+      "Xinu Bot is offline. Your correction wasn’t saved. Try again when it reconnects."
+    default: Words.problem(error)
+    }
   }
 
   private var said: String { value.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -224,8 +250,10 @@ struct CorrectWords: View {
       TextField("What is right?", text: $value, axis: .vertical).font(Letters.message)
         .entryLook().accessibilityLabel(Text("What is right? \(before)"))
         .accessibilityIdentifier("correct.text")
-      Text("The bots that know this now get the new words. The old ones stay in the list as over.")
-        .font(Letters.small).foregroundStyle(Tint.text2)
+      Text(
+        "Bots that know this will receive the correction. The previous version stays in your history."
+      )
+      .font(Letters.small).foregroundStyle(Tint.text2)
       if let problem {
         Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.danger)
           .accessibilityIdentifier("correct.problem")

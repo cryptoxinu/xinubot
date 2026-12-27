@@ -32,17 +32,12 @@ struct MacShell: View {
         .overlay(alignment: .topLeading) { lead(isDocked: plan.isDocked) }
         // On the page of the rooms and beside a card in a talk.
         .opensUnderTile(rooms)
-      if let panel = desk.panel, !desk.isFull, !plan.coversTalk {
-        beside(panel).frame(width: plan.panel).besideTheTalk()
-          .transition(.move(edge: .trailing))
+      if desk.panel != nil, !desk.isFull, !plan.coversTalk {
+        Color.clear.frame(width: plan.panel + Space.s)
       }
     }
     .overlay(alignment: .leading) { if !plan.isDocked, desk.sidebarFloats { floating } }
-    .overlay {
-      if let panel = desk.panel, desk.isFull || plan.coversTalk {
-        full(panel, isDocked: plan.isDocked)
-      }
-    }
+    .overlay(alignment: .trailing) { if let panel = desk.panel { side(panel, plan) } }
     .overlay { signing(plan) }
     .animation(Motion.unless(reduceMotion, Motion.sheet), value: desk.panel)
     .animation(Motion.unless(reduceMotion, Motion.settle), value: plan.isDocked)
@@ -79,6 +74,12 @@ struct MacShell: View {
       guard let card else { return }
       stage.page = nil
       desk.go(to: .card(card))
+    }
+    .onChange(of: stage.pageSurface) { _, route in
+      guard let route else { return }
+      stage.pageSurface = nil
+      stage.open(nil)
+      desk.go(to: .surface(route))
     }
     .onChange(of: jump, initial: true) {
       guard let place = jump else { return }
@@ -238,15 +239,20 @@ struct MacShell: View {
     }
   }
 
-  /// A computer covers everything. Anything else leaves the sidebar where it is.
-  @ViewBuilder private func full(_ panel: SurfaceRoute, isDocked: Bool) -> some View {
-    if desk.isTakenOver {
-      beside(panel).transition(.opacity)
-    } else {
-      beside(panel).padding(Space.s).padding(.top, isDocked ? 0 : Size.Mac.buttonsRow)
-        .background(Tint.canvas).padding(.leading, isDocked ? Size.sidebar : 0)
-        .transition(.opacity)
-    }
+  /// The panel, beside the talk or over the window. It is one view in both places, so that a live picture and the
+  /// owner's hold on it go on when it grows. A computer covers everything. Anything else leaves the sidebar where it is.
+  private func side(_ panel: SurfaceRoute, _ plan: DeskPlan) -> some View {
+    let isBeside = !desk.isFull && !plan.coversTalk
+    let edge = desk.isTakenOver ? 0 : Space.s
+    let isOverPage = !isBeside && !desk.isTakenOver
+    return beside(panel)
+      .frame(width: isBeside ? plan.panel : nil)
+      .frame(maxWidth: isBeside ? nil : .infinity, maxHeight: .infinity)
+      .padding(.top, edge + (isOverPage && !plan.isDocked ? Size.Mac.buttonsRow : 0))
+      .padding([.bottom, .trailing], edge).padding(.leading, isBeside ? 0 : edge)
+      .background(isBeside ? Color.clear : Tint.canvas)
+      .padding(.leading, isOverPage && plan.isDocked ? Size.sidebar : 0)
+      .transition(isBeside ? .move(edge: .trailing) : .opacity)
   }
 
   @ViewBuilder private func beside(_ route: SurfaceRoute) -> some View {
@@ -259,7 +265,7 @@ struct MacShell: View {
   }
 
   private func surface(_ route: SurfaceRoute) -> some View {
-    stage.catalog.screen(route, stage).id(route)
+    stage.catalog.screen(route, stage).environment(\.botFaces, roster.faces).id(route)
       .accessibilityHidden(desk.isSigning)
   }
 }

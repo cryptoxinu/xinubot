@@ -187,6 +187,9 @@ class Sender {
     this.#now = now;
   }
 
+  askBack(): void {
+    // Of the computers, which have tests of their own.
+  }
   cardAgain(_card: string, deliveryId: string): Promise<{ deviceId: string; at: number }[]> {
     this.calls.push(deliveryId);
     if (this.act === 'hangs') return new Promise(() => undefined);
@@ -364,7 +367,11 @@ test('cards.notify: a card that was answered while the module started is not pus
   const calls: string[] = [];
   const slow = fakeModule('push', {
     work: () => new Promise((resolve) => (ready = resolve)),
-    wire: (h) => h.provide('notify', { cardAgain: (id) => (calls.push(id), Promise.resolve([])) }),
+    wire: (h) =>
+      h.provide('notify', {
+        askBack: () => undefined,
+        cardAgain: (id) => (calls.push(id), Promise.resolve([])),
+      }),
   });
   const { phone, add, card, notify } = await notifying(t, [slow]);
   const mac = await add('mac');

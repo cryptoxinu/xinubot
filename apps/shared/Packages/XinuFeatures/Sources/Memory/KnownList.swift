@@ -14,6 +14,9 @@ enum KnownAct {
   case undo(KnownLine)
   case openThread(ThreadId)
   case purge(KnownThing)
+  case openEarlier(EarlierTalk)
+  /// All that came with these imports.
+  case purgeEarlier([String])
   case more
 }
 
@@ -76,6 +79,43 @@ struct KnownList: View {
         .buttonStyle(RowStyle())
         .accessibilityIdentifier("memory.said")
       }
+      earlier
+    }
+  }
+
+  /// It is history, and stands below all that is known.
+  @ViewBuilder private var earlier: some View {
+    if !model.earlier.isEmpty || model.oldChats != nil { GroupLabel("Earlier conversations") }
+    ForEach(model.earlier) { talk in
+      Button {
+        run(.openEarlier(talk), on: talk.ref)
+      } label: {
+        EarlierRow(talk: talk, now: now)
+      }
+      .buttonStyle(RowStyle())
+      .accessibilityIdentifier("memory.earlier")
+    }
+    if let old = model.oldChats {
+      VStack(alignment: .leading, spacing: Space.s) {
+        VStack(alignment: .leading, spacing: Space.hair) {
+          Text(verbatim: ImportWords.conversations(old.count, from: old.from, to: old.to))
+            .font(Letters.message).foregroundStyle(Tint.ink)
+          Text("From your earlier assistant. Search for words that were said in them.")
+            .font(Letters.small).foregroundStyle(Tint.text2)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine).accessibilityIdentifier("memory.old_chats")
+        if canPurge {
+          WordButton(
+            "Remove the earlier conversations", .danger, id: "memory.old_chats.purge"
+          ) {
+            run(.purgeEarlier(old.imports), on: "old_chats")
+          }
+          .disabled(!isLive)
+        }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .padding(.horizontal, Space.page).padding(.vertical, Space.ten)
     }
   }
 
@@ -176,6 +216,27 @@ struct KnownRow: View {
       sharing.first { $0.slug == slug }?.name ?? Words.space(slug)
     }
     return names.count == 1 ? "only \(names[0])" : names.formatted(.list(type: .and))
+  }
+}
+
+/// A piece of a conversation with an earlier assistant.
+private struct EarlierRow: View {
+  let talk: EarlierTalk
+  let now: Date
+
+  var body: some View {
+    ListRow(
+      Text(verbatim: talk.said.first?.text ?? "").exactly(),
+      line: talk.said.dropFirst().first.map { Text(verbatim: $0.text).exactly() }
+    ) {
+      EmptyView()
+    } end: {
+      if let at = talk.said.first?.at {
+        Text(verbatim: Words.when(Date(millis: at), now: now)).font(Letters.small)
+      }
+    }
+    .lineLimit(2).multilineTextAlignment(.leading)
+    .accessibilityElement(children: .combine)
   }
 }
 

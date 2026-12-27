@@ -92,6 +92,13 @@
       "maxLength": 30,
       "examples": ["prp_01JZ0000000000000000000000"]
     },
+    "OldMessageId": {
+      "description": "One message of a talk with an earlier assistant (L15b).",
+      "type": "string",
+      "pattern": "^och_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["och_01JZ0000000000000000000000"]
+    },
     "TombstoneId": {
       "type": "string",
       "pattern": "^tmb_[0-9A-HJKMNP-TV-Z]{26}$",
@@ -151,6 +158,13 @@
       "pattern": "^wkl_[0-9A-HJKMNP-TV-Z]{26}$",
       "maxLength": 30,
       "examples": ["wkl_01JZ0000000000000000000000"]
+    },
+    "ComputerId": {
+      "description": "A bot's computer: its source and its space.",
+      "type": "string",
+      "pattern": "^cmp_[a-z0-9][a-z0-9_-]{0,95}$",
+      "maxLength": 100,
+      "examples": ["cmp_browser_personal"]
     },
     "LeaseId": {
       "type": "string",
@@ -377,7 +391,9 @@
         "unreachable",
         "vault_unavailable",
         "intake_missed",
-        "needs_device"
+        "needs_device",
+        "owner_in_control",
+        "stale_control"
       ]
     },
     "ErrorBody": {

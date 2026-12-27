@@ -33,6 +33,7 @@ const { on: FORM_ROWS, never: FORM_NEVER } = FORMS.open ? FORM_MANIFEST : { on: 
  */
 const ON: OnRow[] = [
   op('talk.ask', 'ask_owner.ask', 'internal_write', 'L07'),
+  op('talk.screen_help', 'ask_owner.screen_help', 'internal_write', 'L54'),
   op('talk.card_model', 'send_card.model', 'internal_write', 'L40'),
   op('talk.card_text', 'send_card.text', 'internal_write', 'L07'),
   op('talk.card_file', 'send_card.file', 'internal_write', 'L07'),

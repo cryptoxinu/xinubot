@@ -59,6 +59,16 @@ public final class Workspace {
   /// New devices of which the daemon takes no "It was me" from this one, and why. A "no" it always takes.
   public private(set) var notByMe: [DeviceId: String] = [:]
   @ObservationIgnored private let hasHost: @MainActor @Sendable () -> Bool
+  /// Xinu Host is on this very Mac, so what lies in a folder here can be read there too.
+  public var isOnHost: Bool { hasHost() }
+  /// Only the demo daemon accepts a folder until the importer passes its release checks.
+  public var canImportAssistant: Bool {
+    #if DEBUG
+      usesFakeTransport
+    #else
+      false
+    #endif
+  }
   @ObservationIgnored private var isLookingForHost = false
   /// The Face ID prompt of a signature is up. It makes the app inactive for a moment.
   @ObservationIgnored private(set) var isAskingOwner = false
@@ -997,6 +1007,20 @@ public final class Workspace {
     return allCount
   }
 
+  /// The signature by which this device takes a computer of a bot. It goes over the line of the view (`ComputerLine`).
+  public func signTake(
+    _ take: OwnerTakeover, reason: String, ifStill isAsked: StillAsked
+  ) async throws -> OwnerSigned {
+    let filled = try fill(.takeover(take), epoch: try await store.link().epoch)
+    guard
+      let signed = try await signing(
+        ifStill: isAsked, { try await $0.sign([filled], reason: reason) }
+      )
+      .first
+    else { throw DaemonError.unreadable }
+    return signed
+  }
+
   /// Lets the Mac in whose code was scanned (L35, rule 3). It is told nothing here: the host calls it, and it knows the
   /// host by the tag that goes with this.
   public func letIn(
@@ -1055,6 +1079,8 @@ public final class Workspace {
     case .mandate: throw GateError.notOffered
     // `letIn` sends it, with the tag and the proof of the scanned offer.
     case .device: throw GateError.notOffered
+    // It goes over the view's own line, on which the control then stays.
+    case .takeover: throw GateError.notOffered
     case .release: ("POST /update/start", [:])
     case .rollback: ("POST /update/back", [:])
     }

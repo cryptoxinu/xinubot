@@ -105,6 +105,9 @@
     public private(set) var updates: [OwnerBody] = []
     /// The devices at home. Nil: the module of the house is off.
     public var house: FakeHouse?
+    /// The computers of the bots.
+    public var computers: [FakeComputer] = []
+    var viewers: [UUID: FakeViewer] = [:]
     /// It came back from a backup. While nobody has read this, no resume is taken.
     public internal(set) var restored: RestoreView?
     /// Answers the routes of a lane that brings its own stand-in. Nil leaves them to this one.
@@ -132,6 +135,8 @@
     public var memory = FakeMemory()
     /// The bots that ship, and the one that the owner has wished for.
     public var newBots = FakeBots()
+    /// An earlier assistant that comes over.
+    public var imports = FakeImports()
     var vault: [ItemId: FakeItem] = [:]
     var devices: [String: String] = [:]
     var names: [DeviceId: String] = [:]
@@ -201,7 +206,7 @@
     public private(set) var link: LinkView?
     public private(set) var state: [OwnerStateKey: OwnerStateEntry] = [:]
     private var stateSeq = 0
-    private var blobs: [Sha256: Data] = [:]
+    public private(set) var blobs: [Sha256: Data] = [:]
     /// Of large files, until they are joined.
     public private(set) var parts: [Sha256: Data] = [:]
     /// Each upload that was taken, also when the same bytes came before.
@@ -759,6 +764,9 @@
       let words = parts[0].split(separator: "/").map(String.init)
       switch (method, words.first ?? "", words.count) {
       case (_, "house", _): return try await answerHouse(method, words, body, device)
+      case (_, "computers", _): return try answerComputers(method, words)
+      case (_, "imports", _):
+        return try answerImports(method, words, fields, after: number("after"))
       case ("POST", "pair", _): return try complete(body)
       case ("GET", "pair", _): return try pairStatus(device)
       case ("GET", "snapshot", _): return try snapshot(part: number("part") ?? 0)
@@ -849,7 +857,7 @@
       case ("GET", "starters", _): return try json(StartersAnswer(starters: newBots.starters))
       case ("GET", "proposals", _):
         return try json(
-          ProposalsPage(proposals: [newBots.waiting].compactMap(\.self) + shippedOffers))
+          ProposalsPage(proposals: [newBots.waiting].compactMap(\.self) + shippedOffers + imports.waiting))
       case ("GET", "memory", _):
         if let data = memoryPages[path] { return data }
         return try known { name in query?.queryItems?.first { $0.name == name }?.value }
@@ -1002,6 +1010,8 @@
       case ("bots", "bots"): return try wish(read(NewBotRequest.self, body))
       case ("proposals", "resolve") where newBots.waiting?.id == words[1]:
         return try makeBot(fields, by: device)
+      case ("proposals", "resolve") where imports.holds(words[1]):
+        return try answerImported(words[1], fields, by: device)
       case ("proposals", "resolve") where shippedOffers.contains { $0.id == words[1] }:
         if signedProposals.contains(words[1]), fields["decision"] == .string("accept") {
           guard fields["authority"] != nil else { throw refusal(.needsApproval) }
@@ -1663,6 +1673,19 @@
       let proof = Wire.answer(
         nonce: request.headers["X-Xinu-Nonce"] ?? "", status: 101, bodyDigest: sha256Hex(Data()))
       let headers = impostor || !signsStream ? [:] : ["x-xinu-daemon-sig": try sign(proof, pair)]
+      let first = #"{"challenge":"\#(challenge)"}"#
+      let toComputer = Daemon.prefix + "/computer/"
+      if request.path.hasPrefix(toComputer) {
+        let computer = String(request.path.dropFirst(toComputer.count))
+        guard computers.contains(where: { $0.info.id == computer }) else {
+          throw TransportError.closed(4404)
+        }
+        let socket = FakeSocket(device, headers) { [weak self] socket, text in
+          await self?.heard(socket, text, at: computer, challenge, pub)
+        }
+        socket.push(first)
+        return socket
+      }
       let isForNotices = request.path.hasSuffix("/notices")
       let socket = FakeSocket(device, headers) { [weak self] socket, text in
         if isForNotices {
@@ -1672,7 +1695,7 @@
         }
       }
       if !isForNotices { openings += 1 }
-      if !isMuteOnStreams { socket.push(#"{"challenge":"\#(challenge)"}"#) }
+      if !isMuteOnStreams { socket.push(first) }
       return socket
     }
 
@@ -1704,9 +1727,7 @@
         return
       }
       ranges.stream = hello.protocol
-      let signed = Wire.stream(
-        challenge: challenge, epoch: hello.epoch, after: hello.after, protocol: hello.protocol)
-      guard verifySignature(signed, hello.signature, pub) else {
+      guard isSigned(hello, challenge, pub) else {
         socket.end(TransportError.closed(4401))
         return
       }
@@ -1729,13 +1750,20 @@
       sockets[socket.id] = socket
     }
 
+    /// What every socket begins with.
+    func isSigned(_ hello: StreamHello, _ challenge: String, _ pub: String) -> Bool {
+      let signed = Wire.stream(
+        challenge: challenge, epoch: hello.epoch, after: hello.after, protocol: hello.protocol)
+      return verifySignature(signed, hello.signature, pub)
+    }
+
     // MARK: JSON
 
     func json(_ value: some Encodable) throws -> Data { try JSONEncoder().encode(value) }
     private func text(_ value: some Encodable) throws -> String {
       String(decoding: try json(value), as: UTF8.self)
     }
-    private func value(_ value: some Encodable) throws -> JSONValue {
+    func value(_ value: some Encodable) throws -> JSONValue {
       try JSONDecoder().decode(JSONValue.self, from: json(value))
     }
     func read<T: Decodable>(_ type: T.Type, _ data: Data) throws -> T {
@@ -1791,6 +1819,10 @@
     var now = 0
   }
 
+  extension Workspace {
+    var usesFakeTransport: Bool { way is FakeTransport }
+  }
+
   private struct FakeTransport: Transport {
     let daemon: FakeDaemon
     var path: PathState { daemon.way.path }
@@ -1826,11 +1858,11 @@
     func endUpload(_ name: String) {}
   }
 
-  private final class FakeSocket: Socket {
+  final class FakeSocket: Socket {
     let id = UUID()
     let device: DeviceId
-    private let stream: AsyncThrowingStream<String, any Error>
-    private let continuation: AsyncThrowingStream<String, any Error>.Continuation
+    private let stream: AsyncThrowingStream<SocketMessage, any Error>
+    private let continuation: AsyncThrowingStream<SocketMessage, any Error>.Continuation
     private let onText: @Sendable (FakeSocket, String) async -> Void
     private let headers: [String: String]
     private let closed = Mutex(false)
@@ -1846,13 +1878,20 @@
     }
 
     func header(_ name: String) -> String? { headers[name] }
-    func push(_ text: String) { continuation.yield(text) }
+    func push(_ text: String) { continuation.yield(.text(text)) }
+    func push(_ data: Data) { continuation.yield(.bytes(data)) }
     func end(_ error: any Error) { continuation.finish(throwing: error) }
     func send(_ text: String) async throws { await onText(self, text) }
     /// As that of a URL session, it does not notice that its caller was cancelled. Only `close` ends the wait.
     func receive() async throws -> String {
+      switch try await next() {
+      case .text(let text): text
+      case .bytes(let data): String(decoding: data, as: UTF8.self)
+      }
+    }
+    func next() async throws -> SocketMessage {
       try await Task { [stream] in
-        for try await text in stream { return text }
+        for try await message in stream { return message }
         throw TransportError.hostSilent
       }.value
     }

@@ -50,7 +50,10 @@ test('ops.idempotent: every mutation, twice at once and again after a restart, h
   const secrets: string[] = [];
   const x = await vaultLab(t, {
     wire(h) {
-      h.provide('notify', { cardAgain: (id) => Promise.resolve([{ deviceId: id, at: 1 }]) });
+      h.provide('notify', {
+        askBack: () => undefined,
+        cardAgain: (id) => Promise.resolve([{ deviceId: id, at: 1 }]),
+      });
       h.provide('secretCarrier', {
         put: (name) => (secrets.push(name), Promise.resolve()),
         aside: () => Promise.reject(new Error('every device here is the owner’s')),

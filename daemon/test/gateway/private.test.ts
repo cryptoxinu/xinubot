@@ -11,7 +11,7 @@ import { until } from '../support/scripted-client.ts';
 
 test('thread.private_to: no other device gets a word of it, and none may answer', async (t) => {
   const { g, phone, add } = await paired(t, {
-    wire: (h) => h.provide('notify', { cardAgain: () => Promise.resolve([]) }),
+    wire: (h) => h.provide('notify', { askBack: () => undefined, cardAgain: () => Promise.resolve([]) }),
   });
   const mac = await add('mac');
   const cli = await add('cli');

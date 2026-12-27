@@ -12,6 +12,7 @@ import {
   offerProofText,
   parsePairing,
   parseSignedBody,
+  resumeProof,
   sha256Hex,
   successorProof,
   verifySignature,
@@ -25,10 +26,13 @@ const KINDS: Record<string, SignedKind[]> = {
   GrantBody: ['grant'],
   OwnerBody: [
     ...(['policy', 'limit', 'proposal', 'automation', 'purge', 'resume', 'folder', 'resolve'] as const),
-    ...(['release', 'rollback', 'device', 'mandate'] as const),
+    ...(['release', 'rollback', 'device', 'mandate', 'takeover'] as const),
     ...(['house_remove', 'house_no_heat', 'link_relay', 'site_fill'] as const),
   ],
 };
+
+/** What stands in the place of a signature is made with the secret that stands beside it. */
+const KEYED = new Set(['HostTag', 'SuccessorProof', 'ResumeProof']);
 
 /** Their signatures are good, and yet no version takes their shape any more. */
 const RETIRED = new Set(['offer, with a link key', 'offer, another link key']);
@@ -69,6 +73,16 @@ function verdict(v: Vector): boolean {
       ].map(String);
       return successorProof(Buffer.from(secret ?? '', 'base64url'), { nonce, daemonKeyHash }) === signature;
     }
+    case 'ResumeProof': {
+      const { secret, computer, takeId, gen, fresh } = value as Record<string, string | number>;
+      const o = {
+        computer: String(computer),
+        takeId: String(takeId),
+        gen: Number(gen),
+        fresh: String(fresh),
+      };
+      return resumeProof(Buffer.from(String(secret), 'base64url'), o) === signature;
+    }
     case 'PairingOffer': {
       const offer = value as unknown as PairingOffer;
       assert.equal(offer.proof, signature);
@@ -91,7 +105,7 @@ function verdict(v: Vector): boolean {
 function canonicalOf(v: Vector): string {
   const value = (typeof v.input === 'string' ? JSON.parse(v.input) : v.input) as Json;
   if (v.type === 'PairingOffer') return offerProofText(value as unknown as PairingOffer);
-  if (v.type !== 'HostTag' && v.type !== 'SuccessorProof') return canonicalJson(value);
+  if (!KEYED.has(v.type)) return canonicalJson(value);
   return canonicalJson(
     Object.fromEntries(Object.entries(value as JsonObject).filter(([k]) => k !== 'secret')),
   );

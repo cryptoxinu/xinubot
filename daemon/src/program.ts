@@ -26,6 +26,7 @@ import { type Waits, listenerCopy, turnBack, waitsFor } from './update/listener.
 
 /** What a test puts in the place of the outside world. */
 export interface Outside {
+  importer?: boolean;
   web?: Pick<WebOptions, 'net' | 'ca'>;
   proves?: ProvenanceCheck;
   trialMs?: number;

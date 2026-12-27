@@ -4,6 +4,7 @@ import { XinuError } from '../../errors.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
 import type { Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
+import { type HelpPort, afterHelp, askForHelp, screenHelp } from './screen-help.ts';
 
 interface AskArgs {
   prompt: string;
@@ -22,7 +23,12 @@ const ANSWER_MS = 24 * 60 * 60_000;
 const KINDS = ['connection', 'permission', 'file', 'fact', 'decision', 'tool', 'machine', 'refused'];
 
 /** Asks one question on a card, and the run waits. An answer is what the owner says and never an approval (rule 26). */
-export function askOwnerTool(o: { store: () => Store; tasks?: () => QuestionPort | null }): Tool {
+export function askOwnerTool(o: {
+  store: () => Store;
+  tasks?: () => QuestionPort | null;
+  /** The computers of the bots (L54). */
+  computers?: () => HelpPort | null;
+}): Tool {
   /** The card of this call. A run asks one question at a time, so it is the last one. */
   const cardOf = (t: Pick<Tx, 'prepare'>, ctx: ToolContext) =>
     t
@@ -35,7 +41,7 @@ export function askOwnerTool(o: { store: () => Store; tasks?: () => QuestionPort
   return {
     name: 'ask_owner',
     description:
-      'Ask the owner one question and wait. `missing` names what you needed. An answer approves nothing.',
+      'Ask the owner one question and wait. `missing` names what you needed. An answer approves nothing. `screen_help`: stuck in your computer, let the owner do it there.',
     load: 'always',
     operations: {
       ask: {
@@ -67,8 +73,13 @@ export function askOwnerTool(o: { store: () => Store; tasks?: () => QuestionPort
           additionalProperties: false,
         },
       },
+      screen_help: screenHelp,
     },
-    run(_, args, ctx): Promise<ToolResult> {
+    run(op, args, ctx): Promise<ToolResult> {
+      if (op === 'screen_help')
+        return Promise.try(() =>
+          askForHelp({ place: o.computers?.() ?? null }, args as { question: string }, ctx),
+        );
       const { prompt: asked, options, allowFreeText: free = true, missing } = args as AskArgs;
       o.store().readTx((r) => {
         requireFewAsks(r, { threadId: ctx.threadId, now: ctx.clock.now() });
@@ -88,7 +99,9 @@ export function askOwnerTool(o: { store: () => Store; tasks?: () => QuestionPort
         wait: { needs: 'question', expiresAt: ctx.clock.now() + ANSWER_MS },
       });
     },
-    async resume(_, __, ctx, { by }: WaitEnd): Promise<ToolResult> {
+    async resume(op, _, ctx, end: WaitEnd): Promise<ToolResult> {
+      if (op === 'screen_help') return afterHelp(o.store(), ctx, end);
+      const { by } = end;
       const card = o.store().tx((t) => {
         const row = cardOf(t, ctx);
         if (row === undefined) return null;
@@ -119,7 +132,7 @@ export function askOwnerTool(o: { store: () => Store; tasks?: () => QuestionPort
       };
     },
     facts: (_, args) => Promise.resolve(wordsOnly(args)),
-    summary: () => 'Asking you a question',
+    summary: (op) => (op === 'screen_help' ? 'Asking you for a hand' : 'Asking you a question'),
   };
 }
 
@@ -131,7 +144,7 @@ export function closeQuestions(t: Tx): void {
   const left = t
     .prepare(
       `SELECT c.id FROM cards c JOIN runs r ON r.id = c.run_id
-       WHERE (c.kind = 'question' OR c.kind = 'files' AND c.body ->> 'waits' = 1)
+       WHERE (c.kind IN ('question', 'screen_help') OR c.kind = 'files' AND c.body ->> 'waits' = 1)
          AND c.state = 'open' AND r.ended_at IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM task_runs x WHERE x.plan ->> '$.card' = c.id)`,
     )

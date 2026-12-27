@@ -5,6 +5,7 @@ import { dirname, join, relative } from 'node:path';
 import type { JsonObject, PushBody, RouteId, SignedKind } from '@xinu/proto';
 import { ROUTES } from '@xinu/proto';
 import { HEADERS } from '@xinu/proto/wire';
+import type { WebSocket } from 'ws';
 import type { KeyBundle } from '../../../src/backup/recovery-key.ts';
 import { openBytes } from '../../../src/backup/seal.ts';
 import { systemClock } from '../../../src/clock.ts';
@@ -88,13 +89,26 @@ export async function ask(d: ScriptedDevice, id: RouteId, path: string, forged: 
   }
   try {
     await d.connect({ path, forged });
+    const said = d.ws !== null && ROUTES[id].path.includes('{id}') ? await firstWord(d.ws) : null;
     d.ws?.terminate();
-    return { status: 101, headers: {}, bytes: Buffer.alloc(0), body: {}, signed: true };
+    const { status = 101, bytes = Buffer.alloc(0) } = said ?? {};
+    return { status, headers: {}, bytes, body: {}, signed: true };
   } catch (e) {
     if (e instanceof Refused) return e.answer;
     throw e;
   }
 }
+
+/** A socket for one thing opens for any id, and says only to a device that has proved itself whether there is such a thing. */
+const firstWord = (ws: WebSocket): Promise<{ status: number; bytes: Buffer }> =>
+  new Promise((resolve) => {
+    ws.on('message', (data) => {
+      const bytes = data as Buffer;
+      const { kind } = JSON.parse(bytes.toString()) as { kind?: string };
+      resolve({ status: kind === 'closed' ? 404 : 101, bytes });
+    });
+    ws.on('close', () => resolve({ status: 403, bytes: Buffer.alloc(0) }));
+  });
 
 /** With every credential of `as`, and with none, every route of the other one, named with the other one's own things. */
 export async function sweepRoutes(as: Installation, other: Installation): Promise<Read[]> {
@@ -169,6 +183,10 @@ const SIGNED: Record<Own, JsonObject> = {
       token: 'ab',
       keep: false,
     },
+  },
+  takeover: {
+    ...{ computer: 'cmp_browser_personal', takeId: 'take-1', gen: 0, resumeHash: 'ab', force: false },
+    ...{ scope: 'full', record: false },
   },
   release: { version: '1.0.0', commit: 'ab', digest: 'ab' },
   rollback: { version: '1.0.0' },

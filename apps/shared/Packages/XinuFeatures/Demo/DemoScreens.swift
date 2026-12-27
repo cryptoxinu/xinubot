@@ -10,50 +10,9 @@
   extension Demo {
     public var screens: [Registration] {
       let all: [Registration] = [
-        .surface(SampleComputer.self), .surface(SampleComparison.self), .surface(SampleVault.self),
-        .surface(SampleCanDo.self),
+        .surface(SampleComparison.self), .surface(SampleVault.self), .surface(SampleCanDo.self),
       ]
       return scenario == .scene("mac.many") ? all + [.surface(SampleRoutines.self)] : all
-    }
-  }
-
-  private enum SampleComputer: Surface {
-    static let id = Desk.computer
-    static var place: SurfacePlace { .beside(width: Size.panel, least: Size.Mac.computer) }
-
-    static func screen(_ parameters: [String: String], _ context: SurfaceContext) -> Screen {
-      Screen()
-    }
-
-    struct Screen: View {
-      @Environment(Desk.self) private var desk
-
-      var body: some View {
-        let shops = desk.bot == "mara"
-        ComputerPanel(
-          desk.face(desk.bot), state: .working, work: shops ? Self.basket : Self.table,
-          stop: desk.closePanel
-        ) {
-          DrawnScreen(
-            page: shops ? .checkout : .book, hour: desk.isFull ? .dusk : .day,
-            cursor: desk.isFull ? CGPoint(x: 190, y: 118) : nil)
-        }
-      }
-
-      private static let table = ComputerWork(
-        site: "trattoria.example",
-        steps: [
-          .init("Found Trattoria Example", .done),
-          .init("Friday evening is free in your calendar", .done),
-          .init("Choosing 19:00 for four", .now), .init("Add it to your calendar", .toCome),
-        ])
-
-      private static let basket = ComputerWork(
-        site: "shop.example",
-        steps: [
-          .init("Opened the shop", .done), .init("Put the usual in the basket", .done),
-          .init("Waiting for your yes", .waiting), .init("Pay and keep the receipt", .toCome),
-        ])
     }
   }
 
@@ -288,6 +247,7 @@
       case ("new_bot", _): go(to: .newBot)
       case ("memory", let bot): go(to: .memory(bot))
       case ("connections", _): go(to: .surface(SurfaceRoute(surface: "connections")))
+      case ("computers", _): go(to: .surface(SurfaceRoute(surface: "computers")))
       case (let surface?, let bot):
         go(.screen(SurfaceRoute(surface: surface, parameters: bot.map { ["bot": $0] } ?? [:])))
       default: break
@@ -297,6 +257,9 @@
     /// Opens what lies beside the talk or over it.
     public func show(layer: String) {
       switch layer {
+      case Self.computer, Self.computer + ".full":
+        takesComputer = layer != Self.computer
+        togglePanel(Self.computer, ["id": DemoComputers.booking])
       case _ where layer.hasSuffix(".full"):
         togglePanel(String(layer.dropLast(5)))
         fill(true)

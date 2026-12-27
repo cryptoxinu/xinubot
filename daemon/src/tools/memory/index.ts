@@ -10,6 +10,7 @@ import { type Day, dayIn, endOf, startOf } from '../../memory/dates.ts';
 import { forgetDraft } from '../../memory/fact-proposals.ts';
 import { checkSensitive } from '../../memory/files.ts';
 import type { Ledger } from '../../memory/ledger.ts';
+import { OLD_CHAT, fromEarlier, ownerAsksOfThePast } from '../../memory/old-chats.ts';
 import { placeOf } from '../../memory/place.ts';
 import { holdsSecret } from '../../memory/secrets.ts';
 import { predicateKey, predicateOf, short, slug, spoken } from '../../memory/predicates.ts';
@@ -103,14 +104,18 @@ export function memoryTool(o: MemoryToolParts): Tool {
   const { store, clock, ledger } = o;
 
   async function search(a: SearchArgs, ctx: ToolContext): Promise<ToolResult> {
-    const zone = store().readTx(ownerZone);
     const from = o.contextOf(ctx.runId);
+    const { zone, past } = store().readTx((r) => {
+      const its = ownerZone(r);
+      return { zone: its, past: ownerAsksOfThePast(r, ctx.runId, dayIn(clock.now(), its)) };
+    });
     const items = await o.retriever.search({
       ...{ ctx: from, text: a.query, limit: a.limit ?? MOST_ITEMS, maxTokens: MOST_TOKENS, purpose: 'tool' },
       ...(a.kinds === undefined ? {} : { kinds: a.kinds }),
       // The end of that day.
       ...(a.asOf === undefined ? {} : { asOf: endOf(dayFrom('asOf', a.asOf), zone) }),
       ...(from.askedBy === null ? {} : { onBehalfOf: from.askedBy }),
+      ...(past && from.askedBy === null ? { past } : {}),
     });
     const outside = items.some((i) => i.origin === 'untrusted' || i.labels.untrusted);
     return answer(
@@ -266,7 +271,9 @@ const SUMMARY: Readonly<Record<string, string>> = {
 };
 
 function shown(i: RecallItem, zone: string): JsonObject {
+  const isOld = i.sourceId.startsWith(OLD_CHAT);
   const said = [
+    ...(isOld ? [`${fromEarlier(i.validFrom, zone)}\n`] : []),
     ...(i.subject === undefined ? [] : [`${i.subject}, ${spoken(i.predicate ?? '')}: `]),
     ...(i.heading === undefined ? [] : [`${i.heading}: `]),
     i.value,
@@ -277,7 +284,7 @@ function shown(i: RecallItem, zone: string): JsonObject {
     ...{ ref: i.ref, kind: i.kind },
     // Before the text, as in a block (rule 17).
     ...(i.unsettled === undefined ? {} : { unsettled: doubtOf(i.unsettled, zone) }),
-    ...{ text: said, since: dayIn(i.validFrom, zone) },
+    ...{ text: said, ...(isOld ? {} : { since: dayIn(i.validFrom, zone) }) },
     ...(i.validTo === undefined ? {} : { until: dayIn(i.validTo, zone) }),
     ...{ origin: i.origin, source: i.sourceId, knownTo: i.knownTo },
     ...(i.unsure === true ? { unsure: true } : {}),

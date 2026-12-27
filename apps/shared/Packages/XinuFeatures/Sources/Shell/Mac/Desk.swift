@@ -197,6 +197,8 @@ public final class Desk {
     }
     switch stage?.catalog.place(of: route.surface) {
     case .beside:
+      // Asked for from outside before a talk is open: there is nothing yet that it could lie beside.
+      if spot == nil { return false }
       panel = route
       isFull = false
     case .middle: go(.screen(route))
@@ -209,10 +211,11 @@ public final class Desk {
 
   public var isPlain: Bool { panel == nil }
 
-  public func togglePanel(_ surface: String) {
+  public func togglePanel(_ surface: String, _ parameters: [String: String] = [:]) {
     guard !isSigning, hasScreen(surface), case .thread(let thread)? = spot else { return }
     if panel?.surface == surface { return closePanel() }
-    panel = SurfaceRoute(surface: surface, parameters: ["thread": thread])
+    panel = SurfaceRoute(
+      surface: surface, parameters: parameters.merging(["thread": thread]) { own, _ in own })
   }
 
   /// Gives the panel the whole window, or puts it back beside the talk.
@@ -275,6 +278,9 @@ public final class Desk {
   public func write() { writes += 1 }
 
   #if DEBUG
+    /// The next computer in the panel is taken over at once, for a picture of that.
+    public var takesComputer = false
+
     /// Opens the decision that waits in the open talk or on the page about updates, for a picture of the sheet.
     public func signFirst() {
       if case .page(.update)? = spot, let stage {

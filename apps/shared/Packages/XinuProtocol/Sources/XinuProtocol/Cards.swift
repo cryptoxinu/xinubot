@@ -23,9 +23,10 @@ public enum CardKind: OpenEnum {
   case reminder
   case errand
   case files
+  case screenHelp
   case unknown(String)
 
-  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .mandate, .house, .view, .reminder, .errand, .files]
+  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .mandate, .house, .view, .reminder, .errand, .files, .screenHelp]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -50,6 +51,7 @@ public enum CardKind: OpenEnum {
     case "reminder": self = .reminder
     case "errand": self = .errand
     case "files": self = .files
+    case "screen_help": self = .screenHelp
     default: self = .unknown(rawValue)
     }
   }
@@ -77,6 +79,7 @@ public enum CardKind: OpenEnum {
     case .reminder: "reminder"
     case .errand: "errand"
     case .files: "files"
+    case .screenHelp: "screen_help"
     case .unknown(let value): value
     }
   }
@@ -1311,7 +1314,7 @@ public struct NoticeRaise: Codable, Sendable, Equatable {
   }
 }
 
-/// Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58).
+/// Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31).
 public struct NoticePlace: Codable, Sendable, Equatable {
   public var place: Place
   public var id: String?
@@ -1325,13 +1328,17 @@ public struct NoticePlace: Codable, Sendable, Equatable {
 
   public enum Place: OpenEnum {
     case connectionSheet
+    case importFolder
+    case importList
     case unknown(String)
 
-    public static let known: [Self] = [.connectionSheet]
+    public static let known: [Self] = [.connectionSheet, .importFolder, .importList]
 
     public init(rawValue: String) {
       switch rawValue {
       case "connection_sheet": self = .connectionSheet
+      case "import_folder": self = .importFolder
+      case "import_list": self = .importList
       default: self = .unknown(rawValue)
       }
     }
@@ -1339,6 +1346,8 @@ public struct NoticePlace: Codable, Sendable, Equatable {
     public var rawValue: String {
       switch self {
       case .connectionSheet: "connection_sheet"
+      case .importFolder: "import_folder"
+      case .importList: "import_list"
       case .unknown(let value): value
       }
     }
@@ -1805,6 +1814,19 @@ public struct HouseCard: Codable, Sendable, Equatable {
     self.undo = undo
     self.ask = ask
     self.taintSource = taintSource
+  }
+}
+
+/// A stuck bot asks the owner to look at its computer (R-198). question is the bot's, plain text. at: the tab. The app opens the computer; the card ends when control has gone back.
+public struct ScreenHelpCard: Codable, Sendable, Equatable {
+  public var computer: ComputerId
+  public var question: String
+  public var at: LeaseId?
+
+  public init(computer: ComputerId, question: String, at: LeaseId? = nil) {
+    self.computer = computer
+    self.question = question
+    self.at = at
   }
 }
 
@@ -3276,6 +3298,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case reminder(ReminderCard)
     case errand(ErrandCard)
     case files(FilesCard)
+    case screenHelp(ScreenHelpCard)
     case unknown(String, JSONValue)
 
     public var tag: String {
@@ -3301,6 +3324,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
       case .reminder: "reminder"
       case .errand: "errand"
       case .files: "files"
+      case .screenHelp: "screen_help"
       case .unknown(let tag, _): tag
       }
     }
@@ -3355,6 +3379,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case "reminder": self.body = .reminder(try values.decode(ReminderCard.self, forKey: .body))
     case "errand": self.body = .errand(try values.decode(ErrandCard.self, forKey: .body))
     case "files": self.body = .files(try values.decode(FilesCard.self, forKey: .body))
+    case "screen_help": self.body = .screenHelp(try values.decode(ScreenHelpCard.self, forKey: .body))
     default: self.body = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .body) ?? .null)
     }
   }
@@ -3392,6 +3417,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case .reminder(let value): try values.encode(value, forKey: .body)
     case .errand(let value): try values.encode(value, forKey: .body)
     case .files(let value): try values.encode(value, forKey: .body)
+    case .screenHelp(let value): try values.encode(value, forKey: .body)
     case .unknown(_, let value): try values.encode(value, forKey: .body)
     }
   }

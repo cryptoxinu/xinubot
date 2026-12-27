@@ -812,6 +812,23 @@ public struct HousePartNow: Codable, Sendable, Equatable {
   }
 }
 
+/// No address and no title: an app that wants more reads GET /computers.
+public struct ComputerChanged: Codable, Sendable, Equatable {
+  public var id: ComputerId
+  public var state: ComputerState
+  public var holder: ComputerHolder
+  public var gen: Int
+  public var deviceId: DeviceId?
+
+  public init(id: ComputerId, state: ComputerState, holder: ComputerHolder, gen: Int, deviceId: DeviceId? = nil) {
+    self.id = id
+    self.state = state
+    self.holder = holder
+    self.gen = gen
+    self.deviceId = deviceId
+  }
+}
+
 /// Ids only, never a value. For what the owner or a bot did, for a part that came or went, and for on or off, open or closed, locked, somebody there and an alarm. A reading is no event: it is in house.now alone.
 public struct HouseChanged: Codable, Sendable, Equatable {
   public var parts: [PartId]?
@@ -883,6 +900,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case updateState(UpdateState)
     case featuresChanged(FeaturesChanged)
     case withheld(Withheld)
+    case computerChanged(ComputerChanged)
     case houseChanged(HouseChanged)
     case vaultSaved(VaultSaved)
     case vaultChanged(VaultChanged)
@@ -934,6 +952,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .updateState: "update.state"
       case .featuresChanged: "features.changed"
       case .withheld: "withheld"
+      case .computerChanged: "computer.changed"
       case .houseChanged: "house.changed"
       case .vaultSaved: "vault.saved"
       case .vaultChanged: "vault.changed"
@@ -1006,6 +1025,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "update.state": self.payload = .updateState(try values.decode(UpdateState.self, forKey: .payload))
     case "features.changed": self.payload = .featuresChanged(try values.decode(FeaturesChanged.self, forKey: .payload))
     case "withheld": self.payload = .withheld(try values.decode(Withheld.self, forKey: .payload))
+    case "computer.changed": self.payload = .computerChanged(try values.decode(ComputerChanged.self, forKey: .payload))
     case "house.changed": self.payload = .houseChanged(try values.decode(HouseChanged.self, forKey: .payload))
     case "vault.saved": self.payload = .vaultSaved(try values.decode(VaultSaved.self, forKey: .payload))
     case "vault.changed": self.payload = .vaultChanged(try values.decode(VaultChanged.self, forKey: .payload))
@@ -1065,6 +1085,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .updateState(let value): try values.encode(value, forKey: .payload)
     case .featuresChanged(let value): try values.encode(value, forKey: .payload)
     case .withheld(let value): try values.encode(value, forKey: .payload)
+    case .computerChanged(let value): try values.encode(value, forKey: .payload)
     case .houseChanged(let value): try values.encode(value, forKey: .payload)
     case .vaultSaved(let value): try values.encode(value, forKey: .payload)
     case .vaultChanged(let value): try values.encode(value, forKey: .payload)

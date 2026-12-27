@@ -138,10 +138,10 @@ has one.
 | `identity`, with `instructions` and the plain fields of `bot_file` for the same bot | proposal kind `bot`: `BOT.yaml` built by code, `SOUL.md` from the identity | open; no folder in `bots/` |
 | the same, with `targetBot` | proposal kind `soul` for that bot, as a diff | open |
 | `instructions` that do not fit under the `SOUL.md` cap | a note in that proposal, `notes/imported-instructions.md` | open |
-| `owner_profile` | proposal kind `memory_file` for `owner/PROFILE.md`, as a diff | open |
-| `core_memory`, an entry of the shape "subject: value" or "X is Y" with a known predicate, and any sensitive entry | proposal kind `fact`, scope `bot:<slug>@<space>`, which the owner can change to the space on accept | open |
-| `core_memory`, any other entry | grouped into one `memory_file` proposal for `bots/<slug>/memory/<space>/MEMORY.md`; what passes the cap goes to a note | open |
-| `dated_note`, `note` | one `memory_file` proposal per file under `notes/`, front matter `space`, `imported_from`, `date` | open |
+| `owner_profile` | one proposal of kind `fact` for each entry, as for `core_memory`; `owner/PROFILE.md` is not touched (R-602) | open |
+| `core_memory` and pasted text, each entry | proposal kind `fact`, scope `space:<space>`; its key is a known predicate where the entry has the shape "subject: value" or "X is Y", else the sentence itself (R-602) | open |
+| `core_memory`, an entry of more than 500 characters | a note, as below | open |
+| `dated_note`, `note` | one `memory_file` proposal per file, `spaces/<space>/notes/<name>.md`, front matter `space`, `imported_from`, `date` | open |
 | `people`, a person whose address is exactly that of a person known in the space, with a word that is one of the owner's audiences | proposal kind `audience` for that person | open; suggested only, never confirmed |
 | `people`, any other person | nothing: a report item, `not_converted`, note "not yet known from your mail". No person, address or first contact is made from an import, and an equal name never joins two people | none |
 | `skill` | proposal kind `skill` with all its text files; `metadata.xinu-enabled: "false"` | open; scripts are text |

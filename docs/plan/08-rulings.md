@@ -6833,6 +6833,50 @@ Leaving them out is worse for him: what he once worked out there could not be fo
    where it is from and its day, and reading it taints the context.
 6. One message, one conversation or all of them are forgotten or purged through memory's own routes.
 
+**R-602. What an earlier assistant knew comes over line by line, and never as a page that a bot begins with.** L15's
+mapping let an import propose whole files: a `MEMORY.md` for a bot and lines for the owner's own sheet. Then one tap on
+"keep" would have put text from outside in front of every answer, and one wrong line could only be refused with all of
+the others. It amends R-514, point 3, and L15's rules 7, 9, 12 and 18.
+
+1. Each entry of a file of memory, of the old sheet about the owner and of a pasted text is a `fact` proposal of its own,
+   for the space of the import and for no other. An import writes neither `owner/PROFILE.md` nor any `MEMORY.md`. What
+   the owner needs in many talks reaches the sheet by the offer that memory makes anyway.
+2. A dated or loose note, and an entry of more than 500 characters, is a note of the space
+   (`spaces/<space>/notes/<name>.md`) that says in its first lines which file it came from. A newer text of the same file
+   takes the place of the older one that still waits.
+3. An entry that holds a secret is no fact. The value goes to the vault as one in a message does, and the report says
+   `secret_only`. In a note the value alone goes there and its stand-in stays in the text. Without a vault it is left out.
+4. A note that says something sensitive stays whole and is not ticked. Of lines that say something of the same thing
+   only the last one is ticked, since an old assistant wrote what is new below.
+5. The one tap is one call for at most 100 lines, kept or refused as a whole. The daemon refuses a line that is
+   sensitive, stands against a fact in force or is no line of this import, whatever the app has sent.
+6. Everything that an import asks for is on the list of that import and makes no card in a chat. In the chat stands the
+   card that opens the picker. At the end one file with the whole report takes its place, and one card that opens the
+   list again, for whoever closed it.
+7. A bot is taken first. What came with it answers `conflict` until then, and a "no" to the bot is a "no" to all of it.
+   A task or a routine that came with no bot is a task of all bots, and a routine of the first bot of the space.
+8. A sentence opens the picker and nothing else: the tool `earlier_assistant` puts the card, and no tool, automation or
+   command line can name a folder or start an import.
+
+**R-603. Old conversations are a second import of the same folder, begun by the same tap.** R-518 has them kept by the tap
+that keeps the list. The first import has gone through the folder by then and let go of it.
+
+1. The first import counts the conversations, says from when to when they are, and stores nothing of them.
+2. "Keep ticked" with their line ticked begins another import of the same folder, or of the same archive, which reads
+   the conversations alone. An archive with conversations in it stays for that, for a day at most, as every upload does.
+3. Its report counts what was kept, what was dropped and what was left out. A stop in the middle goes on at the next
+   conversation, and the same conversation is kept once, however often it is brought.
+4. The key of a conversation outlives the conversation, as a digest with the key of the installation: one that was
+   purged is not brought back by the next import. It is made of the file, of the name of the conversation in it and of
+   its first message, so one that went on since is the same one, and only what is new in it is added. A single message
+   that was purged leaves an empty row, which holds its place.
+5. A bot reaches them when the owner's own message, or the one before it, asks about something that was. Code decides
+   that, by words such as "did we", "last spring" or a day that has passed. In every other turn, in a run of a schedule
+   and in one that another bot has asked for, the same search does not say that there are any.
+6. A JSON file is read whole, up to its 20 MB, as no part of it means anything alone; one with an entry on each line is
+   read line by line, with a turn for the others in between. The shapes are those that public documents of such programs
+   show: a role or a sender, a text, a time. A shape that is none of them is `unsupported_format`.
+
 ## 31. More briefs, read against what is built (round B)
 
 A ruling stands here only where two briefs, or a brief and the code or an earlier ruling, disagreed. What a brief

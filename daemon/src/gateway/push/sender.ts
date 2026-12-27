@@ -324,7 +324,8 @@ export class Sender implements PushSender, NotifyPort {
       if (type === 'card.seen') this.#end(t, 'subject = ?', `card:${card.id}`, 'seen');
       else if (card.state !== 'open') this.#end(t, 'subject = ?', `card:${card.id}`, card.state);
       if (type === 'card.seen' || card.state !== 'open') this.#endOwn(t, card);
-    } else if (type === 'run.state') this.#run(t, p as unknown as RunStateChanged);
+    } else if (type === 'computer.changed') this.#end(t, 'notice_id = ?', p['id'] as string, 'answered');
+    else if (type === 'run.state') this.#run(t, p as unknown as RunStateChanged);
     else if (type === 'device.enrolled') this.#device(t, p, 'enrolled');
     else if (type === 'device.changed' && p['change'] === 'revoked') this.#device(t, p, 'revoked');
     else if (type === 'automation.changed')
@@ -461,6 +462,15 @@ export class Sender implements PushSender, NotifyPort {
       `UPDATE pushes SET state = 'ended', reason = 'rang' WHERE device_id = ? AND state = 'waiting'
        AND subject GLOB 'card:*' AND notice_id IN (SELECT value FROM json_each(?))`,
     ).run([deviceId, JSON.stringify(firingIds.map(noticeOfFiring))]);
+  }
+
+  askBack({ computer, gen, space, bot }: Parameters<NotifyPort['askBack']>[0]): void {
+    const subject = `computer:${computer}:${gen}`;
+    const item = { id: computer, bot, space, kind: 'hand_back', subject, asked: true };
+    this.#h().store.tx((t) =>
+      this.#put(t, item, { threadId: null, noticeId: computer, expiresAt: null, but: null }),
+    );
+    this.#pump();
   }
 
   /** One row for each phone and each Mac that may know of it. One that is there already stays as it is. */
@@ -1043,7 +1053,7 @@ export class Sender implements PushSender, NotifyPort {
 
 const OF_INTEREST: ReadonlySet<string> = new Set([
   ...['card.created', 'card.seen', 'card.updated', 'run.state', 'device.enrolled', 'device.changed'],
-  ...['purge.applied', 'automation.changed'],
+  ...['purge.applied', 'automation.changed', 'computer.changed'],
 ]);
 
 const runRow = (r: Reader, id: string): Row | undefined =>

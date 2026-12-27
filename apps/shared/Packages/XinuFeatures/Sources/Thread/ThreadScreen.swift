@@ -28,6 +28,8 @@ public struct ThreadScreen: View {
   @State private var kept: CGFloat = 0
   /// Which model answers here, as the Mac said it last.
   @State private var models: ModelPickerAnswer?
+  /// The computer on which the bot is at work, or that waits to be given back to it.
+  @State private var computer: ComputerInfo?
   @State private var position: ScrollPosition
   /// Where the owner was reading, until the talk stands there again.
   @State private var wanted: ReadingPlace?
@@ -96,13 +98,17 @@ public struct ThreadScreen: View {
       }
       .background(Tint.canvas)
       .dropDestination(for: URL.self) { urls, _ in
-        dropped = urls.filter(\.isFileURL)
+        drop(urls.filter(\.isFileURL))
       }
       .onGeometryChange(for: CGFloat.self, of: \.safeAreaInsets.bottom) { kept = $0 }
       .readsModels(
         for: .thread(model.id), workspace, stage, news: model.modelNews, into: $models
       )
       .task { await model.follow() }
+      .rereads(workspace, stage, on: workspace.computerNews) {
+        guard let all = try? await workspace.computers() else { return }
+        computer = all.first { $0.work?.bot == bot.slug }
+      }
       .staysOpen(workspace, while: model.isAnswering)
       .task(id: model.lacksEarlier) { await model.bringEarlier() }
       .onChange(of: stage.wish, initial: true) { _, wish in
@@ -115,6 +121,18 @@ public struct ThreadScreen: View {
         try? await Task.sleep(for: .seconds(1))
         if !Task.isCancelled { await model.readToTheEnd() }
       }
+  }
+
+  /// An earlier assistant comes over into the space of this talk. Anything else goes along with the next message.
+  private func drop(_ files: [URL]) {
+    if workspace.canImportAssistant,
+      let space = model.content.thread?.space,
+      let old = ImportSurface.assistant(in: files)
+    {
+      stage.surface = ImportSurface.dropped(old, space: space)
+    } else {
+      dropped = files
+    }
   }
 
   private struct ReadKey: Equatable {
@@ -352,9 +370,13 @@ public struct ThreadScreen: View {
     } middle: {
       NamePill(bot, state: state, line: task, id: "thread.title", action: openBot)
     } trailing: {
-      if let desk, desk.hasScreen(Desk.computer) {
-        ComputerButton(bot: bot, isOpen: desk.panel?.surface == Desk.computer) {
-          desk.togglePanel(Desk.computer)
+      if let computer, let desk {
+        ComputerButton(bot: bot, isOpen: desk.panel?.surface == ComputerSurface.id) {
+          desk.togglePanel(ComputerSurface.id, ComputerSurface.parameters(computer.id))
+        }
+      } else if let computer {
+        RoundButton("Its computer", "display", of: bot, id: "thread.computer") {
+          stage.pageSurface = ComputerSurface.route(computer.id)
         }
       }
       Menu {

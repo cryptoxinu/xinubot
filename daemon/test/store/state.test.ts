@@ -164,6 +164,32 @@ test('inbox.badge: a thread that is archived no longer counts', (t) => {
   assert.deepEqual([last?.type, last?.payload], ['inbox.changed', { counts: {}, badge: 0 }]);
 });
 
+test('inbox.screen_help: only a bot asks, and the badge clears on hand-back', (t) => {
+  const s = tempStore(t);
+  const threadId = s.thread();
+  const ask = (createdBy: 'bot' | 'engine') =>
+    s.store.tx((tx) =>
+      tx.putCard({
+        kind: 'screen_help',
+        threadId,
+        createdBy,
+        labels: NO_LABELS,
+        body: { computer: 'cmp_scripted_work', question: 'Which seat?' },
+      }),
+    );
+  assert.throws(() => ask('engine'), /only the bot makes a card/);
+  const id = ask('bot');
+  s.store.tx((tx) => tx.updateCard(id, { state: 'resolved', resolvedBy: null }));
+  const told = s.store.readEvents({ after: 0, limit: 100 }).filter((e) => e.type === 'inbox.changed');
+  assert.deepEqual(
+    told.map((e) => e.payload),
+    [
+      { counts: { screen_help: 1 }, badge: 1 },
+      { counts: {}, badge: 0 },
+    ],
+  );
+});
+
 test('inbox.quiet: what was changed and can be taken back counts nowhere, and any other notice does', (t) => {
   const s = tempStore(t);
   const threadId = s.thread();

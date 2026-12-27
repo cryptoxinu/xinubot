@@ -226,6 +226,19 @@ export const waiting = (expiresAt: number): Outcome => ({
   ...{ isError: false, wait: { needs: 'approval', expiresAt } },
 });
 
+/** Not before the owner has given the computer back, whenever that is. */
+const UNTIL_GIVEN_BACK = Number.MAX_SAFE_INTEGER;
+/** The owner has the computer of this run, or has paused it there: the call has not begun and the run stands still. */
+export const standsStill = (): Outcome => ({
+  ...said('the owner has the computer now'),
+  ...{ isError: false, wait: { needs: 'owner_takeover', expiresAt: UNTIL_GIVEN_BACK } },
+});
+export const givenBack = (): Outcome =>
+  refused(
+    'owner_in_control',
+    'the owner had the computer, or had stopped you for a while, and you may go on now. Nothing of this call was done. What you saw there before may have changed, so look again first',
+  );
+
 /** The result of a call that asked to wait where nothing can: it stands, and the wait does not. */
 export function withoutWait(out: Outcome): Outcome {
   const rest = { ...out };

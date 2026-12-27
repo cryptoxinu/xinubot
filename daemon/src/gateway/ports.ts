@@ -320,6 +320,8 @@ export interface SetupRows {
 }
 /** L09b. */
 export interface NotifyPort {
+  /** Asks once for this `gen` whether a bot's computer goes back (L54). A change of its control takes the notice away. */
+  askBack(o: { computer: string; gen: number; space: string; bot: string | null }): void;
   /**
    * What goes out under one `deliveryId` goes out once. A repeat, at any later time, gets the devices and the times of
    * the first: `at` is when it was sent, not when it was asked for again.
@@ -370,6 +372,7 @@ export interface TransientHandler<Q> {
 export interface NodeSocket {
   readonly params: Readonly<Record<string, string>>;
   send(text: string): void;
+  sendBytes(data: Uint8Array): void;
   onMessage(fn: (text: string) => void): void;
   onClose(fn: () => void): void;
   close(code: number): void;

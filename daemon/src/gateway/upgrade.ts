@@ -130,6 +130,7 @@ export class Upgrades {
       {
         params: match.params,
         send: (text) => ws.send(text),
+        sendBytes: (data) => ws.send(data, { binary: true }),
         onMessage: (fn) => void ws.on('message', (data, binary) => (binary ? undefined : fn(textOf(data)))),
         onClose: (fn) => void ws.on('close', () => fn()),
         close: (code) => this.#close(ws, code),

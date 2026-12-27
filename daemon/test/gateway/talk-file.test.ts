@@ -57,7 +57,17 @@ test('file.words: a talk is a Markdown file with who said what, and its pictures
   await d.settled(sent['runId'] as string);
   shows(d, thread, { kind: 'text', body: { markdown: 'It rains on Friday.' } });
 
+  shows(
+    d,
+    thread,
+    {
+      kind: 'screen_help',
+      body: { computer: 'cmp_scripted_work', question: 'MARK-SCREEN' },
+    },
+    'bot',
+  );
   const { name, text } = await saved(d, thread);
+  assert.doesNotMatch(text, /MARK-SCREEN|cmp_scripted_work/);
   assert.equal(name, 'The island boats tents.md');
   assert.deepEqual(headings(text), [
     '# The island: boats / tents',

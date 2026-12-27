@@ -1,4 +1,4 @@
-import type { Json, Labels } from '@xinu/proto';
+import type { Json, Labels, Origin } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { readBot } from './bot-file.ts';
@@ -30,6 +30,9 @@ export function queueRecipe(
   });
 }
 
+const wordsOf = (p: { origin: Origin; tainted: boolean }): 'owner' | 'untrusted' | 'agent' =>
+  p.origin === 'owner' ? 'owner' : p.tainted ? 'untrusted' : 'agent';
+
 /** Makes the bot whose whole text was signed. It asks nothing further (rule 14). */
 export const applierOfBots = (kind: 'bot' | 'recipe', o: Makers): ProposalApplier => ({
   kind,
@@ -43,8 +46,7 @@ export const applierOfBots = (kind: 'bot' | 'recipe', o: Makers): ProposalApplie
     const { commit } = makeBot(t, o, {
       ...{ text, signed: { body, keyId, signature, diff: p.diff }, deviceId, proposalId: p.id },
       actor: { kind: 'owner', deviceId },
-      origin:
-        kind === 'recipe' ? 'imported' : p.origin === 'owner' ? 'owner' : p.tainted ? 'untrusted' : 'agent',
+      origin: kind === 'recipe' || p.origin === 'imported' ? 'imported' : wordsOf(p),
       told: {
         ...(recipeBlob === undefined ? {} : { recipeBlob }),
         ...(starter === undefined ? {} : { starter }),

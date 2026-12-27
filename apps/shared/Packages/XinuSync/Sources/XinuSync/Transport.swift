@@ -82,7 +82,19 @@ public protocol Socket: Sendable {
   func header(_ name: String) -> String?
   func send(_ text: String) async throws
   func receive() async throws -> String
+  /// The same where a message can be bytes, as a picture is.
+  func next() async throws -> SocketMessage
   func close()
+}
+
+public enum SocketMessage: Sendable, Equatable {
+  case text(String)
+  case bytes(Data)
+}
+
+extension Socket {
+  /// For one that has only text.
+  public func next() async throws -> SocketMessage { .text(try await receive()) }
 }
 
 public enum PathState: Sendable, Equatable {
@@ -459,14 +471,21 @@ private final class URLSessionSocket: Socket {
   }
 
   func receive() async throws -> String {
+    switch try await next() {
+    case .text(let text): text
+    case .bytes(let data): String(decoding: data, as: UTF8.self)
+    }
+  }
+
+  func next() async throws -> SocketMessage {
     try await call { [task] done in
       task.receive { result in
         done(
           result.map {
             switch $0 {
-            case .string(let text): text
-            case .data(let data): String(decoding: data, as: UTF8.self)
-            @unknown default: ""
+            case .string(let text): .text(text)
+            case .data(let data): .bytes(data)
+            @unknown default: .text("")
             }
           })
       }

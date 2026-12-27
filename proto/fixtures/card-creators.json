@@ -8,6 +8,7 @@
   "progress": ["bot"],
   "trip": ["bot"],
   "files": ["bot"],
+  "screen_help": ["bot"],
   "draft": ["engine"],
   "approval": ["engine"],
   "challenge": ["engine"],

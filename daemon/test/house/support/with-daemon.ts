@@ -41,6 +41,7 @@ export async function withHouse(
   t: TestContext,
   turns: Turn[] = [],
   near?: NearSide,
+  o: Parameters<typeof wholeDaemon>[2] = {},
 ): Promise<{ d: WholeDaemon; home: SimulatedHouse; leaves: () => void }> {
   const home = await simulatedHouse();
   let end = (): Promise<void> => Promise.resolve();
@@ -53,8 +54,11 @@ export async function withHouse(
     }
   });
   const d = await wholeDaemon(t, turns, {
-    swap: (m, root) =>
-      near !== undefined && m.name === 'house' ? houseModule({ dir: dataDir(root), near }) : m,
+    ...o,
+    swap:
+      o.swap ??
+      ((m, root) =>
+        near !== undefined && m.name === 'house' ? houseModule({ dir: dataDir(root), near }) : m),
   });
   end = () => d.host.port('house').end();
   // A look at Rooms does not wait for the module's turn.

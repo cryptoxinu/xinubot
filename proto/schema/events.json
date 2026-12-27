@@ -511,6 +511,19 @@
         "asked": { "$ref": "entities.json#/$defs/HouseSetting" }
       }
     },
+    "ComputerChanged": {
+      "description": "No address and no title: an app that wants more reads GET /computers.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "state", "holder", "gen"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/ComputerId" },
+        "state": { "$ref": "entities.json#/$defs/ComputerState" },
+        "holder": { "$ref": "entities.json#/$defs/ComputerHolder" },
+        "gen": { "type": "integer", "minimum": 0 },
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" }
+      }
+    },
     "HouseChanged": {
       "description": "Ids only, never a value. For what the owner or a bot did, for a part that came or went, and for on or off, open or closed, locked, somebody there and an alarm. A reading is no event: it is in house.now alone.",
       "type": "object",
@@ -575,6 +588,7 @@
     "update.state": { "payload": { "$ref": "#/$defs/UpdateState" } },
     "features.changed": { "payload": { "$ref": "#/$defs/FeaturesChanged" } },
     "withheld": { "payload": { "$ref": "#/$defs/Withheld" } },
+    "computer.changed": { "payload": { "$ref": "#/$defs/ComputerChanged" } },
     "house.changed": { "payload": { "$ref": "#/$defs/HouseChanged" } },
     "house.now": { "payload": { "$ref": "#/$defs/HouseNow" }, "live": true },
     "vault.saved": { "payload": { "$ref": "#/$defs/VaultSaved" } },

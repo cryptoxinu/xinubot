@@ -45,6 +45,7 @@ export const CREATORS = {
   progress: ['bot'],
   trip: ['bot'],
   files: ['bot'],
+  screen_help: ['bot'],
   draft: ['engine'],
   approval: ['engine'],
   challenge: ['engine'],
@@ -94,6 +95,7 @@ const BODIES: Readonly<Record<CardKind, Check>> = {
   house: valid.validateHouseCard,
   view: valid.validateViewCard,
   files: valid.validateFilesCard,
+  screen_help: valid.validateScreenHelpCard,
 };
 
 /** Room that a new body leaves, so that the card can still be settled. */

@@ -2,6 +2,7 @@ import type { CardRecord, MessageBlock } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { isGuest } from '../../store/guests.ts';
 import { type SqlDriver, cardRecord } from '../../store/index.ts';
+import { readRow } from '../../computers/rows.ts';
 import type { AttentionItem, PushMessage } from './types.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
@@ -59,6 +60,8 @@ function ofCard(card: CardRecord, name: string): Pick<PushMessage, 'title' | 'bo
       return { title: `${name} needs a hand`, body: `${card.body.site} wants to see that you are there.` };
     case 'sign_in':
       return { title: `${name} needs you to sign in again`, body: 'An account is no longer signed in.' };
+    case 'screen_help':
+      return { title: `${name} needs you at its computer`, body: card.body.question };
     case 'notice':
       return { title: APP, body: card.body.text };
     case 'files':
@@ -110,6 +113,16 @@ export function messageOf(r: Reader, subject: string, nameOf: NameOf): PushMessa
         body: cut(said === '' ? whatElse : said),
       },
       url: `xinubot://thread/${String(row[called ? 'talk' : 'thread_id'])}`,
+    };
+  }
+  if (what === 'computer') {
+    const row = readRow(r, id);
+    if (row?.barred !== true) return null;
+    const bot = row.bot === undefined ? null : nameOf(row.bot);
+    return {
+      ...{ kind: 'hand_back', url: `xinubot://computer/${id}` },
+      title: cut(bot === null ? `Hand back ${row.name}?` : `Hand back to ${bot}?`, 80),
+      body: 'You had control of its computer. It waits until you give it back.',
     };
   }
   const device = r.prepare('SELECT name, kind FROM devices WHERE id = ?').get([id]);

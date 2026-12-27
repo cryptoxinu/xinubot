@@ -4,7 +4,7 @@
       "load": "always",
       "lane": "L07",
       "labels": [],
-      "operations": { "ask": { "effect": "internal_write" } }
+      "operations": { "ask": { "effect": "internal_write" }, "screen_help": { "effect": "internal_write" } }
     },
     "send_card": {
       "load": "always",
@@ -90,6 +90,12 @@
       "operations": {
         "sign_in": { "effect": "external_effect", "floor": "when a stored credential is released" }
       }
+    },
+    "earlier_assistant": {
+      "load": "deferred",
+      "lane": "L15",
+      "labels": [],
+      "operations": { "offer": { "effect": "internal_write" } }
     },
     "memory": {
       "load": "always",

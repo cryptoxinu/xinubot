@@ -1,5 +1,7 @@
 import { join } from 'node:path';
 import type { JsonObject, Labels } from '@xinu/proto';
+import { indexAgain, isIndexed } from '../bots/import/chats/index.ts';
+import { chatPlace } from '../bots/import/chats/purge.ts';
 import { readSharing } from '../bots/space-files.ts';
 import { othersFirst } from '../clock.ts';
 import { HealthReports } from '../engine/health.ts';
@@ -32,10 +34,12 @@ import { applierOfFacts, upToDate } from './fact-proposals.ts';
 import { checkSensitive, correctFiles } from './files.ts';
 import { FORGOTTEN, Forgetter } from './forget.ts';
 import { SETTLED, unsettle } from './pass/apply.ts';
+import { oldMemory } from './imported.ts';
 import { DocumentIndex, type Indexer } from './indexer.ts';
 import { keptOf } from './kept.ts';
 import { Ledger } from './ledger.ts';
 import { type IndexParts, indexAll, indexFile, nowhereIn } from './notes.ts';
+import { OLD_CHAT } from './old-chats.ts';
 import { Capture } from './pass/capture.ts';
 import { IDLE_MS } from './pass/turns.ts';
 import { predicateOf } from './predicates.ts';
@@ -327,6 +331,7 @@ function build(h: Host, o: MemoryOptions) {
 
   const service = new Memory({ clock, store, ledger, capture, forgetter, home, kept, sinks });
   h.provide('memoryService', service);
+  h.provide('oldMemory', oldMemory({ ledger, retriever }));
   h.provide('knowledge', { share: (bot, space) => service.share(bot, space) });
   h.provide('retriever', retriever);
   h.provide('embedder', awake);
@@ -387,6 +392,7 @@ function build(h: Host, o: MemoryOptions) {
       repo.addCheck(file, (_, text) => store().readTx((r) => checkSensitive(r, retriever.stems, text)));
   });
   h.extend('purger', (p) => {
+    p.place(chatPlace({ store, indexer: () => documents }));
     p.onForget((e) => forgetter.again(e));
     p.onDone((t) => void readFiles(t));
   });
@@ -410,6 +416,10 @@ function build(h: Host, o: MemoryOptions) {
   mountMemory({
     ...{ clock, ledger, forgetter, hasBot, purger: () => h.port('purger') },
     sheet: (t, q) => sheet(t, { stems: retriever.stems, clock }, q),
+    opened(ref) {
+      const chat = ref.slice(OLD_CHAT.length);
+      if (!store().readTx((r) => isIndexed(r, chat))) store().tx((t) => indexAgain(t, documents, chat));
+    },
     steered: (t) => offerSharing(t, reviewed()),
     async read(given) {
       const { bot, space, text } = given;

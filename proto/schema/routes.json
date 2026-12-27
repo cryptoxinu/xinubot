@@ -504,6 +504,299 @@
         "signature": { "type": "string", "maxLength": 128 }
       }
     },
+    "ComputersAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["computers"],
+      "properties": {
+        "computers": {
+          "type": "array",
+          "items": { "$ref": "entities.json#/$defs/ComputerInfo" },
+          "maxItems": 100
+        }
+      }
+    },
+    "ComputerWant": {
+      "description": "What the app can show. at: the tab; without one, the tab of the last act. small: the picture of a row in the list.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "maxEdge", "fps", "kbps"],
+      "properties": {
+        "kind": { "const": "want" },
+        "maxEdge": { "type": "integer", "minimum": 64, "maximum": 4096 },
+        "fps": { "type": "integer", "minimum": 1, "maximum": 60 },
+        "kbps": { "type": "integer", "minimum": 50, "maximum": 100000 },
+        "at": { "$ref": "common.json#/$defs/LeaseId" },
+        "small": { "type": "boolean" }
+      }
+    },
+    "ComputerBeat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "const": "beat" }
+      }
+    },
+    "ComputerSeen": {
+      "description": "The picture of this number is on the screen: the next may come.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "n"],
+      "properties": {
+        "kind": { "const": "seen" },
+        "n": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "ComputerTake": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "owner"],
+      "properties": {
+        "kind": { "const": "take" },
+        "owner": { "$ref": "signing.json#/$defs/OwnerSigned" }
+      }
+    },
+    "ComputerSolve": {
+      "description": "Without a signature, and only where nobody is signed in.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "scope"],
+      "properties": {
+        "kind": { "const": "solve" },
+        "scope": { "type": "string", "enum": ["challenge", "public"] }
+      }
+    },
+    "ComputerResume": {
+      "description": "After a lost line. proof: made from the secret of the take and the fresh value of hello.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "takeId", "proof"],
+      "properties": {
+        "kind": { "const": "resume" },
+        "takeId": { "type": "string", "maxLength": 64 },
+        "proof": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "ComputerInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "batch"],
+      "properties": {
+        "kind": { "const": "input" },
+        "batch": { "$ref": "entities.json#/$defs/InputBatch" }
+      }
+    },
+    "ComputerBackground": {
+      "description": "The app is no longer in front, or the device is locked.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "const": "background" }
+      }
+    },
+    "ComputerHandBack": {
+      "description": "line: a word of the owner for the bot. see and close answer the check of what is still there.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "const": "hand_back" },
+        "line": { "type": "string", "maxLength": 1000 },
+        "see": { "type": "boolean" },
+        "close": { "type": "boolean" }
+      }
+    },
+    "ComputerRecordStop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "const": "record_stop" }
+      }
+    },
+    "ComputerPause": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "const": "pause" }
+      }
+    },
+    "ComputerResumeRun": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "const": "resume_run" }
+      }
+    },
+    "ComputerStop": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "const": "stop" }
+      }
+    },
+    "ComputerStepsGet": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "const": "steps_get" }
+      }
+    },
+    "ComputerAsk": {
+      "description": "What a device says on WS /computer/{id}.",
+      "oneOf": [
+        { "$ref": "#/$defs/ComputerWant" },
+        { "$ref": "#/$defs/ComputerBeat" },
+        { "$ref": "#/$defs/ComputerSeen" },
+        { "$ref": "#/$defs/ComputerTake" },
+        { "$ref": "#/$defs/ComputerSolve" },
+        { "$ref": "#/$defs/ComputerResume" },
+        { "$ref": "#/$defs/ComputerInput" },
+        { "$ref": "#/$defs/ComputerBackground" },
+        { "$ref": "#/$defs/ComputerHandBack" },
+        { "$ref": "#/$defs/ComputerRecordStop" },
+        { "$ref": "#/$defs/ComputerPause" },
+        { "$ref": "#/$defs/ComputerResumeRun" },
+        { "$ref": "#/$defs/ComputerStop" },
+        { "$ref": "#/$defs/ComputerStepsGet" }
+      ]
+    },
+    "ComputerHello": {
+      "description": "The first word. fresh goes into the proof of a resume.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "info", "viewers", "fresh"],
+      "properties": {
+        "kind": { "const": "hello" },
+        "info": { "$ref": "entities.json#/$defs/ComputerInfo" },
+        "viewers": { "type": "integer", "minimum": 0 },
+        "fresh": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "ComputerFrame": {
+      "description": "The next binary message is this picture.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "meta", "bytes"],
+      "properties": {
+        "kind": { "const": "frame" },
+        "meta": { "$ref": "entities.json#/$defs/FrameMeta" },
+        "bytes": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "ComputerStatus": {
+      "description": "step is written by code from the act in work; next is the plan of the bot as plain text.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "state"],
+      "properties": {
+        "kind": { "const": "status" },
+        "state": { "$ref": "entities.json#/$defs/ComputerState" },
+        "reason": { "$ref": "common.json#/$defs/ErrorCode" },
+        "startsWithinMs": { "type": "integer", "minimum": 0 },
+        "work": { "$ref": "entities.json#/$defs/ComputerWork" },
+        "paused": { "type": "boolean" },
+        "step": { "type": "string", "maxLength": 160 },
+        "next": { "type": "string", "maxLength": 120 }
+      }
+    },
+    "ComputerControl": {
+      "description": "device: the name of the one in control. check: what holds a hand-back.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "control"],
+      "properties": {
+        "kind": { "const": "control" },
+        "control": { "$ref": "entities.json#/$defs/ControlState" },
+        "device": { "type": "string", "maxLength": 120 },
+        "check": { "$ref": "entities.json#/$defs/LookCheck" },
+        "challenge": { "$ref": "entities.json#/$defs/ComputerChallenge" },
+        "also": { "type": "array", "items": { "$ref": "entities.json#/$defs/ComputerTab" }, "maxItems": 20 },
+        "recording": { "type": "boolean" }
+      }
+    },
+    "ComputerSteps": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "steps"],
+      "properties": {
+        "kind": { "const": "steps" },
+        "steps": { "type": "array", "items": { "$ref": "entities.json#/$defs/ComputerStep" }, "maxItems": 20 }
+      }
+    },
+    "ComputerStepPicture": {
+      "description": "The next binary message is the picture of this step.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "n", "bytes"],
+      "properties": {
+        "kind": { "const": "step" },
+        "n": { "type": "integer", "minimum": 1 },
+        "bytes": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "ComputerInputAnswer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "takeId", "answer"],
+      "properties": {
+        "kind": { "const": "input_answer" },
+        "takeId": { "type": "string", "maxLength": 64 },
+        "answer": { "$ref": "entities.json#/$defs/InputAnswer" }
+      }
+    },
+    "ComputerMode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "mode"],
+      "properties": {
+        "kind": { "const": "mode" },
+        "mode": { "type": "string", "enum": ["live", "stills"] }
+      }
+    },
+    "ComputerClosed": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "reason"],
+      "properties": {
+        "kind": { "const": "closed" },
+        "reason": { "type": "string", "enum": ["gone", "viewers", "silent"] }
+      }
+    },
+    "ComputerRefused": {
+      "description": "what: the kind of the message that was refused.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "what", "code", "message"],
+      "properties": {
+        "kind": { "const": "refused" },
+        "what": { "type": "string", "maxLength": 32 },
+        "code": { "$ref": "common.json#/$defs/ErrorCode" },
+        "message": { "type": "string", "maxLength": 300 }
+      }
+    },
+    "ComputerTell": {
+      "description": "What the daemon says on WS /computer/{id}.",
+      "oneOf": [
+        { "$ref": "#/$defs/ComputerHello" },
+        { "$ref": "#/$defs/ComputerFrame" },
+        { "$ref": "#/$defs/ComputerStatus" },
+        { "$ref": "#/$defs/ComputerControl" },
+        { "$ref": "#/$defs/ComputerSteps" },
+        { "$ref": "#/$defs/ComputerStepPicture" },
+        { "$ref": "#/$defs/ComputerInputAnswer" },
+        { "$ref": "#/$defs/ComputerMode" },
+        { "$ref": "#/$defs/ComputerBeat" },
+        { "$ref": "#/$defs/ComputerClosed" },
+        { "$ref": "#/$defs/ComputerRefused" }
+      ]
+    },
     "StreamPresence": {
       "type": "object",
       "additionalProperties": false,
@@ -1275,6 +1568,128 @@
         "report": { "x-json": true }
       }
     },
+    "ImportListQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "after": { "type": "string", "pattern": "^[0-9]{1,9}$", "maxLength": 9, "examples": ["200"] } }
+    },
+    "ImportedAgainst": {
+      "description": "What holds today in the place of an imported line.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["factId", "text"],
+      "properties": { "factId": { "$ref": "common.json#/$defs/FactId" }, "text": { "type": "string" } }
+    },
+    "ImportedLine": {
+      "description": "One thing that the earlier assistant knew. `ticked`: whether it is ticked from the start. Of the lines with the same `about` at most one can be kept.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["proposalId", "kind", "text", "source", "ticked", "notes"],
+      "properties": {
+        "proposalId": { "$ref": "common.json#/$defs/ProposalId" },
+        "kind": { "type": "string", "enum": ["fact", "note"] },
+        "text": { "type": "string" },
+        "isCut": { "type": "boolean", "description": "The text goes on; all of it stands in the proposal." },
+        "source": { "type": "string" },
+        "part": { "type": "string" },
+        "bot": { "type": "string", "description": "The bot of the earlier assistant that it lay with." },
+        "ticked": { "type": "boolean" },
+        "sensitive": { "type": "boolean" },
+        "about": { "type": "string" },
+        "contradicts": { "$ref": "#/$defs/ImportedAgainst" },
+        "notes": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "ImportedState": { "type": "string", "enum": ["open", "accepted", "rejected"] },
+    "ImportedBot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["proposalId", "state", "slug", "name", "brings", "notes"],
+      "properties": {
+        "proposalId": { "$ref": "common.json#/$defs/ProposalId" },
+        "state": { "$ref": "#/$defs/ImportedState" },
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "name": { "type": "string" },
+        "into": { "type": "boolean", "description": "Its words go into a bot that is there already." },
+        "brings": { "type": "integer", "description": "The tasks and routines that wait for it." },
+        "notes": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "ImportedWork": {
+      "description": "A task, a routine, or who somebody is. Each has its own yes. `when`: of a routine, in words. `waitsFor`: the bot that has to be taken first.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["proposalId", "state", "name", "text", "notes"],
+      "properties": {
+        "proposalId": { "$ref": "common.json#/$defs/ProposalId" },
+        "state": { "$ref": "#/$defs/ImportedState" },
+        "name": { "type": "string" },
+        "text": { "type": "string" },
+        "when": { "type": "string" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "waitsFor": { "$ref": "common.json#/$defs/Slug" },
+        "notes": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "ImportedChats": {
+      "description": "The old conversations that an import has found: one line of the list, ticked from the start. `kept` and `leftOut`: of the import that keeps them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["count", "state"],
+      "properties": {
+        "count": { "type": "integer" },
+        "from": { "$ref": "common.json#/$defs/Millis" },
+        "to": { "$ref": "common.json#/$defs/Millis" },
+        "state": { "type": "string", "enum": ["open", "reading", "kept", "failed"] },
+        "importId": { "type": "string" },
+        "kept": { "type": "integer" },
+        "leftOut": { "type": "integer" }
+      }
+    },
+    "ImportList": {
+      "description": "What an import asks for (L15, rules 31 and 32). `next`: more lines come after these; bots, tasks, routines and people stand on the first page alone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["importId", "state", "kept", "known", "bots", "tasks", "routines", "people"],
+      "properties": {
+        "importId": { "type": "string" },
+        "state": { "type": "string", "enum": ["reading", "ready", "failed"] },
+        "kept": { "type": "integer", "description": "So many of its lines have been kept." },
+        "known": { "type": "array", "items": { "$ref": "#/$defs/ImportedLine" } },
+        "next": { "type": "string" },
+        "conversations": { "$ref": "#/$defs/ImportedChats" },
+        "bots": { "type": "array", "items": { "$ref": "#/$defs/ImportedBot" } },
+        "tasks": { "type": "array", "items": { "$ref": "#/$defs/ImportedWork" } },
+        "routines": { "type": "array", "items": { "$ref": "#/$defs/ImportedWork" } },
+        "people": { "type": "array", "items": { "$ref": "#/$defs/ImportedWork" } }
+      }
+    },
+    "ImportKeepRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "proposalIds"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "proposalIds": {
+          "type": "array",
+          "items": { "$ref": "common.json#/$defs/ProposalId" },
+          "maxItems": 100
+        },
+        "conversations": {
+          "type": "boolean",
+          "description": "Also the old conversations, as history to search (R-603). Another import of the same folder keeps them."
+        }
+      }
+    },
+    "ImportKept": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kept"],
+      "properties": {
+        "kept": { "type": "integer", "description": "So many of this call." },
+        "importId": { "type": "string", "description": "The import that keeps the conversations." }
+      }
+    },
     "ExtensionsAnswer": {
       "type": "object",
       "additionalProperties": false,
@@ -1389,6 +1804,13 @@
         "space": { "$ref": "common.json#/$defs/Slug" },
         "bot": { "$ref": "common.json#/$defs/Slug" },
         "before": { "type": "string", "maxLength": 64 },
+        "chat": {
+          "type": "string",
+          "pattern": "^och:[0-9a-f]{64}$",
+          "maxLength": 68,
+          "examples": ["och:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],
+          "description": "One conversation with an earlier assistant, from `before` on."
+        },
         "places": { "type": "integer", "minimum": 1, "maximum": 1 },
         "refs": { "type": "string", "maxLength": 8192 }
       }
@@ -4374,6 +4796,24 @@
       "mutation": false,
       "response": { "$ref": "#/$defs/ImportAnswer" }
     },
+    "GET /imports/{id}/list": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/ImportListQuery" },
+      "response": { "$ref": "#/$defs/ImportList" }
+    },
+    "POST /imports/{id}/keep": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ImportKeepRequest" },
+      "response": { "$ref": "#/$defs/ImportKept" }
+    },
+    "POST /imports/{id}/stop": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/ImportStarted" }
+    },
     "GET /extensions": {
       "auth": "device",
       "mutation": false,
@@ -4924,7 +5364,33 @@
       "request": { "$ref": "#/$defs/PushRequest" },
       "response": { "x-json": true }
     },
-    "WS /computer/{id}": { "auth": "device", "mutation": false },
+    "GET /computers": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/ComputersAnswer" }
+    },
+    "POST /computers/{id}/start": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "entities.json#/$defs/ComputerInfo" }
+    },
+    "POST /computers/{id}/stop": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "entities.json#/$defs/ComputerInfo" }
+    },
+    "WS /computer/{id}": {
+      "auth": "device",
+      "mutation": false,
+      "clientFrames": [{ "$ref": "#/$defs/StreamHello" }, { "$ref": "#/$defs/ComputerAsk" }],
+      "serverFrames": [
+        { "$ref": "#/$defs/StreamChallenge" },
+        { "$ref": "#/$defs/ComputerTell" },
+        { "$ref": "common.json#/$defs/ErrorBody" }
+      ]
+    },
     "POST /vault/items/{id}/put-back": {
       "auth": "device",
       "mutation": true,

@@ -180,6 +180,10 @@ const SIGNED: Record<string, JsonObject> = {
       keep: false,
     },
   },
+  takeover: {
+    ...{ computer: 'cmp_browser_personal', takeId: 'take-1', gen: 0, resumeHash: 'ab', force: false },
+    ...{ scope: 'full', record: false },
+  },
   resolve: { actionId: 'act_1', outcome: 'confirmed' },
   release: { version: '1.1.0', commit: 'ab'.repeat(20), digest: 'ab'.repeat(32) },
   rollback: { version: '1.0.0' },

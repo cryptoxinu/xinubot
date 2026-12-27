@@ -21,7 +21,7 @@ export interface Wait {
 export function waitEnd(e: Engine, t: Pick<Tx, 'prepare'>, run: Run, w: Wait): ResumedBy | null {
   // While the owner has the computer nothing else counts: not a message, not a card, not a time.
   if (w.needs === 'owner_takeover')
-    return storedInputs(t, run.id).some((i) => i.kind === 'handed_back') ? 'answer' : null;
+    return storedInputs(t, run.id).some((i) => i.kind === 'handed_back' && i.past !== true) ? 'answer' : null;
   if (isAskedToGoOn(t, w)) return goOnEnd(t, run);
   const unread = t
     .prepare("SELECT 1 AS n FROM messages WHERE thread_id = ? AND role = 'owner' AND run_id IS NULL LIMIT 1")
@@ -62,8 +62,9 @@ function answered(
     }
     case 'sign_in':
       return ref.startsWith('acc_') ? signedIn(t, ref) : cardAnswer(t, run, [needs]);
+    // A bot that asked for the owner at its computer goes on when it was given back (L54).
     case 'question':
-      return cardAnswer(t, run, ['question', 'files']);
+      return cardAnswer(t, run, ['question', 'files', 'screen_help']);
     case 'challenge':
       return cardAnswer(t, run, [needs]);
     case 'unlock':

@@ -70,6 +70,33 @@ struct SaidThere: Decodable, Sendable, Equatable, Identifiable {
   var id: String { ref }
 }
 
+/// A conversation with an earlier assistant, or the piece of it that a search has found.
+struct EarlierTalk: Decodable, Sendable, Equatable, Identifiable {
+  struct Line: Decodable, Sendable, Equatable, Identifiable {
+    let ref: String
+    /// "owner", or "assistant".
+    let who: String
+    let text: String
+    /// Nil where the old assistant had not written it down.
+    let at: Millis?
+    var id: String { ref }
+    var isOwners: Bool { who == "owner" }
+  }
+  let ref: String
+  var said: [Line]
+  /// Where the next page begins.
+  var next: String?
+  var id: String { ref }
+}
+
+/// How many of them a space has, and the imports that brought them.
+struct EarlierTalks: Decodable, Sendable, Equatable {
+  let count: Int
+  let imports: [String]
+  let from: Millis?
+  let to: Millis?
+}
+
 /// What `GET /memory/search` answers, with words to look for and without.
 struct KnownAnswer: Decodable, Sendable {
   var items: [KnownThing]?
@@ -78,6 +105,8 @@ struct KnownAnswer: Decodable, Sendable {
   var next: String?
   var known: [KnownThing]?
   var said: [SaidThere]?
+  var earlier: [EarlierTalk]?
+  var oldChats: EarlierTalks?
 }
 
 /// A thing that is known, in words.

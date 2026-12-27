@@ -14,6 +14,7 @@ import { XinuError } from '../errors.ts';
 import { isOn, offText } from '../features/switches.ts';
 import type { IdPrefix } from '../ids.ts';
 import type { Logger } from '../log.ts';
+import type { ComputerHolds } from '../computers/index.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import { type Decision, type Policy, type ProposedAction, storedFacts } from '../policy/types.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
@@ -35,8 +36,10 @@ import {
   refOf,
   refused,
   said,
+  givenBack,
   sendsItself,
   standing,
+  standsStill,
   stopped,
   targetOf,
   told,
@@ -88,6 +91,8 @@ export interface ExecutorParts {
   whyOff: (module: string) => string | undefined;
   /** What the run was asked to do. */
   intent: (runId: string) => string;
+  /** Which runs stand still because the owner has their computer (L54). */
+  holds?: () => ComputerHolds | null;
   /** Puts links in the place of the marks of sources that this run found. */
   cite?: (runId: string, text: string) => string;
 }
@@ -188,8 +193,10 @@ export class Executor implements ToolExecutor {
 
       const reads = judged.decision.answer === 'allow' && ready.effect === 'read' && ready.op.waits !== true;
       await at.limits.outside(() => (reads ? lane.room() : lane.quiet()));
+      if (this.#stands(ctx)) await at.limits.outside(() => lane.quiet());
       const now = halted();
       if (now !== null) return this.#settle(at, null, now);
+      if (this.#stands(ctx)) return this.#settle(at, ready.op, standsStill());
       if (!reads) return this.#settle(at, ready.op, await this.#act(at, ready, judged));
       const reading = lane.read(this.#attempt(at, ready).then((out) => this.#settle(at, ready.op, out)));
       next();
@@ -205,6 +212,11 @@ export class Executor implements ToolExecutor {
     const lane = new Lane();
     this.#lanes.set(ctx, lane);
     return lane;
+  }
+
+  /** Nothing that is only noted for later, before a compaction, touches a computer. */
+  #stands(ctx: RunContext): boolean {
+    return this.#view.flush !== true && this.#p.holds?.()?.stands(ctx.run.id) === true;
   }
 
   /** The end of every call, new or resumed: what waits is parked and holds back the ones after it, the rest is closed. */
@@ -548,10 +560,28 @@ export class Executor implements ToolExecutor {
       return withoutWait(out);
     } catch (e) {
       if (e instanceof LeaseLost) throw e;
+      const met = this.#metOwner(at, e, o.effect !== undefined);
+      if (met !== null) return met;
       const quiet = e instanceof EffectNotApplied || e instanceof Stopped;
       if (!quiet) this.#p.log().error('tools.run', e, { step: at.stepId });
       return brokenOff(e, effect === 'read');
     }
+  }
+
+  /**
+   * A computer refuses before anything is done (`agentAct`), so nothing has to be looked up. The call waits there until the
+   * owner has given it back. Inside a dispatch its action has an end first, and the next call waits.
+   */
+  #metOwner(at: At, e: unknown, isDispatched: boolean): Outcome | null {
+    if (!(e instanceof XinuError) || (e.code !== 'owner_in_control' && e.code !== 'stale_control'))
+      return null;
+    const { computer } = e.details ?? {};
+    const stands =
+      e.code === 'owner_in_control' &&
+      typeof computer === 'string' &&
+      this.#p.holds?.()?.join(at.ctx.run.id, computer) === true;
+    if (stands && !isDispatched && this.#view.flush !== true) return standsStill();
+    return { ...refused(e.code, `${e.message}; nothing was done`), applied: false };
   }
 
   /** `op`: for the call itself. Whatever only looks at a call writes nothing. */
@@ -674,6 +704,8 @@ export class Executor implements ToolExecutor {
       at.ctx.commit((t) => at.ctx.states.supersede(t, action.id, 'tool_gone'));
       return this.#settle(at, null, found);
     }
+    // What was allowed before the owner took the computer goes out after it was given back, and is judged again then.
+    if (this.#stands(at.ctx)) return this.#settle(at, null, standsStill());
     const ready = { ...found, effect: this.#effectOf(at, found.op) };
     if (ready.effect === 'read') {
       const { runId, stepId, tool, operation, target, machine, account = null } = action;
@@ -725,6 +757,9 @@ export class Executor implements ToolExecutor {
 
   /** The end of a wait that the tool itself asked for. */
   async #waited(at: At, wait: ToolWait): Promise<Called> {
+    // Not how the wait ended counts here, but how it stands: two calls may have met the owner at once.
+    if (wait.needs === 'owner_takeover')
+      return this.#settle(at, null, this.#stands(at.ctx) ? standsStill() : givenBack());
     const { ref, by } = at.ctx.resumed ?? {};
     const mine = ref === refOf(at.stepId, wait) || by === 'owner_message';
     if (!mine || by === undefined || by === 'crash')

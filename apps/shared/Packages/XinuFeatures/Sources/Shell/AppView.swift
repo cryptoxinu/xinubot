@@ -208,6 +208,7 @@ struct WorkspaceView: View {
       stage.open(id, in: thread)
     case .device, .phone: jump = .device
     case .mac: jump = .mac
+    case .computer(let id): jump = .surface(ComputerSurface.route(id))
     }
   }
 }
