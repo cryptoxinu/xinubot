@@ -21,7 +21,10 @@ const WORDS = new Set(['.txt', '.html', '.htm']);
 
 /** Whether a file of a mail can hold a booking, by its facts alone. Null: it cannot, and nobody opens it. */
 export function bookingFile(f: { name: string; mediaType: string; size: number }): BookingFile | null {
-  const [type = '', suffix] = [f.mediaType.toLowerCase().split(';')[0]?.trim(), extname(f.name).toLowerCase()];
+  const [type = '', suffix] = [
+    f.mediaType.toLowerCase().split(';')[0]?.trim(),
+    extname(f.name).toLowerCase(),
+  ];
   if (BY_ITSELF.test(type) || f.size <= 0) return null;
   const known = KINDS.find(([, types, suffixes]) => types.test(type) || suffixes.test(suffix));
   if (known !== undefined) return known[0];
