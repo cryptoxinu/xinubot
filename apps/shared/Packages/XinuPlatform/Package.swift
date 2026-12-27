@@ -12,7 +12,10 @@ let package = Package(
   targets: [
     .target(
       name: "XinuPlatform",
-      dependencies: [.product(name: "XinuSigning", package: "XinuProtocol")]),
+      dependencies: [
+        .product(name: "XinuSigning", package: "XinuProtocol"),
+        .product(name: "XinuVaultBox", package: "XinuProtocol"),
+      ]),
     // The only shared folder that may name a platform, UIKit or AppKit.
     .target(name: "XinuCompat", path: "Sources/Compat"),
     .testTarget(name: "XinuPlatformTests", dependencies: ["XinuPlatform", "XinuCompat"]),

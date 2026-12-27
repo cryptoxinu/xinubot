@@ -1061,6 +1061,11 @@ extension ErrorBody {
     return Int(limit)
   }
 
+  /// The vault's key changes only once the update of the Mac has settled.
+  public var waitsForUpdate: Bool {
+    code == .conflict && details?["reason"] == .string("update_unsettled")
+  }
+
   /// Not a refusal: what was signed is kept, and counts as soon as Xinu Host answers.
   public var countsLater: Bool { code == .timeout && details?["reason"] == .string("counts_later") }
 

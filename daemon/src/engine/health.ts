@@ -1,4 +1,4 @@
-import type { NoticeAction, NoticeCard } from '@xinu/proto';
+import type { NoticeAction, NoticeCard, VaultChip } from '@xinu/proto';
 import { primaryOf } from '../policy/settings.ts';
 import type { EventRow, Tx } from '../store/index.ts';
 import { findSpec } from './registry.ts';
@@ -77,6 +77,8 @@ export function putNotice(
     actionId?: string;
     /** Of a text with something of one space in it. */
     labels?: Labels;
+    /** The things in the vault that it is about. */
+    chips?: VaultChip[];
     /** What `open` leads to in the app. */
     opens?: NoticeCard['opens'];
     /** With the action `other`: what the second button says. */
@@ -90,6 +92,7 @@ export function putNotice(
     body: {
       ...{ code: n.code, text: n.text, actions: n.actions ?? ['ack'] },
       ...(n.raise === undefined ? {} : { raise: n.raise }),
+      ...(n.chips === undefined ? {} : { chips: n.chips }),
       ...(n.opens === undefined ? {} : { opens: n.opens }),
       ...(n.other === undefined ? {} : { other: n.other }),
     },

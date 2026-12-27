@@ -694,6 +694,139 @@ export interface OwnerDevice {
   hostInstalled: boolean;
 }
 
+export interface SitePlace {
+  kind: "site";
+  origin: string;
+  loginUrl?: string;
+}
+
+export interface PersonPlace {
+  kind: "person";
+  account: string;
+  handle: string;
+}
+
+export interface ServicePlace {
+  kind: "service";
+  origin: string;
+  field: string;
+}
+
+export interface CommandPlace {
+  kind: "command";
+  prefix: string[];
+}
+
+/** Where an item of the vault may go (R-317). */
+export type VaultPlace = SitePlace | PersonPlace | ServicePlace | CommandPlace;
+
+/** Up to how much "Always" covers for a card. The sums are in the smallest unit of the currency. What is missing has no limit. */
+export interface CardLimit {
+  perPurchase?: number;
+  perMonth?: number;
+  currency: string;
+  shops?: string[];
+}
+
+/** The private half of the owner's key for the vault key of one device, or of the paper key when `deviceId` is `recovery`: `<encapsulated>.<sealed>`, both base64url. `proof`: HMAC-SHA-256 over both names under a key that follows from the owner's key, so that whoever holds that key later knows whom its holder let in. */
+export interface OwnerKeyWrap {
+  deviceId: string;
+  vaultPub: string;
+  wrap: string;
+  proof: string;
+}
+
+export interface OwnerVaultSetup {
+  v: 1;
+  kind: "vault_setup";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  ownerPub: string;
+  wraps: OwnerKeyWrap[];
+}
+
+/** `count`: one more than the choice of this item in force had, so that an older one never wins. `everyBot`: every bot of the item's space, and `bots` is empty. `hostWrap` only with `always`: the key of this version for the key of the Mac. */
+export interface OwnerVaultChoice {
+  v: 1;
+  kind: "vault_choice";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  item: string;
+  version: number;
+  count: number;
+  choice: "always" | "ask" | "never";
+  places: VaultPlace[];
+  everyBot: boolean;
+  bots: string[];
+  limit?: CardLimit;
+  hostWrap?: string;
+}
+
+/** A further device that may open the vault, or `recovery` for the paper key. `forDevice` is that one; `deviceId` is the one that signs. */
+export interface OwnerVaultDevice {
+  v: 1;
+  kind: "vault_device";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  ownerPub: string;
+  forDevice: string;
+  vaultPub: string;
+  wrap: string;
+  proof: string;
+}
+
+/** Another key of the owner takes the place of `former`. `items`: how many versions are locked anew, and `digest` is the SHA-256 over their new locks in order, as `locksText` writes them. */
+export interface OwnerVaultRekey {
+  v: 1;
+  kind: "vault_rekey";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  ownerPub: string;
+  wraps: OwnerKeyWrap[];
+  items: number;
+  former: string;
+  digest: string;
+}
+
+/** A device asks to be let into the vault. Signed by its device key, which Xinu Host knows from the pairing. */
+export interface VaultAsk {
+  v: 1;
+  kind: "vault_ask";
+  deviceId: string;
+  vaultPub: string;
+  epoch: number;
+}
+
+/** The public halves of the vault as Xinu Host has them: its own key, the owner's, that of the paper key, and those of the devices that ask, each checked by the device's own signature. Signed with the key of Xinu Host that stood in the QR code. `nonce` is of the device that wants to know. */
+export interface VaultSaid {
+  v: 1;
+  kind: "vault_said";
+  nonce: string;
+  hostPub: string;
+  ownerPub?: string;
+  recoveryPub?: string;
+  devices: VaultAsker[];
+}
+
+export interface VaultAsker {
+  deviceId: string;
+  vaultPub: string;
+}
+
+/** A `VaultAsk` or a `VaultSaid` as it was signed. */
+export interface VaultWord {
+  body: string;
+  signature: string;
+}
+
 export interface UseOperation {
   method: "GET";
   pathPrefix: string;
@@ -754,7 +887,7 @@ export interface MandateBody {
   notAfter: number;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay | OwnerSiteFill | OwnerTakeover | OwnerExport | OwnerRestart;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay | OwnerSiteFill | OwnerTakeover | OwnerExport | OwnerRestart | OwnerVaultSetup | OwnerVaultChoice | OwnerVaultDevice | OwnerVaultRekey;
 
 /** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
 export interface OfferedRelay {
@@ -1552,6 +1685,60 @@ export interface VaultChip {
   hint: VaultHint;
 }
 
+export type VaultChoice = "always" | "ask" | "never";
+
+/** `not_paid`: a purchase that was asked about and not made. */
+export type VaultUseEnd = "done" | "pending" | "not_paid" | "failed";
+
+/** One line of an item's log. `amount` is in the smallest unit of `currency`, which is the shop's. */
+export interface VaultUse {
+  at: Millis;
+  bot: string;
+  place: string;
+  end: VaultUseEnd;
+  amount?: number;
+  currency?: string;
+}
+
+/** A field of an item. `value` stands only in a plain one. */
+export interface VaultFieldShown {
+  name: string;
+  secret: boolean;
+  value?: string;
+}
+
+/** The places and bots of a choice that the owner signed. */
+export interface VaultSignedScope {
+  places: VaultPlace[];
+  everyBot: boolean;
+  bots: string[];
+}
+
+/** An item as its owner's devices list it. It never holds a secret value. `everyBot`: every bot of the space may ask for it; else those in `bots`. `isProvisional`: the Mac seals it for the owner once the vault is set up. `count`: how often the choice was changed; the next one signed has one more. `closing`: it is no longer on "Always", or for less, and Xinu Host has not answered yet. `lastSigned`: what the owner's last signature for "Always" covered. */
+export interface VaultItem {
+  id: ItemId;
+  space: Slug;
+  kind: VaultKind;
+  title: string;
+  person?: string;
+  hint: VaultHint;
+  fields: VaultFieldShown[];
+  places: VaultPlace[];
+  everyBot: boolean;
+  bots: string[];
+  version: number;
+  choice: VaultChoice;
+  limit?: CardLimit;
+  count: number;
+  closing?: boolean;
+  lastSigned?: VaultSignedScope;
+  isProvisional: boolean;
+  uses: number;
+  lastUse?: VaultUse;
+  createdAt: Millis;
+  updatedAt: Millis;
+}
+
 /** Markdown. */
 export interface TextBlock {
   type: "text";
@@ -1812,6 +1999,7 @@ export interface ProposalRecord {
   createdAt: Millis;
 }
 
+/** `opensVault`: it can show what the vault keeps. Without any such device nothing of it opens. `openedVault`: it was removed, and it had the key that the vault still has. Another key for the vault takes that from it. */
 export interface DeviceRecord {
   id: DeviceId;
   name: string;
@@ -1820,6 +2008,8 @@ export interface DeviceRecord {
   revokedAt?: Millis;
   lastSeenAt?: Millis;
   canApprove: boolean;
+  opensVault?: boolean;
+  openedVault?: boolean;
   approvalKeyId?: string;
   hostInstalled: boolean;
   presence: "active" | "idle" | "offline";
@@ -2519,7 +2709,7 @@ export interface HouseChanged {
   candidates?: string[];
 }
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "view" | "reminder" | "errand" | "files" | "screen_help";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "secret_form" | "view" | "reminder" | "errand" | "files" | "screen_help";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost";
 
@@ -2851,6 +3041,16 @@ export interface NoticeCard {
   chips?: VaultChip[];
 }
 
+/** Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did. */
+export interface SecretFormCard {
+  itemKind: VaultKind;
+  fields: VaultFieldShown[];
+  why: string;
+  bot?: string;
+  outside?: boolean;
+  saved?: VaultChip;
+}
+
 /** The button `other`: what may have been meant instead. The tap does it at once, and Undo takes it back. */
 export interface NoticeOther {
   label: string;
@@ -2863,9 +3063,9 @@ export interface NoticeRaise {
   ceilingMicro: number;
 }
 
-/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. */
+/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b). */
 export interface NoticePlace {
-  place: "connection_sheet" | "import_folder" | "import_list" | "editor_at" | "host" | "host_restart";
+  place: "connection_sheet" | "import_folder" | "import_list" | "editor_at" | "host" | "host_restart" | "lost_device" | "vault_turn_on";
   id?: string;
   values?: JsonObject;
 }
@@ -3595,11 +3795,12 @@ export interface FeatureChange {
   bot?: Slug;
 }
 
-/** news: what the releases up to this one brought, the newest first. bots: what each bot got with them. upkeep: the dates of what Xinu Bot stands on, once they are near or over. ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. */
+/** news: what the releases up to this one brought, the newest first. bots: what each bot got with them. upkeep: the dates of what Xinu Bot stands on, once they are near or over. ways: whether this Mac can be updated from elsewhere at all. updater: the version of the program that puts builds in place, which only an administrator replaces. again: the newer version that did not come up and can be tried once more, while this one waits for the owner. noPrevious: why the build before is no longer offered while this one is on trial: the vault has a key that the older data does not know. */
 export interface UpdateStatus {
   current: UpdateCurrent;
   available?: UpdateOffer;
   previous?: UpdatePrevious;
+  noPrevious?: "vault_key";
   state?: UpdateState;
   checkedAt?: Millis;
   ways: "ready" | "no_updater" | "no_source";
@@ -6112,11 +6313,12 @@ export interface CancelAnswer {
   reason?: "newer_message";
 }
 
-/** Where the value stood. The answer never holds it: the message comes back with its event. valueOnly: only the newer value goes, the one before it holds again, and the message stays as it is. */
+/** Where the value stood. `words`: what a device opened itself, once Xinu Host does not hold the key any more. The answer never holds it: the message comes back with its event. valueOnly: only the newer value goes, the one before it holds again, and the message stays as it is. */
 export interface VaultPutBackRequest {
   clientOpId: ClientOpId;
   messageId?: MessageId;
   cardId?: CardId;
+  words?: string[];
   valueOnly?: boolean;
 }
 
@@ -6133,6 +6335,13 @@ export interface VaultPutBackAnswer {
 
 export interface VaultForgetAnswer {
   tombstoneId: TombstoneId;
+  backups?: VaultInBackups;
+}
+
+/** The backup sets that still hold an item that was removed, and when they go. Without it there are none. */
+export interface VaultInBackups {
+  sets: Millis[];
+  goBy: Millis;
 }
 
 /** A whole message as one note: one that is stored, or one that is sent with this, which then is never stored in the clear. */
@@ -6188,6 +6397,159 @@ export interface FillAnswer {
   why?: string;
   words: string;
   kept?: boolean;
+}
+
+/** `setUp`: the owner's key is there, and `ownerPub` is its public half. `opens`: this device can open an item, so it holds a wrap of that key, made for its vault key with the id `key`. `paper`: whether the paper key opens the vault: `ready`, `waits` for the next face on a device that opens it, or `none` was made. `host`: which key of the owner Xinu Host has: this one, none as on a new Mac, or another one. `asks`: devices that want to be let in, this one included. `wereAlways`: items that a restore took off "Always". */
+export interface VaultItemsAnswer {
+  items: VaultItem[];
+  setUp: boolean;
+  opens: boolean;
+  key?: string;
+  ownerPub?: string;
+  paper?: "ready" | "waits" | "none";
+  host?: "same" | "none" | "other";
+  asks?: DeviceId[];
+  wereAlways?: ItemId[];
+}
+
+/** `log`: the newest uses first. */
+export interface VaultItemAnswer {
+  item: VaultItem;
+  log: VaultUse[];
+}
+
+export interface VaultKeysQuery {
+  nonce: string;
+}
+
+/** Who opens the vault: a device, or `recovery` for the paper key. */
+export interface VaultHolder {
+  recipient: string;
+  vaultPub: string;
+  proof: string;
+}
+
+/** `said` is the word of Xinu Host, which the device checks with the key from the QR code. `ownerPub` and `ownerWrap`: the owner's key for this device. `holders`: everybody who opens it now. `afterUpdate`: an update is under way, and the key can be set up or changed only once that has settled. */
+export interface VaultKeysAnswer {
+  said: VaultWord;
+  ownerPub?: string;
+  ownerWrap?: string;
+  holders: VaultHolder[];
+  afterUpdate?: boolean;
+}
+
+export interface VaultAskRequest {
+  clientOpId: ClientOpId;
+  ask: VaultWord;
+}
+
+/** `opens`: the device can open the vault now. Else another device or the paper key lets it in. */
+export interface VaultAskAnswer {
+  opens: boolean;
+}
+
+export interface VaultLocksQuery {
+  after?: string;
+}
+
+/** The key of one version for the owner, with everything that is bound into it: an envelope without its value. */
+export interface VaultLock {
+  installation: string;
+  item: ItemId;
+  version: number;
+  space: Slug;
+  kind: VaultKind;
+  title?: string;
+  fields: VaultFieldName[];
+  held?: boolean;
+  owner: VaultWrap;
+}
+
+/** With `next` there are more, after that one. */
+export interface VaultLocksAnswer {
+  locks: VaultLock[];
+  next?: string;
+}
+
+/** `from`: `sealed` of the lock that it was made from. One that has changed since is refused. */
+export interface VaultNewLock {
+  item: ItemId;
+  version: number;
+  from: string;
+  owner: VaultWrap;
+}
+
+/** New locks for a new key of the owner. Nothing uses them before `POST /vault/rekey`. */
+export interface VaultLocksRequest {
+  clientOpId: ClientOpId;
+  locks: VaultNewLock[];
+}
+
+export interface VaultWordsQuery {
+  messageId?: MessageId;
+  cardId?: CardId;
+}
+
+/** The version that these words were taken for, and the words sealed under its key, for "Put back" on a device. */
+export interface VaultWordsAnswer {
+  open: VaultEnvelopeAnswer;
+  said: string;
+}
+
+/** `ownerWrap`: the owner's key for the vault key of this device. `hostPub`: the key of the Mac, for `always`; without it Xinu Host does not answer. */
+export interface VaultEnvelopeAnswer {
+  envelope: VaultEnvelope;
+  ownerPub: string;
+  ownerWrap: string;
+  hostPub?: string;
+}
+
+/** With `authority` the choice is the signed `vault_choice`, and the other fields are left out. Without it only what is narrower is taken; `places`, `everyBot`, `bots` and `limit` that are left out stay. */
+export interface VaultChoiceRequest {
+  clientOpId: ClientOpId;
+  choice?: VaultChoice;
+  places?: VaultPlace[];
+  everyBot?: boolean;
+  bots?: string[];
+  limit?: CardLimit;
+  authority?: OwnerSigned;
+}
+
+export interface VaultGivenField {
+  name: string;
+  value: string;
+}
+
+/** Typed fields. `cardId`: the `secret_form` that asked; the item then goes to the space of its chat, and else to `space`. */
+export interface VaultGivenItem {
+  kind: VaultKind;
+  title?: string;
+  site?: string;
+  fields: VaultGivenField[];
+  cardId?: CardId;
+  space?: Slug;
+}
+
+/** What was typed under the lock, with the words around it. They become one message, in which the stand-in stands. */
+export interface VaultGivenWords {
+  threadId: ThreadId;
+  before: string;
+  secret: string;
+  after: string;
+}
+
+export interface VaultAddRequest {
+  clientOpId: ClientOpId;
+  item?: VaultGivenItem;
+  words?: VaultGivenWords;
+}
+
+/** `leftOut`: the open fields, or `title`, in which the secret stood too. It was taken out of them before anything was written. */
+export interface VaultAddAnswer {
+  chip: VaultChip;
+  messageId?: MessageId;
+  runId?: RunId;
+  leftOut?: string[];
 }
 
 /** entry names one value inside a bundle. */
@@ -7370,7 +7732,7 @@ export interface VaultWrap {
   sealed: string;
 }
 
-/** One version of an item. Everything beside `sealed` and `owner` is bound into the seal. `installation`: the random name of the vault that made it. Without `owner` it is provisional. */
+/** One version of an item. Everything beside `sealed` and `owner` is bound into the seal. `installation`: the random name of the vault that made it. Without `owner` it is provisional; `recovery` is then its key for the paper key, so that it opens on another Mac. `title`: what the item was called when it was sealed; a device compares it before the owner signs. */
 export interface VaultEnvelope {
   v: 1;
   installation: string;
@@ -7378,10 +7740,12 @@ export interface VaultEnvelope {
   version: number;
   space: Slug;
   kind: VaultKind;
+  title?: string;
   fields: VaultFieldName[];
   sealed: string;
   held?: boolean;
   owner?: VaultWrap;
+  recovery?: VaultWrap;
 }
 
 /** An item that is there and may be the one meant. `named`: its site and user, or its network, are the same, so another value is a new version of it. */
@@ -7396,6 +7760,7 @@ export interface VaultKnown {
 export interface VaultSealItem {
   item: ItemId;
   kind: VaultKind;
+  title?: string;
   fields: VaultField[];
   said: string[];
   elsewhere?: string[][];
@@ -7403,9 +7768,11 @@ export interface VaultSealItem {
   known: VaultKnown[];
 }
 
+/** `ownerPub`: the key of the owner that the devices hold by what the daemon knows. With another one than here the items are provisional, as nobody could open them else. */
 export interface VaultSealParams {
   op: ClientOpId;
   space: Slug;
+  ownerPub?: string;
   items: VaultSealItem[];
 }
 
@@ -7458,6 +7825,74 @@ export interface VaultSettleItem {
   said: string[];
 }
 
+export interface VaultSetupParams {
+  owner: OwnerSigned;
+}
+
+/** With `nonce` the answer has `said`, for a device that checks it. `asks`: the devices that want to be let in. `item`: the answer has `chosen`, what Xinu Host holds for that item. */
+export interface VaultKeysParams {
+  nonce?: string;
+  asks?: VaultWord[];
+  item?: ItemId;
+}
+
+/** The choice for an item as Xinu Host holds it, which is what a release is checked against. */
+export interface VaultHeld {
+  choice: VaultChoice;
+  count: number;
+}
+
+/** The first device after the paper key was typed at Xinu Host (rule 31). `ownerPub` and `wrap`: the owner's key as the paper key opens it. */
+export interface VaultLetInParams {
+  ask: VaultWord;
+  ownerPub: string;
+  wrap: string;
+}
+
+export interface VaultLetInResult {
+  ownerPub: string;
+  let: OwnerKeyWrap;
+}
+
+/** The owner's key as the paper key opens it. Without it the vault was never set up for the paper. */
+export interface VaultPaperResult {
+  ownerPub?: string;
+  wrap?: string;
+}
+
+/** The public halves that this Mac holds. Without `ownerPub` the vault is not set up, and without `recoveryPub` there is no paper key. */
+export interface VaultKeysResult {
+  hostPub: string;
+  ownerPub?: string;
+  recoveryPub?: string;
+  chosen?: VaultHeld;
+  said?: VaultWord;
+}
+
+/** For what a choice holds, as in `vault_choice`. */
+export interface VaultScope {
+  places: VaultPlace[];
+  everyBot: boolean;
+  bots: string[];
+  limit?: CardLimit;
+}
+
+/** With `owner` the choice is the signed one. Without it only what is narrower than the choice in force is taken. `count`: only a newer choice than the one in force is taken; of two with the same count the narrower one holds. `envelope`: the version that `always` opens. `open`: the versions with a wrap for this Mac, which are sealed anew when `always` ends. */
+export interface VaultChooseParams {
+  item: ItemId;
+  choice: VaultChoice;
+  count: number;
+  scope: VaultScope;
+  owner?: OwnerSigned;
+  envelope?: VaultEnvelope;
+  open: VaultSettleItem[];
+}
+
+export interface VaultChooseResult {
+  hostWrap?: VaultWrap;
+  items: VaultSettled[];
+}
+
 /** Provisional versions, sealed again under new keys for the owner alone. */
 export interface VaultSettleParams {
   items: VaultSettleItem[];
@@ -7468,6 +7903,7 @@ export interface VaultSettled {
   item: ItemId;
   version: number;
   envelope?: VaultEnvelope;
+  hostWrap?: VaultWrap;
   said?: string[];
 }
 
@@ -7942,6 +8378,7 @@ export type CardRecord =
   | (CardFields & { kind: "model_picker"; body: ModelPickerCard })
   | (CardFields & { kind: "mandate"; body: MandateCard })
   | (CardFields & { kind: "house"; body: HouseCard })
+  | (CardFields & { kind: "secret_form"; body: SecretFormCard })
   | (CardFields & { kind: "view"; body: ViewCard })
   | (CardFields & { kind: "reminder"; body: ReminderCard })
   | (CardFields & { kind: "errand"; body: ErrandCard })
@@ -8238,6 +8675,19 @@ export const ROUTES = {
   "POST /vault/items/{id}/use": {"method":"POST","path":"/vault/items/{id}/use","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/items/{id}/forget": {"method":"POST","path":"/vault/items/{id}/forget","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /vault/save": {"method":"POST","path":"/vault/save","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /vault/items": {"method":"GET","path":"/vault/items","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /vault/items/{id}": {"method":"GET","path":"/vault/items/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /vault/items/{id}/envelope": {"method":"GET","path":"/vault/items/{id}/envelope","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /vault/items/{id}/choice": {"method":"POST","path":"/vault/items/{id}/choice","auth":"device","approvalKey":["vault_choice"],"approvalKeyWhen":"it lets a bot do more than before: `always`, `ask` after `never`, or a wider place, bot or limit","mutation":true,"transient":false},
+  "POST /vault/setup": {"method":"POST","path":"/vault/setup","auth":"device","approvalKey":["vault_setup"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "GET /vault/items/{id}/words": {"method":"GET","path":"/vault/items/{id}/words","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /vault/keys": {"method":"GET","path":"/vault/keys","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /vault/ask": {"method":"POST","path":"/vault/ask","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /vault/locks": {"method":"GET","path":"/vault/locks","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /vault/locks": {"method":"POST","path":"/vault/locks","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /vault/rekey": {"method":"POST","path":"/vault/rekey","auth":"device","approvalKey":["vault_rekey"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /vault/device": {"method":"POST","path":"/vault/device","auth":"device","approvalKey":["vault_device"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "POST /secrets/vault": {"method":"POST","path":"/secrets/vault","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /secrets/{name}": {"method":"POST","path":"/secrets/{name}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /accounts/{id}/stage": {"method":"POST","path":"/accounts/{id}/stage","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "POST /secrets/stage/{stageId}/{field}": {"method":"POST","path":"/secrets/stage/{stageId}/{field}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
@@ -8308,6 +8758,11 @@ export interface HelperParams {
   "vault.seal_more": VaultSealMoreParams;
   "vault.put_back": VaultPutBackParams;
   "vault.forget": VaultForgetParams;
+  "vault.keys": VaultKeysParams;
+  "vault.rekey": VaultSetupParams;
+  "vault.let_in": VaultLetInParams;
+  "vault.setup": VaultSetupParams;
+  "vault.choose": VaultChooseParams;
   "vault.settle": VaultSettleParams;
   "cred.stage_begin": StageBeginParams;
   "cred.stage_put": StagePutParams;
@@ -8392,6 +8847,8 @@ export interface HelperParams {
   "daemon.backup_put_back": Nothing;
   "daemon.backup_let_go": BackupLetGoParams;
   "daemon.restore_drill": RestoreDrillParams;
+  "daemon.vault_paper": Nothing;
+  "daemon.vault_opened": Nothing;
   "daemon.restore_status": Nothing;
   "daemon.restore_seen": RestoreSeenParams;
   "daemon.mac_look": MacLookParams;
@@ -8449,6 +8906,11 @@ export interface HelperResults {
   "vault.seal_more": VaultSealMoreResult;
   "vault.put_back": VaultPutBackResult;
   "vault.forget": Done;
+  "vault.keys": VaultKeysResult;
+  "vault.rekey": VaultKeysResult;
+  "vault.let_in": VaultLetInResult;
+  "vault.setup": VaultKeysResult;
+  "vault.choose": VaultChooseResult;
   "vault.settle": VaultSettleResult;
   "cred.stage_begin": StageBegun;
   "cred.stage_put": Done;
@@ -8533,6 +8995,8 @@ export interface HelperResults {
   "daemon.backup_put_back": Done;
   "daemon.backup_let_go": Done;
   "daemon.restore_drill": Done;
+  "daemon.vault_paper": VaultPaperResult;
+  "daemon.vault_opened": Done;
   "daemon.restore_status": Json;
   "daemon.restore_seen": Done;
   "daemon.mac_look": MacSeen;

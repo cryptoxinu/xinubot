@@ -41,6 +41,10 @@ public enum Letters {
     Compat.letters(.title3, phone: 19, mac: 19).monospaced().weight(
       .semibold)
   }
+  /// A value of the vault while it is shown.
+  public static var secret: Font {
+    Compat.letters(.title, phone: 28, mac: 24).monospaced().weight(.medium)
+  }
   public static var code: Font { Compat.letters(.subheadline, phone: 14, mac: 13).monospaced() }
   public static var codeSmall: Font { small.monospaced() }
 
@@ -64,6 +68,9 @@ public enum Letters {
   public static var fileKind: Font { Compat.letters(.caption2, phone: 8.5, mac: 8.5).weight(.bold) }
   public static var siteLetter: Font { Compat.letters(.caption2, phone: 10, mac: 10).weight(.bold) }
   public static var faceLetter: Font { Compat.letters(.title3, phone: 20, mac: 16).semibold }
+  public static var faceLetterPage: Font {
+    Compat.letters(.largeTitle, phone: 32, mac: 32).semibold
+  }
   public static var faceLetterSmall: Font {
     Compat.letters(.subheadline, phone: 15, mac: 15).semibold
   }

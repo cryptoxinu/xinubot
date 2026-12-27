@@ -116,14 +116,14 @@ public struct AppView: View {
           WorkspaceView(workspace: tryOut, scanner: scanner, desk: deskOfTryOut)
         }
         .background(Tint.canvas)
-        .environment(client).environment(\.isTryOut, true)
+        .environment(client).environment(tryOut.secrets).environment(\.isTryOut, true)
         .environment(\.tryOutKind, TryOutKind(client.tryOutStatus))
         .id(ObjectIdentifier(tryOut))
       } else {
         WorkspaceView(
           workspace: workspace, scanner: scanner, desk: desk, start: wasInTryOut ? .update : nil
         )
-        .environment(client)
+        .environment(client).environment(workspace.secrets)
         .id(ObjectIdentifier(workspace))
       }
     case .broken:
@@ -235,6 +235,7 @@ struct WorkspaceView: View {
     .modifier(KeptViewNaming(model: kept))
     .environment(rooms)
     .environment(kept)
+    .modifier(ShowLayer(workspace: workspace))
     .environment(\.codeScanner, scanner)
     .environment(
       \.avatarPictures,
@@ -335,7 +336,7 @@ struct StageLayer: ViewModifier {
         .sheetLook()
       }
       .sheet(item: surface) { route in
-        stage.screen(route, isSheet: true).sheetLook()
+        stage.screen(route, isSheet: true).environment(\.botFaces, roster.faces).sheetLook()
       }
       .sheet(item: $stage.link) { prompt in
         LinkQuestion(url: prompt.url) {

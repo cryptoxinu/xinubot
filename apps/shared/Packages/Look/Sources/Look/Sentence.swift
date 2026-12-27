@@ -105,7 +105,7 @@ public struct InlineWords: View {
   public var body: some View {
     HStack(spacing: Compat.isPhone ? Space.xs : Space.tight) {
       if let bot { Avatar(bot, size: Size.Avatar.sentence) }
-      Text(verbatim: title).font(Letters.note.medium)
+      Text(verbatim: title).exactly().font(Letters.note.medium)
       Image(systemName: "chevron.down").font(Letters.chevron).accessibilityHidden(true)
     }
     .foregroundStyle(Tint.ink)

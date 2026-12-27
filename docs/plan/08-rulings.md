@@ -3394,8 +3394,9 @@ the stored message and makes no second item. No state exists in which the messag
    opens for every program of the same account on that Mac, whoever signed it. So the Enclave ties the key to the
    machine and not to our program, and the stored form is guarded like a secret: a generic password in the helper's own
    Keychain access group, never a file, a log, an error or the database.
-   Each envelope names the installation that made it, bound into its header; the helper neither compares nor settles one
-   of another installation.
+   Each envelope names the installation that made it, bound into its header. The helper does not compare the name: a
+   wrap for the key of another Mac opens nothing here. After a restore an item of the Mac before opens here only once the
+   owner has signed "Always" for it again, with a wrap that their device made for this Mac, or through the paper key.
 3. **Set-up rides on the first signature after pairing** and has no screen of its own: the device makes the owner
    key, wraps it for itself, and signs `vault_setup` with the public half. A further approving device gets its wrap
    from one that has it, in the signature that enrols it (SEC-158).
@@ -3404,6 +3405,26 @@ the stored message and makes no second item. No state exists in which the messag
    gesture cannot cover both, the fallback is the helper's own check of the signature alone, with the host wrap
    kept for every item, and "Ask me" is then a rule of the helper and no longer arithmetic; the owner is told which
    of the two their installation has.
+5. **A device wraps for no key that the daemon alone names** (2026-12-25). The daemon carries the public halves of the
+   Mac, of the paper key and of the devices, and a daemon that somebody took over could hand in one of its own and be
+   let in. So Xinu Host has a signing key of its own whose public half stands in the QR code of the pairing. It signs
+   `VaultSaid`: the public halves that it holds, and those of the devices that ask, each only after it has checked the
+   device's own signature with the key it knows from the pairing. A device sends a nonce, checks the answer, and wraps
+   the owner's key and an item's key only for what stands there. A phone paired without that key wraps for nobody but
+   itself until it is paired once more.
+6. **Who holds the owner's key leaves a proof** (2026-12-25): a keyed hash over the recipient and its public key, with
+   a key that is derived from the owner's private half. A device that changes the owner's key wraps the new one only
+   for recipients whose proof holds, so that no row of the database smuggles one in.
+7. **The owner's key changes in one step** (2026-12-25). The device makes a new lock for each version, and these wait
+   beside the old ones. Then it signs `vault_rekey` over all of them, Xinu Host takes the new key, and one transaction
+   puts every lock in force and deletes the old wraps. At each moment each version has exactly one lock that counts, and
+   it is for the key that the devices hold; a stop at any point is finished or undone at the next start.
+8. **Nothing is sealed for a key that nobody opens** (2026-12-25). When no device that approves and no paper key opens
+   the vault, a new value stays open for the Mac, as before the set-up, and the owner is told in the same step. Once a
+   paper key was made, such a value has a wrap for it too, so that it is not lost with the Mac.
+9. **The paper key at Xinu Host** (2026-12-25) stays in memory alone, for 30 minutes at most, and lets in one device:
+   one that was paired at this Mac, approves, and has signed its own question. Then it is gone. While a device of the
+   owner has given Xinu Host the owner's key, the paper opens no other one.
 
 **R-315. What lies where.**
 
@@ -3430,7 +3451,8 @@ the stored message and makes no second item. No state exists in which the messag
 4. **Restore on another Mac.** Every item comes back, and none is on "Always": the old host's wraps open nothing.
    One card lists the items that were on "Always", and one Face ID turns them on again for the new Mac. With no
    device left, the recovery key typed at Xinu Host opens the owner key for the pairing of the first new device and
-   is then dropped.
+   is then dropped. After any restore the daemon tells Xinu Host each choice again with its number; Xinu Host keeps its
+   own numbers and its marks of removed items, so that no older "Always" ever wins (2026-12-25).
 5. **A lost device** is revoked from another one: its wrap is deleted, and the host stops giving it envelopes. What
    it may still hold opens only with the owner's own face or finger. "Change the vault's key" on the loss page makes
    a new owner key and wraps every item's key again, with one Face ID.
@@ -3468,7 +3490,10 @@ the main mail account, an Apple Account, a card. No kind is barred from "Always"
    has no wrap and needs the device (R-314). No bot, routine, child run, other bot, outside text or command line
    reaches a value another way, because no other operation gives one out.
 5. **Taken back with one tap, at once.** The helper drops its wrap and seals the item anew before it answers; a
-   release that had not yet left the helper is refused, also in the middle of a run.
+   release that had not yet left the helper is refused, also in the middle of a run. While Xinu Host does not answer the
+   tap goes through all the same: the row says "Closing…" until it has, which is as soon as it is back (2026-12-25).
+   **The last word of the owner wins:** each choice has a number, one more than the one before, in the signed body too;
+   the helper and the daemon take nothing that is not newer, and of two with the same number the narrower one.
 6. **No count refuses.** More than 10 releases of one item within an hour give the owner one notice, at most one a
    day for an item, and refuse nothing.
 7. **From the command line** a run has the mode `ask` at most and uses no standing permission (R-264): there
@@ -7413,8 +7438,10 @@ time it was taken in time, and the first one, the answer and the fact that memor
 6. **What was signed stays:** a permission, a sheet, a rule or an opened folder keeps its words, as the signature counts for
    them alone. The owner is told which of these still have the value, and can take them back. The same holds for what an
    account is connected with, as nothing would be reached without it.
+7. **A device in question takes nothing out.** What a device gives of which the owner has still to say that it is theirs (R-541)
+   goes out of what was made of those words alone: nothing from before and nothing of another conversation changes.
 
-Tests: `withdraw.space`, `reader.late` (L80b).
+Tests: `withdraw.space`, `reader.late` (L80b), `held.others` (L81b).
 
 **R-539. "Always" for the tool of a connector holds in daily use, and what a server told may go back to it.** An audit
 showed that a search for a tool marked the chat as having read something from outside, so "Always" never held, and that

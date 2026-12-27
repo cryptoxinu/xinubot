@@ -5,6 +5,7 @@ import type { JsonObject } from '@xinu/proto';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
 import { FakeVault } from '../support/fake-vault.ts';
 import { HostMemory } from '../support/host-memory.ts';
+import { PairOfKeys } from '../support/vault-keys.ts';
 import { bytesOf, keyOf, privateTextOf } from './keys.ts';
 import type { World } from './part.ts';
 import { type WorldOptions, ready, world } from './world.ts';
@@ -49,7 +50,7 @@ export const phoneKeysOf = (seed: string) => ({
   approve: keyOf(seed, 'phone approval'),
 });
 export const vaultOf = (seed: string, installation: string): FakeVault =>
-  new FakeVault({ host: bytesOf(seed, 'vault'), installation });
+  new FakeVault({ host: PairOfKeys.of(privateTextOf(seed, 'vault')), installation });
 
 const pathOf = (folder: string): string => join(folder, 'beside.json');
 export const readBeside = (folder: string): Beside =>

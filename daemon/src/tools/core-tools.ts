@@ -19,6 +19,7 @@ import {
   registerSubjectRule,
 } from '../policy/index.ts';
 import { askOwnerTool, closeQuestions } from './cards/ask-owner.ts';
+import { askSecretTool } from './cards/ask-secret.ts';
 import { registerOwnKinds } from './cards/own-kinds.ts';
 import { sendCardTool } from './cards/send-card.ts';
 import type { StoreAccess } from '../policy/facts.ts';
@@ -144,6 +145,7 @@ export function coreToolsModule(o: {
           ...{ store: () => h.store, tasks: () => h.optional('tasks') },
           computers: () => h.optional('computers'),
         }),
+        askSecretTool({ store: () => h.store, labels: parts.labels }),
         ...[filesTool(parts), filesWriteTool(parts)],
         wishTool({ store: () => h.store, tools: () => h.port('toolRegistry').all() }),
         mandateTool({

@@ -276,6 +276,16 @@ final class ComposerState {
     return blocks
   }
 
+  /// What was typed under the lock, behind the words of the field. Neither the store nor the outbox ever has it.
+  func say(secret: String) async throws {
+    let before = text
+    try await workspace.secrets.say(
+      before: before.isEmpty ? "" : before + " ", secret: secret, after: "", in: id)
+    guard text == before else { return }
+    ranges = []
+    text = ""
+  }
+
   /// Whether it is kept to be sent.
   @discardableResult
   func send(to thread: ThreadId? = nil) async -> Bool {

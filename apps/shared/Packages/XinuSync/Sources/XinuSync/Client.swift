@@ -77,6 +77,7 @@ public final class Client {
   @ObservationIgnored private var mayListen = true
   @ObservationIgnored private let clock: any Clock<Duration>
   @ObservationIgnored private let now: @Sendable () -> Date
+  @ObservationIgnored private let setsUpVault: Bool
   @ObservationIgnored private var leftAt: Date?
   /// Ends when nobody touched the app for the time in `locks`.
   @ObservationIgnored private var idling: Task<Void, Never>?
@@ -113,7 +114,7 @@ public final class Client {
     carrier: UploadCarrier = UploadCarrier(), transport: @escaping Ways, offers: OfferWays = .none,
     locks: LockRules = .phone, notices: NoticeWay = .push,
     clock: any Clock<Duration> = ContinuousClock(),
-    now: @escaping @Sendable () -> Date = { Date() }
+    now: @escaping @Sendable () -> Date = { Date() }, setsUpVault: Bool = VaultSetUp.isOn
   ) {
     self.platform = platform
     self.identities = identities
@@ -124,6 +125,7 @@ public final class Client {
     noticeWay = notices
     self.clock = clock
     self.now = now
+    self.setsUpVault = setsUpVault
   }
 
   public func start() async {
@@ -191,7 +193,7 @@ public final class Client {
     let workspace = try Workspace(
       platform: platform, store: store, identity: identity, identities: identities,
       transport: transport, earlier: identity.earlier.flatMap { watch($0, by: identity.keys) },
-      clock: clock, now: now,
+      clock: clock, now: now, setsUpVault: setsUpVault,
       onEpoch: { [weak self] in await self?.epochChanged($0, for: identity.keys) },
       onRevoked: { [weak self] in await self?.revoked(identity.keys) },
       onSecret: { [weak self] in await self?.gaveSecret(identity.keys) },
@@ -229,7 +231,7 @@ public final class Client {
     try await store.speak(as: identity.deviceId, former: nil, at: now().millis)
     let workspace = try Workspace(
       platform: quiet, store: store, identity: identity, identities: LentIdentity(identity),
-      transport: LentWay(real: real.way), earlier: nil, clock: clock, now: now,
+      transport: LentWay(real: real.way), earlier: nil, clock: clock, now: now, setsUpVault: false,
       onEpoch: { _ in }, onRevoked: {}, onSecret: {}, onLink: { _ in },
       onTryOutEnd: { [weak self] in await self?.tryOutEnded($0) })
     // The app may have closed, and another tap may have been faster.
@@ -477,7 +479,7 @@ public final class Client {
     let revoked = Mutex(false)
     let workspace = try Workspace(
       platform: platform, store: store, identity: identity, identities: identities,
-      transport: transport, earlier: nil, clock: clock, now: now,
+      transport: transport, earlier: nil, clock: clock, now: now, setsUpVault: setsUpVault,
       onEpoch: { [weak self] in await self?.epochChanged($0, for: identity.keys) },
       onRevoked: { revoked.withLock { $0 = true } },
       onSecret: { [weak self] in await self?.gaveSecret(identity.keys) },

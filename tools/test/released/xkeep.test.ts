@@ -59,6 +59,11 @@ test('released.words: an id and the column behind it are two words, and a key be
   const row = (...columns: string[]): string[] => wordsIn(Buffer.from(`\0${columns.join('')}\0`)).texts;
   assert.deepEqual(row('run_', id, digest), [`run_${id}\n${digest}`]);
   assert.ok(row(id, fakeKey())[0]?.includes(fakeKey()));
+  // What a lock of the vault is made for is a public key, and "key" beside anything else stays what it is.
+  const name = randomBytes(32).toString('base64url');
+  const lock = `{"key":"${name}","encapsulated":"x","sealed":"y"}`;
+  assert.deepEqual(row(lock), [lock.replace('"key"', '"for"')]);
+  assert.deepEqual(row(`{"key":"${name}"}`), [`{"key":"${name}"}`]);
 });
 
 test('released.words: an address for examples ends where the next column begins, and a real one stays whole', () => {

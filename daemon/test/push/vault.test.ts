@@ -4,6 +4,7 @@ import { putCard, question } from '../support/cards.ts';
 import { PUSH_SECRET } from '../support/fake-push.ts';
 import { type PushLab, pushLab } from '../support/push-lab.ts';
 import { until } from '../support/scripted-client.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
 import { vaultParts } from '../support/vault-lab.ts';
 
 /* R-545 on a lock screen: a value that the vault takes later goes out of the notices that showed it. */
@@ -40,6 +41,19 @@ for (const isOpen of [false, true])
     assert.deepEqual(await gone(x), [card, other].sort());
     assert.equal(x.g.rows("SELECT 1 FROM cards WHERE id = ? AND state = 'open'", card).length, 1);
   });
+
+test('push: a form for the vault that a bot waits for is told, as a question is', async (t) => {
+  const x = await lab(t);
+  const body = {
+    itemKind: 'login' as const,
+    fields: [{ name: 'password', secret: true }],
+    why: 'To book the flight.',
+  };
+  const card = { kind: 'secret_form' as const, body, threadId: x.g.thread(), createdBy: 'bot' as const };
+  const id = x.g.host.store.tx((t) => t.putCard({ ...card, labels: NO_LABELS }));
+  const [said] = await x.told(1);
+  assert.deepEqual([said?.cardId, said?.body], [id, 'To book the flight.']);
+});
 
 /** A phone shows one notice for each conversation, so a newer one takes the place of the older. */
 for (const [how, taken] of [

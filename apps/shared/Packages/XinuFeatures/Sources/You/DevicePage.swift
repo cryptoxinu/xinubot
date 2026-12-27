@@ -11,6 +11,7 @@ struct DevicePage: View {
   let roster: RosterModel
   @Environment(Client.self) private var client: Client?
   @Environment(\.macOptions) private var macOptions
+  @AppStorage(ShowTime.key) private var seconds = VaultDesk.usualTime
 
   var body: some View {
     SidePage("This \(Compat.deviceWord)", id: "device") {
@@ -23,6 +24,7 @@ struct DevicePage: View {
           title: Text(workspace.approving.title), line: Text(workspace.approving.line))
         NoticesCard(workspace: workspace, stage: stage)
         if let macOptions { MacOptionsCard(options: macOptions) }
+        showTime.padding(.horizontal, Space.page).padding(.top, Space.xl)
         OtherDevices(workspace: workspace, stage: stage, roster: roster)
         AddMac(workspace: workspace, stage: stage)
       }
@@ -35,6 +37,18 @@ struct DevicePage: View {
       if let client { Unpair(id: "device.unpair") { await client.leave(about: $0) } }
     }
     .task { await workspace.lookForHost() }
+  }
+
+  private var showTime: some View {
+    Sentence {
+      Text("Something from the vault stays on the screen for").font(Letters.message)
+      InlinePill("\(ShowTime.seconds(seconds)) seconds", id: "device.show_time") {
+        Picker("How long", selection: $seconds) {
+          ForEach(VaultDesk.times, id: \.self) { Text("\($0) seconds").tag($0) }
+        }
+        .pickerStyle(.inline)
+      }
+    }
   }
 }
 
