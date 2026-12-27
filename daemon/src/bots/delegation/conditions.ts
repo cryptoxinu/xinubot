@@ -43,8 +43,9 @@ const ON_THEIR_WORD = new RegExp(
   'iu',
 );
 
+/** They want to be asked, or it holds only once they have said so. */
+export const waitsForThem = (text: string): boolean => ASK_FIRST.test(text) || ON_THEIR_WORD.test(text);
 /** They have kept the last word to themselves, wherever the message says so: then it is no yes for anything in it. */
-export const isReserved = (text: string): boolean =>
-  ASK_FIRST.test(text) || EXCEPTED.test(text) || ON_THEIR_WORD.test(text);
+export const isReserved = (text: string): boolean => waitsForThem(text) || EXCEPTED.test(text);
 /** What begins like this is said by somebody else, or only thought of. */
 export const isUnsaid = (sentence: string): boolean => REPORTED.test(sentence) || CONDITION.test(sentence);

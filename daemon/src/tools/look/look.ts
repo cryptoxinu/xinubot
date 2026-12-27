@@ -288,8 +288,8 @@ function told({ total, read, looked, unread }: Scan, hasDoc: boolean, text: stri
 }
 
 /** The file that a call names, as one of the blobs, and what it begins with. */
-async function source(
-  p: LookParts,
+export async function source(
+  p: Pick<LookParts, 'files' | 'folder'>,
   file: string,
   ctx: ToolContext,
 ): Promise<{ blob: string; name: string; known: Known; head: Buffer }> {
