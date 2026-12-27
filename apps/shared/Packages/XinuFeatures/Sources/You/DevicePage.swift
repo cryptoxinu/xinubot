@@ -10,6 +10,7 @@ struct DevicePage: View {
   let stage: Stage
   let roster: RosterModel
   @Environment(Client.self) private var client: Client?
+  @Environment(\.macOptions) private var macOptions
 
   var body: some View {
     SidePage("This \(Compat.deviceWord)", id: "device") {
@@ -21,6 +22,7 @@ struct DevicePage: View {
           .app, state: workspace.canApprove ? .idle : .waiting,
           title: Text(workspace.approving.title), line: Text(workspace.approving.line))
         NoticesCard(workspace: workspace, stage: stage)
+        if let macOptions { MacOptionsCard(options: macOptions) }
         OtherDevices(workspace: workspace, stage: stage, roster: roster)
         AddMac(workspace: workspace, stage: stage)
       }

@@ -25,6 +25,7 @@ struct Composer: View {
   @State private var isLongRun = false
   @Environment(\.dynamicTypeSize) private var textSize
   @Environment(Desk.self) private var desk: Desk?
+  @Environment(\.saidHere) private var saidHere
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.s) {
@@ -289,11 +290,13 @@ struct Composer: View {
 
   private func submit(newThread: Bool, confirming warning: PhotoWarning? = nil) {
     Task {
+      let words = composer.text
       if newThread {
         if let new = await model.askInNewThread(confirming: warning) { openThread(new) }
       } else if await model.sendMessage(confirming: warning) {
         sent += 1
         didSend()
+        saidHere?(words)
       }
     }
   }
