@@ -35,7 +35,7 @@ function lab() {
   };
   const daemon = (
     onFacts: NonNullable<MacParts['onFacts']> = () => undefined,
-    mayGoOut = async () => true,
+    mayGoOut = () => Promise.resolve(true),
   ): MacLife =>
     new MacLife({
       ...{ clock, admission: room, proxy, machine: mac, kept },
@@ -75,7 +75,7 @@ const orders = (x: Lab): string[] => x.mac.orders.map((o) => o.split(' ')[0] ?? 
 for (const checking of [true, false]) {
   test(`lifecycle: stale ${checking ? 'precheck' : 'start'} cannot discover home after deletion`, async (t) => {
     const x = lab();
-    const discover = t.mock.fn(async () => true);
+    const discover = t.mock.fn(() => Promise.resolve(true));
     const life = x.daemon(undefined, discover);
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
