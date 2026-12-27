@@ -1,6 +1,6 @@
 import type { FileHandoffCard, Json } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
-import { Files } from '../gateway/files.ts';
+import { Files, UNKNOWN_TYPE } from '../gateway/files.ts';
 import type { CardAnswer } from '../gateway/ports.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
@@ -53,6 +53,10 @@ const FILES: Readonly<Record<string, string>> = {
   ...{ [WORD]: 'a Word file (.docx)', [WORKBOOK]: 'an Excel file (.xlsx)' },
 };
 
+const ENDINGS: Readonly<Record<string, string>> = {
+  ...{ '.pdf': 'application/pdf', '.png': 'image/png', '.docx': WORD, '.xlsx': WORKBOOK },
+};
+
 /** "Give back the file" (rule 29): one file that this very device has sent. The run that waits has it checked. */
 export const handoffAnswer =
   ({ store, clock }: { store: () => Store; clock: Clock }): CardAnswer =>
@@ -69,10 +73,13 @@ export const handoffAnswer =
     const files = new Files({ store: store(), r: t, deviceId: c.deviceId, now: clock.now() });
     if (files.own(blob) !== 'file') throw new XinuError('not_found', 'this device has sent no such file');
     const takes = TAKES[row.args.options.kind];
-    if (!takes.some((type) => type === files.uploadType(blob)))
+    // An app may send every file without a type. What it then says it is, the checks look into.
+    const given = files.uploadType(blob);
+    const type = given === UNKNOWN_TYPE ? ENDINGS[/\.\w+$/.exec(name.toLowerCase())?.[0] ?? ''] : given;
+    if (!takes.some((one) => one === type))
       throw new XinuError(
         'invalid_argument',
-        `this job takes ${takes.map((type) => FILES[type]).join(' or ')}`,
+        `this job takes ${takes.map((one) => FILES[one]).join(' or ')}`,
       );
     if (blob === row.handoff.blob)
       throw new XinuError('invalid_argument', 'this is the file as it was. Give back the changed one');

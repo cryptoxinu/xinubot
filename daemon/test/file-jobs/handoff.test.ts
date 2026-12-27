@@ -37,8 +37,10 @@ async function asksFor(
   }
   return x.call(w, 'file_job', { op: 'start', app, inputs, options });
 }
+/** As the app sends each file: without its type. */
 async function givesBack(x: JobLab, w: AtWork, c: Called, bytes: Buffer, name = 'done.pdf'): Promise<Called> {
-  x.replies('file_handoff', { action: 'give_back', blob: await x.sent(bytes, PDF), name });
+  const blob = await x.sent(bytes, 'application/octet-stream');
+  x.replies('file_handoff', { action: 'give_back', blob, name });
   return x.goOn(w, c);
 }
 
@@ -127,6 +129,8 @@ describe('handoff.return', () => {
     assert.throws(() => back('f'.repeat(64)), { code: 'not_found' });
     const text = await x.sent(Buffer.from('words'), 'text/plain');
     assert.throws(() => back(text), { code: 'invalid_argument' });
+    const bare = await x.sent(Buffer.from('of no kind'), 'application/octet-stream');
+    assert.throws(() => back(bare, { name: 'done.docx' }), { code: 'invalid_argument' });
     const same = await x.sent(was, PDF);
     assert.throws(() => back(same), { code: 'invalid_argument' });
     assert.throws(() => back(same, { more: 1 }), { code: 'invalid_argument' });
