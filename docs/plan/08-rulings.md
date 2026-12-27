@@ -9776,3 +9776,225 @@ R-624 and R-628. The two second looks at the house at home found faults of these
 
 Tests: `house.fresh`, `house.unfinished`, `house.keeper`, `house.home_dialer`, `house.network`, `house.find`, `house.host`,
 `house.routes`.
+
+## 38. Proposed by the desk
+
+**Nothing in this section is in force.** Each text below is marked "proposed by the desk" and counts only once the desk
+takes the mark away and gives it a number. Until then the older rule it names holds. Pages of companies and of the law
+were read on 2026-12-27 unless a line says otherwise; they are no advice of a lawyer.
+
+One pattern runs through all of them. The bot does as told (R-547). Where the law or a company's terms put the owner's
+account or money at risk, the owner is **told once**, in the sentence that stands here, and **signs once**. After that
+nothing repeats it, neither beside a result nor in a chat. What is new stays off until it is switched on.
+
+**Proposal W18. A plan does unattended work when the owner has named that plan for it.** *Proposed by the desk.* Row 20 of
+`01-product.md` says so, and L19 is written for it; L39, L32, R-147, R-565 and `admission.ts` say never. The product's
+text wins.
+
+1. **Off until named.** Without a leave everything stays as it is: a plan answers what the owner has just written.
+2. **What is signed,** per plan: the plan; the work, either one automation or all of the owner's own; and a share, as
+   turns a day. The sheet suggests 20. The share is counted by code in the unit `plan_turn`, which exists. A leave can be
+   taken back at any time and ends at the next turn.
+3. **Whose work.** Only a run whose `runs.origin` is `owner` (R-316, R-491): a job or schedule the owner set up. `other` and
+   `job_fired`, a run or a job that a mail, a message or an invitation of another person set off, never use a plan. No
+   signature changes that.
+4. **A child follows its root.** Under a message of the owner it may use the plan as its root does (R-584: children are
+   work, not a break). Under an unattended root it needs the root's leave and counts against the same share.
+5. **The owner comes first.** One unattended run at a time for each sign-in; it waits while a message of the owner is
+   answered.
+6. **At the end of the share,** or of the plan's own limit, the next allowed model goes on, or the run waits. Never a
+   second plan of the same company (R-148), never paid credits or overage.
+7. **Idle still costs nothing.** Finders, gates and looks at health use no plan. The still day stays at 0 requests
+   (R-167).
+8. **A no of the company ends the leave.** If it refuses such work or limits the account for it, the leave is off, and the
+   owner is told once.
+9. The rest stays: the company's own unmodified program, no token touched, R-114 before every prompt, not in a hosted
+   installation.
+
+| Plan | What the company says | What the owner reads once, before signing |
+|---|---|---|
+| Claude | Its own scheduled tasks run unattended and draw on the plan [a]. `claude -p`, the Agent SDK and apps built on them draw on it too [b]. The limits "assume ordinary, individual usage", and other developers may not offer the sign-in for their users [c]. No sentence allows or forbids that a scheduler of the owner's own starts the owner's own program | "Anthropic neither allows nor forbids this in so many words. It could limit or close your Claude account. An API key has no such doubt." |
+| ChatGPT | A key is "the right way" for automation; a plan's sign-in is for "trusted private automation", one run at a time [d] | "OpenAI advises a key for work that runs by itself, and describes a plan only for private use. It could limit your ChatGPT account." |
+| Google | Its program may run without a window and be called by another program [e] | "Google allows this through its own program. Misuse costs access to that program." |
+
+[a] https://code.claude.com/docs/en/scheduled-tasks. [b] https://support.claude.com/en/articles/15036540 (2026-10-30). [c]
+https://code.claude.com/docs/en/legal-and-compliance; the Consumer Terms (2025-10-08) bar a bot except by a key "or where
+we otherwise explicitly permit it". [d] https://learn.chatgpt.com/docs/auth/ci-cd-auth. [e] Proposal W15.
+
+What changes when it is taken:
+
+| Place | New text or code |
+|---|---|
+| `01-product.md`, row 20; L19 | Nothing |
+| L39, "What the terms do not clearly allow" | "The pages neither allow nor forbid unattended work that the owner's own scheduler starts. So the lane does none until the owner has signed a leave for this plan (W18). A monthly API credit through a key stays the way without that doubt." |
+| L39, "Out of scope", "Unattended work" | "Unattended work without the owner's leave, and any work that somebody else has started. The resolver takes the next allowed way" |
+| L39, rule 1 | "A turn uses this lane if the bot's model names `claude-plan` and its root run is either attended and the owner's, or covered by a leave with something left of its share. A child follows its root. Anything else is refused before a child process starts" |
+| L39, `lane_eligibility` and row 8 | The mixes of point 3 and 4; row 8 becomes "Met under a leave, off until signed" |
+| L32, C1; `spike-results/E2.md`, second row; R-565, point 2 | "Attended, or under a leave of the owner" |
+| R-147, "Unattended work is not on this lane"; D07, "Consequence" and its amendment; R-148's last paragraph | "Only under the owner's leave for that plan, with its share" in place of "never"; the share is the budget that D24 asks for |
+| `daemon/src/runtime/claude-plan/admission.ts` | `TurnFacts` gains `origin` and `leave: { left: number } \| null`, both of the root run. `unattended` is refused only without a leave. `child` goes, since the root decides. New: `foreign_origin`, before all others, and `share_used`. The checks of provider, space, billing and overage stay as they are and in their order |
+| The resolver (`resolve-models`, `for-bots.ts`) and the plan runtime | Ask the same function; none has a rule of its own |
+
+*Tests:* `plan.unattended` (without a leave: none), `plan.named`, `plan.share` (the 21st turn goes elsewhere),
+`plan.other_origin`, `plan.child`, `plan.owner_first`, `plan.revoked`, `idle.still_day` with a leave in place. The sheet,
+the count and the code belong to L39 with L19 and L32.
+
+**Proposal W15. A Google plan may be used by Xinu Bot, but only through Google's own unmodified program.** *Proposed by
+the desk.* The terms of Antigravity forbid using its sign-in outside its official runtime, changing or bypassing that
+runtime, and using it "as a raw model proxy for an external agent loop or inference backend". They allow running the
+unmodified program through its own interfaces: another program's window over ACP (`agy acp`), a call from another agent, a
+run without a window (`agy -p`), and tools of one's own over MCP. (https://antigravity.google/terms and
+https://antigravity.google/docs/faq, no date on the page.)
+
+1. **So yes, as a runtime of L32:** `agy acp` with its own loop, and Xinu's tools offered to it as an MCP server. This
+   confirms the Antigravity row of R-148, and L32's slice for it may be opened.
+2. **Never** its token or its cookies, and never one model request at a time to serve Xinu's own loop. That would be the
+   proxy the terms name. So it is no entry in a chain of models that a native run falls back to in the middle.
+3. **Nothing private before the owner's word.** Google uses what passes through to improve its products, and people may
+   see it, unless the owner switches that off in the program's settings. Until they confirm it, public data alone (R-114,
+   as in point 5 of R-565). Models that need the setting on are not offered.
+4. **The same lock as for Codex** (R-565, point 3): what its own tools can do is recorded first, and any doubt ends it.
+5. **Not the pilot** that opens the Ultra plan to seven named apps until 2027-01-09
+   (https://aistudio.google.com/docs/google-ai-plan-in-other-apps). Xinu Bot is not among them, and what passes there may
+   be used for training.
+6. **Not the sign-in of Gemini CLI,** whose terms forbid it to other programs
+   (https://github.com/google-gemini/gemini-cli/blob/main/docs/resources/tos-privacy.md). The Gemini API with a key stays
+   as R-148 has it.
+7. A violation can cost access to Antigravity; Google writes that the wider Google account is not touched. Unattended work
+   goes by Proposal W18.
+
+Not proven: that every tool of its own can be closed off, and that it keeps to one conversation over ACP. The slice shows
+both.
+
+**Proposal W30. The picture of a camera, on the owner's screen alone.** *Proposed by the desk.* Replaces the first row of
+R-485, its closing paragraph and the non-goal "Pictures and sound from cameras and doorbells".
+
+1. **Live, at a tap.** The picture goes from the camera through the host to the owner's screen, sealed all the way. It
+   ends when the view is closed, and after 5 minutes unless they tap again.
+2. **Stored nowhere,** and in no log or backup. A still that the owner keeps is a file of theirs like any other.
+3. **No model sees it** unless the owner sends a still into a chat. No unattended run, no automation and no bot can open a
+   camera.
+4. **Sound is off** until it is switched on for that camera. Speaking through a doorbell is not part of this.
+5. **Only a way that the maker documents,** local before cloud. The unofficial way of question 63 stays closed for
+   cameras.
+6. **Switched on camera by camera,** with a signature. Read once, at the first one: "Other people may be seen and heard
+   here. In many places they must know of it, above all where there is sound."
+7. **Devices that only Apple Home reaches.** The phone app may show and switch them while it is open, through HomeKit on
+   the phone itself. No bot and no rule reaches them then, since iOS stops the app (R-461). More needs an Apple Account
+   signed in at the host. That is spike E27, and it starts on the owner's word alone.
+
+It comes after slice L92d. *Tests:* `house.camera_live`, `house.camera_nowhere` (no byte in a file, log or backup),
+`house.camera_no_model`, `house.camera_closed`. Not proven: point 7 on a phone.
+
+**Proposal W31. Apple's Notes are read through the owner's own Mac.** *Proposed by the desk.* Replaces point 4 of R-520,
+which says that Apple gives no way in. On a Mac there is one: the scripting dictionary that Notes ships with,
+looked at and not tried, has accounts, folders and notes with name, text, dates, "shared" and "password protected". The host still has no iCloud
+account, so the way is the one of Reminders (R-449): the Mac app, on a Mac where the owner is signed in.
+
+1. **Off until the owner first asks for their notes.** That request and the question of macOS ("wants to control Notes")
+   are the switch. The owner may name folders; otherwise all but "Recently Deleted".
+2. **Search and read.** The Mac app answers one question at a time and sends what was asked for, not a copy of all notes.
+3. **A locked note stays closed.** Only its title is named, with the reason.
+4. **A new note may be made,** when the owner asks. **An existing one is not changed:** writing its text back could lose
+   drawings, tables and attachments. For that the bot hands over the text, and the owner puts it in with the share sheet.
+5. **What a note says is private and comes from outside** (`private`, `untrusted`): a shared note is written by others. It
+   gives no orders.
+6. **When no such Mac is awake with the app running,** the bot says that and what it can do instead. `notes.says_why`
+   stays for this case and for a home without a Mac.
+
+*Tests:* `notes.read`, `notes.locked`, `notes.no_edit`, `notes.mac_asleep`, `notes.shared_injection`, `notes.says_why`.
+Not proven: the way from the sandboxed Mac app, which may need an entitlement for it, and its speed with thousands of
+notes. A trial on a real Mac comes first.
+
+**Proposal W42. A real alarm for the reminders the owner names.** *Proposed by the desk.* Replaces the row "Alarms that
+sound through silent mode" of R-459. Apple's AlarmKit (iOS 26 and later) sounds through silent mode and Focus, with stop
+and snooze, after the owner has allowed it
+(https://developer.apple.com/documentation/alarmkit/scheduling-an-alarm-with-alarmkit).
+
+1. **Off until the owner first asks** for a real alarm. That order and Apple's own question are the switch.
+2. **Only for a reminder that the owner names,** or a kind that they name ("flights always with an alarm"). A bot may
+   suggest it once for a reminder and never sets it by its own idea. Words of a mail, a page or another person never set,
+   move or stop one.
+3. **"Set" is said only when the phone has confirmed it.** Until then, and where the permission is missing, the usual
+   reminder stands and the bot says which of the two it is.
+4. **One sound for one thing** (R-449). While the alarm is set, the notification for the same reminder is silent.
+5. The alarm lies on the phone, so it sounds without the host. A change or a deletion that has not reached the phone is
+   shown as "not yet on your phone".
+
+*Tests:* `alarm.named_only`, `alarm.confirmed`, `alarm.refused`, `alarm.one_sound`, `alarm.injection`,
+`alarm.phone_offline`; one real alarm in silent mode on a phone.
+
+**Proposal W46. Four health numbers, read only.** *Proposed by the desk.* Replaces the row "Health data of the phone as a
+source" of R-459. Apple asks for a permission for each kind, never tells an app that it was refused, and allows a third
+party to get the data only "if they also provide a health or fitness service to the user"
+(https://developer.apple.com/documentation/healthkit/protecting-user-privacy).
+
+1. **Off until switched on.** Steps, sleep, resting pulse and training. Nothing else is asked for, and nothing is written
+   to Health.
+2. **The phone reads and sends one value for each day** to the owner's host. No single measurement leaves the phone.
+3. **Personal space alone,** in no wiki, no digest for others, no tracker of another space, and in no backup that goes to
+   iCloud.
+4. **Code counts, a model of the owner's own talks.** Sums, means and trends are code. By default only a model that runs
+   on the owner's own devices sees a number.
+5. **A provider in the cloud** sees them only after a signature for that provider, asked once: "Apple allows apps to pass
+   health data only to health or fitness services. This provider is none. Your developer account could be at risk, and the
+   numbers leave your house." It also has to be signed `no` for training (R-114).
+6. **No medical advice and no alarm** made of them. "No value" is said as "nothing came from Health", never as zero.
+7. **Off means gone:** the switch deletes the copies at the host and everything worked out from them.
+
+*Tests:* `health.off`, `health.kinds`, `health.space`, `health.local_only`, `health.provider_signed`, `health.no_value`,
+`health.gone`.
+
+**Proposal W53. A bot may call a business.** *Proposed by the desk.* Replaces "Phone calls by a bot" in R-159 and the
+first half of the non-goal "Phone calls made by bots and bots that join meetings". Joining meetings stays out.
+
+What the law of the United States says, as read: an artificial voice needs the called person's consent beforehand for an
+emergency line, a patient's room or a similar one, and **any mobile number or line where the called side pays**; homes are
+protected apart. Such a call says at its beginning who is responsible for it, and gives a telephone number (47 CFR 64.1200
+(a)(1), (a)(3), (b), https://www.law.cornell.edu/cfr/text/47/64.1200). A person called against this can claim $500 for
+each call, and up to three times that when it was done knowingly (47 USC 227 (b)(3),
+https://www.law.cornell.edu/uscode/text/47/227). The regulator counts voices made by a model as artificial (its ruling FCC
+24-17 of 2024-02-08; seen through its announcement, not in full). **That a landline of a business is outside these two
+rules is our reading, not a sentence of the law.** In some states and countries everybody on the line must agree to a
+recording.
+
+1. **A business only,** at the number it publishes itself, for a table, opening hours, an appointment or a question of
+   that kind. Never a private person, an emergency line, a hospital or care home, and never to sell or advertise.
+2. **On the owner's order for that call.** The card shows whom, the number, what will be asked and what may be agreed. No
+   automation calls, and no text from outside starts, changes or adds a call.
+3. **A mobile number, or one whose kind is not known, is not called.** The owner gets the number and the words to call
+   themselves.
+4. **The first sentence says it:** "Hello, I am an automated assistant calling for [name]. This call is not recorded. You
+   can call back at [number]." If asked whether it is a machine, it says yes.
+5. **Nothing is recorded.** No sound and no word-for-word text is kept; the result is a short note. The company that
+   carries the call and the voice must have recording off, too.
+6. **It agrees only to what the card allows.** No card number, deposit, payment or contract. When something else comes up
+   it says that it will ask, and ends the call or asks the owner at once.
+7. **A wish not to be called is kept for good** for that number. Otherwise one more try at most, inside the opening hours.
+8. **Off until signed.** Read once: "The law limits calls with a machine's voice. You are responsible for these calls, and
+   a mistake can cost $500 or more for each. Every minute costs money." The price a minute stands on the sheet, with a
+   limit a month.
+9. **United States first.** Another country is opened after a look at its law; in the European Union a machine has to say
+   what it is.
+
+It is built after W7. The desk recommends that a lawyer looks at points 1, 3 and 4 before the first real call. *Tests:*
+`call.business_only`, `call.line_type`, `call.first_sentence`, `call.no_recording`, `call.only_agreed`, `call.stop_kept`,
+`call.injection`, `call.order_each`.
+
+**R-589. Features that an older rule had ruled out or put off are taken in.** *Proposed by the desk.* Each stays off until
+it is switched on, and the row names what replaces the older rule.
+
+| Feature | Older rule | Now |
+|---|---|---|
+| W31, Apple's Notes | R-520, point 4 | Proposal W31 |
+| W36, weather, places and where the phone is | L91: the phone's place in the background is not built. That stays | R-590; the phone gives its place only at the moment of a question that needs it. It is not stored and never read in the background |
+| W38, leaving a mailing list | No rule had it | R-632, built |
+| W42, a real alarm | R-459, "Open to his word" | Proposal W42 |
+| W46, health numbers | R-459, "later, on his word" | Proposal W46 |
+| W48, a picture of one's own for a bot | R-340, "not in the first version" | R-340 as it stands, from now on |
+| W51, Apple Watch | L91, "not built" | Taken, late, and only where the owner has a watch |
+| W53, calls to businesses | R-159, "Out" | Proposal W53 |
+| A bank sign-in in an unattended run | R-159, last row, "Out" | R-316: a choice for each item, which starts at "Ask me". The row of R-159 yields to it |
+
+It loosens nothing else: "Always", "Ask me" and "Never" hold (R-316), and so does the list of what a bot refuses (R-547,
+point 7). The pictures of cameras are not part of it; Proposal W30 stands by itself.
