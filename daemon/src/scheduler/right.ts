@@ -24,7 +24,7 @@ export const digestFor = (
 ): string => digestOf(r, bot, a, by === 'free' ? NO_RIGHTS : (rights ?? rightsOf(r, bot)));
 
 /** The jobs that ship of which only code makes an automation, for what the owner has asked for elsewhere. */
-const OURS: ReadonlySet<string> = new Set(['follow_sheet']);
+const OURS: ReadonlySet<string> = new Set(['follow_sheet', 'system']);
 export const isOurs = (a: Pick<Automation, 'job'> | null): boolean =>
   a?.job !== undefined && OURS.has(a.job.runner);
 /**

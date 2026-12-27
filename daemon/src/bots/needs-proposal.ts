@@ -51,7 +51,8 @@ export function needsKey(kind: ProposalKind, change: Json): boolean {
   if (isObject(change) && change['asks'] !== undefined) return true;
   return filesIn(change).some(({ path, isGone }) => {
     const of = kindOf(path);
-    if (of === null || of === 'automation' || (of === 'skill' && isScript(path))) return true;
+    if (of === null || of === 'automation' || of === 'system' || (of === 'skill' && isScript(path)))
+      return true;
     return isGone && (of === 'soul' || of === 'bot' || (of === 'voice' && path.endsWith('/CARD.md')));
   });
 }
