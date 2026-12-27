@@ -261,7 +261,7 @@ result is never sent again. The send action is `tool: draft_message`, `operation
 | 4 | **Floor.** Any of the conditions in R-021 | At least ask. Only a signed approval of this exact action satisfies it. No grant and no mode does |
 | 5 | Mode and the per-thing setting | Starting answer |
 | 6 | A matching grant | Turns an ordinary ask into allow. It counts under step 7 only if it covers that case |
-| 7 | Tighteners, each with its scope: (a) an `untrusted` context, for external effects only; (b) an address the model composed or altered, for fetch and navigation: it never asks, runs inside the limits of R-261 and is refused with `use_search` beyond them; (c) a disclosure (R-023); (d) a browser control that code cannot classify | (a), (c) and (d) turn allow into ask. (b) allows or refuses |
+| 7 | Tighteners, each with its scope: (a) an `untrusted` context, for external effects only; (b) an address the model composed or altered, for fetch and navigation: it never asks, runs inside the limits of R-261 and is refused with `use_search` beyond them; (c) a disclosure (R-023), also of private content alone where a permission stands that does not cover it; (d) a browser control that code cannot classify | (a), (c) and (d) turn allow into ask. (b) allows or refuses |
 | 8 | Empty. A reviewing model may be added here later (R-126) | It could only turn allow into ask or block |
 
 An address taken unchanged from the owner, a search result, or a page, mail, message or file already read is never
@@ -316,6 +316,12 @@ phrases.
   disclosure when the context is both `private` and `untrusted`, and the prompt names what goes where. In a context that
   is `private` only, it is allowed and logged. Text typed into a page in a context that is only `untrusted` follows
   R-261. Composed addresses follow R-261.
+- **A permission that does not cover it (CHANGES 1304).** Where a standing permission fits the act and is not marked
+  `coversDisclosure`, private content from elsewhere asks before it leaves, in every mode, also in a context that is only
+  `private`; so does an act that asks anyway, and its card offers to cover it. "From elsewhere" is for a send what the
+  line on sends names, and for any other sink whatever is private and not that service's own. One thing asks nothing
+  more: what the owner's own words of this turn ordered, naming what and where, with nothing `untrusted` in the context
+  (R-547). What is unclear is one question.
 
 A space's `providers.yaml` lists model, search and page-reading providers alike.
 
