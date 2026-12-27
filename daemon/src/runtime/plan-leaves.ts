@@ -239,22 +239,6 @@ export class PlanLeaves {
     });
   }
 
-  /**
-   * Whether the run's most recent reservation carried the mark — its prompt went out (R-637 point 6). On a restart a
-   * run whose last turn was sent is not taken up again as new input: its prompt reached the vendor and must not be sent
-   * twice (point 15). A turn reserved but not marked (the crash came before the prompt) has no mark and is re-sent.
-   */
-  lastSent(runId: string): boolean {
-    return this.#store().readTx(
-      (r) =>
-        r
-          .prepare(
-            'SELECT marked_at AS m FROM plan_turns WHERE run_id = ? ORDER BY created_at DESC, id DESC LIMIT 1',
-          )
-          .get([runId])?.['m'] != null,
-    );
-  }
-
   /** The request got its answer: the turn is used. */
   settle(turnId: string): void {
     this.#store().tx((t) =>
@@ -265,15 +249,6 @@ export class PlanLeaves {
   /** Nothing was sent: the turn is given back. */
   release(turnId: string): void {
     this.#store().tx((t) => this.#release(t, turnId));
-  }
-
-  /**
-   * After a restart a reservation with the mark counts as used and is not sent again; one without it never left and is
-   * given back (point 9). Run once at start, in the caller's transaction.
-   */
-  recover(t: Tx): void {
-    t.prepare("UPDATE plan_turns SET state = 'used' WHERE state = 'held' AND marked_at IS NOT NULL").run([]);
-    t.prepare("UPDATE plan_turns SET state = 'released' WHERE state = 'held' AND marked_at IS NULL").run([]);
   }
 
   /**

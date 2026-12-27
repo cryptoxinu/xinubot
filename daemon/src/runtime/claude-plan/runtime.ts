@@ -644,15 +644,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
     let promotion: { record: Entry[]; live: Entry[] } | null = null;
     const tail = await this.#deps.contexts.tail(spec.threadId);
     if (tail !== null && tail.runId === ctx.run.id) {
-      // A plan turn whose prompt was marked as sent is not taken up again after a restart (R-637 point 9): not under
-      // this step, not under a new one. Its prompt reached the vendor, so re-sending it would spend a second turn and
-      // ask the owner twice. What its tools did stays; the run ends interrupted, and the owner's "Run it again" starts a
-      // fresh run by their own tap. `recover` has already counted that turn as used. Owner-attended turns are untouched
-      // (this path is reached only for a run that needed a leave).
-      if (!isAnswered(tail.step) && (this.#deps.planLeaves?.lastSent(ctx.run.id) ?? false)) {
-        yield { type: 'done', reason: 'interrupted' };
-        return;
-      }
+      // A run whose plan prompt was marked as sent but got no answer never reaches here after a restart: the engine's
+      // one start sweep ends it with "Try again" before any worker or lane takes it up (R-637 points 2, 9), so it is
+      // never re-sent and the owner is never asked twice. A turn reserved but not marked (the crash came before the
+      // prompt) was given back by the same sweep, and its unanswered step is promoted and sent now as usual.
       if (!isAnswered(tail.step))
         promotion = splitAsked(spec.history, ctx.run.id, await this.#deps.contexts.open(ctx.run.id));
       else if (input.input.length === 0 && this.#steered.length === 0 && resumed.length === 0) {

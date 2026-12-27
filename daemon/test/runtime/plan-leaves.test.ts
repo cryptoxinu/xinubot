@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { reconcilePlanTurns } from '../../src/engine/recovery.ts';
 import { PlanLeaves } from '../../src/runtime/plan-leaves.ts';
 import { tempStore } from '../support/temp-store.ts';
 
@@ -235,10 +236,9 @@ test('plan-leaves.reserve_used: the identity of a sent turn grants no second res
   if (!('turn' in res)) return;
   assert.deepEqual(pl.send(res.turn.id, 'acc'), { ok: true });
   pl.settle(res.turn.id);
-  assert.deepEqual(
-    pl.reserve({ runId: id, stepId: 'stp_1', attempt: 0, account: 'acc', attended: false }),
-    { refused: 'already' },
-  );
+  assert.deepEqual(pl.reserve({ runId: id, stepId: 'stp_1', attempt: 0, account: 'acc', attended: false }), {
+    refused: 'already',
+  });
 });
 
 test('plan-leaves.midnight: a turn reserved before midnight and sent after counts in the day before', (t) => {
@@ -322,7 +322,7 @@ test('plan-leaves.mandate_ends: a leave that hangs on a mandate ends with it', (
   );
 });
 
-test('plan-leaves.restart: after a restart the mark decides whether a turn counts', (t) => {
+test('plan-leaves.restart: the start sweep uses a marked turn, gives a bare one back, and names the crash', (t) => {
   const s = tempStore(t);
   const pl = planLeaves(s);
   pl.grant({ account: 'acc', work: 'all', turnsPerDay: 20 });
@@ -335,11 +335,13 @@ test('plan-leaves.restart: after a restart the mark decides whether a turn count
   const rb = pl.reserve({ runId: bare, stepId: 'stp_1', attempt: 0, account: 'acc', attended: false });
   assert.ok('turn' in rb);
   if ('turn' in rm) assert.deepEqual(pl.send(rm.turn.id, 'acc'), { ok: true });
-  s.store.tx((tx) => pl.recover(tx));
+  // The engine's one start sweep, from the stored mark alone (R-637 points 2, 9).
+  const crashed = s.store.tx((tx) => reconcilePlanTurns(tx));
   const states = turnsOn(s, 'acc', 'all')
     .map((x) => x.state)
     .sort();
   assert.deepEqual(states, ['released', 'used'], 'the marked one is used, the bare one given back');
+  assert.deepEqual(crashed, [marked], 'the marked-but-unanswered run is named for a Try again');
 });
 
 test('plan-leaves.handed_on: a hand-off draws on the leave of the automation that began it', (t) => {
