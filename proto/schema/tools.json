@@ -70,6 +70,12 @@
       "labels": ["untrusted"],
       "operations": { "fetch": { "effect": "read" } }
     },
+    "web_check": {
+      "load": "deferred",
+      "lane": "W40",
+      "labels": ["per_result", "untrusted"],
+      "operations": { "check": { "effect": "read" } }
+    },
     "browser": {
       "load": "always",
       "lane": "L17",
