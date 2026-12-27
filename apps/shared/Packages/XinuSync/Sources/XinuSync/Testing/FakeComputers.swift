@@ -2,6 +2,7 @@
   import Foundation
   import XinuProtocol
   import XinuSigning
+  import XinuVerify
 
   /// A computer of the fake daemon. It answers as `daemon/src/computers` does: who holds it, under which number, and
   /// what of the owner's input was carried out.
