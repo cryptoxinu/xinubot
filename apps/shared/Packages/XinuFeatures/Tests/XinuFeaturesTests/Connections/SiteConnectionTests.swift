@@ -22,7 +22,7 @@ import XinuSync
     let scene = try await ConnectionsScene()
     #expect(scene.model.site == nil)
     #expect(!scene.model.found("site").contains { $0.id == AddSite.service })
-    #expect(!(scene.model.connected + scene.model.unfinished).contains(where: \.isSite))
+    #expect((scene.model.connected + scene.model.unfinished).filter(\.isSite).isEmpty)
     let flow = scene.flow(.service(AddSite.service))
     #expect(flow.notThere != nil)
   }
@@ -101,7 +101,7 @@ import XinuSync
     #expect(flow.id != DemoConnections.shop)
     await scene.model.load()
     #expect(scene.model.connected.filter(\.isSite).count == before)
-    let made = try #require(scene.model.unfinished.first(where: \.isSite))
+    let made = try #require(scene.model.unfinished.first { $0.isSite })
     #expect(ConnectionWords.state(made, flow) == SiteWords.nobody)
   }
 

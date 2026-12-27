@@ -6,9 +6,9 @@ import XinuCompat
 import XinuDemo
 import XinuProtocol
 import XinuSigning
-import XinuSync
 
 @testable import XinuFeatures
+@testable import XinuSync
 
 /// The owner signs a bot in at a site, from the card to its end (R-619).
 @MainActor @Suite struct SiteSignInTests {
@@ -216,7 +216,7 @@ import XinuSync
     let scene = try await Scene()
     let flow = await scene.opened()
     flow.patience = 0.1
-    let fallsSilent = ErrorBody(code: .internal, message: "", retryable: true)
+    let fallsSilent = ErrorBody(code: .nodeOffline, message: "", retryable: true)
     await scene.demo.daemon.turn {
       $0.refusals["/accounts"] = fallsSilent
       $0.refusalsAreSigned = false
@@ -282,7 +282,7 @@ import XinuSync
     let scene = try await Scene()
     let flow = await scene.opened()
     flow.password = Scene.word
-    await scene.demo.client.lock()
+    await scene.demo.client.take(.locked)
     try await eventually("given back") { await scene.sites().dropped.count == 1 }
     flow.closed()
     #expect(flow.password.isEmpty)
