@@ -7,13 +7,20 @@ import { type TestContext, test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { Chrome } from '../../src/browser/chrome/chrome.ts';
 import { ProfileFolder } from '../../src/browser/chrome/folder.ts';
-import { type Proc, familyOf, macBrowserSystem } from '../../src/browser/chrome/system.ts';
+import {
+  type Proc,
+  familyOf,
+  macBrowserSystem,
+  pinExecutable,
+  sameProcess,
+} from '../../src/browser/chrome/system.ts';
 import { FakeClock, settle } from '../support/fake-clock.ts';
 import { codeIs } from '../support/temp-store.ts';
 
 const FOLDER = '/d/profiles/work';
 const marker = '--xinu-launch=test';
 const BOOT = 'boot-1';
+const chrome = pinExecutable(import.meta.filename);
 
 /** A Mac with invented processes. */
 function mac(t: TestContext) {
@@ -53,7 +60,7 @@ function mac(t: TestContext) {
   };
   const now = Math.floor(clock.now() / 1000);
   const proc = (pid: number, ppid: number, pgid = pid, startedAt = now): Proc => ({
-    ...{ pid, ppid, pgid, startedAt, startedMicros: 42, executable: 'chrome' },
+    ...{ pid, ppid, pgid, startedAt, startedMicros: 42, executable: import.meta.filename },
     command: `chrome ${marker} --user-data-dir=${FOLDER}`,
     uid: process.getuid?.() ?? -1,
   });
@@ -86,7 +93,7 @@ const never = (): Promise<never> => new Promise(() => undefined);
 test('folder.whose: ended is the child that came with the launch, what hangs below it and its group, and nobody else', async (t) => {
   const { clock, s, now, proc, folder } = mac(t);
   const f = folder();
-  f.begins(never(), 'chrome', marker);
+  f.begins(never(), chrome, marker);
   const own = [proc(71, process.pid), proc(72, 71, 71), proc(73, 1, 71), proc(74, 73)];
   const others = [
     proc(80, 1),
@@ -110,7 +117,7 @@ test('folder.whose: ended is the child that came with the launch, what hangs bel
 test('folder.group: what has lost its parent is still ours, and a number that somebody else has by now is not', async (t) => {
   const { clock, s, now, proc, folder } = mac(t);
   const f = folder();
-  f.begins(never(), 'chrome', marker);
+  f.begins(never(), chrome, marker);
   s.ps = [proc(71, process.pid), proc(72, 71, 71)];
   assert.deepEqual((await f.processes()).length, 2);
   // The first is gone, and one that nobody had seen has the kernel for its parent.
@@ -120,7 +127,7 @@ test('folder.group: what has lost its parent is still ours, and a number that so
   assert.deepEqual([await work, s.ended], ['gone', [75]]);
 
   const g = folder();
-  g.begins(never(), 'chrome', marker);
+  g.begins(never(), chrome, marker);
   s.ps = [proc(91, process.pid)];
   await g.processes();
   s.ps = [proc(91, 1, 91, now + 9), proc(92, 91, 91, now + 9)];
@@ -132,7 +139,7 @@ test('folder.group: what has lost its parent is still ours, and a number that so
 test('folder.evidence: that nothing is there is no end of a launch that can still come', async (t) => {
   const { clock, s, proc, folder } = mac(t);
   const f = folder();
-  f.begins(never(), 'chrome', marker);
+  f.begins(never(), chrome, marker);
   let isOver = false;
   const work = f.clear().then(() => (isOver = true));
   await clock.advance(5000);
@@ -146,7 +153,7 @@ test('folder.evidence: that nothing is there is no end of a launch that can stil
   // The library says that nothing came of it.
   const launch = Promise.withResolvers<void>();
   const g = folder();
-  g.begins(launch.promise, 'chrome', marker);
+  g.begins(launch.promise, chrome, marker);
   const failed = g.clear();
   await clock.advance(1000);
   assert.equal(g.isClear, false);
@@ -158,7 +165,7 @@ test('folder.evidence: that nothing is there is no end of a launch that can stil
   const opened = Promise.withResolvers<void>();
   const answer = Promise.withResolvers<void>();
   const o = folder();
-  o.begins(opened.promise, 'chrome', marker);
+  o.begins(opened.promise, chrome, marker);
   s.waits = answer.promise;
   const [before, over] = [s.looks, o.clear()];
   opened.resolve();
@@ -168,7 +175,7 @@ test('folder.evidence: that nothing is there is no end of a launch that can stil
   assert.deepEqual([await over, s.looks - before], ['gone', 2]);
   // With somebody there who can be what it left, that is not known.
   const u = folder();
-  u.begins(Promise.resolve(), 'chrome', marker);
+  u.begins(Promise.resolve(), chrome, marker);
   s.ps = [proc(72, 1, 72, Math.floor(clock.now() / 1000))];
   const unsure = assert.rejects(u.clear(), codeIs('conflict'));
   await clock.advance(20_000);
@@ -177,7 +184,7 @@ test('folder.evidence: that nothing is there is no end of a launch that can stil
 
   // Nobody ever says it: then it is not over, also not after all its time.
   const h = folder();
-  h.begins(never(), 'chrome', marker);
+  h.begins(never(), chrome, marker);
   const unknown = assert.rejects(h.clear(), codeIs('conflict'));
   await clock.advance(80_000);
   await unknown;
@@ -187,7 +194,7 @@ test('folder.evidence: that nothing is there is no end of a launch that can stil
 test('folder.unknown: a Mac that does not answer has not said that nothing is there', async (t) => {
   const { clock, s, proc, folder } = mac(t);
   const f = folder();
-  f.begins(never(), 'chrome', marker);
+  f.begins(never(), chrome, marker);
   s.ps = [proc(71, process.pid)];
   await f.processes();
   s.isSilent = true;
@@ -209,7 +216,7 @@ test('folder.unknown: a Mac that does not answer has not said that nothing is th
 test('folder.once: whoever asks while one is at work waits for that one', async (t) => {
   const { clock, s, proc, folder } = mac(t);
   const f = folder();
-  f.begins(never(), 'chrome', marker);
+  f.begins(never(), chrome, marker);
   s.ps = [proc(71, process.pid)];
   const all = [f.clear(), f.clear(), f.clear()];
   await clock.advance(1000);
@@ -221,7 +228,7 @@ test('folder.once: whoever asks while one is at work waits for that one', async 
 test('folder.released: what comes back late ends nothing of whoever has the folder now', async (t) => {
   const { clock, s, proc, folder } = mac(t);
   const f = folder();
-  f.begins(never(), 'chrome', marker);
+  f.begins(never(), chrome, marker);
   s.ps = [proc(71, process.pid)];
   await f.processes();
   const look = Promise.withResolvers<void>();
@@ -343,7 +350,7 @@ test('folder.replacement: cleanup leaves a newer record at the same path', async
 test('folder.reverse: an empty answer from before the first sighting cannot end a launch', async (t) => {
   const { clock, s, proc, folder } = mac(t);
   const f = folder();
-  f.begins(never(), 'chrome', marker);
+  f.begins(never(), chrome, marker);
   const answer = Promise.withResolvers<void>();
   s.waits = answer.promise;
   const work = f.clear();
@@ -357,7 +364,7 @@ test('folder.reverse: an empty answer from before the first sighting cannot end 
 test('folder.main: a later snapshot identifies the leader after its helper, with the exact start', async (t) => {
   const { clock, s, proc, folder } = mac(t);
   const f = folder();
-  f.begins(Promise.resolve(), 'chrome', marker);
+  f.begins(Promise.resolve(), chrome, marker);
   const main = { ...proc(71, process.pid), startedMicros: 999_998 };
   const helper = { ...proc(72, 71, 71), startedMicros: 999_999 };
   s.ps = [helper, { ...main, command: 'chrome' }];
@@ -374,7 +381,7 @@ test('folder.main: a later snapshot identifies the leader after its helper, with
 test('folder.main: repeated sightings never qualify an old leader or a different launch', async (t) => {
   const { clock, s, proc, now, folder } = mac(t);
   const f = folder();
-  f.begins(Promise.resolve(), 'chrome', marker);
+  f.begins(Promise.resolve(), chrome, marker);
   s.ps = [
     { ...proc(71, process.pid, 71, now - 2), startedMicros: 999_999 },
     { ...proc(72, process.pid), command: `chrome ${marker}2 --user-data-dir=${FOLDER}` },
@@ -388,7 +395,7 @@ test('folder.main: repeated sightings never qualify an old leader or a different
 test('folder.main: cancellation cuts off the wait for another snapshot', async (t) => {
   const { clock, s, proc, folder } = mac(t);
   const f = folder();
-  f.begins(Promise.resolve(), 'chrome', marker);
+  f.begins(Promise.resolve(), chrome, marker);
   const stop = new AbortController();
   const stopped = assert.rejects(f.main(stop.signal), /cancelled/);
   await settle();
@@ -402,7 +409,7 @@ test('folder.main: cancellation cuts off the wait for another snapshot', async (
 test('folder.detached: only the executable, launch and profile together identify the leader', async (t) => {
   const { s, proc, folder } = mac(t);
   const f = folder();
-  f.begins(never(), 'chrome', marker);
+  f.begins(never(), chrome, marker);
   s.ps = [
     { ...proc(71, process.pid), executable: 'tool' },
     { ...proc(72, process.pid), command: `chrome --user-data-dir=${FOLDER}` },
@@ -415,6 +422,85 @@ test('folder.detached: only the executable, launch and profile together identify
     (await f.processes()).map((p) => p.pid),
     [75],
   );
+});
+
+test('folder.hardlink: only the same file and the child of this launch qualify', async (t) => {
+  const { s, proc, folder, records, now } = mac(t);
+  const trusted = join(records, 'Chrome');
+  const alternate = join(await fs.realpath(records), 'other', 'Chrome');
+  await fs.mkdir(join(records, 'other'));
+  await fs.writeFile(trusted, 'one');
+  await fs.link(trusted, alternate);
+  const f = folder();
+  const pin = pinExecutable(trusted);
+  f.begins(never(), pin, marker);
+  const main = { ...proc(71, process.pid), executable: alternate };
+  for (const change of [
+    { uid: -1 },
+    { ppid: 1 },
+    { pgid: 72 },
+    { pid: 1, pgid: 1 },
+    { startedAt: now - 2 },
+    { command: `chrome ${marker}2 --user-data-dir=${FOLDER}` },
+    { command: `chrome ${marker} --user-data-dir=${FOLDER}2` },
+  ]) {
+    s.ps = [{ ...main, ...change }];
+    assert.deepEqual(await f.processes(), []);
+  }
+  s.ps = [main];
+  assert.deepEqual(await f.main(new AbortController().signal), main);
+  assert.deepEqual(await f.processes(), [main]);
+  for (const change of [{ startedMicros: 43 }, { executable: trusted }, { uid: -1 }]) {
+    s.ps = [{ ...main, ...change }];
+    assert.deepEqual(await f.processes(), []);
+  }
+  s.ps = [main];
+  await fs.unlink(alternate);
+  await fs.writeFile(alternate, 'one');
+  assert.deepEqual(await f.processes(), []);
+  assert.equal(sameProcess({ ...main, pin }, main), false);
+  assert.equal(await f.clear(), 'other');
+  assert.deepEqual(s.ended, []);
+});
+
+test('folder.hardlink: missing files, symbolic links and replacements give no ownership', async (t) => {
+  const { s, proc, folder, records } = mac(t);
+  const trusted = join(records, 'Chrome');
+  const alternate = join(await fs.realpath(records), 'other', 'Chrome');
+  await fs.mkdir(join(records, 'other'));
+  assert.throws(() => pinExecutable(trusted));
+  assert.throws(() => pinExecutable(records));
+  await fs.writeFile(trusted, 'one');
+  const f = folder();
+  f.begins(never(), pinExecutable(trusted), marker);
+  s.ps = [{ ...proc(71, process.pid), executable: alternate }];
+  assert.deepEqual(await f.processes(), []);
+  const alias = join(await fs.realpath(records), 'alias');
+  await fs.symlink(records, alias);
+  s.ps = [{ ...proc(71, process.pid), executable: join(alias, 'Chrome') }];
+  assert.deepEqual(await f.processes(), []);
+  s.ps = [{ ...proc(71, process.pid), executable: alternate }];
+  await fs.symlink(trusted, alternate);
+  assert.throws(() => pinExecutable(alternate));
+  assert.deepEqual(await f.processes(), []);
+  await fs.unlink(alternate);
+  await fs.writeFile(alternate, 'one');
+  assert.deepEqual(await f.processes(), []);
+  await fs.unlink(alternate);
+  await fs.link(trusted, alternate);
+  await fs.unlink(trusted);
+  assert.deepEqual(await f.processes(), []);
+  await fs.symlink(alternate, trusted);
+  assert.deepEqual(await f.processes(), []);
+  await fs.unlink(trusted);
+  await fs.writeFile(trusted, 'two');
+  assert.deepEqual(await f.processes(), []);
+  s.ps = [{ ...proc(71, process.pid), executable: trusted }];
+  assert.deepEqual(await f.processes(), []);
+  await fs.unlink(alternate);
+  await fs.link(trusted, alternate);
+  s.ps = [{ ...proc(71, process.pid), executable: alternate }];
+  assert.deepEqual(await f.processes(), []);
 });
 
 test('folder.identity: uncertain records and a reused number never authorize a signal', async (t) => {
@@ -441,6 +527,9 @@ test('folder.identity: uncertain records and a reused number never authorize a s
 
 test('folder.publication: a late boot answer cannot publish after cancellation', async (t) => {
   const { clock, s, proc, system, records } = mac(t);
+  const app = join(records, 'Chrome.app');
+  mkdirSync(join(app, 'Contents', 'MacOS'), { recursive: true });
+  writeFileSync(join(app, 'Contents', 'MacOS', 'Google Chrome'), '');
   const boot = Promise.withResolvers<string>();
   const asked = Promise.withResolvers<void>();
   system.boot = () => {
@@ -476,7 +565,7 @@ test('folder.publication: a late boot answer cannot publish after cancellation',
       proxy: () => way,
     },
     {
-      app: '/Chrome',
+      app,
       profile: join(records, 'work'),
       downloads: records,
       signal: stop.signal,
@@ -491,14 +580,14 @@ test('folder.publication: a late boot answer cannot publish after cancellation',
   await stopped;
   boot.resolve(BOOT);
   await settle();
-  assert.deepEqual(readdirSync(records), ['work']);
+  assert.deepEqual(readdirSync(records).sort(), ['Chrome.app', 'work']);
 });
 
 test('folder.rename: cancellation waits for an in-flight rename and removes its record', async (t) => {
   const { clock, s, proc, folder, records } = mac(t);
   const f = folder();
   const main = proc(71, process.pid);
-  f.begins(never(), 'chrome', marker);
+  f.begins(never(), chrome, marker);
   s.ps = [main];
   await f.processes();
   const entered = Promise.withResolvers<void>();
@@ -525,7 +614,7 @@ test('folder.rename: cancellation waits for an in-flight rename and removes its 
 test('folder.moved: a known helper that leaves its group remains ours until its exact start disappears', async (t) => {
   const { clock, s, proc, folder, system } = mac(t);
   const f = folder();
-  f.begins(never(), 'chrome', marker);
+  f.begins(never(), chrome, marker);
   s.ps = [proc(71, process.pid), proc(72, 71, 71)];
   await f.processes();
   s.ps = [{ ...proc(72, 1), command: '' }];

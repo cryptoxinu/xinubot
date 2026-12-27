@@ -3,7 +3,14 @@ import { join } from 'node:path';
 import { pause, withDeadline } from '../../clock.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
-import { type BrowserSystem, type Proc, identifiable, sameProcess } from './system.ts';
+import {
+  type BrowserSystem,
+  type ExecutablePin,
+  type Proc,
+  identifiable,
+  matchesExecutable,
+  sameProcess,
+} from './system.ts';
 
 /** So long may the library wait for the first word of a Chrome. */
 export const START_MS = 60_000;
@@ -25,7 +32,7 @@ export interface FolderParts {
 interface Launch {
   /** In seconds, as the Mac gives the start of a process. */
   since: number;
-  executable: string;
+  executable: ExecutablePin;
   marker: string;
   /** What the library knows of it. */
   how: 'pending' | 'open' | 'failed';
@@ -137,7 +144,12 @@ export class ProfileFolder {
   }
 
   /** The library begins a Chrome here. `launch` settles when it knows how that went, which can be never. */
-  begins(launch: Promise<unknown>, executable: string, marker: string, launchAt = this.#p.clock.now()): void {
+  begins(
+    launch: Promise<unknown>,
+    executable: ExecutablePin,
+    marker: string,
+    launchAt = this.#p.clock.now(),
+  ): void {
     this.#stopped = false;
     const since = Math.floor(launchAt / 1000) - 1;
     const one: Launch = { since, executable, marker, how: 'pending', isSeen: false };
@@ -233,7 +245,11 @@ export class ProfileFolder {
         const known = this.#own.size;
         const all = await this.#look();
         this.#mayAct();
-        const mine = all.filter((p) => this.#isOwn(p));
+        // Send the original identity, including the launch pin, for the last lookup before signalling.
+        const mine = all.flatMap((p) => {
+          const known = this.#own.get(p.pid);
+          return known !== undefined && sameProcess(known, p) ? [known] : [];
+        });
         if (
           mine.length === 0 &&
           launch === this.#launch &&
@@ -288,14 +304,14 @@ export class ProfileFolder {
         p.pgid === p.pid &&
         p.startedAt >= l.since &&
         identifiable(p) &&
-        p.executable === l.executable &&
         ` ${p.command} `.includes(` ${l.marker} `) &&
-        ` ${p.command} `.includes(` --user-data-dir=${this.path} `),
+        ` ${p.command} `.includes(` --user-data-dir=${this.path} `) &&
+        matchesExecutable(l.executable, p.executable),
     );
     if (l !== null && first !== undefined) {
       l.isSeen = true;
       this.#leaders.set(first.pid, first);
-      this.#own.set(first.pid, first);
+      this.#own.set(first.pid, { ...first, pin: l.executable });
     }
     this.#remember(all, true);
     return all;

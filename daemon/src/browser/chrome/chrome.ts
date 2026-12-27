@@ -7,7 +7,7 @@ import type { Clock } from '../../ports.ts';
 import { type EgressCredential, type EgressProxy, PRIME_HOST } from '../../web/egress/proxy.ts';
 import { DROPPED, NO_COPY, OURS, PREFERENCES, forbiddenIn } from './flags.ts';
 import { GONE_MS, ProfileFolder, START_MS, occupied } from './folder.ts';
-import { type BrowserSystem, type Proc, faultsIn } from './system.ts';
+import { type BrowserSystem, type Proc, faultsIn, pinExecutable } from './system.ts';
 
 const PRIME_MS = 15_000;
 const TRIES = 3;
@@ -148,6 +148,7 @@ export class Chrome {
       // After the last wait before it: one that was told to end begins nothing any more.
       o.signal.throwIfAborted();
       const executablePath = join(o.app, 'Contents', 'MacOS', 'Google Chrome');
+      const pin = pinExecutable(executablePath);
       const marker = `--xinu-launch=${randomUUID()}`;
       const launchAt = p.clock.now();
       const launch = chromium.launchPersistentContext(o.profile, {
@@ -160,7 +161,7 @@ export class Chrome {
         args: [...OURS, marker, ...(p.test?.args ?? [])],
         proxy: { server: `http://${credential.host}:${credential.port}` },
       });
-      folder.begins(launch, executablePath, marker, launchAt);
+      folder.begins(launch, pin, marker, launchAt);
       const context = await Promise.race([launch, ended]);
       c = new Chrome(p, o, folder, context);
       c.#credentials.set(context, credential);

@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
+import { lstatSync, realpathSync } from 'node:fs';
 import { lstat } from 'node:fs/promises';
 import { userInfo } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 
 export interface Proc {
   pid: number;
@@ -15,6 +16,8 @@ export interface Proc {
   uid?: number;
   startedMicros?: number;
   executable?: string;
+  /** Only the leader we saw at launch carries this into the final signal check. */
+  pin?: ExecutablePin;
 }
 export interface SocketLine {
   pid: number;
@@ -180,6 +183,47 @@ async function identified(ps: readonly Proc[]): Promise<Proc[]> {
   });
 }
 
+export interface ExecutablePin {
+  readonly path: string;
+  readonly dev: bigint;
+  readonly ino: bigint;
+}
+
+function regularFile(path: string): ExecutablePin | null {
+  if (!isAbsolute(path)) return null;
+  try {
+    const file = lstatSync(path, { bigint: true });
+    return file.isFile() && file.ino > 0n ? { path, dev: file.dev, ino: file.ino } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Take this before calling the library, even if it starts the child synchronously. */
+export function pinExecutable(path: string): ExecutablePin {
+  const pin = regularFile(path);
+  if (pin === null) throw new Error('the browser executable cannot be identified');
+  return pin;
+}
+
+/** proc_pidpath can name another hard link. Neither name may have been replaced with a symlink. */
+export function matchesExecutable(pin: ExecutablePin, observed: string | undefined): boolean {
+  if (observed === undefined || basename(observed) !== basename(pin.path)) return false;
+  const matches = (path: string): boolean => {
+    const file = regularFile(path);
+    return file?.dev === pin.dev && file.ino === pin.ino;
+  };
+  if (!matches(pin.path)) return false;
+  if (observed === pin.path) return true;
+  if (!matches(observed)) return false;
+  try {
+    // A symlink in a parent directory is not a second hard link either.
+    return realpathSync.native(observed) === observed;
+  } catch {
+    return false;
+  }
+}
+
 export function identifiable(p: Proc): boolean {
   return (
     p.pid > 1 &&
@@ -198,7 +242,8 @@ export function sameProcess(a: Proc, b: Proc): boolean {
     a.uid === b.uid &&
     a.startedAt === b.startedAt &&
     a.startedMicros === b.startedMicros &&
-    a.executable === b.executable
+    a.executable === b.executable &&
+    (a.pin === undefined || matchesExecutable(a.pin, b.executable))
   );
 }
 

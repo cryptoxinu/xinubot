@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { Chrome, ChromeStart } from '../../src/browser/chrome/chrome.ts';
 import { ProfileFolder } from '../../src/browser/chrome/folder.ts';
-import type { BrowserSystem, Proc } from '../../src/browser/chrome/system.ts';
+import { type BrowserSystem, type Proc, pinExecutable } from '../../src/browser/chrome/system.ts';
 import {
   BESIDE,
   LEAVING,
@@ -95,7 +95,7 @@ function lab(t: TestContext) {
       if (stuck !== null) {
         const folder = new ProfileFolder({ clock, system, records: profiles }, o.profile);
         o.onFolder?.(folder);
-        folder.begins(stuck, 'chrome', '--xinu-launch=test');
+        folder.begins(stuck, pinExecutable(import.meta.filename), '--xinu-launch=test');
         const ended = Promise.withResolvers<never>();
         ended.promise.catch(() => undefined);
         const end = (): void => ended.reject(new Error('it was told to end'));
@@ -374,7 +374,7 @@ const oursAt = (at: number, pid = 71): Proc[] => {
     pgid: pid,
     startedAt: Math.floor(at / 1000),
     command: 'chrome',
-    executable: 'chrome',
+    executable: import.meta.filename,
     startedMicros: 42,
     uid: process.getuid?.() ?? -1,
   };
