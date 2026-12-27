@@ -175,7 +175,7 @@ test('online.copy: a copy counts as what was sent only with the same values, kin
     });
   await t.test('the same in every cell', async (t) => {
     const x = await lab(t, 'microsoft', { body: book(['Tea', 4], last) });
-    x.one.marks = (f) => void (f.body = book(['Tea', 5], last));
+    x.one.marks = remarked;
     const c = await x.edit(x.w, x.source, DEARER);
     assert.equal(done(c)['state'], 'copy', words(c));
     assert.match(done(c)['why'] as string, /its cells alone were compared.*Nobody has compared the rest/);
