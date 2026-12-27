@@ -23,6 +23,8 @@ let package = Package(
         .product(name: "XinuVerify", package: "XinuSecurity"),
       ]),
     .testTarget(name: "XinuSyncTests", dependencies: ["XinuSync"]),
+    // Alone, as it measures time. The two linked files are those of the target above.
+    .testTarget(name: "XinuSyncOneSecondTests", dependencies: ["XinuSync"]),
   ],
   swiftLanguageModes: [.v6]
 )
