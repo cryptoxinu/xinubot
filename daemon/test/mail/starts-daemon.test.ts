@@ -4,7 +4,7 @@ import type { DigestCard, DraftCard, JsonObject, Labels } from '@xinu/proto';
 import type { Automation } from '../../src/scheduler/automation.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { automation, every } from '../support/automations.ts';
-import { sam } from '../support/fake-auth/profiles.ts';
+import { alex, sam } from '../support/fake-auth/profiles.ts';
 import { lineIn } from '../support/fake-mail/arrived.ts';
 import { proofLines } from '../support/fake-mail/index.ts';
 import { textOf } from '../support/loop-lab.ts';
@@ -354,4 +354,73 @@ test('gather.unread: a mailbox that cannot be read is no quiet morning', async (
   await x.app.run('post');
   await until('it has tried', () => x.states('post').some((s) => s === 'failed'));
   assert.equal(d.script.seen.length, 0);
+});
+
+test('gather.told: a morning that ends without its card has told nothing, and the next one is given the same again', async (t) => {
+  const x = await desk(t);
+  const { d, mails, next } = x;
+  const box = mails.box(sam);
+  const now = d.host.clock.now();
+  box.put({ id: 'key-1', thread: 'key', at: now - 60 * MINUTE, subject: 'The key' });
+  box.put({ id: 'old-1', thread: 'old', at: now - 3 * DAY, subject: 'Of last week' });
+  await x.connect('google', sam);
+  await x.make(gather());
+  // It says to nobody what waits there.
+  next.push(says('Two mails wait.'));
+  await x.app.run('post');
+  await over(x, 'post', 1);
+  assert.deepEqual(x.states('post'), ['failed'], d.lines.slice(-8).join(''));
+  assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'digest'").length, 0);
+
+  next.push(digest(item('mail-1'), item('mail-2')), says('Done.'));
+  await x.app.run('post');
+  await over(x, 'post', 2);
+  assert.equal(x.states('post')[1], 'done', d.lines.slice(-8).join(''));
+  const [row] = d.rows("SELECT body FROM cards WHERE kind = 'digest'");
+  const card = JSON.parse(String(row?.['body'])) as DigestCard;
+  assert.deepEqual(card.items.map((i) => i.source.ref.split('/').at(-1)).toSorted(), ['key-1', 'old-1']);
+
+  // Told, so there is nothing to do, and no model is asked.
+  const asked = d.script.seen.length;
+  await x.app.run('post');
+  await over(x, 'post', 3);
+  assert.deepEqual([x.states('post')[2], d.script.seen.length], ['gated_out', asked]);
+});
+
+test('gather.one_unread: an account that cannot be read is said on the card, and what came meanwhile is found once it can be', async (t) => {
+  const x = await desk(t);
+  const { d, mails, next } = x;
+  const now = d.host.clock.now();
+  mails.box(sam).put({ id: 'key-1', thread: 'key', at: now - 60 * MINUTE, subject: 'The key' });
+  mails.box(alex).put({ id: 'lamp-1', thread: 'lamp', at: now - 60 * MINUTE, subject: 'The lamp' });
+  await x.connect('google', sam);
+  const { suite } = await x.connect('google', alex);
+  await x.make(gather());
+  await d.phone.change('POST', `/accounts/${suite}/pause`);
+  next.push(digest(item('mail-1')), says('Done.'));
+  await x.app.run('post');
+  await over(x, 'post', 1);
+  assert.deepEqual(x.states('post'), ['done'], d.lines.slice(-8).join(''));
+  const cards = (): DigestCard[] =>
+    d
+      .rows("SELECT body FROM cards WHERE kind = 'digest' ORDER BY id")
+      .map((row) => JSON.parse(String(row['body'])) as DigestCard);
+  const [first] = cards();
+  assert.deepEqual(
+    first?.items.map((i) => i.title),
+    ['About mail-1', 'What this does not cover'],
+  );
+  assert.equal(first.items.at(-1)?.summary, '1 mail account could not be read.');
+  assert.equal(first.range.gaps.length, 1, 'and the card shows the time');
+
+  await d.phone.change('POST', `/accounts/${suite}/resume`);
+  next.push(digest(item('mail-1', { title: 'The lamp' })), says('Done.'));
+  await x.app.run('post');
+  await over(x, 'post', 2);
+  assert.equal(x.states('post')[1], 'done', d.lines.slice(-8).join(''));
+  assert.deepEqual(
+    cards()[1]?.items.map((i) => i.source.ref.split('/').at(-1)),
+    ['lamp-1'],
+    'and what the first card told is not told again',
+  );
 });

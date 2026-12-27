@@ -169,10 +169,11 @@ export function mailModule(o: {
       registerTriggerSource('message:mail', news);
       registerTriggerSource('message:suite', news);
       const waiting = new WaitingMail({ clock, store, mail: connector, log: () => h.log });
-      registerGate(WAITING_GATE, waiting.gate);
+      registerGate(WAITING_GATE, waiting.gate, { isTold: waiting.isTold });
       registerDigestCheck('mail', waiting.checked);
       registerDigestThread('mail', threadOfRef);
       registerDigestGaps(mailGaps({ clock, store }));
+      registerDigestGaps(waiting.gaps);
 
       const out = new MailSender({
         ...{ clock, store, backends, connections: () => h.port('connections') },
