@@ -8136,14 +8136,16 @@ public struct StageAnswer: Codable, Sendable, Equatable {
   public var isNew: Bool
   public var fields: [String]
   public var until: Millis
+  public var canKeep: Bool?
 
-  public init(stageId: String, attempt: String, address: String, isNew: Bool, fields: [String], until: Millis) {
+  public init(stageId: String, attempt: String, address: String, isNew: Bool, fields: [String], until: Millis, canKeep: Bool? = nil) {
     self.stageId = stageId
     self.attempt = attempt
     self.address = address
     self.isNew = isNew
     self.fields = fields
     self.until = until
+    self.canKeep = canKeep
   }
 }
 

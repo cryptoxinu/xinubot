@@ -4288,7 +4288,11 @@
         "address": { "type": "string" },
         "isNew": { "type": "boolean" },
         "fields": { "type": "array", "items": { "type": "string" } },
-        "until": { "$ref": "common.json#/$defs/Millis" }
+        "until": { "$ref": "common.json#/$defs/Millis" },
+        "canKeep": {
+          "description": "True: a login that is typed here can be kept for the next time. Only then the sheet offers Keep it; without it keep is false in what the owner signs.",
+          "type": "boolean"
+        }
       }
     },
     "StageFieldRequest": {

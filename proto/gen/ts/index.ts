@@ -2744,6 +2744,7 @@ export interface SitePage {
   computer: ComputerId;
   tab: LeaseId;
   until: Millis;
+  asksSame?: boolean;
 }
 
 export interface ProposalCard {
@@ -5945,6 +5946,7 @@ export interface StageAnswer {
   isNew: boolean;
   fields: string[];
   until: Millis;
+  canKeep?: boolean;
 }
 
 /** One field of a login, for one stage. It is stored nowhere. */

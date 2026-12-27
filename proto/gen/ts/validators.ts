@@ -40064,7 +40064,7 @@ return errors === 0;
 }
 
 const schema356 = {"type":"object","additionalProperties":false,"required":["accountId","reason"],"properties":{"accountId":{"$ref":"#/$defs/AccountId"},"reason":{"type":"string"},"name":{"type":"string"},"ahead":{"$ref":"#/$defs/Millis"},"of":{"type":"string","enum":["connection","model_plan","site"]},"site":{"$ref":"#/$defs/SitePage"}}};
-const schema357 = {"type":"object","additionalProperties":false,"required":["label","address","computer","tab","until"],"properties":{"label":{"type":"string"},"address":{"type":"string"},"computer":{"$ref":"#/$defs/ComputerId"},"tab":{"$ref":"#/$defs/LeaseId"},"until":{"$ref":"#/$defs/Millis"}}};
+const schema357 = {"type":"object","additionalProperties":false,"required":["label","address","computer","tab","until"],"properties":{"label":{"type":"string"},"address":{"type":"string"},"computer":{"$ref":"#/$defs/ComputerId"},"tab":{"$ref":"#/$defs/LeaseId"},"until":{"$ref":"#/$defs/Millis"},"asksSame":{"type":"boolean"}}};
 
 function validate1002(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -40079,7 +40079,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((((key0 === "label") || (key0 === "address")) || (key0 === "computer")) || (key0 === "tab")) || (key0 === "until"))){
+if(!((((((key0 === "label") || (key0 === "address")) || (key0 === "computer")) || (key0 === "tab")) || (key0 === "until")) || (key0 === "asksSame"))){
 validate1002.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -40144,6 +40144,19 @@ var valid0 = _errs8 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.asksSame !== undefined){
+const _errs9 = errors;
+if(typeof data.asksSame !== "boolean"){
+validate1002.errors = [{instancePath:instancePath+"/asksSame",schemaPath:"#/properties/asksSame/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs9 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -59357,7 +59370,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((((key0 === "label") || (key0 === "address")) || (key0 === "computer")) || (key0 === "tab")) || (key0 === "until"))){
+if(!((((((key0 === "label") || (key0 === "address")) || (key0 === "computer")) || (key0 === "tab")) || (key0 === "until")) || (key0 === "asksSame"))){
 validate1494.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -59422,6 +59435,19 @@ var valid0 = _errs8 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.asksSame !== undefined){
+const _errs9 = errors;
+if(typeof data.asksSame !== "boolean"){
+validate1494.errors = [{instancePath:instancePath+"/asksSame",schemaPath:"#/properties/asksSame/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs9 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
@@ -116829,7 +116855,7 @@ return errors === 0;
 }
 
 const checkStageAnswer = validate2865;
-const schema980 = {"type":"object","additionalProperties":false,"required":["stageId","attempt","address","isNew","fields","until"],"properties":{"stageId":{"type":"string"},"attempt":{"type":"string"},"address":{"type":"string"},"isNew":{"type":"boolean"},"fields":{"type":"array","items":{"type":"string"}},"until":{"$ref":"#/$defs/Millis"}}};
+const schema980 = {"type":"object","additionalProperties":false,"required":["stageId","attempt","address","isNew","fields","until"],"properties":{"stageId":{"type":"string"},"attempt":{"type":"string"},"address":{"type":"string"},"isNew":{"type":"boolean"},"fields":{"type":"array","items":{"type":"string"}},"until":{"$ref":"#/$defs/Millis"},"canKeep":{"type":"boolean"}}};
 
 function validate2865(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -116844,7 +116870,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((((key0 === "stageId") || (key0 === "attempt")) || (key0 === "address")) || (key0 === "isNew")) || (key0 === "fields")) || (key0 === "until"))){
+if(!(((((((key0 === "stageId") || (key0 === "attempt")) || (key0 === "address")) || (key0 === "isNew")) || (key0 === "fields")) || (key0 === "until")) || (key0 === "canKeep"))){
 validate2865.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -116939,6 +116965,19 @@ var valid0 = _errs14 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.canKeep !== undefined){
+const _errs15 = errors;
+if(typeof data.canKeep !== "boolean"){
+validate2865.errors = [{instancePath:instancePath+"/canKeep",schemaPath:"#/properties/canKeep/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs15 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

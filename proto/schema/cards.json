@@ -511,7 +511,11 @@
         "address": { "type": "string" },
         "computer": { "$ref": "common.json#/$defs/ComputerId" },
         "tab": { "$ref": "common.json#/$defs/LeaseId" },
-        "until": { "$ref": "common.json#/$defs/Millis" }
+        "until": { "$ref": "common.json#/$defs/Millis" },
+        "asksSame": {
+          "description": "True: somebody was signed in to this account before, and the site shows no name. Beside Done the owner says whether it is the same account: the answer of the card is { action: done, same: true or false }. Without same it counts as another one, and what was allowed for the old one ends.",
+          "type": "boolean"
+        }
       }
     },
     "ProposalCard": {

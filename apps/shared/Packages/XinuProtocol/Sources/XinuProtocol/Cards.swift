@@ -994,13 +994,15 @@ public struct SitePage: Codable, Sendable, Equatable {
   public var computer: ComputerId
   public var tab: LeaseId
   public var until: Millis
+  public var asksSame: Bool?
 
-  public init(label: String, address: String, computer: ComputerId, tab: LeaseId, until: Millis) {
+  public init(label: String, address: String, computer: ComputerId, tab: LeaseId, until: Millis, asksSame: Bool? = nil) {
     self.label = label
     self.address = address
     self.computer = computer
     self.tab = tab
     self.until = until
+    self.asksSame = asksSame
   }
 }
 
