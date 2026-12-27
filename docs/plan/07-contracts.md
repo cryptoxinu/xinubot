@@ -298,7 +298,7 @@ content stays until it has.
 | Model choices | `model_changes.steps` |
 | Wishes | `wishes.tool`, `.operation` |
 | Work | `contact_times.address`, `extracted_items.content`, `.pending_handles`, `automations.addresses`, `occurrences.event_blob`, `tasks.title`, `.body`, `collections.schema`, `.views`, `records.data`, `record_history.before`, `.after`, `.evidence`, `sheet_links.rel_path`, `.file_id`, `.place`, `.columns`, `sheet_base.key`, `.data`, `.was` |
-| Systems | `systems.authority`, `system_versions.manifest`, `.files`, `.given`, `system_runs.as_of`, `.because`, `.rows`, `.log`, `system_orders.intent`, `.instrument`, `.quantity`, `.limit_micro`, `.fill_micro`, `.cost_micro`, `system_marks.instrument`, `.micro` |
+| Systems | `systems.authority`, `system_versions.manifest`, `.files`, `.given`, `system_runs.as_of`, `.because`, `.rows`, `.log`, `system_orders.book`, `.intent`, `.instrument`, `.quantity`, `.limit_micro`, `.fill_micro`, `.cost_micro`, `system_marks.book`, `.instrument`, `.micro` |
 | Documents | `doc_files.place`, `.name`, `doc_edits.path`, `.diff`, `.earlier`, `.online`, `file_jobs.args`, `.checks`, `.outputs`, `.fault`, `find_picks.request`, `.words`, `.candidates`, `.picked` |
 | Errands | `errands.address`, `.purpose`, `.for_id`, `.origin`, `.proposed_by`, `.plan`, `.record`, `.outcome`, `.reference`, `.proof`, `errand_lines.label`, `.value`, `.source` |
 | Pictures | `blob_notes.text`, `.taken_at`, `picture_refs.name`, `.description` |
