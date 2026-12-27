@@ -71,7 +71,7 @@ public final class Workspace {
   /// Xinu Host is on this very Mac, so what lies in a folder here can be read there too.
   public var isOnHost: Bool { hasHost() }
   /// Only the demo daemon accepts a folder until the importer passes its release checks.
-  public var canImportAssistant: Bool {
+  public var takesAssistants: Bool {
     #if DEBUG
       usesFakeTransport
     #else

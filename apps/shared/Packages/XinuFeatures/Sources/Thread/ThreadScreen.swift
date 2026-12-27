@@ -153,7 +153,7 @@ public struct ThreadScreen: View {
 
   /// An earlier assistant comes over into the space of this talk. Anything else goes along with the next message.
   private func drop(_ files: [URL]) {
-    if workspace.canImportAssistant,
+    if workspace.takesAssistants,
       let space = model.content.thread?.space,
       let old = ImportSurface.assistant(in: files)
     {
