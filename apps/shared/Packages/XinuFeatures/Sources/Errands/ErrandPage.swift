@@ -35,6 +35,7 @@ struct ErrandPage: View {
       SignedFact("Typed into", record.receives.joined(separator: "\n"))
       if let carries = record.carries {
         SignedFact("Sent to", carries.to.joined(separator: "\n"))
+        if let words = ErrandWords.pressed(carries) { SignedFact("Button", words) }
         if let words = ErrandWords.along(carries) { SignedFact("Sent along", words) }
       }
       if let money = record.money { SignedFact("About money", ErrandWords.money(money)) }

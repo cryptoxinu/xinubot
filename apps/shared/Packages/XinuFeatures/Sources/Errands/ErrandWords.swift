@@ -122,6 +122,18 @@ enum ErrandWords {
       .joined(separator: "\n")
   }
 
+  /// The one button of each page that is pressed: its word, where it sends the page and what it adds.
+  static func pressed(_ carries: ErrandCarries) -> String? {
+    guard let buttons = carries.buttons, !buttons.isEmpty else { return nil }
+    return buttons.map { button in
+      let place = buttons.count == 1 ? "" : "Page \(button.page): "
+      let to = button.to.map { ", to \($0)" } ?? ""
+      let sends = button.sends.map { ", adding \($0)" } ?? ""
+      return "\(place)“\(button.label)”\(to)\(sends)"
+    }
+    .joined(separator: "\n")
+  }
+
   /// What leaves with the form though nobody sees it on the page.
   static func along(_ carries: ErrandCarries) -> String? {
     carries.names.isEmpty
