@@ -226,6 +226,107 @@ import XinuSync
     #expect(host.ops.count == 4)
   }
 
+  @Test func aProposalCreatedDuringTheTrackerReadOwnsTheDecision() async throws {
+    let host = FigureHost()
+    let original = host.offer()
+    host.beforeReturningPage = { host.proposals = [original] }
+    let model = MetricApprovalModel(host: host)
+    await model.load()
+    let draft = try #require(model.drafts.first)
+    #expect(draft.proposal == original.id)
+    await model.decide(.approve, on: draft)
+    #expect(
+      host.ops == [
+        .metric(
+          RecordMetric(
+            recordId: draft.id, rev: draft.rev, proposalId: original.id, decision: .approve))
+      ])
+  }
+
+  @Test func anOfferArrivingAfterLoadStopsADirectApproval() async throws {
+    let host = FigureHost()
+    let model = MetricApprovalModel(host: host)
+    await model.load()
+    let legacy = try #require(model.drafts.first)
+    let correction = host.offer(correction: true)
+    host.proposals = [correction]
+    await model.decide(.approve, on: legacy)
+    #expect(host.sent.isEmpty)
+    #expect(model.notice == MetricApprovalModel.conflict)
+    #expect(model.drafts.compactMap(\.proposal) == [correction.id])
+  }
+
+  @Test func aConflictLeavesBothOffersReviewableAtTheSameRevision() async throws {
+    let host = FigureHost()
+    host.row.origin = .owner
+    let original = host.offer()
+    let correction = host.offer(correction: true)
+    host.proposals = [original]
+    let model = MetricApprovalModel(host: host)
+    await model.load()
+    let draft = try #require(model.drafts.first)
+    host.proposals.append(correction)
+    await model.decide(.approve, on: draft)
+    #expect(model.notice == MetricApprovalModel.conflict)
+    #expect(model.problem == nil)
+    #expect(model.drafts.compactMap(\.proposal) == [original.id, correction.id])
+    await model.load()
+    let change = try #require(model.drafts.first { $0.proposal == correction.id })
+    #expect(change.rev == draft.rev)
+    #expect(change.rejection == .keepDraft)
+    #expect(change.rejection.warning == "Rejecting this change keeps your draft.")
+    await model.decide(.reject, on: change)
+    #expect(model.notice == "Your draft was kept.")
+    #expect(model.drafts == [draft])
+    await model.decide(.approve, on: draft)
+    #expect(model.notice == "Figure approved.")
+    #expect(model.drafts.isEmpty)
+    #expect(host.row.data["value"] == .number(3.9))
+  }
+
+  @Test func aFocusedCorrectionKeepsTheDraftEvenWithoutTheOriginalCardInView() async throws {
+    let host = FigureHost()
+    let correction = host.offer(correction: true)
+    host.proposals = [correction]
+    let model = MetricApprovalModel(host: host, focus: .suggestion(correction))
+    await model.load()
+    let draft = try #require(model.drafts.first)
+    #expect(draft.rejection == .keepDraft)
+    await model.decide(.reject, on: draft)
+    #expect(model.notice == "Your draft was kept.")
+    #expect(model.drafts.isEmpty)
+    #expect(host.row.rev == draft.rev)
+  }
+
+  @Test func theFirstMailOfferWithProtectedFieldsStillRemovesItsDraft() async throws {
+    let host = FigureHost()
+    host.row.origin = .untrusted
+    host.row.data["as_of"] = nil
+    host.proposals = [host.offer()]
+    host.row.data["value"] = nil
+    host.row.data["unit"] = nil
+    let model = MetricApprovalModel(host: host)
+    await model.load()
+    let draft = try #require(model.drafts.first)
+    #expect(draft.rejection == .removeDraft)
+    await model.decide(.reject, on: draft)
+    #expect(model.notice == "Draft rejected.")
+    #expect(model.drafts.isEmpty)
+  }
+
+  @Test func anUnchangedReceiptMustMatchTheDraftRevision() async throws {
+    let host = FigureHost()
+    host.proposals = [host.offer(correction: true)]
+    let model = MetricApprovalModel(host: host)
+    await model.load()
+    let draft = try #require(model.drafts.first)
+    host.receipt = .object([
+      "id": .string(draft.id), "rev": .integer(2), "change": .string("unchanged"),
+    ])
+    await model.decide(.reject, on: draft)
+    #expect(model.notice == MetricApprovalModel.unconfirmed)
+  }
+
   @Test func rejectionRemovesOnlyTheDisplayedRevision() async throws {
     let host = FigureHost()
     let model = MetricApprovalModel(host: host)
@@ -342,8 +443,32 @@ import XinuSync
   private var removed = false
   private var history: [RecordRevision] = []
 
-  func openProposals() async throws -> [ProposalRecord] { [] }
-  func suggestion(_ id: ProposalId) async throws -> ProposalRecord? { nil }
+  var proposals: [ProposalRecord] = []
+  private let correctionID = "prp_01JZ0000000000000000000002"
+
+  func offer(correction: Bool = false) -> ProposalRecord {
+    var values = row.data
+    values["status"] = nil
+    values["as_of"] = values["as_of"] ?? .null
+    if correction {
+      values["value"] = .number(4.1)
+      values["source"] = .string("October mail")
+    }
+    return ProposalRecord(
+      id: correction ? correctionID : "prp_01JZ0000000000000000000001",
+      kind: .trackerField, target: "work/company-metrics", diff: "Review this figure.",
+      origin: correction ? .untrusted : row.origin,
+      source: .object([
+        "metric": .object([
+          "recordId": .string(row.id), "rev": .integer(Int64(row.rev)), "values": .object(values),
+        ])
+      ]), tainted: correction, state: .open, createdAt: 1)
+  }
+
+  func openProposals() async throws -> [ProposalRecord] { proposals }
+  func suggestion(_ id: ProposalId) async throws -> ProposalRecord? {
+    proposals.first { $0.id == id }
+  }
 
   func read(_ path: String) async throws -> Data {
     if path == "/trackers" {
@@ -392,6 +517,24 @@ import XinuSync
     ops.append(op)
     let change: RecordWritten.Change
     switch op {
+    case .metric(let edit) where edit.rev == row.rev && edit.recordId == row.id:
+      guard proposals.contains(where: { $0.id == edit.proposalId }),
+        edit.proposalId == correctionID || !proposals.contains(where: { $0.id == correctionID })
+      else { throw DaemonError.refused(ErrorBody(code: .conflict, message: "", retryable: false)) }
+      proposals.removeAll { $0.id == edit.proposalId }
+      if edit.decision == .reject {
+        if edit.proposalId == correctionID {
+          change = .unchanged
+        } else {
+          removed = true
+          row.rev += 1
+          change = .removed
+        }
+      } else {
+        #expect(edit.decision == .approve)
+        revise(["status": .string("approved")])
+        change = .changed
+      }
     case .upsert(let edit) where edit.rev == row.rev && edit.recordId == row.id:
       revise(edit.values)
       change = .changed

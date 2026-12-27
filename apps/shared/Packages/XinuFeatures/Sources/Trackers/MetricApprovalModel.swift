@@ -28,7 +28,7 @@ final class MetricApprovalModel {
   private(set) var isSaving = false
   private(set) var problem: String?
   private(set) var notice: String?
-  static let conflict = "This figure changed on another device. Your decision wasn’t applied."
+  static let conflict = "Your decision wasn’t applied. Check Company figures for changes."
   static let unconfirmed = "The reply didn’t confirm your decision. Check the figures again."
 
   init(host: any MetricApprovalHost, focus: MetricProposal.Focus? = nil) {
@@ -86,10 +86,17 @@ final class MetricApprovalModel {
     defer { isSaving = false }
     notice = nil
     do {
+      // A legacy row can gain a review without a new revision. Never decide it by direct edit
+      // once a proposal is visible. The daemon checks again when applying the write.
+      if draft.proposal == nil {
+        let offers = try await openFigures()
+        guard !offers.contains(where: { $0.record == draft.id }) else { throw ReviewPending() }
+        try Task.checkCancellation()
+      }
       let answer = try await host.now(mutation)
       let expected: RecordWritten.Change
       if case .reject = decision {
-        expected = draft.replacesApproval ? .unchanged : .removed
+        expected = draft.rejection == .removeDraft ? .removed : .unchanged
       } else {
         expected = .changed
       }
@@ -106,14 +113,14 @@ final class MetricApprovalModel {
       switch decision {
       case .approve: notice = "Figure approved."
       case .change: notice = "Draft saved. Check the figure before approving it."
-      case .reject:
-        notice = draft.replacesApproval ? "The approved figure was kept." : "Draft rejected."
+      case .reject: notice = draft.rejection.notice
       }
     } catch DaemonError.refused(let body) where body.details?["reason"] == .string("key_taken") {
       notice = "Another figure already has that metric and period."
+    } catch is ReviewPending {
+      notice = Self.conflict
     } catch DaemonError.refused(let body) where body.code == .conflict || body.code == .notFound {
-      if let proposal = draft.proposal { retired.insert(proposal) }
-      if !draft.replacesApproval { minimumRevision[draft.id] = draft.rev + 1 }
+      // Competing mail can leave both cards open at this revision. Only a receipt retires one.
       notice = Self.conflict
     } catch is Changed {
       notice = Self.unconfirmed
@@ -126,24 +133,69 @@ final class MetricApprovalModel {
   }
 
   private struct Changed: Error {}
+  private struct ReviewPending: Error {}
+
+  private func openFigures() async throws -> [MetricProposal] {
+    let open = try await host.openProposals()
+    return try open.filter(\.isCompanyFigure).map(MetricProposal.init)
+  }
 
   private func readDrafts() async throws -> [MetricDraft] {
     let proposals: [MetricProposal]
-    let spaces: [Slug]
+    let rows: [(Slug, TrackerRow)]
     if let focus {
       guard let record = try await host.suggestion(focus.id) else { return [] }
       let offer = try MetricProposal(record)
       guard focus.matches(offer) else { throw Changed() }
       proposals = [offer]
-      spaces = [offer.space]
+      rows = try await readRows(in: [offer.space], matching: offer.record)
     } else {
-      let open = try await host.openProposals()
-      proposals = try open.filter(\.isCompanyFigure).map(MetricProposal.init)
       let list = try JSONDecoder().decode(TrackersAnswer.self, from: await host.read("/trackers"))
-      spaces = list.trackers.filter { $0.slug == "company-metrics" }.map(\.space)
+      let spaces = list.trackers.filter { $0.slug == "company-metrics" }.map(\.space)
+      // Read all pages before the queue so a newly created draft cannot outrun its own card.
+      rows = try await readRows(in: spaces)
+      proposals = try await openFigures()
     }
     var pending = Dictionary(grouping: proposals, by: \.record)
     var result: [MetricDraft] = []
+    for (space, row) in rows {
+      let offers = pending.removeValue(forKey: row.id) ?? []
+      let approved: Bool
+      switch row.data["status"] {
+      case nil, .null, .string("draft"): approved = false
+      case .string("approved"): approved = true
+      default: throw DaemonError.unreadable
+      }
+      let current = MetricFields(row.data)
+      if approved && offers.isEmpty { continue }
+      for offer in offers {
+        guard offer.space == space, offer.rev == row.rev, offer.fields.sameKey(as: current)
+        else { throw Changed() }
+      }
+      let previous =
+        approved ? current.amount : try await approval(before: row, in: space, for: current)
+      if offers.isEmpty {
+        result.append(
+          MetricDraft(space: space, id: row.id, rev: row.rev, fields: current, previous: previous))
+      }
+      for offer in offers {
+        result.append(
+          MetricDraft(
+            space: space, id: row.id, rev: row.rev, fields: offer.fields,
+            previous: previous, proposal: offer.id,
+            rejection: .init(
+              current: current, offered: offer.fields, owner: row.origin == .owner,
+              approved: approved)))
+      }
+    }
+    guard pending.isEmpty else { throw Changed() }
+    return result
+  }
+
+  private func readRows(in spaces: [Slug], matching record: RecordId? = nil) async throws
+    -> [(Slug, TrackerRow)]
+  {
+    var rows: [(Slug, TrackerRow)] = []
     var seen: Set<RecordId> = []
     for space in spaces {
       guard space.wholeMatch(of: /[a-z0-9][a-z0-9-]{0,63}/) != nil else {
@@ -163,41 +215,13 @@ final class MetricApprovalModel {
           guard row.id.wholeMatch(of: /rec_[0-9A-HJKMNP-TV-Z]{26}/) != nil,
             row.rev > 0, row.rev < Int.max, seen.insert(row.id).inserted
           else { throw Changed() }
-          let offers = pending.removeValue(forKey: row.id) ?? []
-          if focus != nil && offers.isEmpty { continue }
-          let approved: Bool
-          switch row.data["status"] {
-          case nil, .null, .string("draft"): approved = false
-          case .string("approved"): approved = true
-          default: throw DaemonError.unreadable
-          }
-          let current = MetricFields(row.data)
-          if offers.isEmpty {
-            // Rows that predate proposal cards still use the revision-checked owner edits.
-            guard !approved else { continue }
-            let previous = try await approval(before: row, in: space, for: current)
-            result.append(
-              MetricDraft(
-                space: space, id: row.id, rev: row.rev, fields: current, previous: previous))
-          }
-          for offer in offers {
-            guard offer.space == space, offer.rev == row.rev, offer.fields.sameKey(as: current)
-            else { throw Changed() }
-            let previous =
-              approved
-              ? current.amount : try await approval(before: row, in: space, for: offer.fields)
-            result.append(
-              MetricDraft(
-                space: space, id: row.id, rev: row.rev, fields: offer.fields,
-                previous: previous, proposal: offer.id, replacesApproval: approved))
-          }
+          if record == nil || record == row.id { rows.append((space, row)) }
         }
         if let next = page.next, next != page.rows.last?.id { throw Changed() }
         after = page.next
-      } while after != nil && (focus == nil || !pending.isEmpty)
+      } while after != nil && (record == nil || rows.isEmpty)
     }
-    guard pending.isEmpty else { throw Changed() }
-    return result
+    return rows
   }
 
   /// Metric and period form one key. History lists only changed fields, newest first. Walk back a

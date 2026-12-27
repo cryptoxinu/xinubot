@@ -91,8 +91,42 @@ struct MetricDraft: Identifiable, Equatable {
   let fields: MetricFields
   let previous: String?
   var proposal: ProposalId?
-  var replacesApproval = false
+  var rejection: Rejection = .removeDraft
   var key: String { proposal ?? id }
+
+  enum Rejection {
+    case removeDraft, keepDraft, keepApproval
+
+    // The public proposal has the snapshot, not the daemon's private correction flag.
+    // A first mail holds back its amount and unit, but the row already has its source.
+    init(current: MetricFields, offered: MetricFields, owner: Bool, approved: Bool) {
+      if approved {
+        self = .keepApproval
+      } else if offered != current,
+        owner || !current.value.isEmpty || !current.asOf.isEmpty || current.source != offered.source
+      {
+        self = .keepDraft
+      } else {
+        self = .removeDraft
+      }
+    }
+
+    var warning: String {
+      switch self {
+      case .removeDraft: "Rejecting removes this draft from the tracker."
+      case .keepDraft: "Rejecting this change keeps your draft."
+      case .keepApproval: "Rejecting keeps the approved figure."
+      }
+    }
+
+    var notice: String {
+      switch self {
+      case .removeDraft: "Draft rejected."
+      case .keepDraft: "Your draft was kept."
+      case .keepApproval: "The approved figure was kept."
+      }
+    }
+  }
 
   enum Decision {
     case approve
@@ -103,7 +137,7 @@ struct MetricDraft: Identifiable, Equatable {
   func mutation(_ decision: Decision) -> Mutation? {
     var op: JSONObject = ["recordId": .string(id), "rev": .integer(Int64(rev))]
     // A proposal and its row are decided together. Rejecting a replacement must never delete the row.
-    guard !replacesApproval || proposal != nil else { return nil }
+    guard rejection == .removeDraft || proposal != nil else { return nil }
     if let proposal {
       op["type"] = .string("metric")
       op["proposalId"] = .string(proposal)

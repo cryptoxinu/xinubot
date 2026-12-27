@@ -137,16 +137,15 @@ struct MetricApprovalCard: View {
         QuietAction(to: Text(RecordWords.title), id: "proposal.changes", action: history)
         Hairline()
         if isRejecting {
-          Text(
-            draft.replacesApproval
-              ? "Rejecting keeps the approved figure."
-              : "Rejecting removes this draft from the tracker."
-          )
-          .font(Letters.second).foregroundStyle(Tint.text2)
+          Text(verbatim: draft.rejection.warning)
+            .font(Letters.second).foregroundStyle(Tint.text2)
           Acts(words: {
             WordButton("Cancel", id: "figure.keep") { isRejecting = false }
           }) {
-            Pill(draft.replacesApproval ? "Reject change" : "Reject draft", id: "figure.remove") {
+            Pill(
+              draft.rejection == .removeDraft ? "Reject draft" : "Reject change",
+              id: "figure.remove"
+            ) {
               decide(.reject)
             }
           }
