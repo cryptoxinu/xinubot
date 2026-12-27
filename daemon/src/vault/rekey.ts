@@ -5,7 +5,7 @@ import { metaOf, putMeta } from '../backup/claim.ts';
 import { XinuError } from '../errors.ts';
 import type { AuditSink, Clock } from '../ports.ts';
 import type { Row, SqlDriver, Tx } from '../store/index.ts';
-import { isOpened } from './asks.ts';
+import { isOpened, wasBegun } from './asks.ts';
 import { PAPER, addWrap, openers, ownerKeyOf, wrapFor } from './setup.ts';
 
 /*
@@ -114,6 +114,11 @@ export function noteRekey(t: Tx, body: Rekey, signed: OwnerSigned, o: Parts): 'w
   }
   const now = ownerKeyOf(t);
   if (now?.pub === body.ownerPub) return 'done';
+  // "Start again" is for a vault that nobody opens any more. One that never was is set up, by a signature that says so.
+  if (now === null && !wasBegun(t))
+    throw new XinuError('conflict', 'The vault was never set up, so there is nothing to start again.', {
+      reason: 'never_set_up',
+    });
   if (now !== null && (now.pub !== body.former || wrapFor(t, body.deviceId) === null)) throw changed();
   if (!body.wraps.some((w) => w.deviceId === body.deviceId))
     throw new XinuError('invalid_argument', 'the device that changes the key must be able to open the vault');

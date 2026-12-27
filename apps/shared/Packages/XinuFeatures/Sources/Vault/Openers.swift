@@ -130,7 +130,7 @@ private struct OpenersSheet: View {
         "Change the vault’s key", symbol: Compat.isPhone ? "faceid" : "touchid", size: .large,
         id: "openers.change"
       ) { run { try await $0.changeKey(reason: "Give your vault a new key") } }
-    } else if isClosedForGood {
+    } else if isClosedForGood, desk?.mayBegin == true {
       Pill("Start again", size: .large, id: "openers.start_over") { isStartingOver = true }
     }
   }

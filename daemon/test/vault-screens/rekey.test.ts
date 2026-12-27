@@ -371,6 +371,24 @@ test('rekey: when no device opens the vault any more, a new key begins it again,
   assert.equal((await own.open(String(newest[0]?.['item_id'])))['password'], 'sparrow-tin-95');
 });
 
+test('rekey.never_was: a vault that nobody has set up is not started again, and its first set-up goes as ever', async (t) => {
+  const x = await vaultLab(t);
+  await x.say(x.g.thread(), CABIN);
+  const own = vaultOwner(x.phone, x.mac.vault);
+  const next = new PairOfKeys();
+  const body = {
+    ...{ kind: 'vault_rekey' as const, former: '', ownerPub: next.pub, items: 0 },
+    ...{ digest: sha256Hex(locksText([])), wraps: [next.letIn(x.phone.id, own.chip.pub)] },
+  };
+  await assert.rejects(post(x, x.phone.own(body)), { code: 'conflict' });
+  assert.equal(x.mac.vault.ownerPub, null, 'Xinu Host was not asked');
+  assert.deepEqual(x.g.rows('SELECT recipient FROM vault_keys'), []);
+  assert.deepEqual(x.g.rows("SELECT value FROM meta WHERE key = 'vault_rekey'"), []);
+  await own.setUp();
+  const [item] = x.items();
+  assert.equal((await own.open(item?.id ?? ''))['password'], 'quillmast-lake-77');
+});
+
 describe('the started daemon', { concurrency: 2 }, () => {
   for (const point of [
     'vault.rekey_noted:1',

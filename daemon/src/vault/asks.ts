@@ -7,7 +7,7 @@ import { XinuError } from '../errors.ts';
 import type { Helper } from '../helper/client.ts';
 import type { Clock } from '../ports.ts';
 import type { SqlDriver, Store, Tx } from '../store/index.ts';
-import { PAPER, canApprove, dropWrap, isPoint, lockOf, openers } from './setup.ts';
+import { PAPER, canApprove, dropWrap, isPoint, lockOf, openers, wasSetUp } from './setup.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
 
@@ -82,6 +82,14 @@ export function hostHas(r: Reader, ownerPub: string | undefined): 'same' | 'none
   if (known === '') return 'none';
   return known === ownerPub ? 'same' : 'other';
 }
+
+/**
+ * Whether the vault was ever set up, also by a daemon whose data are gone: Xinu Host still has the owner's key then. A
+ * set-up whose answer is still awaited does not count.
+ */
+export const wasBegun = (r: Reader): boolean =>
+  wasSetUp(r) ||
+  (hostHas(r, undefined) === 'other' && r.prepare('SELECT 1 FROM vault_keys LIMIT 1').get() === undefined);
 
 /** Whether the paper key of now opens the vault, or waits until a device lets it in. Null: nobody knows yet. */
 export function paperIs(r: Reader): 'ready' | 'waits' | 'none' | null {

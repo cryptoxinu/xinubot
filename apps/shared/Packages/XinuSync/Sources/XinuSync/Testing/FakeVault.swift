@@ -160,6 +160,8 @@
       }
     }
     mutating func rekey(_ signed: OwnerVaultRekey) throws {
+      // What never was is not begun again.
+      guard ownerPub != nil else { throw Refusal(.conflict) }
       try mayChangeKey()
       if disturb > 0 {
         disturb -= 1

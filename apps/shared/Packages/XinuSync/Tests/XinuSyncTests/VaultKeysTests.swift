@@ -22,8 +22,10 @@ import XinuVaultBox
     try await eventually("the list") { workspace.secrets.content.items.count == items.count }
     return (device, workspace)
   }
-  private func second(_ id: DeviceId = "dev_2") async throws -> (Device, Workspace) {
-    let device = try await Device(daemon, id: id, clock: StoppedClock())
+  private func second(
+    _ id: DeviceId = "dev_2", setsUp: Bool = true
+  ) async throws -> (Device, Workspace) {
+    let device = try await Device(daemon, id: id, clock: StoppedClock(), setsUpVault: setsUp)
     let workspace = try await device.open()
     try await eventually("it has asked") { await daemon.room.asks[id] != nil }
     return (device, workspace)
@@ -214,6 +216,40 @@ import XinuVaultBox
     let old = try #require(two.secrets.item("itm_1"))
     await #expect(throws: VaultProblem.broken) { try await two.secrets.show(old) }
     await two.close()
+  }
+
+  /// "Start again" makes a key of the owner too, so it holds to the switch of the set-up like every other way there.
+  @Test func startingOverHoldsToTheSwitch() async throws {
+    let (_, one) = try await first()
+    await one.close()
+    await daemon.turn { $0.room.wraps = [:] }
+    let before = await daemon.vaultOwner
+    let (device, two) = try await second(setsUp: false)
+    #expect(!two.secrets.mayBegin)
+    await #expect(throws: VaultProblem.notYet) {
+      try await two.secrets.startOver(reason: "Start over")
+    }
+    #expect(prompts(device).isEmpty)
+    #expect(await posted("/vault/rekey") == 0)
+    #expect(await daemon.vaultOwner == before)
+    await two.close()
+  }
+
+  /// A vault that nobody has set up is not one that is lost, whatever the switch says.
+  @Test(arguments: [true, false]) func whatNeverWasIsNotStartedAgain(setsUp: Bool) async throws {
+    let device = try await Device(daemon, id: "dev_1", clock: StoppedClock(), setsUpVault: setsUp)
+    await daemon.beginWithNewVault()
+    try await daemon.keep(login(), madeUpLogin)
+    let one = try await device.open()
+    try await eventually("the list") { one.secrets.item("itm_1") != nil }
+    #expect(try await !one.secrets.isClosedForGood())
+    await #expect(throws: VaultProblem.notYet) {
+      try await one.secrets.startOver(reason: "Start over")
+    }
+    #expect(prompts(device).isEmpty)
+    #expect(await posted("/vault/rekey") == 0)
+    #expect(await !daemon.isVaultSetUp)
+    await one.close()
   }
 
   // MARK: The recovery key and another Mac

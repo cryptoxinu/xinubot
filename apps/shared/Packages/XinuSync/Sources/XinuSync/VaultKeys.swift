@@ -152,8 +152,13 @@ extension VaultDesk {
 
   // MARK: Another key
 
-  /// Nobody opens the vault: no device, and no recovery key either.
-  public func isClosedForGood() async throws -> Bool { try await keys().0.holders.isEmpty }
+  /// Nobody opens the vault any more: no device, and no recovery key either. A vault that was never set up is not closed.
+  public func isClosedForGood() async throws -> Bool {
+    let (answer, said) = try await keys()
+    return answer.holders.isEmpty && said?.ownerPub != nil
+  }
+  /// Whether this build may begin a vault, for the first time or again.
+  public var mayBegin: Bool { workspace?.setsUpVault == true }
 
   /// A device is lost: it is removed at once, and then the vault gets a key that it never had. Whoever does not sign the
   /// second has still done the first.
@@ -225,15 +230,16 @@ extension VaultDesk {
   }
 
   /// Nobody opens the vault any more, and there is no recovery key: a new key for what comes from now on. What is in the
-  /// vault stays there, closed.
+  /// vault stays there, closed. What was never set up is not begun again: it is set up, and the owner is told so.
   public func startOver(reason: String) async throws {
     guard let workspace else { throw VaultProblem.needsLink }
+    let next = try workspace.beginKey()
     let (answer, said) = try await keys()
+    guard let former = said?.ownerPub else { throw VaultProblem.notYet }
     guard !answer.holders.contains(where: { $0.recipient == Self.paperName }) else {
       throw VaultProblem.changed
     }
     guard answer.afterUpdate != true else { throw VaultProblem.updateFirst }
-    let next = OwnerKey()
     var wraps = [try next.letIn(workspace.deviceId, try workspace.vaultPub())]
     if let paper = said?.recoveryPub { wraps.append(try next.letIn(Self.paperName, paper)) }
     let gesture = try await workspace.gesture(.openAndSign, reason: reason)
@@ -241,7 +247,7 @@ extension VaultDesk {
       .vaultRekey(
         OwnerVaultRekey(
           expiresAt: 0, epoch: 0, deviceId: "", nonce: "", ownerPub: next.pub, wraps: wraps,
-          items: 0, former: said?.ownerPub ?? "", digest: VaultNewLock.digest([]))), with: gesture)
+          items: 0, former: former, digest: VaultNewLock.digest([]))), with: gesture)
     await read()
   }
 
