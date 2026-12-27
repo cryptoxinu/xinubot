@@ -385,10 +385,15 @@ export class FileJobs {
       if (isStopped || !isAnswered(row))
         void this.letGo(row.id).catch((e: unknown) => this.#p.log().error('filejob.folder', e));
     if (isStopped) return;
-    this.#p.store().tx((t) => {
-      for (const row of JobRows.untold(t, runId)) showFiles(t, row);
-    });
+    this.#showLeft();
     void this.look();
+  }
+  /** Files that came of a yes of the owner while the run was at something else, or right before an end of the daemon. */
+  #showLeft(): void {
+    if (this.#p.store().readTx((r) => JobRows.untold(r).length) === 0) return;
+    this.#p.store().tx((t) => {
+      for (const row of JobRows.untold(t)) showFiles(t, row);
+    });
   }
   /** Nobody waits any more for the word of the owner on it: its card takes no answer, and what it had goes. */
   async letGo(id: string, card: 'expired' | 'superseded' = 'superseded'): Promise<void> {
@@ -798,6 +803,7 @@ export class FileJobs {
     const at = this.#p.clock.now();
     const there = await readdir(placeOf(this.#p.data)).catch((): string[] => []);
     const kept = new Set(all.flatMap((r) => (this.#isKeptFor(r, there) ? [r.id] : [])));
+    this.#showLeft();
     const [left, folders] = [all.filter((r) => !kept.has(r.id)), there.filter((id) => !kept.has(id))];
     for (const row of left)
       if (row.isGiving) this.rows.end(row.id, 'unknown', { at }, undefined, (t) => unknown(t, row.threadId));

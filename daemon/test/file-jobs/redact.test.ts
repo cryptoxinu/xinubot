@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateRawSync } from 'node:zlib';
-import { describe, it, test } from 'node:test';
+import { type TestContext, describe, it, test } from 'node:test';
 import type { JsonObject, RedactReviewCard } from '@xinu/proto';
 import { library } from '../../src/documents/pdf/library.ts';
 import { openPdf } from '../../src/documents/pdf/read.ts';
@@ -13,9 +13,9 @@ import type { AtWork } from '../support/engine-start.ts';
 import { words } from '../support/core-tools.ts';
 import { until } from '../support/model-lab.ts';
 import type { Called } from '../../src/tools/types.ts';
-import { line } from './support/desk.ts';
+import { blackedOut, line } from './support/desk.ts';
 import { type JobLab, answerOf, failedIn, jobLab } from './support/lab.ts';
-import { type Extra, scanPdf, textPdf } from './support/pdfs.ts';
+import { A4, type Extra, made, scanPdf, textPdf } from './support/pdfs.ts';
 import { watchTimers } from './support/timers.ts';
 
 const NAME = 'Anna Muster';
@@ -23,8 +23,8 @@ const GONE = (...targets: JsonObject[]): JsonObject => ({ kind: 'pdf.redact', ta
 const letter = (): Promise<Buffer> =>
   textPdf([`Dear ${NAME},\nthe rent is 900 euros`, 'Nothing about anybody', 'Signed: Muster, Anna']);
 
-const listOf = (x: JobLab): RedactReviewCard => {
-  const card = x.asked('redact_review');
+const listOf = (x: JobLab, jobId?: string): RedactReviewCard => {
+  const card = x.asked('redact_review', jobId);
   assert.ok(card.kind === 'redact_review');
   return card.body;
 };
@@ -75,6 +75,7 @@ test('a name is blacked out where the owner has seen it, and the bot hears no wo
   assert.deepEqual(failedIn(done), []);
   assert.doesNotMatch(words(done), /Muster/);
   assert.match(words(done), /can no longer be selected or searched/);
+  assert.match(words(done), /What was visible of them on a page still is, unless it was blacked out/);
   const [file, ...more] = x.shown();
   assert.deepEqual(more, []);
   const made = await openPdf(await x.bytes(file?.blob ?? ''));
@@ -293,18 +294,28 @@ describe('redact.review_bound', () => {
       assert.ok(!opsOf(x).includes('rebuild'));
       nothingMade(x, before);
     });
-  it('while the Mac is locked nothing is painted, and the yes is not lost', async (t) => {
+  it('two lists wait in one run: a yes to the first is a yes to that one alone', async (t) => {
     const x = await jobLab(t);
     const w = await x.p.atWork();
-    const c = await listed(x, w, await letter());
-    x.desk.locked = true;
-    const next = await agreed(x, w, c);
-    assert.equal(next.unsupported?.kind, 'needs_you', words(next));
-    assert.ok(!opsOf(x).includes('rebuild'));
-    x.desk.locked = false;
-    const jobId = String(x.rows()[0]?.['id']);
-    const done = await x.call(w, 'file_job', { op: 'status', jobId });
-    assert.equal(answerOf(done)['state'], 'done', words(done));
+    const first = await listed(x, w, await letter());
+    const second = await listed(x, w, await textPdf([`To ${NAME}`]));
+    const [one, two] = [first, second].map((c) => String(answerOf(c)['jobId']));
+    const { digest } = listOf(x, one);
+    x.replies('redact_review', { action: 'all', digest }, { jobId: one ?? '' });
+    // The engine wakes every call of the run that waits.
+    const still = await x.goOn(w, second);
+    assert.deepEqual([answerOf(still)['jobId'], answerOf(still)['state']], [two, 'review']);
+    assert.deepEqual(still.wait, second.wait, 'it waits on, and no longer than before');
+    const done = await x.goOn(w, first);
+    assert.deepEqual([answerOf(done)['jobId'], answerOf(done)['state']], [one, 'done'], words(done));
+    const states = x.rows().map((r) => [r['id'], r['state']]);
+    assert.deepEqual(states, [
+      [one, 'done'],
+      [two, 'review'],
+    ]);
+    assert.equal(x.asked('redact_review', two).state, 'open');
+    x.replies('redact_review', { action: 'all', digest: listOf(x, two).digest }, { jobId: two ?? '' });
+    assert.equal(answerOf(await x.goOn(w, second))['state'], 'done');
   });
   it('after the time for an answer the card takes none', async (t) => {
     const x = await jobLab(t);
@@ -313,6 +324,173 @@ describe('redact.review_bound', () => {
     const next = await x.goOn(w, c, 'expired');
     assert.equal(answerOf(next)['state'], 'cancelled');
     assert.equal(x.asked('redact_review').state, 'expired');
+  });
+});
+
+describe('answered.goes_on: what the owner has answered goes on by itself, whoever still asks for it', () => {
+  const [LOOK_MS, LONG_MS] = [20, 3_600_000];
+  /** The yes is there, and the Mac is locked. */
+  async function answered(t: TestContext, o = {}): Promise<{ x: JobLab; w: AtWork; id: string }> {
+    const x = await jobLab(t, { lookMs: LOOK_MS, ...o });
+    const w = await x.p.atWork();
+    const c = await listed(x, w, await letter());
+    x.desk.locked = true;
+    const next = await agreed(x, w, c);
+    assert.equal(next.unsupported?.kind, 'needs_you', words(next));
+    assert.match(words(next), /by itself/);
+    assert.ok(!opsOf(x).includes('rebuild'));
+    return { x, w, id: String(answerOf(c)['jobId']) };
+  }
+  const isOver = (x: JobLab): boolean => ['done', 'failed', 'cancelled'].includes(String(stateOf(x)));
+  const asLate = (x: JobLab, what: string): void =>
+    x.p.tx((tx) => tx.prepare('UPDATE file_jobs SET outputs = json_set(outputs, ?, 1)').run([what]));
+  const notices = (x: JobLab): string[] => x.p.cards('notice').map((c) => String(c.body['code']));
+
+  it('the run is still there: it hears of the file, and the owner sees it once', async (t) => {
+    const { x, w, id } = await answered(t);
+    x.desk.locked = false;
+    await until('it went on by itself', () => stateOf(x) === 'done');
+    assert.deepEqual(x.shown(), [], 'its run shows it');
+    const done = await x.call(w, 'file_job', { op: 'status', jobId: id });
+    assert.equal(answerOf(done)['state'], 'done', words(done));
+    assert.equal(x.shown().length, 1);
+    await w.end();
+    await until('its end was heard', () => x.p.run(w.run.id).state === 'succeeded');
+    assert.equal(x.shown().length, 1);
+  });
+  it('the run is over: the job lives on, and shows its file without anybody asking', async (t) => {
+    const { x, w } = await answered(t);
+    await w.end();
+    assert.equal(x.p.run(w.run.id).state, 'succeeded');
+    assert.equal(stateOf(x), 'review');
+    assert.deepEqual(x.shown(), []);
+    x.desk.locked = false;
+    await until('the file is there', () => x.shown().length === 1);
+    assert.equal(stateOf(x), 'done');
+    const [file] = x.shown();
+    assert.deepEqual((await census(await x.bytes(file?.blob ?? ''))).residues, []);
+    assert.deepEqual(notices(x), []);
+  });
+  it('it ended while its run was at something else: the end of the run shows the file', async (t) => {
+    const { x, w } = await answered(t);
+    x.desk.locked = false;
+    await until('it went on by itself', () => stateOf(x) === 'done');
+    await w.end();
+    await until('the file is there', () => x.shown().length === 1);
+  });
+  it('the owner stops the run: the job ends with it', async (t) => {
+    const { x, w } = await answered(t);
+    const { id: runId, threadId } = w.run;
+    x.p.tx((tx) => tx.append({ type: 'run.state', threadId, payload: { runId, state: 'cancelled' } }));
+    await until('it is over', () => isOver(x));
+    assert.equal(stateOf(x), 'cancelled');
+    assert.deepEqual([opsOf(x).includes('rebuild'), x.shown()], [false, []]);
+  });
+  it('nobody unlocks the Mac for a day: it ends, and the owner is told', async (t) => {
+    const { x, w } = await answered(t);
+    await w.end();
+    asLate(x, '$.review.answeredAt');
+    await until('it is over', () => isOver(x));
+    assert.equal(stateOf(x), 'failed');
+    assert.deepEqual([notices(x), x.shown()], [['file_job_ended'], []]);
+    await until('the folder is gone', () => readdirSync(join(x.desk.root, 'work/file-jobs')).length === 0);
+  });
+  it('a daemon that was started anew goes on with it', async (t) => {
+    const timers = watchTimers(t);
+    // The timer of the one that is gone would keep this process alive.
+    t.after(() => timers.open.forEach((timer) => timer.cancel()));
+    const { x, w } = await answered(t, { lookMs: LONG_MS });
+    await w.end();
+    await x.p.crash();
+    assert.equal(await x.p.f.host?.need('file-jobs'), 'ready');
+    assert.equal(stateOf(x), 'review');
+    x.desk.locked = false;
+    await x.jobs.look();
+    await until('the file is there', () => x.shown().length === 1);
+  });
+  it('the end of a pause lets it go on at once', async (t) => {
+    const { x, w } = await answered(t, { lookMs: LONG_MS });
+    await w.end();
+    x.desk.locked = false;
+    x.p.tx((tx) => tx.append({ type: 'system.resumed', payload: { by: 'owner' } }));
+    await until('the file is there', () => x.shown().length === 1);
+  });
+  it('a file that came back while the Mac was locked is looked at once it is not, after the run too', async (t) => {
+    const x = await jobLab(t, { lookMs: LOOK_MS });
+    const w = await x.p.atWork();
+    await x.placed(w, 'a.pdf', await letter(), { origin: 'owner' });
+    const c = await x.call(w, 'file_job', {
+      ...{ op: 'start', app: 'acrobat', inputs: [{ path: 'a.pdf' }], options: GONE({ text: NAME }) },
+    });
+    x.desk.locked = true;
+    const name = { left: 0.05, top: 0.05, right: 0.4, bottom: 0.09 };
+    const bytes = await blackedOut(await letter(), { 1: [name], 3: [name] });
+    const blob = await x.sent(bytes, 'application/pdf');
+    x.replies('file_handoff', { action: 'give_back', blob, name: 'done.pdf' });
+    assert.equal((await x.goOn(w, c)).unsupported?.kind, 'needs_you');
+    await w.end();
+    assert.equal(stateOf(x), 'review');
+    x.desk.locked = false;
+    await until('it was looked at', () => isOver(x));
+    assert.equal(stateOf(x), 'done');
+    const card = x.asked('file_handoff');
+    assert.ok(card.kind === 'file_handoff');
+    assert.equal(card.body.checked, 'passed', JSON.stringify(card.body));
+    assert.deepEqual([x.shown(), notices(x)], [[], []], 'the card on which it came back shows it');
+  });
+});
+
+describe('redact.fits: a new file never becomes larger than anybody here reads back', () => {
+  const dpis = (x: JobLab): unknown[] =>
+    x.desk
+      .of('docs.start')
+      .map((s) => s.params as { op: string; dpi?: number })
+      .filter((s) => s.op === 'rebuild')
+      .map((s) => s.dpi);
+  it('with too many dots it is drawn with fewer, checked at those, and its card says so', async (t) => {
+    const x = await jobLab(t);
+    const w = await x.p.atWork();
+    x.desk.isTooLarge = (ask) => ask.op === 'rebuild' && (ask.dpi ?? 0) > 200;
+    const done = await agreed(x, w, await listed(x, w, await letter()));
+    assert.equal(answerOf(done)['state'], 'done', words(done));
+    assert.deepEqual(dpis(x), [300, 200]);
+    const [card] = x.p.cards('file');
+    assert.match(String(card?.body['note']), /Drawn at 200 dots an inch, so that it stays under 50 MB/);
+    const looked = x.desk.of('docs.start').map((s) => s.params as { form?: string; dpi?: number });
+    assert.deepEqual([...new Set(looked.flatMap((s) => (s.form === 'raw' ? [s.dpi] : [])))], [200]);
+  });
+  it('one that does not fit at all fails, and says what would help', async (t) => {
+    const x = await jobLab(t);
+    const w = await x.p.atWork();
+    x.desk.isTooLarge = (ask) => ask.op === 'rebuild';
+    const done = await agreed(x, w, await listed(x, w, await letter()));
+    assert.deepEqual([answerOf(done)['state'], answerOf(done)['code']], ['failed', 'too_large'], words(done));
+    assert.match(words(done), /Ask for fewer pages at once/);
+    assert.deepEqual(dpis(x), [300, 200, 150]);
+  });
+  it('what cannot fit is said before the owner looks at a single place', async (t) => {
+    const x = await jobLab(t);
+    const w = await x.p.atWork();
+    // Pictures of pages that hardly pack: the file would be larger than all of them together.
+    x.desk.after = (ask, folder) => {
+      if (ask.op !== 'render' || ask.form !== 'png' || ask.edge === undefined) return;
+      const path = join(folder, 'p-1.png');
+      writeFileSync(path, Buffer.concat([readFileSync(path), Buffer.alloc(40 * 1024 * 1024, 1)]));
+    };
+    const c = await x.job(w, [await letter()], GONE({ text: NAME }));
+    assert.deepEqual([answerOf(c)['state'], answerOf(c)['code']], ['failed', 'too_large'], words(c));
+    assert.deepEqual([x.p.cards('redact_review'), dpis(x)], [[], []]);
+  });
+  it('a file of more than 50 MB is held against its digest in parts, and goes on after the yes', async (t) => {
+    const x = await jobLab(t);
+    const w = await x.p.atWork();
+    const large = await made((pdf, l) => {
+      pdf.addPage(A4).drawText(`Dear ${NAME}`, { x: 50, y: 780, size: 11, lineHeight: 14 });
+      const ballast = Buffer.alloc(51 * 1024 * 1024, 32);
+      pdf.context.register(l.PDFRawStream.of(pdf.context.obj({ Length: ballast.length }), ballast));
+    });
+    const done = await agreed(x, w, await listed(x, w, large));
+    assert.equal(answerOf(done)['state'], 'done', words(done));
   });
 });
 
@@ -370,4 +548,37 @@ test('a crash while pages are painted leaves no file, and no card that still ask
   assert.notEqual(x.asked('redact_review').state, 'open');
   await until('the folder is gone', () => readdirSync(join(x.desk.root, 'work/file-jobs')).length === 0);
   nothingMade(x, before);
+});
+
+test('a crash while a file that came back is looked at: it is not tried again, and the file stays the owner’s', async (t) => {
+  const x = await jobLab(t, { lookMs: 20 });
+  const timers = watchTimers(t);
+  t.after(() => {
+    watchFaults(null);
+    for (const timer of timers.open) timer.cancel();
+  });
+  const w = await x.p.atWork();
+  await x.placed(w, 'a.pdf', await letter(), { origin: 'owner' });
+  const c = await x.call(w, 'file_job', {
+    ...{ op: 'start', app: 'acrobat', inputs: [{ path: 'a.pdf' }], options: GONE({ text: NAME }) },
+  });
+  const blob = await x.sent(await textPdf(['Dear reader', 'two', 'three']), 'application/pdf');
+  x.replies('file_handoff', { action: 'give_back', blob, name: 'done.pdf' });
+  const reached = Promise.withResolvers<void>();
+  watchFaults((point) => {
+    if (point !== 'job_checked') return;
+    reached.resolve();
+    return new Promise(() => undefined);
+  });
+  void x.goOn(w, c).catch(() => undefined);
+  await reached.promise;
+  watchFaults(null);
+  const asked = x.desk.of('docs.start').length;
+  await x.p.crash();
+  assert.equal(await x.p.f.host?.need('file-jobs'), 'ready');
+  await until('it is over', () => stateOf(x) === 'done');
+  const card = x.asked('file_handoff');
+  assert.ok(card.kind === 'file_handoff');
+  assert.deepEqual([card.body.checked, card.body.returned?.blob], ['none', blob]);
+  assert.equal(x.desk.of('docs.start').length, asked, 'nobody looks at it a second time');
 });

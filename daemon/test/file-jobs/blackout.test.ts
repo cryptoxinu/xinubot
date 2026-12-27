@@ -7,6 +7,7 @@ import { openPdf } from '../../src/documents/pdf/read.ts';
 import { census } from '../../src/file-jobs/checks/census.ts';
 import { calls, pathIn, seen, then } from '../documents/support/talk.ts';
 import { textOf } from '../support/loop-lab.ts';
+import { until } from '../support/model-lab.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 import { Desk } from './support/desk.ts';
 import { textPdf } from './support/pdfs.ts';
@@ -46,8 +47,13 @@ const files = (d: WholeDaemon): JsonObject[] =>
     .map((c) => JSON.parse(String(c['body'])) as JsonObject);
 const answers = (d: WholeDaemon, answer: Json): Promise<unknown> =>
   d.phone.change('POST', `/cards/${reviewOf(d).id}/answer`, { answer });
-async function untilAsked(t: TestContext, desk: Desk, then: string): Promise<[WholeDaemon, string]> {
-  const d = await started(t, [blacksOut, says(then)], { desk });
+async function untilAsked(
+  t: TestContext,
+  desk: Desk,
+  then: string,
+  more: { lookMs?: number } = {},
+): Promise<[WholeDaemon, string]> {
+  const d = await started(t, [blacksOut, says(then)], { desk, ...more });
   const runId = await sent(d, 'Black out the account number.', [await statement()], ['statement.pdf']);
   assert.equal(await d.settled(runId), 'needs_owner', d.lines.slice(-8).join(''));
   return [d, runId];
@@ -124,4 +130,21 @@ test('daemon.blackout: the daemon ends while the owner looks, and the next one g
   assert.equal(await d.settled(runId, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
   assert.deepEqual([painted(desk), files(d).length], [1, 1]);
   assert.deepEqual(readdirSync(join(d.root, 'work/file-jobs')), []);
+});
+
+test('daemon.blackout: the Mac is locked at the yes, the bot has long answered, and the file comes by itself', async (t) => {
+  const desk = new Desk();
+  const [d, runId] = await untilAsked(t, desk, 'It goes on once the Mac is unlocked.', { lookMs: 50 });
+  desk.locked = true;
+  await answers(d, { action: 'all', digest: reviewOf(d).body.digest });
+  assert.equal(await d.settled(runId, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+  assert.match(seen(), /goes on by itself as soon as it is unlocked/);
+  assert.deepEqual([painted(desk), files(d)], [0, []]);
+  desk.locked = false;
+  await until('the file is there', () => files(d).length === 1);
+  assert.deepEqual([painted(desk), files(d)[0]?.['name']], [1, 'statement blacked out.pdf']);
+  const [row] = d.rows('SELECT state FROM file_jobs');
+  assert.equal(row?.['state'], 'done');
+  assert.equal(d.script.seen.length, 2, 'no model was asked for it');
+  await until('its folder is gone', () => readdirSync(join(d.root, 'work/file-jobs')).length === 0);
 });

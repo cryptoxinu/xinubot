@@ -27,7 +27,8 @@ export function png(width: number, height: number, colour: readonly [number, num
   ]);
 }
 
-async function made(draw: (pdf: PDFDocument, l: Library) => Promise<void> | void): Promise<Buffer> {
+/** A file with whatever `draw` puts into it, written so that its parts can be read in its bytes. */
+export async function made(draw: (pdf: PDFDocument, l: Library) => Promise<void> | void): Promise<Buffer> {
   const l = await library();
   const pdf = await l.PDFDocument.create({ updateMetadata: false });
   await draw(pdf, l);

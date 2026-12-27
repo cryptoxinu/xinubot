@@ -37,10 +37,14 @@ export interface JobLab extends CoreTools {
   /** How many PDFs, pictures, Word files and workbooks the store keeps. What the engine notes of each call lies there too, and is no file of a job. */
   blobs(): number;
   bytes(blob: string): Promise<Buffer>;
-  /** The newest card of a job that waits for the owner. */
-  asked(kind: 'redact_review' | 'file_handoff'): CardRecord;
+  /** The newest card that waits for the owner, or the one of this job. */
+  asked(kind: 'redact_review' | 'file_handoff', jobId?: string): CardRecord;
   /** The owner answers it on the phone, as the gateway takes an answer. */
-  replies(kind: 'redact_review' | 'file_handoff', answer: Json, device?: string): void;
+  replies(
+    kind: 'redact_review' | 'file_handoff',
+    answer: Json,
+    o?: { device?: string; jobId?: string },
+  ): void;
   /** The run goes on after its wait has ended. */
   goOn(w: AtWork, c: Called, by?: WaitEnd['by']): Promise<Called>;
   /** A file that a device has sent, by its digest. */
@@ -87,15 +91,19 @@ export async function jobLab(
         `SELECT 1 FROM blobs WHERE media_type IN ('application/pdf', 'image/png', '${WORD}', '${WORKBOOK}')`,
       ).length,
     bytes: async (blob) => Buffer.concat(await Array.fromAsync(x.p.port('blobs').open(blob))),
-    asked: (kind) => {
+    asked: (kind, jobId) => {
       const row = x.p.read((r) =>
-        r.prepare('SELECT * FROM cards WHERE kind = ? ORDER BY rowid DESC LIMIT 1').get([kind]),
+        r
+          .prepare(
+            `SELECT * FROM cards WHERE kind = ? AND ? IN ('', body ->> '$.jobId') ORDER BY rowid DESC LIMIT 1`,
+          )
+          .get([kind, jobId ?? '']),
       );
       return row === undefined ? assert.fail(`no card of the kind ${kind}`) : cardRecord(row);
     },
-    replies: (kind, answer, device = x.p.phone.deviceId) =>
+    replies: (kind, answer, { device = x.p.phone.deviceId, jobId } = {}) =>
       x.p.tx((t) => {
-        const card = more.asked(kind);
+        const card = more.asked(kind, jobId);
         assert.equal(card.state, 'open', 'the card takes no answer any more');
         const take = cardAnswers.get(kind) ?? assert.fail(`nobody takes an answer to ${kind}`);
         const next = take(t, card, answer, { deviceId: device, kind: 'phone', epoch: 0 });

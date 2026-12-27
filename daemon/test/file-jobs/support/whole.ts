@@ -17,10 +17,12 @@ export const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' 
 export async function started(
   t: TestContext,
   turns: Turn[],
-  o: { kinds?: JobParts['kinds']; without?: string[]; root?: string; desk?: Desk } = {},
+  o: { kinds?: JobParts['kinds']; without?: string[]; root?: string; desk?: Desk; lookMs?: number } = {},
 ): Promise<WholeDaemon> {
   const { desk = new Desk() } = o;
-  const session = { loggedIn: true, onConsole: true, locked: false, displayOn: true };
+  const session = (): Json => ({
+    ...{ loggedIn: true, onConsole: true, locked: desk.locked, displayOn: !desk.locked },
+  });
   const d = await wholeDaemon(t, turns, {
     ...(o.root === undefined ? {} : { root: o.root }),
     ...(o.without === undefined ? {} : { without: o.without }),
@@ -35,6 +37,7 @@ export async function started(
           folder,
           version: '27.3.0',
           ...(o.kinds === undefined ? {} : { kinds: o.kinds }),
+          ...(o.lookMs === undefined ? {} : { lookMs: o.lookMs }),
         });
       return m;
     },

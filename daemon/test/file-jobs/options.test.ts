@@ -7,7 +7,7 @@ import { helperMethods } from '@xinu/proto/validators';
 import { align, changedLines, likeness } from '../../src/file-jobs/checks/compare.ts';
 import { plainName } from '../../src/file-jobs/folder.ts';
 import { KINDS, optionsOf } from '../../src/file-jobs/options.ts';
-import { type Drawn, isSame, pngSize } from '../../src/file-jobs/picture.ts';
+import { type Drawn, isBlackedOut, isSame, pngSize } from '../../src/file-jobs/picture.ts';
 import { APPS, NOT_YET, ROUTES, type RouteRow, choose } from '../../src/file-jobs/routes.ts';
 import { png } from './support/pdfs.ts';
 
@@ -172,6 +172,50 @@ test('two pictures are equal up to a thousandth of their dots, and only a named 
   await assert.rejects(isSame(white, { bytes: deflateRawSync(Buffer.alloc(1e6)), size: [wide, high] }));
   assert.deepEqual(pngSize(png(31, 17, [1, 2, 3])), [31, 17]);
   assert.equal(pngSize(Buffer.from('%PDF-1.7 and more than that')), null);
+});
+
+test('a page of another program is the same beside its black places, and one that lost or changed a line is not', async () => {
+  const [wide, high] = [400, 560];
+  /** Lines of words as grey bars, and what else is drawn over them. */
+  const page = (over: (x: number, y: number) => number | null = () => null, size = [wide, high]): Drawn => {
+    const [w = 0, h = 0] = size;
+    const dots = Buffer.alloc(w * h * 3);
+    for (let i = 0; i < w * h; i++) {
+      const [x, y] = [((i % w) * wide) / w, (Math.floor(i / w) * high) / h];
+      const isInk = x > 40 && x < 360 && y > 40 && y % 24 < 10 && x % 7 < 4;
+      dots.fill(over(x, y) ?? (isInk ? 30 : 255), i * 3, i * 3 + 3);
+    }
+    return { bytes: deflateRawSync(dots), size: [w, h] };
+  };
+  const within = (l: number, t: number, r: number, b: number) => (x: number, y: number) =>
+    x >= l && x < r && y >= t && y < b;
+  const black = (is: (x: number, y: number) => boolean) => page((x, y) => (is(x, y) ? 0 : null));
+  const [was, name] = [page(), within(80, 70, 200, 84)];
+  assert.ok(await isBlackedOut(was, page(), []));
+  assert.ok(await isBlackedOut(was, black(name), []), 'a black place that the owner has chosen');
+  assert.ok(
+    await isBlackedOut(
+      was,
+      page((x, y) => (name(x, y) ? 0 : null), [401, 561]),
+      [],
+    ),
+    'a dot larger',
+  );
+  // The place that was asked for is judged by another check, so here it may look as it likes.
+  const white = page((x, y) => (name(x, y) ? 255 : null));
+  assert.ok(await isBlackedOut(was, white, [[0.19, 0.12, 0.51, 0.16]]));
+  const gone = page((x, y) => (within(40, 110, 360, 300)(x, y) ? 255 : null));
+  assert.ok(!(await isBlackedOut(was, gone, [])), 'lines that are missing');
+  assert.ok(!(await isBlackedOut(was, black(within(0, 0, 400, 400)), [])), 'hardly anything is left');
+  assert.ok(
+    !(await isBlackedOut(
+      was,
+      page(() => null, [560, 400]),
+      [],
+    )),
+    'a page of another form',
+  );
+  assert.ok(!(await isBlackedOut(was, { ...was, size: [800, 1120] }, [])), 'fewer dots than were said');
 });
 
 test('pages of two versions stand side by side by what they say, and a line that has changed is found', async () => {

@@ -131,16 +131,15 @@ export class JobRows {
     const row = r.prepare('SELECT state FROM runs WHERE id = ?').get([runId]);
     return row !== undefined && isActive(String(row['state']) as RunState);
   }
-  /** Of a run that is over: the jobs that ended well after a word of the owner, with a file that no card shows. */
-  static untold(r: Reader, runId: string): JobRow[] {
+  /** The jobs that ended well after a word of the owner, with a file that no card shows and no run is left to show. */
+  static untold(r: Reader): JobRow[] {
     return r
       .prepare(
-        `SELECT * FROM file_jobs WHERE run_id = ? AND state = 'done' AND (kind = 'pdf.redact' OR route = 'owner')
-         ORDER BY rowid`,
+        `SELECT * FROM file_jobs WHERE state = 'done' AND (kind = 'pdf.redact' OR route = 'owner') ORDER BY rowid`,
       )
-      .all([runId])
+      .all()
       .map(rowOf)
-      .filter((job) => job.outputs.some((o) => o.card === undefined));
+      .filter((job) => job.outputs.some((o) => o.card === undefined) && !JobRows.isWantedIn(r, job));
   }
 
   /** False when it is over already: the end of a job is written once. */

@@ -3,12 +3,16 @@ import assert from 'node:assert/strict';
 import { describe, it, test } from 'node:test';
 import { deflateRawSync, deflateSync } from 'node:zlib';
 import { census } from '../../src/file-jobs/checks/census.ts';
-import { hiddenIn } from '../../src/documents/pdf/beside.ts';
+import { besidePages } from '../../src/documents/pdf/beside.ts';
+import { laidOver, whyUnsure } from '../../src/documents/pdf/laid.ts';
+import type { PageMark, PathMark, Rect } from '../../src/documents/pdf/marks.ts';
+import { checkAlone, picturesAlone } from '../../src/documents/pdf/pictures.ts';
+import { openPdf } from '../../src/documents/pdf/read.ts';
 import { inLines, inWords, together } from '../../src/file-jobs/checks/places.ts';
 import { hitsIn, targetOf } from '../../src/documents/pdf/targets.ts';
 import { isBlack } from '../../src/file-jobs/picture.ts';
 import { line } from './support/desk.ts';
-import { type Dots, picturePdf, textPdf } from './support/pdfs.ts';
+import { A4, type Dots, made, picturePdf, png, scanPdf, textPdf } from './support/pdfs.ts';
 
 const found = (target: string, text: string, isRecognised = false): string[] =>
   hitsIn(text, [targetOf(target)], isRecognised).map(({ from, to }) => text.slice(from, to));
@@ -116,26 +120,133 @@ test('the file of the Mac is followed to its last byte, and anything else is nam
   assert.match((await census(Buffer.from('no pdf'))).residues.join(), /cannot be followed/);
 });
 
-test('what stands beside the pages of a file is found, packed or not', async () => {
-  const NAME = [targetOf('Anna Muster')];
+describe('what stands beside the pages of a file', () => {
+  const NAME = ['Anna Muster'];
   const file = (object: string, stream?: Buffer): Buffer =>
     Buffer.concat([
       Buffer.from(`%PDF-1.7\n1 0 obj\n${object}\n`),
       ...(stream === undefined ? [] : [Buffer.from('stream\n'), stream, Buffer.from('\nendstream\n')]),
       Buffer.from('endobj\nstartxref\n9\n%%EOF\n'),
     ]);
-  const packed = deflateSync(Buffer.from('<xmp>Muster, Anna</xmp>'));
-  const wide = Buffer.from('\ufeffAnna Muster', 'utf16le').swap16().toString('hex');
-  assert.deepEqual(await hiddenIn(file('<< /Title (a letter) >>'), NAME), []);
-  assert.deepEqual(await hiddenIn(await textPdf(['a page']), NAME), []);
-  const places: [Buffer, RegExp][] = [
-    [file('<< /Title (Anna Muster) >>'), /hidden part/],
-    [file(`<< /Title <${wide}> >>`), /hidden part/],
-    [file('<< /Filter /FlateDecode >>', packed), /hidden part/],
-    [file('<< /Names << /EmbeddedFiles 2 0 R >> >>'), /attachment/],
-    [file('<< /S /JavaScript /JS (x) >>'), /script/],
-    [file('<< /Filter /LZWDecode >>', Buffer.from('????')), /cannot be read/],
-    [Buffer.concat([file('<< >>'), Buffer.from('startxref\n9\n%%EOF\n')]), /earlier state/],
-  ];
-  for (const [bytes, why] of places) assert.match((await hiddenIn(bytes, NAME)).join(), why);
+  const packed = (text: string): Buffer => deflateSync(Buffer.from(text, 'latin1'));
+  const FLATE = '<< /Filter /FlateDecode >>';
+  const PART = 'it stands in a hidden part';
+  const hidden = async (bytes: Buffer, gone = NAME): Promise<string[]> =>
+    (await besidePages(bytes, gone)).hidden;
+
+  it('nothing is there, and then nothing is said', async () => {
+    assert.deepEqual(await hidden(file('<< /Title (a letter) >>')), []);
+    assert.deepEqual(await besidePages(await textPdf(['a page']), NAME), { hidden: [], unclear: [] });
+    assert.deepEqual(await besidePages(await scanPdf([1, 2]), NAME), { hidden: [], unclear: [] });
+  });
+  it('a target is found in every way in which a PDF writes a text, packed or not', async () => {
+    const wide = Buffer.from('\ufeffAnna Muster', 'utf16le').swap16();
+    const octal = [...'Muster'].map((c) => `\\${c.charCodeAt(0).toString(8)}`).join('');
+    for (const bytes of [
+      file('<< /Title (Anna Muster) >>'),
+      file(`<< /Title <${wide.toString('hex')}> >>`),
+      file(`<< /Title (Anna ${octal}) >>`),
+      file(`<< /Title (Anna Mus\\\nter) >>`),
+      file(FLATE, packed('<xmp>Muster, Anna</xmp>')),
+      file(FLATE, packed(`<< /Title (Anna ${octal}) >>`)),
+      file(FLATE, deflateSync(Buffer.concat([Buffer.from('<< /Title ('), wide, Buffer.from(') >>')]))),
+    ])
+      assert.deepEqual(await hidden(bytes), [PART], bytes.toString('latin1'));
+  });
+  it('attachments, scripts and earlier states are found, also where their names are written with numbers', async () => {
+    const places: [Buffer, RegExp][] = [
+      [file('<< /Names << /EmbeddedFiles 2 0 R >> >>'), /attachment/],
+      [file('<< /Names << /Embedded#46iles 2 0 R >> >>'), /attachment/],
+      [file(FLATE, packed('<< /Type /#46ilespec /F (a) >>')), /attachment/],
+      [file('<< /S /JavaScript /JS (x) >>'), /script/],
+      [Buffer.concat([file('<< >>'), Buffer.from('startxref\n9\n%%EOF\n')]), /earlier state/],
+    ];
+    for (const [bytes, why] of places) assert.match((await hidden(bytes)).join(), why);
+  });
+  it('the remarks of a photo are read, and its dots are not taken for words', async () => {
+    const photo = '<< /Subtype /Image /Filter /DCTDecode >>';
+    const dots = Buffer.concat([Buffer.from([0xff, 0xda]), Buffer.alloc(9_000, 7)]);
+    const remark = Buffer.concat([Buffer.from([0xff, 0xd8]), Buffer.from('Exif Anna Muster')]);
+    assert.deepEqual(await hidden(file(photo, Buffer.concat([remark, dots]))), [PART]);
+    // Two letters stand in the numbers of any font by chance, and in a text they count.
+    const font = Buffer.from('....Bo....');
+    assert.deepEqual(await hidden(file('<< /Length1 10 >>', font), ['Bo']), []);
+    assert.deepEqual(await hidden(file('<< /Title ( Bo ) >>'), ['Bo']), [PART]);
+  });
+  it('what cannot be looked into is named, and is not taken for good', async () => {
+    const unclear = async (bytes: Buffer): Promise<string> =>
+      (await besidePages(bytes, NAME)).unclear.join('; ');
+    assert.match(await unclear(file('<< /Filter /LZWDecode >>', Buffer.from('????'))), /cannot be unpacked/);
+    assert.match(await unclear(file(FLATE, Buffer.from('no such packing'))), /cannot be unpacked/);
+    const stepped = '<< /Filter /FlateDecode /DecodeParms << /Predictor 12 >> >>';
+    assert.match(await unclear(file(stepped, packed('Anna'))), /cannot be unpacked/);
+    assert.match(await unclear(file('<< /OCProperties << /OCGs [2 0 R] >> >>')), /has layers/);
+    const inline = 'q BI /W 2 /H 2 /BPC 8 /CS /G ID .... EI Q';
+    assert.match(await unclear(file(FLATE, packed(inline))), /among the steps of a page/);
+    assert.match(await unclear(file('<< >>')), /cannot be followed/);
+    const noted = await made((pdf) => {
+      pdf.addPage(A4);
+      pdf.getForm().createTextField('tenant').addToPage(pdf.addPage(A4));
+    });
+    assert.match(await unclear(noted), /lie over page 2$/);
+  });
+});
+
+describe('what lies under something else on a page', () => {
+  const picture: PageMark = {
+    ...{ is: 'picture', rect: [0, 0, 595, 842], on: null },
+    ...{ matrix: [595, 0, 0, 842, 0, 0], given: null, ink: 0 },
+  };
+  const box = (rect: Rect, points = 4): PathMark => ({
+    ...{ is: 'path', rect, on: null, fill: 0, stroke: null, width: 0 },
+    courses: [{ points: Array.from({ length: 2 * points }, () => 0), isClosed: true }],
+  });
+  const why = (marks: PageMark[], ...steps: string[]): string | null => whyUnsure(marks, new Set(steps));
+
+  it('one flat picture and boxes beside it hide nothing', () => {
+    assert.equal(why([picture]), null);
+    assert.equal(why([box([0, 0, 595, 842]), picture]), null);
+    assert.equal(why([{ ...picture, rect: [0, 0, 300, 842] }, box([300, 0, 595, 842])]), null);
+    assert.equal(why([box([0, 0, 100, 100]), box([0, 0, 100, 100])]), null, 'two rules, and no letters');
+  });
+  it('a box over a picture, a second picture, a remark and letters that were drawn are named', () => {
+    assert.match(why([picture, box([60, 700, 260, 730])]) ?? '', /drawn over its picture/);
+    assert.match(why([picture, picture]) ?? '', /more than one picture/);
+    assert.match(why([{ ...picture, on: 'stamp' }]) ?? '', /a remark, a stamp or a field/);
+    const letter = box([60, 700, 70, 710], 40);
+    assert.match(why([letter, box([50, 690, 200, 720])]) ?? '', /drawn over its lines/);
+    assert.equal(why([letter, { ...letter, rect: [69, 700, 79, 710] }]), null, 'one letter beside another');
+    assert.match(why([picture], 'shadingFill') ?? '', /a shade/);
+  });
+  it('in a file: a scan with a box over it is named with its page, and a scan alone is not', async () => {
+    const bytes = await made(async (pdf) => {
+      for (const isCovered of [false, true]) {
+        const page = pdf.addPage(A4);
+        page.drawImage(await pdf.embedPng(png(20, 28, [90, 200, 100])), {
+          ...{ x: 0, y: 0, width: A4[0], height: A4[1] },
+        });
+        if (isCovered) page.drawRectangle({ x: 60, y: 700, width: 200, height: 30 });
+      }
+    });
+    assert.deepEqual(await laidOver(bytes, 1, 2), [{ page: 2, why: 'something is drawn over its picture' }]);
+    assert.deepEqual(await laidOver(bytes, 1, 1), []);
+    assert.deepEqual(await laidOver(await textPdf(['words']), 1, 1), []);
+  });
+  it('each picture of a file gets a page of its own, bare of what covers it', async () => {
+    const bytes = await made(async (pdf) => {
+      const page = pdf.addPage(A4);
+      for (const [i, colour] of [90, 120].entries())
+        page.drawImage(await pdf.embedPng(png(20, 28, [colour, 200, 100])), {
+          ...{ x: 60, y: 400 * i, width: 200, height: 280 },
+        });
+      page.drawRectangle({ x: 0, y: 0, width: A4[0], height: A4[1] });
+    });
+    const alone = await picturesAlone(bytes);
+    assert.equal(await checkAlone(bytes, alone), 2);
+    assert.equal((await openPdf(alone)).count, 2);
+    assert.deepEqual(await laidOver(alone, 1, 2), []);
+    const none = await textPdf(['words']);
+    assert.equal(await checkAlone(none, await picturesAlone(none)), 0);
+    await assert.rejects(checkAlone(bytes, none), /a picture is missing/);
+  });
 });
