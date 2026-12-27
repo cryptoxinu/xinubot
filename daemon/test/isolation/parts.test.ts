@@ -104,7 +104,7 @@ test('isolation.fixed_query: one row changed, added or taken away is named, and 
   }
 });
 
-test('isolation.seeder: an absent import file has a valid name that still identifies its installation', () => {
+test('isolation.seeder: absent import and wiki files have valid names that identify their installation', () => {
   const db = new DatabaseSync(':memory:');
   try {
     db.exec(`
@@ -120,10 +120,14 @@ test('isolation.seeder: an absent import file has a valid name that still identi
       paths: {},
       routes: [],
     });
-    const name = String(db.prepare('SELECT source_blob FROM imports').get()?.['source_blob']);
-    assert.match(name, /^[0-9a-f]{64}$/);
-    assert.ok(count(name, A) > 0);
-    assert.equal(count(name, B), 0);
+    const source = String(db.prepare('SELECT source_blob FROM imports').get()?.['source_blob']);
+    const wiki = String(db.prepare("SELECT blob FROM wiki_sources WHERE kind = 'added'").get()?.['blob']);
+    assert.notEqual(source, wiki);
+    for (const name of [source, wiki]) {
+      assert.match(name, /^[0-9a-f]{64}$/);
+      assert.ok(count(name, A) > 0);
+      assert.equal(count(name, B), 0);
+    }
   } finally {
     db.close();
   }

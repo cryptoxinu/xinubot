@@ -7,6 +7,7 @@ import { type HeaderLine, saidByGoogle, saidByMicrosoft } from '../../src/connec
 import { listOf } from '../../src/connectors/mail/leave.ts';
 import type { Proof } from '../../src/connectors/mail/types.ts';
 import { LeaseLost } from '../../src/engine/types.ts';
+import { XinuError } from '../../src/errors.ts';
 import { standing } from '../../src/tools/outcome.ts';
 import { readBlob } from '../../src/tools/stored.ts';
 import type { Called } from '../../src/tools/types.ts';
@@ -172,6 +173,28 @@ async function says(x: MailTest, w: AtWork, c: Called, decision: 'once' | 'deny'
 }
 const there = (x: MailTest) => x.web.asked.filter((a) => a.host === 'news.example.com');
 const answers = (x: MailTest, b: Behaviour): void => x.web.set(LEAVES, b);
+
+test('leave.refusal: only the caller sees the mailbox name when the mail cannot be read', async (t) => {
+  const x = await mailStart(t, { more: (h) => wireAccess(h, FULL, []) });
+  const id = await x.link('google', sam);
+  const ref = refOf(id, put(x, 'google'));
+  const label = x.account(id).label;
+  t.mock.method(x.mailPort.connector, 'whole', async () => {
+    throw new XinuError('paused', 'paused');
+  });
+  const start = x.f.lines.length;
+  const c = await x.alone('leave_list', { ref });
+  assert.equal(c.code, 'paused');
+  assert.ok(textOf(c).includes(`the owner has paused ${label}. Go on without it, and say so`));
+  const lines = x.f.lines.slice(start);
+  const entry = lines
+    .map((line) => JSON.parse(line) as JsonObject)
+    .find((row) => row['event'] === 'tools.facts' && row['step'] === c.stepId);
+  assert.equal(entry?.['error'], 'paused');
+  assert.equal(entry?.['message'], undefined);
+  assert.ok(!lines.join('').includes(label));
+  assert.deepEqual(there(x), []);
+});
 
 both(
   'leave.asks: a card each time, whatever was allowed before, and a no sends nothing',
