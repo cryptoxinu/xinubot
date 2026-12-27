@@ -40,7 +40,7 @@ private final class ClosedForGood: Transport {
 }
 
 /// Rules 26 and 27 of L35: a Mac shows what the phones get as a push, for as long as its app runs.
-@MainActor @Suite struct NoticeLineTests {
+@MainActor @Suite(.timeLimit(.minutes(5))) struct NoticeLineTests {
   let daemon = FakeDaemon()
   private let place = "xinubot://thread/\(thread)/card/crd_1"
 
@@ -223,7 +223,8 @@ private final class ClosedForGood: Transport {
 
   /// The lock closes the store and the keys of the words, and the notices come all the same.
   @Test func aLockedAppIsToldTooAndASleepingMacIsNot() async throws {
-    let device = try await mac()
+    // How long the app gives an answer to get through is not what is asked here, so that time does not run.
+    let device = try await mac(StoppedClock())
     _ = try await device.open()
     _ = try await tell(show("open"), on: device)
     await device.client.take(.locked)
@@ -236,7 +237,7 @@ private final class ClosedForGood: Transport {
     _ = try await tell(show("denied", notice: "crd_2"), on: device)
     // So it is when the app reads something again behind its lock: the host knows this Mac by one way at a time.
     var isAlone = false
-    await device.client.wake { [daemon] _ in
+    await device.client.wake(within: .seconds(60)) { [daemon] _ in
       isAlone =
         (try? await eventually("the line made way") { await daemon.listening == 0 }) != nil
     }
