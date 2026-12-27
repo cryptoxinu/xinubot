@@ -43,6 +43,7 @@ public let registrations: [Registration] = [
   .surface(PickerSurface.self),
   .surface(SignInsSurface.self),
   .surface(RecordChangesSurface.self),
+  .surface(MetricApprovalSurface.self),
   .surface(WishesSurface.self),
   .surface(IdeasSurface.self),
   .surface(PutBackSurface.self),
