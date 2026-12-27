@@ -10,7 +10,14 @@ const SAMPLES = [
 ];
 const has = (text: string, o: Partial<Shown> & { subject?: string } = {}): boolean => {
   const { subject, ...rest } = o;
-  const shown = { samples: SAMPLES, said: [], names: ['Mira Holt', 'Sam'], people: [], language: 'en', ...rest };
+  const shown = {
+    samples: SAMPLES,
+    said: [],
+    names: ['Mira Holt', 'Sam'],
+    people: [],
+    language: 'en',
+    ...rest,
+  };
   return hasOfSamples({ text, ...(subject === undefined ? {} : { subject }) }, shown);
 };
 
@@ -76,14 +83,21 @@ test('own_voice.check: where it cannot tell it says that there is something, and
 
 test('own_voice.kept: a draft that ever quoted a sample keeps that, whatever takes its place', () => {
   const voice = { slug: 'work-partner' };
-  const before = (o: Partial<DraftContext>, slug = voice.slug) => ({ voice: slug, context: o as DraftContext });
+  const before = (o: Partial<DraftContext>, slug = voice.slug) => ({
+    voice: slug,
+    context: o as DraftContext,
+  });
   assert.deepEqual(samplesIn({ isFree: true, voice }, null), { freeOf: 'work-partner' });
   assert.deepEqual(samplesIn({ isFree: false, voice }, null), { quoted: true });
   const clean = before({ freeOf: 'work-partner' });
   assert.deepEqual(samplesIn({ isFree: true, voice }, clean), { freeOf: 'work-partner' });
   assert.deepEqual(samplesIn({ isFree: false, voice }, clean), { quoted: true });
   // It quoted, it was written before anybody looked, or in a voice that it is not free of.
-  const doubtful = [before({ quoted: true, freeOf: 'work-partner' }), before({}), before({ freeOf: 'x' }, 'y')];
+  const doubtful = [
+    before({ quoted: true, freeOf: 'work-partner' }),
+    before({}),
+    before({ freeOf: 'x' }, 'y'),
+  ];
   for (const old of doubtful)
     assert.deepEqual(samplesIn({ isFree: true, voice }, old), { freeOf: 'work-partner', quoted: true });
 });

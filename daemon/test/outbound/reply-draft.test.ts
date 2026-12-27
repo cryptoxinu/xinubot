@@ -133,7 +133,12 @@ test('reply.bound: whom the owner names in their own words gets a draft as any o
   x.hasVoice();
   const [thread] = await tapped(x, talks(x), x.chat());
   x.grants({ ...toMira, to: [ANN] }, COVERS);
-  const args = { channel: 'mail', brief: 'the plan comes tomorrow', subject: 'plan', recipients: [{ handle: ANN }] };
+  const args = {
+    channel: 'mail',
+    brief: 'the plan comes tomorrow',
+    subject: 'plan',
+    recipients: [{ handle: ANN }],
+  };
   const d = await x.draft({ ...args, intent: 'send_if_allowed' }, { said: `Tell ${ANN} too.`, thread });
   assert.deepEqual((d.target as { to?: string[] }).to, [ANN]);
   assert.equal((d.target as { replyTo?: object }).replyTo, undefined);
@@ -204,7 +209,14 @@ test('reply.ends: with what came from the account, or what was said in the chat,
       const id = x.tx((tx) => purger.begin(tx, g, false));
       await purger.written(id);
       await purger.idle();
-      const now = (of: string): unknown => x.store.readTx((r) => [repliesTo(r, of) === null, isSeenFirst(r, of)]);
-      assert.deepEqual([now(thread), now(other)], [[true, true], [what === 'the account', true]]);
+      const now = (of: string): unknown =>
+        x.store.readTx((r) => [repliesTo(r, of) === null, isSeenFirst(r, of)]);
+      assert.deepEqual(
+        [now(thread), now(other)],
+        [
+          [true, true],
+          [what === 'the account', true],
+        ],
+      );
     });
 });

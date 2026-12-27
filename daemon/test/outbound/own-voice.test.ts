@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Draft } from '../../src/voices/types.ts';
 import { HOUR, IF_ALLOWED, again, codeOf, uses } from '../support/if-allowed.ts';
-import { MIRA, type OutboundTest, WORDS, outboundStart, toMira } from '../support/outbound-start.ts';
+import { type OutboundTest, WORDS, outboundStart, toMira } from '../support/outbound-start.ts';
 import { ownTexts } from '../support/own-texts.ts';
 
 /*
@@ -92,13 +92,13 @@ test('own_voice.another: the voice of an earlier draft is not the one that this 
   x.put({ ...ownTexts(), ...(Object.fromEntries(team) as Record<string, string>) });
   x.person({ name: 'Ann Lee', handles: [ANN], audience: 'colleague' });
   const thread = x.chat({ space: 'work' });
-  const first = await x.draft(
-    { ...IF_ALLOWED, intent: 'review', recipients: [{ handle: ANN }] },
-    { thread },
-  );
+  const first = await x.draft({ ...IF_ALLOWED, intent: 'review', recipients: [{ handle: ANN }] }, { thread });
   assert.equal(first.voice, 'work-team');
   x.writes('The kitchen is ready, so you can bring the boxes in tomorrow.');
-  const d = await x.draft({ ...IF_ALLOWED, brief: 'the kitchen is ready, bring the boxes tomorrow' }, { thread });
+  const d = await x.draft(
+    { ...IF_ALLOWED, brief: 'the kitchen is ready, bring the boxes tomorrow' },
+    { thread },
+  );
   assert.deepEqual([d.voice, d.context.freeOf], ['work-partner', 'work-partner']);
   assert.deepEqual(sourcesOf(x, d), [VOICE, 'voice:work-team']);
   await waits(x, d);

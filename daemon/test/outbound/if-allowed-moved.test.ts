@@ -97,8 +97,7 @@ test('sia.revision: only the draft that the call has made goes, and no later one
 const LATE: [what: string, does: (x: OutboundTest, talk: FixtureThread) => void, flag: string | null][] = [
   [
     'somebody writes there',
-    (x, talk) =>
-      void talk.messages.push({ id: 'm2', from: MIRA, at: x.clock.now(), text: 'Never mind.' }),
+    (x, talk) => void talk.messages.push({ id: 'm2', from: MIRA, at: x.clock.now(), text: 'Never mind.' }),
     'thread_moved',
   ],
   [
