@@ -7,9 +7,10 @@ import {
   type EventChanges,
   type EventDraft,
 } from '../../connectors/calendar/index.ts';
-import { Unreadable } from '../../connectors/calendar/became.ts';
+import { Unreadable, isNowhere } from '../../connectors/calendar/became.ts';
 import { changedNothing } from '../../connectors/shared/api-writer.ts';
 import { calendarUndoId, putNotice } from '../../engine/health.ts';
+import { readAction } from '../../engine/rows.ts';
 import type { Action } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
@@ -104,7 +105,16 @@ export class CalendarUndo {
     if (!aim.canUndo || aim.act === 'respond') return false;
     // Without the version of what was there, or of what stands there now, nobody could say whose work is taken back.
     if ((aim.act === 'delete' ? aim.version : version) === '') return false;
-    if (isOffered(t, o.action)) return true;
+    const previous = calendarUndoId(t, readAction(t, o.action));
+    if (previous !== null) {
+      const cursor = t
+        .prepare('SELECT 1 FROM cursors WHERE account_id = ? AND stream = ?')
+        .get([aim.account, stream(previous)]);
+      if (cursor !== undefined) return true;
+      // A late receipt does not start another week or bring back the contents of an expired Undo.
+      expireNotice(t, previous, o.action, aim.account, o.binding);
+      return false;
+    }
     const text = t.clean(doneText(aim, this.#p.calendar.zone()), o.threadId ?? null);
     const card = putNotice(t, {
       ...{ code: CALENDAR_CHANGED, text, actionId: o.action },
@@ -142,14 +152,25 @@ export class CalendarUndo {
 
   /** Lets go of what nobody has asked back for a week. What is being put back now is not touched. */
   sweep(): void {
-    this.#p.store().tx((t) =>
-      t
+    this.#p.store().tx((t) => {
+      const expired = t
         .prepare(
           `DELETE FROM cursors WHERE stream GLOB 'card:crd_*' AND account_id GLOB 'acc_*' AND created_at < ?
-             AND json_valid(position) AND position ->> '$.act' IS NOT NULL AND position ->> '$.asked' IS NULL`,
+             AND json_valid(position) AND position ->> '$.act' IS NOT NULL AND position ->> '$.asked' IS NULL
+           RETURNING stream, account_id, position ->> '$.action' AS action, position ->> '$.binding' AS binding`,
         )
-        .run([this.#p.clock.now() - KEPT_MS]),
-    );
+        .all([this.#p.clock.now() - KEPT_MS]);
+      for (const row of expired) {
+        if (typeof row['action'] !== 'string' || typeof row['binding'] !== 'number') continue;
+        expireNotice(
+          t,
+          String(row['stream']).slice(5),
+          row['action'],
+          String(row['account_id']),
+          row['binding'],
+        );
+      }
+    });
   }
 
   /** Goes on with every press that nobody has answered yet. It never throws. */
@@ -217,6 +238,7 @@ export class CalendarUndo {
     const found = await calendar.now(a, k.calendarId, at, under);
     // It is looked at again before anything is written over what nobody can read.
     if (found.is === 'unreadable') throw new Unreadable();
+    if (found.is !== 'there' && !isNowhere(found)) return 'unknown';
     const now = found.is === 'there' ? found.event : null;
     if (k.act === 'delete') {
       const before = k.before as EventDraft;
@@ -227,9 +249,7 @@ export class CalendarUndo {
       return 'back';
     }
     if (k.act === 'create') {
-      // One that is not where it was, and can be in a calendar that nobody could look through, is not taken back.
-      if (found.is !== 'there')
-        return found.is === 'gone' || found.unsearched.length === 0 ? 'back' : 'changed';
+      if (found.is !== 'there') return 'back';
       if (now?.version !== k.version || found.isMoved) return 'changed';
       await calendar.remove(a, k.calendarId, { id: k.eventId, version: now.version }, under);
       return 'back';
@@ -251,7 +271,7 @@ export class CalendarUndo {
       back: `${name} is as it was before.`,
       changed: `${name} was changed since, so nothing was put back.`,
       gone: `${name} was not put back: its calendar is not connected any more.`,
-      unknown: `${name} could not be put back. Look at it in your calendar.`,
+      unknown: `I can’t confirm whether Undo worked for ${k.title === '' ? 'the event' : name}. Check your calendar.`,
     }[ended];
     putNotice(t, {
       ...{ code: CALENDAR_PUT_BACK, text: t.clean(text, threadId), threadId },
@@ -261,7 +281,21 @@ export class CalendarUndo {
   }
 }
 
-const isOffered = (t: Tx, action: string): boolean =>
-  t
-    .prepare("SELECT 1 FROM cursors WHERE stream LIKE 'card:%' AND instr(position, ?) > 0")
-    .get([`"action":"${action}"`]) !== undefined;
+/** Until the receipt arrives, keep the original notice identifiable even if only its cursor named the action. */
+function expireNotice(t: Tx, card: string, action: string, account: string, binding: number): void {
+  const row = t
+    .prepare(
+      `SELECT c.body ->> '$.text' AS text FROM cards c JOIN actions a ON a.run_id = c.run_id
+       WHERE c.id = ? AND c.kind = 'notice' AND c.body ->> '$.code' = 'calendar_changed'
+         AND a.id = ? AND a.account = ? AND a.binding = ? AND a.tool = 'calendar'
+         AND a.state IN ('dispatched', 'unconfirmed')
+         AND (c.action_id IS NULL OR c.action_id = a.id)
+         AND EXISTS (SELECT 1 FROM json_each(c.body, '$.actions') WHERE value = 'undo')`,
+    )
+    .get([card, action, account, binding]);
+  if (row === undefined) return;
+  t.updateCard(card, {
+    actionId: action,
+    body: { code: CALENDAR_CHANGED, text: String(row['text']), actions: ['ack'] },
+  });
+}

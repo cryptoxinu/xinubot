@@ -1,5 +1,6 @@
 import type { JsonObject } from '@xinu/proto';
 import type { Account } from '../../connections/types.ts';
+import { isNowhere } from '../../connectors/calendar/became.ts';
 import { type CalendarConnector, type EventDraft, eventId } from '../../connectors/calendar/index.ts';
 import { isLike } from '../../connectors/calendar/like.ts';
 import type { Reader } from '../../engine/rows.ts';
@@ -99,7 +100,7 @@ async function made(p: OutcomeParts, aim: Aim, a: Account, action: Action, went:
   if (is !== 'gone') return { is: 'open', unsearched };
   // It was made, for the service says that it is no longer where it was. That it is deleted is certain only once nobody
   // can have put it into another calendar: Google says the same of one that was moved.
-  return unsearched.length === 0 ? gone() : done(a, {});
+  return isNowhere(found) ? gone() : done(a, {});
 }
 
 async function changed(p: OutcomeParts, aim: Aim, a: Account, binding: number): Promise<Seen> {
@@ -109,8 +110,7 @@ async function changed(p: OutcomeParts, aim: Aim, a: Account, binding: number): 
   if (now.is !== 'there') {
     const { is, unsearched } = now;
     // It is not where it was. Only once nobody has put it anywhere else is it deleted.
-    if (aim.act !== 'delete' || is === 'unreadable' || unsearched.length > 0)
-      return { is: 'open', unsearched };
+    if (aim.act !== 'delete' || !isNowhere(now)) return { is: 'open', unsearched };
     // One of a series is in a file with the others at some services, and what that is by now nobody can say.
     return done(a, { event: id }, is === 'gone' && aim.scope === null ? p.offer : undefined);
   }

@@ -50,6 +50,10 @@ export type Whereabouts =
   | { is: 'there'; event: FoundEvent; calendar: CalendarInfo; isMoved: boolean }
   | { is: 'gone' | 'absent' | 'unreadable'; unsearched: string[] };
 
+/** Google also says "gone" at the old calendar after a move. Only a complete search rules that out. */
+export const isNowhere = (found: Whereabouts): boolean =>
+  (found.is === 'gone' || found.is === 'absent') && found.unsearched.length === 0;
+
 /** The look at one calendar. What is wrong with the way to the service is no answer, and is thrown. */
 export async function shownBy(read: () => Promise<FoundEvent>): Promise<Shown> {
   try {
