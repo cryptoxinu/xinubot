@@ -1,4 +1,5 @@
 import Foundation
+import XinuCompat
 import XinuProtocol
 
 /// What the house says of itself in words. Every one of them is made here, from what the parts have told.
@@ -54,14 +55,14 @@ enum HouseWords {
 
   /// What is said beside "On", at most one thing.
   private static func more(_ part: HousePart) -> [String] {
-    if let level = part.level { return ["\(level)%"] }
-    if let volume = part.told(.media)?.fields["volume"]?.whole { return ["\(volume)%"] }
+    if let level = part.level { return [Percent.words(level)] }
+    if let volume = part.told(.media)?.fields["volume"]?.whole { return [Percent.words(volume)] }
     if let watts = part.told(.energy)?.fields["watts"]?.whole { return ["\(watts) W"] }
     return []
   }
 
   static func open(_ position: Int) -> String {
-    position == 0 ? "Closed" : position == 100 ? "Open" : "\(position)% open"
+    position == 0 ? "Closed" : position == 100 ? "Open" : "\(Percent.words(position)) open"
   }
 
   /// What a sensor tells, the urgent first and two at most.
@@ -75,7 +76,7 @@ enum HouseWords {
       if let isTrue = told[name]?.isTrue { words.append(isTrue ? yes : no) }
     }
     if let temperature = told["temperature"]?.whole { words.append(degrees(temperature)) }
-    if let humidity = told["humidity"]?.whole { words.append("\(humidity)% humid") }
+    if let humidity = told["humidity"]?.whole { words.append("\(Percent.words(humidity)) humid") }
     if let light = told["light"]?.whole { words.append("\(light) lx") }
     if words.isEmpty, told["press"]?.word != nil { words.append("Pressed") }
     if words.isEmpty, part.told(.camera) != nil { words.append("Watching") }
@@ -93,7 +94,7 @@ enum HouseWords {
     let (value, fields) = (setting.value, setting.value.fields)
     switch setting.ability {
     case .power: return value.word == "on" ? "Turning on" : "Turning off"
-    case .level: return "To \(value.whole ?? 0)%"
+    case .level: return "To \(Percent.words(value.whole ?? 0))"
     case .colour, .white: return "Changing its colour"
     case .target: return "To \(degrees(value.whole ?? 0))"
     case .mode: return "To \(value.word ?? "")"
@@ -103,13 +104,13 @@ enum HouseWords {
       case nil: return "Stopping"
       case 0: return "Closing"
       case 100: return "Opening"
-      case let position?: return "To \(position)% open"
+      case let position?: return "To \(Percent.words(position)) open"
       }
     case .media:
       switch value.word ?? fields["play"]?.word {
       case "playing": return "Starting"
       case "paused": return "Pausing"
-      default: return "Volume to \(fields["volume"]?.whole ?? 0)%"
+      default: return "Volume to \(Percent.words(fields["volume"]?.whole ?? 0))"
       }
     case .vacuum:
       return value.word == "cleaning"
@@ -216,7 +217,7 @@ extension HouseWords {
     let value = setting.asTold(before: nil)
     switch setting.ability {
     case .power: return value.word == "on" ? "On" : "Off"
-    case .level: return "\(value.whole ?? 0)%"
+    case .level: return Percent.words(value.whole ?? 0)
     case .target: return "Set to \(degrees(value.whole ?? 0))"
     case .cover:
       if value.fields["moving"]?.isTrue == true { return "Moving" }
@@ -224,9 +225,17 @@ extension HouseWords {
     case .colour, .white: return "New colour"
     case .media:
       return value.fields["play"]?.word.map(capital)
-        ?? "Volume \(value.fields["volume"]?.whole ?? 0)%"
+        ?? "Volume \(Percent.words(value.fields["volume"]?.whole ?? 0))"
     default: return value.word.map(capital) ?? ""
     }
+  }
+}
+
+extension HouseAsk {
+  /// What its button does, in the words of its question: "Turn off". Nil for more than one thing, or one without a verb.
+  public var verb: String? {
+    guard steps == nil, set.count == 1, let only = set.first else { return nil }
+    return HouseWords.act(only)
   }
 }
 

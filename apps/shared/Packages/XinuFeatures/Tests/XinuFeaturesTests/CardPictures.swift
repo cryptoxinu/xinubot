@@ -27,6 +27,10 @@ import XinuProtocol
 
   private func expectAlike(_ name: String, _ size: DynamicTypeSize, _ cards: [Shown]) {
     let stage = Stage(host: HarnessHost(), catalog: Catalog(registrations))
+    // As the Mac answers, which a picture does not wait for.
+    let names = SignInNames.on(stage)
+    names.known = ["acc_openai": "ChatGPT plan"]
+    defer { withExtendedLifetime(names) {} }
     let page = VStack(alignment: .leading, spacing: Space.l) {
       ForEach(Array(cards.enumerated()), id: \.offset) { _, shown in
         CardFrame(

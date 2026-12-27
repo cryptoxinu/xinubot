@@ -188,7 +188,7 @@ public struct CardActs: View {
   private let stage: Stage
   private let later: () -> Void
 
-  /// `later` is what "Not now" does here, so that it can be taken back.
+  /// `later` puts the card away, so that it can be taken back.
   public init(
     _ card: CardRecord, status: CardStatus, stage: Stage, later: @escaping () -> Void
   ) {
@@ -203,7 +203,7 @@ public struct CardActs: View {
       actions: stage.catalog.actions(card, status), status: status, place: .list,
       busy: stage.busy.contains(card.id)
     ) { action in
-      if action.isNotNow {
+      if action.putsAway {
         later()
       } else {
         Task { await stage.perform(action.effect, card: card) }
@@ -355,8 +355,10 @@ struct ActionBar: View {
 }
 
 extension CardAction {
-  /// It puts the card away and does nothing. A question or a draft simply goes on waiting, so it has none.
-  public var isNotNow: Bool { ["deny", "dismiss"].contains(id) }
+  /// It puts the card away without what the card asks for. A question or a draft simply goes on waiting, so it has none.
+  public var putsAway: Bool { ["deny", "dismiss"].contains(id) }
+  /// It puts the card away and changes nothing: what counted goes on, and the same can be asked again.
+  public var isNotNow: Bool { putsAway && !ends }
 
   fileprivate var answers: Bool { if case .answer = effect { true } else { false } }
 }

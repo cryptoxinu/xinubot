@@ -157,7 +157,7 @@ cover, "Always at bank.example", and then "Not now". Who it is for stands on the
     to the job's `items[]` under the owner's signature.
 17. **A look-alike** of a stored place or of the directory's entry gets a warning in place of the sheet: the title "This
     is not Netflix", the address large, in ASCII and on one line, the stored place under it. It holds no way to sign.
-    Its main pill is "Not now"; under it one grey line, "It is the right site", shows the whole address and leads back
+    Its main pill is "Not now"; under it one grey line, "Go on, the site is right", shows the whole address and leads back
     to the ordinary sheet for this once. The use log records that the warning was passed. No "Always" is offered, there
     or on the sheet (R-317).
 18. An unanswered card ends after 5 minutes as `expired`; an unattended run waits in the inbox for that time.
@@ -234,7 +234,7 @@ apps/shared/Packages/XinuFeatures/Sources/Vault/UseCard.swift
 | `never.nothing` | integration | No operation of the helper gives a "Never" item to the daemon; the device still shows it |
 | `place.exact` (ST-210) | integration, with L16's fixture web | 40 look-alikes of four sites (another sub-domain, port, scheme, look-alike letters, a trailing dot, a frame): no release; the card says "This is not ..." for those within two characters |
 | `place.new_asks` | integration | An item on "Always" at one site asks at another, and the line that names the new site adds exactly that origin |
-| `card.words` | UI | The heading names the act; the domain is bold and has no scheme; the line under the button names the place and its step the bot; a look-alike's warning has no way to sign, "Not now" as its pill and "It is the right site" as a grey line that shows the whole address and opens the sheet without "Always"; passing it is logged |
+| `card.words` | UI | The heading names the act; the domain is bold and has no scheme; the line under the button names the place and its step the bot; a look-alike's warning has no way to sign, "Not now" as its pill and "Go on, the site is right" as a grey line that shows the whole address and opens the sheet without "Always"; passing it is logged |
 | `bots.both` | integration | A bot not named, and a named bot under a root bot not named: `not_for_this_bot` |
 | `burst.notice` | integration | 11 releases in an hour: one notice, none refused; 40 more: no second notice that day |
 | `log.rows` | integration | Each outcome writes one row with no value; a purge removes them |

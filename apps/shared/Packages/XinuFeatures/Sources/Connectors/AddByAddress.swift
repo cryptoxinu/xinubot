@@ -29,14 +29,18 @@ struct AddByAddress: View {
       VStack(alignment: .leading, spacing: Space.ten) {
         box("Address or configuration") {
           TextField(
-            "Address or configuration", text: $words, prompt: Text(verbatim: "mcp.example.com/mcp"),
+            "Address or configuration", text: $words,
+            prompt: Text(verbatim: "mcp.example.com/mcp").foregroundStyle(Tint.text2),
             axis: .vertical
           )
           .lineLimit(1...8).plainEntry().accessibilityIdentifier("address.words")
         }
         box("Name, if you like") {
-          TextField("Name, if you like", text: $name, prompt: Text(verbatim: given?.name ?? ""))
-            .accessibilityIdentifier("address.name")
+          TextField(
+            "Name, if you like", text: $name,
+            prompt: Text(verbatim: given?.name ?? "").foregroundStyle(Tint.text2)
+          )
+          .accessibilityIdentifier("address.name")
         }
         switch given?.kind {
         case .address:

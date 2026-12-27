@@ -103,7 +103,7 @@ final class ModelPicker {
   func title(_ place: PickerPlace) -> String {
     switch place {
     case .thread: "This chat"
-    case .bot(let bot): botName ?? bot
+    case .bot(let bot): botName ?? Words.space(bot)
     case .everyone: "Everyone"
     }
   }

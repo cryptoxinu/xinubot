@@ -48,8 +48,8 @@ enum ChangeWords {
 
   /// Over the text itself, where something says it in other words above.
   @MainActor static var theSame: some View {
-    Text("The same, letter by letter").font(Letters.small.semibold).foregroundStyle(Tint.ink)
-      .accessibilityAddTraits(.isHeader)
+    Text("Technical details: exactly what you sign").font(Letters.small.semibold)
+      .foregroundStyle(Tint.ink).accessibilityAddTraits(.isHeader)
   }
 
   static func lines(_ text: String) -> [Line] {

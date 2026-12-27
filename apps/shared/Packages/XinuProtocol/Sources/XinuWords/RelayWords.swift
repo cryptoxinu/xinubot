@@ -37,8 +37,8 @@ extension LinkView {
     guard relay(.own) != nil else { return nil }
     if ownRefused == true {
       return clockOff == true
-        ? "Our relay refuses this Mac, because its clock is wrong"
-        : "Our relay does not know this Mac"
+        ? "Our relay refuses your Mac, because its clock is wrong"
+        : "Our relay does not know your Mac"
     }
     if spent { return "Our relay has used its share for this month" }
     return ownOn == true ? "Our relay is ready" : "Our relay does not answer"

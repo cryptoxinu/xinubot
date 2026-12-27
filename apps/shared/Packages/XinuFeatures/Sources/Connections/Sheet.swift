@@ -124,7 +124,7 @@ private struct WorkPage: View {
     } buttons: {
       BigPill("Continue", id: "work.continue") { await flow.connect(to: "work") }
       CopyRequest(flow: flow, kind: .pale)
-      WordButton("Not now", id: "connection.not_now") { flow.close() }
+      WordButton("Cancel", id: "connection.not_now") { flow.close() }
     }
   }
 }
@@ -337,11 +337,11 @@ private struct RemovedPage: View {
     AskSheet {
       VaultFace(service: removed.service)
       HeroWords(
-        title: Text("Removed"),
+        title: flow.isRemoving(removed) ? Text("Removing…") : Text("Removed"),
         line: Text(verbatim: ConnectionWords.leftBehind(removed.service, removed.part)).exactly())
     } buttons: {
       BigPill("Done", id: "connection.done") { flow.close() }
-      WordButton("Also forget what it read", .danger, id: "connection.forget") {
+      WordButton("Also delete what it read", .danger, id: "connection.forget") {
         flow.forget(removed)
       }
     }

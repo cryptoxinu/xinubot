@@ -119,7 +119,7 @@ import XinuVerify
     #expect(demo.vault.state.withLock { $0.prompts.isEmpty })
   }
 
-  /// "It is the right address" leads to the ordinary sheet, for this once and without "Always".
+  /// "Go on, the address is right" leads to the ordinary sheet, for this once and without "Always".
   @Test func itCanBeCalledRightForOnce() async throws {
     let (demo, model) = try await sheet(to: "mara@\(Self.fake)")
     model.insist()

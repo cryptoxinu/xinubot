@@ -70,7 +70,7 @@ struct StrangeAddress: Hashable, Identifiable {
   var why: LocalizedStringResource {
     switch mark {
     case .mixed: "It mixes alphabets, so one of its letters can pass for another."
-    case .otherLetters: "It has letters outside a to z. Some of them look like others."
+    case .otherLetters: "It has a letter outside a to z. Such a letter can look like another one."
     case .hidden: "It has characters that nobody can see."
     }
   }

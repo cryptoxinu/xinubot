@@ -17,7 +17,7 @@ struct KeptPage: View {
       VStack(spacing: Space.xl) {
         HeroWords(
           title: Text("You wrote this for the Mac before"),
-          line: Text("This Mac was told nothing of it. Copy what you still need."))
+          line: Text("Your Mac was told nothing of it. Copy what you still need."))
         VStack(spacing: Space.l) {
           ForEach(workspace.kept) { item in
             VStack(alignment: .trailing, spacing: 0) {

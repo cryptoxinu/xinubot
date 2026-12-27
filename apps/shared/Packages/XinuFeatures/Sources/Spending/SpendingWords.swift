@@ -1,5 +1,6 @@
 import Foundation
 import XinuCards
+import XinuCompat
 import XinuProtocol
 import XinuSync
 
@@ -48,8 +49,8 @@ enum SpendingWords {
     if let counted = signIn.left?.tokens ?? signIn.left?.requests {
       let again = counted.resetsAt.map { ", full again \(at($0, now))" } ?? ""
       if let of = counted.of, of > 0 {
-        let part = Double(counted.left) / Double(of)
-        parts.append("\(part.formatted(.percent.precision(.fractionLength(0)))) left\(again).")
+        let part = Percent.words(part: Double(counted.left) / Double(of))
+        parts.append("\(part) left\(again).")
       } else {
         parts.append("\(counted.left.formatted()) left\(again).")
       }

@@ -143,7 +143,7 @@ public struct PairingScreen: View {
   private var restored: some View {
     VStack(spacing: Space.card) {
       Text(
-        "This Mac came back from a backup. Your talks are read from it again, and what you wrote here stays."
+        "Your Mac came back from a backup. Your talks are read from it again, and what you wrote here stays."
       )
       if pairing.waiting > 0 {
         Text(Self.waiting(pairing.waiting)).accessibilityIdentifier("pairing.waiting_here")
@@ -181,7 +181,7 @@ public struct PairingScreen: View {
   /// The code was right, but the Mac behind it does not know this device.
   private var unproven: some View {
     Steps {
-      Hero(.app, state: .waiting, title: Text("This Mac does not know this \(Compat.deviceWord)"))
+      Hero(.app, state: .waiting, title: Text("The Mac does not know this \(Compat.deviceWord)"))
       Text(
         "It was told nothing. Maybe you paired after the backup was made, or this is another Mac. You can pair as a new device. What you have not sent stays here for you to copy."
       )

@@ -43,7 +43,7 @@ struct OwnRelayPage: View {
         )
         .disabled(isWrong)
         if relay != nil {
-          Pill("Stop using it", .danger, size: .large, id: "relay.remove") { sign(nil, nil) }
+          Pill("Stop using it", .pale, size: .large, id: "relay.remove") { sign(nil, nil) }
         }
       }
     }

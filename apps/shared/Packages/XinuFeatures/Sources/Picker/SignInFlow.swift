@@ -282,6 +282,14 @@ final class SignInFlow {
   /// No space is left of those that may use it now.
   var turnsOff: Bool { spaces.isEmpty && signed?.spaces.isEmpty == false }
 
+  /// Why the button of the page is grey, in the words of what is still to be tapped.
+  var missing: String? {
+    guard signIn != nil, isLive, !isBusy, !canAllow else { return nil }
+    if spaces.isEmpty { return "Pick first who may use it." }
+    return doesNotTrain || hasNoExtraUse
+      ? "Tick the other one too to go on." : "Tick both to go on."
+  }
+
   /// A plan answers nothing before both of its questions have a yes. With a key only public things go there without one.
   /// To turn it off asks nothing.
   var canAllow: Bool {

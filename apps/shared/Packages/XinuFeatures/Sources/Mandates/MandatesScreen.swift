@@ -83,7 +83,7 @@ struct MandatesScreen: View {
         Button("Stop", role: .destructive) { Task { await model.stop(mandate) } }
           .accessibilityIdentifier("mandates.stop.confirm")
       case .remove(let term, let mandate):
-        Button("Take it off", role: .destructive) {
+        Button("Take back") {
           Task { await model.remove(term, from: mandate) }
         }
         .accessibilityIdentifier("mandates.remove.confirm")
@@ -97,7 +97,7 @@ struct MandatesScreen: View {
   }
 
   private var question: LocalizedStringKey {
-    if case .remove = asked { "Take this off?" } else { "Stop this?" }
+    if case .remove = asked { "Take this back?" } else { "Stop this?" }
   }
 
   private var isAsked: Binding<Bool> {
@@ -180,7 +180,7 @@ struct MandatesScreen: View {
             Text(address: MarkedText.attributed(MandateWords.term(term))).font(Letters.second)
               .frame(maxWidth: .infinity, alignment: .leading)
             RoundButton(
-              "Take it off", "xmark", place: .bare, id: "mandates.remove.\(term.grant.grantId)"
+              "Take back", "xmark", place: .bare, id: "mandates.remove.\(term.grant.grantId)"
             ) { asked = .remove(term, mandate) }
           }
           .padding(.vertical, Space.s).frame(minHeight: Size.touch)

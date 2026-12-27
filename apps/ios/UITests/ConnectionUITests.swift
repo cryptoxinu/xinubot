@@ -1,6 +1,6 @@
 import XCTest
 
-/// The page "Connection" under "This Mac", and the one for a relay of one's own (R-353, R-363).
+/// The page "Connection" under "Your Mac", and the one for a relay of one's own (R-353, R-363).
 final class ConnectionUITests: DemoCase {
   func testTheChoiceIsMadeAndShownWhereThePageOpens() {
     start("talks", ["XINU_OPEN": "mac"])

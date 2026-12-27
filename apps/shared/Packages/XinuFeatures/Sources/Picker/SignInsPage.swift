@@ -135,7 +135,7 @@ private struct SignInRow: View {
 extension ModelDoor {
   /// The door of a plan does all of it: the program, the sign-in and who may use it.
   var title: Text {
-    asks.contains(.plan) ? Text("Set up \(name)") : Text(verbatim: name)
+    asks.contains(.plan) ? Text(exactly: "Set up \(name)") : Text(verbatim: name).exactly()
   }
 }
 
@@ -146,7 +146,7 @@ struct DoorRow: View {
 
   var body: some View {
     Button(action: open) {
-      ListRow(door.title.exactly(), line: Text(line)) {
+      ListRow(door.title, line: Text(line), isBeside: true) {
         VaultFace(of: door)
       } end: {
         Image(systemName: "plus").font(Letters.tileSymbol).foregroundStyle(Tint.ink)

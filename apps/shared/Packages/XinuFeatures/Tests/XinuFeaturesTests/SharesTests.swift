@@ -133,12 +133,19 @@ import XinuSync
     #expect(rules.folders == nil)
   }
 
+  @Test func aBotHasItsNameAndNotItsId() {
+    let poppy = BotFace(slug: "poppy", name: "Poppy B.", shape: .egg, colour: .tomato)
+    #expect(SharesView.name(of: "poppy", in: [poppy]) == "Poppy B.")
+    #expect(SharesView.name(of: "old-helper", in: [poppy]) == "Old Helper")
+  }
+
   @Test func howItLooks() async throws {
     let (_, workspace, _) = try await opened()
     let rules = Rules(items: [], folders: Samples.folders, grants: Samples().grants)
     let view = SharesView(
-      bot: nil, access: AccessModel(workspace: workspace, rules: rules), bots: [], go: { _ in },
-      act: { _ in })
+      bot: nil, access: AccessModel(workspace: workspace, rules: rules),
+      bots: [BotFace(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato)],
+      go: { _ in }, act: { _ in })
     let problems = LookPicture.check(
       view.padding(.vertical, Space.l), "access-shares", hasMenu: true)
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")

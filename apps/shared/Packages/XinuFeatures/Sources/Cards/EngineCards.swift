@@ -1,4 +1,5 @@
 import Look
+import Observation
 import SwiftUI
 import XinuCards
 import XinuCompat
@@ -22,7 +23,7 @@ public enum ChallengeModule: CardModule {
         id: "done", title: "Done at the Mac", style: .main,
         effect: .answer(CardAnswerBody(action: "done_at_mac"))),
       CardAction(
-        id: "give_up", title: "Give up", style: .destructive,
+        id: "give_up", title: "Give up",
         effect: .answer(CardAnswerBody(action: "give_up"))),
     ]
   }
@@ -100,24 +101,40 @@ public enum SignInModule: CardModule {
   }
 }
 
-/// The card has nothing but the id of this sign-in, which says nothing to the owner, so the Mac is asked for its name.
+/// What the sign-ins of the models are called. A card has nothing but the id of one, which says nothing to the owner,
+/// so the Mac is asked.
+@MainActor @Observable final class SignInNames {
+  var known: [AccountId: String] = [:]
+
+  static func on(_ stage: Stage) -> SignInNames { stage.one("sign_in.names") { SignInNames() } }
+
+  /// Without an answer the card keeps the words it has, which are true of each of them.
+  func ask(_ host: any StageHost) async {
+    guard let answer = try? await (host as? any PickerHost)?.modelDoors() else { return }
+    known = Dictionary(answer.signIns.map { ($0.id, $0.label) }) { first, _ in first }
+  }
+}
+
 private struct ModelSignInRow: View {
-  let id: AccountId
-  let why: String
-  let stage: Stage
-  @State private var name: String?
+  private let id: AccountId
+  private let why: String
+  private let stage: Stage
+  @State private var names: SignInNames
+
+  init(id: AccountId, why: String, stage: Stage) {
+    self.id = id
+    self.why = why
+    self.stage = stage
+    _names = State(initialValue: .on(stage))
+  }
 
   var body: some View {
     TileRow(
       "person.badge.key",
-      title: name.map { Text(verbatim: $0).exactly() } ?? Text("The sign-in of a model"),
+      title: names.known[id].map { Text(verbatim: $0).exactly() } ?? Text("One of your sign-ins"),
       line: Text(why)
     )
-    .task {
-      // Without an answer the words above stay, which are true of each of them.
-      let doors = try? await (stage.host as? any PickerHost)?.modelDoors()
-      name = doors?.signIns.first { $0.id == id }?.label
-    }
+    .task { await names.ask(stage.host) }
   }
 }
 
@@ -177,11 +194,10 @@ public enum ProposalModule: CardModule {
       ]
     }
     if let task = model.task {
+      let (yes, no) = ProposedTaskWords.answers(task)
       return [
-        CardAction(
-          id: "keep", title: task.becomes == .off ? "Stop using it" : "Keep", style: .main,
-          effect: decide("accept")),
-        CardAction(id: "drop", title: "No", effect: decide("reject")),
+        CardAction(id: "keep", title: yes, style: .main, effect: decide("accept")),
+        CardAction(id: "drop", title: no, effect: decide("reject")),
       ]
     }
     let drop = CardAction(id: "drop", title: "Decline", effect: decide("reject"))
@@ -373,7 +389,7 @@ public enum NoticeModule: CardModule {
           case ownMacPace: "Let it go on"
           default: "Go on"
           }
-        case .stopHere: "Stop here"
+        case .stopHere: "End the job"
         case .runNow: "Run it now"
         case .other: model.other.map { "\($0.label)" }
         case .follow: "Keep in step"
@@ -384,8 +400,11 @@ public enum NoticeModule: CardModule {
       return title.map {
         CardAction(
           id: action.rawValue, title: $0,
-          style: action == main && !ofConnections.contains(model.code) ? .main : .plain,
+          style: action == .stopHere
+            ? .destructive
+            : action == main && !ofConnections.contains(model.code) ? .main : .plain,
           effect: .answer(CardAnswerBody(action: action.rawValue)),
+          confirm: action == .stopHere ? "End this job? What is done stays done." : nil,
           afterAnswer: model.code == filesChanged && [.undo, .undoAll].contains(action))
       }
     }

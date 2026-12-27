@@ -1209,10 +1209,10 @@ section('h3','3 · In the chat','A sentence does what a tap does. Code reads the
 
 /* ═════════ 4 · A new device ═════════ */
 const newCard=`<div class="card gap"><div class="pad"><div class="row" style="align-items:flex-start">${tile('plug')}<div class="grow"><div class="semi">A new plug is here. Add it?</div><div class="s15 t2">It calls itself “Tavo Mini P110” and speaks Matter.</div></div></div>
-  <div class="acts" style="margin-top:14px"><span class="word">Not mine</span><span class="pill">Add</span></div></div></div>`;
+  <div class="acts" style="margin-top:14px"><span class="word">Do not offer again</span><span class="pill">Add</span></div></div></div>`;
 const qrish=`<svg width="54" height="54" viewBox="0 0 9 9" shape-rendering="crispEdges"><path fill="#1c1c1c" d="M0 0h3v3H0zM6 0h3v3H6zM0 6h3v3H0zM4 0h1v2H4zM3 4h2v1H3zM6 4h1v2H6zM8 4h1v1H8zM4 6h1v3H4zM6 7h3v1H6zM7 8h1v1H7zM0 4h2v1H0z"/><path fill="#f3f1ec" d="M1 1h1v1H1zM7 1h1v1H7zM1 7h1v1H1z"/></svg>`;
 section('h4','4 · A new device, found and paired','The server listens for what announces itself at home. It scans nothing and writes to nothing. A device it has not seen before is one card, never a notification. Pairing is a code: the one on a new device, or the one another home app shows for a device that already lives there. What the device calls itself is shown as a quotation, because it is the device speaking.',()=>[
-  phone('4a','Two days later a plug is put into pairing mode. One card. “Not mine” hides that device for good',`${nav({bot:'egg'})}<div class="chat">${stamp('Saturday 10:24')}${newCard}</div>${comp('Poppy')}`,{time:'10:24'}),
+  phone('4a','Two days later a plug is put into pairing mode. One card. “Do not offer again” hides that device for good',`${nav({bot:'egg'})}<div class="chat">${stamp('Saturday 10:24')}${newCard}</div>${comp('Poppy')}`,{time:'10:24'}),
   phone('4b','“Add”: the camera reads the code on the plug or its box. The code goes sealed to the server and is in no chat and no log',`${nav({left:rb('x'),title:'Add the plug',right:[]})}
     <div class="page" style="padding-top:130px"><div class="finder"><div class="lab">${qrish}<span>3497<br>011<br>2332</span></div>
       <i class="cn" style="left:76px;top:70px;border-right:0;border-bottom:0"></i><i class="cn" style="right:76px;top:70px;border-left:0;border-bottom:0"></i><i class="cn" style="left:76px;bottom:70px;border-right:0;border-top:0"></i><i class="cn" style="right:76px;bottom:70px;border-left:0;border-top:0"></i></div>

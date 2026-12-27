@@ -280,7 +280,7 @@ private struct PickerBounds: View {
           if let limit = state.dayLimitMicro {
             ForEach(Self.parts, id: \.self) { part in
               let micro = limit / 100 * part
-              Button("\(PickerWords.amount(micro)), \(part) %") {
+              Button("\(PickerWords.amount(micro)), \(Percent.words(part))") {
                 Task { await model.careful(from: micro) }
               }
             }

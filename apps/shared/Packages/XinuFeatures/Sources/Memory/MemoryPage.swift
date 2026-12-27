@@ -200,7 +200,7 @@ struct CorrectSheet: View {
         }
       }
       .disabled(isBusy || said.isEmpty || said == thing.value)
-      WordButton("Not now", id: "correct.close") { dismiss() }
+      WordButton("Cancel", id: "correct.close") { dismiss() }
     }
     .accessibilityElement(children: .contain).accessibilityIdentifier("correct")
   }

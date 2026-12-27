@@ -80,7 +80,7 @@ func model(_ name: String, of picker: ModelPicker) throws -> PickerModel {
     #expect(PickerWords.line(try model("Opus 5.6", of: picker)) == "At its limit until 18:00")
     #expect(
       PickerWords.line(try model("Open Frontier 3", of: picker))
-        == "Personal may not use it yet · cannot see pictures")
+        == "About 1 cent an answer. Personal may not use it yet · cannot see pictures")
     #expect(
       (picker.answer?.groups ?? []).map(PickerWords.paid) == [
         "Paid by use", "On your plan", "Paid by use",
@@ -108,6 +108,16 @@ func model(_ name: String, of picker: ModelPicker) throws -> PickerModel {
       PickerWords.line(line("A", "C", blocked: "work may not use it"), isAlone: true)
         == "Mara gets C instead: work may not use it.")
     #expect([0, 1, 4].map(PickerWords.talks).map { $0?.prefix(7) } == [nil, "1 chat ", "4 chats"])
+  }
+
+  /// What a model costs has to be read before it is allowed.
+  @Test func thePriceStandsBeforeAllow() async throws {
+    let picker = await (try await PickerScene()).picker(Self.talk, .bot("no-such-bot"))
+    let dear = try model("Fable 5.2", of: picker)
+    #expect(dear.not?.help == .allow)
+    #expect(PickerWords.line(dear).contains("About 9 cents an answer. One of the most expensive"))
+    // Until the name of a bot is known, its short name is written like one.
+    #expect(picker.title(.bot("no-such-bot")) == "No Such Bot")
   }
 
   // MARK: One place
@@ -240,6 +250,18 @@ func model(_ name: String, of picker: ModelPicker) throws -> PickerModel {
     }
   }
 
+  /// Its card says which one it is, and asks the Mac for that once for all places that show it.
+  @Test func aSignInThatWasLostIsCalledByItsName() async throws {
+    let scene = try await PickerScene()
+    let names = SignInNames.on(scene.stage)
+    await names.ask(scene.workspace)
+    #expect(names.known["acc_openai"] == "ChatGPT plan")
+    #expect(SignInNames.on(scene.stage) === names)
+    // A host that cannot say it takes nothing away.
+    await names.ask(HarnessHost())
+    #expect(names.known["acc_openai"] == "ChatGPT plan")
+  }
+
   @Test func aSignInThatWasLostLeadsToItsSheet() async throws {
     let scene = try await PickerScene("models_out")
     let picker = await scene.picker(Self.talk)
@@ -288,7 +310,7 @@ func model(_ name: String, of picker: ModelPicker) throws -> PickerModel {
     await picker.careful(from: 4_000_000)
     let state = try #require(picker.answer?.automatic)
     #expect(
-      PickerWords.careful(state) == "$4.00, 40 % of the day’s limit" && !state.carefulIsPreset)
+      PickerWords.careful(state) == "$4.00, 40% of the day’s limit" && !state.carefulIsPreset)
     await picker.careful(from: nil)
     #expect(picker.answer?.automatic.carefulIsPreset == true)
     #expect(!picker.isDone && picker.problem == nil && scene.stage.signing == nil)
@@ -308,7 +330,7 @@ func model(_ name: String, of picker: ModelPicker) throws -> PickerModel {
     let scene = try await PickerScene()
     let picker = await scene.picker(Self.talk)
     let family = try #require(picker.answer?.automatic.families.first)
-    #expect(family.needsSignature && PickerWords.line(family).hasSuffix("Off until you say so"))
+    #expect(family.needsSignature && PickerWords.line(family).hasSuffix("Off until you allow it"))
     await picker.turn(family)
     #expect(await scene.asked("/models/automatic").isEmpty)
     picker.closed()

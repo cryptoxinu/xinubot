@@ -69,8 +69,8 @@ const windowText = ({ window: w, isToday }: DayAnswer, u: Units): string | null 
 const range = ({ low, high }: Day, u: Units): string | null =>
   low === null || high === null ? null : `${degrees(low, u)} to ${degrees(high, u)}`;
 const fallsOf = (d: Day): string => (skyOf(d.code).falls === 'snow' ? 'Snow' : 'Rain');
-/** Never "0 %" for a chance that nobody has told. */
-const percent = (n: number | null): string | null => (n === null ? null : `${Math.round(n)} %`);
+/** Never "0%" for a chance that nobody has told. */
+const percent = (n: number | null): string | null => (n === null ? null : `${Math.round(n)}%`);
 
 /** One day for the model: words and numbers as they stand on the card, so that both say the same. */
 export function dayFacts(a: DayAnswer, u: Units): JsonObject {

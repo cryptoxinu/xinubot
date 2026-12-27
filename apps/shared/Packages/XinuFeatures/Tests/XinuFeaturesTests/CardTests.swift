@@ -133,6 +133,14 @@ private let makers: [String: [String]] = {
         }
       }
     }
+    func titles(_ ask: HouseAsk) -> [String] {
+      catalog.actions(samples.card(Samples.house(until: 0, ask: ask)), CardStatus())
+        .map { String(localized: $0.title) }
+    }
+    #expect(titles(Samples.askDo) == ["Not now", "Turn off"])
+    var more = Samples.askDo
+    more.set = []
+    #expect(titles(more) == ["Not now", "Do it"], "more than one thing has no word of its own")
     #expect(Words.problem(HouseError.notSent) == "Not sent: no way to the server.")
     #expect(Words.problem(HouseError.noWord) == "Not known whether it was done.")
     #expect(!Words.problem(NoWord()).contains("Nothing was done"))
@@ -184,6 +192,8 @@ private let makers: [String: [String]] = {
     let card = samples.card(Samples.longWork(raises: true))
     let actions = catalog.actions(card, CardStatus())
     #expect(actions.map(\.id) == ["raise", "stop_here"])
+    #expect(actions.last.map { String(localized: $0.title) } == "End the job")
+    #expect(actions.last?.style == .destructive && actions.last?.confirm != nil)
     guard case .sign(.owner(.limit(let limit)))? = actions.first?.effect else {
       Issue.record("it asks for no signature")
       return
@@ -275,7 +285,7 @@ private let makers: [String: [String]] = {
       catalog.actions(samples.card(body), CardStatus()).map { String(localized: $0.title) }
     }
     #expect(words(held) == ["Let it go on"])
-    #expect(words(Samples.longWork(raises: false)) == ["Go on", "Stop here"])
+    #expect(words(Samples.longWork(raises: false)) == ["Go on", "End the job"])
     #expect(ids(held, CardStatus(state: .resolved)) == [])
   }
 

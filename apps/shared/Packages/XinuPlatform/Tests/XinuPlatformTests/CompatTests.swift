@@ -13,6 +13,11 @@ import XinuPlatform
   #expect(SystemPrompt.afterName("") == "")
 }
 
+@Test func aShareHasNoSpaceBeforeItsSign() {
+  #expect(Percent.words(60) == "60%")
+  #expect([0, 0.425, 1].map(Percent.words(part:)) == ["0%", "43%", "100%"])
+}
+
 @Test func symbolsAreChecked() {
   #expect(Compat.symbolExists("sparkles"))
   #expect(!Compat.symbolExists("no.such.symbol"))

@@ -41,8 +41,9 @@ public enum HouseModule: CardModule {
         }
       case .do:
         return [
-          CardAction(id: "no", title: "No", effect: now("no")),
-          CardAction(id: "do", title: "Do it", style: .main, effect: now("do")),
+          CardAction(id: "no", title: "Not now", effect: now("no")),
+          CardAction(
+            id: "do", title: "\(ask.verb ?? "Do it")", style: .main, effect: now("do")),
         ]
       default: return []
       }

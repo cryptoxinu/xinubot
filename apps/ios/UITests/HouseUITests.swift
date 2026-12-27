@@ -203,6 +203,7 @@ final class HouseUITests: DemoCase {
     rooms()
     tap("rooms.add")
     comesToRest("add.sentence")
+    XCTAssertEqual(see("add.not_mine").label, "Do not offer again")
     apart(["add.not_mine", "add.yes"], by: 20)
     rooms("house.stays")
     tap("tile.Front door")

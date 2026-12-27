@@ -38,7 +38,7 @@ export function namedOfSignIns(t: Tx, devices: readonly string[]): string[] {
   const line = (places: Set<string>, words: (all: string) => string): string[] =>
     places.size === 0 ? [] : [words(named([...places]))];
   return [
-    ...line(added, (at) => `It added a sign-in at ${at}. Take it away if you do not want it.`),
+    ...line(added, (at) => `It added a sign-in at ${at}. Remove it if you do not want it.`),
     ...line(gone, (at) => `It took a sign-in at ${at} away. Sign in there again.`),
     ...line(other, (at) => `It signed in at ${at} again. Sign out there and in again.`),
     ...line(out, (at) => `It signed out at ${at}. Sign in there again.`),

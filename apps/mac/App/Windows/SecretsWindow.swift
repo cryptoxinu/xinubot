@@ -10,8 +10,8 @@ final class SecretForm {
   enum Kind: String, CaseIterable, Identifiable {
     case provider = "Model provider"
     case hook = "Incoming webhook"
+    /// Of a tool server too, which is a connection like any other.
     case connector = "Connection"
-    case mcp = "Tool server"
     case push = "Apple push key"
     var id: Self { self }
   }
@@ -24,11 +24,17 @@ final class SecretForm {
     Company(name: "google", title: "Google"),
   ]
   struct Company: Sendable, Equatable { let name, title: String }
+  /// What a connection can ask for, by the names under which the daemon reads it.
+  nonisolated static let entries = [
+    Company(name: "key", title: "Key"), Company(name: "password", title: "Password"),
+    Company(name: "client_id", title: "Client ID"),
+    Company(name: "client_secret", title: "Client secret"),
+  ]
 
   /// A name of one kind means nothing to another.
   var kind = Kind.provider { didSet { if kind != oldValue { name = "" } } }
   var name = ""
-  var entry = ""
+  var entry = "key"
   /// The two names that Apple gives with a push key. Neither is secret.
   var keyId = ""
   var teamId = ""
@@ -44,7 +50,6 @@ final class SecretForm {
     case .provider: "provider.\(name)"
     case .hook: "hook.\(name)"
     case .connector: "connector.\(name)"
-    case .mcp: "mcp.\(name)"
     case .push: "push.apns"
     }
   }
@@ -68,6 +73,15 @@ final class SecretForm {
     }
     return "Next, on your iPhone: open “Sign-ins” under “Models”, and tap “Allow” at this key. "
       + "Without that nothing uses it."
+  }
+
+  /// Said where there is nothing to choose from.
+  static func missing(_ names: KeyNames) -> String? {
+    if !names.isAnswered {
+      return "Your connections cannot be read now. Start Xinu Bot, and open this window again."
+    }
+    return names.connections.isEmpty
+      ? "There is no connection yet. Add it in the app first, under “Connections”." : nil
   }
 
   /// The keys of other sign-ins, which were made on the phone. Here they can only be replaced, as a key under a name that
@@ -171,17 +185,24 @@ struct SecretsWindow: View {
           }
           Text("The key of another company is added on your iPhone, under “Sign-ins”.")
             .font(.callout).foregroundStyle(.secondary)
-        } else if form.kind != .push {
-          TextField("Name", text: $form.name)
         }
-        if form.kind == .connector { TextField("Entry", text: $form.entry) }
+        if form.kind == .hook {
+          TextField("Name", text: $form.name, prompt: Text(verbatim: "garden"))
+            .textFieldStyle(.roundedBorder)
+          Text(
+            "The last word of the address that the other program calls, after “/hooks/”. Xinu Bot makes this key by itself when you allow the work. Enter one here only if the other program brings its own."
+          )
+          .font(.callout).foregroundStyle(.secondary)
+        }
+        if form.kind == .connector { connection }
         if form.kind == .push {
-          TextField("Key ID", text: $form.keyId)
-          TextField("Team ID", text: $form.teamId)
+          TextField("Key ID", text: $form.keyId).textFieldStyle(.roundedBorder)
+          TextField("Team ID", text: $form.teamId).textFieldStyle(.roundedBorder)
           Text("Choose the .p8 file that Apple gave you. Apple shows both IDs beside the key.")
             .font(.callout).foregroundStyle(.secondary)
         }
-        SecureField("Key or password", text: $form.value)
+        SecureField("Key or password", text: $form.value, prompt: Text("Paste the key here"))
+          .textFieldStyle(.roundedBorder)
         HStack {
           Button("Choose File…") { isChoosing = true }.disabled(!form.isComplete)
           Spacer()
@@ -241,6 +262,22 @@ struct SecretsWindow: View {
       Button("Cancel", role: .cancel) { removing = nil }
     } message: { _ in
       Text("What uses it stops working until you enter it again.")
+    }
+  }
+
+  @ViewBuilder private var connection: some View {
+    if let missing = SecretForm.missing(names) {
+      Text(missing).font(.callout).foregroundStyle(.secondary)
+    } else {
+      Picker("Connection", selection: $form.name) {
+        Text("Choose…").tag("")
+        ForEach(names.connections, id: \.name) { Text(verbatim: $0.title).tag($0.name) }
+      }
+      Picker("What it is", selection: $form.entry) {
+        ForEach(SecretForm.entries, id: \.name) { Text($0.title).tag($0.name) }
+      }
+      Text("The page of the connection in the app says what it asks for.")
+        .font(.callout).foregroundStyle(.secondary)
     }
   }
 

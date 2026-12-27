@@ -155,11 +155,11 @@ import XinuSync
     #expect(flow.signIn?.state == .works && flow.signIn?.userCode == nil)
 
     // Neither of its two questions can be left without a yes.
-    #expect(!flow.canAllow)
+    #expect(!flow.canAllow && flow.missing == "Tick both to go on.")
     flow.doesNotTrain = true
-    #expect(!flow.canAllow)
+    #expect(!flow.canAllow && flow.missing == "Tick the other one too to go on.")
     flow.hasNoExtraUse = true
-    #expect(flow.canAllow)
+    #expect(flow.canAllow && flow.missing == nil)
     await flow.allow()
     #expect(flow.isDone && scene.stage.signing == nil)
     flow.closed()
@@ -468,7 +468,7 @@ import XinuSync
   @Test func aKeyThatDoesNotWorkCanBeLookedAtAgain() async throws {
     let scene = try await PickerScene()
     scene.demo.models.turn {
-      ($0.signIns[0].state, $0.signIns[0].text) = (.failed, "Its address does not answer")
+      ($0.signIns[0].state, $0.signIns[0].text) = (.failed, "Claude does not answer")
     }
     let flow = await scene.signIn("acc_claude")
     #expect(flow.signIn?.state == .failed)

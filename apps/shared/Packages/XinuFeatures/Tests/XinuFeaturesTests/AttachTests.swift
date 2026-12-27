@@ -443,7 +443,7 @@ private func photo(_ number: Int, isLive: Bool = false, of type: UTType = .jpeg)
     let progress = WaitingMessage.progress
     #expect(progress([], [:]) == nil)
     #expect(progress(["a"], [:]) == "Sending")
-    #expect(progress(["a"], ["a": 0.42]) == "Sending, \(0.42.formatted(.percent))")
+    #expect(progress(["a"], ["a": 0.42]) == "Sending, 42%")
     #expect(progress(["a"], ["a": 1]) == nil)
     let twelve = (0..<12).map(String.init)
     #expect(progress(twelve, ["0": 1, "1": 1, "2": 0.9]) == "Sending 3 of 12")

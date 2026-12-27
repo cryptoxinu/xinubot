@@ -147,10 +147,13 @@
       state.rules.items =
         [DemoRule.server(thing, address: "https://tasks.example.com/mcp").item]
         + rules.dropLast().map(\.item)
+      // The server is what it was, and stands there because a tool of it is asked about.
+      var server = DemoRule.server(thing, address: "https://tasks.example.com/mcp")
+      server.before = server.item.value
       let asked = ask(
         &state,
         [
-          DemoRule.server(thing, address: "https://tasks.example.com/mcp"),
+          server,
           DemoRule.tool(
             thing, "delete_task", "Deletes a task, and all tasks below it, for good.",
             takes: "id (string)", before: "Deletes a task for good."),

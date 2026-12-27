@@ -155,7 +155,7 @@ struct KnownRow: View {
             act(.correct(thing))
           }
         }
-        Pill("Forget", .danger, size: .small, id: "memory.forget") { act(.forget(thing)) }
+        Pill("Forget", .pale, size: .small, id: "memory.forget") { act(.forget(thing)) }
       }
       Spacer(minLength: 0)
       if let thread = thing.threadId {

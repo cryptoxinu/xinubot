@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// A sheet that is as high as what it says. A long one scrolls, and its buttons stay at the bottom.
+/// A sheet that is as high as what it says. A long one scrolls, and its buttons stay at the bottom. With the largest
+/// letters the buttons would take half of the sheet and cover the words, so there they come after the words.
 public struct FittedSheet<Content: View, Foot: View>: View {
   private let id: String
   private let end: String
@@ -10,6 +11,7 @@ public struct FittedSheet<Content: View, Foot: View>: View {
   @State private var contentHeight: CGFloat = 0
   @State private var footHeight: CGFloat = 0
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
+  @Environment(\.dynamicTypeSize) private var textSize
 
   /// `onEnd` hears whether the end of the content is on screen. Another `end` is a new one, which has to come on screen
   /// again. The foot gets a way to go there.
@@ -34,6 +36,7 @@ public struct FittedSheet<Content: View, Foot: View>: View {
             .onScrollVisibilityChange(threshold: 0.5) { onEnd?($0) }
             .id(end)
             .accessibilityHidden(true)
+          if textSize.isAccessibilitySize { buttons(scroll).padding(.bottom, Space.page) }
         }
         .foregroundStyle(Tint.ink)
         .padding(.horizontal, Space.page).padding(.top, Self.head)
@@ -42,18 +45,24 @@ public struct FittedSheet<Content: View, Foot: View>: View {
       .scrollBounceBehavior(.basedOnSize)
       .accessibilityIdentifier(id)
       .safeAreaInset(edge: .bottom, spacing: 0) {
-        foot {
-          withAnimation(Motion.unless(reduceMotion, Motion.settle)) {
-            scroll.scrollTo(end, anchor: .bottom)
+        Group {
+          if !textSize.isAccessibilitySize {
+            buttons(scroll).padding(.horizontal, Space.page).background(Tint.raised)
           }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, Space.page)
-        .background(Tint.raised)
         .onGeometryChange(for: CGFloat.self, of: \.size.height) { footHeight = $0 }
       }
     }
     .presentationDetents([.height(max(Self.smallest, contentHeight + footHeight))])
+  }
+
+  private func buttons(_ scroll: ScrollViewProxy) -> some View {
+    foot {
+      withAnimation(Motion.unless(reduceMotion, Motion.settle)) {
+        scroll.scrollTo(end, anchor: .bottom)
+      }
+    }
+    .frame(maxWidth: .infinity)
   }
 
   /// Below the grabber.
@@ -82,7 +91,8 @@ public struct AskSheet<Content: View, Buttons: View>: View {
         .frame(maxWidth: .infinity, alignment: Alignment(horizontal: alignment, vertical: .center))
         .padding(.top, Space.xs)
     } foot: { _ in
-      VStack(spacing: Space.ten) { buttons }.padding(.top, Space.page)
+      VStack(spacing: Space.ten) { buttons }.multilineTextAlignment(.center)
+        .padding(.top, Space.page)
     }
   }
 }

@@ -115,7 +115,7 @@
               PageCard("cpu", "Models", line: "31.20 EUR this month", id: "models") {}
               PageCard("link", "Connections", line: "Mail, calendar and 4 more", id: "links") {}
               PageCard(
-                "display", "This Mac", line: "Everything works. Connected directly.", id: "mac"
+                "display", "Your Mac", line: "Everything works. Connected directly.", id: "mac"
               ) {}
               PageCard(
                 "faceid", "This phone", line: "Face ID is on. Previews are off.", id: "device"

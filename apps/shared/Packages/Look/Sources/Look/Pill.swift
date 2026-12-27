@@ -7,13 +7,17 @@ public enum PillKind: Sendable {
   /// A pale one that stops or forgets.
   case danger
 
-  var ground: Color { self == .main ? Tint.ink : Tint.fill }
+  func ground(isOn: Bool) -> Color {
+    guard self == .main else { return Tint.fill }
+    return isOn ? Tint.ink : Tint.ink.opacity(Fade.disabled)
+  }
 
-  var words: Color {
+  /// Switched off they are paler and can still be read: they say what the last step will open.
+  func words(isOn: Bool) -> Color {
     switch self {
     case .main: Tint.onInk
-    case .pale: Tint.ink
-    case .danger: Tint.danger
+    case .pale: isOn ? Tint.ink : Tint.text2
+    case .danger: isOn ? Tint.danger : Tint.text2
     }
   }
 }
@@ -110,11 +114,11 @@ struct PillStyle: ButtonStyle {
   func makeBody(configuration: Configuration) -> some View {
     configuration.label.font(size.font)
       .multilineTextAlignment(.center)
-      .foregroundStyle(kind.words)
+      .foregroundStyle(kind.words(isOn: isEnabled))
       .padding(.horizontal, size.side).padding(.vertical, Space.tight)
       .frame(maxWidth: size == .large ? .infinity : nil, minHeight: size.height)
-      .background(kind.ground, in: .rect(cornerRadius: size.height / 2))
-      .opacity(isEnabled ? (configuration.isPressed ? Fade.pressed : 1) : Fade.disabled)
+      .background(kind.ground(isOn: isEnabled), in: .rect(cornerRadius: size.height / 2))
+      .opacity(configuration.isPressed ? Fade.pressed : 1)
       .animation(Motion.unless(reduceMotion, Motion.press), value: configuration.isPressed)
       .room()
   }
@@ -173,8 +177,8 @@ struct WordStyle: ButtonStyle {
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   func makeBody(configuration: Configuration) -> some View {
-    configuration.label.font(font).foregroundStyle(kind.colour)
-      .opacity(isEnabled ? (configuration.isPressed ? Fade.pressed : 1) : Fade.disabled)
+    configuration.label.font(font).foregroundStyle(isEnabled ? kind.colour : Tint.text2)
+      .opacity(configuration.isPressed ? Fade.pressed : 1)
       .animation(Motion.unless(reduceMotion, Motion.press), value: configuration.isPressed)
       .room()
   }

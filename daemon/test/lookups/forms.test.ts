@@ -100,7 +100,7 @@ test('weather.answer: an umbrella tomorrow, and of today only what is still to c
       temperature: '9° to 15°',
       rain: 'likely',
     },
-    ...{ chance: '80 %', amount: '4.8 mm', wet: '14:00 to 18:00', wind: '22 km/h', uv: 2, sunset: '17:20' },
+    ...{ chance: '80%', amount: '4.8 mm', wet: '14:00 to 18:00', wind: '22 km/h', uv: 2, sunset: '17:20' },
   });
   const rest = dayAnswer(forecast(0), today, NOW);
   assert.deepEqual(
@@ -122,7 +122,7 @@ test('weather.card: one day, a week and far days pass every check of a view', ()
   const card = (some: typeof days, units: 'metric' | 'us' = UNITS): string =>
     drawn(weatherView({ place: 'Lisbon', forecast: f, days: some, units, credit: CREDIT }));
   assert.match(card(days.slice(0, 1)), /14° now/);
-  assert.match(card(days.slice(1, 2)), /80 %.*4\.8 mm, 14:00 to 18:00/);
+  assert.match(card(days.slice(1, 2)), /80%.*4\.8 mm, 14:00 to 18:00/);
   assert.match(card(days.slice(1, 2), 'us'), /0\.19 in, 2:00 PM to 6:00 PM/);
   assert.match(card(days), /"title":"Today".*"title":"Wed 10"/);
   const bare = days.slice(8).map((d) => ({ ...d, chance: null, hours: [], window: null }));

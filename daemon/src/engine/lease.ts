@@ -11,6 +11,7 @@ import {
   endOfHold,
   hasAsked,
   isOverdue,
+  limitReason,
   showHold,
   takeOrder,
   takeSaid,
@@ -428,8 +429,10 @@ export class Workers {
       return { run: this.#goOn(t, run, ended), resumed: { ref: wait.ref, by: ended } };
     }
     e.budget.settleLeft(t, run.id);
+    const reason = wait.needs !== 'limit' ? undefined : wait.ref === '' ? limitReason(e, t, run) : wait.ref;
     moveRun(t, run, 'needs_owner', {
       needs: wait.needs,
+      ...(reason === undefined ? {} : { reason }),
       set: {
         ...{ lease_owner: null, lease_until: null, wait_ref: wait.ref, wait_until: wait.until },
         waiting_since: e.clock.now(),
@@ -476,8 +479,10 @@ export class Workers {
 
   #wait(t: Tx, run: Run, w: { ref: string; until: number; tells?: true }): void {
     this.#e.budget.settleLeft(t, run.id);
+    // The row waits for the limit all the same; only what the owner reads tells little from nothing.
+    const reason = w.ref === 'budget' ? limitReason(this.#e, t, run) : w.ref;
     moveRun(t, run, 'needs_owner', {
-      ...{ needs: 'limit', reason: w.ref, ...(w.tells === undefined ? {} : { until: w.until }) },
+      ...{ needs: 'limit', reason, ...(w.tells === undefined ? {} : { until: w.until }) },
       set: {
         ...{ lease_owner: null, lease_until: null, wait_ref: w.ref, wait_until: w.until },
         waiting_since: this.#e.clock.now(),

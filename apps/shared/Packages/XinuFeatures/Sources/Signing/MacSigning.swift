@@ -164,20 +164,20 @@ private struct MacSigningFoot: View {
   @ViewBuilder private var refusals: some View {
     if let approval = model.approval {
       if model.wasReadToTheEnd, model.choice == .once, approval.choices.contains(.never) {
-        WordButton("Never allow this", .danger, id: "signing.never") {
+        WordButton("Never allow this", id: "signing.never") {
           Task { await model.never() }
         }
         .frame(minHeight: Size.target).disabled(!isLive || model.isSigning)
       }
     } else if model.change != nil {
-      word("Decline", .danger, id: "signing.drop") { Task { await model.decline() } }
+      word("Decline", id: "signing.drop") { Task { await model.decline() } }
         .disabled(model.isSigning)
     }
   }
 
   @ViewBuilder private var notNow: some View {
     if model.approval == nil {
-      word(model.isMandate ? "Back" : "Not now", id: "signing.not_now") { model.dismiss() }
+      word(model.leave, id: "signing.not_now") { model.dismiss() }
     } else if model.choice == .once || model.handsOver {
       word("Not now", id: "signing.deny") { Task { await model.deny() } }
     } else {

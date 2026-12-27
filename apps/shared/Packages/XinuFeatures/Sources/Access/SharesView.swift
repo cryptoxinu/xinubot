@@ -50,7 +50,7 @@ struct SharesView: View {
             }
           }
         } end: {
-          WordButton("Take it back", id: "access.folder.\(folder.id).close") {
+          WordButton("Take back", id: "access.folder.\(folder.id).close") {
             act { try await access.close(folder) }
           }
         }
@@ -63,7 +63,7 @@ struct SharesView: View {
   // MARK: Permissions
 
   private func allowed(_ grant: Rules.Grant, _ body: GrantBody) -> some View {
-    let name = bots.first { $0.slug == body.bot }?.name ?? body.bot
+    let name = Self.name(of: body.bot, in: bots)
     return row(
       Text(address: MarkedText.attributed(GrantWords.what(body))),
       Text(address: MarkedText.attributed("\(name), \(place(grant, body.subject))")),
@@ -93,10 +93,15 @@ struct SharesView: View {
           act { try await access.change(body, folder: now) }
         }
       }
-      WordButton(grant.counts ? "Ask first again" : "Remove", id: "access.grant.\(grant.id).end") {
+      WordButton(grant.counts ? "Take back" : "Remove", id: "access.grant.\(grant.id).end") {
         act { try await access.end(grant) }
       }
     }
+  }
+
+  /// Of a bot that is gone only the short name is left. It is written as a name all the same.
+  static func name(of bot: Slug, in bots: [BotFace]) -> String {
+    bots.first { $0.slug == bot }?.name ?? Words.space(bot)
   }
 
   static func why(_ grant: Rules.Grant) -> String {

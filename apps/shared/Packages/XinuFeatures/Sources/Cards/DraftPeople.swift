@@ -107,10 +107,16 @@ struct TwinQuestion: View {
           .font(Letters.small).foregroundStyle(Tint.text2)
       }
       .fixedSize(horizontal: false, vertical: true)
-      HStack(spacing: Space.s) {
-        Pill("Same person", .pale, id: "draft.join") { answer(true) }
-        Pill("Somebody else", .pale, id: "draft.apart") { answer(false) }
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: Space.s) { pills }.fixedSize()
+        // Beside each other the largest letters would break within the words.
+        VStack(alignment: .leading, spacing: Space.s) { pills }
       }
     }
+  }
+
+  @ViewBuilder private var pills: some View {
+    Pill("Same person", .pale, id: "draft.join") { answer(true) }
+    Pill("Somebody else", .pale, id: "draft.apart") { answer(false) }
   }
 }
