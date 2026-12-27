@@ -19,6 +19,7 @@
  * automation, then a mandate, then all of the owner's own work; when its share is used up no wider one steps in (point 7).
  */
 import { randomUUID } from 'node:crypto';
+import { putNotice } from '../engine/health.ts';
 import { openPeriods, periodAt, timeFor } from '../engine/periods.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Clock } from '../ports.ts';
@@ -70,6 +71,100 @@ interface Leave {
 }
 
 const HELD_OR_USED = "('held', 'used')";
+
+/** The stable code of the one card that tells the owner work-without-them on a plan sign-in has stopped. */
+const STOPPED_CODE = (account: string): string => `plan_leave_stopped:${account}`;
+/**
+ * How a leave came to its end, in the owner's words, for the card. Only the two ends the owner is NOT present for carry
+ * a cause and so a notice: the vendor refusing the plan, and the startup sweep finding a sign-in gone while the daemon
+ * was off. The ends the owner makes himself in the app — signing the account out, swapping another in, ending the
+ * mandate — pass no cause: the answer or sheet there already tells him the leave went with it, so no notice follows (R-637
+ * desk 2026-12-27).
+ */
+export type EndCause = 'vendor' | 'sign_in';
+const WHY: Readonly<Record<EndCause, string>> = {
+  vendor: 'the plan would not cover it',
+  sign_in: 'this plan sign-in is gone',
+};
+/** The sentence folded into an open sign-in card (exception b) rather than posting a card of its own. */
+const ALSO_STOPPED =
+  ' Work Xinu Bot did for you on this plan without you has stopped too; sign a new leave to let it run again.';
+
+/**
+ * Tell the owner, once for a sign-in, that work Xinu Bot did for them on this plan without them has stopped and how to
+ * let it run again (points 10, 14). Only one message stands for a sign-in at a time, however many causes end its leaves,
+ * so a swap that also lapses the billing does not pile a second on the first (Q2 "no second card"). If a sign-in card for
+ * the same account is already open — the owner is being asked to sign in again at that very moment — that card carries
+ * the sentence and no separate notice is posted (exception b). Written in the caller's transaction, the same one that
+ * ends the leave, so the message never outlives an end that was rolled back.
+ */
+export function notePlanLeaveStopped(t: Tx, account: string, cause: EndCause): void {
+  // Exception (b): an open sign-in card for this account carries the sentence instead of a notice of its own.
+  const signIn = t
+    .prepare(
+      "SELECT id, body FROM cards WHERE kind = 'sign_in' AND state = 'open' AND json_extract(body, '$.accountId') = ? ORDER BY id LIMIT 1",
+    )
+    .get([account]);
+  if (signIn !== undefined) {
+    const body = JSON.parse(String(signIn['body'])) as { reason: string; [k: string]: unknown };
+    if (!body.reason.includes(ALSO_STOPPED.trim()))
+      t.updateCard(String(signIn['id']), { body: { ...body, reason: body.reason + ALSO_STOPPED } });
+    return;
+  }
+  const open = t
+    .prepare(
+      "SELECT 1 FROM cards WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = ? LIMIT 1",
+    )
+    .get([STOPPED_CODE(account)]);
+  if (open !== undefined) return;
+  putNotice(t, {
+    code: STOPPED_CODE(account),
+    text: `Work Xinu Bot did for you on this plan without you has stopped, because ${WHY[cause]}. Sign a new leave on this sign-in to let it run again.`,
+  });
+}
+
+/**
+ * End the live leaves a cause reaches — of one sign-in, of one mandate, or narrowed to one scope — and, when `cause`
+ * says the owner should hear of it and a leave truly ended, tell them once for each sign-in whose leaves ended (points
+ * 10, 14). Returns those sign-ins. All in the caller's transaction, so the end and its one card stand or fall together.
+ */
+export function endPlanLeavesIn(
+  t: Tx,
+  o: {
+    by: 'owner' | 'vendor' | 'sign_in';
+    now: number;
+    account?: string;
+    mandateId?: string;
+    work?: string;
+    /** The one notice's cause; left out for an owner-made end on the sheet, which needs none. */
+    cause?: EndCause;
+  },
+): string[] {
+  const clauses = ['ended_at IS NULL'];
+  const where: (string | number)[] = [];
+  for (const [col, val] of [
+    ['account_id', o.account],
+    ['mandate_id', o.mandateId],
+    ['work', o.work],
+  ] as const)
+    if (val !== undefined) {
+      clauses.push(`${col} = ?`);
+      where.push(val);
+    }
+  const sql = clauses.join(' AND ');
+  const accounts = [
+    ...new Set(
+      t
+        .prepare(`SELECT DISTINCT account_id AS a FROM plan_leaves WHERE ${sql}`)
+        .all(where)
+        .map((r) => String(r['a'])),
+    ),
+  ];
+  if (accounts.length === 0) return [];
+  t.prepare(`UPDATE plan_leaves SET ended_at = ?, ended_by = ? WHERE ${sql}`).run([o.now, o.by, ...where]);
+  if (o.cause !== undefined) for (const a of accounts) notePlanLeaveStopped(t, a, o.cause);
+  return accounts;
+}
 
 /**
  * The purge of an account reaches the leaves and turns that name it (R-637). A held turn is settled first, the engine's
@@ -277,24 +372,28 @@ export class PlanLeaves {
 
   /**
    * A leave is taken back. The owner did it on a device, the vendor said no, or the sign-in was removed or became another
-   * account (points 10, 14). Ends every live leave of the sign-in, or only those of one scope.
+   * account (points 10, 14). Ends every live leave of the sign-in, or only those of one scope. A notice follows only when
+   * the caller passes a `cause` — the vendor refusal does; a swap or an owner-made end on the sheet does not, since the
+   * owner is right there and the answer there tells him the leave went with it.
    */
-  end(account: string, by: 'owner' | 'vendor' | 'sign_in', work?: string): void {
-    this.#store().tx((t) => {
-      const where = work === undefined ? '' : ' AND work = ?';
-      const params =
-        work === undefined ? [this.#clock.now(), by, account] : [this.#clock.now(), by, account, work];
-      t.prepare(
-        `UPDATE plan_leaves SET ended_at = ?, ended_by = ? WHERE account_id = ? AND ended_at IS NULL${where}`,
-      ).run(params);
-    });
+  end(account: string, by: 'owner' | 'vendor' | 'sign_in', work?: string, cause?: EndCause): void {
+    // The vendor refusing is always a stop the owner is not present for, so it notices of its own; the owner's own ends
+    // (`owner`) are silent. Only `sign_in` is told apart by the caller: a swap passes no cause (silent), the startup
+    // sweep passes `sign_in` (notices). So a caller need name a cause only for the sweep.
+    const how = cause ?? (by === 'vendor' ? 'vendor' : undefined);
+    this.#store().tx((t) =>
+      endPlanLeavesIn(t, {
+        ...{ by, now: this.#clock.now(), account },
+        ...(work === undefined ? {} : { work }),
+        ...(how === undefined ? {} : { cause: how }),
+      }),
+    );
   }
 
-  /** A leave that hangs on a mandate ends with it (point 3), in the mandate's own transaction. */
+  /** A leave that hangs on a mandate ends with it (point 3), in the mandate's own transaction. The owner ends the mandate
+   * himself on the sheet, which tells him the leave went too, so no notice follows (desk 2026-12-27). */
   endForMandate(t: Tx, mandateId: string): void {
-    t.prepare(
-      "UPDATE plan_leaves SET ended_at = ?, ended_by = 'owner' WHERE mandate_id = ? AND ended_at IS NULL",
-    ).run([this.#clock.now(), mandateId]);
+    endPlanLeavesIn(t, { by: 'owner', now: this.#clock.now(), mandateId });
   }
 
   /** Writes a signed leave (the route behind the sheet calls this once it has verified the body). */

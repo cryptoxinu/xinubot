@@ -1090,7 +1090,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // signed plan-only: with the lapse first, a crash leaves the OLD identity and the lapse, so the next turn sees the
     // swap again and the plan stays held until the owner signs afresh; with the remember first, a crash would store the
     // new login with the old signed yes still in force and run it without a fresh choice.
-    if (swapped) this.#lapseBilling(plan.profile, 'the signed-in account changed');
+    if (swapped) this.#lapseBilling(plan.profile, 'the signed-in account changed', 'sign_in');
     // Remember the new identity even on a swap, so a later swap back is seen as a change too.
     if (account !== null) {
       this.#account = account;
@@ -1201,10 +1201,18 @@ export class ClaudePlanRuntime implements AgentRuntime {
     this.#queue.push({ type: 'tool', callId, name, phase: 'started', summary });
   }
 
-  /** Lapse the signed plan-only billing for this sign-in, so the next turn uses the owner's next model (LN-4). */
-  #lapseBilling(profile: string, why: string): void {
+  /**
+   * Lapse the signed plan-only billing for this sign-in, so the next turn uses the owner's next model (LN-4), and take
+   * back any leave that ran unattended work on this plan: the vendor refusing the plan, or the account having been
+   * swapped under it, ends the leave with one notice (R-637 point 14). `by` is what the leave records; `cause` is what
+   * the owner is told.
+   */
+  #lapseBilling(profile: string, why: string, by: 'vendor' | 'sign_in' = 'vendor'): void {
     const lapse = this.#deps.reportBillingLapsed;
     if (lapse !== undefined) lapse({ provider: this.#deps.admit.subscriptionProvider, profile }, why);
+    // The vendor refusing the plan is a stop the owner is not present for, so `end` tells him once; a swap (by 'sign_in')
+    // is the owner's own act in the app, which the thrown answer already reports, so `end` leaves it silent.
+    this.#deps.planLeaves?.end(profile, by);
   }
 
   #onToolFinished(report: ToolReport): void {

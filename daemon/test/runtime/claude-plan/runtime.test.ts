@@ -115,6 +115,7 @@ function makeRuntime(o: {
   rememberAccount?: (profile: string, account: SdkAccount) => void;
   lastAccount?: (profile: string) => SdkAccount | null;
   planLimited?: (profile: string) => number | null;
+  planLeaves?: RuntimeDeps['planLeaves'];
   begins?: RuntimeDeps['begins'];
   idleMs?: number;
   interruptGraceMs?: number;
@@ -171,6 +172,7 @@ function makeRuntime(o: {
       return last !== null && accountDiffers(last, account);
     },
     ...(o.planLimited === undefined ? {} : { planLimited: o.planLimited }),
+    ...(o.planLeaves === undefined ? {} : { planLeaves: o.planLeaves }),
     ...(o.begins === undefined ? {} : { begins: o.begins }),
     ...(o.idleMs === undefined ? {} : { idleMs: o.idleMs }),
     ...(o.interruptGraceMs === undefined ? {} : { interruptGraceMs: o.interruptGraceMs }),
@@ -1064,6 +1066,36 @@ test('LN-4: a login swap between turns lapses the plan billing', async () => {
     lapses,
     [{ provider: 'anthropic', profile: 'anthropic' }],
     'the swap lapsed the plan billing once',
+  );
+});
+
+// R-637 point 14 (desk 2026-12-27): a swap is the owner's own act in the app, which the thrown answer already reports,
+// so ending the leave posts NO notice. The runtime ends it by the sign-in with no cause — the engine's silent end.
+test('LN-4: a login swap ends the leave silently (by the sign-in, no cause)', async () => {
+  const ends: [string, string, unknown, unknown][] = [];
+  const planLeaves = {
+    probe: () => false,
+    reserve: () => ({ refused: 'no_leave' }),
+    send: () => ({ refused: 'no_leave' }),
+    settle: () => undefined,
+    release: () => undefined,
+    end: (account: string, by: string, work?: unknown, cause?: unknown) =>
+      ends.push([account, by, work, cause]),
+  } as unknown as NonNullable<RuntimeDeps['planLeaves']>;
+  const m = makeRuntime({
+    onTurn: () => [say('ok'), resultOk()],
+    planLeaves,
+    accounts: [
+      { email: 'owner@example.test', organization: 'Acme' },
+      { email: 'intruder@example.test', organization: 'Acme' },
+    ],
+  });
+  await turn(m, { chain: [{ provider: 'anthropic', model: 'claude-sonnet-5-6' }] });
+  await turn(m, { chain: [{ provider: 'anthropic', model: 'claude-opus-5-6' }] });
+  assert.deepEqual(
+    ends,
+    [['anthropic', 'sign_in', undefined, undefined]],
+    'the swap ends the leave once, by the sign-in, with no cause (so no notice)',
   );
 });
 
