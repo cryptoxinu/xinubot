@@ -97,6 +97,28 @@ test('health.undo_change: the undo of a new dose or another medicine lets both s
   }
 });
 
+test('health.undo_dose: a new dose is as often as the first once the owner says yes, and its undo leaves what they said', async (t) => {
+  const s = await told(
+    t,
+    ['I take 5 mg ramipril every day', grave('medication/ramipril', '5 mg ramipril')],
+    [
+      'My ramipril is 10 mg now',
+      grave('medication/ramipril', '10 mg', { updates: row('5 mg ramipril every day') }),
+    ],
+  );
+  const both = ['10 mg', '5 mg ramipril every day'];
+  assert.deepEqual(open(s).sort(), both);
+  const [card] = s.cards();
+  await s.tap(card?.id ?? '', 'Yes, 10 mg instead of 5 mg');
+  assert.deepEqual(open(s), ['10 mg ramipril every day']);
+  const [notice] = s.notices();
+  s.store.tx((tx) => unsettle(tx, s.ledger, notice?.id ?? ''));
+  assert.deepEqual(open(s).sort(), both, 'nobody has said how often the new one is');
+  const again = s.cards().find((c) => c.state === 'open');
+  await s.tap(again?.id ?? '', 'Yes, 10 mg instead of 5 mg');
+  assert.deepEqual(open(s), ['10 mg ramipril every day']);
+});
+
 test('ending.one_door: nothing of the pass but the judge makes an end, and only what applies it writes one', () => {
   const folder = new URL('../../src/memory/pass/', import.meta.url);
   const files = readdirSync(folder).filter((f) => f.endsWith('.ts'));
