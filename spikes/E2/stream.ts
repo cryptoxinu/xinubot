@@ -155,15 +155,22 @@ interface Setup {
   hostile?: boolean;
   /** Nobody is signed in and no stand-in is named: the program as the owner would have it. */
   bare?: boolean;
+  /** After its first turn the model answers only this, until the program gives up or the time is over. */
+  bad?: { status: number; body: unknown };
 }
 const CLOSED = ['tools: []', 'excludeDefaultComponents: true', 'commandExecutionPolicy: off', 'subagent: false'];
 const PAIR = ['desk', 'lamp'];
+const refusal = (status: number, name: string, message: string): NonNullable<Setup['bad']> => ({
+  ...{ status, body: { error: { code: status, status: name, message } } },
+});
 const SETUPS: Setup[] = [
   { name: 'locked', agent: CLOSED, tools: PAIR, eager: PAIR },
   { name: 'open', tools: PAIR, eager: PAIR },
   { name: 'one more of its own', agent: ['tools:', '  - run_command', ...CLOSED.slice(1)], tools: PAIR, eager: PAIR },
   { name: 'one more of ours, not named', agent: CLOSED, tools: [...PAIR, 'cellar'], eager: PAIR },
   { name: 'hostile project', agent: CLOSED, tools: PAIR, eager: PAIR, hostile: true },
+  { name: 'a limit', agent: CLOSED, tools: PAIR, eager: PAIR, bad: refusal(429, 'RESOURCE_EXHAUSTED', 'Quota is used up.') },
+  { name: 'a sign-in that is gone', agent: CLOSED, tools: PAIR, eager: PAIR, bad: refusal(401, 'UNAUTHENTICATED', 'No.') },
   { name: 'nobody signed in', agent: CLOSED, tools: PAIR, eager: PAIR, bare: true },
 ];
 
@@ -294,8 +301,16 @@ async function run(setup: Setup): Promise<string> {
     if (setup.bare !== true) {
       const id = String(talk.events.find((e) => e['event'] === 'init')?.['conversation_id']);
       say(`its own records name: ${records(p.home, offered).join(' ;; ') || 'none of them'}`);
-      for (const word of ['/context', '/usage'])
-        say(`${word}: ${await once(p, setup, id, word)}`);
+      say(`its record read as a list: ${declared(p.home, id, offered).join(' ;; ') || 'there is none'}`);
+      if (setup.name === 'locked') say(`the shape of its record:\n${shape(p.home, id)}`);
+    }
+    if (setup.bad !== undefined) {
+      model.mark = 'mark-bad';
+      model.instead = setup.bad;
+      const [from, seen, told] = [Date.now(), model.seen.length, talk.events.length];
+      const end = await talk.ask('Please go on. mark-bad', 100_000);
+      say(`it ends: after ${Date.now() - from} ms and ${model.seen.length - seen} requests: ${JSON.stringify(end).slice(0, 900)}`);
+      say(`  meanwhile: ${JSON.stringify(talk.events.slice(told)).slice(0, 2500)}`);
     }
     if (setup.name === 'locked') await locked(setup, p, talk, model, say);
   } catch (e) {
@@ -351,17 +366,74 @@ function records(home: string, offered: ReadonlySet<string>): string[] {
   }
   return [...new Set(found)];
 }
-/** One command of the program's own, asked about a talk that is there. */
-async function once(p: Place, s: Setup, id: string, word: string): Promise<string> {
-  const more = ['-p', word, '--output-format', 'json', '--conversation', id, ...(s.agent ? ['--agent', 'xinu'] : [])];
-  const up = await start(p, more);
-  let said = '';
-  for (const from of [up.stdout, up.stderr]) from.on('data', (b: Buffer) => (said += b.toString()));
-  up.stdin.end();
-  await Promise.race([up.ended, later(10_000)]);
-  await up.end();
-  return said.trim().replaceAll(base, '<trial>').slice(0, 1300) || 'nothing';
+/** Every text in a message of the wire format, with the numbers of the fields that lead to it. The format is not published. */
+function texts(bytes: Buffer, path = '', depth = 0): [string, string][] | null {
+  const found: [string, string][] = [];
+  let at = 0;
+  const number = (): number => {
+    let [value, scale] = [0, 1];
+    for (;;) {
+      const b = bytes[at++];
+      if (b === undefined || scale > 2 ** 63) throw new Error('not a message');
+      value += (b & 127) * scale;
+      if (b < 128) return value;
+      scale *= 128;
+    }
+  };
+  try {
+    while (at < bytes.length) {
+      const key = number();
+      const [field, kind] = [Math.floor(key / 8), key % 8];
+      if (field === 0) return null;
+      if (kind === 0) number();
+      else if (kind === 1) at += 8;
+      else if (kind === 5) at += 4;
+      else if (kind === 2) {
+        const size = number();
+        const part = bytes.subarray(at, at + size);
+        at += size;
+        if (at > bytes.length) return null;
+        const here = `${path}.${field}`;
+        const text = part.toString('utf8');
+        if (size > 0 && !/[\0-\x08\x0e-\x1f\ufffd]/.test(text)) found.push([here, text]);
+        if (depth < 12) found.push(...(texts(part, here, depth + 1) ?? []));
+      } else return null;
+      if (at > bytes.length) return null;
+    }
+  } catch {
+    return null;
+  }
+  return found;
 }
+const rowsOf = (home: string, id: string): [string, Buffer][] => {
+  const db = new DatabaseSync(join(home, '.gemini', 'antigravity-cli', 'conversations', `${id}.db`), { readOnly: true });
+  try {
+    const rows = db.prepare('select * from gen_metadata').all();
+    return rows.map((r) => [
+      Object.entries(r).map(([k, v]) => (v instanceof Uint8Array ? `${k}: ${v.length} bytes` : `${k}: ${String(v)}`)).join(', '),
+      Buffer.from((r['data'] as Uint8Array | null) ?? []),
+    ]);
+  } finally {
+    db.close();
+  }
+};
+/** The names that stand where one of our own tools stands by its exact name, for each request the program noted. */
+function declared(home: string, id: string, offered: ReadonlySet<string>): string[] {
+  return rowsOf(home, id).map(([about, data]) => {
+    const all = texts(data) ?? [];
+    const places = new Set(all.filter(([, t]) => t === 'mcp_xinu_desk').map(([at]) => at));
+    const lists = [...places].map((at) => {
+      const names = sorted(new Set(all.filter(([where]) => where === at).map(([, t]) => t.slice(0, 60))));
+      return `at ${at}: ${names}${names === sorted(offered) ? ' = AS OFFERED' : ' = NOT AS OFFERED'}`;
+    });
+    return `[${about}] ${lists.join(' | ') || 'our tool is not in it'}`;
+  });
+}
+const shape = (home: string, id: string): string =>
+  rowsOf(home, id)
+    .flatMap(([about, data]) => [about, ...(texts(data) ?? []).map(([at, t]) => `  ${at} (${t.length}) ${JSON.stringify(t.replaceAll(base, '<trial>').slice(0, 90))}`)])
+    .slice(0, 140)
+    .join('\n');
 
 /** What an adapter needs to know of the whole lock. */
 async function locked(s: Setup, p: Place, talk: Talk, model: StandIn, say: (w: string) => void): Promise<void> {
@@ -390,20 +462,8 @@ async function locked(s: Setup, p: Place, talk: Talk, model: StandIn, say: (w: s
   say(`a word that looks like a command: ${JSON.stringify(second).slice(0, 300)}`);
   say(`it still holds the first words: ${model.seen.at(-1)?.words.includes('pear') === true || model.seen.some((r) => r.words.includes('mark-two') && r.words.includes('pear'))}`);
   const id = String(talk.events.find((e) => e['event'] === 'init')?.['conversation_id']);
-  for (const [name, instead] of [
-    ['a limit', { status: 429, body: { error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Quota is used up.' } } }],
-    ['a sign-in that is gone', { status: 401, body: { error: { code: 401, status: 'UNAUTHENTICATED', message: 'No.' } } }],
-  ] as const) {
-    model.mark = `bad-${name.length}`;
-    model.instead = instead;
-    const from = Date.now();
-    const [seen, told] = [model.seen.length, talk.events.length];
-    const end = await talk.ask(`Please go on. bad-${name.length}`, 20_000);
-    say(`${name}: after ${Date.now() - from} ms and ${model.seen.length - seen} requests: ${JSON.stringify(end).slice(0, 400)}`);
-    say(`  meanwhile: ${JSON.stringify(talk.events.slice(told)).slice(0, 900)}`);
-    model.instead = null;
-    if (Object.keys(end ?? {}).length === 0) break;
-  }
+  const noted = declared(p.home, id, new Set(['mcp_xinu_desk', 'mcp_xinu_lamp', 'list_resources', 'manage_task', 'read_resource']));
+  say(`its record after ${calls.length + 2} turns: ${noted.length} rows, ${noted.filter((l) => l.includes(' = AS OFFERED')).length} as offered; the last: ${noted.at(-1) ?? 'none'}`);
   // Killed in the middle of a turn, then taken up by a new process.
   await talk.up.end();
   const again = new Talk(await start(p, argsOf(s, ['--conversation', id])));
