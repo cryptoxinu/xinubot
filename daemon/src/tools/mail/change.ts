@@ -91,19 +91,23 @@ export async function change(
     };
   }
   const { messageId } = a.ref;
-  const done = (facts: JsonObject, ref: JsonObject, isChanged: boolean): ToolResult => ({
+  const done = (facts: JsonObject, ref: JsonObject, isSeen: boolean): ToolResult => ({
     ...{ content: [{ type: 'text', text: JSON.stringify(facts) }], origin: 'system' },
     labels: ownWords(ctx, refSource(a.ref)),
-    receipt: { level: isChanged ? 'submitted' : 'read_back', ref, at: ctx.clock.now() },
+    // The answer of the service shows the mail as it is now, or it is looked up.
+    receipt: {
+      ...{ level: isSeen ? 'read_back' : 'submitted', at: ctx.clock.now() },
+      ref: { ...ref, ...(isSeen ? {} : { unseen: true }) },
+    },
   });
   if (op === 'label') {
-    const { add, remove } = await p.changes.label(account, messageId, was, wantedIn(a), under);
+    const { add, remove, isSeen } = await p.changes.label(account, messageId, was, wantedIn(a), under);
     const facts = { added: [...add], removed: [...remove] };
     const isChanged = add.length + remove.length > 0;
     return done(
       { ...facts, ...(isChanged ? {} : { note: 'it was labelled like that already' }) },
       facts,
-      isChanged,
+      isSeen,
     );
   }
   const moved = await p.changes.archive(account, messageId, was, under);
@@ -111,12 +115,12 @@ export async function change(
     return done(
       { archived: false, note: 'it is not in the inbox, so it was left where it is' },
       { moved: false },
-      false,
+      true,
     );
   return done(
     { archived: true, note: 'out of the inbox, and still in the mailbox' },
-    { moved: true, ...moved },
-    true,
+    { moved: true, messageId: moved.id },
+    moved.isSeen,
   );
 }
 

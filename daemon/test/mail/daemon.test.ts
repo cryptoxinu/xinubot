@@ -3,7 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { sam } from '../support/fake-auth/profiles.ts';
 import { textOf } from '../support/loop-lab.ts';
-import { type MailDaemon, mailDaemon } from '../support/mail-daemon.ts';
+import { type MailDaemon, mailDaemon, signIn } from '../support/mail-daemon.ts';
 import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 
@@ -88,6 +88,50 @@ test('daemon.mail_question: the owner asks what Dana wrote, a bot of that space 
   );
   assert.equal(d.script.seen.length, before);
 });
+
+for (const p of ['google', 'microsoft'] as const)
+  test(`daemon.mail_taken: a label and a move of which the service says nothing are looked for before they are called done: ${p}`, async (t) => {
+    const x = await played(t);
+    const { d, mails, next } = x;
+    const box = mails.box(sam);
+    // The label is there already, so what goes out is the change of the mail alone.
+    box.put({ labels: ['Later'] });
+    const m = box.put({ id: 'm-1', thread: 't-1', subject: 'The offer' });
+    const { mail: account } = await x.connect(p, sam);
+    await signIn(d, x.auth[p], sam, account, { use: 'read_write' });
+    const ref = { account, threadId: 't-1', messageId: 'm-1' };
+    const says200 = { status: 200, type: 'application/json', body: '{}' };
+    const isChange = (a: { method: string; path: string }): boolean => a.method !== 'GET';
+    /** What was asked of the service since the last change of it. */
+    const looks = (): number => mails.asked.length - 1 - mails.asked.findLastIndex(isChange);
+    const looked = (then: () => Turn) => (): Turn => {
+      assert.ok(looks() > 0, 'the bot goes on before anybody has looked');
+      return then();
+    };
+    mails.thenSays.push(says200, says200);
+    next.push(
+      () => mail('label', { ref, add: ['Later'] }),
+      looked(() => mail('archive', { ref })),
+      looked(() => says('It is labelled and out of the inbox.')),
+    );
+    assert.equal(
+      await d.ask(await d.thread(), 'Put the offer away for later.'),
+      'succeeded',
+      d.lines.slice(-8).join(''),
+    );
+    assert.deepEqual([m.labels, m.folder, mails.writes().length], [['Later'], 'archive', 2], heard(x));
+    assert.deepEqual(
+      d
+        .rows('SELECT operation, state, receipt_level, state_reason FROM actions ORDER BY rowid')
+        .map((a) => Object.values(a)),
+      [
+        ['label', 'confirmed', 'read_back', 'lookup'],
+        ['archive', 'confirmed', 'read_back', 'lookup'],
+      ],
+    );
+    assert.match(heard(x), /it was looked up since: it was done/);
+    assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind IN ('approval', 'question')"), []);
+  });
 
 test('mail.account_rung: a search that names the mail account is sent to its tool, or nowhere', async (t) => {
   const x = await played(t);
