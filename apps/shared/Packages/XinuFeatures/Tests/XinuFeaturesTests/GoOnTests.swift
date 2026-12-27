@@ -124,31 +124,35 @@ import XinuSync
     #expect(await talk.demo.daemon.threads.count == before)
   }
 
-  /// Without the guard the second tap would wait at the Mac like the first. So nobody waits for it before the Mac lets go.
-  @Test(.timeLimit(.minutes(1))) func twoTapsMakeOneThread() async throws {
+  @Test func twoTapsMakeOneThread() async throws {
     let talk = try await talk()
     let (model, end) = try await shown(talk.old, talk.workspace)
     defer { end() }
     let before = await talk.demo.daemon.threads.count
-    await talk.demo.daemon.turn { $0.holds = "/threads" }
-    let first = Task { await model.goOn(from: talk.said[1].id) }
-    try await eventually("it is asked for") {
-      await talk.demo.daemon.seen.contains { $0.method == "POST" && $0.path == "/threads" }
-    }
+    let message = talk.said[1].id
+    // Both taps run up to their first suspension before the main actor can take the Mac's answer.
     let ended = Ended()
-    let second = Task {
-      let made = await model.goOn(from: talk.said[1].id)
-      ended.isSo = true
+    let first = Task.immediate {
+      let made = await model.goOn(from: message)
+      ended.first = true
       return made
     }
-    try await eventually("the second tap ends at once") { ended.isSo }
-    await talk.demo.daemon.letGo()
+    let second = Task.immediate {
+      let made = await model.goOn(from: message)
+      ended.second = true
+      return made
+    }
+    #expect(!ended.first && ended.second)
     #expect(await first.value != nil)
     #expect(await second.value == nil)
+    #expect(await talk.demo.daemon.seen.count { $0.method == "POST" && $0.path == "/threads" } == 1)
     #expect(await talk.demo.daemon.threads.count == before + 1)
   }
 
-  @MainActor private final class Ended { var isSo = false }
+  @MainActor private final class Ended {
+    var first = false
+    var second = false
+  }
 
   /// "Save this" and "Forget this" have their undo in the thread of the message, so only there they are offered.
   @Test func whatWasSaidBeforeIsChangedInItsOwnThread() async throws {
