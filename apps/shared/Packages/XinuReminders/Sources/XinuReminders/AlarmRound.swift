@@ -32,9 +32,9 @@ import XinuSync
   /// Nobody can learn on this phone that the owner withdrew the permission while the app was closed. So the usual notice
   /// comes this long after an alarm, unless the alarm was heard. It is earlier than the Mac's own push for one that
   /// nobody rang for.
-  static let net: TimeInterval = 60
+  nonisolated static let net: TimeInterval = 60
   /// From so long before its time on an alarm goes by the clock of the phone.
-  static let near: TimeInterval = 12 * 60 * 60
+  nonisolated static let near: TimeInterval = 12 * 60 * 60
   private static let route = "POST /alarms/state"
   /// More does not fit on the screen of an alarm.
   private static let longestTitle = 200
