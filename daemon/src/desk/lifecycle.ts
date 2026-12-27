@@ -134,7 +134,7 @@ export class MacLife {
   #facts: MacFacts | null = null;
   #lastLook = 0;
   #acceptedLook = 0;
-  readonly #changes = new Set<number>();
+  #pendingChange: number | null = null;
   #isClosed = false;
   /** The place among the large parts that stays taken between two guests that are always ready. */
   #place: { memoryMb: number; giveBack: () => void } | null = null;
@@ -175,7 +175,7 @@ export class MacLife {
   /** The daemon ends: nothing is looked at any more. Xinu Host ends the guest when the channel closes. */
   close(): void {
     this.#isClosed = true;
-    this.#changes.clear();
+    this.#pendingChange = null;
     this.#cut(refuse('conflict', 'Xinu Bot is ending'));
     this.#now?.limit?.cancel();
     this.#now?.look?.cancel();
@@ -185,13 +185,12 @@ export class MacLife {
   /** Looks anew, as after the page at the Mac has made, set back or deleted a guest. */
   async look(space: string, changed = false): Promise<MacFacts> {
     const request = ++this.#lastLook;
-    if (changed) this.#changes.add(request);
+    if (changed && !this.#isClosed) this.#pendingChange = request;
     let facts: MacFacts;
     try {
       facts = await this.#p.machine.facts(space);
     } catch (error) {
       if (isNotHere(error)) this.#accept(request, null);
-      else this.#changes.delete(request);
       throw error;
     }
     this.#accept(request, facts);
@@ -204,12 +203,8 @@ export class MacLife {
     this.#acceptedLook = request;
     this.#facts = facts;
     // A poll begun after a change can confirm it first. Consume it before readiness can ask again.
-    let changed = false;
-    for (const change of this.#changes) {
-      if (change > request) break;
-      this.#changes.delete(change);
-      changed = true;
-    }
+    const changed = this.#pendingChange !== null && this.#pendingChange <= request;
+    if (changed) this.#pendingChange = null;
     this.#p.onFacts?.(facts, changed);
   }
 
@@ -238,7 +233,7 @@ export class MacLife {
     const grants = {
       room: place.ok ? { ok: true as const } : place,
       link: this.#p.proxy.isUp,
-      home: op === 'create' || (await this.#mayGoOut()),
+      home: op === 'create' || (await this.#mayGoOut(space)),
     };
     return precheck(op, facts, grants, wantedMb);
   }
@@ -406,8 +401,11 @@ export class MacLife {
     return this.#p.isEnabled?.(space) ?? true;
   }
 
-  #mayGoOut(): Promise<boolean> {
-    return this.#p.mayGoOut?.() ?? Promise.resolve(true);
+  async #mayGoOut(space: string): Promise<boolean> {
+    // A later poll can confirm deletion while a start is waiting for its own facts or a reservation.
+    if (this.#isClosed || this.#facts?.guestSpace !== space) return false;
+    const allowed = await (this.#p.mayGoOut?.() ?? true);
+    return allowed && !this.#isClosed && this.#facts?.guestSpace === space;
   }
 
   get #keeper(): MacKeeper | null {
@@ -455,7 +453,7 @@ export class MacLife {
     const from = this.#cuts;
     const isCut = (): boolean => this.#cuts !== from || this.#now !== of || !isStill(of);
     await of.halt;
-    const mayGoOut = await this.#mayGoOut();
+    const mayGoOut = await this.#mayGoOut(space);
     if (isCut()) return this.#cuts === from ? GOING : this.#cutBy;
     if (!mayGoOut) return HOMELESS;
     let credential: MacCredential;
@@ -518,7 +516,7 @@ export class MacLife {
     if (!standing.ok) return firstFault(standing);
     // A guest that nobody can start is not made either, and nothing is asked for in vain.
     if (!this.#p.proxy.isUp) return refuse('tool_failed', 'there is no way to the web for it');
-    if (op === 'start' && !(await this.#mayGoOut())) return HOMELESS;
+    if (op === 'start' && !(await this.#mayGoOut(space))) return HOMELESS;
     const size = this.#sizeOn(op, facts);
     if (size === null) return refuse('unsupported', 'this Mac is too small');
     const place = await this.#take(op, facts);

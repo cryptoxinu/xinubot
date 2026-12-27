@@ -33,13 +33,17 @@ function lab() {
     broken: 0,
     errors: [] as string[],
   };
-  const daemon = (onFacts: NonNullable<MacParts['onFacts']> = () => undefined): MacLife =>
+  const daemon = (
+    onFacts: NonNullable<MacParts['onFacts']> = () => undefined,
+    mayGoOut = async () => true,
+  ): MacLife =>
     new MacLife({
       ...{ clock, admission: room, proxy, machine: mac, kept },
       log: { info: () => undefined, error: (event) => void x.errors.push(event) },
       isPaused: () => x.isPaused,
       isEnabled: () => x.isEnabled,
       onFacts,
+      mayGoOut,
       onBroken: () => void x.broken++,
     });
   return Object.assign(x, { daemon, life: daemon() });
@@ -67,6 +71,47 @@ async function awake(x: Lab): Promise<number> {
 const code = (a: StartAnswer): string => (a.ok ? 'started' : a.code);
 /** The orders without their numbers. */
 const orders = (x: Lab): string[] => x.mac.orders.map((o) => o.split(' ')[0] ?? '');
+
+for (const checking of [true, false]) {
+  test(`lifecycle: stale ${checking ? 'precheck' : 'start'} cannot discover home after deletion`, async (t) => {
+    const x = lab();
+    const discover = t.mock.fn(async () => true);
+    const life = x.daemon(undefined, discover);
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    t.mock.method(
+      x.mac,
+      'facts',
+      async () => {
+        entered.resolve();
+        await release.promise;
+        return readyFacts();
+      },
+      { times: 1 },
+    );
+    const pending = checking ? life.precheck('work', 'start') : life.start('work');
+    await entered.promise;
+    x.mac.known = readyFacts({ guestSpace: null });
+    await life.look('work', true);
+    release.resolve();
+    assert.equal((await pending).ok, false);
+    assert.equal(discover.mock.callCount(), 0);
+    nothingLeft(x);
+  });
+}
+
+test('lifecycle: a timed out change waits for the next confirmed facts', async () => {
+  const { mac, daemon } = lab();
+  const changes: boolean[] = [];
+  const life = daemon((_, changed) => void changes.push(changed));
+  await life.look('work');
+  mac.beforeFacts = () => Promise.reject(new XinuError('timeout', 'timed out'));
+  await assert.rejects(life.look('work', true), /timed out/);
+  mac.beforeFacts = () => Promise.resolve();
+  await life.look('work');
+  await life.look('work');
+  assert.deepEqual(changes, [false, true, false]);
+});
 
 for (const failsFirst of [true, false]) {
   test(`lifecycle: deletion survives a newer timeout that settles ${failsFirst ? 'first' : 'last'}`, async () => {
