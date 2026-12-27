@@ -1,0 +1,163 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { FakePost } from '../support/fake-x/index.ts';
+import { until } from '../support/model-lab.ts';
+import { type XDesk, isPosting, postings, refused, sign, standing, xDesk } from '../support/x-desk.ts';
+import { COMPOSE, Website } from '../support/x-website.ts';
+
+const holds = (x: XDesk): unknown[] =>
+  x.d
+    .rows('SELECT "from", state, ended FROM x_holds ORDER BY rowid')
+    .map((h) => [h['from'], h['state'], h['ended']]);
+const handoffs = (x: XDesk): number => x.d.rows('SELECT id FROM handoffs').length;
+const isDoubt = { code: 'duplicate_unresolved' };
+
+interface Doubt {
+  x: XDesk;
+  site: Website;
+  actionId: string;
+  text: string;
+  question: FakePost;
+}
+/** An answer went to X, and nobody knows whether it stands. */
+async function inDoubt(t: Parameters<typeof xDesk>[0]): Promise<Doubt> {
+  const x = await xDesk(t);
+  const question = x.x.add({ by: x.other, text: 'Is there cake?', names: [x.me.id] });
+  x.x.troubles.push({ on: isPosting, does: 'lost' });
+  const s = await x.draft('There is cake.', { answers: question.id });
+  const { actionId } = await x.tap(s);
+  await x.out();
+  assert.equal(x.stateOf(actionId), 'unconfirmed');
+  return { x, site: new Website(x), actionId, text: s.text, question };
+}
+
+test('x.hold: while nobody knows whether a post stands, nothing like it goes out by the interface, the browser or by hand', async (t) => {
+  const { x, site, actionId, text, question } = await inDoubt(t);
+  const nothingGoes = async (what: string): Promise<void> => {
+    // The same words, and other words for the same post.
+    for (const [words, about] of [
+      [text, {}],
+      ['Yes, and lemonade.', { answers: question.id }],
+    ] as const) {
+      const s = await x.draft(words, about);
+      const e = await refused(x.prepare(s, words), 'duplicate_unresolved');
+      assert.match(e.message, /nobody knows whether it stands there/, what);
+      await refused(x.open(x.card(s)), 'duplicate_unresolved');
+      // Naming it, as "Send anyway" does for a copy that stands, changes nothing.
+      const despite = { action: 'handoff', rev: x.card(s).rev, despite: [actionId] };
+      await refused(x.d.phone.answer(s.cardId, despite), 'duplicate_unresolved');
+      assert.deepEqual([x.card(s).state, x.card(s).handoff], ['open', undefined], what);
+    }
+    assert.throws(() => site.press(text), isDoubt, what);
+    assert.throws(() => site.press(`  ${text.toUpperCase()} `), isDoubt, what);
+    const under = `${COMPOSE}?in_reply_to=${question.id}`;
+    assert.throws(() => site.press('Other words again.', { url: under }), isDoubt, what);
+    assert.deepEqual([postings(x.x), handoffs(x)], [1, 0], what);
+  };
+  await nothingGoes('at once');
+
+  // The bot forgets the draft, and the claim stays.
+  const [d] = x.d.rows('SELECT id FROM drafts WHERE action_id = ?', actionId);
+  const purger = x.d.host.port('purger');
+  const all = await purger.gather([String(d?.['id'])]);
+  x.d.store.tx((tx) => purger.begin(tx, all, false));
+  await purger.resume();
+  assert.deepEqual(holds(x), [['action', 'unresolved', null]]);
+  await nothingGoes('after a purge');
+
+  // Another thing entirely goes as ever.
+  await x.post('The garden is open on Sunday.');
+  assert.equal(standing(x).at(-1), 'The garden is open on Sunday.');
+});
+
+test('x.hold: "it is not there" lets one ordinary post go, and settles the hold and its action together', async (t) => {
+  const { x, actionId, text, question } = await inDoubt(t);
+  for (const p of x.x.standing(x.me)) p.gone = true;
+  const again = await x.draft(text, { answers: question.id });
+  await refused(x.prepare(again, text), 'duplicate_unresolved');
+  await x.settle(actionId, 'failed');
+  assert.deepEqual([holds(x), x.stateOf(actionId)], [[['action', 'ended', 'not_there']], 'failed']);
+  await x.tap(x.card(again), text);
+  await x.out();
+  assert.deepEqual([standing(x), postings(x.x)], [[text], 2]);
+  // The one that had been in doubt is on its card again, and says the same: now it is a copy of one that stands.
+  const first = x.cards()[0] ?? assert.fail('its card is gone');
+  assert.equal(first.state, 'open');
+});
+
+test('x.hold: "it is there" makes the draft a sent one, and a copy is the ordinary question after that', async (t) => {
+  const { x, actionId, text } = await inDoubt(t);
+  await x.settle(actionId, 'confirmed');
+  assert.deepEqual([holds(x), x.stateOf(actionId)], [[['action', 'ended', 'there']], 'confirmed']);
+  assert.equal(x.cards()[0]?.state, 'sent');
+  const again = await x.draft(text);
+  const p = await x.prepare(again, text);
+  assert.deepEqual(
+    p.earlier.map((e) => e.id),
+    [actionId],
+  );
+  await sign(x.d, p);
+  await x.out();
+  assert.equal(postings(x.x), 2);
+});
+
+test('x.hold: the interface and the browser at the same moment: one of them goes', async (t) => {
+  const x = await xDesk(t);
+  const site = new Website(x);
+  const text = 'The garden is open on Sunday.';
+  const s = await x.draft(text);
+  const p = await x.tap(s, text);
+  // X has the request and has not answered.
+  let answer = (): void => undefined;
+  x.x.before = (r) => (isPosting(r) ? new Promise((done) => (answer = done)) : Promise.resolve());
+  await x.d.waited(10_500);
+  await until('X was asked', () => postings(x.x) === 1);
+  assert.throws(() => site.press(text), isDoubt);
+  assert.deepEqual(holds(x), [['action', 'claimed', null]]);
+  answer();
+  await x.out();
+  assert.deepEqual([x.stateOf(p.actionId), standing(x)], ['confirmed', [text]]);
+
+  // The other way round: the press is under way when the time to undo the send ends.
+  x.x.before = () => Promise.resolve();
+  const other = 'The garden is closed on Monday.';
+  const t2 = await x.draft(other);
+  const q = await x.tap(t2, other);
+  const press = site.press(other);
+  await x.out();
+  assert.equal(postings(x.x), 1, 'both went');
+  assert.notEqual(x.stateOf(q.actionId), 'confirmed');
+  assert.deepEqual(x.card(t2).state, 'open');
+  assert.match(x.card(t2).notSent ?? '', /may stand on X already/);
+  // The page shows the new post, so it stands, and the claim is over.
+  const url = `https://x.com/${x.me.handle}/status/1234567`;
+  assert.equal(site.after(press, { outcome: 'navigated', url }), 'done');
+  assert.deepEqual(holds(x).at(-1), ['browser', 'ended', 'posted']);
+});
+
+test('x.hold: a press in the browser that shows nothing is a doubt; a clear no of X is none', async (t) => {
+  const x = await xDesk(t);
+  const site = new Website(x);
+  const text = 'The garden is open on Sunday.';
+  const s = await x.draft(text);
+  const press = site.press(text);
+  assert.equal(site.after(press), 'unknown');
+  await refused(x.prepare(s, text), 'duplicate_unresolved');
+  await refused(x.open(x.card(s)), 'duplicate_unresolved');
+  assert.throws(() => site.press(text), isDoubt, 'the browser itself, too');
+  site.settle(press, 'failed');
+  const second = site.press(text);
+  assert.equal(site.after(second, { sent: { is: 'refused', status: 403 } }), 'refused');
+  assert.deepEqual(holds(x), [
+    ['browser', 'ended', 'not_there'],
+    ['browser', 'ended', 'refused'],
+  ]);
+  await x.tap(x.card(s), text);
+  await x.out();
+  assert.deepEqual([standing(x), postings(x.x)], [[text], 1]);
+  // Following somebody or reading puts nothing there.
+  const run = String(x.d.rows('SELECT id FROM runs LIMIT 1')[0]?.['id']);
+  const at = { runId: run, tab: 'another', url: 'https://x.com/alex', actionId: 'press-follow' };
+  site.gate().before({ ...at, isHarmless: false, fields: [] });
+  assert.equal(holds(x).length, 3);
+});

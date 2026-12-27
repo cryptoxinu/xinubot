@@ -1,0 +1,43 @@
+import assert from 'node:assert/strict';
+import { type PressGate, pressGateFor } from '../../src/browser/press-gate.ts';
+import type { ActResult } from '../../src/browser/types.ts';
+import type { XDesk } from './x-desk.ts';
+
+export const COMPOSE = 'https://x.com/compose/post';
+
+/** The tool `browser` on X's website, as far as the one claim before a press is concerned. No Chrome is needed for it. */
+export class Website {
+  readonly #d: XDesk['d'];
+  #n = 0;
+  constructor({ d }: Pick<XDesk, 'd'>) {
+    this.#d = d;
+  }
+  gate(): PressGate {
+    return pressGateFor(COMPOSE) ?? assert.fail('nobody watches X’s website');
+  }
+  /** Something is typed there, and then "Post" is about to be pressed. Gives the id of the press, once it is let through. */
+  press(
+    text: string,
+    { url = COMPOSE, tab = `tab-${this.#n}` }: { url?: string; tab?: string } = {},
+  ): string {
+    this.#n += 1;
+    const actionId = `press-${this.#n}`;
+    const [run] = this.#d.rows('SELECT id FROM runs ORDER BY rowid DESC LIMIT 1');
+    const at = { runId: String(run?.['id']), tab, url, fields: [], isHarmless: false };
+    const gate = this.gate();
+    gate.before({ ...at, actionId: undefined, typed: { text, replace: true } });
+    gate.before({ ...at, actionId });
+    return actionId;
+  }
+  /** What the page showed after it. */
+  after(actionId: string, done: Partial<ActResult> = {}): unknown {
+    return this.gate().after(actionId, COMPOSE, { outcome: 'done', url: COMPOSE, title: 'X', ...done });
+  }
+  /** The owner says of the press what became of it. */
+  settle(actionId: string, state: 'confirmed' | 'failed'): void {
+    const gate = this.gate();
+    this.#d.store.tx((t) => {
+      gate.follow(t, actionId, 'unconfirmed', state);
+    });
+  }
+}

@@ -25,8 +25,8 @@ export interface XWorld {
   auth: FakeAuth;
   x: FakeX;
 }
-export async function xWorld(t: TestContext): Promise<XWorld> {
-  const web = await startFixtureWeb(t);
+export async function xWorld(t: TestContext, internet?: FixtureWeb): Promise<XWorld> {
+  const web = internet ?? (await startFixtureWeb(t));
   const auth = startAuth(web, systemClock, PROFILES.x);
   auth.clients.set(X_CLIENT, null);
   return { web, auth, x: new FakeX(web, systemClock, auth) };
@@ -41,17 +41,33 @@ export interface XDaemon extends XWorld {
   view(id: string): Promise<ConnectionView>;
   /** The bot does this one call, in a talk of its own. Gives what the model read of it. */
   call(operation: string, args?: JsonObject): Promise<string>;
+  /** The bot does these one after the other in a talk of its own, and then says that it is done. */
+  talk(turns: Turn[], words?: string): Promise<Talk>;
   /** What was booked for X, the oldest first. */
   booked(): { units: JsonObject; micro: number; estimated: boolean }[];
+}
+
+export interface Talk {
+  thread: string;
+  /** How its run rests. */
+  state: string;
+  /** What the model read of its calls. */
+  heard: string;
 }
 
 /** The daemon as it ships, with a made-up person whose account lies at a stand-in for X. */
 export async function xDaemon(
   t: TestContext,
   answers?: (seen: Seen) => Turn | undefined,
-  o: Omit<NonNullable<Parameters<typeof wholeDaemon>[2]>, 'web' | 'rules'> = {},
+  {
+    internet,
+    ...o
+  }: Omit<NonNullable<Parameters<typeof wholeDaemon>[2]>, 'web' | 'rules'> & {
+    /** The one that is there already, for a Chrome that has to know its certificate. */
+    internet?: FixtureWeb;
+  } = {},
 ): Promise<XDaemon> {
-  const world = await xWorld(t);
+  const world = await xWorld(t, internet);
   const next: Turn[] = [];
   const heard: string[] = [];
   const script = (seen: Seen): Turn | undefined => {
@@ -67,18 +83,20 @@ export async function xDaemon(
     rules: () => registerConnectGuard('test', () => null),
   });
   assert.equal(await d.host.need('x'), 'ready', d.lines.slice(-8).join(''));
+  const talk = async (turns: Turn[], words = 'Look at X for me.'): Promise<Talk> => {
+    next.push(...turns, says('Done.'));
+    const [before, thread] = [heard.length, await d.thread()];
+    const state = await d.ask(thread, words);
+    return { thread, state, heard: heard.slice(before).join('\n') };
+  };
   return {
-    ...{ ...world, d },
+    ...{ ...world, d, talk },
     connect: (as = sam, w = {}) => connectX(d, world, as, w),
     letWrite: (id, as = sam) => signInX(d, world, as, id, { use: 'read_write' }),
     view: (id) => viewOf(d, id),
     async call(operation, args = {}) {
-      next.push(calls(operation, args), says('Done.'));
-      const [before, thread] = [heard.length, await d.thread()];
-      await d.ask(thread, 'Look at X for me.');
-      return (
-        heard.slice(before).join('\n') || assert.fail(`nothing came back\n${d.lines.slice(-8).join('')}`)
-      );
+      const { heard: got } = await talk([calls(operation, args)]);
+      return got || assert.fail(`nothing came back\n${d.lines.slice(-8).join('')}`);
     },
     booked: () =>
       d

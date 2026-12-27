@@ -1,0 +1,57 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { hasLink, looksOf, namesOthers, wouldRefuse } from '../../src/connectors/x/text.ts';
+import { partsIn } from '../../src/outbound/series.ts';
+import { standing, xDesk } from '../support/x-desk.ts';
+
+const length = (text: string): number => looksOf(text).length;
+
+test('x.card: a post is as long as X counts it', () => {
+  assert.equal(length('Hello garden'), 12);
+  assert.equal(length('Grüße an alle'), 13);
+  // Letters of Japanese count twice, and so does one emoji, however many signs it is made of.
+  assert.equal(length('庭園'), 4);
+  assert.equal(length('🌱'), 2);
+  assert.equal(length('👩‍👩‍👧‍👦'), 2);
+  assert.equal(length('🇨🇭'), 2);
+  // Every address is 23, long or short, with "https" or without.
+  assert.equal(length('See garden.example.com'), 4 + 23);
+  assert.equal(length('See https://garden.org/a/very/long/way/to/the/garden/of/roses?and=more'), 4 + 23);
+  assert.equal(length('See garden.org.'), 4 + 23 + 1);
+  // One letter, written in two ways.
+  assert.equal(length('Cafe\u0301'), 4);
+});
+
+test('x.card: addresses, names and cashtags are found as X finds them', () => {
+  const p = looksOf('With @garden_club at garden.org/sunday, not mail@garden.example.org: $SEED and $5');
+  assert.deepEqual(
+    p.links.map((l) => l.host),
+    ['garden.org'],
+  );
+  assert.deepEqual([p.names, p.cashtags], [['@garden_club'], ['$SEED']]);
+  assert.equal(hasLink('version 1.2 of file.txt'), false);
+  assert.equal(hasLink('https://garden.org'), true);
+  assert.match(wouldRefuse(looksOf('$SEED and $SOIL'), 0) ?? '', /one cashtag/);
+  assert.equal(wouldRefuse(looksOf('x'.repeat(280)), 0), null);
+  assert.match(wouldRefuse(looksOf('x'.repeat(281)), 0) ?? '', /280 signs in one post, and this one has 281/);
+  assert.equal(namesOthers(looksOf('For @Alex'), ['alex']), null);
+  assert.match(namesOthers(looksOf('For @kim'), ['alex']) ?? '', /it names @kim, who is not in the conver/);
+});
+
+test('x.card: only a line of dashes parts one post from the next', () => {
+  assert.deepEqual(partsIn('One\n---\nTwo\n\n-----\n\nThree'), ['One', 'Two', 'Three']);
+  assert.deepEqual(partsIn('One - two -- three\n\nFour'), ['One - two -- three\n\nFour']);
+  assert.deepEqual(partsIn('---\nOne\n---\n'), ['One']);
+});
+
+test('x.card: a text that is too long stands whole on its card, which says so, and nothing is cut for X', async (t) => {
+  const x = await xDesk(t);
+  const long = `${'A garden needs time. '.repeat(15)}The end.`;
+  const s = await x.draft(long);
+  assert.ok(s.text.includes('The end.'));
+  const [post, ...more] = s.x?.posts ?? [];
+  assert.deepEqual([more, post?.limit, (post?.length ?? 0) > 280], [[], 280, true]);
+  assert.match(s.x?.says.join(' ') ?? '', /X takes 280 signs in one post/);
+  await assert.rejects(x.prepare(s, long), /too_large/);
+  assert.deepEqual([standing(x), x.x.writes()], [[], []]);
+});
