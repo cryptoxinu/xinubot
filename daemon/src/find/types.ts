@@ -1,4 +1,4 @@
-import type { Labels } from '@xinu/proto';
+import type { Labels, LookedLimit } from '@xinu/proto';
 
 /** `scan`: a PDF or a picture of which its place knows no text. */
 export const FILE_KINDS = [
@@ -52,6 +52,8 @@ export interface SourceAnswer {
   truncated: boolean;
   /** `none`: this place cannot be searched now. */
   coverage: 'content' | 'names_only' | 'none';
+  /** What nobody could find there by its text, as far as it applies to this place (rule 19). */
+  limits?: LookedLimit[];
   error?: SourceError;
 }
 /** What a place knows of a file without opening it. Every text in it is one from outside. */
@@ -139,6 +141,7 @@ export interface Looked {
   namesOnly?: true;
   /** It had more than it gave. */
   cut?: true;
+  limits?: LookedLimit[];
 }
 
 /** A hit with the source that gave it. */

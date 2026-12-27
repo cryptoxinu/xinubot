@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {
   appendFileSync,
+  chmodSync,
   mkdirSync,
   readFileSync,
   readdirSync,
@@ -13,10 +14,14 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import type { FilesCard, HelperParams, HelperResults, JsonObject } from '@xinu/proto';
 import { XinuError } from '../../src/errors.ts';
+import { cardOf, inWords, lookedOf } from '../../src/find/card.ts';
 import { folderSources } from '../../src/find/folder-source.ts';
 import type { Saying } from '../../src/find/index-source.ts';
+import { searchAll } from '../../src/find/sources.ts';
 import type { FileSource, SourceHit } from '../../src/find/types.ts';
 import type { FileParts } from '../../src/tools/files/parts.ts';
 import { type Folder, layered } from '../../src/tools/paths/folders.ts';
@@ -25,6 +30,7 @@ import { FakeClock } from '../support/fake-clock.ts';
 import { asked, asker } from '../support/find-lab.ts';
 import { ownerRoot } from '../support/folders.ts';
 import { textOf } from '../support/loop-lab.ts';
+import { onEnd } from '../support/on-end.ts';
 import { onOneDisk, openFolder } from '../support/open-folder.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { codeIs, tempStore } from '../support/temp-store.ts';
@@ -279,6 +285,48 @@ test('find.folders.taken: only the file of the hit, as it is now and while it is
   assert.equal(await source.check('way/Lease.pdf', to.signal), 'not_allowed');
 });
 
+test('find.folders.parts: a folder in it that the index does not know is searched by name, and the card says so', async (t) => {
+  const x = lab(t);
+  x.put('papers/Apart/deep/Lease flat.pdf');
+  x.put('papers/firm/Lease of the firm.pdf');
+  x.put('elsewhere/Lease other.pdf');
+  const shut = join(x.root, 'papers/Shut');
+  mkdirSync(shut);
+  chmodSync(shut, 0o000);
+  // Before the folder around it is taken away.
+  onEnd(t, () => void chmodSync(shut, 0o700));
+  const at = (path: string): string => join(x.root, path);
+  x.host.says = () =>
+    told([x.put('papers/Budget.txt')], {
+      uncovered: [at('papers/Apart'), at('papers/firm'), at('elsewhere'), shut],
+    });
+  const { hits, looked } = await searchAll(
+    { clock: new FakeClock(), failed: () => undefined },
+    [x.papers()],
+    asked(['lease']),
+    to.signal,
+  );
+  assert.deepEqual(names(hits), ['Budget.txt', 'Lease flat.pdf']);
+  assert.deepEqual([looked[0]?.namesOnly, looked[0]?.limits], [undefined, ['parts_by_name', 'withheld']]);
+  const none = { shown: [], keys: [] };
+  const search = { id: 'fpk_1', request: 'the lease', goal: { kind: 'chat' }, candidates: none } as const;
+  const words = inWords(cardOf(search, { looked: lookedOf(looked) }), 'UTC');
+  assert.match(words, /Your folder Papers \(looked; some folders by name only; the system keeps a folder/);
+});
+
+test('find.folders.limits: what has no text, lies in an archive or in a cloud alone is told of where nothing was found', async (t) => {
+  const x = lab(t);
+  x.host.says = () => told([], { scans: true, archives: true });
+  assert.deepEqual((await x.papers().search(asked(['lease']), to)).limits, ['scans', 'archives']);
+  x.host.says = () => told([]);
+  assert.equal((await x.papers().search(asked(['lease']), to)).limits, undefined);
+  const path = join(x.root, 'Library/CloudStorage/Box');
+  mkdirSync(path, { recursive: true });
+  x.all.push({ id: 'Box', space: 'personal', label: 'Box', access: 'read', path });
+  const box = x.sources().find((s) => s.id === 'host:Box') ?? assert.fail();
+  assert.deepEqual((await box.search(asked(['lease']), to)).limits, ['not_downloaded']);
+});
+
 test('find.load: a folder with more than 20,000 things in it is left after so many, within a second of work', async (t) => {
   const x = lab(t);
   for (let n = 0; n < 210; n += 1) {
@@ -291,9 +339,28 @@ test('find.load: a folder with more than 20,000 things in it is left after so ma
   const got = await source.search(asked(['lease']), to);
   const { user, system } = process.cpuUsage(began);
   const ms = Math.round((user + system) / 1000);
-  t.diagnostic(`20,000 names in ${ms} ms of processor time`);
+
+  // Once more for what it holds. What it has let go of already is swept up before each look.
+  setFlagsFromString('--expose-gc');
+  const sweep = runInNewContext('gc') as () => void;
+  const held = (): number => {
+    sweep();
+    const { heapUsed, external } = process.memoryUsage();
+    return heapUsed + external;
+  };
+  const before = held();
+  let most = 0;
+  const looks = setInterval(() => (most = Math.max(most, held() - before)), 20);
+  const again = await source.search(asked(['lease']), to);
+  clearInterval(looks);
+  most = Math.max(most, held() - before);
+  assert.equal(again.hits.length, 1);
+  const mb = Math.round(most / 1e6);
+  t.diagnostic(`20,000 names in ${ms} ms of processor time and ${mb} MB`);
   assert.deepEqual([names(got.hits), got.truncated, got.coverage], [['Lease.pdf'], true, 'names_only']);
-  assert.ok(ms < 1500, `${ms} ms`);
+  // What rule 21 gives a search in our own processes.
+  assert.ok(ms <= 1000, `${ms} ms`);
+  assert.ok(mb <= 30, `${mb} MB`);
 });
 
 const call = (name: string, args: JsonObject): Turn => ({
@@ -364,11 +431,15 @@ test('find.folders.version: a file that is written to between the last look and 
   const source = x.papers();
   const expected = await source.check('Lease.pdf', to.signal);
   assert.ok(typeof expected === 'object');
-  const kept = (): number => readdirSync(x.s.dir.blobs, { withFileTypes: true }).filter((f) => f.isFile()).length;
+  const kept = (): number =>
+    readdirSync(x.s.dir.blobs, { withFileTypes: true }).filter((f) => f.isFile()).length;
   const before = kept();
   // The same length, so that only the time of the change tells them apart.
   writeFileSync(at, 'version B');
-  await assert.rejects(source.fetch('Lease.pdf', { maxBytes: 100, signal: to.signal, expected }), codeIs('conflict'));
+  await assert.rejects(
+    source.fetch('Lease.pdf', { maxBytes: 100, signal: to.signal, expected }),
+    codeIs('conflict'),
+  );
   assert.equal(kept(), before, 'something of it was kept');
   const now = await source.check('Lease.pdf', to.signal);
   assert.ok(typeof now === 'object');

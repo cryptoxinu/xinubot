@@ -1,7 +1,7 @@
 import { type Stats, constants } from 'node:fs';
 import { lstat, realpath } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
-import type { HelperResults, Labels } from '@xinu/proto';
+import type { HelperResults, Labels, LookedLimit } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Helper } from '../helper/client.ts';
 import type { Clock } from '../ports.ts';
@@ -29,6 +29,10 @@ const ALL_MS = 3500;
 /** A folder that the index does not know is looked through once, by its names alone (rule 18). */
 const WALK_MS = 2000;
 const WALK_ENTRIES = 20_000;
+/** What the index and a walk after it take together, still less than a place has. */
+const WITH_WALK_MS = 3800;
+/** Where macOS keeps the files of clouds, of which some are a name and nothing else on this disk. */
+const IN_CLOUD = /\/Library\/(?:Mobile Documents|CloudStorage)(?:\/|$)/;
 /** What programs keep for themselves. */
 const QUIET: ReadonlySet<string> = new Set(['node_modules', '__pycache__']);
 /** One thing to the owner, with files in it that nobody but its program knows. */
@@ -57,6 +61,15 @@ interface Candidate {
   isWhole: boolean;
   /** Its name holds it in a way that we do not count as a word. */
   isPart: boolean;
+}
+
+/** What the index of this Mac gave for one question, and what it said of itself. */
+interface Indexed {
+  hits: Candidate[];
+  truncated: boolean;
+  /** Folders in this one that it does not know. */
+  uncovered: string[];
+  limits: LookedLimit[];
 }
 
 /** The folders that the owner opened to the space of this run, one place for each (rules 2 and 18). */
@@ -120,11 +133,11 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
     { words, isWhole, isNarrow }: Question,
     q: Asked,
     until: number,
-  ): Promise<{ hits: Candidate[]; truncated: boolean } | null> {
+  ): Promise<Indexed | null> {
     const helper = p.helper();
     if (helper === null) return null;
     const timeoutMs = Math.min(ASK_MS, until - clock.now());
-    if (timeoutMs <= 0) return { hits: [], truncated: true };
+    if (timeoutMs <= 0) return { hits: [], truncated: true, uncovered: [], limits: [] };
     let got: HelperResults['system.file_find'];
     try {
       got = await helper.call('system.file_find', {
@@ -149,42 +162,62 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
         ...(f.from === undefined ? {} : { who: f.from }),
       };
     });
-    return { hits, truncated: got.truncated };
+    const limits: LookedLimit[] = [
+      ...(got.scans === true ? (['scans'] as const) : []),
+      ...(got.archives === true ? (['archives'] as const) : []),
+    ];
+    return { hits, truncated: got.truncated, uncovered: got.uncovered ?? [], limits };
   }
 
-  /** The names alone, read once from the disk. No file is opened for it. */
+  /** The names alone below these folders, read once from the disk. No file is opened for it. */
   async function named(
     q: Asked,
-    inner: readonly string[],
-    signal: AbortSignal,
-  ): Promise<{ hits: Candidate[]; truncated: boolean }> {
-    const until = clock.now() + WALK_MS;
+    o: { roots: readonly string[]; inner: readonly string[]; signal: AbortSignal; until: number },
+  ): Promise<{ hits: Candidate[]; truncated: boolean; isWithheld: boolean }> {
+    const { inner, signal, until } = o;
     const hits: Candidate[] = [];
-    let truncated = false;
-    const mayEnter = (real: string): boolean =>
-      isShown(real, inner) && !(isHome(folder.path) && real === join(folder.path, 'Library'));
-    const o = {
-      ...{ depth: Infinity, most: WALK_ENTRIES, mayEnter, signal },
-      leftOut: (what: string): void => {
-        truncated ||= what === 'rest';
-      },
+    let [truncated, isWithheld, isOurs, left] = [false, false, false, WALK_ENTRIES];
+    // The walk says of each thing that it leaves out what it is. Those that we have closed are none that the system withholds.
+    const mayEnter = (real: string): boolean => {
+      left -= 1;
+      isOurs = !mayWalk(real, inner);
+      return !isOurs;
     };
-    for await (const e of walk(folder.path, o)) {
-      if (e.kind === 'file' && wordsIn(q.words, basename(e.real)).some)
-        hits.push({
-          ...{ real: e.real, kind: kindOf(typeByEnding(basename(e.real))) },
-          ...{ inText: false, isWhole: false, isPart: false },
-        });
-      if (clock.now() > until) return { hits, truncated: true };
+    const leftOut = (what: string): void => {
+      truncated ||= what === 'rest';
+      isWithheld ||= what === 'folder' && !isOurs;
+      isOurs = false;
+    };
+    for (const root of o.roots) {
+      if (left <= 0 || clock.now() > until) return { hits, truncated: true, isWithheld };
+      try {
+        for await (const e of walk(root, { depth: Infinity, most: left, mayEnter, signal, leftOut })) {
+          if (e.kind === 'file' && wordsIn(q.words, basename(e.real)).some)
+            hits.push({
+              ...{ real: e.real, kind: kindOf(typeByEnding(basename(e.real))) },
+              ...{ inText: false, isWhole: false, isPart: false },
+            });
+          if (clock.now() > until) return { hits, truncated: true, isWithheld };
+        }
+      } catch (e) {
+        // Of the opened folder itself its place says that it cannot be read.
+        if (signal.aborted || root === folder.path) throw e;
+        isWithheld = true;
+      }
     }
-    return { hits, truncated };
+    return { hits, truncated, isWithheld };
   }
+  const mayWalk = (real: string, inner: readonly string[]): boolean =>
+    isShown(real, inner) && !(isHome(folder.path) && real === join(folder.path, 'Library'));
 
   async function search(
     q: Asked,
     { limit, signal }: { limit: number; signal: AbortSignal },
   ): Promise<SourceAnswer> {
-    const until = clock.now() + ALL_MS;
+    const began = clock.now();
+    const until = began + ALL_MS;
+    const limits: LookedLimit[] = IN_CLOUD.test(`${folder.path}/`) ? ['not_downloaded'] : [];
+    const uncovered = new Set<string>();
     const inner = innerOnes();
     const known = (await p.saying(q)).flatMap((d): Candidate[] => {
       const at = d.place.startsWith(`folder:${folder.id}/`) ? d.place.slice(folder.id.length + 8) : null;
@@ -207,14 +240,21 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
         return { hits: [], truncated: false };
       }
       found.push(...answer.hits);
+      limits.push(...answer.limits);
+      for (const path of answer.uncovered)
+        if (path !== folder.path && isIn(path, folder.path) && mayWalk(path, inner)) uncovered.add(path);
       // `asking` only counts them: what is known of each stays here.
       return { hits: answer.hits.map((c) => bare(c.real)), truncated: answer.truncated };
     });
     let { truncated } = got;
-    if (!isCovered) {
-      const names = await named(q, inner, signal);
-      truncated = names.truncated;
+    const roots = isCovered ? [...uncovered] : [folder.path];
+    if (roots.length > 0) {
+      const last = isCovered ? Math.min(clock.now() + WALK_MS, began + WITH_WALK_MS) : clock.now() + WALK_MS;
+      const names = await named(q, { roots, inner, signal, until: last });
+      truncated = names.truncated || (isCovered && truncated);
       found.push(...names.hits);
+      if (isCovered) limits.push('parts_by_name');
+      if (names.isWithheld) limits.push('withheld');
     }
     const seen = new Map<string, SourceHit>();
     const all = [...found, ...known].filter((c) => isIn(c.real, folder.path) && isShown(c.real, inner));
@@ -237,7 +277,12 @@ function folderSource(p: FolderSourceParts, a: Asker, folder: Folder): FileSourc
       if (isMore) break;
       hits.push(h);
     }
-    return { hits, truncated: truncated || isMore, coverage: isCovered ? 'content' : 'names_only' };
+    if (hits.some((h) => h.notDownloaded === true)) limits.push('not_downloaded');
+    if (hits.some((h) => h.kind === 'scan')) limits.push('scans');
+    return {
+      ...{ hits, truncated: truncated || isMore, coverage: isCovered ? 'content' : 'names_only' },
+      ...(limits.length === 0 ? {} : { limits: [...new Set(limits)] }),
+    };
 
     async function hitOf(c: Candidate): Promise<SourceHit | null> {
       const s = await lstat(c.real).catch(() => null);

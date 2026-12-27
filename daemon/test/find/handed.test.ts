@@ -158,6 +158,13 @@ test('daemon.find.draft: the file that was tapped lies with the draft, whose car
   );
   const card = cardIn(d);
   assert.equal(card.body.for, 'draft');
+  // The owner sees which draft it is and to whom it goes before they tap a file for it.
+  assert.deepEqual(
+    [card.body.draft?.channel, card.body.draft?.subject, card.body.draft?.recipients, card.body.draft?.more],
+    ['mail', 'The lease', [{ handle: DANA }], 0],
+  );
+  const [{ fallback } = {}] = d.rows('SELECT fallback FROM cards WHERE id = ?', card.id);
+  assert.match(String(fallback), /goes into the draft “The lease” to dana@firm\.example/);
   await d.phone.answer(card.id, { action: 'pick', candidate: card.body.candidates[0]?.id ?? '' });
   const [run] = d.rows('SELECT id FROM runs WHERE thread_id = ? ORDER BY id DESC', chat);
   assert.equal(await d.settled(String(run?.['id']), 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));

@@ -41,8 +41,12 @@ public struct FileSearch: Sendable {
 
   typealias Done = @Sendable (Result<FileFindResult, any Error>) -> Void
 
+  /// The folders that lie in one, by their paths.
+  typealias Below = @Sendable (_ folder: String) -> [String]
+
   let ask: Index
   private let later: Later
+  private let below: Below
   private let places = Places(free: FileSearch.most)
   public init(ask: @escaping Index = Self.askSpotlight) {
     self.init(ask: ask) { millis, work in
@@ -50,7 +54,9 @@ public struct FileSearch: Sendable {
     }
   }
   /// A test says itself when the time is over.
-  init(ask: @escaping Index, later: @escaping Later) { (self.ask, self.later) = (ask, later) }
+  init(ask: @escaping Index, below: @escaping Below = Self.folders, later: @escaping Later) {
+    (self.ask, self.below, self.later) = (ask, below, later)
+  }
 
   /// So many searches are with the index at once.
   static let most = 4
@@ -112,14 +118,78 @@ public struct FileSearch: Sendable {
       isCovered = !any.rows.isEmpty
     }
     if isLate { return try Self.cut(rows, p.limit) }
+    let gaps = isCovered ? try self.gaps(in: folder, until) : Gaps()
     let shown = rows.prefix(p.limit)
     var textless: Set<String> = []
     if ContinuousClock.now < until, shown.contains(where: { Self.mayBeScan($0.type) }) {
       textless = Set(try ask(questions.textless, folder, p.limit, until).rows.map(\.path))
     }
+    // Only where nothing was found it matters what the index cannot read.
+    func has(_ question: String) throws -> Bool? {
+      guard isCovered, rows.isEmpty, ContinuousClock.now < until else { return nil }
+      return try ask(question, folder, 1, until).rows.isEmpty ? nil : true
+    }
     return FileFindResult(
       hits: shown.map { Self.found($0, isTextless: textless.contains($0.path)) },
-      covered: isCovered, truncated: isCut || rows.count > p.limit)
+      covered: isCovered, truncated: isCut || gaps.isUnsure || rows.count > p.limit,
+      uncovered: gaps.folders.isEmpty ? nil : gaps.folders,
+      scans: try has(Questions.scans), archives: try has(Questions.archives))
+  }
+
+  /// What the index does not know of a folder that it does know.
+  private struct Gaps {
+    var folders: [String] = []
+    /// There was no time to look at all of them, or there are too many.
+    var isUnsure = false
+  }
+  /// So many folders are held against the index, and so many of those that it does not know are named.
+  static let mostFolders = 2000
+  static let mostGaps = 50
+  /// What programs keep for themselves. The daemon tells of nothing in there.
+  private static let quiet: Set<String> = ["node_modules", "__pycache__"]
+
+  /// The owner can keep a folder out of the index, and a volume in it can have none. No file of theirs is ever an answer, so
+  /// the folders that are there are held against those that the index knows. Only their names are read.
+  private func gaps(in folder: String, _ until: ContinuousClock.Instant) throws -> Gaps {
+    guard ContinuousClock.now < until else { return Gaps(isUnsure: true) }
+    let known = try ask(Questions.folders, folder, Self.mostFolders, until)
+    guard !known.isLate, !known.isCut else { return Gaps(isUnsure: true) }
+    // Two texts are equal in Swift however their accents are written, as names on a disk are.
+    let paths = Set(known.rows.map(\.path))
+    var gaps = Gaps()
+    var line = [folder]
+    var next = 0
+    while next < line.count {
+      guard ContinuousClock.now < until, next < Self.mostFolders else {
+        gaps.isUnsure = true
+        break
+      }
+      for path in below(line[next]) {
+        if paths.contains(path) {
+          line.append(path)
+        } else if gaps.folders.count < Self.mostGaps {
+          gaps.folders.append(path)
+        } else {
+          gaps.isUnsure = true
+        }
+      }
+      next += 1
+    }
+    return gaps
+  }
+  /// The folders that lie in this one: no link, no package, nothing hidden. None when the system keeps it from us.
+  @Sendable static func folders(in folder: String) -> [String] {
+    let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey]
+    let all = try? FileManager.default.contentsOfDirectory(
+      at: URL(filePath: folder, directoryHint: .isDirectory), includingPropertiesForKeys: keys,
+      options: [.skipsHiddenFiles])
+    return (all ?? []).compactMap { url in
+      let name = url.lastPathComponent
+      guard !quiet.contains(name), let facts = try? url.resourceValues(forKeys: Set(keys)),
+        facts.isDirectory == true, facts.isSymbolicLink != true, facts.isPackage != true
+      else { return nil }
+      return folder == "/" ? "/\(name)" : "\(folder)/\(name)"
+    }
   }
 
   /// The answer of a search whose time was over before the index had said all. That it found nothing yet is no answer.
@@ -232,6 +302,13 @@ public struct FileSearch: Sendable {
     let textless: String
 
     static let anything = #"kMDItemContentTypeTree == "public.item""#
+    static let folders = #"kMDItemContentTypeTree == "public.folder""#
+    static let archives = #"kMDItemContentTypeTree == "public.archive""#
+    /// Pages and pictures of which the index knows no text.
+    static let scans = every([
+      #"(kMDItemContentTypeTree == "com.adobe.pdf" || kMDItemContentTypeTree == "public.image")"#,
+      #"kMDItemTextContent != "*""#,
+    ])
 
     init(_ p: FileFindParams) throws {
       let words = try p.words.map(Self.plain)
@@ -262,11 +339,7 @@ public struct FileSearch: Sendable {
             "kMDItemTextContent == \"\(word)*\"cdw",
           ])
         } + narrow)
-      let scans = [
-        #"(kMDItemContentTypeTree == "com.adobe.pdf" || kMDItemContentTypeTree == "public.image")"#,
-        #"kMDItemTextContent != "*""#,
-      ]
-      textless = Self.every([whole] + scans)
+      textless = Self.every([whole, Self.scans])
     }
 
     /// A short word is one of its own in a name, as in "tax" and not "syntax"; a longer one may be a part of another.

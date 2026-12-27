@@ -296,7 +296,7 @@ export class Hands {
       String(t.prepare('SELECT body FROM cards WHERE id = ?').get([s.cardId])?.['body'] ?? '{"looked":[]}'),
     ) as FilesCard;
     const search = this.#p.picks.add(t, { ...s, candidates });
-    const body = cardOf(search, { looked: before.looked, problem: why.message });
+    const body = cardOf(search, { looked: before.looked, problem: why.message, draft: before.draft });
     return { search, body, fallback: inWords(body, ownerZone(t)) };
   }
 

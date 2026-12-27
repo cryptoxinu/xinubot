@@ -588,6 +588,32 @@ private let makers: [String: [String]] = {
     }
   }
 
+  @Test func theDraftAndWhomItGoesToStandWithTheFiles() throws {
+    var model = try card(Samples.files())
+    #expect(FilesModule.goal(model) == nil)
+    model.draft = FilesDraft(
+      channel: "mail", subject: "The lease", accountName: "Home",
+      recipients: [RecipientName(handle: "dana@firm.example", name: "Dana Reed")], more: 2)
+    #expect(FilesModule.title(model) == "Which file shall I attach?")
+    let goal = try #require(FilesModule.goal(model))
+    for words in ["“The lease”", "Dana Reed (dana@firm.example)", "2 others", "from Home"] {
+      #expect(goal.contains(words), "\(goal)")
+    }
+  }
+
+  @Test func whatCouldNotBeFoundByItsTextIsSaid() throws {
+    var model = try card(Samples.files())
+    #expect(FilesModule.limits(model).isEmpty)
+    model.looked = [
+      LookedPlace(
+        label: "Your folder Papers", state: .searched, found: 0, limits: [.partsByName, .archives])
+    ]
+    #expect(
+      FilesModule.limits(model) == [
+        "Your folder Papers: some folders by name only and nothing inside archives."
+      ])
+  }
+
   @Test func aPlaceThatDidNotAnswerIsNamed() throws {
     let lines = FilesModule.silent(try card(Samples.files(isEmpty: true)))
     #expect(lines.contains("Your cloud files did not answer in time."))

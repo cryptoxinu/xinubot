@@ -1,12 +1,14 @@
-import type { JsonObject, Labels, LookedPlace } from '@xinu/proto';
+import type { FilesDraft, JsonObject, Labels, LookedPlace } from '@xinu/proto';
 import type { SpaceContext } from '../../bots/space-context.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
 import {
+  LIMITS,
   MOST_CANDIDATES,
   MOST_VERSIONS,
   candidatesOf,
   cardOf,
+  draftOf,
   inWords,
   isAwaited,
   lookedOf,
@@ -86,7 +88,11 @@ export function findFileTool(p: FindToolParts): Tool {
   /** Two searches of a run can go on at once, and one that broke off has asked every place and left no row. */
   const begun = new Map<string, number>();
   function nextTurn(runId: string): number {
-    const turn = Math.max(begun.get(runId) ?? 0, p.store().readTx((r) => p.picks().searchesOf(r, runId))) + 1;
+    const turn =
+      Math.max(
+        begun.get(runId) ?? 0,
+        p.store().readTx((r) => p.picks().searchesOf(r, runId)),
+      ) + 1;
     if (turn > MOST_SEARCHES)
       throw new XinuError(
         'conflict',
@@ -113,9 +119,17 @@ export function findFileTool(p: FindToolParts): Tool {
     return { kind: 'draft', draftId, rev, audience };
   }
 
+  /** For the card alone: the model has written the draft, and is told nothing new of it here. */
+  function shownDraft(goal: Goal): FilesDraft | undefined {
+    const drafts = p.drafts();
+    if (goal.kind !== 'draft' || drafts === null) return undefined;
+    return p.store().readTx((r) => draftOf(drafts.read(r, goal.draftId)));
+  }
+
   async function search(a: SearchArgs, ctx: ToolContext): Promise<ToolResult> {
     const { runId, threadId, bot, space, signal } = ctx;
     const goal = goalOf(a.for, ctx);
+    const draft = shownDraft(goal);
     const before = p.store().readTx((r) => p.picks().openOf(r, runId));
     const turn = nextTurn(runId);
     const { askedBy } = p.contextOf(runId);
@@ -143,7 +157,7 @@ export function findFileTool(p: FindToolParts): Tool {
       const there = before === null ? null : p.picks().openOf(t, runId);
       const isSame = there !== null && there.id === before?.id;
       const row = isSame ? p.picks().again(t, there.id, next) : p.picks().add(t, next);
-      const card = cardOf(row, { looked, isClear: found.isClear && candidates === fresh });
+      const card = cardOf(row, { looked, draft, isClear: found.isClear && candidates === fresh });
       return {
         ...{ body: asJson(card), fallback: inWords(card, zone) },
         then: (id) => p.picks().shownOn(t, row.id, id),
@@ -336,9 +350,10 @@ function told(f: FindAnswer, places: readonly LookedPlace[], zone: string, goal:
       : {}),
   };
 }
-const lineOf = ({ label, state, found, namesOnly, cut }: LookedPlace): JsonObject => ({
+const lineOf = ({ label, state, found, namesOnly, cut, limits }: LookedPlace): JsonObject => ({
   ...{ place: label, state },
   ...(state === 'searched' ? { found } : {}),
   ...(namesOnly === undefined ? {} : { byNameOnly: true }),
   ...(cut === undefined ? {} : { hadMore: true }),
+  ...(limits === undefined ? {} : { limits: limits.map((l) => LIMITS[l]) }),
 });
