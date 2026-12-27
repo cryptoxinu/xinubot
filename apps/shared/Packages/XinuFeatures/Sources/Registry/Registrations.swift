@@ -55,10 +55,14 @@ public let registrations: [Registration] = [
   .card(ScreenHelpModule.self),
   .surface(ImportSurface.self),
   .surface(SleepSurface.self),
+<<<<<<< HEAD
   .surface(TrackersSurface.self),
   .surface(TrackerSurface.self),
   .surface(TrackerRowSurface.self),
   .surface(TripsSurface.self),
   .part(TrackerTablePart.self),
   .part(TripCardPart.self),
+=======
+  .surface(TalkingSurface.self),
+>>>>>>> 061be25012 (feat: register talking, and ask for the microphone in both apps)
 ]

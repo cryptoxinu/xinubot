@@ -35,6 +35,10 @@ targets:
         product: XinuCards
       - package: XinuFeatures
         product: XinuFeatures
+      - package: XinuSpeech
+        product: XinuSpeech
+      - package: XinuSpeech
+        product: XinuSpeechSystem
       # Everything in it is inside `#if DEBUG`, so a release build links an empty module.
       - package: XinuFeatures
         product: XinuDemo
@@ -48,6 +52,7 @@ targets:
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.productivity
         INFOPLIST_KEY_ITSAppUsesNonExemptEncryption: NO
         INFOPLIST_KEY_NSLocalNetworkUsageDescription: To reach the Mac with Xinu Host directly when it is in the same network. Without this it works through a relay.
+        INFOPLIST_KEY_NSMicrophoneUsageDescription: The microphone hears you while you talk to your bots. Your words become text on this Mac, and the sound never leaves it.
         ENABLE_HARDENED_RUNTIME: YES
     info:
       path: Config/XinuMac-Info.plist
@@ -71,7 +76,7 @@ targets:
         # Else every program of the same team, Xinu Host too, could read the container of this app without a question.
         NSDataAccessSecurityPolicy:
           AllowProcesses: {}
-    # These and no others (L35, "Interfaces"): no camera, no microphone, no files that the owner did not choose.
+    # These and no others (L35, "Interfaces"): no camera, and no files that the owner did not choose.
     entitlements:
       path: Config/XinuMac.entitlements
       properties:
@@ -80,6 +85,8 @@ targets:
         # For the answer of a sign-in in the browser, which comes to 127.0.0.1.
         com.apple.security.network.server: true
         com.apple.security.files.user-selected.read-write: true
+        # For talking to a bot (L26). The app turns the sound into text itself and keeps none of it.
+        com.apple.security.device.audio-input: true
         com.apple.security.application-groups: [$(XINU_GROUP)]
         keychain-access-groups: [$(XINU_TEAM).$(XINU_CLIENT_ID)]
   XinuMacTests:
@@ -119,6 +126,8 @@ packages:
     path: ../shared/Packages/XinuCards
   XinuFeatures:
     path: ../shared/Packages/XinuFeatures
+  XinuSpeech:
+    path: ../shared/Packages/XinuSpeech
 schemes:
   XinuMac:
     build:
