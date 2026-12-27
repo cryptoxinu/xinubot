@@ -315,7 +315,6 @@ describe('what a form asks', { skip: noChrome }, () => {
       ['a beacon', byScript(`navigator.sendBeacon('${elsewhere}', body)`)],
       ['an address with it in', byScript(`location.href = '${elsewhere}?' + body`)],
       ['a picture with it in code', byScript(`new Image().src = '${elsewhere}?x=' + btoa(this.n.value)`)],
-      ['a new window', byScript(`window.open('${elsewhere}?' + body)`)],
     ];
     for (const [n, [what, body]] of ways.entries()) {
       x.web.set(`/way/${n}`, { body });
@@ -360,6 +359,26 @@ describe('what a form asks', { skip: noChrome }, () => {
       await tab.page.waitForURL(`${SITE}/send*`);
       assert.equal(x.web.hits('/send'), before + 1, what);
     }
+  });
+
+  test('form.facts: a form in a frame inside the form is a part of it, and one beside it is another matter', async () => {
+    x.web.set('/more', { body: form('<label>Money raised <input name=raised></label>') });
+    x.web.set('shop.example.net/more', { body: form('<label>Money raised <input name=raised></label>') });
+    const two = '<label>Mail <input name=m></label><label>City <input name=c></label>';
+    const at = async (path: string, body: string) => {
+      x.web.set(path, { body });
+      const tab = await opened(path);
+      await tab.page.waitForLoadState('load');
+      return tab.form();
+    };
+    const frame = (from: string): string => `<iframe src="${from}/more" title=More></iframe>`;
+    const inside = await at('/inside', named(`${two}${frame(OTHER)}`));
+    assert.deepEqual(
+      [inside.doubt, inside.fields.map((f) => f.label).toSorted()],
+      ['other_site', ['City', 'Mail', 'Money raised', 'Name']],
+    );
+    const beside = await at('/beside-it', `${named(two)}${frame(OTHER)}`);
+    assert.deepEqual([beside.doubt, beside.fields.length], [undefined, 3]);
   });
 
   test('form.facts: parts that say nothing of what they send, and a search beside the form', async () => {

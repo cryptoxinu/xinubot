@@ -37,7 +37,7 @@ import { sessionOf } from './frame-ids.ts';
 import { WALL_STATUS, isChallengeFrame } from './challenge-signs.ts';
 import { type RefusalSeen, refusalIn } from './refusals.ts';
 import { type Going, Guard, type GuardRules } from './guard.ts';
-import { alongOf, besideFields, chosenOf } from './forms.ts';
+import { type PlaceOf, alongOf, besideFields, chosenOf } from './forms.ts';
 import {
   Finder,
   LED_ON,
@@ -45,8 +45,8 @@ import {
   type PressRequest,
   type Sending,
   answerTo,
-  asks,
   flat,
+  tells,
 } from './requests.ts';
 import {
   type RawAsk,
@@ -56,6 +56,7 @@ import {
   controlAt,
   cover,
   coverWhole,
+  formAround,
   isMet,
   maybeClosed,
   readAround,
@@ -839,7 +840,7 @@ export class Tab {
     const holds = this.#finder.isIn(r.url, r.body);
     if (this.#to.includes(url.origin)) {
       // A page that goes on by itself with what stands in it has sent its form.
-      const isForm = r.isDocument && (!onlyAsks || r.hasBody || holds || asks(r.url, this.#short));
+      const isForm = r.isDocument && (!onlyAsks || r.hasBody || holds || tells(r.url, this.#short, this.url));
       if (isFilling && isForm) {
         this.#sentItself = true;
         return false;
@@ -1345,11 +1346,18 @@ export class Tab {
       this.#closedBeside(),
     ]);
     const own = siteOf(this.url);
+    const framed = await Promise.all(
+      wholes.map(async ({ f, x }) => {
+        const all = isOfCheck(f) ? [] : (x ?? []);
+        const asks = all.some((w) => w.place !== '' && w.shown + w.unread > 0);
+        return { f, all, within: asks ? await this.#formsAround(f) : [] };
+      }),
+    );
     const chosen = chosenOf(
-      wholes.flatMap(({ f, x }) => {
+      framed.flatMap(({ f, all, within }) => {
         const origin = originOf(f.url());
         const isForeign = origin === 'null' || !isOneSite(siteOf(f.url()), own);
-        return isOfCheck(f) ? [] : (x ?? []).map((w) => ({ ...w, origin, isForeign }));
+        return all.map((w) => ({ ...w, origin, isForeign, within: within ?? [] }));
       }),
     );
     const fields = questions.flatMap((r) =>
@@ -1358,6 +1366,7 @@ export class Tab {
     const unread =
       questions.filter((r) => r === 'unread').length +
       wholes.filter(({ f, x }) => x === null && !f.isDetached() && !isOfCheck(f)).length +
+      framed.filter(({ f, within }) => within === null && !f.isDetached()).length +
       sum(chosen.parts.map((w) => w.unread)) +
       closed;
     const known = [...look.known].filter(
@@ -1408,6 +1417,18 @@ export class Tab {
       money: moneyLines(texts),
       ...{ said: this.#saidBy(said), ...this.#answerToForm },
     };
+  }
+  /** The forms in which this frame stands, in the document around it and in those around that. Null: nobody can say it. */
+  async #formsAround(frame: Frame): Promise<PlaceOf[] | null> {
+    const found: PlaceOf[] = [];
+    for (let at = frame; ; ) {
+      const parent = at.parentFrame();
+      if (parent === null) return found;
+      const place = await this.#soon(at.frameElement().then((el) => el.evaluate(formAround)));
+      if (place === null) return null;
+      if (place !== '') found.push({ origin: originOf(parent.url()), place });
+      at = parent;
+    }
   }
   /** What each document says, by whose it is. Without the frames there is only one. */
   #saidBy(said: readonly RawMoney[]): { origin: string; text: string }[] {
