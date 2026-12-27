@@ -3877,11 +3877,12 @@ export interface ThreadAnswer {
   thread: ThreadRecord;
 }
 
-/** Where the talk stands in the list. place asleep comes with until, a day of the owner's; pinned stands by itself or beside a place. */
+/** Where the talk stands in the list. Sleep takes either until, a day on the owner's clock, or restoreUntil for Undo. A pin stands by itself or beside a place. */
 export interface ThreadPlaceRequest {
   clientOpId: ClientOpId;
   place?: "list" | "away" | "asleep";
   until?: string;
+  restoreUntil?: number;
   pinned?: boolean;
 }
 

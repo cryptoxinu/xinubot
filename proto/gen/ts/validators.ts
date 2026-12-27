@@ -83727,7 +83727,7 @@ return errors === 0;
 }
 
 const checkThreadPlaceRequest = validate2055;
-const schema668 = {"type":"object","additionalProperties":false,"required":["clientOpId"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"place":{"type":"string","enum":["list","away","asleep"]},"until":{"type":"string","pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}$","maxLength":10},"pinned":{"type":"boolean"}}};
+const schema668 = {"type":"object","additionalProperties":false,"required":["clientOpId"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"place":{"type":"string","enum":["list","away","asleep"]},"until":{"type":"string","pattern":"^[0-9]{4}-[0-9]{2}-[0-9]{2}$","maxLength":10},"restoreUntil":{"type":"integer","minimum":0,"maximum":253402300799999},"pinned":{"type":"boolean"}}};
 const pattern54 = new RegExp("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "u");
 
 function validate2055(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -83743,7 +83743,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((key0 === "clientOpId") || (key0 === "place")) || (key0 === "until")) || (key0 === "pinned"))){
+if(!(((((key0 === "clientOpId") || (key0 === "place")) || (key0 === "until")) || (key0 === "restoreUntil")) || (key0 === "pinned"))){
 validate2055.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -83806,16 +83806,44 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.pinned !== undefined){
+if(data.restoreUntil !== undefined){
+let data3 = data.restoreUntil;
 const _errs7 = errors;
-if(typeof data.pinned !== "boolean"){
-validate2055.errors = [{instancePath:instancePath+"/pinned",schemaPath:"#/properties/pinned/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+if(!(((typeof data3 == "number") && (!(data3 % 1) && !isNaN(data3))) && (isFinite(data3)))){
+validate2055.errors = [{instancePath:instancePath+"/restoreUntil",schemaPath:"#/properties/restoreUntil/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
 return false;
+}
+if(errors === _errs7){
+if((typeof data3 == "number") && (isFinite(data3))){
+if(data3 > 253402300799999 || isNaN(data3)){
+validate2055.errors = [{instancePath:instancePath+"/restoreUntil",schemaPath:"#/properties/restoreUntil/maximum",keyword:"maximum",params:{comparison: "<=", limit: 253402300799999},message:"must be <= 253402300799999"}];
+return false;
+}
+else {
+if(data3 < 0 || isNaN(data3)){
+validate2055.errors = [{instancePath:instancePath+"/restoreUntil",schemaPath:"#/properties/restoreUntil/minimum",keyword:"minimum",params:{comparison: ">=", limit: 0},message:"must be >= 0"}];
+return false;
+}
+}
+}
 }
 var valid0 = _errs7 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.pinned !== undefined){
+const _errs9 = errors;
+if(typeof data.pinned !== "boolean"){
+validate2055.errors = [{instancePath:instancePath+"/pinned",schemaPath:"#/properties/pinned/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs9 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

@@ -1706,17 +1706,19 @@ public struct ThreadAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// Where the talk stands in the list. place asleep comes with until, a day of the owner's; pinned stands by itself or beside a place.
+/// Where the talk stands in the list. Sleep takes either until, a day on the owner's clock, or restoreUntil for Undo. A pin stands by itself or beside a place.
 public struct ThreadPlaceRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var place: Place?
   public var until: String?
+  public var restoreUntil: Int?
   public var pinned: Bool?
 
-  public init(clientOpId: ClientOpId, place: Place? = nil, until: String? = nil, pinned: Bool? = nil) {
+  public init(clientOpId: ClientOpId, place: Place? = nil, until: String? = nil, restoreUntil: Int? = nil, pinned: Bool? = nil) {
     self.clientOpId = clientOpId
     self.place = place
     self.until = until
+    self.restoreUntil = restoreUntil
     self.pinned = pinned
   }
 
