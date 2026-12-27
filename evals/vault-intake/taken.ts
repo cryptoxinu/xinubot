@@ -11,7 +11,8 @@
  * parts of `text` word for word and `[]` for a clean one, missed and wrong are counted too. `set:<name>` in the place
  * of a file is one of the sets here, `set:dev,hard` two. `--code` leaves the reader out. `--steps` prints in place of
  * the lines what the model that answers would see of each message, for `evals/live/vault`. `XINU_READER_SAID=<file>`
- * writes down what the reader says; with `--again` that is read from there, and no model runs.
+ * writes down what the reader says; with `--again` that is read from there, and no model runs. `XINU_READER_KNOWN=<file>`
+ * has answers of an earlier run of the same model, which is then asked the other questions alone.
  *
  * Every message goes through `Intake.take`, the one call that reads a message with the ones before it, and is stored,
  * so that the next one finds it. The reader is waited for as long as it takes: `late` says that it took longer than the
@@ -46,7 +47,7 @@ import { ORDER_CASES } from './corpus-orders.ts';
 import { READER_CASES } from './corpus-reader.ts';
 import { ROUND_CASES } from './corpus-round.ts';
 import { CASES } from './corpus.ts';
-import { saidAgain, writtenDown } from './said.ts';
+import { askedOnce, saidAgain, writtenDown } from './said.ts';
 
 type MessageBlock = Taken['blocks'][number];
 type SealParams = Parameters<FakeVault['seal']>[0];
@@ -175,14 +176,16 @@ const child = new ReaderChild({
   ...{ clock: systemClock, log: () => log, pinned, socket: join(root, 'r.sock') },
   ...(process.platform === 'darwin' ? {} : onLinux),
 });
+const knownIn = process.env['XINU_READER_KNOWN'];
+const asked = knownIn === undefined ? child : askedOnce(child, knownIn.split(','));
 /** Questions that nobody asked when the answers were written down. */
 let unknown = 0;
 const reader =
   isAgain && saidIn !== undefined
     ? saidAgain(saidIn.split(','), () => void unknown++)
     : saidIn === undefined
-      ? child
-      : writtenDown(child, saidIn);
+      ? asked
+      : writtenDown(asked, saidIn);
 
 const vault = new FakeVault();
 /** What was sealed for the message at hand. The real vault shows it to nobody. */
