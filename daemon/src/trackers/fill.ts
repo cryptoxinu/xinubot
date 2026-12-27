@@ -79,6 +79,7 @@ export interface Filled {
   /** Cells that hold no value of their field. */
   emptied: number;
   asks: Ask[];
+  proposals: string[];
 }
 
 const isSure = (cell: WholeCell): boolean => cell.status === 'ok' || cell.status === 'cached';
@@ -140,6 +141,7 @@ export function fillRows(
     leftOut: w.list.leftOut,
     emptied: 0,
     asks: [],
+    proposals: [],
   };
   for (const row of w.list.rows) {
     const { line, key } = row;
@@ -165,7 +167,7 @@ export function fillRows(
       ...guarded.filter((f) => f in values || f in key).map((field) => ({ ...from, field })),
     ];
     try {
-      const { record, older } = store.write(
+      const { record, older, proposals } = store.write(
         t,
         {
           ...{ space: c.space, collection: c.slug, key, values, evidence, runId: w.runId },
@@ -173,6 +175,7 @@ export function fillRows(
         },
         { keys, asks: out.asks, given: w.given, isList: true },
       );
+      out.proposals.push(...proposals);
       if (record.change === 'added') out.written++;
       else if (record.change === 'changed') out.changed++;
       else out.unchanged++;

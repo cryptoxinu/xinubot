@@ -9,12 +9,14 @@ import type {
   TrackersAnswer,
   TrackersQuery,
 } from '@xinu/proto';
+import type { Proposals } from '../bots/proposals.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import { historyOf, inWordsOf } from './history.ts';
+import { decideFigure } from './metric-review.ts';
 import { query, viewIn } from './query.ts';
 import { collectionsIn, countRows, findCollection } from './rows.ts';
 import type { RecordStore } from './store.ts';
@@ -25,7 +27,12 @@ const PAGE = 100;
 const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, response });
 
 /** The trackers for the apps. Every change here is made by a hand on a device of the owner. */
-export function mountTrackers(o: { store: () => RecordStore; undo: () => Undo; clock: Clock }): void {
+export function mountTrackers(o: {
+  store: () => RecordStore;
+  undo: () => Undo;
+  clock: Clock;
+  proposals: () => Proposals;
+}): void {
   const at = (t: Tx, { params }: RouteInput<unknown, unknown>): Collection => {
     const c = findCollection(t, params['space'] ?? '', params['slug'] ?? '');
     if (c === null) throw new XinuError('not_found', 'there is no such tracker');
@@ -83,11 +90,14 @@ export function mountTrackers(o: { store: () => RecordStore; undo: () => Undo; c
   });
 
   mount<RouteInput<TrackerEditRequest>, RecordWritten>('POST /trackers/{space}/{slug}/records', {
-    handle(t, q, { deviceId }) {
+    handle(t, q, device) {
       const c = at(t, q);
       const { op } = q.body;
+      const { deviceId } = device;
       // By hand, so the device is where it is from. The words of the row are nobody else's.
-      const evidence: Evidence[] = [{ kind: 'owner', ref: deviceId, digest: '', observedAt: o.clock.now() }];
+      const owner: Evidence = { kind: 'owner', ref: deviceId, digest: '', observedAt: o.clock.now() };
+      if (op.type === 'metric') return ok(decideFigure(t, o.proposals(), o.store(), c, op, device, owner));
+      const evidence: Evidence[] = [owner];
       const by = { origin: 'owner', labels: NONE, evidence, deviceId } as const;
       if (op.type === 'remove')
         return ok(o.store().remove(t, c, { ...by, recordId: op.recordId, rev: op.rev }));

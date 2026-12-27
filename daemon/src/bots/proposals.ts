@@ -50,6 +50,8 @@ export interface ProposalDraft {
   oneLine?: string;
   /** The one row of a tracker that it is about, so that the card can open its history. */
   recordId?: string;
+  /** A figure is decided with this revision on the owner records route. */
+  metricRev?: number;
   /** The lines that the owner may leave out, by the names that come back in `drop`. */
   items?: { id: string; text: string }[];
   /** Of a way of doing something: what it means, for the card. */
@@ -89,12 +91,14 @@ export interface Proposals {
   addApplier(a: ProposalApplier): void;
   /** The same open proposal is there once. `conflict` for one that the owner has rejected before. */
   queue(t: Tx, d: ProposalDraft): string;
+  find(r: Reader, id: string): Proposal | null;
   /** Those that wait, of one kind. */
   open(r: Reader, kind: ProposalKind): Proposal[];
   /** Nobody wants it any more. */
   lapse(t: Tx, id: string): void;
   /** What it asked for is in force: the owner signed it with others, on a sheet. */
   accepted(t: Tx, id: string, deviceId: string): void;
+  rejected(t: Tx, id: string, deviceId: string): void;
   /**
    * The same wish against another fact, under an id of its own: the old one lapses, and its cards with it. `change`: with
    * the place that the owner chose for it since.
@@ -184,6 +188,7 @@ export class ProposalQueue implements Proposals {
           ...(d.contradicts === undefined ? {} : { contradicts: d.contradicts }),
           ...(d.oneLine === undefined ? {} : { oneLine: d.oneLine }),
           ...(d.recordId === undefined ? {} : { recordId: d.recordId }),
+          ...(d.metricRev === undefined ? {} : { metricRev: d.metricRev }),
           ...(d.items === undefined ? {} : { items: d.items }),
           ...(d.task === undefined ? {} : { task: d.task }),
         },
@@ -254,6 +259,15 @@ export class ProposalQueue implements Proposals {
         state: p.state,
         ...(p.decidedBy === undefined ? {} : { resolvedBy: p.decidedBy }),
       });
+    if (
+      p.kind === 'tracker_field' &&
+      typeof p.source === 'object' &&
+      p.source !== null &&
+      'metric' in p.source
+    )
+      throw new XinuError('invalid_argument', 'decide a company figure with the revision on its card', {
+        route: 'POST /trackers/{space}/{slug}/records',
+      });
     if (p.kind === 'rule') {
       if (q.decision === 'accept')
         throw new XinuError('needs_approval', 'a change of the rules is confirmed as one', { pendingId: id });
@@ -309,6 +323,9 @@ export class ProposalQueue implements Proposals {
   }
   accepted(t: Tx, id: string, deviceId: string): void {
     if (this.find(t, id)?.state === 'open') this.#settle(t, id, 'accepted', deviceId);
+  }
+  rejected(t: Tx, id: string, deviceId: string): void {
+    if (this.find(t, id)?.state === 'open') this.#settle(t, id, 'rejected', deviceId);
   }
   /**
    * A yes is for the pair that the owner was shown. When another fact holds now, the wish goes on as a new proposal, so

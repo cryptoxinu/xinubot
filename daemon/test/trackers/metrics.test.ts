@@ -60,13 +60,20 @@ test('metrics.mail: only the named message supports a draft, and its protected f
   assert.equal(x.row(id).labels.untrusted, true);
   assert.equal(x.revisions(id)[0]?.evidence[0]?.ref, source);
   assert.equal(value.proposals?.length, 1);
-  await x.accept(value.proposals?.[0] ?? assert.fail());
-  assert.deepEqual(x.row(id).data, { ...key, ...upsert.values, source });
+  const op = { type: 'metric', recordId: id, rev: 1, proposalId: value.proposals?.[0] ?? assert.fail() };
+  await x.edit({ ...op, decision: 'change', values: { as_of: figure.as_of } }, path);
+  assert.deepEqual(x.row(id).data, {
+    ...key,
+    ...upsert.values,
+    source,
+    status: 'draft',
+    as_of: figure.as_of,
+  });
+  for (const field of ['value', 'unit'])
+    assert.ok(x.revisions(id)[1]?.evidence.some((e) => e.field === field && e.ref === source));
   assert.deepEqual(x.port('metricClaims').approved('work'), []);
-  await x.edit(
-    { type: 'upsert', recordId: id, rev: 2, values: { status: 'approved', as_of: figure.as_of } },
-    path,
-  );
+  const next = x.proposals().find((p) => p.body['recordId'] === id) ?? assert.fail();
+  await x.edit({ ...op, rev: 2, proposalId: next.id, decision: 'approve' }, path);
   assert.equal(x.port('metricClaims').approved('work')[0]?.value, 4.1);
 });
 
@@ -91,7 +98,8 @@ for (const newer of [true, false])
     const row = all.value.records?.[0] ?? assert.fail();
     assert.equal('quote' in row, !newer);
     assert.equal(row['stale'] === true, newer);
-    await x.reject(value.proposals?.[0] ?? assert.fail());
+    const proposalId = value.proposals?.[0] ?? assert.fail();
+    await x.edit({ type: 'metric', recordId: row.id, rev: row.rev, proposalId, decision: 'reject' }, path);
     assert.deepEqual(port.approved('work'), claims);
   });
 
@@ -102,8 +110,13 @@ test('metrics.mail: accepting a correction cannot reuse the previous approval or
   const thread = x.chat();
   await x.does(thread, 'Check the books.', ['mail', { op: 'thread' }]);
   const { value } = await x.use(thread, 'upsert', upsert);
-  await x.accept(value.proposals?.[0] ?? assert.fail());
-  assert.deepEqual(x.records(collection)[0]?.data, { ...key, ...upsert.values, source, status: 'draft' });
+  const recordId = value.records?.[0]?.id ?? assert.fail();
+  const op = { type: 'metric', recordId, rev: 1, proposalId: value.proposals?.[0] ?? assert.fail() };
+  await assert.rejects(x.edit({ ...op, decision: 'approve' }, path), codeIs('invalid_argument'));
+  await x.edit({ ...op, decision: 'change', values: { value: 4.2 } }, path);
+  assert.deepEqual(x.row(recordId).data, { ...key, ...upsert.values, value: 4.2, source, status: 'draft' });
+  const proof = x.revisions(recordId)[1]?.evidence.find((e) => e.field === 'value');
+  assert.equal(proof?.kind, 'owner');
   assert.deepEqual(x.port('metricClaims').approved('work'), []);
 });
 
@@ -116,7 +129,12 @@ test('metrics.mail: a decision against a past revision cannot overwrite an owner
   const { value } = await x.use(thread, 'upsert', upsert);
   const id = value.records?.[0]?.id ?? assert.fail();
   await x.edit({ type: 'upsert', recordId: id, rev: 1, values: { as_of: '2027-01-04' } }, path);
-  await assert.rejects(x.accept(value.proposals?.[0] ?? assert.fail()), codeIs('conflict'));
+  const proposalId = value.proposals?.[0] ?? assert.fail();
+  for (const rev of [1, 2])
+    await assert.rejects(
+      x.edit({ type: 'metric', recordId: id, rev, proposalId, decision: 'reject' }, path),
+      codeIs('conflict'),
+    );
   assert.equal(x.port('metricClaims').approved('work')[0]?.value, figure.value);
 });
 

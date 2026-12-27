@@ -25,7 +25,7 @@ import { TrackerFiles } from './files.ts';
 import { FRIDAY_JOB, fridayJob, fridayParts } from './friday.ts';
 import { type Keeper, Keepers } from './keeper.ts';
 import { PARTICIPANT_GATE, participantGate } from './participant.ts';
-import { applierOfFields, askOwner } from './proposals.ts';
+import { applierOfFields } from './proposals.ts';
 import { query, viewIn } from './query.ts';
 import { REMINDERS, REMIND_JOB, remindJob, remindParts, reminderSource } from './reminders.ts';
 import { collectionsIn, findCollection } from './rows.ts';
@@ -133,7 +133,7 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
       });
       return findCollection(t, space, slug);
     },
-    ask: (t, c, asks, from) => askOwner(t, proposals(), c, asks, from),
+    proposals,
   });
   const undo = new Undo(store, (t, { space, slug }, { deviceId }) =>
     files.put(t, {
@@ -258,7 +258,7 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
     fridayJob(() => h.store),
     fridayParts,
   );
-  mountTrackers({ store: () => store, undo: () => undo, clock });
+  mountTrackers({ store: () => store, undo: () => undo, clock, proposals });
   onNoticeAction(FILLED, (t, card, action, c) => {
     if (action === 'follow') {
       const links = h.optional('sheetLinks');

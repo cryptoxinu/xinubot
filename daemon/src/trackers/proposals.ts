@@ -6,7 +6,7 @@ import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import { FIGURES } from '../voices/claims.ts';
-import { isApproved } from './drafts.ts';
+import { keepsDrafts } from './drafts.ts';
 import { sourceOf } from './query.ts';
 import { findCollection, findRow, titleOf } from './rows.ts';
 import type { RecordStore } from './store.ts';
@@ -181,11 +181,8 @@ export const applierOfFields = (store: () => RecordStore, now: () => number): Pr
     // One revision for each row, whatever the number of its fields.
     for (const recordId of new Set(holds.map((a) => a.recordId))) {
       const of = holds.filter((a) => a.recordId === recordId);
-      // Taking a correction from mail does not approve it for use with the old date.
-      const correction =
-        metricRev !== undefined &&
-        isApproved(findRow(t, recordId)?.data ?? {}) &&
-        of.some((a) => a.field === 'value' || a.field === 'unit');
+      // Older cards had no review snapshot. Taking their fields can only produce a new draft.
+      const correction = c.slug === FIGURES && keepsDrafts(c);
       const own: Evidence[] = [{ kind: 'owner', ref: p.id, digest: '', observedAt: now() }];
       store().write(t, {
         ...{ space, collection, key: {}, recordId, origin: 'owner', changeId, deviceId: o.deviceId },

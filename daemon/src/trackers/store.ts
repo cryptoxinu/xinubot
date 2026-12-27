@@ -1,4 +1,5 @@
 import type { Json, Labels, Origin } from '@xinu/proto';
+import type { Proposals } from '../bots/proposals.ts';
 import { defineFaultPoints, fault } from '../engine/fault.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -7,6 +8,7 @@ import { modeOf } from '../policy/settings.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Tx } from '../store/index.ts';
 import { threadOfMessage, threadOfRun } from '../store/talks.ts';
+import { FIGURES } from '../voices/claims.ts';
 import {
   type Revision,
   deciders,
@@ -23,6 +25,8 @@ import { isApproved, keepsDrafts } from './drafts.ts';
 import { originalAccount } from './evidence.ts';
 import type { Keeper, WrittenBy } from './keeper.ts';
 import { type OriginalAccount, keyFieldsOf, mailOf, receiptMail, receiptMails } from './receipts.ts';
+import { lapseFigures, offerFigure } from './metric-review.ts';
+import { askOwner } from './proposals.ts';
 import { checkedValues, fieldIn, refuse } from './schema.ts';
 import { refreshTrips } from './trip-card.ts';
 import {
@@ -47,8 +51,7 @@ export interface StoreParts {
   newId: NewId;
   /** Makes a tracker of this name from its template when there is one. Null: there is none. */
   fromTemplate(t: Tx, w: { space: string; slug: string; changeId: string } & By): Collection | null;
-  /** One change of a field that waits for the owner. Null: they did not want it before, from the same place. */
-  ask(t: Tx, c: Collection, asks: readonly Ask[], from: { runId?: string }): string | null;
+  proposals(): Proposals;
   /** The device on which the owner typed or spoke this message in this space, with nothing of another hand in it. */
   saidOn(r: Reader, messageId: string, space: string): string | null;
   /** The same for a message with a picture, of which all else is their own word. */
@@ -154,6 +157,8 @@ interface Way {
   isGenuine?: boolean;
   /** All that waits for the owner is one question, with a line for each field. */
   isOneAsk?: boolean;
+  /** A correction by hand stays in the conversation of the figure being reviewed. */
+  reviewThread?: string;
 }
 
 const isByHand = (how: WrittenBy): boolean => how === 'hand' || how === 'taken';
@@ -285,7 +290,10 @@ export class RecordStore {
     const [take, asks, empty]: [Values, Omit<Ask, 'recordId'>[], string[]] = [{}, [], []];
     const evidence: Evidence[] = w.evidence.filter((e) => e.field === undefined);
     // What the owner approved stays as they approved it, whoever wants it otherwise. Code counts beside it.
-    const stands = keepsDrafts(c) && isApproved(was) && w.origin !== 'system';
+    const drafts = keepsDrafts(c);
+    const figure = c.slug === FIGURES && drafts;
+    const stands =
+      drafts && isApproved(was) && (figure ? !isByHand(how) : !isOwner(w.origin) && w.origin !== 'system');
     const together = way.together ?? [];
     const waitsTogether = together.some(
       (field) =>
@@ -312,10 +320,11 @@ export class RecordStore {
         way.isNote !== true && (w.origin === 'untrusted' || w.origin === 'imported' || w.labels.untrusted);
       const ofBooking = row !== null && c.slug === TRIPS && way.isGenuine !== true;
       const waits =
-        !isOwner(w.origin) &&
-        !isKey &&
-        (stands ||
-          (fromOutside && (theirs || ofBooking || (isProtected && !(row === null && way.given === true)))));
+        stands ||
+        (!isOwner(w.origin) &&
+          !isKey &&
+          fromOutside &&
+          (theirs || ofBooking || (isProtected && !(row === null && way.given === true))));
       const because = w.because?.[field];
       if (waits)
         asks.push({
@@ -334,14 +343,27 @@ export class RecordStore {
 
     const record = this.#put(t, c, { ...w, take, evidence, row }, way);
     const waiting = asks.map((a) => ({ ...a, recordId: record.id }));
-    if (way.asks !== undefined) way.asks.push(...waiting);
     const from = w.runId === undefined ? {} : { runId: w.runId };
+    if (figure && (record.change !== 'unchanged' || waiting.length > 0)) {
+      const current = findRow(t, record.id);
+      if (current === null) throw new XinuError('not_found', 'there is no such figure');
+      const proposals = offerFigure(t, this.#p.proposals(), c, current, waiting, {
+        ...from,
+        ...(way.reviewThread === undefined ? {} : { threadId: way.reviewThread }),
+      });
+      return { record, proposals, empty };
+    }
+    if (way.asks !== undefined) way.asks.push(...waiting);
+    const ask = (all: Ask[]): string[] => {
+      const id = askOwner(t, this.#p.proposals(), c, all, from);
+      return id === null ? [] : [id];
+    };
     const linked = way.isOneAsk === true ? waiting : waiting.filter((a) => a.together !== undefined);
     const proposals =
       way.asks === undefined
         ? waiting.flatMap((a) => {
-            if (way.isOneAsk !== true && a.together === undefined) return this.#p.ask(t, c, [a], from) ?? [];
-            return a === linked[0] ? (this.#p.ask(t, c, linked, from) ?? []) : [];
+            if (way.isOneAsk !== true && a.together === undefined) return ask([a]);
+            return a === linked[0] ? ask(linked) : [];
           })
         : [];
     return { record, proposals, empty };
@@ -414,6 +436,7 @@ export class RecordStore {
     ]);
     FAULT: fault('tracker_after_history');
     settle(t, w.id);
+    if (row.collection === FIGURES && row.rev > 0) lapseFigures(t, this.#p.proposals(), w.id);
     if (row.collection === TRIPS)
       refreshTrips(t, row.space, textOf(row.data['trip']), w.after === null ? '' : textOf(w.data['trip']));
     t.append({

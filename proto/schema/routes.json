@@ -2441,7 +2441,27 @@
         "rev": { "type": "integer", "minimum": 0 }
       }
     },
-    "RecordEdit": { "oneOf": [{ "$ref": "#/$defs/RecordUpsert" }, { "$ref": "#/$defs/RecordRemove" }] },
+    "RecordMetric": {
+      "description": "The owner's decision on one proposed company figure. Only change takes edits and it leaves a draft.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "recordId", "rev", "proposalId", "decision"],
+      "properties": {
+        "type": { "const": "metric" },
+        "recordId": { "$ref": "common.json#/$defs/RecordId" },
+        "rev": { "type": "integer", "minimum": 1 },
+        "proposalId": { "$ref": "common.json#/$defs/ProposalId" },
+        "decision": { "type": "string", "enum": ["approve", "change", "reject"] },
+        "values": { "$ref": "common.json#/$defs/JsonObject", "x-maxSize": 200000 }
+      }
+    },
+    "RecordEdit": {
+      "oneOf": [
+        { "$ref": "#/$defs/RecordUpsert" },
+        { "$ref": "#/$defs/RecordRemove" },
+        { "$ref": "#/$defs/RecordMetric" }
+      ]
+    },
     "TrackerEditRequest": {
       "type": "object",
       "additionalProperties": false,

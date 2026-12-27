@@ -563,7 +563,10 @@
         "diff": { "type": "string" },
         "diffBlob": { "$ref": "common.json#/$defs/Sha256" },
         "origin": { "$ref": "common.json#/$defs/Origin" },
-        "source": { "x-json": true },
+        "source": {
+          "description": "For a company figure, metric contains recordId, rev and the proposed values (metric, period, value, unit, source and as_of, null when missing).",
+          "x-json": true
+        },
         "tainted": { "type": "boolean" },
         "contradicts": { "$ref": "common.json#/$defs/FactId" },
         "state": { "type": "string", "enum": ["open", "accepted", "rejected", "lapsed"] },

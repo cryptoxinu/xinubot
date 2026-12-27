@@ -603,7 +603,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
         };
         const done = fillRows(t, records, c, { ...from, list });
         const proposal = askOwner(t, o.proposals(), c, done.asks, { runId: ctx.runId });
-        const proposals = proposal === null ? [] : [proposal];
+        const proposals = proposal === null ? done.proposals : [...done.proposals, proposal];
         let isDone = done.written + done.changed > 0;
         for (const { collection, list: more, gone = [] } of kept?.also ?? []) {
           const other = requireSight(
@@ -616,6 +616,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
           const dropped = dropRows(t, records, other, { ...from, gone });
           isDone ||= and.written + and.changed + dropped > 0;
           proposals.push(
+            ...and.proposals,
             ...[askOwner(t, o.proposals(), other, and.asks, { runId: ctx.runId })].flatMap((p) => p ?? []),
           );
         }

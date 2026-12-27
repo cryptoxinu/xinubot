@@ -6,7 +6,6 @@ import { cardRecord } from '../../../src/store/index.ts';
 import { NONE } from '../../../src/tools/labels.ts';
 import type { Booked } from '../../../src/trackers/extractors/booking.ts';
 import type { SourceItem } from '../../../src/trackers/items.ts';
-import { askOwner } from '../../../src/trackers/proposals.ts';
 import { type Segment, type When, segmentOf } from '../../../src/trackers/segments.ts';
 import { RecordStore } from '../../../src/trackers/store.ts';
 import { type WrittenTrips, writeBooked } from '../../../src/trackers/trip-rows.ts';
@@ -72,7 +71,7 @@ export async function tripsLab(t: TestContext): Promise<TripsLab> {
   const store = new RecordStore({
     ...{ clock: x.clock, newId: idMaker(x.clock) },
     ...{ saidOn: nobody, givenOn: nobody, keeperOf: nobody, fromTemplate: nobody },
-    ask: (tx, c, asks, from) => askOwner(tx, x.port('proposals'), c, asks, from),
+    proposals: () => x.port('proposals'),
   });
   const mails = new Map<string, { ref: string; at: number }>();
   x.mail = (parts, domain, { ago } = {}) => {
