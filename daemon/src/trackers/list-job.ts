@@ -1,4 +1,4 @@
-import type { JsonObject, TableCard } from '@xinu/proto';
+import type { JsonObject, Labels, TableCard } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
@@ -100,22 +100,28 @@ function cardOf({ collection, title }: Asked, { found, columns }: Listing): Tabl
   };
 }
 
+/** Null: no row fits, so nobody is told anything. */
+export function tableOf(
+  r: Reader,
+  params: JsonObject,
+  at: Place,
+): { card: TableCard; labels: Labels } | null {
+  const asked = askedIn(params);
+  const listing = listOf(r, asked, at);
+  const { total, labels } = listing.found;
+  return total === 0 ? null : { card: cardOf(asked, listing), labels };
+}
+
 export const listJob =
   (store: () => Store): JobRunner =>
   (i, params) =>
     Promise.try(() =>
       store().readTx((r) => {
         const s = findAutomation(r, { bot: i.bot, slug: i.automation });
-        if (s === null) return { result: 'nothing' };
-        const asked = askedIn(params);
-        const listing = listOf(r, asked, { space: s.space, bot: s.bot, now: i.now });
-        return listing.found.total === 0
+        const table = s === null ? null : tableOf(r, params, { space: s.space, bot: s.bot, now: i.now });
+        return table === null
           ? { result: 'nothing' }
-          : {
-              result: 'report',
-              card: { kind: 'table', body: cardOf(asked, listing) },
-              labels: listing.found.labels,
-            };
+          : { result: 'report', card: { kind: 'table', body: table.card }, labels: table.labels };
       }),
     );
 
