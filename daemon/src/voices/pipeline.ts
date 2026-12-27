@@ -404,6 +404,7 @@ export class Pipeline {
       ...(outside.length === 0 ? {} : { outside }),
       ...{ wrote: q.wrote, missing: w.missing, accepted: ownOf(w.voice).length, modelText: w.text },
       ...{ untouched: true, ask: q.ask, writtenFor: place.recipients.map((r) => r.handle) },
+      ...samplesIn(w, place.old),
       ...(isSeenFirst(t, by.threadId) ? { seeFirst: true as const } : {}),
     };
     const people = withPeople(t, account.id, base, target, place.resolved);
@@ -582,10 +583,10 @@ export class Pipeline {
     store().tx((t) => {
       const there = drafts.read(t, id);
       if (!isDue(there) || there.rev !== d.rev || there.voice !== d.voice) return;
-      const rest = without(there.context, 'stale');
+      const rest = without(there.context, 'stale', 'freeOf', 'quoted');
       const written = {
         ...{ modelText: w.text, missing: w.missing, wroteBefore: allWritten(there) },
-        writtenFor: recipients.map((x) => x.handle),
+        ...{ writtenFor: recipients.map((x) => x.handle), ...samplesIn(w, there) },
       };
       const { claims, context } = this.#marked(t, { ...rest, ...written }, w, d);
       const subject = d.context.thread === undefined ? w.subject : undefined;
