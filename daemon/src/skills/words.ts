@@ -156,6 +156,7 @@ compare comparison versus
 plan planning prepare preparation
 reminder remind alert
 notify ping shout
+feed rss blog news headline
 nudge prod chase
 blocked denied refused banned
 decision decide choice undecided torn dilemma

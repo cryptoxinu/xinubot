@@ -106,7 +106,8 @@ test('finding: the skills that ship, by sentences that are not their own', () =>
   const never = hits.filter((h) => h.found === 0).map((h) => h.name);
   assert.deepEqual(never, [], 'no sentence that is not its own finds it');
   // Most of these share no word with their skill: this is what words alone reach, before meaning is weighed.
-  assert.ok(m.right >= 35 && m.wrong <= 11 && m.quiet >= 38);
+  // The skills made up for the tests above are among them, so a sentence more can also find one of those.
+  assert.ok(m.right >= 38 && m.wrong <= 12 && m.quiet >= 38);
 });
 
 test('finding: what a skill is not for weighs as much as what it is for', () => {

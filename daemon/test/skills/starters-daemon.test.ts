@@ -20,6 +20,7 @@ const WISHES = {
   'learn-a-subject': ['quiz me and help me study for my exam', /Comes back after/],
   'meeting-preparation': ['prepare my meeting with the bank', /when to leave if it is elsewhere/],
   'show-it-well': ['show me that as a chart', /is the answer,\*\* not the subject/],
+  'watch-a-subject': ['follow the news on heat pumps', /That look only remembers/],
   'week-review': ['let us do a weekly review', /open promises, next week, aims, done/],
 } as const satisfies Record<string, readonly [string, RegExp]>;
 
