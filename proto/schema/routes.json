@@ -1341,6 +1341,11 @@
         },
         "mayHaveGone": { "description": "As on the card.", "type": "string" },
         "warnings": { "type": "array", "items": { "type": "string" } },
+        "facts": {
+          "description": "As on the card. The yes is for these: when one of them has changed before it goes, nothing goes.",
+          "type": "array",
+          "items": { "$ref": "cards.json#/$defs/DraftFact" }
+        },
         "grant": { "$ref": "signing.json#/$defs/GrantBody" }
       }
     },

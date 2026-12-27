@@ -1999,6 +1999,17 @@ export interface DraftNote {
   text: string;
 }
 
+export type DraftFactKind = "calls_everyone" | "other_company" | "first_post" | "readers" | "unknown";
+
+/** One thing about where a draft goes and what it does there. Code states it, never a model, and the gravest comes first. `text` says it in words for an app that does not know the kind. All but `readers` stand among the `warnings` as well, for an app that does not know this field, so whoever shows a fact leaves out the warning of the same text. A send whose facts have changed since the owner said yes does not go. */
+export interface DraftFact {
+  kind: DraftFactKind;
+  text: string;
+  count?: number;
+  place?: string;
+  words?: string[];
+}
+
 /** Who the first person is whose audience the owner has not confirmed: what code took them for, and what else they can be. An answer names `entity`, or `handle` where there is none. */
 export interface DraftAudience {
   handle: string;
@@ -2045,6 +2056,7 @@ export interface DraftCard {
   byHand?: ByHand;
   noGrant?: NoGrant;
   notes?: DraftNote[];
+  facts?: DraftFact[];
   audience?: DraftAudience;
   samePerson?: SamePerson;
   earlier: EarlierCopy[];
@@ -3613,6 +3625,7 @@ export interface PrepareAnswer {
   notes?: DraftNote[];
   mayHaveGone?: string;
   warnings?: string[];
+  facts?: DraftFact[];
   grant?: GrantBody;
 }
 
@@ -7989,6 +8002,8 @@ export interface ReceivedTypes {
   "NoGrant": NoGrant;
   "ByHand": ByHand;
   "DraftNote": DraftNote;
+  "DraftFactKind": DraftFactKind;
+  "DraftFact": DraftFact;
   "DraftAudience": DraftAudience;
   "SamePerson": SamePerson;
   "DraftCard": DraftCard;
