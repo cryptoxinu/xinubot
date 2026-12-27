@@ -150,7 +150,8 @@ test('S5: thirty messages give one digest with questions, decisions and the rest
     {
       // The bot answers what it was given, and knows no other name of it.
       get events() {
-        const found = /"thread":(\{[^{}]*\})/.exec(textOf(d.script.seen.at(-1)).replaceAll('\\"', '"'))?.[1] ?? '{}';
+        const read = textOf(d.script.seen.at(-1)).replaceAll('\\"', '"');
+        const found = /"thread":(\{[^{}]*\})/.exec(read)?.[1] ?? '{}';
         const thread = JSON.parse(found) as { conversation?: string };
         return call('draft_message', {
           ...{ op: 'draft', channel: 'slack', brief: 'the key is at the front desk', thread },
