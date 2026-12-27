@@ -30,7 +30,7 @@ export function taskTool(o: TaskToolParts): Tool {
   return {
     name: 'task',
     description:
-      "Things to do. handoff: another bot does it; sensitive things need the owner's yes. forwardMessageId (or last): the owner's own message, which may change space unasked.",
+      "Hand off tasks with consent for sensitive data. The owner's message (forwardMessageId or last) can cross spaces without asking.",
     load: 'always',
     operations: {
       list: {

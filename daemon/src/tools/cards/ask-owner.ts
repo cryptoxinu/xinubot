@@ -41,7 +41,7 @@ export function askOwnerTool(o: {
   return {
     name: 'ask_owner',
     description:
-      'Ask the owner one question and wait. `missing` names what you needed. An answer approves nothing. `screen_help`: stuck in your computer, let the owner do it there.',
+      'Ask once and wait. Answers grant no approval. List needs in missing. Use screen_help for help on your computer.',
     load: 'always',
     operations: {
       ask: {

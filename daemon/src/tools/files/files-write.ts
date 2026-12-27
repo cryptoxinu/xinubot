@@ -131,7 +131,7 @@ export function filesWriteTool(p: FileParts): Tool {
   return {
     name: 'files_write',
     description:
-      'Change files in your workspace or an open folder. Read a file first, for its sha256. Moves into your workspace copy.',
+      'Edit workspace or open folders. Read for sha256 first. Moving into your workspace creates a copy.',
     load: 'always',
     operations,
     async run(op, args, ctx): Promise<ToolResult> {

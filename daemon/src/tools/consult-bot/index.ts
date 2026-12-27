@@ -8,7 +8,7 @@ export function consultBotTool(consult: () => Consult): Tool {
   return {
     name: 'consult_bot',
     description:
-      "Ask another bot and wait. It sees only question and disclose; sensitive things need the owner's yes. When dated facts differ, use the newer and say so.",
+      'Ask a bot and wait. Only question and disclose are shared. Sensitive data needs consent. Prefer newer dated facts and say so.',
     load: 'always',
     operations: {
       consult: {

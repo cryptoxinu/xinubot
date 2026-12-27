@@ -37,7 +37,7 @@ export function taskOf(r: Reader, runId: string): string | undefined {
 export function nextOf(r: Reader, runId: string): string | undefined {
   const waiting = r
     .prepare(
-      `SELECT body FROM cards WHERE run_id = ? AND kind = 'approval' AND state = 'open' ORDER BY id LIMIT 1`,
+      `SELECT body FROM cards WHERE run_id = ? AND kind = 'approval' AND state = 'open' ORDER BY rowid LIMIT 1`,
     )
     .get([runId]);
   if (waiting !== undefined) {

@@ -176,7 +176,7 @@ export function sessionSearch(o: SessionSearchParts): Tool {
   const [day, count] = [{ type: 'string', description: 'YYYY-MM-DD' }, { type: 'integer' }];
   return {
     name: 'session_search',
-    description: 'Your earlier chats, word for word. Search, then read around a hit.',
+    description: 'Search past chats. Read around a match verbatim.',
     load: 'always',
     operations: {
       search: {
