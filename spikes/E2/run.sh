@@ -19,5 +19,5 @@ sudo unshare --net bash -c '
   sleep 1; getent hosts this-is-the-control.example # has to stand in the list below, or the list says nothing
   sudo -u "$0" env "$@"; end=$?
   kill $names; exit $end' "$(id -un)" "$(command -v node)" "$here" "$names" \
-  PATH="$PATH" GITHUB_ACTIONS=true ONLY="${ONLY:-}" TMPDIR="$at" node "$here/look.ts" "$program" "$out"
+  PATH="$PATH" GITHUB_ACTIONS=true ONLY="${ONLY:-}" TMPDIR="$at" LOOK="${LOOK:-look.ts}" node "$here/${LOOK:-look.ts}" "$program" "$out"
 echo "host names it looked up by itself:"; sort "$names" | uniq -c
