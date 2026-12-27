@@ -224,7 +224,8 @@ test('daemon.unsettled: a dose that the owner was asked about is told with both 
   assert.equal(await say(d, 'What is my ramipril dose?', 'primary', 'work'), '');
   await tap(0);
   const after = await dose('ramipril');
-  assert.deepEqual([after.open, /earlier: medication "5 mg/.test(after.lines.join())], [[false], true]);
+  assert.deepEqual(after.open, [false]);
+  assert.match(after.lines.join(), /earlier: (?:medication )?"5 mg ramipril every day" said on /);
 
   await change('metformin');
   await tap(-1);
@@ -244,7 +245,8 @@ test('daemon.unsettled: a dose that the owner was asked about is told with both 
   assert.deepEqual((await dose('lisinopril')).open, [true]);
   await tap(0);
   const settled = await dose('lisinopril');
-  assert.deepEqual([settled.open, /earlier: medication "5 mg/.test(settled.lines.join())], [[false], true]);
+  assert.deepEqual(settled.open, [false]);
+  assert.match(settled.lines.join(), /earlier: (?:medication )?"5 mg lisinopril every day" said on /);
 
   // The line about it has an undo: both hold again, and the question is back.
   const [line] = d.rows(
