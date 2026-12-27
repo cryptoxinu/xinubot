@@ -139,7 +139,7 @@ extension Store {
       try dropMirror(db)
       let tables = [
         "outbox", "ledger", "composer", "half_written", "uploads", "originals", "views",
-        "kept_views", "house", "permissions", "lists",
+      "kept_views", "house", "permissions", "lists", "quick",
       ]
       for table in tables {
         try db.execute(sql: "DELETE FROM \(table)")

@@ -269,6 +269,10 @@ public final class Store: Sendable {
             id INTEGER PRIMARY KEY, name TEXT NOT NULL, at INTEGER NOT NULL, json TEXT NOT NULL)
           """)
     }
+    migrator.registerMigration("quick questions") { db in
+      try db.execute(
+        sql: "CREATE TABLE quick (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL)")
+    }
     return migrator
   }
 }

@@ -31,6 +31,7 @@ const COLUMNS: Record<string, { sealed: readonly string[]; open: readonly string
   kept_views: { sealed: ['json'], open: [] },
   house: { sealed: ['json'], open: [] },
   permissions: { sealed: ['json'], open: [] },
+  quick: { sealed: ['json'], open: [] },
   // Digests, which the names of the files on the disk say too. What a file is called is in the text.
   originals: { sealed: ['json'], open: ['sha256', 'copy'] },
   uploads: { sealed: [], open: ['sha256'] },
