@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
-import type { Day } from '../dates.ts';
+import { type Day, withIsoDays } from '../dates.ts';
 import { spoken } from '../predicates.ts';
+import { UNSPACED } from '../tombstones.ts';
 import type { Fact } from '../types.ts';
 import {
   type AskParts,
@@ -16,8 +17,10 @@ import {
   weekday,
 } from './ask.ts';
 import type { Decision, Statement, Turn } from './decide.ts';
-import { placeIn } from './evidence.ts';
-import { isCared, isMoney } from './matter.ts';
+import { bears, placeIn } from './evidence.ts';
+import { isMoney, isTheirs } from './matter.ts';
+import { NEXT_WORD, clausesOf, sentencesOf } from './own-words.ts';
+import type { Place } from './phrases.ts';
 
 const ANSWERS = ['settled', 'later', 'part', 'other', 'not_said'] as const;
 type Answer = (typeof ANSWERS)[number];
@@ -61,12 +64,13 @@ const MOST_ROWS = 12;
 const mayChange = (d: Decision): d is Statement & Decision =>
   d.do === 'keep' && !d.past && !d.unsure && !d.byBot;
 /**
- * The rows to ask about: those that the reading was shown, as no others are for this model. Of a medicine or an illness
- * the owner alone says it. Of money too, and there only the day counts from which something holds.
+ * The rows to ask about: those that the reading was shown, as no others are for this model. Of health, and of anything
+ * protected whose kind nobody knows, the owner alone says it. Of money too, and there only the day counts from which
+ * something holds.
  */
 export function toSettle(decisions: readonly Decision[], shown: readonly Fact[]): Fact[] {
   const named = decisions.filter(mayChange).flatMap((d) => d.of.map((f) => f.id));
-  return shown.filter((f) => named.includes(f.id) && !isCared(f.predicate)).slice(0, MOST_ROWS);
+  return shown.filter((f) => named.includes(f.id) && !isTheirs(f)).slice(0, MOST_ROWS);
 }
 
 /**
@@ -107,36 +111,79 @@ export async function askWhatEnds(
 }
 
 /**
- * The statements with what was answered. Code believes only what it can see: the quoted words stand in the very message
- * of the owner, and a day is one that is still to come. Everything else leaves both sides as they are.
+ * The statements with what was answered. Code believes only what it can see: the quoted words are a whole clause of the
+ * very message of the owner, and that clause says the new thing; a day is one that the owner named and that is still to
+ * come. Everything else leaves both sides as they are.
  */
 export function settledBy(
   decisions: readonly Decision[],
   verdicts: ReadonlyMap<string, Verdict>,
   turn: Pick<Turn, 'words' | 'parts' | 'today'>,
 ): Decision[] {
-  const stands = (quote: string, message: string | undefined): boolean => {
-    const part = turn.parts?.find((x) => x.id === message);
-    const words = part === undefined ? turn.words : turn.words.slice(part.start, part.end);
-    return /\p{L}{2}/u.test(quote) && placeIn(words, quote) !== null;
-  };
   return decisions.map((d) => {
     if (!mayChange(d)) return d;
-    const today = turn.parts?.find((x) => x.id === d.from?.message)?.day ?? turn.today;
+    const part = turn.parts?.find((x) => x.id === d.from?.message);
+    const today = part?.day ?? turn.today;
+    const message = { start: part?.start ?? 0, end: part?.end ?? turn.words.length };
+    const named = withIsoDays(turn.words.slice(message.start, message.end), today);
     const said = d.of.flatMap((row) => {
       const verdict = verdicts.get(row.id);
-      return verdict === undefined || !stands(verdict.quote, d.from?.message) ? [] : [{ row, ...verdict }];
+      return verdict === undefined || !saysIt(turn.words, message, verdict.quote, d, today)
+        ? []
+        : [{ row, ...verdict }];
     });
     const settled = said.filter(
-      (x) => x.answer === 'settled' && !isMoney(x.row.predicate) && !isCared(x.row.predicate),
+      (x) => x.answer === 'settled' && !isMoney(x.row.predicate) && !isTheirs(x.row),
     );
-    const starts = said.find((x) => x.answer === 'later' && isDay(x.from) && x.from > today)?.from;
+    const starts = said.find(
+      (x) => x.answer === 'later' && isDay(x.from) && x.from > today && named.includes(x.from),
+    )?.from;
     return {
       ...d,
       ...(settled.length === 0 ? {} : { settled: settled.map((x) => x.row.id) }),
       ...(starts === undefined ? {} : { starts }),
     };
   });
+}
+/** Fewer words stand in a sentence by chance: "in Leeds", "to", "my". */
+const LEAST_WORDS = 3;
+/** The same in a script without spaces. */
+const LEAST_SIGNS = 4;
+/** Whether quoted words are at least a whole clause of a message, and say what a statement says. */
+function saysIt(words: string, message: Place, quote: string, d: Statement & Decision, today: Day): boolean {
+  // A short clause counts with the whole of its sentence: "It's York, booked."
+  const clauses = sentencesOf(words)
+    .flatMap((s) => [
+      s,
+      ...clausesOf(s.text).map((c) => ({ start: s.start + c.start, end: s.start + c.end })),
+    ])
+    .map((c) => bareOf(words, c))
+    .filter((c) => isEnough(words.slice(c.start, c.end)));
+  const own = d.from?.place ?? null;
+  // A full stop that the model has put at the end is none of the owner's.
+  const part = quote.replace(/[^\p{L}\p{N}]+$/u, '');
+  const isIn = (text: string): boolean =>
+    d.isEnd !== true &&
+    (bears(text, d.value) || bears(withIsoDays(text, today), withIsoDays(d.value, today)));
+  for (let at = placeIn(words, part, message.start); at !== null; at = placeIn(words, part, at.start + 1)) {
+    const { start, end } = at;
+    if (end > message.end) return false;
+    const whole = clauses.filter((c) => start <= c.start && c.end <= end);
+    if (whole.some((c) => own !== null && c.start < own.end && own.start < c.end)) return true;
+    if (whole.some((c) => isIn(words.slice(c.start, c.end)))) return true;
+  }
+  return false;
+}
+const isEnough = (text: string): boolean =>
+  UNSPACED.test(text)
+    ? (text.match(/[\p{L}\p{N}]/gu)?.length ?? 0) >= LEAST_SIGNS
+    : (text.match(/[\p{L}\p{N}]+(?:['’][\p{L}\p{N}]+)*/gu)?.length ?? 0) >= LEAST_WORDS;
+/** A clause without the signs at its ends and the word that joins it to the one before. */
+function bareOf(words: string, { start, end }: Place): Place {
+  const text = words.slice(start, end);
+  const left = NEXT_WORD.exec(text)?.[0].length ?? 0;
+  const right = /[^\p{L}\p{N}]*$/u.exec(text)?.[0].length ?? 0;
+  return { start: start + left, end: end - right };
 }
 const written = (v: unknown): string => (typeof v === 'string' ? v : '');
 const isDay = (text: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(text) && !Number.isNaN(Date.parse(text));

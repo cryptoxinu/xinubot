@@ -2970,25 +2970,38 @@ Leeds" ended where Lena lives), and kept both sides as certain where they failed
 2. **Told as one.** Recall, a search, "what do you know about me", the sheet and an export give rivals together: the
    newest first, each with the day on which it was said, with the hour when both are of one day, and marked "not settled".
    They are one item, so no order and no limit parts them. A talk
-   that already holds one side is given both at its next turn. Where such an item has no room the block says that there is
-   more.
+   that already holds one side is given both at its next turn. Of a side that the bot may not know it is told only that
+   there is a doubt. Where such an item has no room the block says that there is more. The row that a search found, and a
+   value that the question names, are always among the sides that are shown.
 3. **Settled by meaning.** Only where a reading names a stored row, one narrow question goes to the model of the pass:
    do the new words themselves say that this row, all of it, no longer holds, now? It answers settled, later (from which
-   day), a part or a condition, another subject, or not said, with the words on which that rests. Code believes "settled"
-   only when those words stand in that very message of the owner and the row is still open; then the older one is told
-   as earlier, and still found. "Later" keeps both, with the day from which the new one holds. Everything else, no
-   answer and an error leave them rivals.
-4. **Money and health** are never settled that way. Of health the one card of before asks, once for a message and about
-   every row that it speaks of; of money nothing asks, and both sides are told until the owner corrects one by hand or
+   day), a part or a condition, another subject, or not said, with the words on which that rests. Code believes an
+   answer only when those words are at least a whole clause of three words or more in that very message of the owner, and
+   that clause is the one that was read or holds the new value; a word or two that stand there by chance never. Then
+   "settled" makes the older one earlier, still found, if the row is still open. "Later" keeps both, with the day from
+   which the new one holds, and counts only with a day that the message itself names. Everything else, no answer and an
+   error leave them rivals.
+4. **Money and health** are never settled that way, and nor is anything protected whose kind code does not know. Health
+   is every kind that `predicates.yaml` marks so, a doctor and a therapy with it. Of health the one card of before asks,
+   once for a message and about every row that it speaks of; of money nothing asks, and both sides are told until the owner corrects one by hand or
    has it forgotten. An allergy, a medicine, a salary or a debt that is denied is marked, whatever the words.
 5. **An amount is kept with the unit and the period that were said**, and no sum is worked out from others.
 6. **Cost and privacy.** All rows that a reading names go into one question, to a model that may read that talk already,
    under the budget of the pass; a reading that names none asks nothing.
+7. **Whoever reads a value outside recall asks one function** (`standingOf` in `memory/now.ts`), never a key by itself: it
+   gives the newest side and says whether it is settled. A task takes the newest for its input and says so in its note.
+   An act of that run that reaches outside waits for one yes, on a card that names the doubt; what only looks goes on. The
+   owner's name under a text is the newest one.
+8. **Taken back.** When the owner has the new value forgotten, or purged, what only an answer of a model had ended for it
+   holds again, unless they have said something else since. Taking that forget back leaves both, not settled. With a
+   value go the sentences that say it is over. After the undo of a card, the value that stood beside comes back about
+   what it was said of.
 
 The price is a second line where one would do; the gain is that a mistake costs a moment and not a fact. It replaces
 "a newer statement replaces the row" in R-116, R-293, R-295 and R-305, and the rule of CHANGES 1313. Tests:
 `settled.table` (every sentence of the audits, English and German, with a right and a wrong reading and each answer),
-`settled.quote`, `settled.health`, `settled.together`, `rivals.*`, `daemon.changed`, `daemon.unsettled`; for a real model
+`settled.quote`, `settled.clause`, `settled.day`, `settled.theirs`, `settled.health`, `settled.together`, `now.*`,
+`tasks.unsettled`, `rivals.*`, `daemon.changed`, `daemon.unsettled`; for a real model
 the suite `ends` of `evals/live/memory`.
 
 ## 22. The bot's own computer

@@ -34,7 +34,7 @@ import { isFewWords, speaksOfTask, taughtBy } from '../../tasks/purge.ts';
 import { endReplies, letGoOfReplies } from '../../voices/reply-to.ts';
 import { NOT_ME, repeatsOf } from '../forget.ts';
 import { note, noted } from '../ledger.ts';
-import { type Match, digests, matchOf, openPurges, putTombstone } from '../tombstones.ts';
+import { type Match, digests, endsOf, matchOf, openPurges, putTombstone } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
 import { letGoOfPeople } from '../people.ts';
 import { endLeavesForPurge } from '../../runtime/plan-leaves.ts';
@@ -202,6 +202,7 @@ export class DataPurger implements Purger {
   readonly #given: PurgePlace[] = [];
   readonly #leftOut: { name: string; isThere: () => boolean | Promise<boolean> }[] = [];
   readonly #after: ((t: Tx) => void)[] = [];
+  readonly #recorded: ((t: Tx, refs: readonly string[]) => void)[] = [];
   readonly #unnamed: ((t: Tx, accounts: readonly string[]) => string[])[] = [];
   readonly #health = new HealthReports();
   #forgets: ((e: ForgetEntry) => Promise<string>) | null = null;
@@ -238,6 +239,10 @@ export class DataPurger implements Purger {
    */
   onAccounts(fn: (t: Tx, accounts: readonly string[]) => string[]): void {
     this.#unnamed.push(fn);
+  }
+  /** Told, in the transaction that begins a purge, of all that goes. */
+  onRecord(fn: (t: Tx, refs: readonly string[]) => void): void {
+    this.#recorded.push(fn);
   }
   /** Memory's own way to do a forget, or its undo, again. */
   onForget(fn: (e: ForgetEntry) => Promise<string>): void {
@@ -563,6 +568,11 @@ export class DataPurger implements Purger {
         .flatMap((p) => r.prepare(p.goes ?? '').all([ids]))
         .map((x) => String(x['ref'])),
       ...checkpointsWith(r, refs),
+      // "I no longer live there" says it as well.
+      ...endsOf(
+        r,
+        r.prepare('SELECT * FROM facts WHERE id IN (SELECT value FROM json_each(?))').all([ids]),
+      ).map((x) => String(x['id'])),
       // Also the rows that another part takes out: it is told which, and does not know accounts itself.
       ...cameFrom(r, accountsIn(refs), { places: this.#rows, digest: digests(r) }),
     ];
@@ -678,6 +688,7 @@ export class DataPurger implements Purger {
       const { state } = readAction(t, ref);
       if (state === 'proposed' || state === 'approved') states().supersede(t, ref, 'purged');
     }
+    for (const fn of this.#recorded) fn(t, match.refs);
     this.#note(t, 'purge', id);
     // The line is in the ledger already.
     if (o.as !== undefined) this.#note(t, 'purge_ledger', id, '0');
