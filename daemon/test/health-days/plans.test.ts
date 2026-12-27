@@ -34,7 +34,9 @@ async function answered(d: WholeDaemon, isAtHome: boolean): Promise<void> {
   assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-14).join(''));
   const said = botSaid(d, thread).join('\n');
   assert.match(said, isAtHome ? new RegExp(SAID) : /Steps: 48,213 yesterday/);
-  assert.equal(d.script.seen.filter((s) => s.provider === HOME.slug).length, isAtHome ? 1 : 0);
+  const own = d.script.seen.filter((s) => s.provider === HOME.slug);
+  assert.equal(own.length, isAtHome ? 1 : 0);
+  if (isAtHome) assert.ok(isIn(own), 'the own model finds the call answered');
   noCloudSawIt(d);
 }
 
