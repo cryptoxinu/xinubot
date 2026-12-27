@@ -45,6 +45,9 @@ const empty: GitHubPages = { failure: page(), timed_out: page(), reviews: review
 const restart = (state: Json): Json => JSON.parse(JSON.stringify(state)) as Json;
 const look = (state: Json, pages: GitHubPages, now = start + 100) =>
   githubLook(watch, state, { [repo]: pages }, now);
+/** Without the count of the looks in which a list was not read. */
+const known = (state: Json): Json =>
+  JSON.parse(JSON.stringify(state, (key, value: Json) => (key === 'behind' ? undefined : value))) as Json;
 const baseline = () => look(null, empty, start).state;
 const status = (state: Json, n = 1, previous = start) =>
   githubReviewStatus(restart(state), watch.account, 7, metadata.id, 1, n, previous);
@@ -70,7 +73,7 @@ test('github.quiet: the first answer of each list only remembers, and a 304 chan
       start + i * 300_000,
     );
     assert.deepEqual(next.firings, []);
-    assert.deepEqual(next.state, first.state);
+    assert.deepEqual(known(next.state), known(first.state));
     state = next.state;
   }
   const later = look(

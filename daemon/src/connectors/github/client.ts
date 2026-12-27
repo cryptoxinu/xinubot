@@ -86,14 +86,14 @@ export interface GitHubReads {
  * How far earlier looks came with a list. It stands in the saved position, so there are only digests and counts in
  * it, and nothing that GitHub wrote. What the pages held has been handed over in the look that read them.
  */
-export interface GitHubReached {
+export type GitHubReached = {
   /** Of each page that was read, in order. */
   pages: string[];
   rows: number;
   total: number | null;
   /** So many of the pages were found unchanged after the last one was read. Null: that one is still to come. */
   checked: number | null;
-}
+};
 /** What the first page of a list is read with. */
 export interface GitHubStart {
   etag?: string | null | undefined;
