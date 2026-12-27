@@ -239,16 +239,17 @@ function endsPlainly(s: Said, row: Fact, known: (key: string) => Fact[]): 'over'
     const isOther = (f: Fact): boolean => f.id !== row.id && !saysPaid(f.value, null) && settles(f);
     return isDebt(row.predicate) && settles(row) && !known(row.predicate).some(isOther) ? 'over' : null;
   }
+  // A promise is kept in any words: "I sent the deck".
+  const isKept = s.over === 'done' && row.kind === 'promise';
   const fits = (o: Over): boolean => {
     // "It was cancelled" does not say what.
     if (namesIn(o.rest).length === 0 || !isAll(o.rest)) return false;
+    if (isKept) return speaksOf(s, row, o.sentence);
     if (o.class === 'off' || o.class === 'gone') return isThingOf(o, row);
     if (o.class === 'stopped') return isDoneBy(s, o, row);
     // "Paid" and "packed" are said of a trip that takes place.
     return row.kind === 'promise' && speaksOf(s, row, o.sentence) && (s.over !== null || isDoneBy(s, o, row));
   };
-  // A promise is kept in any words: "I sent the deck".
-  const isKept = s.over === 'done' && row.kind === 'promise';
   const clause = clauseAt(s.words, s.at, undefined);
   return overs.some(fits) ||
     (isKept &&
@@ -314,7 +315,9 @@ function isDoneBy(s: Said, o: Over, row: Fact): boolean {
   if (near.some((c) => namesIn(c).some((w) => isIn(value, w)))) return true;
   const kind = spoken(row.predicate).split(' ');
   const said = plain(o.clause).match(/[\p{L}\p{N}]+/gu) ?? [];
-  return s.over !== null && isOneKind(s.key, row.predicate) && said.some((w) => w.length > 2 && isIn(kind, w));
+  return (
+    s.over !== null && isOneKind(s.key, row.predicate) && said.some((w) => w.length > 2 && isIn(kind, w))
+  );
 }
 /** Of somebody else, or one of several: "his boat", "a boat". */
 const NOT_OURS = /(?<!\p{L})(?:his|her|their|an?|another|seine?n?|ihre?n?|eine?n?|un|una|sa|leur)(?!\p{L})/iu;

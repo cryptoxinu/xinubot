@@ -1,7 +1,7 @@
 import { type Predicate, amountsIn, predicateOf, secondOf, spoken } from '../predicates.ts';
 import { plain } from '../tombstones.ts';
 import { placeIn } from './evidence.ts';
-import { isIn } from './names.ts';
+import { isIn, namesIn } from './names.ts';
 import { plainQuotes, saysLittle } from './phrases.ts';
 
 /** A text without a value, whatever its case there: "Half price is what members pay" holds the value "half price". */
@@ -91,8 +91,7 @@ export function isSaidOfAll(clause: string, value: string, key: string, subject:
   const isSum = isMoney || amountsIn(value).length > 0;
   const isNamedLast = isIn(names, plain(wordsOf(before).at(-1) ?? ''));
   if (isSum && (named.some(isBehind) || !(LEADS_TO.test(before) || isNamedLast))) return false;
-  const isName = (n: number): boolean =>
-    !EARN.test(words[n] ?? '') && AFTER_NAME.test(words[n + 1] ?? VALUE);
+  const isName = (n: number): boolean => !EARN.test(words[n] ?? '') && AFTER_NAME.test(words[n + 1] ?? VALUE);
 
   if (plain(subject) === 'owner') {
     const isOurs = (n: number): boolean => {
@@ -117,21 +116,40 @@ export function isSaidOfAll(clause: string, value: string, key: string, subject:
     const isWhole = own.every((w, i) => i === own.length - 1 || small(words[from + i]) === small(w));
     const [end, said] = [small(own.at(-1)), small(last)];
     /** "Lena's salary", "Lenas Gehalt": it is said of what follows. */
-    const isOwner = said === `${end}'s` || said === `${end}'` || (said === `${end}s` && named.includes(to + 1));
+    const isOwner =
+      said === `${end}'s` || said === `${end}'` || (said === `${end}s` && named.includes(to + 1));
     if (!isWhole || !(said === end || isOwner) || isOwned(words[from - 1])) return false;
+    if (isLongerName(words, from)) return false;
     const article = ARTICLE.test(words[from - 1] ?? '') ? (words[from - 1] ?? '') : '';
     if (OURS.test(first) && THEIRS.test(article)) return false;
     const [thing, link] = article === '' ? [from - 2, from - 1] : [from - 3, from - 2];
     if (isOwner) {
-      const what = named.find((n) => n > to && words.slice(to + 1, n).every((w) => NEW.test(w) || isIn(names, w)));
+      const what = named.find(
+        (n) => n > to && words.slice(to + 1, n).every((w) => NEW.test(w) || isIn(names, w)),
+      );
       return what !== undefined && (!isMoney || isName(what));
     }
     if (isMoney && EARN.test(words[to + 1] ?? '')) return true;
     const isOfThing = named.includes(thing) && BEFORE_WHOLE.test(words[link] ?? '');
     if (isOfThing) return !isMoney || AFTER_NAME.test(words[to + 1] ?? VALUE);
+    // "Lena Brandt" may be somebody else.
+    const next = words[to + 1] ?? '';
+    if (CAPITAL.test(last) && CAPITAL.test(next) && namesIn(next).length > 0) return false;
+    // "The party cake costs €500" is no price of the party.
+    if (isSum && ARTICLE.test(first) && ![AFTER_NAME, COSTS].some((x) => x.test(words[to + 1] ?? VALUE)))
+      return false;
     return !isMoney && !BEFORE_WHOLE.test(words[link] ?? '') && !A_SHARE.test(words[link] ?? '');
   });
 }
+/** Whether a name is only the end of the one that stands there: "the garden party", "Anna Lena", "die zweite Hochzeit". */
+function isLongerName(words: readonly string[], from: number): boolean {
+  const [before = '', name = ''] = [words[from - 1], words[from]];
+  if (ARTICLE.test(before) || BEFORE_WHOLE.test(before) || namesIn(before).length === 0) return false;
+  return CAPITAL.test(before) || !CAPITAL.test(name) || DER.test(words[from - 2] ?? '');
+}
+const CAPITAL = /^\p{Lu}/u;
+const DER = /^(?:der|die|das|den|dem|des)$/iu;
+const COSTS = /^(?:costs?|kostet|kosten|cuesta|coûte|costa)$/iu;
 const NEW = /^(?:new|current|monthly|annual|net|gross|neue[nrs]?|aktuelle[nrs]?)$/iu;
 const MOVED_AT_ONCE = /^\W*(?:moved|switched|umgezogen)(?!\p{L})/iu;
 const small = (w: string | undefined): string => (w ?? '').toLowerCase();

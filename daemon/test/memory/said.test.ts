@@ -128,16 +128,22 @@ test('replace.person: somebody else in the same place is a row about them, and n
     ['Hedda', 'the buyer', null],
     ['Jonte Friis', 'the buyer', null],
   ]);
-  // What the owner says of Hedda ends the row about her.
+  // Only words about the role end it: whoever has left may still be the buyer, and that they left is kept too.
   const [hedda] = s.facts("subject = 'Hedda'");
-  s.writer = says(
-    item({
-      ...{ subject: 'Hedda', predicate: 'role', value: '', stance: 'denied' },
-      ...{ updates: hedda?.id ?? '', span: 'Hedda has left' },
-    }),
-  );
-  await s.say(chat, 'Hedda has left');
-  assert.equal(s.facts("subject = 'Hedda' AND valid_to IS NULL")[0]?.value, '(none)');
+  for (const [text, left] of [
+    ['Hedda has left', ['Hedda has left', 'the buyer']],
+    ['Hedda is no longer the buyer', ['(none)', 'Hedda has left']],
+  ] as const) {
+    s.writer = says(
+      item({
+        ...{ subject: 'Hedda', predicate: 'role', value: '', stance: 'denied' },
+        ...{ updates: hedda?.id ?? '', span: text },
+      }),
+    );
+    await s.say(chat, text);
+    const open = s.facts("subject = 'Hedda' AND valid_to IS NULL").map((f) => f.value);
+    assert.deepEqual(open.toSorted(), left);
+  }
   // A pronoun is no other person.
   s.writer = says(
     item({

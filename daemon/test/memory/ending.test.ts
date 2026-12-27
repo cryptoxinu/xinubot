@@ -1074,7 +1074,12 @@ test('stance.alone: "denied" and "done" end nothing that the words do not call o
 });
 
 /** One chat in which a thing is told, and then something else is said of it: what is in force after that. */
-async function after(t: TestContext, [first, ...items]: Told, said: string, found: JsonObject): Promise<string[]> {
+async function after(
+  t: TestContext,
+  [first, ...items]: Told,
+  said: string,
+  found: JsonObject,
+): Promise<string[]> {
   const known = textOf(items[0]?.['value']);
   const s = captureLab(t);
   const chat = s.chat();
@@ -1157,6 +1162,9 @@ const TABLE: [then: 'new' | 'over' | 'both', known: Told, said: string, found: J
   ['new', LENA_HOME, 'Lena moved to Lisbon', does('Lena', 'lives_in', 'Lisbon')],
   ['new', LENA_HOME, 'Lena wohnt jetzt in Lissabon', does('Lena', 'lives_in', 'Lissabon')],
   ['both', LENA_HOME, "Lena's sister moved to Lisbon", does('Lena', 'lives_in', 'Lisbon')],
+  ['new', LENA_HOME, 'Yesterday Lena moved to Lisbon', does('Lena', 'lives_in', 'Lisbon')],
+  ['both', LENA_HOME, 'Anna Lena moved to Lisbon', does('Lena', 'lives_in', 'Lisbon')],
+  ['both', LENA_HOME, 'Lena Brandt moved to Lisbon', does('Lena', 'lives_in', 'Lisbon')],
   ['both', LENA_HOME, 'She moved to Lisbon', does('Lena', 'lives_in', 'Lisbon')],
   // The owner's salary
   ['new', SALARY, 'My salary is now €3500', earns('€3500')],
@@ -1199,6 +1207,9 @@ const TABLE: [then: 'new' | 'over' | 'both', known: Told, said: string, found: J
   ['new', PARTY, "The party's budget is now €500", BUDGET],
   ['both', PARTY, '€500 of the budget of the party is spent now', BUDGET],
   ['both', PARTY, 'The budget of the garden party is now €500', BUDGET],
+  ['both', PARTY, 'The party cake costs €500 now', BUDGET],
+  ['new', HOCHZEIT, 'Die Hochzeit kostet jetzt 500 €', does('die Hochzeit', 'budget', '500 €')],
+  ['both', HOCHZEIT, 'Die zweite Hochzeit kostet jetzt 500 €', does('die Hochzeit', 'budget', '500 €')],
   ['new', SHOE, 'Now Idris has shoe size 45', fact('size/shoe', '45', { subject: 'Idris' })],
   // Events, by themselves and beside whom they are of
   ['over', PARTY, 'We cancelled the party', 'denied'],

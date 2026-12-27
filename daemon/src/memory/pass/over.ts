@@ -6,7 +6,7 @@ import { type EndClass, type Place, endingsIn, plainQuotes } from './phrases.ts'
 
 /** It has not happened yet, or not at all. */
 const NOT_SO =
-  /(?<!\p{L})(?:not|never|will|shall|would|should|must|might|(?<!(?:in|since|last|of|\d) )may(?! \d)|want|wants|have to|has to|need|needs|going to|about to|to (?:quit|stop|leave|sell|cancel)|if|unless|when|nicht|wird|werde|wenn|falls|no(?! longer)|si|cuando|pas|quand|non|quando|não|niet)(?!\p{L})|n['’]t(?!\p{L})|['’]ll(?!\p{L})|\?\s*$/iu;
+  /(?<!\p{L})(?:not|never|will|shall|would|should|must|might|(?<!(?:in|since|last|of|from|by|this|\d) )may(?! \d)|want|wants|have to|has to|need|needs|going to|about to|to (?:quit|stop|leave|sell|cancel)|if|unless|when|nicht|wird|werde|wenn|falls|no(?! longer)|si|cuando|pas|quand|non|quando|não|niet)(?!\p{L})|n['’]t(?!\p{L})|['’]ll(?!\p{L})|\?\s*$/iu;
 /** Only a part of it has, or it is still to come. */
 const NOT_ALL =
   /(?<!\p{L})(?:until|once|half|part|some|most|partly|almost|nearly|noch|teil|hälfte|beinahe|fast|aún|todavía|casi|encore|presque|quasi|ainda|quase|nog|bijna)(?!\p{L})/iu;
@@ -44,7 +44,9 @@ export const oversIn = (words: string, at: Place | null): Over[] =>
           kind === 'gone' ? (x.split(TO)[0] ?? '') : x,
         );
         // "The party's cancelled" names the party.
-        const before = text.slice(c.start, m.index).replace(/'(?:s|re)(?=(?:\s(?:now|just|jetzt))?\s*$)/iu, '');
+        const before = text
+          .slice(c.start, m.index)
+          .replace(/'(?:s|re)(?=(?:\s(?:now|just|jetzt))?\s*$)/iu, '');
         const rest = `${before} ${thing} ${after}`.trim();
         const isReal =
           isSo(`${text.slice(c.start, m.index)} ${m[1] ?? ''} ${text.slice(end, c.end)}`) &&
@@ -109,7 +111,5 @@ const BEHIND_NOUN = /\s(?:to|of|with|for|in|at|on|nach|von|vom|mit|für|im|am|be
 export function isOffItself(o: Over): boolean {
   const words = o.rest.replace(BEHIND_NOUN, '').match(/[\p{L}\p{N}]+/gu) ?? [];
   const isProject = words.some((w, n) => PROJECT.test(w) && /^\p{Lu}/u.test(words[n + 1] ?? ''));
-  return (
-    IS_CALLED_OFF.test(o.clause) || SPEAKER.test(o.rest) || EVENT.test(words.at(-1) ?? '') || isProject
-  );
+  return IS_CALLED_OFF.test(o.clause) || SPEAKER.test(o.rest) || EVENT.test(words.at(-1) ?? '') || isProject;
 }

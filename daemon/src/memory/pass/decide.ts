@@ -253,7 +253,8 @@ function one(i: PassItem, t: Turn, { own, said, where, at, others }: Seen): Deci
   if (isEnd && !isPayment && end === null) {
     // Something is over, and which row that is stays open: the words are kept beside all of them.
     const isOff = oversIn(t.words, at).some((o) => o.class !== 'paid');
-    if (!isOff || paid === '' || [key, row?.predicate ?? ''].some((k) => isCared(k) || isMoney(k))) return null;
+    if (!isOff || paid === '' || [key, row?.predicate ?? ''].some((k) => isCared(k) || isMoney(k)))
+      return null;
     const status = { ...now, key: 'status', value: paid };
     return keeping({ ...i, kind: 'fact', value: paid, stance: 'affirmed' }, t, {
       ...{ own, said, where, at, others, now: status, end, known: of('status'), isNews, ask, beside: [] },

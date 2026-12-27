@@ -55,7 +55,7 @@ export const namesOf = (key: string, value: string, kind: Predicate | undefined)
 const AROUND = new Set(
   `longer more anymore any already true done did stopped stop ended over gone gave given give sent returned have been
   since ago week last even square quits again finally money cash back everything everybody nothing anything off settled
-  cancelled canceled repaid refunded yesterday thing whole full sum owes even she him you your and from into geld alles
+  cancelled canceled abgesagt storniert repaid refunded yesterday thing whole full sum owes even she him you your and from into geld alles
   nichts mehr quitt wir hat haben sein ihre ihren seine wieder zurück zurückgegeben zurückgezahlt zurückbezahlt
   zurückbekommen beglichen erledigt bezahlt gestern heute endlich mein meine meinen dass mich uns kein keine nicht nehme
   working works work job good arbeitet arbeite thats its dont doesnt ive theyre hes shes theres bei beim`.split(
