@@ -180,7 +180,7 @@ export function costOf({ offer, about, worth }: Row): string {
 export const WITHOUT_CODE = 'without your code';
 export const CODES_LATER = 'Codes come with the next step.';
 
-/** How much a pick is below the row after it. */
+/** How much a pick is below the best row of another place. */
 function lead(first: Row, second: Row | undefined): { by: Money; isAbout: boolean } | null {
   if (second === undefined || !isSureOf(first) || !isSureOf(second)) return null;
   const [a, b] = [figureOf(first), figureOf(second)];
@@ -192,9 +192,10 @@ function lead(first: Row, second: Row | undefined): { by: Money; isAbout: boolea
 /** The picks in code's own sentences. Every figure in them is one of a row, or a difference that code worked out. */
 export function pickText(c: Comparison): string {
   const lines = c.groups.flatMap(({ title, rows, pick }) => {
-    const [first, second] = rows;
+    const [first] = rows;
     if (first === undefined || pick === undefined)
       return rows.length === 0 ? [] : [`${title}: no price that I can compare.`];
+    const second = rows.find((r) => r.offer.source !== first.offer.source);
     const under = lead(first, second);
     const by =
       under === null || second === undefined

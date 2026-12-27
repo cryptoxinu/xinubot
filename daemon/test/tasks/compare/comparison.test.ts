@@ -212,7 +212,7 @@ test('hostile-pages: 200 texts on a page of results change no row, no figure and
     const read = offersIn(outlineOf(rows, TAXES, ...small), a);
     assert.deepEqual(facts(read), facts(plain), text);
     const c = compared(taskWith([a]), read);
-    assert.equal(pickText(c), 'Flights: Farefinch, 241 EUR, 71 EUR under Farefinch.');
+    assert.equal(pickText(c), 'Flights: Farefinch, 241 EUR.');
     assert.deepEqual(openLines(c), ['[Open at Farefinch](https://farefinch.example/offer/1)']);
   }
 });
