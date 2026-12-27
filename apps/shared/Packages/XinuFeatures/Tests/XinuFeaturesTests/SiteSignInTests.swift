@@ -134,7 +134,7 @@ import XinuSync
   func anotherAddressThanTheCardHasGetsNothing(page: String) async throws {
     let scene = try await Scene { $0.page = page }
     let flow = await scene.opened()
-    #expect(flow.said == .init(words: SiteWords.elsewhere, more: nil, offer: .page))
+    #expect(flow.said == SiteSignInFlow.Said(words: SiteWords.elsewhere, more: nil, offer: .page))
     await scene.submit(flow)
     let sites = await scene.sites()
     #expect(sites.taken.isEmpty && sites.signed.isEmpty)
@@ -182,7 +182,7 @@ import XinuSync
     let flow = await scene.opened()
     await scene.demo.daemon.turn { $0.lostRoutes["/password"] = 1 }
     await scene.submit(flow)
-    #expect(flow.said == .init(words: SiteWords.cut, more: nil, offer: .again))
+    #expect(flow.said == SiteSignInFlow.Said(words: SiteWords.cut, more: nil, offer: .again))
     #expect(await scene.asked("/password").count == 1)
     #expect(await scene.sites().signed.isEmpty)
     #expect(flow.password.isEmpty)

@@ -14,9 +14,9 @@ struct SiteScene {
   let stage: Stage
   let card: CardId
   let ask: SiteAsk
-  static let name = "sam@example.com"
-  static let word = "a-good-password"
-  static let code = "246810"
+  nonisolated static let name = "sam@example.com"
+  nonisolated static let word = "a-good-password"
+  nonisolated static let code = "246810"
 
   init(_ change: @escaping @Sendable (inout FakeSite) -> Void = { _ in }) async throws {
     let (demo, workspace) = try await open(.scene("sites"))
