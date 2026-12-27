@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { HelperParams, HelperResults, Json, JsonObject } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import { LOOKED_EVERY_MS } from '../../src/desk/home.ts';
+import { HostMac } from '../../src/desk/host-mac.ts';
 import { macModule } from '../../src/desk/module.ts';
 import { REST_MS } from '../../src/desk/lifecycle.ts';
 import { MOST_HOSTS } from '../../src/desk/pace.ts';
@@ -17,6 +19,7 @@ import { until } from '../support/model-lab.ts';
 import { onEnd } from '../support/on-end.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
+import { readyFacts } from './facts.ts';
 
 const GIB = 1024 ** 3;
 const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
@@ -88,11 +91,13 @@ interface LabOptions {
   hasWay: boolean;
   /** As the build after the second audit makes one. The module that ships makes none. */
   makes?: boolean;
+  about?: VmHost['about'];
   root?: string;
 }
 /** The daemon with every module that ships. */
 async function lab(t: TestContext, o: LabOptions = { hasWay: true }): Promise<Lab> {
   const vm = new VmHost();
+  if (o.about !== undefined) vm.about = o.about;
   const proxy = new FakeProxy();
   const d = await wholeDaemon(t, () => says('Here I am.'), {
     fixtures: vm.fixtures,
@@ -456,6 +461,64 @@ test('pace.held: a guest that does too much loses its way out, and one tap or a 
   await d.mac.call('daemon.mac_start', { space: 'work' });
   assert.equal((await asks(t, x, 'www.example.com')).status, 200);
   assert.ok(held().every((c) => c['state'] === 'resolved'));
+});
+
+test('home.discovery: closed and empty volumes stay quiet, and only an existing guest renews discovery', async (t) => {
+  const { mock } = t.mock.method(FakeProxy.prototype, 'knowsHome');
+  const { d, vm } = await lab(t, { hasWay: true, about: { ...EMPTY, place: 'closed' } });
+  await until('the volume is closed', () => d.host.port('ownMac').facts?.place === 'closed');
+  const changed = async (about: VmHost['about']): Promise<void> => {
+    vm.about = about;
+    await d.mac.call('daemon.mac_changed', {});
+  };
+  const throughTwoChecks = async (before: number, recurring: boolean): Promise<void> => {
+    assert.equal(mock.callCount(), before);
+    for (const n of [1, 2]) {
+      await d.waited(LOOKED_EVERY_MS);
+      assert.equal(mock.callCount(), before + (recurring ? n : 0));
+    }
+  };
+  await allowed(d);
+  await throughTwoChecks(0, false);
+  await changed(EMPTY);
+  await throughTwoChecks(0, false);
+  const guest = { guestSpace: 'work', guestOs: '27.0' } as const;
+  await changed(guest);
+  await changed(guest);
+  await throughTwoChecks(1, true);
+  await changed(EMPTY);
+  await throughTwoChecks(3, false);
+  await assert.rejects(d.mac.call('daemon.mac_make', { space: 'work' }), refused('unsupported'));
+  await changed(guest);
+  await throughTwoChecks(4, true);
+  await changed({ ...EMPTY, place: 'closed' });
+  await changed(EMPTY);
+  await throughTwoChecks(6, false);
+  assert.deepEqual(vm.orders, []);
+});
+
+test('home.discovery: a late startup reply cannot bring back a deleted guest', async (t) => {
+  const entered = Promise.withResolvers<void>();
+  const late = Promise.withResolvers<ReturnType<typeof readyFacts>>();
+  t.mock.method(
+    HostMac.prototype,
+    'facts',
+    () => {
+      entered.resolve();
+      return late.promise;
+    },
+    { times: 1 },
+  );
+  const { mock } = t.mock.method(FakeProxy.prototype, 'knowsHome');
+  const { d } = await lab(t, { hasWay: true, about: EMPTY });
+  await entered.promise;
+  await d.mac.call('daemon.mac_changed', {});
+  late.resolve(readyFacts({ isMakingOpen: false }));
+  for (const n of [1, 2]) {
+    await d.waited(LOOKED_EVERY_MS);
+    assert.equal(mock.callCount(), 0, String(n));
+    assert.equal(d.host.port('ownMac').state, 'not_configured');
+  }
 });
 
 test('home.unknown: Health says it in one line, and after a day no guest starts', async (t) => {

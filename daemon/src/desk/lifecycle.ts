@@ -130,6 +130,7 @@ export class MacLife {
   #cuts = 0;
   #cutBy: Refusal = GOING;
   #facts: MacFacts | null = null;
+  #latestLook = 0;
   #isClosed = false;
   /** The place among the large parts that stays taken between two guests that are always ready. */
   #place: { memoryMb: number; giveBack: () => void } | null = null;
@@ -178,8 +179,11 @@ export class MacLife {
 
   /** Looks anew, as after the page at the Mac has made, set back or deleted a guest. */
   async look(space: string): Promise<MacFacts> {
-    this.#facts = await this.#p.machine.facts(space);
-    return this.#facts;
+    const request = ++this.#latestLook;
+    const facts = await this.#p.machine.facts(space);
+    // An older answer still belongs to its caller, but must not undo a later guest change.
+    if (request === this.#latestLook) this.#facts = facts;
+    return facts;
   }
 
   /** At the start of the daemon: a guest that an earlier one left running is shut down. It has no way out any more. */

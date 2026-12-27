@@ -57,20 +57,25 @@ export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}):
   let again: { cancel(): void } | null = null;
   /** Null: nobody has said yet. */
   let isThere: boolean | null = null;
+  let latestLook = 0;
 
   /** What there is of a guest. A volume that is closed may hide one. */
   const look = async (space = ANY_SPACE): Promise<void> => {
+    const request = ++latestLook;
     try {
       const facts = await life.look(space);
+      if (isStopped || request !== latestLook) return;
       sawFacts(facts);
       ready.look();
-      const wasThere = isThere;
       isThere = facts.guestSpace !== null || facts.place === 'closed';
-      // Only for a guest it matters by which address the internet sees this home.
-      if (isThere && wasThere !== true) void home.begin();
+      // A closed volume belongs on the purge card, but only a confirmed guest needs discovery.
+      if (facts.guestSpace !== null) void home.begin();
+      else home.stop();
     } catch (error) {
       if (!(error instanceof XinuError) || error.code !== 'unsupported') throw error;
+      if (isStopped || request !== latestLook) return;
       isThere = false;
+      home.stop();
     }
   };
 
