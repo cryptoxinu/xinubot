@@ -16,16 +16,19 @@ const KINDS: readonly HealthKind[] = ['steps', 'sleep', 'pulse', 'training'];
 /** What every one of these numbers brings with it, and all that is made of them. */
 const OF_HEALTH: Labels = { ...NONE, spaces: ['personal'], private: true, privateSources: [HEALTH] };
 
+const ON_PHONE = 'You can switch it on in the app on your iPhone, under You.';
 const CANNOT: Readonly<Record<string, Unsupported>> = {
   off: {
     kind: 'needs_you',
-    what: 'Apple Health is switched off here. You can switch it on in the app on your iPhone, under You.',
+    what: 'Apple Health is switched off here.',
+    nearest: ON_PHONE,
   },
-  space: { kind: 'not_allowed', what: 'Numbers from Apple Health stay in the space Personal.' },
-  kind: {
-    kind: 'needs_you',
-    what: 'You have not switched this number on. You can do that in the app on your iPhone, under You.',
+  space: {
+    kind: 'not_allowed',
+    what: 'Numbers from Apple Health stay in the space Personal.',
+    nearest: 'You can ask for them in a chat there.',
   },
+  kind: { kind: 'needs_you', what: 'You have not switched this number on.', nearest: ON_PHONE },
 };
 
 interface ReadArgs {
