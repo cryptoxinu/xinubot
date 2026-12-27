@@ -79,6 +79,11 @@ export const JOURNEYS: readonly Journey[] = [
     ...{ id: 'S13', title: 'A figure from a workbook, and two cells changed', owner: 'L45b', phase: 3 },
     ...{ needsTools: ['sheet.edit'], whole: true },
   },
+  // One sheet for the address that the bot found, then thirty reports with no question and no request to a model.
+  {
+    ...{ id: 'S14', title: 'A system built on request', owner: 'L41a', phase: 3 },
+    ...{ needsTools: ['system.try', 'system.propose'], whole: true },
+  },
 ];
 
 /** A suite and the files that hold its tests, from the root. Lanes that built one keep it where it is. */

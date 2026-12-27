@@ -1,3 +1,4 @@
+import { closedBy, goesOn, mayBegin } from './background.ts';
 import type { Engine } from './engine.ts';
 import { SCHEDULE, jobs } from './registry.ts';
 import { nextLocal, ownerZone } from './zone.ts';
@@ -108,15 +109,18 @@ export class SystemJobs {
         )
         .all([JSON.stringify([...this.#ready]), now]),
     );
+    const closed = e.store.readTx((r) => closedBy(e.h, r));
     const [next] = rows
-      .map((r) => ({
-        name: String(r['name']),
-        due: this.#keptDue(String(r['name']), now) ?? Number(r['due']),
-      }))
+      .map((r) => {
+        const name = String(r['name']);
+        const due = this.#keptDue(name, now) ?? Number(r['due']);
+        // One that waits is looked at again each minute. It stays due, so it runs once when the gate is open.
+        return { name, due: goesOn(name, closed) ? due : Math.max(due, now + MINUTE) };
+      })
       .sort((a, b) => a.due - b.due);
     if (next === undefined) return;
     e.wakes.set('job', next.due, () => {
-      if (next.due > e.clock.now()) return this.#next();
+      if (next.due > e.clock.now() || !mayBegin(e.h, next.name)) return this.#next();
       this.#running = true;
       void this.#run(next.name).finally(() => {
         this.#running = false;

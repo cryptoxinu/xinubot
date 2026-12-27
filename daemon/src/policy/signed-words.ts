@@ -13,6 +13,7 @@ import { visible } from './odd-characters.ts';
 import { SHEET_KEYS, readersIn } from './sheet-items.ts';
 import { isLocalOnlyKey, mcpServer } from './settings.ts';
 import { SETUP_WORDS, setupIn } from './telegram-items.ts';
+import { sendIfAllowed } from '../voices/ports.ts';
 
 /** Accepted risk 20 in words. The sheet shows them before the owner signs. */
 const HOST_RISK =
@@ -289,7 +290,7 @@ export function ofBot(key: string, value: Json): string[] | null {
     case 'mode':
       if (value === 'run_everything')
         return [
-          `${name} works without asking first in work that you began, while you are there and until it has read something from outside. It can then use tools of outside services too, which can send something. What always needs your signature, and what you set to ask each time, still asks.`,
+          `${name} works without asking first in work that you began, while you are there and until it has read something from outside. ${sendIfAllowed() === null ? '' : 'It then sends messages to people you have written to without your Send. '}It can then use tools of outside services too, which can send something. What always needs your signature, and what you set to ask each time, still asks.`,
         ];
       if (value === 'read_only')
         return [`${name} only looks things up. It changes nothing and writes to nobody. ${LOOKS_OUTSIDE}`];

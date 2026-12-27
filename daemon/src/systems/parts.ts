@@ -16,4 +16,8 @@ export interface SystemParts {
   /** The pictures of the pages. */
   blobs: () => BlobStore;
   redactor: () => Pick<Redactor, 'redactJson'>;
+  /** In a start without the scheduler nothing begins, and later each step asks its system first, so it goes without it. */
+  halts: OwnJobs['halt'];
+  /** Where a step reports, for the same start: nobody knows it there. */
+  talkOf: OwnJobs['talkOf'];
 }

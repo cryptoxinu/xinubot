@@ -1,12 +1,11 @@
 import type { JsonObject, MessageBlock } from '@xinu/proto';
-import { onActionState, onLegOver, onRunOver } from '../engine/registry.ts';
+import { onLegOver, onRunOver } from '../engine/registry.ts';
 import { type Reader, readRun } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { mountTaught } from '../gateway/routes/taught.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { promptPart } from '../prompt/parts.ts';
-import { setWorkRules } from '../policy/registries.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
 import type { EventRow, Tx } from '../store/index.ts';
 import type { QuestionPort } from '../tools/cards/ask-owner.ts';
@@ -30,7 +29,6 @@ import { valueIn } from './inputs/values.ts';
 import { noteOfPart, rulesForPart, taskNote } from './note.ts';
 import { keepNotFor, lastTaskRun, saysNotThis } from './pick/not-this.ts';
 import { askedByName, startTask, taskRunsOf, writeInputs } from './pick/runs.ts';
-import { rulesOfTasks } from './rules/work.ts';
 import { checkTask } from './schema/check.ts';
 import type { Statement } from './schema/types.ts';
 import { taskOf, tasksOf } from './teach/files.ts';
@@ -83,7 +81,8 @@ export function tasksModule(): DaemonModule {
   return {
     name: NAME,
     core: false,
-    requires: ['homeRepo', 'memoryService', 'toolRegistry', 'policy'],
+    requires: ['homeRepo', 'toolRegistry', 'policy', 'taskRules'],
+    wants: ['memoryService'],
     wire(h) {
       const { clock } = h;
       const newId = idMaker(clock);
@@ -120,11 +119,6 @@ export function tasksModule(): DaemonModule {
       const ready = (): Promise<unknown> => h.need(NAME);
 
       const view = (r: Reader) => home().view(r);
-      const rules = rulesOfTasks(view);
-      setWorkRules(rules);
-      onActionState('*', '*', (t, a) => {
-        rules.acted(t, a, () => h.port('blobs').readNow(a.payloadBlob) ?? new Uint8Array(), clock.now());
-      });
       onRunOver((t, runId, over) => {
         closeRunOf(t, view, runId, over, clock.now());
       });
@@ -264,7 +258,7 @@ export function tasksModule(): DaemonModule {
       h.provide('tasks', {
         close(ctx, said) {
           h.store.tx((t) => {
-            rules.close(t, ctx.runId, said, clock.now());
+            h.port('taskRules').close(t, ctx.runId, said, clock.now());
           });
         },
         async teach(ctx, ask) {

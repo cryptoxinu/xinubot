@@ -13,14 +13,18 @@ import { TITLES, readinessHealth, setUpHost } from './readiness.ts';
 import { HostRestart } from './restart.ts';
 import { HostSpace } from './room.ts';
 import { HostTalk } from './talk.ts';
+import { TimeSaid } from './time-said.ts';
 import { lastUp } from './up.ts';
 
 declare module '../host.ts' {
   interface PortMap {
     /** L85b: whether work that nobody waits for may begin on what this Mac is fed with. */
     hostPower: { allowsBackground(): boolean };
-    /** L85b: ends the pause before a restart of the Mac, in the transaction of the recovery. */
-    hostReturn: { letGo(t: Tx): void };
+    /**
+     * L85b: `letGo` ends the hold of a restart that has happened, in the transaction of the recovery, and `cancel` that of
+     * one that will not, in the transaction of the owner's word.
+     */
+    hostReturn: { letGo(t: Tx): void; cancel(t: Tx): void };
     /** L85b: on a disk that is nearly full, takes away what nobody misses, and names what takes the most of it. */
     makesRoom: { clear(): Promise<void>; largest(): Promise<string[]> };
   }
@@ -28,8 +32,6 @@ declare module '../host.ts' {
 
 /** The answer to a restart waits for the last thing on its way, and a moment longer. */
 const PREPARE_MS = PARK_MS + 10_000;
-/** What was missed is judged by the scheduler once everything stands, one thing after the other. */
-const SETTLES_MS = 5_000;
 
 /**
  * The Mac under Xinu Bot (L85b): what it needs to be left alone, its battery, and a restart by its administrator. It
@@ -38,9 +40,7 @@ const SETTLES_MS = 5_000;
 export function hostModule(o: { link: () => HelperLink; dir: DataDir }): DaemonModule {
   let care: HostCare;
   let restart: HostRestart;
-  let unhear: (() => void) | null = null;
-  let telling: { cancel(): void } | null = null;
-  let stopped = false;
+  let space: HostSpace;
   return {
     name: 'host',
     // It speaks before anything goes on after a restart of the Mac.
@@ -49,17 +49,17 @@ export function hostModule(o: { link: () => HelperLink; dir: DataDir }): DaemonM
     wire(h) {
       const { client } = o.link();
       restart = new HostRestart(h);
-      care = new HostCare(h, client, restart);
+      const time = new TimeSaid(h.clock);
+      h.provide('timeSaid', time);
+      care = new HostCare(h, client, restart, time);
       const failed = (e: unknown): void => h.log.error('host.power', e);
       h.provide('hostPower', care);
       h.provide('hostReturn', restart);
-      h.provide(
-        'makesRoom',
-        new HostSpace({
-          ...{ dir: o.dir, clock: h.clock, log: h.log },
-          ...{ store: () => h.store, blobs: () => h.port('blobs') },
-        }),
-      );
+      space = new HostSpace({
+        ...{ dir: o.dir, clock: h.clock, log: h.log },
+        ...{ store: () => h.store, blobs: () => h.port('blobs') },
+      });
+      h.provide('makesRoom', space);
       client.handle('daemon.power_changed', (said) => {
         care.powerChanged(said).catch(failed);
         return { ok: true };
@@ -82,7 +82,9 @@ export function hostModule(o: { link: () => HelperLink; dir: DataDir }): DaemonM
       const talk = new HostTalk({ clock: h.clock, rows });
       // Behind a second opinion (15), before the reminders (20), which know no sentence of these.
       registerTurnHandler('host', 18, talk.answer);
-      registerSystemJob('host-look', 'every@60m', () => care.look());
+      registerSystemJob('host-look', 'every@60m', async () => {
+        await Promise.all([restart.look(), care.look()]);
+      });
 
       const present = (t: Tx): HostAnswer => care.view(t);
       mount<RouteInput, HostAnswer>('GET /host', {
@@ -110,31 +112,28 @@ export function hostModule(o: { link: () => HelperLink; dir: DataDir }): DaemonM
       // 0: this Xinu Host does not say it.
       restart.begin(bootTime > 0 ? bootTime : null, lastUp(o.dir));
       care.begin();
-      unhear = h.store.onCommit((events) => {
-        if (events.some((e) => e.type === 'system.resumed')) restart.resumed();
-      });
+      try {
+        space.begin();
+      } catch (e) {
+        // A folder that is no folder any more: what lies there stays, and the rest goes on.
+        h.log.error('host.room', e);
+      }
       return Promise.resolve();
     },
     work(h) {
       const failed = (e: unknown): void => h.log.error('host.begin', e);
       // Nobody waits for it, however slow the Mac is.
       care.look().catch(failed);
-      if (h.store.readTx((r) => care.view(r)).restart.state === 'stopping') restart.finish().catch(failed);
-      else restart.watch();
-      if (restart.hasNews())
-        h.settled(['engine', 'scheduler'])
-          .then(() => {
-            if (!stopped) telling = h.clock.setTimer(SETTLES_MS, () => restart.tell());
-          })
-          .catch(failed);
+      void restart.look();
+      h.settled(['engine', 'scheduler'])
+        .then(() => restart.settled())
+        .catch(failed);
       return Promise.resolve();
     },
     stop() {
-      stopped = true;
-      unhear?.();
-      telling?.cancel();
       restart.stop();
       care.stop();
+      space.stop();
       return Promise.resolve();
     },
   };

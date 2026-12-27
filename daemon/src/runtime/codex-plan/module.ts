@@ -61,7 +61,8 @@ export function codexPlanModule(o: CodexPlanOptions): DaemonModule {
   return {
     name: 'codex-plan',
     core: false,
-    requires: ['blobs', 'redactor', 'labels', 'allowedChain', 'judging', 'egressProxy', 'guardedDialer'],
+    requires: ['blobs', 'redactor', 'labels', 'judging'],
+    wants: ['allowedChain', 'egressProxy', 'guardedDialer'],
     wire(h: Host) {
       const { clock } = h;
       const store = (): Host['store'] => h.store;

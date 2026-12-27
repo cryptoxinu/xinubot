@@ -19,7 +19,8 @@ export function houseRulesModule(): DaemonModule {
   return {
     name: 'houseRules',
     core: false,
-    requires: ['house', 'houseTalk', 'triggerHost', 'fire', 'fireLater', 'automations', 'sourceChanged'],
+    requires: [],
+    wants: ['house', 'houseTalk', 'triggerHost', 'fire', 'fireLater', 'automations', 'sourceChanged'],
     wire(h) {
       const { clock } = h;
       const store = () => h.store;
@@ -28,6 +29,8 @@ export function houseRulesModule(): DaemonModule {
       h.extend('house', (house) => {
         const talk = () => h.port('houseTalk');
         const host = () => h.port('triggerHost');
+        // In a start without the scheduler no rule begins, and the house goes on by hand.
+        const areKept = (): boolean => h.optional('triggerHost') !== null;
         const starts = new Starts({ house, clock, log, store, host, fire: () => h.port('fire') });
         const runs = new Runs({
           ...{ house, clock, store, host, fireLater: () => h.port('fireLater') },
@@ -52,9 +55,15 @@ export function houseRulesModule(): DaemonModule {
         registerHoldWords(AWAY, 'The server is not at home.');
         registerHoldWords(NO_ANSWER, 'The house does not answer.');
 
-        house.acts.onNews((t, n) => starts.heard(t, n));
-        house.onScene((t, group, cause) => starts.sceneRan(t, group, cause));
-        house.onPlaced(() => holds.look());
+        house.acts.onNews((t, n) => {
+          if (areKept()) starts.heard(t, n);
+        });
+        house.onScene((t, group, cause) => {
+          if (areKept()) starts.sceneRan(t, group, cause);
+        });
+        house.onPlaced(() => {
+          if (areKept()) holds.look();
+        });
         house.heldBy(holds.held);
         h.provide('houseRules', maker);
         registerTurnHandler(
@@ -70,8 +79,8 @@ export function houseRulesModule(): DaemonModule {
       });
     },
     async work(h, attempt) {
-      await Promise.all([h.need('house'), h.need('scheduler')]);
-      if (attempt.signal.aborted) return;
+      const [, scheduler] = await Promise.all([h.need('house'), h.need('scheduler')]);
+      if (attempt.signal.aborted || scheduler === 'off') return;
       const unfollow = follow();
       attempt.signal.addEventListener('abort', unfollow, { once: true });
       still?.look();

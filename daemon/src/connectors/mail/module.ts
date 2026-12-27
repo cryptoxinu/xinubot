@@ -88,10 +88,8 @@ export function mailModule(o: {
   return {
     name: 'mail',
     core: false,
-    requires: [
-      ...(['connections', 'policy', 'toolRegistry', 'guardedDialer', 'redactor'] as const),
-      ...(['refusedSearches', 'quotas'] as const),
-    ],
+    requires: ['policy', 'toolRegistry', 'redactor', 'quotas'],
+    wants: ['connections', 'guardedDialer', 'refusedSearches'],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;

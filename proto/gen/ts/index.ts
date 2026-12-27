@@ -602,6 +602,7 @@ export interface SignedExportLocks {
   recovery?: string;
 }
 
+/** Lets go of the owner's own pause. With only, of the one before a restart of the Mac instead. Whatever else holds everything back stays (CHANGES 1366). */
 export interface OwnerResume {
   v: 1;
   kind: "resume";
@@ -609,6 +610,7 @@ export interface OwnerResume {
   epoch: number;
   deviceId: string;
   nonce: string;
+  only?: "restart";
 }
 
 /** Everything stops, so that the administrator of the Mac can restart it, and goes on by itself afterwards. Nothing of ours restarts it (SEC-340). */
@@ -7328,12 +7330,13 @@ export interface ReadinessResult {
   loginDoorOpen: boolean | null;
 }
 
-/** Null for what could not be read. percent is null for a Mac without a battery too. */
+/** Null for what could not be read. percent is null for a Mac without a battery too. n rises with each reading, in the order in which they were taken, so that an older one never takes the place of a newer one. */
 export interface HostPowerState {
   onMains: boolean | null;
   hasBattery: boolean | null;
   percent: number | null;
   minutesLeft?: number;
+  n?: number;
 }
 
 export interface KeepAwakeParams {
