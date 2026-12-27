@@ -38,6 +38,7 @@ import { Held } from './held.ts';
 import { payHolds } from './holds-owed.ts';
 import { type Holds, StoredHolds, accountHolds, inForce } from './holds.ts';
 import { PRIVATE_LEFT, endLeft, pauseLeft } from './left-behind.ts';
+import { compareMandates, freeUnder, holdUnder } from './mandate-holds.ts';
 import {
   type Fired,
   type Firing,
@@ -60,7 +61,7 @@ import { awayOf, isImmediate } from './registries.ts';
 import { restsAgain } from './rests-again.ts';
 import { judge } from './right.ts';
 import { mountScheduler, waitingItems } from './routes.ts';
-import { audienceOf, automationsWhere, findAutomation, patchStored, readOccurrence } from './rows.ts';
+import { audienceOf, findAutomation, readOccurrence } from './rows.ts';
 import { RunLog } from './run-log.ts';
 import { Scheduler, type SchedulerParts } from './scheduler.ts';
 import { SandboxedScripts, type Scripts } from './scripts.ts';
@@ -307,7 +308,11 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         endLeft(t, { versions, mandates: p.mandates, cancel }, c.deviceId);
       });
       // A restore ends devices while nothing of this runs.
-      lookAtLeft = () => h.store.tx((t) => pauseLeft(t, holds, p.clock.now()));
+      lookAtLeft = () =>
+        h.store.tx((t) => {
+          compareMandates(t, p, holds);
+          pauseLeft(t, holds, p.clock.now());
+        });
       h.extend('devices', (d) => {
         d.onRevoked((t, _, { approvalOnly }) => {
           if (!approvalOnly) pauseLeft(t, holds, p.clock.now());
@@ -316,19 +321,12 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       });
       h.extend('mandates', (m) => {
         m.onStop((t, id) => {
-          const all = automationsWhere(t, 'mandate_id = ?', [id]);
-          for (const s of all) holds.add(t, s, 'mandate');
+          const all = holdUnder(t, holds, id);
           // The names go on a notice that every device reads.
           const shared = all.filter((s) => audienceOf(t, s) === 'space');
           return shared.map((s) => inForce(p, t, s)?.name ?? s.slug);
         });
-        m.onSigned((t, id) => {
-          for (const s of automationsWhere(t, 'mandate_id = ?', [id])) {
-            // When it ends once more, that is told once more.
-            patchStored(t, s, { toldDigest: null });
-            holds.end(t, s, 'mandate');
-          }
-        });
+        m.onSigned((t, id) => freeUnder(t, holds, id));
       });
       const gate = (t: Tx, run: Run): string | null => {
         payHolds(t, holds);
