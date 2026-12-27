@@ -195,6 +195,10 @@ const USES: Readonly<Record<RouteId, Use>> = {
   // It only takes back what the owner has signed.
   'DELETE /update/tonight': 'write',
   'DELETE /update/aside/{id}': 'write',
+  'GET /try': 'read',
+  // It makes a second copy of all that the owner has, and can cost up to a dollar.
+  'POST /try': 'write',
+  'DELETE /try': 'write',
   'GET /features': 'read',
   // It only narrows what the bots may do, and gives no right back (R-567).
   'POST /features/{id}': 'write',

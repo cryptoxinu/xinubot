@@ -35,6 +35,7 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /devices/{id}/stop': 'only for a device that was removed, and here there is one',
   'POST /models/sign-ins/{id}': NEEDS_OTHER,
   'POST /bots/{slug}/shipped/{version}/undo': 'only after an update that has brought something to a bot',
+  'POST /try': 'a second daemon on a copy, which goes with every update and so is never in what is kept',
   'POST /accounts/{id}/stage': NEEDS_PAGE,
   'POST /secrets/stage/{stageId}/{field}': NEEDS_PAGE,
   'POST /accounts/{id}/fill': NEEDS_PAGE,

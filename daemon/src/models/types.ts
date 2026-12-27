@@ -195,6 +195,11 @@ export interface ModelRequest {
    * the chain has its turn. The repeat has a ticket of its own.
    */
   repeatsBroken?: () => boolean;
+  /**
+   * It is asked for a try-out (R-569), with the sign-ins and by the rules of the owner. What goes wrong with it holds back
+   * no request of the real bots and changes nothing that is known of a model; and it moves on past no limit.
+   */
+  aside?: true;
 }
 
 export type ModelEvent =

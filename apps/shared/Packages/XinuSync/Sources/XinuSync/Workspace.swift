@@ -13,6 +13,8 @@ public enum WorkspaceError: Error, Equatable {
   case messageTooLong(Int)
   /// This device has no approval key, or its key died with a change of the enrolled face.
   case cannotApprove
+  /// Nobody signs in a try-out (R-569).
+  case onlyTryOut
   /// The owner closed Face ID. Nothing was signed.
   case notSigned
   /// What was signed changed or was answered while Face ID was asked. The signature is gone.
@@ -47,6 +49,8 @@ public final class Workspace {
   /// Nil when no restored Mac took over, or when nothing is to be asked about the one before it any more.
   public let earlier: EarlierMacWatch?
   public let deviceId: DeviceId
+  /// It shows the try-out on the Mac, and not the owner's bots.
+  public nonisolated let isTryOut: Bool
   public private(set) var link: LinkState = .connecting
   public private(set) var lastContact: Date?
   /// Whether this device can sign what permits something, and if not, why.
@@ -141,8 +145,11 @@ public final class Workspace {
     onRevoked: @escaping @Sendable () async -> Void,
     onSecret: @escaping @Sendable () async -> Void,
     onLink: @escaping @Sendable (LinkView) async -> Void,
-    hasHost: @escaping @MainActor @Sendable () -> Bool = { false }
+    hasHost: @escaping @MainActor @Sendable () -> Bool = { false },
+    onTryOutEnd: (@Sendable (TryOutEnd) async -> Void)? = nil
   ) throws {
+    let isTryOut = onTryOutEnd != nil
+    self.isTryOut = isTryOut
     let signers = try platform.keys.signers(identity.keys)
     self.store = store
     way = transport
@@ -167,7 +174,8 @@ public final class Workspace {
     self.clock = clock
     deviceId = identity.deviceId
     self.hasHost = hasHost
-    approving = Approving(platform.keys, identity.keys, isBarred: hasHost())
+    approving =
+      isTryOut ? .tryOut : Approving(platform.keys, identity.keys, isBarred: hasHost())
     live = LiveTexts()
     news = News()
     house = HouseFeed()
@@ -177,11 +185,11 @@ public final class Workspace {
       store: store,
       daemon: Daemon(
         transport: transport, signer: signers.device, deviceId: identity.deviceId,
-        daemonPub: identity.daemonPub, epoch: identity.epoch, now: now),
+        daemonPub: identity.daemonPub, epoch: identity.epoch, isTryOut: isTryOut, now: now),
       notifier: platform.notifier, live: live, news: news, house: house, uploads: uploads,
       whereabouts: platform.whereabouts, clock: clock,
       onEpoch: onEpoch,
-      onRevoked: onRevoked)
+      onRevoked: onRevoked, onTryOutEnd: onTryOutEnd ?? { _ in })
     connection = Connection(
       engine: engine, transport: transport, identity: identity, clock: clock, keep: onLink)
     secret =
@@ -395,6 +403,7 @@ public final class Workspace {
   // MARK: The right to approve
 
   private func lookAtApproving() {
+    guard !isTryOut else { return }
     let new = Approving(
       vault, keys, isBarred: hasHost() && !hostMayApprove, sayFirst: sayFirst)
     if new != approving { approving = new }
@@ -984,6 +993,7 @@ public final class Workspace {
   // MARK: Signing
 
   private func gate() async throws -> ApprovalGate {
+    guard !isTryOut else { throw WorkspaceError.onlyTryOut }
     lookAtApproving()
     guard canApprove, let approval = try vault.signers(keys).approval else {
       throw WorkspaceError.cannotApprove

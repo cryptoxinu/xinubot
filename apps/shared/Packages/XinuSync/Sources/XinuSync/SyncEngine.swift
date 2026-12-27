@@ -48,6 +48,8 @@ public actor SyncEngine {
   /// Called when the daemon's own signature says that this device was revoked.
   let onRevoked: @Sendable () async -> Void
   let onEpoch: @Sendable (Int) async -> Void
+  /// Called when the daemon says that the try-out is not there for this device.
+  private let onTryOutEnd: @Sendable (TryOutEnd) async -> Void
   private let clock: any Clock<Duration>
 
   /// The wait before the next try.
@@ -87,7 +89,8 @@ public actor SyncEngine {
     house: HouseFeed, uploads: Uploads, whereabouts: (any Whereabouts)? = nil,
     clock: any Clock<Duration> = ContinuousClock(),
     onEpoch: @escaping @Sendable (Int) async -> Void,
-    onRevoked: @escaping @Sendable () async -> Void
+    onRevoked: @escaping @Sendable () async -> Void,
+    onTryOutEnd: @escaping @Sendable (TryOutEnd) async -> Void = { _ in }
   ) {
     self.store = store
     self.daemon = daemon
@@ -101,6 +104,7 @@ public actor SyncEngine {
     self.clock = clock
     self.onEpoch = onEpoch
     self.onRevoked = onRevoked
+    self.onTryOutEnd = onTryOutEnd
   }
 
   // MARK: State
@@ -337,6 +341,10 @@ public actor SyncEngine {
       set(.revoked)
       await onRevoked()
       return true
+    case DaemonError.refused(let body) where daemon.isTryOut && body.tryOutEnd != nil:
+      set(.daemonDown)
+      if let end = body.tryOutEnd { await onTryOutEnd(end) }
+      return true
     case DaemonError.tooOld(let side): await say(tooOld: side, isProven: true)
     case DaemonError.refused(let body) where body.tooOld != nil:
       if let side = body.tooOld { await say(tooOld: side, isProven: true) }
@@ -451,7 +459,7 @@ public actor SyncEngine {
     var link = try await store.link()
     do {
       try await read(&link)
-    } catch DaemonError.refused(let body) where body.code == .conflict {
+    } catch DaemonError.refused(let body) where body.code == .conflict && !daemon.isTryOut {
       // A restored daemon takes nothing from this device before its ledger, an empty list included.
       try await bringLedger()
       try await read(&link)

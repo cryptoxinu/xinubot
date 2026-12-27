@@ -26,8 +26,8 @@ const OWNERS: ReadonlySet<string> = new Set(['calendar', 'tracker', 'event_sourc
 /** What starts work when something happens. Each lane with a connection brings a source of its own (`port.ts`). */
 export function triggersModule(o: {
   dir: Pick<DataDir, 'root'>;
-  /** The port of the way in for other programs; 0 for any that is free. */
-  hookPort?: number;
+  /** The port of the way in for other programs; 0 for any that is free, null for no way in. */
+  hookPort?: number | null;
   /** For tests. */
   watchFolder?: WatchFolder;
   isOffline?: () => boolean;
@@ -73,7 +73,7 @@ export function triggersModule(o: {
         }),
       });
       door = new HookDoor({
-        ...{ port: o.hookPort ?? PORT + 1, clock: h.clock, log: () => h.log },
+        ...{ port: o.hookPort === undefined ? PORT + 1 : o.hookPort, clock: h.clock, log: () => h.log },
         take: (hook, head, body) => hooks.take(hook, head, body),
       });
       registerTriggerSource(ANY_HOOK, hookSource);

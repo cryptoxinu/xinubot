@@ -61,15 +61,23 @@ export function sandboxed(
 
 /** The pipe gets a number of its own first: some shells give what runs behind an empty input in place of theirs. */
 const TIE = 'exec 3<&0; { read -r _ <&3; kill -9 $$; } & exec "$@" </dev/null 3<&-';
+/** The same for a program with a group of its own: all that it has started ends with it. */
+const TIE_GROUP = 'exec 3<&0; { read -r _ <&3; kill -9 -$$; } & exec "$@" </dev/null 3<&-';
 /**
  * A program that does not outlive the daemon, even one that crashed: the pipe between them closes with it, and who reads
  * there ends the program. The program takes the place of the shell, so its number is the one that `spawn` gives.
+ * `group`: that is also the number of a group of its own then.
  */
-export const tied = (program: string, args: readonly string[]): ChildProcess =>
-  spawn('/bin/sh', ['-c', TIE, 'sh', program, ...args], {
+export const tied = (
+  program: string,
+  args: readonly string[],
+  { group = false }: { group?: boolean } = {},
+): ChildProcess =>
+  spawn('/bin/sh', ['-c', group ? TIE_GROUP : TIE, 'sh', program, ...args], {
     stdio: ['pipe', 'ignore', 'ignore'],
     env: {},
     cwd: '/',
+    detached: group,
   });
 
 const asked = (program: string, args: readonly string[]): Promise<number> =>

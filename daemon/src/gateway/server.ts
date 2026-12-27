@@ -33,6 +33,8 @@ import type { CallContext } from '../ports.ts';
 import { type RouteInput, routes } from '../routes.ts';
 import { PART_TYPE } from '../store/blob-rows.ts';
 import type { OpAnswer, Tx } from '../store/index.ts';
+import { isInTry } from '../try/routes.ts';
+import { MAX_FILE, noTry, refuseSigned } from '../try/way.ts';
 import { type Claims, checkSignature, readClaims } from './auth.ts';
 import {
   CutOff,
@@ -62,7 +64,7 @@ import { LASTING, mayCall } from './permissions.ts';
 import { type Door, type Listener, requestChecks, transients } from './ports.ts';
 import { hidden } from './private.ts';
 import { HEAVY, Turns } from './heavy.ts';
-import { type Match, findRoute } from './router.ts';
+import { type Match, findAnywhere } from './router.ts';
 import { Upgrades } from './upgrade.ts';
 import { deedOf } from './under-question.ts';
 import { outside } from './versions.ts';
@@ -89,6 +91,8 @@ const PAIRING: ReadonlySet<string> = new Set([
   ...['POST /hello', 'POST /pair/successor', 'POST /pair/complete', 'GET /pair/status'],
 ]);
 
+/** Their body is a file, or a part of one. */
+const BRINGS_BYTES: ReadonlySet<string> = new Set(['POST /blobs', 'POST /blobs/parts']);
 /** Of these only the name is kept, not even a digest that could be tried against guesses (rule 24). */
 const TAKES_A_SECRET: ReadonlySet<string> = new Set(['POST /secrets/{name}']);
 
@@ -201,10 +205,10 @@ export class GatewayServer {
       throw new XinuError('unauthenticated', 'not an address of this daemon');
     }
     if (req.headers.origin !== undefined) throw new XinuError('unauthenticated', 'no web page may call here');
-    const match = findRoute(method, (req.url ?? '').split('?')[0] ?? '');
+    const match = findAnywhere(method, req.url ?? '');
     if (match === null) throw new XinuError('not_found', 'no such route');
     // A code opens the way to pairing, and to no other route, also for a device that is paired (R-352).
-    if (door?.pairingOnly === true && !PAIRING.has(match.id))
+    if (door?.pairingOnly === true && (match.inTry !== undefined || !PAIRING.has(match.id)))
       throw new XinuError('unauthenticated', 'this way leads to pairing alone');
     if (match.route.auth === 'none') this.#isOpen(match);
     return match;
@@ -238,6 +242,8 @@ export class GatewayServer {
       this.#h.log.error('gateway.called', e);
     }
     if (device.revoked) throw new XinuError('device_revoked', 'this device was revoked');
+    if (match.inTry !== undefined && !isInTry(match.id))
+      throw new XinuError('not_found', 'a try-out has no such route');
     if (!mayCall(device.kind, match.id)) {
       throw new XinuError('policy_blocked', `a device of the kind ${device.kind} may not do this`);
     }
@@ -264,7 +270,8 @@ export class GatewayServer {
         return;
       }
       match = this.#head(req, req.method ?? '');
-      if (match.route.auth === 'none') {
+      // A try-out is for devices that are known, whatever the route asks for elsewhere.
+      if (match.route.auth === 'none' && match.inTry === undefined) {
         this.#ask(match.id, null);
         if (match.id !== 'POST /hello') this.#fits(req.socket);
         await this.#open(req, res, match);
@@ -444,7 +451,8 @@ export class GatewayServer {
   async #serve(req: IncomingMessage, res: ServerResponse, caller: Caller): Promise<void> {
     const { match, claims, device } = caller;
     const { id, route, params } = match;
-    if (id === 'POST /blobs' || id === 'POST /blobs/parts') {
+    if (match.inTry !== undefined) return this.#passOn(req, res, caller, match.inTry);
+    if (BRINGS_BYTES.has(id)) {
       this.#fits(req.socket);
       return this.#upload(req, res, caller);
     }
@@ -482,6 +490,36 @@ export class GatewayServer {
     if (route.transient) send(await this.#transient(req, caller, q, c));
     else if (route.mutation) send(await this.#mutation(req, caller, q, c));
     else send(await this.#plain(res, caller, q, c));
+  }
+
+  /** To the try-out and back (L95). The app is known here, and it hears the real daemon in any case. */
+  async #passOn(req: IncomingMessage, res: ServerResponse, caller: Caller, path: string): Promise<void> {
+    this.#fits(req.socket);
+    const { claims, device, match } = caller;
+    const isFile = BRINGS_BYTES.has(match.id);
+    const maxBytes = isFile ? MAX_FILE : ROUTE_CHECKS[match.id].body === null ? 0 : MAX_JSON;
+    checkLength(req, maxBytes);
+    const way = this.#h.optional('tryOut')?.way() ?? null;
+    if (way === null) throw noTry();
+    this.#continue(req, res);
+    const limits = { maxBytes, digest: claims.body, quietMs: QUIET_MS, wholeMs: JSON_MS };
+    const body = await wholeBody(req, this.#h.clock, limits);
+    this.#mayStill(caller);
+    // Read from a copy, as reading wipes it.
+    if (match.route.approvalKey !== null) refuseSigned(readJson(Buffer.from(body)));
+    const answer = await way.ask({
+      ...{ deviceId: device.id, method: match.route.method, path, epoch: claims.epoch, body },
+      type: isFile ? req.headers['content-type'] : 'application/json',
+    });
+    // It can have taken a minute, and nothing goes on to a device that has ended.
+    this.#mayStill(caller);
+    if (isGone(res)) throw new CutOff();
+    res.writeHead(answer.status, {
+      ...{ 'content-type': answer.type, 'content-length': answer.body.length },
+      ...{ 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' },
+      [HEADERS.daemonSignature]: this.#sign(claims.nonce, answer.status, hexDigest(answer.body)),
+    });
+    res.end(answer.body);
   }
 
   /** Waits until this device may load a page, and holds its place until the answer has been taken. */

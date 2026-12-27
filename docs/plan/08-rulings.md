@@ -8517,6 +8517,9 @@ them, on made-up data by whoever builds it (L95a), and later on a copy of the ow
 4. It comes last, in Phase 5: it is a second copy of all that is private, and a trial on kept installations with a way
    back already covers most of what it would show. A smaller one with real network and a switch "do not send" is not
    built, as one missed place would send a real mail.
+5. The release that is offered can be tried there before it is installed, which is when the owner wants to know. It is checked
+   as one that is installed and needs no signature, because it is not: SEC-291 stays the only way to install. Nothing
+   that was made in a try-out comes back to the real bots.
 
 Tests: those of `lanes/L95-keep-growing.md`.
 

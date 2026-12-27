@@ -23,7 +23,7 @@ import { fakeModule, fakeStart } from '../../../daemon/test/support/fake-start.t
 import { quickStore } from '../../../daemon/test/support/quick-store.ts';
 import { DEVICE, NO_LABELS, typed } from '../../../daemon/test/support/temp-store.ts';
 import { fakeTool, words } from '../../../daemon/test/support/tool-start.ts';
-import { withoutHost } from '../../../daemon/test/support/without-host.ts';
+import { withoutHost } from '../../../daemon/src/policy/host-view.ts';
 import { cacheShare } from '../../src/cache-share.ts';
 import { USED } from '../../src/usage.ts';
 import type { ProviderSpec } from '../models/lab.ts';

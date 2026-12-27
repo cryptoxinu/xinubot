@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import type { Json, JsonObject, ReleaseEntry, UpdateSeen, UpdateStatus } from '@xinu/proto';
 import { until } from './model-lab.ts';
@@ -14,7 +17,8 @@ export interface Updating {
   asked: string[];
   seen: UpdateSeen;
   /** Set: Xinu Host checks the build until this is called. */
-  check: { hold: Promise<void> | null };
+  /** `lays`: what is in the app that it lays for a try-out. */
+  check: { hold: Promise<void> | null; refuses?: string; lays?: (app: string) => Promise<void> };
   disk: { free: number };
   /** `more`: what else the owner signs, such as `tonight`. */
   sign(on?: WholeDaemon, more?: JsonObject): Promise<JsonObject>;
@@ -52,6 +56,22 @@ export async function updating(
       async 'system.update.verify'() {
         await check.hold;
         asked.push('verify');
+        return { ok: true };
+      },
+      /** Lays the app of a release that is only tried, once its image is right. */
+      async 'system.update.lay'(params: Json) {
+        const { version, sha256 } = (params as unknown as { release: ReleaseEntry }).release;
+        const folder = join(runs.root, 'try', 'build');
+        const digest = createHash('sha256')
+          .update(readFileSync(join(folder, sha256)))
+          .digest('hex');
+        asked.push(`lay ${version}`);
+        await check.hold;
+        if (check.refuses !== undefined || digest !== sha256)
+          return { error: 'bad_signature', details: { reason: check.refuses ?? 'wrong_digest' } };
+        const app = join(folder, 'staged.app');
+        mkdirSync(app, { recursive: true });
+        await check.lays?.(app);
         return { ok: true };
       },
       'system.update.install'() {
