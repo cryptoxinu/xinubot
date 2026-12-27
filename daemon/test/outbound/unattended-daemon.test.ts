@@ -110,7 +110,10 @@ function wentAlone({ d, mails }: Desk, slug: string): void {
     d.rows('SELECT state FROM drafts').map((x) => x['state']),
     ['sent'],
   );
-  assert.deepEqual(d.rows("SELECT kind FROM cards WHERE state = 'open' AND kind IN ('draft', 'approval')"), []);
+  assert.deepEqual(
+    d.rows("SELECT kind FROM cards WHERE state = 'open' AND kind IN ('draft', 'approval')"),
+    [],
+  );
 }
 
 test('daemon.routine_sends: work at its time reads a mail, answers it by the grant of the owner, and nobody is asked', async (t) => {

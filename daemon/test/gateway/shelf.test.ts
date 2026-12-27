@@ -85,7 +85,13 @@ test('shelf.away: a talk that was opened to answer a conversation knows it no mo
   await put(d, thread, { place: 'away' });
   await put(d, thread, { place: 'list' });
   const now = (id: string): unknown => d.store.readTx((r) => [repliesTo(r, id), isSeenFirst(r, id)]);
-  assert.deepEqual([now(thread), now(other)], [[null, true], [ref, true]]);
+  assert.deepEqual(
+    [now(thread), now(other)],
+    [
+      [null, true],
+      [ref, true],
+    ],
+  );
 });
 
 test('shelf.away: a talk in which something is being done, or waits for the owner, stays where it is', async (t) => {
