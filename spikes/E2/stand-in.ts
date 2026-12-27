@@ -81,7 +81,7 @@ export class StandIn {
     const isTalk = words.includes(this.mark) && !path.includes(TITLES);
     const { instead } = this;
     if (isTalk && instead === 'silence') return;
-    if (isTalk && instead !== null) {
+    if (isTalk && instead !== null && instead !== 'silence') {
       a.writeHead(instead.status, { 'content-type': 'application/json' });
       a.end(JSON.stringify(instead.body));
       return;

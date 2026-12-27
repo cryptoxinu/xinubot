@@ -258,7 +258,7 @@ class Talk {
   }
 }
 
-const ARGS = ['--input-format', 'stream-json', '--output-format', 'stream-json', '--disable-telemetry', '--disable-slash-commands'];
+const ARGS = ['--input-format', 'stream-json', '--output-format', 'stream-json', '--disable-slash-commands'];
 const argsOf = (s: Setup, more: string[] = []): string[] => [...ARGS, ...(s.agent ? ['--agent', 'xinu'] : []), ...more];
 const sorted = (names: Iterable<string>): string => [...names].sort().join(', ');
 
