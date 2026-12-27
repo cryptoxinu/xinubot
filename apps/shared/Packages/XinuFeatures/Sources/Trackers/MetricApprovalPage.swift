@@ -86,7 +86,7 @@ private struct MetricReviews: View {
         WordButton("Try again", id: "figures.retry") { Task { await model.load() } }
       } else if model.isSaving {
         Text("Saving…").font(Letters.second).foregroundStyle(Tint.text2)
-      } else if model.isLoading {
+      } else if model.isLoading && model.drafts.isEmpty {
         ComingRows("Checking company figures")
       } else if model.drafts.isEmpty, model.notice == nil {
         Text(
@@ -116,6 +116,24 @@ private struct MetricReviews: View {
   }
 }
 
+extension MetricFields {
+  var needsDate: Bool { asOf.allSatisfy(\.isWhitespace) }
+
+  var reviewNote: String? {
+    needsDate ? "Choose “Change” to add a date before approval." : problem
+  }
+
+  /// Let identifiers wrap before an underscore. Marks supplied by the source stay visible.
+  var reviewSource: (text: AttributedString, label: String) {
+    if source.contains("_"), !MarkedText.hasMarks(source) {
+      let wrapped = source.replacingOccurrences(of: "_", with: "\u{200B}_")
+      return (AttributedString(wrapped), source)
+    }
+    let marked = MarkedText.attributed(source.isEmpty ? "Not given" : source)
+    return (marked, String(marked.characters))
+  }
+}
+
 struct MetricApprovalCard: View {
   let draft: MetricDraft
   let history: () -> Void
@@ -123,10 +141,18 @@ struct MetricApprovalCard: View {
   @State private var isEditing = false
   @State private var isRejecting = false
 
+  private var title: LocalizedStringKey {
+    if isEditing { return "Change this draft" }
+    if isRejecting {
+      return draft.rejection == .removeDraft ? "Reject this draft?" : "Reject this change?"
+    }
+    return draft.fields.problem == nil ? "Approve this figure?" : "Review this figure"
+  }
+
   var body: some View {
     VStack(alignment: .leading, spacing: Space.m) {
       CardHead(
-        Text(isEditing ? "Change this draft" : "Approve this figure?"),
+        Text(title),
         line: Text(verbatim: Words.space(draft.space))
       )
       .accessibilityAddTraits(.isHeader)
@@ -150,8 +176,9 @@ struct MetricApprovalCard: View {
             }
           }
         } else {
-          if let problem = draft.fields.problem {
-            Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.text2)
+          let note = draft.fields.reviewNote
+          if let note {
+            Text(verbatim: note).font(Letters.second).foregroundStyle(Tint.text2)
           }
           Acts {
             WordButton("Reject", id: "figure.reject") { isRejecting = true }
@@ -160,6 +187,7 @@ struct MetricApprovalCard: View {
           } main: {
             Pill("Approve", id: "figure.approve") { decide(.approve) }
               .disabled(draft.fields.problem != nil)
+              .accessibilityHint(Text(verbatim: note ?? "Lets your bots quote this figure."))
           }
         }
       }
@@ -177,8 +205,12 @@ struct MetricApprovalCard: View {
         exact(draft.fields.value).font(Letters.lead).monospacedDigit()
       }
       fact("Unit", draft.fields.unit)
-      fact("As of", draft.fields.asOf)
-      fact("Source", draft.fields.source)
+      fact("As of", draft.fields.needsDate ? "No date" : draft.fields.asOf)
+      FactRow(Text("Source")) {
+        let source = draft.fields.reviewSource
+        Text(source.text).exactly().accessibilityLabel(Text(verbatim: source.label))
+          .fixedSize(horizontal: false, vertical: true)
+      }
       fact("Previously approved", draft.previous ?? "None for this period")
     }
   }
@@ -215,7 +247,7 @@ private struct MetricEditor: View {
       field("Period", $fields.period, id: "period")
       field("Figure", $fields.value, id: "value")
       field("Unit", $fields.unit, id: "unit")
-      field("As of (YYYY-MM-DD)", $fields.asOf, id: "date")
+      field("As of", $fields.asOf, id: "date")
       field("Source", $fields.source, id: "source")
       Text(verbatim: fields.problem ?? "Saving leaves this figure as a draft.")
         .font(Letters.second).foregroundStyle(Tint.text2)

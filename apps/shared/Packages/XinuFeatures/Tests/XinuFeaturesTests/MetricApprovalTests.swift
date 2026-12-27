@@ -37,10 +37,49 @@ import XinuSync
       #expect(
         image.height > 300, "The proposal must show the facts and actions."
       )
+      if !largeText {
+        #expect(image.height < 700, "A refresh must not reserve loading rows above the figure.")
+      }
       let name = "metric-approval-\(phone ? "phone" : "mac")-\(largeText ? "largest" : "usual")"
       Testing.Attachment.record(
         image, named: "\(name)-\(scheme == .dark ? "dark" : "light").png", as: .png)
     }
+  }
+
+  @Test func onlyAnInvalidDateNeedsFormatHelpOnReview() {
+    var fields = MetricFields(FigureHost().row.data)
+    #expect(fields.reviewNote == nil)
+    for missing in ["", "  "] {
+      fields.asOf = missing
+      #expect(fields.reviewNote == "Choose “Change” to add a date before approval.")
+      #expect(fields.problem != nil)
+    }
+    fields.asOf = "2026-02-30"
+    #expect(fields.reviewNote?.contains("year-month-day") == true)
+    fields.asOf = "2026-02-28"
+    #expect(fields.reviewNote == nil)
+    fields.unit = ""
+    #expect(fields.reviewNote == "Add the metric, period, unit and source before approval.")
+  }
+
+  @Test func theSourceKeepsItsLastDigitsTogetherAtLargeText() throws {
+    var fields = MetricFields(FigureHost().row.data)
+    fields.source = "mail_october_02"
+    let source = fields.reviewSource
+    #expect(source.label == "mail_october_02")
+    let shown = String(source.text.characters)
+    #expect(shown.replacingOccurrences(of: "\u{200B}", with: "") == fields.source)
+    let starts = AddedHyphens.starts(
+      of: Text(source.text).exactly().font(Letters.act), width: Size.target == Size.touch ? 329 : 80
+    )
+    #expect(starts.count > 1)
+    let last = try #require(starts.last)
+    #expect(shown.dropFirst(last).hasSuffix("02"))
+
+    fields.source = "mail_\u{200B}02"
+    let marked = fields.reviewSource
+    #expect(marked.label == "mail_[zero-width space]02")
+    #expect(String(marked.text.characters) == marked.label)
   }
 
   @Test func aMailCorrectionIsAnOfferBesideTheApprovalAndRejectKeepsTheRow() async throws {
