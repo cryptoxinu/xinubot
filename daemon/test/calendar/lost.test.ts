@@ -231,12 +231,15 @@ for (const op of ['create', 'delete'] as const)
       const id = action?.['id'];
       assert.ok(typeof id === 'string');
       if (legacy) {
-        x.tx((tx) => tx.prepare('UPDATE cards SET action_id = NULL WHERE id = ?').run([card.id]));
+        await x.restart((db) => {
+          const cleared = db.prepare('UPDATE cards SET action_id = NULL WHERE id = ?').run(card.id);
+          assert.equal(cleared.changes, 1);
+        });
       } else {
         const saved = x.read((r) => r.prepare('SELECT action_id FROM cards WHERE id = ?').get([card.id]));
         assert.equal(saved?.['action_id'], id);
+        await x.restart();
       }
-      await x.restart();
       await pass(x, 20_000);
       assert.equal(x.run(w.run.id).state, 'outcome_unknown');
       assert.equal(x.action(id).state, 'confirmed');

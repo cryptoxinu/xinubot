@@ -128,7 +128,7 @@ export interface ConnectionsTest extends PolicyTest {
   /** The daemon is killed at this point, and `restarted` is over when the next one works. */
   killAt(point: string): { restarted: () => Promise<void>; happened: () => boolean };
   /** The daemon is killed and started again, and has put in order what the last one left. */
-  restart(): Promise<void>;
+  restart(meanwhile?: (db: DatabaseSync) => void): Promise<void>;
   /** Runs a job of the daemon now. */
   job(name: string): Promise<void>;
 }
@@ -316,9 +316,9 @@ export async function connectionsStart(
       throw new Error('the guide does not end');
     },
     written: () => rowsOf(inner.f.dir.database, folder) + inner.f.lines.join('\n'),
-    async restart() {
+    async restart(meanwhile?: (db: DatabaseSync) => void) {
       kill();
-      await inner.crash();
+      await inner.crash(meanwhile);
       await inner.clock.advance(0);
     },
     async job(name: string) {
