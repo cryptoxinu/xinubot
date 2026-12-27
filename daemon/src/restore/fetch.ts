@@ -19,13 +19,12 @@ import { type BackupManifest, type Claim, damaged, isNewer } from '../backup/man
 import type { SealedPlace, Worker } from '../backup/place.ts';
 import { type Check, isUnreadable, manifestOf, opens, setsThere } from '../backup/service.ts';
 import { FOR_UNDO, blobName, inOrder, inSet, readSetName } from '../backup/set.ts';
-import type { CopyFacts } from '../backup/snapshot.ts';
 import type { Whereabouts } from '../backup/whereabouts.ts';
 import { flushFolder } from '../bots/git/objects.ts';
 import { DISK_FLOOR } from '../engine/disk.ts';
 import { XinuError, diskError } from '../errors.ts';
 import { readCopy } from '../ledger/copy.ts';
-import { newestSchema, shippedMigrations } from '../store/migrate.ts';
+import { migrationConflict, newestSchema } from '../store/migrate.ts';
 import { HELD, copyFolder } from '../update/folders.ts';
 import { isNewer as isNewerThan } from '../update/versions.ts';
 import type { Found, LostFile, RestoreFiles } from './journal.ts';
@@ -171,7 +170,7 @@ export async function fetchSnapshot(o: {
   clone(from.database, parts.database);
   clone(from.pack, parts.pack);
   const facts = await worker.do('clean', { path: parts.database, keeps: FOR_UNDO });
-  if (hasUnknown(facts)) isNewer();
+  if (migrationConflict(facts.migrations) !== null) isNewer();
   for (const { sha256 } of facts.blobs) {
     const path = join(from.blobs, sha256);
     if (existsSync(path)) clone(path, join(parts.blobs, sha256));
@@ -199,12 +198,6 @@ export async function fetchSnapshot(o: {
   flushFolder(files.staging);
 }
 
-/** The start would refuse it, after everything is in its place. */
-function hasUnknown({ migrations }: CopyFacts): boolean {
-  const known = new Set(shippedMigrations().map((m) => m.version));
-  return migrations.some((version) => !known.has(version));
-}
-
 /** What L33 leaves before an update. `about`: `{at}`. */
 export const snapshotOf = (root: string, name = 'snapshot') => {
   const at = join(root, 'previous', name);
@@ -229,7 +222,7 @@ export async function verifyStaged(o: { worker: Worker; files: RestoreFiles }): 
   );
   const head = facts.auditHead.n === wanted.auditHead.n && facts.auditHead.hash === wanted.auditHead.hash;
   if (!same || !head || !audit.ok) damaged(audit.ok ? 'database' : 'audit log');
-  if (hasUnknown(facts)) isNewer();
+  if (migrationConflict(facts.migrations) !== null) isNewer();
   const named = new Set([...wanted.blobs, ...wanted.lost]);
   if (facts.blobs.length !== named.size || facts.blobs.some((b) => !named.has(b.sha256)))
     throw trouble('blob_missing');

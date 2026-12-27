@@ -2,6 +2,7 @@ import { closeSync, fsyncSync, openSync } from 'node:fs';
 import { openPurges } from '../memory/tombstones.ts';
 import { type SqlDriver } from '../store/driver.ts';
 import { openDatabase } from '../store/driver-node-sqlite.ts';
+import { migrationRecords } from '../store/migrate.ts';
 import { trouble } from './destination.ts';
 import { LET_GO } from './known.ts';
 import { TABLES_OUT } from './set.ts';
@@ -10,9 +11,9 @@ import { TABLES_OUT } from './set.ts';
 export interface CopyFacts {
   epoch: number;
   headSeq: number;
-  /** The highest number of a migration that it had, and all of them: a number may be missing. */
+  /** The highest migration number and the digest of each migration it had. A number may be missing. */
   schemaVersion: number;
-  migrations: number[];
+  migrations: ReadonlyMap<number, string>;
   installId: string | null;
   homeCommit: string | null;
   auditHead: { n: number; hash: string };
@@ -38,10 +39,7 @@ export function readFacts(db: Pick<SqlDriver, 'prepare'>): CopyFacts {
   const noted = meta('audit_head');
   return {
     ...{ epoch: Number(meta('epoch')), schemaVersion: Number(meta('schema_version')) },
-    migrations: db
-      .prepare("SELECT key FROM meta WHERE key LIKE 'migration:%'")
-      .all()
-      .map((r) => Number(String(r['key']).slice('migration:'.length))),
+    migrations: migrationRecords(db),
     headSeq: Number(db.prepare('SELECT ifnull(max(seq), 0) AS seq FROM events').get()?.['seq']),
     ...{ installId: meta('install_id'), homeCommit: meta('home_commit') },
     auditHead: noted === null ? NO_AUDIT : (JSON.parse(noted) as CopyFacts['auditHead']),

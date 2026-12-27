@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { readHolder } from '../backup/claim.ts';
 import { reasonOf, trouble } from '../backup/destination.ts';
 import { HelperDestination } from '../backup/helper-destination.ts';
-import type { BackupManifest } from '../backup/manifest.ts';
+import { type BackupManifest, isNewer } from '../backup/manifest.ts';
 import { SealedPlace, type Worker, emptyFolders } from '../backup/place.ts';
 import { type KeyBundle, parseBundle } from '../backup/recovery-key.ts';
 import { isDigest } from '../backup/set.ts';
@@ -19,6 +19,7 @@ import { RULES_FILES } from '../policy/file-state.ts';
 import { dataDir } from '../store/datadir.ts';
 import { asideOf, writeHandWork } from '../update/aside.ts';
 import { HELD, cloneFile } from '../update/folders.ts';
+import { isReadable } from '../update/snapshot.ts';
 import { fetchSet, fetchSnapshot, partsOf, snapshotOf, verifyStaged } from './fetch.ts';
 import { type Found, type Journal, RestoreFiles, isPast } from './journal.ts';
 
@@ -94,6 +95,12 @@ export async function place(files: RestoreFiles, p: PlaceParts): Promise<void> {
       files.writeFound(found);
       FAULT: await faultAt('after_restore_verified');
       files.moved('verified');
+    } else {
+      // Another build may have verified this copy before the interruption.
+      const staged = partsOf(files.staging).database;
+      const known = isReadable(existsSync(staged) ? staged : dataDir(files.root).database);
+      if (known === null) lost();
+      if (!known) isNewer();
     }
     FAULT: await faultAt('before_restore_placed');
     await intoPlace(files, j, files.found(), p.worker);

@@ -41,16 +41,29 @@ const recordOf = (row: Record<string, unknown>): [number, string] => [
   String(row['value']),
 ];
 /** What the database has had: the number of each migration, and its digest. */
-const recordsOf = (db: SqlDriver): Map<number, string> =>
+export const migrationRecords = (db: Pick<SqlDriver, 'prepare'>): Map<number, string> =>
   new Map(
     db
       .prepare('SELECT key, value FROM meta WHERE key LIKE ?')
       .all([`${RECORD}%`])
       .map(recordOf),
   );
-/** A database that has had a migration of a newer program, of whatever number, is not for this one. */
+
+/** Only migrations already run have to match. A lower number may still be waiting for its turn. */
+export function migrationConflict(
+  had: ReadonlyMap<number, string>,
+  migrations: readonly Migration[] = shippedMigrations(),
+): string | null {
+  for (const [version, was] of had) {
+    const m = migrations.find((x) => x.version === version);
+    if (m === undefined) return `the database had migration ${version}, which this program does not know`;
+    if (was !== digest(m)) return `migration ${m.name} was changed after it had run`;
+  }
+  return null;
+}
+
 export const knowsAll = (db: SqlDriver, migrations: readonly Migration[] = shippedMigrations()): boolean =>
-  [...recordsOf(db).keys()].every((n) => migrations.some((m) => m.version === n));
+  migrationConflict(migrationRecords(db), migrations) === null;
 
 /**
  * Runs every migration that the database has not had, in their order. A changed migration or a newer database stops the
@@ -66,17 +79,9 @@ export function migrate(
   if (!hasMeta && db.prepare('SELECT 1 FROM sqlite_schema').get() !== undefined) {
     throw new XinuError('conflict', 'the database was not made by Xinu Bot');
   }
-  const had = hasMeta ? recordsOf(db) : new Map<number, string>();
-  for (const [version, was] of had) {
-    const m = migrations.find((x) => x.version === version);
-    if (m === undefined)
-      throw new XinuError(
-        'conflict',
-        `the database had migration ${version}, which this program does not know`,
-      );
-    if (was !== digest(m))
-      throw new XinuError('conflict', `migration ${m.name} was changed after it had run`);
-  }
+  const had = hasMeta ? migrationRecords(db) : new Map<number, string>();
+  const conflict = migrationConflict(had, migrations);
+  if (conflict !== null) throw new XinuError('conflict', conflict);
   const from = Math.max(0, ...had.keys());
   let to = from;
   for (const m of migrations.filter((x) => !had.has(x.version))) {

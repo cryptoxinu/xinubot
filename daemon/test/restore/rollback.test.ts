@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict';
-import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { type TestContext, test } from 'node:test';
 import type { RestoreAnswer, RestoreView } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import type { AccountNote } from '../../src/restore/journal.ts';
 import { RestoreFiles, isPast } from '../../src/restore/journal.ts';
 import type { RestoreReport } from '../../src/restore/report.ts';
-import { snapshotOf } from '../../src/restore/fetch.ts';
+import { partsOf, snapshotOf } from '../../src/restore/fetch.ts';
 import { restoresIn } from '../../src/restore/restored.ts';
 import { openOf } from '../../src/store/index.ts';
-import type { NewMac } from '../support/new-mac.ts';
+import { asideOf } from '../../src/update/aside.ts';
+import { type NewMac, step3 } from '../support/new-mac.ts';
 import { ACCOUNT, accountRow, insert } from '../support/seed-rows.ts';
 import { until } from '../support/scripted-client.ts';
 import {
@@ -102,6 +105,38 @@ const accounts = (d: WholeDaemon): string[] =>
        FROM accounts WHERE kind <> 'provider' ORDER BY id`,
     )
     .map((r) => Object.values(r).map(String).join(' '));
+
+for (const step of ['begun', 'verified'] as const) {
+  test(`rollback: a conflicting migration at ${step} leaves the installation in place`, async (t) => {
+    const { mac } = await takenBack(t, true);
+    const { root, files } = mac;
+    if (step === 'verified') {
+      const killed = await tryRestore(t, mac, { XINU_FAULT: 'before_restore_placed:1' });
+      assert.equal(killed.signal, 'SIGKILL', killed.lines.slice(-4).join('\n'));
+    }
+    const journal = files.journal();
+    assert.ok(journal !== null && journal.step === step);
+    const path = step === 'begun' ? snapshotOf(root).database : partsOf(files.staging).database;
+    const db = new DatabaseSync(path);
+    try {
+      const changed = db.prepare("UPDATE meta SET value = ? WHERE key = 'migration:75'").run('b'.repeat(64));
+      assert.equal(changed.changes, 1);
+    } finally {
+      db.close();
+    }
+    // A different build verified these very bytes before the interruption.
+    if (step === 'verified') files.writeFound({ ...files.found(), database: sha256Hex(readFileSync(path)) });
+    const database = join(root, 'xinu.db');
+    const before = readFileSync(database);
+    const note = join(root, 'home', 'kept.txt');
+    writeFileSync(note, 'after the snapshot');
+    await assert.rejects(step3(mac), { details: { reason: 'schema_newer' } });
+    assert.equal(files.journal()?.error, 'schema_newer');
+    assert.ok(readFileSync(database).equals(before));
+    assert.equal(readFileSync(note, 'utf8'), 'after the snapshot');
+    assert.equal(existsSync(asideOf(root, String(journal.startedAt))), false);
+  });
+}
 
 test('rollback.connections: the phone stays paired, what was revoked stays so, and each connection is as it was a moment ago', async (t) => {
   const { used, mac, disk, key } = await takenBack(t, true);

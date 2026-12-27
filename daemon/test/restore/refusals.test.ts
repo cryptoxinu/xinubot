@@ -13,6 +13,7 @@ import { RestoreFiles } from '../../src/restore/journal.ts';
 import { openDataDir } from '../../src/store/datadir.ts';
 import { type BackupLab, backupLab, flip, plainFiles } from '../support/backup-lab.ts';
 import { type NewMac, newMac, step3 } from '../support/new-mac.ts';
+import { tempStore } from '../support/temp-store.ts';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -106,6 +107,33 @@ test('restore.refusals: another key, a newer version, half a set, an unknown one
   await refused(newMac(t, { disk, key, set: newer }), 'file_missing');
   rmSync(join(disk, 'format.json'));
   await refused(newMac(t, { disk, key, set: newer }), 'no_backup');
+});
+
+test('restore.refusals: a sealed set with a known migration number but different SQL', async (t) => {
+  const lab = await backupLab(t);
+  lab.store.tx((tx) => putMeta(tx, 'migration:74', 'a'.repeat(64), 1));
+  await lab.runner.run('nightly');
+  const mac = newMac(t, { disk: lab.to.root, key: lab.key, set: lab.sets()[0] ?? '' });
+  await refused(mac, 'schema_newer');
+  assert.equal(mac.files.journal()?.step, 'begun');
+  assert.deepEqual(readdirSync(mac.files.staging), []);
+});
+
+test('restore: a missing lower migration runs when the restored store opens', async (t) => {
+  const lab = await backupLab(t);
+  lab.store.tx((tx) => {
+    openOf(tx).db.exec('DROP TABLE exports');
+    putMeta(tx, 'migration:49', null, 1);
+  });
+  await lab.runner.run('nightly');
+  const mac = newMac(t, { disk: lab.to.root, key: lab.key, set: lab.sets()[0] ?? '' });
+  await step3(mac);
+  assert.equal(mac.files.journal()?.step, 'placed');
+  const restored = tempStore(t, { dir: openDataDir(mac.root) });
+  restored.raw((db) => {
+    assert.ok(db.prepare("SELECT 1 FROM meta WHERE key = 'migration:49'").get());
+    assert.ok(db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'exports'").get());
+  });
 });
 
 test('restore.newer: a set from a newer version says which one, whether it can be read here or not', async (t) => {
