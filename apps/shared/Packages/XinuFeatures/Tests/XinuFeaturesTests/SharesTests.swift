@@ -9,6 +9,10 @@ import XinuSync
 @testable import XinuCards
 @testable import XinuFeatures
 
+#if os(macOS)
+  import AppKit
+#endif
+
 /// Folders and permissions on the page of full access.
 @MainActor @Suite("access.shares") struct SharesTests {
   private func opened() async throws -> (Demo, Workspace, AccessModel) {
@@ -211,6 +215,92 @@ import XinuSync
       }
     }
   }
+
+  #if os(macOS)
+    /// A window that nobody sees, with the page in it. Its buttons are found by their name and pressed where they stand.
+    @MainActor private final class Shown {
+      private let window: NSWindow
+
+      init(_ view: some View) {
+        let host = NSHostingView(rootView: view.frame(width: 393))
+        window = NSWindow(
+          contentRect: NSRect(x: -9000, y: -9000, width: 393, height: 1_400),
+          styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.contentView = host
+        window.orderFrontRegardless()
+        host.layoutSubtreeIfNeeded()
+        // SwiftUI makes its tree for assistive technology only where one asks for it.
+        let set = Selector(("accessibilitySetValue:forAttribute:"))
+        NSApplication.shared.perform(set, with: true as NSNumber, with: "AXEnhancedUserInterface")
+        RunLoop.main.run(until: .now.addingTimeInterval(0.2))
+      }
+
+      deinit { MainActor.assumeIsolated { window.close() } }
+
+      /// The elements of SwiftUI answer as the protocol says, and do not say that they are of it. A plain cast finds none.
+      private static func element(_ one: Any) -> (any NSAccessibilityProtocol)? {
+        let one = one as AnyObject
+        let asks = [
+          "accessibilityIdentifier", "accessibilityLabel", "accessibilityFrame",
+          "accessibilityChildren", "accessibilityPerformPress",
+        ]
+        guard asks.allSatisfy({ one.responds(to: NSSelectorFromString($0)) }) else { return nil }
+        return unsafeBitCast(one, to: (any NSAccessibilityProtocol).self)
+      }
+
+      func find(_ id: String) -> (any NSAccessibilityProtocol)? {
+        func look(_ all: [Any]) -> (any NSAccessibilityProtocol)? {
+          for one in all.compactMap(Self.element) {
+            if one.accessibilityIdentifier() == id { return one }
+            if let inside = look(one.accessibilityChildren() ?? []) { return inside }
+          }
+          return nil
+        }
+        return look(window.contentView?.accessibilityChildren() ?? [])
+      }
+    }
+
+    /// What leads on is a button like the one that ends it, and pressing it signs nothing by itself.
+    @Test func whatLeadsOnIsAButtonAndOnlyAsks() async throws {
+      let (demo, workspace, access) = try await opened()
+      let folder = try #require(access.folders.first)
+      let before = access.grants(of: nil)
+      let paused = try #require(before.first { $0.folder?.now != nil })
+      var places: [Place] = []
+      var asks: [@MainActor () async throws -> SigningRequest?] = []
+      let shown = Shown(
+        SharesView(
+          bot: nil, access: access, bots: [], now: workspace.now(),
+          stage: Stage(host: workspace, catalog: Catalog(registrations)),
+          go: { places.append($0) }, act: { asks.append($0) }))
+
+      let share = try #require(shown.find("access.share"))
+      let stop = try #require(shown.find("access.folder.\(folder.id).close"))
+      #expect(share.accessibilityLabel() == "Share a folder")
+      #expect(abs(share.accessibilityFrame().height - stop.accessibilityFrame().height) < 1)
+      #expect(share.accessibilityPerformPress())
+      #expect(places == [.folder] && asks.isEmpty)
+
+      let review = try #require(shown.find("access.grant.\(paused.id).again"))
+      let end = try #require(shown.find("access.grant.\(paused.id).end"))
+      #expect(review.accessibilityLabel()?.hasPrefix("Review and sign. ") == true)
+      #expect(abs(review.accessibilityFrame().height - end.accessibilityFrame().height) < 1)
+      #expect(review.accessibilityPerformPress())
+      #expect(places == [.folder] && asks.count == 1)
+
+      let ask = try #require(asks.first)
+      let request = try await ask()
+      guard case .mandate = request else {
+        Issue.record("another request")
+        return
+      }
+      await access.load()
+      #expect(access.grants(of: nil).map(\.id) == before.map(\.id), "asked for is not signed")
+      #expect(faces(demo) == 0)
+    }
+  #endif
 
   @Test func howItLooks() async throws {
     let (_, workspace, _) = try await opened()

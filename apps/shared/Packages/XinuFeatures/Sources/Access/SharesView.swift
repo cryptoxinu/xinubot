@@ -98,7 +98,7 @@ struct SharesView: View {
           .accessibilityLabel(Text("Stop sharing \(MarkedText.legible(folder.label))"))
         }
       }
-      WordButton("Share a folder", .ink, id: "access.share") { go(.folder) }
+      Pill("Share a folder", symbol: "plus", .pale, id: "access.share") { go(.folder) }
         .padding(.horizontal, Space.page).padding(.vertical, Space.s)
     }
   }
@@ -134,13 +134,12 @@ struct SharesView: View {
       }
     } end: {
       if let now = grant.folder?.now {
-        WordButton("Review and sign", .ink, id: "access.grant.\(grant.id).again") {
+        Pill("Review and sign", .pale, id: "access.grant.\(grant.id).again") {
           act { try await access.change(body, folder: now) }
         }
         .accessibilityLabel(
           Text(verbatim: MarkedText.legible("Review and sign. \(action). \(who)"))
         )
-        .padding(.trailing, Space.xs)
       }
       Pill(.pale, id: "access.grant.\(grant.id).end") {
         act { try await access.end(grant) }
