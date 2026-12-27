@@ -147,6 +147,35 @@ test('always.private: "Always" that does not cover private information asks befo
   assert.equal(s.calls.length, 3);
 });
 
+test('always.modes: the words on the mode of a bot are what happens at a service (R-023)', async (t) => {
+  const { x, s, chat } = await lab(t);
+  // "What it looks up still goes to where it looks", and it changes nothing.
+  const looks = await x.atWork({ thread: x.thread(), mode: 'read_only' });
+  assert.equal((await x.call(looks, find, { q: 'blue paint' })).isError, false);
+  assert.deepEqual(
+    s.calls.map(({ args }) => args),
+    [{ q: 'blue paint' }],
+  );
+  assert.equal((await x.call(looks, make, { q: 'blue paint' })).isError, true);
+  assert.equal(s.calls.length, 1);
+  await looks.end();
+
+  // "Works without asking first in work that you began, while you are there and until it has read something from outside."
+  const there = await x.atWork({ thread: x.thread(), mode: 'run_everything' });
+  assert.equal((await x.call(there, make, { q: 'a' })).isError, false);
+  assert.equal(s.calls.length, 2);
+  assert.match(ask(x, await x.call(there, make, { q: 'b' })).rule, /tight\.untrusted/);
+  await there.end();
+  const away = await x.atWork({ thread: x.thread(), mode: 'run_everything', attended: 0 });
+  await x.call(away, make, { q: 'c' });
+  assert.equal(s.calls.length, 2, 'nothing goes while the owner is away');
+  await away.end();
+  // And one that asks first asks here too.
+  const asks = await chat();
+  ask(x, await x.call(asks, make, { q: 'd' }));
+  assert.equal(s.calls.length, 2);
+});
+
 test('always.settings: "Ask me" asks at every call, and the wider "Always" at none', async (t) => {
   const { x, s, id, chat } = await lab(t);
   const signed = x.read((r) => signedTool(r, 'tasks', 'make_task')) ?? assert.fail('it is not signed');
