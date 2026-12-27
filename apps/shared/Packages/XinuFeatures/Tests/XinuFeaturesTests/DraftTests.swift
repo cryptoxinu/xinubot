@@ -459,6 +459,20 @@ import XinuSync
     #expect(try asked(.draft(without)).signature == nil)
   }
 
+  @Test func anApprovedSendDoesNotAskForAnotherSend() {
+    func problem(_ details: JSONObject) -> String {
+      let body = ErrorBody(
+        code: .conflict, message: "draft conflict", retryable: false, details: details)
+      return DraftSend.problem(DaemonError.refused(body))
+    }
+    #expect(
+      problem(["rev": .integer(4), "why": .string("already_approved")])
+        == "A message from this draft is already approved. It may be on its way.")
+    #expect(
+      problem(["rev": .integer(4)])
+        == "This draft has changed. Look at it once more, and then send it.")
+  }
+
   @Test func aCopyThatMayHaveGoneIsSaidOnTheButton() {
     let copy = EarlierCopy(id: "act_1", state: "unconfirmed", at: 1)
     let words = { (body: CardRecord.Body) in

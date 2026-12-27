@@ -69,6 +69,8 @@ enum DraftSend: CardPart {
   static func problem(_ error: any Error) -> String {
     guard case DaemonError.refused(let body) = error else { return Words.problem(error) }
     switch body.code {
+    case .conflict where body.details?["why"] == .string("already_approved"):
+      return "A message from this draft is already approved. It may be on its way."
     case .conflict, .superseded:
       return "This draft has changed. Look at it once more, and then send it."
     case .policyBlocked where body.details?["why"] == .string("secret"):
