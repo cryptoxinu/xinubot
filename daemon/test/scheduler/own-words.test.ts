@@ -46,6 +46,6 @@ const NOT: readonly [string, string][] = [
 ];
 
 test('alarm.named_only: only a no that belongs to the alarm says no', () => {
-  for (const [text, about] of ASK) assert.equal(asksAlarm({ text, at: 0 }, about), true, text);
-  for (const [text, about] of NOT) assert.equal(asksAlarm({ text, at: 0 }, about), false, text);
+  for (const [text, about] of ASK) assert.equal(asksAlarm({ text, at: 0, deviceId: '' }, about), true, text);
+  for (const [text, about] of NOT) assert.equal(asksAlarm({ text, at: 0, deviceId: '' }, about), false, text);
 });

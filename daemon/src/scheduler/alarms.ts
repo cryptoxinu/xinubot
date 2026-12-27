@@ -64,6 +64,11 @@ interface Wish {
   phone?: string;
   kinds: string[];
 }
+/** The kinds of the owner, and those that count only for what is private to one device. */
+interface Kinds {
+  all: readonly string[];
+  alone: (deviceId: string) => readonly string[];
+}
 /** The kinds of one private talk. */
 interface OwnKinds {
   threadId: string;
@@ -160,15 +165,14 @@ export class AlarmDesk implements Alarms {
   /** What was said in the talks that only this device sees. */
   readonly #ownKinds = (r: Reader, deviceId: string): OwnKinds[] =>
     r
-      .prepare(
-        `SELECT h.id, o.value FROM owner_state o JOIN threads h ON o.key = ?1 || ':' || h.id
-         WHERE h.private_to = ?2 AND o.value IS NOT NULL ORDER BY h.id`,
-      )
-      .all([ALARMS, deviceId])
-      .map((x) => ({
-        threadId: String(x['id']),
-        kinds: (JSON.parse(String(x['value'])) as Partial<OwnKinds> | null)?.kinds ?? [],
-      }));
+      .prepare('SELECT id FROM threads WHERE private_to = ? ORDER BY id')
+      .all([deviceId])
+      .flatMap(({ id }) => {
+        const threadId = String(id);
+        const [row] = this.#p.store().ownerState({ key: `${ALARMS}:${threadId}` });
+        const kinds = (row?.value as Partial<OwnKinds> | null | undefined)?.kinds ?? [];
+        return kinds.length === 0 ? [] : [{ threadId, kinds }];
+      });
   #keepOwn(t: Tx, { threadId, kinds }: OwnKinds, deviceId: string): void {
     const value = kinds.length === 0 ? null : { kinds };
     t.putState({ key: `${ALARMS}:${threadId}`, deviceId, value });
@@ -272,7 +276,7 @@ export class AlarmDesk implements Alarms {
    * Whether this reminder is to be an alarm. Of a kind only the owner's own reminders are one: what a bot has put into words
    * while it read something from outside is never an alarm (point 2).
    */
-  isWanted(r: Reader, s: Stored, kinds = this.#wish().kinds): boolean {
+  isWanted(r: Reader, s: Stored, kinds = this.#kinds(r, this.#wish())): boolean {
     return this.#isNamed(r, s, kinds) && !this.#isChecked(r, s);
   }
   /**
@@ -281,17 +285,25 @@ export class AlarmDesk implements Alarms {
    */
   readonly #isChecked = (r: Reader, s: Stored): boolean =>
     reminderParams(inForce(this.#p, r, s)?.job?.params ?? {}).unless !== undefined;
-  #isNamed(r: Reader, s: Stored, kinds: readonly string[]): boolean {
+  #isNamed(r: Reader, s: Stored, kinds: Kinds): boolean {
     const a = inForce(this.#p, r, s);
     if (a?.job?.runner !== REMINDER) return false;
     const { alarm, text } = reminderParams(a.job.params);
-    const isOne = (k: string): boolean => isOfKind(text, k);
-    return alarm ?? (s.provenance === 'user' && (kinds.some(isOne) || this.#kindsAlone(r, s).some(isOne)));
-  }
-  /** The kinds of the one device that this reminder is private to. No reminder of all devices shows that there are such. */
-  #kindsAlone(r: Reader, s: Stored): string[] {
+    if (alarm !== undefined || s.provenance !== 'user') return alarm === true;
+    // No reminder of all devices shows that a private talk has kinds of its own.
     const its = audienceOf(r, s);
-    return typeof its === 'string' ? [] : this.#ownKinds(r, its.device).flatMap((o) => o.kinds);
+    const own = typeof its === 'string' ? [] : kinds.alone(its.device);
+    return [...kinds.all, ...own].some((k) => isOfKind(text, k));
+  }
+  /** Read once for each device, however many reminders are looked at. */
+  #kinds(r: Reader, w: Wish): Kinds {
+    const read = new Map<string, readonly string[]>();
+    const alone = (deviceId: string): readonly string[] => {
+      const own = read.get(deviceId) ?? this.#ownKinds(r, deviceId).flatMap((o) => o.kinds);
+      read.set(deviceId, own);
+      return own;
+    };
+    return { all: w.kinds, alone };
   }
 
   // -- What stands, and what is to be asked
@@ -308,8 +320,9 @@ export class AlarmDesk implements Alarms {
     return readMeta<Said | null>(r, `alarms_said:${deviceId}`, null);
   }
   #wanted(r: Reader, w: Wish, phone: Phone): Map<string, Wanted> {
+    const kinds = this.#kinds(r, w);
     const mine = automationsWhere(r, "enabled = 1 AND substr(slug, 1, 2) = 'r-'").filter((s) =>
-      this.isWanted(r, s, w.kinds),
+      this.isWanted(r, s, kinds),
     );
     if (mine.length === 0) return new Map();
     const seen = new Visibility(r, phone.id);
@@ -666,7 +679,7 @@ export class AlarmDesk implements Alarms {
   /** What is said with a reminder. Null: it is to be no alarm. `nextAt`: when it comes next. */
   words(r: Reader, s: Stored, nextAt: number): string | null {
     const w = this.#wish();
-    if (!this.#isNamed(r, s, w.kinds)) return null;
+    if (!this.#isNamed(r, s, this.#kinds(r, w))) return null;
     if (this.#isChecked(r, s))
       return 'It has a condition that is looked at when it comes, so it is a usual reminder and no real alarm.';
     if (w.on !== true) return 'Real alarms are switched off, so it comes as a usual reminder.';
