@@ -232,6 +232,11 @@ final class SigningModel {
         var refreshed = original
         refreshed.flags = now.flags
         refreshed.notes = now.notes
+        // A competing draft also rules out sending under a grant on the previous proposal.
+        if original.grantMaySend, original.noGrant == nil, now.flags.contains(.otherDraft) {
+          refreshed.grantMaySend = false
+          refreshed.noGrant = .otherDraft
+        }
         if now == refreshed { return .waiting }
       }
     }

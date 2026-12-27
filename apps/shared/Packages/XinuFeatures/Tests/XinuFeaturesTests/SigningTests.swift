@@ -903,14 +903,30 @@ import XinuVerify
 
   @Test(arguments: [Samples.draftText, "Friday works."], [true, false])
   func aRepeatedSendWaitsThroughTheThreadRefresh(_ original: String, floor: Bool) async throws {
-    let (demo, workspace) = try await open(.empty)
-    let flags: [DraftFlag] = floor ? [.firstContact] : []
-    let card = Samples().card(
-      Samples.draft(original, state: .prepared, flags: flags, action: "act_previous"))
     let note =
       floor
       ? DraftNote(flag: .threadMoved, text: "A new message came in yesterday.")
       : DraftNote(flag: .youReplied, text: "You wrote yesterday.")
+    try await expectRepeatedSend(original, floor: floor, note: note)
+  }
+
+  @Test(arguments: [Samples.draftText, "Friday works."], [true, false])
+  func aRepeatedSendWaitsWhenAnotherDraftRulesOutAGrant(_ original: String, floor: Bool)
+    async throws
+  {
+    let note = DraftNote(flag: .otherDraft, text: "Sage has written another draft for this")
+    try await expectRepeatedSend(original, floor: floor, note: note)
+  }
+
+  private func expectRepeatedSend(_ original: String, floor: Bool, note: DraftNote) async throws {
+    let (demo, workspace) = try await open(.empty)
+    let flags: [DraftFlag] = floor ? [.firstContact] : []
+    guard
+      case .draft(var previous) = Samples.draft(
+        original, state: .prepared, flags: flags, action: "act_previous")
+    else { throw CancellationError() }
+    previous.grantMaySend = note.flag == .otherDraft
+    let card = Samples().card(.draft(previous))
     await demo.daemon.turn { daemon in
       daemon.keepsDraftsQuiet = true
       daemon.alterPrepareAnswer = {
@@ -928,6 +944,9 @@ import XinuVerify
     let approval = try #require(model.approval)
     #expect(approval.actionId != "act_previous" && approval.draftNotes == [note])
     #expect(model.hint?.key == "Read to the end to go on.")
+    #if os(macOS)
+      #expect(heardOnPage(model, in: workspace).contains { $0.contains(note.text) })
+    #endif
     model.end(of: model.reading, isVisible: true)
 
     // The Mac reads the thread before taking back the previous proposal.
@@ -935,6 +954,10 @@ import XinuVerify
       guard case .draft(var draft) = $0.body else { return }
       draft.flags = approval.draftFlags
       draft.notes = [note]
+      if note.flag == .otherDraft {
+        draft.grantMaySend = false
+        draft.noGrant = .otherDraft
+      }
       $0.body = .draft(draft)
     }
     try await eventually("the sheet saw the old action with the new warning") {
@@ -942,7 +965,7 @@ import XinuVerify
       return current.notes == [note]
     }
     #expect(model.draftProgress == .waiting)
-    await expectWaiting()
+    try await expectWaiting()
 
     if original != "Friday works." {
       await demo.daemon.update(card.id) {
@@ -951,7 +974,7 @@ import XinuVerify
         $0.body = .draft(draft)
       }
       try await eventually("the edit reached the sheet") { model.draftProgress == .saved }
-      await expectWaiting()
+      try await expectWaiting()
     }
 
     await demo.daemon.update(card.id) {
@@ -968,13 +991,15 @@ import XinuVerify
     let paths = await demo.daemon.seen.filter { $0.path.hasSuffix("/decision") }.map(\.path)
     #expect(paths == ["/actions/\(approval.actionId)/decision"])
 
-    func expectWaiting() async {
+    func expectWaiting() async throws {
       #expect(model.approval == approval && model.wasReadToTheEnd)
       #expect(model.hint?.key == "Waiting for your Mac to finish preparing this message.")
       #expect(!model.canSign && !model.canSignNever(isLive: true))
       await model.sign()
       await model.never()
       #expect(demo.vault.state.withLock { $0.prompts.isEmpty })
+      #expect(try await workspace.store.outbox().isEmpty)
+      #expect(try await decisions(demo).isEmpty)
     }
   }
 
@@ -1036,6 +1061,17 @@ import XinuVerify
   func aThreadRefreshCannotHideAnotherChange(_ other: CardRecord.Body) async throws {
     try await expectRefusal(
       from: Samples.draft(state: .prepared, action: "act_previous"), to: other)
+  }
+
+  @Test func anotherDraftCannotHideAnUnrelatedGrantChange() async throws {
+    guard case .draft(var previous) = Samples.draft(state: .prepared, action: "act_previous")
+    else { throw CancellationError() }
+    previous.grantMaySend = true
+    var changed = previous
+    changed.flags.append(.otherDraft)
+    changed.grantMaySend = false
+    changed.noGrant = .lint
+    try await expectRefusal(from: .draft(previous), to: .draft(changed))
   }
 
   private func expectRefusal(from original: CardRecord.Body, to other: CardRecord.Body) async throws
