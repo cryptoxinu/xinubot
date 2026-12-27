@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { HealthComponent } from '@xinu/proto';
 import { OUT, PARTS } from '../../src/parts.ts';
-import { passes } from './restart-lab.ts';
 import { samePhone } from './same-phone.ts';
 import { HostMemory } from './host-memory.ts';
 import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
@@ -52,14 +51,16 @@ const ofPart = (d: WholeDaemon, part: string): string | undefined =>
 async function isAway(d: WholeDaemon, o: { part: string; way: Way; thread: string }): Promise<void> {
   const { part, way, thread } = o;
   const why = (): string => `${way} ${part}: ${d.lines.slice(-6).join('')}`;
-  await passes(d, `${part} is off`, () => ofPart(d, part) === 'degraded');
+  assert.equal(await d.host.need(part), 'off', why());
+  assert.equal(ofPart(d, part), 'degraded', why());
   if (ANSWERS.has(part)) {
     const { runId } = (await d.phone.send(thread, 'Are you there?')) as { runId: string };
     assert.equal(d.rows('SELECT id FROM runs WHERE id = ?', runId).length, 1, why());
   } else assert.equal(await d.ask(thread, 'Are you there?'), 'succeeded', why());
   const row = await rowOf(d, part);
   assert.deepEqual([row?.state, row?.title], ['degraded', PARTS[part]], why());
-  if (way !== 'broken') assert.equal(row?.detail, OUT);
+  if (way === 'broken') assert.match(row?.detail ?? '', /is off: it failed with Error/);
+  else assert.equal(row?.detail, OUT);
   assert.ok((row?.detail ?? '') !== '' && row?.detail?.includes('\n') === false, 'one line');
 }
 
@@ -76,7 +77,9 @@ export function table(parts: readonly string[]): void {
       }
       const kept = messages(d);
       d = await next(t, d, {});
-      await passes(d, `${part} is back`, () => ofPart(d, part) === 'ready');
+      // Asked for, it begins at once. A clock that jumps would end its ten seconds before it has read a file.
+      assert.equal(await d.host.need(part), 'ready', d.lines.slice(-6).join(''));
+      assert.deepEqual(d.host.without(), []);
       const row = await rowOf(d, part);
       assert.notEqual(row?.state, 'degraded');
       const all = messages(d);
