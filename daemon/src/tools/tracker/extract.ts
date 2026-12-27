@@ -133,6 +133,7 @@ export async function extractOne(
   if (a.extractor !== BOOKING) {
     // What an investor has sent along is read by nobody without a word of the owner.
     const { enclosed: _, ...bare } = p;
+    void _;
     return readOne(bare, pipeline(p, space), a, ctx, answer);
   }
   return readOne(p, booking(p, space), a, ctx, answer);
