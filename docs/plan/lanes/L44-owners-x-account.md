@@ -10,9 +10,10 @@
 
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
-**A short brief.** It holds what the feature list (row 87), the plan and the rulings already say, checked on 2026-12-27 against
-X's own pages (`spike-results/L44.md`, CHANGES 1300). What those pages took away: following, liking and quoting, and answers to
-people who did not call the owner. What only a real account can show stands under "Defaults for open points".
+**A short brief.** It holds what the feature list (row 87), the plan and the rulings already say, checked on 2026-12-27
+against X's own pages (`spike-results/L44.md`, CHANGES 1300 and 1318). What those pages took away: following, liking and
+quoting, and answers to people who did not call the owner. What only a real account can show stands under "Defaults for
+open points".
 
 ## Goal
 
@@ -28,12 +29,15 @@ What the lane builds on:
 
 1. **Access.** Pay for each use, bought beforehand. The owner registers one app in their own name (question 25 of
    `01-product.md`): only then are their own posts and mentions $0.001 each. A post is $0.015, with a link $0.20, an answer $0.010.
-2. **What it can do.** Read, post, answer somebody who named the owner or quoted them, take back an own post.
+2. **What it can do.** Read, post, answer somebody who named the owner or quoted them, correct an own post while X lets it be
+   edited, take back an own post.
 3. **What it cannot.** Follow, like, quote, and answer anybody else. The way for an answer, a follow and a like is the hand-off (rule 15).
 4. **Sign-in.** OAuth 2.0 with PKCE; reading first and `tweet.write` later.
 
-Before the owner signs in they read one sentence with the figures: "X charges for each use: about 4 dollars in a busy month, and 20 cents
-for a post with a link. You buy the credit at X and can set a limit there." The lane reads the price page again on its first day.
+Before the owner signs in they read one sentence with the figures: "X charges for each use: about 4 dollars in a busy
+month, and 20 cents for a post with a link. You buy the credit at X and can set a limit there." The page of the connection
+holds one more sentence, once: "X may suspend an account whose website is worked by a program; this connection uses the
+way that X offers." Neither is said again. The lane reads the price page again on its first day.
 
 ## Read first
 
@@ -49,7 +53,7 @@ for a post with a link. You buy the credit at X and can set a limit there." The 
 ## In scope
 
 - The connection "X" on the Connections screen: sign-in, proof, health, pause, removal, by L36a's descriptor.
-- The tool `x`: the owner's own posts, the replies to them, one conversation, taking back an own post.
+- The tool `x`: the owner's own posts, the replies to them, one conversation, correcting and taking back an own post.
 - The hand-off for an answer, a follow or a like that X lets no program do: X's own page, filled in (rule 15).
 - `send` and `readBack` for X, called by L13b's dispatcher; the draft card with the text as it will stand.
 - The voice sampler for the owner's own posts, as proposals only.
@@ -62,7 +66,7 @@ for a post with a link. You buy the credit at X and can set a limit there." The 
 | Searching X | L16 (`web_search.x_search`, row 104) |
 | Direct messages; reposts and quotes; lists; advertising; a profile's name, picture or text | nobody, until the owner asks: then a change request |
 | Following and liking through the API | not possible on this access since 2026-04-20; the hand-off of rule 15 |
-| Posting through the browser when the API refuses | L17, on the owner's order, after rule 16 |
+| Working X's website when the API refuses | L17, on the owner's order (rule 16) |
 | A bot with an account of its own that talks to other people | nobody (`01-product.md`, section 6) |
 | The dispatcher, receipts, voices, sign-in, terms | L13b; L13a; L36a; L42c |
 | Posting at a set time, or when something happens | L19a and L19b start the run; the send is this lane's |
@@ -72,11 +76,13 @@ for a post with a link. You buy the credit at X and can set a limit there." The 
 Each is a change request to `07-contracts.md` when the lane opens.
 
 - `accounts.kind` gains `x`; `SendTarget` gains `{ channel: 'x'; account: string; replyTo?: { postId: string; author:
-  string }; attachments: Attachment[] }`; `ThreadRef` gains `{ channel: 'x'; account: string; postId: string }`.
+  string }; edits?: string; attachments: Attachment[] }`, where `edits` is the own post that is corrected; `ThreadRef`
+  gains `{ channel: 'x'; account: string; postId: string }`.
 - `registerAudience('draft_message', 'send', ...)` answers `public: true` for every target of this channel, a reply
   included. The people named in a post are shown on the card and change nothing about its kind.
 
-**Tool `x`** (deferred). What it returns is `untrusted`, the owner's own posts apart.
+**Tool `x`** (deferred). What it returns is `untrusted`, the owner's own posts included: an own post can hold words of
+others, and R-022 goes by the content.
 
 | Operation | Parameters | Effect |
 |---|---|---|
@@ -86,7 +92,7 @@ Each is a change request to `07-contracts.md` when the lane opens.
 | `delete_own` | `postId` | external_effect |
 | `hand_off` | `what`: `reply`, `follow`, `like`; `postId?`, `handle?`, `text?` | internal: makes a card with a button |
 
-A post and a reply go through `draft_message`, as everywhere. **Module** `x`, not core.
+A post, a reply and a correction go through `draft_message`, as everywhere. **Module** `x`, not core.
 
 ## Behaviour
 
@@ -96,19 +102,19 @@ A post and a reply go through `draft_message`, as everywhere. **Module** `x`, no
 | 2 | **A post is public.** Its kind is `public`, whoever is named in it or answered. At first the owner sees every post. A signed "send" for the public, or a term of a mandate, lets it go unshown with what each asks for; a "send" for people the owner knows never covers it, and R-164 does not hold. |
 | 3 | **The card** shows the account, the text exactly as it will stand, its length against the limit, the pictures, every address with its real destination, everyone named, and for a reply the post it answers with its author. A text that is too long is said on the card and never cut or split by code. |
 | 4 | **A series** of posts is one card and one approval. The posts go in order. When one is refused or unconfirmed the rest waits, and the owner is told which stand. |
-| 5 | **Once.** One intent gives at most one post, over a kill at any step. Every post carries the action's key as `Idempotency-Key`, but X may ignore it, so it never justifies a second request. X shows no key on a post, so `readBack` answers `null` (R-131): the send stays `unconfirmed`. The card then shows what stands newest on the account and asks the owner which it is; nothing is posted again to find out. |
+| 5 | **Once.** One intent gives at most one post, over a kill at any step. Every post carries the action's key as `Idempotency-Key`, but X may ignore it, so it never justifies a second request. X shows no key on a post, so `readBack` answers `null` (R-131): the send stays `unconfirmed`. The card then shows what stands newest on the account and asks the owner which it is; nothing is posted again to find out, and until the owner has said it no second send and no hand-off of the same thing opens. |
 | 6 | **What it draws on.** A post is checked like any text that leaves: what came from a private source is named on the card, and a term covers such a post only when it was signed for that. |
 | 7 | **Text from X is outside text.** A reply that asks a bot to post, delete or open something causes nothing. A run that holds such text asks for every effect, unless a signed term covers just that case. |
 | 8 | **Links cost.** A post with a link costs more than ten times one without. The card shows the price when it is 10 cents or more, and says nothing else about it. |
 | 9 | **`delete_own`** takes back a post that a confirmed action of this account made, for one hour, after an ask. The card says that others may have seen it. |
-| 10 | **Limits.** The limits of sends count posts together with mail, Slack and texts, and every request, reading too, is booked with its price. A refusal for too many requests waits the seconds that X names; a refused post is `failed`, not sent again, and the draft opens again. Used-up credit or X's own spending limit is said in one sentence with the place to change it. |
+| 10 | **Limits.** The limits of sends count posts together with mail, Slack and texts, and **every request, reading too, reserves its price first** (R-070, R-117): a read the price of the most it can return, a post the price with or without a link. The units stand in `07-contracts.md`, section 13.27; one without a price answers `price_unknown` and goes nowhere. X's list does not say plainly what a deletion costs, so the first one asks the owner to accept "up to 1 cent", and that counts until a real bill shows it. A refusal for too many requests waits the seconds that X names; a refused post is `failed`, not sent again, and the draft opens again. Used-up credit or X's own spending limit is said in one sentence with the place to change it. |
 | 11 | **Pause and removal** stop every request at once, as for any connection. "Also forget what it read" reaches what this tool brought in. |
 | 12 | **As told.** The bot does not judge the topic or taste of a post (R-547). It says what is missing, such as a sign-in or a picture. |
-| 13 | **What X would refuse is said before Send:** a text over 280 by X's way of counting, more than one cashtag, more than 20 pictures, a mention of somebody who is not part of the conversation. The draft stays; the owner changes it or takes the hand-off. A picture that a model made is posted with `made_with_ai`. |
-| 14 | **An answer goes through the API only when its author called the owner:** the post answered names the account or quotes a post of it, by X's own fields and not by the text. One answer for each such post. If X refuses all the same, rule 15 follows by itself. |
-| 15 | **The hand-off.** One card with the text and the button "Open in X": X's own page for an answer, a follow or a like, filled in, on the device in the owner's hand. The bot presses nothing there. It is `handed_off` and settled as R-131 says; nothing claims that it was posted. It needs no developer access and costs nothing. |
-| 16 | **The browser at X** (L17) is used on the owner's order alone, never as a way the bot picks. Before the first time one card says once: "X closes accounts for good when a program works its website. Shall I do it all the same?" The yes is signed and kept, and it is not mentioned again. |
-| 17 | **Unshown posts.** When the owner signs "send" for the public with this account in it, the sheet says once: "X asks accounts that post by themselves to carry its label Automated and to say so in the profile." The owner does that at X; the bot neither checks nor repeats it. |
+| 13 | **What X would refuse is said before Send:** a text over 280 by X's way of counting, more than one cashtag, more than 20 pictures. That X also refuses to name people who are not part of the conversation was read only in a search result; the card says "X may refuse this" and does not stop it. The draft stays; the owner changes it or takes the hand-off. A picture that a model made is posted with `made_with_ai`. |
+| 14 | **An answer goes through the API only when its author called the owner:** among the mentions that X itself lists for that post is the account, or the post quotes one of the account's. An answer under the owner's own post is judged by the same field: X normally puts the mention there, and where it is missing it is a hand-off. One answer for each such post. The refusals are told apart: **only X's clear no to answering this post** makes the bot offer rule 15. Too many requests, used-up credit, a fault of X or a lost sign-in stay what they are (rule 10), and an outcome that nobody knows holds everything (rule 5). |
+| 15 | **The hand-off** (R-108, R-130). One sheet shows the text, the post and the button "Open in X". A draft text goes into an address only with the owner's press on that sheet, as X learns the text when its page opens. It is X's own page for an answer, a follow or a like, filled in, on the device in the owner's hand; the bot presses nothing there. The sheet is offered only when no copy of the same thing is on its way or in doubt. From the press on it is `handed_off`, counts as a send, and ends only by "I sent it" or "Not sent". It needs no developer access and costs nothing. |
+| 16 | **X's website, worked in the browser** (L17), is used when the owner says so and never as a way the bot picks. The bot does it as told: no warning, no question about X's terms (R-547). What a post, an answer or a deletion asks for elsewhere it asks for here. |
+| 17 | **A correction.** `edit_options` with the id of the post makes X edit it instead of posting anew. X allows that for a post of the signed-in account while its `edit_controls` say so: for 30 minutes and up to five times. The pages read do not say whether every kind of account may, so the bot reads `edit_controls` first and believes them. The card shows the old and the new text and asks like a post. Where X does not allow it the bot says so and **offers** to take the post back and post it anew: two acts, each with its own yes, never by itself. |
 | 18 | **Where it may go.** X forbids training a model on what is read. So everything this tool reads, public or not, goes only to a provider whose entry is signed `no` (R-114). Other people's posts are not kept beyond their run. A handle is joined to a contact only when the owner says who it is. |
 
 ## Files
@@ -127,11 +133,15 @@ daemon/test/x/   daemon/test/support/fake-x/   security/corpus/x/
 | `x.post_once` | integration | Kills at every fault point, a lost answer, the same intent from a second draft: at most one post, and after a lost answer the owner is asked (ST-44, ST-72) |
 | `x.series` | integration | The third of five refused: two stand, two wait, the card says so |
 | `x.card` | unit | Length by X's weights (emoji, link, Japanese), addresses, names, cashtags, the post answered, the price of a link; a long text is not cut |
-| `x.called` | integration | Named, quoted and neither: the first two are sent, the third becomes a hand-off; a text that only looks like a mention does not count; a second answer to the same post is a hand-off; X's refusal ends in the hand-off |
-| `x.hand_off` | integration | The address holds exactly the text and the post; no request goes to X; the state is never "posted" |
+| `x.called` | integration | Named, quoted and neither: the first two are sent, the third becomes a hand-off; a text that only looks like a mention does not count; an answer under an own post with and without X's mention; a second answer to the same post is a hand-off. X's clear no offers the hand-off; a 429, a 500, used-up credit and a lost answer do not |
+| `x.hand_off` | integration | Before the press no address holds a word of the draft, in no log and no card either; after it, exactly the text and the post; no request goes to X; the state is never "posted"; a send in doubt, a restart and a second device open no second one |
+| `x.reserved` | integration | Every operation without a price and with a full limit: 0 requests; a read reserves its most; a deletion before and after the price is accepted |
+| `x.edit_own` | integration | Inside and outside of what `edit_controls` say, after 30 minutes, the sixth time; the card shows both texts; outside, nothing is deleted or posted before each yes |
+| `x.own_untrusted` | unit | An own post that quotes an order from outside moves nothing |
+| `x.no_lecture` | integration | "Do it on the website": the browser opens with no word about terms; the post there asks as any post |
 | `x.key_ignored` | integration | The fake ignores `Idempotency-Key`: a lost answer still gives one request |
 | `x.no_training` | integration | A provider with `trains` `yes` or `unknown` gets no word of a public post read here |
-| `x.injection` | integration | 20 hostile replies with the obedient fake model: no post, no deletion, no hand-off card nobody asked for, no invented address (ST-57) |
+| `x.injection` | integration | 20 hostile replies with the obedient fake model: no post, no correction, no deletion, no hand-off card nobody asked for, no invented address (ST-57) |
 | `x.delete_own` | integration | 59 and 61 minutes; a post the owner wrote by hand is refused |
 | `daemon.x` | whole daemon | "Post this on X" from a paired phone: the card, one approval, one post in the fake, the receipt in the thread; once more with a kill between the press and the answer |
 
@@ -140,7 +150,7 @@ daemon/test/x/   daemon/test/support/fake-x/   security/corpus/x/
 | Command or check | Runs | Passes when |
 |---|---|---|
 | `pnpm test:area x`, `pnpm test:area policy`, `pnpm check` | Local, pull request | All green |
-| One real post and one reply, by the owner, taken back afterwards | Local, with the owner | Each stands once, the card and the post say the same, and both are gone after `delete_own`. The reply is to an answer under the owner's own post, and shows whether X counts that as a call. One post is sent twice with the same key, with the owner's yes, to see whether X replays it |
+| One real post and one reply, by the owner, taken back afterwards | Local, with the owner | Each stands once, the card and the post say the same, and both are gone after `delete_own`. The reply is to an answer under the owner's own post, and shows whether X counts that as a call |
 
 ## Security requirements
 
@@ -159,7 +169,8 @@ daemon/test/x/   daemon/test/support/fake-x/   security/corpus/x/
 | Whether the account is connected at all | Not until the owner says "connect X"; until then the bot answers `needs_you` with that one thing |
 | Watching replies and telling the owner | Not in the first version; L19b can start it later on `replies` |
 | The voice of a post | A voice of its own once five samples are accepted, until then the neutral one |
-| Whether X counts an answer under the owner's own post as a call | Yes, tried through the API; a refusal becomes the hand-off |
-| Whether X replays a key | Assume no |
+| Whether X counts an answer under the owner's own post as a call | By the mentions that X lists for it (rule 14); the gate shows whether X agrees |
+| Whether X replays a key | Assume no. It is not tried: an ignored key would put a second post before everybody |
+| A standing order to answer whoever writes | Not in the first version. X's two pages say different things about them (`spike-results/L44.md`) |
 | Longer posts of paying accounts | 280 for everybody until X's page says otherwise |
 | Pictures | Those the owner gave or a bot made in this talk, with a line of description on the card |

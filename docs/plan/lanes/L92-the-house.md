@@ -144,7 +144,7 @@ This part is for L92b to L92h. Their rules are right as they stand but for the t
 | A card, an approval or a notice with a button for a guarded act that text from outside asked for | nobody (rule 106) |
 | A screen of settings for a device; a form | nobody (R-474) |
 | A bot's view with a tile that acts | nobody; a view reads the source `house` |
-| A camera's picture, clip or sound, in any form | not built (R-485) |
+| A camera's picture or sound | L92k, for the owner's own look alone (R-639); a clip: nobody |
 | Bluetooth, Zigbee, Z-Wave or Thread radios at the host | not built (R-465) |
 | Installing or running Home Assistant; a HomeKit helper | not built (R-461); E27 on his word |
 | A port scan or any request to a device that did not announce itself | nobody (SEC-432) |

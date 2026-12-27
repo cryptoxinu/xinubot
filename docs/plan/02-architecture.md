@@ -125,7 +125,8 @@ These are the rules every lane is judged against. They come from the failures fo
   never script text from a model.
 - Namespaces, each with one switch, turned on by the "Grant" click that raises the system's own prompt, and each
   reported in a permission health check:
-  - `apple.*`: Messages (read and send), Calendar and Reminders (EventKit), Contacts (read), Notes (create and append).
+  - `apple.*`: Messages (read and send), Calendar and Reminders (EventKit), Contacts (read). Notes are read on the owner's
+    own Mac (R-640).
   - `files`: the folders the owner chose. A request is a folder id and a relative path; the helper resolves the path
     inside that folder, and a model never supplies an absolute path.
   - `desktop.*`: observe (accessibility tree, screenshot), act (click, type, key, scroll, drag, set value), apps and
@@ -1141,7 +1142,7 @@ owner interventions.
 - Paying a person, bank transfers, withdrawals, crypto transfers, margin, options, short selling and leverage. Real
   money is a hard block until lane L43, which brings orders at a connected broker and purchases at listed merchants
   inside a money sheet the owner signs. A bank is only read.
-- Phone calls and joining meetings.
+- Phone calls to private people or without a signature for that call (R-643), and joining meetings.
 - Stealth browsing, fingerprint spoofing, CAPTCHA solving and any other way round a site's challenge.
 - Touching a vendor's login or billing identity. Any use of a subscription login outside the vendor's own runtime.
 - Reading or scripting Apple Passwords, or reading an exported password file. Signing in to a bank without the owner
@@ -1320,6 +1321,6 @@ Section 29 of the rulings (R-460 to R-489); lane L92; the names in `07-contracts
 - **An automation of the house is an automation of section 11.** It has a job in code with the runner `house` and
   a trigger of the kind `house`. A model writes the typed rule once; code writes its sentence, replays it against
   the log and runs it. History and "why" are answered from the log (R-479 to R-483).
-- **Kept small.** The state, and 30 days of the log; after that counts for each part. "Home" or "away" for the
-  phones he named, for 30 days. No picture of any camera passes through at all (R-485). Two installations on one host never share a house
-  (R-486).
+- **Kept small.** The state, and 30 days of the log; after that counts for each part. "Home" or "away" for the phones he
+  named, for 30 days. A camera's picture passes only while the owner looks at it, and nothing of it is kept (R-639). Two
+  installations on one host never share a house (R-486).

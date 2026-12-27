@@ -43,14 +43,14 @@ agents acting for that owner, not access provided to third parties. We stay insi
 limits" rule below: unmodified program, no token touched, no direct API call on a subscription login, no header or
 client-identity rewriting, one owner only.
 
-**What the terms do not clearly allow, and so this lane does not do.** The carve-out the help article documents is for
-the owner's own interactive use of the first-party tool. Nothing in the pages read blesses **unattended, automated agent
-workloads** on a subscription, and the Consumer Terms still bar automated "bot, script" access outside the carve-out.
-So the subscription lane is **owner-initiated and attended only** (behaviour rule 1). Automations, watchers, digests,
-children and unattended sends stay native-only, exactly as D24 and L19 already require. The closest allowed way to put a
-plan behind unattended work is the plan's own **monthly API credit** (Max/Ultra/Team, 2026-10-07 note) spent through an
-**API key** on the native lane - that is ordinary API use, squarely permitted. This lane does not build that; it only
-records it as the alternative.
+**What the terms do not clearly allow, and so this lane does only under the owner's leave (R-637).** The carve-out the
+help article documents is for the owner's own interactive use of the first-party tool. Nothing in the pages read blesses
+**unattended, automated agent workloads** on a subscription, and the Consumer Terms still bar automated "bot, script"
+access outside the carve-out. So without a signed leave the subscription lane is **owner-initiated and attended only**
+(behaviour rule 1), and automations, watchers, digests, children and unattended sends stay native-only. The owner may sign
+a leave for this one plan after reading what the terms say (R-637). The way without that doubt is the plan's own **monthly
+API credit** (Max/Ultra/Team, 2026-10-07 note) spent through an **API key** on the native lane - that is ordinary API use,
+squarely permitted. This lane does not build that; it only records it as the alternative.
 
 ## Read first
 
@@ -105,8 +105,9 @@ Only these. Do not load the rest of the plan.
 - Any use of a subscription login outside Anthropic's own program; any proxy that imitates the Anthropic API; any
   rewriting of billing, client-identity or user-agent headers; any reading, copying, storing or refreshing of the login
   token (Claude Code owns the login). These are the fixed limits, enforced and tested, never worked around.
-- **Unattended work** on this lane: automations, watchers, digests, `spawn_task` children, consults and unattended
-  sends. They stay native-only (L14, L19). Behaviour rule 1 refuses them before a child starts.
+- **Unattended work without a leave** on this lane: automations, watchers, digests, `spawn_task` children, consults and
+  unattended sends, and any work that somebody else has started. They stay native-only (L14, L19). Behaviour rule 1
+  refuses them before a child starts.
 - Automatic switching **between two Claude plan sign-ins** to stretch usage: for Claude that is a one-tap card, not
   automatic (R-147, and L40's per-vendor matrix). Switching plan→API, or to another provider, is L40's and is automatic.
 - Other vendors' runtimes: L32. This lane is Claude only, through the SDK. Codex runs on this lane's parts (R-565);
@@ -226,7 +227,7 @@ Numbered, each testable. These follow L32's rules where they apply; this lane is
 
 | # | Rule |
 |---|---|
-| 1 | **When it may run.** A turn uses this lane only if the bot's model names provider `claude-plan`, `runs.source` is `owner`, the run is attended and it has no parent. Anything else is refused before a child starts and the bot's native model is used where policy allows. This keeps the lane inside the terms read above. |
+| 1 | **When it may run.** A turn uses this lane only if the bot's model names provider `claude-plan`, `runs.source` is `owner`, the run is attended and it has no parent; or if a leave of the owner covers it: the origin of its root is `owner`, and a turn of the day has been reserved (R-637). Anything else is refused before a child process starts and the bot's native model is used where policy allows. |
 | 2 | **Provider policy first.** Before every prompt the labels of the whole context are checked against the provider list of every space that contributed (R-029). A space that does not allow `claude-plan` sends it no prompt; the run moves to an allowed provider or stops `provider_not_allowed`. |
 | 3 | **Nothing private to a provider that may train** (R-114). `trains` for `claude-plan` is `no` only when the owner signed it so. With `yes`/`unknown`, nothing labelled `private` reaches the child on any path: the prompt, a resumed session, a handover, and **every tool result before it is returned** through the MCP server. A later private result in a clean turn stays in the daemon; the child gets no text; the run finishes on an allowed native provider from the canonical history, or stops `provider_not_allowed`. |
 | 4 | **Lockdown.** The child gets a built-from-scratch environment with no `ANTHROPIC_API_KEY`, so the turn draws from the plan and can never be billed to a key. `settingSources: []`, `strictMcpConfig: true`, auto-update and auto-memory off, hooks `{}`, agents `{}`, skills none. The owner's normal `~/.claude` is outside the sandbox and never read; the login lives in this account's own settings folder (`config.loginDir`). |
@@ -261,7 +262,7 @@ Numbered, each testable. These follow L32's rules where they apply; this lane is
 | Test | Level | Proves |
 |---|---|---|
 | `lockdown_golden` | unit | `lockdown()` sets `settingSources: []`, `strictMcpConfig`, no `ANTHROPIC_API_KEY` in env, no hooks/agents/skills, our prefix string, the pinned executable; golden on the exact options |
-| `lane_eligibility` | unit | Every mix of source/attended/parent/space; only an attended owner turn with no parent passes (rule 1) |
+| `lane_eligibility` | unit | Every mix of source/attended/parent/space; without a leave only an attended owner turn with no parent passes; with one, also what R-637 names, up to the last turn of the day (rule 1) |
 | `prefix_is_ours` | unit | The system prompt sent is Xinu's prefix, byte-identical across 20 turns; never the `claude_code` preset |
 | `toollist_match` | integration | Extra, missing, renamed and late-added tools each stop the session before a prompt, with an audit row and a `notice` (ST-38) |
 | `builtins_denied` | integration | The fake offers `Bash`, `Read`, `Task`; the gate denies each and a denied non-Xinu call stops the session |
@@ -311,7 +312,7 @@ owner would notice" says what still does not work for them.
 | 5 | Streaming | **Met through the daemon (no live vendor)** | `runtime.test` maps the documented partial-message shapes to ordered `text` → `usage` → `done`, and `whole-daemon.test` `harness: a plain turn …` carries a streamed answer to a stored bot message end to end. No real vendor delivery yet. |
 | 6 | Images | **Met through the daemon** | `whole-daemon.test` `audit N12` attaches a real PNG blob and proves an `image` block reaches the child; `runtime.test`/`module.test` prove the blob reader is wired by default and that a missing picture is announced to the owner, never dropped in silence (N12). No claude-plan test cites `pictures.test`; that file tests the native lane. |
 | 7 | Long conversations with prompt caching | **Met: compaction + trimming; caching NOT proven (live only)** | Before the lane starts, the worker runs L05's `Compactor` when the stored history is over `contextLimits(…).betweenTurns` (40,000 tokens), so the handover carries the summarized notes (goals, limits, decisions and the owner's own words), not a bare char-cut (N25); `whole-daemon.test` `N25:` proves an over-long history opens a `compaction` session before the plan child starts. The character cut in `handover.test` stays as the last guard, and after a long quiet only the last exchanges are carried. **Prompt caching is not proven here**: cache hits are a live-vendor behaviour (Part 7). The compactor is L05's; no claude-plan test re-proves `compaction.test`, which tests the native lane. |
-| 8 | Background and scheduled jobs as well as live chat | **Not met, by design (the proxy did this; this lane refuses it)** | The old proxy ran background and scheduled jobs on the plan; this lane does **not**, and must not, under the terms read above (owner-initiated, attended only). `admission.test` refuses an unattended turn, a child turn and a space that forbids the provider, and checks attendance before billing (the first failing rule wins). So for the owner this proxy capability is deliberately absent: only messages they write themselves run on the plan; scheduled and background work stays on the native lane (R-147, L39-A1). Earlier drafts marked this "Met"; that was the refusal, not the capability, and is corrected here (fourth look). |
+| 8 | Background and scheduled jobs as well as live chat | **Not met yet; opened by R-637** | The old proxy ran background and scheduled jobs on the plan. This lane will, under the owner's signed leave for the plan, with its turns a day, and off until then. What is built today refuses an unattended turn and a child turn (`admission.test`); slice L39b adds the leave. |
 | 9 | Usage drawn from the plan, extra usage off, no surprise bill | **Met at the admission+spend boundary (dollar ledger is L03)** | Billing is now read, not assumed: `signedBilling` reads the signed `provider_entry` for the profile, and `admission.test` refuses a login that is not certainly plan-only and refuses the turn when paid overage is on (A7, LN-4). A frame that reports paid overage, bought-credits required, or a changed account lapses the signed plan-only statement so the next turn falls to the owner's next model. `spend.test` books one `plan_turn` at owner-zero cost, reports the per-turn estimate as the delta of the cumulative total (not the raw total), and survives a resume that resets the baseline without a negative or inflated turn. Real price/ledger settlement is L03. Owner: unattended overage is refused and each turn is owner-zero; the dollar ledger is L03. |
 | 10 | A readiness check | **Partial (transport + env proven; account mode owner-present)** | `module.test` proves the lane refuses and is not ready with no transport, is ready with an injected one, and strips a key that would bill from the child env (R-147). A signed-out installation can still look ready; real account-mode readiness is confirmed on the pinned build (owner-present). Owner: presence is checked; account mode is not yet trustworthy. |
 | 11 | A clear signal at a plan limit, with fallback to the next model | **Met (classified, breaker set, sign-in card built)** | `runtime.test` ends a rejected plan limit with `provider_quota` (with the reset time) and a failed request with a provider error; `whole-daemon.test` `audit N9` proves the limit is reported to the L04 breaker keyed by this sign-in, so the next message is held back; L40's `switching.test` picks the next model. A bad or missing login now builds a sign-in card: a 401/403 or an auth error on an assistant frame trips the L04 sign-in breaker and opens one `sign_in` card, cleared on the next good answer (`runtime.test` N17/LN-7, `whole-daemon.test` LN-7); the reset display and cross-session continuity are the L40 surfaces plus L05. |

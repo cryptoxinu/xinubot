@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Phase | Codex: opened on 2026-12-25 (R-565); any other vendor: 6 |
+| Phase | Codex: opened on 2026-12-25 (R-565); Antigravity: opened on 2026-12-27 (R-638); any other vendor: 6 |
 | Size | M |
 | Needs | Codex: E2 for Codex, L05, L07, L16, L39, L40; any other vendor: E2, L05, L28a |
 | Unblocks | none; L33 waits for it only once it is opened |
@@ -11,10 +11,10 @@
 Where this brief disagrees with `08-rulings.md`, the ruling wins; report the difference as a change request.
 
 ## Goal
-The owner can choose a vendor's own agent program, signed in with their own subscription, as the engine behind a bot in
-a live conversation. The program runs unmodified as a child process and has only Xinu's tools, so the same rules,
-approvals and audit apply. Unattended work never uses it. If no vendor qualifies, the lane is dropped and nothing else
-changes.
+The owner can choose a vendor's own agent program, signed in with their own subscription, as the engine behind a bot in a
+live conversation. The program runs unmodified as a child process and has only Xinu's tools, so the same rules, approvals
+and audit apply. Unattended work uses it only under the owner's signed leave (R-637). If no vendor qualifies, the lane is
+dropped and nothing else changes.
 
 Terms: **ACP** (Agent Client Protocol) is JSON-RPC between a client and an agent program over standard input and output.
 **MCP** (Model Context Protocol) is how an agent program calls tools offered by a server.
@@ -24,13 +24,17 @@ served by lane **L39** in Phase 1, which drives Anthropic's own unmodified Claud
 SDK behind `AgentRuntime`/`ModelClient` - the path Anthropic documents for its own tool
 (`support.claude.com/en/articles/15036540`). So L32's Claude Code adapter is **not needed for ordinary attended use**; it
 stays in this brief only for the ACP route and is built only if the owner later names a real task that L39's SDK path
-cannot serve and E2 proves it for Claude. Antigravity is unchanged here; for Codex see below. Everything L32 says about lockdown,
+cannot serve and E2 proves it for Claude. For Antigravity and for Codex see below. Everything L32 says about lockdown,
 the tool-list check, the run token, the one tool executor, provider policy and "nothing private to a vendor that may
 train" applies equally to L39; L39's brief restates them for the SDK path.
 
 **Opened for Codex (2026-12-25, R-565).** A bot can use OpenAI's models on the owner's own ChatGPT plan. This part is
 built now and does not wait for Phase 6. It differs from the ACP design below, and where the two differ the section
-"Codex, as built" wins. Antigravity and Claude Code over ACP stay on demand.
+"Codex, as built" wins. Claude Code over ACP stays on demand.
+
+**Opened for Antigravity (2026-12-27, R-638).** Its part of E2 comes first, with every criterion of the table below but
+the failed task, and then the adapter over `agy acp` with its own loop. The reading of the terms stands in R-638, with its
+date.
 
 **When this lane is opened for another vendor.** A subscription login that would be nice to use is no reason. The owner names a real task
 that failed on the native lane and that a vendor's program would have done (R-126). The designer writes run id, date,
@@ -207,7 +211,7 @@ was seen of the real program.
 
 | # | Rule |
 |---|---|
-| C1 | **Attended only.** Only a message that the owner has just written is answered on this plan. Automations, watchers, digests, children and unattended sends never are; the resolver takes the next allowed way, says so in the one line, and asks only when nothing is left. What holds for a run after a break is R-584. |
+| C1 | **Attended, or under a leave.** A message that the owner has just written is answered on this plan. Automations, watchers, digests, children and unattended sends are only under the owner's signed leave for it (R-637); else the resolver takes the next allowed way, says so in the one line, and asks only when nothing is left. What holds for a run after a break is R-584. |
 | C2 | **The program is pinned.** Version and sha512 of each package and the digest of the whole tree stand in `codex-pins.json`; the program has no digest of its own there. It is fetched only once the owner has chosen to sign in to OpenAI or orders it, through the one guarded way out. A daemon that starts fetches it only when somebody is signed in at this plan and the pinned version is not there, as after an update. Its bytes are checked against the pins before it is first run, file by file, and again at each start of the daemon. Before each start of the program there is only a quick look: that every file is there with its size and its time. Its own update check, telemetry, crash reports and feedback are off in its settings, and their hosts are refused at the proxy. |
 | C3 | **Who raises the version.** A change of this repository, never the installation and never the program: new pins, then `tools/check-codex.ts` on a runner (Linux and macOS), which installs with the shipping installer, prints the digests, starts the real program without a login and runs the same look at the real tool list as every turn. It reaches an installation with an update that the owner signs (L86). |
 | C4 | **The order is the lock.** Limits are read; then a look: a thread with a made-up text is pointed at a stand-in of ours on the loopback, which records what tools the program really offers a model, in two rounds. It asks for none that was not offered; what becomes of such a call was seen once in the real program (`spike-results/E2.md`), and C5 ends the turn at one. Then the real thread must confirm that it is isolated, has no surroundings of the machine and carries the settings we sent. Only then does the first word of the owner go in. Anything else ends the process and the turn. |

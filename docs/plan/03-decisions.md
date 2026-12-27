@@ -217,7 +217,8 @@ natively. One subscription tier includes a monthly API credit, which the native 
 
 **Opened for Codex (2026-12-25, R-565).** A bot can use OpenAI's models on the owner's own ChatGPT plan. OpenAI's
 terms were read the same day (`spike-results/E2.md`), and OpenAI's own program is driven through its documented
-`app-server`, not over ACP, on the parts that L39 built. Attended turns only. Other vendors stay on demand.
+`app-server`, not over ACP, on the parts that L39 built. Unattended turns only under a leave (R-637). Other vendors stay on
+demand, but for Antigravity, whose slice is opened (R-638).
 
 **Revisit when.** The terms or spike E2 make the runtime lane not worth it. Then it is dropped and nothing else changes.
 
@@ -262,24 +263,25 @@ owner's main tools with it.
 route for local apps that is different from reusing another product's login. The first version does not need it.
 **Verdict.** The conservative choice stands and that route is not built. Adding it later is a change request.
 
-**Consequence.** Unattended jobs always run on API keys or local models, so each has a budget (D24). The provider
+**Consequence.** Unattended jobs run on API keys or local models, so each has a budget (D24), or on a plan under the owner's
+signed leave, whose daily turns are the budget (R-637). The provider
 library's own option to accept a subscription token is disabled in configuration and covered by a test.
 
 **Amended 2026-12-23 (L39, R-147).** Anthropic's own help article "Use the Claude Agent SDK with your Claude plan"
 (`support.claude.com/en/articles/15036540`, read 2026-12-23, notes dated 2026-10-07 and 2026-06-15) documents that the
 Claude Agent SDK and `claude -p`, signed in with a Claude plan, draw from the plan's subscription limits. This is the
-first-party route the audit position anticipated. The conservative core of D07 stands - **no proxy that imitates the
-API, no rewriting of billing, client-identity or user-agent headers, no reading, copying, storing or refreshing of the
-login token, no direct API call on a subscription login** - but one case is added: **Claude's own unmodified Claude Code,
-driven through the Agent SDK, may be the engine behind a bot in an attended, owner-initiated turn** (lane L39, behind the
-same `AgentRuntime` interface as the run's `runtime` lane, built-ins off, Xinu's tools through an in-process MCP server,
-every call through the policy engine). It draws from the plan and is refused if it would draw from a key (`apiKeySource` other than
-"none"). It is **not** used for unattended work: the Consumer Terms (`anthropic.com/legal/consumer-terms`, eff.
-2025-10-08) still bar automated "bot, script" access outside the explicit carve-out, and nothing read blesses unattended
-agent workloads on a subscription; those stay on API keys or the plan's monthly API credit (D24). This makes L39 a
-Phase-1 native-lane provider, distinct from L32's ACP runtime lane.
-Automatic switching **between two Claude plan logins** is refused (it edges onto the AUP bar on bypassing limits); a
-plan→plan move is a one-tap owner card (R-147, R-148).
+first-party route the audit position anticipated. The conservative core of D07 stands - **no proxy that imitates the API,
+no rewriting of billing, client-identity or user-agent headers, no reading, copying, storing or refreshing of the login
+token, no direct API call on a subscription login** - but one case is added: **Claude's own unmodified Claude Code, driven
+through the Agent SDK, may be the engine behind a bot in an attended, owner-initiated turn** (lane L39, behind the same
+`AgentRuntime` interface as the run's `runtime` lane, built-ins off, Xinu's tools through an in-process MCP server, every
+call through the policy engine). It draws from the plan and is refused if it would draw from a key (`apiKeySource` other
+than "none"). For unattended work it is used **only under the owner's signed leave** (R-637, 2026-12-27): the Consumer
+Terms (`anthropic.com/legal/consumer-terms`, eff. 2025-10-08) bar automated "bot, script" access outside the explicit
+carve-out, and nothing read blesses unattended agent workloads on a subscription. The sheet says so once, and the owner
+decides. Without a leave they stay on API keys or the plan's monthly API credit (D24). This makes L39 a Phase-1
+native-lane provider, distinct from L32's ACP runtime lane. Automatic switching **between two Claude plan logins** is
+refused (it edges onto the AUP bar on bypassing limits); a plan→plan move is a one-tap owner card (R-147, R-148).
 
 **Amended 2026-12-25 (R-565).** OpenAI's own unmodified Codex, signed in by the owner with their ChatGPT plan, is the
 second such engine, under the same fixed limits. The daemon never reads, copies or refreshes its login; the program does

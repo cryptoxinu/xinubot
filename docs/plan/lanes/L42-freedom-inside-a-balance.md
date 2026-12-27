@@ -83,7 +83,7 @@ The brief is right as it stands in rules 35 to 40.
 | Real money in any form | L43. The hard block of Phase 1 stays |
 | The errand record, its card and its sheet; the classifier of controls | L46 and L17. This lane matches a term to a record by digest and looks no further |
 | A desktop rule of its own; what is "own"; the cap on CLI runs; the check of signed settings | R-271 (L29), R-269 (connector lanes), R-264 and R-265 (L02, L06). This lane adds `full_access` to the settings R-265 already checks |
-| Use of a subscription plan by unattended work | nobody (R-157) |
+| Use of a subscription plan by unattended work | L39, by the leave of R-637, which a mandate can carry as a line |
 | A second way to sign: a grant made in Settings, a renewal route, a questionnaire | nobody. One selection, one commit |
 | The full screen "Mandates" | L25a |
 

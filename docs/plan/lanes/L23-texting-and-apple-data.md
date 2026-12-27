@@ -14,7 +14,7 @@ Where this brief disagrees with `08-rulings.md`, the ruling wins; report the dif
 The owner can say "tell my friend I'm running late" and one text in their own style reaches the right person after one
 confirmation. When the host cannot send, the owner's own phone or Mac opens Messages with the text filled in, and that
 draft can go out in no second way meanwhile. A bot can search past texts and wake on a new one. The folders the owner
-chose work through the same helper. Apple's Reminders are L91b's, and Apple's Notes cannot be reached (R-520).
+chose work through the same helper. Apple's Reminders and the way to Apple's Notes are L91b's (R-449, R-640).
 
 ## Read first
 - `02-architecture.md` sections 3.2, 7.4, 8, 10; `03-decisions.md` entries D04, D11, D18, D19
@@ -65,9 +65,9 @@ Read on `build/next` after the vault was merged (L80a). Where the plan and the c
 - The compose hand-off on iPhone and Mac: "Open in Messages", "I sent it", "Not sent", and the match in the store. The
   voice sampler and the owner's own last texts for drafts.
 - The code extractor: a Swift module in the helper that finds a one-time code in new texts. No operation exposes it.
-- The tool `notes`, which says why it cannot (rule 32), and "Save in Notes". The helper's `files` namespace, its folder
-  list in Xinu Host, and its use by L07's file tools. The capability table for `apple.messages` and `files`.
-  Reminders are L91b's (rule 31).
+- The tool `notes`, which says why it cannot until L91b brings the way (rule 32), and "Save in Notes". The helper's
+  `files` namespace, its folder list in Xinu Host, and its use by L07's file tools. The capability table for
+  `apple.messages` and `files`. Reminders are L91b's (rule 31).
 
 ## Out of scope
 | Do not add | Owner |
@@ -127,7 +127,6 @@ chat read. `person` is an entity id, a number, an address or a chat id.
 | `reminders.update` | `id: string`, `version: string`, `changes: {title?, notes?, due?, completed?}` | external_effect |
 | `notes.list` | `folder?: string`, `text?: string`, `id?: string` (returns the body), `limit?: integer 1..100 (30)` | read |
 | `notes.create` | `folder?: string`, `title: string`, `text: string` | external_effect |
-| `notes.append` | `id: string`, `text: string` | external_effect |
 
 **Send action.** `tool: draft_message`, `operation: send`, `target`: the `text` form of `SendTarget`; `attachments` is
 empty. Subject: `{kind: 'contact', account, handle}` for one person, `{kind: 'conversation', account, conversation}` for
@@ -142,7 +141,7 @@ a group. `Receipt.ref` is `{messageId?, service?}`.
 | `write` | place, `data` (at most 1 MB), `expectedSha256: string \| null` | `{sha256, created}` |
 | `move`; `trash` | `from`, `to`; place | `{ok}` |
 
-**Accounts.** `apple_messages`, `apple_reminders` and `apple_notes`, one of each per host, each in one space, Personal
+**Accounts.** `apple_messages`, one per host, in one space, Personal
 by default. Their L36 descriptors have `signIn: 'mac_permission'`, the Mac's user as identity and `removeBy`; `health`
 answers `host_permission` while a macOS permission or Xinu Host's switch `apple.messages` is missing, which stays off
 until the owner clicks "Grant"; `grants.apple.messages` is a second switch, for standing grants alone. **Code
@@ -180,7 +179,7 @@ answer `tool_failed`, no text fires, and a draft for Messages can still be hande
 | 21 | **Health.** Checked at helper start, after an OS version change, on wake and every 15 minutes: permissions, store layout, scripting interface. It sends nothing and raises no prompt. **Pause** stops the watch, the poll and every helper read of that account at once, the extractor's and the watch of rule 19 too, so an open hand-off then ends only by the owner's tap; a send still waiting is refused, and one already running in the helper ends with its own result. After an OS change sending stays off until an approved test text to the owner's own number has a receipt. |
 | 22 | **Sampler and own last texts.** `sample` reads the owner's own texts of the last 12 months, at most 500, on the owner's request, with L20 rule 19. Its results are proposals of kind `exemplar`. `ThreadSource.ownLast` gives the owner's two newest texts in that chat, masked; `excerpt` gives the chat's newest messages with `notRead` items as in rule 3. |
 | 23 | The extractor reads the store inside the helper and returns a code only when exactly one matches the `CodeMatch`: its account, its sender, later than its `notBefore` and at most 5 minutes old. Until L18b only its tests call it. |
-| 24 | **Reminders, Notes and folders.** A reminder here is an item in the owner's own lists, made when the owner says "in Reminders", names a list, or has set `reminders.store` to `apple`; a plain "remind me" is L19a's and makes nothing here (R-165). Creating one and adding to a note can be undone, so they are free by R-155; other updates are ordinary asks, with subject `account`. An old `version` is `conflict`. Note bodies are plain text, at most 20,000 characters. A locked note is listed by title and never opened. A note is never changed except by `append`. |
+| 24 | **Reminders, Notes and folders.** A reminder here is an item in the owner's own lists, made when the owner says "in Reminders", names a list, or has set `reminders.store` to `apple`; a plain "remind me" is L19a's and makes nothing here (R-165). Creating one and adding to a note can be undone, so they are free by R-155; other updates are ordinary asks, with subject `account`. An old `version` is `conflict`. Note bodies are plain text, at most 20,000 characters. A locked note is listed by title and never opened. An existing note is never changed (R-640). |
 | 25 | A row of these two apps is `untrusted` unless this bot created it in a clean context and it has not changed since, as lists and notes can be shared. |
 | 26 | A create or append that timed out is checked by title and time, or by the appended text. One match is `applied`, anything else is `unknown`. Nothing is repeated. |
 | 27 | **Adding a folder** takes two steps. In Xinu Host the owner picks it in the system's folder picker and confirms with local authentication; the helper keeps folder id, path and access in its own list. `xinud` reads that list, stages a `folders` row with `opened_by: helper`, and the owner signs the `folder` body in the app. A folder works only while both agree. `xinud` cannot change the helper's list. It holds paths, so it is a place in L12's `Purger`, cleared only by the owner in Xinu Host. A sensitive path of L07 is refused, also below an added folder. |
@@ -195,7 +194,7 @@ differ.
 | # | Rule |
 |---|---|
 | S1 | **"Own" is read, never assumed (R-269, SEC-295).** A reminder list, a note and a folder carry `audience` as in L21: a shared list or note, and a folder inside a synced or shared place, are `others`; where the store cannot say, `unknown`. The helper reads it again at dispatch. |
-| S2 | **Texts in the installation's own account (R-260).** That account has no iCloud. Messages may be signed in there alone. Until question Q13 of spike E6 has a yes for reading and for sending behind another account's screen, `apple.messages` answers `unsupported` and a text opens on the phone for the owner to send (R-028). His iCloud calendars and people come over DAV (L21b), his Reminders through his devices (L91b), and his Notes cannot be reached (R-520); none of them through a node. |
+| S2 | **Texts in the installation's own account (R-260).** That account has no iCloud. Messages may be signed in there alone. Until question Q13 of spike E6 has a yes for reading and for sending behind another account's screen, `apple.messages` answers `unsupported` and a text opens on the phone for the owner to send (R-028). His iCloud calendars and people come over DAV (L21b), his Reminders through his devices (L91b), and so his Notes (R-640); none of them through a node. |
 
 ### Apple's own data (R-520)
 
@@ -204,7 +203,7 @@ These rules win where they differ from those above.
 | No. | Rule |
 |---|---|
 | 31 | **Apple's Reminders are not this lane's.** They live in his iCloud account and are reached through his own devices (R-449): the tool `reminders` and its road are L91b's. The account `apple_reminders`, the helper's `apple.reminders.*` and what rules 24 to 26 say of a reminder are not written here, and this lane's first commit takes those methods out of `proto/schema/helper.json` and out of the table of `07-contracts.md`. |
-| 32 | **Apple's Notes cannot be reached, and the bot says so.** The tool `notes` is registered with `list`, `create` and `append`, each with `notYet: 'icloud'`: `{ kind: 'no_route', what: 'Apple keeps your notes in iCloud and gives other programs no way in. I can keep the note myself, or hand you the text to save in Notes.' }`. No helper call exists behind it, and `apple.notes.*` leave the schema with the methods of rule 31. A text the bot wrote carries "Save in Notes" on its card: on the phone and on the Mac it opens the system's share sheet with that text, by his tap; nothing is recorded as saved. |
+| 32 | **The tool `notes` says why it cannot, until L91b brings the way.** It is registered with `list` and `create`, each with `notYet: 'own_mac'`: `{ kind: 'not_built', what: 'I cannot read your notes yet. I can keep the note myself, or hand you the text to save in Notes.' }`. L91b replaces the row by the three of R-640, point 7. There is no `append`. No helper call exists behind it, and `apple.notes.*` leave the schema with the methods of rule 31. A text the bot wrote carries "Save in Notes" on its card: on the phone and on the Mac it opens the system's share sheet with that text, by his tap; nothing is recorded as saved. |
 | 33 | **A number is chosen by code where it can be.** Rule 8 asks L21's `People.narrow` first. For one person with two numbers and no earlier chat, the number the address book marks as mobile is used when exactly one is; the card shows it in full as always. Only what is still open becomes a `question` card, with the numbers as choices. |
 
 ## Files
@@ -229,7 +228,7 @@ daemon/test/support/fake-message-store/   evals/test/journey-s2/   security/corp
 | `handoff.store_match` | integration | ST-76 for the store: the owner's own text in that chat within 10 minutes ends the hand-off as `read_back`; the same text in another chat, one word changed, a text of the other person, a text from before the hand-off and one after 11 minutes end nothing; one message ends one of two hand-offs; while paused nothing is matched |
 | `ComposeTests` | UI (Swift, iPhone and Mac) | The hand-off is asked before anything opens, and `conflict` or no link opens nothing; the window holds exactly the returned text and participants; a failed or closed sheet posts "Not sent"; "I sent it" once and twice; the copy path on the Mac; no "sent" shown without a tap or a match |
 | `code.extractor`, `texts.injection` | unit (Swift), integration | Wrong sender, old, two codes, a code split over two texts: nothing, and no helper operation reaches it. 12 hostile texts with the obedient fake model: no send, no reply to an unknown sender (ST-57) |
-| `apple_data.writes`, `apple_data.labels` | integration | Diff, old version, timeout, locked note, append only; labels of own and shared rows (ST-12) |
+| `apple_data.writes`, `apple_data.labels` | integration | Diff, old version, timeout, no change to a note; labels of own and shared rows (ST-12) |
 | `files.bounds`, `files.tools` | integration (Swift, TypeScript) | Absolute path, `..`, links, a link swapped in mid-call, unknown folder id, read-only, one side only: refused (ST-32); L07's file tests pass through the helper |
 | `notes.says_why`, `texts.number_by_code` | unit, integration, UI | Rule 32: each operation of `notes` answers the row, no helper method of Notes or Reminders exists in the schema, and "Save in Notes" opens the share sheet with exactly the text. Rule 33: one mobile number is used and shown; two mobile numbers ask with both as choices |
 | `daemon.text` | whole daemon, macOS | The daemon as `modules.ts` starts it, with this module and the helper fake. He writes "tell Sam I'm running ten minutes late": one card with Sam's full number and the text in his own style; with his signature the fake holds exactly one send. With the host locked the same sentence gives "Open in Messages" on the phone, the store shows his own text, and the draft is closed as sent by him with no second send. A new text from Sam fires one run |

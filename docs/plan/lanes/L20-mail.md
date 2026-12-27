@@ -86,7 +86,7 @@ Read on `build/next` after the vault was merged (L80a). Where the plan and the c
 | `/drafts/{id}/prepare`, the dispatcher, receipts, the floors of a send, writing `contacts_sent`; triggers, budgets, quiet hours, the morning card itself | L13b; L19a, L19b |
 | The draft pipeline, lint, voice choice, when a grant may send; the first-contact test, the earlier-copy check and the same-text count | L13a; L06 |
 | Calendar invitations found in mail (shown as an attachment, never answered); booking mail into trips; the card of an investor's mail that asks for something | L21; L24 |
-| A tool that sends, replies, forwards or deletes; automatic replies, bulk mail, unsubscribe; a draft kept at the provider | nobody |
+| A tool that sends, replies, forwards or deletes; automatic replies, bulk mail; leaving a list by any other way than rules 42 to 47; a draft kept at the provider | nobody |
 | Sign-in, consent, tokens and their renewal, the account routes, the `sign_in` card, the Connections screen | L36a |
 | Webmail for an account with no API; Tier 2 and the code step of a sign-in | L17; L18b |
 
@@ -310,7 +310,7 @@ c  daemon/src/connectors/mail/leave.ts   daemon/src/tools/mail/leave.ts   daemon
 | `leave.vouched` | unit | Per service: the passed signature covers both lines, or one of them, or none; the one that covers has not passed; a second one of the same domain without them; a finding that the sender wrote; a sender that is not proved |
 | `leave.asks` | integration | A card each time: with a permission, with full access, after an earlier yes and from an automation. A no sends nothing |
 | `leave.one_request`, `leave.private`, `leave.elsewhere` | integration | The exact bytes of the request, without cookie or sign-in; a name that leads to a private address is refused; a 302 is not followed and the second server hears nothing |
-| `leave.changed`, `leave.unknown` | integration | Another address between the card and the request: nothing goes out. A break after the request: unknown, never called done, and no second request by itself |
+| `leave.changed`, `leave.unknown` | integration | Another address between the card and the request: nothing goes out. A break after the request, a 302, a 307, a 408, a 500 and a 503: unknown, never called done, never "still on it", and no second request by itself. A 400, a 404 and a 429: a clear no |
 | `leave.no_address_told`, `mail.injection_leave` | integration | The address is in no result, prompt, card, row or log line. A mail that asks a bot to leave a list, or gives it an address, gets a card at most and never that address |
 
 ## Gate

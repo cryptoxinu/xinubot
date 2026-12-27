@@ -213,13 +213,15 @@ Ends with the milestone "Extended".
 | L95d | Keep growing: the try-out on the host | todo | | | | | | | | After L95a and L88a. Last of the lane, for the reasons of R-569, point 4 |
 | L43b | Money: orders | todo | | | | | | | | A provider spike, a second audit of the brief and the owner's go come first |
 | L44 | The owner's X account | todo | | | | | | | | After L13b, L36a and L42c. Posts and replies as sends to the public (R-159). The auditor reads the brief before the first test is written. Whether the account is connected is question 25 of `01-product.md` |
+| L96 | Calls to businesses | todo | | | | | | | | After L26. R-643; brief in `lanes/W18-plans-to-calls.md`. A lawyer looks before the first real call |
 | L60a | The bot's Mac: the machine | open | | t3/own-mac-host-e11-l60a | | | | | | Begun beside E11. Not on demand (R-226). If E11 fails: `blocked`, and a second Mac is the way |
 
 ## Phase 6: reach
 
-E4 must be `done` before L29. L31 is on demand, and so are E2 and L32 for every vendor but Codex: each stays `todo`
-until the owner names a real task that failed without it, and becomes `dropped` at the phase gate if none was named. The
-Codex part of E2 and L32 was opened on 2026-12-25 at the owner's request (R-565).
+E4 must be `done` before L29. L31 is on demand, and so are E2 and L32 for every vendor but Codex and Antigravity: each
+stays `todo` until the owner names a real task that failed without it, and becomes `dropped` at the phase gate if none was
+named. The Codex part of E2 and L32 was opened on 2026-12-25 at the owner's request (R-565), the Antigravity part on
+2026-12-27 (R-638).
 
 | Id | Name | Status | Session | Branch | Resume commit | Blocking reason | Gate evidence | Audit | Pull request | Next step or note |
 |---|---|---|---|---|---|---|---|---|---|---|
@@ -229,13 +231,14 @@ Codex part of E2 and L32 was opened on 2026-12-25 at the owner's request (R-565)
 | L60b | The bot's Mac: its screen and hands | todo | | | | | | | | The view after L60a and L54; the hands after E4 and the guest's part of L29, not L30 (R-586) |
 | L60c | The bot's Mac: a shell and foreign code | todo | | | | | | | | After L60a. Takes the place of L31 where a guest is always ready (R-586) |
 | L92g | The house: a house elsewhere | todo | | | | | | | | After L92j and L30: the house process on a node at home, for a host that stands elsewhere |
+| L92k | The house: the owner's look at a camera | todo | | | | | | | | After L92c and L92d; the fake camera before that. R-639 |
 | L33 | Hardening and release | open | | t3/owner-setup | | | First half: full suite on GitHub's Linux, 2026-12-25 | | | First half is in: an app with everything in it. In work: the owner's set-up at Apple and GitHub. The rest, the drills and the soak, needs every lane that is not `dropped`, `blocked`, waiting on demand or on the owner's word; L70c comes after it |
 | L43c | Money: purchases | dropped | | | | | | | | Replaced by L83 (R-325, CHANGES 174) |
 | L70c | Hosted installation: the release lane's part | todo | | | | | | | | After L33 |
 | L31 | The container for untrusted code | todo | | | | | | | | On demand: opened when a real task has failed without it. Turns on L28b's executable parts. The bot's Mac is L60 |
-| E2 | Runtime lane | open | | t3/openai-plan | | | `spike-results/E2.md` | n/a | | Codex only, opened 2026-12-25 at the owner's request (R-565); without a login. Other vendors on demand |
+| E2 | Runtime lane | open | | t3/openai-plan | | | `spike-results/E2.md` | n/a | | Codex only, opened 2026-12-25 at the owner's request (R-565); without a login. Antigravity opened 2026-12-27 (R-638), not begun. Other vendors on demand |
 | E27 | Apple Home through a helper on the host | todo | | | | | | n/a | | Only on the owner's word, after he has read what it costs: his Apple Account signed in at the host. Not before L92j |
-| L32 | Runtime lane build | open | | t3/openai-plan | | | | | | Codex only (R-565): built on L39's parts, tested with a stand-in and the real program without a login. Open: the first real sign-in and talk with the owner present. Other vendors on demand |
+| L32 | Runtime lane build | open | | t3/openai-plan | | | | | | Codex only (R-565): built on L39's parts, tested with a stand-in and the real program without a login. Open: the first real sign-in and talk with the owner present. Antigravity opened 2026-12-27 (R-638), after its part of E2. Other vendors on demand |
 
 ## Phase gates
 
