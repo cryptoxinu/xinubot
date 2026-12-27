@@ -1,4 +1,5 @@
 import type { Part } from '../part.ts';
+import { alarms } from './alarms.ts';
 import { automations } from './automations.ts';
 import { bots } from './bots.ts';
 import { choices } from './choices.ts';
@@ -55,6 +56,6 @@ export const PARTS: readonly Part[] = [
     connection,
   ],
   ...[imports, earlier, house, trackers, followed, followedOnline, switches, drafts, automations],
-  ...[reminders, limits, longWork, schedule, mail, errands, savedExport],
+  ...[reminders, alarms, limits, longWork, schedule, mail, errands, savedExport],
   ...MIDDLE,
 ];
