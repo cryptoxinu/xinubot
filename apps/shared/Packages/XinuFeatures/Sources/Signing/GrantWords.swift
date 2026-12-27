@@ -26,6 +26,17 @@ enum GrantWords {
     return ActionWords.connector(target) ?? "the add-on “\(tool.dropFirst(4))”"
   }
 
+  /// Give the address the full line before allowing breaks within it.
+  static func renewalSummary(_ grant: GrantBody) -> String {
+    let action = what(grant)
+    return switch grant.subject {
+    case .account(let account): "\(action) with this account\n\(account.account)"
+    case .site(let site): "\(action)\n\(site.origin)"
+    case .wroteFirst(let first): "\(action) to whoever wrote to you first, from\n\(first.account)"
+    default: "\(action) \(subject(grant.subject))"
+    }
+  }
+
   static func renewalLabel(_ grant: GrantBody, bot: String?) -> String {
     let act = ActionWords.inSentence(what(grant))
     return MarkedText.legible(

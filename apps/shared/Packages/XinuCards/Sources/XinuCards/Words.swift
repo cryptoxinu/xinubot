@@ -260,6 +260,8 @@ public enum Words {
     switch status.state {
     case .open, .unknown: return nil
     case .expired:
+      // An approval already says "Request expired" above the details.
+      if case .approval = card.body { return "Nothing was done." }
       return card.kind == "draft"
         // Whether one like it has gone, the card says where it is known.
         ? "This draft expired." : "This request expired and nothing was done."

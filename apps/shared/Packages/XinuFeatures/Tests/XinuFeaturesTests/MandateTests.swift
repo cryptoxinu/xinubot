@@ -236,17 +236,13 @@ import XinuVerify
       try verify(mandates: samples.card(samples.mandates[index]))[0].offer
     }
     let (gone, ended) = (try offer(7), try offer(8))
-    // Both of its buttons answer the question: "Let it go on" and "End it".
-    #expect(
-      MandateWords.title(gone, bot: "Poppy", now: now) == "Let Poppy go on with this alone?")
     #expect(MandateWords.signer(gone, now: now)?.hasPrefix("“Old iPhone” signed this") == true)
-    #expect(
-      MandateWords.title(ended, bot: "Poppy", now: now) == "Let Poppy go on with this alone?")
     let early = now.addingTimeInterval(-60 * 60)
     #expect(
-      MandateWords.title(ended, bot: "Poppy", now: early) == "Go on with what Poppy does alone")
+      MandateWords.title(ended, bot: "Poppy", now: early) == "Extend permission for Poppy?")
     for offer in [gone, ended] {
-      #expect(MandateWords.rests(offer, now: now) == "Nothing is done under it until you sign.")
+      #expect(MandateWords.title(offer, bot: "Poppy", now: now) == "Renew permission for Poppy?")
+      #expect(MandateWords.rests(offer, now: now) == "This permission is paused until you sign.")
     }
     #expect(MandateWords.rests(ended, now: early) == nil)
 
@@ -279,10 +275,11 @@ import XinuVerify
       return body.offers
     }
     #expect(MandateWords.act(offers(0)) == "Let it do this")
-    #expect(MandateWords.act(offers(1)) == "Let it go on")
+    #expect(MandateWords.act(offers(1)) == "Renew permissions")
+    #expect(MandateWords.act(offers(8)) == "Renew permission")
     #expect(MandateWords.act(offers(0) + offers(0)) == "Sign all 2")
     let card = samples.card(samples.mandates[1])
-    #expect(NeedWords.question(card) == "Go on with what it does alone")
+    #expect(NeedWords.question(card) == "Extend permission for it?")
     #expect(NeedWords.line(card) == "Answer mails about bookings, and 1 more")
     #expect(
       NeedWords.question(samples.card(samples.mandates[5])) == "A sheet that cannot be signed")
@@ -304,8 +301,17 @@ import XinuVerify
     let new = try away(0)
     #expect(String(localized: new.title) == "Not now" && !new.ends && new.isNotNow)
     let rests = try away(8)
-    #expect(String(localized: rests.title) == "End it" && rests.ends && !rests.isNotNow)
+    #expect(String(localized: rests.title) == "End permission" && rests.ends && !rests.isNotNow)
     #expect(rests.style != .main)
+  }
+
+  @Test func renewalKeepsTheWholeAccountOnItsOwnLine() {
+    let action = samples.action(tool: "calendar", operation: "create")
+    for account in ["me@example.com", "booking.confirmations+family@long-domain.example.com"] {
+      let grant = samples.grant(action, .account(AccountSubject(account: account)))
+      #expect(GrantWords.renewalSummary(grant) == "Create an event with this account\n\(account)")
+    }
+    #expect(GrantWords.renewalSummary(samples.mailTerm).contains("to whoever wrote to you first"))
   }
 
   @Test func undoCannotTurnNotNowIntoEndIt() throws {

@@ -25,7 +25,8 @@ public enum MandateModule: CardModule {
     // What rests already is over with this answer. A sheet that still counts goes on until its end.
     let resting = model.offers.count(where: { MandateWords.rests($0, now: status.now) != nil })
     let dismiss = CardAction(
-      id: "dismiss", title: resting == 0 ? "Not now" : resting == 1 ? "End it" : "End them",
+      id: "dismiss",
+      title: resting == 0 ? "Not now" : resting == 1 ? "End permission" : "End permissions",
       effect: .answer(CardAnswerBody(action: "dismiss")), ends: resting > 0)
     guard case .success(let sheets) = model.sheets else { return [dismiss] }
     return [
@@ -47,12 +48,16 @@ public enum MandateModule: CardModule {
             )
             .font(Letters.question).exactly().accessibilityAddTraits(.isHeader)
             Text(MarkedText.attributed(sheet.sheet.purpose)).font(Letters.message).exactly()
+            if context.status.state == .open, MandateWords.isRenewal(sheet.offer) {
+              MandateRenewal(sheet: sheet, bot: bot)
+            }
             Text(
-              verbatim: MandateWords.rests(sheet.offer, now: context.status.now)
-                .map { "\($0) \(MandateWords.afterEnd(bot: bot))" }
-                ?? MandateWords.balance(sheet.sheet)
+              MarkedText.attributed(
+                MandateWords.rests(sheet.offer, now: context.status.now)
+                  .map { "\($0) \(MandateWords.afterEnd(bot: bot))" }
+                  ?? MandateWords.balance(sheet.sheet))
             )
-            .font(Letters.small).foregroundStyle(Tint.text2)
+            .exactly().font(Letters.small).foregroundStyle(Tint.text2)
           }
           .fixedSize(horizontal: false, vertical: true)
         }
@@ -68,5 +73,39 @@ public enum MandateModule: CardModule {
 
   public static func detail(_ model: Model, _ context: CardContext) -> some View {
     row(model, context)
+  }
+}
+
+/// The card previews the terms. The signing sheet lists all of them, with their individual limits.
+private struct MandateRenewal: View {
+  let sheet: VerifiedOffer
+  let bot: String
+  @Environment(\.locale) private var locale
+  @Environment(\.timeZone) private var timeZone
+
+  var body: some View {
+    let format = Date.FormatStyle(
+      date: .abbreviated, time: .shortened, locale: locale, timeZone: timeZone)
+    let terms = sheet.offer.terms
+    // The sheet cannot keep an action available after its own permission ends.
+    let latest = terms.map(\.grant.notAfter).max() ?? sheet.sheet.notAfter
+    let until = min(sheet.sheet.notAfter, latest)
+    let end = Date(millis: until).formatted(format)
+    let shown = terms.prefix(2)
+    VStack(alignment: .leading, spacing: Space.s) {
+      Text(MarkedText.attributed("If you sign, \(bot) can act without asking until \(end)."))
+        .exactly().font(Letters.second)
+      ForEach(shown, id: \.grant.grantId) { term in
+        let limit = term.grant.notAfter
+        RenewalLine(
+          grant: term.grant,
+          earlierEnd: limit < until ? Date(millis: limit).formatted(format) : nil)
+      }
+      if terms.count > shown.count {
+        Text("And \(terms.count - shown.count) more")
+          .font(Letters.small).foregroundStyle(Tint.text2)
+      }
+    }
+    .padding(.vertical, Space.xs)
   }
 }

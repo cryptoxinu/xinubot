@@ -99,7 +99,10 @@ private struct ApprovalRow: View {
   }
 
   @ViewBuilder private var head: some View {
-    if status.state == .open {
+    if status.state == .expired {
+      Text("Request expired").font(Letters.question).accessibilityAddTraits(.isHeader)
+        .fixedSize(horizontal: false, vertical: true).padding(.bottom, Space.xs)
+    } else if status.state == .open {
       // The clock of the app may run ahead of the one of this device, so it counts from what the card was told.
       let ahead = status.now.timeIntervalSinceNow
       SealLine(words: "Needs you", until: Date(millis: model.body.expiresAt)) {
@@ -111,8 +114,13 @@ private struct ApprovalRow: View {
 
   @ViewBuilder private func act(_ approval: VerifiedApproval) -> some View {
     let content = approval.content
-    Text(ActionWords.question(content)).exactly().font(Letters.question)
-      .accessibilityAddTraits(.isHeader)
+    if status.state == .expired {
+      Text(MarkedText.attributed(ActionWords.title(content))).exactly().font(Letters.message)
+        .foregroundStyle(Tint.text2)
+    } else {
+      Text(ActionWords.question(content)).exactly().font(Letters.question)
+        .accessibilityAddTraits(.isHeader)
+    }
     if let place = ActionWords.place(content.target) {
       Text(address: MarkedText.attributed(place.words)).font(Letters.message.medium)
     }
@@ -168,17 +176,26 @@ public enum GrantRenewalModule: CardModule {
   public static func row(_ model: Model, _ context: CardContext) -> some View {
     VStack(alignment: .leading, spacing: Space.s) {
       Text("^[\(model.grants.count) permission](inflect: true) ending soon").font(Letters.question)
+        .accessibilityAddTraits(.isHeader)
       ForEach(Array(model.grants.enumerated()), id: \.offset) { _, grant in
-        NoteLine(
-          symbol: "clock.arrow.circlepath",
-          text: Text(
-            address: MarkedText.attributed(
-              "\(GrantWords.what(grant.body)) \(GrantWords.subject(grant.body.subject))")))
+        RenewalLine(grant: grant.body)
       }
     }
   }
 
   public static func detail(_ model: Model, _ context: CardContext) -> some View {
     row(model, context)
+  }
+}
+
+struct RenewalLine: View {
+  let grant: GrantBody
+  var earlierEnd: String?
+
+  var body: some View {
+    let end = earlierEnd.map { "\nUntil \($0)" } ?? ""
+    NoteLine(
+      symbol: "clock.arrow.circlepath",
+      text: Text(address: MarkedText.attributed(GrantWords.renewalSummary(grant) + end)))
   }
 }

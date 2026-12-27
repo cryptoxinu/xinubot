@@ -8,10 +8,10 @@ enum MandateWords {
   static func title(_ offer: MandateOffer, bot: String, now: Date) -> String {
     switch offer.why {
     case .more: "\(bot) needs more to go on"
-    case .renewal:
-      isOver(offer, now: now) ? again(offer, bot) : "Go on with what \(bot) does alone"
+    case .renewal, .signer:
+      rests(offer, now: now) == nil
+        ? "Extend permission for \(bot)?" : "Renew permission for \(bot)?"
     case .number: "More times a day for \(bot)"
-    case .signer: again(offer, bot)
     case .adoption: "Keep what you allowed \(bot) before"
     // Also after its key or somebody named on it has gone.
     case .restore: "Let \(bot) go on with what it did alone"
@@ -21,17 +21,16 @@ enum MandateWords {
     }
   }
 
-  /// It rests, so the question is whether it begins again. Both buttons answer it.
-  private static func again(_ offer: MandateOffer, _ bot: String) -> String {
-    offer.sheet.everyday
-      ? "Let \(bot) go on without asking?" : "Let \(bot) go on with this alone?"
+  static func isRenewal(_ offer: MandateOffer) -> Bool {
+    [.renewal, .signer, .restore, .adoption].contains(offer.why)
   }
 
   /// What stands on the button. One gesture may sign several sheets.
   static func act(_ offers: [MandateOffer]) -> String {
-    let goesOn = offers.allSatisfy { [.renewal, .signer, .restore, .adoption].contains($0.why) }
-    return goesOn
-      ? "Let it go on" : offers.count > 1 ? "Sign all \(offers.count)" : "Let it do this"
+    if offers.allSatisfy(isRenewal) {
+      return offers.count == 1 ? "Renew permission" : "Renew permissions"
+    }
+    return offers.count > 1 ? "Sign all \(offers.count)" : "Let it do this"
   }
 
   /// What a term counts for that is signed beside an act.
@@ -57,11 +56,11 @@ enum MandateWords {
     guard offer.why == .signer || (offer.why == .renewal && isOver(offer, now: now)) else {
       return nil
     }
-    return "Nothing is done under it until you sign."
+    return "This permission is paused until you sign."
   }
 
   static func afterEnd(bot: String) -> String {
-    "If you end it, \(bot) does this only when you allow it again."
+    "If you end it, \(bot) needs new permission to resume."
   }
 
   /// Who signed it, where that device was removed since.

@@ -5,6 +5,7 @@
   import Testing
   import XinuCardsTesting
   import XinuProtocol
+  import XinuVerify
 
   @testable import XinuCards
   @testable import XinuFeatures
@@ -14,12 +15,53 @@
     private static let now = Date(timeIntervalSince1970: 1_798_800_000)
     private let samples = Samples(now: Self.now)
 
-    private func heard(_ body: CardRecord.Body, on stage: Stage) -> [String] {
+    private func heard(_ body: CardRecord.Body, state: CardState = .open, on stage: Stage)
+      -> [String]
+    {
       Heard(
         CardFrame(
-          card: samples.card(body), status: CardStatus(state: .open, now: Self.now),
+          card: samples.card(body, state: state), status: CardStatus(state: state, now: Self.now),
           bot: BotFace(slug: "poppy", name: "Poppy", shape: .egg, colour: .tomato), stage: stage)
       ).words
+    }
+
+    @Test func anExpiredApprovalLeadsWithItsStateAndDoesNotAskForApproval() throws {
+      let stage = Stage(host: HarnessHost(), catalog: Catalog(registrations))
+      let open = heard(samples.approval(), on: stage).joined(separator: "\n")
+      #expect(open.contains("Needs you") && open.contains("Create this event?"))
+      let expired = heard(samples.approval(expiresIn: -60), state: .expired, on: stage)
+        .joined(separator: "\n")
+      let heading = try #require(expired.range(of: "Request expired"))
+      let event = try #require(expired.range(of: "Dinner with Mara"))
+      #expect(heading.lowerBound < event.lowerBound)
+      #expect(!expired.contains("Needs you") && !expired.contains("Create this event?"))
+      #expect(expired.contains("Nothing was done.") && expired.contains("Ask again"))
+    }
+
+    @Test func aRenewalNamesTheActualTermsAndTheNewEnd() throws {
+      let stage = Stage(host: HarnessHost(), catalog: Catalog(registrations))
+      let body = samples.mandates[8]
+      let model = try MandateModule.model(samples.card(body))
+      let offer = try #require(model.offers.first)
+      let end = Date(millis: offer.sheet.notAfter).formatted(date: .abbreviated, time: .shortened)
+      let words = heard(body, on: stage).joined(separator: "\n")
+      #expect(words.contains("Send a message") && words.contains("me@example.com"))
+      #expect(words.contains("Act on a website") && words.contains("https://xn--pple-43d.example"))
+      #expect(words.contains("without asking until \(end)"))
+      #expect(words.contains("Renew permission") && words.contains("End permission"))
+    }
+
+    @Test func aShorterTermKeepsItsOwnEndOnTheRenewal() {
+      let stage = Stage(host: HarnessHost(), catalog: Catalog(registrations))
+      var term = samples.mailTerm
+      term.notAfter = samples.at(minutes: 60)
+      let body = samples.mandate([samples.sheet([term, samples.mailTerm], why: .renewal)])
+      let words = heard(body, on: stage).joined(separator: "\n")
+      let end = Date(millis: term.notAfter).formatted(date: .abbreviated, time: .shortened)
+      #expect(words.contains("Until \(end)"))
+      #expect(words.contains("Not now") && !words.contains("End permission"))
+      let only = samples.mandate([samples.sheet([term], why: .renewal)])
+      #expect(heard(only, on: stage).contains { $0.contains("without asking until \(end)") })
     }
 
     @Test func aLostSignInSaysWhichOneItIs() {
