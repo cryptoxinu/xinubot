@@ -52,7 +52,7 @@ import { readTo } from '../input.ts';
 import type { Judging } from '../judging.ts';
 import type { PictureReader } from '../picture-reader.ts';
 import { noteReader, picturesIn, readAs } from '../pictures.ts';
-import { HEALTH_STAYS, contextPolicy } from '../provider-check.ts';
+import { contextPolicy } from '../provider-check.ts';
 import type { AgentRuntime, RuntimeEvent, SessionHandle, SessionSpec, TurnInput } from '../types.ts';
 import { type AdmitDeps, type TurnFacts, admit } from './admission.ts';
 import { accountDiffers } from './billing.ts';
@@ -310,7 +310,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #legOver: LegEnded | null = null;
   #privateWithheld = false;
   /** Why a result was withheld this turn: a training provider (`train`) or a space that forbids this provider (`space`). */
-  #withheld: ToolReport['withheld'] | null = null;
+  #withheld: 'train' | 'space' | null = null;
   #bypass: string | null = null;
   #toollistBroken = false;
   #cancelled = false;
@@ -1142,11 +1142,6 @@ export class ClaudePlanRuntime implements AgentRuntime {
     if (report.privateWithheld === true) {
       this.#privateWithheld = true;
       if (report.withheld !== undefined) this.#withheld = report.withheld;
-      // No vendor goes on with a number from Apple Health in the talk: its turn ends here (R-642).
-      if (report.withheld === 'health') {
-        void this.#session?.interrupt().catch(() => undefined);
-        this.#armGrace();
-      }
     }
     if (report.wait !== undefined) {
       this.#pendingWait = report.wait;
@@ -1407,11 +1402,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
       // Name the real reason (LN-20): a private result held from a training provider, or a result a contributing
       // space does not allow this provider to see at all.
       const why =
-        this.#withheld === 'health'
-          ? HEALTH_STAYS
-          : this.#withheld === 'space'
-            ? 'a result was withheld because a contributing space does not allow this provider to see it'
-            : 'a private result may not go to a provider that may train';
+        this.#withheld === 'space'
+          ? 'a result was withheld because a contributing space does not allow this provider to see it'
+          : 'a private result may not go to a provider that may train';
       return { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', why) };
     }
     if (this.#cancelled) return { type: 'done', reason: 'interrupted' };

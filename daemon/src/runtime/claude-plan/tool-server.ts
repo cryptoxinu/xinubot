@@ -14,7 +14,6 @@ import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { LeaseLost, LegEnded, type RunContext } from '../../engine/types.ts';
 import type { Redactor } from '../../ports.ts';
 import { plainText } from '../history.ts';
-import { holdsHealth } from '../../tools/labels.ts';
 import { refOf } from '../../tools/outcome.ts';
 import type { Called, ToolExecutor } from '../../tools/types.ts';
 import type { SdkMcpServerConfig, SdkTool, SdkToolResult } from './transport.ts';
@@ -43,11 +42,8 @@ export interface ToolReport {
   wait?: { needs: NonNullable<Called['wait']>['needs']; stepId: string; ref: string; expiresAt: number };
   /** Set when a result was withheld from the provider (R-114, N6), whether a clean result or an error (LN-9). */
   privateWithheld?: true;
-  /**
-   * Why it was withheld: a training provider (`train`), a space that forbids this provider (`space`) — for wording
-   * (LN-20) — or a number of the owner's from Apple Health, which no vendor gets (`health`, R-642).
-   */
-  withheld?: 'train' | 'space' | 'health';
+  /** Why it was withheld: a training provider (`train`) or a space that forbids this provider (`space`) — for wording (LN-20). */
+  withheld?: 'train' | 'space';
 }
 
 /** What the runtime gives the server: the live run context, the executor, the redactor, the train gate, and callbacks. */
@@ -134,15 +130,6 @@ function makeHandler(host: ToolHost, tool: string): (args: JsonObject) => Promis
     // The provider-boundary checks run BEFORE the error branch, so even an error result carrying private text, or a
     // result from a space this provider may not see, is withheld rather than returned (LN-9). A private result is kept
     // in the daemon when the provider may train (R-114); a result a contributing space forbids is withheld too (N6).
-    // Before either of them: a number from Apple Health. The result stays in the step here, so that the model of the
-    // owner's own that takes over finds this call answered (R-642).
-    if (called.labels !== undefined && holdsHealth(called.labels) && !host.maySee(called.labels)) {
-      host.onFinished({
-        ...{ callId, name: tool, outcome: 'denied', summary, args: call.args, result: resultOf(called) },
-        ...{ privateWithheld: true, withheld: 'health' },
-      });
-      return errorResult('provider_not_allowed');
-    }
     if (host.mayTrain && called.labels?.private === true) {
       host.onFinished({
         callId,
