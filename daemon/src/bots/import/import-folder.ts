@@ -86,7 +86,12 @@ export const folderImporter = (o: FolderParts): Importer => ({
     if (targetBot !== undefined) o.makers().roster.require(r, targetBot, space);
     if (archive === undefined) return;
     const files = new Files({ store: o.store(), r, deviceId, now: o.clock.now() });
-    if (files.held(archive) === null) throw new XinuError('not_found', 'no such file', { field: 'archive' });
+    // An earlier import can discard the archive before its upload record expires.
+    if (
+      files.held(archive) === null ||
+      r.prepare('SELECT 1 FROM blobs WHERE sha256 = ?').get([archive]) === undefined
+    )
+      throw new XinuError('not_found', 'no such file', { field: 'archive' });
   },
   async start(body, job) {
     const input = inputOf(body);

@@ -19,6 +19,12 @@ export interface Asked {
   target?: string;
   notes?: string[];
 }
+interface Identity {
+  text: string;
+  target: string;
+  /** Older imports keyed work by its source bot or space. Only reuse it under the same destination. */
+  previous?: { target: string; root: string };
+}
 export interface AskingParts {
   store: () => Store;
   proposals: () => Proposals;
@@ -52,11 +58,15 @@ export class Asking {
   }
 
   /** The answer for a text that is no news, else its key. */
-  known(r: Reader, item: About, what: { text: string; target: string }): ReportItem | string {
+  known(r: Reader, item: About, what: Identity): ReportItem | string {
     const key = this.keys.of(r, item.source, what.text, what.target);
     if (this.#met.has(key)) return skip(item, 'duplicate', 'it stands there twice');
     this.#met.add(key);
-    const before = this.keys.before(r, key);
+    let before = this.keys.before(r, key);
+    if (before.was === 'new' && what.previous !== undefined) {
+      const old = this.keys.of(r, item.source, what.text, what.previous.target);
+      before = this.keys.before(r, old, what.previous.root);
+    }
     const id =
       'proposalId' in before && before.proposalId !== undefined ? { proposalId: before.proposalId } : {};
     if (before.was === 'new') return key;
@@ -70,7 +80,7 @@ export class Asking {
    */
   async one(
     item: About,
-    what: { text: string; target: string },
+    what: Identity,
     texts: readonly { path: string; text: string }[],
     make: (t: Tx, texts: string[]) => Asked,
   ): Promise<ReportItem> {

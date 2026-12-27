@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { lstatSync, mkdirSync, readFileSync, readdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { readBot } from '../../src/bots/bot-file.ts';
 import { importStart, isKept, rowText, rowsOf, ticked } from '../support/import-lab.ts';
 import {
   EXPECTED,
@@ -130,7 +131,14 @@ test('import.nothing_live: nothing works, is known or is changed before a yes, a
   assert.match(task, /xinu-enabled: "?false/);
   assert.match(task, /xinu-spaces: work/);
   const lantern = (await home.read('bots/lantern/BOT.yaml')) ?? '';
-  assert.match(lantern, /mode: ask/);
+  assert.deepEqual(readBot(lantern).says, {
+    spaces: ['work'],
+    primary: false,
+    mode: 'ask',
+    allow: [],
+    pinned: [],
+    peers: [],
+  });
   assert.doesNotMatch(lantern, /mail|personal/, 'it brought a right along');
   assert.equal(x.d.script.seen.length, 0);
 });
