@@ -1,4 +1,4 @@
-import type { JsonObject } from '@xinu/proto';
+import type { JsonObject, Labels } from '@xinu/proto';
 import { pause } from '../../clock.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
@@ -10,6 +10,7 @@ import { firstOf } from '../../scheduler/occurrences.ts';
 import { type JobInput, type JobOutput, type JobParts, isByHand } from '../../scheduler/registries.ts';
 import { findAutomation } from '../../scheduler/rows.ts';
 import type { EngineContent, Store, Tx } from '../../store/index.ts';
+import { unionLabels } from '../../store/tx.ts';
 import { NONE } from '../../tools/labels.ts';
 import type { Cause, Target } from '../acts.ts';
 import { type Happened, houseCard, labelsOf, outcomeLine } from '../cards.ts';
@@ -146,8 +147,7 @@ export class Runs {
       if (left > 0) await pause(clock, left, signal);
     }
     if (failed.length === 0) return { result: 'nothing' };
-    const cards = store().readTx((r) => this.#toldOf(r, i, failed));
-    return { result: 'report', cards };
+    return report(store().readTx((r) => this.#toldOf(r, i, failed)));
   };
 
   /**
@@ -202,12 +202,12 @@ export class Runs {
         ? `Missed: the server was down from ${timeAt(away.from, zone)} to ${timeAt(away.until, zone)}.`
         : 'Missed: I could not run it in time.';
       const line = `${this.#nameIn(r, i)} was due at ${timeAt(i.dueAt, zone)}. ${why}`;
-      return { result: 'report', cards: [this.#card(r, i, line)], over: 'missed' };
+      return { ...report([this.#card(r, i, line)]), over: 'missed' };
     });
   }
 
   /** What closes a way into the house or shuts a thing off rings, and all else that did not do it is one quiet line. */
-  #toldOf(r: Reader, i: JobInput, failed: readonly Happened[]): EngineContent[] {
+  #toldOf(r: Reader, i: JobInput, failed: readonly Happened[]): Told[] {
     const rows = failed.map((h) => ({ h, part: readPart(r, h.part.id) }));
     const isWatched = ({ part, ability, value }: Happened): boolean =>
       isSafer(part.kind, ability, value, part.limits);
@@ -218,11 +218,13 @@ export class Runs {
         ? []
         : [
             {
-              kind: 'notice' as const,
-              body: {
-                code: NOT_SAFE,
-                text: `${[...new Set(watched.flatMap((h) => h.outcome?.words ?? []))].join(' ')} ${name} asked for it.`,
-                actions: ['open' as const, 'ack' as const],
+              content: {
+                kind: 'notice' as const,
+                body: {
+                  code: NOT_SAFE,
+                  text: `${[...new Set(watched.flatMap((h) => h.outcome?.words ?? []))].join(' ')} ${name} asked for it.`,
+                  actions: ['open' as const, 'ack' as const],
+                },
               },
               labels: labelsOf(
                 rows.flatMap(({ h, part }) => (part === null || !watched.includes(h) ? [] : [part])),
@@ -241,13 +243,26 @@ export class Runs {
           ]),
     ];
   }
-  #card(r: Reader, i: JobInput, line: string, parts: string[] = []): EngineContent {
+  #card(r: Reader, i: JobInput, line: string, parts: string[] = []): Told {
     const space = findAutomation(r, idIn(i))?.space ?? 'personal';
-    return { kind: 'house', ...houseCard(r, { line, parts: [...new Set(parts)], space }) };
+    const { labels, ...card } = houseCard(r, { line, parts: [...new Set(parts)], space });
+    return { content: { kind: 'house', ...card }, labels };
   }
   readonly #nameIn = (r: Reader, i: JobInput): string =>
     quoted(this.#p.host().holds.nameOf(r, idIn(i)) ?? i.automation);
 }
+
+/** A card, and of what it tells. */
+interface Told {
+  content: EngineContent;
+  labels: Labels;
+}
+/** The labels go with the start of the rule, so that all that its automation has from elsewhere counts for the card too. */
+const report = (told: readonly Told[]): JobOutput => ({
+  result: 'report',
+  cards: told.map((x) => x.content),
+  labels: told.map((x) => x.labels).reduce(unionLabels, NONE),
+});
 
 const idIn = (i: Pick<JobInput, 'bot' | 'automation'>): AutomationId => ({ bot: i.bot, slug: i.automation });
 /** The first row of the log with one of these causes. Null: there is none. */

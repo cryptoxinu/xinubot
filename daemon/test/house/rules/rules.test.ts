@@ -36,8 +36,8 @@ test('house.rules: a wish is a card in the sentence of code, a tap turns it on, 
   const rule: HouseRule = { when: { sun: 'set', offset: 0 }, do: [power(HALL, 'on')] };
   const { shown, id } = l.wishes('Evening light', rule);
   const said = l.b.read((r) => sentence(rule, houseOf(l.b.port('house'), r)));
-  assert.equal(textOf(shown.spans as never), 'At sunset, turn on Hall light.');
-  assert.equal(textOf(shown.spans as never), textOf(said));
+  assert.equal(textOf(shown.spans), 'At sunset, turn on Hall light.');
+  assert.equal(textOf(shown.spans), textOf(said));
   assert.equal(shown.isTapEnough, true);
   assert.match(shown.changes, /turn on Hall light/i);
 
@@ -233,11 +233,8 @@ test('K55: when the last of us leaves everything goes off but the fish tank, and
   };
   const { shown, id } = l.wishes('Leaving', rule);
   assert.equal(l.b.proposals('automation').length, 1);
-  assert.equal(
-    textOf(shown.spans as never),
-    textOf(l.b.read((r) => sentence(rule, houseOf(l.b.port('house'), r)))),
-  );
-  assert.match(textOf(shown.spans as never), /everything except Fish tank/);
+  assert.equal(textOf(shown.spans), textOf(l.b.read((r) => sentence(rule, houseOf(l.b.port('house'), r)))));
+  assert.match(textOf(shown.spans), /everything except Fish tank/);
   assert.notEqual(shown.tested, '');
   await l.tells(HALL, 'power', 'on', 'switch');
   await l.passes(MINUTE);

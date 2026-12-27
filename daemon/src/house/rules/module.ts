@@ -24,48 +24,50 @@ export function houseRulesModule(): DaemonModule {
       const { clock } = h;
       const store = () => h.store;
       const log = () => h.log;
-      const house = h.port('house');
-      const talk = () => h.port('houseTalk');
-      const host = () => h.port('triggerHost');
-      const starts = new Starts({ house, clock, log, store, host, fire: () => h.port('fire') });
-      const runs = new Runs({
-        ...{ house, clock, store, host, fireLater: () => h.port('fireLater') },
-        up: () => h.optional('upRecord'),
-      });
-      const maker = new RuleMaker({
-        ...{ house, talk, clock, host },
-        automations: () => h.port('automations'),
-        changed: () => h.port('sourceChanged'),
-      });
-      const holds = new Still({ house, clock, log, store, host });
-      still = holds;
-
-      registerTrigger('house', {
-        ...watchedParts({ store, newArming: randomUUID, now: () => clock.now() }),
-        // What happens at home is the owner's own. It starts at once, as somebody stands in the dark until then.
-        ...{ firedBy: 'owner', immediate: true, keeps: true },
-      });
-      registerTriggerSource('house', starts.source);
-      registerJob('house', runs.run, runs.parts);
-      registerHoldWords(LOOP, 'It ran 6 times in a minute, or rules set each other off. I stopped it.');
-      registerHoldWords(AWAY, 'The server is not at home.');
-      registerHoldWords(NO_ANSWER, 'The house does not answer.');
-
-      house.acts.onNews((t, n) => starts.heard(t, n));
-      house.onScene((t, group, cause) => starts.sceneRan(t, group, cause));
-      house.onPlaced(() => holds.look());
-      house.heldBy(holds.held);
-      h.provide('houseRules', maker);
-      registerTurnHandler(
-        'house_why',
-        41,
-        whyHandler({ house, talk, now: () => clock.now(), ranBy: (r, id) => maker.ranBy(r, id) }),
-      );
-      mountRules({ maker, starts, clock });
-      follow = () =>
-        h.store.onCommit((events) => {
-          if (events.some((e) => e.type === 'automation.changed')) holds.look();
+      // No port is there yet while the modules are wired, and all of this works on the house itself.
+      h.extend('house', (house) => {
+        const talk = () => h.port('houseTalk');
+        const host = () => h.port('triggerHost');
+        const starts = new Starts({ house, clock, log, store, host, fire: () => h.port('fire') });
+        const runs = new Runs({
+          ...{ house, clock, store, host, fireLater: () => h.port('fireLater') },
+          up: () => h.optional('upRecord'),
         });
+        const maker = new RuleMaker({
+          ...{ house, talk, clock, host },
+          automations: () => h.port('automations'),
+          changed: () => h.port('sourceChanged'),
+        });
+        const holds = new Still({ house, clock, log, store, host });
+        still = holds;
+
+        registerTrigger('house', {
+          ...watchedParts({ store, newArming: randomUUID, now: () => clock.now() }),
+          // What happens at home is the owner's own. It starts at once, as somebody stands in the dark until then.
+          ...{ firedBy: 'owner', immediate: true, keeps: true },
+        });
+        registerTriggerSource('house', starts.source);
+        registerJob('house', runs.run, runs.parts);
+        registerHoldWords(LOOP, 'It ran 6 times in a minute, or rules set each other off. I stopped it.');
+        registerHoldWords(AWAY, 'The server is not at home.');
+        registerHoldWords(NO_ANSWER, 'The house does not answer.');
+
+        house.acts.onNews((t, n) => starts.heard(t, n));
+        house.onScene((t, group, cause) => starts.sceneRan(t, group, cause));
+        house.onPlaced(() => holds.look());
+        house.heldBy(holds.held);
+        h.provide('houseRules', maker);
+        registerTurnHandler(
+          'house_why',
+          41,
+          whyHandler({ house, talk, now: () => clock.now(), ranBy: (r, id) => maker.ranBy(r, id) }),
+        );
+        mountRules({ maker, starts, clock });
+        follow = () =>
+          h.store.onCommit((events) => {
+            if (events.some((e) => e.type === 'automation.changed')) holds.look();
+          });
+      });
     },
     async work(h, attempt) {
       await Promise.all([h.need('house'), h.need('scheduler')]);

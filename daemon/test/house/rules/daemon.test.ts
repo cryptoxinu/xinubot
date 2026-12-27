@@ -37,7 +37,7 @@ test('daemon.house_rule: "turn the hall light on at sunset" is a card of code, a
   const [row] = d.rows("SELECT body FROM cards WHERE kind = 'proposal' AND state = 'open'");
   const card = JSON.parse(String(row?.['body'])) as ProposalCard;
   assert.ok(card.rule !== undefined, 'the card holds no rule');
-  assert.equal(textOf(card.rule.spans as never), 'At sunset, turn on Hall light.');
+  assert.equal(textOf(card.rule.spans), 'At sunset, turn on Hall light.');
   assert.equal(card.rule.isTapEnough, true);
   assert.notEqual(card.rule.tested, '');
   assert.equal(lamp.is('onOff')['onOff'], false);

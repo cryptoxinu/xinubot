@@ -20,10 +20,10 @@ export const BERLIN = { label: 'Berlin', lat: 525, lon: 134, tz: 'Europe/Berlin'
 
 /** The real store, engine, policy, bots, scheduler and house, over things that a test moves. No model is there. */
 export async function rulesLab(t: TestContext, has: (d: FakeDriver) => void) {
-  let driver: FakeDriver | null = null;
-  let host: FakeHost | null = null;
+  let driver = null as FakeDriver | null;
+  let host = null as FakeHost | null;
   /** The things and where the server is outlive the daemon. */
-  let mark: string | null = 'home';
+  let mark = 'home' as string | null;
   const log = lines();
   const signs = { open: () => () => undefined, ask: () => Promise.resolve(), hear: () => () => undefined };
   const house = (dir: Parameters<typeof houseModule>[0]['dir']): DaemonModule => {
