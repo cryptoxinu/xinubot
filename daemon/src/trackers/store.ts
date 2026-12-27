@@ -157,8 +157,26 @@ interface Way {
   isGenuine?: boolean;
   /** All that waits for the owner is one question, with a line for each field. */
   isOneAsk?: boolean;
+  /** An ordinary row edit from a device, without a proposal decision. */
+  directEdit?: boolean;
   /** A correction by hand stays in the conversation of the figure being reviewed. */
   reviewThread?: string;
+}
+
+/** A card that just repeats the row can retire on a direct approval. A correction or fields held
+ * only on a card need an explicit decision, even when the row revision has not advanced. */
+function requireNoPendingFigure(t: Tx, row: RowOf): void {
+  const pending = t
+    .prepare(
+      `SELECT 1 FROM proposals WHERE kind = 'tracker_field' AND state = 'open'
+       AND source ->> '$.metric.recordId' = ? AND change ->> 'metricRev' = ?
+       AND (change ->> 'correction' OR json_array_length(change, '$.asks') > 0) LIMIT 1`,
+    )
+    .get([row.id, row.rev]);
+  if (pending !== undefined)
+    throw new XinuError('conflict', 'review the proposed figure before approving it', {
+      reason: 'changed_since',
+    });
 }
 
 const isByHand = (how: WrittenBy): boolean => how === 'hand' || how === 'taken';
@@ -341,6 +359,8 @@ export class RecordStore {
     if (evidence.length === 0 && Object.keys(take).length > 0)
       throw new XinuError('invalid_argument', 'a value needs a place that it is from', { field: 'evidence' });
 
+    const approving = way.directEdit === true && isApproved(wanted) && Object.keys(take).length > 0;
+    if (figure && row !== null && approving) requireNoPendingFigure(t, row);
     const record = this.#put(t, c, { ...w, take, evidence, row }, way);
     const waiting = asks.map((a) => ({ ...a, recordId: record.id }));
     const from = w.runId === undefined ? {} : { runId: w.runId };

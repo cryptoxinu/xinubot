@@ -103,12 +103,16 @@ export function mountTrackers(o: {
         return ok(o.store().remove(t, c, { ...by, recordId: op.recordId, rev: op.rev }));
       if (op.recordId !== undefined && op.rev === undefined)
         throw new XinuError('invalid_argument', 'a change says which row it has seen', { field: 'rev' });
-      const { record } = o.store().write(t, {
-        ...{ ...by, space: c.space, collection: c.slug, values: op.values },
-        key: op.recordId === undefined ? keyIn(c, op.values) : {},
-        ...(op.recordId === undefined ? {} : { recordId: op.recordId }),
-        ...(op.rev === undefined ? {} : { rev: op.rev }),
-      });
+      const { record } = o.store().write(
+        t,
+        {
+          ...{ ...by, space: c.space, collection: c.slug, values: op.values },
+          key: op.recordId === undefined ? keyIn(c, op.values) : {},
+          ...(op.recordId === undefined ? {} : { recordId: op.recordId }),
+          ...(op.rev === undefined ? {} : { rev: op.rev }),
+        },
+        { directEdit: true },
+      );
       return ok(record);
     },
   });
