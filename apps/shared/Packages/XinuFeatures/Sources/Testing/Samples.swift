@@ -28,6 +28,7 @@
       ).kind
       let fromBot = [
         "text", "question", "file", "progress", "table", "trip", "view", "digest", "files",
+        "screen_help",
       ]
       .contains(kind)
       return CardRecord(

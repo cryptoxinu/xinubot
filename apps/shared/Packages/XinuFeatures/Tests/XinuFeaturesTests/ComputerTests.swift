@@ -155,14 +155,16 @@ import XinuSync
 
   @Test func anotherDeviceIsAskedAboutByName() async throws {
     let (demo, model) = try await opened("taken")
+    defer { model.leave() }
+    try await eventually("ready to take over") { model.canTake }
     #expect(model.isElsewhere && model.picture == nil)
     await model.takeOver(from: "Poppy")
-    try await eventually("not without force") { model.problem != nil }
-    #expect(!model.isMine)
+    try await eventually("not without force") { model.problem == Words.refusal(.ownerInControl) }
+    #expect(model.isElsewhere && !model.isMine)
+    #expect(await demo.daemon.computers[0].info.control.gen == 4)
     await model.takeOver(from: "Poppy", force: true)
     try await eventually("taken") { model.isMine }
     #expect(await demo.daemon.computers[0].info.control.gen == 5)
-    model.leave()
   }
 
   /// Rule 35: nothing is closed and nothing goes back before the owner has said what becomes of it.

@@ -183,7 +183,11 @@
         guard case .takeover(let body) = signed,
           body.computer == viewer.computer, body.gen == one.info.control.gen
         else { throw refusal(.approvalMismatch) }
-        guard one.take == nil || body.force else { throw refusal(.ownerInControl) }
+        // A scene can start with another device in control, before any viewer connects.
+        let control = one.info.control
+        if control.holder == .owner, control.deviceId != viewer.device, !body.force {
+          throw refusal(.ownerInControl)
+        }
         hold(place, body.takeId, body.resumeHash, body.scope == .full ? .full : .challenge, viewer)
       case .solve(let solve):
         hold(
