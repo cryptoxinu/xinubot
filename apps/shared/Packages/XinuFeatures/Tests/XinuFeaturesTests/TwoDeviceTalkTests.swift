@@ -163,12 +163,12 @@ extension Booth {
     #expect(mac.output.said.isEmpty && !mac.voice.asksToRead)
 
     // And the other way round.
-    try await mac.say("The train at six")
+    try await mac.say("The ferry at six")
     await mac.model.send()
     try await eventually("it is read there") {
       for booth in [phone, mac] { booth.voice.hear() }
-      return phone.reply("Noted: The train at six")
-        && mac.output.said == ["Noted: The train at six"]
+      return phone.reply("Noted: The ferry at six")
+        && mac.output.said == ["Noted: The ferry at six"]
     }
     #expect(phone.output.said == [answer])
   }

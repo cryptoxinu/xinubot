@@ -11,7 +11,7 @@ final class TalkAccessibilityTests: DemoCase {
 
   /// What a person says to Voice Control is what stands here, and there is one such thing.
   private func use(_ name: String, _ line: UInt = #line) {
-    let button = app.buttons[name]
+    let button = app.buttons.matching(NSPredicate(format: "label == %@", name))
     XCTAssertTrue(comes(button.firstMatch), "no “\(name)”", line: line)
     XCTAssertEqual(button.count, 1, "“\(name)” is not the only one", line: line)
     XCTAssertTrue(button.firstMatch.isHittable, "“\(name)” cannot be reached", line: line)

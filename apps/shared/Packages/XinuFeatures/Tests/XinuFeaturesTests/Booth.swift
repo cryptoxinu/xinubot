@@ -81,8 +81,13 @@ final class Booth {
     return op.flatMap { workspace.live.runs[$0] }
   }
 
-  func reply(_ words: String) -> Bool {
-    model.content.messages.contains { message in
+  func reply(_ words: String) -> Bool { count(words) > 0 }
+
+  /// How often the bot has answered to these words.
+  func replies(_ words: String) -> Int { count("Noted: \(words)") }
+
+  private func count(_ words: String) -> Int {
+    model.content.messages.count { message in
       message.role == .bot
         && message.blocks.contains {
           if case .text(let text) = $0 { text.text == words } else { false }

@@ -12,7 +12,9 @@ final class NoAudioOnDiskTests: MacCase {
   private func startOrStop() { app.typeKey("t", modifierFlags: [.shift, .command]) }
 
   private func fact(_ name: String) throws -> Int? {
-    let words = try see("demo.facts").label.split(separator: " ")
+    // A Mac has the words of a text as its value.
+    let line = try see("demo.facts")
+    let words = "\(line.label) \(line.value as? String ?? "")".split(separator: " ")
     return words.first { $0.hasPrefix("\(name)=") }.flatMap { Int($0.dropFirst(name.count + 1)) }
   }
   private func hasNoSound(_ line: UInt = #line) throws {

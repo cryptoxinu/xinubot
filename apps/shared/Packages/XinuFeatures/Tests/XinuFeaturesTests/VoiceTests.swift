@@ -201,12 +201,11 @@ import XinuSync
           $0.method == "PUT" && $0.path == unsent
         }
       }
-      let messages = booth.model.content.messages.count
+      let replies = booth.replies(words)
       await booth.model.send()
       try await eventually("answered") {
         booth.voice.hear()
-        return booth.model.content.messages.count >= messages + 2
-          && booth.model.content.run?.isActive != true
+        return booth.replies(words) == replies + 1
       }
       if isSpoken { try await eventually("read") { !booth.output.said.isEmpty } }
       turns.append(
