@@ -90,8 +90,7 @@ extension Desk {
   func hand(_ files: [PickedItem], words: [String], to bot: Slug) async {
     guard !isSigning, let roster, let entry = roster.entry(bot) else { return }
     do {
-      let talk: ThreadId? = try await roster.talk(with: entry)
-      guard let talk, !isSigning else { return }
+      guard let talk = try await roster.talk(with: entry), !isSigning else { return }
       go(.thread(talk))
       let composer = ComposerState.of(talk, in: roster.workspace)
       await composer.take(files)

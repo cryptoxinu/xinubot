@@ -13,9 +13,10 @@ import XinuProtocol
 /// usual size and of the largest. The pictures go into the folder of `XINU_PICTURES`. Without one nothing is drawn, for
 /// the panels are seen on the screen meanwhile.
 extension WindowTests {
-  private nonisolated static let folder = ProcessInfo.processInfo.environment["XINU_PICTURES"].flatMap {
-    $0.isEmpty ? nil : URL(filePath: $0).appending(path: "presence")
-  }
+  private nonisolated static let folder = ProcessInfo.processInfo.environment["XINU_PICTURES"]
+    .flatMap {
+      $0.isEmpty ? nil : URL(filePath: $0).appending(path: "presence")
+    }
 
   private func shoot(
     _ name: String, _ app: TestWindow, at place: SourceLocation = #_sourceLocation,
@@ -123,7 +124,8 @@ extension WindowTests {
     try await shoot("quick-answer", app) { panel.panel.window }
   }
 
-  @Test(.enabled(if: WindowTests.folder != nil)) func picturesOfTheKeysAndTheOptions() async throws {
+  @Test(.enabled(if: WindowTests.folder != nil)) func picturesOfTheKeysAndTheOptions() async throws
+  {
     let app = try await TestWindow()
     let keys = plain(
       KeySheet(desk: app.desk, options: MacOptions(defaults: nil, login: .none), isOpen: true))
