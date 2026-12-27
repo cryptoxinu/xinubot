@@ -49,9 +49,13 @@ export class Planner implements RunPlanner {
      * talk, passed through the breakers, and only for an attended root turn (audit LN-5, LN-6). It returns null — so
      * the run stays on the native loop — for an unattended or child turn, and whenever the plan sign-in is held or
      * passed over, so a limit or a lapse falls to the native lane with its next model rather than failing (LN-6).
-     * The default, used where model-control is not wired, follows the bot's own primary model under the same gate.
+     * The default, used where model-control is not wired, follows the bot's own primary model under the same gate: an
+     * attended root owner turn, or — where `leaveCovers` is supplied — a run the owner's signed leave covers (R-637).
      */
     laneModel?: (run: Run) => ModelRef | null;
+    /** Whether the owner's signed leave covers this run (R-637), for the default `laneModel` fallback; asked through
+     * `PlanLeaves.probe`. Absent means no leave, so only an attended owner turn follows a lane. */
+    leaveCovers?: (run: Run) => boolean;
   }) {
     this.#models = o.models ?? (() => null);
     this.#store = o.store;
@@ -60,7 +64,7 @@ export class Planner implements RunPlanner {
     this.#laneModel =
       o.laneModel ??
       ((run: Run): ModelRef | null => {
-        if (!isOwnersTurn(run)) return null;
+        if (!isOwnersTurn(run) && !(o.leaveCovers?.(run) ?? false)) return null;
         return this.#models()?.of(run.bot, run.space)?.primary ?? null;
       });
   }

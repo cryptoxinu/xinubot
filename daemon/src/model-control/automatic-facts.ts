@@ -27,6 +27,9 @@ export interface FactsParts {
   clock: Clock;
   control: () => ModelControl | null;
   facts: () => ModelFacts | null;
+  /** Whether the owner's signed leave could let this run draw on a plan (R-637). The one place that decides is asked
+   * through `PlanLeaves.look`; without it no run but an attended owner's own may use a plan. */
+  leaveCovers?: (r: Reader, run: { id: string; attended: boolean }) => boolean;
 }
 /** All that the choice for one run rests on. */
 export interface Seen {
@@ -65,7 +68,9 @@ export function gather(
     ...(run === null || run.budgetMicro === 0 ? [] : [runLimit(r, run) - spent(r, ofTree(run.id))]),
   ];
   const isOwners = run === null || isOwnersTurn(run);
-  const mayUsePlans = kind === 'talk' && isOwners;
+  const mayUsePlans =
+    (kind === 'talk' && isOwners) ||
+    (run !== null && (o.leaveCovers?.(r, { id: run.id, attended: run.attended }) ?? false));
   const candidates = candidatesOf(r, {
     ...{ control, facts, known, bounds, policy, space: w.space, mayUsePlans },
     wantsPictures: said.hasPicture || only?.seesPictures === true,

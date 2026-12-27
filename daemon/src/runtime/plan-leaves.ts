@@ -97,7 +97,9 @@ export class PlanLeaves {
       if (leaves.length === 0) continue;
       // The narrowest scope that has any leave counts, and it alone: a used-up narrow leave is never topped up by a
       // wider one (point 7), so a scope with a leave ends the search whether or not it still has room.
-      return leaves.some((l) => this.#usedToday(r, account ?? l.accountId, cand.work, day.name) < l.turnsADay);
+      return leaves.some(
+        (l) => this.#usedToday(r, account ?? l.accountId, cand.work, day.name) < l.turnsADay,
+      );
     }
     return false;
   }
@@ -115,7 +117,9 @@ export class PlanLeaves {
         )
         .get([input.runId, input.stepId, input.attempt]);
       if (had !== undefined && String(had['state']) !== 'released')
-        return { turn: { id: String(had['id']), leaveId: String(had['leaveId']), work: String(had['work']) } };
+        return {
+          turn: { id: String(had['id']), leaveId: String(had['leaveId']), work: String(had['work']) },
+        };
 
       const o = this.#originRun(t, input.runId);
       if (o === null) return { refused: 'no_leave' };
@@ -128,7 +132,8 @@ export class PlanLeaves {
       const found = this.#governing(t, o, input.account);
       if (found === null) return { refused: 'no_leave' };
       const { leave, work } = found;
-      if (this.#usedToday(t, input.account, work, day.name) >= leave.turnsADay) return { refused: 'share_used' };
+      if (this.#usedToday(t, input.account, work, day.name) >= leave.turnsADay)
+        return { refused: 'share_used' };
 
       const id = `plt_${randomUUID()}`;
       const automation = o.automation === null ? null : `${o.bot}/${o.automation}`;
@@ -139,7 +144,17 @@ export class PlanLeaves {
              (id, leave_id, account_id, work, day, run_id, root_id, step_id, attempt, automation, state, marked_at, at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'held', NULL, ?)`,
         ).run([
-          ...[id, leave.id, input.account, work, day.name, input.runId, o.rootId, input.stepId, input.attempt],
+          ...[
+            id,
+            leave.id,
+            input.account,
+            work,
+            day.name,
+            input.runId,
+            o.rootId,
+            input.stepId,
+            input.attempt,
+          ],
           ...[automation, at],
         ]);
       // A released reservation of the same identity is taken up again: the unique identity keeps one row.
@@ -165,10 +180,13 @@ export class PlanLeaves {
   send(turnId: string, account: string): SendResult {
     return this.#store().tx((t) => {
       const turn = t
-        .prepare('SELECT account_id AS acc, work, day, state, marked_at AS marked, run_id AS run FROM plan_turns WHERE id = ?')
+        .prepare(
+          'SELECT account_id AS acc, work, day, state, marked_at AS marked, run_id AS run FROM plan_turns WHERE id = ?',
+        )
         .get([turnId]);
       if (turn === undefined) return { refused: 'no_leave' };
-      if (String(turn['state']) !== 'held') return turn['marked'] !== null ? { ok: true } : { refused: 'no_leave' };
+      if (String(turn['state']) !== 'held')
+        return turn['marked'] !== null ? { ok: true } : { refused: 'no_leave' };
       if (turn['marked'] !== null) return { ok: true };
       if (String(turn['acc']) !== account) {
         this.#release(t, turnId);
@@ -211,7 +229,9 @@ export class PlanLeaves {
 
   /** The request got its answer: the turn is used. */
   settle(turnId: string): void {
-    this.#store().tx((t) => t.prepare("UPDATE plan_turns SET state = 'used' WHERE id = ? AND state = 'held'").run([turnId]));
+    this.#store().tx((t) =>
+      t.prepare("UPDATE plan_turns SET state = 'used' WHERE id = ? AND state = 'held'").run([turnId]),
+    );
   }
 
   /** Nothing was sent: the turn is given back. */
@@ -235,7 +255,8 @@ export class PlanLeaves {
   end(account: string, by: 'owner' | 'vendor' | 'sign_in', work?: string): void {
     this.#store().tx((t) => {
       const where = work === undefined ? '' : ' AND work = ?';
-      const params = work === undefined ? [this.#clock.now(), by, account] : [this.#clock.now(), by, account, work];
+      const params =
+        work === undefined ? [this.#clock.now(), by, account] : [this.#clock.now(), by, account, work];
       t.prepare(
         `UPDATE plan_leaves SET ended_at = ?, ended_by = ? WHERE account_id = ? AND ended_at IS NULL${where}`,
       ).run(params);
@@ -287,7 +308,11 @@ export class PlanLeaves {
   #candidates(o: OriginRun): Candidate[] {
     const out: Candidate[] = [];
     if (o.automation !== null)
-      out.push({ work: `${o.bot}/${o.automation}`, where: 'work = ? AND mandate_id IS NULL', params: [`${o.bot}/${o.automation}`] });
+      out.push({
+        work: `${o.bot}/${o.automation}`,
+        where: 'work = ? AND mandate_id IS NULL',
+        params: [`${o.bot}/${o.automation}`],
+      });
     if (o.mandate !== null)
       out.push({ work: `mandate:${o.mandate}`, where: 'mandate_id = ?', params: [o.mandate] });
     out.push({ work: 'all', where: "work = 'all' AND mandate_id IS NULL", params: [] });
@@ -310,7 +335,11 @@ export class PlanLeaves {
       : work === 'all'
         ? "work = 'all' AND mandate_id IS NULL"
         : 'work = ? AND mandate_id IS NULL';
-    const params = work.startsWith('mandate:') ? [account, work.slice('mandate:'.length)] : work === 'all' ? [account] : [account, work];
+    const params = work.startsWith('mandate:')
+      ? [account, work.slice('mandate:'.length)]
+      : work === 'all'
+        ? [account]
+        : [account, work];
     const row = r
       .prepare(
         `SELECT id, turns_a_day AS turns FROM plan_leaves WHERE account_id = ? AND ${where} AND ended_at IS NULL
@@ -329,7 +358,11 @@ export class PlanLeaves {
         `SELECT id, account_id AS acc, turns_a_day AS turns FROM plan_leaves WHERE ${where} AND ended_at IS NULL`,
       )
       .all(params)
-      .map((row) => ({ id: String(row['id']), turnsADay: Number(row['turns']), accountId: String(row['acc']) }));
+      .map((row) => ({
+        id: String(row['id']),
+        turnsADay: Number(row['turns']),
+        accountId: String(row['acc']),
+      }));
   }
 
   /** How many turns of this scope the account has held or used in this day (released ones do not count). */
@@ -358,9 +391,7 @@ export class PlanLeaves {
       .get([runId]);
     if (row === undefined) {
       // No hand-off chain (the run's root is its origin): read the root directly.
-      const root = r
-        .prepare('SELECT root_id FROM runs WHERE id = ?')
-        .get([runId]);
+      const root = r.prepare('SELECT root_id FROM runs WHERE id = ?').get([runId]);
       if (root === undefined) return null;
       const o = r
         .prepare('SELECT id, root_id AS root, origin, bot, automation, mandate FROM runs WHERE id = ?')
@@ -377,8 +408,8 @@ export class PlanLeaves {
       rootId: String(row['root']),
       origin: String(row['origin']) as OriginRun['origin'],
       bot: String(row['bot']),
-      automation: row['automation'] === null ? null : String(row['automation']),
-      mandate: row['mandate'] === null ? null : String(row['mandate']),
+      automation: (row['automation'] ?? null) as string | null,
+      mandate: (row['mandate'] ?? null) as string | null,
     };
   }
 }

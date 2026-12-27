@@ -283,7 +283,7 @@ function leaveRefusal(refused: LeaveRefusal): string {
       return 'the plan sign-in is another account now';
     case 'waits':
       return 'the owner is being answered on this sign-in';
-    default:
+    case 'no_leave':
       return 'no signed leave covers this run';
   }
 }
@@ -531,7 +531,8 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #leaveDecision(ctx: RunContext, account: string): LeaveDecision {
     if (this.#planTurn !== null) return { ok: true };
     if (ctx.run.origin !== 'owner') return { refused: 'foreign_origin' };
-    const covers = this.#deps.planLeaves?.probe({ id: ctx.run.id, attended: ctx.run.attended }, account) ?? false;
+    const covers =
+      this.#deps.planLeaves?.probe({ id: ctx.run.id, attended: ctx.run.attended }, account) ?? false;
     return covers ? { ok: true } : { refused: 'no_leave' };
   }
 
@@ -555,7 +556,11 @@ export class ClaudePlanRuntime implements AgentRuntime {
       this.#planTurn = res.turn;
       return null;
     }
-    return { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', leaveRefusal(res.refused)) };
+    return {
+      type: 'done',
+      reason: 'error',
+      error: bodyOf('provider_not_allowed', leaveRefusal(res.refused)),
+    };
   }
 
   #policy(ctx: RunContext): ContextPolicy {
@@ -800,15 +805,22 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #heldBack(ctx: RunContext, signal: AbortSignal): Extract<RuntimeEvent, { type: 'done' }> | null {
     if (signal.aborted) return { type: 'done', reason: 'interrupted' };
     const decision = admit(this.#factsFor(ctx), this.#deps.admit);
-    if (!decision.ok) return { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', decision.reason) };
+    if (!decision.ok)
+      return { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', decision.reason) };
     // The durable mark, right before the prompt leaves (R-637 point 6): it looks once more and only then may the prompt
     // go out. A leave taken back, narrowed below what is used, or a sign-in that is another account by now sends nothing.
     if (this.#planTurn !== null) {
-      const marked = this.#deps.planLeaves?.send(this.#planTurn.id, this.#here().plan.profile) ?? { ok: true };
+      const marked = this.#deps.planLeaves?.send(this.#planTurn.id, this.#here().plan.profile) ?? {
+        ok: true,
+      };
       if ('refused' in marked) {
         if (marked.refused === 'waits') this.#deps.planLeaves?.release(this.#planTurn.id);
         this.#planTurn = null;
-        return { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', leaveRefusal(marked.refused)) };
+        return {
+          type: 'done',
+          reason: 'error',
+          error: bodyOf('provider_not_allowed', leaveRefusal(marked.refused)),
+        };
       }
       this.#planSent = true;
     }
