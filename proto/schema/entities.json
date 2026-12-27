@@ -510,8 +510,18 @@
         "editedAt": { "$ref": "common.json#/$defs/Millis" }
       }
     },
+    "TaskSpent": {
+      "description": "What the work on a task has cost so far, out of the usage that was settled. estimated: some of it was reckoned here, or its details are gone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["costMicro"],
+      "properties": {
+        "costMicro": { "type": "integer", "minimum": 0 },
+        "estimated": { "type": "boolean" }
+      }
+    },
     "TaskRecord": {
-      "description": "body is the TaskBody of lane L14.",
+      "description": "body is the TaskBody of lane L14. spent is worked out when the task is asked for: without it nothing is known of its cost, and an event never has it.",
       "type": "object",
       "additionalProperties": false,
       "required": ["id", "space", "title", "body", "state", "origin", "mode", "createdAt"],
@@ -528,7 +538,8 @@
         "claimedBy": { "type": "string" },
         "leaseUntil": { "$ref": "common.json#/$defs/Millis" },
         "threadId": { "$ref": "common.json#/$defs/ThreadId" },
-        "createdAt": { "$ref": "common.json#/$defs/Millis" }
+        "createdAt": { "$ref": "common.json#/$defs/Millis" },
+        "spent": { "$ref": "#/$defs/TaskSpent" }
       }
     },
     "LeaseRecord": {

@@ -2698,12 +2698,13 @@
       "properties": { "after": { "type": "integer", "minimum": 0 } }
     },
     "AutomationPutRequest": {
-      "description": "automation is the automation.json of lane L19.",
+      "description": "automation is the automation.json of lane L19. baseVersion: the version that the change began from, and 0 for a new one. When the daemon has another one, nothing is written, and the details of the conflict have reason changed and the version that is there now. Without the field it is not compared.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "automation"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "baseVersion": { "type": "integer", "minimum": 0 },
         "automation": { "$ref": "common.json#/$defs/JsonObject", "x-maxSize": 200000 }
       }
     },
@@ -2713,7 +2714,75 @@
       "required": ["clientOpId", "state"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "state": { "type": "string", "enum": ["pause", "disable"] }
+        "state": { "type": "string", "enum": ["pause", "disable"] },
+        "seen": { "$ref": "#/$defs/AutomationSeen" }
+      }
+    },
+    "AutomationSeen": {
+      "description": "The versions that the owner had on the screen when they acted. When one of them is another by now, nothing is done, and the details of the conflict have reason changed and those that are there now. Without the field it is not compared.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version"],
+      "properties": {
+        "version": { "type": "integer", "minimum": 0 },
+        "approvedVersion": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "AutomationRunRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "seen": { "$ref": "#/$defs/AutomationSeen" }
+      }
+    },
+    "AutomationRunAnswer": {
+      "description": "What became of it at once. started: it begins now. next: it is its turn, as soon as this Mac has room for it. waits: something keeps it, and it begins when that ends. not: it is over without having begun.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fired", "state"],
+      "properties": {
+        "fired": { "type": "string", "enum": ["created", "folded", "repeat", "skipped"] },
+        "state": { "type": "string", "enum": ["started", "next", "waits", "not"] },
+        "joined": {
+          "description": "One waited for its turn already, and this one is done together with it.",
+          "type": "boolean"
+        },
+        "why": { "description": "What it waits for, or why it did not begin: a whole sentence.", "type": "string" }
+      }
+    },
+    "AutomationModel": {
+      "description": "A model that is asked for an automation, in the place that it has in the list.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "isCloud"],
+      "properties": {
+        "name": { "type": "string" },
+        "isCloud": { "description": "False for one that answers on this Mac.", "type": "boolean" },
+        "byTask": {
+          "description": "It is chosen by the task, so another may stand here by the time that it is asked.",
+          "type": "boolean"
+        }
+      }
+    },
+    "TaskCancelRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "seen": { "$ref": "#/$defs/TaskSeen" }
+      }
+    },
+    "TaskSeen": {
+      "description": "Who had the task, and how it stood, on the screen of the owner. When either is another by now, nothing is stopped, and the details of the conflict have reason changed and what is there now. Without the field it is not compared.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state"],
+      "properties": {
+        "toBot": { "$ref": "common.json#/$defs/Slug" },
+        "state": { "$ref": "entities.json#/$defs/TaskState" }
       }
     },
     "CostLine": {
@@ -2745,6 +2814,11 @@
         "when": { "description": "When it runs, in words.", "type": "string" },
         "next": { "type": "array", "items": { "$ref": "common.json#/$defs/Millis" }, "maxItems": 3 },
         "addresses": { "type": "array", "items": { "type": "string" }, "maxItems": 50 },
+        "models": {
+          "description": "Who is asked for it, the first one first. Absent when it asks none.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/AutomationModel" }
+        },
         "text": {
           "description": "All of it in words, as the owner reads it before signing.",
           "type": "string"
@@ -2807,6 +2881,11 @@
         "form": { "type": "string", "enum": ["code", "check", "model"] },
         "cost": { "$ref": "#/$defs/CostLine" },
         "when": { "type": "string" },
+        "models": {
+          "description": "Who is asked for the version in force, the first one first. Absent when it asks none.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/AutomationModel" }
+        },
         "next": { "type": "array", "items": { "$ref": "common.json#/$defs/Millis" }, "maxItems": 3 },
         "unread": { "type": "integer", "minimum": 0 },
         "why": {
@@ -5229,7 +5308,7 @@
     "POST /tasks/{id}/cancel": {
       "auth": "device",
       "mutation": true,
-      "request": { "$ref": "#/$defs/Operation" },
+      "request": { "$ref": "#/$defs/TaskCancelRequest" },
       "response": { "$ref": "#/$defs/TaskAnswer" }
     },
     "GET /bots": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/BotsAnswer" } },
@@ -5563,8 +5642,8 @@
     "POST /automations/{bot}/{slug}/run": {
       "auth": "device",
       "mutation": true,
-      "request": { "$ref": "#/$defs/Operation" },
-      "response": { "x-json": true }
+      "request": { "$ref": "#/$defs/AutomationRunRequest" },
+      "response": { "$ref": "#/$defs/AutomationRunAnswer" }
     },
     "POST /automations/{bot}/{slug}/hooks/{hook}/key": {
       "auth": "device",

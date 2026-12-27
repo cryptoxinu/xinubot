@@ -1311,7 +1311,18 @@ public struct DraftRecord: Codable, Sendable, Equatable {
   }
 }
 
-/// body is the TaskBody of lane L14.
+/// What the work on a task has cost so far, out of the usage that was settled. estimated: some of it was reckoned here, or its details are gone.
+public struct TaskSpent: Codable, Sendable, Equatable {
+  public var costMicro: Int
+  public var estimated: Bool?
+
+  public init(costMicro: Int, estimated: Bool? = nil) {
+    self.costMicro = costMicro
+    self.estimated = estimated
+  }
+}
+
+/// body is the TaskBody of lane L14. spent is worked out when the task is asked for: without it nothing is known of its cost, and an event never has it.
 public struct TaskRecord: Codable, Sendable, Equatable {
   public var id: TaskId
   public var space: Slug
@@ -1326,8 +1337,9 @@ public struct TaskRecord: Codable, Sendable, Equatable {
   public var leaseUntil: Millis?
   public var threadId: ThreadId?
   public var createdAt: Millis
+  public var spent: TaskSpent?
 
-  public init(id: TaskId, space: Slug, title: String, body: JSONObject, state: TaskState, origin: Origin, mode: Mode, fromBot: Slug? = nil, toBot: Slug? = nil, claimedBy: String? = nil, leaseUntil: Millis? = nil, threadId: ThreadId? = nil, createdAt: Millis) {
+  public init(id: TaskId, space: Slug, title: String, body: JSONObject, state: TaskState, origin: Origin, mode: Mode, fromBot: Slug? = nil, toBot: Slug? = nil, claimedBy: String? = nil, leaseUntil: Millis? = nil, threadId: ThreadId? = nil, createdAt: Millis, spent: TaskSpent? = nil) {
     self.id = id
     self.space = space
     self.title = title
@@ -1341,6 +1353,7 @@ public struct TaskRecord: Codable, Sendable, Equatable {
     self.leaseUntil = leaseUntil
     self.threadId = threadId
     self.createdAt = createdAt
+    self.spent = spent
   }
 }
 

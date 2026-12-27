@@ -1752,7 +1752,13 @@ export interface DraftRecord {
   editedAt: Millis;
 }
 
-/** body is the TaskBody of lane L14. */
+/** What the work on a task has cost so far, out of the usage that was settled. estimated: some of it was reckoned here, or its details are gone. */
+export interface TaskSpent {
+  costMicro: number;
+  estimated?: boolean;
+}
+
+/** body is the TaskBody of lane L14. spent is worked out when the task is asked for: without it nothing is known of its cost, and an event never has it. */
 export interface TaskRecord {
   id: TaskId;
   space: Slug;
@@ -1767,6 +1773,7 @@ export interface TaskRecord {
   leaseUntil?: Millis;
   threadId?: ThreadId;
   createdAt: Millis;
+  spent?: TaskSpent;
 }
 
 export interface LeaseRecord {
@@ -5010,15 +5017,54 @@ export interface RecordHistoryQuery {
   after?: number;
 }
 
-/** automation is the automation.json of lane L19. */
+/** automation is the automation.json of lane L19. baseVersion: the version that the change began from, and 0 for a new one. When the daemon has another one, nothing is written, and the details of the conflict have reason changed and the version that is there now. Without the field it is not compared. */
 export interface AutomationPutRequest {
   clientOpId: ClientOpId;
+  baseVersion?: number;
   automation: JsonObject;
 }
 
 export interface AutomationStateRequest {
   clientOpId: ClientOpId;
   state: "pause" | "disable";
+  seen?: AutomationSeen;
+}
+
+/** The versions that the owner had on the screen when they acted. When one of them is another by now, nothing is done, and the details of the conflict have reason changed and those that are there now. Without the field it is not compared. */
+export interface AutomationSeen {
+  version: number;
+  approvedVersion?: number;
+}
+
+export interface AutomationRunRequest {
+  clientOpId: ClientOpId;
+  seen?: AutomationSeen;
+}
+
+/** What became of it at once. started: it begins now. next: it is its turn, as soon as this Mac has room for it. waits: something keeps it, and it begins when that ends. not: it is over without having begun. */
+export interface AutomationRunAnswer {
+  fired: "created" | "folded" | "repeat" | "skipped";
+  state: "started" | "next" | "waits" | "not";
+  joined?: boolean;
+  why?: string;
+}
+
+/** A model that is asked for an automation, in the place that it has in the list. */
+export interface AutomationModel {
+  name: string;
+  isCloud: boolean;
+  byTask?: boolean;
+}
+
+export interface TaskCancelRequest {
+  clientOpId: ClientOpId;
+  seen?: TaskSeen;
+}
+
+/** Who had the task, and how it stood, on the screen of the owner. When either is another by now, nothing is stopped, and the details of the conflict have reason changed and what is there now. Without the field it is not compared. */
+export interface TaskSeen {
+  toBot?: Slug;
+  state: TaskState;
 }
 
 /** What an automation costs, worked out by code (R-166). */
@@ -5038,6 +5084,7 @@ export interface AutomationSheet {
   when: string;
   next: Millis[];
   addresses: string[];
+  models?: AutomationModel[];
   text: string;
 }
 
@@ -5065,6 +5112,7 @@ export interface AutomationView {
   form: "code" | "check" | "model";
   cost: CostLine;
   when: string;
+  models?: AutomationModel[];
   next: Millis[];
   unread: number;
   why?: string;

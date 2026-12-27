@@ -4831,13 +4831,15 @@ public struct RecordHistoryQuery: Codable, Sendable, Equatable {
   }
 }
 
-/// automation is the automation.json of lane L19.
+/// automation is the automation.json of lane L19. baseVersion: the version that the change began from, and 0 for a new one. When the daemon has another one, nothing is written, and the details of the conflict have reason changed and the version that is there now. Without the field it is not compared.
 public struct AutomationPutRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
+  public var baseVersion: Int?
   public var automation: JSONObject
 
-  public init(clientOpId: ClientOpId, automation: JSONObject) {
+  public init(clientOpId: ClientOpId, baseVersion: Int? = nil, automation: JSONObject) {
     self.clientOpId = clientOpId
+    self.baseVersion = baseVersion
     self.automation = automation
   }
 }
@@ -4845,10 +4847,12 @@ public struct AutomationPutRequest: Codable, Sendable, Equatable {
 public struct AutomationStateRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var state: State
+  public var seen: AutomationSeen?
 
-  public init(clientOpId: ClientOpId, state: State) {
+  public init(clientOpId: ClientOpId, state: State, seen: AutomationSeen? = nil) {
     self.clientOpId = clientOpId
     self.state = state
+    self.seen = seen
   }
 
   public enum State: OpenEnum {
@@ -4873,6 +4877,136 @@ public struct AutomationStateRequest: Codable, Sendable, Equatable {
       case .unknown(let value): value
       }
     }
+  }
+}
+
+/// The versions that the owner had on the screen when they acted. When one of them is another by now, nothing is done, and the details of the conflict have reason changed and those that are there now. Without the field it is not compared.
+public struct AutomationSeen: Codable, Sendable, Equatable {
+  public var version: Int
+  public var approvedVersion: Int?
+
+  public init(version: Int, approvedVersion: Int? = nil) {
+    self.version = version
+    self.approvedVersion = approvedVersion
+  }
+}
+
+public struct AutomationRunRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var seen: AutomationSeen?
+
+  public init(clientOpId: ClientOpId, seen: AutomationSeen? = nil) {
+    self.clientOpId = clientOpId
+    self.seen = seen
+  }
+}
+
+/// What became of it at once. started: it begins now. next: it is its turn, as soon as this Mac has room for it. waits: something keeps it, and it begins when that ends. not: it is over without having begun.
+public struct AutomationRunAnswer: Codable, Sendable, Equatable {
+  public var fired: Fired
+  public var state: State
+  public var joined: Bool?
+  public var why: String?
+
+  public init(fired: Fired, state: State, joined: Bool? = nil, why: String? = nil) {
+    self.fired = fired
+    self.state = state
+    self.joined = joined
+    self.why = why
+  }
+
+  public enum Fired: OpenEnum {
+    case created
+    case folded
+    case `repeat`
+    case skipped
+    case unknown(String)
+
+    public static let known: [Self] = [.created, .folded, .`repeat`, .skipped]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "created": self = .created
+      case "folded": self = .folded
+      case "repeat": self = .`repeat`
+      case "skipped": self = .skipped
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .created: "created"
+      case .folded: "folded"
+      case .`repeat`: "repeat"
+      case .skipped: "skipped"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum State: OpenEnum {
+    case started
+    case next
+    case waits
+    case not
+    case unknown(String)
+
+    public static let known: [Self] = [.started, .next, .waits, .not]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "started": self = .started
+      case "next": self = .next
+      case "waits": self = .waits
+      case "not": self = .not
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .started: "started"
+      case .next: "next"
+      case .waits: "waits"
+      case .not: "not"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// A model that is asked for an automation, in the place that it has in the list.
+public struct AutomationModel: Codable, Sendable, Equatable {
+  public var name: String
+  public var isCloud: Bool
+  public var byTask: Bool?
+
+  public init(name: String, isCloud: Bool, byTask: Bool? = nil) {
+    self.name = name
+    self.isCloud = isCloud
+    self.byTask = byTask
+  }
+}
+
+public struct TaskCancelRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var seen: TaskSeen?
+
+  public init(clientOpId: ClientOpId, seen: TaskSeen? = nil) {
+    self.clientOpId = clientOpId
+    self.seen = seen
+  }
+}
+
+/// Who had the task, and how it stood, on the screen of the owner. When either is another by now, nothing is stopped, and the details of the conflict have reason changed and what is there now. Without the field it is not compared.
+public struct TaskSeen: Codable, Sendable, Equatable {
+  public var toBot: Slug?
+  public var state: TaskState
+
+  public init(toBot: Slug? = nil, state: TaskState) {
+    self.toBot = toBot
+    self.state = state
   }
 }
 
@@ -4928,15 +5062,17 @@ public struct AutomationSheet: Codable, Sendable, Equatable {
   public var when: String
   public var next: [Millis]
   public var addresses: [String]
+  public var models: [AutomationModel]?
   public var text: String
 
-  public init(ref: AutomationRef, automation: JSONObject, cost: CostLine, when: String, next: [Millis], addresses: [String], text: String) {
+  public init(ref: AutomationRef, automation: JSONObject, cost: CostLine, when: String, next: [Millis], addresses: [String], models: [AutomationModel]? = nil, text: String) {
     self.ref = ref
     self.automation = automation
     self.cost = cost
     self.when = when
     self.next = next
     self.addresses = addresses
+    self.models = models
     self.text = text
   }
 }
@@ -4973,6 +5109,7 @@ public struct AutomationView: Codable, Sendable, Equatable {
   public var form: Form
   public var cost: CostLine
   public var when: String
+  public var models: [AutomationModel]?
   public var next: [Millis]
   public var unread: Int
   public var why: String?
@@ -4984,7 +5121,7 @@ public struct AutomationView: Codable, Sendable, Equatable {
   public var again: AutomationSheet?
   public var hooks: [HookView]?
 
-  public init(bot: Slug, slug: Slug, name: String, space: Slug, version: Int, approvedVersion: Int? = nil, enabled: Bool, holds: [AutomationHold], holdWords: [String]? = nil, provenance: String, priority: String, notify: String, form: Form, cost: CostLine, when: String, next: [Millis], unread: Int, why: String? = nil, waitsFor: String? = nil, waits: String? = nil, threadId: ThreadId? = nil, last: AutomationLast? = nil, waiting: AutomationSheet? = nil, again: AutomationSheet? = nil, hooks: [HookView]? = nil) {
+  public init(bot: Slug, slug: Slug, name: String, space: Slug, version: Int, approvedVersion: Int? = nil, enabled: Bool, holds: [AutomationHold], holdWords: [String]? = nil, provenance: String, priority: String, notify: String, form: Form, cost: CostLine, when: String, models: [AutomationModel]? = nil, next: [Millis], unread: Int, why: String? = nil, waitsFor: String? = nil, waits: String? = nil, threadId: ThreadId? = nil, last: AutomationLast? = nil, waiting: AutomationSheet? = nil, again: AutomationSheet? = nil, hooks: [HookView]? = nil) {
     self.bot = bot
     self.slug = slug
     self.name = name
@@ -5000,6 +5137,7 @@ public struct AutomationView: Codable, Sendable, Equatable {
     self.form = form
     self.cost = cost
     self.when = when
+    self.models = models
     self.next = next
     self.unread = unread
     self.why = why
