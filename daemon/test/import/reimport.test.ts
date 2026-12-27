@@ -48,6 +48,29 @@ const work = {
   'cron/jobs.json': JSON.stringify({ version: 1, jobs: JOBS.slice(0, 1) }),
 };
 
+test('a preview counts identical routines once per new bot, just as the import does', async (t) => {
+  const x = await importStart(t);
+  const jobs = ['harbour', 'lantern', 'harbour'].map((agentId, n) => ({
+    ...JOBS[0],
+    id: `morning-${n}`,
+    agentId,
+  }));
+  const root = oldFolder(t, {
+    ...identity,
+    'bots/lantern/SOUL.md': 'Name: Lantern\n\nReads the charts.\n',
+    'cron/jobs.json': JSON.stringify({ version: 1, jobs }),
+  });
+  const dry = await x.bring({ root, dryRun: true });
+  assert.equal(dry.report.found.routines, 2);
+  assert.equal(dry.report.bySkip.duplicate, 1);
+  assert.deepEqual(x.waiting(), []);
+  assert.equal(x.count('SELECT count(*) FROM import_items'), 0);
+  const { id, report } = await x.bring({ root });
+  assert.deepEqual(report.found, dry.report.found);
+  assert.equal(report.bySkip.duplicate, 1);
+  assert.deepEqual((await x.list(id)).routines.map((r) => r.bot).sort(), ['harbour', 'lantern']);
+});
+
 test('the same task and routine can go to two bots in one space, once each', async (t) => {
   const x = await importStart(t);
   const root = oldFolder(t, { ...identity, ...work });

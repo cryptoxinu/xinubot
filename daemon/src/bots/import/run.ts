@@ -303,10 +303,11 @@ export class Run {
     if (target !== undefined) return { slug: target };
     const { proposalId, outcome, reason = 'invalid' } = item;
     if (outcome === 'skipped') return { none: reason, note: 'the bot that it belongs to does not come over' };
+    // A new bot in a preview needs a distinct key that cannot collide with any real slug.
+    if (this.#o.isDry && proposalId === undefined) return { slug: `:preview-${this.#places.size}` };
     const row = this.#p
       .store()
       .readTx((r) => r.prepare('SELECT target FROM proposals WHERE id = ?').get([proposalId ?? '']));
-    // In a dry run it has no name yet.
     return { slug: /^bots\/([^/]+)$/.exec(String(row?.['target']))?.[1] ?? 'imported' };
   }
 

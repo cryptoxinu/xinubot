@@ -69,6 +69,14 @@ const chunkIs = (q: Reach): string =>
     `c.id NOT IN (${HIDDEN}) AND c.path NOT IN (${HIDDEN})`,
   ].join(' AND ');
 
+// A repeated phrase may occur in every imported conversation. Keep this search inside the same reach.
+export function earlierMatch(q: Reach): string {
+  return `SELECT recall_fts.rowid AS code FROM recall_fts JOIN chunks c ON c.n = recall_fts.rowid >> 1
+    WHERE recall_fts MATCH $match AND recall_fts.rowid & 1 = 1 AND c.kind = 'document'
+      AND ${isOldChat('c.path')} AND ${chunkIs(q)}
+    ORDER BY bm25(recall_fts), recall_fts.rowid DESC LIMIT $limit`;
+}
+
 /** What is kept in places of its own. */
 export const KEPT: readonly RecallKind[] = ['decision', 'promise', 'preference'];
 
