@@ -12,9 +12,11 @@ import type { Store } from '../../store/index.ts';
 import type { GitHubClient } from './client.ts';
 import { type githubConfirm, githubRecheck } from './confirm.ts';
 import { githubPoll } from './poll.ts';
+import { type GitHubSelection, githubSelection } from './selection.ts';
 import type { GitHubLook, GitHubWatch } from './watcher.ts';
 
 type ByEvent = Extract<Trigger, { kind: 'event_source' }>;
+export type GitHubEventWatch = Watch<ByEvent>;
 
 export interface GitHubParams {
   account: string;
@@ -32,10 +34,10 @@ export interface GitHubAccess {
 export interface GitHubSourceParts {
   clock: Pick<Clock, 'now'>;
   store: () => Pick<Store, 'readTx'>;
-  /** Lend the notices account of this space only for the call, with its owner and signed repository metadata. */
+  /** Lend the notices account to this exact watch for the call alone, with its owner and signed metadata. */
   account<T>(
     params: GitHubParams,
-    space: string,
+    w: GitHubEventWatch,
     signal: AbortSignal,
     use: (access: GitHubAccess) => Promise<T>,
   ): Promise<T>;
@@ -43,13 +45,13 @@ export interface GitHubSourceParts {
 }
 
 interface GitHubSource extends TriggerSource<ByEvent> {
-  poll(w: Watch<ByEvent>, state: Json, signal: AbortSignal): Promise<GitHubLook>;
-  confirm(w: Watch<ByEvent>, keys: readonly string[], signal: AbortSignal): Promise<StillTrue>;
-  recheck(r: Reader, w: Watch<ByEvent>, keys: readonly string[], when: 'start' | 'delivery'): StillTrue;
+  poll(w: GitHubEventWatch, state: Json, signal: AbortSignal): Promise<GitHubLook>;
+  confirm(w: GitHubEventWatch, keys: readonly string[], signal: AbortSignal): Promise<StillTrue>;
+  recheck(r: Reader, w: GitHubEventWatch, keys: readonly string[], when: 'start' | 'delivery'): StillTrue;
 }
 
 /** Read the checkpoint of this member, never an in-flight poll or its validator cache. */
-function positionOf(r: Reader, w: Watch<ByEvent>, account: string): Json {
+function positionOf(r: Reader, w: GitHubEventWatch, account: string): Json {
   const row = findWatched(r, w);
   if (row?.source !== 'registered:github' || row.accountId !== account || row.state === null) return null;
   const checkpoint = JSON.parse(row.state) as { position?: Json } | null;
@@ -60,12 +62,13 @@ function refuse(field: string, message: string): never {
   throw new XinuError('invalid_argument', message, { field: 'trigger.source' + field });
 }
 
-function paramsOf({ source, filter }: ByEvent): GitHubParams {
+/** Of a saved trigger: what the author chose, with what the daemon looked up for it before the signature. */
+export function githubParams({ source, filter }: ByEvent): GitHubParams & { selection: GitHubSelection } {
   if (source.type !== 'registered' || source.name !== 'github') refuse('', 'choose GitHub notices');
   if (filter?.length)
     throw new XinuError('invalid_argument', 'choose GitHub events in what', { field: 'trigger.filter' });
   const { account, repos, what } = source.params;
-  if (Object.keys(source.params).some((k) => !['account', 'repos', 'what'].includes(k)))
+  if (Object.keys(source.params).some((k) => !['account', 'repos', 'what', 'selection'].includes(k)))
     refuse('.params', 'give only account, repos and what');
   if (typeof account !== 'string' || !account.trim() || account.length > 64)
     refuse('.params.account', 'choose a GitHub notices account');
@@ -88,7 +91,13 @@ function paramsOf({ source, filter }: ByEvent): GitHubParams {
     new Set(events).size !== events.length
   )
     refuse('.params.what', 'choose check_failed, review_asked or both');
-  return { account, repos, what: events };
+  const selection = githubSelection(source.params['selection']);
+  if (
+    Object.keys(selection.repos).length !== repos.length ||
+    !repos.every((name) => Object.hasOwn(selection.repos, name))
+  )
+    refuse('.params.selection', 'the repositories that were looked up are not the chosen ones');
+  return { account, repos, what: events, selection };
 }
 
 /** An account may know more repositories than this automation is allowed to read. */
@@ -109,13 +118,13 @@ function selected(params: GitHubParams, space: string, access: GitHubAccess): Gi
 export function githubSource(parts: GitHubSourceParts): GitHubSource {
   const poll = githubPoll();
   async function using<T>(
-    w: Watch<ByEvent>,
+    w: GitHubEventWatch,
     signal: AbortSignal,
     use: (access: GitHubAccess, watch: GitHubWatch) => Promise<T>,
   ): Promise<T> {
-    const params = paramsOf(w.trigger);
+    const params = githubParams(w.trigger);
     signal.throwIfAborted();
-    return parts.account(params, w.space, signal, async (access) => {
+    return parts.account(params, w, signal, async (access) => {
       const { credentials } = access;
       const end = credentials.signal ? AbortSignal.any([signal, credentials.signal]) : signal;
       end.throwIfAborted();
@@ -131,7 +140,7 @@ export function githubSource(parts: GitHubSourceParts): GitHubSource {
   return {
     everyMinutes: () => 5,
     check(_, w) {
-      paramsOf(w.trigger);
+      githubParams(w.trigger);
     },
     poll: (w, state, signal) =>
       using(w, signal, (access, watch) => poll(w, access, watch, state, parts.clock.now())),
@@ -141,7 +150,7 @@ export function githubSource(parts: GitHubSourceParts): GitHubSource {
         return parts.confirm(client, credentials, watch, keys, position);
       }),
     recheck(r, w, keys) {
-      const { account } = paramsOf(w.trigger);
+      const { account } = githubParams(w.trigger);
       return githubRecheck(positionOf(r, w, account), account, keys);
     },
   };

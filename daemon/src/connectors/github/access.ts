@@ -9,18 +9,16 @@ import type { Store } from '../../store/index.ts';
 import type { Http } from '../../web/http.ts';
 import { GitHubClient } from './client.ts';
 import { GITHUB_NOTICES, githubOwnerOf } from './descriptor.ts';
-import type { GitHubParams, GitHubSourceParts } from './source.ts';
+import type { GitHubEventWatch, GitHubParams, GitHubSourceParts } from './source.ts';
 import type { GitHubWatch } from './watcher.ts';
-
-type Selection = Pick<GitHubWatch, 'account' | 'space' | 'owner' | 'repos'>;
 
 interface Parts {
   clock: Clock;
   http: Pick<Http, 'ask'>;
   store: () => Pick<Store, 'readTx'>;
   connections: () => Pick<Connections, 'use' | 'reportFailure'>;
-  /** The signed selection for this request, never metadata supplied by the trigger. */
-  approved(r: Reader, params: GitHubParams, space: string): Selection | null;
+  /** What the owner signed for this exact watch, as it stands now. Null: nothing that is in force. */
+  approved(r: Reader, w: GitHubEventWatch): GitHubWatch | null;
 }
 
 function refuse(): never {
@@ -30,9 +28,9 @@ function refuse(): never {
   );
 }
 
-function repositories(names: readonly string[], approved: Selection['repos']): Selection['repos'] {
+function repositories(names: readonly string[], approved: GitHubWatch['repos']): GitHubWatch['repos'] {
   if (!names.length || names.length !== Object.keys(approved).length) refuse();
-  const repos: Record<string, Selection['repos'][string]> = {};
+  const repos: Record<string, GitHubWatch['repos'][string]> = {};
   const ids = new Set<number>();
   for (const name of names) {
     const repo = approved[name];
@@ -51,6 +49,19 @@ function repositories(names: readonly string[], approved: Selection['repos']): S
   }
   return repos;
 }
+
+/** Whether the signed watch is of this account and place, and of just these events. */
+const covers = (
+  { account, space, owner, what }: GitHubWatch,
+  params: GitHubParams,
+  here: string,
+  ownerId: number,
+): boolean =>
+  account === params.account &&
+  space === here &&
+  owner.id === ownerId &&
+  what.length === params.what.length &&
+  what.every((event) => params.what.includes(event));
 
 /** A restore or a switch can leave the same slot number in force for a different sign-in. */
 function currentSlot(
@@ -77,24 +88,22 @@ function currentSlot(
 
 /** Read the approval and the account together. Connections checks this sign-in again on each key read. */
 export function githubAccess(p: Parts): GitHubSourceParts['account'] {
-  return async (params, space, signal, use) => {
-    signal.throwIfAborted();
-    const { account } = params;
-    const { owner, repos, signIn } = p.store().readTx((r) => {
-      const a = rowOf(r, account);
+  const lent = (params: GitHubParams, w: GitHubEventWatch) =>
+    p.store().readTx((r) => {
+      const { space } = w;
+      const a = rowOf(r, params.account);
       if (a.space !== space) return gone();
       const owner = githubOwnerOf(a);
       if (a.connection?.use !== undefined && a.connection.use !== 'read') refuse();
-      const approved = p.approved(r, params, space);
-      if (
-        !approved ||
-        approved.account !== account ||
-        approved.space !== space ||
-        approved.owner.id !== owner.id
-      )
-        refuse();
+      const approved = p.approved(r, w);
+      if (!approved || !covers(approved, params, space, owner.id)) refuse();
       return { owner, repos: repositories(params.repos, approved.repos), signIn: signInOf(r, a) };
     });
+  return async (params, w, signal, use) => {
+    signal.throwIfAborted();
+    const { account } = params;
+    const { space } = w;
+    const { owner, repos, signIn } = lent(params, w);
     const client = new GitHubClient({ http: p.http, clock: p.clock, repos: Object.keys(repos) });
     return p.connections().use(
       account,
@@ -106,6 +115,8 @@ export function githubAccess(p: Parts): GitHubSourceParts['account'] {
           end.throwIfAborted();
           const result = await use({ owner, repos, client, credentials: during(end, c) });
           end.throwIfAborted();
+          // Another version may have been signed, or this one held, while GitHub was answering.
+          if (lent(params, w).signIn !== signIn) refuse();
           return result;
         } catch (error) {
           if (!end.aborted && error instanceof ConnectionError && error.reason === 'expired') {

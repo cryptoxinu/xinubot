@@ -4,8 +4,9 @@ import { changeRow, insertRow, type RowPatch, signInOf } from '../../src/connect
 import type { Connections } from '../../src/connections/service.ts';
 import { githubAccess } from '../../src/connectors/github/access.ts';
 import { GITHUB_NOTICES } from '../../src/connectors/github/descriptor.ts';
-import type { GitHubParams } from '../../src/connectors/github/source.ts';
+import type { GitHubEventWatch, GitHubParams } from '../../src/connectors/github/source.ts';
 import type { GitHubWatch } from '../../src/connectors/github/watcher.ts';
+import { automation } from '../support/automations.ts';
 import { codeIs, tempStore } from '../support/temp-store.ts';
 
 const repo = 'sample/project';
@@ -30,7 +31,26 @@ function setup(t: TestContext, status?: number) {
   );
   const signIn = store.readTx((r) => signInOf(r, row));
   const params: GitHubParams = { account, repos: [repo], what: ['review_asked'] };
-  const approved: Pick<GitHubWatch, 'account' | 'space' | 'owner' | 'repos'> = {
+  const trigger: GitHubEventWatch['trigger'] = {
+    kind: 'event_source',
+    source: {
+      type: 'registered',
+      name: 'github',
+      params: {
+        account,
+        repos: [repo],
+        what: 'review_asked',
+        selection: { ownerId: 7, repos: { [repo]: metadata }, maxRunsPerDay: 5 },
+      },
+    },
+    state: 'new_items',
+    extract: { type: 'text' },
+    cooldown: 0,
+  };
+  const a = automation({ trigger, prompt: 'Review', delivery: { space, notify: 'inbox' } });
+  const w: GitHubEventWatch = { bot: 'primary', slug: a.slug, member: 0, space, a, trigger };
+  const approved: GitHubWatch = {
+    what: params.what,
     account,
     space,
     owner: { id: 7 },
@@ -54,7 +74,7 @@ function setup(t: TestContext, status?: number) {
       return fn({ signal: end, entry, token: unexpected, claims: () => null }, end);
     },
   };
-  const access = (selection: typeof approved | null) =>
+  const access = (selection: GitHubWatch | null | (() => GitHubWatch | null)) =>
     githubAccess({
       clock,
       http: {
@@ -65,14 +85,17 @@ function setup(t: TestContext, status?: number) {
       },
       store: () => store,
       connections: () => connections,
-      approved: () => selection,
+      approved: (_, given) => {
+        assert.equal(given, w);
+        return typeof selection === 'function' ? selection() : selection;
+      },
     });
   const read = () =>
-    access(approved)(params, space, caller.signal, ({ client, credentials }) =>
+    access(approved)(params, w, caller.signal, ({ client, credentials }) =>
       client.repository(credentials, repo),
     );
   const update = (patch: RowPatch) => store.tx((tx) => changeRow(tx, clock, account, patch));
-  return { store, update, access, approved, params, stop, caller, calls, space, failures, read };
+  return { store, update, access, approved, params, stop, caller, calls, w, failures, read };
 }
 
 test('github.access: a 401 reports the rejected slot once and still fails the read', async (t) => {
@@ -113,10 +136,10 @@ test('github.access: a late 401 cannot hold a changed, restored or stopped accou
 });
 
 test('github.access: only the chosen repository and current sign-in are lent, for one call', async (t) => {
-  const { access, approved, params, caller, calls, space } = setup(t);
+  const { access, approved, params, caller, calls, w } = setup(t);
   const answer = await access(approved)(
     params,
-    space,
+    w,
     caller.signal,
     async ({ client, credentials, owner, repos }) => {
       assert.deepEqual(owner, { id: 7 });
@@ -133,54 +156,81 @@ test('github.access: only the chosen repository and current sign-in are lent, fo
 });
 
 test('github.access: a different account, space, owner or repository selection cannot borrow a key', async (t) => {
-  const { access, approved, params, caller, calls, space } = setup(t);
-  for (const selection of [
+  const { access, approved, params, caller, calls, w } = setup(t);
+  const invalid: (GitHubWatch | null)[] = [
     null,
     { ...approved, account: 'another' },
+    { ...approved, what: ['check_failed'] },
     { ...approved, space: 'personal' },
     { ...approved, owner: { id: 8 } },
     { ...approved, repos: { [other]: metadata } },
     { ...approved, repos: { [repo]: metadata, [other]: { ...metadata, id: 12 } } },
     { ...approved, repos: { [repo]: { ...metadata, id: 0 } } },
     { ...approved, repos: { [repo]: { ...metadata, defaultBranch: '' } } },
-  ]) {
-    await assert.rejects(
-      access(selection)(params, space, caller.signal, unexpected),
-      codeIs('policy_blocked'),
-    );
+  ];
+  for (const selection of invalid) {
+    await assert.rejects(access(selection)(params, w, caller.signal, unexpected), codeIs('policy_blocked'));
   }
   const aliases = { ...approved, repos: { [repo]: metadata, [other]: metadata } };
   await assert.rejects(
-    access(aliases)({ ...params, repos: [repo, other] }, space, caller.signal, unexpected),
+    access(aliases)({ ...params, repos: [repo, other] }, w, caller.signal, unexpected),
     codeIs('policy_blocked'),
   );
   assert.deepEqual(calls, []);
 });
 
+test('github.access: a changed owner in the same account cannot borrow a key', async (t) => {
+  const { update, read, calls } = setup(t);
+  update({ config: { ownerId: 8 } });
+  await assert.rejects(read(), codeIs('policy_blocked'));
+  assert.deepEqual(calls, []);
+});
+
+test('github.access: an approval or sign-in that changes during the call discards the answer', async (t) => {
+  const { update, access, approved, params, caller, calls, w } = setup(t);
+  let now: GitHubWatch | null = approved;
+  const account = access(() => now);
+  const changes: (() => unknown)[] = [
+    () => (now = null),
+    () => (now = { ...approved, repos: { [other]: metadata } }),
+    () => update({ binding: 2 }),
+  ];
+  for (const change of changes) {
+    now = approved;
+    const answer = account(params, w, caller.signal, () => {
+      change();
+      return Promise.resolve('too late');
+    });
+    await assert.rejects(answer, codeIs('policy_blocked'));
+  }
+  assert.equal(calls.length, changes.length);
+});
+
 test('github.access: no other space, write access, directory service or suite', async (t) => {
-  const { update, access, approved, params, caller, calls, space } = setup(t);
+  const { update, access, approved, params, caller, calls, w } = setup(t);
   const account = access(approved);
-  await assert.rejects(account(params, 'personal', caller.signal, unexpected), codeIs('not_found'));
+  const elsewhere = { ...w, space: 'personal' };
+  await assert.rejects(account(params, elsewhere, caller.signal, unexpected), codeIs('not_found'));
   update({ connection: { use: 'read_write' } });
-  await assert.rejects(account(params, space, caller.signal, unexpected), codeIs('policy_blocked'));
+  await assert.rejects(account(params, w, caller.signal, unexpected), codeIs('policy_blocked'));
   for (const connection of [
     { use: undefined, service: 'mcp.github' },
     { service: GITHUB_NOTICES, suite: 'another' },
   ]) {
     update({ connection });
-    await assert.rejects(account(params, space, caller.signal, unexpected), { reason: 'not_supported' });
+    await assert.rejects(account(params, w, caller.signal, unexpected), { reason: 'not_supported' });
   }
   assert.deepEqual(calls, []);
 });
 
 test('github.access: cancellation before lending and a pause during work both discard the result', async (t) => {
-  const { access, approved, params, caller, calls, stop, space } = setup(t);
+  const { access, approved, params, caller, calls, stop, w } = setup(t);
   const account = access(approved);
   const cancelled = { name: 'AbortError' };
-  await assert.rejects(account(params, space, AbortSignal.abort(), unexpected), cancelled);
+  await assert.rejects(account(params, w, AbortSignal.abort(), unexpected), cancelled);
   assert.deepEqual(calls, []);
   await assert.rejects(
-    account(params, space, caller.signal, ({ credentials }) => {
+    account(params, w, caller.signal, ({ credentials }) => {
       stop.abort();
       assert.equal(credentials.signal?.aborted, true);
       assert.throws(() => credentials.entry('token'), codeIs('paused'));

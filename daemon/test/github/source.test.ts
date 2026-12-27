@@ -25,12 +25,18 @@ const credentials: Credentials = {
 
 type ByEvent = Extract<Trigger, { kind: 'event_source' }>;
 function watching(params: JsonObject = {}): Watch<ByEvent> {
+  const names = Array.isArray(params['repos']) ? params['repos'] : [repo];
+  const selection = {
+    ownerId: 7,
+    repos: Object.fromEntries(names.map((name, i) => [String(name), { id: 11 + i, defaultBranch: 'main' }])),
+    maxRunsPerDay: 5,
+  };
   const trigger: ByEvent = {
     kind: 'event_source',
     source: {
       type: 'registered',
       name: 'github',
-      params: { account: 'connection', repos: [repo], what: both, ...params },
+      params: { account: 'connection', repos: [repo], what: both, selection, ...params },
     },
     state: 'new_items',
     extract: { type: 'text' },
@@ -48,7 +54,7 @@ function watching(params: JsonObject = {}): Watch<ByEvent> {
       trigger,
       prompt: 'Review this change',
       delivery: { space: 'work', notify: 'inbox' },
-      tools: ['github'],
+      tools: [],
       budget: { perRunMicro: 1, perDayMicro: 5 },
       model: 'background',
       missed: 'skip',
@@ -113,13 +119,15 @@ function setup(confirm: GitHubSourceParts['confirm'] = () => assert.fail('poll d
       return Promise.resolve(answer);
     },
   };
+  const borrowed: Watch<ByEvent>[] = [];
   const source = githubSource({
     clock,
     confirm,
     store: () => ({ readTx: (fn) => fn(reader) }),
-    account: ({ account, repos }, space, end, use) => {
+    account: ({ account, repos }, w, end, use) => {
+      borrowed.push(w);
       assert.equal(account, 'connection');
-      assert.equal(space, 'work');
+      assert.equal(w.space, 'work');
       assert.equal(end, signal);
       return use({
         client: new GitHubClient({ http, clock, repos }),
@@ -129,7 +137,7 @@ function setup(confirm: GitHubSourceParts['confirm'] = () => assert.fail('poll d
       });
     },
   });
-  return { clock, sent, answers, source, owner, commit, reader };
+  return { clock, sent, answers, source, owner, commit, reader, borrowed };
 }
 
 test('github.source: five-minute looks use each list’s own validator only with its committed position', async () => {
@@ -244,6 +252,17 @@ test('github.source: changed owner starts fresh, and authentication and rate lim
   await assert.rejects(source.poll(w, second.state, signal), { code: 'provider_capacity' });
 });
 
+test('github.source: polling and confirmation pass the exact watch to account approval', async () => {
+  const { source, answers, borrowed } = setup(() => Promise.resolve({ keys: [] }));
+  const w = watching();
+  answers.push(...empty());
+  await source.poll(w, null, signal);
+  await source.confirm(w, ['key'], signal);
+  assert.equal(borrowed.length, 2);
+  assert.equal(borrowed[0], w);
+  assert.equal(borrowed[1], w);
+});
+
 test('github.source: an ended watch cannot borrow an account or confirm work', async () => {
   const { source, sent } = setup();
   const ended = AbortSignal.abort();
@@ -263,6 +282,8 @@ test('github.source: reject ambiguous scope before asking the account, including
     { what: [] },
     { what: ['push'] },
     { extra: true },
+    { selection: null },
+    { selection: { ownerId: 7, repos: {}, maxRunsPerDay: 5 } },
   ];
   for (const params of invalid) {
     await assert.rejects(source.poll(watching(params), null, signal), { code: 'invalid_argument' });
