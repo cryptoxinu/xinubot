@@ -6,6 +6,7 @@ import type { DocumentCard, JsonObject } from '@xinu/proto';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import { calls, seen, then } from '../documents/support/talk.ts';
 import { ownerRoot } from '../support/folders.ts';
+import { textOf } from '../support/loop-lab.ts';
 import { openFolder } from '../support/open-folder.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
@@ -42,6 +43,11 @@ const cards = (d: WholeDaemon): DocumentCard[] =>
   d
     .rows("SELECT body FROM cards WHERE kind = 'document' ORDER BY id")
     .map((c) => JSON.parse(String(c['body'])) as DocumentCard);
+/** What each request to the model ended with, for a test that failed. */
+const asked = (d: WholeDaemon): string =>
+  d.script.seen
+    .map((s, i) => `${i + 1}. ${s.tools.length} tools, ${s.blocks.length} blocks: ${textOf(s).slice(-700)}`)
+    .join('\n');
 const versions = (d: WholeDaemon): Record<string, unknown>[] =>
   d.rows('SELECT n, sha256, finished FROM doc_versions ORDER BY n');
 
@@ -93,7 +99,7 @@ test('daemon.document: a letter takes its date from the tracker, one word change
   assert.deepEqual(
     [two?.version, two?.finished, two?.fields.map((f) => f.value)],
     [2, true, ['3 March 2027']],
-    `asked ${again.script.seen.length} times: ${seen().slice(-3000)}`,
+    asked(again),
   );
   const trees = again.rows('SELECT DISTINCT tree FROM doc_versions');
   assert.equal(trees.length, 1, 'nothing but the field is another one');

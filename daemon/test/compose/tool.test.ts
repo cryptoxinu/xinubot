@@ -73,7 +73,8 @@ describe('fields.from_source', () => {
     const x = await docLab(t);
     let w = await x.p.atWork({ words: 'Offer them 1500 EUR, please' });
     x.row(w.run.space);
-    await x.placed(w, 'mail.pdf', await textPdf(['We are Heron Works', 'Signed 13 March 2027']));
+    const mail = await textPdf(['We are Heron Works', 'Signed 13 March 2027']);
+    await x.placed(w, 'mail.pdf', mail);
     const { docId } = said(await x.doc(w, 'start', { kind: 'letter', title: 'Offer' })) as { docId: string };
     const tree = [para('a', { field: 'who' }, ' gets ', { field: 'sum' }, ' from ', { field: 'day' })];
     const write = (day: Json): ReturnType<typeof x.doc> =>
@@ -97,6 +98,7 @@ describe('fields.from_source', () => {
     ] as const) {
       refusedWith(await write(source), code, why);
       w = await x.goesOn(w);
+      await x.placed(w, 'mail.pdf', mail);
     }
     assert.deepEqual(x.rows('SELECT * FROM doc_versions'), []);
 

@@ -363,7 +363,7 @@ export function documentTool(p: ComposeParts): Tool {
           ...{ version: v.n, finished: v.finished, findings: v.findings.length },
           ...(v.parent === null ? {} : { madeFrom: v.parent }),
         })),
-        ...(newest === undefined ? {} : { tree: newest.tree as unknown as Json }),
+        ...(newest === undefined ? {} : { tree: newest.tree }),
       },
       joined([p.files().labels(ctx.threadId), ...all.map((v) => v.labels)]),
     );
