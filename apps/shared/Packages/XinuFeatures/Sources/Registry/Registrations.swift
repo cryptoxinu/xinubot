@@ -44,6 +44,7 @@ public let registrations: [Registration] = [
   .surface(SignInsSurface.self),
   .surface(RecordChangesSurface.self),
   .surface(WishesSurface.self),
+  .surface(IdeasSurface.self),
   .surface(PutBackSurface.self),
   .surface(ComputerSurface.self),
   .surface(ComputersSurface.self),

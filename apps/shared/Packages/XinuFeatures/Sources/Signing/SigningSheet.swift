@@ -545,7 +545,7 @@ struct OwnerPage: View {
       .padding(.top, Space.s)
     } else {
       VStack(alignment: .leading, spacing: Space.s) {
-        ForEach(words, id: \.self) { line in
+        ForEach(Array(words.enumerated()), id: \.offset) { _, line in
           Text(address: MarkedText.attributed(line)).font(Letters.message)
             .foregroundStyle(Tint.ink)
         }

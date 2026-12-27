@@ -1,3 +1,4 @@
+import { statfs } from 'node:fs/promises';
 import { join } from 'node:path';
 import { idMaker } from '../ids.ts';
 import type { DaemonModule, Host } from '../host.ts';
@@ -29,6 +30,9 @@ import { type Fired, type Firing, fire, foldedIn, labelsOfAll, latestOccurrence 
 import { Outcomes } from './outcomes.ts';
 import { StoredOwnJobs } from './own-jobs.ts';
 import type { Parts } from './parts.ts';
+import { type Disk, registerDiskRoom } from './ready/free-disk.ts';
+import { Ready } from './ready/ready.ts';
+import { mountReady } from './ready/routes.ts';
 import { registerReminderJob } from './reminder-job.ts';
 import { Reminders } from './reminders.ts';
 import { isImmediate } from './registries.ts';
@@ -66,6 +70,7 @@ export interface SchedulerOptions {
   dir: Pick<DataDir, 'root'>;
   /** Only a test gives it: scripts that no sandbox runs. */
   scripts?: Scripts;
+  disk?: Disk;
 }
 
 /** Work that begins by itself: reminders, jobs and prompts, at their time or when something happens. */
@@ -94,9 +99,9 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       bots = () => h.need('bots');
       const p = partsOf(h, o);
       const holds = new StoredHolds(p, pulse);
+      const tools = () => h.port('toolRegistry').all();
       const versions = new Versions(p, {
-        ...{ proposals: () => h.port('proposals'), holds },
-        tools: () => h.port('toolRegistry').all(),
+        ...{ proposals: () => h.port('proposals'), holds, tools },
       });
       const outcomes = new Outcomes(p, { holds, versions });
       scheduler = new Scheduler(p, { holds, versions, outcomes });
@@ -125,6 +130,8 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
             });
         });
       registerReminderJob(reminders, () => h.optional('reminderChecks'));
+      const disk = o.disk ?? (() => roomAt(o.dir.root));
+      registerDiskRoom(disk);
       registerSystemJob('reminders.sweep', 'daily@04:35', () => Promise.try(() => reminders.sweep()));
 
       h.provide('automations', versions);
@@ -200,6 +207,8 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         ...{ rows: () => h.optional('reminderRows'), words: () => h.optional('reminderWords') },
         authority: () => h.port('ownerAuthority'),
       });
+      const hasWeb = () => h.optional('fetchPage') !== null;
+      mountReady(new Ready({ p, versions, reminders, tools, disk, hasWeb }), { p, pulse });
       wireSchedule(h, {
         ...{
           ...p,
@@ -208,7 +217,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
           pulse,
           labels: () => h.port('labels'),
           policy: () => h.port('policy'),
-          tools: () => h.port('toolRegistry').all(),
+          tools,
         },
         ...{ addresses: () => h.optional('addressRecord'), firstCost: () => h.optional('firstCost') },
         words: () => h.optional('reminderWords'),
@@ -264,6 +273,11 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
     },
     stop: () => scheduler?.close() ?? Promise.resolve(),
   };
+}
+
+async function roomAt(folder: string): ReturnType<Disk> {
+  const { bavail, blocks, bsize } = await statfs(folder);
+  return { free: bavail * bsize, total: blocks * bsize };
 }
 
 function partsOf(h: Host, o: SchedulerOptions): SchedulerParts & { runLog: RunLog } {

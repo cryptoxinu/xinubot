@@ -1,0 +1,15 @@
+# What the owner paid, one row for each receipt.
+fields:
+  - { name: shop, type: text, also: [seller, from, merchant] }
+  - { name: date, type: date, also: [paid, day] }
+  - { name: total, type: money, also: [amount, sum, price] }
+  - { name: what, type: text, also: [items, description] }
+  - { name: number, type: text, also: [receipt, invoice, order] }
+  - { name: paid_with, type: text }
+key: [shop, date, total]
+views:
+  - name: newest
+    columns: [date, shop, what, total]
+    sort: [{ field: date, dir: desc }]
+writers: [primary]
+when: [receipts, receipt list, what I spent]

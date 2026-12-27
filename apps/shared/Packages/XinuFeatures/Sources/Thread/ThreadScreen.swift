@@ -127,7 +127,9 @@ public struct ThreadScreen: View {
       .staysOpen(workspace, while: model.isAnswering)
       .task(id: model.lacksEarlier) { await model.bringEarlier() }
       .onChange(of: stage.wish, initial: true) { _, wish in
-        guard let wish, wish.bot == bot.slug else { return }
+        guard let wish, wish.bot == bot.slug, wish.thread == nil || wish.thread == model.id else {
+          return
+        }
         stage.wish = nil
         model.take(wish)
       }

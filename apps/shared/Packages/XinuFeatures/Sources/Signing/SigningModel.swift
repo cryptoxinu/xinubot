@@ -280,7 +280,7 @@ final class SigningModel {
     case .renewal: showRenewal(now)
     case .limits(let limits): show(.limits(limits))
     // The text of a change of the rules is the one of its digest, whatever becomes of a card.
-    case .owner(.policy): break
+    case .owner(.policy), .owner(.automation): break
     case .owner(let body): show(.owner(body, change: change(of: body)))
     case .purge(let purge, _): show(.owner(.purge(purge), change: nil))
     case .device(let code): show(.owner(code.asked, change: nil))
@@ -378,6 +378,7 @@ final class SigningModel {
     case .limits(let limits): show(.limits(limits))
     case .owner(.policy(let policy)): await showChange(policy)
     case .owner(.proposal(let proposal)) where card == nil: await showSuggestion(proposal)
+    case .owner(.automation(let automation)): await showAutomations(automation)
     case .owner(let body): show(.owner(body, change: change(of: body)))
     case .purge(let purge, _): show(.owner(.purge(purge), change: nil))
     case .device(let code): show(.owner(code.asked, change: nil))
@@ -471,6 +472,30 @@ final class SigningModel {
       show(.owner(.proposal(proposal), change: asked.diff))
     } catch {
       if await wasNotRead(error, wasLive: wasLive) { await showSuggestion(proposal) }
+    }
+  }
+
+  /// Everything that each version does, as the Mac says it. Only the number of exactly that version is signed.
+  private func showAutomations(_ automation: OwnerAutomation) async {
+    let body = OwnerBody.automation(automation)
+    let wasLive = workspace.link.isLive
+    do {
+      let all = try JSONDecoder().decode(
+        AutomationsAnswer.self, from: await workspace.read("/automations"))
+      let sheets =
+        all.automations.flatMap { [$0.waiting, $0.again].compactMap(\.self) } + (all.resting ?? [])
+      let asked = automation.items.compactMap { item in sheets.first { $0.ref == item } }
+      guard !asked.isEmpty, asked.count == automation.items.count,
+        asked.allSatisfy({ !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
+      else {
+        return refuse("This was answered already, or it is no longer asked.")
+      }
+      let words = asked.flatMap { sheet in
+        sheet.text.split(separator: "\n").map(String.init)
+      }
+      show(.owner(body, change: nil, words: words))
+    } catch {
+      if await wasNotRead(error, wasLive: wasLive) { await showAutomations(automation) }
     }
   }
 
@@ -756,7 +781,9 @@ final class SigningModel {
   /// It is signed and counts, whatever becomes of this: a hook without a key only takes no call yet.
   private func askForKeys(of body: OwnerBody, _ change: String?) async {
     guard HookKeyWords.speaks(of: body, change: change) else { return }
-    let (keys, isWhole) = await workspace.missingHookKeys()
+    let signed: [AutomationRef]? =
+      if case .automation(let request) = body { request.items } else { nil }
+    let (keys, isWhole) = await workspace.missingHookKeys(for: signed)
     if !keys.isEmpty { content = .keys(keys) }
     if !isWhole { note = HookKeyWords.later }
   }

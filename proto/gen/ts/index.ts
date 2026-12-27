@@ -4995,6 +4995,75 @@ export interface NagWish {
   until?: Millis;
 }
 
+/** The first blank. time: HH:MM, on the days that ask names. week: the same with a day, 0 is Sunday. date: YYYY-MM-DD. choice: one of options. */
+export interface ReadyWhen {
+  kind: "time" | "week" | "date" | "choice";
+  ask: string;
+  usual?: string;
+  day?: number;
+  options?: ReadyOption[];
+}
+
+export interface ReadyOption {
+  value: string;
+  label: string;
+}
+
+/** The second blank. usual stands there until the owner writes something else; example is only shown. */
+export interface ReadyAbout {
+  kind: "text" | "link";
+  ask: string;
+  usual?: string;
+  example?: string;
+}
+
+/** Work that is ready to be switched on. on: this bot has it, under this short name. */
+export interface ReadyAutomation {
+  id: Slug;
+  title: string;
+  line: string;
+  when: ReadyWhen;
+  about?: ReadyAbout;
+  cost: string;
+  on?: ReadyOn;
+}
+
+export interface ReadyOn {
+  slug: Slug;
+  when: string;
+}
+
+/** bot: whose list. Without it, that of the bot that is there for everything. */
+export interface ReadyQuery {
+  bot?: Slug;
+}
+
+/** Only what can work now. What stands on something that is not built or not connected is not in it. */
+export interface ReadyAnswer {
+  bot: Slug;
+  space: Slug;
+  ready: ReadyAutomation[];
+}
+
+/** at and day fill in the first blank, about the second. try: shows what it would do and keeps nothing. */
+export interface ReadyRequest {
+  clientOpId: ClientOpId;
+  bot: Slug;
+  space: Slug;
+  act: "try" | "on";
+  at: string;
+  day?: number;
+  about?: string;
+}
+
+/** Of try: shown is what would come, or message is what the owner sends to the bot to see it once. Of on: line says that it is on; with sheet it waits for a signature on the ref of it. */
+export interface ReadyDone {
+  shown?: string;
+  message?: string;
+  line?: string;
+  sheet?: AutomationSheet;
+}
+
 /** text with at or every, or words alone. at is a local date and time; every is day, weekday, week, month, year, a cron expression or a recurrence rule. */
 export interface ReminderRequest {
   clientOpId: ClientOpId;
@@ -7717,6 +7786,8 @@ export const ROUTES = {
   "POST /records/{id}/undo": {"method":"POST","path":"/records/{id}/undo","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /records/{id}/history": {"method":"GET","path":"/records/{id}/history","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /automations": {"method":"GET","path":"/automations","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /automations/ready": {"method":"GET","path":"/automations/ready","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /automations/ready/{id}": {"method":"POST","path":"/automations/ready/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "PUT /automations/{bot}/{slug}": {"method":"PUT","path":"/automations/{bot}/{slug}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /automations/{bot}/{slug}/state": {"method":"POST","path":"/automations/{bot}/{slug}/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /automations/enable": {"method":"POST","path":"/automations/enable","auth":"device","approvalKey":["automation"],"approvalKeyWhen":"always","mutation":true,"transient":false},

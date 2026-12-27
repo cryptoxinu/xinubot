@@ -5,6 +5,7 @@ import type { DaemonModule, Host } from '../../src/host.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
 import type { Automation, AutomationId } from '../../src/scheduler/automation.ts';
 import { schedulerModule } from '../../src/scheduler/module.ts';
+import type { Disk } from '../../src/scheduler/ready/free-disk.ts';
 import { type Occurrence, type Stored, occurrencesWhere, readStored } from '../../src/scheduler/rows.ts';
 import type { Ran, ScriptJob, Scripts } from '../../src/scheduler/scripts.ts';
 import type { Asked, Proposed, Versions } from '../../src/scheduler/versions.ts';
@@ -94,6 +95,7 @@ export async function schedulerLab(
   o: {
     wire?: (h: Host) => void;
     zone?: string;
+    disk?: Disk;
     modules?: (dir: DataDir) => DaemonModule[];
     /** The real tools, for a test that provides their registry in `wire`. */
     tools?: (dir: DataDir) => DaemonModule[];
@@ -109,7 +111,7 @@ export async function schedulerLab(
   };
   const b = await botsStart(t, wire, o.tools, (dir) => [
     ...(o.modules?.(dir) ?? []),
-    schedulerModule({ dir, scripts }),
+    schedulerModule({ dir, scripts, ...(o.disk === undefined ? {} : { disk: o.disk }) }),
   ]);
   b.worker.usual = (ctx) => {
     ctx.commit((x) => void ctx.takeInputs(x));

@@ -2752,6 +2752,107 @@
         "until": { "$ref": "common.json#/$defs/Millis" }
       }
     },
+    "ReadyWhen": {
+      "description": "The first blank. time: HH:MM, on the days that ask names. week: the same with a day, 0 is Sunday. date: YYYY-MM-DD. choice: one of options.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "ask"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["time", "week", "date", "choice"] },
+        "ask": { "type": "string", "maxLength": 100 },
+        "usual": { "type": "string", "maxLength": 40 },
+        "day": { "type": "integer", "minimum": 0, "maximum": 6 },
+        "options": { "type": "array", "items": { "$ref": "#/$defs/ReadyOption" }, "maxItems": 10 }
+      }
+    },
+    "ReadyOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "label"],
+      "properties": {
+        "value": { "type": "string", "maxLength": 40 },
+        "label": { "type": "string", "maxLength": 40 }
+      }
+    },
+    "ReadyAbout": {
+      "description": "The second blank. usual stands there until the owner writes something else; example is only shown.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "ask"],
+      "properties": {
+        "kind": { "type": "string", "enum": ["text", "link"] },
+        "ask": { "type": "string", "maxLength": 100 },
+        "usual": { "type": "string", "maxLength": 200 },
+        "example": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "ReadyAutomation": {
+      "description": "Work that is ready to be switched on. on: this bot has it, under this short name.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "line", "when", "cost"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/Slug" },
+        "title": { "type": "string", "maxLength": 80 },
+        "line": { "type": "string", "maxLength": 200 },
+        "when": { "$ref": "#/$defs/ReadyWhen" },
+        "about": { "$ref": "#/$defs/ReadyAbout" },
+        "cost": { "description": "What it costs as it is offered, in words.", "type": "string" },
+        "on": { "$ref": "#/$defs/ReadyOn" }
+      }
+    },
+    "ReadyOn": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["slug", "when"],
+      "properties": {
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "when": { "description": "When it runs, in words.", "type": "string" }
+      }
+    },
+    "ReadyQuery": {
+      "description": "bot: whose list. Without it, that of the bot that is there for everything.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "bot": { "$ref": "common.json#/$defs/Slug" } }
+    },
+    "ReadyAnswer": {
+      "description": "Only what can work now. What stands on something that is not built or not connected is not in it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "space", "ready"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "space": { "description": "Where it would work.", "$ref": "common.json#/$defs/Slug" },
+        "ready": { "type": "array", "items": { "$ref": "#/$defs/ReadyAutomation" }, "maxItems": 100 }
+      }
+    },
+    "ReadyRequest": {
+      "description": "at and day fill in the first blank, about the second. try: shows what it would do and keeps nothing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "bot", "space", "act", "at"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "space": { "description": "The space shown when the owner picked the idea.", "$ref": "common.json#/$defs/Slug" },
+        "act": { "type": "string", "enum": ["try", "on"] },
+        "at": { "type": "string", "maxLength": 40 },
+        "day": { "type": "integer", "minimum": 0, "maximum": 6 },
+        "about": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "ReadyDone": {
+      "description": "Of try: shown is what would come, or message is what the owner sends to the bot to see it once. Of on: line says that it is on; with sheet it waits for a signature on the ref of it.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "shown": { "type": "string", "maxLength": 2000 },
+        "message": { "type": "string", "maxLength": 10000 },
+        "line": { "type": "string", "maxLength": 2000 },
+        "sheet": { "$ref": "#/$defs/AutomationSheet" }
+      }
+    },
     "ReminderRequest": {
       "description": "text with at or every, or words alone. at is a local date and time; every is day, weekday, week, month, year, a cron expression or a recurrence rule.",
       "type": "object",
@@ -5228,6 +5329,18 @@
       "auth": "device",
       "mutation": false,
       "response": { "$ref": "#/$defs/AutomationsAnswer" }
+    },
+    "GET /automations/ready": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/ReadyQuery" },
+      "response": { "$ref": "#/$defs/ReadyAnswer" }
+    },
+    "POST /automations/ready/{id}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/ReadyRequest" },
+      "response": { "$ref": "#/$defs/ReadyDone" }
     },
     "PUT /automations/{bot}/{slug}": {
       "auth": "device",

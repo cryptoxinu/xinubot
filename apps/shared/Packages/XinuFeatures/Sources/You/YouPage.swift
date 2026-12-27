@@ -40,6 +40,9 @@ struct YouPage: View {
           PageCard(
             "book", "What it knows", line: "About you, and who may know it", id: "you.memory"
           ) { go(.memory(nil)) }
+          PageCard("lightbulb", "Ideas", line: IdeaWords.card, id: "you.ideas") {
+            go(.surface(IdeasSurface.route()))
+          }
           PageCard(
             "dollarsign.circle", "Models", line: "Who answers, and what it costs", id: "you.models"
           ) {

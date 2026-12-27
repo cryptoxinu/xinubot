@@ -93,6 +93,11 @@ struct BotPage: View {
       PageCard(
         "book", "Memory", line: "What \(entry.face.name) knows about you", id: "bot.memory"
       ) { go(.memory(bot)) }
+      if entry.bot.state == .active {
+        PageCard(
+          "lightbulb", "Ideas", line: IdeaWords.card(entry.face.name), id: "bot.ideas"
+        ) { go(.surface(IdeasSurface.route(bot))) }
+      }
       PageCard("hand.raised", "May do", line: mayDo, id: "bot.access") { go(.access(bot)) }
       PageCard("slider.horizontal.3", "How it works", line: "Character and model", id: "bot.change")
       {

@@ -237,6 +237,7 @@
     /// The taps on views that were taken.
     public private(set) var taps: [ViewActRequest] = []
     private var tasks = FakeTasks()
+    public var ideas: FakeIdeas?
     public var wishes: [WishRecord] = []
     private var records = FakeRecords()
     /// Changes of rules that were taken back.
@@ -880,6 +881,12 @@
       case ("GET", "tasks", 3):
         guard let note = tasks.note(words[1], words[2]) else { throw refusal(.notFound) }
         return try json(note)
+      case ("GET", "automations", 1):
+        guard let ideas else { throw refusal(.notFound) }
+        return try json(ideas.sheets())
+      case ("GET", "automations", 2) where words[1] == "ready":
+        guard let ideas else { throw refusal(.notFound) }
+        return try json(ideas.answer)
       case ("GET", "records", 3):
         guard let page = records.page(words[1], after: number("after")) else {
           throw refusal(.notFound)
@@ -982,6 +989,11 @@
           line: words.count > 4 ? words[4] : nil, at: now().millis)
         guard let answer else { throw refusal(.conflict) }
         return try json(answer)
+      }
+      if words[0] == "automations", words.count == 3, words[1] == "ready" {
+        let request = try read(ReadyRequest.self, body)
+        guard let done = ideas?.act(words[2], request) else { throw refusal(.notFound) }
+        return try json(done)
       }
       switch (words[0], words.last ?? "") {
       case ("records", "undo"):
@@ -1141,7 +1153,11 @@
         guard !grants.isEmpty else { throw refusal(.invalidArgument) }
         for grant in grants { try renew(grant, device) }
         if countsLater { throw refusal(.timeout, ["reason": .string("counts_later")]) }
-      case ("automations", "enable"): _ = try owner(fields, [.automation], device)
+      case ("automations", "enable"):
+        guard case .automation(let signed) = try owner(fields, [.automation], device)
+        else { throw refusal(.approvalMismatch) }
+        if ideas?.sign(signed.items) == false { throw refusal(.approvalMismatch) }
+      case ("automations", "state") where words.count == 4: ideas?.turnOff(words[2])
       case ("restore", "seen"):
         let request = try read(RestoreSeenRequest.self, body)
         guard let restored else { throw refusal(.notFound) }

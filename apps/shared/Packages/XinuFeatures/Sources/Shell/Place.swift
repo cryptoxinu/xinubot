@@ -273,6 +273,23 @@ extension EnvironmentValues {
   @Entry var botFaces: [BotFace] = []
 }
 
+/// The editor must be gone before the app can open a talk or present a signed decision.
+struct IdeaEditor: ViewModifier {
+  struct Picked: Identifiable { let id: Slug }
+  @Binding var picked: Picked?
+  let model: IdeasModel
+  let face: BotFace
+
+  func body(content: Content) -> some View {
+    content.sheet(item: $picked) {
+      Task { await model.goOn() }
+    } content: { item in
+      IdeaSheet(model: model, id: item.id, face: face) { picked = nil }
+        .sheetLook().interactiveDismissDisabled(model.isBusy)
+    }
+  }
+}
+
 /// The page of a place.
 struct PlaceView: View {
   let place: Place

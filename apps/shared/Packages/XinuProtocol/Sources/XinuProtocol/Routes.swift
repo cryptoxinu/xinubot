@@ -4841,6 +4841,215 @@ public struct NagWish: Codable, Sendable, Equatable {
   }
 }
 
+/// The first blank. time: HH:MM, on the days that ask names. week: the same with a day, 0 is Sunday. date: YYYY-MM-DD. choice: one of options.
+public struct ReadyWhen: Codable, Sendable, Equatable {
+  public var kind: Kind
+  public var ask: String
+  public var usual: String?
+  public var day: Int?
+  public var options: [ReadyOption]?
+
+  public init(kind: Kind, ask: String, usual: String? = nil, day: Int? = nil, options: [ReadyOption]? = nil) {
+    self.kind = kind
+    self.ask = ask
+    self.usual = usual
+    self.day = day
+    self.options = options
+  }
+
+  public enum Kind: OpenEnum {
+    case time
+    case week
+    case date
+    case choice
+    case unknown(String)
+
+    public static let known: [Self] = [.time, .week, .date, .choice]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "time": self = .time
+      case "week": self = .week
+      case "date": self = .date
+      case "choice": self = .choice
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .time: "time"
+      case .week: "week"
+      case .date: "date"
+      case .choice: "choice"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct ReadyOption: Codable, Sendable, Equatable {
+  public var value: String
+  public var label: String
+
+  public init(value: String, label: String) {
+    self.value = value
+    self.label = label
+  }
+}
+
+/// The second blank. usual stands there until the owner writes something else; example is only shown.
+public struct ReadyAbout: Codable, Sendable, Equatable {
+  public var kind: Kind
+  public var ask: String
+  public var usual: String?
+  public var example: String?
+
+  public init(kind: Kind, ask: String, usual: String? = nil, example: String? = nil) {
+    self.kind = kind
+    self.ask = ask
+    self.usual = usual
+    self.example = example
+  }
+
+  public enum Kind: OpenEnum {
+    case text
+    case link
+    case unknown(String)
+
+    public static let known: [Self] = [.text, .link]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "text": self = .text
+      case "link": self = .link
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .text: "text"
+      case .link: "link"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// Work that is ready to be switched on. on: this bot has it, under this short name.
+public struct ReadyAutomation: Codable, Sendable, Equatable {
+  public var id: Slug
+  public var title: String
+  public var line: String
+  public var when: ReadyWhen
+  public var about: ReadyAbout?
+  public var cost: String
+  public var on: ReadyOn?
+
+  public init(id: Slug, title: String, line: String, when: ReadyWhen, about: ReadyAbout? = nil, cost: String, on: ReadyOn? = nil) {
+    self.id = id
+    self.title = title
+    self.line = line
+    self.when = when
+    self.about = about
+    self.cost = cost
+    self.on = on
+  }
+}
+
+public struct ReadyOn: Codable, Sendable, Equatable {
+  public var slug: Slug
+  public var when: String
+
+  public init(slug: Slug, when: String) {
+    self.slug = slug
+    self.when = when
+  }
+}
+
+/// bot: whose list. Without it, that of the bot that is there for everything.
+public struct ReadyQuery: Codable, Sendable, Equatable {
+  public var bot: Slug?
+
+  public init(bot: Slug? = nil) {
+    self.bot = bot
+  }
+}
+
+/// Only what can work now. What stands on something that is not built or not connected is not in it.
+public struct ReadyAnswer: Codable, Sendable, Equatable {
+  public var bot: Slug
+  public var space: Slug
+  public var ready: [ReadyAutomation]
+
+  public init(bot: Slug, space: Slug, ready: [ReadyAutomation]) {
+    self.bot = bot
+    self.space = space
+    self.ready = ready
+  }
+}
+
+/// at and day fill in the first blank, about the second. try: shows what it would do and keeps nothing.
+public struct ReadyRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var bot: Slug
+  public var space: Slug
+  public var act: Act
+  public var at: String
+  public var day: Int?
+  public var about: String?
+
+  public init(clientOpId: ClientOpId, bot: Slug, space: Slug, act: Act, at: String, day: Int? = nil, about: String? = nil) {
+    self.clientOpId = clientOpId
+    self.bot = bot
+    self.space = space
+    self.act = act
+    self.at = at
+    self.day = day
+    self.about = about
+  }
+
+  public enum Act: OpenEnum {
+    case `try`
+    case on
+    case unknown(String)
+
+    public static let known: [Self] = [.`try`, .on]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "try": self = .`try`
+      case "on": self = .on
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .`try`: "try"
+      case .on: "on"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// Of try: shown is what would come, or message is what the owner sends to the bot to see it once. Of on: line says that it is on; with sheet it waits for a signature on the ref of it.
+public struct ReadyDone: Codable, Sendable, Equatable {
+  public var shown: String?
+  public var message: String?
+  public var line: String?
+  public var sheet: AutomationSheet?
+
+  public init(shown: String? = nil, message: String? = nil, line: String? = nil, sheet: AutomationSheet? = nil) {
+    self.shown = shown
+    self.message = message
+    self.line = line
+    self.sheet = sheet
+  }
+}
+
 /// text with at or every, or words alone. at is a local date and time; every is day, weekday, week, month, year, a cron expression or a recurrence rule.
 public struct ReminderRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
@@ -8709,6 +8918,8 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/records/{id}/undo", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/records/{id}/history", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/automations", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/automations/ready", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/automations/ready/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "PUT", path: "/automations/{bot}/{slug}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/automations/{bot}/{slug}/state", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/automations/enable", auth: .device, approvalKey: ["automation"], mutation: true, transient: false),

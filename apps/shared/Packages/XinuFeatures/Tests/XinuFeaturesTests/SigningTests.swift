@@ -583,6 +583,8 @@ import XinuVerify
     model: SigningModel, asked: @Sendable () -> [String], isClosed: () -> Bool
   ) {
     let (demo, workspace) = try await open(.empty)
+    let ref = AutomationRef(
+      bot: "poppy", slug: "parcel", version: 1, digest: String(repeating: "a", count: 64))
     let parcel = AutomationView(
       bot: "poppy", slug: "parcel", name: "The parcel", space: "personal", version: 1,
       enabled: true,
@@ -592,11 +594,17 @@ import XinuVerify
         words: "About 1 cent"), when: "when a program calls",
       next: [], unread: 0,
       hooks: [HookView(hook: "door", hasKey: hasKeys), HookView(hook: "gate", hasKey: hasKeys)])
+    let sheet = AutomationSheet(
+      ref: ref, automation: [:], cost: parcel.cost, when: parcel.when, next: [], addresses: [],
+      text: "Check the parcel when the door or gate calls.")
+    var other = parcel
+    other.bot = "another"
+    let list = AutomationsAnswer(automations: [parcel, other], resting: [sheet])
     let asked = Mutex<[String]>([])
     await demo.daemon.turn {
       $0.beside = { method, path, _ in
         if (method, path) == ("GET", "/automations") {
-          return try JSONEncoder().encode(AutomationsAnswer(automations: [parcel]))
+          return try JSONEncoder().encode(list)
         }
         guard path.hasSuffix("/key") else { return nil }
         asked.withLock { $0.append(path) }
@@ -612,11 +620,7 @@ import XinuVerify
     let closed = Closed()
     let body = OwnerBody.automation(
       OwnerAutomation(
-        expiresAt: 0, epoch: 1, deviceId: "", nonce: "", purpose: .enable,
-        items: [
-          AutomationRef(
-            bot: "poppy", slug: "parcel", version: 1, digest: String(repeating: "a", count: 64))
-        ]))
+        expiresAt: 0, epoch: 1, deviceId: "", nonce: "", purpose: .enable, items: [ref]))
     let model = SigningModel(
       SigningItem(request: .owner(body), card: nil), workspace: workspace
     ) { closed.value = true }

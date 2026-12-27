@@ -185,12 +185,15 @@ public struct SigningItem: Identifiable, Sendable {
 /// What a screen leaves for the field of the open talk with a bot. The owner ends the sentence and sends it.
 public struct Wish: Equatable, Sendable {
   public let bot: Slug
+  /// A draft for a new talk must not land in another open talk with the same bot.
+  public let thread: ThreadId?
   public let words: String
   /// The task that the words are about. It stands above the field and in front of what is sent.
   public let about: String?
 
-  public init(bot: Slug, words: String = "", about: String? = nil) {
+  public init(bot: Slug, thread: ThreadId? = nil, words: String = "", about: String? = nil) {
     self.bot = bot
+    self.thread = thread
     self.words = words
     self.about = about
   }

@@ -166,6 +166,7 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /backup/run': 'refused',
   'POST /backup/test': 'refused',
   // Work that begins by itself. To pause one or switch it off is named; what a reminder says, a bot reads in every talk.
+  'POST /automations/ready/{id}': 'refused',
   'PUT /automations/{bot}/{slug}': 'refused',
   'POST /automations/{bot}/{slug}/state': 'named',
   'POST /automations/enable': 'refused',
