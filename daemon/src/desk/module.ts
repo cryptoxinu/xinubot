@@ -14,7 +14,6 @@ import { HomeSeen } from './home.ts';
 import { HostMac } from './host-mac.ts';
 import { MacLife, type StartAnswer } from './lifecycle.ts';
 import type { MacAdmission, MacKept, MacProxy } from './ports.ts';
-import type { MacFacts } from './precheck.ts';
 import { MacReady } from './ready.ts';
 import { macWord, readyWord, registerMacSettings } from './settings.ts';
 import { mostMemory, sizesOf } from './size.ts';
@@ -53,29 +52,16 @@ export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}):
   let home: HomeSeen;
   let isStopped = false;
   let unhook = (): void => undefined;
-  let sawFacts: (facts: MacFacts) => void = () => undefined;
   let again: { cancel(): void } | null = null;
   /** Null: nobody has said yet. */
   let isThere: boolean | null = null;
-  let latestLook = 0;
 
-  /** What there is of a guest. A volume that is closed may hide one. */
-  const look = async (space = ANY_SPACE): Promise<void> => {
-    const request = ++latestLook;
+  // Only explicit refreshes drive readiness. Keeping a guest ready can itself ask for facts.
+  const look = async (changed = false): Promise<void> => {
     try {
-      const facts = await life.look(space);
-      if (isStopped || request !== latestLook) return;
-      sawFacts(facts);
-      ready.look();
-      isThere = facts.guestSpace !== null || facts.place === 'closed';
-      // A closed volume belongs on the purge card, but only a confirmed guest needs discovery.
-      if (facts.guestSpace !== null) void home.begin();
-      else home.stop();
+      await life.look(ANY_SPACE, () => (changed ? ready.goOn() : ready.look()));
     } catch (error) {
       if (!(error instanceof XinuError) || error.code !== 'unsupported') throw error;
-      if (isStopped || request !== latestLook) return;
-      isThere = false;
-      home.stop();
     }
   };
 
@@ -93,7 +79,6 @@ export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}):
         ask: () => proxy.knowsHome(),
       });
       const isEnabled = (space: string): boolean => store().readTx((r) => macWord(r, space)).isEnabled;
-      sawFacts = (facts) => sawOs(store(), h.clock, facts);
       life = new MacLife({
         ...{ clock: h.clock, log: h.log, proxy, mayGoOut: () => home.mayGoOut() },
         machine: new HostMac({
@@ -106,6 +91,14 @@ export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}):
         isPaused: () => store().readTx(isPaused),
         isEnabled,
         keeper: () => ready,
+        onFacts(facts) {
+          // A closed volume belongs on the purge card, but only a confirmed guest needs discovery.
+          const hasGuest = facts !== null && facts.guestSpace !== null;
+          isThere = hasGuest || facts?.place === 'closed';
+          if (hasGuest) void home.begin();
+          else home.stop();
+          if (facts !== null) sawOs(store(), h.clock, facts);
+        },
         onBroken: () => void store().tx((t) => putNotice(t, { code: 'own_mac_broken', text: BROKEN })),
       });
       ready = new MacReady({
@@ -223,7 +216,7 @@ const proposed = (life: MacLife, room: BigPieces): number | undefined =>
 function answer(
   h: Host,
   own: () => { life: MacLife; ready: MacReady; letGoOn: (t: Tx) => void },
-  look: (space?: string) => Promise<void>,
+  look: (changed?: boolean) => Promise<void>,
 ): void {
   const spaceIn = (space: string): string => {
     if (!isSpace(space)) throw new XinuError('invalid_argument', 'there is no such space');
@@ -279,8 +272,7 @@ function answer(
     // The page has made a guest, set it back or deleted it.
     host.handle('daemon.mac_changed', async () => {
       own().life.repaired();
-      await look();
-      own().ready.goOn();
+      await look(true);
       return { ok: true };
     });
   });

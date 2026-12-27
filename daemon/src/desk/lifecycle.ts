@@ -53,6 +53,8 @@ export interface MacParts {
   mayGoOut?: () => Promise<boolean>;
   /** Null, or a keeper without a size: the guest runs in spare hours. */
   keeper?: () => MacKeeper;
+  /** Only the latest reply, from any caller. Null means this host cannot run a guest. */
+  onFacts?: (facts: MacFacts | null) => void;
   /** The third attempt in a row has failed: one card names the button "Set Back" at the Mac. */
   onBroken(): void;
 }
@@ -178,11 +180,21 @@ export class MacLife {
   }
 
   /** Looks anew, as after the page at the Mac has made, set back or deleted a guest. */
-  async look(space: string): Promise<MacFacts> {
+  async look(space: string, onAccepted?: () => void): Promise<MacFacts> {
     const request = ++this.#latestLook;
-    const facts = await this.#p.machine.facts(space);
+    let facts: MacFacts;
+    try {
+      facts = await this.#p.machine.facts(space);
+    } catch (error) {
+      if (!this.#isClosed && request === this.#latestLook && isNotHere(error)) this.#p.onFacts?.(null);
+      throw error;
+    }
     // An older answer still belongs to its caller, but must not undo a later guest change.
-    if (request === this.#latestLook) this.#facts = facts;
+    if (!this.#isClosed && request === this.#latestLook) {
+      this.#facts = facts;
+      this.#p.onFacts?.(facts);
+      onAccepted?.();
+    }
     return facts;
   }
 

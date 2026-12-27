@@ -463,6 +463,34 @@ test('pace.held: a guest that does too much loses its way out, and one tap or a 
   assert.ok(held().every((c) => c['state'] === 'resolved'));
 });
 
+test('home.discovery: polling alone starts, cancels and restarts one timer', async (t) => {
+  const { mock } = t.mock.method(FakeProxy.prototype, 'knowsHome');
+  const { d, vm } = await lab(t, { hasWay: true, about: EMPTY });
+  await until('no guest at startup', () => d.host.port('ownMac').facts?.guestSpace === null);
+  const guest = { guestSpace: 'work', guestOs: '27.0' } as const;
+  const poll = async (about: VmHost['about']): Promise<void> => {
+    vm.about = about;
+    // A create check never asks about the way out itself.
+    await d.mac.call('daemon.mac_look', { space: 'work', op: 'create' });
+  };
+  await poll(guest);
+  assert.equal(mock.callCount(), 1);
+  await d.waited(LOOKED_EVERY_MS / 2);
+  await poll(guest);
+  await d.waited(LOOKED_EVERY_MS / 2);
+  assert.equal(mock.callCount(), 2, 'a poll does not postpone the next check');
+  await poll(EMPTY);
+  await d.waited(LOOKED_EVERY_MS);
+  assert.equal(mock.callCount(), 2);
+  await poll(guest);
+  await d.waited(LOOKED_EVERY_MS);
+  assert.equal(mock.callCount(), 4);
+  await poll({ ...EMPTY, place: 'closed' });
+  await d.waited(LOOKED_EVERY_MS);
+  assert.equal(mock.callCount(), 4);
+  assert.deepEqual(vm.orders, []);
+});
+
 test('home.discovery: closed and empty volumes stay quiet, and only an existing guest renews discovery', async (t) => {
   const { mock } = t.mock.method(FakeProxy.prototype, 'knowsHome');
   const { d, vm } = await lab(t, { hasWay: true, about: { ...EMPTY, place: 'closed' } });
@@ -497,29 +525,32 @@ test('home.discovery: closed and empty volumes stay quiet, and only an existing 
   assert.deepEqual(vm.orders, []);
 });
 
-test('home.discovery: a late startup reply cannot bring back a deleted guest', async (t) => {
-  const entered = Promise.withResolvers<void>();
-  const late = Promise.withResolvers<ReturnType<typeof readyFacts>>();
-  t.mock.method(
-    HostMac.prototype,
-    'facts',
-    () => {
-      entered.resolve();
-      return late.promise;
-    },
-    { times: 1 },
-  );
-  const { mock } = t.mock.method(FakeProxy.prototype, 'knowsHome');
-  const { d } = await lab(t, { hasWay: true, about: EMPTY });
-  await entered.promise;
-  await d.mac.call('daemon.mac_changed', {});
-  late.resolve(readyFacts({ isMakingOpen: false }));
-  for (const n of [1, 2]) {
-    await d.waited(LOOKED_EVERY_MS);
-    assert.equal(mock.callCount(), 0, String(n));
-    assert.equal(d.host.port('ownMac').state, 'not_configured');
-  }
-});
+for (const by of ['notification', 'poll']) {
+  test(`home.discovery: a late startup reply cannot undo deletion seen by ${by}`, async (t) => {
+    const entered = Promise.withResolvers<void>();
+    const late = Promise.withResolvers<ReturnType<typeof readyFacts>>();
+    t.mock.method(
+      HostMac.prototype,
+      'facts',
+      () => {
+        entered.resolve();
+        return late.promise;
+      },
+      { times: 1 },
+    );
+    const { mock } = t.mock.method(FakeProxy.prototype, 'knowsHome');
+    const { d } = await lab(t, { hasWay: true, about: EMPTY });
+    await entered.promise;
+    if (by === 'notification') await d.mac.call('daemon.mac_changed', {});
+    else await d.mac.call('daemon.mac_look', { space: 'work', op: 'start' });
+    late.resolve(readyFacts({ isMakingOpen: false }));
+    for (const n of [1, 2]) {
+      await d.waited(LOOKED_EVERY_MS);
+      assert.equal(mock.callCount(), 0, String(n));
+      assert.equal(d.host.port('ownMac').state, 'not_configured');
+    }
+  });
+}
 
 test('home.unknown: Health says it in one line, and after a day no guest starts', async (t) => {
   const x = await lab(t);
