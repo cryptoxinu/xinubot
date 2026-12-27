@@ -4,6 +4,8 @@ export const LOW_PERCENT = 20;
 export const EMPTY_PERCENT = 10;
 /** Above this, and plugged in, all goes on as before. */
 export const BACK_PERCENT = 15;
+/** Plugged in for so long with a level that does not fall, all goes on too: the charger holds the Mac, whatever it reads. */
+export const FED_MS = 30 * 60_000;
 /** Whose hold it is. Only this one is ended here. */
 export const PAUSED_BY_POWER = 'power';
 
@@ -17,6 +19,10 @@ export interface PowerState {
   phase: 'normal' | 'low' | 'empty';
   /** The owner has heard that the battery is low. Said again only after it was above the mark. */
   isSaid: boolean;
+  /** Plugged in, and the level is low or not read: since when it does not fall, and what it was last. */
+  fed?: { since: number; level: number | null };
+  /** The level was not read when it was looked at last. */
+  isUnread?: true;
 }
 
 /** To be done in this order. `tell` is the event `host.low_power`, after the dispatches in flight. */
@@ -44,25 +50,63 @@ export function powerStep(
   before: PowerState,
   power: HostPower,
   holds: boolean,
+  now: number,
 ): { state: PowerState; effects: PowerEffect[] } {
   const same = { state: before, effects: [] };
   const percent = power.onMains === true && power.battery === 'none' ? 100 : percentOf(power.battery);
-  // What was not read changes nothing: neither a pause nor its end hangs on a guess.
-  if (power.onMains === null || percent === null) return same;
-  if (power.onMains) {
-    if (percent <= BACK_PERCENT) return same;
-    return {
-      state: { phase: 'normal', isSaid: before.isSaid && percent < LOW_PERCENT },
-      effects: holds ? [{ do: 'resume', by: PAUSED_BY_POWER }] : [],
-    };
-  }
+  if (power.onMains === null) return same;
+  if (power.onMains) return onMains(before, percent, holds, now);
+  // What was not read is no reason to begin a pause. One that stands goes on, and says why.
+  if (percent === null)
+    return before.phase === 'normal' ? same : { state: { ...plain(before), isUnread: true }, effects: [] };
   // On the battery it only goes down: a level that reads a little higher takes no step back.
   if (percent < EMPTY_PERCENT || before.phase === 'empty') return empty(before, percent, holds);
   if (percent >= LOW_PERCENT && before.phase === 'normal') return { state: POWER_AT_FIRST, effects: [] };
   return {
-    state: { ...before, phase: 'low', isSaid: true },
+    state: { phase: 'low', isSaid: true },
     effects: before.isSaid ? [] : [{ do: 'notice', code: 'host_battery_low', text: lowWords(percent) }],
   };
+}
+
+const plain = ({ phase, isSaid }: PowerState): PowerState => ({ phase, isSaid });
+
+/** Plugged in nothing begins to pause. What stands ends with a level that lasts, or once the level has long not fallen. */
+function onMains(
+  before: PowerState,
+  percent: number | null,
+  holds: boolean,
+  now: number,
+): { state: PowerState; effects: PowerEffect[] } {
+  if (before.phase === 'normal' && !holds && (percent === null || percent <= BACK_PERCENT))
+    return { state: before, effects: [] };
+  const last = before.fed?.level ?? null;
+  const falls = percent !== null && last !== null && percent < last;
+  const since = before.fed === undefined || falls ? now : Math.min(before.fed.since, now);
+  const lasts = percent !== null && percent > BACK_PERCENT;
+  if (!lasts && now - since < FED_MS)
+    return {
+      state: {
+        ...plain(before),
+        fed: { since, level: percent ?? last },
+        ...(percent === null ? { isUnread: true } : {}),
+      },
+      effects: [],
+    };
+  return {
+    state: { phase: 'normal', isSaid: before.isSaid && (percent === null || percent < LOW_PERCENT) },
+    effects: holds ? [{ do: 'resume', by: PAUSED_BY_POWER }] : [],
+  };
+}
+
+/** Why the battery holds everything back, and what ends that. */
+export function heldWords(s: PowerState | null): string {
+  if (s?.fed !== undefined)
+    return s.isUnread === true
+      ? 'This Mac is plugged in, but the level of its battery cannot be read. Everything goes on by itself within half an hour, or now with “Resume”.'
+      : 'This Mac is plugged in, and its battery is still nearly empty. Everything goes on once it is charged a little, within half an hour if it does not get emptier, or now with “Resume”.';
+  return s?.isUnread === true
+    ? 'The battery of this Mac was nearly empty, and its level cannot be read now. Everything goes on once this Mac is plugged in.'
+    : 'The battery of this Mac is nearly empty. Everything goes on once it is plugged in and charged a little.';
 }
 
 function empty(

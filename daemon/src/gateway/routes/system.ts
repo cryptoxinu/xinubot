@@ -29,7 +29,10 @@ export function mountSystem(p: Parts): void {
   mount<RouteInput<SignedOperation>, { paused: boolean; held?: string }>('POST /resume', {
     handle(t, _q, c) {
       if (c.signed?.kind === 'resume' && c.signed.only === 'restart') h().port('hostReturn').cancel(t);
-      else pause().write(t, false, c.deviceId);
+      else {
+        h().optional('hostPower')?.goOn(t);
+        pause().write(t, false, c.deviceId);
+      }
       const held = pause().stillHeld(t);
       return { status: 200, response: { paused: isPaused(t), ...(held === null ? {} : { held }) } };
     },

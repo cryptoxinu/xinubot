@@ -1,3 +1,5 @@
+import { heldWords } from '../host/power.ts';
+import { hostState } from '../host/state.ts';
 import { type Tx, openOf } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { cancelActive } from './cancel.ts';
@@ -157,7 +159,11 @@ export class PauseSwitch implements PauseParts {
 
   stillHeld(r: Reader): string | null {
     const words = holdsOf(r).map((h) =>
-      h.holder === 'owner' && !DEVICE.test(h.by) ? WAITS : HOLDS[h.holder],
+      h.holder === 'owner' && !DEVICE.test(h.by)
+        ? WAITS
+        : h.holder === 'power'
+          ? heldWords(hostState(r, 'power'))
+          : HOLDS[h.holder],
     );
     if (this.#e.host.room === 'none') words.push(FULL_DISK);
     return words.length === 0 ? null : words.join(' ');
@@ -222,12 +228,10 @@ const UNWRITTEN = 'pause.unwritten';
 const afterCommitOf = (t: Tx, fn: () => void): void => void openOf(t).afterCommit.push(fn);
 
 /** What the owner hears of each when they let go of their own. */
-const HOLDS: Readonly<Record<Holder, string>> = {
+const HOLDS: Readonly<Record<Exclude<Holder, 'power'>, string>> = {
   owner: 'Your own pause still stands.',
   update: 'A new version is being put in place, and everything goes on when that is done.',
   restart: 'The Mac is about to be restarted. “Do not restart it” lets everything go on now.',
-  power:
-    'The battery of this Mac is nearly empty. Everything goes on once it is plugged in and charged a little.',
 };
 const DEVICE = /^(dev_|host$)/;
 /** After a restore, a way back, or a hold that had passed to the owner. */

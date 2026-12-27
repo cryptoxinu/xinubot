@@ -16,7 +16,7 @@ async function jobsOf(t: TestContext): Promise<{ x: EngineTest; ran: string[]; p
   const power = { allows: true };
   const x = await engineStart(t, {
     wire(h) {
-      h.provide('hostPower', { allowsBackground: () => power.allows });
+      h.provide('hostPower', { allowsBackground: () => power.allows, goOn: () => undefined });
       for (const name of [LIGHT, SAVES, 'tidy-up'])
         registerSystemJob(name, 'every@15m', () => Promise.resolve(void ran.push(name)));
     },

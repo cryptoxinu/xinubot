@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
+  FED_MS,
   type HostPower,
   POWER_AT_FIRST,
   type PowerEffect,
   type PowerState,
   allowsBackground,
+  heldWords,
   powerStep,
 } from '../../src/host/power.ts';
 
@@ -14,9 +16,10 @@ class Lab {
   state: PowerState = POWER_AT_FIRST;
   holds = false;
   readonly done: string[] = [];
+  now = 0;
 
   read(onMains: boolean | null, battery: HostPower['battery']): PowerEffect['do'][] {
-    const { state, effects } = powerStep(this.state, { onMains, battery }, this.holds);
+    const { state, effects } = powerStep(this.state, { onMains, battery }, this.holds, this.now);
     // As after a start of the daemon: what is kept is plain JSON.
     this.state = JSON.parse(JSON.stringify(state)) as PowerState;
     for (const e of effects) {
@@ -72,10 +75,61 @@ test('power.decide: the pause ends also when only the pause was kept', () => {
   assert.deepEqual(lab.read(true, 16), ['resume']);
 });
 
-test('power.decide: a reading that is missing or senseless changes nothing', () => {
+test('power.decide: plugged in, the pause ends after half an hour in which the level does not fall, whatever it is', () => {
+  for (const level of [12, 6, null, Number.NaN]) {
+    const lab = new Lab();
+    lab.read(false, 8);
+    assert.deepEqual(lab.read(true, level), []);
+    lab.now += FED_MS - 1;
+    assert.deepEqual(lab.read(true, level), [], `not before, at ${String(level)}`);
+    lab.now += 1;
+    assert.deepEqual(lab.read(true, level), ['resume'], `at ${String(level)}`);
+    assert.equal(allowsBackground(lab.state), true);
+    // It stays so while the plug is in, and the steps are the same as ever once it is out.
+    assert.deepEqual([lab.read(true, level), lab.holds], [[], false]);
+    assert.deepEqual(lab.read(false, 8), ['pause', 'tell']);
+  }
+});
+
+test('power.decide: a level that falls although the Mac is plugged in, or a plug that is pulled, begins the half hour anew', () => {
   const lab = new Lab();
   lab.read(false, 9);
-  const { state } = lab;
+  lab.read(true, 9);
+  lab.now += FED_MS - 1;
+  assert.deepEqual(lab.read(true, 8), [], 'the charger is too weak');
+  lab.now += FED_MS - 1;
+  assert.deepEqual([lab.read(true, null), lab.read(true, 7)], [[], []], 'and it fell while it was not read');
+  lab.now += FED_MS - 1;
+  assert.deepEqual([lab.read(false, 7), lab.read(true, 7)], [[], []]);
+  lab.now += FED_MS - 1;
+  assert.deepEqual(lab.read(true, 8), []);
+  lab.now += 1;
+  assert.deepEqual(lab.read(true, 8), ['resume']);
+});
+
+test('power.words: what is said of the hold is what is so', () => {
+  const lab = new Lab();
+  lab.read(false, 9);
+  const empty = /^The battery of this Mac is nearly empty\. Everything goes on once it is plugged in/;
+  assert.match(heldWords(null), empty);
+  assert.match(heldWords(lab.state), empty);
+  lab.read(false, null);
+  assert.match(
+    heldWords(lab.state),
+    /its level cannot be read now\. Everything goes on once this Mac is plugged in/,
+  );
+  lab.read(true, null);
+  assert.match(
+    heldWords(lab.state),
+    /^This Mac is plugged in, but the level of its battery cannot be read\./,
+  );
+  lab.read(true, 9);
+  assert.match(heldWords(lab.state), /^This Mac is plugged in, and its battery is still nearly empty\./);
+});
+
+test('power.decide: a reading that is missing or senseless begins nothing and ends nothing', () => {
+  const lab = new Lab();
+  lab.read(false, 9);
   const senseless: HostPower[] = [
     { onMains: null, battery: 80 },
     { onMains: true, battery: null },
@@ -87,7 +141,7 @@ test('power.decide: a reading that is missing or senseless changes nothing', () 
   ];
   for (const { onMains, battery } of senseless) {
     assert.deepEqual(lab.read(onMains, battery), []);
-    assert.deepEqual(lab.state, state);
+    assert.equal(lab.state.phase, 'empty');
   }
   assert.equal(lab.holds, true);
 });

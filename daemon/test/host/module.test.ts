@@ -168,7 +168,7 @@ test('power.steps: low it says so once, nearly empty it pauses, and plugged in i
 test('power.steps: on a low battery what nobody waits for does not begin, and what is under way ends', async (t) => {
   let allows = true;
   const x = await engineStart(t, {
-    wire: (h) => h.provide('hostPower', { allowsBackground: () => allows }),
+    wire: (h) => h.provide('hostPower', { allowsBackground: () => allows, goOn: () => undefined }),
   });
   const w = await atWork(x);
   allows = false;

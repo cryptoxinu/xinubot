@@ -8,8 +8,14 @@ export interface HostState {
   readiness: { rows: ReadinessState; isLidSaid: boolean };
   /** `tells`: `host.low_power` is still to be said, with this level. */
   power: PowerState & { tells?: number };
-  /** A restart that was signed. `stopping` until nothing works any more. */
-  restart: { expectedBackAt: number; phase: 'stopping' | 'ready'; at: number; cardId?: string };
+  /** A restart that was signed. `stopping` until nothing works any more. `isBack`: the Mac has started anew since. */
+  restart: {
+    expectedBackAt: number;
+    phase: 'stopping' | 'ready';
+    at: number;
+    cardId?: string;
+    isBack?: true;
+  };
   /** When the Mac had started that a daemon saw last. */
   seen: { boot: number };
   /** The last time that the Mac came back. */

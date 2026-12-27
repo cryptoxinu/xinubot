@@ -18,8 +18,11 @@ import { lastUp } from './up.ts';
 
 declare module '../host.ts' {
   interface PortMap {
-    /** L85b: whether work that nobody waits for may begin on what this Mac is fed with. */
-    hostPower: { allowsBackground(): boolean };
+    /**
+     * L85b: whether work that nobody waits for may begin on what this Mac is fed with. `goOn` ends the hold of the battery
+     * while the Mac is plugged in, in the transaction of the owner's "Resume".
+     */
+    hostPower: { allowsBackground(): boolean; goOn(t: Tx): void };
     /**
      * L85b: `letGo` ends the hold of a restart that has happened, in the transaction of the recovery, and `cancel` that of
      * one that will not, in the transaction of the owner's word.
