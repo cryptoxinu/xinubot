@@ -13,7 +13,7 @@ import {
   type State,
 } from './watcher-state.ts';
 
-type ReviewPage = GitHubPage<GitHubReview> & { notRequested?: readonly number[] };
+type ReviewPage = GitHubPage<GitHubReview>;
 
 const KEEP_MS = 30 * 86_400_000;
 
