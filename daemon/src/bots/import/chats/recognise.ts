@@ -207,8 +207,11 @@ const OTHERS = new Set([
 ]);
 const FENCE = /^ {0,3}(?:```|~~~)/;
 
-/** A transcript, with who speaks at the start of a line. */
-function inMarkdown(text: string, names: ReadonlySet<string>): OldChat[] | null {
+/** So many lines of a transcript are looked at in one go. */
+const LINES_AT_ONCE = 2_000;
+
+/** A transcript, with who speaks at the start of a line. A file of 20 MB takes seconds, so the others get their turns. */
+async function inMarkdown(text: string, names: ReadonlySet<string>): Promise<OldChat[] | null> {
   const chat: OldChat = { said: [], dropped: 0 };
   let open: { who: Speaker | null; when: Moment; lines: string[] } | null = null;
   let isCode = false;
@@ -217,7 +220,11 @@ function inMarkdown(text: string, names: ReadonlySet<string>): OldChat[] | null 
     if (open?.who != null && words !== '') chat.said.push({ who: open.who, text: words, ...open.when });
     else if (open?.who === null) chat.dropped++;
   };
-  for (const line of text.split('\n')) {
+  for (let at = 0, n = 1; at <= text.length; n++) {
+    const end = text.indexOf('\n', at);
+    const line = text.slice(at, end < 0 ? text.length : end);
+    at = end < 0 ? text.length + 1 : end + 1;
+    if (n % LINES_AT_ONCE === 0) await othersFirst();
     if (FENCE.test(line)) isCode = !isCode;
     const turn = isCode ? undefined : TURN.exec(line.trimEnd())?.groups;
     const { name = '', rest = '', head, colon, before, after } = turn ?? {};
@@ -246,7 +253,7 @@ export async function chatsIn(
   names: ReadonlySet<string>,
 ): Promise<OldChat[] | null> {
   const plain = text.replace(/^\uFEFF/, '').replaceAll('\r\n', '\n');
-  if (/\.md$/i.test(path)) return inMarkdown(plain, names);
+  if (/\.md$/i.test(path)) return await inMarkdown(plain, names);
   if (/\.jsonl$/i.test(path)) return await inLines(plain, names);
   try {
     return inJson(JSON.parse(plain), names);

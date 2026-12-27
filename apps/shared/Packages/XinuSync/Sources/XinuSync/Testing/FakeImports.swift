@@ -52,6 +52,8 @@
     /// The old conversations, as the one line that they have.
     public var conversations: ImportedChats? = ImportedChats(
       count: 412, from: 1_741_600_000_000, to: 1_794_600_000_000, state: .open)
+    /// The suggestions of lines that are too long for the list.
+    public var wholes: [ProposalRecord] = []
     private var taken = 0
 
     public init() {}
