@@ -120,6 +120,8 @@ export interface MatterDialer extends LocalDialer {
   isNear(address: string): boolean;
 }
 
+/** One piece of what a camera sees or hears. Sound has 16 bits a sample, little-endian, one channel, 16,000 a second. */
+export type Piece = { jpeg: Uint8Array } | { sound: Uint8Array };
 export type ActResult = { result: 'confirmed' | 'sent' | 'no_answer' | 'refused'; at: number };
 /** One way to speak to devices (R-461). What a device offers outside `abilities` it drops itself. */
 export interface HouseDriver {
@@ -160,6 +162,12 @@ export interface HouseDriver {
   ): Promise<ActResult>;
   /** Only by rule 21: for "Check again", and for a part that cannot tell. */
   read(part: string, signal: AbortSignal): Promise<State[]>;
+  /**
+   * Shows what a camera sees, by a way that its maker documents, for as long as `signal` lets it. It ends when the camera
+   * stops, and fails when it does not answer. Without `sound` the camera is not asked for any. A driver that has no such
+   * way lacks this, and its cameras lack the ability `camera`.
+   */
+  look?(part: string, o: { sound: boolean; tell: (p: Piece) => void; signal: AbortSignal }): Promise<void>;
   watch(
     tell: (s: State, by?: 'switch' | 'maker') => void,
     reach: (r: Reach) => void,

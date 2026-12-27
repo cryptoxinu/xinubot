@@ -12,6 +12,7 @@ import type {
   HostSide,
   HouseDriver,
   NearSide,
+  Piece,
   Seen,
   Sign,
 } from '../../../src/house/ports.ts';
@@ -36,11 +37,21 @@ export interface FakePart {
   limits?: PairedPart['limits'];
 }
 
+/** A look at one of its cameras. */
+export interface FakeLook {
+  part: string;
+  sound: boolean;
+  tell: (p: Piece) => void;
+  signal: AbortSignal;
+  /** The camera stops by itself, or fails. */
+  ends: (e?: Error) => void;
+}
+
 /** A driver whose devices are numbers in a table. A test says what each of them answers, and what it tells by itself. */
 export class FakeDriver implements HouseDriver {
   readonly name = 'matter';
   readonly abilities = ABILITIES;
-  readonly #clock: FakeClock;
+  readonly #clock: Pick<FakeClock, 'now'>;
   readonly parts = new Map<string, FakePart & { device: DeviceId }>();
   readonly links = new Map<string, { link: Paired['link']; devices: Set<DeviceId> }>();
   /** Every request that got here, by its name. */
@@ -67,7 +78,7 @@ export class FakeDriver implements HouseDriver {
   #paired: ((p: Paired) => void) | null = null;
   #anew: (() => void) | null = null;
 
-  constructor(clock: FakeClock) {
+  constructor(clock: Pick<FakeClock, 'now'>) {
     this.#clock = clock;
   }
 
@@ -213,6 +224,14 @@ export class FakeDriver implements HouseDriver {
       this.#anew = null;
     };
   }
+  /** Every look that was asked of a camera, in their order. */
+  readonly looks: FakeLook[] = [];
+  look(part: string, o: Pick<FakeLook, 'sound' | 'tell' | 'signal'>): Promise<void> {
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
+    this.looks.push({ part, ...o, ends: (e) => (e === undefined ? resolve() : reject(e)) });
+    o.signal.addEventListener('abort', () => resolve());
+    return promise;
+  }
   start = (): Promise<void> => Promise.resolve();
   stop = (): Promise<void> => Promise.resolve();
 }
@@ -284,6 +303,8 @@ export async function fakeHouse(
     /** With it a connector for one thing at home can be signed here. */
     near?: NearSide;
     connections?: HouseOptions['connections'];
+    /** The devices of the owner that look at a camera. */
+    screen?: HouseOptions['screen'];
   } = {},
 ) {
   let end = (): Promise<void> => Promise.resolve();
@@ -330,6 +351,7 @@ export async function fakeHouse(
       ...{ host, clock, log: () => log, store: () => store, newId, live: look },
       ...(o.near === undefined ? {} : { near: o.near }),
       ...(o.connections === undefined ? {} : { connections: o.connections }),
+      ...(o.screen === undefined ? {} : { screen: o.screen }),
     });
   const house = make();
   if (o.confirmed !== false) store.tx((x) => house.confirm(x, 'home'));

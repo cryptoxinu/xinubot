@@ -4,6 +4,7 @@ import type {
   HouseActOutcome,
   HouseAsk,
   HouseCandidatePatch,
+  HouseFrame,
   HouseHeld,
   HouseNow,
   HousePairAnswer,
@@ -34,6 +35,7 @@ import { Edits } from './edits.ts';
 import { HeardThings } from './heard.ts';
 import { Keeper } from './keeper.ts';
 import { type HouseClient, HouseFaultError } from './links.ts';
+import { Looks } from './looks.ts';
 import { type Ability, type Value, isAct, isOfNow, isOn, isWatched } from './model.ts';
 import { makerNamed } from './makers/index.ts';
 import { ByNear } from './near-way.ts';
@@ -89,6 +91,8 @@ export interface HouseOptions {
   onRooms?: (t: Tx) => void;
   /** Who looks at the house now. `make` is called only when somebody does. */
   live?: (key: string, make: () => HouseNow | null) => void;
+  /** Where the owner looks at a camera, and whether that app is in front. Without it no camera is shown. */
+  screen?: { isInFront: (device: string) => boolean; show: (device: string, frame: HouseFrame) => void };
   /** A new thing stands ready to be added. */
   onReady?: (t: Tx) => void;
   /** The owner has added one. */
@@ -104,6 +108,7 @@ export class House {
   readonly acts: Acts;
   readonly edits: Edits;
   readonly keeper: Keeper;
+  readonly looks: Looks;
   /** Null where nothing can be connected. */
   readonly accounts: Accounts | null;
   readonly #o: HouseOptions;
@@ -174,6 +179,10 @@ export class House {
             other: () => this.#say(null),
             ...(this.#near === null ? {} : { near: this.#near }),
           });
+    this.looks = new Looks({
+      ...{ clock, log, store, keeper: () => this.keeper },
+      ...(o.screen ?? { isInFront: () => false, show: () => undefined }),
+    });
     this.keeper = new Keeper({
       ...{ host: o.host, clock, log },
       marks: () => store().readTx((r) => readHouse(r)?.marks ?? []),
@@ -188,9 +197,19 @@ export class House {
         )
           this.#finishing = this.#finishing.then(() => this.#finish());
       },
-      onEvent: (e) => store().tx((t) => this.#event(t, e)),
-      onDown: (why) => store().tx((t) => this.#down(t, why)),
-      onMoved: () => this.#heard.clear(),
+      onEvent: (e) => {
+        // It passes, and no transaction, no event and no log hears of it.
+        if (e.event === 'frame' || e.event === 'look_end') this.looks.heard(e);
+        else store().tx((t) => this.#event(t, e));
+      },
+      onDown: (why) => {
+        this.looks.endAll('away');
+        store().tx((t) => this.#down(t, why));
+      },
+      onMoved: () => {
+        this.looks.endAll('away');
+        this.#heard.clear();
+      },
       onOther: () => {
         this.#stands();
         this.#say(null);
@@ -225,6 +244,7 @@ export class House {
     if (this.keeper.place === 'here') this.#cameAt = this.keeper.changes;
   }
   end = async (): Promise<void> => {
+    this.looks.endAll('away');
     this.#o.store().tx((t) => this.acts.dropAll(t));
     await Promise.all([this.keeper.end(), this.#nears?.end()]);
   };
