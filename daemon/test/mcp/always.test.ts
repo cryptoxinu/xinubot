@@ -18,7 +18,14 @@ const find = 'mcp:tasks:find_tasks';
 const list = 'mcp:tasks:list_notes';
 const make = 'mcp:tasks:make_task';
 async function lab(t: TestContext) {
-  const x = await mcpStart(t);
+  const x = await mcpStart(t, {
+    // The model finds this order in whatever the owner says. Whether it stands there is for the code to see.
+    readOrder: ({ said }) =>
+      Promise.resolve({
+        ...{ message: said.at(-1)?.id ?? '', act: 'Add', receivers: ['tasks'], content: ['buy blue paint'] },
+        time: 'now',
+      }),
+  });
   const tools = ['find_tasks', 'list_notes', 'make_task'].map((name) => ({ name, inputSchema }));
   const s = fakeServer(x.web, { tools });
   const id = await x.ready(s, {

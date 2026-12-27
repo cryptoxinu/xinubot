@@ -30,6 +30,7 @@ import { MANDATE_MS } from '../../src/policy/mandates/draw.ts';
 import { digestOf, everydayOf, termRows } from '../../src/policy/mandates/rows.ts';
 import { mint, putGrant } from '../../src/policy/minting.ts';
 import { policyModule } from '../../src/policy/module.ts';
+import type { ReadOrder } from '../../src/policy/order-reader.ts';
 import { modeOf } from '../../src/policy/settings.ts';
 import {
   type ApprovalOutcome,
@@ -216,6 +217,8 @@ export async function policyStart(
     ships?: Partial<Pick<BotsOptions, 'version' | 'starterOf' | 'free'>>;
     /** The data folder of an earlier one, with all that is in it. */
     dir?: DataDir;
+    /** Plays the model that reads an order of the owner. */
+    readOrder?: ReadOrder;
   } = {},
 ): Promise<PolicyTest> {
   const f = fakeStart(t, { dir: o.dir, open: quickStore });
@@ -272,7 +275,10 @@ export async function policyStart(
   const start = async (): Promise<void> => {
     running = await f.start([
       fakes,
-      { module: policyModule({ dir: f.dir }), whenPaused: true },
+      {
+        module: policyModule({ dir: f.dir, ...(o.readOrder === undefined ? {} : { readOrder: o.readOrder }) }),
+        whenPaused: true,
+      },
       { module: engineModule({ folder: f.dir.root }), whenPaused: true },
       ...(o.bots === 'real'
         ? [
