@@ -47,7 +47,10 @@ const PRESS = object({ errandId: id, snapshotId: id, ref: text(20) }, ['errandId
 const ONE = object({ errandId: id }, ['errandId']);
 
 const OUTSIDE = {
-  ...{ effect: 'external_effect', reach: 'others', deletes: false, labels: 'per_result' },
+  effect: 'external_effect',
+  reach: 'others',
+  deletes: false,
+  labels: 'per_result',
 } as const;
 
 /** Web forms for the owner: the bot plans, the owner signs one sheet, and code types and sends what stands on it (L46a). */

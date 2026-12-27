@@ -1,4 +1,4 @@
-import type { Json } from '@xinu/proto';
+import type { Json, JsonObject } from '@xinu/proto';
 import { sendTargetOf } from '../../policy/case.ts';
 import { mcpServer } from '../../policy/settings.ts';
 import type { ProposedAction } from '../../policy/types.ts';
@@ -138,7 +138,7 @@ const isFull = (v: Json | undefined): boolean =>
 const WHAT = ['action', 'operation', 'op', 'method', 'command'];
 const TO = ['to', 'cc', 'bcc', 'recipient', 'recipients', 'attendees', 'invitees', 'guests'];
 /** The arguments of a call to a tool of a server, which are its payload. */
-function argsOf(payload: Uint8Array): Record<string, Json | undefined> {
+function argsOf(payload: Uint8Array): JsonObject {
   try {
     const v = JSON.parse(new TextDecoder().decode(payload)) as Json;
     return typeof v === 'object' && v !== null && !Array.isArray(v) ? v : {};
