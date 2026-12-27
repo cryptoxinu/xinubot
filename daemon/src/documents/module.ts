@@ -21,6 +21,7 @@ import { DocFiles, type EntryIndex } from './index.ts';
 import { documentLinks } from './links.ts';
 import { OnlineEditor } from './online/editor.ts';
 import { ExcelProof } from './online/proof.ts';
+import { OnlineReads } from './online/reads.ts';
 import { Snapshots } from './online/source.ts';
 import { ParserProcess } from './parser-process.ts';
 import { type DocText, DocumentReader, type Workbooks } from './reader.ts';
@@ -160,8 +161,9 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
         onNoAnswer: (why, at) => h.log.info('documents.no_answer', { why, at }),
       });
       const seen = new Snapshots(h.clock);
+      const reads = new OnlineReads({ clock: h.clock, store: () => h.store });
       const made = new DocumentReader({
-        ...{ cloud: () => h.optional('cloudFiles'), seen },
+        ...{ cloud: () => h.optional('cloudFiles'), seen, reads },
         ...{ files: parts, store: () => h.store, references, later: (job) => later(h, job), parser },
         scans: (tag, at) => h.optional('pictures')?.pageTexts(tag, at) ?? {},
       });
@@ -175,7 +177,7 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
       });
       const online = new OnlineEditor({
         ...{ cloud: () => h.optional('cloudFiles'), files: parts, clock: h.clock },
-        ...{ parser, journal, seen, stopping: stopping.signal, store: () => h.store, documents: editor },
+        ...{ parser, journal, reads, seen, stopping: stopping.signal, store: () => h.store, documents: editor },
         wantsProof: (account) => besides(h, 'documents.excel_proof', (signal) => proof.find(account, signal)),
       });
       reader = made;
@@ -209,6 +211,7 @@ export function documentsModule(o: DocumentsOptions): DaemonModule {
       registerSystemJob('documents.upkeep', 'every@10m', async () => {
         references.tidy();
         seen.tidy();
+        reads.tidy();
         await editor.tidy();
       });
     },

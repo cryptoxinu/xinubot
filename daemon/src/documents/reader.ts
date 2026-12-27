@@ -22,6 +22,7 @@ import {
 import type { DocFiles, Read, Reading } from './index.ts';
 import type { DocFault } from './limits.ts';
 import type { Ask } from './parse.ts';
+import type { OnlineReads } from './online/reads.ts';
 import { type OnlinePlace, type Snapshots, contentOf, onlineFile } from './online/source.ts';
 import { tellingWaits } from './online/waiting.ts';
 import { sourceOf } from './source-of.ts';
@@ -82,6 +83,8 @@ export interface ReaderParts {
   /** Null while no account can be connected. */
   cloud: () => CloudFiles | null;
   seen: Snapshots;
+  /** Which files online each conversation has read. */
+  reads: OnlineReads;
   /** Makes something after this, for which nobody waits. */
   later: (job: (signal: AbortSignal) => Promise<void>) => void;
   scans?: ScansOf;
@@ -110,7 +113,13 @@ export class DocumentReader implements Workbooks, DocText {
   }
 
   ask(from: DocSource, ask: SheetAsk, ctx: ToolContext): Promise<Answer> {
-    return this.#answer(from, ask, ctx);
+    return this.#told(from, ask, ctx);
+  }
+  /** An answer that a bot reads. From then on this conversation may change the file, as far as that is online. */
+  async #told(from: DocSource, ask: Ask, ctx: ToolContext): Promise<Answer> {
+    const got = await this.#answer(from, ask, ctx);
+    if ('tag' in got && got.online !== undefined) this.#p.reads.note(ctx.threadId, got.online, got.tag);
+    return got;
   }
   async rows(
     from: DocSource | PlainText,
@@ -166,7 +175,7 @@ export class DocumentReader implements Workbooks, DocText {
     }
   }
   read(from: DocSource, o: ReadArgs, ctx: ToolContext): Promise<Answer> {
-    return this.#answer(from, { op: 'read', ...o }, ctx);
+    return this.#told(from, { op: 'read', ...o }, ctx);
   }
   async bare(path: string, ctx: ToolContext): Promise<{ pages: number[]; total: number } | null> {
     const file = await docFile(this.#p.files(), path, ctx);

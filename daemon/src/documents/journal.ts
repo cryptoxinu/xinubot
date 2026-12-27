@@ -1,5 +1,6 @@
 import { extname } from 'node:path';
 import type { Json, Labels } from '@xinu/proto';
+import type { Step } from '../connections/files/steps.ts';
 import { sureTime } from '../engine/nights.ts';
 import type { IdPrefix } from '../ids.ts';
 import type { Clock } from '../ports.ts';
@@ -26,6 +27,25 @@ export interface OnlineEdit {
   undoes?: string;
   /** Of a changed copy: the new file, with its id where the service gives that before the bytes go out. */
   made?: { name: string; fileId: string | null };
+  /** How the file is read on which it was planned. Its bytes are `earlier`, until it is known how the edit ended. */
+  base?: { name: string; form?: 'gsheet' };
+  /** What went out, for whoever holds the sheet against what it was after a stop. */
+  steps?: Step[];
+  /** The service has said that it took it. */
+  isTaken?: boolean;
+  /** It was taken, and nobody could read it again: a later look has the last word. */
+  isUnseen?: boolean;
+}
+/** What a look has found of an edit at a service. */
+export interface OnlineEnd {
+  /** What does not hold what was written. */
+  notWritten?: readonly string[];
+  isPart?: boolean;
+  isUnseen?: boolean;
+  /** It has hit something else than it was meant for, so what it knows of the rows before is not what was there. */
+  hasLost?: boolean;
+  /** The edit that it has taken back, all of it. */
+  undone?: string;
 }
 export interface Edit {
   threadId: string;
@@ -82,7 +102,10 @@ export class EditJournal {
     this.#p = p;
   }
 
-  /** `old`: the bytes that this replaces in a workspace. For a folder of the owner the keeper has them. */
+  /**
+   * `old`: the bytes that this replaces in a workspace. For a folder of the owner the keeper has them. Of an edit at a
+   * service it is what a look after a stop compares with: the file as it was, or the copy that went out.
+   */
   stage(e: Edit, old: Uint8Array | null): string {
     const { clock, store, blobs, newId } = this.#p;
     const id = newId('dce');
@@ -132,13 +155,16 @@ export class EditJournal {
   sent(id: string): void {
     this.#online(id, '$.sentAt', this.#p.clock.now());
   }
+  /** The service has taken it. `fileId`: of the new file that came of it. */
+  taken(id: string, fileId?: string): void {
+    this.#p.store().tx((t) => {
+      this.#set(t, id, '$.isTaken', true);
+      if (fileId !== undefined) this.#set(t, id, '$.made.fileId', fileId);
+    });
+  }
   /** The id that a new file has at the service. */
   madeAs(id: string, fileId: string): void {
     this.#online(id, '$.made.fileId', fileId);
-  }
-  /** It has hit something else than it was meant for, so what it knows of the rows before is not what was there. */
-  cannotUndo(id: string): void {
-    this.#online(id, '$.canUndo', false);
   }
   /** A part of it was not done, whatever a look says of the rest. */
   inPart(id: string): void {
@@ -159,21 +185,40 @@ export class EditJournal {
     if (rows.length === 0) return undefined;
     return rows.some((r) => r['part'] === 1) ? 'in_part' : 'unknown';
   }
-  /** It was seen at the service, all of it but these. */
-  seen(id: string, notWritten: readonly string[]): void {
-    if (notWritten.length > 0) this.#online(id, '$.notWritten', notWritten);
-    this.end(id, 'settled');
+  /**
+   * It went out, and this is what is known of it. All of it is one commit, so that a stop leaves nothing that reads as
+   * more than was seen. What a look compares with stays only while one is still needed.
+   */
+  finish(id: string, o: OnlineEnd): void {
+    const { notWritten = [], isPart = false, isUnseen = false, hasLost = false, undone } = o;
+    this.#p.store().tx((t) => {
+      if (notWritten.length > 0) this.#set(t, id, '$.notWritten', notWritten);
+      if (isPart) this.#set(t, id, '$.isPart', true);
+      if (hasLost) this.#set(t, id, '$.canUndo', false);
+      this.#set(t, id, '$.isUnseen', isUnseen);
+      if (!isUnseen) this.#letGoOfBase(t, id);
+      t.prepare("UPDATE doc_edits SET state = 'settled' WHERE id = ?").run([id]);
+      if (undone !== undefined) this.#undone(t, undone, id);
+    });
+    this.#busy.delete(id);
   }
-  #online(id: string, at: string, value: Json | readonly string[]): void {
-    this.#p
-      .store()
-      .tx((t) =>
-        t
-          .prepare(
-            'UPDATE doc_edits SET online = json_set(online, ?, json(?)) WHERE id = ? AND online IS NOT NULL',
-          )
-          .run([at, JSON.stringify(value), id]),
-      );
+  /** The bytes that a look after a stop compares with. Null: they are gone. */
+  earlier({ earlier }: Pick<EditRow, 'earlier'>): Uint8Array | null {
+    return earlier === null ? null : this.#p.blobs().readNow(earlier);
+  }
+  #online(id: string, at: string, value: Json): void {
+    this.#p.store().tx((t) => this.#set(t, id, at, value));
+  }
+  #set(t: Tx, id: string, at: string, value: Json | readonly string[]): void {
+    t.prepare(
+      'UPDATE doc_edits SET online = json_set(online, ?, json(?)) WHERE id = ? AND online IS NOT NULL',
+    ).run([at, JSON.stringify(value), id]);
+  }
+  #letGoOfBase(t: Tx, id: string): void {
+    this.#letGo(t, id);
+    t.prepare(
+      "UPDATE doc_edits SET online = json_remove(online, '$.base', '$.steps') WHERE id = ? AND online IS NOT NULL",
+    ).run([id]);
   }
   /** Nothing of it was done, so there is nothing to tell of it. */
   drop(id: string): void {
@@ -188,11 +233,10 @@ export class EditJournal {
 
   /** One that another edit has taken back. */
   undone(id: string, by: string): void {
-    this.#p
-      .store()
-      .tx((t) =>
-        t.prepare("UPDATE doc_edits SET state = 'undone', undone_by = ? WHERE id = ?").run([by, id]),
-      );
+    this.#p.store().tx((t) => this.#undone(t, id, by));
+  }
+  #undone(t: Tx, id: string, by: string): void {
+    t.prepare("UPDATE doc_edits SET state = 'undone', undone_by = ? WHERE id = ?").run([by, id]);
   }
 
   /** What the file says of an edit whose end nobody has seen. `digestAt`: null for nothing, undefined for unknown. */
@@ -272,6 +316,16 @@ export class EditJournal {
       else if (online.sentAt === null) this.drop(id);
     }
     store().tx((t) => {
+      // Once the action is over nobody looks any more, and what a look compares with is a whole file.
+      const over = t
+        .prepare(
+          `SELECT id FROM doc_edits e WHERE online IS NOT NULL AND earlier IS NOT NULL
+             AND (state <> 'staged' OR action_id IS NOT NULL)
+             AND NOT EXISTS (
+               SELECT 1 FROM actions a WHERE a.id = e.action_id AND a.state IN ('dispatched', 'unconfirmed'))`,
+        )
+        .all() as { id: string }[];
+      for (const { id } of over) this.#letGoOfBase(t, id);
       const old = t
         .prepare("SELECT id FROM doc_edits WHERE not_after <= ? AND path <> ''")
         .all([sureTime(t, clock.now())]);
