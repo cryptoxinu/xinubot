@@ -14,7 +14,7 @@ import { readBot, withRights } from './bot-file.ts';
 import type { Edits } from './edits.ts';
 import { diffOf } from './git/lines.ts';
 import { botOf, kindOf } from './home-paths.ts';
-import type { Actor, CommitInfo, HomeFile, HomeRepo, HomeView, LoggedChange } from './home-repo.ts';
+import type { Actor, CommitInfo, HomeFile, HomeRepo, HomeView } from './home-repo.ts';
 import { requireOwnName } from './like-names.ts';
 import { itemsBetween, rightKey, rightsOf } from './rights.ts';
 import type { Bot, Roster } from './roster.ts';
@@ -55,6 +55,16 @@ export interface EndParts {
 type Owner = Extract<Actor, { kind: 'owner' }>;
 type System = Extract<Actor, { kind: 'system' }>;
 export const MOST_PREVIEW = 100_000;
+type Sides = ReturnType<HomeRepo['sides']>;
+
+/** The page can show a single file. A revert always changes the whole commit. */
+export function forwardDiff({ change, before, after }: Sides, path?: string): string {
+  return change.paths
+    .filter((p) => path === undefined || p === path || p.startsWith(`${path}/`))
+    .map((p) => diffOf(p, before?.read(p) ?? null, after.read(p)))
+    .join('\n');
+}
+
 const fileOf = (slug: string): string => `bots/${slug}/BOT.yaml`;
 
 /** How a bot is put away, removed and brought back, and how a change of files is taken back (rules 10, 22, 31, 32). */
@@ -117,7 +127,8 @@ export class Ends {
   }
 
   /** The same files and limit for the history and for the owner's answer, even from an older app. */
-  preview(r: Reader, change: LoggedChange): { files: HomeFile[]; slugs: string[]; back: string } {
+  preview(r: Reader, sides: Sides): { files: HomeFile[]; slugs: string[]; back: string } {
+    const { change } = sides;
     const home = this.#o.home();
     const slugs = change.paths.flatMap((p) => /^bots\/([^/]+)\/BOT\.yaml$/.exec(p)?.[1] ?? []);
     // What a bot knew in a space stays when it leaves it (rule 25), also when joining it is taken back.
@@ -127,16 +138,17 @@ export class Ends {
     );
     const now = home.view(r);
     const back = files.map((f) => diffOf(f.path, now?.read(f.path) ?? null, f.text)).join('\n');
-    if (back.length > MOST_PREVIEW || !back.includes('\n@@ '))
+    if (!back.includes('\n@@ ') || back.length + forwardDiff(sides).length > MOST_PREVIEW)
       throw new XinuError('conflict', 'this change cannot be shown', { reason: 'unavailable' });
     return { files, slugs, back };
   }
 
   /** Takes a change back, as the owner. What of it gives a bot more waits for a signature like any such change. */
   revert(t: Tx, commitOrChangeId: string, actor: Owner): FileEditAnswer {
-    const { change, before, after } = this.#o.home().sides(t, commitOrChangeId);
+    const sides = this.#o.home().sides(t, commitOrChangeId);
+    const { change, before, after } = sides;
     const { changeId } = change;
-    const { files, slugs } = this.preview(t, change);
+    const { files, slugs } = this.preview(t, sides);
     const removed = slugs.find((slug) => after.read(fileOf(slug)) === null);
     if (removed !== undefined && before !== null) return this.#bringBack(t, removed, before, actor, changeId);
     const [only, ...others] = files;

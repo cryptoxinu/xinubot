@@ -8,8 +8,7 @@ import type {
   HomeRevertRequest,
   Json,
 } from '@xinu/proto';
-import { MOST_PREVIEW } from '../../bots/ends.ts';
-import { diffOf } from '../../bots/git/lines.ts';
+import { forwardDiff, MOST_PREVIEW } from '../../bots/ends.ts';
 import { type LoggedChange, changesOf } from '../../bots/home-log.ts';
 import { frontOf } from '../../bots/front-matter.ts';
 import { capOf, kindOf } from '../../bots/home-paths.ts';
@@ -105,15 +104,12 @@ function lookAt(
   path: string,
   room: number,
 ): Shown {
-  const { before, after } = o.home().sides(r, change.changeId);
-  const diff = change.paths
-    .filter((p) => p === path || p.startsWith(`${path}/`))
-    .map((p) => diffOf(p, before?.read(p) ?? null, after.read(p)))
-    .join('\n');
+  const sides = o.home().sides(r, change.changeId);
+  const diff = forwardDiff(sides, path);
   const shown: Shown = diff.length > room ? {} : { diff };
-  if (before === null) return { ...shown, stays: 'first' };
+  if (sides.before === null) return { ...shown, stays: 'first' };
   try {
-    const { back } = o.ends.preview(r, change);
+    const { back } = o.ends.preview(r, sides);
     if (back.length > room - (shown.diff?.length ?? 0)) return { ...shown, stays: 'unavailable' };
     return { ...shown, back };
   } catch (e) {

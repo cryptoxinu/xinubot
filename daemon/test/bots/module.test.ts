@@ -136,19 +136,20 @@ test('home.outside_edit', async (t) => {
   });
 });
 
-test('home.routes: an edit too long to preview cannot be taken back unseen', async (t) => {
-  const b = await botsStart(t);
-  const path = 'spaces/work/notes/long.md';
-  const text = 'A long note. '.repeat(8000);
-  const { commit = '' } = await b.edit(path, text, '');
-  const { commits } = await b.route<{ commits: JsonObject[] }>('GET /home/history', { query: { path } });
-  assert.deepEqual([commits[0]?.['stays'], commits[0]?.['back']], ['unavailable', undefined]);
-  await assert.rejects(
-    b.route('POST /home/revert', { body: { commit, clientOpId: 'op' } }),
-    codeIs('conflict'),
-  );
-  assert.equal(b.text(path), text);
-});
+for (const size of [60_000, 104_000])
+  test(`home.routes: an edit too long to preview cannot be taken back unseen with ${size} letters`, async (t) => {
+    const b = await botsStart(t);
+    const path = 'spaces/work/notes/long.md';
+    const text = 'a'.repeat(size);
+    const { commit = '' } = await b.edit(path, text, '');
+    const { commits } = await b.route<{ commits: JsonObject[] }>('GET /home/history', { query: { path } });
+    assert.deepEqual([commits[0]?.['stays'], commits[0]?.['back']], ['unavailable', undefined]);
+    await assert.rejects(
+      b.route('POST /home/revert', { body: { commit, clientOpId: 'op' } }),
+      codeIs('conflict'),
+    );
+    assert.equal(b.text(path), text);
+  });
 
 test('home.routes: an edit names what it changed, and is taken back', async (t) => {
   const b = await botsStart(t);
