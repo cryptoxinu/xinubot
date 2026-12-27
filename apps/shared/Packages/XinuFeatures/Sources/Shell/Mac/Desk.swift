@@ -40,7 +40,8 @@ public final class Desk {
   /// Each step asks the composer for the keyboard.
   private(set) var writes = 0
   /// The way back: every place since the last talk.
-  private var trail: [Spot] = []
+  private var trail: [(spot: Spot, library: LibrarySelection?)] = []
+  private(set) var library: LibrarySelection?
   /// Nobody has gone anywhere yet, so the window may choose what it shows.
   private(set) var isAsOpened = true
   @ObservationIgnored weak var stage: Stage?
@@ -67,6 +68,7 @@ public final class Desk {
     rest()
     (spot, panel, isFull, showsItem) = (nil, nil, false, false)
     (trail, reading) = ([], [:])
+    library = nil
     isAsOpened = true
   }
 
@@ -75,20 +77,27 @@ public final class Desk {
   public func go(_ spot: Spot) {
     guard !isSigning else { return }
     isAsOpened = false
+    var restoring: LibrarySelection?
     if spot != self.spot {
       if case .thread = spot {
         trail = []
-      } else if let known = trail.firstIndex(of: spot) {
+      } else if let known = trail.firstIndex(where: { $0.spot == spot }) {
+        restoring = trail[known].library
         trail.removeSubrange(known...)
       } else if let now = self.spot {
-        trail.append(now)
+        trail.append((now, library))
       }
     }
-    show(spot)
+    show(spot, restoring: restoring)
   }
 
-  private func show(_ spot: Spot) {
+  private func show(_ spot: Spot, restoring selection: LibrarySelection?) {
     if spot != self.spot {
+      if case .page(.library(let bot)) = spot {
+        library = selection ?? LibrarySelection(bot: bot, roster: roster)
+      } else {
+        library = nil
+      }
       // A panel belongs to the talk that it was opened from.
       panel = nil
       isFull = false
@@ -123,7 +132,11 @@ public final class Desk {
   /// Leaves a page for the one before it, and an item for its list.
   public func back() {
     guard !isSigning else { return }
-    if itemIsAlone { showsItem = false } else if let before = trail.popLast() { show(before) }
+    if itemIsAlone {
+      showsItem = false
+    } else if let before = trail.popLast() {
+      show(before.spot, restoring: before.library)
+    }
   }
 
   /// The window is too narrow for a list with its item beside it, as with very large letters.
@@ -169,7 +182,7 @@ public final class Desk {
     guard case .page(let place)? = spot else { return false }
     return switch place {
     case .thread, .inbox, .bot, .card, .view, .rooms, .newBot, .access(.some), .memory(.some): false
-    case .library(.some): false
+    case .library: library?.scope.bot == nil
     default: true
     }
   }
@@ -338,11 +351,12 @@ public final class Desk {
 
   public var needsCount: Int { roster?.needsCount ?? 0 }
 
-  /// The bot whose talk is open.
+  /// The bot selected in the sidebar, including the current choice in the Library.
   public var bot: Slug? {
     switch spot {
     case .thread(let id): roster?.threads[id]?.thread.bot
     case .screen(let route): route.parameters["bot"]
+    case .page(.library): library?.scope.bot
     case .page(.bot(let bot)), .page(.access(let bot?)), .page(.memory(let bot?)): bot
     default: nil
     }

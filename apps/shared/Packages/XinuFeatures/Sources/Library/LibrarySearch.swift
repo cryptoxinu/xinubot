@@ -1,7 +1,48 @@
 import Foundation
+import Observation
 import XinuCards
 import XinuProtocol
 import XinuSync
+
+enum LibraryScope: Equatable {
+  case bot(Slug)
+  case space(Slug)
+
+  var bot: Slug? { if case .bot(let bot) = self { bot } else { nil } }
+  var kind: String { bot == nil ? "Space" : "Bot" }
+
+  @MainActor func name(in roster: RosterModel) -> String {
+    switch self {
+    case .bot(let bot): roster.name(of: bot)
+    case .space(let space): Words.space(space)
+    }
+  }
+
+  @MainActor func label(in roster: RosterModel) -> String {
+    "\(kind), \(name(in: roster))"
+  }
+}
+
+/// Keep only the owner's choices on the way back. Resolve the bots in a space afresh.
+@MainActor @Observable
+final class LibrarySelection {
+  var scope: LibraryScope
+  var words = ""
+
+  init(bot: Slug?, roster: RosterModel?) {
+    scope =
+      bot.map(LibraryScope.bot)
+      ?? .space(roster?.spaces(of: nil).first ?? SignInFlow.usualSpaces[0])
+  }
+
+  func search(in roster: RosterModel) -> LibrarySearch {
+    switch scope {
+    case .bot(let bot): LibrarySearch(.bot(bot), words: words)
+    case .space(let space):
+      LibrarySearch(.space(space, bots: roster.bots(in: space).map(\.slug).sorted()), words: words)
+    }
+  }
+}
 
 /// A bot across its spaces, or one space across the bots that work there.
 struct LibrarySearch: Hashable, Sendable {
@@ -62,19 +103,39 @@ struct LibrarySearch: Hashable, Sendable {
 
 struct LibraryNote: Identifiable {
   let id: String
+  let scope: LibraryScope
+  let filename: String
   let title: String
   var place: Place { .file(id) }
 
   init?(_ entry: HomeEntry, in folder: String) {
-    let prefix = folder + "/"
-    guard entry.path.hasPrefix(prefix) else { return nil }
-    let name = entry.path.dropFirst(prefix.count)
+    guard entry.path.hasPrefix(folder + "/") else { return nil }
+    self.init(entry.path)
+  }
+
+  init?(_ path: String) {
+    let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+    guard parts.count == 4, !parts[1].isEmpty, parts[2] == "notes" else { return nil }
+    switch parts[0] {
+    case "bots": scope = .bot(String(parts[1]))
+    case "spaces": scope = .space(String(parts[1]))
+    default: return nil
+    }
+    let name = parts[3]
     guard name.wholeMatch(of: /[A-Za-z0-9_][A-Za-z0-9._-]{0,99}\.md/) != nil else { return nil }
-    id = entry.path
+    id = path
+    filename = String(name)
     let stem = String(name.dropLast(3))
     let label = stem.replacing("-", with: " ").replacing("_", with: " ")
       .trimmingCharacters(in: .whitespaces)
     title = label.isEmpty ? stem : label
+  }
+
+  /// VoiceOver can omit punctuation, turning two distinct filenames into the same words.
+  @MainActor func spokenName(in roster: RosterModel) -> String {
+    let name = filename.replacing("-", with: " dash ").replacing("_", with: " underscore ")
+      .replacing(".", with: " dot ")
+    return "\(name), \(scope.label(in: roster))"
   }
 }
 

@@ -12,13 +12,14 @@ import XinuSync
 
 extension Workspace: LibraryHost {}
 
-/// Nothing survives the page or crosses devices. In particular, never supplement a page with local thread history.
+/// Results stay on this page and device. Never supplement a page with local thread history.
 @MainActor @Observable
 final class LibraryModel {
   enum Part: CaseIterable, Hashable, Sendable { case notes, abilities, tasks, files }
 
   @ObservationIgnored private let host: any LibraryHost
   @ObservationIgnored private var generation = 0
+  @ObservationIgnored private var requests: [Part: Int] = [:]
   @ObservationIgnored private var cursors: [Part: Set<String>] = [:]
   private(set) var search: LibrarySearch?
   private(set) var files: [LibraryDocument] = []
@@ -36,7 +37,7 @@ final class LibraryModel {
   }
 
   func clear() {
-    generation += 1
+    requests = [:]
     search = nil
     files = []
     tasks = []
@@ -51,42 +52,72 @@ final class LibraryModel {
   /// The four answers arrive independently. A slow search through notes cannot hold up opening a file.
   func read(_ question: LibrarySearch) async {
     guard !Task.isCancelled else { return }
-    clear()
     search = question
+    await start(Set(Part.allCases), question)
+  }
+
+  /// A purge can remove or reword any of the four kinds of result. Other events leave unrelated pages intact.
+  func refresh(from before: News.Library, to now: News.Library) async {
+    guard let search, !Task.isCancelled else { return }
+    if before.purges != now.purges { return await read(search) }
+    var changed: Set<Part> = []
+    if before.files != now.files { changed.insert(.files) }
+    if before.tasks != now.tasks { changed.insert(.tasks) }
+    if before.abilities != now.abilities { changed.insert(.abilities) }
+    guard !changed.isEmpty else { return }
+    await start(changed, search)
+  }
+
+  private func start(_ parts: Set<Part>, _ question: LibrarySearch) async {
+    generation += 1
     let request = generation
-    reading = Set(Part.allCases)
-    async let notes: Void = load(.notes, question, request)
-    async let abilities: Void = load(.abilities, question, request)
-    async let tasks: Void = load(.tasks, question, request)
-    async let files: Void = load(.files, question, request)
-    _ = await (notes, abilities, tasks, files)
+    for part in parts {
+      requests[part] = request
+      reading.insert(part)
+      next[part] = nil
+      cursors[part] = nil
+      problems[part] = nil
+      switch part {
+      case .files: files = []
+      case .tasks: tasks = []
+      case .abilities: abilities = []
+      case .notes: notes = []
+      }
+    }
+    await withTaskGroup(of: Void.self) { group in
+      for part in parts {
+        group.addTask { await self.load(part, question, request) }
+      }
+    }
   }
 
   func more(_ part: Part) async {
-    guard let search, !reading.contains(part), next[part] != nil || problems[part] != nil else {
+    guard let search, let request = requests[part], !reading.contains(part),
+      next[part] != nil || problems[part] != nil
+    else {
       return
     }
     reading.insert(part)
     problems[part] = nil
-    await load(part, search, generation)
+    await load(part, search, request)
   }
 
   func refresh() async {
     if let search { await read(search) }
   }
 
-  private func check(_ request: Int) throws {
-    guard request == generation, !Task.isCancelled else { throw CancellationError() }
+  private func check(_ part: Part, _ request: Int) throws {
+    guard request == requests[part], !Task.isCancelled else { throw CancellationError() }
   }
 
   private func load(_ part: Part, _ question: LibrarySearch, _ request: Int) async {
-    defer { if request == generation { reading.remove(part) } }
+    defer { if request == requests[part] { reading.remove(part) } }
     do {
-      try check(request)
+      try check(part, request)
       switch part {
       case .files:
         let page = try await host.load(question.files(after: next[part]), as: LibraryFilesPage.self)
-        try check(request)
+        try check(part, request)
         try advance(part, to: page.next)
         var seen = Set(files.map(\.id))
         for row in page.files {
@@ -101,7 +132,7 @@ final class LibraryModel {
         var seen = Set(tasks.map(\.id))
         repeat {
           let page = try await host.load(question.tasks(after: next[part]), as: TasksPage.self)
-          try check(request)
+          try check(part, request)
           try advance(part, to: page.next)
           for row in page.tasks {
             let task = LibraryTask(record: row)
@@ -112,7 +143,7 @@ final class LibraryModel {
       case .abilities: try await readAbilities(question, request)
       }
     } catch {
-      guard request == generation, !Task.isCancelled else { return }
+      guard request == requests[part], !Task.isCancelled else { return }
       problems[part] = Words.problem(error)
     }
   }
@@ -126,7 +157,7 @@ final class LibraryModel {
 
   private func readNotes(_ question: LibrarySearch, _ request: Int) async throws {
     let folder = try await host.homeFile(question.folder)
-    try check(request)
+    try check(.notes, request)
     guard folder.path == question.folder else { throw DaemonError.unreadable }
     notes = []
     var paths = Set<String>()
@@ -135,17 +166,17 @@ final class LibraryModel {
       else {
         continue
       }
-      if question.matches(note.title, String(note.id.dropFirst(question.folder.count + 1))) {
+      if question.matches(note.title, note.filename) {
         notes.append(note)
       } else {
         // Only a search needs a note's contents. Read one at a time and keep just the path and title.
         do {
           let file = try await host.homeFile(note.id)
-          try check(request)
+          try check(.notes, request)
           guard file.path == note.id else { throw DaemonError.unreadable }
           if question.matches(file.text) { notes.append(note) }
         } catch {
-          try check(request)
+          try check(.notes, request)
           problems[.notes] = Words.problem(error)
         }
       }
@@ -158,7 +189,7 @@ final class LibraryModel {
     for bot in question.bots {
       do {
         let list = try await host.tasks(of: bot)
-        try check(request)
+        try check(.abilities, request)
         guard list.bot == bot else { throw DaemonError.unreadable }
         for row in list.tasks {
           if let space = question.space, row.space != space { continue }
@@ -170,7 +201,7 @@ final class LibraryModel {
           }
         }
       } catch {
-        try check(request)
+        try check(.abilities, request)
         // One bot that has gone away must not hide what the others can do.
         problems[.abilities] = Words.problem(error)
       }

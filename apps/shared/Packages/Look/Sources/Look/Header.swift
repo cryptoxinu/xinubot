@@ -389,12 +389,14 @@ public struct SearchField: View {
   private let isTyping: FocusState<Bool>.Binding
   private let place: Place
   private let id: String
+  private let label: LocalizedStringKey
 
   public init(
     text: Binding<String>, isTyping: FocusState<Bool>.Binding, in place: Place = .header,
-    id: String = "roster.search.text"
+    id: String = "roster.search.text", label: LocalizedStringKey = "Search"
   ) {
     _text = text
+    self.label = label
     (self.isTyping, self.place, self.id) = (isTyping, place, id)
   }
 
@@ -414,7 +416,7 @@ public struct SearchField: View {
       TextField("Search", text: $text).textFieldStyle(.plain).font(Letters.message)
         .takesClicks(across: Space.card, down: Space.ten)
         .focused(isTyping).submitLabel(.search)
-        .accessibilityLabel("Search").accessibilityIdentifier(id)
+        .accessibilityLabel(label).accessibilityIdentifier(id)
     }
     .dynamicTypeSize(...DynamicTypeSize.accessibility3)
     .padding(.horizontal, Space.card).frame(maxWidth: .infinity)

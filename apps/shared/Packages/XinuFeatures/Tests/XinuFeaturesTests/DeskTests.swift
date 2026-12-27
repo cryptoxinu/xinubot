@@ -339,6 +339,31 @@ import XinuSync
     #expect(desk.bot == desk.stops.last?.id)
   }
 
+  @Test func botStepsUseTheCurrentLibraryPickerSelection() async throws {
+    let desk = try await desk()
+    let bots = desk.stops.map(\.id)
+    try #require(bots.count >= 3)
+    let middle = bots[1]
+    for direction in [-1, 1] {
+      desk.go(to: .library(middle))
+      #expect(desk.bot == middle && !desk.isInSettings)
+      desk.step(direction)
+      #expect(desk.bot == bots[1 + direction])
+    }
+    desk.go(to: .library(nil))
+    let selection = try #require(desk.library)
+    selection.scope = .bot(middle)
+    #expect(desk.bot == middle && !desk.isInSettings)
+    selection.scope = .space("work")
+    #expect(desk.bot == nil && desk.isInSettings)
+    selection.scope = .bot(middle)
+    desk.step(1)
+    #expect(desk.bot == bots[2])
+    desk.go(to: .library(middle))
+    desk.forget()
+    #expect(desk.library == nil && desk.bot == nil)
+  }
+
   @Test func aNarrowWindowShowsTheListOrItsItem() async throws {
     let desk = try await desk()
     #expect(desk.take(SurfaceRoute(surface: Desk.vault, parameters: [:])))

@@ -10,22 +10,19 @@ struct LibraryPage: View {
   let stage: Stage
   let go: (Place) -> Void
   @State private var model: LibraryModel
-  @State private var bot: Slug?
-  @State private var space: Slug
-  @State private var words = ""
+  @State private var selection: LibrarySelection
   @FocusState private var typing: Bool
 
   init(
     workspace: Workspace, roster: RosterModel, stage: Stage, bot: Slug?,
-    go: @escaping (Place) -> Void
+    selection: LibrarySelection? = nil, go: @escaping (Place) -> Void
   ) {
     self.workspace = workspace
     self.roster = roster
     self.stage = stage
     self.go = go
     _model = State(initialValue: LibraryModel(host: workspace))
-    _bot = State(initialValue: bot)
-    _space = State(initialValue: roster.spaces(of: nil)[0])
+    _selection = State(initialValue: selection ?? LibrarySelection(bot: bot, roster: roster))
   }
 
   #if DEBUG
@@ -49,19 +46,19 @@ struct LibraryPage: View {
     let news: Int
   }
 
-  private var search: LibrarySearch {
-    if let bot { return LibrarySearch(.bot(bot), words: words) }
-    let bots = roster.bots(in: space).map(\.slug).sorted()
-    return LibrarySearch(.space(space, bots: bots), words: words)
-  }
+  private var bot: Slug? { selection.scope.bot }
 
   var body: some View {
-    let request = Request(search: search, live: workspace.link.isLive, news: workspace.news.rules)
+    let request = Request(
+      search: selection.search(in: roster), live: workspace.link.isLive, news: workspace.news.rules)
     SidePage("Library", id: "library", isList: true) {
       LazyVStack(alignment: .leading, spacing: 0) {
         picker
-        SearchField(text: $words, isTyping: $typing, in: .page, id: "library.search")
-          .padding(.horizontal, Space.l).padding(.vertical, Space.s)
+        SearchField(
+          text: $selection.words, isTyping: $typing, in: .page, id: "library.search",
+          label: "Search Library, \(selection.scope.label(in: roster))"
+        )
+        .padding(.horizontal, Space.l).padding(.vertical, Space.s)
         if !request.live {
           Hero(
             face ?? .app, state: .asleep, title: Text("Your Mac cannot be reached"),
@@ -98,6 +95,10 @@ struct LibraryPage: View {
       }
       await model.read(request.search)
     }
+    .onChange(of: workspace.news.library) { before, now in
+      Task { await model.refresh(from: before, to: now) }
+    }
+    .onDisappear { model.clear() }
     .refreshable { await model.refresh() }
   }
 
@@ -105,25 +106,22 @@ struct LibraryPage: View {
   private var face: BotFace? { bot.flatMap { roster.entry($0)?.face } }
 
   private var picker: some View {
-    let title = bot.map { roster.name(of: $0) } ?? Words.space(space)
+    let title = selection.scope.name(in: roster)
     return Sentence {
       Text(bot == nil ? "In" : "For")
       InlinePill(title, bot: face, id: "library.scope") {
         Section("Spaces") {
           ForEach(roster.spaces(of: nil), id: \.self) { slug in
-            Button(Words.space(slug)) {
-              space = slug
-              bot = nil
-            }
+            Button(Words.space(slug)) { selection.scope = .space(slug) }
           }
         }
         Section("Bots") {
           ForEach(roster.entries) { entry in
-            Button(entry.face.name) { bot = entry.id }
+            Button(entry.face.name) { selection.scope = .bot(entry.id) }
           }
         }
       }
-      .accessibilityLabel(Text(bot == nil ? "Space, \(title)" : "Bot, \(title)"))
+      .accessibilityLabel(Text(verbatim: selection.scope.label(in: roster)))
       .accessibilityHint("Choose a bot or space")
     }
     .font(Letters.lead).foregroundStyle(Tint.ink).padding(.horizontal, Space.page)
@@ -135,9 +133,11 @@ struct LibraryPage: View {
         Button {
           go(note.place)
         } label: {
-          ListRow(Text(verbatim: note.title)) { Tile("note.text") }
+          ListRow(Text(verbatim: note.filename), isWhole: true) { Tile("note.text") }
+            .multilineTextAlignment(.leading)
         }
         .buttonStyle(RowStyle()).accessibilityElement(children: .combine)
+        .accessibilityLabel(Text(verbatim: note.spokenName(in: roster)))
         .accessibilityIdentifier("library.note")
       }
     }

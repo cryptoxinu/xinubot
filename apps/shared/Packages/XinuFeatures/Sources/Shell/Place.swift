@@ -297,6 +297,7 @@ struct IdeaEditor: ViewModifier {
 
 /// The page of a place.
 struct PlaceView: View {
+  @Environment(Desk.self) private var desk: Desk?
   let place: Place
   let workspace: Workspace
   let stage: Stage
@@ -354,8 +355,11 @@ struct PlaceView: View {
     case .memory(let bot):
       MemoryPage(workspace: workspace, roster: roster, stage: stage, bot: bot, go: go).id(bot)
     case .library(let bot):
-      LibraryPage(workspace: workspace, roster: roster, stage: stage, bot: bot, go: go)
-        .id(bot).id(ObjectIdentifier(workspace))
+      LibraryPage(
+        workspace: workspace, roster: roster, stage: stage, bot: bot, selection: desk?.library,
+        go: go
+      )
+      .id(bot).id(ObjectIdentifier(workspace))
     case .newBot:
       NewBotPage(workspace: workspace, roster: roster, stage: stage, open: replace)
     case .access(let bot): AccessPage(bot: bot, roster: roster, stage: stage, go: go).id(bot)
@@ -372,7 +376,8 @@ struct PlaceView: View {
     case .voice(let voice):
       VoicePage(voice, workspace: workspace, roster: roster, stage: stage, go: go).id(voice)
     case .audiences: AudiencesPage(workspace: workspace, stage: stage, go: go)
-    case .file(let path): FilePage(path, workspace: workspace, stage: stage, go: go).id(path)
+    case .file(let path):
+      FilePage(path, workspace: workspace, stage: stage, roster: roster, go: go).id(path)
     case .history(let path):
       HistoryPage(path: path, workspace: workspace, roster: roster, stage: stage, go: go).id(path)
     case .update: UpdateScreen(stage: stage)

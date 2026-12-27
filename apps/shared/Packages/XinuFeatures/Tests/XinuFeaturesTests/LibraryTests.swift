@@ -3,10 +3,11 @@ import Look
 import Testing
 import XinuCards
 import XinuCardsTesting
+import XinuDemo
 import XinuProtocol
-import XinuSync
 
 @testable import XinuFeatures
+@testable import XinuSync
 
 @MainActor @Suite struct LibraryTests {
   private func file(_ name: String, blob: String = "a", bot: Slug = "atlas") -> LibraryFile {
@@ -187,6 +188,140 @@ import XinuSync
     try phone.answer(path, LibraryFilesPage(files: []))
     await first.refresh()
     #expect(first.files.isEmpty)
+  }
+
+  @Test func liveEventsReplaceOnlyAffectedResultsAndPurgeDropsLatePages() async throws {
+    let host = LibraryFixture()
+    let model = LibraryModel(host: host)
+    let news = News()
+    let question = LibrarySearch(.bot("atlas"), words: "route")
+    let tasks = question.tasks(after: nil)
+    let files = question.files(after: nil)
+    let done = task("tsk_route", from: "atlas", to: "fern")
+    var waiting = done
+    waiting.state = .open
+    try host.answer(tasks, TasksPage(tasks: [waiting]))
+    await model.read(question)
+    #expect(model.tasks.first?.state == "Waiting")
+    var sequence = 0
+    @MainActor func deliver(_ event: EventFrame.Payload) async {
+      sequence += 1
+      let before = news.library
+      news.take([EventFrame(seq: sequence, at: 1, payload: event)])
+      await model.refresh(from: before, to: news.library)
+    }
+    try host.answer(tasks, TasksPage(tasks: [done]))
+    await deliver(.taskChanged(TaskChanged(task: done)))
+    #expect(model.tasks.first?.state == "Done")
+    let route = file("route.txt")
+    let block = MessageBlock.attachment(
+      AttachmentBlock(
+        blob: route.blob, name: route.name, mediaType: route.mediaType, size: route.size))
+    var message = MessageRecord(
+      id: "msg_route", threadId: "thr_sample", role: .owner, source: .owner,
+      blocks: [.text(TextBlock(text: "Hello"))], origin: .owner, createdAt: 1)
+    try host.answer(files, LibraryFilesPage(files: [route]))
+    await deliver(.messageCreated(MessageCreated(message: message)))
+    #expect(model.files.isEmpty)
+    message.blocks.append(block)
+    await deliver(.messageCreated(MessageCreated(message: message)))
+    #expect(model.files.map(\.record) == [route])
+    let map = file("route-map.txt")
+    try host.answer(files, LibraryFilesPage(files: [map, route]))
+    await deliver(
+      .messageBlock(MessageBlockDone(messageId: "msg_map", blockIndex: 0, block: block)))
+    #expect(model.files.map(\.record) == [map, route])
+    var card = CardRecord(
+      id: "crd_route", threadId: "thr_sample", state: .open, createdBy: .bot,
+      body: .file(FileCard(blob: route.blob, name: "route-card.txt")))
+    let cardFile = file("route-card.txt")
+    try host.answer(files, LibraryFilesPage(files: [cardFile, map, route]))
+    await deliver(.cardCreated(CardChanged(card: card)))
+    #expect(model.files.first?.record == cardFile)
+    try host.answer(files, LibraryFilesPage(files: [map, route], next: "older"))
+    card.state = .lost
+    await deliver(.cardUpdated(CardChanged(card: card)))
+    #expect(model.files.map(\.record) == [map, route])
+    host.taught["atlas"] = [
+      TaskRow(
+        name: "route", title: "Plan a route", when: "When asked", line: "By rail",
+        used: 1, madeBy: .owner, space: "work")
+    ]
+    await deliver(.taskSaved(TaskSaved(bot: "atlas", task: "route", version: "1", change: .learnt)))
+    #expect(model.abilities.map(\.id) == ["atlas/route"])
+    #expect(host.home == [question.folder])
+    #expect(host.loaded.filter { $0 == tasks }.count == 2)
+    #expect(model.next[.files] == "older")
+    let older = question.files(after: "older")
+    try host.answer(older, LibraryFilesPage(files: [cardFile]))
+    host.beforeReturning[older] = {
+      try host.answer(files, LibraryFilesPage(files: []))
+      try host.answer(tasks, TasksPage(tasks: []))
+      host.taught = [:]
+      await deliver(
+        .purgeApplied(PurgeApplied(n: 1, tombstoneId: "tmb_route", refs: ["msg_route"], seqs: [])))
+    }
+    await model.more(.files)
+    #expect(model.isEmpty && model.next.isEmpty && model.reading.isEmpty)
+    #expect(model.search == question)
+  }
+
+  @Test func libraryNotesKeepTheirNamesAndScopesThroughSaveAndBack() async throws {
+    let (demo, workspace) = try await open()
+    let stage = Stage(host: workspace, catalog: Catalog(registrations))
+    let desk = Desk()
+    let roster = RosterModel(workspace: workspace)
+    desk.roster = roster
+    for entry: Slug? in [nil, "poppy"] {
+      let start: XinuFeatures.Place = entry.map { .bot($0) } ?? .you
+      desk.go(to: start)
+      desk.go(to: .library(entry))
+      let selection = try #require(desk.library)
+      #expect(selection.words.isEmpty)
+      selection.scope = entry == nil ? .bot("poppy") : .space("work")
+      selection.words = " trip plan "
+      let question = selection.search(in: roster)
+      let folder = entry == nil ? "bots/poppy/notes" : "spaces/work/notes"
+      let scope = entry == nil ? "Bot, Poppy" : "Space, Work"
+      #expect(question.folder == folder)
+      let names = ["trip-plan.md", "trip_plan.md"]
+      await demo.daemon.turn { daemon in
+        for name in names { daemon.home.ship(folder + "/" + name, "Original\n") }
+      }
+      let host = LibraryFixture()
+      host.entries = names.map { folder + "/" + $0 }
+      let model = LibraryModel(host: host)
+      await model.read(question)
+      #expect(model.notes.map(\.filename) == names)
+      for note in model.notes {
+        desk.go(to: note.place)
+        guard case .page(.file(let path)) = desk.spot else {
+          Issue.record("A note must open the editor")
+          return
+        }
+        let editing = try #require(LibraryNote(path))
+        #expect(editing.filename == note.filename)
+        #expect(editing.scope.label(in: roster) == scope)
+        let separator = note.filename.contains("-") ? "dash" : "underscore"
+        #expect(editing.spokenName(in: roster) == "trip \(separator) plan dot md, \(scope)")
+        let editor = HomeFileModel(path, workspace: workspace, stage: stage)
+        await editor.read()
+        #expect(editor.body == "Original")
+        editor.body = "\(scope) \(note.filename)"
+        #expect(await editor.save())
+        desk.back()
+        let restored = try #require(desk.library)
+        #expect(restored.words == " trip plan ")
+        #expect(restored.search(in: roster) == question)
+        #expect(desk.bot == question.bot)
+        #expect(desk.isInSettings == (question.space != nil))
+        let reopened = HomeFileModel(note.id, workspace: workspace, stage: stage)
+        await reopened.read()
+        #expect(reopened.body == "\(scope) \(note.filename)")
+      }
+      desk.back()
+      #expect(desk.spot == .page(start) && desk.library == nil)
+    }
   }
 
   @Test func bothLibrariesHaveAWayBackOnTheMac() {

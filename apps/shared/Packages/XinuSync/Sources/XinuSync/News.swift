@@ -9,6 +9,14 @@ public final class News {
   public private(set) var spending = 0
   /// Permissions, changes that wait for a signature, and the owner's files.
   public private(set) var rules = 0
+  /// Keep the Library's independent lists current without restarting a search for every line of a talk.
+  public struct Library: Equatable, Sendable {
+    public fileprivate(set) var files = 0
+    public fileprivate(set) var tasks = 0
+    public fileprivate(set) var abilities = 0
+    public fileprivate(set) var purges = 0
+  }
+  public private(set) var library = Library()
   public private(set) var devices = 0
   /// The computers of the bots: who works there, and who holds one.
   public private(set) var computers = 0
@@ -32,10 +40,25 @@ public final class News {
       case .exportState: exports += 1
       case .automationChanged: automations += 1
       case .updateState: updates += 1
+      case .taskChanged: library.tasks += 1
+      case .taskSaved: library.abilities += 1
+      case .purgeApplied: library.purges += 1
+      case .messageCreated(let new):
+        if new.message.blocks.contains(where: { if case .attachment = $0 { true } else { false } })
+        {
+          library.files += 1
+        }
+      case .messageBlock(let change):
+        if case .attachment = change.block { library.files += 1 }
       case .cardCreated(let new):
+        if case .file = new.card.body { library.files += 1 }
         if case .notice(let notice) = new.card.body, notice.code == "update_available" {
           updates += 1
         }
+      case .cardUpdated(let change):
+        if case .file = change.card.body { library.files += 1 }
+      case .cardSeen(let change):
+        if case .file = change.card.body { library.files += 1 }
       case .deviceChanged:
         devices += 1
         onDevices?()

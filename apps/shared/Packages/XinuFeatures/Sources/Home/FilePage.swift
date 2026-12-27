@@ -9,26 +9,42 @@ import XinuSync
 struct FilePage: View {
   let path: String
   let workspace: Workspace
+  let roster: RosterModel
   let go: (Place) -> Void
   @State private var model: HomeFileModel
   private let stage: Stage
 
-  init(_ path: String, workspace: Workspace, stage: Stage, go: @escaping (Place) -> Void) {
+  init(
+    _ path: String, workspace: Workspace, stage: Stage, roster: RosterModel,
+    go: @escaping (Place) -> Void
+  ) {
     self.path = path
     self.workspace = workspace
+    self.roster = roster
     self.stage = stage
     self.go = go
     _model = State(initialValue: HomeFileModel(path, workspace: workspace, stage: stage))
   }
 
   var body: some View {
-    SidePage("\(HomeWords.title(path))", id: "file") {
+    let note = LibraryNote(path)
+    SidePage("\(note == nil ? HomeWords.title(path) : "Note")", id: "file") {
       VStack(alignment: .leading, spacing: Space.l) {
-        if let use = HomeWords.use(path) {
+        if let note {
+          VStack(alignment: .leading, spacing: Space.xs) {
+            Text(verbatim: note.filename).font(Letters.heading).foregroundStyle(Tint.ink)
+              .fixedSize(horizontal: false, vertical: true)
+            Text(verbatim: "\(note.scope.kind) · \(note.scope.name(in: roster))")
+              .font(Letters.second).foregroundStyle(Tint.text2)
+          }
+          .accessibilityElement(children: .ignore)
+          .accessibilityLabel(Text(verbatim: note.spokenName(in: roster)))
+          .accessibilityAddTraits(.isHeader).accessibilityIdentifier("file.note")
+        } else if let use = HomeWords.use(path) {
           Text(verbatim: use).font(Letters.second).foregroundStyle(Tint.text2)
         }
         FileRead(model: model, workspace: workspace) {
-          FileText(model: model, prompt: "Nothing yet")
+          FileText(model: model, prompt: "Nothing yet", noteName: note?.spokenName(in: roster))
           HistoryLink(path: path, go: go)
         }
       }
@@ -66,6 +82,7 @@ struct FileRead<Content: View>: View {
 struct FileText: View {
   let model: HomeFileModel
   let prompt: LocalizedStringKey
+  var noteName: String? = nil
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.s) {
@@ -78,7 +95,8 @@ struct FileText: View {
         }, axis: .vertical
       )
       .font(Letters.message).lineLimit(Self.lines...).entryLook()
-      .accessibilityLabel("The text").accessibilityIdentifier("file.text")
+      .accessibilityLabel(noteName.map { Text(verbatim: $0) } ?? Text("The text"))
+      .accessibilityIdentifier("file.text")
       FootLine(
         Text(
           verbatim: HomeWords.count(model.count, of: model.file?.cap)
