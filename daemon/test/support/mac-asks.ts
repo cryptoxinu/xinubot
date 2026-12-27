@@ -11,7 +11,7 @@ import { onEnd } from './on-end.ts';
  * try-out is refused, and takes that folder away at the end.
  */
 const ASKS = `
-import ctypes, os, socket, stat, sys
+import ctypes, os, socket, stat, sys, time
 c = ctypes.CDLL(None)
 boot = ctypes.c_uint.in_dll(c, "bootstrap_port")
 def told(what, does):
@@ -49,6 +49,39 @@ told("a packet", sends)
 told("a socket of the kernel", lambda: opens(32, socket.SOCK_DGRAM, 2))
 told("memory for others", memory)
 told("a second process", forks)
+# Every program that takes in the rules of macOS may read these.
+told("memory of the system", lambda: any(c.shm_open(n, 0, 0) >= 0 for n in (b"apple.shm.notification_center", b"apple.cfprefs.daemonv1")))
+# A program inside a part of macOS is found by another rule than a service with a name. One that nobody lets us ask, or that
+# is not there, is told to us as an error at once.
+def part():
+    p = ctypes.c_void_p
+    x = ctypes.CDLL("/usr/lib/system/libxpc.dylib")
+    called = ctypes.CFUNCTYPE(None, p, p)
+    class About(ctypes.Structure): _fields_ = [("zero", ctypes.c_ulong), ("size", ctypes.c_ulong)]
+    class Block(ctypes.Structure): _fields_ = [("isa", p), ("flags", ctypes.c_int), ("zero", ctypes.c_int), ("call", called), ("about", p)]
+    x.xpc_connection_create.restype = x.xpc_dictionary_create.restype = p
+    x.xpc_connection_create.argtypes = [ctypes.c_char_p, p]
+    x.xpc_connection_set_event_handler.argtypes = x.xpc_connection_send_message.argtypes = [p, p]
+    x.xpc_dictionary_create.argtypes = [p, p, ctypes.c_size_t]
+    x.xpc_connection_resume.argtypes = [p]
+    at = lambda lib, name: ctypes.addressof(ctypes.c_char.in_dll(lib, name))
+    refused = at(x, "_xpc_error_connection_invalid")
+    def reached(name):
+        said = []
+        call = called(lambda _, e: said.append(e))
+        about = About(0, ctypes.sizeof(Block))
+        b = Block(at(c, "_NSConcreteGlobalBlock"), 1 << 28, 0, call, ctypes.addressof(about))
+        kept.append((call, about, b))
+        line = x.xpc_connection_create(name, None)
+        x.xpc_connection_set_event_handler(line, ctypes.addressof(b))
+        x.xpc_connection_resume(line)
+        x.xpc_connection_send_message(line, x.xpc_dictionary_create(None, None, 0))
+        end = time.time() + 2
+        while time.time() < end and not said: time.sleep(0.01)
+        return refused not in said
+    return reached(b"com.apple.MTLCompilerService") and not reached(b"com.apple.no.such.thing")
+kept = []
+told("the program of a part of macOS", part)
 def named(name):
     n = ctypes.c_size_t(1 << 20)
     return c.sysctlbyname(name.encode(), ctypes.create_string_buffer(1 << 20), ctypes.byref(n), None, 0) == 0

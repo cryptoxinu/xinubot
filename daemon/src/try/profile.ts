@@ -1,4 +1,4 @@
-import { STARTS_ALONE } from '../tools/shell/profile.ts';
+import { STARTS_ALONE, STARTS_SEES } from '../tools/shell/profile.ts';
 import type { Runtime } from '../tools/shell/runtime.ts';
 
 const quoted = (path: string): string => `"${path.replace(/[\\"]/g, '\\$&')}"`;
@@ -35,7 +35,7 @@ export function tryProfile({ runtime, program, data, door, way }: TryPlaces): st
     ...STARTS_ALONE,
     // Else it could ask of any name whether the Mac has such a file, as version 1 leaves this question open.
     '(deny file-test-existence)',
-    `(allow file-test-existence ${[...reads, each('subpath', [data]), each('literal', [way]), above].join(' ')})`,
+    `(allow file-test-existence ${[STARTS_SEES, ...reads, each('subpath', [data]), each('literal', [door, way]), above].join(' ')})`,
     // `sandbox-exec` becomes the program by this. There is no `process-fork`, so nothing else ever runs.
     `(allow process-exec* ${each('literal', [runtime.program])})`,
     `(allow file-read* ${reads.join(' ')})`,

@@ -111,7 +111,8 @@ test(
     t.diagnostic(`outside: ${outside.join(', ')}`);
     for (const what of [
       ...['com.apple.SecurityServer', 'com.apple.cfprefsd.daemon', 'com.apple.logd', 'the log of the system'],
-      ...['the service for names', 'a packet', 'memory for others', 'a second process', ...OF_A_TRY],
+      ...['the service for names', 'a packet', 'memory for others', 'a second process'],
+      ...['memory of the system', 'the program of a part of macOS', ...OF_A_TRY],
     ])
       assert.ok(
         outside.includes(what),
