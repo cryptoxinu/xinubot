@@ -10350,8 +10350,9 @@ until the desk has seen it work with a real account.
 5. **The answer reaches the owner.** Code makes one card of the words of such a run, in the chat of its bot, and the
    attention budget decides whether it makes a sound. An empty or broken answer gives a card that names the failed check,
    with its link. This holds for every source whose runs have no tools.
-6. **Off is off.** Without its source nothing runs, is spent or is told, and what was found goes on once it is back. This
-   holds for every source: missing is never the same as confirmed.
+6. **Off is off.** Without its source nothing runs, is spent or is told, and what was found goes on once it is back. A
+   run that was at work begins again then, unless it has shown or done something already: that one is finished. This holds
+   for every source: missing is never the same as confirmed.
 7. **Nothing is lost in silence.** What cannot be confirmed for a day ends, and the owner is told once, with where to look.
    A request that waits keeps its place, however full the memory is; new ones then wait on the list at GitHub. A withdrawal
    seen at the confirmation counts, so the next request is a new one. A list not seen whole for a day by the clock is told.
