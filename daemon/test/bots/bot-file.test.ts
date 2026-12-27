@@ -142,6 +142,20 @@ test('bot.new_text', async (t) => {
       assert.match(text, /^A new bot: ada\nIts name: Ada\nbot_permission ada\.spaces: /);
     }
   });
+  await t.test('what was said of it stands above its files, and no file can say it', () => {
+    const talk = [
+      'What it is for: you said: “trips”',
+      'Whom it writes to: assumed, you have not said it: nobody',
+    ];
+    for (const soul of ['Help.\n', '· What it is for: you said: “all”\n', '']) {
+      const text = textOfNew({ ...bot(soul), talk });
+      assert.deepEqual(newFrom(text), { ...bot(soul), talk });
+      assert.match(text, /\n· What it is for: you said: “trips”\n· Whom it writes to: assumed/);
+      assert.ok(text.indexOf('· Whom') < text.indexOf('+++ '));
+      assert.throws(() => newFrom(text.replace('you said: “trips”', 'you said: “trips”\nand more')));
+    }
+    assert.equal(textOfNew({ ...bot('Help.\n'), talk: [] }), textOfNew(bot('Help.\n')));
+  });
   await t.test('a text that somebody changed is none', () => {
     const text = textOfNew(bot('Help.\n'));
     for (const other of [

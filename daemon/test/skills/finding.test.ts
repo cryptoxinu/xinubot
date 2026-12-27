@@ -13,7 +13,8 @@ type Taught = Record<'name' | 'title' | 'description' | 'when' | 'body', string>
 type Unseen = Taught & { says: string[]; near: string[] };
 
 const findable = ({ name, title, description, when, body, notFor = [] }: Taught): Findable => ({
-  ...{ name, about: { title, description, when: [when], notFor, body } },
+  // The owner taught them, so no bot changes their steps.
+  ...{ name, about: { title, description, when: [when], notFor, body, isFixed: true } },
 });
 const shipped = (await builtinSkills().list()).filter((s) => s.off !== true);
 const taught = read<Taught[]>('taught.json').map(findable);
@@ -145,6 +146,27 @@ test('finding: a huge or hostile text of a skill costs little, and only its begi
     findSkills('roomfinder zebras', [{ name: 'huge', about: { ...about, body: body.slice(200) } }]).length,
     1,
   );
+});
+
+test('finding: the words of the steps find no skill by themselves, and part two that are as good', () => {
+  const skill = (name: string, body: string): Findable => ({
+    name,
+    about: { title: '', description: 'Compares hotels.', when: ['compare hotels'], notFor: [], body },
+  });
+  const [plain, landlord] = [skill('a-plain', 'Go.'), skill('b-other', 'Send the invoice to the landlord.')];
+  // Among several others, as a word that every skill has says little.
+  const others = ['piano', 'tomato', 'chess', 'violin', 'marathon', 'pottery'].map((w): Findable => ({
+    name: `about-${w}`,
+    about: { title: '', description: `Knows ${w}.`, when: [], notFor: [], body: '' },
+  }));
+  const names = (say: string, second = landlord): string[] =>
+    findSkills(say, [plain, second, ...others]).map((s) => s.name);
+  assert.deepEqual(names('send the invoice to the landlord'), []);
+  assert.equal(names('compare hotels')[0], 'a-plain');
+  assert.equal(names('compare hotels for the landlord')[0], 'b-other');
+  // What ships and what the owner taught changes under no bot's hand, so there the steps do find it.
+  const taught = { ...landlord, about: { ...landlord.about, isFixed: true as const } };
+  assert.deepEqual(names('send the invoice to the landlord', taught), ['b-other']);
 });
 
 test('finding: a name that the owner writes is certain, and "not this" is kept', () => {

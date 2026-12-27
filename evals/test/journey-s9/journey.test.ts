@@ -19,9 +19,15 @@ const ANSWERS = SAMPLES.join('\n\n');
 const FIRST = 'I plan your conference trips. Which one comes first?';
 const FILE = 'trips.xinu-recipe.json';
 const delivery = { space: 'personal', notify: 'inbox' };
-const given = (soul: string): JsonObject =>
+const given = (soul: string, interview?: string): JsonObject =>
   draft(
-    { tools: ['memory'], automations: [routine('dates', { delivery }), routine('papers', { delivery })] },
+    {
+      ...{
+        tools: ['memory'],
+        automations: [routine('dates', { delivery }), routine('papers', { delivery })],
+      },
+      ...(interview === undefined ? {} : { interview }),
+    },
     { soul },
   );
 const SOUL = 'Trips plans the conferences of the owner.\n\nSend nothing without asking.\n';
@@ -29,8 +35,11 @@ const CORRECTED = `${SOUL}Name the source of each price.\n`;
 
 const tool = (name: string, operation: string, args: JsonObject): Turn =>
   calls('tool_call', { op: 'call', name, operation, args });
-const write = (soul: string, folder: string): Turn =>
-  calls('files_write', { op: 'write', path: `${folder}/${FILE}`, content: JSON.stringify(given(soul)) });
+const write = (soul: string, folder: string, interview?: string): Turn =>
+  calls('files_write', {
+    ...{ op: 'write', path: `${folder}/${FILE}` },
+    content: JSON.stringify(given(soul, interview)),
+  });
 const show = (folder: string): Turn => calls('send_card', { op: 'file', path: `${folder}/${FILE}` });
 /** The file of the last card, as the model reads it in the result of its call. */
 const blobIn = (text: string): string =>
@@ -68,7 +77,7 @@ function requireSamples(x: WholeDaemon, thread: string): void {
 const count = (x: WholeDaemon): number => x.rows('SELECT n FROM home_changes').length;
 
 const interviews = (x: WholeDaemon): number =>
-  x.rows("SELECT key FROM meta WHERE key GLOB 'bot_interview:*'").length;
+  x.rows("SELECT key FROM meta WHERE key GLOB 'bot_interview:*' AND value ->> '$.over' IS NULL").length;
 const WISH = 'I need a bot to run our conference plans.';
 
 test('S9.interview: a bot is asked for in a chat, corrected, signed once, speaks first and is removed', async (t) => {
@@ -85,16 +94,16 @@ test('S9.interview: a bot is asked for in a chat, corrected, signed once, speaks
       }),
     (text) =>
       tool('bot_admin', 'design', { interview: interviewIn(text), fields: { people: heard('Nobody') } }),
-    // With that answer it is known, and asking for it in other words is kept from the owner.
+    // The bot works where the chat is, so nobody is asked for that.
     (text) =>
       tool('bot_admin', 'design', {
         interview: interviewIn(text),
-        ask: { prompt: 'And who gets its letters?', fields: ['people'] },
+        ask: { prompt: 'For work, or for yourself?', fields: ['space'] },
       }),
-    () => write(SOUL, 'one'),
+    (text) => write(SOUL, 'one', interviewIn(text)),
     () => show('one'),
     () => says(ANSWERS),
-    () => write(CORRECTED, 'two'),
+    (text) => write(CORRECTED, 'two', interviewIn(text)),
     () => show('two'),
     () => says('It names its sources now.'),
     (text) =>
@@ -115,8 +124,11 @@ test('S9.interview: a bot is asked for in a chat, corrected, signed once, speaks
   });
   assert.equal(await x.settled(run, 'needs_owner'), 'succeeded', x.lines.slice(-8).join(''));
   const read = JSON.stringify(x.script.seen).replaceAll(/\\+"/g, '"');
-  assert.match(read, /"said":\{"outcome":"run our conference plans","people":"Nobody"\}.*?"questionsLeft":5/);
-  assert.match(read, /the owner has said this for the interview stp_\w+: people \(“Nobody”\)/);
+  const people = { words: 'Nobody', hasNo: true, question: 'Whom may it write to?', value: 'Nobody' };
+  const outcome = { words: 'run our conference plans', value: 'run our conference plans' };
+  assert.ok(read.includes(`"said":${JSON.stringify({ outcome, people })}`));
+  assert.match(read, /"questionsLeft":5/);
+  assert.match(read, /this chat is in one space, personal, and the bot works there/);
   requireSamples(x, thread);
   const before = count(x);
   assert.deepEqual([kind(x, 'question').length, await roster(x)], [1, ['primary']]);
@@ -125,6 +137,12 @@ test('S9.interview: a bot is asked for in a chat, corrected, signed once, speaks
   const files = kind(x, 'file').map((c) => JSON.parse(String(c['body'])) as { preview: string });
   assert.equal(files.length, 2);
   assert.ok(!files[0]?.preview.includes('Name the source') && files[1]?.preview.includes('+Name the source'));
+  for (const line of [
+    'What it is for: you said: “run our conference plans”. The bot takes it as: run our conference plans',
+    'Whom it writes to: you answered, with a no in it: “Nobody” to “Whom may it write to?”. The bot takes it as: Nobody',
+    'What it uses: assumed, you have not said it: the fewest that the job names',
+  ])
+    assert.ok(files[1]?.preview.includes(`\n· ${line}\n`), files[1]?.preview);
 
   // Words are no signature: the folder is not there before the owner has signed what the sheet shows.
   assert.equal(await x.ask(thread, 'That is right, make it.'), 'needs_owner', x.lines.slice(-8).join(''));

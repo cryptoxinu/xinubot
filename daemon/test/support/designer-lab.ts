@@ -1,5 +1,7 @@
 import type { TestContext } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import type { Field, Known } from '../../src/bots/designer/interview.ts';
+import type { DesignArgs } from '../../src/tools/bot-admin/design.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { said } from './core-tools.ts';
 import type { AtWork } from './engine-start.ts';
@@ -70,3 +72,42 @@ export async function designerLab(t: TestContext): Promise<DesignerLab> {
     );
   return x;
 }
+
+export const design = (x: DesignerLab, w: AtWork, args: DesignArgs) => {
+  // With an answer the run is taken up again.
+  w.ctx = { ...w.ctx };
+  return x.call(w, 'tool_call', {
+    ...{ op: 'call', name: 'bot_admin', operation: 'design' },
+    args: args as unknown as JsonObject,
+  });
+};
+/** What is known after this call. */
+export const filled = async (x: DesignerLab, w: AtWork, args: DesignArgs) =>
+  said(await design(x, w, args)) as unknown as Known & { note: string };
+export const listed = async (x: DesignerLab, w: AtWork): Promise<Known[]> =>
+  said(await design(x, w, {}))['interviews'] as unknown as Known[];
+export const asks = (x: DesignerLab, w: AtWork, interview: string, prompt: string, ...fields: string[]) =>
+  design(x, w, { interview, ask: { prompt, fields } } as DesignArgs);
+export const plainly = (x: DesignerLab, w: AtWork, prompt: string) => {
+  w.ctx = { ...w.ctx };
+  return x.call(w, 'ask_owner', { op: 'ask', prompt });
+};
+/** The last question gets this answer, from the phone of the owner unless `more` says who gave it. */
+export const reply = (x: DesignerLab, answer: string, by = x.phone.deviceId, more: JsonObject = {}): void =>
+  x.tx((tx) => {
+    const card = tx.prepare("SELECT id, body FROM cards WHERE kind = 'question' ORDER BY rowid DESC").get([]);
+    const body = {
+      ...(JSON.parse(String(card?.['body'])) as { prompt: string; allowFreeText: boolean }),
+      ...{ answer, ...more },
+    };
+    tx.updateCard(String(card?.['id']), { body, state: 'resolved', resolvedBy: by });
+  });
+export const heard = (words: string) => ({ said: { value: 'as they said', words } });
+
+/** What is known as said, in the words that the model reads. */
+export const saidIn = ({ said: all }: Known): Partial<Record<Field, string>> => {
+  const out: Partial<Record<Field, string>> = {};
+  for (const [field, v] of Object.entries(all) as [Field, string | { words: string }][])
+    out[field] = typeof v === 'string' ? v : v.words;
+  return out;
+};
