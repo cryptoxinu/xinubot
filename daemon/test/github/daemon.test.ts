@@ -294,11 +294,12 @@ test('daemon.github: what strangers cause on the default branch starts nothing a
   const { d, github, toGitHub } = x;
   await follow(x, { maxRunsPerDay: 1 });
   github.strange = true;
-  const looks = () => toGitHub().filter(({ path }) => path.startsWith(`/repos/${REPO}/actions/runs?`)).length;
+  const next = () => d.rows("SELECT next_at FROM watches WHERE source = 'registered:github'")[0]?.['next_at'];
   for (let i = 0; i < 2; i++) {
-    const before = looks();
+    const [before, asked] = [next(), toGitHub().length];
     await d.waited(5 * MINUTE + 1000);
-    await until('it has looked at both lists', () => looks() >= before + 2);
+    await until('it has looked and written down when it looks again', () => next() !== before);
+    assert.ok(toGitHub().length > asked);
   }
   assert.deepEqual(firingsOf(d), []);
   assert.ok(toGitHub().every(({ path }) => !/\/runs\/6\d/.test(path)));

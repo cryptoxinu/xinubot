@@ -463,14 +463,20 @@ test('source.confirm: a sleep that comes over a try counts for nothing, either',
   const { lab, feed, now } = await unknown(t);
   await lab.pass(23 * HOUR + 10 * MINUTE, 10 * MINUTE);
   let sleeps = true;
-  feed.confirm = () => {
+  feed.confirm = async () => {
+    // It is on its way when the lid is closed.
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    lab.b.clock.setTimer(1000, () => resolve(undefined));
+    await promise;
     if (sleeps) lab.b.clock.set(50 * MINUTE);
     sleeps = false;
-    return Promise.reject(new Error('the line was cut'));
+    throw new Error('the line was cut');
   };
   await lab.pass(HOUR, 10 * MINUTE);
   assert.equal(sleeps, false);
-  await lab.pass(HOUR, 10 * MINUTE);
+  assert.deepEqual(now(), WAITS);
+  // With the sleep its day would be long over. Without it half an hour is missing.
+  await lab.pass(45 * MINUTE, 5 * MINUTE);
   assert.deepEqual(now(), WAITS);
   await lab.pass(3 * HOUR, 10 * MINUTE);
   assert.deepEqual(now(), ENDED);
