@@ -106,6 +106,13 @@ export const TABLES: Readonly<Record<string, Use>> = {
     ['contacts_sent', 'house_seen', 'house_state', 'pushes'],
     out(null, 'the state of this installation'),
   ),
+  ...all(
+    ['systems', 'system_versions', 'system_runs', 'system_orders', 'system_marks'],
+    out(
+      'working_copies',
+      'what a system keeps for its steps; its code is in Notes, and its results stand in the chat',
+    ),
+  ),
   ...all(['automations', 'occurrences', 'deliveries'], out(null, 'when a routine ran; its file is in Notes')),
   open_invitations: out(null, 'invitations seen before the owner answered'),
   contact_times: out('working_copies', 'dates drawn from mail and meetings'),

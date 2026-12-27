@@ -43,6 +43,7 @@ export const FILES = [
   ['daemon/src/prompt', 'default-bot'],
   ['daemon/src/views', 'guide.md'],
   ['daemon/src/tools/schedule', 'schedule-guide.md'],
+  ['daemon/src/tools/system', 'system-guide.md'],
   ['.', 'recipes/bots'],
   ['.', 'recipes/skills'],
   ['.', 'recipes/trackers'],
