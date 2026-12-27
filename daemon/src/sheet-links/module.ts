@@ -29,6 +29,7 @@ const MOVES_IT: ReadonlySet<string> = new Set([
 export function sheetLinksModule(o: { watchFolder?: WatchFolder; everyMs?: number } = {}): DaemonModule {
   let settleNow = (): void => undefined;
   let hearNow: (changed: readonly { space: string; collection: string }[]) => void = () => undefined;
+  let tellNow = (): void => undefined;
   let source: SheetSource | null = null;
   let isOpen = false;
   let isDue = false;
@@ -85,6 +86,7 @@ export function sheetLinksModule(o: { watchFolder?: WatchFolder; everyMs?: numbe
         own.settle();
       };
       const tellSource = (): void => h.optional('sourceChanged')?.(`registered:${SOURCE}`);
+      tellNow = tellSource;
       hearNow = (changed) => {
         // The file is as it was, so nothing else tells that there is something to be written into it.
         if (h.store.readTx((r) => changed.some((at) => follower.isBothWays(r, at)))) tellSource();
@@ -159,6 +161,8 @@ export function sheetLinksModule(o: { watchFolder?: WatchFolder; everyMs?: numbe
         if (changed.length > 0) queueMicrotask(() => (isOpen ? hearNow(changed) : undefined));
       });
       attempt.signal.addEventListener('abort', () => (undo(), void (isOpen = false)), { once: true });
+      // This part begins late in the first minute, and nobody has heard what was changed in a tracker until now.
+      tellNow();
     },
     stop() {
       isOpen = false;

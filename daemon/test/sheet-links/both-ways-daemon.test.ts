@@ -17,6 +17,8 @@ import { type TrackerDay, trackerDay } from '../trackers/support/day.ts';
 const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 const CHILD = join(import.meta.dirname, 'child.ts');
 const SOON_MS = 60_000;
+/** The parts of a daemon begin one after another in its first minute. */
+const LATE_MS = 150_000;
 /** Lines that a careless writer would change: quotes, a blank at the end, a column that no field has. */
 const sheet = (changes: Record<number, string> = {}): string =>
   [
@@ -107,7 +109,9 @@ test('daemon.both_ways: a value changed in the tracker lands in its cell and now
   await until('the cell', () => read() === first, SOON_MS).catch((e: unknown) => {
     assert.equal(read(), first, `${String(e)} ${state(d)}`);
   });
-  assert.deepEqual(readdirSync(folder), ['pipeline.csv'], 'no copy lies beside it');
+  // The two have changed places, and then the one of before goes.
+  const isAlone = (): boolean => readdirSync(folder).join() === 'pipeline.csv';
+  await until('no copy lies beside it', isAlone, SOON_MS);
   await isEven(d, 'Firm 3', 'next_step', 'Send the deck, then call');
   assert.equal(
     d.rows('SELECT 1 FROM doc_edits').length,
@@ -154,14 +158,15 @@ test('daemon.both_ways_killed: a daemon that dies after it wrote into the sheet 
   d.phone.drop();
   const first = await d.asProcess({ XINU_FAULT: 'doc_written:1' }, CHILD);
   await beginNow(d.phone);
+  // The part that writes into the sheet has not begun yet, and finds this out as it does.
   await edits(d, 'Firm 2', { next_step: 'Visit' });
   let end: Awaited<typeof first.ended> | null = null;
   void first.ended.then((e) => {
     end = e;
   });
-  await until('its end', () => end !== null, SOON_MS).catch((e: unknown) => {
+  await until('its end', () => end !== null, LATE_MS).catch((e: unknown) => {
     first.child.kill('SIGKILL');
-    assert.fail(`${String(e)} ${state(d)}`);
+    assert.fail(`${String(e)} ${state(d)}\n${first.lines().slice(-20).join('\n')}`);
   });
   assert.deepEqual(end, { code: null, signal: 'SIGKILL' }, 'it ended where it was told to');
   const once = sheet({ 2: 'Firm 2,"Person, 2",lead,Visit,  x2 ' });
@@ -170,7 +175,7 @@ test('daemon.both_ways_killed: a daemon that dies after it wrote into the sheet 
   await beginNow(d.phone);
   await edits(d, 'Firm 4', { next_step: 'Write' });
   const both = once.replace('Firm 4,"Person, 4",lead,Call', 'Firm 4,"Person, 4",lead,Write');
-  await until('the next cell', () => read() === both, SOON_MS);
+  await until('the next cell', () => read() === both, LATE_MS);
   second.child.kill('SIGTERM');
   assert.equal((await second.ended).code, 0);
   assert.equal(d.rows('SELECT 1 FROM doc_edits').length, 2, 'each was written once');
