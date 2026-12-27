@@ -1,5 +1,6 @@
 import type { Json, Labels, Origin } from '@xinu/proto';
 import type { Proposals } from '../bots/proposals.ts';
+import { renameBehind } from '../engine/behind.ts';
 import { defineFaultPoints, fault } from '../engine/fault.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -217,6 +218,7 @@ export class RecordStore {
   rename(t: Tx, from: string, to: string): void {
     t.prepare('UPDATE record_history SET change_id = ? WHERE change_id = ?').run([to, from]);
     t.prepare('UPDATE collections SET made_by = ? WHERE made_by = ?').run([to, from]);
+    renameBehind(t, from, to);
   }
 
   /** The tracker, made from its template when this is its first row (rule 44). */

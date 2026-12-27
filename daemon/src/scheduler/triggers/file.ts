@@ -146,7 +146,7 @@ function keptBy(r: Reader, path: string, since: number): { run: string; digest: 
   return { run: String(row['run_id']), digest: row['kind'] === 'change' ? String(row['new_digest']) : null };
 }
 /** A command writes without a word to us, so what changed while one was at work in this space counts as its doing. */
-function commandAt(r: Reader, space: string, at: number): { run: string; digest: null } | null {
+export function commandAt(r: Reader, space: string, at: number): { run: string; digest: null } | null {
   const row = r
     .prepare(
       `SELECT s.run_id FROM steps s JOIN runs x ON x.id = s.run_id

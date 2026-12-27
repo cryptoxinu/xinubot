@@ -172,7 +172,11 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
     rename: (t, from, to) => store.rename(t, from, to),
     templates: () => templates,
     onUndone: (fn) => undo.onChange(fn),
-    sheet: sheetWriter(() => store, proposals),
+    sheet: sheetWriter(
+      () => store,
+      proposals,
+      () => clock.now(),
+    ),
     keep: (name, keeper) => keepers.add(name, keeper),
     rows(r, { space, collection, bot, view: name, where = [], sort, limit, after, forSums }) {
       const c = requireSight(r, findCollection(r, space, collection), collection, bot);
