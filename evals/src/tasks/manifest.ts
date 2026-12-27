@@ -1,5 +1,7 @@
 import type { DrawnTask, Draw } from './task.ts';
+import { k29 } from './answers.ts';
 import { k03 } from './archive.ts';
+import { k30 } from './arrives.ts';
 import { k41, k42, k44 } from './browser.ts';
 import { k11 } from './bots.ts';
 import { k23 } from './calendar.ts';
@@ -8,6 +10,7 @@ import { k32 } from './find.ts';
 import { k05, k06, k07 } from './folder.ts';
 import { k46, k47 } from './learnt.ts';
 import { k09, k12, k22, k31 } from './mail.ts';
+import { k24 } from './overdue.ts';
 import { k13, k34 } from './pictures.ts';
 import { k49, k50 } from './taught.ts';
 import { k17 } from './shared-sheet.ts';
@@ -114,6 +117,7 @@ export const TASKS: Readonly<Record<string, (draw: Draw, at: string) => DrawnTas
   ...{ K02: k02, K15: k15, K17: k17, K19: k19, K59: k59 },
   ...{ K09: k09, K11: k11, K12: k12, K13: k13, K21: k21, K22: k22, K23: k23, K32: k32 },
   ...{ K41: k41, K42: k42, K44: k44 },
+  ...{ K24: k24, K29: k29, K30: k30 },
   ...{ K25: k25, K26: k26, K27: k27, K31: k31, K34: k34, K46: k46, K47: k47 },
   ...{ K49: k49, K50: k50 },
 };

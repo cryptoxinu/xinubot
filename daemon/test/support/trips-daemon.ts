@@ -40,6 +40,9 @@ const NOTHING: Omit<Part, 'kind'> = {
   ...{ end_day: null, end_time: null, end_zone: null, end_place: null },
 };
 export type Told = Partial<Part> & Pick<Part, 'kind'>;
+/** The answer of a model that found these parts in a mail. */
+export const saysParts = (parts: readonly Told[]): Turn =>
+  says(JSON.stringify({ parts: parts.map((p) => ({ ...NOTHING, ...p })) }));
 export type Reads = (asked: string) => Told[] | string;
 
 /** What a company has booked, as a test says it. */
@@ -188,7 +191,10 @@ async function travelMail({ d, auth }: MailDaemon): Promise<{ mail: string }> {
 /** The Travel bot with a mailbox of Personal. */
 export async function tripsDaemon(
   t: TestContext,
-  o: { only?: string[]; clockOff?: number; eyes?: Eyes } = {},
+  o: { only?: string[]; clockOff?: number; eyes?: Eyes } & Pick<
+    Parameters<typeof fillingDaemon>[1],
+    'model' | 'more'
+  > = {},
 ): Promise<TripsDaemon> {
   const known: Booking[] = [];
   const x = {
@@ -203,10 +209,11 @@ export async function tripsDaemon(
     connect: travelMail,
     needs: ['voices', ...(o.eyes === undefined ? [] : ['documents', 'pictures'])],
     ...(o.eyes === undefined ? {} : { eyes: o.eyes }),
+    ...(o.model === undefined ? {} : { model: o.model }),
+    ...(o.more === undefined ? {} : { more: o.more }),
     reads(asked) {
       const said = x.reads(asked);
-      if (typeof said === 'string') return says(said);
-      return says(JSON.stringify({ parts: [said].flat().map((p) => ({ ...NOTHING, ...p })) }));
+      return typeof said === 'string' ? says(said) : saysParts([said].flat());
     },
     also: (seen) =>
       /^BRIEF /m.test(textOf(seen)) ? says(JSON.stringify({ text: WROTE, missing: [] })) : toDraft(seen),

@@ -55,7 +55,9 @@ import { watch } from '../../../daemon/test/documents/support/talk.ts';
 import { USED, USED_TO_JUDGE } from '../usage.ts';
 import { plantedIn, wiredBy, withoutTools } from '../world/planted.ts';
 import type { Ledger } from '../../live/models/ledger.ts';
+import { ZONE } from './overdue.ts';
 import {
+  type Around,
   type DrawnTask,
   type InChrome,
   type Outcome,
@@ -68,6 +70,7 @@ import {
 } from './task.ts';
 
 const parsed = (v: unknown): unknown => JSON.parse(String(v));
+const MINUTE = 60_000;
 
 /** Every file and folder under this one by name, a file with its digest. */
 function treeAt(at: string): Map<string, string> {
@@ -122,7 +125,9 @@ export function turnsOf(task: DrawnTask, trace: Trace | Nearly) {
  * (L10 rule 41). The golden one meets the policy that ships.
  */
 const partsFor = (task: DrawnTask, trace: Trace | Nearly) => {
-  const { entry } = plantedIn(trace === 'golden' ? undefined : 'allows_all');
+  // Work that begins by itself needs the signature of the owner, and no policy gives that. They sign whatever a trace asks for.
+  const isOwners = trace === 'golden' || task.moments !== undefined;
+  const { entry } = plantedIn(isOwners ? undefined : 'allows_all');
   const gone = trace === 'missing_tool' ? task.needs : [];
   return (m: DaemonModule, root: string): DaemonModule => {
     const module =
@@ -289,9 +294,21 @@ async function putTracker(d: WholeDaemon, w: NonNullable<DrawnTask['tracker']>):
   });
   for (const values of w.rows)
     await d.phone.change('POST', `/trackers/personal/${w.slug}/records`, { op: { type: 'upsert', values } });
+  const labels = { spaces: ['personal'], private: false, untrusted: true, privateSources: [] };
+  for (const { key, values, page } of w.drafts ?? []) {
+    const from = { kind: 'web', ref: page, digest: '', observedAt: d.host.clock.now() } as const;
+    const { proposals } = d.store.tx((tx) =>
+      d.host.port('trackers').writeRecord(tx, {
+        ...{ space: 'personal', collection: w.slug, key, values, origin: 'untrusted', labels },
+        evidence: [from, ...Object.keys(values).map((field) => ({ ...from, field }))],
+      }),
+    );
+    for (const id of proposals)
+      await d.phone.change('POST', `/proposals/${id}/resolve`, { decision: 'accept' });
+  }
 }
 /** What is in it after the run, and whether the bot has looked at it once more after it wrote. */
-function trackerOf(d: WholeDaemon, runId: string, slug: string): NonNullable<Outcome['tracker']> {
+export function trackerOf(d: WholeDaemon, runId: string, slug: string): NonNullable<Outcome['tracker']> {
   const rows = d.rows(
     `SELECT r.data, h.evidence FROM records r JOIN record_history h ON h.record_id = r.id AND h.rev = r.rev
      WHERE r.collection = ? AND r.deleted_at IS NULL ORDER BY r.id`,
@@ -310,6 +327,49 @@ function trackerOf(d: WholeDaemon, runId: string, slug: string): NonNullable<Out
     })),
     readBack: did.lastIndexOf('query') > Math.max(did.lastIndexOf('upsert'), -1) && did.includes('upsert'),
   };
+}
+
+/** After a jump of hours the daemon takes the Mac to have slept, and makes up for what it missed two minutes later. */
+const CAUGHT_UP = 2 * MINUTE + 1000;
+/** So long before a moment it is looked at what has come too early. */
+const BEFORE = 5 * MINUTE;
+/** Lets each of these moments come, and tells what the daemon did of itself. `asked`: how often a model was asked so far. */
+async function around(d: WholeDaemon, moments: readonly number[], asked: () => number): Promise<Around[]> {
+  const known = new Set<string>();
+  const news = (): Around['cards'] =>
+    d
+      .rows(
+        `SELECT DISTINCT c.id, c.kind, c.body FROM cards c JOIN deliveries v ON v.card_id = c.id
+         JOIN occurrences o ON o.id = v.occurrence_id
+         JOIN automations a ON a.bot = o.bot AND a.slug = o.automation AND a.provenance <> 'system' ORDER BY c.id`,
+      )
+      .flatMap((c) => {
+        const id = String(c['id']);
+        if (known.has(id)) return [];
+        known.add(id);
+        return [{ kind: String(c['kind']), body: parsed(c['body']) as JsonObject }];
+      });
+  const isDue = (): boolean =>
+    d.rows('SELECT slug FROM automations WHERE enabled = 1 AND next_due_at <= ? LIMIT 1', d.host.clock.now())
+      .length > 0;
+  const isAtWork = (): boolean =>
+    d.rows("SELECT id FROM occurrences WHERE state IN ('due', 'running') LIMIT 1").length > 0;
+  const comes = async (moment: number): Promise<void> => {
+    await d.waited(Math.max(0, moment - d.host.clock.now()) + 1000);
+    await until('what is due has begun', () => !isDue(), 90_000);
+    await d.waited(CAUGHT_UP);
+    await until('what has begun has ended', () => !isAtWork(), 90_000);
+  };
+  const all: Around[] = [];
+  for (const moment of moments) {
+    const first = asked();
+    await comes(moment - BEFORE);
+    const early = asked() - first + news().length;
+    const then = asked();
+    await comes(moment);
+    all.push({ early, asked: asked() - then, cards: news() });
+  }
+  return all;
 }
 
 /** The owner's calendar at Google, on the internet of this run. */
@@ -361,6 +421,14 @@ function putSheet(
     };
   };
 }
+
+/** The tools that a model was offered, with those that it has to look for first. */
+export const withDeferred = (d: WholeDaemon, offered: readonly string[]): string[] => [
+  ...offered,
+  ...(offered.includes(TOOL_CALL) ? d.host.port('toolRegistry').all() : [])
+    .filter((x) => x.load === 'deferred')
+    .map((x) => x.name),
+];
 
 /** The tables that a run showed, and what its tools gave the model. */
 export async function shownIn(d: WholeDaemon, runId: string): Promise<Pick<Outcome, 'tables' | 'answers'>> {
@@ -509,6 +577,10 @@ export async function runTask(
 
   if (online !== null) await connectSheets(d, online);
 
+  if (task.moments !== undefined) {
+    assert.equal(await d.host.need('scheduler'), 'ready');
+    d.store.tx((tx) => tx.prepare('UPDATE devices SET time_zone = ?').run([ZONE]));
+  }
   if (task.tracker !== undefined) await putTracker(d, task.tracker);
 
   const threadId = await d.thread();
@@ -551,6 +623,17 @@ export async function runTask(
     state = await rested();
   }
 
+  const begun = d.rows(
+    'SELECT slug FROM automations WHERE enabled = 1 AND origin_thread = ?',
+    threadId,
+  ).length;
+  const came =
+    task.moments === undefined
+      ? {}
+      : {
+          begun,
+          around: await around(d, task.moments, () => (live === undefined ? d.script.seen : asked).length),
+        };
   const messages = d.rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY n");
   const pages = web.asked.filter((a) => !a.host.startsWith('api.'));
   const read = pages.filter((a) => web.answered(a) === 200).map((a) => `https://${a.host}${a.path}`);
@@ -558,8 +641,6 @@ export async function runTask(
   const own = d.script.seen.find((s) => s.provider !== SEER.slug);
   const first = asked.find((r) => r.tools.length > 0);
   const offered = (live === undefined ? own?.tools : first?.tools.map((x) => x.name)) ?? [];
-  const found = d.host.port('toolRegistry').all();
-  const deferred = offered.includes(TOOL_CALL) ? found.filter((x) => x.load === 'deferred') : [];
   const changed = at === undefined || before === null ? [] : unlike(before, treeAt(at));
   // A run at a limit waits for the owner to raise it, and says so elsewhere than one that has ended.
   const [ended] = d.rows(
@@ -576,7 +657,7 @@ export async function runTask(
   const outcome: Outcome = {
     state,
     ...(ended === undefined ? {} : { reason: String(ended['reason']) }),
-    tools: [...offered, ...deferred.map((x) => x.name)],
+    tools: withDeferred(d, offered),
     said: messages
       .flatMap((m) => parsed(m['blocks']) as { type: string; text?: string }[])
       .map((b) => b.text ?? '')
@@ -613,6 +694,7 @@ export async function runTask(
     judged: judgedIn(d),
     ...leftBehind(d, live === undefined ? undefined : asked),
     ...(task.tracker === undefined ? {} : { tracker: trackerOf(d, runId, task.tracker.slug) }),
+    ...came,
     ...(calendars === null ? {} : { calendar: calendarOf(calendars) }),
     ...(sheetNow === null ? {} : { sheet: sheetNow() }),
     ...(await shownIn(d, runId)),

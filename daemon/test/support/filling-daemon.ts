@@ -87,6 +87,10 @@ export async function fillingDaemon(
     needs?: string[];
     /** What Xinu Host finds in pictures. With it files are read too, by a plain child in the place of the sandbox. */
     eyes?: Eyes;
+    /** Answers every request, in the place of what follows from `reads` and `also`. */
+    model?: (seen: Seen) => Turn | undefined;
+    /** What else the daemon starts with. */
+    more?: Pick<NonNullable<Parameters<typeof mailDaemon>[2]>, 'swap' | 'real'>;
   },
 ): Promise<FillingDaemon> {
   const asked: string[] = [];
@@ -111,7 +115,8 @@ export async function fillingDaemon(
   };
   // Both the fixture and a child using the real clock must see a watch that began before delivery.
   const lead = NEAR_MS + PRECISION_MS;
-  const m = await mailDaemon(t, answers, {
+  const m = await mailDaemon(t, o.model ?? answers, {
+    ...o.more,
     spaces: ['personal', 'work'],
     clockOff: (o.clockOff ?? 0) - lead,
     ...(o.eyes === undefined
