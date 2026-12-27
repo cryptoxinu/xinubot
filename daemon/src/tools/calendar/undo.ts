@@ -9,7 +9,8 @@ import {
 } from '../../connectors/calendar/index.ts';
 import { Unreadable } from '../../connectors/calendar/became.ts';
 import { changedNothing } from '../../connectors/shared/api-writer.ts';
-import { putNotice } from '../../engine/health.ts';
+import { calendarUndoId, putNotice } from '../../engine/health.ts';
+import type { Action } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Logger } from '../../log.ts';
 import type { Clock } from '../../ports.ts';
@@ -46,6 +47,24 @@ const TRIES = 5;
 /** So long what an event held before stays here. Whoever wants it back presses sooner. */
 const KEPT_MS = 7 * 24 * 60 * 60_000;
 const AGAIN_MS = 20_000;
+
+/** A creation notice can survive a crash before its receipt. Correct it without cancelling an Undo already pressed. */
+export function retireCreationUndo(t: Tx, action: Action): void {
+  const card = calendarUndoId(t, action);
+  if (card === null || action.account === undefined) return;
+  t.updateCard(card, {
+    actionId: action.id,
+    body: {
+      code: 'outcome_done',
+      text: 'The event was added to your calendar and has been deleted since.',
+      actions: ['open', 'ack'],
+    },
+  });
+  t.prepare(
+    `DELETE FROM cursors WHERE account_id = ? AND stream = ? AND json_valid(position)
+       AND position ->> '$.action' = ? AND position ->> '$.binding' = ? AND position ->> '$.asked' IS NULL`,
+  ).run([action.account, stream(card), action.id, action.binding]);
+}
 
 /**
  * What the change has left, by the version that is its own. `eventId`: of the service, and not as a bot names it. Where nobody

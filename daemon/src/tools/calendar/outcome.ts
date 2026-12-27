@@ -7,6 +7,7 @@ import type { Action, Applied, LookedUp, Unsure } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import { type Aim, APART_MS, LATE_MS } from './change.ts';
 import { hasGoneOut, isSpentBefore, numberNow, triesOf } from './number.ts';
+import { retireCreationUndo } from './undo.ts';
 import { nowText } from './words.ts';
 
 /** What stands on the card while nobody knows it. The first half is the act, and the second what the owner can expect. */
@@ -88,7 +89,8 @@ const done = (a: Account, ref: JsonObject, keep?: Applied['keep']): Seen => ({
 async function made(p: OutcomeParts, aim: Aim, a: Account, action: Action, went: number): Promise<Seen> {
   const owner = { id: a.id, binding: action.binding };
   const { key, since, isSpent } = p.read((r) => numberOf(r, owner, aim, { id: action.id, at: went }));
-  if (isSpent) return done(a, { gone: true });
+  const gone = () => done(a, { gone: true }, (t) => retireCreationUndo(t, action));
+  if (isSpent) return gone();
   const found = await p.calendar.made(a, aim.calendarId, wholeOf(aim), key, since, {
     binding: action.binding,
   });
@@ -97,7 +99,7 @@ async function made(p: OutcomeParts, aim: Aim, a: Account, action: Action, went:
   if (is !== 'gone') return { is: 'open', unsearched };
   // It was made, for the service says that it is no longer where it was. That it is deleted is certain only once nobody
   // can have put it into another calendar: Google says the same of one that was moved.
-  return done(a, unsearched.length === 0 ? { gone: true } : {});
+  return unsearched.length === 0 ? gone() : done(a, {});
 }
 
 async function changed(p: OutcomeParts, aim: Aim, a: Account, binding: number): Promise<Seen> {
