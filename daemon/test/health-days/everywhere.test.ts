@@ -83,8 +83,10 @@ test('health.no_cloud, health.other_stores: what a run with a number gives to a 
   );
   await withSteps(d);
   const thread = await d.thread();
-  const run = await d.phone.send(thread, 'How many steps did I walk?');
-  await d.settled(run['runId'] as string);
+  await d.ask(thread, 'How many steps did I walk?');
+  // One run is given so many calls, and the rest is tried in the next talk.
+  for (let n = 0; n < 3 && step < tries.length; n++)
+    await d.ask(await d.thread(), 'How many steps did I walk?');
   assert.ok(step >= tries.length, `it tried ${step}; ${d.lines.slice(-6).join('')}`);
   noCloudSawIt(d);
   assert.ok(d.script.seen.filter((s) => s.provider === HOME.slug).length > 0);

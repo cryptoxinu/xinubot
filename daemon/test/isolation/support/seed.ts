@@ -53,6 +53,7 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   house_names: { group_id: null },
   house_links: { reach: 'away' },
   house_devices: { reach: 'away' },
+  health_days: { kind: 'steps', unit: 'count' },
 };
 /** Marked as content, and no mark fits in: 16 random bytes that `audit_log` itself makes, and numbers of the house and of a day. */
 const UNMARKED = [
