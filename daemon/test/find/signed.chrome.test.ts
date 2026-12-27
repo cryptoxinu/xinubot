@@ -59,7 +59,7 @@ test(
     await d.phone.answer(String(row?.['id']), { action: 'pick', candidate: candidates[0]?.id ?? '' });
     assert.equal(await d.ends(d.run()), 'succeeded', d.story());
 
-    assert.equal(await d.ask(thread, 'Hand the deck in tonight.'), 'needs_owner', d.story());
+    assert.equal(await d.ask(thread, `Hand the deck in at ${SITE}/deck tonight`), 'needs_owner', d.story());
     const run = d.run();
     const [listed, read] = d.script.seen.slice(-3, -1).map((s) => textOf(s).replaceAll('\\', ''));
     const news = (all = '', before = ''): string => all.slice(before.length);
