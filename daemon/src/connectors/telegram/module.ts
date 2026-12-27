@@ -14,7 +14,7 @@ import { registerTargetBuilder, registerThreadSource } from '../../voices/ports.
 import { registerAccountTool } from '../../web/accounts.ts';
 import { registerLinks } from '../../web/address-record.ts';
 import { Http } from '../../web/http.ts';
-import { findRow } from '../../connections/rows.ts';
+import { changeRow, findRow } from '../../connections/rows.ts';
 import { AccountWork } from '../shared/account-work.ts';
 import { type MaskSecrets, masker } from '../shared/mask.ts';
 import { TELEGRAM, botOf } from './account.ts';
@@ -76,7 +76,12 @@ export function telegramModule(o: {
       });
       const client = new BotClient(http, clock);
       const leave = leaving({ clock, store, client, mask, audit: () => h.port('audit') });
-      const links = new Linker({ clock, store, client, leave, log });
+      const links = new Linker({
+        ...{ clock, store, client, leave, log },
+        // The list tells the sheet, which looks how far it is.
+        moved: (account) =>
+          void store().tx((t) => (findRow(t, account) === null ? null : changeRow(t, clock, account, {}))),
+      });
       const polls = new Poller({
         ...{ clock, store, client, connections, leave, mask, log },
         ledger: () => h.port('revocationLedger'),

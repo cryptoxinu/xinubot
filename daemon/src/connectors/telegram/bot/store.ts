@@ -189,6 +189,13 @@ export const dropMessages = (t: Tx, account: string, chat: string, ids: readonly
   );
 export const dropAccount = (t: Tx, account: string): void => drop(t, seqsOf(t, 'account_id = ?', [account]));
 
+/** Those of these rows that are of this account. */
+export const dropOf = (t: Tx, account: string, seqs: readonly number[]): void =>
+  drop(
+    t,
+    seqsOf(t, 'account_id = ? AND seq IN (SELECT value FROM json_each(?))', [account, JSON.stringify(seqs)]),
+  );
+
 /** How the ledger names messages: nobody can tell from it which chat they were of. */
 export function digestsOf(r: Reader, account: string, chat: string, ids: readonly string[]): string[] {
   const digest = digests(r);
@@ -398,19 +405,21 @@ export interface KeptChat {
 /** The chats behind these refs, with all that is kept of them, also what was set aside. */
 export function chatsBehind(r: Reader, refs: readonly string[]): KeptChat[] {
   const wanted = new Set(refs.filter((ref) => ref.startsWith(CHAT)));
-  if (wanted.size === 0) return [];
+  return wanted.size === 0 ? [] : chatsKept(r).filter((c) => wanted.has(c.ref));
+}
+/** For the owner alone: every chat of which something is kept, the newest first. */
+export function chatsKept(r: Reader): KeptChat[] {
   return r
     .prepare(
       `SELECT account_id, chat_id, max(chat_title) AS title, max(at) AS last, json_group_array(seq) AS seqs
-       FROM telegram_messages GROUP BY account_id, chat_id`,
+       FROM telegram_messages GROUP BY account_id, chat_id ORDER BY last DESC, chat_id`,
     )
     .all([])
     .map((x) => ({
       ...{ ref: chatRef(r, String(x['account_id']), String(x['chat_id'])), account: String(x['account_id']) },
       ...{ chat: String(x['chat_id']), title: String(x['title']), lastAt: Number(x['last']) },
       seqs: JSON.parse(String(x['seqs'])) as number[],
-    }))
-    .filter((c) => wanted.has(c.ref));
+    }));
 }
 export const textsOf = (r: Reader, seqs: readonly number[]): { seq: number; at: number; text: string }[] =>
   r

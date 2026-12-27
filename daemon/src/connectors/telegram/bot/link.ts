@@ -6,16 +6,7 @@ import type { Logger } from '../../../log.ts';
 import type { Clock } from '../../../ports.ts';
 import type { Store } from '../../../store/index.ts';
 import { botOf, hasTooManyRights, isSigned } from '../account.ts';
-import {
-  CONNECT_BOT,
-  IN_USE,
-  OPEN_BOT,
-  SIGN_FIRST,
-  TOO_MANY_RIGHTS,
-  UNKNOWN_TOKEN,
-  thatWas,
-  wasAnother,
-} from '../words.ts';
+import { IN_USE, UNKNOWN_TOKEN } from '../words.ts';
 import { type BotClient, TokenInUse, ToldToWait } from './client.ts';
 import { type Connection, type Me, type Person, type Update, WANTED_AT_SETUP } from './methods.ts';
 import { pause } from './pause.ts';
@@ -48,6 +39,16 @@ interface Session {
   /** While it asks. */
   asks: AbortController | null;
 }
+/** How far it is: who has opened the link, and what they have connected. */
+export type Standing =
+  /** The token is no good. */
+  | { is: 'trouble'; why: string }
+  | { is: 'unopened' }
+  /** Somebody else than whoever this connection is for. */
+  | { is: 'another'; name: string }
+  | { is: 'opened'; name: string }
+  | { is: 'too_many_rights' }
+  | { is: 'ready' };
 /** Who opened the link, and their own connection of this bot. */
 export interface Linked {
   me: Me;
@@ -67,6 +68,8 @@ export interface LinkerParts {
     chat: { id: string; title: string },
     signal: AbortSignal,
   ) => Promise<void>;
+  /** Something happened in Telegram that the sheet waits for. */
+  moved: (account: string) => void;
   log: () => Logger;
 }
 
@@ -83,9 +86,6 @@ export class Linker {
     this.#p = p;
   }
 
-  has(account: string): boolean {
-    return this.#sessions.has(account);
-  }
   /** The link that is open and that nobody has used, so that two devices show the same one, or a new one. */
   open(account: string, token: string, me: Me): string {
     const known = this.#sessions.get(account);
@@ -98,8 +98,8 @@ export class Linker {
           ...{ until: 0, next: null, trouble: null, isTold: false, asks: null },
         };
     this.#sessions.set(account, s);
-    // The user is fixed by the link that is open now, and by none that was used before.
-    [s.user, s.other] = [null, null];
+    // Whoever has pressed Start stays, as that may come in while the sheet asks for the link once more.
+    s.other = null;
     if (s.isTold) [s.trouble, s.isTold] = [null, false];
     const link = this.#linkOf(s);
     this.#ask(account, s);
@@ -113,28 +113,20 @@ export class Linker {
     return `https://t.me/${s.me.username}?start=${s.nonce.value}`;
   }
 
-  /** What is missing, in one sentence for the owner, or null. `withLink`: nobody has seen the link that is open. */
-  missing(account: string, { withLink = false } = {}): string | null {
+  /** Null when no link is open. */
+  standing(account: string): Standing | null {
     const s = this.#sessions.get(account);
-    if (s === undefined) return OPEN_BOT;
-    if (!this.#isAllowed(account)) return SIGN_FIRST;
+    if (s === undefined) return null;
     if (s.trouble !== null) {
       s.isTold = true;
-      return s.trouble;
+      return { is: 'trouble', why: s.trouble };
     }
     this.#ask(account, s);
-    if (s.other !== null) {
-      const known = this.#p.store().readTx((r) => findRow(r, account));
-      const name = (known === null ? null : botOf(known))?.displayName ?? '';
-      return wasAnother(s.other.name, name);
-    }
-    if (s.user === null) {
-      const isOpen = s.nonce !== null && s.nonce.until > this.#p.clock.elapsed();
-      return isOpen && !withLink ? OPEN_BOT : `${OPEN_BOT} ${this.#linkOf(s)}`;
-    }
+    if (s.other !== null) return { is: 'another', name: s.other.name };
+    if (s.user === null) return { is: 'unopened' };
     const own = connectionOf(s);
-    if (own === null) return `${thatWas(s.user.name)} ${CONNECT_BOT}`;
-    return hasTooManyRights(own.rights) ? TOO_MANY_RIGHTS : null;
+    if (own === null) return { is: 'opened', name: s.user.name };
+    return { is: hasTooManyRights(own.rights) ? 'too_many_rights' : 'ready' };
   }
   /** Null until the user of the link has connected this very bot, with no more rights than it needs. */
   linked(account: string, bot: string): Linked | null {
@@ -179,16 +171,21 @@ export class Linker {
       try {
         const all = await client.updates(s.token, { next: s.next, wanted: WANTED_AT_SETUP, signal });
         if (all.length === 0) s.next = null;
+        const before = progress(s);
         for (const u of all) {
-          if (signal.aborted || isReady(s)) return;
+          if (signal.aborted || isReady(s)) break;
           await this.#took(account, s, u, signal);
           s.next = u.id + 1;
         }
+        if (progress(s) !== before && !signal.aborted) this.#p.moved(account);
       } catch (e) {
         if (signal.aborted) return;
-        if (e instanceof TokenInUse) return void (s.trouble = IN_USE);
-        if (e instanceof ConnectionError && e.reason === 'key_rejected')
-          return void (s.trouble = UNKNOWN_TOKEN);
+        if (e instanceof TokenInUse) s.trouble = IN_USE;
+        else if (e instanceof ConnectionError && e.reason === 'key_rejected') s.trouble = UNKNOWN_TOKEN;
+        if (s.trouble !== null) {
+          this.#p.moved(account);
+          return;
+        }
         await pause(clock, e instanceof ToldToWait ? e.ms : AGAIN_MS, signal);
       }
     }
@@ -249,6 +246,9 @@ function connectionOf(s: Session): Omit<Connection, 'user'> | null {
   const own = [...s.connections.values()].findLast((c) => c.userId === s.user?.id && c.isEnabled);
   return own === undefined ? null : { id: own.id, isEnabled: true, rights: own.rights };
 }
+/** Changes with whatever the sheet shows. Of strangers it says nothing. */
+const progress = (s: Session): string =>
+  JSON.stringify([s.user?.id, s.other?.id, connectionOf(s)?.id, connectionOf(s)?.rights]);
 function isReady(s: Session): boolean {
   const own = connectionOf(s);
   return own !== null && !hasTooManyRights(own.rights);

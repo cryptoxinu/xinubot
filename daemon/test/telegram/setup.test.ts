@@ -60,11 +60,12 @@ test('tg.token_check: each setting that is missing has its sentence, and nothing
   bot.mayBeConnected = true;
   assert.equal((await look(x, id)).missing, 'Turn off joining groups for the bot.');
   bot.mayJoinGroups = false;
-  assert.match((await look(x, id)).missing ?? '', /^Another program is using this bot's token/);
+  const taken = await look(x, id);
+  assert.match(taken.missing ?? '', /^Another program is using this bot's token/);
+  assert.equal(taken.step?.n, 4, 'only another token helps, so it is asked for');
   assert.equal(bot.webhook, 'https://example.com/hook', 'it is left as it is');
   bot.webhook = '';
-  const { step, missing } = await look(x, id);
-  assert.deepEqual([step?.n, missing], [6, 'Allow this first. Nothing is read before that.']);
+  assert.deepEqual(await look(x, id), { status: 'step', step: { guide: 'telegram_bot', n: 6, of: 8 } });
   assert.equal((await look(x, id)).step?.n, 6);
   assert.deepEqual(new Set(api.asked.map((q) => q.method)), new Set(['getMe', 'getWebhookInfo']));
   // The sheet says all of it in words, and which connection it is for.
@@ -84,19 +85,19 @@ test('tg.owner_link: only the link that is open now fixes who the owner is, and 
   const { api } = x;
   const bot = api.bot();
   const { id, link } = await toLink(x, bot);
-  assert.match((await look(x, id)).missing ?? '', /^Open your bot/);
+  assert.equal((await look(x, id)).missing, 'Nobody has pressed Start yet.');
   api.toBot(bot, KIM, '/start');
   api.toBot(bot, KIM, '/start something');
   api.toBot(bot, KIM, 'canary-kim');
   await quiet(x, bot);
-  assert.match((await look(x, id)).missing ?? '', /^Open your bot/);
+  assert.equal((await look(x, id)).missing, 'Nobody has pressed Start yet.');
   api.toBot(bot, SAM, startOf(link));
   await quiet(x, bot);
-  assert.match((await look(x, id)).missing ?? '', /^That was Sam Acorn\./);
+  assert.equal((await look(x, id)).found, 'That was Sam Acorn.');
   // It was used.
   api.toBot(bot, KIM, startOf(link));
   await quiet(x, bot);
-  assert.match((await look(x, id)).missing ?? '', /^That was Sam Acorn\./);
+  assert.equal((await look(x, id)).found, 'That was Sam Acorn.');
   assert.ok(!everything(x).includes('canary-kim'));
 });
 
@@ -108,12 +109,12 @@ test('tg.link_ends: after ten minutes the link is worth nothing, and the sheet h
   d.later(11 * 60_000);
   api.toBot(bot, SAM, startOf(link));
   await quiet(x, bot);
-  const { missing = '' } = await look(x, id);
-  const [again = ''] = /https:\/\/t\.me\/\S+/.exec(missing) ?? [];
+  const { step, url: again = '' } = await look(x, id);
+  assert.equal(step?.n, 7, 'the button stands there once more');
   assert.notEqual(startOf(again), startOf(link));
   api.toBot(bot, SAM, startOf(again));
   await quiet(x, bot);
-  assert.match((await look(x, id)).missing ?? '', /^That was Sam Acorn\./);
+  assert.equal((await look(x, id)).found, 'That was Sam Acorn.');
 });
 
 for (const order of ['before the link', 'after the link'] as const)
@@ -207,7 +208,7 @@ test('tg.two_devices: two devices at the same step show the same link, which wor
   assert.ok(links.length > 0 && new Set(links).size === 1, links.join(' '));
   api.toBot(bot, SAM, startOf(links[0] ?? ''));
   await quiet(x, bot);
-  assert.match((await look(x, id)).missing ?? '', /^That was Sam Acorn\./);
+  assert.equal((await look(x, id)).found, 'That was Sam Acorn.');
 });
 
 test('tg.replace_bot: with the token of another bot the sheet gives its link, and the connection goes on with that bot', async (t) => {

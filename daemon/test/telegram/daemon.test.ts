@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { copyFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { dataDir } from '../../src/store/datadir.ts';
@@ -8,7 +8,6 @@ import { automation } from '../support/automations.ts';
 import {
   KIM,
   LEE,
-  type TelegramDesk,
   allow,
   cardOf,
   connectTelegram,
@@ -18,27 +17,18 @@ import {
   idOf,
   look,
   notices,
+  onItsOwn,
   passes,
   pasteToken,
   quiet,
   telegramDesk,
   texts,
 } from '../support/fake-telegram/desk.ts';
-import { PUBLIC } from '../support/fake-network.ts';
-import { draftOnPhone, sameInternet, tapSend } from '../support/mail-daemon.ts';
+import { draftOnPhone, tapSend } from '../support/mail-daemon.ts';
 import { UNDO_MS } from '../support/mail-desk.ts';
 import { until } from '../support/model-lab.ts';
 
 const MINUTE = 60_000;
-
-/** The same internet for a daemon that is a process of its own, which can be killed. Gives what it is started with. */
-async function onItsOwn({ d, web }: Pick<TelegramDesk, 'd' | 'web'>): Promise<NodeJS.ProcessEnv> {
-  const folder = join(dirname(d.root), 'authority');
-  mkdirSync(folder);
-  web.net.places.set(`${PUBLIC.a}:443`, web.port);
-  await d.phone.snapshot();
-  return sameInternet(web, folder);
-}
 
 test('daemon.telegram: connected along the guide, a friend starts work once, is found, and is answered with one signature; a day later nothing goes', async (t) => {
   const x = await telegramDesk(t);
