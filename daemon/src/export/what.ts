@@ -30,9 +30,10 @@ const all = (names: readonly string[], use: Use): Record<string, Use> =>
 export const TABLES: Readonly<Record<string, Use>> = {
   threads: { in: 'its own space, and its labels' },
   messages: { in: 'the space of its chat' },
+  imported_chats: { in: 'its own space, apart from chats with the bots here' },
   cards: { in: 'the space of its chat, and its own labels' },
   blobs: { in: 'the messages and cards that name it, and its own labels' },
-  facts: { in: 'its own space, or that of the chat where it was learnt, and its labels' },
+  facts: { in: 'its own space, or the chat of its message or proposal, and its labels' },
   entities: { in: 'its own space, and its labels' },
   collections: { in: 'its own space' },
   records: { in: 'its own space, and its labels' },
@@ -72,10 +73,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out('working_copies', 'a copy of what lies elsewhere, or made from it'),
   ),
   ...all(['kept_files', 'doc_edits'], out('working_copies', 'earlier versions of files')),
-  ...all(
-    ['import_items', 'imported_chats'],
-    out('working_copies', 'the source and history of an earlier assistant, kept apart from these chats'),
-  ),
+  import_items: out('working_copies', 'marks of what an import has already brought over'),
   ...all(
     ['file_jobs', 'find_picks', 'blob_notes', 'picture_reads', 'sheet_base'],
     out('working_copies', 'work on a file, a picture or a sheet'),

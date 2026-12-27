@@ -1,4 +1,5 @@
 import type { CardWords } from './cards.ts';
+import type { EarlierChat } from './earlier.ts';
 import type { Chat, FactOut, FileOut, Item, PersonOut } from './gather.ts';
 import type { LeftOut, LeftOutKind } from './what.ts';
 
@@ -109,6 +110,7 @@ export function startPage(o: {
   at: number;
   dates: Dates;
   chats: readonly Chat[];
+  earlierChats: readonly EarlierChat[];
   notes: number;
   files: number;
   leftOut: readonly LeftOut[];
@@ -120,6 +122,13 @@ export function startPage(o: {
       (c) =>
         `<li><a href="${linkTo(c.path, 0)}">${escaped(titleOf(c))}</a>` +
         `<span class="second">${dates.day(c.at)}, ${count(c.messages, 'message')}${c.isArchived ? ', archived' : ''}</span></li>`,
+    );
+  const earlier = o.earlierChats
+    .toReversed()
+    .map(
+      (c) =>
+        `<li><a href="${linkTo(c.path, 0)}">${escaped(c.title)}</a>` +
+        `<span class="second">${c.at === null ? 'Date unknown' : dates.day(c.at)}, ${count(c.messages, 'message')}</span></li>`,
     );
   const folders = [
     `<li><a href="${linkTo('What I Know.html', 0)}">What I Know</a></li>`,
@@ -137,6 +146,7 @@ export function startPage(o: {
 <ul class="rows">${folders.join('')}</ul>
 <h2>Chats</h2>
 ${chats.length === 0 ? '<p class="second">There were none.</p>' : `<ul class="rows">${chats.join('\n')}</ul>`}
+${earlier.length === 0 ? '' : `<h2>Chats with your earlier assistant</h2><ul class="rows">${earlier.join('\n')}</ul>`}
 <h2>Not in here</h2>
 <ul class="rows">${missingInWords(o.leftOut)
       .map((line) => `<li>${escaped(line)}</li>`)
@@ -196,6 +206,18 @@ export function chatPage(
   return page(
     title,
     `<h1>${escaped(title)}</h1><p class="second">With ${escaped(botName)}, since ${dates.day(chat.at)}</p>\n${goesOnFrom(before)}${said.join('\n')}`,
+  );
+}
+
+export function earlierPage(chat: EarlierChat, dates: Dates): string {
+  const said = chat.read().map(({ who, at, text }) => {
+    const name = who === 'owner' ? 'You' : 'Earlier assistant';
+    const when = at === null ? 'date unknown' : dates.time(at);
+    return `<div class="said ${who}"><time>${name}, ${when}</time><div class="words">${escaped(text)}</div></div>`;
+  });
+  return page(
+    chat.title,
+    `<h1>${escaped(chat.title)}</h1><p class="second">With your earlier assistant</p>\n${said.join('\n')}`,
   );
 }
 

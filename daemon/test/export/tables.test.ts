@@ -38,6 +38,8 @@ test('export.tables: the export asks no table that is left out', () => {
   // What is read to know who, when and how many, and of which nothing is written.
   const asked = new Set([
     ...['meta', 'devices', 'tombstones', 'vault_items', 'accounts'],
+    // Only the thread where an accepted fact came from.
+    'proposals',
     // Its own rows.
     'exports',
   ]);

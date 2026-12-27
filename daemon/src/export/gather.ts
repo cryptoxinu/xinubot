@@ -7,6 +7,7 @@ import { ownerZone } from '../engine/zone.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Row } from '../store/driver.ts';
 import { type CardWords, wordsOf } from './cards.ts';
+import { type EarlierChat, earlierChatsOf } from './earlier.ts';
 import { Names } from './names.ts';
 import { HOME_SPACE, type Note, type Works, notesOf } from './notes.ts';
 import type { LeftOut, LeftOutKind } from './what.ts';
@@ -94,6 +95,7 @@ interface Said {
 export class Content {
   readonly zone: string;
   readonly chats: Chat[] = [];
+  readonly earlierChats: EarlierChat[];
   readonly files = new Map<string, FileOut>();
   readonly notes: (Note & { out: string })[] = [];
   readonly counts: Counts;
@@ -132,12 +134,17 @@ export class Content {
     );
     for (const path of ['Start Here.html', 'What I Know.html', 'data.json', 'inventory.json'])
       this.#names.take('', path);
-    const messages = this.#survey();
+    const earlier = earlierChatsOf(r, o.space, this.#names, this.#forgotten);
+    this.earlierChats = earlier.chats;
+    this.#left.set('forgotten', earlier.skipped);
+    const here = this.#survey();
+    const threads = this.chats.length + this.earlierChats.length;
+    const messages = this.earlierChats.reduce((n, c) => n + c.messages, here);
     if (o.commit !== null) this.#readNotes({ git: o.git, commit: o.commit, works: o.works });
     const facts = this.#facts(true).length;
     this.#countMixed();
     this.counts = {
-      ...{ threads: this.chats.length, messages, files: this.#whole().length, facts },
+      ...{ threads, messages, files: this.#whole().length, facts },
       notes: this.notes.length,
     };
     this.leftOut = this.#missing();
@@ -330,7 +337,7 @@ export class Content {
 
   /**
    * A fact goes along with the space that it is in, and one about the owner with the space where it was learnt. Where
-   * that was is known from its message; else it goes with Personal (R-533).
+   * that was is known from its message or the proposal the owner accepted, even after an edit (R-533).
    */
   #facts(count: boolean): FactOut[] {
     const { space } = this.#who;
@@ -338,7 +345,8 @@ export class Content {
       .prepare(
         `SELECT f.id, f.kind, f.subject, f.predicate, f.value, f.reason, f.valid_from, f.valid_to, f.superseded_by,
            coalesce(f.space, t.space) AS home, ${elsewhere('f.labels')} AS mixed, f.id IN (${HIDDEN}) AS hidden
-         FROM facts f LEFT JOIN messages m ON m.id = f.source_msg LEFT JOIN threads t ON t.id = m.thread_id
+         FROM facts f LEFT JOIN messages m ON m.id = f.source_msg LEFT JOIN proposals p ON p.id = f.source_msg
+         LEFT JOIN threads t ON t.id = ifnull(m.thread_id, json_extract(p.source, '$.threadId'))
          WHERE f.value <> '(none)' ORDER BY f.subject COLLATE NOCASE, f.predicate COLLATE NOCASE, f.valid_from, f.n`,
       )
       .all({ space })
