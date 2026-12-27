@@ -7,11 +7,20 @@ final class NewBotUITests: DemoCase {
     see("new_bot")
   }
 
-  private func sign() {
+  private func signingControls() -> XCUIElement {
     see("signing.sheet")
     let button = see("signing.approve")
     readsToTheEnd(button)
-    button.tap()
+    let cancel = see("signing.not_now")
+    for _ in 0..<3 where !cancel.isHittable { app.swipeUp() }
+    XCTAssertEqual(button.label, "Make it")
+    XCTAssertEqual(cancel.label, "Cancel")
+    XCTAssertTrue(button.isHittable && cancel.isHittable)
+    return button
+  }
+
+  private func sign() {
+    signingControls().tap()
   }
 
   func testAStarterBecomesABotThatAnswers() {
@@ -50,6 +59,7 @@ final class NewBotUITests: DemoCase {
     picture("new-bot-own")
     tap("maker.make")
     see("signing.sheet")
+    XCTAssertEqual(see("new_bot.job").label, "Plan dinners for the week")
     tap("signing.exact")
     picture("new-bot-sign-text")
     sign()
@@ -113,6 +123,8 @@ final class NewBotUITests: DemoCase {
     make.tap()
     see("signing.sheet")
     picture("new-bot-sign-largest")
+    _ = signingControls()
+    picture("new-bot-sign-controls-largest")
   }
 
   func testFromTheRight() {

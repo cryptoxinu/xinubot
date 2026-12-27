@@ -123,17 +123,51 @@ struct StarterRows: View {
         Button {
           pick(bot)
         } label: {
-          ListRow(Text(verbatim: bot.name), line: Text(verbatim: bot.role)) {
-            Avatar(
-              BotFace(
-                slug: bot.slug, name: bot.name, shape: bot.look.shape, colour: bot.look.colour),
-              size: Size.Avatar.row)
-          } end: {
-            if bots.contains(where: { $0.slug == bot.slug }) { Text("You have it") }
-          }
+          StarterLabel(bot: bot, alreadyAdded: bots.contains { $0.slug == bot.slug })
         }
         .buttonStyle(RowStyle()).accessibilityIdentifier("new_bot.\(bot.slug)")
       }
+    }
+  }
+}
+
+private struct StarterLabel: View {
+  let bot: StarterBot
+  let alreadyAdded: Bool
+  @Environment(\.dynamicTypeSize) private var textSize
+
+  var body: some View {
+    let large = textSize.isAccessibilitySize
+    VStack(alignment: .leading, spacing: Space.xs) {
+      HStack(spacing: large ? Space.s : Space.card) {
+        Avatar(
+          BotFace(slug: bot.slug, name: bot.name, shape: bot.look.shape, colour: bot.look.colour),
+          size: Size.Avatar.row)
+        VStack(alignment: .leading, spacing: 0) {
+          HStack(spacing: Space.xs) {
+            Text(verbatim: bot.name).font(Letters.message.medium).foregroundStyle(Tint.ink)
+              .lineLimit(large ? nil : 1)
+              .frame(maxWidth: .infinity, alignment: .leading)
+            Image(systemName: "chevron.forward").font(Letters.chevron).foregroundStyle(Tint.faint)
+              .dynamicTypeSize(...DynamicTypeSize.xxxLarge).accessibilityHidden(true)
+          }
+          if !large { details }
+        }
+      }
+      if large { details }
+    }
+    .multilineTextAlignment(.leading)
+    .padding(.horizontal, Space.page).padding(.vertical, large ? Space.l : Space.ten)
+    .frame(minHeight: Size.row)
+    .contentShape(.rect)
+  }
+
+  @ViewBuilder private var details: some View {
+    Text(verbatim: bot.role).font(Letters.second).foregroundStyle(Tint.text2)
+      .fixedSize(horizontal: false, vertical: true)
+    if alreadyAdded {
+      Text("Already added. Make another").font(Letters.small.medium).foregroundStyle(Tint.ink)
+        .padding(.top, Space.xs)
     }
   }
 }

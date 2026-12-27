@@ -37,40 +37,43 @@ import XinuSync
   // MARK: What is signed
 
   /// As `textOfNew` of the daemon writes it, with every kind of file that a folder can hold.
-  private static func text(more: String = "") -> String {
-    """
-    A new bot: pantry
-    Its name: Pantry
-    bot_permission pantry.spaces: not set -> ["personal","work"] (loosens)
-    bot_permission pantry.tools.allow: not set -> ["mail","bot_admin.read","bot_admin.create","mcp:x"] (loosens)
+  private static func text(
+    job: String = "Plan dinners for the week.", tools: String = #"["calendar","reminders"]"#,
+    more: String = ""
+  ) -> String {
+    let lines = job.components(separatedBy: "\n")
+    return """
+      A new bot: pantry
+      Its name: Pantry
+      bot_permission pantry.spaces: not set -> ["personal","work"] (loosens)
+      bot_permission pantry.tools.allow: not set -> \(tools) (loosens)
 
-    --- /dev/null
-    +++ bots/pantry/BOT.yaml
-    @@ -0,0 +1,4 @@
-    +name: Pantry
-    +look:
-    +  shape: gem
-    +  colour: teal
-    --- /dev/null
-    +++ bots/pantry/SOUL.md
-    @@ -0,0 +1,3 @@
-    +Plan dinners.
-    +
-    +--- /dev/null
-    --- /dev/null
-    +++ bots/pantry/automations/weekly/automation.json
-    @@ -0,0 +1,1 @@
-    +{}
-    --- /dev/null
-    +++ bots/pantry/memory/personal/MEMORY.md
-    \(more)
-    """
+      --- /dev/null
+      +++ bots/pantry/BOT.yaml
+      @@ -0,0 +1,4 @@
+      +name: Pantry
+      +look:
+      +  shape: gem
+      +  colour: teal
+      --- /dev/null
+      +++ bots/pantry/SOUL.md
+      @@ -0,0 +1,\(lines.count) @@
+      +\(lines.joined(separator: "\n+"))
+      --- /dev/null
+      +++ bots/pantry/automations/weekly/automation.json
+      @@ -0,0 +1,1 @@
+      +{}
+      --- /dev/null
+      +++ bots/pantry/memory/personal/MEMORY.md
+      \(more)
+      """
   }
 
   @Test func theWordsComeOutOfTheSignedText() throws {
-    let bot = try #require(NewBotText(Self.text()))
+    let text = Self.text(tools: #"["mail","bot_admin.read","bot_admin.create","mcp:x"]"#)
+    let bot = try #require(NewBotText(text))
     #expect(bot.slug == "pantry" && bot.name == "Pantry" && bot.spaces == ["personal", "work"])
-    #expect(bot.job == "Plan dinners.\n\n--- /dev/null")
+    #expect(bot.job == "Plan dinners for the week.")
     #expect(bot.shape == "gem" && bot.colour == "teal" && bot.routines == ["weekly"])
     #expect(bot.brings.isEmpty && bot.settings.isEmpty && NewBotWords.also(bot) == nil)
     #expect(NewBotWords.routines(bot.routines) == "“weekly”, switched off")
@@ -78,6 +81,14 @@ import XinuSync
     #expect(
       NewBotWords.tools(bot.tools) == "Your mail, making and changing bots, and the connection “x”")
     #expect(NewBotWords.tools([]) == "Nothing yet")
+  }
+
+  @Test func aFileHeaderInTheJobIsStillPartOfTheJob() throws {
+    let job = "Plan dinners.\n\n--- /dev/null"
+    let text = Self.text(job: job)
+    let bot = try #require(NewBotText(text))
+    #expect(bot.job == job && bot.routines == ["weekly"])
+    #expect(NewBotText(text.replacing("+1,3", with: "+1,2")) == nil)
   }
 
   @Test func aTaskAndItsOtherFilesAreShownSeparately() throws {
@@ -117,7 +128,6 @@ import XinuSync
       .replacing("+  colour: teal\n", with: "+  colour: teal\n+mode: auto\n")
     #expect(try #require(NewBotText(odd)).settings == ["mode: auto"])
     #expect(NewBotText(Self.text(more: "bot_permission pantry.mode: ask -> auto")) == nil)
-    #expect(NewBotText(Self.text().replacing("+1,3", with: "+1,2")) == nil)
     #expect(NewBotText(Self.text().replacing("pantry.spaces", with: "poppy.spaces")) == nil)
     #expect(NewBotText(Samples.diff) == nil)
   }
@@ -542,6 +552,19 @@ import XinuSync
     #expect(NewBotModel.wish(from: try starter("travel"), bots: bots).name == "Travel 3")
   }
 
+  #if os(macOS)
+    @Test func onlyAnExistingStarterOffersAnotherCopy() throws {
+      let travel = try starter("travel")
+      let research = try starter("research")
+      let rows = StarterRows(
+        starters: [travel, research], bots: [BotFace(slug: travel.slug, name: travel.name)]
+      ) { _ in }
+      let words = Heard(rows).words
+      #expect(words.contains { $0.contains(travel.name) && $0.contains("Make another") })
+      #expect(words.contains { $0.contains(research.name) && !$0.contains("Make another") })
+    }
+  #endif
+
   @Test func aNameInUseLeadsToAFreeOne() async throws {
     let (demo, workspace) = try await open()
     let there = try #require(await demo.daemon.bots.first)
@@ -616,13 +639,14 @@ import XinuSync
   }
 
   @Test(arguments: Self.sizes) func theSheetLooksAsDrawn(size: DynamicTypeSize) throws {
-    let bot = try #require(NewBotText(Self.text()))
-    check(NewBotToSign(bot: bot, change: Self.text()).padding(Space.l), "new-bot-sign", size)
+    let text = Self.text()
+    let bot = try #require(NewBotText(text))
+    check(NewBotToSign(bot: bot, change: text).padding(Space.l), "new-bot-sign", size)
   }
 
   @Test(arguments: Self.sizes) func whatItBringsLooksAsDrawn(size: DynamicTypeSize) throws {
     let text = Self.text(
-      more: "--- /dev/null\n+++ bots/pantry/notes/old.md\n@@ -0,0 +1,1 @@\n+Hello\n")
+      more: "--- /dev/null\n+++ bots/pantry/notes/menu.md\n@@ -0,0 +1,1 @@\n+Soup on Tuesdays.\n")
     let bot = try #require(NewBotText(text))
     check(NewBotToSign(bot: bot, change: text).padding(Space.l), "new-bot-sign-more", size)
   }
