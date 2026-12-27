@@ -257,15 +257,22 @@
       await workspace.close()
     }
 
-    /// Forgotten from its talk, a message can come back, by the call that the page and the notice use.
+    /// Forgotten from its talk, a message can come back, by the call that the page and the notice use. Memory keeps a
+    /// message together with what the bot answered, so this server has a model.
     @Test func aMessageIsForgottenAndComesBack() async throws {
-      let server = try Server()
+      let server = try Server(asks: true)
       defer { server.stop() }
       let workspace = try await App(Cuts()).pair(.first, try await server.code())
-      let talk = try await workspace.newThread(bot: "primary", space: "work").id
+      let talk = try await workspace.newThread(bot: "primary", space: "personal").id
       try await workspace.send(
         [.text(TextBlock(text: "The key is under the pot", inputKind: .typed))], in: talk)
-      try await soon("it is there") { try await workspace.texts(talk, of: .owner).count == 1 }
+      try await soon("it asks") { try await !workspace.store.thread(talk).cards.isEmpty }
+      let card = try #require(try await workspace.store.thread(talk).cards.first)
+      try await workspace.decide(
+        verify(card), .once, reason: "Post it", thread: talk, card: card.id)
+      try await soon("it has answered") {
+        try await workspace.store.thread(talk).run?.state == .succeeded
+      }
       let message = try #require(
         try await workspace.store.thread(talk).messages.first { $0.role == .owner })
       func forget(_ body: JSONObject) async throws -> TombstoneAnswer {
@@ -274,7 +281,7 @@
           reading: TombstoneAnswer.self)
       }
       func found() async throws -> Int {
-        let answer: JSONValue = try await workspace.load("/memory/search?space=work&q=pot")
+        let answer: JSONValue = try await workspace.load("/memory/search?space=personal&q=pot")
         guard case .object(let fields) = answer, case .array(let said)? = fields["said"] else {
           return 0
         }
