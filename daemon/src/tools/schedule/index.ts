@@ -772,9 +772,16 @@ function isDone(r: Reader, op: string, action: Action): boolean {
     const slug = `r-${(action.stepId.split('_').at(-1) ?? '').toLowerCase()}`;
     return findAutomation(r, { bot: run.bot, slug }) !== null;
   }
-  const { slug, digest } = action.target;
+  const { slug, digest, version } = action.target;
   const s = typeof slug === 'string' ? findAutomation(r, { bot: run.bot, slug }) : null;
-  if (op === 'enable') return s?.enabled === true && s.holds.length === 0 && s.approvedDigest === digest;
+  // An earlier version can still be on with identical contents after installation failed.
+  if (op === 'enable')
+    return (
+      s?.enabled === true &&
+      s.holds.length === 0 &&
+      s.approvedVersion === version &&
+      s.approvedDigest === digest
+    );
   return s !== null && s.approvedDigest !== null && s.approvedDigest === digest;
 }
 

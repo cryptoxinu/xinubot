@@ -9,6 +9,7 @@ import type {
   ReadyWhen,
   UpcomingAnswer,
 } from '@xinu/proto';
+import { actionsWhere } from '../../src/engine/rows.ts';
 import { XinuError } from '../../src/errors.ts';
 import { noticeActs } from '../../src/gateway/ports.ts';
 import {
@@ -25,7 +26,9 @@ import { automationsWhere } from '../../src/scheduler/rows.ts';
 import { cronWords } from '../../src/scheduler/words.ts';
 import { cardRecord } from '../../src/store/index.ts';
 import { botCards } from '../../src/tools/bot-cards.ts';
+import { coreToolsModule } from '../../src/tools/core-tools.ts';
 import type { ToolContext } from '../../src/tools/types.ts';
+import { wireTools } from '../../src/tools/wire.ts';
 import { automation } from '../support/automations.ts';
 import { rest } from '../support/engine-start.ts';
 import { FakePages } from '../support/fake-pages.ts';
@@ -42,10 +45,13 @@ const WEB = ['price-fell', 'page-changed'];
 const MAIL = ['subscription-dearer', 'receipts', 'unanswered-mails'];
 const STARTERS = ['morning-brief', 'week-ahead'];
 
-async function start(t: TestContext, o: { tools?: string[] } = {}) {
+type ToolSetup = Pick<NonNullable<Parameters<typeof schedulerLab>[1]>, 'wire' | 'tools'>;
+
+async function start(t: TestContext, o: { tools?: string[]; setup?: ToolSetup } = {}) {
   const room: Room = { free: 200 * GB, total: 500 * GB };
   const tools = o.tools ?? ['mail', 'memory', 'tracker', 'calendar'];
   const lab = await schedulerLab(t, {
+    ...o.setup,
     disk: () => Promise.resolve({ ...room }),
     modules: () => [
       fakeModule('tools-of-other-lanes', {
@@ -282,6 +288,37 @@ function undoStop({ b }: SchedulerLab): void {
 }
 
 for (const lost of ['writer', 'mail'] as const) {
+  test(`ready.receipts: manual and scheduled starts require current ${lost} access`, async (t) => {
+    const x = await start(t);
+    const { b, lab } = x;
+    const slug = 'receipts';
+    x.connect('personal');
+    x.tracker('personal', ['primary']);
+    const sheet = (await x.act(slug, 'on', { at: '10:00' })).sheet ?? assert.fail();
+    await x.sign(sheet.ref);
+    const access = (on: boolean) => {
+      if (lost === 'writer') x.tracker('personal', [on ? 'primary' : 'ada']);
+      else b.tx((tx) => tx.prepare('UPDATE accounts SET paused = ? WHERE id = ?').run([on ? 0 : 1, b.mail]));
+    };
+    const run = () =>
+      b.route('POST /automations/{bot}/{slug}/run', {
+        params: { bot: 'primary', slug },
+        body: { clientOpId: `run-${b.clock.now()}` },
+      });
+    access(false);
+    await assert.rejects(run(), { code: 'conflict', details: { reason: 'not_now' } });
+    assert.deepEqual(lab.all(slug), []);
+    await lab.pass(HOUR);
+    assert.deepEqual(lab.states(slug), ['skipped']);
+    assert.equal(lab.all(slug)[0]?.reason, 'receipt_access');
+    assert.deepEqual(lab.runs(), []);
+    assert.equal(lab.stored(slug).enabled, true);
+    access(true);
+    await run();
+    await rest();
+    assert.equal(lab.runs().length, 1);
+  });
+
   test(`ready.receipts: schedule.enable keeps the signed version when the edit loses ${lost} access`, async (t) => {
     const x = await start(t);
     x.connect('personal');
@@ -307,6 +344,51 @@ for (const lost of ['writer', 'mail'] as const) {
     );
   });
 }
+
+test('ready.receipts: schedule.enable lookup cannot confirm an identical earlier version', async (t) => {
+  let wired!: ReturnType<typeof wireTools>;
+  const x = await start(t, {
+    setup: {
+      wire(h) {
+        wired = wireTools(h);
+      },
+      tools: ({ root }) => [coreToolsModule({ folder: root, toTrash: () => Promise.resolve() })],
+    },
+  });
+  const { b, lab } = x;
+  const slug = 'receipts';
+  x.connect('personal');
+  x.tracker('personal', ['primary']);
+  const propose = async () => (await x.act(slug, 'on', { at: '20:00' })).sheet?.ref ?? assert.fail();
+  const first = await propose();
+  await x.sign(first);
+  const edit = await propose();
+  assert.equal(edit.digest, first.digest);
+  assert.notEqual(edit.version, first.version);
+
+  const w = await b.atWork({ thread: b.thread('personal') });
+  try {
+    const args = { op: 'call', name: 'schedule', operation: 'enable', args: { slug } };
+    const asked = await wired.executor.call({ id: 'call_enable', name: 'tool_call', args }, w.ctx);
+    assert.equal(asked.wait?.needs, 'approval');
+    const [action] = b.read((r) => actionsWhere(r, 'step_id = ?', [asked.stepId]));
+    assert.ok(action);
+    assert.deepEqual(action.target, { slug, version: edit.version, digest: first.digest, waiting: true });
+    x.tracker('personal', ['ada']);
+    b.decide(action.id, 'once');
+    const [ended] = await wired.executor.resume(w.ctx);
+    const { state, stateReason } = b.action(action.id);
+    assert.deepEqual([state, stateReason], ['failed', 'lookup']);
+    assert.equal(ended?.result.isError, true);
+    assert.equal(lab.stored(slug).approvedVersion, first.version);
+    assert.deepEqual(
+      b.read((r) => lab.versions.waitingSheet(r, id(slug))?.sheet.ref),
+      edit,
+    );
+  } finally {
+    await w.end();
+  }
+});
 
 test('ready.receipts: Undo leaves receipts off until the bot can write again', async (t) => {
   const x = await start(t);
