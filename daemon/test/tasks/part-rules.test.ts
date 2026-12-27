@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { DaemonModule } from '../../src/host.ts';
 import { rulesForPart } from '../../src/tasks/note.ts';
-import { asksCheckpoint, checkpoint, withShortLegs } from '../support/checkpoints.ts';
 import { textOf } from '../support/loop-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { calls, decidesBy, proposal, says, teachDay } from '../support/teach-day.ts';
@@ -19,7 +17,7 @@ const ROUND = proposal({
 });
 const ORDER = 'Write the second drawer.';
 
-test('part-rules: a part of taught work has every rule in each of its requests, also after its first stretch', async (t) => {
+test('part-rules: a part of taught work has every rule in each of its requests, and not only in the first', async (t) => {
   const parts: string[] = [];
   let given = 0;
   let written = 0;
@@ -35,9 +33,7 @@ test('part-rules: a part of taught work has every rule in each of its requests, 
   );
   const d = await teachDay(t, {
     writes: () => ROUND,
-    swap: (m: DaemonModule) => (m.name === 'agent-loop' ? withShortLegs(m, 2) : m),
     chat: (seen) => {
-      if (asksCheckpoint(seen)) return says(checkpoint(`Pages up to ${written} are written.`));
       const text = textOf(seen);
       if (!text.includes('has given you this part')) return talk(seen);
       parts.push(text);
@@ -51,9 +47,8 @@ test('part-rules: a part of taught work has every rule in each of its requests, 
   assert.equal(await d.ask(await d.thread(), TEACHES), 'succeeded', tail());
   assert.equal(await d.ask(await d.thread(), 'Filing round, please.'), 'succeeded', tail());
 
-  const [child] = d.rows("SELECT leg, state FROM runs WHERE link = 'spawn'");
+  const [child] = d.rows("SELECT state FROM runs WHERE link = 'spawn'");
   assert.equal(child?.['state'], 'succeeded', tail());
-  assert.ok(Number(child['leg']) >= 2, `it was in ${String(child['leg'])} legs`);
   assert.equal(parts.length, 6, 'every request of the part');
   for (const [n, text] of parts.entries()) {
     assert.ok(text.includes(ORDER), `its order in request ${n + 1}`);

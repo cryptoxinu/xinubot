@@ -74,6 +74,7 @@ async function day(t: TestContext, stepLimit?: number): Promise<Day> {
     },
   );
   let turns: Plays[] = [];
+  let stretch = 0;
   const talk = decidesBy(teaches, () => {
     const next = turns.shift() ?? says('All right.');
     return typeof next === 'function' ? next() : next;
@@ -83,7 +84,8 @@ async function day(t: TestContext, stepLimit?: number): Promise<Day> {
     ...(stepLimit === undefined
       ? {}
       : { swap: (m: DaemonModule) => (m.name === 'agent-loop' ? withShortLegs(m, stepLimit) : m) }),
-    chat: (seen) => (asksCheckpoint(seen) ? says(checkpoint('A stretch is over.')) : talk(seen)),
+    // Two that are the same would say that the work stands still.
+    chat: (seen) => (asksCheckpoint(seen) ? says(checkpoint(`Stretch ${++stretch} is over.`)) : talk(seen)),
   });
   assert.equal(await d.ask(await d.thread(), TEACHES), 'succeeded', d.lines.slice(-8).join(''));
   assert.deepEqual(
