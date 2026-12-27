@@ -84,10 +84,9 @@ the reader needs a way in for code that names the folder and the space.
   sheet of Google. A sheet online also needs an account that may edit, which a tracker never asks for.
 - **Both ways for a sheet that others can open.** It stays one way.
 - **A link that OneDrive gives to some people alone** counts as open to anybody, since not all of its answers name them.
-- **A signed yes to a sheet whose file was deleted for good** stays in the list of rules until the owner takes it back. It lets
-  nothing in, as no link names that sheet any more.
-- **A short sharing between two looks** is not noticed: the service tells who can open the sheet now, and its versions name who
-  wrote only for some accounts.
+- **A short sharing between two looks** is noticed at Google alone, by the versions that somebody else wrote (`sheet.let_in_between`).
+  An edit that Google puts into one version with a later one of the owner goes unnoticed, and so does whoever only read it. The
+  versions of Microsoft have no address to hold against the signed ones. The words that the owner signs say so.
 - **What was changed in the seconds between the words "both ways" and the first look** counts as an old difference: it is on the card.
 - **The rest of a long list of changes.** The card names twenty rows and counts the others, which the owner finds in the sheet.
 
@@ -176,6 +175,7 @@ daemon/test/sheet-links/   evals/fixtures/sheet-links/ (invented workbooks and C
 | `step.quiet`, `step.ended` | integration | Rule 9: 20 steps that replace nothing raise no card and no notice; one that replaces 3 says so once. Rule 10: the words end it and the rows stay; a deleted file holds it and says so once |
 | `step.online`, `daemon.sheet_online` | integration, the fake of L45c; the whole daemon | Rule 11 and R-629: the same cases over an online sheet; the pace; each way in which somebody else can open it; the yes to what they may have written; a connection that lost its right holds the link |
 | `both.words`, `both.no`, `both.begin`, `both.asked`, `both.their_words`, `sheet.gone`, `sheet.failed`, `sheet.stopped`, `sheet.account_gone`, `restore.sheet_readers`, `daemon.both_ways_again`, `daemon.both_ways_words`, `daemon.both_ways_killed_edits`, `daemon.both_ways_killed_online`, `daemon.both_ways_purged`, `daemon.sheet_shared_later`, `daemon.sheet_loop` | integration; the whole daemon | CHANGES 1389: each edit of the owner follows the last one, also after a kill at each point; what stays is named once; no line holds up a step; the edits go with their rows; the circle of two automations ends |
+| `sheet.let_in_between`, `sheet.versions_unanswered`, `sheet.purged`, `named.writers` | unit, integration | CHANGES 1388: what somebody wrote who was let in and out between two looks waits for a yes; without an answer nothing is taken; what was signed goes with the last tracker of its sheet |
 | `both.value`, `both.said`, `both.cells`, `both.outside`, `daemon.both_ways`, `daemon.both_ways_killed`, `daemon.both_ways_online` | integration; the whole daemon | Rule 12: a value changed here lands in its cell and nowhere else, with that lane's Undo; what came from outside does not; for a workbook in a folder the words set nothing |
 | `named.google`, `named.microsoft`, `named.signed`, `daemon.sheet_shared` | unit; the whole daemon | R-629, points 8 to 11: who can open it by address; nothing is read before the signature; a word of the owner is not replaced without their tap; one more reader ends it |
 | `step.crash` | integration | Rule 13: a kill at each write leaves the step whole or not begun; a password-protected file holds the link with the reader's sentence |

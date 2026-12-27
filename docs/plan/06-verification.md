@@ -819,6 +819,9 @@ carries 700 volatile tokens. Beside the chat:
 | Digests of sessions, wiki pages | `background` | 30 digests, each 6,000 in and 400 out; 8 pages, each 6,000 in and 1,000 out | 0.03 | 0.04 | L12, L38 |
 | **Total** | | | **3.02** | **3.25** | Phase 3 gate |
 
+The mails for the pipeline and the booking mails of that line, with one run that a changed row starts, have a gate of
+their own: at most 0.03 dollars, on what ships (`cost.day_trackers`, metric `cost.day.trackers`).
+
 Each automation run also writes the prefix once and carries 300 volatile tokens a request. Until a part exists its line
 is reported as not measured, and the others are held to their share. The total is a gate from Phase 3 on. The table
 beside it shows the same day at the prices of the models the owner has marked. That number is watched, not gated. A
@@ -901,6 +904,7 @@ every step finished and the count holds: a refused step fails the day. An ask is
 | C (`asks.day_c`) | L41a for the first, L43b for the second | A stock research system: the packages are resolved first, then one sheet. 14 paper days of that version, with no repair. Then the money sheet; orders inside it raise no card | 2 |
 | D (`asks.day_d`) | L46b | An application through a form of 25 fields, one upload, two "Next" and "Submit"; the errand's sheet covers all of it and is signed before bed; no challenge or sign-in appears | 1 before bed, 0 later |
 | A still day (`idle.still_day`) | L19a, again with L41a | 20 automations, 30 reminders not due, 5 systems, no change at any fake. Asked-for daily writing and repairs are metered apart | 0 asks, 0 model requests, 0 dollars |
+| An idle hour of trackers (`idle.trackers`) | L93 | 20 automations that a change in a tracker starts, and a sheet that the tracker follows both ways; nothing changes | 0 model requests (`idle.tracker_calls`) |
 | An away day (`idle.away_day`) | L19a, once L20b, L22 and L38a are merged | The inbound of the normal day of 4.13, no act of the owner | 0 asks, at most 60 model requests and 0.10 dollars, false wakes included |
 
 ### 4.17 Documents suite (L45, E20)
