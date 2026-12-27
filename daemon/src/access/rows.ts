@@ -160,6 +160,7 @@ const ON: OnRow[] = [
   op('schedule.remind', 'schedule.remind', 'by_call', 'L19a'),
   op('schedule.stop', 'schedule.disable', 'internal_write', 'L19a'),
   op('schedule.start', 'schedule.run_now', 'internal_write', 'L19a'),
+  op('schedule.alarm_kind', 'schedule.alarm_kind', 'internal_write', 'L25d'),
   op('mandate.see', 'mandate.status', 'read', 'L42c'),
   op('mandate.propose', 'mandate.propose', 'internal_write', 'L42c'),
 ];

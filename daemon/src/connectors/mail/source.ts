@@ -10,6 +10,7 @@ import type { StillTrue } from '../../scheduler/registries.ts';
 import type { FoundFiring, Look, TriggerSource, Watch } from '../../scheduler/triggers/port.ts';
 import type { Store } from '../../store/index.ts';
 import { partBehind } from '../shared/account-work.ts';
+import { bookingFile } from '../shared/booking-files.ts';
 import { confirmedAudience, isKnown, sourceRef } from '../shared/handles.ts';
 import { type MessageFacts, type NewItem, eventOf, filterOf, matches } from '../shared/message-source.ts';
 import { type InDoubt, tellMissed } from './gaps.ts';
@@ -329,6 +330,7 @@ export class MailSource implements TriggerSource<ByMessage> {
     const facts: MessageFacts = {
       ...{ from, to: [...w.to, ...w.cc].map((p) => p.handle), subject: m.subject, text: m.text },
       ...{ labels: w.labels, hasAttachment: w.attachments.length > 0 },
+      ...(w.attachments.some((f) => bookingFile(f) !== null) ? { hasBookingFile: true as const } : {}),
       knownSender: from !== null && isKnown(r, a.space, from.value),
       direct: !w.automatic && w.to.some((p) => own.includes(p.handle.value)),
       ...{ mentionsOwner: false, authenticated: isProved },

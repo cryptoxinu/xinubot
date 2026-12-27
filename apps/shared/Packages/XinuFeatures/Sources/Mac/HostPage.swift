@@ -3,6 +3,7 @@ import Look
 import SwiftUI
 import XinuCards
 import XinuProtocol
+import XinuStore
 import XinuSync
 
 /// What the Mac needs to be left alone, and the way to a restart of it (L85b). The app changes no setting of the Mac.

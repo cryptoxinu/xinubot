@@ -178,7 +178,8 @@ import XinuProtocol
           status: 0, output: "\tdisabled services = {\n\t\t\"our.job\" => \(word)\n\t}\n")
       }
     }
-    for (word, readiness) in [("disabled", Readiness.off), ("enabled", .ready), (nil, .ready)] {
+    for (word, readiness) in [("disabled", StartReadiness.off), ("enabled", .ready), (nil, .ready)]
+    {
       let starter = LaunchdStarter(
         account: 501, label: "our.job", app: "/Applications/Xinu Host.app",
         commands: Says(word: word))

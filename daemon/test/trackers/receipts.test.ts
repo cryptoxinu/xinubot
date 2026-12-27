@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { codeIs } from '../support/temp-store.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
+import { isPrivate } from '../../src/capture/private.ts';
+import { shippedTemplates } from '../../src/trackers/templates.ts';
 import { type TrackerLab, eur, trackerLab } from './support/lab.ts';
 
 const purchase = { shop: 'Lamps', date: '2026-12-01', total: eur(4990) };
@@ -237,5 +239,15 @@ test('receipts: a custom key still decides which purchase to update', async (t) 
   assert.deepEqual(
     x.records('receipts').map((r) => r.data['number']),
     ['002'],
+  );
+});
+
+test('receipts.private: every tracker that ships and holds money or health is for few eyes, as one that a bot makes', () => {
+  const open = shippedTemplates().filter(
+    (x) => !x.private && isPrivate([x.slug, ...x.when].join(' '), x.fields),
+  );
+  assert.deepEqual(
+    open.map((x) => x.slug),
+    [],
   );
 });

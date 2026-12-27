@@ -26,6 +26,10 @@ const CLOSED: readonly string[] = [
     'GET /devices/{id}/work',
     'POST /devices/{id}/stop',
     'POST /devices/{id}/drop-approval',
+    // A copy sets no alarm on a real phone.
+    'GET /alarms',
+    'POST /alarms',
+    'POST /alarms/state',
   ],
   // What is secret, and the accounts.
   ...[

@@ -1,4 +1,5 @@
 import Foundation
+import XinuCards
 
 /// A guide to the signed change. The settings say who can send, and the manifest says what
 /// this version adds. An update may be as small as one new permission (R-196).

@@ -3283,6 +3283,10 @@
         "last": {
           "description": "The last moment at which it may still come.",
           "$ref": "common.json#/$defs/Millis"
+        },
+        "alarm": {
+          "description": "It sounds as a real alarm on one phone, also in silent mode. false: not even when its kind does.",
+          "type": "boolean"
         }
       }
     },
@@ -3379,6 +3383,7 @@
         "nag": { "$ref": "#/$defs/NagWish" },
         "doneWhen": { "$ref": "#/$defs/RowCondition" },
         "last": { "$ref": "common.json#/$defs/Millis" },
+        "alarm": { "type": "boolean" },
         "without": {
           "description": "What an edit takes away.",
           "type": "array",
@@ -3463,6 +3468,11 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "seq": {
+          "description": "That of the list from which it holds them. One that is made from an older list than the last comes late and changes nothing.",
+          "type": "integer",
+          "minimum": 0
+        },
         "held": {
           "type": "array",
           "maxItems": 200,
@@ -3482,7 +3492,133 @@
       "additionalProperties": false,
       "required": ["gone"],
       "properties": {
-        "gone": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 400 }
+        "gone": { "type": "array", "items": { "type": "string", "maxLength": 300 }, "maxItems": 400 },
+        "stale": { "description": "true: it was made from an older list, and nothing of it counts.", "type": "boolean" }
+      }
+    },
+    "AlarmReport": {
+      "description": "One alarm in the phone's own record, compared with the list of its system. setting: it had begun, and the list could not be read. refused: the system did not take it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["firingId", "command", "rev", "state"],
+      "properties": {
+        "firingId": { "type": "string", "maxLength": 300 },
+        "command": { "description": "The number of the command that it comes from.", "type": "integer", "minimum": 0 },
+        "rev": { "type": "string", "maxLength": 64 },
+        "state": { "type": "string", "enum": ["setting", "set", "rang", "stopped", "gone", "refused"] },
+        "reason": { "type": "string", "enum": ["limit", "failed"] }
+      }
+    },
+    "AlarmStateRequest": {
+      "description": "All that a phone knows of its alarms. A firing that is not named does not stand there. n rises with each one, so that an older one that comes late changes nothing. known: the highest number of a command that this phone has ever had, so that a daemon which came back from an older copy goes on above it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "deviceId", "n", "known", "can", "alarms"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "deviceId": { "$ref": "common.json#/$defs/DeviceId" },
+        "n": { "type": "integer", "minimum": 1 },
+        "known": { "type": "integer", "minimum": 0 },
+        "can": { "type": "string", "enum": ["allowed", "denied", "unasked", "unsupported"] },
+        "alarms": { "type": "array", "items": { "$ref": "#/$defs/AlarmReport" }, "maxItems": 200 }
+      }
+    },
+    "AlarmOrder": {
+      "description": "The words are those of the same firing with the same rev in GET /reminders/upcoming.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["firingId", "command", "rev", "at"],
+      "properties": {
+        "firingId": { "type": "string", "maxLength": 300 },
+        "command": { "type": "integer", "minimum": 1 },
+        "rev": { "type": "string", "maxLength": 64 },
+        "at": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "AlarmClear": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["firingId", "command"],
+      "properties": {
+        "firingId": { "type": "string", "maxLength": 300 },
+        "command": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "AlarmOrders": {
+      "description": "The phone carries out what has a higher number than its record of the firing, and says after that what stands there. asks: an alarm waits for the permission, so the app asks for it when the owner is in front of it. known: the highest number of a command to this phone. stale: the firings whose report named an older command, which changed nothing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["set", "clear", "asks", "known", "stale"],
+      "properties": {
+        "set": { "type": "array", "items": { "$ref": "#/$defs/AlarmOrder" }, "maxItems": 200 },
+        "clear": { "type": "array", "items": { "$ref": "#/$defs/AlarmClear" }, "maxItems": 200 },
+        "asks": { "type": "boolean" },
+        "known": { "type": "integer", "minimum": 0 },
+        "stale": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "AlarmSettingsRequest": {
+      "description": "What is left out stays. kinds: words of the owner, such as flights; a reminder of theirs with one of them is an alarm.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "on": { "type": "boolean" },
+        "phone": { "$ref": "common.json#/$defs/DeviceId" },
+        "kinds": { "type": "array", "items": { "type": "string", "maxLength": 40 }, "maxItems": 20 }
+      }
+    },
+    "AlarmSettings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["on", "kinds"],
+      "properties": {
+        "on": { "type": "boolean" },
+        "phone": { "$ref": "common.json#/$defs/DeviceId" },
+        "kinds": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "AlarmPhone": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": { "$ref": "common.json#/$defs/DeviceId" },
+        "name": { "type": "string" },
+        "can": { "type": "string", "enum": ["allowed", "denied", "unasked", "unsupported"] }
+      }
+    },
+    "AlarmView": {
+      "description": "mayRing names the devices that hold the usual reminder still, so they may ring too.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["firingId", "bot", "slug", "text", "at", "state", "line", "mayRing"],
+      "properties": {
+        "firingId": { "type": "string" },
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "text": { "type": "string" },
+        "at": { "$ref": "common.json#/$defs/Millis" },
+        "state": {
+          "type": "string",
+          "enum": ["reserved", "asked", "set", "refused", "unknown", "rang", "stopped", "gone"]
+        },
+        "line": { "description": "What stands now, in words of ours.", "type": "string" },
+        "mayRing": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "AlarmsAnswer": {
+      "description": "on is false until the owner first asks for an alarm. phone: the one that sets them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["on", "phones", "kinds", "alarms"],
+      "properties": {
+        "on": { "type": "boolean" },
+        "phone": { "$ref": "common.json#/$defs/DeviceId" },
+        "phones": { "type": "array", "items": { "$ref": "#/$defs/AlarmPhone" } },
+        "kinds": { "type": "array", "items": { "type": "string" } },
+        "alarms": { "type": "array", "items": { "$ref": "#/$defs/AlarmView" } }
       }
     },
     "HeldBackQuery": {
@@ -4500,8 +4636,13 @@
         "ids": { "type": "array", "items": { "type": "string" } },
         "held": { "type": "array", "items": { "$ref": "#/$defs/HeldGone" } },
         "once": {
-          "description": "Of a reminder. When the device shows a notice under the same id already, this one takes its place without a sound.",
+          "description": "Of a reminder. When the device shows a notice under the same id already, or an alarm of that firing is set, has rung or was stopped there, this one makes no sound.",
           "type": "boolean"
+        },
+        "alarm": {
+          "description": "The number of the newest command about the alarm of this firing that this phone was given. An older record there keeps no push silent.",
+          "type": "integer",
+          "minimum": 1
         }
       }
     },
@@ -6138,6 +6279,23 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/HeldRequest" },
       "response": { "x-json": true }
+    },
+    "GET /alarms": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/AlarmsAnswer" }
+    },
+    "POST /alarms": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/AlarmSettingsRequest" },
+      "response": { "$ref": "#/$defs/AlarmSettings" }
+    },
+    "POST /alarms/state": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/AlarmStateRequest" },
+      "response": { "$ref": "#/$defs/AlarmOrders" }
     },
     "POST /reminders/dayparts": {
       "auth": "device",

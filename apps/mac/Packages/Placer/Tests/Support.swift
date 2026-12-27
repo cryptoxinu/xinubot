@@ -77,7 +77,7 @@ final class StubStarter: Starting {
   let isOff = Mutex(false)
   /// For each start whether the one that ran was ended.
   let starts = Mutex<[Bool]>([])
-  func readiness() async -> Readiness {
+  func readiness() async -> StartReadiness {
     isOff.withLock { $0 } ? .off : isLoggedIn.withLock { $0 } ? .ready : .nobody
   }
   func start(ends: Bool) async -> Bool {

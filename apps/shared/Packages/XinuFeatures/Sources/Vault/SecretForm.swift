@@ -34,7 +34,7 @@ public enum SecretFormModule: CardModule {
     VStack(alignment: .leading, spacing: Space.l) {
       SecretFormHead(form: model, bot: context.bot.name)
       if context.isOpen, model.saved == nil {
-        SecretFormFields(form: model, cardId: context.card.id) { context.stage.opened = nil }
+        SecretFormFields(form: model, cardId: context.card.id) { context.stage.open(nil) }
       }
     }
   }

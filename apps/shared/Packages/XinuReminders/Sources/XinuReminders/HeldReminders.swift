@@ -44,32 +44,70 @@ public enum HeldReminders: WakeWork {
 
   public static func run(_ workspace: Workspace) async throws { try await refresh(workspace) }
 
+  /// One reading after the other: two at once would each set the same alarm.
+  @MainActor private static var line: Task<Void, Never>?
+
   /// While the app is open. What fails now is done at the next change, and until then the device has what it held.
   @MainActor static func follow(_ workspace: Workspace) async {
-    do { try await refresh(workspace) } catch {
+    do {
+      // The owner asked for an alarm, and the system has not asked them yet whether it may.
+      if try await refresh(workspace), let alarms = workspace.alarms,
+        await alarms.permission() == .unasked, await alarms.ask() == .allowed
+      {
+        try await refresh(workspace)
+      }
+    } catch {
       if !Task.isCancelled { log.error("the list of reminders was not read") }
     }
   }
 
   /// First the new ones are set, then the Mac hears it, then the old ones go. Cut off anywhere, one may ring twice and
-  /// none is lost. The Mac also says which of those that it hears of are wrong by now.
+  /// none is lost. The Mac also says which of those that it hears of are wrong by now. Returns whether an alarm waits
+  /// for the permission of the owner.
+  @discardableResult
   @MainActor public static func refresh(
     _ workspace: Workspace, calendar: Calendar = .current
-  ) async throws {
+  ) async throws -> Bool {
+    let before = line
+    let work = Task { @MainActor in
+      await before?.value
+      try Task.checkCancellation()
+      return try await read(workspace, calendar)
+    }
+    line = Task { _ = await work.result }
+    return try await withTaskCancellationHandler {
+      try await work.value
+    } onCancel: {
+      work.cancel()
+    }
+  }
+
+  @MainActor private static func read(_ workspace: Workspace, _ calendar: Calendar) async throws
+    -> Bool
+  {
     let notifier = workspace.notices
     let waiting = try await workspace.store.outbox().compactMap { Answered($0) }
+    for one in waiting { await AlarmRound.end(one, in: workspace) }
+    let alarms = await AlarmRound(workspace)
     let list = try JSONDecoder().decode(
       Upcoming.self,
       from: try await workspace.read("/reminders/upcoming?days=\(days)&limit=\(most)"))
     let isAllowed = await notifier.permission() == .allowed
     var held: [JSONValue] = []
     var kept = Set(waiting.compactMap(\.standIn))
-    for firing in list.firings.prefix(most) where isAllowed {
+    var due: [AlarmRound.Due] = []
+    for firing in list.firings.prefix(most) {
       let named = firing.notice
       guard !waiting.contains(where: { $0.ends(named) }),
         let time = time(of: firing, now: workspace.now(), in: calendar)
       else { continue }
       let words = [firing.text, firing.unchecked].compactMap(\.self).joined(separator: "\n")
+      if let alarms, let at = moment(time, in: calendar) {
+        let one = AlarmRound.Due(named: named, rev: firing.rev, at: at, words: words)
+        due.append(one)
+        if await alarms.speaks(for: one) { continue }
+      }
+      guard isAllowed else { continue }
       do {
         try await PendingNoticeChange.perform(on: notifier) { change in
           try await schedule(
@@ -85,19 +123,29 @@ public enum HeldReminders: WakeWork {
       if firing.unchecked != nil { one["backup"] = .bool(true) }
       held.append(.object(one))
     }
+    let swapped = try await alarms?.carryOut(due) ?? []
+    kept.subtract(swapped.map { FiringNotice.id(of: $0) })
+    held.removeAll {
+      if case .object(let one) = $0, case .string(let id)? = one["firingId"] {
+        swapped.contains(id)
+      } else {
+        false
+      }
+    }
+    if let alarms { kept.formUnion(alarms.nets) }
     // One that stands in for a firing that was put off names that firing, and has an id of its own.
     let shown = await notifier.own().compactMap { own -> String? in
       guard own.hasRung, let named = own.url.flatMap(FiringNotice.init), named.id == own.id
       else { return nil }
       return named.firing
     }
+    var body: JSONObject = [
+      "deviceId": .string(workspace.deviceId), "held": .array(held),
+      "shown": .array(shown.map { .string($0) }),
+    ]
+    if let seq = list.seq { body["seq"] = .integer(Int64(seq)) }
     let answer = try await workspace.now(
-      Mutation(
-        kind: .other, route: "POST /reminders/held",
-        body: [
-          "deviceId": .string(workspace.deviceId), "held": .array(held),
-          "shown": .array(shown.map { .string($0) }),
-        ]))
+      Mutation(kind: .other, route: "POST /reminders/held", body: body))
     var gone: Set<String> = []
     if case .object(let fields) = answer, case .array(let wrong)? = fields["gone"] {
       for case .string(let firing) in wrong { gone.insert(FiringNotice.id(of: firing)) }
@@ -108,6 +156,16 @@ public enum HeldReminders: WakeWork {
           $0.hasPrefix(FiringNotice.prefix) && !kept.contains($0)
         } + gone
       if !old.isEmpty { await notifier.withdraw(old) }
+    }
+    await alarms?.tellWhatWasDone()
+    return alarms?.asks == true
+  }
+
+  private static func moment(_ time: NoticeTime, in calendar: Calendar) -> Date? {
+    switch time {
+    case .at(let date): date
+    case .clock(let parts): calendar.date(from: parts)
+    case .region: nil
     }
   }
 
@@ -133,7 +191,7 @@ public enum HeldReminders: WakeWork {
   }
 
   /// A request still on its way to the system can miss the sweep when previews are turned off.
-  @MainActor private static func schedule(
+  @MainActor static func schedule(
     _ named: FiringNotice, id: String, words: String?, version: Int? = nil,
     at time: NoticeTime, in change: PendingNoticeChange, showsPreviews: @MainActor () -> Bool
   ) async throws {
@@ -190,6 +248,7 @@ public enum HeldReminders: WakeWork {
   /// The same for an answer that was given in the app and waits there.
   @MainActor static func take(_ item: OutboxItem, in workspace: Workspace) async {
     guard let answered = Answered(item) else { return }
+    await AlarmRound.end(answered, in: workspace)
     var words = answered.text
     if words == nil, let id = answered.card, let card = try? await workspace.store.card(id),
       case .reminder(let body) = card.body

@@ -3,6 +3,7 @@ import Foundation
 import Observation
 import WidgetKit
 import XinuFeatures
+import XinuPlatform
 import XinuProtocol
 import XinuShared
 import XinuStore

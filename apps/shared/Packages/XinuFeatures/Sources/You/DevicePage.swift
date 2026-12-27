@@ -23,6 +23,7 @@ struct DevicePage: View {
           .app, state: workspace.canApprove ? .idle : .waiting,
           title: Text(workspace.approving.title), line: Text(workspace.approving.line))
         NoticesCard(workspace: workspace, stage: stage)
+        AlarmsCard(workspace: workspace, stage: stage)
         if let macOptions { MacOptionsCard(options: macOptions) }
         showTime.padding(.horizontal, Space.page).padding(.top, Space.xl)
         OtherDevices(workspace: workspace, stage: stage, roster: roster)

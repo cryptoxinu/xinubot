@@ -102,8 +102,8 @@ export const TABLES: Readonly<Record<string, Use>> = {
   ),
   ...all(
     [
-      ...['file_refs', 'file_records', 'memory_due', 'told_facts', 'held_firings', 'picture_refs'],
-      ...['run_accounts', 'online_reads'],
+      ...['file_refs', 'file_records', 'memory_due', 'told_facts', 'held_firings', 'alarms'],
+      ...['picture_refs', 'run_accounts', 'online_reads'],
     ],
     out(null, 'marks about other rows'),
   ),

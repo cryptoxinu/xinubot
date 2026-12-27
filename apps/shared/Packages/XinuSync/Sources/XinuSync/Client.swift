@@ -1000,6 +1000,7 @@ public final class Client {
     ]
     let failed = steps.count { (try? $0()) == nil }
     await carrier.drop()
+    await platform.alarms?.forget()
     await removeNotices()
     guard failed == 0, (try? identities.clear()) != nil else {
       phase = .notRemoved

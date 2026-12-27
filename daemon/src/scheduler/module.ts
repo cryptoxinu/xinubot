@@ -16,6 +16,7 @@ import type { Tx } from '../store/index.ts';
 import { wireSchedule } from '../tools/schedule/wire.ts';
 import { registerBuilder } from '../tools/not-yet.ts';
 import { developerTools } from '../tools/shell/developer.ts';
+import { AlarmDesk } from './alarms.ts';
 import { type AutomationId, accountsOf } from './automation.ts';
 import { morningCard, tellHeld, workBehind } from './attention.ts';
 import { ownerBack } from './away.ts';
@@ -81,6 +82,11 @@ export interface SchedulerOptions {
   disk?: Disk;
 }
 
+/** What can change which reminders are an alarm, and on which phone. */
+const OF_ALARMS: ReadonlySet<string> = new Set([
+  ...['automation.changed', 'device.enrolled', 'device.changed'],
+]);
+
 /** Work that begins by itself: reminders, jobs and prompts, at their time or when something happens. */
 export function schedulerModule(o: SchedulerOptions): DaemonModule {
   let scheduler: Scheduler | null = null;
@@ -113,13 +119,32 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       });
       const outcomes = new Outcomes(p, { holds, versions });
       scheduler = new Scheduler(p, { holds, versions, outcomes });
+      const alarms = new AlarmDesk(p, () => h.optional('reminderRows'));
+      h.provide('alarms', alarms);
       const reminders = new Reminders(p, {
-        ...{ versions, holds, pulse },
+        ...{ versions, holds, pulse, alarms },
         rows: () => h.optional('reminderRows'),
         seen: (t, s, text, other) => h.optional('reminderWords')?.tellDone(t, s, text, other),
       });
-      follow = () =>
-        h.store.onCommit((events) => {
+      /** In a transaction of its own, after the one that changed something. */
+      const lookAtAlarms = (how: (t: Tx) => void): void => {
+        try {
+          h.store.tx(how);
+        } catch (e) {
+          h.log.error('scheduler.alarms', e);
+        }
+      };
+      let isLooking = false;
+      follow = () => {
+        lookAtAlarms((t) => alarms.begin(t));
+        return h.store.onCommit((events) => {
+          if (!isLooking && events.some((e) => OF_ALARMS.has(e.type))) {
+            isLooking = true;
+            queueMicrotask(() => {
+              isLooking = false;
+              lookAtAlarms((t) => alarms.look(t));
+            });
+          }
           const changed = new Map(
             events.flatMap(({ type, payload }) => {
               if (type !== 'record.changed') return [];
@@ -137,10 +162,15 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
               }
             });
         });
+      };
       registerReminderJob(reminders, () => h.optional('reminderChecks'));
       const disk = o.disk ?? (() => roomAt(o.dir.root));
       registerDiskRoom(disk);
       registerSystemJob('reminders.sweep', 'daily@04:35', () => Promise.try(() => reminders.sweep()));
+      // One that was too far ahead to be set comes near.
+      registerSystemJob('alarms.look', 'daily@04:50', () =>
+        Promise.try(() => h.store.tx((t) => alarms.look(t))),
+      );
 
       h.provide('automations', versions);
       h.provide('ownJobs', new StoredOwnJobs(p, versions));
@@ -211,11 +241,12 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         reminders,
         rows: () => h.optional('reminderRows'),
         rang: (t, deviceId, firingIds) => h.optional('pushStatus')?.rang(t, deviceId, firingIds),
+        doubt: (t, deviceId) => alarms.doubt(t, deviceId),
       });
       h.provide('heldFirings', held);
       h.provide('inboxItems', waitingItems(p));
       mountScheduler({
-        ...{ p, versions, reminders, holds, held, pulse },
+        ...{ p, versions, reminders, holds, held, alarms, pulse },
         ...{ rows: () => h.optional('reminderRows'), words: () => h.optional('reminderWords') },
         authority: () => h.port('ownerAuthority'),
         byHand: (t, id, key) => scheduler?.byHand(t, id, key) ?? { state: 'waits' },
@@ -228,6 +259,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
           ...p,
           versions,
           reminders,
+          alarms,
           pulse,
           labels: () => h.port('labels'),
           policy: () => h.port('policy'),

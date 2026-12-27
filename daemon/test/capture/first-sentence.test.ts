@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Json, JsonObject, MessageBlock } from '@xinu/proto';
+import type { Json, JsonObject, Labels, MessageBlock } from '@xinu/proto';
 import { findCollection } from '../../src/trackers/rows.ts';
+import { fakeTool, words } from '../support/tool-start.ts';
+import { trackerLab } from '../trackers/support/lab.ts';
 import { type CaptureLab, FIRST, RUNS, captureLab, today } from './support/lab.ts';
 
 test('capture.first_sentence: "Ran 5k" makes the tracker and its row in one request, with one line, Undo and no question', async (t) => {
@@ -185,4 +187,24 @@ test('capture.private: a tracker that said nothing of health becomes private wit
   ]);
   assert.equal(x.records('notes').length, 1);
   assert.equal(schemaOf(x, 'notes').private, false, 'the owner has written that file as it is');
+});
+
+test('capture.line: the line about a row that a bot wrote after it read a mail is as little to be trusted as the row', async (t) => {
+  const mail = fakeTool('mail', {
+    search: {
+      labels: { readsPrivate: true, returnsUntrusted: true },
+      does: () => words('Your run: 5 km', { origin: 'untrusted' }),
+    },
+  });
+  const x = await trackerLab(t, { tools: [mail] });
+  x.tracker('runs', RUNS);
+  const run: JsonObject = { op: 'upsert', collection: 'runs', values: { distance: 5 } };
+  const read: [string, JsonObject] = ['mail', { op: 'search' }];
+  const [, wrote] = await x.does(x.chat(), 'Log what the mail says.', read, ['tracker', run]);
+  assert.equal(wrote?.isError, false, wrote?.text);
+  const [row] = x.records('runs');
+  assert.ok(row);
+  const [card] = x.store.readTx((r) => r.prepare("SELECT labels FROM cards WHERE kind = 'notice'").all());
+  const labels = JSON.parse(String(card?.['labels'])) as Labels;
+  assert.deepEqual([x.revisions(row.id)[0]?.labels.untrusted, labels.untrusted], [true, true]);
 });

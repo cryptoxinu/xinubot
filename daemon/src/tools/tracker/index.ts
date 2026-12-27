@@ -18,13 +18,14 @@ import type { DocSource, Workbooks } from '../../documents/reader.ts';
 import { putNotice } from '../../engine/health.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
+import { keptElsewhere } from '../../memory/pass/turns.ts';
 import { staysInside } from '../../memory/rounds.ts';
 import type { Pictures } from '../../pictures/types.ts';
 import type { Clock } from '../../ports.ts';
 import type { BlobStore, Store, Tx } from '../../store/index.ts';
 import { threadOfRun } from '../../store/talks.ts';
 import { unionLabels } from '../../store/tx.ts';
-import { type DefineParts, type Wanted, define, guardFirst } from '../../trackers/define.ts';
+import { type DefineParts, type Wanted, define } from '../../trackers/define.ts';
 import { isApproved, keepsDrafts } from '../../trackers/drafts.ts';
 import { evidenceFor, givenIn } from '../../trackers/evidence.ts';
 import {
@@ -46,7 +47,15 @@ import { quoteOf } from '../../trackers/claims.ts';
 import { labelsOfRows, query, sourceOf } from '../../trackers/query.ts';
 import { MOST_PATTERNS } from '../../trackers/capture-form.ts';
 import { sumsOf } from '../../trackers/sums.ts';
-import { collectionsIn, countRows, findCollection, findRow, maySee, titleOf } from '../../trackers/rows.ts';
+import {
+  collectionsIn,
+  countRows,
+  findCollection,
+  findRow,
+  maySee,
+  originIn,
+  titleOf,
+} from '../../trackers/rows.ts';
 import { askedBy } from '../../trackers/said.ts';
 import { checkedValues, conditionsOf, refuse, sortOf, writeSchema } from '../../trackers/schema.ts';
 import { Keys, type RecordStore, requireRight, requireSight } from '../../trackers/store.ts';
@@ -97,7 +106,7 @@ export interface TrackerToolParts extends DefineParts {
   /** Null: nothing here reads pictures. */
   pictures: () => Pick<Pictures, 'attachmentNote'> | null;
   /** What reads a mail or a meeting that the check of a run has found. */
-  extracting: Pick<ExtractParts, 'call' | 'mail' | 'calendar'>;
+  extracting: Pick<ExtractParts, 'call' | 'mail' | 'calendar' | 'enclosed'>;
   clock: Clock;
 }
 
@@ -165,14 +174,16 @@ export function trackerTool(o: TrackerToolParts): Tool {
     return link === null ? {} : { follows: { ...link } };
   };
 
-  function linkOrNot(op: 'link' | 'unlink', a: JsonObject, ctx: ToolContext): ToolResult {
+  async function linkOrNot(op: 'link' | 'unlink', a: JsonObject, ctx: ToolContext): Promise<ToolResult> {
     const slug = textOf(a['collection']);
     const links = o.links();
     if (links === null) throw switchedOff('sheet-links');
     const { labels } = o.labels().read(ctx.threadId);
+    const shared = op === 'link' ? read((r) => links.shared(r, ctx.space, slug)) : null;
+    const who = shared === null ? null : await links.readers(ctx.space, shared, ctx.signal);
     return ctx.commit((t) =>
       answer(
-        t.savepoint(() => (op === 'link' ? follow : unfollow)(t, links, slug, ctx)),
+        t.savepoint(() => (op === 'link' ? follow(t, links, slug, ctx, who) : unfollow(t, links, slug, ctx))),
         unionLabels(ofSpace(ctx, slug), labels),
       ),
     );
@@ -317,15 +328,12 @@ export function trackerTool(o: TrackerToolParts): Tool {
     return ctx.commit((t) =>
       t.savepoint(() => {
         const changeId = o.records().newChange();
-        const there = requireSight(
+        const c = requireSight(
           t,
           o.records().collectionFor(t, { space: ctx.space, slug, changeId, runId: ctx.runId }),
           ...([slug, ctx.bot] as const),
         );
-        requireRight(t, there, ctx.bot);
-        const c = guardFirst(t, o.files, there, {
-          ...{ words: wordsAbout(t, ctx.runId, a), bot: ctx.bot, runId: ctx.runId },
-        });
+        requireRight(t, c, ctx.bot);
         const given =
           a['key'] === undefined
             ? partedBy(c, a['values'] as Values)
@@ -339,20 +347,14 @@ export function trackerTool(o: TrackerToolParts): Tool {
       }),
     );
   }
-  /** What the owner says in this run, and what is to be written of it. */
-  const wordsAbout = (t: Tx, runId: string, a: JsonObject): string[] => [
-    ...askedBy(t, runId).flatMap((m) => (m.isTheirs ? [m.words] : [])),
-    ...[a['key'], a['values']].flatMap((v) =>
-      Object.values((v ?? {}) as Values).filter((x) => typeof x === 'string'),
-    ),
-  ];
   /** The newest are the ones that the owner says now. */
   function withPatterns(t: Tx, c: Collection, more: readonly Pattern[], ctx: ToolContext): Collection {
     const kept = (c.schema.capture ?? []).filter((x) => !more.some((p) => same(p as never, x as never)));
     const schema = { ...c.schema, capture: [...more, ...kept].slice(0, MOST_PATTERNS) };
     if (writeSchema(schema) === writeSchema(c.schema)) return c;
     o.files.put(t, {
-      ...{ space: c.space, slug: c.slug, schema, origin: 'agent' },
+      // Whose file it is does not change by this.
+      ...{ space: c.space, slug: c.slug, schema, origin: originIn(t, c) ?? 'agent' },
       actor: { kind: 'bot', bot: ctx.bot, runId: ctx.runId },
     });
     return findCollection(t, c.space, c.slug) ?? c;
@@ -429,16 +431,20 @@ export function trackerTool(o: TrackerToolParts): Tool {
             together: keys.find(key) === null ? ['value', 'unit'] : ['value', 'unit', 'source'],
           },
     );
+    if (isTheirs && older !== true) keptElsewhere(t, told.id);
+    // It may be for few eyes since this row.
+    const kept = findCollection(t, c.space, c.slug) ?? c;
     const nothing = [...empty, ...from.unsaid];
     const isTold =
       record.change === 'added' && (isTheirs || (isEntry && ctx.attended && source === undefined));
     const line = isTold
       ? entryLine(c, findRow(t, record.id)?.data ?? all, { today: todayOf(t, ctx.clock), isFirst: w.isFirst })
       : null;
-    if (line !== null)
-      tellEntry(t, c, { text: line, changeId, threadId: ctx.threadId, runId: ctx.runId }, (...x) =>
-        records.rename(...x),
-      );
+    if (line !== null) {
+      const said = { text: line, changeId, threadId: ctx.threadId, runId: ctx.runId };
+      // The line holds what the row does, so it is no more to be trusted than the row.
+      tellEntry(t, kept, { ...said, ...(isTheirs ? {} : { labels }) }, (...x) => records.rename(...x));
+    }
     return {
       ...answer(
         {
@@ -583,7 +589,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
     });
     const shut = unionLabels(labels, ofSpace(ctx, slug));
     const online = keeper === null ? got.online : undefined;
-    const isShut = online !== undefined && (await o.links()?.isShut(ctx.space, online, ctx.signal)) === true;
+    const who = online === undefined ? undefined : await o.links()?.who(ctx.space, online, ctx.signal);
     // The trackers of one part get their new fields together, as one file can fill several of them.
     const part = keeper === null ? undefined : o.files.template(slug)?.keptBy;
     const kin = part === undefined ? [] : o.files.templates.filter((x) => x.keptBy === part);
@@ -641,16 +647,20 @@ export function trackerTool(o: TrackerToolParts): Tool {
         const text = wordsOf(c, done, kept?.says ?? (isPasted ? 'the list' : 'the file'), kept !== undefined);
         // A list out of the owner's own file can be kept in step with it. What the bot named itself is no part of a sheet.
         const place = kept === undefined && known.labels.ownFiles === true ? got.place : undefined;
-        const at = place ?? (isShut ? online : undefined);
+        const at = place ?? (who === 'only_owner' ? online : undefined);
         const links = c.schema.writers.length === 0 ? null : o.links();
         const canFollow = at !== undefined && links !== null && links.of(t, c.space, c.slug) === null;
-        const notice = isDone ? tell(t, c, { text, changeId, ctx, canFollow }) : null;
+        // It may be for few eyes since this list.
+        const notice = isDone
+          ? tell(t, findCollection(t, c.space, c.slug) ?? c, { text, changeId, ctx, canFollow })
+          : null;
         if (canFollow || online !== undefined)
           links?.remember(t, {
             ...{
               space: c.space,
               collection: c.slug,
-              place: at ?? null,
+              place: at ?? (who === 'named' ? online : undefined) ?? null,
+              isShared: at === undefined && who === 'named',
               asked: table,
               found: got.table.id,
               tag,
