@@ -12,6 +12,7 @@ import { XinuError } from '../errors.ts';
 import type { MessageEvent } from '../connectors/shared/message-source.ts';
 import type { ContactTime } from './contact-times.ts';
 import { type EnclosedParts, enclosedIn } from './enclosed.ts';
+import type { ToldTime } from './told-times.ts';
 
 // A mail or a meeting that may say something for a tracker: what a firing tells of it, and all of it once it is read.
 
@@ -81,6 +82,8 @@ export interface SourceItem {
   at: number;
   /** Without secrets, and of a mail without what it quotes. */
   text: string;
+  /** The lines of it that tell a moment by another clock than that of its place, as a file for a calendar does. */
+  times?: ToldTime[];
   /** A digest of who said what: the same mail comes a second time with another id. */
   content: string;
   labels: Labels;
@@ -161,6 +164,7 @@ async function mailAt(
     ...(files === null
       ? {}
       : { own, files: files.texts.map((f) => f.text), unread: files.unread, cut: files.cut }),
+    ...(files === null || files.times.length === 0 ? {} : { times: files.times }),
     senderDomain: domainOf(from),
     people: [{ address: from, name: w.from?.name ?? null }],
     ...{ link: linkOf(a, w), sender: senderOf(m.from, w), isAutomatic: w.automatic },

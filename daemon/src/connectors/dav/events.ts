@@ -389,6 +389,44 @@ export function wholeOf(e: Entry, n: Named): FoundEvent | null {
   const comesBack = isPlain(e.master) && e.changed.size === 0;
   return eventOf(e.master, e, n, { id: n.id, seriesId: null, start: from, end: to, comesBack });
 }
+
+/** An event as a file tells it that came with a mail. It stands in no calendar. */
+export interface SaidEvent {
+  title: string;
+  place: string;
+  notes: string;
+  start: EventTime;
+  /** Null: it names none. */
+  end: EventTime | null;
+  /** Its times name no zone, so each is on the clock of the place that it is about. */
+  isOnItsClock: boolean;
+  isOff: boolean;
+}
+/** The single events of a file, in its order. What comes again and again was not booked, and is left out. */
+export function saidEvents(text: string, most: number): SaidEvent[] {
+  const file = componentsIn(text).find((c) => c.name === 'VCALENDAR');
+  if (file === undefined || file.parts.filter((p) => p.name === 'VTIMEZONE').length > MOST_ZONES)
+    throw unreadable();
+  const isAllOff = lineOf(file, 'METHOD')?.value.trim().toUpperCase() === 'CANCEL';
+  const e: Reading = { file, owners: 'UTC' };
+  const events = file.parts.filter((v) => v.name === 'VEVENT' && lineOf(v, 'RRULE') === undefined);
+  return events.slice(0, most).map((v) => {
+    const start = timeIn(v, 'DTSTART', e);
+    if (start === null) throw unreadable();
+    const said = (name: string): string => textIn(lineOf(v, name)?.value ?? '').trim();
+    const begins = lineOf(v, 'DTSTART');
+    const hasEnd = lineOf(v, 'DTEND') !== undefined || lineOf(v, 'DURATION') !== undefined;
+    return {
+      ...{ title: said('SUMMARY'), place: said('LOCATION'), notes: said('DESCRIPTION') },
+      ...{ start, end: hasEnd ? endOf(v, start, e) : null },
+      isOnItsClock:
+        start.kind === 'timed' &&
+        paramOf(begins, 'TZID') === undefined &&
+        begins?.value.trim().endsWith('Z') === false,
+      isOff: isAllOff || said('STATUS').toUpperCase() === 'CANCELLED',
+    };
+  });
+}
 export const oneId = (id: string, key: string): string => `${id}.${key}`;
 
 /** Those of an entry that touch the range: each of a series, those that were moved where they are now. */
