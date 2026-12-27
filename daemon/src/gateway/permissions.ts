@@ -205,6 +205,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'GET /blobs/{sha}': 'read',
   'POST /devices/continuity': 'write',
   'POST /push/register': 'write',
+  'POST /place/answers': 'write',
   'WS /computer/{id}': 'write',
   'POST /secrets/{name}': 'write',
   'POST /secrets/stage/{stageId}/{field}': 'write',

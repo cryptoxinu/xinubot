@@ -22,6 +22,7 @@ import { onNoticeAction } from './mount.ts';
 import { clockConfirmed } from './owner-act.ts';
 import type { Parts, Serving } from './parts.ts';
 import { type Listener, acknowledged } from './ports.ts';
+import { PhonePlace } from './place.ts';
 import { PresenceBook } from './presence.ts';
 import { mountBlobs } from './routes/blobs.ts';
 import { mountCards } from './routes/cards.ts';
@@ -29,6 +30,7 @@ import { mountDevices } from './routes/devices.ts';
 import { mountLibrary } from './routes/library.ts';
 import { mountLink } from './routes/link.ts';
 import { mountLinks } from './routes/links.ts';
+import { mountPlace } from './routes/place.ts';
 import { mountReads } from './routes/read.ts';
 import { mountSystem } from './routes/system.ts';
 import { mountTalk } from './routes/talk.ts';
@@ -61,6 +63,7 @@ export function gatewayModule(o: {
   let parts: Parts;
   let serving: Serving | null = null;
   let late: LateWords;
+  let place: PhonePlace;
   let server: GatewayServer | null = null;
   const h = (): Host => host;
 
@@ -98,6 +101,7 @@ export function gatewayModule(o: {
         await made.stop().finally(() => {
           unwatch();
           streams.close();
+          place.close();
           closeSync();
           closeLate();
           parts.intake.holding.stop();
@@ -147,6 +151,10 @@ export function gatewayModule(o: {
           }),
       });
       const owners = new Owners(h);
+      place = new PhonePlace({
+        ...{ host: h, devices: () => devices, presence },
+        tell: (deviceId, askId) => serving?.streams.askPlace(deviceId, askId),
+      });
       calls = new HostCalls(h, owners);
       devices = new Devices({ host: h, presence, calls, newcomers: () => newcomers });
       newcomers = new Newcomers({ host: h, devices });
@@ -212,6 +220,7 @@ export function gatewayModule(o: {
       host.provide('devices', devices);
       host.provide('ownerSigned', ownerSigned);
       host.provide('presence', presence);
+      host.provide('ownerPlace', place);
       host.provide('pairing', pairing);
       host.provide('linkAdmission', admission);
       host.provide('linkSwitch', {
@@ -258,6 +267,7 @@ export function gatewayModule(o: {
       mountDevices(parts);
       mountSystem(parts);
       mountLink(parts);
+      mountPlace(place);
     },
     /** What a crash left of an enrolment is undone, and a key that waited too long goes (rules 28 and 30). */
     reconcile() {
