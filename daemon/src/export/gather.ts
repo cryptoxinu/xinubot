@@ -221,16 +221,23 @@ export class Content {
         ? []
         : [{ ...{ id: c.id, at: c.at, who: 'bot', texts: [] }, files: c.files, cards: c.words }],
     );
-    for (const { item, named: ids } of said)
+    // Messages and cards have no common number. Use the time only to interleave the two orders.
+    const all: Item[] = [];
+    let next = 0;
+    for (const { item, named: ids } of said) {
       for (const id of ids) {
         const card = cards.get(id);
         item.files.push(...(card?.files ?? []));
         item.cards.push(...(card?.words ?? []));
       }
-    const all = [...said.map((s) => s.item), ...alone];
-    // The order of the talk stays; a card that stands alone goes where its time puts it.
-    const isEmpty = (i: Item): boolean => i.texts.length + i.files.length + i.cards.length === 0;
-    return all.filter((i) => !isEmpty(i)).toSorted((a, b) => a.at - b.at);
+      let card = alone[next];
+      while (card !== undefined && card.at < item.at) {
+        all.push(card);
+        card = alone[++next];
+      }
+      all.push(item);
+    }
+    return all.concat(alone.slice(next)).filter((i) => i.texts.length + i.files.length + i.cards.length > 0);
   }
 
   #message(m: Row): Said | null {
@@ -267,7 +274,7 @@ export class Content {
       .prepare(
         `SELECT id, kind, state, body, fallback, created_at, ${elsewhere('c.labels')} AS mixed,
            id IN (${HIDDEN}) AS hidden
-         FROM cards c WHERE thread_id = $thread ORDER BY created_at, id`,
+         FROM cards c WHERE thread_id = $thread ORDER BY c.rowid`,
       )
       .all({ thread, space: this.#who.space })
       .flatMap((c) => {

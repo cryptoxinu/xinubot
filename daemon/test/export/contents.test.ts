@@ -45,6 +45,30 @@ function vaultItem(lab: ExportLab, space: string, title: string, secret: string)
   ]);
 }
 
+test('export.contents: setting the clock back reverses neither the messages nor the cards of a chat', async (t) => {
+  const lab = await exportLab(t);
+  const chat = lab.chat('work', 'At the mill');
+  const ask = await lab.say(chat, 'When can we visit?');
+  lab.clock.set(2_000);
+  const first = card(lab, chat, 'notice', { text: 'The mill is open.' });
+  lab.clock.set(-1_000);
+  const second = card(lab, chat, 'notice', { text: 'The tour is full.' });
+  const named = card(lab, chat, 'notice', { text: 'Try tomorrow.' });
+  lab.clock.set(3_000);
+  const answer = lab.answer(chat, [{ type: 'card', cardId: named }]);
+  lab.clock.set(-1_000);
+  const next = await lab.say(chat, 'What time tomorrow?');
+  lab.clock.set(2_000);
+  const last = card(lab, chat, 'notice', { text: 'At noon.' });
+
+  const { files } = await lab.export('work');
+  const [out] = dataOf(files)['chats'] as { messages: { id: string }[] }[];
+  assert.deepEqual(
+    out?.messages.map((m) => m.id),
+    [ask, first, second, answer, next, last],
+  );
+});
+
 test('export.contents: newer cards keep their words without the live computer, file choices or form', async (t) => {
   const lab = await exportLab(t);
   const chat = lab.chat('work', 'At the mill');

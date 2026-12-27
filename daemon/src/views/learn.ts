@@ -30,7 +30,7 @@ export function learnFrom(t: Tx, view: StoredView, now: number): void {
     .prepare(
       `SELECT m.id, m.blocks FROM cards c JOIN threads h ON h.id = c.thread_id JOIN messages m ON m.run_id = c.run_id
        WHERE c.id = ? AND h.private_to IS NULL AND m.role = 'owner' AND m.source = 'owner'
-       ORDER BY m.created_at, m.id LIMIT 1`,
+       ORDER BY m.n LIMIT 1`,
     )
     .get([view.cardId]);
   if (row === undefined) return;

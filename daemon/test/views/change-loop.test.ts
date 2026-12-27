@@ -3,7 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject, View } from '@xinu/proto';
 import type { DaemonModule } from '../../src/host.ts';
 import { says } from '../support/loop-lab.ts';
-import { codeIs } from '../support/temp-store.ts';
+import { codeIs, typed } from '../support/temp-store.ts';
 import { type ViewLab, only, sends, textAt, viewLab } from './lab.ts';
 
 const shop = (id: string, title: string, cost: number): JsonObject => ({
@@ -49,6 +49,23 @@ const stat = (v: View): unknown => {
   const [b] = v.blocks;
   return b?.type === 'stat' && typeof b.value === 'object' ? b.value.result : undefined;
 };
+
+test('view.learn: the first wish of a run stays first when the clock is set back', async (t) => {
+  const lab = await viewLab(t, [sends('view', { view: VIEW }), says('Here.')]);
+  const { x, thread } = lab;
+  const run = await x.ask(thread, 'What did I spend?');
+  x.clock.set(-1_000);
+  x.tx((tx) =>
+    tx
+      .prepare(
+        `INSERT INTO messages (id, thread_id, role, source, blocks, run_id, origin, created_at)
+         VALUES (?, ?, 'owner', 'owner', ?, ?, 'owner', ?)`,
+      )
+      .run([x.e.newId('msg'), thread, JSON.stringify(typed('Only March')), run, x.clock.now()]),
+  );
+  await x.route('POST /views/{id}/keep', { id: only(lab).id }, { clientOpId: 'keep' });
+  assert.deepEqual(lab.rows('SELECT wish FROM view_examples'), [{ wish: 'What did I spend?' }]);
+});
 
 test('view.change: a bot changes its view in place, and an open app is told which blocks moved', async (t) => {
   const lab = await started(t);
