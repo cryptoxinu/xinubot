@@ -166,7 +166,10 @@ test('beside.asked: in doubt both stay and one card asks, for medicine and aller
   assert.equal(values(s).length, 2);
   const [card, ...more] = s.cards();
   assert.equal(more.length, 0);
-  assert.deepEqual(card?.body['options'], ['Yes, 10 mg instead of 5 mg', 'Keep both']);
+  // No word of the owner says whether that is ramipril.
+  assert.deepEqual(card?.body['options'], [
+    ...['Yes, 10 mg instead of 5 mg', 'Yes, ramipril is over', 'Keep both'],
+  ]);
   // It was the same medicine: the new amount stands alone, and the other two are history.
   await s.tap(card?.id ?? '', 'Yes, 10 mg instead of 5 mg');
   assert.deepEqual(

@@ -310,7 +310,8 @@ test('settled.one_request: all that a message may change is asked about at once,
   s.settles = ({ value }, words) => ({ answer: value === 'Porto' ? 'settled' : 'not_said', quote: words });
   await s.say(s.chat(), 'I moved to York. I work at Elba. I take ramipril, 10 mg.');
   assert.equal(s.overs.length, 1);
-  assert.match(s.overs[0] ?? '', /Porto[^]*Halden/);
+  for (const value of ['Porto', 'Halden'])
+    assert.ok(s.overs[0]?.split('<new_words>')[0]?.includes(`| ${value} | said on`), value);
   assert.doesNotMatch(s.overs[0]?.split('<new_words>')[0] ?? '', /ramipril/);
   assert.deepEqual(
     s.facts('valid_to IS NULL').map((f) => f.value),
