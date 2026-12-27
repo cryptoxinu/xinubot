@@ -18,7 +18,7 @@ import { type AskParts, type Purse, type Said, askOnce } from './ask.ts';
 import { cardOf } from './card.ts';
 import { ANSWER, COMPARE, FORM, askedAlone, askedToCompare, comparedIn } from './prompt.ts';
 import { type Subject, lastAnswered, subjectOf } from './subject.ts';
-import { takesBack, wantsSecond } from './words.ts';
+import { lastWish, takesBack, wantsSecond } from './words.ts';
 
 /** The notice while it is being asked, with "Undo", and the line on how it went. */
 export const ASKING = 'second_opinion';
@@ -196,13 +196,15 @@ export class SecondOpinions {
         const wish = store().readTx((r) => {
           const run = findRun(r, runId);
           if (run === null || !isOwnersTurn(run) || isHandled(r, runId)) return null;
-          const said = ownVoiceIn(r, runId).findLast(
-            ({ text }) => takesBack(text) || wantsSecond(text) !== null,
-          );
-          if (said === undefined || takesBack(said.text)) return null;
-          // A restart can share the millisecond of the last answer. Never repeat a paid request.
-          if (r.prepare(ALREADY_ASKED).get([runId]) !== undefined) return null;
-          return { threadId: run.threadId, runId, about: runId, deviceId: said.deviceId };
+          for (const { text, deviceId } of ownVoiceIn(r, runId).reverse()) {
+            const last = lastWish(text);
+            if (last === null) continue;
+            if (last === 'back') return null;
+            // A restart can share the millisecond of the last answer. Never repeat a paid request.
+            if (r.prepare(ALREADY_ASKED).get([runId]) !== undefined) return null;
+            return { threadId: run.threadId, runId, about: runId, deviceId };
+          }
+          return null;
         });
         if (wish !== null) store().tx((t) => this.ask(t, wish));
       })
@@ -276,10 +278,7 @@ export class SecondOpinions {
         signal,
       );
     };
-    const second = await send(
-      { chain: first, labels: now.labels, system: ANSWER, body: askedAlone(now) },
-      1,
-    );
+    const second = await send({ chain: first, labels: now.labels, system: ANSWER, body: askedAlone(now) }, 1);
     if (!second.ok) return WHY[second.why](job.name);
     // The talk goes on meanwhile, and may hold by now what the other company may not have.
     const later = this.#subject(job);
@@ -306,9 +305,9 @@ export class SecondOpinions {
   /** Recheck the owner's current bounds without adding a model to the original choice. */
   #permitted(job: Job, s: Subject, chain: ModelRef[]): ModelRef[] | string {
     const where = { bot: s.bot, space: s.space, threadId: s.threadId, runId: job.about };
-    const other = this.#p.store().readTx((r) =>
-      this.#p.choice().otherMaker(r, where, { first: s.first.ref, wanted: job.purse.left }),
-    );
+    const other = this.#p
+      .store()
+      .readTx((r) => this.#p.choice().otherMaker(r, where, { first: s.first.ref, wanted: job.purse.left }));
     if (!other.ok) return other.why;
     job.purse.left = Math.min(job.purse.left, other.leftMicro);
     const left = chain.filter((ref) => other.chain.some((allowed) => sameRef(ref, allowed)));

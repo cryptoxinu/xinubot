@@ -52,26 +52,25 @@ function standsIn(sentence: string): boolean {
   return tail !== undefined && isWish(tail) && NAMES_OTHER.test(tail);
 }
 
+/** Keep the sentence break in 'She said “Yes.” Never mind.' */
+const withoutQuote = (quote: string): string => (/[.!?;].$/.test(quote) ? '. ' : ' ');
+
 /** Without code and without what somebody else is quoted with. */
 const ownWords = (text: string): string =>
   text
     .replaceAll(/```[\s\S]*?(?:```|$)/g, ' ')
+    .replaceAll(/`[^`\n]*`/g, ' ')
     .replaceAll(/^\s*>.*$/gm, ' ')
-    .replaceAll(/["“„«][^"“”„«»\n]*["”“»]/g, ' ');
-
-export function wantsSecond(text: string): Wish {
-  if (text.length <= 200 && !text.trim().includes('\n') && isWish(bare(text))) return 'alone';
-  const sentences = ownWords(text).split(/(?<=[.!?;])\s+|\n+/);
-  return sentences.some(standsIn) ? 'inside' : null;
-}
+    .replaceAll(/["“„«][^"“”„«»]*["”“»]/g, withoutQuote)
+    // A word's apostrophe neither opens nor closes a quote.
+    .replaceAll(/(?<!\w)['‘](?:[^'‘’]|(?<=\w)['’](?=\w))*['’](?!\w)/g, withoutQuote);
 
 const BACK: ReadonlySet<string> = new Set<string>([
   ...STOP_WORDS,
   ...['never mind', 'nevermind', 'undo', 'undo it', 'undo that', 'forget it', 'leave it'],
   ...['stop the second opinion', 'cancel the second opinion', 'no second opinion'],
 ]);
-/** Whether this message takes back what is being asked, all of it. */
-export const takesBack = (text: string): boolean =>
+const isBack = (text: string): boolean =>
   text.length <= 60 &&
   BACK.has(
     plain(text)
@@ -79,3 +78,24 @@ export const takesBack = (text: string): boolean =>
       .replaceAll(/\s+/g, ' ')
       .replace(/ please$/, ''),
   );
+
+/** Only a whole message can stop a second opinion already in progress. */
+export const takesBack = (text: string): boolean => isBack(text) && ownWords(text) === text;
+
+/** A withdrawal in a sentence can undo a wish earlier in this message or in the question it steers. */
+export function lastWish(text: string): Wish | 'back' {
+  if (text.length <= 200 && !text.trim().includes('\n') && isWish(bare(text))) return 'alone';
+  const own = ownWords(text);
+  const sentences = own.split(/(?<=[.!?;])\s+|\n+/);
+  for (const sentence of sentences.reverse()) {
+    if (isBack(sentence)) return 'back';
+    if (standsIn(sentence)) return 'inside';
+  }
+  // A short withdrawal can itself span two lines ("never\nmind").
+  return sentences.length > 1 && isBack(own) ? 'back' : null;
+}
+
+export function wantsSecond(text: string): Wish {
+  const wish = lastWish(text);
+  return wish === 'back' ? null : wish;
+}

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { HOLD_MS } from '../../src/second-opinion/opinions.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { until } from '../support/model-lab.ts';
 import { ITS_ID, THREE, leftToAutomatic, threeModels } from '../support/three-models.ts';
@@ -15,6 +16,7 @@ import {
   held,
   label,
   over,
+  saidTo,
   settled,
   spentOn,
   viewIn,
@@ -60,6 +62,20 @@ test('second.back_late: a tap while the other one answers ends the request, and 
   viewless(d);
 });
 
+test('second.back_inside: the question gets its answer, but the wish was already withdrawn', async (t) => {
+  const d = await threeModels(t, [by('main', FIRST)]);
+  assert.equal(await d.host.need('second-opinion'), 'ready');
+  const id = await d.thread();
+  assert.equal(await d.ask(id, 'Is this fair? Get a second opinion. Never mind.'), 'succeeded');
+  await d.waited(HOLD_MS);
+  assert.deepEqual(asking(d), []);
+  assert.deepEqual(over(d), []);
+  assert.doesNotMatch(saidTo(d, 0), /code of Xinu Bot asks a model of another company/);
+  assert.equal(d.script.seen.length, 1);
+  viewless(d);
+  d.script.check();
+});
+
 test('second.back_before_answer: a later withdrawal cancels the wish in the question', async (t) => {
   const d = await threeModels(t, [
     { events: [{ stall_ms: 10_000 }, { text: FIRST }, { stop: 'end' }] },
@@ -73,6 +89,35 @@ test('second.back_before_answer: a later withdrawal cancels the wish in the ques
   assert.equal(await d.settled(runId as string), 'succeeded');
   assert.deepEqual(asking(d), []);
   assert.deepEqual(over(d), []);
+  d.script.check();
+});
+
+test('second.back_steered: a withdrawal beside other steering supersedes the original wish', async (t) => {
+  const d = await threeModels(t, [
+    { events: [{ stall_ms: 10_000 }, { text: FIRST }, { stop: 'end' }] },
+    by('main', 'The fees are included.'),
+  ]);
+  const id = await d.thread();
+  const { runId } = await d.phone.send(id, `${QUESTION} ${WISH}.`);
+  await until('the first request', () => d.script.seen.length === 1);
+  const steering = 'Include the fees. Cancel the second opinion. She wrote “Ask another model.”';
+  assert.equal((await d.phone.send(id, steering))['runId'], runId);
+  await d.waited(10_000);
+  assert.equal(await d.settled(runId as string), 'succeeded');
+  await d.waited(HOLD_MS);
+  assert.deepEqual(asking(d), []);
+  assert.deepEqual(over(d), []);
+  assert.equal(d.script.seen.length, 2);
+  d.script.check();
+});
+
+test('second.ask_again: a new request after a withdrawal counts once, and quoted words do not undo it', async (t) => {
+  const d = await threeModels(t, [by('main', FIRST), by('plain-1', SECOND), compares()]);
+  const id = await d.thread();
+  await d.ask(id, `${QUESTION} ${WISH}. Never mind. Ask another model. “Never mind.”`);
+  await held(d);
+  await settled(d);
+  assert.deepEqual(over(d), ['Plain 1 has given a second opinion.']);
   d.script.check();
 });
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { takesBack, wantsSecond } from '../../src/second-opinion/words.ts';
+import { lastWish, takesBack, wantsSecond } from '../../src/second-opinion/words.ts';
 
 const ALONE = [
   ...['Get a second opinion', 'get a second opinion.', 'Second opinion please', 'A second opinion, please!'],
@@ -40,6 +40,39 @@ test('second.words: the wish counts alone or as a sentence of its own, and a que
   for (const text of ALONE) assert.equal(wantsSecond(text), 'alone', text);
   for (const text of INSIDE) assert.equal(wantsSecond(text), 'inside', text);
   for (const text of NEITHER) assert.equal(wantsSecond(text), null, text);
+});
+
+test('second.words_last: only the last request or withdrawal in the owner’s words counts', () => {
+  for (const text of [
+    'Is this fair? Get a second opinion. Never mind.',
+    'Get a second opinion on the rent. Cancel the second opinion. Explain the fees.',
+    'Ask another model; undo that! “Get a second opinion.”',
+    'Ask another model. Stop.\n> Get a second opinion.',
+    'Ask another model. Never mind. He wrote “Yes.\nGet a second opinion.\nToday.”',
+    'Ask another model. Never mind. He wrote ‘I’m sure. Get a second opinion. Thanks.’',
+    'Get a second opinion. She said “Yes.” Never mind.',
+  ]) {
+    assert.equal(wantsSecond(text), null, text);
+    assert.equal(takesBack(text), false, text);
+  }
+  for (const text of [
+    'Is this fair? Get a second opinion. Never mind. Ask another model.',
+    'Never mind. Get a second opinion. Cancel the booking.',
+    'Ask another model. She said "Wait. Never mind. Thanks."',
+    'Ask another model. She said ‘Yes. Stop. Thanks.’',
+    'Get a second opinion. The example is `No. Cancel. Thanks.`',
+    'Get a second opinion.\n> Never mind.\n```\nStop.\n```',
+  ])
+    assert.equal(wantsSecond(text), 'inside', text);
+});
+
+test('second.words_steered: a withdrawal differs from steering that says nothing about the wish', () => {
+  for (const text of ['Never\nmind.', 'Include fees. Never mind.', 'Cancel the second opinion. Explain why.'])
+    assert.equal(lastWish(text), 'back', text);
+  for (const text of ['“Never mind.”', '> Cancel', '`Undo`', 'Include fees. Cancel the booking.']) {
+    assert.equal(lastWish(text), null, text);
+    assert.equal(takesBack(text), false, text);
+  }
 });
 
 test('second.words_back: a short word takes it back, and an answer to the bot does not', () => {
