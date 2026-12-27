@@ -8,6 +8,8 @@ import XinuSync
 /// The field of the composer under the lock. What is typed here is no message and no unsent text: it goes into the vault
 /// at once, and the thread gets its stand-in.
 struct LockedEntry: View {
+  /// Goes up with each Return in the field of the words, which means both together.
+  let returns: Int
   let send: (String) async throws -> Void
   let close: () -> Void
   @State private var secret = ""
@@ -41,7 +43,11 @@ struct LockedEntry: View {
     .frame(minHeight: Size.field)
     .floating(.field)
     .onAppear { isTyping = true }
-    .onDisappear { secret = "" }
+    .onDisappear {
+      secret = ""
+      close()
+    }
+    .onChange(of: returns) { if canSend { go() } else { isTyping = true } }
     .onChange(of: desk?.leaves) { secret = "" }
     .task(id: secret.isEmpty) {
       guard !secret.isEmpty else { return }
@@ -60,7 +66,7 @@ struct LockedEntry: View {
     Task {
       defer { isSending = false }
       do {
-        try await send(secret)
+        try await send(secret.asSecret)
         secret = ""
         close()
       } catch { problem = Words.problem(error) }

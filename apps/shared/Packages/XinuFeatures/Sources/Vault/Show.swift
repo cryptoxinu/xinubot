@@ -54,6 +54,11 @@ struct ShownValues: View {
         Text(verbatim: item.title).exactly().font(Letters.message.medium).lineLimit(2)
           .foregroundStyle(Tint.text2).accessibilityAddTraits(.isHeader)
       }
+      if let earlier = shown.earlier {
+        Text(verbatim: VaultWords.earlier(earlier)).font(Letters.small.medium)
+          .foregroundStyle(Tint.danger).fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("show.earlier")
+      }
       ViewThatFits(in: .vertical) {
         list(values)
         ScrollView { list(values) }

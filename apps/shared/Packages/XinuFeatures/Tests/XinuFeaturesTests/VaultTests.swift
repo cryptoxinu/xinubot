@@ -153,6 +153,25 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
     #expect(ShowTime.seconds(100_000) == 60 && ShowTime.seconds(15) == 15)
   }
 
+  /// What is kept here can be older than what the Mac has, and nobody may take it for the present one.
+  @Test func anEarlierValueNamesItsDay() {
+    let day = Self.now.formatted(.dateTime.day().month(.wide).year())
+    #expect(
+      VaultWords.earlier(ShownItem.Earlier(since: Self.now))
+        == "This is an earlier one, from \(day). The present one needs a connection to your Mac.")
+    #expect(
+      VaultWords.earlier(ShownItem.Earlier(since: nil)).hasPrefix("This is an earlier one. "))
+  }
+
+  @Test func thePromptForANewValueSaysWhatIsSigned() {
+    var item = DemoVault.items(now: Self.now)[0]
+    item.places.append(site("other.example"))
+    #expect(
+      VaultWords.again(item, name: name)
+        == "Northern Market has a new value. Poppy can sign in at market.example and other.example without asking."
+    )
+  }
+
   /// `show.pictures`: where the system can still take a picture of a value, the screen says so.
   @Test func thePageSaysWherePicturesShowIt() {
     #expect(VaultWords.pictures([]) == nil)
@@ -195,6 +214,24 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
     #expect(typed.given(fields).first?.value == "sam")
     typed.forget()
     #expect(typed.isEmpty)
+  }
+
+  /// A password can begin or end with a space, and without it the site says that it is wrong.
+  @Test func aSecretGoesExactlyAsItWasTyped() {
+    let fields = VaultWords.fields(.login)
+    var typed = Typed()
+    func password() -> String? { typed.given(fields).first { $0.name == "password" }?.value }
+    for exact in [" Heron#Mast77", "Heron#Mast77 ", "\tHeron \u{a0}", "Heron\nMast"] {
+      typed["password"] = exact
+      #expect(password() == exact)
+    }
+    // The end of a line that was copied whole is no part of it.
+    for end in ["\n", "\r\n", "\r"] {
+      typed["password"] = "Heron#Mast77 " + end
+      #expect(password() == "Heron#Mast77 ")
+    }
+    typed["password"] = " \n"
+    #expect(password() == nil && !typed.hasSecret(fields))
   }
 }
 
@@ -317,6 +354,64 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
     #expect(card.asks)
     await demo.client.wipe()
   }
+
+  /// R-323: the shops are the third limit of a card. They start with those where it has paid, and each can be cleared.
+  @Test func theShopsOfACardCanBeSeenAndChanged() async throws {
+    let (demo, workspace) = try await open()
+    let desk = try #require(workspace.secrets)
+    let visa = DemoVault.id(3)
+    let (market, rail) = ("https://market.example", "https://rail.example")
+    let card = Chooser(visa, desk: desk, bots: ["poppy"], name: name)
+    #expect(card.shown.limit?.shops == nil && card.shops == [market, rail])
+    // One shop is less than any, so it holds at once and the sentence names that one.
+    card.tick(shop: rail)
+    try await eventually { desk.item(visa)?.limit?.shops == [rail] }
+    try await eventually { !card.isBusy }
+    #expect(prompts(demo).isEmpty)
+    #expect(VaultWords.plain(card.parts).contains("at rail.example without asking."))
+    // One more is signed for, and stands there by name.
+    card.tick(shop: market)
+    #expect(card.asks && card.canAllow)
+    card.back()
+    card.anyShop()
+    #expect(card.asks && card.shown.limit?.shops == nil)
+    card.back()
+    // The last one that goes means "Ask me".
+    card.tick(shop: rail)
+    try await eventually { desk.item(visa)?.choice == .ask }
+    await demo.client.wipe()
+  }
+
+  @Test func aCardStartsWithTheShopsWhereItHasPaid() async throws {
+    let (demo, workspace) = try await open()
+    let desk = try #require(workspace.secrets)
+    await demo.daemon.turn { daemon in
+      guard let index = daemon.room.kept.firstIndex(where: { $0.item.kind == .card }) else { return }
+      daemon.room.kept[index].item.choice = .ask
+      daemon.room.kept[index].item.limit = nil
+      daemon.room.kept[index].item.places = []
+    }
+    desk.refresh()
+    try await eventually { desk.item(DemoVault.id(3))?.choice == .ask }
+    let card = Chooser(DemoVault.id(3), desk: desk, bots: ["poppy"], name: name)
+    func use(_ place: String, _ end: VaultUseEnd) -> VaultUse {
+      VaultUse(at: 1, bot: "poppy", place: place, end: end)
+    }
+    card.used([
+      use("rail.example", .done), use("rail.example", .pending), use("bad.example", .notPaid),
+    ])
+    card.pick(.always)
+    #expect(card.shown.limit?.shops == ["https://rail.example"])
+    #expect(card.canAllow && card.asks)
+    // A place that is added counts, and without the last one it could pay nowhere.
+    card.add(site: "https://market.example")
+    #expect(card.shown.limit?.shops == ["https://rail.example", "https://market.example"])
+    card.remove(place: 0)
+    #expect(VaultWords.spots(card.shown).map(VaultWords.name) == ["market.example"])
+    card.remove(place: 0)
+    #expect(card.asks && !card.canAllow)
+    await demo.client.wipe()
+  }
 }
 
 /// What stands under the name of an item, and what a field asks for.
@@ -363,6 +458,12 @@ private func site(_ host: String) -> VaultPlace { .site(SitePlace(origin: "https
     #expect(
       whole
         == "Mara and Post can sign in at shop.example and shop.example:8443 without asking.")
+    // Shops that are not just the places are named beside them.
+    wish.limit = CardLimit(currency: "EUR", shops: ["https://shop.example"])
+    #expect(
+      VaultWords.signs(wish, since: last, name: name)?.shops.map(\.name) == ["shop.example"])
+    wish.limit?.shops = ["https://shop.example:8443", "https://shop.example"]
+    #expect(VaultWords.signs(wish, since: last, name: name)?.shops.isEmpty == true)
     wish = VaultWish(choice: .always, places: [http])
     #expect(VaultWords.signs(wish, since: last, name: name)?.bots.first?.isNew == true)
   }
