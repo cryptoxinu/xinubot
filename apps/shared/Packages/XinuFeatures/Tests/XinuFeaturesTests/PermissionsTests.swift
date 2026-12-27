@@ -75,6 +75,11 @@ import XinuSync
     let hidden = StandingGrants.Grant(
       id: "grt_1", notAfter: Self.now.millis + 1000, words: "A permission for one task.")
     #expect(words(hidden).title == "A permission for one task.")
+    // Of work that is private to another device the Mac says neither until when nor how often.
+    let elsewhere = StandingGrants.Grant(
+      id: "grt_1", uses: nil, notAfter: nil, words: "A permission for work elsewhere.")
+    #expect(words(elsewhere).title == "A permission for work elsewhere.")
+    #expect(words(elsewhere).lines.isEmpty && words(elsewhere).step == .stands)
     let strange = StandingGrants.Grant(
       id: "grt_1", notAfter: Self.now.millis + 1000, body: .object(["v": .integer(9)]))
     #expect(words(strange).title.contains("cannot read"))
