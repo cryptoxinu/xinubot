@@ -340,6 +340,10 @@ test('errand.full_access: it turns on no press on a site, and "Ask first" takes 
     assert.match(said(await judge(typing(FLY, 'Alex Example'), BOTH)), /^ask .*tight\.disclosure/);
     assert.equal(said(await judge(press(FLY), BOTH)), 'allow errand.named');
     assert.equal(said(await judge(press(CARS), BOTH)), 'ask errand.site');
+    // A tab is text from outside, so the mode answers no press either, and looking something up goes on.
+    const byMode = { mode: 'run_everything' };
+    assert.match(said(await judge(press(FLY, { is: 'write' }), TAINTED, byMode)), /^ask .*tight\.untrusted/);
+    assert.equal(said(await judge(press(FLY), TAINTED, byMode)), 'allow errand.named');
   });
   await t.test('with "Ask first"', async (t) => {
     const { p, judge } = await withAccess(t);

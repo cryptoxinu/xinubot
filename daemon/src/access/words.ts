@@ -37,9 +37,16 @@ const TRACKERS =
 const FORMS = 'Read a web form that you name, and put one sheet with every line of it before you';
 const SENDS_FORM = 'Filling in and sending a web form. You sign one sheet for each form';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
-/** Full access leaves these to the mode of the bot, which can let them go. */
-const BY_MODE = 'A bot whose own mode is to work without asking does this unasked while you are there';
-const ACTS = `Setting lamps, blinds, scenes and other things at home. ${BY_MODE}`;
+/**
+ * Full access leaves these to the mode of the bot, which can let them go. A press on a site is none of them: whatever a
+ * tab shows is text from outside, and after that no mode answers.
+ */
+const BY_MODE =
+  'A bot whose own mode is to work without asking does this unasked while you are there, until it has read something from outside';
+/** The classes `open` and `safer` of `house/classes.ts`. What is `guarded` there stands under `house_guarded`. */
+const ACTS = `Setting lamps, blinds, scenes and other things at home, also a thermostat within its limits, and locking doors, closing garage doors, gates and valves, arming alarms and switching off what heats. ${BY_MODE}`;
+/** What the owner's word for the task covers, also after text from outside (`policy/errand.ts`). */
+const LOOKING_UP = 'looking something up on a site where you told it to look or signed in for it';
 const CONNECTIONS = 'See which services are connected, and offer to connect one that you name';
 const TOGETHER =
   'Ask your other bots, share work with them and keep a list of tasks. Telling one something sensitive it does not know still asks';
@@ -195,25 +202,23 @@ const NEVER: Readonly<Record<string, string>> = {
   near: 'Starting the program that asks one thing at home for a connector. It reaches that thing alone',
   cred: 'Typing a password or code of yours into a website. You sign for each sign-in on your device',
   connect: 'Installing something new, or connecting an account',
-  'mcp:*.*':
-    'Using a tool of an outside service that you added. It asks until you choose "Always" on its card',
+  'mcp:*.*': `Using a tool of an outside service that you added, unless you signed that it only reads. It asks until you choose "Always" on its card. ${BY_MODE}`,
   delete_for_good: 'Deleting anything for good, or changing a file so that Undo could not bring it back',
   starts_itself:
     'Writing a file that starts by itself, such as a git hook, a task of an editor, a .command file or a login item',
   other_space: 'Taking something from one space to another',
   house_guarded:
-    'Unlocking doors, opening garage doors, gates and valves, switching off alarms, and turning on what heats at home',
+    'Unlocking doors, opening garage doors, gates and valves, switching off alarms, switching on heaters, ovens and whatever else heats, and setting a thermostat outside its limits or to any mode but off',
   'house.act': ACTS,
   'house.scene': ACTS,
   'house.describe': 'Taking on a connector that a bot wrote for a maker. You sign its exact text',
-  'browser.act': `Pressing and filling in on websites, except for looking something up where you told it to look. ${BY_MODE}`,
+  'browser.act': `Pressing and filling in on websites, except for ${LOOKING_UP}`,
   'sign_in.sign_in': 'Signing in to a website. You do that yourself, once for each site',
   'errand.fill': SENDS_FORM,
   'errand.operate': SENDS_FORM,
   'errand.step': SENDS_FORM,
   'errand.submit': SENDS_FORM,
-  outside_text:
-    'Sending a message, or anything else with an effect outside, after a bot has read a web page, a mail or a file from outside. Only these go on: plain documents, moves, the Trash, labels and the archive of your mail, a few single events in calendars that only you can see, and what a permission that you signed covers also after such text',
+  outside_text: `Sending a message, or anything else with an effect outside, after a bot has read a web page, a mail or a file from outside. Only these go on: ${LOOKING_UP}, plain documents, moves, the Trash, labels and the archive of your mail, a few single events in calendars that only you can see, and what a permission that you signed covers also after such text`,
   earlier_copy: 'Sending again when an earlier copy may have gone',
   failed_check: 'Sending a draft that failed its check twice',
   authority: 'Giving a bot more rights, or raising a limit',

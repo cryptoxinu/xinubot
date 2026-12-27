@@ -80,6 +80,26 @@ test('access.words: the sheet keeps apart what asks and what stays off, and leav
   assert.ok(asks.some((l) => l.startsWith('Sending a message') && l.includes('from outside')));
 });
 
+test('access.words: the mode of the bot is named where it lets something go, and not where it lets nothing', () => {
+  const byMode = /own mode is to work without asking .*, until it has read something from outside/;
+  // `manifest.never_real` has the policy say the same of each.
+  for (const what of ['mcp:*.*', 'house.act', 'house.scene'])
+    assert.match(wordsOfNever(what) ?? '', byMode, what);
+  assert.match(wordsOfNever('mcp:*.*') ?? '', /unless you signed that it only reads/);
+  // Whatever comes from a tab is text from outside, so no mode answers a press: `errand.full_access`.
+  assert.doesNotMatch(wordsOfNever('browser.act') ?? '', /own mode/);
+  const lookup = 'looking something up on a site where you told it to look or signed in for it';
+  for (const what of ['browser.act', 'outside_text']) assert.ok(wordsOfNever(what)?.includes(lookup), what);
+});
+
+test('access.words: what a bot can set at home stands with what asks, and only the rest of it stays off', () => {
+  const [asks, off] = [wordsOfNever('house.act') ?? '', wordsOfNever('house_guarded') ?? ''];
+  assert.match(asks, /a thermostat within its limits/);
+  assert.match(asks, /locking doors, closing .*arming alarms/);
+  assert.match(off, /switching on heaters, ovens .*a thermostat outside its limits or to any mode but off/);
+  assert.doesNotMatch(off, /turning on what heats/);
+});
+
 test('access.words: a choice to send says what it does in this version, and what still asks', async (t) => {
   const said = async (t: TestContext, m: typeof PRESENT, value: 'send' | 'show'): Promise<string> => {
     const p = await start(t, manifests(m));
@@ -91,7 +111,11 @@ test('access.words: a choice to send says what it does in this version, and what
     PRESENT.on.some((r) => r.kind === 'operation' && r.reach === 'others'),
     false,
   );
-  assert.match(await said(t, PRESENT, 'send'), /In this version full access lets no bot send by itself/);
+  const none = await said(t, PRESENT, 'send');
+  // The apps know by the beginning of this line that nothing goes out by full access.
+  assert.match(none, /^In this version full access lets no bot send by itself/m);
+  assert.match(none, /unless a permission that you signed covers it/);
+  assert.match(none, /tool of an outside service can also send one .*own mode is to work without asking/);
   const sends = await said(t, FIXTURES, 'send');
   assert.doesNotMatch(sends, /lets no bot send/);
   assert.match(sends, /After a bot has read .* its message still asks you first/);

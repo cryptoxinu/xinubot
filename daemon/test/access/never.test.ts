@@ -11,8 +11,9 @@ import { prt } from '../house/support/fake-house.ts';
 import { fakeServer } from '../fakes/mcp-server.ts';
 import { botsStart } from '../support/bots-start.ts';
 import { manifests, turnOn, wireAccess } from '../support/full-access.ts';
-import { mcpStart } from '../support/mcp-start.ts';
+import { mcpStart, withTool } from '../support/mcp-start.ts';
 import { changesStart } from '../support/policy-changes.ts';
+import { TAINTED } from '../support/policy-start.ts';
 import { ruleIds } from '../support/policy-table.ts';
 import { codeIs } from '../support/temp-store.ts';
 
@@ -90,4 +91,68 @@ test('manifest.never_real: a tool of an outside service asks until the owner has
   const next = await x.atWork({ thread: x.thread() });
   assert.equal((await x.call(next, make, { q: 'b' })).isError, false);
   assert.equal(server.calls.length, 2, 'its own "Always" holds beside full access');
+});
+
+test('manifest.never_real: the mode of a bot lets a tool of an outside service go until the chat has read something', async (t) => {
+  const x = await mcpStart(t, {
+    wire(h) {
+      wireAccess(h, LISTS);
+      h.provide('egressProxy', {} as never);
+    },
+  });
+  const server = fakeServer(x.web, { tools: [{ name: 'post_message' }, { name: 'find_task' }] });
+  await x.ready(server, { change: withTool('find_task', { effect: 'read' }) });
+  turnOn(x, RECIPIENT_KINDS, PRESENT);
+  const post = 'mcp:tasks:post_message';
+  const w = await x.atWork({ thread: x.thread(), mode: 'run_everything' });
+  assert.equal((await x.call(w, post)).isError, false);
+  assert.equal(server.calls.length, 1, 'nobody has said "Always" to it');
+  x.taint(w, TAINTED);
+  assert.equal(x.actionOf(await x.call(w, post)).state, 'proposed');
+  await w.end();
+  const asks = await x.atWork({ thread: x.thread() });
+  assert.equal((await x.call(asks, 'mcp:tasks:find_task')).isError, false);
+  assert.equal(server.calls.length, 2, 'one that only reads goes in every mode');
+  assert.equal(x.actionOf(await x.call(asks, post)).state, 'proposed');
+  assert.equal(server.calls.length, 2);
+});
+
+test('manifest.never_real: the heating within its limits and a lock that closes go by the mode, and more heat is refused', async (t) => {
+  const calls: Call[] = [];
+  await t.test('what the tool of the house says of them', async (t) => {
+    const h = await chatHouse(t, (d) =>
+      d
+        .has(3, { name: 'Heating', kind: 'thermostat', told: { target: 200 }, room: 'Hall' })
+        .has(4, { name: 'Front door', kind: 'lock', told: { lock: 'unlocked' }, room: 'Hall' }),
+    );
+    h.runsEverything();
+    const ctx = h.ctxOf(h.wrote('make it warmer and lock up').runId);
+    const warmer = { parts: [prt(3)], ability: 'target', value: 220 };
+    const lock = { parts: [prt(4)], ability: 'lock', value: 'locked' };
+    for (const args of [warmer, lock]) {
+      const facts = (await h.tool.facts?.('act', args, ctx)) as ActionFacts;
+      const effect = h.effectOf('act', args, ctx) as Call['effect'];
+      assert.equal(effect, 'external_effect');
+      calls.push({ ...{ tool: 'house', operation: 'act', effect }, ...facts });
+    }
+    await assert.rejects(
+      async () => h.tool.facts?.('act', { ...warmer, value: 280 }, ctx),
+      codeIs('house_refused'),
+    );
+  });
+  const { p } = await changesStart(t, (h) => {
+    wireAccess(h, LISTS);
+    registerFacts('house', '*', []);
+  });
+  turnOn(p, RECIPIENT_KINDS, PRESENT);
+  const w = await p.atWork({ mode: 'run_everything' });
+  assert.equal(calls.length, 2);
+  for (const call of calls) {
+    const d = await p.judge(w.ctx, call);
+    assert.deepEqual([d.answer, ruleIds(d)], ['allow', ['mode.run_everything']]);
+    const later = await p.judge(w.ctx, call, { labels: TAINTED });
+    assert.equal(later.answer, 'ask', 'after text from outside');
+  }
+  p.tx((t) => t.prepare('UPDATE runs SET attended = 0 WHERE id = ?').run([w.run.id]));
+  for (const call of calls) assert.equal((await p.judge(w.ctx, call)).answer, 'ask', 'nobody is there');
 });

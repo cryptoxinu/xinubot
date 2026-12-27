@@ -163,7 +163,7 @@ const PEOPLE: Record<RecipientKind, string> = {
 
 /** What "send" comes to beside its own line. It never says that a message goes out where none can. */
 const NONE_SENDS =
-  'In this version full access lets no bot send by itself, so a message still waits for you or for a permission that you signed. This choice counts once you have signed for a version that can send.';
+  'In this version full access lets no bot send by itself, so a message still waits for you, unless a permission that you signed covers it. A tool of an outside service can also send one for a bot whose own mode is to work without asking. This choice counts once you have signed for a version that can send.';
 const SENDS =
   'This counts for bots with full access. After a bot has read a web page, a mail or a file, its message still asks you first, unless a permission that you signed covers text from outside.';
 
