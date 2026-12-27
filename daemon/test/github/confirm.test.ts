@@ -71,8 +71,14 @@ function start(...answers: unknown[]) {
       return Promise.resolve({ status, headers: {}, body: Buffer.from(JSON.stringify(answer)) });
     },
   };
-  const client = new GitHubClient({ http, clock: new FakeClock(), repos: [repo] });
-  return { client, sent, confirm: (...keys: string[]) => githubConfirm(client, c, watch, keys, position) };
+  const clock = new FakeClock();
+  const client = new GitHubClient({ http, clock, repos: [repo] });
+  return {
+    client,
+    clock,
+    sent,
+    confirm: (...keys: string[]) => githubConfirm(client, c, watch, keys, position, clock),
+  };
 }
 
 test('github.stale: an open direct review and the same failing attempt keep only their keys', async () => {
@@ -90,7 +96,7 @@ test('github.stale: an open direct review and the same failing attempt keep only
   for (const q of sent) {
     assert.equal(q.method, 'GET');
     assert.equal(q.body, undefined);
-    assert.equal(q.signal, c.signal);
+    assert.ok(!q.signal.aborted);
     assert.equal(q.headers?.['if-none-match'], undefined);
   }
 });
@@ -147,7 +153,7 @@ test('github.stale: compare run numbers within the same repository, workflow and
 });
 
 test('github.stale: malformed keys and keys outside the signed watch make no requests', async () => {
-  const { client, confirm, sent } = start();
+  const { client, clock, confirm, sent } = start();
   const keys = [
     check.replace('connection:one', 'other'),
     check.replace(':7:', ':8:'),
@@ -160,7 +166,7 @@ test('github.stale: malformed keys and keys outside the signed watch make no req
     review + 'bad',
   ];
   assert.deepEqual(await confirm(...keys), { keys: [] });
-  assert.deepEqual(await githubConfirm(client, c, { ...watch, what: [] }, [check, review], position), {
+  assert.deepEqual(await githubConfirm(client, c, { ...watch, what: [] }, [check, review], position, clock), {
     keys: [],
   });
   await assert.rejects(client.review(c, repo, -1, 7), { code: 'invalid_argument' });
@@ -217,7 +223,7 @@ test('github.stale: an account or transport error after a refused resource stops
 });
 
 test('github.stale: an account that goes away between two reads is not a missing resource', async () => {
-  const { client, sent } = start(pull);
+  const { client, clock, sent } = start(pull);
   const credentials: Credentials = {
     ...c,
     entry(name) {
@@ -225,7 +231,7 @@ test('github.stale: an account that goes away between two reads is not a missing
       return c.entry(name);
     },
   };
-  await assert.rejects(githubConfirm(client, credentials, watch, [review, check], position), {
+  await assert.rejects(githubConfirm(client, credentials, watch, [review, check], position, clock), {
     code: 'not_found',
     message: 'there is no such account',
   });
@@ -243,7 +249,8 @@ test('github.stale: a stop during a refused read gives no partial answer', async
     hasLaterSuccess: () => assert.fail('nothing is read after the stop'),
   };
   const credentials = { ...c, signal: stop.signal };
-  await assert.rejects(githubConfirm(client, credentials, watch, [review, check], position), {
+  const clock = new FakeClock();
+  await assert.rejects(githubConfirm(client, credentials, watch, [review, check], position, clock), {
     name: 'AbortError',
   });
 });
@@ -270,15 +277,15 @@ test('github.stale: account errors still stop a folded batch even after a confir
 });
 
 test('github.stale: without a committed review mark, defer that review and ask no question about it', async () => {
-  const { client } = start(run, successes());
-  assert.deepEqual(await githubConfirm(client, c, watch, [review, check], null), {
+  const { client, clock } = start(run, successes());
+  assert.deepEqual(await githubConfirm(client, c, watch, [review, check], null, clock), {
     keys: [check],
     later: [review],
   });
-  await assert.rejects(githubConfirm(client, c, watch, [review], null), { code: 'tool_failed' });
+  await assert.rejects(githubConfirm(client, c, watch, [review], null, clock), { code: 'tool_failed' });
 });
 
-test('github.stale: after a new arming only GitHub can end a request, and nothing revives it', async () => {
+test('github.stale: a mark that lost its firing: only GitHub can end the request, and nothing revives it', async () => {
   const page = { items: [{ id: 31, number: 4, insider: true }], etag: null, more: false };
   const requests = { ownerId: 7, page };
   const { firings, state: armed } = githubLook(watch, null, { [repo]: { reviews: requests } }, 300);
@@ -287,7 +294,7 @@ test('github.stale: after a new arming only GitHub can end a request, and nothin
   assert.notEqual(second, review);
   for (const key of [review, second]) {
     const ask = (keys: string[], ...answers: unknown[]) =>
-      githubConfirm(start(...answers).client, c, watch, keys, armed);
+      githubConfirm(start(...answers).client, c, watch, keys, armed, new FakeClock());
     assert.deepEqual(await ask([key, check], pull, run, successes()), { keys: [check], later: [key] });
     await assert.rejects(ask([key], pull), { code: 'tool_failed' });
     for (const change of [{ requested_reviewers: [] }, { state: 'closed' }]) {
@@ -300,23 +307,25 @@ test('github.stale: after a new arming only GitHub can end a request, and nothin
   // A withdrawal that a look has seen needs no question.
   const none = { ownerId: 7, page: { items: [], etag: null, more: false, notRequested: [31] } };
   const { state: withdrawn } = githubLook(watch, armed, { [repo]: { reviews: none } }, 400);
-  const { client, sent } = start();
-  assert.deepEqual(await githubConfirm(client, c, watch, [review, second], withdrawn), { keys: [] });
+  const { client, clock, sent } = start();
+  assert.deepEqual(await githubConfirm(client, c, watch, [review, second], withdrawn, clock), { keys: [] });
   assert.equal(sent.length, 0);
   assert.deepEqual(githubRecheck(withdrawn, watch.account, [review, second]), { keys: [] });
 });
 
-/** Every run still fails, and the answer to the nth read takes so long. It heeds no signal. */
-function slowly(takes: (n: number) => number) {
+/** Every run still fails, and a read of this run takes so long. The answer comes even to one that was ended. */
+function slowly(takes: (run: number) => number) {
   const clock = new FakeClock();
-  const sent: string[] = [];
+  const sent: Ask[] = [];
+  let last = 0;
   const http = {
-    ask({ url }: Ask): Promise<Got> {
-      sent.push(url.pathname);
-      const id = Number(/\/runs\/(\d+)$/.exec(url.pathname)?.[1]);
+    ask(q: Ask): Promise<Got> {
+      sent.push(q);
+      const id = Number(/\/runs\/(\d+)$/.exec(q.url.pathname)?.[1]);
+      last = id || last;
       const body = Buffer.from(JSON.stringify(id ? { ...run, id } : successes()));
       return new Promise((resolve) => {
-        clock.setTimer(takes(sent.length), () => resolve({ status: 200, headers: {}, body }));
+        clock.setTimer(takes(last), () => resolve({ status: 200, headers: {}, body }));
       });
     },
   };
@@ -325,14 +334,18 @@ function slowly(takes: (n: number) => number) {
 const checks = (count: number) =>
   Array.from({ length: count }, (_, i) => check.replace(':50:', `:${50 + i}:`));
 
-test('github.stale: what was confirmed in time goes on, and only the rest is asked again', async () => {
+test('github.slow: what was confirmed in time goes on, and only the rest is asked again', async () => {
   const { client, clock, sent } = slowly(() => 900);
   const keys = checks(20);
   const first = githubConfirm(client, c, watch, keys, position, clock);
   await clock.advance(20_000);
   assert.deepEqual(await first, { keys: keys.slice(0, 11), later: keys.slice(11) });
   assert.equal(sent.length, 23);
-  // The read that was under way answers after the end, and begins no other.
+  assert.deepEqual(
+    sent.map((q) => q.signal.aborted),
+    sent.map((_, i) => i === 22),
+  );
+  // The read that was cut off answers after the end, and begins no other.
   await clock.advance(30_000);
   assert.equal(sent.length, 23);
   const next = githubConfirm(client, c, watch, keys.slice(11), position, clock);
@@ -341,30 +354,66 @@ test('github.stale: what was confirmed in time goes on, and only the rest is ask
   assert.equal(clock.waiting, 0);
 });
 
-test('github.stale: with nothing confirmed in time the answer is unknown, never gone', async () => {
+test('github.slow: a read that hangs costs its own share of the time, not that of the others', async () => {
+  const { client, clock } = slowly((id) => (id === 50 ? 60_000 : 500));
+  const keys = checks(4);
+  const found = githubConfirm(client, c, watch, keys, position, clock);
+  await clock.advance(9000);
+  assert.deepEqual(await found, { keys: keys.slice(1), later: keys.slice(0, 1) });
+});
+
+test('github.slow: the next pass begins with the first that was not reached', async () => {
+  const { client, clock } = slowly((id) => (id < 54 ? 60_000 : 500));
+  const keys = checks(8);
+  const turn = {};
+  const refused = assert.rejects(githubConfirm(client, c, watch, keys, position, clock, turn), {
+    code: 'timeout',
+  });
+  await clock.advance(20_000);
+  await refused;
+  assert.deepEqual(turn, { next: keys[4] });
+  const found = githubConfirm(client, c, watch, keys, position, clock, turn);
+  await clock.advance(20_000);
+  assert.deepEqual(await found, { keys: keys.slice(4), later: keys.slice(0, 4) });
+});
+
+test('github.slow: one that takes longer than its share is confirmed once it comes last', async () => {
+  const { client, clock } = slowly((id) => (id === 50 ? 4000 : 500));
+  const keys = checks(2);
+  const turn = {};
+  const first = githubConfirm(client, c, watch, keys, position, clock, turn);
+  await clock.advance(20_000);
+  assert.deepEqual(await first, { keys: keys.slice(1), later: keys.slice(0, 1) });
+  assert.deepEqual(turn, { next: keys[1] });
+  const both = githubConfirm(client, c, watch, keys, position, clock, turn);
+  await clock.advance(20_000);
+  assert.deepEqual(await both, { keys });
+  assert.deepEqual(turn, {});
+});
+
+test('github.slow: with nothing confirmed in time the answer is unknown, never gone', async () => {
   const { client, clock, sent } = slowly(() => 25_000);
   const unwatched = check.replace(':11:', ':12:');
   const refused = assert.rejects(
     githubConfirm(client, c, watch, [unwatched, ...checks(2)], position, clock),
-    {
-      code: 'timeout',
-    },
+    { code: 'timeout' },
   );
   await clock.advance(20_000);
   await refused;
-  assert.equal(sent.length, 1);
+  assert.equal(sent.length, 2);
 });
 
-test('github.stale: a stop from outside wins over the time limit and gives no partial answer', async () => {
+test('github.slow: a stop from outside wins over the time limit and gives no partial answer', async () => {
   const stop = new AbortController();
-  const { client, clock, sent } = slowly((n) => (n <= 2 ? 100 : 60_000));
+  const { client, clock, sent } = slowly((id) => (id === 50 ? 100 : 60_000));
   const credentials = { ...c, signal: stop.signal };
-  const refused = assert.rejects(githubConfirm(client, credentials, watch, checks(3), position, clock), {
+  const refused = assert.rejects(githubConfirm(client, credentials, watch, checks(2), position, clock), {
     name: 'AbortError',
   });
   await clock.advance(10_000);
   assert.equal(sent.length, 3);
   stop.abort();
+  assert.ok(sent[2]?.signal.aborted);
   await clock.advance(10_000);
   await refused;
   assert.equal(sent.length, 3);

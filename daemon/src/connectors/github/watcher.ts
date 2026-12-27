@@ -12,6 +12,7 @@ import {
   save,
   type List,
   type Mark,
+  type Open,
   type Place,
   type State,
 } from './watcher-state.ts';
@@ -27,6 +28,11 @@ export interface GitHubWatch {
   owner: { id: number };
   repos: Readonly<Record<string, { id: number; defaultBranch: string }>>;
   what: readonly ('check_failed' | 'review_asked')[];
+  /**
+   * Of a look: the requests whose marks outlive an eviction and their month. As text a map is always the same, so
+   * it changes nothing that a validator is bound to.
+   */
+  open?: Open;
 }
 
 /** One answer per list, by signed repository name. An omitted list did not answer. */
@@ -61,7 +67,13 @@ function createdAt(item: { id: number; createdAt?: string }): number {
   return Date.parse(item.createdAt ?? '');
 }
 
-function recent(was: Saved | undefined, now: number, pages: GitHubPages, owner: number): Place {
+function recent(
+  was: Saved | undefined,
+  now: number,
+  pages: GitHubPages,
+  owner: number,
+  open: ReadonlySet<number>,
+): Place {
   const since = now - KEEP_MS;
   // A long succession of 304s still confirms what stood on the last page. Renew
   // those marks before expiry so the next change isn't mistaken for a first look.
@@ -79,7 +91,7 @@ function recent(was: Saved | undefined, now: number, pages: GitHubPages, owner: 
     const kept: Mark[] = [];
     for (const mark of marks(was?.[kind])) {
       if (confirmed.has(mark[2])) mark[2] = now;
-      if (mark[2] >= since) kept.push(mark);
+      if (mark[2] >= since || (kind === 'asks' && open.has(mark[0]))) kept.push(mark);
       // A pull last seen without a request has nothing to repeat.
       else if (kind === 'runs' || mark[1] > 0) expire(gone, kind, mark[2]);
     }
@@ -122,6 +134,8 @@ interface Here {
   now: number;
   place: Place;
   firings: FoundFiring[];
+  /** The requests that are open, with those that this look fires. */
+  open: Set<number>;
 }
 
 function checks(h: Here, pages: GitHubPages): boolean {
@@ -199,16 +213,19 @@ function reviews(h: Here, page: ReviewPage, outside: string[]): void {
         place.unsure = now;
       }
     }
-    seen.set(id, [id, n, now, quiet ? null : (previous ?? null)]);
-    if (previous === undefined || quiet) continue;
+    // A withdrawal that outlived a new arming was seen, though this list was not read since: this request is new.
+    const since = previous ?? prior?.[2];
+    seen.set(id, [id, n, now, quiet ? null : (since ?? null)]);
+    if (since === undefined || quiet) continue;
     if (!insider) {
       if (!outside.includes(name)) outside.push(name);
       continue;
     }
+    h.open.add(id);
     h.firings.push({
       // The previous observation is stable across retries, even when a very
       // old withdrawal has expired and its request count has started over.
-      key: `${h.prefix}:review:${id}:${number}:${n}:${previous}`,
+      key: `${h.prefix}:review:${id}:${number}:${n}:${since}`,
       event: { what: 'review_asked', repo: name, id, number, request: n },
       labels: h.labels,
     });
@@ -219,8 +236,8 @@ function reviews(h: Here, page: ReviewPage, outside: string[]): void {
 
 /**
  * A firing can reach the scheduler before the final batch commits its position. `unbound`: the pull is on
- * request, but its mark was made anew without a firing, after a new arming or an eviction. Its count began
- * again as well, so neither says whether this is the request that fired.
+ * request, but its mark was made anew without a firing. Its count began again as well, so neither says whether
+ * this is the request that fired. The marks of open firings are kept, so only an overflow of them leads here.
  */
 export function githubReviewStatus(
   position: Json,
@@ -234,15 +251,34 @@ export function githubReviewStatus(
   const state = position as State | null;
   if (state?.account !== account || state.owner !== owner) return 'unknown';
   const place = state.places[repo];
-  if (place?.reviews === undefined || place.reviews < previous) return 'unknown';
-  for (const [other, n, , generation] of marks(place.asks)) {
-    if (other !== id) continue;
-    if (n === request && generation === previous) return 'current';
-    if (place.reviews === previous && n <= 0 && 1 - n === request) return 'unknown';
-    if (n > 0 && generation === null) return 'unbound';
-    return 'stale';
+  const mark = marks(place?.asks).find(([other]) => other === id);
+  if (!mark) return 'unknown';
+  const [, n, , generation] = mark;
+  if (n === request && generation === previous) return 'current';
+  // After a new arming the list has no time until it is read again. What its marks say was seen before that.
+  const read = place?.reviews ?? previous;
+  if (read < previous || (read === previous && n <= 0 && 1 - n === request)) return 'unknown';
+  if (n > 0 && generation === null) return 'unbound';
+  return 'stale';
+}
+
+/**
+ * What a new arming keeps of the position before it: which requests the firings are of that wait or run, and whether
+ * they were taken back. All else begins anew. Null: nothing.
+ */
+export function githubCarry(
+  position: Json,
+  { account, owner, repos }: Pick<GitHubWatch, 'account' | 'owner' | 'repos'>,
+  open: Open,
+): State | null {
+  const before = position as State | null;
+  if (before?.account !== account || before.owner !== owner.id) return null;
+  const places: State['places'] = {};
+  for (const { id } of Object.values(repos)) {
+    const asks = [...marks(before.places[id]?.asks)].filter(([pull]) => open.get(id)?.has(pull));
+    if (asks.length > 0) places[id] = save({ runs: [], asks, began: {}, lost: {} });
   }
-  return 'unknown';
+  return Object.keys(places).length > 0 ? { account, owner: owner.id, places } : null;
 }
 
 /** The caller gives this state and its firings to L19b together. No provider text or etag crosses that boundary. */
@@ -261,12 +297,15 @@ export function githubLook(
   const firings: FoundFiring[] = [];
   const outside: string[] = [];
   const gaps = new Set<string>();
+  const open = new Map<number, Set<number>>();
   for (const [name, repo] of Object.entries(repos)) {
     if (state.places[repo.id]) continue;
     const pages: GitHubPages = answers[name] ?? {};
-    const place = recent(was[repo.id], now, pages, owner.id);
+    const pulls = new Set(watch.open?.get(repo.id));
+    open.set(repo.id, pulls);
+    const place = recent(was[repo.id], now, pages, owner.id, pulls);
     const prefix = `github:${account}:${owner.id}:${repo.id}`;
-    const here = { name, repo, owner: owner.id, labels, prefix, now, place, firings };
+    const here = { name, repo, owner: owner.id, labels, prefix, now, place, firings, open: pulls };
     if (what.includes('check_failed') && checks(here, pages)) gaps.add(name);
     const requests = pages.reviews;
     if (what.includes('review_asked') && requests?.ownerId === owner.id) {
@@ -275,7 +314,7 @@ export function githubLook(
     }
     state.places[repo.id] = save(place);
   }
-  bound(state, reservedBytes);
+  bound(state, reservedBytes, open);
   for (const [name, repo] of Object.entries(repos)) {
     const place = state.places[repo.id];
     if (!place) continue;

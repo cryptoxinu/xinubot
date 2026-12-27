@@ -119,7 +119,10 @@ export interface StillTrue {
 export interface TriggerParts {
   /** Throws for one that cannot be armed here. */
   check(trigger: Trigger, id: AutomationId, at: { r: Reader; a: Automation }): void;
-  /** In the transaction that puts a version in force, and in the one that takes it out. It begins with what comes now. */
+  /**
+   * In the transaction that puts a version in force. It begins with what comes now, and what stood there of a version
+   * before it goes. `disarm`: when a time takes its place.
+   */
   arm(t: Tx, s: Stored, trigger: Trigger, a: Automation): void;
   disarm(t: Tx, s: Stored, trigger: Trigger): void;
   /** `r`: for the names of what it speaks of. */

@@ -77,6 +77,11 @@ export interface TriggerSource<T extends Trigger = Trigger> {
    * before that starts nothing.
    */
   begin?(r: Reader, w: Watch<T>): Json;
+  /**
+   * In the same transaction, what the new watch keeps of the state of the one that it replaces, for the same source and
+   * account. Firings of that one may still wait or run: what they are known by must not go with it. Null: nothing.
+   */
+  carry?(r: Reader, w: Watch<T>, state: Json): Json;
   /** Of a registered source: when it starts something, in words for the owner. Else it is told with its name. */
   describe?(r: Reader, trigger: T): string;
   /** A time that is known, such as ten minutes before a meeting. */

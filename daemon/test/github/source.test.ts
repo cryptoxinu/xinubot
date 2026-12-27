@@ -100,6 +100,8 @@ function setup(confirm: GitHubSourceParts['confirm'] = () => assert.fail('poll d
   const sent: Ask[] = [];
   const answers: Got[] = [];
   let state: string | null = null;
+  /** The keys of the firings that wait or run. */
+  const open: string[] = [];
   const commit = (next: Json) => {
     state = JSON.stringify(next);
   };
@@ -110,7 +112,10 @@ function setup(confirm: GitHubSourceParts['confirm'] = () => assert.fail('poll d
         return { source: 'registered:github', account_id: 'connection', state };
       },
       run: () => assert.fail('read only'),
-      all: () => assert.fail('only this watch'),
+      all(params) {
+        assert.deepEqual(params, ['bot', 'check']);
+        return open.map((key) => ({ trigger_key: key }));
+      },
     }),
   };
   const http = {
@@ -139,7 +144,7 @@ function setup(confirm: GitHubSourceParts['confirm'] = () => assert.fail('poll d
       });
     },
   });
-  return { clock, sent, answers, source, owner, commit, reader, borrowed };
+  return { clock, sent, answers, source, owner, commit, reader, borrowed, open };
 }
 
 test('github.source: five-minute looks use each list’s own validator only with its committed position', async () => {
@@ -323,7 +328,34 @@ test('github.source: a withdrawn request drops out at confirmation using the raw
   commit(next.state);
   assert.deepEqual(await source.confirm(w, keys, signal), { keys });
   assert.deepEqual(await source.confirm(w, keys, signal), { keys: [] });
-  assert.ok(sent.every((q) => q.signal === signal));
+  assert.ok(sent.every((q) => !q.signal.aborted));
+});
+
+test('github.source: a new arming keeps only the requests of open firings of its own member', async () => {
+  const { source, answers, reader, commit, open } = setup(githubConfirm);
+  const w = { ...watching({ what: 'review_asked' }), bot: 'bot', slug: 'check', member: 0 };
+  answers.push(reply([]), reply([pull(1), pull(2)]));
+  const first = await source.poll(w, null, signal);
+  const { firings, state } = await source.poll(w, first.state, signal);
+  const [one = '', two = ''] = firings.map((f) => f.key);
+  assert.equal(source.carry?.(reader, w, state), null);
+  open.push(one);
+  const kept = source.carry?.(reader, w, state) ?? null;
+  commit(kept);
+  assert.deepEqual(source.recheck(reader, w, [one], 'delivery'), { keys: [one] });
+  assert.deepEqual(source.recheck(reader, w, [two], 'delivery'), { keys: [], unknown: true });
+
+  const group: typeof w = {
+    ...w,
+    a: { ...w.a, trigger: { kind: 'group', any: [w.trigger, { ...w.trigger, cooldown: 5 }] } },
+  };
+  open.splice(0, 1, `m1:${one}`);
+  assert.equal(source.carry?.(reader, group, state), null);
+  open.push(`m0:${one}`);
+  assert.deepEqual(source.carry?.(reader, group, state), kept);
+  // What an arming cannot read is for the first look to say.
+  const unsigned = { ...w, trigger: { ...w.trigger, source: { ...w.trigger.source, params: {} } } };
+  assert.equal(source.carry?.(reader, unsigned as typeof w, state), null);
 });
 
 test('github.source: a 404 for one repository leaves the other ready to start', async () => {

@@ -7,13 +7,16 @@ import type { Clock } from '../../ports.ts';
 import type { Trigger } from '../../scheduler/automation.ts';
 import type { StillTrue } from '../../scheduler/registries.ts';
 import type { TriggerSource, Watch } from '../../scheduler/triggers/port.ts';
-import { findWatched } from '../../scheduler/triggers/rows.ts';
+import { openKeys } from '../../scheduler/occurrences.ts';
+import { prefixOf } from '../../scheduler/triggers/kinds.ts';
+import { findWatched, placeOf } from '../../scheduler/triggers/rows.ts';
 import type { Store } from '../../store/index.ts';
 import type { GitHubClient } from './client.ts';
-import { type githubConfirm, githubRecheck } from './confirm.ts';
+import { type GitHubTurn, type githubConfirm, githubOpen, githubRecheck } from './confirm.ts';
 import { githubPoll } from './poll.ts';
 import { type GitHubSelection, githubSelection } from './selection.ts';
-import type { GitHubLook, GitHubWatch } from './watcher.ts';
+import type { Open } from './watcher-state.ts';
+import { type GitHubLook, type GitHubWatch, githubCarry } from './watcher.ts';
 
 type ByEvent = Extract<Trigger, { kind: 'event_source' }>;
 export type GitHubEventWatch = Watch<ByEvent>;
@@ -32,7 +35,7 @@ export interface GitHubAccess {
 }
 
 export interface GitHubSourceParts {
-  clock: Pick<Clock, 'now'>;
+  clock: Clock;
   store: () => Pick<Store, 'readTx'>;
   /** Lend the notices account to this exact watch for the call alone, with its owner and signed metadata. */
   account<T>(
@@ -56,6 +59,16 @@ function positionOf(r: Reader, w: GitHubEventWatch, account: string): Json {
   if (row?.source !== 'registered:github' || row.accountId !== account || row.state === null) return null;
   const checkpoint = JSON.parse(row.state) as { position?: Json } | null;
   return checkpoint?.position ?? null;
+}
+
+/** The requests whose firings of this member wait or run. */
+function openOf(r: Reader, w: GitHubEventWatch, account: string): Open {
+  const prefix = prefixOf(w.a.trigger, w.member);
+  const own = openKeys(r, w).filter((key) => key.startsWith(prefix));
+  return githubOpen(
+    account,
+    own.map((key) => key.slice(prefix.length)),
+  );
 }
 
 function refuse(field: string, message: string): never {
@@ -100,6 +113,16 @@ export function githubParams({ source, filter }: ByEvent): GitHubParams & { sele
   return { account, repos, what: events, selection };
 }
 
+/** An arming never fails for what the first look will say. */
+function readable(trigger: ByEvent): ReturnType<typeof githubParams> | null {
+  try {
+    return githubParams(trigger);
+  } catch (error) {
+    if (error instanceof XinuError) return null;
+    throw error;
+  }
+}
+
 /** An account may know more repositories than this automation is allowed to read. */
 function selected(params: GitHubParams, space: string, access: GitHubAccess): GitHubWatch {
   const repos: Record<string, GitHubWatch['repos'][string]> = {};
@@ -117,6 +140,7 @@ function selected(params: GitHubParams, space: string, access: GitHubAccess): Gi
 /** Deliberately unregistered. Polling and confirmation each borrow the current sign-in. */
 export function githubSource(parts: GitHubSourceParts): GitHubSource {
   const poll = githubPoll();
+  const turns = new Map<string, GitHubTurn>();
   async function using<T>(
     w: GitHubEventWatch,
     signal: AbortSignal,
@@ -142,12 +166,28 @@ export function githubSource(parts: GitHubSourceParts): GitHubSource {
     check(_, w) {
       githubParams(w.trigger);
     },
+    /** In the form of a checkpoint of the poll, with nothing in it but the marks. */
+    carry(r, w, state) {
+      const signed = readable(w.trigger);
+      if (signed === null) return null;
+      const { account, selection } = signed;
+      const before = (state as { position?: Json } | null)?.position ?? null;
+      const { ownerId, repos } = selection;
+      const position = githubCarry(before, { account, owner: { id: ownerId }, repos }, openOf(r, w, account));
+      return position === null ? null : { position, retry: {} };
+    },
     poll: (w, state, signal) =>
-      using(w, signal, (access, watch) => poll(w, access, watch, state, parts.clock.now())),
+      using(w, signal, (access, watch) => {
+        const open = parts.store().readTx((r) => openOf(r, w, watch.account));
+        return poll(w, access, { ...watch, open }, state, parts.clock.now());
+      }),
     confirm: (w, keys, signal) =>
       using(w, signal, ({ client, credentials }, watch) => {
         const position = parts.store().readTx((r) => positionOf(r, w, watch.account));
-        return parts.confirm(client, credentials, watch, keys, position);
+        const place = placeOf(w);
+        const turn = turns.get(place) ?? {};
+        turns.set(place, turn);
+        return parts.confirm(client, credentials, watch, keys, position, parts.clock, turn);
       }),
     recheck(r, w, keys) {
       const { account } = githubParams(w.trigger);

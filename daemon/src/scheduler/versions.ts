@@ -426,9 +426,9 @@ export class Versions implements Automations, AutomationDigests {
   #arm(t: Tx, id: AutomationId, before: Automation | null, a: Automation, isStart: boolean): void {
     const same = before !== null && JSON.stringify(before.trigger) === JSON.stringify(a.trigger);
     if (same && !isStart) return;
-    if (before !== null && !isTimed(before.trigger))
-      triggerOf(before.trigger.kind).disarm(t, readStored(t, id), before.trigger);
     if (isTimed(a.trigger)) {
+      if (before !== null && !isTimed(before.trigger))
+        triggerOf(before.trigger.kind).disarm(t, readStored(t, id), before.trigger);
       // What fired up to now has its row already, so an old time that is written again does not come twice.
       setNext(t, id, a, nextFiring(a.trigger, ownerZone(t), this.#p.clock.now()));
     } else {

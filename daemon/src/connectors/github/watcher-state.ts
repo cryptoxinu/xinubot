@@ -38,15 +38,12 @@ function groups(marks: Mark[]): Group[] {
     }
     group[3].push(id);
   }
-  for (const [, , , values] of result.values()) {
-    values.sort((a, b) => a - b);
-    let last = 0;
-    for (const [i, id] of values.entries()) {
-      values[i] = id - last;
-      last = id;
-    }
-  }
-  return [...result.values()];
+  return [...result.values()].map(([n, at, previous, all]) => [n, at, previous, deltasOf(all)]);
+}
+
+function deltasOf(all: number[]): number[] {
+  const sorted = all.toSorted((a, b) => a - b);
+  return sorted.map((id, i) => id - (sorted[i - 1] ?? 0));
 }
 
 function* ids(deltas: number[]): Generator<number> {
@@ -134,19 +131,38 @@ export function save(place: Place): Saved {
   return saved;
 }
 
+/** Pull requests by repository of which a firing waits or runs. */
+export type Open = ReadonlyMap<number, ReadonlySet<number>>;
+
+/** The marks of a group that are held, apart from the others. */
+function apart([n, at, previous, deltas]: Group, held: ReadonlySet<number>): Group[] {
+  const all = [...ids(deltas)];
+  return [all.filter((id) => !held.has(id)), all.filter((id) => held.has(id))]
+    .filter((part) => part.length > 0)
+    .map((part) => [n, at, previous, deltasOf(part)]);
+}
+
 /**
  * If even the compact form overflows, retain conservative evidence for dropped
  * IDs. A collision can hide a first sighting or retry of an item that is older
  * than the summary, never replay one. Report that loss on every look while the
- * summary is in use.
+ * summary is in use. A request that waits or runs is known by its mark alone, so those of `open` go last.
  */
-export function bound(state: State, reserved: number): void {
-  let excess = Buffer.byteLength(JSON.stringify(state)) + reserved - MOST_BYTES;
-  if (excess <= 0) return;
+export function bound(state: State, reserved: number, open: Open): void {
+  const over = (): number => Buffer.byteLength(JSON.stringify(state)) + reserved - MOST_BYTES;
+  if (over() <= 0) return;
+  const held = new Set<Group>();
+  for (const [repo, place] of Object.entries(state.places)) {
+    const pulls = open.get(Number(repo));
+    if (!pulls) continue;
+    place.asks = place.asks.flatMap((group) => apart(group, pulls));
+    for (const group of place.asks) if (pulls.has(group[3][0] ?? 0)) held.add(group);
+  }
+  let excess = over();
   const all = Object.values(state.places).flatMap((place) =>
     (['runs', 'asks'] as const).flatMap((kind) => place[kind].map((group) => ({ place, kind, group }))),
   );
-  all.sort((a, b) => a.group[1] - b.group[1]);
+  all.sort((a, b) => Number(held.has(a.group)) - Number(held.has(b.group)) || a.group[1] - b.group[1]);
   const dropped = new Set<Group>();
   for (const { place, kind, group } of all) {
     if (excess <= 0) break;
@@ -173,6 +189,5 @@ export function bound(state: State, reserved: number): void {
     place.runs = place.runs.filter((g) => !dropped.has(g));
     place.asks = place.asks.filter((g) => !dropped.has(g));
   }
-  if (excess > 0 && Buffer.byteLength(JSON.stringify(state)) + reserved > MOST_BYTES)
-    throw new RangeError('GitHub watcher has no room for its checkpoint');
+  if (excess > 0 && over() > 0) throw new RangeError('GitHub watcher has no room for its checkpoint');
 }

@@ -5,6 +5,7 @@ import type { GitHubPage, GitHubReview, GitHubRun } from '../../src/connectors/g
 import {
   type GitHubPages,
   type GitHubWatch,
+  githubCarry,
   githubLook,
   githubReviewStatus,
 } from '../../src/connectors/github/watcher.ts';
@@ -355,7 +356,7 @@ test('github.review: the committed generation distinguishes stale requests from 
   assert.equal(status(again.state, 2, start + 3), 'current');
 });
 
-test('github.review: a new arming leaves a standing request unbound at any count, until it is withdrawn', () => {
+test('github.review: a mark made anew leaves a standing request unbound at any count, until it is withdrawn', () => {
   assert.equal(status(askedTwice(), 2, start + 2), 'current');
   const armed = look(null, { reviews: reviews(pull(1)) }, start + 4);
   assert.deepEqual(armed.firings, []);
@@ -384,6 +385,79 @@ test('github.review: a repeated request that was evicted and seen again is unbou
   const seen = look(restart(evicted.state), { reviews: reviews(pull(1)) }, start + 5);
   assert.deepEqual(seen.firings, []);
   assert.equal(status(seen.state, 2, start + 2), 'unbound');
+});
+
+/** As after a new arming while firings of these pulls wait or run. */
+const armed = (state: Json, ...pulls: number[]) =>
+  restart(githubCarry(restart(state), watch, new Map([[metadata.id, new Set(pulls)]])));
+
+test('github.review: a new arming keeps the request of an open firing, and nothing else', () => {
+  const old = askedTwice();
+  assert.equal(armed(old), null);
+  assert.equal(armed(old, 9), null);
+  const open = new Map([[metadata.id, new Set([1])]]);
+  assert.equal(githubCarry(old, { ...watch, account: 'other' }, open), null);
+  assert.equal(githubCarry(old, { ...watch, owner: { id: 8 } }, open), null);
+  assert.equal(githubCarry(old, { ...watch, repos: {} }, open), null);
+  const more = look(old, { failure: page(run(5)), reviews: reviews(pull(1), pull(2)) }, start + 4).state;
+  const kept = armed(more, 1);
+  assert.doesNotMatch(JSON.stringify(kept), /failure|reviews/);
+  // Before its first look it says what was last seen.
+  assert.equal(status(kept, 2, start + 2), 'current');
+  assert.equal(status(kept, 1, start), 'stale');
+  const first = look(kept, { failure: page(run(6)), reviews: reviews(pull(1), pull(3)) }, start + 5);
+  assert.deepEqual(first.firings, []);
+  assert.equal(status(first.state, 2, start + 2), 'current');
+  const removed = look(first.state, { reviews: negatives([1]) }, start + 6);
+  assert.equal(status(removed.state, 2, start + 2), 'stale');
+});
+
+test('github.review: a withdrawal seen before a new arming still counts after it, and the next request fires', () => {
+  const removed = look(askedTwice(), { reviews: negatives([1]) }, start + 4);
+  const kept = armed(removed.state, 1);
+  assert.equal(status(kept, 2, start + 2), 'stale');
+  assert.equal(status(kept, 3, start + 4), 'unknown');
+  const answer = { reviews: reviews(pull(1), pull(2)) };
+  const again = look(kept, answer, start + 5);
+  assert.deepEqual(
+    again.firings.map((f) => f.event),
+    [{ what: 'review_asked', repo, id: 1, number: 11, request: 3 }],
+  );
+  assert.deepEqual(look(restart(kept), answer, start + 6).firings, again.firings);
+  assert.equal(status(again.state, 2, start + 2), 'stale');
+  assert.equal(status(again.state, 3, start + 4), 'current');
+});
+
+test('github.review: the mark of an open firing outlives an eviction and its month', () => {
+  const others = Array.from({ length: 200 }, (_, i) => run(1_000_000 + i * 7_000_000_000_001));
+  const open = new Map([[metadata.id, new Set([1])]]);
+  const full = { [repo]: { failure: page(...others) } };
+  // Pull 1 shares its group with another one, which goes.
+  const both = { reviews: reviews(pull(1), pull(2)) };
+  const taken = look(look(baseline(), both, start + 1).state, { reviews: negatives([1, 2]) }, start + 2);
+  const two = look(taken.state, both, start + 3);
+  const crowded = githubLook({ ...watch, open }, restart(two.state), full, start + 4, 62 * 1024);
+  assert.deepEqual(crowded.gaps, [repo]);
+  assert.ok(Buffer.byteLength(JSON.stringify(crowded.state)) <= 2 * 1024);
+  assert.equal(status(crowded.state, 2, start + 2), 'current');
+  assert.equal(githubReviewStatus(crowded.state, watch.account, 7, metadata.id, 2, 2, start + 2), 'unknown');
+  // On a list that is never whole nothing is said of it for a month.
+  const unread = { [repo]: { reviews: partReviews() } };
+  const old = githubLook({ ...watch, open }, restart(askedTwice()), unread, start + 31 * day);
+  assert.equal(status(old.state, 2, start + 2), 'current');
+  assert.equal(
+    status(look(askedTwice(), unread[repo] ?? {}, start + 31 * day).state, 2, start + 2),
+    'unknown',
+  );
+});
+
+test('github.bounded: even open firings do not lift the limit of the checkpoint', () => {
+  const pulls = Array.from({ length: 200 }, (_, i) => pull(1_000_000 + i * 7_000_000_000_001));
+  const open = new Map([[metadata.id, new Set(pulls.map((p) => p.id))]]);
+  const full = { [repo]: { reviews: reviews(...pulls) } };
+  const { state, firings } = githubLook({ ...watch, open }, baseline(), full, start + 1, 62 * 1024);
+  assert.equal(firings.length, 200);
+  assert.ok(Buffer.byteLength(JSON.stringify(state)) <= 2 * 1024);
 });
 
 test('github.bounded: large answers fit exactly and keep old ids and new attempts after restart', () => {
