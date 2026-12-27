@@ -17,12 +17,12 @@ const viewOf = async (d: WholeDaemon, id: string): Promise<View> =>
   (await d.phone.call('GET', `/views/${id}`))['view'] as unknown as View;
 
 test('a view loses the value in its words and as a number, and the devices are told which ones to read again', async (t) => {
-  const notes = fakeTool('notes', { read: {} });
+  const notes = fakeTool('club_list', { read: {} });
   const d = await wholeDaemon(
     t,
     [
       shows({ title: 'The train', blocks: [{ type: 'text', id: 'when', text: 'At noon.' }] }),
-      calls('notes', { op: 'read', n: Number(VALUE) }),
+      calls('club_list', { op: 'read', n: Number(VALUE) }),
       shows({
         title: 'The shed',
         blocks: [
