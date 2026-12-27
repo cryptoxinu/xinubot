@@ -12,7 +12,9 @@ import { partsOf, snapshotOf } from '../../src/restore/fetch.ts';
 import { restoresIn } from '../../src/restore/restored.ts';
 import { openOf } from '../../src/store/index.ts';
 import { asideOf } from '../../src/update/aside.ts';
+import { isReadable } from '../../src/update/snapshot.ts';
 import { type NewMac, step3 } from '../support/new-mac.ts';
+import { putFact } from '../support/put-bot.ts';
 import { ACCOUNT, accountRow, insert } from '../support/seed-rows.ts';
 import { until } from '../support/scripted-client.ts';
 import {
@@ -38,6 +40,7 @@ async function snapshot(d: WholeDaemon): Promise<void> {
 
 const part = { connection: { suite: ACCOUNT.suite, inForce: 1 } };
 const slot = (n: number): object => ({ connection: { inForce: n } });
+const fact = 'fct_00000000000000000000000001';
 
 /** Five connections before an update, what became of them after it, and the update taken back. */
 async function takenBack(t: TestContext, readable: boolean) {
@@ -54,6 +57,16 @@ async function takenBack(t: TestContext, readable: boolean) {
       ]);
     },
     async after(d) {
+      d.store.tx((tx) =>
+        putFact(tx, {
+          id: fact,
+          scope: 'owner',
+          space: null,
+          subject: 'meeting',
+          value: 'noon',
+          since: 1,
+        }),
+      );
       await snapshot(d);
       d.store.tx((tx) => {
         const { db } = openOf(tx);
@@ -106,6 +119,39 @@ const accounts = (d: WholeDaemon): string[] =>
     )
     .map((r) => Object.values(r).map(String).join(' '));
 
+async function refusedInPlace(mac: NewMac, reason: string): Promise<void> {
+  const { root, files } = mac;
+  const journal = files.journal();
+  assert.ok(journal !== null);
+  const database = join(root, 'xinu.db');
+  const before = readFileSync(database);
+  const note = join(root, 'home', 'kept.txt');
+  writeFileSync(note, 'after the snapshot');
+  await assert.rejects(step3(mac), { details: { reason } });
+  assert.deepEqual(files.journal(), { ...journal, error: reason });
+  assert.ok(readFileSync(database).equals(before));
+  assert.equal(readFileSync(note, 'utf8'), 'after the snapshot');
+  assert.equal(existsSync(asideOf(root, String(journal.startedAt))), false);
+}
+
+test('rollback: a fact changed after verification leaves the installation in place', async (t) => {
+  const { mac } = await takenBack(t, true);
+  const killed = await tryRestore(t, mac, { XINU_FAULT: 'before_restore_placed:1' });
+  assert.equal(killed.signal, 'SIGKILL', killed.lines.slice(-4).join('\n'));
+  assert.equal(mac.files.journal()?.step, 'verified');
+  const path = partsOf(mac.files.staging).database;
+  const db = new DatabaseSync(path);
+  try {
+    const changed = db.prepare('UPDATE facts SET confidence = 0.5 WHERE id = ?').run(fact);
+    assert.equal(changed.changes, 1);
+  } finally {
+    db.close();
+  }
+  assert.equal(isReadable(path), true);
+  assert.notEqual(sha256Hex(readFileSync(path)), mac.files.found().database);
+  await refusedInPlace(mac, 'journal_damaged');
+});
+
 for (const step of ['begun', 'verified'] as const) {
   test(`rollback: a conflicting migration at ${step} leaves the installation in place`, async (t) => {
     const { mac } = await takenBack(t, true);
@@ -126,15 +172,7 @@ for (const step of ['begun', 'verified'] as const) {
     }
     // A different build verified these very bytes before the interruption.
     if (step === 'verified') files.writeFound({ ...files.found(), database: sha256Hex(readFileSync(path)) });
-    const database = join(root, 'xinu.db');
-    const before = readFileSync(database);
-    const note = join(root, 'home', 'kept.txt');
-    writeFileSync(note, 'after the snapshot');
-    await assert.rejects(step3(mac), { details: { reason: 'schema_newer' } });
-    assert.equal(files.journal()?.error, 'schema_newer');
-    assert.ok(readFileSync(database).equals(before));
-    assert.equal(readFileSync(note, 'utf8'), 'after the snapshot');
-    assert.equal(existsSync(asideOf(root, String(journal.startedAt))), false);
+    await refusedInPlace(mac, 'schema_newer');
   });
 }
 

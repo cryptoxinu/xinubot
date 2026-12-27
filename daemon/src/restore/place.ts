@@ -95,12 +95,6 @@ export async function place(files: RestoreFiles, p: PlaceParts): Promise<void> {
       files.writeFound(found);
       FAULT: await faultAt('after_restore_verified');
       files.moved('verified');
-    } else {
-      // Another build may have verified this copy before the interruption.
-      const staged = partsOf(files.staging).database;
-      const known = isReadable(existsSync(staged) ? staged : dataDir(files.root).database);
-      if (known === null) lost();
-      if (!known) isNewer();
     }
     FAULT: await faultAt('before_restore_placed');
     await intoPlace(files, j, files.found(), p.worker);
@@ -180,15 +174,20 @@ function refuseOverData(root: string): void {
  * a kill between two files goes on where it was. The ledger here is newer than any snapshot, so a rollback leaves it.
  * What a rollback takes the place of goes aside whole, for the owner (R-542): it has what came after the snapshot.
  */
-async function intoPlace(
-  files: RestoreFiles,
-  { kind, startedAt, edits = [], shown = [] }: Journal,
-  found: Found,
-  worker: Worker,
-): Promise<void> {
+async function intoPlace(files: RestoreFiles, j: Journal, found: Found, worker: Worker): Promise<void> {
   const { root, staging } = files;
+  const { kind, startedAt, edits = [], shown = [] } = j;
   const from = partsOf(staging);
   const dir = dataDir(root);
+  const staged = existsSync(from.database);
+  if (isPast(j, 'verified') || !staged) {
+    // A previous build may have verified this copy. Check the bytes wherever the move stopped.
+    const path = staged ? from.database : dir.database;
+    const known = isReadable(path);
+    if (known === null) lost();
+    if (!known) isNewer();
+    if ((await worker.do('digest', { path })) !== found.database) lost();
+  }
   const move = async (what: string, to: string): Promise<void> => {
     FAULT: await faultAt('before_restore_file');
     renameSync(what, to);
@@ -204,12 +203,12 @@ async function intoPlace(
     }
     rmSync(here, { recursive: true, force: true });
   };
-  if (existsSync(from.database)) {
+  if (staged) {
     // They belong to the database that goes: read together with the new one they would damage it.
     for (const end of ['', '-wal']) await goes(`${dir.database}${end}`, `xinu.db${end}`);
     rmSync(`${dir.database}-shm`, { force: true });
     await move(from.database, dir.database);
-  } else if ((await worker.do('digest', { path: dir.database })) !== found.database) lost();
+  }
   const home = join(root, 'home');
   if (existsSync(from.home)) {
     await goes(home, 'home');
