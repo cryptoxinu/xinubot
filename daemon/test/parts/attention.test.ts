@@ -60,7 +60,7 @@ for (const part of ['scheduler', 'attention'])
     at(d, 3);
     const gate = d.host.port('attention');
     assert.equal(gate.offer(notice('crd_x', 'audit_broken')).channel, 'urgent');
-    assert.equal(d.host.moduleOf('port', 'attentionWork'), 'scheduler');
+    assert.equal(d.host.moduleOf('port', 'attentionWork'), part === 'scheduler' ? null : 'scheduler');
   });
 
 test('parts.attention: what the owner wants less of makes no sound without the part that they say it to', async (t) => {

@@ -99,8 +99,8 @@ test('parts.take_back.put_away: what is found after the owner has put the card a
 test('parts.take_back.all: each of these parts does its own at the next start that has it, whichever were missing', async (t) => {
   const { d: first, other } = await withPaired(t, [], TOOLS);
   assert.equal(await first.host.need('model-control'), 'ready');
-  await first.phone.change('POST', '/models/automatic', { askFirst: true });
-  await other.change('POST', '/models/automatic', { askFirst: false });
+  await first.phone.change('POST', '/models/automatic', { carefulFromMicro: 2_000_000 });
+  await other.change('POST', '/models/automatic', { carefulFromMicro: 9_000_000 });
   first.store.tx((x) => {
     x.prepare(
       `INSERT INTO folders (id, space, label, path, opened_by, access, device_id, body, key_id, signature, created_at)
@@ -112,19 +112,19 @@ test('parts.take_back.all: each of these parts does its own at the next start th
   });
   const openFolders = (d: WholeDaemon): number =>
     d.rows('SELECT id FROM folders WHERE revoked_at IS NULL').length;
-  const askFirst = (d: WholeDaemon): unknown =>
-    d.rows('SELECT ask_first FROM model_bounds')[0]?.['ask_first'];
+  const careful = (d: WholeDaemon): unknown =>
+    d.rows('SELECT careful_from_micro FROM model_bounds')[0]?.['careful_from_micro'];
 
   const second = await next(t, first, { ...TOOLS, missing: TAKES_BACK });
   await notMe(second, other);
   const [line = ''] = told(second).filter((l) => l.startsWith(NOT_YET));
   for (const part of TAKES_BACK) assert.ok(line.includes(PARTS[part] ?? assert.fail(part)), line);
-  assert.deepEqual([openFolders(second), askFirst(second)], [1, 0], 'nobody was there to do it');
+  assert.deepEqual([openFolders(second), careful(second)], [1, 9_000_000], 'nobody was there to do it');
 
   // Not all of them are back at once: the card goes on saying what is not looked at.
   const third = await next(t, second, { ...TOOLS, missing: ['memory', 'scheduler'] });
   const lines = told(third);
-  assert.deepEqual([openFolders(third), askFirst(third)], [0, 1]);
+  assert.deepEqual([openFolders(third), careful(third)], [0, 2_000_000]);
   for (const words of [
     /^Closed to every bot: .*Papers/,
     /^What Automatic may take is again/,
