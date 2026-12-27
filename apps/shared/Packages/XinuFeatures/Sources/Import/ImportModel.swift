@@ -3,6 +3,7 @@ import Observation
 import XinuCards
 import XinuCompat
 import XinuProtocol
+import XinuStore
 import XinuSync
 
 /// From a folder of an earlier assistant to a list of what can be kept of it. The Mac reads it, first only to say what
