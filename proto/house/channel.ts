@@ -71,6 +71,8 @@ export interface Reach {
   device: DeviceId;
   state: Exclude<HouseReach, 'lost'>;
   since: number;
+  /** Of one that the program does not listen to now: when it was last heard. That it is silent is noticed later. */
+  heardAt?: number;
   /** The program does not listen to it yet, so what its parts told before is old until each of them says it anew. */
   isAwaited?: true;
 }

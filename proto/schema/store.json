@@ -2850,7 +2850,7 @@
       "columns": {
         "id": { "type": "integer", "mark": "metadata" },
         "device_id": { "type": "text", "mark": "metadata" },
-        "state": { "type": "text", "values": ["home", "away"], "mark": "metadata" },
+        "state": { "type": "text", "values": ["home", "away", "unknown"], "mark": "metadata" },
         "at": { "type": "integer", "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
