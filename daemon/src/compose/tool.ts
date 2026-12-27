@@ -156,7 +156,7 @@ export function documentTool(p: ComposeParts): Tool {
     from: { base: number; tree: Block[]; fields: Fields; labels: Labels },
     ctx: ToolContext,
     may: (findings: readonly Finding[]) => void = () => undefined,
-  ): Promise<{ n: number; checked: Checked; fields: Fields }> {
+  ): Promise<{ n: number; checked: Checked }> {
     const labels = joined([p.files().labels(ctx.threadId), from.labels]);
     const [tree, fields] = p.rows().clean([from.tree, from.fields] as const, ctx.threadId);
     const said = p
@@ -187,7 +187,7 @@ export function documentTool(p: ComposeParts): Tool {
       },
       { runId: ctx.runId, at: ctx.clock.now() },
     );
-    return { n, checked, fields };
+    return { n, checked };
   }
 
   async function write(args: unknown, ctx: ToolContext): Promise<ToolResult> {
@@ -222,14 +222,14 @@ export function documentTool(p: ComposeParts): Tool {
           field: 'tree',
         },
       );
-    const read = new Map<string, { field: Field; labels: Labels }>();
+    const values = new Map<string, { field: Field; labels: Labels }>();
     for (const { name: field, source } of asked) {
       if (!isName(field) || !used.includes(field))
         throw new XinuError('invalid_argument', `no block of the tree has the field ${field}`);
-      if (read.has(field)) throw new XinuError('invalid_argument', `the field ${field} has two sources`);
+      if (values.has(field)) throw new XinuError('invalid_argument', `the field ${field} has two sources`);
       const type = types?.[field] ?? old?.fields[field]?.type;
       const before = old?.fields[field];
-      read.set(
+      values.set(
         field,
         await readSource(p, refOf(source), ctx, {
           ...(type === undefined ? {} : { type }),
@@ -239,11 +239,11 @@ export function documentTool(p: ComposeParts): Tool {
     }
     const fields: Fields = {
       ...old?.fields,
-      ...Object.fromEntries([...read].map(([k, v]) => [k, v.field])),
+      ...Object.fromEntries([...values].map(([k, v]) => [k, v.field])),
     };
     const labels = joined([
       ...(old === null ? [] : [old.labels]),
-      ...[...read.values()].map((v) => v.labels),
+      ...[...values.values()].map((v) => v.labels),
     ]);
     const { n, checked } = await made(doc, { base: from, tree, fields, labels }, ctx);
     return written(doc, n, checked);

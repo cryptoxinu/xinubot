@@ -46,7 +46,7 @@ function docOf(r: Record<string, unknown>): DocRow {
       r['template'] === null
         ? null
         : {
-            ...{ slug: String(r['template']), digest: String(r['template_digest']) },
+            ...{ slug: r['template'] as string, digest: String(r['template_digest']) },
             body: parsed<Template>(r['template_body']),
           },
   };

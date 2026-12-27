@@ -111,7 +111,9 @@ export function piecesIn(b: Block): Inline[] {
       return b.items.flat();
     case 'table':
       return [...b.head, ...b.rows.flat()].flat();
-    default:
+    case 'page_break':
+    case 'fixed':
+    case 'sign_here':
       return [];
   }
 }

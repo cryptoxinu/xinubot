@@ -92,7 +92,7 @@ export async function docLab(t: TestContext): Promise<DocLab> {
       const begun = said(
         await lab.doc(w, 'start', { kind: 'contract', title: 'Agreement', template: 'service' }),
       );
-      const docId = String(begun['docId']);
+      const docId = begun['docId'] as string;
       said(await lab.doc(w, 'write', { docId, base: 0, tree: begun['tree'] as Json, fields: FIELDS }));
       return docId;
     },
