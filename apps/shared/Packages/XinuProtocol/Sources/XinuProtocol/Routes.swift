@@ -2085,6 +2085,32 @@ public struct SecondOpinionAsked: Codable, Sendable, Equatable {
   }
 }
 
+/// A page that the host has read: its own title, the name it gives itself, and up to two small pictures, which are read through GET /blobs/{sha}. The site to show is the one in url.
+public struct MessageLinkCard: Codable, Sendable, Equatable {
+  public var url: String
+  public var title: String
+  public var site: String
+  public var icon: Sha256?
+  public var picture: Sha256?
+
+  public init(url: String, title: String, site: String, icon: Sha256? = nil, picture: Sha256? = nil) {
+    self.url = url
+    self.title = title
+    self.site = site
+    self.icon = icon
+    self.picture = picture
+  }
+}
+
+/// In the order of the links in the message. Empty when the host has read none of these pages in the last day.
+public struct MessageLinksAnswer: Codable, Sendable, Equatable {
+  public var cards: [MessageLinkCard]
+
+  public init(cards: [MessageLinkCard]) {
+    self.cards = cards
+  }
+}
+
 public struct MessageAccepted: Codable, Sendable, Equatable {
   public var messageId: MessageId
   public var runId: RunId
@@ -8974,6 +9000,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/threads/{id}/reset", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "PUT", path: "/threads/{id}/model", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/threads/{id}/messages", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/messages/{id}/links", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/messages/{id}/second-opinion", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/runs/{id}/steer", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/runs/{id}/cancel", auth: .device, approvalKey: nil, mutation: true, transient: false),

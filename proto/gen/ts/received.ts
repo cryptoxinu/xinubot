@@ -3385,6 +3385,20 @@ export interface SecondOpinionAsked {
   cardId: CardId;
 }
 
+/** A page that the host has read: its own title, the name it gives itself, and up to two small pictures, which are read through GET /blobs/{sha}. The site to show is the one in url. */
+export interface MessageLinkCard {
+  url: string;
+  title: string;
+  site: string;
+  icon?: Sha256;
+  picture?: Sha256;
+}
+
+/** In the order of the links in the message. Empty when the host has read none of these pages in the last day. */
+export interface MessageLinksAnswer {
+  cards: MessageLinkCard[];
+}
+
 export interface MessageAccepted {
   messageId: MessageId;
   runId: RunId;
@@ -7573,6 +7587,8 @@ export interface ReceivedTypes {
   "ViewActAnswer": ViewActAnswer;
   "ViewHeld": ViewHeld;
   "SecondOpinionAsked": SecondOpinionAsked;
+  "MessageLinkCard": MessageLinkCard;
+  "MessageLinksAnswer": MessageLinksAnswer;
   "MessageAccepted": MessageAccepted;
   "SteerRequest": SteerRequest;
   "CardAnswerRequest": CardAnswerRequest;

@@ -4019,6 +4019,20 @@ export interface SecondOpinionAsked {
   cardId: CardId;
 }
 
+/** A page that the host has read: its own title, the name it gives itself, and up to two small pictures, which are read through GET /blobs/{sha}. The site to show is the one in url. */
+export interface MessageLinkCard {
+  url: string;
+  title: string;
+  site: string;
+  icon?: Sha256;
+  picture?: Sha256;
+}
+
+/** In the order of the links in the message. Empty when the host has read none of these pages in the last day. */
+export interface MessageLinksAnswer {
+  cards: MessageLinkCard[];
+}
+
 export interface MessageAccepted {
   messageId: MessageId;
   runId: RunId;
@@ -7754,6 +7768,7 @@ export const ROUTES = {
   "POST /threads/{id}/reset": {"method":"POST","path":"/threads/{id}/reset","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "PUT /threads/{id}/model": {"method":"PUT","path":"/threads/{id}/model","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /threads/{id}/messages": {"method":"POST","path":"/threads/{id}/messages","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /messages/{id}/links": {"method":"GET","path":"/messages/{id}/links","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /messages/{id}/second-opinion": {"method":"POST","path":"/messages/{id}/second-opinion","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /runs/{id}/steer": {"method":"POST","path":"/runs/{id}/steer","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /runs/{id}/cancel": {"method":"POST","path":"/runs/{id}/cancel","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

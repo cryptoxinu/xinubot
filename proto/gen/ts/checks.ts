@@ -36,6 +36,7 @@ export const ROUTE_CHECKS: Readonly<Record<RouteId, RouteCheck>> = {
   "POST /threads/{id}/reset": { body: validateOperation, query: null, whole: [] },
   "PUT /threads/{id}/model": { body: validateThreadModelRequest, query: null, whole: [] },
   "POST /threads/{id}/messages": { body: validateMessageRequest, query: null, whole: [] },
+  "GET /messages/{id}/links": { body: null, query: null, whole: [] },
   "POST /messages/{id}/second-opinion": { body: validateOperation, query: null, whole: [] },
   "POST /runs/{id}/steer": { body: validateSteerRequest, query: null, whole: [] },
   "POST /runs/{id}/cancel": { body: validateCancelRequest, query: null, whole: [] },
