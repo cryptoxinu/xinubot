@@ -5825,6 +5825,7 @@ export interface ConnectionView {
   bots: string[];
   can: ConnectionCan;
   canAdd?: string[];
+  hasConversations?: boolean;
   parts?: ConnectionPart[];
   on?: string;
   note?: string;
@@ -5894,6 +5895,9 @@ export interface ConnectionChoice {
   id: string;
   title: string;
   kind: string;
+  access?: "none" | "read" | "write";
+  setting?: string;
+  external?: boolean;
 }
 
 export interface AccountsAnswer {

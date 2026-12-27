@@ -6624,13 +6624,14 @@ public struct ConnectionView: Codable, Sendable, Equatable {
   public var bots: [String]
   public var can: ConnectionCan
   public var canAdd: [String]?
+  public var hasConversations: Bool?
   public var parts: [ConnectionPart]?
   public var on: String?
   public var note: String?
   public var noteWhere: String?
   public var stays: String?
 
-  public init(id: AccountId, service: String, space: Slug, label: String, rev: Int, words: Words, reason: String? = nil, leadsTo: String? = nil, address: String? = nil, paused: Bool, step: ConnectionStep? = nil, next: Next? = nil, pendingId: ProposalId? = nil, checkedLongAgo: Bool? = nil, own: ServiceView? = nil, settings: String? = nil, deadlines: [ConnectionDeadline], lastSync: Millis? = nil, bots: [String], can: ConnectionCan, canAdd: [String]? = nil, parts: [ConnectionPart]? = nil, on: String? = nil, note: String? = nil, noteWhere: String? = nil, stays: String? = nil) {
+  public init(id: AccountId, service: String, space: Slug, label: String, rev: Int, words: Words, reason: String? = nil, leadsTo: String? = nil, address: String? = nil, paused: Bool, step: ConnectionStep? = nil, next: Next? = nil, pendingId: ProposalId? = nil, checkedLongAgo: Bool? = nil, own: ServiceView? = nil, settings: String? = nil, deadlines: [ConnectionDeadline], lastSync: Millis? = nil, bots: [String], can: ConnectionCan, canAdd: [String]? = nil, hasConversations: Bool? = nil, parts: [ConnectionPart]? = nil, on: String? = nil, note: String? = nil, noteWhere: String? = nil, stays: String? = nil) {
     self.id = id
     self.service = service
     self.space = space
@@ -6652,6 +6653,7 @@ public struct ConnectionView: Codable, Sendable, Equatable {
     self.bots = bots
     self.can = can
     self.canAdd = canAdd
+    self.hasConversations = hasConversations
     self.parts = parts
     self.on = on
     self.note = note
@@ -7023,11 +7025,44 @@ public struct ConnectionChoice: Codable, Sendable, Equatable {
   public var id: String
   public var title: String
   public var kind: String
+  public var access: Access?
+  public var setting: String?
+  public var external: Bool?
 
-  public init(id: String, title: String, kind: String) {
+  public init(id: String, title: String, kind: String, access: Access? = nil, setting: String? = nil, external: Bool? = nil) {
     self.id = id
     self.title = title
     self.kind = kind
+    self.access = access
+    self.setting = setting
+    self.external = external
+  }
+
+  public enum Access: OpenEnum {
+    case none
+    case read
+    case write
+    case unknown(String)
+
+    public static let known: [Self] = [.none, .read, .write]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "none": self = .none
+      case "read": self = .read
+      case "write": self = .write
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .none: "none"
+      case .read: "read"
+      case .write: "write"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
