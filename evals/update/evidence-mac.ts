@@ -9,22 +9,15 @@
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { Shelf, UpdateMac } from '../../daemon/test/support/update-lab.ts';
 import { isProgram } from '../../tools/src/client-app.ts';
-import { fetchTool, pinnedFile, pinnedTools, toolPath } from '../../tools/src/fetch-tools.ts';
-import {
-  EMBEDDER_LIBRARIES,
-  EMBEDDER_MODEL,
-  EMBEDDER_PROGRAM,
-  daemonFolder,
-  filesIn,
-  sha256,
-} from '../../tools/src/host-contents.ts';
+import { parts } from '../../tools/src/host-app.ts';
+import { daemonFolder, filesIn, partsOfOthers, sha256 } from '../../tools/src/host-contents.ts';
 import { fileHits, textMatches } from '../../tools/src/leak-rules.ts';
 import { ROOT, isMain } from '../../tools/src/lib.ts';
-import { APPS, APP_NAMES, type App, STAND_INS } from './evidence-lists.ts';
+import { APPS, APP_NAMES, type App, ON_THE_RUNNER, STAND_INS } from './evidence-lists.ts';
 import { type Fields, fieldsOf, textOf } from './evidence-record.ts';
 import { IMAGES, aboutOf, writeAll } from './evidence-write.ts';
 
@@ -118,6 +111,13 @@ export interface Known {
   published: (values: readonly string[]) => ReadonlySet<string>;
 }
 
+/**
+ * How a value stands in the source of a bundle. The bundler puts a number behind a name that two files have, so the field
+ * of an `args`, which is code, becomes that of an `args2`.
+ */
+const asWritten = (file: string, value: string): string =>
+  file.endsWith('.mjs') ? value.replace(/^([A-Za-z_$][\w$]*?)\d+(?=\.\w+$)/, '$1') : value;
+
 /** The rule and the file of each finding, and never the value. */
 export function privateIn(
   app: string,
@@ -133,25 +133,20 @@ export function privateIn(
     if (original !== undefined && sha256(original) === sha256(join(app, file))) continue;
     const theirs = original === undefined ? new Map<string, string>() : hitsIn(readFileSync(original));
     for (const [value, rule] of hitsIn(readFileSync(join(app, file))))
-      if (!theirs.has(value) && !own.some((name) => value.includes(name))) found.push({ rule, file, value });
+      if (!theirs.has(value) && !ON_THE_RUNNER.test(value) && !own.some((name) => value.includes(name)))
+        found.push({ rule, file, value });
   }
-  const values = [...new Set(found.flatMap(({ value }) => (value === undefined ? [] : [value])))];
+  const formsOf = ({ file, value }: { file: string; value?: string }): string[] =>
+    value === undefined ? [] : [value, asWritten(file, value)];
+  const values = [...new Set(found.flatMap(formsOf))];
   const published = values.length === 0 ? new Set<string>() : known.published(values);
   return found
-    .filter(({ value }) => value === undefined || !published.has(value))
+    .filter((one) => !formsOf(one).some((form) => published.has(form)))
     .map(({ rule, file }) => ({ rule, file }));
 }
 
-const ofTheHost = { platform: 'host-app' };
 async function knownHere(): Promise<Known> {
-  for (const tool of pinnedTools()) if (tool.platform === ofTheHost.platform) await fetchTool(tool);
-  const server = toolPath(EMBEDDER_PROGRAM, ofTheHost);
-  const originals = new Map([
-    ['xinud', toolPath('node', ofTheHost)],
-    [`embedder/${EMBEDDER_PROGRAM}`, server],
-    [`embedder/${EMBEDDER_MODEL}`, pinnedFile('bekko-embedding', ofTheHost)],
-    ...EMBEDDER_LIBRARIES.map((name): [string, string] => [`embedder/${name}`, join(dirname(server), name)]),
-  ]);
+  const originals = partsOfOthers(await parts());
   const inDaemon = 'Contents/Resources/daemon/';
   return {
     original: (file) => (file.startsWith(inDaemon) ? originals.get(file.slice(inDaemon.length)) : undefined),

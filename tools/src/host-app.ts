@@ -219,7 +219,7 @@ export const hostEntry = (
 });
 
 /** The files that are pinned for the app and those that were built, fetched and looked at. */
-async function parts(): Promise<Parts> {
+export async function parts(): Promise<Parts> {
   const pins = { platform: 'host-app' };
   const names = ['node', EMBEDDER_PROGRAM, 'bekko-embedding'];
   for (const tool of pinnedTools())

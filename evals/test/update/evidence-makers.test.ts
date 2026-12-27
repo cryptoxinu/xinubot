@@ -167,6 +167,34 @@ test('evidence_mac: every file is searched, and what is only for tests or privat
     { rule: 'email', file: 'Contents/MacOS/xinu-vm' },
     { rule: 'database-file', file: 'Contents/Resources/one.db' },
   ]);
+  // The linker writes the scratch folder of the runner into each program, and the bundler numbers a name that it has twice.
+  // Another folder and another name stay a finding.
+  const bundle = join(at.host.app, 'Contents/Resources/daemon/xinud.mjs');
+  const field = (name: string): string => [name, 'local'].join('.');
+  const code: Known = { ...known, published: () => new Set([field('args')]) };
+  const more = (): unknown[] =>
+    privateIn(at.host.app, [TEAM], code).filter(({ file }) => file !== 'Contents/Resources/one.db');
+  writeFileSync(
+    program,
+    Buffer.concat([MACHO, Buffer.from(`\0/var/folders/5n/${'x1'.repeat(14)}/T/one.o\0`)]),
+  );
+  put(bundle, `if (${field('args2')}) go();`);
+  assert.deepEqual(more(), []);
+  writeFileSync(
+    program,
+    Buffer.concat([
+      MACHO,
+      Buffer.from(`\0${['', 'Users', 'somebody', 'one.o'].join('/')}\0${field('args2')}\0`),
+    ]),
+  );
+  put(bundle, `const at = '${field('studio2')}';`);
+  assert.deepEqual(more(), [
+    { rule: 'home-path', file: 'Contents/MacOS/xinu-vm' },
+    { rule: 'private-host', file: 'Contents/MacOS/xinu-vm' },
+    { rule: 'private-host', file: 'Contents/Resources/daemon/xinud.mjs' },
+  ]);
+  writeFileSync(program, Buffer.concat([MACHO, Buffer.from(`\0${address ?? ''}\0`)]));
+  rmSync(bundle);
   // What its maker published is no secret of ours, and the name of the builder stands in every signature.
   assert.equal(privateIn(at.host.app, ['real-name.org'], known).length, 1);
 });

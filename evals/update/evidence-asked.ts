@@ -18,7 +18,7 @@ import { withWayOut } from '../../tools/directory/way-out.ts';
 import { ROOT, isMain } from '../../tools/src/lib.ts';
 import { textMatches } from '../../tools/src/leak-rules.ts';
 import { relaysAdvisories } from '../../tools/src/vulns.ts';
-import { LOGS } from './evidence-lists.ts';
+import { LOGS, ON_THE_RUNNER } from './evidence-lists.ts';
 import { type Fields, fieldsOf, listOf } from './evidence-record.ts';
 import { aboutOf, writeAll } from './evidence-write.ts';
 import { GATES } from './release-check.ts';
@@ -54,9 +54,6 @@ export async function gatesSeen(ask: Ask, commit: string): Promise<Fields> {
 
 const STEP = '##[group]Run ';
 const END = 'Cleaning up orphan processes';
-/** The folder for scratch files on a machine of GitHub, which is thrown away after the job. No job runs anywhere else. */
-const ON_THE_RUNNER = /^\/var\/folders\//;
-
 /** What stands in the log of a job, without a word of it. */
 export function logSeen(text: string): Fields {
   const lines = text
