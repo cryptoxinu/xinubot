@@ -2416,20 +2416,24 @@ public struct HouseState: Codable, Sendable, Equatable {
   }
 }
 
-/// min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet.
+/// min and max in tenths of a degree. tellsOnly: shown, and no control is drawn for it, as its driver cannot move it yet. unsaid: only a bot has said what kind of thing it is, so nothing of it is moved before the owner has said in plain words what it moves; false once they have. missed: the last good list of its account does not name it, so another thing may stand in its place, and nothing is asked of it.
 public struct HouseLimits: Codable, Sendable, Equatable {
   public var min: Int?
   public var max: Int?
   public var heats: Bool?
   public var modes: [String]?
   public var tellsOnly: [HouseAbility]?
+  public var unsaid: Bool?
+  public var missed: Bool?
 
-  public init(min: Int? = nil, max: Int? = nil, heats: Bool? = nil, modes: [String]? = nil, tellsOnly: [HouseAbility]? = nil) {
+  public init(min: Int? = nil, max: Int? = nil, heats: Bool? = nil, modes: [String]? = nil, tellsOnly: [HouseAbility]? = nil, unsaid: Bool? = nil, missed: Bool? = nil) {
     self.min = min
     self.max = max
     self.heats = heats
     self.modes = modes
     self.tellsOnly = tellsOnly
+    self.unsaid = unsaid
+    self.missed = missed
   }
 }
 

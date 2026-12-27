@@ -9392,9 +9392,11 @@ program of its own does it, `xinu-near`.
     again when the answer comes. A pause ends the process, which has the key.
 11. **The connection has left through the home.** Before the first byte the open connection's own end must have an address of the
     interface on which the thing was heard. With a VPN the same numbers can lead to a machine somewhere else.
-12. **A key goes to another address only after a yes.** The first address needs none. At any other than the last one that has
-    answered, nothing is sent and a card asks the owner, once for each address; after a no the same address is not asked about for
-    a day. Without a key the request goes, and the owner gets one line. At the first use, at another address and before the
+12. **A key goes to another address only after a yes.** The first address needs none. An address is known from the moment the key
+    is handed over for it, whether anything answers or not, and in each home by itself. At any other nothing is sent, and a card
+    asks the owner: one an hour at most for each thing, and after a no the same address is not asked about for a day, whatever
+    was asked in between (amended by CHANGES 1238). Whether the address is known is asked once more right before the line is
+    written. Without a key the request goes, and the owner gets one line. At the first use, at another address and before the
     owner signs, the house listens for both of its two seconds, as the real thing may be silent for the first. Place and name
     count only when one answer has both.
 13. **What gets no connector:** a hub that passes on what it is told (Hue, Home Assistant, Lutron, each bridge), a lock, a garage,
@@ -9409,8 +9411,30 @@ program of its own does it, `xinu-near`.
 17. **A thing without power needs no sign-in.** However long it is silent or the server is away from home, its connection stays
     as it was, no card asks for a sign-in, and it is asked again every 15 minutes. Its tile says that it does not answer.
 
+**Amended 2026-12-26,** after the same two had looked a second time (CHANGES 1238):
+
+18. **What it moves is said by the owner.** The kind in a description is the word of a bot, and behind what it calls a lamp a garage
+    can stand. So a thing of a connector that a bot wrote, at home or at a maker, is guarded, "off" too, until the owner has
+    said in plain words what it moves. A bot can hand on only a whole sentence of the owner's, and nothing that it says itself
+    opens or lowers anything. A door, a garage, a lock and every word that code does not know leave it guarded. At home the kind
+    counts without that when the thing announces the same one itself, but a plug or a switch says nothing of what hangs on
+    it. What was signed before is asked for too. The signed text says whose word the kind is. A door, a window, a sprinkler, a
+    faucet and a shower get no connector.
+19. **One request has one life.** Its time begins with the tap and ends with the last byte: fetching the key, looking for the thing,
+    waiting for a place and starting the program are parts of it. The end goes along to the program, which asks for it again
+    right before it writes. The network has a number that goes up with each change; a request belongs to the number under which
+    it was asked for, so away and home again ends it too. What was heard more than two seconds before the line would be written
+    is heard anew.
+20. **Another thing in the same place is not this one.** When a good answer no longer names a thing, its tile stays and is not
+    operated, by nobody, until it is named again. This holds for every maker's account. An empty list of a maker says nothing,
+    one of a thing at home does. A thing at home with more than 32 parts is refused.
+21. **What the owner signs is what is there then.** When the thing calls itself something else at the signature than in the text, or
+    announces a kind that gets no connector, nothing is kept and the bot has to describe it again.
+22. **It comes back by itself.** At home again, and after a silence, the things are asked before anybody looks at them. An answer
+    that nobody can read counts as a silence, as from a thing that is still starting.
+
 *Tests:* `house.near.*` (judge, wire, sends, refuses, answers, text, may, way, moves, host), `house.nears.*`, `house.find.where`,
-`daemon.house_near`.
+`house.unsaid`, `daemon.house_near`, `daemon.house_unsaid`, `daemon.house_own`.
 
 **R-625. The free page is a worker, and its memory has no number of ours.** Settled by the desk after spike E23. In a page
 that the bot wrote whole, a script that never ends could not be stopped: the app took the page away, and its process went on

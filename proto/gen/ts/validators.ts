@@ -32988,7 +32988,7 @@ return errors === 0;
 }
 
 const checkHouseLimits = validate739;
-const schema293 = {"type":"object","additionalProperties":false,"required":[],"properties":{"min":{"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991},"max":{"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991},"heats":{"type":"boolean"},"modes":{"type":"array","items":{"type":"string","maxLength":40},"maxItems":16},"tellsOnly":{"type":"array","items":{"$ref":"#/$defs/HouseAbility"},"maxItems":13}}};
+const schema293 = {"type":"object","additionalProperties":false,"required":[],"properties":{"min":{"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991},"max":{"type":"integer","minimum":-9007199254740991,"maximum":9007199254740991},"heats":{"type":"boolean"},"modes":{"type":"array","items":{"type":"string","maxLength":40},"maxItems":16},"tellsOnly":{"type":"array","items":{"$ref":"#/$defs/HouseAbility"},"maxItems":13},"unsaid":{"type":"boolean"},"missed":{"type":"boolean"}}};
 
 function validate739(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -32997,7 +32997,7 @@ if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((((key0 === "min") || (key0 === "max")) || (key0 === "heats")) || (key0 === "modes")) || (key0 === "tellsOnly"))){
+if(!(((((((key0 === "min") || (key0 === "max")) || (key0 === "heats")) || (key0 === "modes")) || (key0 === "tellsOnly")) || (key0 === "unsaid")) || (key0 === "missed"))){
 validate739.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -33149,6 +33149,32 @@ var valid0 = _errs12 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.unsaid !== undefined){
+const _errs15 = errors;
+if(typeof data.unsaid !== "boolean"){
+validate739.errors = [{instancePath:instancePath+"/unsaid",schemaPath:"#/properties/unsaid/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs15 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.missed !== undefined){
+const _errs17 = errors;
+if(typeof data.missed !== "boolean"){
+validate739.errors = [{instancePath:instancePath+"/missed",schemaPath:"#/properties/missed/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs17 === errors;
+}
+else {
+var valid0 = true;
+}
+}
 }
 }
 }
