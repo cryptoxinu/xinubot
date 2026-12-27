@@ -160,6 +160,18 @@ export const isUnseen = (r: Pick<Receipt, 'ref'> | undefined): boolean => r?.ref
 export const endedUnseen = ({ receipt, receiptLevel, target }: Action): boolean =>
   isUnseen(receipt) ||
   (target['online'] === true && receiptLevel === 'submitted' && receipt?.ref['part'] !== true);
+/**
+ * What the receipt of a confirmed action says of its end, where it says that nobody knows it. No run ends for one of these and
+ * no card asks the owner. `unverified`: a site has it, and the page shows the rest. `asked`: somebody was asked to do it, and no
+ * look can ever show whether they did. `awaited`: things of the home have not said yet that they did it, and `ref.awaits`
+ * names what is still to come (`ActionStates.correct`).
+ */
+export type OpenEnd = 'unverified' | 'asked' | 'awaited';
+export function openEnd(r: Pick<Receipt, 'ref'> | undefined): OpenEnd | null {
+  const { outcome, awaits }: JsonObject = r?.ref ?? {};
+  if (Array.isArray(awaits)) return 'awaited';
+  return outcome === 'unverified' || outcome === 'asked' ? outcome : null;
+}
 
 /** What a look has found that an effect did beside its own work, as its receipt names it. */
 const STRAYED = {
@@ -327,6 +339,8 @@ export interface ActionStates {
   unconfirm(t: Tx, id: string, reason: string, gen: Gen): void;
   fail(t: Tx, id: string, reason: string, gen: Gen): void;
   resolve(t: Tx, id: string, to: 'confirmed' | 'failed', by: 'lookup' | 'owner', ref?: JsonObject): void;
+  /** Of a confirmed action whose receipt is `awaited`: more of it has shown itself since. */
+  correct(t: Tx, id: string, r: Receipt): void;
 }
 
 export interface ActionPurge {

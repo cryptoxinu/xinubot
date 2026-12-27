@@ -201,6 +201,9 @@ test('in force: a step whose act was done in part, or that nobody has seen, does
   for (const [ref, says] of [
     [{ part: true }, /by the record: perhaps done, nobody knows: 1/],
     [{ unseen: true }, /by the record: perhaps done, nobody knows: 1/],
+    [{ outcome: 'unverified' }, /by the record: perhaps done, nobody knows: 1/],
+    [{ outcome: 'asked' }, /by the record: perhaps done, nobody knows: 1/],
+    [{ confirmed: 0, of: 1, awaits: [1] }, /by the record: perhaps done, nobody knows: 1/],
     [{}, /by the record: done: 1/],
   ] as const)
     p.tx((x) => {

@@ -2,7 +2,7 @@ import { sha256Hex } from '@xinu/proto/signing';
 import type { HomeView } from '../../bots/home-repo.ts';
 import { sentByEngine } from '../../engine/registry.ts';
 import { type Reader, atReset, findRun, readRun } from '../../engine/rows.ts';
-import { type Action, type Run, endedUnseen } from '../../engine/types.ts';
+import { type Action, type Run, endedUnseen, openEnd } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import { FIRST, WORK } from '../../policy/asks.ts';
 import type { WorkCame, WorkRules, WorkSays } from '../../policy/registries.ts';
@@ -85,8 +85,7 @@ function cameOf(a: Action): WorkCame | undefined {
   switch (a.state) {
     case 'confirmed': {
       // Of one that was done in part nobody knows here whether the step is over.
-      const ref = a.receipt?.ref as { outcome?: unknown; part?: unknown } | undefined;
-      const isOpen = ref?.outcome === 'unverified' || ref?.part === true || endedUnseen(a);
+      const isOpen = openEnd(a.receipt) !== null || a.receipt?.ref['part'] === true || endedUnseen(a);
       return isOpen ? { is: 'unknown' } : { is: 'done' };
     }
     case 'unconfirmed':

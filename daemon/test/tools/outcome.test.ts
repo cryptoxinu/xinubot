@@ -551,7 +551,7 @@ test('executor.unseen: what nobody has seen is told as not known, until a look h
   const does = (): ToolResult =>
     words('it was taken', { receipt: { level: 'submitted', ref: { unseen: true }, at: 1 } });
   for (const [found, says] of [
-    ['applied', /^it was taken\nit was looked up since: it is there$/],
+    ['applied', /^it was taken\nit was looked up since: it was done$/],
     ['in_part', /^it was taken\nit was looked up since: only a part of it is there/],
     [seenOf('text'), /^it was taken\nit was looked up since: it is there, of its text alone$/],
     [seenOf('cells'), /it is there, of its cells alone$/],
@@ -602,6 +602,13 @@ test('executor.unseen: a row that says more than was seen is not told as done', 
   assert.match(of('submitted', { part: true }, online), /^only a part of it is there/);
   assert.match(of('read_back', {}, online), /^done: read_back(\.|$)/);
   assert.match(of('read_back', { compared: 'text' }, online), /^done: read_back, of its text alone/);
+  // Of these nobody asks the owner, and none of them is called done.
+  assert.match(of('submitted', { outcome: 'unverified' }), /^it was given to the site, and what came of it/);
+  assert.match(
+    of('submitted', { outcome: 'asked' }),
+    /^it was asked for, and nobody can say whether it is done/,
+  );
+  assert.match(of('submitted', { awaits: [1] }), /^it was sent, and not everything has said yet/);
   await w.end();
 });
 
@@ -753,6 +760,20 @@ test('executor.found: a look-up that lasts longer than the run waits for it is t
       assert.deepEqual(codes(), [code], label);
       assert.match(JSON.stringify(x.cards('notice')[0]?.body), text);
     }
+});
+
+test('executor.found: the card says what alone was compared, for what was not is for the owner to look at', async (t) => {
+  for (const [compared, says] of [
+    ['text', /done after all, as far as its text shows\..* It compared the text alone/],
+    ['cells', /done after all, as far as its cells show\..* It compared the cells alone/],
+    ['own', /done after all, as far as its own places show\..* something beside them/],
+  ] as const) {
+    const { x, w, ends, codes } = await lookedUp<LookedUp>(t);
+    await w.end();
+    await ends({ state: 'applied', ref: { compared } });
+    assert.deepEqual(codes(), ['outcome_done'], compared);
+    assert.match(JSON.stringify(x.cards('notice')[0]?.body['text']), says);
+  }
 });
 
 test('executor.found: another run at work in the thread hears it as well, and the owner has one card', async (t) => {
