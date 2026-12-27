@@ -92,6 +92,8 @@ export interface Offered {
   title: string;
   why: string;
   line: string;
+  /** What it is about, in the words of the job that offers it, which hears of a no by them. */
+  about?: string;
 }
 export interface Proposed {
   version: number;
@@ -358,6 +360,7 @@ export class Versions implements Automations, AutomationDigests {
     const rule = findJob(a.job?.runner ?? '')?.ruleOf?.(t, a, {
       ...{ bot: id.bot, version },
       ...(from.threadId === undefined ? {} : { threadId: from.threadId }),
+      ...(offer === undefined ? {} : { offer: offer.line }),
     });
     const proposalId = this.#proposals().queue(t, {
       ...{ kind: 'automation', target: path, origin: this.#origin(from) },
@@ -688,10 +691,13 @@ export class Versions implements Automations, AutomationDigests {
     if (found !== null) {
       const { p, w } = found;
       const a = textIn(p);
-      return this.propose(t, change(a), {
+      const next = change(a);
+      return this.propose(t, next, {
         ...{ bot: id.bot, by: 'owner', deviceId, isDraft: true, provenance: a.provenance },
         ...{ labels: w.labels, given: w.given },
         ...(w.threadId === undefined ? {} : { threadId: w.threadId }),
+        // One for which full access stands in is offered as it is. Changed by hand it takes a signature.
+        ...(w.offer === undefined || !takesTap(next, id.bot) ? {} : { offer: w.offer }),
       });
     }
     const a = inForce(this.#p, t, id);
@@ -718,7 +724,7 @@ export class Versions implements Automations, AutomationDigests {
   isCovered(r: Reader, p: Pick<Proposal, 'change' | 'target'>): boolean {
     const w = waitingOf(p);
     const bot = PATH.exec(p.target)?.[1];
-    if (w !== null && w.offer === undefined && bot !== undefined && takesTap(textIn(p), bot)) return true;
+    if (w !== null && bot !== undefined && takesTap(textIn(p), bot)) return true;
     return (
       w?.offer !== undefined &&
       w.slug === LEARN_LOOP &&
@@ -733,6 +739,12 @@ export class Versions implements Automations, AutomationDigests {
     return w?.offer === undefined || bot === undefined ? null : { bot, slug: w.slug };
   }
 
+  /** The owner said no to it. The job that had offered it does not do so again. */
+  refused(t: Tx, p: Pick<Proposal, 'change'>): void {
+    const about = waitingOf(p)?.offer?.about;
+    if (about !== undefined) findJob(textIn(p).job?.runner ?? '')?.offerRefused?.(t, about);
+  }
+
   /** The owner took one on its card. The signature is on the text that the card shows, and that is all of the sheet. */
   accept(t: Tx, p: Proposal, o: Accepted): Taken | null {
     const w = waitingOf(p);
@@ -745,7 +757,7 @@ export class Versions implements Automations, AutomationDigests {
       ...askedIn(w),
     };
     this.check(t, a, from);
-    const isTap = o.authority === undefined && w.offer === undefined && takesTap(a, bot);
+    const isTap = o.authority === undefined && takesTap(a, bot);
     if (!isTap && this.#ref(t, { bot, slug: w.slug }, w.version, a, 'signed').digest !== w.digest)
       throw new XinuError('conflict', 'the bot or a connection has changed since this was shown', {
         reason: 'changed_since',

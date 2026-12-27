@@ -46,6 +46,8 @@ export interface Wished {
   rule: unknown;
   /** One of the triggers of L19, for a rule whose `when` is null. */
   trigger?: Trigger;
+  /** It takes the place of no rule, whatever that is called. */
+  isNew?: true;
 }
 
 /** Makes a rule of what a bot has typed, and changes one by its pills. What the owner reads of it is made by code. */
@@ -86,7 +88,7 @@ export class RuleMaker {
         ],
       };
     const { space, ...asked } = from;
-    const slug = this.#slugFor(t, asked, w.name);
+    const slug = this.#slugFor(t, asked, w);
     const a: Automation = {
       ...{ name: w.name, slug, ...formOf(rule, w.trigger) },
       ...{ delivery: { space, notify: 'log' }, tools: [], budget: { perRunMicro: 0, perDayMicro: 0 } },
@@ -96,7 +98,11 @@ export class RuleMaker {
     return { slug };
   }
   /** A rule of the same name is made anew. The name of another automation stays with that, and so does a private one's. */
-  #slugFor(t: Tx, { bot, threadId }: Pick<Asked, 'bot' | 'threadId'>, name: string): string {
+  #slugFor(
+    t: Tx,
+    { bot, threadId }: Pick<Asked, 'bot' | 'threadId'>,
+    { name, isNew }: Pick<Wished, 'name' | 'isNew'>,
+  ): string {
     const there = audienceOfThreads(t, [threadId ?? null]);
     const shows: ShowsTalk = (id) => mayHear(there, audienceOfThreads(t, [id]));
     const words = asWords(name)
@@ -108,7 +114,7 @@ export class RuleMaker {
       const slug = n === 1 ? base : `${base}-${n}`;
       const s = findAutomation(t, { bot, slug });
       if (s === null) return slug;
-      if (!mayHear(there, audienceOf(t, s))) continue;
+      if (isNew === true || !mayHear(there, audienceOf(t, s))) continue;
       const a = this.#p.automations().latest(t, s, shows)?.a ?? null;
       if (ruleIn(a) !== null && a !== null && asWords(a.name) === asWords(name)) return slug;
     }

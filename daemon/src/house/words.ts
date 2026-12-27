@@ -314,6 +314,16 @@ export function wouldDo(what: string, ability: Ability, value: Value): string {
   }
   return `Set ${what} to ${saying(ability, value)}`;
 }
+/** Of what he does by hand each day at that time (R-484). */
+export function askHabit(name: string, ability: Ability, value: Value, time: string): string {
+  const deed =
+    ability === 'power'
+      ? `turn ${name} ${saying(ability, value)}`
+      : ability === 'cover'
+        ? `${value === 0 ? 'close' : 'open'} ${name}`
+        : `set ${name} to ${saying(ability, value)}`;
+  return `You ${deed} around ${time}. Make it a routine?`;
+}
 export const askFor = (wishes: readonly string[]): string =>
   wishes.length === 1 ? `${wishes[0] ?? ''}?` : `${wishes.join('. ')}. Do it?`;
 /** A sentence that was handled so late that he may have done it himself by now. */

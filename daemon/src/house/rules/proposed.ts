@@ -64,7 +64,7 @@ function asksWords({ when }: HouseRule, r: Reader): string[] {
 export function proposedOf(
   r: Reader,
   a: Automation,
-  { bot, version, threadId }: { bot: string; version: number; threadId?: string },
+  { bot, version, threadId, offer }: { bot: string; version: number; threadId?: string; offer?: string },
   o: { house: House; clock: Clock; p: Parts },
 ): ProposedRule {
   const rule = a.job?.params as unknown as HouseRule;
@@ -83,5 +83,6 @@ export function proposedOf(
       .slice(0, MOST_OVERLAPS)
       .map((x) => x.words),
     isTapEnough: takesTap(a, bot),
+    ...(offer === undefined ? {} : { offer }),
   };
 }
