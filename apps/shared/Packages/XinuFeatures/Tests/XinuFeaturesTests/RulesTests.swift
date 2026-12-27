@@ -475,7 +475,7 @@ import XinuVerify
       ForEach(open.model.settings) { SettingRow(item: $0, model: open.model) }
       DenialRows(denials: open.model.denials, model: open.model, roster: roster)
     }
-    let problems = LookPicture.check(rows.padding(.vertical, Space.l), "rules")
+    let problems = LookPicture.check(rows.padding(.vertical, Space.l), "rules", hasMenu: true)
     #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
   }
 }
