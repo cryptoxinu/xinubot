@@ -1,6 +1,7 @@
 import { DatabaseSync, type SQLInputValue, type StatementSync, backup, constants } from 'node:sqlite';
 import { XinuError } from '../errors.ts';
 import type { Access, Row, SqlDriver, SqlParams, Statement } from './driver.ts';
+import { shownFileName } from './file-name.ts';
 
 const FULL = 13;
 const IO_FAILED = 10;
@@ -54,6 +55,12 @@ export function openDatabase(path: string, o: { waitMs: number; readOnly?: boole
         allowExtension: false,
         defensive: true,
       }),
+  );
+  // The Library ranks by the visible name in SQL. SQLite's own lower() handles ASCII alone.
+  const scalar = { deterministic: true, directOnly: true };
+  db.function('xinu_file_name', scalar, shownFileName);
+  db.function('xinu_fold', scalar, (text) =>
+    typeof text === 'string' ? text.normalize('NFC').toLowerCase().toUpperCase() : null,
   );
   const cache = new Map<string, Statement>();
   const caches = new WeakMap<Access, Map<string, Statement>>();

@@ -1,6 +1,7 @@
 import type { LibraryFile, LibraryFilesPage, LibraryFilesQuery } from '@xinu/proto';
+import { letGoFiles } from '../../backup/known.ts';
 import { XinuError } from '../../errors.ts';
-import { CHAT_FILES } from '../../find/chat-files.ts';
+import { CHAT_FILES_JSON_NAMES } from '../../find/chat-files.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import { type Row, fitting } from '../../store/index.ts';
 import { mediaTypeOf } from '../files.ts';
@@ -10,18 +11,21 @@ const PAGE = 50;
 const NEWEST = 'at DESC, source_id DESC, part DESC';
 
 /**
- * Keep the newest visible occurrence of each name and digest before applying the cursor. Otherwise an older
- * copy turns up again on the next page. Only the two thread references that also give Files.held a file count.
+ * Keep the newest visible occurrence of each displayed name and digest before applying the cursor. Otherwise
+ * an older copy turns up again on the next page. Backup can record a loss even when a reference cannot be marked.
  */
 const FILES = `
   WITH file_threads(id) AS (
     SELECT id FROM threads WHERE (private_to IS NULL OR private_to = $device)
       AND ($space IS NULL OR space = $space) AND ($bot IS NULL OR bot = $bot)
-  ), ranked AS (
-    SELECT x.*, row_number() OVER (PARTITION BY digest, name ORDER BY ${NEWEST}) AS occurrence
-    FROM (${CHAT_FILES}) x
+  ), visible AS (
+    SELECT digest, xinu_file_name(name) AS name, media_type, at, thread_id, source_id, part
+    FROM (${CHAT_FILES_JSON_NAMES}) x
     WHERE (shown_to IS NULL OR $device IN (SELECT value FROM json_each(x.shown_to)))
-      AND instr(lower(name), lower($q)) > 0
+      AND digest NOT IN (SELECT value FROM json_each($lost))
+  ), ranked AS (
+    SELECT visible.*, row_number() OVER (PARTITION BY digest, name ORDER BY ${NEWEST}) AS occurrence
+    FROM visible WHERE $q = '' OR instr(xinu_fold(name), xinu_fold($q)) > 0
   )
   SELECT x.*, t.bot, t.space, b.media_type AS stored_type, b.size
     FROM ranked x JOIN threads t ON t.id = x.thread_id JOIN blobs b ON b.sha256 = x.digest
@@ -59,6 +63,7 @@ export function mountLibrary(): void {
         space: space ?? null,
         bot: bot ?? null,
         q: q?.trim() ?? '',
+        lost: JSON.stringify(letGoFiles(t)),
         ...position(after),
       });
       // A card, unlike an attachment, has no small bound on its name.

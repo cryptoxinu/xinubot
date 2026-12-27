@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import { unlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import type { AttachmentBlock, LibraryFilesPage } from '@xinu/proto';
+import { noteLetGo } from '../../src/backup/known.ts';
 import type { Tx } from '../../src/store/index.ts';
 import type { FakeGateway } from '../support/fake-gateway.ts';
 import { paired } from '../support/paired.ts';
@@ -59,6 +62,68 @@ test('library: both kinds of file are scoped before search and only the private 
   await assert.rejects(page(mac, 'space=work&after=oops'), { code: 'invalid_argument' });
 });
 
+test('library: only the displayed name can match, and its newest visible copy wins', async (t) => {
+  const { g, phone, add } = await paired(t);
+  const mac = await add('mac');
+  const threadId = g.thread();
+  const later = g.thread();
+  const hidden = g.thread({ privateTo: phone.id });
+  const report = g.host.store.tx((tx) => {
+    const report = file(g, tx, 'old/Résumé_10%.pdf');
+    tx.putMessage({ threadId, role: 'bot', source: 'bot', origin: 'agent', blocks: [report] });
+    show(tx, threadId, { ...report, name: 'old\\RésuméX100.pdf' });
+    show(tx, threadId, file(g, tx, 'old:.hidden'));
+    show(tx, threadId, { ...report, name: '' });
+    show(tx, threadId, { ...report, name: '/:\\' });
+    show(tx, threadId, { ...report, name: 'old\0notes.txt/' });
+    return report;
+  });
+  await g.clock.advance(1);
+  g.host.store.tx((tx) => show(tx, later, { ...report, name: 'Résumé_10%.pdf' }));
+  await g.clock.advance(1);
+  g.host.store.tx((tx) => show(tx, hidden, { ...report, name: 'private/Résumé_10%.pdf' }));
+  const search = async (q: string) => (await page(mac, 'space=work&q=' + encodeURIComponent(q))).files;
+  assert.deepEqual((await search('')).map((f) => f.name).sort(), [
+    'File',
+    'File',
+    'RésuméX100.pdf',
+    'Résumé_10%.pdf',
+    'notes.txt',
+  ]);
+  assert.deepEqual(
+    (await search('RE\u0301SUMÉ_10%')).map((f) => f.threadId),
+    [later],
+  );
+  assert.deepEqual(
+    (await search('file')).map((f) => f.name),
+    ['File', 'File'],
+  );
+  assert.deepEqual(await search('old'), []);
+  assert.deepEqual(await search('hidden'), []);
+});
+
+test('library: a lost digest hides unmarked references until backup confirms recovery', async (t) => {
+  const { g, phone } = await paired(t);
+  const threadId = g.thread();
+  const lost = g.host.store.tx((tx) => {
+    const attachment = file(g, tx, 'letter.txt');
+    tx.putMessage({ threadId, role: 'bot', source: 'bot', origin: 'agent', blocks: [attachment] });
+    show(tx, threadId, { ...attachment, name: 'copy.txt' });
+    show(tx, threadId, file(g, tx, 'safe.txt'));
+    return attachment;
+  });
+  unlinkSync(join(g.dir.blobs, lost.blob));
+  g.host.store.tx((tx) => noteLetGo(tx, [lost.blob], g.clock.now()));
+  const names = async () => (await page(phone, 'bot=primary')).files.map((f) => f.name).sort();
+  assert.deepEqual(await names(), ['safe.txt']);
+  g.host.store.tx((tx) => file(g, tx, lost.name));
+  g.host.store.tx((tx) => noteLetGo(tx, [], g.clock.now()));
+  assert.deepEqual(await names(), ['copy.txt', 'letter.txt', 'safe.txt']);
+  const download = await phone.raw('GET', '/blobs/' + lost.blob);
+  assert.equal(download.status, 200);
+  assert.equal(download.bytes.toString(), lost.name);
+});
+
 test('library: an attachment forgotten by the owner is no longer searchable', async (t) => {
   const { g, phone } = await paired(t);
   const threadId = g.thread();
@@ -108,7 +173,7 @@ test('library: equal times and repeated names across the page boundary neither s
     const same = file(g, tx, 'original');
     const blocks = Array.from({ length: 53 }, (_, i) => ({ ...same, name: `letter-${i}.txt` }));
     tx.putMessage({ threadId, role: 'bot', source: 'bot', origin: 'agent', blocks });
-    for (const block of blocks) show(tx, threadId, block);
+    for (const block of blocks) show(tx, threadId, { ...block, name: 'old/' + block.name });
     show(tx, threadId, same);
     return blocks.map((f) => f.name).sort();
   });
