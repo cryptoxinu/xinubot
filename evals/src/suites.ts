@@ -99,6 +99,13 @@ export const SUITES: Readonly<Record<string, readonly string[]>> = {
   sync: ['evals/test/sync/*.test.ts'],
   tasks: ['evals/test/tasks/*.test.ts'],
   runner: ['evals/test/runner/*.test.ts'],
+  taught: [
+    'evals/test/journey-s26/*.test.ts',
+    'evals/test/journey-oj31/*.test.ts',
+    'evals/test/journey-oj32/*.test.ts',
+  ],
+  'plan-300': ['evals/test/plan-300/*.test.ts'],
+  attention: ['evals/test/attention/*.test.ts'],
 };
 
 export function filesOf(root: string, name: string): string[] {
