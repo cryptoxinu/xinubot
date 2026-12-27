@@ -443,11 +443,21 @@ final class TestWindow {
     let talk = try #require(app.talk)
     func scrollUp() async throws {
       let top = talk.contentView.bounds.minY
-      talk.contentView.scroll(to: CGPoint(x: 0, y: max(0, top - step)))
+      // At the very top it lies a little above 0, and nothing here may push it down.
+      talk.contentView.scroll(to: CGPoint(x: 0, y: min(top, max(0, top - step))))
       talk.reflectScrolledClipView(talk.contentView)
       try await app.settle(.milliseconds(16))
     }
-    // While sizes still settle, the talk may go back to its end a few times before it lets go.
+    // While sizes still settle, the talk goes back to its end a few times before it lets go. It has let go once it stays
+    // where it was put, for one that follows its end goes back there within 50 ms.
+    var stays = false
+    for _ in 0..<60 where !stays {
+      let top = talk.contentView.bounds.minY
+      try await scrollUp()
+      try await app.settle(.milliseconds(300))
+      stays = talk.contentView.bounds.minY < top - step / 2
+    }
+    try #require(stays, "the talk never lets go of its end")
     for _ in 0..<12 { try await scrollUp() }
     var last = app.words()
     var height = talk.documentView?.frame.height ?? 0
