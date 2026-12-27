@@ -167,7 +167,7 @@ private struct MacSigningFoot: View {
         WordButton("Never allow this", id: "signing.never") {
           Task { await model.never() }
         }
-        .frame(minHeight: Size.target).disabled(!isLive || model.isSigning)
+        .frame(minHeight: Size.target).disabled(!model.canSignNever(isLive: isLive))
       }
     } else if model.change != nil {
       word("Decline", id: "signing.drop") { Task { await model.decline() } }

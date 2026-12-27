@@ -79,7 +79,7 @@ final class SigningModel {
   /// Nothing goes on before the owner has read what a restore changed. This brings them to it.
   @ObservationIgnored private let readRestore: () -> Void
   /// The card as it is shown, and as the store has it now.
-  @ObservationIgnored private var card: CardRecord?
+  @ObservationIgnored private(set) var card: CardRecord?
   @ObservationIgnored private var newest: CardRecord??
   /// What gets signed is read from the Mac, and there was no way to it.
   @ObservationIgnored private var waitsForLink = false
@@ -217,18 +217,37 @@ final class SigningModel {
     let block = now.withSignature ? DraftSend.signature(now.lint) : nil
     guard block.map({ Data($0.utf8) }) == signature.map({ Data($0.utf8) }) else { return nil }
 
-    // An earlier Send can be taken back before the edit is saved.
-    if draftProgress == .waiting, now.state == .open, now.actionId == nil, now.rev == rev,
+    if draftProgress == .waiting, now.rev == rev,
       now.target == original.target, now.text.utf8.elementsEqual(original.text.utf8)
     {
-      return .waiting
+      // A repeat first refreshes the thread on the previous proposal, then takes it back.
+      // Neither update can stand in for the action returned by this Send.
+      if now.state == .open, now.actionId == nil { return .waiting }
+      if original.state == .prepared, let previous = original.actionId,
+        previous != approval.actionId
+      {
+        var refreshed = original
+        refreshed.flags = now.flags
+        refreshed.notes = now.notes
+        if now == refreshed { return .waiting }
+      }
     }
     guard now.text.utf8.elementsEqual(text.utf8),
       (try? workspace.json(now.target)) == .object(approval.content.target)
     else { return nil }
     let edited = !original.text.utf8.elementsEqual(text.utf8) || original.target != now.target
     guard edited ? (rev < Int.max && now.rev == rev + 1) : now.rev == rev else { return nil }
-    if now.state == .prepared, now.actionId == approval.actionId { return .prepared }
+    if now.state == .prepared, now.actionId == approval.actionId {
+      // A later thread check can leave the action intact. Never sign past a warning the
+      // sheet did not show, even if it arrived while the face was asked.
+      let thread: [DraftFlag] = [.youReplied, .threadMoved]
+      guard now.flags.allSatisfy({ !thread.contains($0) || approval.draftFlags.contains($0) }),
+        (now.notes ?? []).allSatisfy({
+          !thread.contains($0.flag) || approval.draftNotes.contains($0)
+        })
+      else { return nil }
+      return .prepared
+    }
     if waitsForDraft, now.state == .open, now.actionId == nil {
       return .saved
     }
@@ -677,6 +696,7 @@ final class SigningModel {
       return "Check the recipients in the draft, then tap Send again."
     }
     if !wasReadToTheEnd { return "Read to the end to go on." }
+    if waitsForDraft { return "Waiting for your Mac to finish preparing this message." }
     return nil
   }
 
@@ -734,11 +754,13 @@ final class SigningModel {
   }
 
   /// "Never" is a rule for the time to come, so it is signed, and read before that. A plain "Deny" is neither.
+  func canSignNever(isLive: Bool) -> Bool {
+    isLive && !isSigning && !isDone && !isStopped && wasReadToTheEnd && !waitsForDraft
+      && approval?.choices.contains(.never) == true
+  }
+
   func never() async {
-    guard !waitsForDraft, wasReadToTheEnd, let approval, approval.choices.contains(.never),
-      !isStopped,
-      workspace.link.isLive, isMeant
-    else { return }
+    guard canSignNever(isLive: workspace.link.isLive), isMeant, let approval else { return }
     await signing { [workspace, item] in
       try await workspace.decide(
         approval, .never, reason: "Never allow this", thread: item.card?.threadId,
