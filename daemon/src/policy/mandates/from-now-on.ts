@@ -60,6 +60,8 @@ export function fromNowOn(
         ...(there === null ? {} : { offer: there.offer }),
       }),
     ).offer;
+  // A sheet of a private talk that was drawn from a full shared one has its own terms already, and no room for this one.
+  if (rest.from !== undefined && !add.some(isThis)) return { offer: drawn({ ...rest, add }), isFull: true };
   try {
     return { offer: drawn({ ...rest, add, switches, ...tells }), isFull: false };
   } catch (e) {

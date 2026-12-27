@@ -8,6 +8,7 @@ import type {
   SignedAuthority,
 } from '@xinu/proto';
 import { parseSignedBody, sha256Hex } from '@xinu/proto/signing';
+import { audienceOfAutomation, isSameAudience } from '../../engine/automation-visibility.ts';
 import { attendedTime } from '../../engine/periods.ts';
 import { XinuError } from '../../errors.ts';
 import type { SqlValue, Tx } from '../../store/index.ts';
@@ -44,7 +45,8 @@ export function commit(
   if (s.access !== undefined) throw new XinuError('unsupported', 'this version has no such choice yet');
   const draft = openDraft(t, s.pendingId);
   const { offer } = draft;
-  const revision = findMandate(t, offer.sheet.mandateId)?.revision ?? 0;
+  const there = findMandate(t, offer.sheet.mandateId);
+  const revision = there?.revision ?? 0;
   const owner = p.owner();
   if (owner === null) throw new XinuError('unsupported', 'nothing checks a signature of the owner');
   const sheet = owner.check(t, s.sheet, ['mandate'], deviceId);
@@ -52,6 +54,13 @@ export function commit(
   // Before the comparison: a sheet that was drawn again since tells the device to look at the new one.
   if (sheet.baseRevision !== revision || offer.baseRevision !== revision)
     throw new XinuError('conflict', 'the mandate has changed since this was shown', {
+      reason: 'stale',
+      revision,
+    });
+  // For whom a mandate is never changes: what a private talk asks of a shared one is drawn as one of its own.
+  const whose = forDraft(t, draft);
+  if (there !== null && (there.privateTo ?? null) !== whose)
+    throw new XinuError('conflict', 'the sheet is for others than the mandate', {
       reason: 'stale',
       revision,
     });
@@ -64,8 +73,6 @@ export function commit(
   const terms = signedTerms(t, s, offer, deviceId, now);
   checkDigests(t, sheet, offer, terms, at);
 
-  const there = findMandate(t, sheet.mandateId);
-  const whose = there?.everyday === true ? (there.privateTo ?? null) : forDraft(t, draft);
   putMandate(t, s, sheet, revision, now, whose);
   const stay = new Set(sheet.grants);
   const gone = [...termRows(t, sheet.mandateId), ...termRows(t, sheet.mandateId, 'suspended')];
@@ -94,21 +101,36 @@ export function commit(
     },
   });
   tellMandate(t, sheet.mandateId);
-  if (whose !== null) leaveShared(t, sheet.mandateId, now);
+  if (whose !== null && draft.want.from !== undefined) {
+    takeOver(t, draft.want.from, sheet.mandateId, whose);
+    lapseOthers(p, t, draft.want.from, whose);
+  }
   settled(p, t, draft, sheet, deviceId);
   return { mandateId: sheet.mandateId, revision: revision + 1, state: 'in_force' };
 }
 
-/** What a shared talk still offers of a mandate that is private now goes. It is offered in its own talk when it is due. */
-function leaveShared(t: Tx, mandateId: string, at: number): void {
-  const open = draftsWhere(
-    t,
-    `state = 'open' AND mandate_id = ? AND card_id IN (SELECT c.id FROM cards c JOIN threads h ON h.id = c.thread_id
-       WHERE h.private_to IS NULL)`,
-    [mandateId],
+/** The private work of this device that stood under the shared mandate stands under its own from now on. */
+function takeOver(t: Tx, shared: string, own: string, whose: string): void {
+  const all = t.prepare('SELECT bot, slug FROM automations WHERE mandate_id = ?').all([shared]);
+  for (const row of all) {
+    const id = { bot: String(row['bot']), slug: String(row['slug']) };
+    if (isSameAudience(audienceOfAutomation(t, id), { device: whose }))
+      t.prepare('UPDATE automations SET mandate_id = ? WHERE bot = ? AND slug = ?').run([
+        ...[own, id.bot, id.slug],
+      ]);
+  }
+}
+
+/** Other sheets that this device was offered from the same shared one would make a second. They are drawn from this one. */
+function lapseOthers(p: MandateParts, t: Tx, shared: string, whose: string): void {
+  const others = draftsWhere(t, "state = 'open' AND json_extract(draft, '$.want.from') = ?", [shared]).filter(
+    (d) => forDraft(t, d) === whose,
   );
-  for (const { id } of open) closeDraft(t, id, 'lapsed', { by: null, at });
-  for (const card of new Set(open.flatMap((d) => d.cardId ?? []))) settleCard(t, card, null);
+  for (const d of others) closeDraft(t, d.id, 'lapsed', { by: null, at: p.clock.now() });
+  for (const { actionId, cardId } of others) {
+    if (cardId !== undefined) settleCard(t, cardId, null);
+    if (actionId !== undefined) p.redrawAction(t, actionId);
+  }
 }
 
 function settled(p: MandateParts, t: Tx, draft: Draft, m: MandateBody, by: string): void {
@@ -175,7 +197,7 @@ function checkDigests(
   }
 }
 
-/** `whose`: what a private talk makes or changes is of that talk from then on. */
+/** `whose`: what a private talk makes is of its device alone. */
 export function putMandate(
   t: Tx,
   s: MandateSelection,

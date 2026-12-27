@@ -7,6 +7,7 @@ import { omit, sameJson } from '../case.ts';
 import { forDraft, forRun } from './audience.ts';
 import { type Draft, draftsWhere } from './drafts.ts';
 import type { Want } from './draw.ts';
+import { ownWant } from './own.ts';
 import type { MandateParts } from './parts.ts';
 import { draw, groupsNamed } from './stage.ts';
 
@@ -35,7 +36,10 @@ export function propose(
 ): { pendingId: string; cardId: string } {
   if (draft.pendingId !== undefined || draft.everyday === true)
     throw new XinuError('invalid_argument', 'a bot proposes a mandate for one piece of work');
-  const want = groupsNamed(t, asked(draft));
+  const now = p.clock.now();
+  const want = ownWant(t, groupsNamed(t, asked(draft)), {
+    ...{ runId: from.runId, untrusted: from.labels.untrusted, now },
+  });
   const mine = draftsWhere(t, "bot = ? AND space = ? AND why IN ('new', 'more') AND run_id IS NOT NULL", [
     ...[draft.bot, draft.space],
   ]);

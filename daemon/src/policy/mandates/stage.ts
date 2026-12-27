@@ -5,6 +5,7 @@ import { sameJson } from '../case.ts';
 import { type Draft, closeDraft, draftsWhere, openDraft, putDraft, settleCard } from './drafts.ts';
 import { type Want, type Why, drawOffer } from './draw.ts';
 import { forRun } from './audience.ts';
+import { ownWant } from './own.ts';
 import type { MandateParts } from './parts.ts';
 import { noteDrawn, withGroups } from './groups.ts';
 import { type Mandate, everydayOf, findMandate } from './rows.ts';
@@ -90,8 +91,11 @@ export const groupsNamed = <W extends Want>(t: Tx, want: W): W =>
 
 type ToDraw = Omit<Draft, 'offer' | 'state' | 'mandateId' | 'baseRevision'> & { offer?: MandateOffer };
 /** Draws a draft over the mandate of now and writes it. */
-export function draw(p: MandateParts, t: Tx, d: ToDraw): Omit<Draft, 'state'> {
+export function draw(p: MandateParts, t: Tx, given: ToDraw): Omit<Draft, 'state'> {
   const now = p.clock.now();
+  const want = ownWant(t, given.want, { ...given, now });
+  const why = want.from !== undefined && given.why === 'more' ? 'new' : given.why;
+  const d = { ...given, want, why };
   p.bots.require(t, d.bot, d.space);
   const base = baseOf(t, d.want, d.runId);
   // The id that was shown stays, unless a mandate had it that has ended since.

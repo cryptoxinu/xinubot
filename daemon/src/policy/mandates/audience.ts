@@ -22,6 +22,14 @@ export function forRun(r: Reader, runId: string): For {
 export const forDraft = (r: Reader, d: Pick<Draft, 'mandateId' | 'runId'>): For =>
   (d.runId === undefined ? null : forRun(r, d.runId)) ?? findMandate(r, d.mandateId)?.privateTo ?? null;
 
+/** Who reads the talk in which this card stands. Undefined: there is no such card. */
+export function audienceOfCard(r: Reader, cardId: string): For | undefined {
+  const row = r
+    .prepare('SELECT h.private_to FROM cards c JOIN threads h ON h.id = c.thread_id WHERE c.id = ?')
+    .get([cardId]);
+  return row === undefined ? undefined : typeof row['private_to'] === 'string' ? row['private_to'] : null;
+}
+
 export const isShownTo = (whose: For | undefined, deviceId: string): boolean =>
   (whose ?? null) === null || whose === deviceId;
 
