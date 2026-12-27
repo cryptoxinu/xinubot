@@ -219,6 +219,8 @@ export async function wholeDaemon(
     tries?: Pick<TryOutParts, 'open' | 'program' | 'laid' | 'free'>;
     /** The version of Xinu Host where no update is played. */
     appVersion?: string;
+    /** When the Mac has started. Without it Xinu Host says what it said before, or nothing. */
+    bootTime?: number;
     /** What Xinu Host answers. */
     fixtures?: FixtureMap;
     /** The module of this name throws when it starts to work. */
@@ -300,6 +302,7 @@ export async function wholeDaemon(
   });
   let { secrets } = mac;
   mac.memory.now = () => clock.now();
+  mac.memory.bootTime = o.bootTime ?? mac.memory.bootTime;
   macs.set(root, mac.memory);
   let link!: HelperLink;
 

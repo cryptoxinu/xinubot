@@ -40,7 +40,7 @@ const UNREAD: HostReading = {
 };
 /** One reading for each setting that is wrong. */
 const WRONG: Readonly<Record<Exclude<ReadinessId, 'battery'>, Partial<HostReading>>> = {
-  mains: { power: { onMains: false, battery: 80 } },
+  mains: { power: { onMains: false, battery: 80 }, lidClosed: false },
   sleep: { sleepAfterMinutes: 10 },
   lid: { hasDisplay: false },
   autorestart: { restartsAfterPowerCut: false },
@@ -130,9 +130,26 @@ test('readiness.decide: the lid is judged by what this Mac needs, and "none" is 
   assert.equal(lab.row('login_door').detail, 'After a restart someone has to sign in at the Mac.');
 });
 
+test('readiness.decide: a laptop on its battery sleeps with its lid closed, and that is said before it does', () => {
+  const lab = new Lab();
+  const onBattery = { onMains: false, battery: 80 };
+  const said = /On its battery this Mac falls asleep as soon as its lid is closed/;
+  // Known of every laptop, so it waits for no measurement.
+  assert.deepEqual(lab.look({ power: onBattery, lidClosed: true }, NOT_MEASURED), ['mains', 'lid']);
+  assert.match(lab.row('lid').detail, said);
+  // Before it matters: plugged in, or with the lid open, the row says it too.
+  for (const change of [{ lidClosed: true }, { power: onBattery, lidClosed: false }]) {
+    lab.look(change, NOT_MEASURED);
+    assert.equal(lab.row('lid').state, 'unknown');
+    assert.match(lab.row('lid').detail, said);
+  }
+  lab.look({ power: { onMains: true, battery: 'none' } }, NOT_MEASURED);
+  assert.doesNotMatch(lab.row('lid').detail, said, 'a Mac without a battery has nothing of it');
+});
+
 test('readiness.decide: a low battery is a row, and its notice is left to the steps of the battery', () => {
   const lab = new Lab();
-  assert.deepEqual(lab.look({ power: { onMains: false, battery: 19 } }), ['mains']);
+  assert.deepEqual(lab.look({ power: { onMains: false, battery: 19 }, lidClosed: false }), ['mains']);
   assert.deepEqual(lab.ids('wrong'), ['mains', 'battery']);
   lab.look({ power: { onMains: true, battery: 5 } });
   assert.equal(lab.row('battery').state, 'right');

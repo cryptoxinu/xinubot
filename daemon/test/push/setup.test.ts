@@ -27,7 +27,8 @@ test('SetupRows: each row says what is stored now, and one that nobody fills com
     const { rows } = (await x.phone.call('GET', '/setup')) as unknown as SetupAnswer;
     return rows.map((r) => `${r.name} ${r.state}`).join(', ');
   };
-  const later = 'access later, permissions later, backup next, accounts later, voices later';
+  const later =
+    'access later, permissions later, host_ready later, backup next, accounts later, voices later';
   assert.equal(
     await states(),
     `host next, pair done, limits next, model_key next, ask later, second_device next, ${later}`,
