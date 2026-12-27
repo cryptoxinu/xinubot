@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { threadSource } from '../../src/voices/ports.ts';
+import type { ThreadRef } from '../../src/voices/types.ts';
 import { alex, sam } from '../support/fake-auth/profiles.ts';
 import { NO_CREDIT } from '../support/fake-x/index.ts';
 import { ownPrices, xDaemon } from '../support/x-daemon.ts';
+import { xDesk } from '../support/x-desk.ts';
 
 test('x.contract: it is off until the owner signs in, asks to read alone, and each reading operation books what came', async (t) => {
   const x = await xDaemon(t);
@@ -97,4 +100,27 @@ test('x.reserved: a refusal of X costs nothing and is said once, and what broke 
   await x.call('mine', { limit: 10 });
   assert.equal(x.x.requests.length, before + 3, 'a request that broke off was made again');
   assert.deepEqual(x.booked(), [{ units: { x_own_read: 10 }, micro: 10_000, estimated: true }]);
+});
+
+test('x.people: what is answered or corrected says who takes part in it, and never the owner', async (t) => {
+  const x = await xDesk(t);
+  const mara = x.x.person({ id: 'person-9', email: 'mara@garden.example' });
+  const names = [x.me.id, mara.id, mara.id];
+  const question = x.x.add({ by: x.other, text: 'Is there cake?', names });
+  const own = x.x.add({ by: x.me, text: 'Ask them.', names: [mara.id] });
+  const plain = x.x.add({ by: x.me, text: 'The garden is open.' });
+  const s = await x.draft('There is cake.', { answers: question.id });
+  // A post goes to everybody, so nobody on its card has to be named by the owner first.
+  assert.deepEqual([s.recipients, s.flags.includes('from_outside'), s.noGrant], [[], false, 'public']);
+
+  const [run] = x.d.rows('SELECT id FROM runs ORDER BY rowid DESC LIMIT 1');
+  const by = { runId: String(run?.['id']), stepId: '' };
+  const people = async (postId: string, as?: string): Promise<string[] | undefined> => {
+    const ref: ThreadRef = { channel: 'x', account: x.account, postId, ...(as === undefined ? {} : { as }) };
+    return (await threadSource('x')?.excerpt(ref, 1000, by))?.people;
+  };
+  assert.deepEqual(await people(question.id), [x.other.handle, mara.handle]);
+  assert.deepEqual(await people(own.id), [mara.handle]);
+  assert.deepEqual(await people(own.id, 'correction'), [mara.handle]);
+  assert.deepEqual(await people(plain.id), []);
 });

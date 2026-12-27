@@ -27,6 +27,11 @@ export const refOf = (account: string, postId: string, as?: typeof CORRECTION): 
   ...{ channel: X, account, postId },
   ...(as === undefined ? {} : { as }),
 });
+/** Who wrote it and whom X lists as named in it, but for the owner: without the "@", as a target names them. */
+const takingPart = ({ author, authorId, named }: XPost, me: XWho): string[] => {
+  const all = [...(author === undefined ? [] : [{ id: authorId, handle: author }]), ...named];
+  return [...new Set(all.filter((p) => p.id !== me.id).map((p) => p.handle))];
+};
 const isCorrection = (ref: ThreadRef): boolean => ref['as'] === CORRECTION;
 
 /** What a draft is about on X, and where it goes. */
@@ -98,7 +103,7 @@ export class XDrafting implements ThreadSource, TargetBuilder {
       ...{ text, origin: 'untrusted', labels: readLabels(row.space, [account]) },
       conversation: `${corrects ? 'edit' : 'post'}:${post.versions[0] ?? post.id}`,
       newest: { id, own, at: post.at ?? this.#p.clock.now(), text },
-      ...{ people: [], newestIncomingId: own ? null : id },
+      ...{ people: takingPart(post, me), newestIncomingId: own ? null : id },
       shown: { [corrects ? 'was' : 'answers']: shown },
     };
   }
