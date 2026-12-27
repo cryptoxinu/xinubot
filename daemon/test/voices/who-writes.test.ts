@@ -67,7 +67,9 @@ test('who_writes.team: a bot of the team writes with the model chosen for it, an
   assert.deepEqual(drafted(id), []);
   const [card, ...more] = cards(d, 'model_picker', id);
   assert.ok(card !== undefined && more.length === 0, tail());
-  assert.match(String(card.body['title']), /Which model may write this instead\?$/);
+  const title = card.body['title'];
+  assert.ok(typeof title === 'string');
+  assert.match(title, /Which model may write this instead\?$/);
   assert.deepEqual([card.body['role'], card.body['scope']], ['write_out', 'thread']);
   const options = card.body['options'] as { label: string }[];
   assert.deepEqual(
