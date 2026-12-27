@@ -1,0 +1,85 @@
+[
+  {
+    "kind": "act",
+    "coversTainted": false,
+    "coversDisclosure": false,
+    "words": "It asks you first once the bot has read outside text, such as email or a web page. It asks you first before private information from elsewhere leaves with it, if you haven’t ordered that yourself.",
+    "asks": [
+      "outside",
+      "private",
+      "both"
+    ]
+  },
+  {
+    "kind": "act",
+    "coversTainted": false,
+    "coversDisclosure": true,
+    "words": "It asks you first once the bot has read outside text, such as email or a web page. It may send private information along.",
+    "asks": [
+      "outside",
+      "both"
+    ]
+  },
+  {
+    "kind": "act",
+    "coversTainted": true,
+    "coversDisclosure": false,
+    "words": "It also works after the bot has read outside text, such as email or a web page. It asks you first before private information from elsewhere leaves with it, if you haven’t ordered that yourself.",
+    "asks": [
+      "private",
+      "both"
+    ]
+  },
+  {
+    "kind": "act",
+    "coversTainted": true,
+    "coversDisclosure": true,
+    "words": "It also works after the bot has read outside text, such as email or a web page. It may send private information along.",
+    "asks": []
+  },
+  {
+    "kind": "send",
+    "coversTainted": false,
+    "coversDisclosure": false,
+    "words": "It asks you first once the bot has read outside text, such as email or a web page. It asks you first before private information from another conversation or app leaves with it, if you haven’t ordered that yourself. Everyday things that it remembers can go along.",
+    "asks": [
+      "outside",
+      "private",
+      "both"
+    ]
+  },
+  {
+    "kind": "send",
+    "coversTainted": false,
+    "coversDisclosure": true,
+    "words": "It asks you first once the bot has read outside text, such as email or a web page. It may send private information along.",
+    "asks": [
+      "outside",
+      "both"
+    ]
+  },
+  {
+    "kind": "send",
+    "coversTainted": true,
+    "coversDisclosure": false,
+    "words": "It also works after the bot has read outside text, such as email or a web page. It asks you first before private information from another conversation or app leaves with it, if you haven’t ordered that yourself. Everyday things that it remembers can go along.",
+    "asks": [
+      "private",
+      "both"
+    ]
+  },
+  {
+    "kind": "send",
+    "coversTainted": true,
+    "coversDisclosure": true,
+    "words": "It also works after the bot has read outside text, such as email or a web page. It may send private information along.",
+    "asks": []
+  },
+  {
+    "kind": "disclose",
+    "coversTainted": false,
+    "coversDisclosure": false,
+    "words": "It may tell this service what the bot has read, also private information and outside text. What else the service does isn’t part of this permission.",
+    "asks": []
+  }
+]

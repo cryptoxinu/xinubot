@@ -14,6 +14,8 @@ import { has, inTree, lines, silent } from './tree.ts';
 export const MAIN = 'refs/remotes/origin/main';
 const WORKFLOWS = { ci: 'ci.yml', mac: 'mac.yml', prove: 'prove.yml' } as const;
 export const BUILD = 'release-mac.yml';
+/** The owner starts it after the trials by hand. It makes the draft public. */
+export const OFFER = 'release-offer.yml';
 export const PHONE = 'testflight.yml';
 /** The runs that count, each by what starts it. */
 export const wanted = {
@@ -167,13 +169,15 @@ function look(p: Place, version: string): UnderWay {
       ? pull?.merged === tag
       : remote.run(WORKFLOWS.prove, wanted.proof(branch, tag))?.state === 'green' &&
         NEEDED.every((name) => remote.run(WORKFLOWS[name], wanted.pushed(branch, tag))?.state === 'green'));
-  const parts: Record<'build' | 'phone', Run | undefined> = {
+  const parts: Record<'build' | 'offer' | 'phone', Run | undefined> = {
     build: remote.run(BUILD, wanted.build(version, tag)),
+    offer: remote.run(OFFER, wanted.build(version, tag)),
     phone: remote.run(PHONE, wanted.phone(version)),
   };
   return {
     ...{ ...its, tag, isTagRight },
     ...(parts.build === undefined ? {} : { build: parts.build }),
+    ...(parts.offer === undefined ? {} : { offer: parts.offer }),
     ...(parts.phone === undefined ? {} : { phone: parts.phone }),
   };
 }
@@ -213,7 +217,9 @@ function against(p: {
       reasons.push(`releases/${version} is not on main, so nothing would be tried on that release.`);
   for (const { version, isDraft } of releases)
     if (isDraft) reasons.push(`${version} is still a draft. Offer it, or delete the draft.`);
-  const files = [BUILD, PHONE].map((name) => readFileSync(join(root, '.github/workflows', name), 'utf8'));
+  const files = [BUILD, OFFER, PHONE].map((name) =>
+    readFileSync(join(root, '.github/workflows', name), 'utf8'),
+  );
   for (const [name, wanted] of secretsNeeded(files)) {
     const there = remote.secrets(name);
     if (there === undefined)

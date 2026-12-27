@@ -296,6 +296,7 @@ state route without opening the app (L09b's notification category `reminder`).
 | 30 | `stopAfterResults` disables the automation after that many delivered results; `expiresAt` disables it silently. |
 | 31 | **Silence limit.** When the newest `devices.last_owner_act_at` of a paired device is older than the limit of section 11, L06's `setUnattendedGate` refuses every external effect of an unattended run, grants included, at `evaluate` and again at dispatch. Reads and drafts go on. A message, a card answer, a `seen` report or a decision resets it. A background sync, a delivered push, a node or a webhook does not. The first refusal of a silence raises one `notice` with code `silence_limit`; later ones add to its count. For a run bound to a mandate the limit is that mandate's `away_days`. |
 | 32 | System jobs stay on L03's `registerSystemJob` with their `system_jobs` rows. They run while automations are paused, make no model call unless their lane says so, and have no occurrence. |
+| 32a | **For whom it is** (R-127, 1344). An automation, a watch and a reminder have the audience of the talk that asked for them. When a private talk changes what one reads or does, it is of that talk from the same transaction on, with its page, its card and its reports; another time alone moves nothing. From private to shared it goes only by the owner's signature in the shared talk, on a sheet that says so. A report goes to that talk or one with the same audience, and never into a new shared one. Every other device gets no row, no name, no notice and no push of it. |
 
 ### L19a: the morning card, the next delivery, changed bots
 
@@ -398,7 +399,7 @@ All use the fake clock.
 | `brief.quiet_morning` | integration | No gathered item in any space: one card "Nothing needs you", one push, 0 model requests and 0 runs. One item in the other space only: the card has that section and the brief's own run is still not started |
 | `idle.still_day`, `idle.away_day` | integration | 20 automations, 30 reminders not due and every system job, 24 hours on the fake clock with no change at any fake: 0 model requests, 0 dollars, 1 push. The inbound of the normal day and no owner act: at most 60 requests and 0.10 dollars. Then one owner act: one line with the days, the dollars, the runs and three causes |
 | `jobs.busy_host` | integration | The host sample over the load mark, and at memory pressure "warning": a due job waits and starts at 10 minutes; under the mark it starts at once. A firing whose window ends during the wait is `skipped` and never launched; so is a queued job whose mandate was stopped. The job's process has background priority and the two thread settings. Five jobs missed during an hour down: each runs once, one at a time, the first 2 minutes after the start |
-| `plan.unattended` | integration | With a fixture route marked as a subscription plan first in the bot's chain: 0 requests on it from any automation run; with a mandate that names the plan, requests go there and count against its share |
+| `plan.unattended` | integration | With a fixture route marked as a subscription plan first in the bot's chain: 0 requests on it from any automation run; with a leave of the owner for it, signed by itself or carried by a mandate that names the plan (R-637), requests go there and count against its share |
 | `daemon.scheduler` | integration, macOS | The built daemon starts, an automation made and enabled through the public routes fires once, and shows in `GET /automations` |
 
 **L19b**
@@ -436,7 +437,7 @@ Local, except `ci.yml` and `mac.yml` (pull request) and `evals.yml` (protected b
 | `idle.still_day` | 0 model requests, 0 dollars, 1 push in 24 hours |
 | `idle.away_day` | At most 60 model requests and 0.10 dollars in 24 hours, once L20b, L22 and L38a are merged; before that each part is held to its share |
 | `jobs.busy_host` | A job waits at most 10 minutes for the host, runs at background priority, and 5 missed jobs give 5 runs, never 2 at once |
-| `plan.unattended` | 0 requests on a plan route from a run nobody started, without a mandate that names the plan |
+| `plan.unattended` | 0 requests on a plan route from a run nobody started, without a leave of the owner that covers it (R-637) |
 | `pnpm test:area recovery`, `pnpm test:area policy`, `pnpm check` | Green |
 
 **Gate, L19b**

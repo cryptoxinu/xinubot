@@ -77,6 +77,7 @@ export async function searchAll(
       return told('searched', hits, {
         ...(got.coverage === 'names_only' ? { namesOnly: true } : {}),
         ...(got.truncated || got.hits.length > MOST_HITS ? { cut: true } : {}),
+        ...((got.limits ?? []).length > 0 ? { limits: [...new Set(got.limits)] } : {}),
       });
     } catch (e) {
       if (!signal.aborted) failed(id, e);

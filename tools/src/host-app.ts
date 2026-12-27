@@ -16,6 +16,7 @@ import { fetchTool, pinnedFile, pinnedTools, toolPath } from './fetch-tools.ts';
 import {
   EMBEDDER_LIBRARIES,
   EMBEDDER_PROGRAM,
+  type LICENCE_FILES,
   MANIFEST,
   type Parts,
   contentsProblems,
@@ -23,6 +24,7 @@ import {
   daemonParts,
   filesIn,
   manifestProblems,
+  schemaIn,
   sha256,
 } from './host-contents.ts';
 import { ROOT, isMain } from './lib.ts';
@@ -205,8 +207,19 @@ export function releaseEntry(
   };
 }
 
+/** That of Xinu Host says too how new the database is that it makes, so that nobody goes back past it unknowing. */
+export const hostEntry = (
+  app: string,
+  image: string,
+  commit: string,
+  root = ROOT,
+): Record<string, string | number> => ({
+  ...releaseEntry(app, image, commit, root),
+  schemaVersion: schemaIn(app),
+});
+
 /** The files that are pinned for the app and those that were built, fetched and looked at. */
-async function parts(): Promise<Parts> {
+export async function parts(): Promise<Parts> {
   const pins = { platform: 'host-app' };
   const names = ['node', EMBEDDER_PROGRAM, 'bekko-embedding'];
   for (const tool of pinnedTools())
@@ -218,7 +231,7 @@ async function parts(): Promise<Parts> {
       'bekko.txt': join(ROOT, 'tools/licences/bekko.txt'),
       'llama.cpp.txt': join(dirname(server), 'LICENSE'),
       'node.txt': join(dirname(runtime), '..', 'LICENSE'),
-    },
+    } satisfies Record<(typeof LICENCE_FILES)[number], string>,
   };
 }
 
@@ -257,6 +270,6 @@ if (isMain(import.meta.url)) {
     signApp(app, { ...readIdentity(), certificate, profile: values.profile, timestamp });
   } else if (action === 'entry' && image !== undefined) {
     const commit = run('/usr/bin/git', ['-C', ROOT, 'rev-parse', 'HEAD']).trim();
-    console.log(JSON.stringify({ host: releaseEntry(app, image, commit) }, null, 2));
+    console.log(JSON.stringify({ host: hostEntry(app, image, commit) }, null, 2));
   } else throw new Error(`unknown action: ${String(action)}`);
 }

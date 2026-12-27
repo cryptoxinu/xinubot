@@ -32,6 +32,7 @@ test('import.archive_hostile: links, paths that leave it, names that come twice 
       { name: 'a\\b.md', data: 'x' },
       { name: 'a/memory.md', data: '- Two\n' },
       { name: 'a/notes/big.md', data: big, size: 10 },
+      { name: 'a/notes/small.md', data: 'x'.repeat(5_000), size: 10 },
       { name: 'a/notes/honest.md', data: big },
       { name: 'a/notes/locked.md', data: 'x', flags: 0x801 },
       { name: 'a/node_modules/x/index.js', data: 'x' },
@@ -49,6 +50,7 @@ test('import.archive_hostile: links, paths that leave it, names that come twice 
     'a\\b.md': 'invalid',
     'memory.md': 'invalid',
     'notes/big.md': undefined,
+    'notes/small.md': undefined,
     'notes/honest.md': 'too_large',
     'notes/locked.md': 'unreadable',
     'node_modules/': 'not_converted',
@@ -56,6 +58,8 @@ test('import.archive_hostile: links, paths that leave it, names that come twice 
   });
   assert.equal(Buffer.from(await zip.read('MEMORY.md')).toString(), '- One\n');
   assert.equal(await reasonOf(zip.read('notes/big.md')), 'too_large');
+  // Many of these would hold more than all files of an import may.
+  assert.equal(await reasonOf(zip.read('notes/small.md')), 'too_large');
   for (const path of ['link.md', '/etc/top.md', 'a/../../up.md'])
     assert.equal(await reasonOf(zip.read(path)), 'unreadable');
 });

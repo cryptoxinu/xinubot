@@ -61,7 +61,7 @@ export function wordsOf({ day, things, unread }: List): string | null {
       : [
           '## Not known',
           '',
-          'Nobody answered there, or in a new way:',
+          'Nobody answered there, or in a new way, or without a full release that has been out for a week:',
           '',
           ...unread.map((n) => `- ${code(n)}`),
           '',

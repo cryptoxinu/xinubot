@@ -366,8 +366,6 @@ public func namespaceTitle(_ name: String) -> String {
   case "apple.calendar": "Calendar"
   case "apple.contacts": "Contacts"
   case "apple.messages": "Messages"
-  case "apple.notes": "Notes"
-  case "apple.reminders": "Reminders"
   case "backup": "Backup folder"
   case "desktop": "Screen and pointer"
   case "files": "Folders you choose"

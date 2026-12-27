@@ -381,7 +381,10 @@ struct ModelAllow {
   /// Puts it down at the Mac and leads to the sheet that signs it. Nil: all of it is in force already.
   @MainActor
   func staged(at host: any PickerHost) async throws -> ActionEffect? {
-    guard host.canApprove else { throw WorkspaceError.cannotApprove }
+    guard host.canApprove else {
+      throw (host as? Workspace)?.isTryOut == true
+        ? WorkspaceError.onlyTryOut : WorkspaceError.cannotApprove
+    }
     let answer = try await host.now(
       Mutation(kind: .other, route: "POST /models/allow", body: body)
     ).read(ModelAllowAnswer.self)

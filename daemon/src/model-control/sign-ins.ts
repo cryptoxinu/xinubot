@@ -2,9 +2,10 @@ import type { ModelDoor, ModelDoorRequest, ModelSignIn, ModelSignInRequest } fro
 import type { Roster } from '../bots/roster.ts';
 import { changeRow, insertRow } from '../connections/rows.ts';
 import type { Connections } from '../connections/service.ts';
+import { periodsNow } from '../engine/periods.ts';
 import type { Reader } from '../engine/rows.ts';
 import { countBy, shownTo } from '../engine/usage.ts';
-import { monthOf, ownerZone } from '../engine/zone.ts';
+import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import { isHeld } from '../gateway/held.ts';
 import type { idMaker } from '../ids.ts';
@@ -135,7 +136,7 @@ export class SignIns {
     const at = profile !== null && !('fault' in profile) ? profile : null;
     const [vendor, address] = [facts.vendorOf(x.id), this.#address(x)];
     const own = facts.vendors().find((v) => x.runtime !== null && v.plans?.includes(x.runtime));
-    const month = monthOf(clock.now(), ownerZone(r));
+    const { month } = periodsNow(r, clock.now());
     const used = countBy(r, 'u.profile', { ...shownTo(deviceId), period: month }).find((u) => u.key === x.id);
     const monthMicro = used?.costMicro ?? 0;
     const door = x.runtime === null ? undefined : planDoors.get(x.runtime);
@@ -163,6 +164,8 @@ export class SignIns {
     // What was said of training was said of the account of a plan, and so was the word on what is paid.
     const trainsNot =
       entries.length > 0 && entries.every((e) => e.trains === 'no') && (x.runtime === null || isPlanOnly);
+    // The policy looks at the word of each space alone (`refusal` of `models/policy-filter.ts`), so it is named alone too.
+    const onlyPublic = entries.filter((e) => e.trains !== 'no').map((e) => e.space);
     return {
       ...{ id: x.id, label: x.label },
       vendor: vendor?.id ?? own?.id ?? x.slug,
@@ -174,6 +177,7 @@ export class SignIns {
       ...(door === undefined ? {} : { trainingAsk: door.training.ask, trainingWhere: door.training.where }),
       spaces: entries.map((e) => e.space),
       ...(trainsNot ? { trainsNot } : {}),
+      ...(onlyPublic.length === 0 ? {} : { onlyPublic }),
       ...(isPlanOnly ? { noExtraUse: true } : {}),
       ...(address === undefined ? {} : { address }),
       usedBy: this.#usedBy(r, x),

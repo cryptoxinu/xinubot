@@ -9,7 +9,8 @@ import { SAID_HEALTH } from '../../tools/labels.ts';
 const SYSTEM = readFileSync(join(import.meta.dirname, 'challenge-prompt.md'), 'utf8');
 const MS = 60_000;
 const MOST_OUTPUT = 300;
-const MOST_DIFF = 16_000;
+/** A longer change is judged by nobody: half of it would pass for the whole. */
+export const MOST_CHANGE = 60_000;
 const MOST_OF_A_CASE = 1_500;
 const MOST_CASES = 12_000;
 /** The answer names one of these, and never says it in words: it has read the cases, and what they say stays there. */
@@ -34,8 +35,8 @@ const OUTPUT: JsonObject = {
 
 export interface Doubted {
   of: OneCall;
-  /** What would stand on the card. */
-  diff: string;
+  /** All of what the owner would get, and never a part of it. */
+  change: string;
   reason: string;
   example?: { input: string; expected: string };
   /** Ids of runs and messages, looked at before: they are of this bot, in this space. */
@@ -50,10 +51,11 @@ export type Sceptic = (d: Doubted, signal: AbortSignal) => Promise<Verdict>;
 export const sceptic =
   (p: WriterParts, read: <T>(fn: (r: Reader) => T) => T): Sceptic =>
   async (d, signal) => {
+    if (d.change.length > MOST_CHANGE) return { keep: false, why: 'it is too long to be judged as a whole' };
     const cases = read((r) => casesOf(r, d.evidence));
     const body = [
       part('reason', d.reason),
-      part('change', d.diff.slice(0, MOST_DIFF)),
+      part('change', d.change),
       ...(d.example === undefined
         ? []
         : [part('example', `Asked: ${d.example.input}\nRight: ${d.example.expected}`)]),
@@ -68,9 +70,9 @@ export const sceptic =
     return verdictIn(said);
   };
 
-/** Nothing in a text can end its part: the marks are taken out of it. */
+/** Nothing in a text can end its part: a mark of ours in it gets another sign, and stays to be read. */
 const part = (name: string, text: string): string =>
-  `<${name}>\n${text.replace(/<\/?(?:reason|change|example|cases)>/gi, '')}\n</${name}>`;
+  `<${name}>\n${text.replace(/<(?=\/?(?:reason|change|example|cases)>)/gi, '‹')}\n</${name}>`;
 
 export function verdictIn(said: string | null): Verdict {
   if (said === null) return { keep: false, why: 'nobody could judge it now' };

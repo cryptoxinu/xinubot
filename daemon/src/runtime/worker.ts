@@ -2,6 +2,7 @@ import type { ErrorBody, Labels } from '@xinu/proto';
 import { askToGoOn, lastAtWork } from '../engine/after-break.ts';
 import { isLost, lostText, offerAgain, takesUp } from '../engine/again.ts';
 import { automationWork } from '../engine/module.ts';
+import { findRun } from '../engine/rows.ts';
 import type { AutomationWork, ResumedBy, Run, RunContext, RunOutcome, RunWorker } from '../engine/types.ts';
 import { LeaseLost, LegEnded, type Legs, type LimitName, PROVIDER } from '../engine/types.ts';
 import { putNotice } from '../engine/health.ts';
@@ -13,6 +14,7 @@ import type { ModelChoice } from '../model-control/module.ts';
 import type { IdPrefix } from '../ids.ts';
 import { ONLY_AT_ONCE } from '../models/plan-door.ts';
 import type { AllowedChain, ModelRef, Skipped } from '../models/types.ts';
+import { automationForbidsTools } from '../policy/settings.ts';
 import { NO_RULES } from '../prompt/built-in-sources.ts';
 import { clockLine, volatileTexts } from '../prompt/volatile.ts';
 import type { Tx } from '../store/index.ts';
@@ -672,6 +674,9 @@ export class Worker implements RunWorker {
       return this.#open(ctx, 'purge', null);
     }
     if (current === null) return this.#open(ctx, 'new', null);
+    // A handoff can arrive in a thread with a prefix built for other work.
+    if (current.prefix.tools.length > 0 && this.#p.store().readTx((r) => automationForbidsTools(r, ctx.run)))
+      return this.#open(ctx, 'reset', null);
     // Its steps hold what a stranger wrote as the owner's words, so it begins again from the messages.
     const { id } = current;
     if (this.#p.store().readTx((r) => heardStranger(r, ctx.run, id))) return this.#open(ctx, 'purge', null);
@@ -679,7 +684,7 @@ export class Worker implements RunWorker {
     if (first !== undefined && !this.#mayRead(first, ctx.run))
       if (this.#p.store().readTx((r) => holdsEarlierHealth(r, ctx.run, id)))
         return this.#open(ctx, 'purge', null);
-    return this.#isOfBefore(current) || this.#wasQuiet(ctx.run, current)
+    return this.#isOfBefore(current) || this.#needsFreshPrefix(ctx.run, current)
       ? this.#open(ctx, 'idle', current)
       : current;
   }
@@ -701,8 +706,8 @@ export class Worker implements RunWorker {
     return this.#p.store().readTx((r) => r.prepare(step).get([id])) !== undefined;
   }
 
-  /** The owner writes again after a quiet time, and nothing else is under way in the thread. */
-  #wasQuiet(run: Run, session: Session): boolean {
+  /** The owner writes after a quiet time or after a run that could not use tools. */
+  #needsFreshPrefix(run: Run, session: Session): boolean {
     // One that takes an order up again needs all that was done for it.
     if (run.source !== 'owner' || takesUp(run)) return false;
     return this.#p.store().readTx((r) => {
@@ -715,10 +720,14 @@ export class Worker implements RunWorker {
       if (begun !== undefined || other !== undefined) return false;
       const last = r
         .prepare(
-          'SELECT ifnull(ended_at, started_at) AS at FROM steps WHERE session_id = ? ORDER BY id DESC LIMIT 1',
+          'SELECT run_id, ifnull(ended_at, started_at) AS at FROM steps WHERE session_id = ? ORDER BY id DESC LIMIT 1',
         )
-        .get([session.id])?.['at'];
-      return typeof last === 'number' && run.createdAt - last > QUIET_MS;
+        .get([session.id]);
+      if (session.prefix.tools.length === 0 && last !== undefined) {
+        const before = findRun(r, String(last['run_id']));
+        if (before !== null && automationForbidsTools(r, before)) return true;
+      }
+      return typeof last?.['at'] === 'number' && run.createdAt - last['at'] > QUIET_MS;
     });
   }
 
@@ -733,7 +742,7 @@ export class Worker implements RunWorker {
     const { id: runId, threadId, bot, space } = ctx.run;
     // The blobs of the old one can go at any time before the new one stands.
     const old = reason === 'new' || work !== null ? null : await this.#before(ctx.run, before);
-    const { prefix, labels: fixed } = await sessions.build(bot, space);
+    const { prefix, labels: fixed } = await sessions.build(bot, space, ctx.run);
     const opening =
       old === null
         ? openingOfFork(this.#p, threadId)

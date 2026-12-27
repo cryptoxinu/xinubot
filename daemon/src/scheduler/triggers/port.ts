@@ -20,6 +20,7 @@ export type SourceName =
   | 'bot'
   | 'time'
   | 'file'
+  | 'house'
   | 'event:web'
   | 'event:file';
 
@@ -53,6 +54,11 @@ export interface Look {
   state: Json;
   /** There is more: it is asked again at once, with the state that it gave. For whatever takes more than one look. */
   more?: true;
+  /**
+   * What the owner has to know although it starts nothing, as that something cannot be seen. Each is a line of its own,
+   * told in the transaction of the state: there the source remembers what it has said, so that it says nothing twice.
+   */
+  tells?: readonly string[];
 }
 
 /**
@@ -77,15 +83,30 @@ export interface TriggerSource<T extends Trigger = Trigger> {
    * before that starts nothing.
    */
   begin?(r: Reader, w: Watch<T>): Json;
+  /**
+   * In the same transaction, what the new watch keeps of the state of the one that it replaces, for the same source and
+   * account. Firings of that one may still wait or run: what they are known by must not go with it. Null: nothing.
+   */
+  carry?(r: Reader, w: Watch<T>, state: Json): Json;
   /** Of a registered source: when it starts something, in words for the owner. Else it is told with its name. */
   describe?(r: Reader, trigger: T): string;
+  /**
+   * Of a registered source, before a version is saved and outside any transaction: what the author cannot know and the
+   * service has to say. The params that come back stand in the version, so they are what the owner reads and signs.
+   * `recheck` throws in the transaction that saves it when they are not true any more.
+   */
+  prepare?(
+    trigger: T,
+    space: string,
+    signal: AbortSignal,
+  ): Promise<{ params: JsonObject; recheck: (r: Reader) => void }>;
   /** A time that is known, such as ten minutes before a meeting. */
   nextAt?(w: Watch<T>, state: Json): number | null;
-  /** Outside any transaction, for a minute at most. When it throws, the state stays and it is asked again later. */
+  /** Outside any transaction, for a minute at most: then its signal ends. When it throws, the state stays and it is asked again later. */
   poll(w: Watch<T>, state: Json | null, signal: AbortSignal): Promise<Look>;
   /**
    * What still holds of these firings, right before the work and again before its result goes out. Nothing left: it ends
-   * without a word (rule 39).
+   * without a word (rule 39). `unknown` is for one that cannot say it: that is never taken for gone.
    */
   recheck?(r: Reader, w: Watch<T>, keys: readonly string[], when: 'start' | 'delivery'): StillTrue;
   /**

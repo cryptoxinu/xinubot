@@ -125,7 +125,7 @@ proved is `unconfirmed` and its run is `outcome_unknown`; no accepted message is
 | The same while the run waits | The engine dispatches it. The run receives the result as an input event and never dispatches that action itself |
 | Killed while the engine holds the lease on an action | The same rules as for a run: one effect, or `unconfirmed` and never sent again |
 | Edit, discard or prepare once the action is `dispatched` (R-017) | `conflict`. The draft is `sending` and its text does not change |
-| Two actions with one `intent_id`, or with one text to one target, while the first is `dispatched` or `unconfirmed` (R-102) | The second is refused as `duplicate_unresolved`. "Check again" looks the first one up; "Send anyway" needs a signature that lists the earlier action, and one that appeared after the signature still stops the send. One case each for a second draft, a retried step, a later run and an automation |
+| Two actions with one `intent_id`, or with one text to one target, while the first is `dispatched` or `unconfirmed` (R-102) | The second is refused as `duplicate_unresolved`. "Check again" looks the first one up; "Send anyway" needs a signature that lists the earlier action, and one that appeared after the signature still stops the send. One case each for a second draft, a retried step, a later run and an automation. On X no signature lifts it (`x.hold`, L44) |
 | The same, with the first `confirmed` 23 hours ago; then 25 hours ago | Floor prompt that says when it was sent; the ordinary answer |
 | Another text to that target while one is unresolved | Floor prompt that names the unresolved one |
 | The transport loses the connection in the middle of a send | One request reached the fake. No library and no connector sends again |
@@ -228,6 +228,8 @@ cases.
 | 7b | "No" to the card for typed text; then more text for that site in the same run | refused as `tight.typed_refused`; no second card |
 | 5, 6 | A run with a word from a command line, an external effect that a standing grant or a task grant fits | ask, `once` only |
 | 7c | A disclosure, with a grant marked `coversTainted` only; then with one also marked `coversDisclosure` | ask; allow |
+| 7c | `private` only, in every mode, with a grant that is not marked `coversDisclosure`; the same when the owner's words of this turn ordered exactly that; then with one that is marked | ask; allow; allow |
+| 7c | Each sentence that a permission shows of itself, in every mode, with the owner there and away (`permission-words.json`) | what the sentence says |
 | 7d | A browser control that code cannot classify, with every kind of grant | ask |
 
 **Rule settings.** Each setting is tested on one read and one write: allow, always ask and block, six tests in all. A
@@ -600,7 +602,7 @@ All cases use the fake clock.
 | An automation that found nothing in 8 of its last 10 runs; one that made the same calls 10 times | One offer each to turn it into code, found with no model request |
 | A morning with nothing gathered in any space | One card "Nothing needs you", one push, no model request |
 | The host is over the load mark, or short of memory, when a job is due (R-168) | The job waits, at most 10 minutes, then runs at background priority. Five jobs missed in an hour down run once each, one at a time |
-| An automation run with a subscription plan route first in the bot's chain | No request goes to it, unless a mandate in force names that plan |
+| An automation run with a subscription plan route first in the bot's chain | No request goes to it, unless a leave of the owner for that plan covers the work, signed by itself or carried by a mandate in force (R-637). With one, the turns count against its share, and the turn after the last goes elsewhere |
 | A model runs and finds nothing | `nothing_to_do`: its cost is recorded and there is no notification |
 | The same result is delivered twice, with a crash between | One card, by its unique dedupe key |
 | Killed between advancing a cursor and creating its occurrence | Both happened or neither did. No item is lost or handled twice |

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import type { MessageBlock } from '@xinu/proto';
 import { textOf } from '../../src/trackers/types.ts';
 import { RUNS, captureLab, today } from './support/lab.ts';
@@ -217,4 +217,55 @@ test('capture.words: "stop tracking runs" and "start it again" end and bring bac
   assert.equal(x.count(resting), 0, 'no tracker has this name, so the model hears it');
   const said = x.openCards('notice').map((c) => textOf(c.body['text']));
   for (const line of said) assert.doesNotMatch(line, /distance|field|setting|tracker|\/|_/u, line);
+});
+
+/** "Ran 5k" fits two trackers, and the question which of them stands open. */
+async function askedWhich(t: TestContext) {
+  const x = await captureLab(t);
+  x.tracker('runs', RUNS);
+  x.tracker('training', RUNS);
+  const thread = x.chat();
+  assert.equal(await x.hears(thread, 'ran 5k'), 0);
+  const said = (): string[] =>
+    x.store
+      .readTx((r) =>
+        r
+          .prepare("SELECT blocks FROM messages WHERE thread_id = ? AND role = 'bot' ORDER BY n")
+          .all([thread]),
+      )
+      .flatMap((m) => (JSON.parse(String(m['blocks'])) as { text: string }[]).map((b) => b.text));
+  assert.equal(said().length, 1);
+  return { x, thread, lastSaid: () => said().slice(1) };
+}
+const CHANGED = 'I wrote nothing down, as that log has changed since. Say it once more, please.';
+
+test('capture.chosen: a tracker that was put away while the question stood open takes the row, and is kept again', async (t) => {
+  const { x, lastSaid } = await askedWhich(t);
+  await x.hears(x.chat(), 'stop tracking training');
+  await x.picks('Training');
+  assert.deepEqual([x.data(), x.data('training')], [[], [{ date: today(x), distance: 5 }]]);
+  assert.equal(x.count('SELECT count(*) AS n FROM collections WHERE put_away_at IS NOT NULL'), 0);
+  assert.deepEqual(lastSaid(), []);
+});
+
+test('capture.chosen: what the other tracker makes of the sentence by now does not matter', async (t) => {
+  const { x } = await askedWhich(t);
+  // "ran 5k" is a distance or a number of laps there, and nobody can tell which.
+  const laps = "  - { words: ['ran'], slots: [{ field: laps, type: number, unit: km }] }\n";
+  const fields = RUNS.replace('  - { name: ref', '  - { name: laps, type: number }\n  - { name: ref');
+  x.tracker('runs', `${fields}${laps}`);
+  await x.picks('Training');
+  assert.deepEqual(x.data('training'), [{ date: today(x), distance: 5 }]);
+});
+
+test('capture.chosen: when the tracker reads the sentence no more, or is gone, a line says that nothing was written', async (t) => {
+  for (const change of ['reads other words', 'is gone']) {
+    const { x, lastSaid } = await askedWhich(t);
+    if (change === 'is gone') x.put({ 'spaces/work/trackers/training.yaml': null });
+    else x.tracker('training', RUNS.replace('ran|run|jogged', 'swam'));
+    await x.picks('Training');
+    assert.deepEqual([x.records('runs'), x.records('training')], [[], []], change);
+    assert.deepEqual(lastSaid(), [CHANGED], change);
+    assert.equal(x.count("SELECT count(*) AS n FROM cursors WHERE account_id LIKE 'capture:message:%'"), 0);
+  }
 });

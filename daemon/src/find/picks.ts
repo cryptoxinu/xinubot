@@ -106,6 +106,10 @@ export class Picks {
       .all()
       .map(pickOf);
 
+  /** How often this run has searched, whatever became of the cards. */
+  searchesOf = (r: Reader, runId: string): number =>
+    Number(r.prepare('SELECT max(searches) AS n FROM find_picks WHERE run_id = ?').get([runId])?.['n'] ?? 0);
+
   add(t: Tx, n: NewPick): Search {
     this.#tidy(t, n.space);
     const id = this.#o.newId('fpk');
@@ -148,9 +152,10 @@ export class Picks {
       'UPDATE find_picks SET is_no = 1, picked_at = ?, device_id = ?, candidates = ? WHERE id = ?',
     ).run([this.#o.clock.now(), deviceId, JSON.stringify(left), p.id]);
   }
-  used(t: Tx, p: Search, blob: string): void {
+  /** `file`: as it lies in the chat now. A document that was printed has another name there than at its place. */
+  used(t: Tx, p: Search, file: { blob: string; name: string }): void {
     t.prepare('UPDATE find_picks SET used_at = ?, picked = ? WHERE id = ?').run([
-      ...[this.#o.clock.now(), JSON.stringify({ ...p.picked, blob }), p.id],
+      ...[this.#o.clock.now(), JSON.stringify({ ...p.picked, ...file }), p.id],
     ]);
   }
   /** It could not be had, so the owner is asked again: with these files, of which each may be known anew. */

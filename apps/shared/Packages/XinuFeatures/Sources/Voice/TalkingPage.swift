@@ -1,0 +1,140 @@
+import Look
+import SwiftUI
+import XinuCards
+import XinuCompat
+import XinuProtocol
+import XinuSpeech
+import XinuSync
+
+/// How this device listens and speaks, in one sentence, and the voice of one bot.
+enum TalkingSurface: Surface {
+  nonisolated static let id = "talking"
+
+  static func route(_ bot: BotFace) -> SurfaceRoute {
+    SurfaceRoute(surface: id, parameters: ["bot": bot.slug, "name": bot.name])
+  }
+
+  static func screen(_ parameters: [String: String], _ context: SurfaceContext) -> some View {
+    TalkingSheet(
+      stage: context.stage, bot: parameters["bot"] ?? "", name: parameters["name"] ?? "")
+  }
+}
+
+private struct TalkingSheet: View {
+  let stage: Stage
+  let bot: Slug
+  let name: String
+  @Environment(\.talkGear) private var gear
+
+  var body: some View {
+    if let gear, let workspace = stage.host as? Workspace {
+      TalkingPage(voice: Voice.of(stage, gear, workspace), bot: bot, name: name) {
+        stage.surface = nil
+      }
+    }
+  }
+}
+
+struct TalkingPage: View {
+  let voice: Voice
+  let bot: Slug
+  let name: String
+  let close: () -> Void
+
+  var body: some View {
+    AskSheet(alignment: .leading) {
+      Text("Talking").titleLetters().accessibilityAddTraits(.isHeader)
+      VStack(alignment: .leading, spacing: Space.xs) {
+        reading
+        sending
+        listening
+        sounding
+      }
+      .font(Letters.lead.medium).foregroundStyle(Tint.ink)
+      Text(
+        "\(TalkWords.whyMicrophone) This holds for this \(Compat.deviceWord) alone. A Bluetooth speaker counts as headphones."
+      )
+      .font(Letters.second).foregroundStyle(Tint.text2)
+      .fixedSize(horizontal: false, vertical: true)
+      if voice.talk.note == .noVoice {
+        Text(TalkWords.note(.noVoice)).font(Letters.small).foregroundStyle(Tint.text2)
+      }
+    } buttons: {
+      Pill("Done", size: .large, id: "talking.done", action: close)
+    }
+    .onDisappear { if voice.talk.sampling != nil { voice.talk.stopSpeaking() } }
+  }
+
+  private var reading: some View {
+    Sentence {
+      Text("When I speak, answers are read aloud")
+      InlinePill(TalkWords.when(values.speakReplies), id: "talking.when") {
+        ForEach(TalkValues.SpeakReplies.allCases.filter { $0 != values.speakReplies }, id: \.self) {
+          when in Button(TalkWords.when(when)) { voice.reads(when) }
+        }
+      }
+      Text("at")
+      InlinePill(TalkWords.rate(values.rate), id: "talking.rate") {
+        ForEach(Self.rates.filter { $0 != values.rate }, id: \.self) { rate in
+          Button(TalkWords.rate(rate)) { voice.settings.values.rate = rate }
+        }
+      }
+      Text("speed.")
+    }
+  }
+
+  private var sending: some View {
+    Sentence {
+      Text("What I say")
+      InlinePill(TalkWords.sends(values.sendOnRelease), id: "talking.send") {
+        Button(TalkWords.sends(!values.sendOnRelease)) {
+          voice.settings.values.sendOnRelease.toggle()
+        }
+      }
+    }
+  }
+
+  private var listening: some View {
+    Sentence {
+      Text("I speak")
+      InlinePill(
+        TalkWords.language(voice.settings.locale.identifier), id: "talking.language"
+      ) {
+        ForEach(languages, id: \.self) { language in
+          Button(TalkWords.language(language)) { voice.settings.values.language = language }
+        }
+      }
+    }
+  }
+
+  @ViewBuilder private var sounding: some View {
+    if !bot.isEmpty, let own = voice.voice(of: bot) {
+      Sentence {
+        Text("\(name) sounds like")
+        InlinePill(own.name, id: "talking.voice") {
+          ForEach(voice.voices.filter { $0.id != own.id }) { other in
+            Button(other.name) {
+              voice.pick(other, for: bot)
+              voice.sample(other, as: name)
+            }
+          }
+        }
+        Pill(
+          voice.talk.sampling == own.id ? "Stop" : "Hear it", .pale, size: .small,
+          id: "talking.hear"
+        ) { voice.sample(own, as: name) }
+      }
+    }
+  }
+
+  private var values: TalkValues { voice.settings.values }
+  private static let rates = Array(
+    stride(from: TalkValues.slowest, through: TalkValues.fastest, by: TalkValues.step))
+
+  /// Those that the owner has set up on this device, and the ones that were offered here.
+  private var languages: [String] {
+    let now = voice.settings.locale.identifier(.bcp47)
+    var seen: Set<String> = [now]
+    return (Locale.preferredLanguages + values.offered.sorted()).filter { seen.insert($0).inserted }
+  }
+}

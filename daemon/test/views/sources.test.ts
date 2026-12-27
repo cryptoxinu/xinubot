@@ -79,6 +79,19 @@ test('view.sources: a view shows a tracker, a table file and the reminders, and 
   ])
     await d.phone.change('POST', '/trackers/personal/runs/records', { op: { type: 'upsert', values } });
   await automationApp(d.phone).remind({ text: 'Water the plants', at: '20m' });
+  // One of a private talk is on no view of a shared one.
+  const own = await d.thread();
+  d.store.tx((tx) => {
+    tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([d.phone.id, own]);
+    d.host.port('reminders').make(
+      tx,
+      { space: 'personal', text: 'Buy the ring', when: { at: '10m' } },
+      {
+        ...{ bot: 'primary', by: 'bot', provenance: 'user', given: [], threadId: own },
+        labels: { spaces: [], private: false, untrusted: false, privateSources: [] },
+      },
+    );
+  });
   const thread = await d.thread();
   await d.gives(thread, 'Show me the month.', 'shops.csv', Buffer.from(CSV));
 
@@ -104,7 +117,8 @@ test('view.sources: a view shows a tracker, a table file and the reminders, and 
     ],
     'the total of the file is none of its rows',
   );
-  const [plants] = rowsAt(view, 3);
+  const [plants, ...others] = rowsAt(view, 3);
+  assert.deepEqual(others, []);
   assert.equal(plants?.['title'], 'Water the plants');
   assert.match(textAt(plants, 'at'), /^\d{4}-\d\d-\d\dT\d\d:\d\d$/);
   // What the view has read, its card and its conversation have read too.

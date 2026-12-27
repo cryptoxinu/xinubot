@@ -64,7 +64,7 @@ function answered(
       return ref.startsWith('acc_') ? signedIn(t, ref) : cardAnswer(t, run, [needs]);
     // A bot that asked for the owner at its computer goes on when it was given back (L54).
     case 'question':
-      return cardAnswer(t, run, ['question', 'files', 'screen_help']);
+      return cardAnswer(t, run, ['question', 'files', 'screen_help', 'secret_form']);
     case 'challenge':
       return cardAnswer(t, run, [needs]);
     case 'unlock':

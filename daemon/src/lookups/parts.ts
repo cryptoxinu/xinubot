@@ -14,7 +14,7 @@ import type { Point } from './weather/forecast.ts';
 
 declare module '../host.ts' {
   interface PortMap {
-    /** Where the owner's phone is, when a question needs it (L25c). Nobody provides it yet, and then the owner is asked. */
+    /** Where the owner's phone is, when a question needs it: `daemon/src/gateway/place.ts`. */
     ownerPlace: OwnerPlace;
   }
 }

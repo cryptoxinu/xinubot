@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { FillAnswer, JsonObject, StageAnswer, StageFieldAnswer } from '@xinu/proto';
 import { dataDir } from '../../src/store/datadir.ts';
-import { FakeConnections, testChrome } from '../support/browser-lab.ts';
+import { openSites, testChrome } from '../support/browser-lab.ts';
 import { cards, says } from '../support/browser-turns.ts';
 import { noChrome } from '../support/chrome-lab.ts';
 import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
@@ -30,24 +30,11 @@ const lies = (d: WholeDaemon, secret: string): string[] => [
   ...withTables(d.root, ({ tables, indexed }) => [...finds(secret, tables), ...indexed(secret)]),
 ];
 
-/** The daemon with a Chrome, invented sites, and connections that note who is signed in. */
+/** The daemon with a Chrome and invented sites, and with the switch of the sites on. */
 async function shop(t: TestContext, web: FixtureWeb, turns: Turn[], again?: WholeDaemon) {
-  const connections = new FakeConnections();
-  connections.onSignedIn = (id, x) => {
-    x.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([id]);
-  };
+  openSites(t);
   const d = await wholeDaemon(t, turns, {
     ...{ web, browser: testChrome(web) },
-    swap: (m) =>
-      m.name === 'browser'
-        ? {
-            ...m,
-            wire(h) {
-              h.provide('siteConnections', connections);
-              m.wire(h);
-            },
-          }
-        : m,
     ...(again === undefined
       ? {}
       : { again: { root: again.root, secrets: Object.fromEntries(again.mac.secrets), mac: again.mac } }),

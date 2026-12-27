@@ -97,7 +97,13 @@ public actor MachineKeeper: NamespaceHandling {
   }
 
   let parts: Parts
-  private let daemons = Mutex((count: 0, isThere: false))
+  private let daemons = Mutex<Daemons>(Daemons())
+  private struct Daemons {
+    var count = 0
+    var isThere = false
+    /// Takes the pictures of the guest's screen.
+    var line: (any DaemonCalling)?
+  }
   var run: Run?
   var asked: Asked?
   /// How the last making came out.
@@ -120,6 +126,8 @@ public actor MachineKeeper: NamespaceHandling {
   private var shares: [VmHost.Shares] = []
   /// Those who wait for its next word, or its end.
   private var waiting: [Once<Bool>] = []
+  /// What the view and the one folder have asked `xinu-vm`, by its number.
+  var desk = (last: 0, asked: [Int: Once<DeskAnswer>]())
   var pendingTransitions: Int { waiting.count }
 
   public init(_ parts: Parts) { self.parts = parts }
@@ -152,7 +160,7 @@ public actor MachineKeeper: NamespaceHandling {
       let p = try fromJSON(VmWakeParams.self, params)
       try await order(
         .wake(attempt: p.attempt, proxy: p.proxy.map { ProxyCredential($0) }), p.attempt)
-    default: throw HelperFailure(.unsupported, "\(method.rawValue) is not in this build")
+    default: return try await atDesk(method, params)
     }
     return .object(["ok": .bool(true)])
   }
@@ -160,12 +168,17 @@ public actor MachineKeeper: NamespaceHandling {
   /// Which daemon speaks with us. Nil: none. What an earlier one asked for starts nothing any more.
   public nonisolated var daemon: Int? { daemons.withLock { $0.isThere ? $0.count : nil } }
 
+  /// The daemon that takes the pictures. Nil: none.
+  nonisolated var line: (any DaemonCalling)? { daemons.withLock { $0.line } }
+
   /// A daemon speaks with us from now on.
-  public nonisolated func met() { daemons.withLock { $0 = ($0.count + 1, true) } }
+  public nonisolated func met(_ line: (any DaemonCalling)? = nil) {
+    daemons.withLock { $0 = Daemons(count: $0.count + 1, isThere: true, line: line) }
+  }
 
   /// Its channel has ended. The guest is shut down in order, and nobody waits for it here.
   public nonisolated func left() async {
-    daemons.withLock { $0.isThere = false }
+    daemons.withLock { ($0.isThere, $0.line) = (false, nil) }
     await letGo()
   }
 
@@ -421,6 +434,7 @@ public actor MachineKeeper: NamespaceHandling {
     run = nil
     parts.run.settle(record, parts.table)
     tellWaiting()
+    for one in desk.asked.values { one.set(.refused(.failed)) }
   }
 
   private func take(_ report: Report) {
@@ -430,6 +444,10 @@ public actor MachineKeeper: NamespaceHandling {
     case .completed(attempt, let number):
       guard let current = run, number > current.completed, number <= current.issued else { return }
       run?.completed = number
+    case .answered(attempt, let number, let answer):
+      desk.asked[number]?.set(answer)
+      return
+    case .picture(attempt, let picture): return pass(picture, of: attempt)
     case .refused(attempt, let shares, _):
       self.shares = shares.map { VmHost.Shares(rawValue: $0.rawValue) }
     case .stage(attempt, let stage, let os, let helper, let isResting, let inside):

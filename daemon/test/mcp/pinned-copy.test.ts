@@ -65,7 +65,7 @@ test('copy.digest: a copy is the folder, and one changed byte ends it', async (t
   assert.equal(await copies.check('tasks', digest, d), false);
   assert.equal(await copies.check('tasks', '0'.repeat(64), d), false);
 
-  await copies.remove('tasks');
+  await copies.remove('tasks', 'server');
   assert.deepEqual(left(folder), []);
 });
 
@@ -75,7 +75,7 @@ test('copy.digest: an update is a second copy, and the old one can go', async (t
   writeFileSync(join(from, 'server.js'), 'serve(2)');
   const second = await copies.copy(from, 'tasks', d);
   assert.notEqual(first.digest, second.digest);
-  await copies.remove('tasks', second.digest);
+  await copies.remove('tasks', 'server', second.digest);
   assert.equal(await copies.check('tasks', first.digest, d), false);
   assert.equal(await copies.check('tasks', second.digest, d), true);
 });
@@ -147,4 +147,45 @@ test('copy.attacks: no room, no copy', async (t) => {
   };
   await assert.rejects(new PinnedCopies({ folder, room }).copy(from, 'tasks', d), { code: 'disk_low' });
   assert.deepEqual(left(folder), []);
+});
+
+test('copy.apart: a server and a plug-in of one name take nothing from each other', async (t) => {
+  const { from, folder, copies } = lab(t);
+  for (const [one, other] of [
+    ['plugIn', 'server'],
+    ['server', 'plugIn'],
+  ] as const) {
+    await copies.claim('tasks', one);
+    const { digest } = await copies.copy(from, 'tasks', null);
+    assert.deepEqual([copies.isOfOther('tasks', other), copies.isOfOther('tasks', one)], [true, false]);
+    await assert.rejects(copies.claim('tasks', other), { code: 'conflict' });
+    await copies.remove('tasks', other);
+    await copies.remove('tasks', other, 'a'.repeat(64));
+    assert.equal(await copies.check('tasks', digest, null), true);
+    await copies.remove('tasks', one);
+    assert.deepEqual(left(folder), []);
+  }
+  // What a crash has left of a removal goes with the next look.
+  mkdirSync(join(folder, '.gone-x/deep'), { recursive: true });
+  assert.deepEqual(await copies.claimed('plugIn'), []);
+  assert.deepEqual(left(folder), []);
+});
+
+test('copy.digest: the disk alone tells that something in a copy was touched', async (t) => {
+  const { from, copies } = lab(t);
+  mkdirSync(join(from, 'deep/er'), { recursive: true });
+  writeFileSync(join(from, 'deep/er/a.js'), 'a');
+  const { digest } = await copies.copy(from, 'tasks', d);
+  const at = copies.pathOf('tasks', digest);
+  const states = [copies.stateOf('tasks', digest)];
+  await copies.check('tasks', digest, d);
+  assert.equal(copies.stateOf('tasks', digest), states[0], 'reading changes nothing');
+  chmodSync(join(at, 'deep/er/a.js'), 0o600);
+  states.push(copies.stateOf('tasks', digest));
+  writeFileSync(join(at, 'deep/er/a.js'), 'b');
+  states.push(copies.stateOf('tasks', digest));
+  writeFileSync(join(at, 'deep/er/b.js'), 'b');
+  states.push(copies.stateOf('tasks', digest));
+  assert.equal(new Set(states).size, 4);
+  assert.equal(copies.stateOf('tasks', 'a'.repeat(64)), null);
 });

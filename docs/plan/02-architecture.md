@@ -403,21 +403,22 @@ interface AgentRuntime {
 ```
 
 - **Native lane.** xinud's own loop on a small provider library, used with API keys: Anthropic, OpenAI, Google, and any
-  OpenAI-compatible endpoint, hosted or local. This lane runs every unattended job. It reads provider catalogues rather
-  than hard-coding third-party model ids, and fails over along a per-bot chain on capacity errors.
+  OpenAI-compatible endpoint, hosted or local. This lane runs every unattended job that no plan has a signed leave for
+  (R-637). It reads provider catalogues rather than hard-coding third-party model ids, and fails over along a per-bot
+  chain on capacity errors.
 - **Capabilities.** Every route must do text, tool calls and streaming. Images, caching, native search and reasoning are
   optional: they are used and tested only where the model advertises them and are otherwise reported as unsupported.
 - **Runtime lane.** Runs a vendor's own unmodified runtime as a child process on the owner's own subscription login, for
-  owner-initiated interactive turns only. Claude Code is driven through its SDK (L39) and Codex through its `app-server`
-  (L32, opened on 2026-12-25 at the owner's request, R-565); both share one engine, one tool gate and one tool executor.
-  Any other vendor (Antigravity) would come over the Agent Client Protocol, and only when a real task has failed without
-  it (R-126). A vendor program is used only if spike E2 shows that
-  its tool list can be read or fixed by configuration and that the installed copy can be selected; each vendor's terms
-  are read first, and each adapter passes its own gate. The runtime's built-in tools are switched off; it reaches the
-  world only through Xinu's MCP server, with a run token that changes every turn, so the same rules and audit apply.
-  Steering such a run means cancelling and prompting again. A vendor's computer-use tools load only in a desktop
-  session, which has its own prefix budget. At most two live sessions on the host; an idle session is stopped and
-  resumed on demand.
+  the owner's own messages, and for unattended work only under the owner's signed leave for that plan (R-637). Claude
+  Code is driven through its SDK (L39) and Codex through its `app-server` (L32, opened on 2026-12-25 at the owner's
+  request, R-565); both share one engine, one tool gate and one tool executor. Google's Antigravity comes over the Agent
+  Client Protocol, opened on 2026-12-27 (R-638). Any vendor after these comes the same way, and only when a real task
+  has failed without it (R-126). A vendor program is used only if spike E2 shows that its tool list can be read or fixed
+  by configuration and that the installed copy can be selected; each vendor's terms are read first, and each adapter
+  passes its own gate. The runtime's built-in tools are switched off; it reaches the world only through Xinu's MCP
+  server, with a run token that changes every turn, so the same rules and audit apply. Steering such a run means
+  cancelling and prompting again. A vendor's computer-use tools load only in a desktop session, which has its own prefix
+  budget. At most two live sessions on the host; an idle session is stopped and resumed on demand.
 - **Per bot:** `model.primary`, `model.fallback[]`, `model.background`, `model.writing`. Starter bots talk with the
   provider's middle model and write messages to other people with the strongest one the owner has (R-117). "Use the
   stronger model" in the thread header changes the talking model for one thread or one bot and says what that does to

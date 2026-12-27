@@ -94,6 +94,8 @@ public struct CardStatus: Sendable, Equatable {
   /// The owner said no here, and the answer of another device was first.
   public var saidNo: Bool
   public var canApprove: Bool
+  /// It stands in a try-out, where nobody signs (R-569).
+  public var isTryOut: Bool
   /// Why the daemon takes no OK of this device here. A "no" it takes.
   public var noOK: String?
   /// Whether Messages can be opened with a text in it here. Else the text is copied, and the button says so.
@@ -105,7 +107,8 @@ public struct CardStatus: Sendable, Equatable {
     heldWords: String? = nil, link: LinkState = .live, draft: DraftState? = nil,
     action: ActionState? = nil,
     refusal: ErrorCode? = nil, saidNo: Bool = false,
-    canApprove: Bool = true, noOK: String? = nil, fillsInMessages: Bool = true, now: Date = Date()
+    canApprove: Bool = true, isTryOut: Bool = false, noOK: String? = nil,
+    fillsInMessages: Bool = true, now: Date = Date()
   ) {
     self.state = state
     self.outbox = outbox
@@ -117,6 +120,7 @@ public struct CardStatus: Sendable, Equatable {
     self.refusal = refusal
     self.saidNo = saidNo
     self.canApprove = canApprove
+    self.isTryOut = isTryOut
     self.noOK = noOK
     self.fillsInMessages = fillsInMessages
     self.now = now
@@ -167,6 +171,13 @@ public struct CardAction: Sendable, Identifiable {
     self.afterExpiry = afterExpiry
     self.afterAnswer = afterAnswer
     self.ends = ends
+  }
+
+  /// The same in a try-out: it says that the owner would be asked, and nobody can press it.
+  var wouldAsk: CardAction {
+    CardAction(
+      id: id, title: "Would ask you here", style: style, effect: effect, afterExpiry: afterExpiry,
+      afterAnswer: afterAnswer)
   }
 }
 

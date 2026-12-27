@@ -1,4 +1,5 @@
 import Foundation
+import XinuCards
 
 /// A guide to the signed change. The settings say who can send, and the manifest says what
 /// this version adds. An update may be as small as one new permission (R-196).
@@ -17,7 +18,14 @@ struct FullAccessWords {
     }
     let every = choices.contains { $0.hasPrefix("thing_setting full_access: ") }
     let who = every ? "Bots" : choices.count == 1 ? "This bot" : "These bots"
-    title = "\(who) can do more without asking"
+    let reading = signed.compactMap { line in
+      if case .plain(let text) = line { Self.onlyReading(text) } else { nil }
+    }
+    // The one bot that is signed for only looks things up, so for now the signature changes nothing.
+    let waits = !every && choices.count == 1 && !reading.isEmpty
+    title =
+      waits
+      ? "This bot still only looks things up" : "\(who) can do more without asking"
     if every {
       turnOff = "To turn this off, open “You”, choose “What bots may do”, then “Ask first again”."
     } else {
@@ -30,10 +38,14 @@ struct FullAccessWords {
     var messages = Self.messages(settings, sendsNothing: sendsNothing)
     if messages.isEmpty, signed.contains(.heading("What this turns on:")) {
       messages = ["Your existing message choices still apply."]
-    } else if !every, !messages.isEmpty {
+    } else if !every, settings.contains(where: { $0.hasPrefix("thing_setting send.") }) {
       messages.append("Message choices apply to all bots with full access.")
     }
-    consequences = messages + Self.unattended(signed, who: who)
+    consequences =
+      waits
+      ? ["Nothing changes until you give this bot another mode."] + messages
+        + Self.unattended(signed, who: "Then this bot")
+      : messages + Self.unattended(signed, who: who) + reading
     risks = signed.compactMap { line in
       guard case .plain(let text) = line else { return nil }
       return Self.risk(text, sendsNothing: sendsNothing)
@@ -58,6 +70,19 @@ struct FullAccessWords {
       return "A sender can steer a bot’s reply. Checks can miss amounts or promises."
     }
     return nil
+  }
+
+  /// How the daemon names the bots whose mode is to only look things up. Only the beginning is fixed.
+  private static func onlyReading(_ text: String) -> String? {
+    let start = "Only looking things up is the mode of "
+    guard text.hasPrefix(start) else { return nil }
+    let names = text.dropFirst(start.count).prefix { $0 != "." }
+      .split(separator: ", ").map { Words.space(String($0)) }
+    guard !names.isEmpty else { return nil }
+    let all = names.formatted(.list(type: .and).locale(Locale(identifier: "en")))
+    return names.count == 1
+      ? "\(all) only looks things up. That stays so until you give it another mode."
+      : "\(all) only look things up. That stays so until you give them another mode."
   }
 
   /// How the daemon says that nothing on its list reaches other people. Only this beginning is fixed, what follows it may

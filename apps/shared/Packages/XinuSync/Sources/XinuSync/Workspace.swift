@@ -5,6 +5,7 @@ import XinuProtocol
 import XinuSecurity
 import XinuSigning
 import XinuStore
+import XinuVaultBox
 import XinuVerify
 
 public enum WorkspaceError: Error, Equatable {
@@ -13,6 +14,8 @@ public enum WorkspaceError: Error, Equatable {
   case messageTooLong(Int)
   /// This device has no approval key, or its key died with a change of the enrolled face.
   case cannotApprove
+  /// Nobody signs in a try-out (R-569).
+  case onlyTryOut
   /// The owner closed Face ID. Nothing was signed.
   case notSigned
   /// What was signed changed or was answered while Face ID was asked. The signature is gone.
@@ -35,6 +38,8 @@ public final class Workspace {
   public nonisolated let store: Store
   /// The notices of the system.
   public nonisolated let notices: any Notifier
+  /// Its alarms. Nil on a device that has none.
+  public nonisolated let alarms: (any AlarmSetter)?
   public let ownerState: OwnerState
   public let outbox: any Outbox
   public let live: LiveTexts
@@ -49,6 +54,10 @@ public final class Workspace {
   /// Nil when no restored Mac took over, or when nothing is to be asked about the one before it any more.
   public let earlier: EarlierMacWatch?
   public let deviceId: DeviceId
+  /// It shows the try-out on the Mac, and not the owner's bots.
+  public nonisolated let isTryOut: Bool
+  /// The vault. It is there for as long as the workspace.
+  public private(set) var secrets: VaultDesk!
   public private(set) var link: LinkState = .connecting
   public private(set) var lastContact: Date?
   /// Whether this device can sign what permits something, and if not, why.
@@ -76,10 +85,14 @@ public final class Workspace {
   @ObservationIgnored private(set) var isAskingOwner = false
 
   @ObservationIgnored public let now: @Sendable () -> Date
+  /// `VaultSetUp.isOn`, except in tests and the demo.
+  @ObservationIgnored public let setsUpVault: Bool
   @ObservationIgnored let engine: SyncEngine
-  @ObservationIgnored private let uploads: Uploads
+  @ObservationIgnored let uploads: Uploads
   @ObservationIgnored private let vault: any KeyVault
   @ObservationIgnored private let keys: KeyRef
+  /// The key of Xinu Host from the QR code, under which it says whom the vault may be closed for.
+  @ObservationIgnored let hostSignPub: String?
   @ObservationIgnored private let daemonPub: String
   @ObservationIgnored private let identities: any IdentityStore
   @ObservationIgnored private let ownNotices: OwnNotices
@@ -93,6 +106,8 @@ public final class Workspace {
   @ObservationIgnored private var registersAgain = false
   /// It never opens again. What was on its way to it may still arrive.
   @ObservationIgnored private var isClosed = false
+  /// Its pairing has ended, or another workspace has taken its place. Nothing of it may be written anywhere any more.
+  public var isOver: Bool { isClosed }
   /// Whether the system lets the app show notices.
   public private(set) var noticePermission: NoticePermission = .notAsked
   /// Whether notices on this device have the bot's name and words. Off at the start (S2).
@@ -136,20 +151,25 @@ public final class Workspace {
   init(
     platform: Platform, store: Store, identity: Identity, identities: any IdentityStore,
     transport: any Transport, earlier: EarlierMacWatch?, clock: any Clock<Duration>,
-    now: @escaping @Sendable () -> Date,
+    now: @escaping @Sendable () -> Date, setsUpVault: Bool,
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void,
     onSecret: @escaping @Sendable () async -> Void,
     onLink: @escaping @Sendable (LinkView) async -> Void,
-    hasHost: @escaping @MainActor @Sendable () -> Bool = { false }
+    hasHost: @escaping @MainActor @Sendable () -> Bool = { false },
+    onTryOutEnd: (@Sendable (TryOutEnd) async -> Void)? = nil
   ) throws {
+    let isTryOut = onTryOutEnd != nil
+    self.isTryOut = isTryOut
     let signers = try platform.keys.signers(identity.keys)
     self.store = store
     way = transport
     self.earlier = earlier
     self.now = now
+    self.setsUpVault = setsUpVault
     vault = platform.keys
     keys = identity.keys
+    hostSignPub = identity.hostSignPub
     daemonPub = identity.daemonPub
     self.identities = identities
     buildEnds = platform.buildEnds
@@ -164,10 +184,12 @@ public final class Workspace {
     links = platform.links
     auditSeen = identity.auditN
     notices = platform.notifier
+    alarms = platform.alarms
     self.clock = clock
     deviceId = identity.deviceId
     self.hasHost = hasHost
-    approving = Approving(platform.keys, identity.keys, isBarred: hasHost())
+    approving =
+      isTryOut ? .tryOut : Approving(platform.keys, identity.keys, isBarred: hasHost())
     live = LiveTexts()
     news = News()
     house = HouseFeed()
@@ -177,11 +199,11 @@ public final class Workspace {
       store: store,
       daemon: Daemon(
         transport: transport, signer: signers.device, deviceId: identity.deviceId,
-        daemonPub: identity.daemonPub, epoch: identity.epoch, now: now),
+        daemonPub: identity.daemonPub, epoch: identity.epoch, isTryOut: isTryOut, now: now),
       notifier: platform.notifier, live: live, news: news, house: house, uploads: uploads,
-      clock: clock,
+      whereabouts: platform.whereabouts, clock: clock,
       onEpoch: onEpoch,
-      onRevoked: onRevoked)
+      onRevoked: onRevoked, onTryOutEnd: onTryOutEnd ?? { _ in })
     connection = Connection(
       engine: engine, transport: transport, identity: identity, clock: clock, keep: onLink)
     secret =
@@ -189,6 +211,7 @@ public final class Workspace {
       ? nil : Secret(vault: platform.keys, keys: identity.keys, given: onSecret)
     ownerState = OwnerState(store: store, engine: engine, clock: clock)
     outbox = StoreOutbox(store: store, engine: engine, now: now)
+    secrets = VaultDesk(workspace: self, store: store, engine: engine, clock: clock)
     healthDays = HealthDays(
       engine: engine, store: store, outbox: outbox, reader: platform.health, now: now)
   }
@@ -212,6 +235,8 @@ public final class Workspace {
     // It is told once, also to an app that was only woken.
     news.onArrival = { [weak self] in self?.note($0, cameAt: $1) }
     if isInFront {
+      // Also after a hole or a snapshot, for which the link never says that it was away.
+      await engine.whenLive { [weak secrets] in await secrets?.refresh() }
       await engine.whenLive { [weak self] in await self?.registerForPush() }
       if let secret {
         await engine.whenLive { [weak engine] in
@@ -284,6 +309,7 @@ public final class Workspace {
       },
     ]
     await uploads.serve(engine)
+    if isInFront { secrets.open() }
     if !isInFront || !isInSight { await engine.set(presence: .idle) }
     await engine.start()
     if isInFront { await touched() }
@@ -345,6 +371,7 @@ public final class Workspace {
     connection.close()
     healthDays.close()
     idling?.cancel()
+    secrets.close()
     earlier?.close()
     registering?.cancel()
     await engine.stop()
@@ -363,7 +390,10 @@ public final class Workspace {
     return new
   }
 
-  func pauseSync() async { await engine.stop() }
+  func pauseSync() async {
+    secrets.left()
+    await engine.stop()
+  }
 
   /// Returns when no message waits any more, or after so long, or when nothing can go now.
   func sendWhatWaits(within limit: Duration) async {
@@ -399,6 +429,7 @@ public final class Workspace {
   // MARK: The right to approve
 
   private func lookAtApproving() {
+    guard !isTryOut else { return }
     let new = Approving(
       vault, keys, isBarred: hasHost() && !hostMayApprove, sayFirst: sayFirst)
     if new != approving { approving = new }
@@ -500,6 +531,7 @@ public final class Workspace {
 
   /// The app is no longer in front.
   func left() async {
+    secrets.left()
     idling?.cancel()
     isAttended = false
     await engine.set(presence: .idle)
@@ -556,6 +588,21 @@ public final class Workspace {
     } catch {
       // The next opening tries again. Until then the list in the app is right without a push.
     }
+  }
+
+  /// Gives the Mac the address of one activity on the lock screen, which follows this run. Only codes and numbers go there.
+  public func follow(
+    _ run: RunId, token: String, environment: String, topic: String
+  ) async throws {
+    let key = try vault.pushKey(keys) ?? vault.makePushKey(keys)
+    try await now(
+      Mutation(
+        kind: .other, route: "POST /push/register",
+        body: [
+          "kind": .string("live_activity"), "token": .string(token), "runId": .string(run),
+          "environment": .string(environment), "topic": .string(topic),
+          "pushKey": .string(key.publicKey),
+        ]))
   }
 
   /// The tap on "Turn them on". The system asks once; after a no only its own settings help.
@@ -744,7 +791,11 @@ public final class Workspace {
   /// Another route on a live, verified link, or not at all.
   @discardableResult
   public func now(_ mutation: Mutation) async throws -> JSONValue {
-    let data = try await engine.now(mutation)
+    try await now(mutation, patience: SyncEngine.tapPatience)
+  }
+
+  private func now(_ mutation: Mutation, patience: Duration) async throws -> JSONValue {
+    let data = try await engine.now(mutation, patience: patience)
     if mutation.isTapOnView { try? await store.took(mutation) }
     return (try? JSONDecoder().decode(JSONValue.self, from: data)) ?? .null
   }
@@ -754,10 +805,10 @@ public final class Workspace {
 
   /// Kept on this device in one step, which also takes `typed` out of the composer it was written in, if that still
   /// holds it. Text typed after this stays. Without `from` that is the composer of the same thread. `beside`: a question
-  /// that the work of the talk does not read.
+  /// that the work of the talk does not read. `id`: the daemon takes one message for each, however often it is sent.
   public func send(
     _ blocks: [MessageBlock], in thread: ThreadId, typed: UnsentText? = nil,
-    from composer: ThreadId? = nil, beside: Bool = false
+    from composer: ThreadId? = nil, beside: Bool = false, id: UUID = UUID()
   ) async throws {
     var body: JSONObject = ["blocks": try json(blocks)]
     if beside { body["beside"] = .bool(true) }
@@ -768,7 +819,7 @@ public final class Workspace {
     try await store.enqueue(
       Mutation(
         kind: .message, route: "POST /threads/\(thread)/messages", body: body, threadId: thread),
-      id: UUID(), at: now().millis, emptying: typed.map { ($0, composer) })
+      id: id, at: now().millis, emptying: typed.map { ($0, composer) })
     Task { await engine.flush() }
     if typed != nil { Task { await ownerState.putUnsent(composer) } }
   }
@@ -973,12 +1024,25 @@ public final class Workspace {
   // MARK: Signing
 
   private func gate() async throws -> ApprovalGate {
+    guard !isTryOut else { throw WorkspaceError.onlyTryOut }
     lookAtApproving()
     guard canApprove, let approval = try vault.signers(keys).approval else {
       throw WorkspaceError.cannotApprove
     }
     let epoch = try await store.link().epoch
-    return ApprovalGate(signer: approval, deviceId: deviceId, epoch: epoch, now: now)
+    return ApprovalGate(
+      signer: approval, deviceId: deviceId, epoch: epoch, rider: try? await rider(epoch), now: now)
+  }
+
+  /// The first signature after the pairing also sets up the vault, so that the owner is asked once.
+  private func rider(_ epoch: Int) async throws -> ApprovalGate.Rider? {
+    guard setsUpVault, link.isLive, secrets.content.isRead, !secrets.content.isSetUp
+    else { return nil }
+    let body = try fill(await setUp(OwnerKey()), epoch: epoch)
+    return ApprovalGate.Rider(body, words: "This also sets up your vault.") {
+      [weak self] signed in
+      Task { @MainActor [weak self] in try? await self?.sendSetUp(signed) }
+    }
   }
 
   /// Whether what the sheet shows is still what is asked. The face takes a while, and an answer from another device can
@@ -989,13 +1053,17 @@ public final class Workspace {
   private func signing<T>(
     ifStill isAsked: StillAsked, _ sign: (ApprovalGate) async throws -> T
   ) async throws -> T {
-    isAskingOwner = true
-    defer { isAskingOwner = false }
-    do {
+    try await asking {
       let signed = try await sign(gate())
       guard try await isAsked() else { throw WorkspaceError.askedNoLonger }
       return signed
-    } catch KeyVaultError.cancelled {
+    }
+  }
+
+  private func asking<T>(_ work: () async throws -> T) async throws -> T {
+    isAskingOwner = true
+    defer { isAskingOwner = false }
+    do { return try await work() } catch KeyVaultError.cancelled {
       throw WorkspaceError.notSigned
     } catch KeyVaultError.approvalKeyDead {
       approving = .changed
@@ -1004,6 +1072,70 @@ public final class Workspace {
       approving = .resting
       throw WorkspaceError.cannotApprove
     }
+  }
+
+  // MARK: The vault
+
+  /// The private half goes with the wraps alone: for this device, and for the recovery key when the Mac has one. It is in
+  /// memory for as long as the caller holds the key.
+  private func setUp(_ owner: OwnerKey) async throws -> OwnerBody {
+    let heard = try? await secrets.heard()
+    guard heard?.answer.afterUpdate != true else { throw VaultProblem.updateFirst }
+    var wraps = [try owner.letIn(deviceId, try vaultPub())]
+    if let paper = heard?.said.recoveryPub {
+      wraps.append(try owner.letIn(VaultDesk.paperName, paper))
+    }
+    return .vaultSetup(
+      OwnerVaultSetup(
+        expiresAt: 0, epoch: 0, deviceId: "", nonce: "", ownerPub: owner.pub, wraps: wraps))
+  }
+  /// What the owner's key is wrapped for on this device.
+  func vaultPub() throws -> String { try vault.vaultKey(keys) }
+
+  /// This device wants to be let into the vault. Its device key says so, without a face.
+  func question(_ vaultPub: String) async throws -> VaultWord {
+    let ask = VaultAsk(
+      deviceId: deviceId, vaultPub: vaultPub, epoch: try await store.link().epoch)
+    let body = try canonicalJson(ask)
+    return VaultWord(
+      body: body, signature: try vault.signers(keys).device.sign(Data(body.utf8)))
+  }
+
+  private func sendSetUp(_ signed: OwnerSigned) async throws {
+    try await now(
+      Mutation(kind: .other, route: "POST /vault/setup", body: ["authority": try json(signed)]))
+    secrets.refresh()
+  }
+
+  /// Makes the owner's key, signs its set-up and answers with both, for the item that is wanted at once.
+  func setUpVault(reason: String) async throws -> (OwnerKey, any OwnerGesture) {
+    guard setsUpVault else { throw VaultProblem.notYet }
+    guard link.isLive, secrets.content.isRead else { throw VaultProblem.needsLink }
+    let owner = OwnerKey()
+    let body = try await setUp(owner)
+    let gesture = try await gesture(.openAndSign, reason: reason)
+    try await sendSetUp(sign(body, with: gesture))
+    return (owner, gesture)
+  }
+
+  /// The face or the finger, once.
+  func gesture(_ use: GestureUse, reason: String) async throws -> any OwnerGesture {
+    try await asking {
+      do {
+        _ = try vault.vaultKey(keys)
+        return try await vault.ask(keys, for: use, reason: reason)
+      } catch KeyVaultError.noKeys { throw VaultProblem.cannotOpen }
+    }
+  }
+
+  func sign(_ body: OwnerBody, with gesture: any OwnerGesture) async throws -> OwnerSigned {
+    let gate = try await gate()
+    return try gate.sign(try fill(body, epoch: await store.link().epoch), with: gesture)
+  }
+
+  func sign(_ body: OwnerBody, reason: String) async throws -> OwnerSigned {
+    let filled = try fill(body, epoch: await store.link().epoch)
+    return try await asking { try await gate().sign(filled, reason: reason) }
   }
 
   /// One Face ID for the decision and the grant shown with it. The signed answer then waits in the outbox like any
@@ -1102,11 +1234,12 @@ public final class Workspace {
       try await $0.sign(filled, reason: reason)
     }
     var allCount = true
-    for (route, authority) in zip(routes, signed) {
+    for (asked, (route, authority)) in zip(filled, zip(routes, signed)) {
       var fields = route.body
       fields["authority"] = try json(authority)
       do {
-        let answer = try await now(Mutation(kind: .other, route: route.path, body: fields))
+        let answer = try await now(
+          Mutation(kind: .other, route: route.path, body: fields), patience: Self.patience(asked))
         if case .object(let said) = answer, said["countsLater"] == .bool(true) { allCount = false }
       } catch DaemonError.refused(let body) where body.countsLater { allCount = false }
     }
@@ -1150,6 +1283,11 @@ public final class Workspace {
   /// The host calls the new Mac before it answers, and Xinu Host keeps its keys.
   private static let reach: Duration = .seconds(45)
 
+  /// The yes to a restart of the Mac comes when everything on it has stopped, and what is on its way has 30 seconds.
+  private static func patience(_ body: OwnerBody) -> Duration {
+    if case .restart = body { reach } else { SyncEngine.tapPatience }
+  }
+
   /// Who signs, when and in which epoch is set at the moment of signing.
   private func fill(_ body: OwnerBody, epoch: Int) throws -> OwnerBody {
     guard case .object(var fields) = try json(body) else { throw DaemonError.unreadable }
@@ -1163,7 +1301,7 @@ public final class Workspace {
     return filled
   }
 
-  private static func route(of body: OwnerBody) throws -> (path: String, body: JSONObject) {
+  static func route(of body: OwnerBody) throws -> (path: String, body: JSONObject) {
     switch body {
     case .policy, .folder: ("POST /policy/confirm", [:])
     case .limit: ("POST /limits/raise", [:])
@@ -1193,6 +1331,10 @@ public final class Workspace {
         "POST /proposals/\(proposal.proposalId)/resolve",
         ["decision": .string("accept"), "confirmReplace": .bool(proposal.confirmReplace)]
       )
+    case .vaultSetup: ("POST /vault/setup", [:])
+    case .vaultChoice(let choice): ("POST /vault/items/\(choice.item)/choice", [:])
+    case .vaultDevice: ("POST /vault/device", [:])
+    case .vaultRekey: ("POST /vault/rekey", [:])
     // It goes with its terms (`confirm`).
     case .mandate: throw GateError.notOffered
     // `letIn` sends it, with the tag and the proof of the scanned offer.
@@ -1201,6 +1343,7 @@ public final class Workspace {
     case .takeover: throw GateError.notOffered
     case .release: ("POST /update/start", [:])
     case .rollback: ("POST /update/back", [:])
+    case .restart: ("POST /host/restart/prepare", [:])
     }
   }
 

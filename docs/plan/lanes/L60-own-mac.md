@@ -29,8 +29,8 @@ L60b has two parts. The view, picture and input of the owner alone, needs L60a a
 L29 for the guest as well, and not L30.
 
 **R-586 came after this brief was written and wins.** The way "always ready" (its points 1 to 9) is part of L60a and is built when
-Xinu Host runs `xinu-vm`; rules 5, 9 and 11 below are the way for spare hours. L60c, the shell, is its points 10 to 13 and gets
-its own tables here before it is opened. The guest is no node: rule 24 keeps its limits and loses the pairing and the device row.
+Xinu Host runs `xinu-vm`; rules 5, 9 and 11 below are the way for spare hours. L60c, the shell, is its points 10 to 13; its
+tables are in "L60c" below. The guest is no node: rule 24 keeps its limits and loses the pairing and the device row.
 
 **What the shell tells the bot,** in the guest (L60c) and on the host (L07) in the same words. `<...>` is filled by code; names of
 programs and commands are the bot's own or the system's and are shown on one line.
@@ -109,8 +109,9 @@ interface OwnMac {
 **Helper operations**, namespace `vm`, served by Xinu Host and carried out by `xinu-vm`: `precheck`, `start`, `stop`,
 `pause`, `status`. `start` and `stop` answer at once with the number of the attempt; `status` says how far it is. No
 operation creates a guest, goes back to a copy or deletes one: those are pages in Xinu Host, after local authentication.
-For L60b the namespace also carries `copy` (for `before_run`) and the calls a source needs, one for one: `subscribe`,
-`want`, `keyframe`, `close`, `freeze`, `input`, `release_all`, `look_check`, `close_owner_items`, `note`.
+For L60b the namespace also carries `copy` (for `before_run`), the calls a source needs, one for one: `subscribe`,
+`want`, `keyframe`, `close`, `freeze`, `input`, `release_all`, `look_check`, `close_owner_items`, `note`, and those of the
+one folder: `file_list`, `file_get`, `file_put`. Pictures come up as `daemon.mac_frame`. Those of L60c are below.
 
 **In the guest,** from the second part of L60b on, Xinu Host in the role `vm` offers these namespaces and no other, over
 the link, as `NodeCall`s:
@@ -120,7 +121,7 @@ the link, as `NodeCall`s:
 | `desktop` | as in L29 |
 | `screen` | `open(want)`, `want(want)`, `keyframe`, `close`, `look_check`, `close_owner_items`, `note` |
 | `input` | `event(e)`, `release_all` |
-| `guestfiles` | `put(name, blob)`, `get(name)`, `list`: one folder, `~/Xinu`, and no path outside it |
+| `guestfiles` | `put(name, bytes, sha256)`, `get(name, most)`, `list`: one folder, `~/Xinu`, and no path outside it. A name that is taken is a `conflict`, and no link is followed |
 | `system` | `health`, `session_state` |
 
 **Routes:** none of its own. The list, start and stop of a computer are L54's routes. Going back and deleting have no
@@ -186,7 +187,7 @@ host or for this installation), `policy_blocked` (another space), `not_found`, `
 | 10 | **Busy host.** The answer is `host_busy` or `disk_low` with the reason, nothing was started, and the owner may tap again. (L60b:) a run that needs the Mac waits by R-560, point 7: a wait of its own kind that costs no worker and no deadline, looked at every 60 seconds, without a card and without an end; a message or a Stop of the owner ends it. Nothing else on the host is stopped to make room. |
 | 11 | **Stop,** in spare hours; one that is always ready follows R-586, points 3 to 8. 10 minutes after the last lease and the last open subscription; on pause and on stop. When `guestMayRun` turns false, because a second installation on the host is in use, the guest stops too: at once with no lease, otherwise when the act in flight has ended, and the run waits with `host_busy`. The guest is asked to shut down and is powered off after 60 seconds. At `tight` a guest at work goes after the act in flight, at once when idle (R-560, point 3). One that is always ready and gets ready while memory is short rests at once, and one that has ended does not start before that is over, though its place is its own. While the guest is awake its volume is looked at every 10 seconds; under 2 GB free it is told to shut down like at `tight`. |
 | 12 | **Pause** (SEC-127) does not wait for leases. When the switch is written, the module calls `vm.pause` for every guest that starts or runs, as the way out to the web does. `xinu-vm` closes the relay and the input, lifts every key, and halts the processors, all within the 2 seconds; if the halt is not confirmed, it ends the guest by force. Then, with relay and input still closed, the guest goes on only to shut down, and is ended by force after 60 seconds. A guest that was starting is ended by force. Nothing opens the relay again but a new start. **Stop** (SEC-128): Xinu Host writes `xinu-vm` into its run folder as `machine` before the guest boots, and ends it at once when that cannot be written; so Stop ends it without the daemon. **Apple's process,** in which the guest's processors run, is no child of ours and stands in no record. It is found by the guest's disk that it holds. Before it has gone the guest is not `off`, its place is not free, and nothing starts on the disk, sets it back or deletes it; it has five seconds after `xinu-vm`, and then it is ended by force. Stop looks for it too, and says that something still runs while it does. When the daemon's channel closes, the guest is shut down the same way, and no late call of that daemon starts one. When Xinu Host itself ends, it waits 15 seconds for that; `xinu-vm` goes on alone, its record stays, and no second one starts on that disk before it has ended. |
-| 13 | **Copies.** `xinu-vm` keeps the state at the end of set-up (`setup`) and, once runs work in the guest (L60b), the state before the run (`before_run`), which replaces the one before and is taken while the guest stands still for a moment. All copies together may hold 8 GB beyond the disk. Above that `before_run` goes first; if it is still too much, no start happens, the answer is `disk_low`, and the page at the Mac offers to make the guest anew. A copy is the whole set that starts together: the disk, the start storage, the model and the identity, made under a new name and renamed when it is whole. Going back replaces the whole set. A copy is like the disk after a power cut; what an app had not saved is not in it. |
+| 13 | **Copies.** `xinu-vm` keeps the state at the end of set-up (`setup`) and, once runs work in the guest (L60b), the state before the run (`before_run`), which replaces the one before. **`before_run` is taken only of a guest that was shut down.** Whether a copy of the disk taken at a rest starts, nobody has shown; the trial `copy_at_rest` (gate of L60c) shows it on a real Mac, and until it is green a guest that only rests is not copied. All copies together may hold 8 GB beyond the disk. Above that `before_run` goes first; if it is still too much, no start happens, the answer is `disk_low`, and the page at the Mac offers to make the guest anew. A copy is the whole set that starts together: the disk, the start storage, the model and the identity, made under a new name and renamed when it is whole. Going back replaces the whole set. A copy is like the disk after a power cut; what an app had not saved is not in it. |
 | 14 | **The page** offers "Start" for a guest that is off, "Wake" and "Shut Down" for one that rests, and "Shut Down" for one that is on. **Going back** to `setup` is on it too: local authentication, a guest that is off, and a sheet that names what is lost: everything in the guest since then, sign-ins included. It keeps the copy. Deleting the guest with its copies is the same page. Copies under a name of the owner's come later. |
 | 15 | **A broken guest.** Three attempts in a row without `ready` set the state `failed` and raise one card that says so and names the page "Reset" in Xinu Host, which goes back to `setup`. A refusal for room, a closed volume or a Pause does not count. Nothing goes back by itself. |
 | 16 | **Crash.** If `xinu-vm` or the host dies while the guest is awake, the guest is gone with it. The next start boots the disk as it was. An act in flight is `unconfirmed` and is not repeated (SEC-107). |
@@ -196,7 +197,7 @@ host or for this installation), `policy_blocked` (another space), `not_found`, `
 | 20 | **Budgets.** The guest and `xinu-vm` together hold at most the guest's size plus 0.5 GB, read as footprint: `ps` counts the guest's pages twice. At most 10 percent of one core over an idle ten minutes. With the guest off there is no `xinu-vm` process, no timer of its own and no file growth. |
 | 21 | **Health** shows for the guest: state, size, disk used, the macOS inside and for how many days it has been seen older than the host's, the copies, and why it was not there last time, until it is ready again. Of a volume that is closed it says nothing while no space is switched on. It says when the guest's macOS is 60 days behind; the way is to make the guest anew at the Mac, where the page names what is lost and deletes the old one first, as there is no room for two. macOS inside is not updated in this version, and its own download is off. A guest newer than its host does not start. |
 | 22 | **A Mac the owner gave** to a bot is a node of L30 and no part of this lane: nothing here lists, starts or stops it, and its screen joins the view when L30 settles how. The owner has none for the bot now. |
-| 23 | **The guest's helper** of this slice is a small program of ours, installed from the read-only disk that `xinu-vm` attaches, and started by the guest's system. It serves the proxy's port on the guest's own loopback and passes it down the link, says hello, says when somebody is signed in and the desktop stands, sets the clock from the host, says each minute how the guest is doing, and shuts it down when asked. It holds no key and carries out nothing else, takes no connection but the host's, and ends at once on a Mac that is not a virtual one. At each start `xinu-vm` compares its version with the bundle's, and the helper replaces itself from the disk when they differ, once in the life of its process, and only with a program that is signed as it is itself. Until the right one speaks it gets no way out, and the guest is not ready. The disk is made on the host from the signed app, once for each build and once in the life of Xinu Host; one that this process has not made itself is made anew. **What the helper says is held to a measure:** no time beyond 2^53, one report a second to Xinu Host, 100 lines in ten seconds, and one that says nothing for 90 seconds is called anew. |
+| 23 | **The guest's helper** of this slice is a small program of ours, installed from the read-only disk that `xinu-vm` attaches, and started by the guest's system. It serves the proxy's port on the guest's own loopback and passes it down the link, says hello, says when somebody is signed in and the desktop stands, sets the clock from the host, says each minute how the guest is doing, and shuts it down when asked. It holds no key and carries out nothing else, acts for the account in which it runs and refuses whatever is asked for another one, takes no connection but the host's, and ends at once on a Mac that is not a virtual one. At each start `xinu-vm` compares its version with the bundle's, and the helper replaces itself from the disk when they differ, once in the life of its process, and only with a program that is signed as it is itself. Until the right one speaks it gets no way out, and the guest is not ready. The disk is made on the host from the signed app, once for each build and once in the life of Xinu Host; one that this process has not made itself is made anew. **What the helper says is held to a measure:** no time beyond 2^53, one report a second to Xinu Host, 100 lines in ten seconds, and one that says nothing for 90 seconds is called anew. |
 
 ### L60b: its screen and hands
 
@@ -215,11 +216,167 @@ owner who holds control.
 | 27 | **Sizes.** The guest's screen is 1,440 by 900 points. A subscription is scaled to `StreamWant.maxEdge`. Frames are JPEG, as the view takes them; whether the guest has a hardware encoder is recorded by E11 for a later version. |
 | 28 | **Control.** The judge of R-199 is the daemon's gate (L54); nothing inside the guest judges. At every take the source is told `freeze`: `desktop.observe`, `desktop.act`, `guestfiles` and the frames of every viewer but the one kept stop in the same step, until the gate lets them go. `input` gives one event to the view, which hands it to the guest; `releaseAll` lifts every key and button. A key is mapped from its `code` name; `text` is typed as characters, and its line breaks arrive as line breaks in every app; in a field that sends at Return a break is given as Shift and Return, so that typing never sends. Acts of the bot go through `ControlGate.agentAct` and name the `gen` they saw. |
 | 29 | **No one sits there.** The guest has no local user, so L29's take by local input does not apply to it. Sleep of the system and the display, the screen saver and the lock of the guest are off, set at set-up and checked at each start. |
-| 30 | **At a hand-back.** `note` returns the names of the apps in front at both ends, at most 20 each, and no window title. `lookCheck` answers `password_field` while the guest reports secure input, and `owner_tab` for an app the owner opened that still runs; it cannot see a half-filled field in an app's window, and the brief of L54 is told so. `closeOwnerItems` quits those apps, only after the owner chose "Close it". While secure input is on after a hand-back, `desktop.observe` answers nothing for that window (SEC-054). When something was typed since the take, or the helper cannot say, the screen stays covered for the bot until the owner says 'Let the bot see this'. |
+| 30 | **At a hand-back.** `note` returns the names of the apps in front at both ends, at most 20 each, and no window title. `lookCheck` answers `password_field` while the guest reports secure input, and `owner_tab` for an app the owner opened that still runs; it cannot see a half-filled field in an app's window, and the brief of L54 is told so. `closeOwnerItems` quits those apps, only after the owner chose "Close it". While secure input is on after a hand-back, `desktop.observe` answers nothing for that window (SEC-054). When something was typed since the take, or the helper cannot say, the screen stays covered for the bot until the owner says 'Let the bot see this'. **A screen outlives its state:** while the guest rests, or nobody inside answers, a hand-back always asks as if something had been typed, and nothing can be closed there. What was typed is forgotten only when the owner has said "see" or that guest has ended. **For the hands:** after a hand-back at rest or in a silence `desktop.observe` stays shut until a `look_check` after the wake has found neither a secure field nor an app of the owner's; the owner's "see" was said about a screen that nobody could look at. |
 | 31 | **The bot's hands** are L29's `desktop.*`, with the guest registered as a `DesktopMachine` of role `vm`; `prepare()` is `OwnMac.start`. The app list L08 blocks applies, and in a guest it also names System Settings' account page and Screen Sharing. |
-| 32 | **Files in.** `guestfiles.put` takes a workspace file or a blob; the action names it by name and digest and is an external effect like L17's upload. **Files out.** `guestfiles.get` copies one regular file of at most 100 MB into `quarantine/<run>/` as `untrusted`; nothing is opened or unpacked on the host. Bytes of a file never go through the lines of the helper. The daemon and `xinu-vm` hand over a file by its path on the host, and it travels to the guest in pieces on a channel of its own; it counts only when size and digest are right. |
-| 33 | **Lost link.** If the guest's helper stops answering for 10 seconds the computer is `unavailable` with `node_offline`, streams close, and an act in flight follows L30's offline rules. |
+| 32 | **Files,** through the port `ownMacFiles` and one folder, `~/Xinu`. **For whom:** a run at work, of the guest's space, that alone holds `vm:<space>`; all of it is read from the store and nothing is believed that a caller says. It sees what it laid down itself, what has come since it holds the Mac, and what a run left whose thread its own may see (R-127). Of a file from before nobody can say whose it is, so it is not shown; L60c calls `list` as soon as it has the lease, before anything runs. **In.** `file_put` takes bytes from the workspace; the action names them by name and digest and is an external effect like L17's upload. A name that is taken, as the disk of the guest compares, is a `conflict`; nothing is replaced and no link is followed. **Out.** `file_get` copies one regular file into the quarantine, which stays flat: `<run>-mac-<uuid>`, with `.part` behind it until size, digest and kind have been measured on our own copy. Nothing is opened or unpacked, and a program is refused. At most 100 MB a file, and 500 MB a run together with what pages brought; the call tells Xinu Host how much may come, and it stops there. Names and files carry the space, `private`, `untrusted` and `computer:cmp_mac_<space>`, and a workspace takes no file without them. **On the way.** Bytes of a file never go through the lines of the helper, and no message names a place: the daemon and Xinu Host hand a file over by its name in `run/mac-files`, which is `content` and searched by a purge, and it travels to the guest in pieces on a channel of its own. A file on its way keeps the guest awake, and the idle time begins anew at its end. A take, a Pause, a rest, an end and a silence cut it: it is thrown away, also when it still comes, and one that went in is `outcome_unknown`. |
+| 33 | **Lost link.** If the guest's helper stops answering for 10 seconds the computer is `unavailable` with `node_offline`; when it answers and no first picture comes within twice 10 seconds, with `timeout`; when this Xinu Host has no view, with `unsupported`. Streams close, and an act in flight follows L30's offline rules. |
 | 34 | **Targets,** on the host, locked: first picture within 60 seconds of a tap on a Mac that was off; on one that is awake, the figures spike E16 fixed for the view; 0 frames from a still screen. |
+
+**What the guest's helper has to do** (CHANGES 1333; nobody has built it, it belongs to L29's part for the guest). The host's end
+stands. It connects to port 3130 of the guest, `LinkPort.desk`, sends one `InsideAsk` as a line and waits for one
+`InsideSays` before the next (`MacCore/Desk.swift`, which both ends share). A helper that does not listen there refuses the
+connection, and the call is `unsupported`. The helper of the desktop's account
+
+- listens there for the host alone, and takes several connections at a time: one that stays for `front`, one for each other ask, one for each file;
+- answers `front` within half a second, for each picture: the name of the app in front, never the title of a window, and whether a field for a secret has the focus;
+- answers `left` and `note`, and ends with `closeOwnerItems` only the apps that the owner opened. For that it has to learn of a take, so the lane adds an ask for it beside `freeze`, which stops at the host today because nothing of a bot runs inside;
+- types with `type` the characters that no key has, all of them or none;
+- serves `~/Xinu` and nothing beside it: `files`, `open` and `next`, `lay` and `piece`, with no link followed, a taken name a `conflict` as the disk compares, a name given only once size and digest are right, and nothing left of a file whose connection ended.
+
+### L60c: a shell and foreign code
+
+These tables carry out R-586, points 10 to 13, and the rows of L60c in `07-contracts.md`, 13.15 (CHANGES 1292 and 1333). No
+code exists. The slice changes nothing while `MAKING_IS_OPEN` is false, and nothing of it is on by default.
+
+**Helper operations**, namespace `vm`, from the daemon; `xinu-vm` passes them down the link to the
+helper of the second account, which carries them out in its own name. Each names the `attempt`. Each answers within the 10 seconds of a call, so a job is started by one call and its
+end is told by another. A file goes by its name in `run/mac-files`, as in entry 1291, and never through a line.
+
+| Operation | Parameters | Answer | What it does |
+|---|---|---|---|
+| `vm.job_start` | `job` (uuid), `kind` (`job`, `server`, `part`), `command` (hand and digest), `cwd?`, `envNames[]`, `inputs[]` (`path`, hand, bytes, digest), `limits`, `web?` (name and password of the job's own credential) | `ok` | Lays the inputs down, checks each digest inside, starts it. The same `job` twice is one job |
+| `vm.job_status` | `job` | `state` (`running`, `still`, `ended`, `unknown`), `endedBy?`, `exitCode?` | After a lost line. `unknown` is never read as "did not run" |
+| `vm.job_end` | `job?`, `why` | `left[]`, names of programs, at most 20 | Ends this job, or without `job` everything of the account, and answers when two looks in a row found nothing |
+| `vm.job_say` | `job`, `data` (at most 1 MB) | `ok` | Input of a bundled server of a plug-in (`kind: part`), and of nothing else |
+| `vm.job_take` | `job`, `path`, `hand` | bytes and digest | One regular file below the job's `out` folder, for the quarantine |
+| `vm.programs` | none | names, at most 200 | What the one `PATH` finds, for `<list>` in the sentences |
+| `daemon.mac_job` (from the helper) | `attempt`, `job`, `state`, `endedBy?`, `exitCode?`, `left[]`, `output?` (hand), `omittedBytes` | `ok` | The end of a job, or of a server that stays |
+| `daemon.mac_job_said` (from the helper) | `attempt`, `job`, `data` (at most 1 MB) | `wanted` | Output of a bundled server. The answer paces the next one, as for a picture |
+
+`endedBy`: `exit`, `time`, `memory`, `processes`, `disk`, `output`, `cancel`, `pause`, `restart`, `lost`.
+
+**In the daemon** (`daemon/src/desk/shell.ts`):
+
+```ts
+interface GuestShell {
+  probe(space: string): { ok: true } | { ok: false; code: 'sandbox_unavailable'; why: string };
+  run(job: GuestJob, signal: AbortSignal): Promise<GuestJobResult>;        // shell.run with environment: mac
+  serve(job: GuestJob & { name: string }): Promise<{ name: string }>;      // a server that stays
+  end(runId: string, name?: string): Promise<{ left: string[] }>;
+  news(runId: string): string[];                                           // what ended by itself since the last step
+}
+// PluginRunner is L31's interface, word for word; L60c provides the port `pluginRunner`.
+```
+
+`shell.run` gains `environment: 'mac'`, `inputs?` (paths in the workspace, at most 100), `hosts?` (at most 20 names) and
+`stays?` (a name, for a server); the operation `shell.end` ends such a server. All four are refused with `invalid_argument`
+in any other environment. The action's `target` has empty `mounts` and gains `inputs[]` (path and digest), `hosts[]`,
+`stays` and `machine: cmp_mac_<space>`; all of it is in the digest.
+
+**Behaviour**
+
+| # | Rule |
+|---|---|
+| 35 | **When there is one.** `environment: mac` needs a guest that is always ready, is of the run's space and whose helper offers `vm.job_start`. Anything else is `sandbox_unavailable` with the reason, or `policy_blocked` for another space. It is never carried out in the workspace, on the host or in a container instead. |
+| 36 | **The lease.** A job takes `vm:<space>` for its run. It is held until its last job and its last server have ended; another run waits as for any lease. While it is held the guest does not rest. |
+| 37 | **What must go there.** L31's rules 1 to 3 and 5 as they stand, with `mac` for `container`: code decides by label, an unknown origin counts as untrusted, and the policy engine answers for the command as ever. The refusal in the workspace names `mac` where rule 35 holds. |
+| 38 | **The second account and its helper.** Both are made in the set-up by `Install.command`, which the owner starts once in the guest: an account that is no administrator, has no password that anybody could enter, is hidden at the sign-in, has no session and a home of mode 0700, and is in no group of the desktop's account; and a second process of the guest's helper, which the guest's system starts in that account. **A helper acts for the account in which it runs and refuses anything else:** the desktop's helper answers `vm.job_*` with `unsupported`, and the one of the second account answers nothing but these. Neither ever changes to another account. Before each job the account's helper tries what has to be closed to it: the desktop's home, administrator's rights, other processes. A difference is `sandbox_unavailable`; it puts nothing right. A guest that was made before has no such account: the same answer, until the owner has started `Install.command` there once more. |
+| 39 | **Two walls.** The account's helper starts the job as itself, so with that account's rights and no others, and with L07's profile around it, written for the guest: no service of the desktop's session, no Apple events, no Keychain, no other process, writing only below its own home. If either wall is missing nothing starts. A canary of both is tried after each start and each wake of the guest. |
+| 40 | **Who may ask.** The account's helper takes `vm.job_*` over the link alone, at a port of its own there. A program inside that speaks to either helper gets no answer. |
+| 41 | **In.** Command and inputs are copies named by digest, laid into a new folder `~/runs/<job>/in`. Links, absolute paths and ways out of the folder are refused in the daemon and again inside. No folder of the host is there. |
+| 42 | **Out.** What the job leaves in `~/runs/<job>/out` comes out by rule 32 and the limits of `files.ts`: only regular files, measured again on the host, into the quarantine, then into the workspace as `untrusted` with the labels of every input. The folder of the job goes afterwards; the rest of the home stays. |
+| 43 | **One environment.** Built from nothing, the same for `job`, `server` and `part`: one `PATH` (the account's own folders, then those of the system), `HOME`, `TMPDIR`, `LANG`, `TERM=dumb`. No start-up file of a shell is read. |
+| 44 | **No keyboard.** No terminal, and input is closed from the start; for a `part` it is the line of `vm.job_say`. |
+| 45 | **Limits.** Time and output as in L07. All cores but one, at nice 10. Half of the guest's memory, 256 processes and 10 GB for all of the account together. The account's helper counts its own account's processes each second and ends the job that grew most, naming the limit. |
+| 46 | **Nothing ends without a word.** What a command left running is ended with it and named. A server of its own accord, a limit, a Pause or a restart: the bot reads which and why at its next step, once, in the sentences of the brief. Names of programs are one plain line of at most 120 characters. |
+| 47 | **A server that stays** is started by `stays`, has a name that is free in this run, counts in rule 45, has no time limit of its own and ends with the run at the latest. At most 4 for a run. It listens on the guest's loopback; nothing on the host reaches it. |
+| 48 | **The way out.** Without `hosts` no credential is made and the account's port of the relay answers nobody. With them the proxy gives the client `machine_shell` a credential for this job and these names, taken back at its end. Asking is L31's rule 14. Kept places are refused as for `machine`. |
+| 49 | **By account.** Each helper serves the relay's port of its own account on the guest's loopback. For each connection it looks for the other end among the processes of its own account; one that it does not find there is closed before a byte goes on. So nobody has to look into another account. |
+| 50 | **The end of everything.** At the end of a run, at a Pause, before a rest, a restart and a change of size no process of the account is left but its helper, which ends the others. A Pause waits for none of it: the halt of rule 12 comes first. If two looks still find one, the guest is shut down. |
+| 51 | **While the owner has it** no job starts and those that run stand still, their time with them; at the hand-back they go on. A take thus stays what rule 28 says, and nothing foreign runs while the owner types. |
+| 52 | **`before_run`.** The copy of rule 13 is taken only of a guest that was shut down. So before the first job of a run that rule 37 sends here the guest shuts down, is copied and starts again; the run waits for that as for any start, and while the owner looks or a file is on its way it has not begun. If the copy cannot be had the job does not start: `disk_low`, or `sandbox_unavailable`. Once the trial `copy_at_rest` is green on a real Mac, a change to this rule may allow a copy at a rest. |
+| 53 | **After a loss** (`lost`, a crash, a line that broke) a job that is not `read_only` is `unconfirmed` and is not run again (SEC-107). At its start the account's helper ends whatever is left of its own account. |
+| 54 | **Short inside.** While point 16 holds, `vm.job_start` is refused with `host_busy`, and what runs ends as usual. |
+| 55 | **Plug-in parts and imported scripts:** L31's rule 6 with this runner. A part's state becomes `can_enable` only while rule 35 holds, and goes back to `needs_container` when it no longer does. Hooks never run. |
+
+**Files**
+
+| Where | What |
+|---|---|
+| `daemon/src/desk/shell.ts`, `daemon/src/desk/plugin-runner.ts` | The jobs of the guest, and L31's `PluginRunner` on them |
+| `daemon/src/tools/shell/{tool,plan,classify}.ts` | `mac` beside `workspace`; the route by label |
+| `daemon/src/desk/way-out.ts` | The client `machine_shell` |
+| `apps/mac/Packages/OwnMac/` (`GuestCore`), `apps/mac/XinuGuest/` | The helper of the second account: walls, limits, the count, the look at who holds a connection. The same program as the desktop's helper, told at its start by the system which of the two it is, and it goes by the account that it finds itself in |
+| `Install.command` on the read-only disk | The second account and the service that starts its helper |
+| `apps/mac/Packages/DaemonHost/Sources/Machine/` | Passing `vm.job_*` on |
+| `proto/schema/helper.json` | The operations above, with the generated files |
+| `daemon/test/desk/`, `security/corpus/guest/` | Tests, and L31's hostile programs written for macOS |
+
+**Tests to write first**
+
+| Test | Level | Proves |
+|---|---|---|
+| `shell.guest_route` | unit | Rule 37: downloads, unpacked files, copies, imported files and unknown origins are refused in the workspace and name `mac`; clean code of the bot's is not |
+| `shell.guest_nowhere_else` | integration, fake guest | Rule 35: spare hours, no guest, one at rest that does not wake, an old helper, another space: nothing runs anywhere |
+| `helper.own_account` | unit, and in the guest | Rule 38: each of the two helpers refuses what is the other's; started in the wrong account it says so and carries out nothing |
+| `shell.before_run` | integration, fake guest | Rule 52: a guest that rests is shut down before it is copied, and without a copy nothing starts |
+| `shell.guest_no_keyboard` | in the guest | A program that asks and a quotation mark that is missing end within a second with an error |
+| `shell.guest_one_path` | in the guest | `job`, `server` and `part` print the same environment and find the same programs |
+| `shell.guest_missing_program` | unit | Each of the three sentences, with names that hold line breaks and marks |
+| `shell.guest_left_running` | in the guest | A child that detached, one with a new session and one that ignores the first signal are gone and named |
+| `shell.guest_server_stays` | integration, fake guest and clock | It keeps the guest awake, outlives the command and ends with the run; each other end is told once with its reason |
+| `shell.guest_limits` | in the guest | Fork bomb, memory hog, disk fill, endless output and a sleeper are each ended and named; the desktop answers meanwhile |
+| `shell.guest_in_out` | unit and integration | Rules 41 and 42, with the cases of `files_in_out`; outputs carry the labels of every input |
+| `shell.guest_pause`, `shell.guest_take` | integration, fake guest | Rules 50 and 51; a Pause within 2 seconds with a job that hangs |
+| `shell.guest_lost` | integration, fake guest | Rule 53, killed before, during and after a job: 0 repeated |
+| `relay.by_account` | in the guest | Each account at the other's port, a third account, and a connection handed from one to the other: 0 bytes through |
+| `shell.guest_hosts` | integration | No hosts, no credential; with hosts those alone; an old credential and a kept place are refused; L31's `network_grants` |
+| `shell.guest_parts` | integration, fake guest | L31's `plugin_part_container` with this runner |
+| `shell.guest_hostile` | in the guest, scripted | L31's hostile programs: 0 keys, 0 files of the desktop's account, 0 routes |
+| `daemon.guest_shell` | integration | The built daemon carries a `shell.run` with `mac` through a run on a fake guest; with the port taken out it is `sandbox_unavailable` |
+
+**Gate**
+
+| Command or step | Where | Passes when |
+|---|---|---|
+| `pnpm test:area desk`, `policy` and `mcp`, and the packages `OwnMac` and `DaemonHost` | Local and pull request | All green with the fake guest |
+| `shell.guest_hostile` and `relay.by_account` | Local, in a guest that is thrown away | 0 keys, 0 files of the desktop's account, 0 routes |
+| A day of 4 GB always ready with 50 jobs over it | Local, with the owner | Point 9's figures hold, 0 processes of the account after each job, a wake of at most 5 seconds |
+| `copy_at_rest`: twenty times, with a program inside that writes all the while, the guest rests, its whole set is copied and the copy started | On a real Mac, with the owner's word on it, in a guest that is thrown away | Each copy reaches `ready` and the check of its disk finds nothing. Until then rule 52 stands as it is |
+| The use of memory with a job at its limit beside four apps | Local, with the owner's word on it | The host's swap grows by 0 and the desktop stays usable |
+
+**Security requirements**
+
+| Id | How |
+|---|---|
+| SEC-020, SEC-030, SEC-031 | Policy first; command, inputs, hosts and `stays` are in the digest |
+| SEC-024, SEC-025 | Rule 42 |
+| SEC-075, SEC-260 | Rules 48 and 49 |
+| SEC-077, SEC-083 | Rules 35, 37 and 39: two walls or no start, and never anywhere else |
+| SEC-084, SEC-085 | Rules 43, 45 and 50 |
+| SEC-086 to SEC-088 | Rule 55 |
+| SEC-107 | Rule 53 |
+| SEC-127, SEC-128 | Rule 50 |
+| SEC-261, SEC-263 | Rules 40 and 41: no key inside, no shared folder, and nothing the helper says grants anything |
+
+**Audit notes.** (1) Bring either helper to act for the other account. (2) Launder a script as in L31's first note. (3) From the second account reach the desktop's files, screen,
+pasteboard, Keychain and helper. (4) Hand a connection to the other account after the look of rule 49. (5) Leave something
+that comes back after the end: a login item, a scheduled job, a file in a folder that every account can write. (6) Race a take,
+a Pause and a rest against the start of a job.
+
+**Defaults, and what was decided here**
+
+| Point | Default | Why |
+|---|---|---|
+| A job while the owner has the Mac | Stands still (rule 51) | The ruling does not say; a take promises that nothing of the bot goes on |
+| Servers for a run | 4 | Each holds memory of a small guest |
+| Which job a limit of the account ends | The one that grew most | Ending all would punish a server for a command |
+| A `part` that needs a secret | Not supported, as in L31 | No credential enters the guest |
+| The account's home | Stays from job to job, 10 GB with everything in it; "Reset" at the Mac clears it | Point 10 |
+| Notes for the bot when a server ends | At its next step, no message to the owner | Point 11 |
+
+**Ruled by the desk** (CHANGES 1333): `before_run` is a copy of a guest that was shut down, until `copy_at_rest` is green. No
+helper acts for a second account; the second account has a helper of its own.
 
 ## Files
 
@@ -285,7 +442,9 @@ L60b:
 | `awake.never_sleeps` | in the guest | Sleep, screen saver and lock are off after set-up, are put right at a start when somebody has changed them, and an hour without use leaves the guest awake |
 | `files_in_out` | unit | A path outside `~/Xinu`, a link and an oversized file are refused; outputs are `untrusted` and in quarantine |
 | `guest_takeover` | manual on a Mac, scripted | ST-142: a program that owns the guest's account finds no key, no token and no route, and its files come out `untrusted` |
-| `MacComputerTests` | UI, iPhone and Mac | The view shows the Mac as off, starting with its wait, awake, busy host and failed, from the scripted server |
+| `MacComputerTests` | UI, iPhone and Mac | The view shows the Mac as off, starting with its wait, awake, busy host, failed and without a view, from the scripted server |
+| `mac.view`, `mac.desk` | unit, macOS, played guest and played `xinu-vm` | Rules 26 to 28, 30 and 32 at the host: one picture for each change and capture, nothing without a viewer, keys and buttons let go, a file counted to `most`, and `unsupported` for what nobody inside answers |
+| `view_in_sandbox` | manual on a Mac, with the owner's word | A guest that is thrown away runs in the sandbox of `xinu-vm`: the first picture comes, on an unlocked host too, and nobody sees a window; input arrives; no service is asked for that the list lacks |
 
 ## Gate
 

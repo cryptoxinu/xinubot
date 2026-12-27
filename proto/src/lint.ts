@@ -232,7 +232,8 @@ export function lintSchema(raw: RawSchema, max = PROTOCOL.max): Problem[] {
     checkNode(n, at, file, false, false);
   };
   for (const [type, e] of Object.entries(schema.events)) {
-    if (!/^[a-z]+(\.[a-z]+)?$/.test(type) || !isType(refName(e.payload.$ref ?? ''))) say('event', type);
+    if (!/^[a-z]+(\.[a-z]+(_[a-z]+)*)?$/.test(type) || !isType(refName(e.payload.$ref ?? '')))
+      say('event', type);
   }
   for (const [kind, n] of Object.entries(schema.cards)) {
     if (!/^[a-z_]+$/.test(kind) || !isType(refName(n.$ref ?? ''))) say('card', kind);
@@ -286,7 +287,8 @@ function checkRoute(
 const SIGNED_KINDS = [
   ...['approval', 'grant', 'policy', 'limit', 'proposal', 'automation', 'purge', 'resume', 'folder'],
   ...['resolve', 'release', 'rollback', 'device', 'mandate', 'house_remove', 'house_no_heat', 'link_relay'],
-  ...['site_fill', 'export', 'health_kinds'],
+  ...['site_fill', 'export', 'health_kinds', 'restart'],
+  ...['vault_setup', 'vault_choice', 'vault_device', 'vault_rekey'],
 ] as const;
 
 const COLUMN_TYPES = ['text', 'integer', 'real', 'json', 'flag', 'blob'];

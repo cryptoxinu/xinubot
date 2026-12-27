@@ -17,14 +17,17 @@ const REQUIRED = ['ci', 'mac'];
  * rights and the cache of `main` when somebody from outside wants it.
  */
 const TRIGGERS = ['push', 'pull_request', 'workflow_dispatch', 'schedule', 'workflow_call'];
-/** Which environment each workflow with secrets belongs to, and what a job must require of the ref. */
-const SECRET_WORKFLOWS: Readonly<Record<string, { environment: string; ref: string }>> = {
+const ON_TAG = "startsWith(github.ref, 'refs/tags/mac-v')";
+/**
+ * Which environment each workflow with an approval belongs to, and what a job must require of the ref. `isBare`: the
+ * environment only waits for the owner's word, so no job of the workflow may name a secret.
+ */
+const SECRET_WORKFLOWS: Readonly<Record<string, { environment: string; ref: string; isBare?: boolean }>> = {
   'live.yml': { environment: 'live', ref: "github.ref == 'refs/heads/main'" },
   'testflight.yml': { environment: 'testflight', ref: "github.ref == 'refs/heads/main'" },
-  'release-mac.yml': { environment: 'release', ref: "startsWith(github.ref, 'refs/tags/mac-v')" },
+  'release-mac.yml': { environment: 'release', ref: ON_TAG },
+  'release-offer.yml': { environment: 'offer', ref: ON_TAG, isBare: true },
 };
-/** An environment that holds no secret and only waits for the owner's word, beside the one with secrets. */
-const WORD_ONLY: Readonly<Record<string, string>> = { 'release-mac.yml': 'offer' };
 
 /**
  * The jobs that may ask for a write permission, as `<file>/<job>`; a lane that needs one adds it here. `host_app` and
@@ -34,7 +37,7 @@ const WORD_ONLY: Readonly<Record<string, string>> = { 'release-mac.yml': 'offer'
 const MAY_WRITE: readonly string[] = [
   'release-mac.yml/host_app',
   'release-mac.yml/publish',
-  'release-mac.yml/offer',
+  'release-offer.yml/offer',
   'testflight.yml/upload',
   'upkeep.yml/write',
 ];
@@ -275,11 +278,11 @@ export function checkWorkflow(file: string, source: string): Finding[] {
       if (secrets.some((s) => s !== 'XINU_SENTINEL') || environment !== undefined)
         add('secret-not-allowed', id);
     } else if (secrets.length > 0 || environment !== undefined) {
-      const isWordOnly = secrets.length === 0 && environment === WORD_ONLY[name];
       const right =
         secretRule !== undefined &&
         manualOnly &&
-        (environment === secretRule.environment || isWordOnly) &&
+        environment === secretRule.environment &&
+        (secrets.length === 0 || secretRule.isBare !== true) &&
         (job['if'] === secretRule.ref || waitsForOne(job, jobs, secretRule.ref));
       if (!right) add('secret-not-allowed', id);
     }

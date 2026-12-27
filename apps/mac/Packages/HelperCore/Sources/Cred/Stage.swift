@@ -3,6 +3,7 @@ import Foundation
 import Synchronization
 import XinuProtocol
 import XinuSigning
+import XinuVaultBox
 
 /// Logins on their way from a device of the owner into one page (R-490): in this memory for two minutes, and nowhere
 /// else. Every end overwrites the values. Nothing here says a value or names one in an error.

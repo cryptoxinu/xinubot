@@ -89,7 +89,7 @@ export function legIn(
 export async function legsLab(t: TestContext, more: Partial<RunPlan> = {}): Promise<LegsTest> {
   const y = (await engineStart(t, {
     wire(h) {
-      const planner = new Planner({ store: () => h.store, clock: h.clock });
+      const planner = new Planner({ store: () => h.store });
       h.provide('planner', {
         plan: (run) => ({ ...planner.plan(run), ...more }),
         words: (r, id) => planner.words(r, id),

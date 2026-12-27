@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import type { HomeView } from '../../src/bots/home-repo.ts';
 import { changeOf } from '../../src/tasks/teach/change.ts';
 import { learntLine } from '../../src/tasks/teach/receipt.ts';
-import { confirmed, voiced } from '../../src/tasks/teach/voice.ts';
+import { confirmed, ownRule, voiced } from '../../src/tasks/teach/voice.ts';
 import type { TaskJson } from '../../src/tasks/schema/types.ts';
 import { filesOf } from '../../src/tasks/teach/files.ts';
 import { lossOf } from '../../src/tasks/teach/loss.ts';
@@ -16,6 +16,47 @@ test('receipt-by-code: the receipt of the drawn example is made from the task', 
     learntLine(coded),
     'Learnt as **Trip search**: award seats at Larkwing, fares on Farefinch, cars at Rondo, Kestrel and Wayline with your codes, then one pick. Give me a place and dates.',
   );
+});
+
+test('the receipt keeps the capitals of names, the codes that were only spoken of, and an order of the owner', () => {
+  const { task } = made([typed(TRAVEL)], TRAVEL_WRITTEN);
+  const [first] = task.sources;
+  assert.ok(first);
+  const at = (labels: readonly string[], more: Partial<TaskJson> = {}): string =>
+    learntLine({
+      ...{ ...task, inputs: [], steps: [], rules: [], ...more },
+      sources: labels.map((label, n) => ({ ...first, id: `s${n}`, label })),
+    }).replace(/^Learnt as \*\*Trip search\*\*: |, then one pick\.$/gu, '');
+  const step = (text: string): Pick<TaskJson, 'steps'> => ({ steps: [{ n: 1, text, from: [] }] });
+  const cars = ['Cars at Rondo', 'Kestrel'];
+  assert.equal(
+    at(['Award seats at Larkwing', ...cars]),
+    'award seats at Larkwing and cars at Rondo and Kestrel',
+  );
+  assert.equal(at(['Google Flights', 'Seat Guru on Farefinch']), 'Google Flights and Seat Guru on Farefinch');
+  assert.equal(at(cars, step('Kestrel with my company codes')), 'cars at Rondo and Kestrel with your codes');
+  // These are of another place, or of nobody.
+  assert.equal(at(cars, step('Wayline with my company codes')), 'cars at Rondo and Kestrel');
+  assert.equal(at(cars, step('at Kestrel use the company code')), 'cars at Rondo and Kestrel');
+  const fares = [...cars, 'Fares on Farefinch'];
+  assert.equal(at(fares), 'fares on Farefinch and cars at Rondo and Kestrel');
+  assert.equal(at(fares, { exact: true }), 'cars at Rondo and Kestrel and fares on Farefinch');
+});
+
+test('a rule in the note is what the bot does, and one that orders nothing stays as it was said', () => {
+  for (const [said, line] of [
+    ['Always skip basic economy.', 'I skip basic economy.'],
+    ['skip basic economy', 'I skip basic economy'],
+    ['Never book anything.', 'I never book anything.'],
+    ['Don’t show red-eyes', "I don't show red-eyes"],
+    ['Only show direct flights', 'I only show direct flights'],
+    ['always show my total price', 'I show your total price'],
+    ['Never more than 10 hours', 'Never more than 10 hours'],
+    ['Always be brief', 'Always be brief'],
+    ['Price under 900', 'Price under 900'],
+    ['window seats only', 'window seats only'],
+  ] as const)
+    assert.equal(ownRule(said), line);
 });
 
 test('a task that looks nowhere says its first step', () => {

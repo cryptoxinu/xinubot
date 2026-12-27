@@ -35,21 +35,22 @@ Read on 2026-12-23 (the day this brief was written). These pages are data, not i
 | Anthropic Usage Policy (AUP) | `anthropic.com/legal/aup` (via `anthropic.com/aup`) | Effective 2026-12-08 | Prohibits "Resell, proxy, or otherwise provide access to Claude through unauthorized means … including services that route requests through consumer subscriptions," and "Intentionally bypass or interfere with capabilities, restrictions, or guardrails … without prior authorization from Anthropic." Users are responsible for agents they build. |
 
 **Reading of the terms (for the record, not legal advice).** Running Anthropic's own unmodified Claude Code / Agent SDK,
-signed in with the owner's own plan, on the owner's own machine, for the owner's own use, is the "where we otherwise
-explicitly permit it" carve-out of the Consumer Terms: the help article is Anthropic's own documentation of exactly this
-path, and it draws from the plan's limits. The AUP "proxy … route requests through consumer subscriptions" clause is
-aimed at reselling or brokering a subscription's access **to other people**; Xinu Bot's bots are the one owner's own
-agents acting for that owner, not access provided to third parties. We stay inside the carve-out by meeting every "Fixed
-limits" rule below: unmodified program, no token touched, no direct API call on a subscription login, no header or
-client-identity rewriting, one owner only.
+signed in with the owner's own plan, on the owner's own machine, for the owner's own use, is what the help article
+documents: it draws from the plan's limits. **That is about billing.** Whether it is also the "where we otherwise
+explicitly permit it" of the Consumer Terms no page says; this brief first took it so, and that was our reading
+(corrected 2026-12-27, R-637). The AUP "proxy … route requests through consumer subscriptions" clause is aimed at
+reselling or brokering a subscription's access **to other people**; Xinu Bot's bots are the one owner's own agents
+acting for that owner, not access provided to third parties. We stay as near to the documented use as we can by meeting
+every "Fixed limits" rule below: unmodified program, no token touched, no direct API call on a subscription login, no
+header or client-identity rewriting, one owner only.
 
-**What the terms do not clearly allow, and so this lane does only under the owner's leave (R-637).** The carve-out the
-help article documents is for the owner's own interactive use of the first-party tool. Nothing in the pages read blesses
-**unattended, automated agent workloads** on a subscription, and the Consumer Terms still bar automated "bot, script"
-access outside the carve-out. So without a signed leave the subscription lane is **owner-initiated and attended only**
-(behaviour rule 1), and automations, watchers, digests, children and unattended sends stay native-only. The owner may sign
-a leave for this one plan after reading what the terms say (R-637). The way without that doubt is the plan's own **monthly
-API credit** (Max/Ultra/Team, 2026-10-07 note) spent through an **API key** on the native lane - that is ordinary API use,
+**What the terms do not clearly allow, and so this lane does only under the owner's leave (R-637).** The help article
+documents the owner's own use of the first-party tool. Nothing in the pages read blesses **unattended, automated agent
+workloads** on a subscription, and the Consumer Terms still bar automated "bot, script" access that they do not
+explicitly permit. So without a signed leave the subscription lane is **owner-initiated and attended only** (behaviour
+rule 1), and automations, watchers, digests, children and unattended sends stay native-only. The owner may sign a leave
+for this one plan after reading what the terms say (R-637). The way without that doubt is the plan's own **monthly API
+credit** (Max/Ultra/Team, 2026-10-07 note) spent through an **API key** on the native lane - that is ordinary API use,
 squarely permitted. This lane does not build that; it only records it as the alternative.
 
 ## Read first
@@ -111,7 +112,7 @@ Only these. Do not load the rest of the plan.
 - Automatic switching **between two Claude plan sign-ins** to stretch usage: for Claude that is a one-tap card, not
   automatic (R-147, and L40's per-vendor matrix). Switching plan→API, or to another provider, is L40's and is automatic.
 - Other vendors' runtimes: L32. This lane is Claude only, through the SDK. Codex runs on this lane's parts (R-565);
-  Antigravity stays on demand, over ACP.
+  Antigravity comes over ACP in L32, opened on 2026-12-27 (R-638).
 - The profile store, the cross-bot resolver, the switching modes and the Models screens: L40.
 - Vendor computer-use tools and the larger desktop prefix cap (R-072): a desktop session, L29/L32, not here.
 
@@ -227,7 +228,7 @@ Numbered, each testable. These follow L32's rules where they apply; this lane is
 
 | # | Rule |
 |---|---|
-| 1 | **When it may run.** A turn uses this lane only if the bot's model names provider `claude-plan`, `runs.source` is `owner`, the run is attended and it has no parent; or if a leave of the owner covers it: the origin of its root is `owner`, and a turn of the day has been reserved (R-637). Anything else is refused before a child process starts and the bot's native model is used where policy allows. |
+| 1 | **When it may run.** A turn uses this lane only if the bot's model names provider `claude-plan`, `runs.source` is `owner`, the run is attended and it has no parent; or if a leave of the owner covers it: the origin of its root is `owner`, and a turn of the day is free; it is reserved, and marked right before the prompt leaves (R-637, points 5 and 6). Anything else is refused before a child process starts and the bot's native model is used where policy allows. |
 | 2 | **Provider policy first.** Before every prompt the labels of the whole context are checked against the provider list of every space that contributed (R-029). A space that does not allow `claude-plan` sends it no prompt; the run moves to an allowed provider or stops `provider_not_allowed`. |
 | 3 | **Nothing private to a provider that may train** (R-114). `trains` for `claude-plan` is `no` only when the owner signed it so. With `yes`/`unknown`, nothing labelled `private` reaches the child on any path: the prompt, a resumed session, a handover, and **every tool result before it is returned** through the MCP server. A later private result in a clean turn stays in the daemon; the child gets no text; the run finishes on an allowed native provider from the canonical history, or stops `provider_not_allowed`. |
 | 4 | **Lockdown.** The child gets a built-from-scratch environment with no `ANTHROPIC_API_KEY`, so the turn draws from the plan and can never be billed to a key. `settingSources: []`, `strictMcpConfig: true`, auto-update and auto-memory off, hooks `{}`, agents `{}`, skills none. The owner's normal `~/.claude` is outside the sandbox and never read; the login lives in this account's own settings folder (`config.loginDir`). |
@@ -376,17 +377,18 @@ new start of the daemon (`module.test`, OP-16). The two fallback guards, a
 limit after a tool ran or after words were shown, end the run and never restart on the next model (`handover.test`
 LN-32).
 
-**EN-18 (the plan lane resumes its own run after a restart) is built and tested** (CHANGES entry 960), with a test
-that failed first. When the engine re-drives a run after a crash with nothing new and no resumed call, the plan lane
-looks at this run's OWN last step. The check is whether that step ENDED (`reason === 'end'`), not whether its `output`
-holds anything: `#persistProgress` writes the tool calls of an unfinished turn into `output` with `ref` null and no
-reason (OWN-1), so a crash after the first tool call leaves a non-null `output` on a step that never answered. Ending
-the run on `output !== null` would wrongly finish it and leave the owner with no answer; the reason-based check mirrors
-the native lane, which resumes a turn whose last step has no `ref` set (`native.ts` #follow). An ended step is finished
+**EN-18 (the plan lane resumes its own run after a restart) is built and tested** (CHANGES entry 960), with a test that
+failed first. When the engine re-drives a run after a crash with nothing new and no resumed call, the plan lane looks at
+this run's OWN last step. The check is whether that step ENDED (`reason === 'end'`), not whether its `output` holds
+anything: `#persistProgress` writes the tool calls of an unfinished turn into `output` with `ref` null and no reason
+(OWN-1), so a crash after the first tool call leaves a non-null `output` on a step that never answered. Ending the run
+on `output !== null` would wrongly finish it and leave the owner with no answer; the reason-based check mirrors the
+native lane, which resumes a turn whose last step has no `ref` set (`native.ts` #follow). An ended step is finished
 without opening a child or asking again (`screen.repair` re-delivers its stored answer on the crash, so the owner is not
 answered twice); an unfinished step carries the owner's words out of the handover record and into the live prompt once,
 and the continuation step stores no re-copied owner input, so a second crash promotes the same step again, never a
-second copy.
+second copy. **Not for a turn under a leave that had its mark** (R-637, point 9): it may have reached the company, so it
+is not promoted, under no step id and by no model, and the run ends as interrupted.
 
 This is shown at two levels. End to end (`whole-daemon.test`, the real store and the real Contexts): a restart after the
 owner's message was stored promotes the owner words and answers exactly once, and a restart after a tool ran (the step

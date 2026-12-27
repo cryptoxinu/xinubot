@@ -226,11 +226,13 @@ export function knownPage(facts: readonly FactOut[], people: readonly PersonOut[
   const row = (f: FactOut): string => {
     const next = f.replacedBy === null ? undefined : by.get(f.replacedBy);
     const until = f.to === null ? '' : ` until ${dates.day(f.to)}`;
+    const beside = (f.unsettledWith ?? []).flatMap((id) => by.get(id)?.value ?? []).map(escaped);
     return (
       `<li>${escaped(f.about)}: ${escaped(f.value)}` +
       (f.reason === null ? '' : `<span class="second">Because ${escaped(f.reason)}</span>`) +
       `<span class="second">Since ${dates.day(f.from)}${until}` +
-      `${next === undefined ? '' : `. Then: ${escaped(next.value)}`}</span></li>`
+      `${next === undefined ? '' : `. Then: ${escaped(next.value)}`}` +
+      `${beside.length === 0 ? '' : `. Not settled, as you also said: ${beside.join('; ')}`}</span></li>`
     );
   };
   const groups = [...Map.groupBy(facts, (f) => f.subject)].map(

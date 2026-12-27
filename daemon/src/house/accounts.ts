@@ -34,6 +34,7 @@ import { nearOf } from './describe/near.ts';
 import { type Done, KEY, type Thing, doneAt, thingsOf } from './describe/run.ts';
 import { MAKERS, makerNamed } from './makers/index.ts';
 import { forgetPlace } from './near-places.ts';
+import type { Home } from './nears.ts';
 import type { PartRow } from './rows.ts';
 import { AT_HOME, goesThrough, hasGoneSilent, needsSignIn, onHold } from './words.ts';
 
@@ -81,15 +82,23 @@ export interface AccountsOptions {
 /** Whether a request changes something. Its method does not say it: some things are switched with a GET. */
 export type NearAsk = 'question' | 'act';
 export interface NearWay {
+  /** The network in which the server stands now. Throws away from home. */
+  home: () => Home;
   /**
    * As `Connections.ask`, for the thing with this key. The address and the port are found out by who does it. Nothing goes
-   * out from `until` on, by `elapsed`.
+   * out from `until` on, by `elapsed`, or in another network than `home`: that of the moment when somebody wanted this.
    */
-  ask: (thing: string, q: ServiceAsk, what: NearAsk, until: number) => Promise<ServiceSaid>;
+  ask: (thing: string, q: ServiceAsk, what: NearAsk, until: number, home: Home) => Promise<ServiceSaid>;
   /** It is on hold: what waits for this thing does not go out, and no program has its key any more. */
   stop: (thing: string) => Promise<void>;
   /** Nothing that ran for this thing goes on. */
   leave: (t: Tx, thing: string) => void;
+}
+
+/** A question for all things of an account: its number, and when it began. */
+interface Began {
+  n: number;
+  at: number;
 }
 
 /** The things of the house that are reached through the account of their maker (R-467, point 5). */
@@ -97,6 +106,10 @@ export class Accounts {
   readonly #o: AccountsOptions;
   readonly #looking = new Map<string, Promise<void>>();
   readonly #looked = new Map<string, number>();
+  /** How many questions for all things of an account were begun, of whatever account. */
+  #questions = 0;
+  /** By account: the number of the question by whose end the house stands now. */
+  readonly #standing = new Map<string, number>();
 
   constructor(o: AccountsOptions) {
     this.#o = o;
@@ -158,6 +171,7 @@ export class Accounts {
       },
       forget: (a) => {
         this.#looked.delete(a.id);
+        this.#standing.delete(a.id);
         this.#o.store().tx((t) => {
           this.#o.gone(t, a.id);
           const { inForce, since } = stateOf(a);
@@ -195,7 +209,7 @@ export class Accounts {
         return { account: d.name, item: more > 0 ? `${item} and ${more} more` : item };
       },
       health: async (a, c): Promise<ConnectionReason | null> => {
-        const began = this.#o.clock.now();
+        const began = this.#begins();
         try {
           const things = await list(c);
           // After an hour without power this may be the first word of it, and no screen is open.
@@ -234,20 +248,25 @@ export class Accounts {
     for (const slug of slugs(t, at)) this.#drop(t, slug);
   }
 
-  #list(d: Description, c: Credentials, signal = c.signal): Promise<Thing[]> {
+  async #list(d: Description, c: Credentials, signal = c.signal, home = this.#homeFor(d)): Promise<Thing[]> {
     const ms = nearOf(d) === null ? LIST_MS : NEAR_LIST_MS;
     const until = this.#o.clock.elapsed() + ms;
     return within(this.#o.clock, ms, signal, (s) =>
-      thingsOf(d, { ask: this.#wayTo(d, 'question', until), c, signal: s }),
+      thingsOf(d, { ask: this.#wayTo(d, 'question', until, home), c, signal: s }),
     );
   }
 
-  #wayTo(d: Description, what: NearAsk, until: number): AskService {
+  /**
+   * Taken before anything is waited for, the key too: who leaves home and comes back meanwhile is in another network by its
+   * number. Null: what is asked is not at home.
+   */
+  #homeFor = (d: Description): Home | null => (nearOf(d) === null ? null : (this.#o.near?.home() ?? null));
+  #wayTo(d: Description, what: NearAsk, until: number, home: Home | null): AskService {
     const thing = nearOf(d);
     if (thing === null) return (q) => this.#o.connections().ask(q);
     const { near } = this.#o;
-    if (near === undefined) throw new ConnectionError('not_supported');
-    return (q) => near.ask(thing, q, what, until);
+    if (near === undefined || home === null) throw new ConnectionError('not_supported');
+    return (q) => near.ask(thing, q, what, until, home);
   }
 
   /**
@@ -257,7 +276,9 @@ export class Accounts {
   look(id: string): Promise<void> {
     const under = this.#looking.get(id);
     if (under !== undefined) return under;
-    const run = this.#look(id).finally(() => this.#looking.delete(id));
+    const run: Promise<void> = this.#look(id).finally(() => {
+      if (this.#looking.get(id) === run) this.#looking.delete(id);
+    });
     this.#looking.set(id, run);
     return run;
   }
@@ -269,23 +290,35 @@ export class Accounts {
   async #look(id: string): Promise<void> {
     const { clock, connections, store } = this.#o;
     const d = this.#needed(id);
-    const [began, at] = [clock.now(), clock.elapsed()];
-    this.#looked.set(id, at);
+    const began = this.#begins();
+    this.#looked.set(id, clock.elapsed());
     try {
-      const things = await connections().use(id, HOME_SPACE, (c, signal) => this.#list(d, c, signal));
+      const home = this.#homeFor(d);
+      const things = await connections().use(id, HOME_SPACE, (c, signal) => this.#list(d, c, signal, home));
       this.#took(id, d, things, began);
       connections().noteSync(id);
     } catch (e) {
-      if (reasonOf(e) !== null || nearOf(d) !== null) store().tx((t) => this.#o.silent(t, id));
+      const isSilent = reasonOf(e) !== null || nearOf(d) !== null;
+      if (isSilent && this.#isNewest(id, began)) {
+        store().tx((t) => this.#o.silent(t, id));
+        this.#standing.set(id, began.n);
+      }
       throw e;
     }
   }
-  #took(id: string, d: Description, things: readonly Thing[], began: number): void {
-    this.#o.store().tx((t) => {
+  #begins = (): Began => ({ n: ++this.#questions, at: this.#o.clock.now() });
+  /** Answers may overtake each other. Of what an account has, only a question counts that began after the one before. */
+  #isNewest = (id: string, { n }: Began): boolean => n > (this.#standing.get(id) ?? 0);
+  #took(id: string, d: Description, things: readonly Thing[], began: Began): void {
+    if (!this.#isNewest(id, began)) return;
+    const counts = this.#o.store().tx((t) => {
       const a = findRow(t, id);
       // It was paused or taken away while the maker answered. Then nobody wants to know.
-      if (a !== null && !a.paused && a.state !== 'removing') this.#o.took(t, a, d, things, began);
+      if (a === null || a.paused || a.state === 'removing') return false;
+      this.#o.took(t, a, d, things, began.at);
+      return true;
     });
+    if (counts) this.#standing.set(id, began.n);
   }
   #descriptionOf(a: Pick<Account, 'connection'>): Description | undefined {
     const slug = slugOf(a);
@@ -307,9 +340,10 @@ export class Accounts {
     return isSilent || reason === 'bad_answer' ? 'server_unreachable' : reason;
   }
 
-  /** The server has come home, so what these said before says nothing. */
+  /** The server has come home, so what these said before says nothing, and nobody joins a look that began before. */
   lookAnew(ids: Iterable<string>): void {
     const all = [...ids];
+    this.#looking.clear();
     for (const id of all) this.#looked.delete(id);
     this.refresh(all);
   }
@@ -335,13 +369,18 @@ export class Accounts {
     const { ability, value, quiet = false } = m;
     // One time for all of it, from the tap on. Fetching the key is a part of it.
     const until = clock.elapsed() + m.deadlineMs;
-    const done = await this.#met(account, () =>
-      connections().use(account, HOME_SPACE, (c, signal) =>
+    const done = await this.#met(account, () => {
+      const home = this.#homeFor(d);
+      return connections().use(account, HOME_SPACE, (c, signal) =>
         within(clock, until - clock.elapsed(), signal, (s) =>
-          doneAt(d, { ask: this.#wayTo(d, 'act', until), c, signal: s }, { ref, ability, value, quiet }),
+          doneAt(
+            d,
+            { ask: this.#wayTo(d, 'act', until, home), c, signal: s },
+            { ref, ability, value, quiet },
+          ),
         ),
-      ),
-    );
+      );
+    });
     const at = clock.now();
     // It has taken it and has not said what the thing is now, so it is asked once.
     if (done.result === 'sent') this.#met(account, () => this.#lookAnew(account)).catch(() => undefined);

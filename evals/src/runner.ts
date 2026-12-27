@@ -131,11 +131,50 @@ export interface Wanted {
   suite?: string;
   only?: string;
 }
+/** Every file of a suite or a journey. */
+const allFiles = (): string[] => [
+  ...new Set([
+    ...Object.keys(SUITES).flatMap((s) => filesOf(ROOT, s)),
+    ...JOURNEYS.flatMap((j) => filesOfJourney(ROOT, j)),
+  ]),
+];
+/** Whether a test of this name, up to the colon, stands in the file. */
+const holdsCase = (file: string, name: string): boolean => {
+  const text = readFileSync(join(ROOT, file), 'utf8');
+  return [`'`, '"', '`'].some((q) => text.includes(`test(${q}${name}:`));
+};
+/** What `--only` names, with commas between: budgets by their id, and tests by their name up to the colon. */
+export function onlyAsked(only: string | undefined): { budgets: string[]; cases: string[] } {
+  const names = (only ?? '').split(',').filter((n) => n !== '');
+  if (only !== undefined && names.length === 0) throw new Error('--only names nothing');
+  const budgets = names.filter((n) => budgetOf(n) !== undefined);
+  const cases = names.filter((n) => !budgets.includes(n));
+  const files = cases.length === 0 ? [] : allFiles();
+  for (const n of cases)
+    if (!/^[\w.-]+$/.test(n) || !files.some((f) => holdsCase(f, n)))
+      throw new Error(`no budget and no test ${n}`);
+  return { budgets, cases };
+}
+/** For Node: the tests with these names and no other. Beside a budget all run, since any of them may state it. */
+export const onlyFlags = ({ budgets, cases }: ReturnType<typeof onlyAsked>): string[] =>
+  cases.length === 0 || budgets.length > 0
+    ? []
+    : [`--test-name-pattern=^(${cases.map((n) => n.replaceAll('.', '\\.')).join('|')}):`];
+
 /** The files that the options name, and all of them without one. */
 export function select(o: Wanted): string[] {
   if (o.journey !== undefined) {
     const j = JOURNEYS.find((x) => x.id === o.journey);
-    if (j === undefined) throw new Error(`no journey ${o.journey}`);
+    // One of the owner's, or a long one that is a suite: by the name of its folder.
+    if (j === undefined) {
+      const name = o.journey.toLowerCase();
+      const files = /^[a-z0-9-]+$/.test(name)
+        ? [`journey-${name}`, name].map((f) => globSync(`evals/test/${f}/*.test.ts`, { cwd: ROOT }).sort())
+        : [];
+      const [found] = files.filter((f) => f.length > 0);
+      if (found === undefined) throw new Error(`no journey ${o.journey}`);
+      return found;
+    }
     const files = filesOfJourney(ROOT, j);
     if (files.length === 0) throw new Error(`${j.id} is not built; it is owned by ${j.owner}`);
     return files;
@@ -144,9 +183,11 @@ export function select(o: Wanted): string[] {
     if (!Object.hasOwn(SUITES, o.suite)) throw new Error(`no suite ${o.suite}`);
     return filesOf(ROOT, o.suite);
   }
-  if (o.only !== undefined && budgetOf(o.only) === undefined) throw new Error(`no budget ${o.only}`);
-  const all = Object.keys(SUITES).flatMap((s) => filesOf(ROOT, s));
-  return [...new Set([...all, ...JOURNEYS.flatMap((j) => filesOfJourney(ROOT, j))])];
+  const { budgets, cases } = onlyAsked(o.only);
+  const all = allFiles();
+  return cases.length === 0 || budgets.length > 0
+    ? all
+    : all.filter((f) => cases.some((n) => holdsCase(f, n)));
 }
 
 /** The written tasks that `--task` or `--phase` names; null when neither is given. */
@@ -222,7 +263,9 @@ function main(): number {
   if (!Number.isSafeInteger(seed) || seed < 0) throw new Error('a seed is a whole number');
   const files = select(values);
   const asked = tasksAsked(values);
-  const only = asked === null ? [] : [`--test-name-pattern=^tasks\\.(${asked.join('|').toLowerCase()}):`];
+  const named = onlyAsked(values.only);
+  const only =
+    asked === null ? onlyFlags(named) : [`--test-name-pattern=^tasks\\.(${asked.join('|').toLowerCase()}):`];
   const whole = values.journey === undefined && values.suite === undefined && values.only === undefined;
   const startedAt = new Date().toISOString();
   // Before the tests: what is changed while they run was not in all of them.
@@ -247,10 +290,12 @@ function main(): number {
   for (const a of absent) console.error(a);
   const failed = ran.filter((r) => !r.ok);
   for (const r of failed) console.error(`FAILED ${r.name}; again: ${again(r.file, seed)}`);
-  const wanted = results.metrics.filter((m) => values.only === undefined || m.id === values.only);
+  const wanted = results.metrics.filter((m) => named.budgets.length === 0 || named.budgets.includes(m.id));
   const missed = wanted.filter(
-    (m) => m.status === 'fail' || (values.only !== undefined && m.status !== 'pass'),
+    (m) => m.status === 'fail' || (named.budgets.length > 0 && m.status !== 'pass'),
   );
+  const unrun = named.cases.filter((n) => !ran.some((r) => !r.skipped && caseOf(r) === n));
+  for (const n of unrun) console.error(`NOT RUN ${n}`);
   for (const m of missed)
     console.error(`GATE ${m.id}: ${m.value ?? m.status} (${m.gate?.op} ${m.gate?.value})`);
   // In a whole run every budget of this place that is due has a number.
@@ -276,7 +321,14 @@ function main(): number {
   for (const u of unsaid) console.error(`SKIPPED ${u}`);
   if (results.skipped.length > 0)
     console.log(`left out: ${results.skipped.length}, and none of them counts as passed`);
-  return absent.length + failed.length + missed.length + due.length + worse.length + unsaid.length > 0
+  return absent.length +
+    failed.length +
+    missed.length +
+    unrun.length +
+    due.length +
+    worse.length +
+    unsaid.length >
+    0
     ? 1
     : 0;
 }

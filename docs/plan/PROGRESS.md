@@ -54,6 +54,7 @@ Trial data only. No real account is connected.
 | L05 | Native agent loop | done | | | | | | | | |
 | L06 | Policy engine | done | | | | | | | | |
 | L39 | Claude on the owner's subscription | done | | t3/subscription-and-models | | | Full suite on GitHub's Linux, 2026-12-25 | closed | | Attended turns on the owner's plan. Nobody can sign in before the choice of models in the apps is merged. Open: a turn with a real sign-in, with the owner present |
+| L39b | A leave for a plan: unattended work | open | | | | | | | | R-637; brief in `lanes/W18-plans-to-calls.md`, section 1. Gate: `plan.entry` on the built daemon |
 | L07 | Core tools | done | | | | | | | | |
 | L08 | Mac app shell | done | | | | | | | | |
 | L09a | Phone app, first version: chat and approvals | done | | | | | The new look: full suite on GitHub's Linux, Swift tests of the look, cards and screens on Mac and iOS, 2026-12-25 | | | The iPhone app has the owner's new look (chats like a messenger, one black act per card); the Mac app follows. Very long pictures of tests are drawn in strips |
@@ -157,9 +158,9 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L47b | Find a document: the owner's Mac | todo | | | | | | | | Built only when E21 says yes |
 | L45c | Workbooks and documents: online sheets | todo | | | | | | | | Last in the phase |
 | L86 | Updates from elsewhere, with a way back | done | | t3/updates | | | Full suite on GitHub's Linux, 2026-12-25 | closed | | Part of the gate "Daily" (R-334). L33 runs its tests again. Open: a first update of an installed Mac |
-| L95a | Keep growing: the act and the proof | open | | | | | | | | L95a-1, what a release leaves behind and the proof on it, before the first release that is offered to the owner's Mac (R-566): it cannot be made later. Then L95a-2, the act and the guide |
-| L95b | Keep growing: the bots get what is new | todo | | | | | | | | After L95a, L13a and L19a. Migration 0067: 0040 went to L95a |
-| L95c | Keep growing: tonight, dates, upkeep | todo | | | | | | | | After L95b and L91a |
+| L95a | Keep growing: the act and the proof | in_audit | | lane/L95a-guide | | | | | | L95a-1, what a release leaves behind and the proof on it, before the first release that is offered to the owner's Mac (R-566): it cannot be made later. Then L95a-2, the act and the guide |
+| L95b | Keep growing: the bots get what is new | in_audit | | lane/L95b-bots-get-new | | | | | | After L95a, L13a and L19a. Migration 0067: 0040 went to L95a |
+| L95c | Keep growing: tonight, dates, upkeep | in_audit | | lane/L95c-quiet-and-ages | | | | | | After L95b and L91a |
 
 ## Phase 4: browser, the view, sign-in and documents
 
@@ -189,6 +190,7 @@ E16 must be `done` before L54, and E12 before L52a. L54 follows L17.
 | E11 | A Mac of its own on the host | open | | t3/own-mac-host-e11-l60a | | | | n/a | | Size, memory and the locked screen are measured on the host; the rate of the picture is open. Part of no gate; must be `done` before L60a |
 | E23 | Is the frame of a free page closed | todo | | | | | | n/a | | Measured on a rented Mac and in the simulator: yes for the form of R-625. Left: the owner's ten minutes with a real iPhone (`spikes/E23/OWNER-STEPS.md`) |
 | L92h | The house: a built connector | todo | | | | | | | | After L92d, L41a and L82a |
+| L92k | The house: the owner's look at a camera | todo | | | | | | | | After L92c and L92d; the fake camera before that. R-639 |
 | E26 | The phone as the one that pairs | open | | | | | Read on paper, not measured: `spike-results/E26.md` | n/a | | On paper no reason to drop L92f. The sitting of 45 minutes on a real iPhone, with two Matter test devices and a border router, after L92j, decides whether it is built: `spikes/E26/README.md` |
 
 ## Phase 5: phone polish and extension
@@ -203,6 +205,9 @@ Ends with the milestone "Extended".
 | L35b | Mac app: what a Mac does better | todo | | | | | | | | |
 | L28b | Plug-ins | todo | | | | | | | | Executable parts stay off until L31 turns them on |
 | L25c | Phone app, full: optional surfaces | todo | | | | | | | | Built as every other slice (R-523). L84a waits for its share extension |
+| L25d | Phone app: a real alarm | in_audit | | | | | | | | The Swift part is not compiled yet, and one alarm in silent mode on a phone is still to be tried. R-641; brief in `lanes/W18-plans-to-calls.md`, section 3. Joined after L25e or before it, not beside it: both add to the settings of the app |
+| L25e | Phone app: four health numbers | open | | | | | | | | R-642; brief in `lanes/W18-plans-to-calls.md`, section 4. Gate: no cloud model and no backup holds one |
+| L25f | Phone app: the phone's place for one question | open | | | | | | | | R-589; brief in `lanes/W18-plans-to-calls.md`, section 2 |
 | L51b | Documents: Word templates, decks, forms, the returned signed file | todo | | | | | |  | |  |
 | L84a | The vault: camera, pictures and files, share sheet, import | todo | | | | | | | | |
 | L84b | The vault: "Keep" for a received secret, a bot that may read, dates | todo | | | | | | | | |
@@ -210,10 +215,10 @@ Ends with the milestone "Extended".
 | L90c | Screens that bots compose: the free page | todo | | | | | | | | E23 said yes to the form of R-625; off on the iPhone until ST-270 passed on a real one. Waits for the owner's word on `CHANGES.md`, entry 298 |
 | L92e | The house: outside the app | todo | | | | | | | | After L92i and L25a: widget, Control Centre, Siri and Shortcuts |
 | L92f | The house: the phone pairs | todo | | | | | | | | Needs a yes of E26; otherwise `dropped` |
-| L95d | Keep growing: the try-out on the host | todo | | | | | | | | After L95a and L88a. Last of the lane, for the reasons of R-569, point 4 |
+| L95d | Keep growing: the try-out on the host | in_audit | | lane/L95d-build | | | | | | After L95a and L88a. Last of the lane, for the reasons of R-569, point 4 |
 | L43b | Money: orders | todo | | | | | | | | A provider spike, a second audit of the brief and the owner's go come first |
 | L44 | The owner's X account | todo | | | | | | | | After L13b, L36a and L42c. Posts and replies as sends to the public (R-159). The auditor reads the brief before the first test is written. Whether the account is connected is question 25 of `01-product.md` |
-| L96 | Calls to businesses | todo | | | | | | | | After L26. R-643; brief in `lanes/W18-plans-to-calls.md`. A lawyer looks before the first real call |
+| L97 | Calls to businesses | todo | | | | | | | | After L26. R-643; brief `lanes/L97-calls-to-businesses.md`. Its first half, on a fake line, can come before L26. A lawyer looks before the first real call |
 | L60a | The bot's Mac: the machine | open | | t3/own-mac-host-e11-l60a | | | | | | Begun beside E11. Not on demand (R-226). If E11 fails: `blocked`, and a second Mac is the way |
 
 ## Phase 6: reach
@@ -231,12 +236,11 @@ named. The Codex part of E2 and L32 was opened on 2026-12-25 at the owner's requ
 | L60b | The bot's Mac: its screen and hands | todo | | | | | | | | The view after L60a and L54; the hands after E4 and the guest's part of L29, not L30 (R-586) |
 | L60c | The bot's Mac: a shell and foreign code | todo | | | | | | | | After L60a. Takes the place of L31 where a guest is always ready (R-586) |
 | L92g | The house: a house elsewhere | todo | | | | | | | | After L92j and L30: the house process on a node at home, for a host that stands elsewhere |
-| L92k | The house: the owner's look at a camera | todo | | | | | | | | After L92c and L92d; the fake camera before that. R-639 |
 | L33 | Hardening and release | open | | t3/owner-setup | | | First half: full suite on GitHub's Linux, 2026-12-25 | | | First half is in: an app with everything in it. In work: the owner's set-up at Apple and GitHub. The rest, the drills and the soak, needs every lane that is not `dropped`, `blocked`, waiting on demand or on the owner's word; L70c comes after it |
 | L43c | Money: purchases | dropped | | | | | | | | Replaced by L83 (R-325, CHANGES 174) |
 | L70c | Hosted installation: the release lane's part | todo | | | | | | | | After L33 |
 | L31 | The container for untrusted code | todo | | | | | | | | On demand: opened when a real task has failed without it. Turns on L28b's executable parts. The bot's Mac is L60 |
-| E2 | Runtime lane | open | | t3/openai-plan | | | `spike-results/E2.md` | n/a | | Codex only, opened 2026-12-25 at the owner's request (R-565); without a login. Antigravity opened 2026-12-27 (R-638), not begun. Other vendors on demand |
+| E2 | Runtime lane | open | | t3/openai-plan | | | `spike-results/E2.md` | n/a | | Codex only, opened 2026-12-25 at the owner's request (R-565); without a login. Antigravity opened 2026-12-27 (R-638), not begun: a look without a sign-in, the decision, then the first sign-in with the owner present. Other vendors on demand |
 | E27 | Apple Home through a helper on the host | todo | | | | | | n/a | | Only on the owner's word, after he has read what it costs: his Apple Account signed in at the host. Not before L92j |
 | L32 | Runtime lane build | open | | t3/openai-plan | | | | | | Codex only (R-565): built on L39's parts, tested with a stand-in and the real program without a login. Open: the first real sign-in and talk with the owner present. Antigravity opened 2026-12-27 (R-638), after its part of E2. Other vendors on demand |
 

@@ -75,7 +75,8 @@ struct InboxScreen: View {
         }
         TitlePill("Needs you")
       } trailing: {
-        if model.workspace.link == .live {
+        // It would hold the copy, and the owner who reaches for it means the real bots.
+        if model.workspace.link == .live, !model.workspace.isTryOut {
           RoundButton(isPausing ? "One moment" : "Pause everything", "pause", id: "inbox.pause") {
             pause()
           }
@@ -147,6 +148,7 @@ struct InboxScreen: View {
     return CardStatus(
       state: card.state, outbox: item?.state, held: item?.held?.id, link: model.workspace.link,
       refusal: item?.lastError, canApprove: model.workspace.canApprove,
+      isTryOut: model.workspace.isTryOut,
       noOK: model.workspace.whyNoOK(card), now: model.workspace.now())
   }
 

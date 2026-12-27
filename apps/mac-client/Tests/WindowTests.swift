@@ -425,11 +425,23 @@ final class TestWindow {
   /// What was said before comes in above. The words that are being read stay under the eye.
   @Test func olderWordsDoNotMoveWhatIsRead() async throws {
     let app = try await TestWindow { demo in await Self.fill(demo, 600) }
+    try await Self.readUp(app, by: 60)
+  }
+
+  /// Answers of one line and of twenty: the height of a row that was never drawn is a bad guess then.
+  @Test func olderWordsOfAnyLengthDoNotMoveWhatIsRead() async throws {
+    let app = try await TestWindow { demo in await Self.fill(demo, 600, isUneven: true) }
+    try await Self.readUp(app, by: 120)
+  }
+
+  /// Scrolls up until older words came in a few times. At each look the words have gone as far as the scroll, or have
+  /// stayed when it was not taken. The looks that count are those at which a page came in, so there have to be some.
+  private static func readUp(_ app: TestWindow, by step: CGFloat) async throws {
     try await app.settle()
     let talk = try #require(app.talk)
     func scrollUp() async throws {
       let top = talk.contentView.bounds.minY
-      talk.contentView.scroll(to: CGPoint(x: 0, y: max(0, top - 60)))
+      talk.contentView.scroll(to: CGPoint(x: 0, y: max(0, top - step)))
       talk.reflectScrolledClipView(talk.contentView)
       try await app.settle(.milliseconds(16))
     }
@@ -443,22 +455,23 @@ final class TestWindow {
       try await scrollUp()
       let now = app.words()
       let length = talk.documentView?.frame.height ?? 0
-      if length > height + 1000 { pages += 1 }
-      // Rows that were never seen have a guessed height, so what is read may be off by less than a line.
+      let isPage = length > height + 1000
+      if isPage { pages += 1 }
       let moves = now.compactMap { text, y in last[text].map { $0 - y } }
       #expect(
-        !moves.isEmpty && moves.allSatisfy { (-20...80).contains($0) },
-        "at \(top) of \(length): \(moves)")
+        !moves.isEmpty && moves.allSatisfy { abs($0) < 2 || abs($0 - step) < 2 },
+        "\(isPage ? "a page came" : "no page") at \(top) of \(height), now \(length): \(moves)")
       last = now
       height = length
     }
     #expect(pages >= 2)
   }
 
-  static func fill(_ demo: Demo, _ count: Int) async {
+  static func fill(_ demo: Demo, _ count: Int, isUneven: Bool = false) async {
     let threads = await demo.daemon.threads
     guard let thread = threads.first(where: { $0.bot == "poppy" })?.id else { return }
     let start = Date(timeIntervalSinceNow: -Double(count) * 60)
+    let more = " One more thing was found on the way, and it is written down here so that it stays."
     for index in 0..<count {
       let date = start + Double(index) * 60
       let isOwner = index.isMultiple(of: 3)
@@ -466,6 +479,7 @@ final class TestWindow {
         isOwner
         ? "And number \(index)?"
         : "**\(index)** is done. It took a moment, and here is what came of it, in a line or two."
+          + String(repeating: more, count: isUneven ? index * 7 % 23 : 0)
       let id = await demo.daemon.id("msg", at: date)
       await demo.daemon.add(
         message: MessageRecord(

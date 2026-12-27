@@ -16,6 +16,7 @@ import type { DaemonModule, Host } from '../host.ts';
 import type { SecretSource } from '../models/types.ts';
 import type { Clock } from '../ports.ts';
 import type { Logger } from '../log.ts';
+import { type AwakeState, NOT_ASKED, STAY_AWAKE, awakeRow, awakeStep } from '../host/awake.ts';
 import type { PolicyHost } from '../policy/host-rules.ts';
 import type { TrustChange } from '../policy/types.ts';
 import type { Health } from '../works.ts';
@@ -193,6 +194,7 @@ export function helperModule(o: {
   let daily: { cancel(): void } | null = null;
   let next: { cancel(): void } | null = null;
   let stopped = false;
+  let awake: AwakeState = NOT_ASKED;
   const others: (() => HealthComponent[])[] = [];
   const own: string[] = [];
   /** What any part has reported since the start. */
@@ -206,6 +208,15 @@ export function helperModule(o: {
       health = null;
       throw e;
     }
+  };
+  /** Xinu Host lets go of the hold when the channel closes, and macOS when its time is over (L85b, rule 11). */
+  const stayAwake = async (h: Host, client: HostClient): Promise<void> => {
+    const askedAt = h.clock.elapsed();
+    const answer = await client.call('system.keep_awake', STAY_AWAKE).catch((e: unknown) => {
+      h.log.error('helper.awake', e);
+      return null;
+    });
+    awake = awakeStep(awake, askedAt, answer);
   };
   return {
     name: 'helper',
@@ -251,11 +262,15 @@ export function helperModule(o: {
           const said = [
             ...others.flatMap((rows) => rows()),
             ...hostComponents(health),
+            awakeRow(awake, h.clock.elapsed()),
             ...dates.read().notKnown.map((name) => ({ component: `dates.${name}`, state: 'not_known' })),
           ];
+          // The row for being left alone says the same, with what to do about it.
+          const isTwice = said.some((row) => row.component === 'host.os_updates');
           const isSaid = (c: string): boolean =>
             own.some((name) => isPartOf(c, name)) || said.some((row) => row.component === c);
-          return [...said, ...reported.faults().filter((row) => !isSaid(row.component))];
+          const once = said.filter((row) => !(isTwice && row.component === 'posture.automatic_restarts'));
+          return [...once, ...reported.faults().filter((row) => !isSaid(row.component))];
         },
         dates: () => dates.read().rows,
       };
@@ -303,7 +318,10 @@ export function helperModule(o: {
       client.serve();
       const alarms = alarmDevices(h, client);
       const see = async (): Promise<void> => {
-        await refresh(client).catch((e: unknown) => h.log.error('helper.health', e));
+        await Promise.all([
+          refresh(client).catch((e: unknown) => h.log.error('helper.health', e)),
+          stayAwake(h, client),
+        ]);
         if (!stopped && o.rescues !== true)
           await alarms().catch((e: unknown) => h.log.error('helper.alarms', e));
       };

@@ -16,6 +16,8 @@ struct ReadingPlace: Equatable, Sendable {
   struct Span: Equatable {
     let top: CGFloat
     let bottom: CGFloat
+    /// From the start of the talk, however far it is scrolled.
+    var at: CGFloat = 0
   }
 
   var spans: [String: Span] = [:]
@@ -24,6 +26,7 @@ struct ReadingPlace: Equatable, Sendable {
   private var telling: Task<Void, Never>?
   private var pending: (@MainActor () -> Void)?
   private var leaving: [String: Span] = [:]
+  private var watched: (row: String, tell: @MainActor () -> Void)?
 
   /// The place in a talk of these rows.
   func place(in items: [TimelineItem]) -> ReadingPlace? {
@@ -33,6 +36,32 @@ struct ReadingPlace: Equatable, Sendable {
       }
     }
     return nil
+  }
+
+  /// The first of these rows that is in view, by its place in the talk.
+  func row(in items: [TimelineItem], room: CGFloat) -> KeptPlace.Row? {
+    for item in items {
+      if let span = spans[item.id], span.bottom > 0, span.top < room {
+        return KeptPlace.Row(id: item.id, at: span.at)
+      }
+    }
+    return nil
+  }
+
+  /// Where this row lies now. Nil while it still says where it lay before the last scroll.
+  func settled(_ row: String) -> KeptPlace.Row? {
+    guard let span = spans[row], abs(span.at - span.top - offset) < 1 else { return nil }
+    return KeptPlace.Row(id: row, at: span.at)
+  }
+
+  /// Tells each time this row has moved. One row at a time.
+  func watch(_ row: String, _ tell: @escaping @MainActor () -> Void) { watched = (row, tell) }
+
+  func unwatch() { watched = nil }
+
+  func moved(_ row: String, to span: Span) {
+    spans[row] = span
+    if let watched, watched.row == row { watched.tell() }
   }
 
   /// A new talk may already be open. An ended pairing, though, has forgotten every talk.
@@ -76,6 +105,11 @@ struct ReadingPlace: Equatable, Sendable {
   }
 }
 
+extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
+  /// All rows of a talk, with what stands above the first one.
+  static var talkRows: NamedCoordinateSpace { .named("thread.rows") }
+}
+
 extension View {
   /// Says where this row lies in the talk, when somebody wants to know.
   func told(as row: String, to rows: RowsInView?) -> some View {
@@ -92,9 +126,10 @@ private struct ToldRow: ViewModifier {
       content
         .onGeometryChange(for: RowsInView.Span.self) { geometry in
           let frame = geometry.frame(in: .scrollView)
-          return RowsInView.Span(top: frame.minY, bottom: frame.maxY)
+          return RowsInView.Span(
+            top: frame.minY, bottom: frame.maxY, at: geometry.frame(in: .talkRows).minY)
         } action: {
-          rows.spans[row] = $0
+          rows.moved(row, to: $0)
         }
         .onDisappear { rows.remove(row) }
     } else {

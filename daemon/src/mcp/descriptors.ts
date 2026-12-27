@@ -94,6 +94,10 @@ function common(hub: HubPart): Omit<ConnectionDescriptor, 'id' | 'name' | 'signI
       const s = serverOf(a);
       return s !== null && mayUse(toolsOf(r, bot), s.server);
     },
+    isUnsigned(a) {
+      const s = serverOf(a);
+      return s !== null && !hub.isSigned(s);
+    },
     settings(a) {
       const s = serverOf(a);
       return s === null ? null : keyOf(s.server);
@@ -156,7 +160,7 @@ export const listedDescriptor = (hub: HubPart, l: Listed): ConnectionDescriptor 
 export function descriptorOfRow(hub: HubPart, a: Account): ConnectionDescriptor | null {
   const s = serverOf(a);
   if (s === null) return null;
-  const { service } = stateOf(a);
+  const { service, inForce, staged } = stateOf(a);
   // Without a sign-in and without a key there is nothing at the service that the owner could end.
   const hasAccess = s.signIn !== undefined || (s.asks ?? []).length > 0;
   const d = {
@@ -166,7 +170,7 @@ export function descriptorOfRow(hub: HubPart, a: Account): ConnectionDescriptor 
     ...s.entry?.words,
   };
   // Before the owner has signed for the server there is nothing to sign in to.
-  if (!hub.mayAsk(s) && stateOf(a).inForce === 0) return { ...d, signIn: 'none' };
+  if (!hub.mayAsk(s) && inForce === 0 && staged === undefined) return { ...d, signIn: 'none' };
   const { signIn, definition, asks = [] } = s;
   if (signIn !== undefined && definition.kind === 'remote')
     return {

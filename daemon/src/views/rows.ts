@@ -21,6 +21,21 @@ export type State = JsonObject;
 export const isWorked = (v: unknown): v is Worked =>
   typeof v === 'object' && v !== null && !Array.isArray(v) && ('rule' in v || 'from' in v);
 
+/** Whether anything of a part of a view, at whatever depth, names one of these sources, or the rows of these blocks. */
+export function leansOn(
+  part: unknown,
+  sources: ReadonlySet<string>,
+  blocks: ReadonlySet<string> = new Set(),
+): boolean {
+  if (typeof part !== 'object' || part === null) return false;
+  const names = (key: string, ids: ReadonlySet<string>): boolean => {
+    const id = (part as Record<string, unknown>)[key];
+    return typeof id === 'string' && ids.has(id);
+  };
+  if (names('source', sources) || names('block', blocks) || names('rows', blocks)) return true;
+  return Object.values(part).some((p) => leansOn(p, sources, blocks));
+}
+
 /** A value as it stands: what the bot gave, or what code has worked out. */
 export function plainOf(v: Value | undefined): Scalar | undefined {
   return isWorked(v) ? v.result : v;

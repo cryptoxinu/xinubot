@@ -2,6 +2,7 @@ import { extname } from 'node:path';
 import type { AttachmentBlock, MessageBlock } from '@xinu/proto';
 import { type Workspace, safeName } from '../../engine/workspace.ts';
 import { XinuError } from '../../errors.ts';
+import { isAlone, isOfOtherPick, signedFiles } from '../../find/signed.ts';
 import { linkedInput } from '../../runtime/linked-input.ts';
 import { TALK } from '../../store/forks.ts';
 import { type KnownFile, knownFile } from '../../store/file-records.ts';
@@ -35,9 +36,22 @@ export function whereabouts(b: Attached): string {
 
 /**
  * What a run knows of a file that it names by its digest. A guest knows what is its own, what it was called with, and what
- * its own steps have brought up; the last two for that one run (1223).
+ * its own steps have brought up; the last two for that one run (1223). A run without the owner is not given what the owner
+ * once chose for another one, unless a sheet that they have signed names it (L47, rule 16).
  */
 export function heldFile(
+  r: Pick<Tx, 'prepare'>,
+  digest: string,
+  { runId, threadId }: { runId?: string; threadId: string },
+): KnownFile | null {
+  const isOnlyChosen =
+    runId !== undefined &&
+    isOfOtherPick(r, digest, { runId, threadId }) &&
+    !(linkedInput()?.files(r, runId) ?? []).some((f) => f.blob === digest);
+  return isOnlyChosen ? null : givenFile(r, digest, { ...(runId === undefined ? {} : { runId }), threadId });
+}
+/** The same without a look at who chose it, for a search that only names it on a card. */
+export function givenFile(
   r: Pick<Tx, 'prepare'>,
   digest: string,
   { runId, threadId }: { runId?: string; threadId: string },
@@ -82,7 +96,8 @@ export function withheldDocuments(
 /**
  * Puts the attachments of the messages that the runs of this thread have taken in where the tools find them, with those of
  * the talk that it goes on from, the files that the owner has chosen on a card of a search (L47), and for a guest those that
- * it was called with (1182).
+ * it was called with (1182). Without the owner there, only what was chosen for this very run, and what a sheet that they
+ * have signed names by its digest.
  */
 export async function placeAttachments(
   o: { store: () => Store; workspaces: Workspace },
@@ -91,13 +106,7 @@ export async function placeAttachments(
   await o.workspaces.open(run.runId);
   const { rows, lent, chosen } = o.store().readTx((r) => ({
     lent: linkedInput()?.files(r, run.runId) ?? [],
-    chosen: r
-      .prepare(
-        `SELECT picked ->> 'blob' AS blob, picked ->> 'name' AS name FROM find_picks
-         WHERE thread_id = ? AND used_at IS NOT NULL AND goal ->> 'kind' <> 'draft' ORDER BY used_at DESC LIMIT ${MOST}`,
-      )
-      .all([run.threadId])
-      .map((x) => ({ blob: String(x['blob']), name: String(x['name']) })),
+    chosen: chosenFor(r, run),
     rows: r
       .prepare(
         `${TALK} SELECT m.blocks FROM talk CROSS JOIN messages m ON m.thread_id = talk.thread AND m.n <= talk.last
@@ -117,4 +126,25 @@ export async function placeAttachments(
         // It was purged. Its message is about to go too.
         if (!(e instanceof XinuError) || e.code !== 'not_found') throw e;
       });
+}
+
+/** The files of a search that this run may have, each under the name by which the conversation knows it. */
+function chosenFor(
+  r: Pick<Tx, 'prepare'>,
+  { runId, threadId }: { runId: string; threadId: string },
+): { blob: string; name: string }[] {
+  const all = r
+    .prepare(
+      `SELECT picked ->> 'blob' AS blob, picked ->> 'name' AS name, run_id FROM find_picks
+       WHERE thread_id = ? AND used_at IS NOT NULL AND goal ->> 'kind' <> 'draft' ORDER BY used_at DESC LIMIT ${MOST}`,
+    )
+    .all([threadId])
+    .map((x) => ({ blob: String(x['blob']), name: String(x['name']), isOwn: x['run_id'] === runId }));
+  if (!isAlone(r, runId)) return all;
+  const signed = signedFiles(r, runId);
+  const known = new Set(all.map((f) => f.blob));
+  return [
+    ...all.filter((f) => f.isOwn || signed.has(f.blob)),
+    ...[...signed].flatMap(([blob, name]) => (known.has(blob) ? [] : [{ blob, name }])),
+  ];
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import { healthPlace } from '../../src/health-days/purge.ts';
+import { tryModule } from '../../src/try/module.ts';
 import { voicesModule } from '../../src/voices/module.ts';
 import { CANARY, columnsWith, inventory, plant, traces } from '../support/canary.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
@@ -41,7 +42,7 @@ test('purge.inventory: every place that holds content has somebody who purges it
         p.place(healthPlace(() => h.store));
       });
     },
-    modules: [voicesModule()],
+    modules: (dir) => [voicesModule(), tryModule({ dir, version: () => '1.0.0' })],
   });
   const known = new Set(x.port('purger').names());
   const { tables, paths } = inventory();

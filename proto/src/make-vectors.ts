@@ -307,6 +307,7 @@ good(
 );
 good('owner, purge', 'OwnerBody', owner('purge', { refs: [id('msg'), id('fct')] }));
 good('owner, resume', 'OwnerBody', owner('resume'));
+good('owner, restart of the Mac', 'OwnerBody', owner('restart', { expectedBackAt: 1_767_000_600_000 }));
 good('owner, remove the house', 'OwnerBody', owner('house_remove'));
 good(
   'owner, a relay of its own',
@@ -400,6 +401,81 @@ good(
 );
 good('owner, device without an approval key', 'OwnerBody', device());
 
+const WRAP = `${Buffer.alloc(65, 7).toString('base64url')}.${Buffer.alloc(48, 9).toString('base64url')}`;
+const PROOF = Buffer.alloc(32, 5).toString('base64url');
+const vaultWraps = (n: number): JsonObject[] =>
+  Array.from({ length: n }, (_, i) => ({
+    ...{ deviceId: id('dev', i), vaultPub: publicKey, wrap: WRAP, proof: PROOF },
+  }));
+const choice = (extra: JsonObject): JsonObject =>
+  owner('vault_choice', {
+    ...{
+      item: id('itm'),
+      version: 3,
+      count: 4,
+      choice: 'ask',
+      places: [],
+      everyBot: true,
+      bots: [],
+      ...extra,
+    },
+  });
+good('owner, vault set up', 'OwnerBody', owner('vault_setup', { ownerPub: publicKey, wraps: vaultWraps(1) }));
+good(
+  'owner, a login always',
+  'OwnerBody',
+  choice({
+    choice: 'always',
+    places: [
+      { kind: 'site', origin: 'https://shop.example', loginUrl: 'https://shop.example/anmelden?von=über' },
+      { kind: 'service', origin: 'https://api.example', field: 'Authorization' },
+    ],
+    everyBot: false,
+    bots: ['helper', 'mara'],
+    hostWrap: WRAP,
+  }),
+);
+good(
+  'owner, a card always, up to a limit',
+  'OwnerBody',
+  choice({
+    choice: 'always',
+    limit: { perPurchase: 10_000, perMonth: 50_000, currency: 'EUR', shops: ['https://shop.example'] },
+    hostWrap: WRAP,
+  }),
+);
+good(
+  'owner, a secret for a person and a command, asked each time',
+  'OwnerBody',
+  choice({
+    places: [
+      { kind: 'person', account: id('acc'), handle: '+12125550142' },
+      { kind: 'command', prefix: ['rsync', '--rsh', 'ssh -p 22'] },
+    ],
+  }),
+);
+good('owner, never', 'OwnerBody', choice({ choice: 'never' }));
+good(
+  'owner, a further device for the vault',
+  'OwnerBody',
+  owner('vault_device', {
+    ...{ ownerPub: publicKey, forDevice: id('dev', 1), vaultPub: publicKey, wrap: WRAP, proof: PROOF },
+  }),
+);
+good(
+  'owner, the paper key for the vault',
+  'OwnerBody',
+  owner('vault_device', {
+    ...{ ownerPub: publicKey, forDevice: 'recovery', vaultPub: publicKey, wrap: WRAP, proof: PROOF },
+  }),
+);
+good(
+  'owner, the key of the vault changed',
+  'OwnerBody',
+  owner('vault_rekey', {
+    ...{ former: otherKey, ownerPub: publicKey, wraps: vaultWraps(2), items: 41, digest: digest('locks') },
+  }),
+);
 // A sheet, and the terms that are signed under the same gesture (R-153).
 const term = (n: number, handle: string, extra: JsonObject = {}): JsonObject =>
   grant({

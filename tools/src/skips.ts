@@ -33,6 +33,10 @@ export const COMMANDS: Readonly<Record<string, Command>> = {
     run: 'XINU_REAL_FORMS=<folder> pnpm test:area documents',
   },
   'daemon/test/link/sealed.test.ts': { run: 'sh relay/test/sealed.sh' },
+  'daemon/test/try/packets.test.ts': {
+    run: 'sh daemon/test/try/packets.sh',
+    job: { of: 'ci.yml', name: 'relay' },
+  },
   'relay/test/family/family.test.ts': {
     run: 'sh relay/test/family.sh',
     job: { of: 'ci.yml', name: 'relay' },

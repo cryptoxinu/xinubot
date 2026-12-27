@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import { toolWords } from '../../src/mcp/settings.ts';
+import { tellsOthers } from '../../src/mcp/tells-others.ts';
 import {
   MAX_SCHEMA_BYTES,
   MAX_TOOLS,
@@ -12,7 +13,6 @@ import {
   readTools,
   shownSchema,
   summaryOf,
-  tellsOthers,
   toolDigest,
 } from '../../src/mcp/tools.ts';
 import { argsFault } from '../../src/tools/schema.ts';
@@ -192,10 +192,27 @@ test('claims are kept as claims, and our own line has none of the words of the s
   assert.equal(summaryOf('x'.repeat(90), 'y'.repeat(120)).length <= 100, true);
   assert.ok(isSummary(summaryOf('Tracker', 'list-items')));
   for (const bad of ['', 'a\nb', 'see: this', 'x'.repeat(101), 3]) assert.ok(!isSummary(bad));
+});
+
+test('tools.tells_others: the guess by name knows the words however they are joined, and not what only looks like them', () => {
+  const tells = [
+    ...['send_mail', 'postMessage', 'issue.reply', 'list_posts', 'sendmail', 'sendMessage', 'SendGridSend'],
+    ...['createPost', 'createpost', 'dm', 'send-dm', 'DMUser', 'notify', 'notifyTeam', 'notification.create'],
+    ...['forward', 'forwardEmail', 'fwd', 'comment', 'addcomment', 'add_comment', 'upload', 'uploadFile'],
+    ...['fileUpload', 'SMSSend', 'sendSMS', 'broadcast', 'announceRelease', 'shares', 'sharing', 'replies'],
+    ...['invitations', 'submitted', 'submit_form', 'gmailSend', 'textmessage', 'post2', 'e-mail'],
+  ];
   assert.deepEqual(
-    ['send_mail', 'postMessage', 'issue.reply', 'list_posts', 'get_item', 'compost'].filter(tellsOthers),
-    ['send_mail', 'postMessage', 'issue.reply', 'list_posts'],
+    tells.filter((x) => !tellsOthers(x)),
+    [],
   );
+  const silent = [
+    ...['compost', 'get_item', 'list_tasks', 'add_task', 'postal_code', 'gmail_labels', 'sender_name'],
+    ...['shareholder', 'posture', 'imposter', 'importer', 'dmesg', 'messenger_id', 'search', 'make_page'],
+  ];
+  assert.deepEqual(silent.filter(tellsOthers), []);
+  // What no name tells is missed, and that is why every sheet calls it a guess.
+  assert.equal(tellsOthers('run_workflow'), false);
 });
 
 /** The same tangled schemas at each run. Each word in them is another one, so that each can be looked for. */

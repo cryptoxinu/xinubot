@@ -31,6 +31,9 @@ export interface Listed extends Words, Pick<ConnectionDescriptor, 'group' | 'ali
   entry: DirectoryEntry;
   signIn: 'oauth' | 'key';
   server: JsonObject;
+  /** Of `oauth`: what the list says of the sign-in there. It is compared before a connection begins (rule 38). */
+  registration?: 'metadata_document' | 'dynamic' | 'own_app';
+  issAdvertised?: boolean;
   /** It is found and cannot be connected; `note` says why. */
   isClosed?: true;
   /** The id of the guide for the app that the owner makes there. */

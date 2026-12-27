@@ -4,7 +4,7 @@ import XinuCards
 import XinuProtocol
 import XinuSync
 
-/// Everybody whom the bots know in one space. A tap opens one of them.
+/// Everybody whom the bots know in one space, and below them the organisations and places. A tap opens a person.
 struct PeoplePage: View {
   let workspace: Workspace
   let roster: RosterModel
@@ -43,7 +43,9 @@ struct PeoplePage: View {
       }
       .padding(.top, Space.l)
     }
-    .rereads(workspace, stage) { await model.read() }
+    .task(id: model.asked.space) { await model.showCopy() }
+    .rereads(workspace, stage, on: workspace.readings()) { await model.read() }
+    .onChange(of: workspace.purges) { model.letGo() }
   }
 }
 
@@ -61,14 +63,17 @@ struct PeopleFound: View {
     VStack(alignment: .leading, spacing: Space.l) {
       SearchField(
         text: $model.asked.words, isTyping: isTyping, in: .page, id: "\(id).search",
-        label: "Search people"
+        label: without == nil ? "Search people, organisations and places" : "Search people"
       )
       .padding(.horizontal, Space.page)
       if !isLive { OfflinePeople(isKnown: model.isKnown) }
-      if model.isKnown, people.isEmpty {
+      if model.isKnown, people.isEmpty, others.isEmpty {
         nothing
       } else if model.isKnown {
-        PeopleRows(people: people, pick: pick)
+        VStack(alignment: .leading, spacing: 0) {
+          PeopleRows(people: people, pick: pick)
+          OtherRows(others: others)
+        }
       } else if let problem = model.problem, isLive {
         VStack(alignment: .leading, spacing: Space.s) {
           Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.text2)
@@ -89,13 +94,18 @@ struct PeopleFound: View {
   private static let pause: Duration = .milliseconds(250)
 
   private var people: [KnownPerson] { model.people.filter { $0.entityId != without } }
+  /// Nobody is one with an organisation or a place.
+  private var others: [KnownOther] { without == nil ? model.others : [] }
 
   @ViewBuilder private var nothing: some View {
     if model.isSearch || without != nil {
-      Text(model.isSearch ? "Nobody matches" : "There is nobody else here")
-        .font(Letters.second).foregroundStyle(Tint.text2)
-        .frame(maxWidth: .infinity).padding(.top, Space.xl)
-        .accessibilityIdentifier("\(id).nothing")
+      Text(
+        !model.isSearch
+          ? "There is nobody else here" : without == nil ? "Nothing matches" : "Nobody matches"
+      )
+      .font(Letters.second).foregroundStyle(Tint.text2)
+      .frame(maxWidth: .infinity).padding(.top, Space.xl)
+      .accessibilityIdentifier("\(id).nothing")
     } else {
       Hero(
         .app, title: Text("Nobody yet"),
@@ -146,6 +156,30 @@ struct PeopleRows: View {
         .buttonStyle(RowStyle())
         .accessibilityElement(children: .combine)
         .accessibilityIdentifier("person.\(person.entityId)")
+      }
+    }
+  }
+}
+
+/// Organisations and places. There is nothing to join, to split or to say of their voice, so a tap opens nothing.
+struct OtherRows: View {
+  let others: [KnownOther]
+
+  var body: some View {
+    if !others.isEmpty {
+      LazyVStack(alignment: .leading, spacing: 0) {
+        GroupLabel("Organisations and places")
+        ForEach(others) { other in
+          ListRow(
+            Text(address: MarkedText.attributed(other.name)),
+            line: Text(verbatim: PersonWords.line(other))
+          ) {
+            EmptyView()
+          }
+          .multilineTextAlignment(.leading)
+          .accessibilityElement(children: .combine)
+          .accessibilityIdentifier("other.\(other.entityId)")
+        }
       }
     }
   }

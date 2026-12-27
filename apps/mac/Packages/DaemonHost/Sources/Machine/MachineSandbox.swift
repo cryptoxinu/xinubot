@@ -4,7 +4,8 @@ import HelperCore
 
 /// Where `xinu-vm` runs (CHANGES 1082 and 1218). It holds the end of a computer in which foreign programs run, so whoever
 /// breaks out of that finds this one guest and the proxy's socket, and nothing else of the account: no home folder, no
-/// Keychain, no network. The guest's processors run in a process of Apple's, which has a sandbox of its own that is not ours to change.
+/// Keychain, no network. It draws one window that nobody sees. The guest's processors run in a process of Apple's, which has a
+/// sandbox of its own that is not ours to change.
 struct MachineSandbox: Sendable, Equatable {
   enum Work: Sendable, Equatable {
     /// A guest that stands. `way`: the socket of the daemon's proxy.
@@ -25,6 +26,16 @@ struct MachineSandbox: Sendable, Equatable {
   /// The framework reaches its own process under this name, and nothing else is asked for by a guest that runs.
   private static let framework = "com.apple.Virtualization.VirtualMachine"
   private static let notices = ["com.apple.system.logger", "com.apple.system.notification_center"]
+  /// For the one window that nobody sees (L60, rule 26): the services that draw it. Not among them are the clipboard, other
+  /// programs, the keys and pictures of this Mac, and whoever grants those. No guest has run with this list yet: the trial
+  /// `view_in_sandbox` shows whether it is long enough, and until then the view may be missing, but nothing more is open.
+  private static let window = [
+    "com.apple.windowserver.active", "com.apple.CARenderServer", "com.apple.window_proxies",
+    "com.apple.coreservices.launchservicesd", "com.apple.lsd.mapdb", "com.apple.fonts",
+    "com.apple.FontObjectsServer",
+  ]
+  /// Pictures in the memory that the window and the view share, and the graphics of the Mac.
+  private static let surfaces = ["IOSurfaceRootUserClient", "AGXDeviceUserClient"]
   /// Whoever may ask these gets at the Keychain.
   private static let keychain = [
     "com.apple.SecurityServer", "com.apple.secd", "com.apple.securityd.xpc",
@@ -94,7 +105,8 @@ struct MachineSandbox: Sendable, Equatable {
       let way = SandboxText.real(way)
       rules += [
         "(allow mach-lookup (xpc-service-name \(SandboxText.quoted(Self.framework)))"
-          + " \(each("global-name", Self.notices)))",
+          + " \(each("global-name", Self.notices + Self.window)))",
+        "(allow iokit-open \(each("iokit-user-client-class", Self.surfaces)))",
         "(allow file-read-metadata \(each("path-ancestors", [way])) (literal \"/var\"))",
         "(allow network-outbound (literal \(SandboxText.quoted(way))))",
       ]

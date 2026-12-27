@@ -87,7 +87,7 @@ const waits = (r: Reader, item: string, source: string): boolean =>
     .prepare(
       `SELECT 1 AS n FROM vault_takes k JOIN vault_versions v ON v.item_id = k.item_id AND v.version = k.version
          JOIN vault_items i ON i.id = k.item_id
-       WHERE k.item_id = ? AND k.source = ? AND v.offered = 1 AND i.version < k.version`,
+       WHERE k.item_id = ? AND k.source = ? AND v.offered = 1 AND v.held_by IS NULL AND i.version < k.version`,
     )
     .get([item, source]) !== undefined;
 

@@ -6,6 +6,7 @@ import { hearsOwner, wasStopped } from '../engine/links.ts';
 import { sentByEngine } from '../engine/registry.ts';
 import { actionsWhere, findRun } from '../engine/rows.ts';
 import type { GivenBack, ResumedBy, Run } from '../engine/types.ts';
+import { trackerOfCard } from '../capture/shown.ts';
 import { IN_HAND } from '../gateway/owner-act.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
 import { ASKED_BESIDE, GUEST_WORDS } from '../store/guests.ts';
@@ -15,6 +16,7 @@ import { whereabouts } from '../tools/files/attachments.ts';
 import { isPictureFile } from '../tools/files/kinds.ts';
 import { HEALTH_STOOD, NONE, SAID_HEALTH, holdsHealth, withoutHealth } from '../tools/labels.ts';
 import { standing } from '../tools/outcome.ts';
+import { maySee } from '../trackers/rows.ts';
 import { declinesOf } from './declined.ts';
 import {
   type Entry,
@@ -257,14 +259,18 @@ export const askedIn = (r: Reader, runId: string): { id: string; parts: Part[] }
 const ANSWERED =
   ': code of Xinu Bot has answered the message above, without you. It is done: do nothing about it unless the owner asks.';
 const ANSWERED_TOKENS = 1_000;
-/** What the owner was shown by the handler that ended this run, as it stands now. */
-function answeredPart(r: Reader, runId: string): Part {
+/** In the place of a card about a tracker that the bot may not see (L24, rule 39). */
+const NOT_THEIRS = 'Something was written down.';
+/** What the owner was shown by the handler that ended this run, as it stands now, and as this bot may read it. */
+function answeredPart(r: Reader, runId: string, bot: string): Part {
   const called = linkedInput()?.called(r, runId) ?? null;
   if (called !== null) return called;
   const cards = r
-    .prepare('SELECT kind, state, body, fallback, labels FROM cards WHERE run_id = ? ORDER BY rowid')
+    .prepare('SELECT id, kind, state, body, fallback, labels FROM cards WHERE run_id = ? ORDER BY rowid')
     .all([runId]);
-  const lines = cards.map(({ kind, state, body, fallback }) => {
+  const lines = cards.map(({ id, kind, state, body, fallback }) => {
+    const of = trackerOfCard(r, String(id));
+    if (of !== null && (of.tracker === null || !maySee(r, of.tracker, bot))) return NOT_THEIRS;
     const { markdown } = JSON.parse(String(body)) as { markdown?: string };
     const words = kind === 'text' && markdown !== undefined ? markdown : String(fallback ?? body);
     return `card (${String(kind)}, ${String(state)}): ${words}`;
@@ -398,15 +404,27 @@ function ownVoice(row: Record<string, unknown>): string[] {
   return texts.length === 0 ? [] : [texts.join('\n').trim()];
 }
 /** The same of each message that this run has read, oldest first. */
-export const ownVoiceIn = (r: Reader, runId: string): { text: string; deviceId: string }[] =>
+export const ownVoiceIn = (r: Reader, runId: string): { id: string; text: string; deviceId: string }[] =>
   r
     .prepare(
-      `SELECT m.role, m.blocks, m.origin, d.kind, d.id FROM messages m JOIN devices d ON d.id = m.device_id
+      `SELECT m.id AS message, m.role, m.blocks, m.origin, d.kind, d.id FROM messages m JOIN devices d ON d.id = m.device_id
        WHERE m.run_id = ? AND d.id IN (SELECT id FROM devices WHERE ${IN_HAND})
          AND m.id NOT IN (${HIDDEN}) AND ${FROM_OWNER} ORDER BY m.n`,
     )
     .all([runId])
-    .flatMap((row) => ownVoice(row).map((text) => ({ text, deviceId: String(row['id']) })));
+    .flatMap((row) =>
+      ownVoice(row).map((text) => ({ id: String(row['message']), text, deviceId: String(row['id']) })),
+    );
+/** The same of each message of the talk after an event, whichever run reads it, or none yet. */
+export const ownVoiceSince = (r: Reader, threadId: string, seq: number): string[] =>
+  r
+    .prepare(
+      `SELECT m.role, m.blocks, m.origin, d.kind FROM events e
+         JOIN messages m ON m.id = json_extract(e.payload, '$.message.id') JOIN devices d ON d.id = m.device_id
+       WHERE e.thread_id = ? AND e.type = 'message.created' AND e.seq > ? ORDER BY e.seq`,
+    )
+    .all([threadId, seq])
+    .flatMap(ownVoice);
 function withoutStrange(b: Extract<MessageBlock, { type: 'text' }>): string {
   let [text, at] = ['', 0];
   for (const { start, end } of strangeIn(b)) {
@@ -445,11 +463,14 @@ export function leftOver(r: Reader, o: { threadId: string; after: number; since:
     if (row['stops'] === 1) continue;
     const parts = ownersParts(row);
     if (parts.length === 0) continue;
-    if (row['handled_by'] !== null) found.push([...parts, answeredPart(r, String(row['run_id']))]);
+    if (row['handled_by'] !== null)
+      found.push([...parts, answeredPart(r, String(row['run_id']), botOf(r, o.threadId))]);
     else found.push(wasStopped({ state, reason }) ? [unheard(parts)] : parts);
   }
   return found.flat();
 }
+const botOf = (r: Reader, threadId: string): string =>
+  String(r.prepare('SELECT bot FROM threads WHERE id = ?').get([threadId])?.['bot'] ?? '');
 const guestParts = (r: Reader, row: Record<string, unknown>): Part[] =>
   linkedInput()?.guest(r, String(row['run_id']), blocksOf(row)) ?? [];
 /** The event with which this run began to work, for `leftOver`; 0 when there is none. */
@@ -542,9 +563,12 @@ export function entriesFromRows(
     since?: Since;
     forked?: { most: number };
     isUpTo?: true;
+    /** Who reads it. Without a name it is the bot of this thread. */
+    bot?: string;
   },
 ): Entry[] {
   const strangers = new Strangers(r);
+  const bot = o.bot ?? botOf(r, o.threadId);
   // One line stands in the place of all that held a number from Apple Health, so the rest does not say that it does (R-642).
   const about = withoutHealth(o.about);
   return r
@@ -587,7 +611,7 @@ export function entriesFromRows(
               : taskParts(m, about);
       if (parts.length === 0) return [];
       if (isOwners && m['handled_by'] !== null) {
-        const answered = answeredPart(r, String(m['run_id']));
+        const answered = answeredPart(r, String(m['run_id']), bot);
         if (!holdsHealth(answered.labels)) parts.push(answered);
       }
       return [

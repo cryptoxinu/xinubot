@@ -577,6 +577,94 @@ public struct AutomationChanged: Codable, Sendable, Equatable {
   }
 }
 
+/// A system that a bot has built (L41) has another version, state or health.
+public struct SystemChanged: Codable, Sendable, Equatable {
+  public var bot: Slug
+  public var slug: Slug
+  public var version: Int
+  public var digest: String
+  public var state: State
+  public var health: Health
+
+  public init(bot: Slug, slug: Slug, version: Int, digest: String, state: State, health: Health) {
+    self.bot = bot
+    self.slug = slug
+    self.version = version
+    self.digest = digest
+    self.state = state
+    self.health = health
+  }
+
+  public enum State: OpenEnum {
+    case on
+    case paused
+    case held
+    case stopped
+    case removed
+    case unknown(String)
+
+    public static let known: [Self] = [.on, .paused, .held, .stopped, .removed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "on": self = .on
+      case "paused": self = .paused
+      case "held": self = .held
+      case "stopped": self = .stopped
+      case "removed": self = .removed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .on: "on"
+      case .paused: "paused"
+      case .held: "held"
+      case .stopped: "stopped"
+      case .removed: "removed"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Health: OpenEnum {
+    case ok
+    case late
+    case failing
+    case held
+    case paused
+    case stopped
+    case unknown(String)
+
+    public static let known: [Self] = [.ok, .late, .failing, .held, .paused, .stopped]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "ok": self = .ok
+      case "late": self = .late
+      case "failing": self = .failing
+      case "held": self = .held
+      case "paused": self = .paused
+      case "stopped": self = .stopped
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .ok: "ok"
+      case .late: "late"
+      case .failing: "failing"
+      case .held: "held"
+      case .paused: "paused"
+      case .stopped: "stopped"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 /// A job on files of the owner (L50) has another state.
 public struct FileJobChanged: Codable, Sendable, Equatable {
   public var jobId: FileJobId
@@ -778,6 +866,37 @@ public struct PausedOrResumed: Codable, Sendable, Equatable {
   }
 }
 
+/// Everything has stopped, and the Mac may be restarted by its administrator (L85b, rule 13).
+public struct HostRestarting: Codable, Sendable, Equatable {
+  public var expectedBackAt: Millis
+
+  public init(expectedBackAt: Millis) {
+    self.expectedBackAt = expectedBackAt
+  }
+}
+
+/// The battery is nearly empty and everything is paused until the Mac is plugged in again (L85b, rule 12).
+public struct HostLowPower: Codable, Sendable, Equatable {
+  public var percent: Int
+
+  public init(percent: Int) {
+    self.percent = percent
+  }
+}
+
+/// The first event after a restart of the Mac: how long it was away, and whether the owner had asked for it (L85b, rules 16 and 17).
+public struct HostReturned: Codable, Sendable, Equatable {
+  public var from: Millis
+  public var until: Millis
+  public var isPlanned: Bool
+
+  public init(from: Millis, until: Millis, isPlanned: Bool) {
+    self.from = from
+    self.until = until
+    self.isPlanned = isPlanned
+  }
+}
+
 /// What a device gets in place of an event of a thread that is private to another device (R-127).
 public struct Withheld: Codable, Sendable, Equatable {
 
@@ -815,6 +934,15 @@ public struct HouseNow: Codable, Sendable, Equatable {
     self.line = line
     self.on = on
     self.again = again
+  }
+}
+
+/// A question of the owner needs to know where they are now. Sent live to the phone that is in front of them, which answers with POST /place/answers.
+public struct PlaceAsked: Codable, Sendable, Equatable {
+  public var askId: String
+
+  public init(askId: String) {
+    self.askId = askId
   }
 }
 
@@ -915,12 +1043,16 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case deviceEnrolled(DeviceEnrolled)
     case connectionChanged(ConnectionChanged)
     case automationChanged(AutomationChanged)
+    case systemChanged(SystemChanged)
     case filejobChanged(FileJobChanged)
     case recordChanged(RecordChanged)
     case viewChanged(ViewChanged)
     case viewKept(ViewKept)
     case systemPaused(PausedOrResumed)
     case systemResumed(PausedOrResumed)
+    case hostRestarting(HostRestarting)
+    case hostLowPower(HostLowPower)
+    case hostReturned(HostReturned)
     case updateState(UpdateState)
     case featuresChanged(FeaturesChanged)
     case exportState(ExportState)
@@ -970,12 +1102,16 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .deviceEnrolled: "device.enrolled"
       case .connectionChanged: "connection.changed"
       case .automationChanged: "automation.changed"
+      case .systemChanged: "system.changed"
       case .filejobChanged: "filejob.changed"
       case .recordChanged: "record.changed"
       case .viewChanged: "view.changed"
       case .viewKept: "view.kept"
       case .systemPaused: "system.paused"
       case .systemResumed: "system.resumed"
+      case .hostRestarting: "host.restarting"
+      case .hostLowPower: "host.low_power"
+      case .hostReturned: "host.returned"
       case .updateState: "update.state"
       case .featuresChanged: "features.changed"
       case .exportState: "export.state"
@@ -1046,12 +1182,16 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "device.enrolled": self.payload = .deviceEnrolled(try values.decode(DeviceEnrolled.self, forKey: .payload))
     case "connection.changed": self.payload = .connectionChanged(try values.decode(ConnectionChanged.self, forKey: .payload))
     case "automation.changed": self.payload = .automationChanged(try values.decode(AutomationChanged.self, forKey: .payload))
+    case "system.changed": self.payload = .systemChanged(try values.decode(SystemChanged.self, forKey: .payload))
     case "filejob.changed": self.payload = .filejobChanged(try values.decode(FileJobChanged.self, forKey: .payload))
     case "record.changed": self.payload = .recordChanged(try values.decode(RecordChanged.self, forKey: .payload))
     case "view.changed": self.payload = .viewChanged(try values.decode(ViewChanged.self, forKey: .payload))
     case "view.kept": self.payload = .viewKept(try values.decode(ViewKept.self, forKey: .payload))
     case "system.paused": self.payload = .systemPaused(try values.decode(PausedOrResumed.self, forKey: .payload))
     case "system.resumed": self.payload = .systemResumed(try values.decode(PausedOrResumed.self, forKey: .payload))
+    case "host.restarting": self.payload = .hostRestarting(try values.decode(HostRestarting.self, forKey: .payload))
+    case "host.low_power": self.payload = .hostLowPower(try values.decode(HostLowPower.self, forKey: .payload))
+    case "host.returned": self.payload = .hostReturned(try values.decode(HostReturned.self, forKey: .payload))
     case "update.state": self.payload = .updateState(try values.decode(UpdateState.self, forKey: .payload))
     case "features.changed": self.payload = .featuresChanged(try values.decode(FeaturesChanged.self, forKey: .payload))
     case "export.state": self.payload = .exportState(try values.decode(ExportState.self, forKey: .payload))
@@ -1109,12 +1249,16 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .deviceEnrolled(let value): try values.encode(value, forKey: .payload)
     case .connectionChanged(let value): try values.encode(value, forKey: .payload)
     case .automationChanged(let value): try values.encode(value, forKey: .payload)
+    case .systemChanged(let value): try values.encode(value, forKey: .payload)
     case .filejobChanged(let value): try values.encode(value, forKey: .payload)
     case .recordChanged(let value): try values.encode(value, forKey: .payload)
     case .viewChanged(let value): try values.encode(value, forKey: .payload)
     case .viewKept(let value): try values.encode(value, forKey: .payload)
     case .systemPaused(let value): try values.encode(value, forKey: .payload)
     case .systemResumed(let value): try values.encode(value, forKey: .payload)
+    case .hostRestarting(let value): try values.encode(value, forKey: .payload)
+    case .hostLowPower(let value): try values.encode(value, forKey: .payload)
+    case .hostReturned(let value): try values.encode(value, forKey: .payload)
     case .updateState(let value): try values.encode(value, forKey: .payload)
     case .featuresChanged(let value): try values.encode(value, forKey: .payload)
     case .exportState(let value): try values.encode(value, forKey: .payload)
@@ -1141,6 +1285,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
     case messageDelta(MessageDelta)
     case stateChanged(OwnerStateEntry)
     case houseNow(HouseNow)
+    case placeAsked(PlaceAsked)
     case unknown(String, JSONValue)
 
     public var tag: String {
@@ -1148,6 +1293,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
       case .messageDelta: "message.delta"
       case .stateChanged: "state.changed"
       case .houseNow: "house.now"
+      case .placeAsked: "place.asked"
       case .unknown(let tag, _): tag
       }
     }
@@ -1172,6 +1318,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
     case "message.delta": self.payload = .messageDelta(try values.decode(MessageDelta.self, forKey: .payload))
     case "state.changed": self.payload = .stateChanged(try values.decode(OwnerStateEntry.self, forKey: .payload))
     case "house.now": self.payload = .houseNow(try values.decode(HouseNow.self, forKey: .payload))
+    case "place.asked": self.payload = .placeAsked(try values.decode(PlaceAsked.self, forKey: .payload))
     default: self.payload = .unknown(tag, try values.decodeIfPresent(JSONValue.self, forKey: .payload) ?? .null)
     }
   }
@@ -1185,6 +1332,7 @@ public struct LiveFrame: Codable, Sendable, Equatable {
     case .messageDelta(let value): try values.encode(value, forKey: .payload)
     case .stateChanged(let value): try values.encode(value, forKey: .payload)
     case .houseNow(let value): try values.encode(value, forKey: .payload)
+    case .placeAsked(let value): try values.encode(value, forKey: .payload)
     case .unknown(_, let value): try values.encode(value, forKey: .payload)
     }
   }

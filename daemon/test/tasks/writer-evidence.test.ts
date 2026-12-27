@@ -180,3 +180,32 @@ test('writer-evidence: a number with a comma is kept whole, whether the writer l
   ]);
   assert.deepEqual(two.task.rules.at(-1)?.words, 'never above 900 euros');
 });
+
+test('writer-evidence: what a sentence beside the statement says of a place that it alone names is kept', () => {
+  const opens = 'When I give you a place, search the trip.';
+  const p = {
+    ...{ ...TRAVEL_WRITTEN, when: 'When I give you a place', inputs: [], steps: [], rules: [] },
+    sources: [
+      { label: 'Seats at Larkwing', name: 'Larkwing' },
+      { label: 'Cars at Rondo', name: 'Rondo' },
+    ],
+  };
+  const kept = (...more: string[]): string[][] => {
+    const o = { id: TASK_ID, places: NO_PLACES, at: 0, taken: new Set<string>(), madeBy: 'owner' as const };
+    const whole = [{ messageId: 'msg_1', start: 0, end: opens.length }];
+    const { steps, rules } = madeOf(p, [typed([opens, ...more].join(' '))], { ...o, whole }).task;
+    return [steps.map((s) => s.text), rules.map((r) => r.words)];
+  };
+  const search = 'search the trip';
+  assert.deepEqual(
+    kept(
+      'Seats at Larkwing, I sign in there myself.',
+      'Cars at Rondo with my company codes, never above 90 euros.',
+    ),
+    [[search, 'I sign in there myself', 'Cars at Rondo with my company codes'], ['never above 90 euros']],
+  );
+  // Another matter, a question and a wish for this once are none of the task's.
+  assert.deepEqual(kept('My sister moves to Lisbon in spring.'), [[search], []]);
+  assert.deepEqual(kept('Cars at Rondo cost how much this week?'), [[search], []]);
+  assert.deepEqual(kept('Cars at Rondo for my sister just this once.'), [[search], []]);
+});

@@ -15,6 +15,9 @@ const WORDS = [
 ];
 const IS_BOOKING = new RegExp(`(?<!\\p{L})(?:${WORDS.join('|')})(?!\\p{L})`, 'iu');
 
-/** Whether a mail may be about something that was booked: a word of that in its subject, and a day in its text (L24, rule 16). */
-export const maybeBooking = (subject: string, text: string): boolean =>
-  IS_BOOKING.test(subject.normalize('NFKC')) && namesSomeDay(text);
+/**
+ * Whether a mail may be about something that was booked: a word of that in its subject, and a day in its text (L24, rule 16).
+ * `hasFile`: the day can stand in a file that came with it, which nobody has opened yet.
+ */
+export const maybeBooking = (subject: string, text: string, hasFile = false): boolean =>
+  IS_BOOKING.test(subject.normalize('NFKC')) && (hasFile || namesSomeDay(text));

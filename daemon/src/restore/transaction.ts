@@ -15,6 +15,7 @@ import type { Store, Tx } from '../store/index.ts';
 import { hearAgain, unheardIn } from '../ledger/clients.ts';
 import { afterRestore } from '../link/choice.ts';
 import { emptyCache } from '../store/restore.ts';
+import { restoreVault } from '../vault/restore.ts';
 import { endUndo } from '../tools/files/kept.ts';
 import type { AccountNote, Found, Journal } from './journal.ts';
 import { endDrafts } from '../voices/restored.ts';
@@ -57,6 +58,7 @@ export function commitRestore(p: CommitParts, j: Journal, f: Found): void {
     };
     closeCards(t);
     endForRestore(t, at);
+    restoreVault(t, j.kind, at);
     // What an automation has saved for its next look is no place in a stream of somebody else.
     t.prepare("DELETE FROM cursors WHERE account_id NOT LIKE 'aut:%'").run();
     t.prepare('DELETE FROM breakers').run();
@@ -116,7 +118,8 @@ function closeCards(t: Tx): void {
   const open = t
     .prepare(
       `SELECT id, kind FROM cards WHERE state = 'open'
-         AND kind IN ('approval', 'question', 'screen_help', 'draft', 'sign_in', 'challenge', 'files') ORDER BY id`,
+         AND kind IN ('approval', 'question', 'screen_help', 'draft', 'sign_in', 'challenge', 'files', 'secret_form')
+       ORDER BY id`,
     )
     .all();
   for (const { id, kind } of open)

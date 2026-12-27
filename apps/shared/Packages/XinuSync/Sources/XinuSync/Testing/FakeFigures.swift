@@ -64,7 +64,7 @@
         let tracker = TrackerListed(
           space: "work", slug: "company-metrics", rows: 1,
           private: false, updatedAt: now().millis)
-        return try json(TrackersAnswer(trackers: figure == nil ? [] : [tracker]))
+        return try json(TrackersAnswer(trackers: trackerList() + (figure == nil ? [] : [tracker])))
       }
       guard path == ["trackers", "work", "company-metrics"], let figure else {
         throw refusal(.notFound)

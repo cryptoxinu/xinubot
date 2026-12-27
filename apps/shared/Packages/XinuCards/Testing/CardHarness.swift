@@ -245,6 +245,10 @@
     /// What the daemon says to a tap, or why it takes none.
     public var answer = JSONValue.object([:])
     public var refusal: (any Error)?
+    /// What happens at the daemon in the moment in which something arrives there.
+    public var whenAsked: (@MainActor () -> Void)?
+    /// What happens while an answer is on its way, by the path that was read.
+    public var whenRead: (@MainActor (String) -> Void)?
 
     public var tasks: TaskList?
     public var notes: [Slug: TaskNote] = [:]
@@ -297,6 +301,7 @@
     public func now(_ mutation: Mutation) async throws -> JSONValue {
       tries += 1
       if let failure { throw failure }
+      whenAsked?()
       if let refusal { throw refusal }
       sentNow.append(mutation)
       return answer
@@ -307,7 +312,10 @@
     public func read(_ path: String) async throws -> Data {
       asked.append(path)
       if let failure { throw failure }
-      guard let data = answers[path] else { throw TransportError.hostSilent }
+      let data = answers[path]
+      // The answer has left the daemon, and something happens before it is here.
+      whenRead?(path)
+      guard let data else { throw TransportError.hostSilent }
       return data
     }
 
@@ -365,6 +373,22 @@
       AsyncStream { [listed] in
         $0.yield(listed)
         $0.finish()
+      }
+    }
+
+    /// The lists that this device has kept, by their name.
+    public var lists: [String: ListCopy] = [:]
+    /// A removal takes every one of them, as in the store of the app.
+    public var purges = 0 { didSet { lists = [:] } }
+    public var isUnsure = false
+    public var jumps = 0
+    public func storedList(_ name: String) async -> ListCopy? { lists[name] }
+    public func listKeeper(_ name: String) async -> ListKeeper? {
+      let asked = purges
+      return { [self] in
+        guard purges == asked else { return false }
+        lists[name] = $0
+        return true
       }
     }
 

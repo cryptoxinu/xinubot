@@ -34,7 +34,7 @@ import { ASKS_CHECKPOINT, checkpoint, shortLegs } from './checkpoints.ts';
 import { Mortal, die } from './mortal.ts';
 import { endWithParent } from './orphan.ts';
 import { quickStore } from './quick-store.ts';
-import { withoutHost } from './without-host.ts';
+import { withoutHost } from '../../src/policy/host-view.ts';
 import { DEVICE, NO_LABELS, typed } from './temp-store.ts';
 import { factsOf, fakeTool, words } from './tool-start.ts';
 import { refusalOf } from './wire-check.ts';

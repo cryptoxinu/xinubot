@@ -1,6 +1,7 @@
 import { LeaseLost, LegEnded, type RunContext } from '../engine/types.ts';
 import type { Logger } from '../log.ts';
 import type { ModelInfo, ModelRef } from '../models/types.ts';
+import { automationForbidsTools } from '../policy/settings.ts';
 import type { Clock } from '../ports.ts';
 import type { Prefix } from '../prompt/types.ts';
 import { noteFiles } from '../store/file-records.ts';
@@ -133,7 +134,7 @@ export class Compactor {
     const written = await this.#writer.write({ ...o, old, stays: input === undefined ? [] : [input] });
     if (ctx.signal.aborted) return null;
 
-    const { prefix, labels: ofPrefix } = await sessions.build(run.bot, run.space);
+    const { prefix, labels: ofPrefix } = await sessions.build(run.bot, run.space, run);
     const fixed = Object.values(prefix.tokens).reduce((n, t) => n + t, 0);
     // The owner's rules for a job that goes on over many legs stand beside the notes, and stay there (R-376).
     const [first] = o.history;
@@ -184,11 +185,11 @@ export type AsideOrder = Pick<
  * when it came to an end by itself, else null. It never fails, and a run that was stopped meanwhile has none.
  */
 export async function flushTurn(
-  p: Pick<CompactionParts, 'clock' | 'executor' | keyof AnswerParts>,
+  p: Pick<CompactionParts, 'clock' | 'executor' | 'store' | keyof AnswerParts>,
   o: AsideOrder,
 ): Promise<string | null> {
   const { executor, log } = p;
-  if (o.background === null) return null;
+  if (o.background === null || p.store().readTx((r) => automationForbidsTools(r, o.ctx.run))) return null;
   const { chain, info } = o.background;
   const words = userEntry(noted('order', o.words, NONE));
   let entries = [...o.history.map(withoutState).map(withoutRules), ...o.next, words];

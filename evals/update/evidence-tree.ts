@@ -4,15 +4,19 @@ import { createHash } from 'node:crypto';
 import { globSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DOCUMENT_ADDRESS, documentAt } from '../../daemon/src/connections/client-metadata.ts';
-import { readDirectory } from '../../daemon/src/connections/directory.ts';
+import { type LeftOut, readDirectory } from '../../daemon/src/connections/directory.ts';
 import { newestSchema } from '../../daemon/src/store/migrate.ts';
+import { releaseFiles } from '../../tools/src/build.ts';
+import { CLIENT_FILES } from '../../tools/src/client-app.ts';
 import { pinnedTools } from '../../tools/src/fetch-tools.ts';
+import { hostFiles } from '../../tools/src/host-contents.ts';
 import { type Exception, ROOT } from '../../tools/src/lib.ts';
 import { type ResolvedPackage, loadRecorded, resolvedPackages } from '../../tools/src/licences.ts';
 import { relayVersion } from '../../tools/src/vulns.ts';
+import type { App } from './evidence-lists.ts';
 import { fieldsOf, listOf, textOf } from './evidence-record.ts';
 
-export const FLOWS = ['release-mac.yml', 'testflight.yml'] as const;
+export const FLOWS = ['release-mac.yml', 'release-offer.yml', 'testflight.yml'] as const;
 export type Flow = (typeof FLOWS)[number];
 
 /** Each is asked only by the line that needs it, so that one that cannot be read fails that line alone. */
@@ -28,8 +32,10 @@ export interface Tree {
   licenceExceptions: () => Exception[];
   faultExceptions: () => Exception[];
   relay: () => string;
-  /** The ids of the services in the directory, and what is wrong with the directory itself. */
-  services: () => { ids: string[]; faults: string[] };
+  /** Every file that the signed app has, by its place in it. */
+  files: (app: App) => string[];
+  /** The ids of the services in the directory, what is wrong with it, and what this build leaves out. */
+  services: () => { ids: string[]; faults: string[]; leftOut: LeftOut[] };
   /** The document that this build expects to be published. Null: this build names none. */
   document: () => { address: string; sha256: string } | null;
   workflow: (flow: Flow) => string;
@@ -66,9 +72,10 @@ export const ourTree: Tree = {
   licenceExceptions: () => exceptions('tools/licence-exceptions.json'),
   faultExceptions: () => exceptions('tools/vuln-exceptions.json'),
   relay: () => relayVersion(text('relay/Dockerfile')),
+  files: (app) => (app === 'host' ? hostFiles(releaseFiles()) : [...CLIENT_FILES].sort()),
   services() {
-    const { entries, faults } = readDirectory();
-    return { ids: entries.map((e) => e.id), faults };
+    const { entries, faults, leftOut } = readDirectory();
+    return { ids: entries.map((e) => e.id), faults, leftOut };
   },
   document() {
     const address = DOCUMENT_ADDRESS;

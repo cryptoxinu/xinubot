@@ -1,4 +1,4 @@
-import type { Labels } from '@xinu/proto';
+import type { Json, Labels } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import { unionLabels } from '../../store/tx.ts';
@@ -8,7 +8,7 @@ import { type Automation, type AutomationId, type Trigger, accountOf, isTimed } 
 import type { StillTrue, TriggerParts } from '../registries.ts';
 import { whenWords } from '../words.ts';
 import { type SourceName, type TriggerSource, type Watch, findSource, sourceOf } from './port.ts';
-import { dropWatched, putWatched } from './rows.ts';
+import { dropWatched, putWatched, watchedOfOne } from './rows.ts';
 
 const MINUTE = 60_000;
 /** A time that is over, or that a source gives again and again, makes no loop. */
@@ -64,6 +64,7 @@ export function sourceNameOf(r: Reader, { trigger: t }: Watch): SourceName | nul
     case 'tracker':
     case 'bot':
     case 'file':
+    case 'house':
       return t.kind;
     case 'webhook':
       return `webhook:${t.hook}`;
@@ -100,7 +101,7 @@ export function nextLook(source: TriggerSource, w: Watch, state: unknown, now: n
   return at === Infinity ? null : at;
 }
 
-const OURS: readonly SourceName[] = ['bot', 'time', 'tracker'];
+const OURS: readonly SourceName[] = ['bot', 'time', 'tracker', 'house'];
 /** What the owner's own things stand behind: a connection, a folder, or a program that they gave the key of a hook. */
 function privateOf(t: Trigger): string | null {
   if (t.kind === 'file') return `folder:${t.path.folderId}`;
@@ -173,6 +174,7 @@ export function watchedParts(o: {
     check: (t, id, { r, a }) =>
       each(id, a, t).forEach((w) => requireSource(r, w).source.mustBeAllowed?.(r, w)),
     arm(t, s, trigger, a) {
+      const replaced = watchedOfOne(t, s);
       dropWatched(t, s);
       const now = o.now();
       for (const w of each(s, a, trigger)) {
@@ -180,14 +182,26 @@ export function watchedParts(o: {
         const name = sourceNameOf(t, w);
         if (name === null) continue;
         const source = findSource(name);
-        const state = source?.begin?.(t, w);
+        const accountId = accountOf(w.trigger);
+        const old = replaced.find(
+          (x) => x.member === w.member && x.source === name && x.accountId === accountId,
+        );
+        const kept =
+          old === undefined || old.state === null
+            ? null
+            : (source?.carry?.(t, w, JSON.parse(old.state) as Json) ?? null);
+        const state = kept ?? source?.begin?.(t, w);
         putWatched(
           t,
           {
             ...{ bot: s.bot, slug: s.slug, member: w.member, source: name },
-            ...{ accountId: accountOf(w.trigger), arming: o.newArming(), failures: 0 },
+            ...{ accountId, arming: o.newArming(), failures: 0 },
             state: state === undefined ? null : JSON.stringify(state),
-            nextAt: source === null || state === undefined ? now : firstLook(source, w, state, now),
+            // What was kept is no beginning: the first look still has to say what is there now.
+            nextAt:
+              source === null || state === undefined || kept !== null
+                ? now
+                : firstLook(source, w, state, now),
           },
           now,
         );
@@ -279,6 +293,8 @@ const wordsOf =
         const what = from.type === 'web' ? from.url : placed(from.path);
         return `when ${what} ${SEEN[t.state]}, looked at every ${long(from.everyMinutes)}${matching(t.filter ?? [])}`;
       }
+      case 'house':
+        return (r && findSource('house')?.describe?.(r, t)) ?? 'when something happens at home';
       case 'webhook':
         return `when another program calls ${quoted(t.hook)}`;
       case 'group':

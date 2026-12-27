@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { MessageBlock } from '@xinu/proto';
+import type { Json, JsonObject, Labels, MessageBlock } from '@xinu/proto';
 import { findCollection } from '../../src/trackers/rows.ts';
-import { FIRST, captureLab, today } from './support/lab.ts';
+import { fakeTool, words } from '../support/tool-start.ts';
+import { trackerLab } from '../trackers/support/lab.ts';
+import { type CaptureLab, FIRST, RUNS, captureLab, today } from './support/lab.ts';
 
 test('capture.first_sentence: "Ran 5k" makes the tracker and its row in one request, with one line, Undo and no question', async (t) => {
   const x = await captureLab(t);
@@ -99,4 +101,110 @@ test('capture.first_sentence: words that somebody else wrote make no pattern and
   await x.does(thread, pasted, ['tracker', FIRST]);
   assert.equal(x.store.readTx((r) => findCollection(r, 'work', 'runs'))?.schema.capture, undefined);
   assert.ok(x.records('runs').every((r) => r.origin !== 'owner'));
+});
+
+const schemaOf = (x: CaptureLab, slug: string) =>
+  x.store.readTx((r) => findCollection(r, 'work', slug))?.schema ?? assert.fail(slug);
+
+test('capture.private: a tracker that is made before its first row is as private as one that is made with it', async (t) => {
+  const x = await captureLab(t);
+  x.bot('ada');
+  x.bot('ben');
+  const [thread, other] = [x.chat({ bot: 'ada' }), x.chat({ bot: 'ben' })];
+  await x.tell(other, 'Good morning');
+  const define = (collection: string, ...names: string[]): [string, JsonObject] => [
+    'tracker',
+    {
+      ...{ op: 'define', collection, key: ['day'], private: false },
+      fields: [{ name: 'day', type: 'date' }, ...names.map((name) => ({ name, type: 'number' }))],
+    },
+  ];
+  const isHidden = async (slug: string): Promise<void> => {
+    assert.equal(schemaOf(x, slug).private, true, slug);
+    assert.equal(await x.refused(other, 'query', { collection: slug }), 'not_found: ', slug);
+  };
+  // By its name, by a field, and by what the owner said.
+  await x.does(thread, 'Make a list for that', define('headaches', 'strength'));
+  await isHidden('headaches');
+  await x.does(thread, 'Make a list for that', define('mornings', 'blood_pressure'));
+  await isHidden('mornings');
+  await x.does(thread, 'I want to write down my migraine', define('evenings', 'strength'));
+  await isHidden('evenings');
+  await x.does(thread, 'Six today', [
+    'tracker',
+    { op: 'upsert', collection: 'headaches', key: { day: today(x) }, values: { strength: 6 } },
+  ]);
+  assert.equal(x.records('headaches').length, 1);
+  await isHidden('headaches');
+  await x.does(thread, 'Make a list of laps', define('laps', 'count'));
+  assert.equal(
+    schemaOf(x, 'laps').private,
+    false,
+    'and one of nothing of the kind is for every bot of the space',
+  );
+});
+
+test('capture.private: a tracker that said nothing of health becomes private with a first row that does', async (t) => {
+  const x = await captureLab(t);
+  const thread = x.chat();
+  const plain: JsonObject = {
+    ...{ op: 'define', collection: 'days', key: ['day'] },
+    fields: [
+      { name: 'day', type: 'date' },
+      { name: 'note', type: 'text' },
+    ],
+  };
+  const writes = (collection: string, note: string): [string, JsonObject] => [
+    'tracker',
+    { op: 'upsert', collection, key: { day: today(x) }, values: { note } },
+  ];
+  await x.does(thread, 'Make a list of my days', ['tracker', plain]);
+  assert.equal(schemaOf(x, 'days').private, false);
+  await x.does(thread, 'It was there again', writes('days', 'migraine'));
+  assert.equal(schemaOf(x, 'days').private, true, 'by what is written');
+
+  await x.does(thread, 'Make a list of my nights', ['tracker', { ...plain, collection: 'nights' }]);
+  await x.does(thread, 'Another headache', writes('nights', 'bad'));
+  assert.equal(schemaOf(x, 'nights').private, true, 'by what the owner says');
+
+  const { key, fields } = plain;
+  await x.does(thread, 'Make a list of my weeks', ['tracker', { ...plain, collection: 'weeks' }]);
+  await x.does(thread, 'Add my weight there', [
+    'tracker',
+    {
+      op: 'define',
+      collection: 'weeks',
+      key,
+      fields: [...(fields as Json[]), { name: 'weight', type: 'number' }],
+    },
+  ] as [string, JsonObject]);
+  assert.equal(schemaOf(x, 'weeks').private, true, 'by a field that it gets before it has a row');
+
+  x.tracker('notes', (RUNS.split('capture:')[0] ?? '').replace('distance, type: number', 'note, type: text'));
+  await x.does(thread, 'Another headache', [
+    'tracker',
+    { op: 'upsert', collection: 'notes', values: { note: 'headache' } },
+  ]);
+  assert.equal(x.records('notes').length, 1);
+  assert.equal(schemaOf(x, 'notes').private, false, 'the owner has written that file as it is');
+});
+
+test('capture.line: the line about a row that a bot wrote after it read a mail is as little to be trusted as the row', async (t) => {
+  const mail = fakeTool('mail', {
+    search: {
+      labels: { readsPrivate: true, returnsUntrusted: true },
+      does: () => words('Your run: 5 km', { origin: 'untrusted' }),
+    },
+  });
+  const x = await trackerLab(t, { tools: [mail] });
+  x.tracker('runs', RUNS);
+  const run: JsonObject = { op: 'upsert', collection: 'runs', values: { distance: 5 } };
+  const read: [string, JsonObject] = ['mail', { op: 'search' }];
+  const [, wrote] = await x.does(x.chat(), 'Log what the mail says.', read, ['tracker', run]);
+  assert.equal(wrote?.isError, false, wrote?.text);
+  const [row] = x.records('runs');
+  assert.ok(row);
+  const [card] = x.store.readTx((r) => r.prepare("SELECT labels FROM cards WHERE kind = 'notice'").all());
+  const labels = JSON.parse(String(card?.['labels'])) as Labels;
+  assert.deepEqual([x.revisions(row.id)[0]?.labels.untrusted, labels.untrusted], [true, true]);
 });

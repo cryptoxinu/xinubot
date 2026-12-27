@@ -26,6 +26,7 @@ function reported(): string[] {
 const LIVE = {
   'connection:x': 'needs_you.one_card',
   disk: 'disk.health',
+  'host.ready': 'readiness.rows',
   'models/x': 'models.health_rows',
   pairing: 'pairing.health',
   'push.key': 'daemon/test/push/daemon.test.ts',

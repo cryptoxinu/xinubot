@@ -47,6 +47,13 @@ import type { Change } from './work.ts';
 const POINTS = ['doc_before_row', 'doc_after_row', 'doc_written', 'doc_to_copy', 'doc_before_end'] as const;
 FAULT: defineFaultPoints('L45b', POINTS);
 
+/**
+ * Code makes the change, for a tracker that the owner keeps in step with this file (L94, rule 12). It goes into the file
+ * itself or nowhere, and no conversation hears of what stands there. `labels`: what the values bring with them.
+ */
+export interface ByCode {
+  labels: Labels;
+}
 /** What a tool asks for. `to` of a changed table: in the place of the old file unless a copy was asked for. */
 export type EditAsk =
   | {
@@ -58,6 +65,7 @@ export type EditAsk =
       isCopy: boolean;
       /** What the owner has said of this file, where it looks signed (R-548). */
       onSigned?: OwnersWord;
+      byCode?: ByCode;
     }
   | {
       op: 'text';
@@ -118,6 +126,8 @@ export interface Plan {
   isPlain: boolean;
   starts: Starts | undefined;
   undoes?: string;
+  /** Where the file itself cannot be changed after all, nothing is: no copy is made. */
+  isOnlyThere?: true;
 }
 export interface Edited {
   answer: JsonObject;
@@ -174,6 +184,7 @@ const NOT_CHECKED =
 const WAS_SIGNED = 'the file is signed, so the change is in a copy and the file itself stays as it is';
 const MAY_BE_SIGNED =
   'nobody can tell whether the file is signed, so the change is in a copy and the file itself stays as it is';
+const IS_OPEN = 'the file is open in another program';
 /** Plans that wait for their run, so that a file is not worked out twice within one call. */
 const MOST_PLANS = 2;
 /** Bytes of all plans that wait. A larger one is worked out again when it runs. */
@@ -291,6 +302,8 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     const row = journal.ofAction(actionId);
     // It is written down before the first byte of the file.
     if (row === null) return 'not_applied';
+    // It is too old for anything to be left of it but its days.
+    if (row.path === '') return 'unknown';
     void this.#p.files().kept.resume();
     if (row.state !== 'staged') return 'applied';
     const now = await digestAt(row);
@@ -318,7 +331,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     const p = this.#p.files();
     // This may be the first that a run does with files, and until then it has no workspace.
     await placeAttachments(p, ctx);
-    const context = p.labels(ctx.threadId);
+    const context = codeOf(ask)?.labels ?? p.labels(ctx.threadId);
     if (ask.op === 'undo') return this.#planUndo(ask.editId, ctx);
     if (ask.op === 'given') {
       const { to, tag, kind, origin, isAltered } = ask;
@@ -400,11 +413,15 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
   ): Promise<Plan> {
     const { source, isUnchecked, isUnsure, ...draft } = d;
     const { at } = source;
-    const beside = (why?: string): Promise<Plan> =>
-      this.#placed(ask, ctx, {
+    const byCode = codeOf(ask);
+    const beside = async (why?: string): Promise<Plan> => {
+      // The owner closes it sooner or later. Everything else stays as it is until they do something about it.
+      if (byCode !== undefined) throw new XinuError(why === IS_OPEN ? 'conflict' : 'unsupported', why ?? '');
+      return this.#placed(ask, ctx, {
         ...{ ...draft, kind: 'copy', at: this.#copyOf(at, source.file.name, 'edited', ctx) },
         ...(why === undefined ? {} : { why }),
       });
+    };
     if (ask.op === 'text') return beside();
     if (at === null) return beside('a file that came with a message stays as it came');
     if (ask.isCopy) return beside();
@@ -415,7 +432,10 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     const why = await this.#whyNot(at, now);
     if (why !== null) return beside(why);
     if (isUnchecked && !this.#p.journal.isOurs(at.real, now.sha256)) return beside(NOT_CHECKED);
-    return this.#placed(ask, ctx, { ...draft, kind: 'in_place', at, old: now });
+    return this.#placed(ask, ctx, {
+      ...{ ...draft, kind: 'in_place', at, old: now },
+      ...(byCode === undefined ? {} : { isOnlyThere: true }),
+    });
   }
 
   async #planUndo(editId: string, ctx: ToolContext): Promise<Plan> {
@@ -507,7 +527,8 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     ctx: ToolContext,
   ): Promise<Pick<Plan, 'keeps' | 'isPlain' | 'starts' | 'labels'>> {
     const p = this.#p.files();
-    const labels = joined([plan.labels, p.labels(ctx.threadId)]);
+    // What the conversation has read since has no part in a change that code makes.
+    const labels = codeOf(ask) === undefined ? joined([plan.labels, p.labels(ctx.threadId)]) : plan.labels;
     const { at } = plan;
     if (at.zone !== 'folder_write') return { keeps: true, isPlain: false, starts: undefined, labels };
     // An editor or an agent finds it by the name that the bot gave, too, when that leads there through a link.
@@ -539,7 +560,7 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
     if (place.state === 'unknown')
       return 'it could not be told whether a service keeps a copy of this folder';
     const lock = lockBeside(at.real);
-    if (lock !== null) return 'the file is open in another program';
+    if (lock !== null) return IS_OPEN;
     if ((now.mode & 0o200) === 0) return 'the file is protected against changes';
     return p.kept.hasRoomFor(now.data.length) ? null : 'there is no room to keep the version before';
   }
@@ -684,6 +705,12 @@ export class DocumentEditor implements Pick<Formats, 'build' | 'patch'> {
       state = 'conflict';
       why = 'the file was saved by another program meanwhile, and that version stands there untouched';
     }
+    if (plan.isOnlyThere === true && (state !== 'settled' || closed !== null)) {
+      // What was saved over it is the newer word of the owner.
+      if (state === 'overwritten') journal.end(id, state);
+      else journal.drop(id);
+      throw new XinuError('conflict', why ?? '');
+    }
     const isCopy = plan.kind === 'copy' || state !== 'settled' || closed !== null;
     if (state !== 'settled' || closed !== null) {
       try {
@@ -774,6 +801,8 @@ const built = ({ made, tag, answer }: Written): Built => ({
     Object.entries(answer).filter(([key]) => key !== 'pictures' && key !== 'isUnsure'),
   ),
 });
+
+const codeOf = (ask: EditAsk): ByCode | undefined => (ask.op === 'cells' ? ask.byCode : undefined);
 
 /** Whether the new file hands something on, or takes something in, as soon as somebody opens it. */
 export const reachesOut = (told: JsonObject): boolean =>

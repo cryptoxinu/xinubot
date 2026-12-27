@@ -13,6 +13,7 @@ import {
   automationText,
   parseAutomation,
 } from './automation.ts';
+import type { AlarmDesk } from './alarms.ts';
 import { type Holds, holdWords, inForce } from './holds.ts';
 import { nextFiring, zoneOf } from './missed.ts';
 import { chainOf, nagsAfter, rootOf } from './nags.ts';
@@ -71,6 +72,8 @@ export interface MoreAsked {
   unless?: Condition;
   /** The last moment at which it may still come. */
   last?: number;
+  /** It sounds as a real alarm on one phone, also in silent mode (R-641). */
+  alarm?: boolean;
   /** What code took its time from (rule 64). */
   readAs?: string;
   /** When it was said, on a device that could not reach the Mac until now. "In an hour" counts from then. */
@@ -166,11 +169,13 @@ function withoutHolidays(asked: WhenAsked): { asked: WhenAsked; holidays: boolea
   };
 }
 const isPaused = (s: Stored): boolean => s.holds.some((h) => h.cause === 'owner');
-/** Nobody but the owner asks to be reminded again and again (R-447). */
-function onlyAsked(a: Automation, { by, provenance }: Asked): void {
+/** Nobody but the owner asks to be reminded again and again (R-447), or for a real alarm (R-641). */
+function onlyAsked(a: Automation, { by, provenance, alarmAsked }: Asked): void {
   const isOwners = (provenance ?? (by === 'owner' ? 'user' : 'bot')) === 'user';
-  if (reminderParams(a.job?.params ?? {}).nag !== undefined && !isOwners)
-    refuse('only the owner can ask to be reminded again and again', 'nag');
+  const { nag, alarm } = reminderParams(a.job?.params ?? {});
+  if (nag !== undefined && !isOwners) refuse('only the owner can ask to be reminded again and again', 'nag');
+  if (alarm === true && by !== 'owner' && alarmAsked !== true)
+    refuse('only the owner can ask for a real alarm, in their own words', 'alarm');
 }
 
 /** Reminders: automations that only code runs, each made, moved and ended without a signature (rules 48 to 52). */
@@ -181,6 +186,7 @@ export class Reminders {
   readonly #pulse: () => void;
   readonly #rows: () => ReminderRows | null;
   readonly #seen: Seen;
+  readonly #alarms: Pick<AlarmDesk, 'asked' | 'words'> | null;
 
   constructor(
     p: Parts,
@@ -190,6 +196,7 @@ export class Reminders {
       pulse: () => void;
       rows: () => ReminderRows | null;
       seen?: Seen;
+      alarms?: Pick<AlarmDesk, 'asked' | 'words'>;
     },
   ) {
     this.#p = p;
@@ -198,6 +205,7 @@ export class Reminders {
     this.#pulse = o.pulse;
     this.#rows = o.rows;
     this.#seen = o.seen ?? (() => undefined);
+    this.#alarms = o.alarms ?? null;
   }
 
   /** What it would be, checked. The same answer decides whether it asks, whose words it is, and what is kept. */
@@ -230,6 +238,7 @@ export class Reminders {
       ...(m.nag === undefined ? {} : { nag: { mostADay: NAG.mostADay, ...m.nag } }),
       ...(m.doneWhen === undefined ? {} : { doneWhen: m.doneWhen }),
       ...(m.unless === undefined ? {} : { unless: m.unless }),
+      ...(m.alarm === undefined ? {} : { alarm: m.alarm }),
       ...(m.readAs === undefined ? {} : { readAs: m.readAs }),
     };
   }
@@ -287,9 +296,13 @@ export class Reminders {
     onlyAsked(a, from);
     this.#versions.check(t, a, from);
     this.#versions.put(t, a, from, why);
+    this.#asksAlarm(t, a, from);
     this.#begins(t, id, a, first);
     this.#keep(t, id, { did: 'made' });
     return this.answer(t, id);
+  }
+  #asksAlarm(t: Tx, a: Automation, from: Asked): void {
+    if (reminderParams(a.job?.params ?? {}).alarm === true) this.#alarms?.asked(t, from);
   }
   /** A rule whose first day lies further ahead begins on that day. */
   #begins(t: Tx, id: AutomationId, a: Automation, { from }: Pick<When, 'from'>): void {
@@ -313,12 +326,22 @@ export class Reminders {
         : a.trigger.kind === 'cron'
           ? `Reminder set: ${whenWords(a.trigger, owner)}. The next is on ${timeWords(nextAt, zone)}.`
           : `Reminder set for ${timeWords(nextAt, zone)}.`;
-    const more = nextAt === null ? [] : extrasWords(reminderParams(a.job?.params ?? {}), a.expiresAt, zone);
+    const more =
+      nextAt === null
+        ? []
+        : [
+            ...extrasWords(reminderParams(a.job?.params ?? {}), a.expiresAt, zone),
+            ...this.#alarmWords(r, s, nextAt),
+          ];
     return {
       ...{ bot: id.bot, slug: id.slug, line: [line, ...more].join(' ') },
       ...(nextAt === null ? {} : { nextAt }),
     };
   }
+  readonly #alarmWords = (r: Reader, s: Stored, nextAt: number | null): string[] => {
+    const words = nextAt === null ? null : (this.#alarms?.words(r, s, nextAt) ?? null);
+    return words === null ? [] : [words];
+  };
   /** The next time that it comes, a snooze counted in. What only says again what has come is none. */
   nextAt(r: Reader, s: Stored): number | null {
     if (!s.enabled) return null;
@@ -342,16 +365,25 @@ export class Reminders {
       ...[id.bot, id.slug],
     ]);
 
-  list(r: Reader, bot: string, spaces: readonly string[]): Reminder[] {
+  /** `shows`: those that whoever reads the list may hear of. */
+  list(
+    r: Reader,
+    bot: string,
+    spaces: readonly string[],
+    shows: (s: Stored) => boolean = () => true,
+  ): Reminder[] {
     return automationsWhere(r, "bot = ? AND enabled = 1 AND substr(slug, 1, 2) = 'r-'", [bot]).flatMap(
       (s) => {
         const a = inForce(this.#p, r, s);
-        if (a?.job?.runner !== REMINDER || !spaces.includes(s.space)) return [];
+        if (a?.job?.runner !== REMINDER || !spaces.includes(s.space) || !shows(s)) return [];
         const params = reminderParams(a.job.params);
         const { text, every } = params;
         const nextAt = this.nextAt(r, s);
         const tz = a.trigger.kind === 'cron' ? a.trigger.tz : 'owner';
-        const more = extrasWords(params, a.expiresAt, ownerZone(r)).join(' ');
+        const more = [
+          ...extrasWords(params, a.expiresAt, ownerZone(r)),
+          ...this.#alarmWords(r, s, nextAt),
+        ].join(' ');
         const held = s.holds.map((h) => holdWords(h.cause)).join(' ');
         return [
           {
@@ -491,7 +523,8 @@ export class Reminders {
   edit(t: Tx, id: AutomationId, e: ReminderEdit, from: Asked): ReminderAnswer {
     this.#wakes(t, readStored(t, id), from.by);
     const { s, a } = this.#read(t, id);
-    const { text: words, trigger, nag, doneWhen, unless, last, readAs, said: at, without = [], ...rest } = e;
+    const { text: words, trigger, nag, doneWhen, unless, last, alarm, ...others } = e;
+    const { readAs, said: at, without = [], ...rest } = others;
     const { asked, holidays } = withoutHolidays(rest);
     const days = rest.except?.filter((x) => x !== HOLIDAYS);
     const now = reminderParams(a.job?.params ?? {});
@@ -509,6 +542,7 @@ export class Reminders {
       ...(now.nag === undefined || without.includes('nag') ? {} : { nag: now.nag }),
       ...(now.doneWhen === undefined || without.includes('doneWhen') ? {} : { doneWhen: now.doneWhen }),
       ...(now.unless === undefined || without.includes('unless') ? {} : { unless: now.unless }),
+      ...(now.alarm === undefined ? {} : { alarm: now.alarm }),
       ...(now.holidays === undefined && !holidays ? {} : { holidays: true }),
       // What code took the old time from says nothing of a new one.
       ...(now.readAs === undefined || isMoved ? {} : { readAs: now.readAs }),
@@ -517,6 +551,7 @@ export class Reminders {
       ...(nag === undefined ? {} : { nag }),
       ...(doneWhen === undefined ? {} : { doneWhen }),
       ...(unless === undefined ? {} : { unless }),
+      ...(alarm === undefined ? {} : { alarm }),
       ...(readAs === undefined ? {} : { readAs }),
     };
     const extras = this.#extras(t, { ...more, bot: s.bot, space: s.space }, kept);
@@ -524,6 +559,7 @@ export class Reminders {
     const next = this.#automation(about, { ...when, ...this.#ends(last, when) }, extras);
     onlyAsked(next, from);
     this.#revise(t, { s, a, next }, from, isMoved ? when : null);
+    if (alarm === true) this.#asksAlarm(t, next, from);
     return this.answer(t, id);
   }
   /**

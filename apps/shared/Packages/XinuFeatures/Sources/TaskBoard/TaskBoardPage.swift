@@ -30,21 +30,22 @@ struct TaskBoardPage: View {
   private var face: BotFace { faces.first { $0.slug == model.bot } ?? .app }
 
   private struct News: Equatable {
-    let isLive: Bool
     let tasks: Int
+    let line: LineNews
   }
   private var news: News {
     let library = (model.stage.host as? Workspace)?.news.library
     let tasks =
       model.bot.map { library?.tasksByBot[$0] ?? 0 }
       ?? library?.tasksBySpace.values.reduce(0, +) ?? 0
-    return News(isLive: model.stage.host.link.isLive, tasks: tasks)
+    return News(tasks: tasks, line: LineNews(model.stage.host))
   }
 
   var body: some View {
     SidePage("\(TaskBoardWords.title)", id: "tasks.board", isList: true) {
       if model.isLoaded {
-        OutOfReach(host: model.stage.host)
+        OutOfReach(
+          host: model.stage.host, age: model.age, problem: model.problem, now: model.now)
         if model.groups.isEmpty {
           Hero(
             face, title: Text("No bot works for another now"),
@@ -65,6 +66,9 @@ struct TaskBoardPage: View {
     }
     .refreshable { await model.load() }
     .task(id: news) { await model.load() }
+    // The question has the words of the task in it.
+    .onChange(of: news.line.purges) { stops = nil }
+    .onChange(of: news.line.isUnsure) { stops = nil }
     .confirmationDialog(
       TaskBoardWords.stopQuestion,
       isPresented: Binding(get: { stops != nil }, set: { if !$0 { stops = nil } }),
@@ -86,7 +90,7 @@ struct TaskBoardPage: View {
           WordButton("Earlier", .ink, id: "tasks.earlier.\(group.state.rawValue)") {
             Task { await model.earlier(group.state) }
           }
-          .disabled(model.isReadingEarlier || !model.stage.host.link.isLive)
+          .disabled(model.isReadingEarlier || model.age.isCopy || !model.stage.host.link.isLive)
           .frame(minHeight: Size.touch).padding(.horizontal, Space.page)
         }
       }

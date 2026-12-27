@@ -392,10 +392,14 @@ void test('GET /health gets what only Xinu Host knows', async (t) => {
   });
   const parts = d.host.port('healthParts');
   await settle();
-  assert.deepEqual(parts.components(), [
-    { component: 'host', state: 'ok' },
-    { component: 'dates.broken', state: 'not_known' },
-  ]);
+  assert.deepEqual(
+    parts.components().map((c) => [c.component, c.state]),
+    [
+      ['host', 'ok'],
+      ['host.awake', 'ok'],
+      ['dates.broken', 'not_known'],
+    ],
+  );
   assert.deepEqual(parts.dates(), []);
 });
 
@@ -438,7 +442,7 @@ void test('health.reported: what any part reports has a row from the first momen
     d.host
       .port('healthParts')
       .components()
-      .filter((c) => c.component !== 'host')
+      .filter((c) => !['host', 'host.awake'].includes(c.component))
       .map((c) => `${c.title ?? c.component} ${c.state}`);
   assert.deepEqual(rows(), ['live critical', 'Both degraded', 'at-start broken']);
   for (const [name, state] of [

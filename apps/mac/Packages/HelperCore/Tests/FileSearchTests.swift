@@ -10,15 +10,27 @@ import XinuProtocol
 private final class FakeIndex: Sendable {
   let asked = Mutex<[String]>([])
   private let says: @Sendable (Int, String) -> FileSearch.Gathered
-  init(_ says: @escaping @Sendable (Int, String) -> FileSearch.Gathered) { self.says = says }
+  private let below: [String: [String]]
+  /// `below`: the folders that lie in each on the disk.
+  init(
+    below: [String: [String]] = [:],
+    _ says: @escaping @Sendable (Int, String) -> FileSearch.Gathered
+  ) {
+    (self.below, self.says) = (below, says)
+  }
   var search: FileSearch {
-    FileSearch { question, _, _, _ in
-      let n = self.asked.withLock { asked in
-        asked.append(question)
-        return asked.count
-      }
-      return self.says(n, question)
-    }
+    FileSearch(
+      ask: { question, _, _, _ in
+        let n = self.asked.withLock { asked in
+          asked.append(question)
+          return asked.count
+        }
+        return self.says(n, question)
+      }, below: { [below] in below[$0] ?? [] },
+      later: { millis, work in
+        DispatchQueue.global().asyncAfter(
+          deadline: .now() + .milliseconds(millis), execute: work)
+      })
   }
 }
 
@@ -114,7 +126,7 @@ private let isAnything = FileSearch.Questions.anything
             FileFound(path: "\(folder)/Lease.pdf", type: "application/pdf", textless: true),
             FileFound(path: "\(folder)/Budget.txt", type: "text/plain"),
           ], covered: true, truncated: false))
-    #expect(index.asked.withLock { $0.count } == 3)
+    #expect(index.asked.withLock { $0.count } == 4)
   }
 
   @Test("no more than the limit, and it says that there are more")
@@ -138,6 +150,41 @@ private let isAnything = FileSearch.Questions.anything
     #expect(
       try off.search.find(params(["lease"]))
         == FileFindResult(hits: [], covered: false, truncated: false))
+  }
+
+  @Test("folders that the index does not know are named, without those that lie in them")
+  func parts() throws {
+    let below = [
+      folder: ["\(folder)/Known", "\(folder)/Apart"],
+      "\(folder)/Known": ["\(folder)/Known/Deep"], "\(folder)/Apart": ["\(folder)/Apart/Deep"],
+    ]
+    let index = FakeIndex(below: below) { _, q in
+      if q == FileSearch.Questions.folders { return .init(rows: [row("Known", "public.folder")]) }
+      return .init(rows: q == isAnything ? [row("a.txt")] : [])
+    }
+    let found = try index.search.find(params(["lease"]))
+    #expect(found.covered && !found.truncated)
+    #expect(found.uncovered == ["\(folder)/Apart", "\(folder)/Known/Deep"])
+
+    // More folders than are looked at: nobody knows of all of them, and it is said so.
+    let many = FakeIndex(below: below) { _, q in
+      .init(rows: [row("Lease.pdf")], isCut: q == FileSearch.Questions.folders)
+    }
+    let some = try many.search.find(params(["lease"]))
+    #expect(some.uncovered == nil && some.truncated)
+  }
+
+  @Test("where nothing was found, it is told what has no text")
+  func limits() throws {
+    let index = FakeIndex { _, q in
+      let isThere = [isAnything, FileSearch.Questions.scans].contains(q)
+      return .init(rows: isThere ? [row("scan0001.pdf")] : [])
+    }
+    let none = try index.search.find(params(["lease"]))
+    #expect(none.covered && none.scans == true && none.archives == nil)
+    let found = try FakeIndex { _, _ in .init(rows: [row("Lease.pdf")]) }.search
+      .find(params(["lease"]))
+    #expect(found.scans == nil && found.archives == nil)
   }
 
   @Test("time that ran out is no answer that there is nothing")

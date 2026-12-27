@@ -103,6 +103,8 @@ export function accessNow(r: Reader, bots: readonly string[]): JsonObject {
     bots: bots.map((bot) => ({
       ...{ bot, own: findItem(r, 'thing_setting', ownKey(bot)) !== null },
       ...holdsNow(choiceOf(r, bot)),
+      // What was signed waits then, for the mode comes first (R-020, step 3).
+      ...(modeOf(r, bot) === 'read_only' ? { onlyReads: true } : {}),
     })),
   };
 }
@@ -161,18 +163,42 @@ const PEOPLE: Record<RecipientKind, string> = {
   site: 'Sites and services',
 };
 
-/** What "send" comes to beside its own line. It never says that a message goes out where none can. */
+/**
+ * What "send" comes to beside its own line, and full access itself, whatever was chosen for messages before. It never
+ * says that a message goes out where none can. The apps know it by its beginning.
+ */
 const NONE_SENDS =
-  'In this version full access lets no bot send by itself, so a message still waits for you, unless a permission that you signed covers it. A tool of an outside service can also send one for a bot whose own mode is to work without asking, unless that tool is "Off" or set to "Ask each time". This choice counts once you have signed for a version that can send.';
+  'In this version full access lets no bot send by itself, so a message still waits for you, unless a permission that you signed covers it. A tool of an outside service can also send one for a bot whose own mode is to work without asking, unless that tool is "Off" or set to "Ask each time".';
+const COUNTS_LATER = 'This choice counts once you have signed for a version that can send.';
 const SENDS =
   'This counts for bots with full access. After a bot has read a web page, a mail or a file, its message still asks you first, unless a permission that you signed covers text from outside.';
 
-/** The words of the sheet for one item, after the line that says exactly what is signed. Fixed in the build. */
-export function accessText(r: Reader, key: string, value: Json): string[] {
+/** Of a bot that only looks things up full access changes nothing until its mode does. The apps know it by its beginning. */
+const waitsForMode = (bots: readonly string[]): string =>
+  `Only looking things up is the mode of ${bots.join(', ')}. Whatever you sign here, such a bot changes nothing and sends nothing until you give it another mode.`;
+/** This bot, or every one, where its own mode is to only look things up. */
+function onlyReading(r: Reader, bot: string | null): string[] {
+  const all =
+    bot === null
+      ? itemsInForce(r, 'bot_permission').flatMap(({ key }) => /^([a-z0-9-]+)\.mode$/.exec(key)?.[1] ?? [])
+      : [bot];
+  return all.filter((b) => modeOf(r, b) === 'read_only');
+}
+
+/**
+ * The words of the sheet for one item, after the line that says exactly what is signed. Fixed in the build. `all`: the
+ * keys of the whole change, so that what holds for full access and for a choice to send stands there once.
+ */
+export function accessText(r: Reader, key: string, value: Json, all: readonly string[] = [key]): string[] {
   const kind = SEND_KEY.exec(key)?.[1] as RecipientKind | undefined;
   if (kind !== undefined)
     return value === 'send'
-      ? [`${PEOPLE[kind]}: send without showing you first.`, reachesOthers() ? SENDS : NONE_SENDS]
+      ? [
+          `${PEOPLE[kind]}: send without showing you first.`,
+          ...(reachesOthers()
+            ? [SENDS]
+            : [`${all.some(isAccessKey) ? '' : `${NONE_SENDS} `}${COUNTS_LATER}`]),
+        ]
       : [`${PEOPLE[kind]}: show me first.`];
   const bot = botOfAccess(key);
   const who = bot === null ? 'every bot' : `the bot ${bot}`;
@@ -180,16 +206,28 @@ export function accessText(r: Reader, key: string, value: Json): string[] {
   const manifest = accessManifest();
   if (said === null) return [`${bot === null ? 'No choice' : 'No choice of its own'} for ${who}.`];
   if (said === ASK_FIRST || manifest === undefined) return [`Ask first, for ${who}.`];
+  const reading = onlyReading(r, bot);
+  const beside = [
+    ...(reading.length === 0 ? [] : [waitsForMode(reading)]),
+    ...(reachesOthers() ? [] : [NONE_SENDS]),
+  ];
   const before = findItem(r, 'thing_setting', key);
   const had = before === null ? null : (countingAccess(key, before.value, before.trust) as AccessValue);
   const from = had === null || had === ASK_FIRST ? undefined : manifest.byDigest(had.manifest);
   if (had !== null && had !== ASK_FIRST && from !== undefined) {
     const rows = manifest.added(had.manifest);
-    return [`Full access for ${who}, with what is new in this version:`, ...list(manifest.sheet(rows).on)];
+    return [
+      `Full access for ${who}, with what is new in this version:`,
+      ...list(manifest.sheet(rows).on),
+      ...beside,
+    ];
   }
   const { on, off } = manifest.sheet();
   return [
-    `Full access for ${who}. It works without asking about your own things, also when you are away.`,
+    bot !== null && reading.length > 0
+      ? `Full access for ${who}. Once it has another mode it works without asking about your own things, also when you are away.`
+      : `Full access for ${who}. It works without asking about your own things, also when you are away.`,
+    ...beside,
     ...under('What this turns on:', on),
     ...under(
       'What still asks you first:',

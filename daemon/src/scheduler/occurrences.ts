@@ -120,13 +120,29 @@ const isThere = (r: Reader, id: AutomationId, key: string): boolean =>
     .prepare('SELECT 1 AS n FROM occurrences WHERE bot = ? AND automation = ? AND trigger_key = ?')
     .get([id.bot, id.slug, key]) !== undefined;
 
+/** The keys of the firings that wait or are at work, with those that are one with them. */
+export const openKeys = (r: Reader, id: AutomationId): string[] =>
+  r
+    .prepare(
+      `SELECT o.trigger_key FROM occurrences o LEFT JOIN occurrences head ON head.id = o.folded_into
+       WHERE o.bot = ? AND o.automation = ?
+         AND (o.state IN ('due', 'running') OR (o.state = 'coalesced' AND head.state IN ('due', 'running')))`,
+    )
+    .all([id.bot, id.slug])
+    .map((row) => String(row['trigger_key']));
+
+/** The later step of a firing, by the occurrence that it belongs to. It speaks of nothing that can have changed. */
+const LATER = 'n:then:';
+export const firstOf = (key: string): string | null =>
+  key.startsWith(LATER) ? key.slice(LATER.length) : null;
+
 /** The one that waits for its turn and has room for another firing. One of a later time stands for itself. */
 function waiting(r: Reader, id: AutomationId, until: number): string | null {
   const row = r
     .prepare(
       `SELECT id, (SELECT count(*) FROM occurrences f WHERE f.folded_into = o.id) AS n FROM occurrences o
        WHERE bot = ? AND automation = ? AND state = 'due' AND started_at IS NULL AND due_at <= ?
-         AND trigger_key NOT GLOB '${BOOKING_RETRY}*'
+         AND trigger_key NOT GLOB '${BOOKING_RETRY}*' AND trigger_key NOT GLOB '${LATER}*'
        ORDER BY due_at DESC, id DESC LIMIT 1`,
     )
     .get([id.bot, id.slug, until]);
@@ -226,6 +242,24 @@ export function fire(
     ...(into === null ? {} : { into, reason: 'folded' }),
   });
   return into === null ? 'created' : 'folded';
+}
+
+/** In the transaction of the first step. What comes anew takes the place of a later step that still waits (R-480). */
+export function fireLater(
+  p: Parts,
+  t: Tx,
+  id: AutomationId,
+  { of, ...f }: Pick<Firing, 'dueAt' | 'labels'> & { of: string },
+): void {
+  const key = `${LATER}${of}`;
+  if (isThere(t, id, key)) return;
+  const old = occurrencesWhere(
+    t,
+    `bot = ? AND automation = ? AND state = 'due' AND started_at IS NULL AND trigger_key GLOB '${LATER}*'`,
+    [id.bot, id.slug],
+  );
+  for (const o of old) move(p, t, o.id, 'skipped', { reason: 'replaced' });
+  fire(p, t, id, { ...f, key }, { alone: true });
 }
 
 /**

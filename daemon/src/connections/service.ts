@@ -6,6 +6,7 @@ import type {
   ServiceView,
   SetupRow,
 } from '@xinu/proto';
+import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { SPACES } from '../bots/names.ts';
 import { XinuError } from '../errors.ts';
@@ -23,7 +24,7 @@ import { nameables } from './names.ts';
 import { anyOver, endOffersOf, offerNamed, settleOffers } from './offers.ts';
 import type { Parts } from './parts.ts';
 import type { Pauses } from './pause.ts';
-import { beginWith, descriptorNamed, descriptorOf, partsOf, suiteOf } from './registry.ts';
+import { beginWith, descriptorNamed, descriptorNow, descriptorOf, partsOf, suiteOf } from './registry.ts';
 import type { Access } from './renewal.ts';
 import type { Removals } from './remove.ts';
 import { heldBack } from './take.ts';
@@ -58,7 +59,7 @@ import type {
   Use,
 } from './types.ts';
 import { NOTHING_KNOWN, type Views, wordOf } from './views.ts';
-import { nameOf } from './words.ts';
+import { forgotten, nameOf, removeByOf } from './words.ts';
 
 const MINUTE = 60_000;
 /** A row that never worked goes after this time. */
@@ -389,6 +390,24 @@ export class Connections {
     this.#o.removals.remove(t, id);
     if (rowOf(t, root.id).state === 'removing') this.#o.flow.attempts.endAfter(t, root.id);
   }
+  /** The owner has signed for the service that a new sign-in of this account waits for (L36 rule 34). */
+  signed(id: string): Promise<void> {
+    return this.#o.flow.signed(this.#rootId(id));
+  }
+  /**
+   * At a start: the last process kept what this sign-in brought in its memory alone, and it is gone. What was not given back
+   * is still there at the service, where only the owner can end it now.
+   */
+  cutOff(t: Tx, id: string): void {
+    const a = rowOf(t, id);
+    const { staged } = stateOf(a);
+    const isLeft = staged !== undefined && staged.ended !== true && descriptorNow(a)?.signIn === 'oauth';
+    if (isLeft)
+      putNotice(t, {
+        ...{ code: 'connection_forgotten', actions: ['ack'] },
+        text: forgotten(nameOf(a), removeByOf(a)),
+      });
+  }
   pause(t: Tx, id: string): void {
     this.#o.pauses.pause(t, id);
   }
@@ -439,6 +458,8 @@ export class Connections {
     if (d?.signIn === 'none' && stateOf(a).inForce === 0) return this.#o.flow.tryEntered(root, by);
     const { entered } = d?.signIn === 'key' ? await this.#o.bundles.read(root.id) : {};
     if (entered !== undefined) return this.#o.flow.tryEntered(root, by);
+    // It works, and only the signature is missing.
+    if (this.#o.flow.attempts.isStaged(root.id)) return { status: 'connected' };
     if (stateOf(root).inForce === 0)
       throw new ConnectionError(d?.signIn === 'key' ? 'key_missing' : 'expired');
     if (a.paused || root.paused) throw new XinuError('paused', 'the owner has paused this account');
@@ -486,7 +507,10 @@ export class Connections {
     const name = entry ?? (known.length === 1 ? known[0] : undefined);
     if (name === undefined || !known.includes(name))
       throw new XinuError('invalid_argument', 'this connection asks for no such value', { field: 'entry' });
-    await this.#o.bundles.enter(id, name, value.trim());
+    const { bundles } = this.#o;
+    // What sets up an app of the owner is kept with the row. A key is access, and is not stored before the signature.
+    const isHeld = ofGuide === undefined && d?.isUnsigned?.(a) === true;
+    await (isHeld ? bundles.hold(id, name, value.trim()) : bundles.enter(id, name, value.trim()));
     this.#p.store().tx((t) => {
       const now = findRow(t, id);
       if (now !== null && isUnfinished(now)) changeRow(t, this.#p.clock, id, {});

@@ -58,7 +58,9 @@ export interface ApnsRequest {
   token: string;
   topic: string;
   id: string;
-  type: 'alert' | 'background';
+  type: 'alert' | 'background' | 'liveactivity';
+  /** It can wait until the phone is awake anyway. One of the type `background` always can. */
+  isQuiet?: boolean;
   collapse?: string;
   /** Milliseconds. Apple tries until then. */
   expiresAt: number;
@@ -233,7 +235,7 @@ export class Apns {
       const headers = {
         ...{ ':method': 'POST', ':path': `/3/device/${encodeURIComponent(q.token)}`, authorization },
         ...{ 'apns-id': q.id, 'apns-topic': q.topic, 'apns-push-type': q.type },
-        'apns-priority': q.type === 'background' ? '5' : '10',
+        'apns-priority': q.type === 'background' || q.isQuiet === true ? '5' : '10',
         'apns-expiration': String(Math.floor(q.expiresAt / 1000)),
         ...(q.collapse === undefined ? {} : { 'apns-collapse-id': q.collapse }),
       };

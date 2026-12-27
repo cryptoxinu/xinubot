@@ -187,8 +187,9 @@ is `confirmed` at either. Anything else is `unconfirmed` (R-012, R-018).
 ## D05. One runtime interface, two lanes
 
 **Decision.** `AgentRuntime` is defined in Phase 1. The **native lane** (our loop, API keys, local models) is built
-first and runs everything unattended. The **runtime lane** (an ACP client running a vendor's unmodified runtime as a
-child process on the owner's subscription login) is for owner-initiated turns only. It is opened in Phase 6 when a real
+first and runs everything unattended that no plan has the owner's signed leave for (R-637). The **runtime lane** (an ACP
+client running a vendor's unmodified runtime as a child process on the owner's subscription login) is for
+owner-initiated turns, and for others only under that leave. It is opened in Phase 6 when a real
 task has failed without it, and after spike E2 proves it (R-126).
 
 **Positions.** Track A: native lane only, API keys only, keep the option of an intact official worker. Track F (W4):
@@ -277,11 +278,12 @@ through the Agent SDK, may be the engine behind a bot in an attended, owner-init
 `AgentRuntime` interface as the run's `runtime` lane, built-ins off, Xinu's tools through an in-process MCP server, every
 call through the policy engine). It draws from the plan and is refused if it would draw from a key (`apiKeySource` other
 than "none"). For unattended work it is used **only under the owner's signed leave** (R-637, 2026-12-27): the Consumer
-Terms (`anthropic.com/legal/consumer-terms`, eff. 2025-10-08) bar automated "bot, script" access outside the explicit
-carve-out, and nothing read blesses unattended agent workloads on a subscription. The sheet says so once, and the owner
-decides. Without a leave they stay on API keys or the plan's monthly API credit (D24). This makes L39 a Phase-1
-native-lane provider, distinct from L32's ACP runtime lane. Automatic switching **between two Claude plan logins** is
-refused (it edges onto the AUP bar on bypassing limits); a plan→plan move is a one-tap owner card (R-147, R-148).
+Terms (`anthropic.com/legal/consumer-terms`, eff. 2025-10-08) bar automated "bot, script" access that they do not
+explicitly permit, and nothing read blesses unattended agent workloads on a subscription. The sheet says so once, and
+the owner decides. Without a leave they stay on API keys or the plan's monthly API credit (D24). This makes L39 a
+Phase-1 native-lane provider, distinct from L32's ACP runtime lane. Automatic switching **between two Claude plan
+logins** is refused (it edges onto the AUP bar on bypassing limits); a plan→plan move is a one-tap owner card (R-147,
+R-148).
 
 **Amended 2026-12-25 (R-565).** OpenAI's own unmodified Codex, signed in by the owner with their ChatGPT plan, is the
 second such engine, under the same fixed limits. The daemon never reads, copies or refreshes its login; the program does
@@ -1535,7 +1537,8 @@ phone.
 **Decision.** Inside a hosted installation every model key, plan and connection is signed in as its owner (R-248).
 The operator may pay: for a plan or seat in the hosted person's name, or for an API key in a workspace or project of
 its own with a ceiling at the provider. The hosted person gets the same vendor runtime as the operator, installed once
-more inside their own installation. "Paid by the person who runs this computer" is an ordinary choice in "Set up".
+more inside their own installation, where the vendor's terms allow that; OpenAI's do not (R-565), and no plan works
+unattended there (R-637). "Paid by the person who runs this computer" is an ordinary choice in "Set up".
 
 **Why.** The owner pays for the first hosted person. Paying and signing in are two things. The providers' consumer
 terms forbid sharing an account or making it available to anyone else, and one provider's policy names routing other

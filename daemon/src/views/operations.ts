@@ -13,16 +13,16 @@ import { isObject } from './form.ts';
 import { helpWith } from './help.ts';
 import { keptAs } from './keep.ts';
 import { asksForKept, keptList, reach } from './kept-words.ts';
-import { examplesOf } from './learn.ts';
+import { type OwnExample, examplesOf } from './learn.ts';
 import { lessonJson, lessonOf } from './lesson.ts';
 import { filesOf, picturesFor } from './pictures.ts';
 import type { LiveViews } from './live.ts';
 import { type Fault, Report, type Typed } from './report.ts';
 import { askedReady } from './ready.ts';
-import { type Sources, readSources } from './read-sources.ts';
-import { omit, textOf } from './rows.ts';
+import { type Sources, beyondRun, closedIn, readSources } from './read-sources.ts';
+import { leansOn, omit, textOf } from './rows.ts';
 import { readable } from './spoken.ts';
-import { askedToRead, keptBlocks, namesOf, readBack } from './read-back.ts';
+import { askedToRead, keptBlocks, namesOf, readBack, saysLeft, withoutSources } from './read-back.ts';
 import {
   type StoredView,
   type ViewRows,
@@ -109,6 +109,8 @@ const ONE_DEVICE =
   'this conversation and the one that the view was made in are not seen by the same devices, so it is changed there and not from here';
 const UNREAD =
   'The sources in `unread` could not be read now. All of the view stands as it was at `asOf`; say so if you use it.';
+const NOT_ITS_ROWS =
+  'it shows rows that you may not read in this run, so you cannot change it either; say so in your answer';
 const MOST_RUNS = 1000;
 
 class BotViews {
@@ -127,10 +129,17 @@ class BotViews {
   help(guide: string, words: string, ctx: ToolContext): ToolResult {
     const { store } = this.#p.host();
     if (asksForKept(words)) return store.readTx((r) => keptList(r, ctx));
-    const own = words.trim() === '' ? [] : store.readTx((r) => examplesOf(r, ctx));
+    const own = words.trim() === '' ? [] : this.#learnt(ctx);
     const { text, used } = helpWith(guide, { words }, { own });
     const said: ToolResult = { origin: 'system', content: [{ type: 'text', text }] };
     return used.length === 0 ? said : withLabels(said, used.map((e) => e.labels).reduce(unionLabels));
+  }
+
+  /** An example of what this run may not read is none for it. */
+  #learnt(ctx: ToolContext): OwnExample[] {
+    const h = this.#p.host();
+    const all = h.store.readTx((r) => examplesOf(r, ctx));
+    return all.filter((e) => beyondRun(h, e.view as unknown as View, ctx.runId).length === 0);
   }
 
   async send(given: Json, ctx: ToolContext, asPage: boolean): Promise<ToolResult> {
@@ -170,13 +179,18 @@ class BotViews {
     const ops = opsOf(change);
     const before = this.#mine(change, ctx, ops !== undefined);
     if ('faults' in before) return said(before, '', true);
-    if (ops === undefined) return this.#read(before, change);
+    const beyond = new Set(beyondRun(this.#p.host(), before.whole, ctx.runId));
+    if (ops === undefined) return this.#read(before, change, beyond);
+    if (beyond.size > 0 && leansOn([before.whole.blocks, before.whole.aside], beyond))
+      return said({ faults: [{ path: 'id', code: 'no_such_source', says: NOT_ITS_ROWS }] }, '', true);
     const elsewhere = before.threadId !== ctx.threadId;
     if (elsewhere && !store.readTx((r) => reach(r, before, ctx)).mayChange)
       return saidOf(before, { faults: [{ path: 'id', code: 'missing', says: ONE_DEVICE }] }, true);
     // Rows that have come from a source since are no other version, and a change says nothing of them.
-    if (!store.readTx((r) => isOfVersion(r, before, change['rev'])))
-      return this.#stale(before, change['rev']);
+    if (!store.readTx((r) => isOfVersion(r, before, change['rev']))) {
+      const { closed } = await this.#p.live().look(before.id);
+      return this.#stale(store.readTx((r) => readView(r, before.id)) ?? before, change['rev'], closed);
+    }
     const report = new Report(() => this.#sentBack.has(`change ${ctx.runId}`));
     const now = changed(before.whole, ops, report);
     if (now === undefined) return this.#sendBack('change', ctx, { faults: report.faults, kinds: new Map() });
@@ -184,6 +198,7 @@ class BotViews {
     const fresh = await readSources(this.#p.host(), raw, ctx);
     // What the view brought along from its own conversation counts here too.
     const read = { ...fresh, labels: unionLabels(fresh.labels, before.labels) };
+    const closed = closedIn(fresh.answers);
     const next = { id: before.id, rev: before.rev + 1, last: false };
     const around = await this.#around(raw, ctx, read, next, filesOf(before.whole));
     const found = checkView(raw, {
@@ -192,7 +207,11 @@ class BotViews {
       untrusted: around.untrusted || before.untrusted,
     });
     // A part that is at fault never takes the place of one that was right.
-    if (found.whole === undefined) return withLabels(this.#sendBack('change', ctx, found), read.labels);
+    if (found.whole === undefined)
+      return withLabels(
+        this.#sendBack('change', ctx, closed.length === 0 ? found : unsaid(found)),
+        read.labels,
+      );
     // What was not sent again is as old as it was.
     const isFresh = allFresh(before.whole, found.whole, parts);
     const asOf = Math.min(
@@ -203,7 +222,10 @@ class BotViews {
     const whole: View = { ...found.whole, asOf, ...(simple === undefined ? {} : { simple }) };
     this.#sentBack.delete(`change ${ctx.runId}`);
     const answer = (now: View): ToolResult =>
-      withLabels(said(answerOf(found, now, before.cardId, read)), read.labels);
+      withLabels(
+        said(answerOf(closed.length === 0 ? found : unsaid(found), now, before.cardId, read)),
+        read.labels,
+      );
     // One that a part composes stays so until its bot has changed anything in it.
     if (sameView(omit(before.whole, 'ready'), whole)) return answer(before.whole);
     const page = store.readTx((r) => askedAsPage(r, before));
@@ -220,7 +242,7 @@ class BotViews {
           return said({ faults: [{ path: 'id', code: 'missing', says: 'the view is gone' }] }, '', true);
         // A purge can change the body without raising the revision.
         if (current.rev !== before.rev || JSON.stringify(current.whole) !== JSON.stringify(before.whole))
-          return this.#stale(current, change['rev']);
+          return this.#stale(current, change['rev'], closed);
         const labels = unionLabels(this.#p.host().port('labels').read(ctx.threadId).labels, read.labels);
         this.#p.rows().next(t, current, whole, { by: 'bot', labels, untrusted: labels.untrusted });
         return answer(whole);
@@ -234,15 +256,19 @@ class BotViews {
     return answer(whole);
   }
 
-  /** The view as an app would get it now, with the rows that its sources have. */
-  async #read({ id }: StoredView, change: JsonObject): Promise<ToolResult> {
+  /**
+   * The view as an app would get it now, with the rows that its sources have. What this run may not read, by its own tools
+   * or by the walls of its bot as they stand now, is left out, whoever has made the view.
+   */
+  async #read({ id }: StoredView, change: JsonObject, beyond: ReadonlySet<string>): Promise<ToolResult> {
     const { store } = this.#p.host();
-    const { unread } = await this.#p.live().look(id);
+    const { unread, closed } = await this.#p.live().look(id);
     const view = store.readTx((r) => readView(r, id));
     if (view === null)
       return said({ faults: [{ path: 'id', code: 'missing', says: 'the view is gone' }] }, '', true);
+    const { view: open, left } = withoutSources(view.whole, new Set([...beyond, ...closed]));
     return saidOf(view, {
-      ...readBack(view.whole, askedToRead(change)),
+      ...{ ...readBack(open, askedToRead(change)), ...saysLeft(left) },
       ...(unread.length === 0 ? {} : { unread, asOf: view.whole.asOf ?? null, unreadSays: UNREAD }),
     });
   }
@@ -302,8 +328,8 @@ class BotViews {
   }
 
   /** The view has moved on: the bot gets what has changed since the revision that it knew. */
-  #stale(view: StoredView, rev: Json | undefined): ToolResult {
-    const now = view.whole;
+  #stale(view: StoredView, rev: Json | undefined, closed: readonly string[]): ToolResult {
+    const { view: now, left } = withoutSources(view.whole, new Set(closed));
     const known =
       typeof rev !== 'number' ? null : this.#p.host().store.readTx((r) => readRevision(r, view.id, rev));
     const moved = known === null ? undefined : new Set(difference(known.whole, now).blocks);
@@ -316,7 +342,7 @@ class BotViews {
       view,
       {
         ...{ faults: [{ ...fault }], id: view.id, rev: view.rev, title: now.title },
-        ...{ blocks: namesOf(now), changed: blocks ?? [], ...rest },
+        ...{ blocks: namesOf(now), changed: blocks ?? [], ...rest, ...saysLeft(left) },
       },
       true,
     );
@@ -374,6 +400,15 @@ class BotViews {
     return said(lesson, what === 'view' ? AGAIN : second ? NOT_CHANGED : CHANGE_AGAIN, true);
   }
 }
+
+/** Without what the answer would give away of rows that the bot may read no more: a sum in a sentence or beside a figure. */
+const unsaid = (found: ViewCheck): ViewCheck => ({
+  ...omit(found, 'look'),
+  faults: found.faults.map((f) =>
+    f.code === 'no_such_source' ? f : { path: f.path, code: f.code, says: 'this part cannot be drawn so' },
+  ),
+  ...(found.typed === undefined ? {} : { typed: found.typed.map(({ path }) => ({ path })) }),
+});
 
 /** The blocks of a view that stand in a change of it word for word. */
 function untouched(before: View, now: JsonObject): ReadonlyMap<string, Block> {

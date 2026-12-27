@@ -3,10 +3,12 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import type { RunContext } from '../../src/engine/types.ts';
 import { withAudiences } from '../../src/bots/designer/audience.ts';
+import type { Fields, Known } from '../../src/bots/designer/interview.ts';
+import type { DesignArgs } from '../../src/tools/bot-admin/design.ts';
 import { AUDIENCES, audiencesOf, shippedVoices } from '../../src/voices/load.ts';
 import { refusedWith, said, words } from '../support/core-tools.ts';
 import { type DesignerLab, OPENING, SOUL, designerLab, draft, routine } from '../support/designer-lab.ts';
-import { rest } from '../support/engine-start.ts';
+import { type AtWork, rest } from '../support/engine-start.ts';
 
 const FROM_OUTSIDE = { spaces: [], private: false, untrusted: true, privateSources: [] };
 const approvals = (x: DesignerLab) => x.cards('approval');
@@ -260,22 +262,249 @@ test('withAudiences adds a group to the list and keeps the rest, or leaves a str
   assert.equal(withAudiences('nothing of the kind\n', ['tour_guides']), null);
 });
 
-test('designer.asks_open: six questions are the most on the way to a bot, and only on that way', async (t) => {
-  const x = await designerLab(t);
-  const w = await x.atWork();
-  // Each question ends the turn, and with the answer the run is taken up again.
-  const ask = (of: typeof w, prompt: string) => {
-    of.ctx = { ...of.ctx };
-    return x.call(of, 'ask_owner', { op: 'ask', prompt, options: ['Yes', 'No'] });
-  };
-  const asks = (n: number) => ask(w, `Question ${n}?`);
-  await ask(w, 'What else?');
+const DAY = 24 * 60 * 60_000;
+const design = (x: DesignerLab, w: AtWork, args: DesignArgs) => {
+  // With an answer the run is taken up again.
   w.ctx = { ...w.ctx };
-  await x.clock.advance(1000);
-  assert.notEqual((await x.load(w, 'designing-a-bot')).isError, true);
-  for (let n = 1; n <= 6; n++) assert.notEqual((await asks(n)).isError, true, `question ${n}`);
-  refusedWith(await asks(7), 'policy_blocked', /asked 6 questions/);
+  return x.call(w, 'tool_call', {
+    ...{ op: 'call', name: 'bot_admin', operation: 'design' },
+    args: args as unknown as JsonObject,
+  });
+};
+/** What is known after this call. */
+const filled = async (x: DesignerLab, w: AtWork, args: DesignArgs) =>
+  said(await design(x, w, args)) as unknown as Known & { note: string };
+const listed = async (x: DesignerLab, w: AtWork): Promise<Known[]> =>
+  said(await design(x, w, {}))['interviews'] as unknown as Known[];
+const asks = (x: DesignerLab, w: AtWork, interview: string, prompt: string, ...fields: string[]) =>
+  design(x, w, { interview, ask: { prompt, fields } } as DesignArgs);
+const plainly = (x: DesignerLab, w: AtWork, prompt: string) => {
+  w.ctx = { ...w.ctx };
+  return x.call(w, 'ask_owner', { op: 'ask', prompt });
+};
+/** The last question gets this answer, from the phone of the owner unless `more` says who gave it. */
+const reply = (x: DesignerLab, answer: string, by = x.phone.deviceId, more: JsonObject = {}): void =>
+  x.tx((tx) => {
+    const card = tx.prepare("SELECT id, body FROM cards WHERE kind = 'question' ORDER BY rowid DESC").get([]);
+    const body = {
+      ...(JSON.parse(String(card?.['body'])) as { prompt: string; allowFreeText: boolean }),
+      ...{ answer, ...more },
+    };
+    tx.updateCard(String(card?.['id']), { body, state: 'resolved', resolvedBy: by });
+  });
+const heard = (words: string) => ({ said: { value: 'as they said', words } });
 
-  const other = await x.atWork({ thread: x.thread('personal') });
-  for (let n = 1; n <= 7; n++) assert.notEqual((await ask(other, `Which ${n}?`)).isError, true);
+test('design.fields: what the owner has said, in English and German, with right and wrong answers of a model', async (t) => {
+  const x = await designerLab(t);
+  const tries: {
+    wish: string;
+    fields: Fields;
+    said: Partial<Record<string, string>>;
+    open?: string[];
+    wrong?: RegExp;
+  }[] = [
+    {
+      wish: 'Make me a bot named Luna, just for me.',
+      fields: { people: heard('just for me'), outcome: { open: true } },
+      ...{ said: { people: 'just for me' }, open: ['outcome'] },
+    },
+    {
+      wish: 'Mach mir einen Bot nur für mich.',
+      // A job has no default, and one that nobody has named is none.
+      fields: { people: heard('nur für mich'), outcome: { default: 'hilft im Alltag' } },
+      ...{ said: { people: 'nur für mich' }, open: ['outcome'] },
+    },
+    {
+      wish: 'Make me a bot named Luna, just for me.',
+      fields: { outcome: heard('helps me every day'), unasked: heard('every day') },
+      ...{ said: {}, open: ['outcome'], wrong: /so it is not said: outcome, unasked\./ },
+    },
+    {
+      wish: 'Make me a bot that emails Alice every Friday.',
+      fields: { outcome: heard('emails Alice'), people: heard('Alice'), unasked: heard('every Friday') },
+      said: { outcome: 'emails Alice', people: 'Alice', unasked: 'every Friday' },
+    },
+    {
+      wish: 'Bau mir einen Bot, der Anna jeden Freitag eine E-Mail schickt.',
+      fields: {
+        ...{ outcome: heard('Anna jeden Freitag eine E-Mail schickt'), people: heard('Anna') },
+        unasked: heard('jeden  freitag'),
+      },
+      said: {
+        ...{ outcome: 'Anna jeden Freitag eine E-Mail schickt', people: 'Anna' },
+        unasked: 'jeden Freitag',
+      },
+    },
+    {
+      wish: 'Bau mir einen Bot, der Anna jeden Freitag eine E-Mail schickt.',
+      // A part of a word is not a word of theirs.
+      fields: { outcome: heard('E-Mail schickt'), people: heard('Ann') },
+      ...{ said: { outcome: 'E-Mail schickt' }, wrong: /not said: people\./ },
+    },
+    {
+      wish: 'Make me an invoice bot.',
+      fields: { outcome: heard('invoice bot') },
+      said: { outcome: 'invoice bot' },
+    },
+  ];
+  for (const { wish, fields, said: want, open = [], wrong } of tries) {
+    const w = await x.atWork({ thread: x.thread('work'), words: wish });
+    const got = await filled(x, w, { wish, fields });
+    assert.deepEqual([got.wish, got.said, got.open], [wish, want, open], wish);
+    const all = [...Object.keys(got.said), ...Object.keys(got.defaults), ...got.open].sort();
+    assert.deepEqual(all, ['never', 'outcome', 'people', 'space', 'tools', 'unasked'], 'each stands once');
+    assert.match(got.note, wrong ?? /^Ask/);
+    assert.match(
+      got.note,
+      open.length === 0 ? /Ask nothing.* what you took as a default/ : /Ask what it is for/,
+    );
+    await w.end();
+  }
+  const kept = x.read((r) =>
+    JSON.stringify(r.prepare("SELECT value FROM meta WHERE key GLOB 'bot_interview:*'").all([])),
+  );
+  assert.doesNotMatch(kept, /Alice|Anna|invoice|as they said/, 'places alone, and no word of the owner');
+});
+
+test('design.provenance: only what the owner typed or answered in this interview is said', async (t) => {
+  const x = await designerLab(t);
+  const quote = 'It writes to every customer on Monday morning with the prices of the coming week';
+  const wish = 'Make me a bot for invoices';
+  const w = await x.atWork({ words: `${wish}. Theirs says: "${quote}."\n> It never sleeps` });
+  const { interview } = await filled(x, w, { wish, fields: { outcome: heard('invoices') } });
+  const isSaid = async (words: string): Promise<boolean> => {
+    const got = await filled(x, w, { interview, fields: { people: heard(words) } });
+    return got.said.people !== undefined;
+  };
+  assert.equal(await isSaid('writes to every customer'), false, 'words of somebody else');
+  assert.equal(await isSaid('never sleeps'), false, 'a quoted line');
+
+  // An answer to a question that has nothing to do with it.
+  await plainly(x, w, 'Who comes to dinner?');
+  reply(x, 'Only my sister');
+  assert.equal(await isSaid('Only my sister'), false, 'the card of another question');
+
+  await asks(x, w, interview, 'Whom may it write to?', 'people');
+  reply(x, 'Only my accountant', x.device('Terminal', { kind: 'cli' }).deviceId);
+  assert.equal(await isSaid('Only my accountant'), false, 'a program is not the owner');
+  await asks(x, w, interview, 'Whom, then?', 'people');
+  reply(x, 'The one of last year', undefined, { answerRanges: [{ start: 0, end: 20, kind: 'pasted' }] });
+  assert.equal(await isSaid('The one of last year'), false, 'an answer that was pasted');
+  await asks(x, w, interview, 'Whom do you want it to write to?', 'people');
+  reply(x, 'Nobody but me');
+  assert.equal(await isSaid('Nobody but me'), true);
+  // What a model says later takes nothing away that the owner has said.
+  const later = await filled(x, w, { interview, fields: { people: { default: 'the customers' } } });
+  assert.deepEqual([later.said.people, later.questionsLeft], ['Nobody but me', 3]);
+});
+
+test('design.ask: refused are what is said and the seventh turn, and a question of its own is never held back', async (t) => {
+  const x = await designerLab(t);
+  const thread = x.thread('work');
+  const wish = 'Bau mir einen Bot für die Arbeit';
+  const first = await x.atWork({ thread, words: wish });
+  const { interview } = await filled(x, first, { wish, fields: { space: heard('für die Arbeit') } });
+  const no = async (...of: Parameters<typeof asks>) => {
+    refusedWith(await asks(...of), 'policy_blocked', /the owner has said this .*space \(“für die Arbeit”\)/);
+  };
+  await no(x, first, interview, 'In welchem Bereich soll er arbeiten?', 'space');
+  await no(x, first, interview, 'Wofür ist er, und in welchem Bereich?', 'outcome', 'space');
+  assert.equal(x.cards('question').length, 0);
+  for (let n = 1; n <= 3; n++) {
+    const asked = await asks(x, first, interview, `Frage ${n}?`, n === 1 ? 'outcome' : 'tools');
+    assert.deepEqual([asked.isError ?? false, said(asked)['interview']], [false, interview]);
+  }
+  await first.end();
+
+  // Days later, after something else, in runs that have loaded nothing.
+  await x.clock.jump(2 * DAY);
+  await (await x.atWork({ thread, words: 'What is the weather?' })).end();
+  const next = await x.atWork({ thread, words: 'Weiter' });
+  assert.deepEqual(
+    (await listed(x, next)).map((i) => [i.interview, i.questionsLeft]),
+    [[interview, 3]],
+  );
+  for (let n = 4; n <= 6; n++)
+    assert.notEqual((await asks(x, next, interview, `Frage ${n}?`, 'outcome')).isError, true);
+  refusedWith(
+    await asks(x, next, interview, 'Und noch etwas?', 'outcome'),
+    'policy_blocked',
+    /asked 6 questions/,
+  );
+  // Right after them, in the same run.
+  assert.notEqual((await plainly(x, next, 'Book a table: for how many?')).isError, true);
+  assert.equal((await listed(x, next))[0]?.questionsLeft, 0, 'and it is not counted');
+});
+
+test('design.two: two wishes are two interviews, also in one run and after one of the bots is made', async (t) => {
+  const x = await designerLab(t);
+  const words = 'I want a bot for trips that writes to nobody. And another bot for my invoices.';
+  const w = await x.atWork({ words });
+  const one = await filled(x, w, {
+    wish: 'a bot for trips that writes to nobody',
+    fields: { outcome: heard('trips'), people: heard('writes to nobody') },
+  });
+  const wish = 'another bot for my invoices';
+  const two = await filled(x, w, { wish, fields: { outcome: heard('trips'), people: heard('nobody') } });
+  assert.notEqual(one.interview, two.interview);
+  assert.deepEqual([two.said, two.open], [{}, ['outcome']], 'the wish for the one says nothing of the other');
+  const { interview } = two;
+  for (let n = 1; n <= 6; n++) await asks(x, w, one.interview, `Trips ${n}?`, 'tools');
+  reply(x, 'The timetable');
+  refusedWith(await asks(x, w, one.interview, 'Trips 7?', 'tools'), 'policy_blocked', /asked 6/);
+  const crossed = await filled(x, w, { interview, fields: { tools: heard('The timetable') } });
+  assert.deepEqual(
+    [crossed.said, crossed.questionsLeft],
+    [{}, 6],
+    'nor does an answer that was for the other',
+  );
+
+  await x.ask(w, await x.show(w, draft()), { interview: one.interview });
+  assert.equal(said(await x.answer(w))['status'], 'created');
+  assert.deepEqual(
+    (await listed(x, w)).map((i) => i.interview),
+    [interview],
+    'it ends with its bot',
+  );
+  for (let n = 1; n <= 6; n++)
+    assert.notEqual((await asks(x, w, interview, `Invoices ${n}?`, 'outcome')).isError, true);
+  refusedWith(await asks(x, w, interview, 'Invoices 7?', 'outcome'), 'policy_blocked', /asked 6/);
+
+  // The one that is left ends with the next bot that is drafted here, though nobody names it.
+  await x.ask(w, await x.show(w, draft({}, { name: 'Ledger' }), 'ledger'), { slug: 'ledger' });
+  assert.equal(said(await x.answer(w))['status'], 'created');
+  assert.deepEqual(await listed(x, w), []);
+});
+
+test('design.rests: after a week without a word it is laid aside with its answers, and a dropped wish is gone', async (t) => {
+  const x = await designerLab(t);
+  const thread = x.thread('work');
+  const wish = 'I want a bot for trips';
+  const first = await x.atWork({ thread, words: wish });
+  const { interview } = await filled(x, first, { wish, fields: { outcome: heard('trips') } });
+  await asks(x, first, interview, 'Whom may it write to?', 'people');
+  reply(x, 'Only me');
+  await filled(x, first, { interview, fields: { people: heard('Only me') } });
+  await first.end();
+  await x.clock.jump(6 * DAY);
+  const near = await x.atWork({ thread, words: 'Hello' });
+  assert.equal((await listed(x, near))[0]?.laidAside, undefined);
+  await near.end();
+  await x.clock.jump(2 * DAY);
+
+  const back = await x.atWork({ thread, words: 'I want a bot for my garden' });
+  const [old, ...more] = await listed(x, back);
+  assert.deepEqual([old?.laidAside, old?.said, more], [true, { outcome: 'trips', people: 'Only me' }, []]);
+  const other = await filled(x, back, { wish: 'a bot for my garden', fields: {} });
+  assert.deepEqual([other.said, other.questionsLeft], [{}, 6], 'a new wish is a new one');
+  const again = await filled(x, back, { interview });
+  assert.deepEqual([again.said, again.questionsLeft, again.laidAside], [old?.said, 5, undefined]);
+
+  const elsewhere = await x.atWork({ thread: x.thread('personal'), words: 'And here?' });
+  refusedWith(await design(x, elsewhere, { interview }), 'not_found', /no such interview/);
+  assert.equal(said(await design(x, back, { interview, drop: true }))['status'], 'dropped');
+  assert.deepEqual(
+    (await listed(x, back)).map((i) => i.interview),
+    [other.interview],
+  );
 });

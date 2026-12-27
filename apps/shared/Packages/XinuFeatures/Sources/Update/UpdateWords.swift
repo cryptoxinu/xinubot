@@ -166,11 +166,15 @@ struct UpdateLook: Equatable {
   private static func trial(_ state: UpdateState, _ status: UpdateStatus, isPaused: Bool)
     -> UpdateLook
   {
-    UpdateLook(
+    let rest =
+      status.noPrevious == .vaultKey
+      ? "You can no longer go back to the version before, as your vault has a new key that its data does not know."
+      : "If it falls before that, the version before returns by itself."
+    return UpdateLook(
       title: "\(state.version.map { "Version \($0)" } ?? "The new version") is being tried",
       text: isPaused
-        ? "Your bots are paused, so the trial waits for them. Once you let them go on, it stays after ten minutes without a fault. If it falls before that, the version before returns by itself."
-        : "Your bots are at work on it. After ten minutes without a fault it stays. If it falls before that, the version before returns by itself.",
+        ? "Your bots are paused, so the trial waits for them. Once you let them go on, it stays after ten minutes without a fault. \(rest)"
+        : "Your bots are at work on it. After ten minutes without a fault it stays. \(rest)",
       other: status.previous)
   }
 

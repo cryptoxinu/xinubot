@@ -582,25 +582,27 @@ private func isAnswer(_ line: Data) -> Bool {
 @Suite("schema-fuzz") struct SchemaFuzzTests {
   @Test(.timeLimit(.minutes(2))) func hostileLinesReachNoHandler() async throws {
     let reached = Mutex(0)
-    let host = try TestHost(handlers: ["apple.notes": Spy { _, _ in reached.withLock { $0 += 1 } }])
-    try host.state.change { $0.switches = ["apple.notes"] }
+    let host = try TestHost(handlers: [
+      "apple.messages": Spy { _, _ in reached.withLock { $0 += 1 } }
+    ])
+    try host.state.change { $0.switches = ["apple.messages"] }
     let wire = Wire(host.service)
     try await wire.greet()
     let lines = [
       "", "null", "[]", "{}", "\"a\"", "{", "\u{0}", "é\u{FFFF}",
-      #"{"jsonrpc":"2.0","method":"apple.notes.list","params":{}}"#,
-      #"{"jsonrpc":"1.0","id":1,"method":"apple.notes.list","params":{}}"#,
-      #"{"jsonrpc":"2.0","id":{},"method":"apple.notes.list","params":{}}"#,
-      #"{"jsonrpc":"2.0","id":1,"method":"apple.notes.list","params":[]}"#,
-      #"{"jsonrpc":"2.0","id":1,"method":"apple.notes.list","params":{"limit":1.5}}"#,
-      #"{"jsonrpc":"2.0","id":1,"method":"apple.notes.list","params":{"limit":101}}"#,
-      #"{"jsonrpc":"2.0","id":1,"method":"apple.notes.list","params":{"limit":1e400}}"#,
-      #"{"jsonrpc":"2.0","id":1,"method":"apple.notes.list","params":{"script":"x"}}"#,
-      #"{"jsonrpc":"2.0","id":1,"method":"apple.notes.list ","params":{}}"#,
+      #"{"jsonrpc":"2.0","method":"apple.messages.search","params":{"text":"a","limit":1}}"#,
+      #"{"jsonrpc":"1.0","id":1,"method":"apple.messages.search","params":{"text":"a","limit":1}}"#,
+      #"{"jsonrpc":"2.0","id":{},"method":"apple.messages.search","params":{"text":"a","limit":1}}"#,
+      #"{"jsonrpc":"2.0","id":1,"method":"apple.messages.search","params":[]}"#,
+      #"{"jsonrpc":"2.0","id":1,"method":"apple.messages.search","params":{"text":"a","limit":1.5}}"#,
+      #"{"jsonrpc":"2.0","id":1,"method":"apple.messages.search","params":{"text":"a","limit":51}}"#,
+      #"{"jsonrpc":"2.0","id":1,"method":"apple.messages.search","params":{"text":"a","limit":1e400}}"#,
+      #"{"jsonrpc":"2.0","id":1,"method":"apple.messages.search","params":{"text":"a","limit":1,"script":"x"}}"#,
+      #"{"jsonrpc":"2.0","id":1,"method":"apple.messages.search ","params":{"text":"a","limit":1}}"#,
       #"{"jsonrpc":"2.0","id":1,"method":"daemon.pause","params":{}}"#,
-      #"{"jsonrpc":"2.0","id":1,"method":"apple.notes.list","parans":{"limit":0}}"#,
+      #"{"jsonrpc":"2.0","id":1,"method":"apple.messages.search","parans":{"text":"a","limit":0}}"#,
       // Without a method it is an answer, and to nothing that was asked: it gets none. Chance makes such lines below.
-      #"{"jsonrpc":"2.0","id":1,"méthod":"apple.notes.list","params":{"limit":0}}"#,
+      #"{"jsonrpc":"2.0","id":1,"méthod":"apple.messages.search","params":{"text":"a","limit":0}}"#,
       #"{"jsonrpc":"2.0","id":1}"#,
       String(repeating: "[", count: 5000),
     ]
@@ -610,7 +612,8 @@ private func isAnswer(_ line: Data) -> Bool {
     var random = Seeded(state: seed)
     var refused = lines.count - 2
     let good = Array(
-      #"{"jsonrpc":"2.0","id":1,"method":"apple.notes.list","params":{"limit":0}}"#.utf8)
+      #"{"jsonrpc":"2.0","id":1,"method":"apple.messages.search","params":{"text":"a","limit":0}}"#
+        .utf8)
     for _ in 0..<500 {
       var bytes = good
       for _ in 0..<Int.random(in: 1...6, using: &random) {
@@ -639,8 +642,9 @@ private func isAnswer(_ line: Data) -> Bool {
     try await wire.greet()
     _ = try await wire.call("vm.status", .object([:]))
     #expect(seen.withLock { $0 } == [.vmStatus])
-    let notes = try await wire.call("apple.notes.list", .object([:]))
-    #expect(errorCode(notes) == "permission_missing")
+    let texts = try await wire.call(
+      "apple.messages.search", .object(["text": .string("a"), "limit": .integer(1)]))
+    #expect(errorCode(texts) == "permission_missing")
     await wire.close()
   }
 
@@ -660,13 +664,14 @@ private func isAnswer(_ line: Data) -> Bool {
   @Test func aScriptInATextStaysText() async throws {
     let seen = Mutex<JSONValue?>(nil)
     let host = try TestHost(
-      handlers: ["apple.notes": Spy { _, params in seen.withLock { $0 = params } }])
-    try host.state.change { $0.switches = ["apple.notes"] }
+      handlers: ["apple.messages": Spy { _, params in seen.withLock { $0 = params } }])
+    try host.state.change { $0.switches = ["apple.messages"] }
     let wire = Wire(host.service)
     try await wire.greet()
     let text = "\"; do shell script \"x\" --\n$(id) `id` \\u0000"
-    _ = try await wire.call("apple.notes.list", .object(["text": .string(text)]))
-    #expect(seen.withLock { $0 } == .object(["text": .string(text)]))
+    let asked = JSONValue.object(["text": .string(text), "limit": .integer(1)])
+    _ = try await wire.call("apple.messages.search", asked)
+    #expect(seen.withLock { $0 } == asked)
     await wire.close()
   }
 

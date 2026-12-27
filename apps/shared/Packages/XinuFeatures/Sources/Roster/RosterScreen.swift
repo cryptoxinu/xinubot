@@ -36,7 +36,10 @@ public struct RosterScreen: View {
           let archived = model.archived(matching: search)
           rows(found)
           if let kept { foundViews(kept) }
-          if found.isEmpty, foundKept.isEmpty, archived.isEmpty { nothingFound }
+          FoundTrackers(found: foundTrackers, go: go)
+          if found.isEmpty, foundKept.isEmpty, foundTrackers.isEmpty, archived.isEmpty {
+            nothingFound
+          }
           ArchivedBots(bots: archived, workspace: model.workspace, stage: stage)
         } else {
           if isEmpty, textSize.isAccessibilitySize { empty }
@@ -51,11 +54,19 @@ public struct RosterScreen: View {
       .padding(.top, Space.m).padding(.bottom, Space.xxl)
     }
     .swipeActionsContainer()
+    .task(id: isSearching) { if isSearching { await TrackersModel.on(stage)?.load() } }
     .accessibilityIdentifier("roster")
     .overlay {
       if isEmpty, !textSize.isAccessibilitySize { empty.padding(.bottom, Size.emptyLift) }
     }
     .overlay(alignment: .bottom) { if model.needsCount > 0, stage.done == nil { needs } }
+    .overlay(alignment: .bottomLeading) {
+      // On the phone it is on the owner's own page.
+      if !Compat.isPhone {
+        RoundButton("Vault", "lock", id: "roster.vault") { go(.vault) }
+          .padding(.leading, Space.m).padding(.bottom, Space.composer)
+      }
+    }
     .saysDone(stage)
     .safeAreaBar(edge: .top, spacing: 0) {
       VStack(spacing: Space.hair) {
@@ -118,6 +129,10 @@ public struct RosterScreen: View {
   }
 
   private var foundKept: [KeptView] { kept?.found(search) ?? [] }
+
+  private var foundTrackers: TrackersFound {
+    TrackersModel.on(stage)?.found(search) ?? TrackersFound()
+  }
 
   private func foundViews(_ kept: KeptViewsModel) -> some View {
     ForEach(foundKept, id: \.id) { view in

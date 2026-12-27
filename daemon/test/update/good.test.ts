@@ -7,10 +7,10 @@ const PAUSED = "SELECT value FROM meta WHERE key = 'paused'";
 test('update.good: one signature on the phone, and the new build runs as the old one did, with the way back kept', async (t) => {
   const shelf = await Shelf.open(t);
   const mac = new UpdateMac(t, shelf);
-  mac.placed = { version: '1.0.0', permissions: { 'apple.notes': 'ok', 'apple.calendar': 'ok' } };
+  mac.placed = { version: '1.0.0', permissions: { 'apple.contacts': 'ok', 'apple.calendar': 'ok' } };
   mac.builds.set('1.1.0', {
     version: '1.1.0',
-    permissions: { 'apple.notes': 'ok', 'apple.calendar': 'missing' },
+    permissions: { 'apple.contacts': 'ok', 'apple.calendar': 'missing' },
   });
   await mac.up();
   await mac.pair();

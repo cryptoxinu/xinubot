@@ -2,13 +2,13 @@ import assert from 'node:assert/strict';
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { ImportList, JsonObject } from '@xinu/proto';
+import type { ImportList } from '@xinu/proto';
 import { chatsIn, momentOf } from '../../src/bots/import/chats/recognise.ts';
 import { LIMITS } from '../../src/bots/import/sorting.ts';
 import { idMaker } from '../../src/ids.ts';
 import { DocumentIndex } from '../../src/memory/indexer.ts';
 import { plays, says, uses } from '../kept/talk.ts';
-import { type ImportLab, importStart, isKept, ticked } from '../support/import-lab.ts';
+import { type ImportLab, importStart, isKept, purge, ticked } from '../support/import-lab.ts';
 import { until } from '../support/model-lab.ts';
 import {
   CARD,
@@ -20,7 +20,6 @@ import {
   oldFolder,
   oldZip,
 } from '../support/old-assistant.ts';
-import { Refused } from '../support/scripted-client.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 import { factsOf, fakeTool, words } from '../support/tool-start.ts';
 
@@ -58,17 +57,6 @@ const sheet = async (
     'GET',
     `/memory/search?${new URLSearchParams({ space: 'work', ...query }).toString()}`,
   );
-let purges = 0;
-async function purge(x: ImportLab, ref: string): Promise<void> {
-  const refs = [ref];
-  const before = x.count("SELECT count(*) FROM memory_audit WHERE op = 'purge_done'");
-  const authority = x.d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
-  await x.d.phone.change('POST', '/memory/purge', { refs, authority });
-  await until(
-    `purge ${++purges}`,
-    () => x.count("SELECT count(*) FROM memory_audit WHERE op = 'purge_done'") === before + 1,
-  );
-}
 
 test('chats.recognised: the forms in which such programs write what was said, and what is none of them', async () => {
   const names = new Set(['harbour']);
@@ -156,6 +144,27 @@ test('chats.recognised, chats.only_said: what the two have said comes over, and 
 
   for (const secret of [CHAT_KEY, CARD, CARD.replaceAll(' ', '')]) assert.deepEqual(isKept(x, secret), []);
   for (const beside of NOT_SAID) assert.deepEqual(isKept(x, beside), [], beside);
+});
+
+test('chats.recognised: a file that breaks its reader is told as that, and the others come over', async (t) => {
+  const x = await importStart(t);
+  const good = 'sessions/2026-02-01.jsonl';
+  // A message in a message, deeper than anybody can follow. By its day it is read before the other one.
+  const [bad, deep] = ['sessions/2026-06-01.jsonl', 100_000];
+  const root = oldFolder(t, {
+    [good]: String(CHAT_FILES[good]),
+    [bad]: `${'{"role":"user","message":'.repeat(deep)}"x"${'}'.repeat(deep)}`,
+  });
+  const { id, report } = await x.bring({ root });
+  assert.equal(report.items.find((i) => i.source === bad)?.reason, 'invalid');
+  assert.equal(report.chats?.count, 1);
+  const kept = await x.keepChats(id);
+  assert.deepEqual([kept.state, kept.report.partial], ['ready', false], JSON.stringify(kept.report));
+  assert.equal(kept.report.items.find((i) => i.source === bad)?.reason, 'invalid');
+  assert.deepEqual(
+    saidIn(x).map((r) => r.text),
+    ['Which oak do we take?', 'The pale one.'],
+  );
 });
 
 test('chats.only_said: a conversation that is nothing but a key is listed as that', async (t) => {
@@ -251,16 +260,11 @@ test('chats.list_line: a full disk ends it with what it has, a new tap goes on, 
   assert.notEqual(whole.id, cut.id);
   assert.equal((await lineOf(x, id))?.state, 'kept');
   assert.equal(x.count('SELECT count(DISTINCT chat) FROM imported_chats'), 6);
-  assert.equal(
-    x.count('SELECT count(*) FROM blobs WHERE sha256 = ?', archive),
-    0,
-    'the archive is still there',
-  );
-  await assert.rejects(
-    x.keepChats(other),
-    (e) =>
-      e instanceof Refused && e.code === 'conflict' && JSON.stringify(e.answer.body).includes('folder_gone'),
-  );
+  const isThere = (): number => x.count('SELECT count(*) FROM blobs WHERE sha256 = ?', archive);
+  assert.equal(isThere(), 1, 'the other list still offers what is in it');
+  assert.equal((await x.keepChats(other)).report.partial, false);
+  assert.equal((await lineOf(x, other))?.state, 'kept');
+  assert.equal(isThere(), 0, 'the archive is still there');
   await assert.rejects(
     x.d.phone.change('POST', `/imports/${id}/keep`, { proposalIds: [] }),
     'a tap for nothing',

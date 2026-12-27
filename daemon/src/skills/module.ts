@@ -14,6 +14,7 @@ import type { Store } from '../store/index.ts';
 import { callParts } from '../tasks/teach/call-parts.ts';
 import { developerTools } from '../tools/shell/developer.ts';
 import { sha256 } from '../tools/files/hash.ts';
+import { registerBuilder } from '../tools/not-yet.ts';
 import { Tools } from '../tools/registry.ts';
 import { skillAdminTool } from '../tools/skill/skill-admin.ts';
 import { isGone } from '../runtime/context.ts';
@@ -137,7 +138,7 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
             newId,
           }),
         sceptic: o.sceptic ?? sceptic(callParts(h, 'background'), (fn) => h.store.readTx(fn)),
-        refused: (t, p) => learning.refusedProposal(t, p),
+        refused: (t, evidence, pattern) => learning.refusedProposal(t, evidence, pattern),
       });
       h.provide('skillApplier', proposing);
 
@@ -150,6 +151,7 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
         skillAdminTool({ library: made, proposals: proposing, learning }),
       ];
       h.extend('toolRegistry', (r) => tools.forEach((t) => r.register(t)));
+      registerBuilder('skill');
       for (const { name } of tools) registerFacts(name, '*', []);
 
       onPolicyChange('thing_setting', { check: (t, i, all) => made.checkChange(t, i, all) }, SKILL_KEY);

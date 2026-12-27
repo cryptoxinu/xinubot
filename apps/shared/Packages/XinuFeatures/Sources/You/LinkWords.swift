@@ -20,6 +20,9 @@ struct LinkWords {
 
   /// What the banner over the talks says. A pause is no trouble with the link, so the pages that show one keep their own
   /// way of saying it.
+  @MainActor static func banner(_ workspace: Workspace) -> LinkWords? {
+    LinkWords(workspace) ?? banner(workspace.link)
+  }
   static func banner(_ link: LinkState, only: LinkRelay.Kind? = nil) -> LinkWords? {
     guard link == .paused else { return LinkWords(link, only: only) }
     return Self(
@@ -27,9 +30,36 @@ struct LinkWords {
       symbol: "pause")
   }
 
-  /// With the owner's choice of one relay alone.
+  /// With the owner's choice of one relay alone, and with the restart that the owner prepared.
   @MainActor init?(_ workspace: Workspace) {
-    self.init(workspace.link, only: workspace.connection.view?.only)
+    if let restart = Self.restarting(
+      workspace.link, backAt: workspace.news.macBackAt, now: workspace.now())
+    {
+      self = restart
+    } else {
+      self.init(workspace.link, only: workspace.connection.view?.only)
+    }
+  }
+
+  /// Xinu Host goes on by itself this long after the time that was named, so the silence has another reason then.
+  private static let givesUp: TimeInterval = 30 * 60
+
+  /// The Mac is away because the owner had it restarted. Nil when it is there, or away for another reason.
+  static func restarting(_ link: LinkState, backAt: Millis?, now: Date) -> LinkWords? {
+    switch link {
+    case .connecting, .hostSilent, .daemonDown, .unreachable: break
+    default: return nil
+    }
+    guard let back = backAt.map(Date.init(millis:)), now < back.addingTimeInterval(givesUp) else {
+      return nil
+    }
+    let time = Words.moment(back, now: now)
+    return Self(
+      title: "The Mac is restarting",
+      words: now < back
+        ? "Back about \(time). What you write is sent when it is there."
+        : "It was expected back about \(time). Somebody may have to log in there. What you write is sent when it is back.",
+      symbol: "arrow.clockwise")
   }
 
   /// Nil when the link is well. `only`: the one relay that the owner lets carry, while there is another.

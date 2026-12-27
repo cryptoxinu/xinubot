@@ -39,11 +39,14 @@ export const collectionsIn = (r: Reader, space?: string): Collection[] =>
     .prepare('SELECT * FROM collections WHERE ?1 IS NULL OR space = ?1 ORDER BY space, slug')
     .all([space ?? null])
     .flatMap((row) => collectionOf(row) ?? []);
+/** Whose word its file is. */
+export const originIn = (r: Reader, c: Pick<Collection, 'space' | 'slug'>): Origin | null => {
+  const row = r.prepare('SELECT origin FROM collections WHERE space = ? AND slug = ?').get([c.space, c.slug]);
+  return row === undefined ? null : (String(row['origin']) as Origin);
+};
 /** Whether the names of its fields came from outside, so that whoever reads them has read that. */
 export const isFromOutside = (r: Reader, c: Pick<Collection, 'space' | 'slug'>): boolean =>
-  r.prepare('SELECT origin FROM collections WHERE space = ? AND slug = ?').get([c.space, c.slug])?.[
-    'origin'
-  ] === 'untrusted';
+  originIn(r, c) === 'untrusted';
 
 /** Rule 39: only its writers and the first bot know of a private one. */
 export const maySee = (r: Reader, { schema }: Collection, bot: string): boolean =>

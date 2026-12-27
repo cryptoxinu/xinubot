@@ -4,20 +4,35 @@ import type { idMaker } from '../../ids.ts';
 import type { Logger } from '../../log.ts';
 import type { Clock, Redactor } from '../../ports.ts';
 import { Registry } from '../../registry.ts';
+import { SWEEP_AGE_MS } from '../../store/blobs.ts';
 import type { BlobStore, Store, Tx } from '../../store/index.ts';
 import type { Reader } from '../../engine/rows.ts';
+import { fillArchives, forgetInput, settleArchives } from './archives.ts';
+import { dropParts, savedOf, withParts } from './parts.ts';
 
 export type ImportState = 'reading' | 'ready' | 'failed';
 export interface ImportJob {
   importId: string;
   deviceId: string;
+  /** What this program has written beside the body: by `prepare`, or by the import that this one follows. */
+  more: JsonObject;
   /**
    * Writes what the owner sees of it. `also`: in the same transaction. `keepsInput`: another import of the same thing can
-   * follow, so what names it stays.
+   * follow, so what names it stays, with this beside it.
    */
-  report(r: JsonObject, state: ImportState, o?: { also?: (t: Tx) => void; keepsInput?: true }): void;
+  report(r: JsonObject, state: ImportState, o?: { also?: (t: Tx) => void; keepsInput?: JsonObject }): void;
   /** Aborted when the owner stops this import. */
   signal: AbortSignal;
+}
+/** What was handed over, as it may be written down. */
+export interface Prepared {
+  input: JsonObject;
+  /** For `ImportJob.more`. */
+  more: JsonObject;
+  /** With the row of the import. */
+  write(t: Tx, importId: string): void;
+  /** That transaction did not commit. */
+  undo(): Promise<void>;
 }
 /** Reads what somebody hands over. All that it finds becomes proposals. After a crash `start` is called again. */
 export interface Importer<B = JsonObject> {
@@ -26,6 +41,10 @@ export interface Importer<B = JsonObject> {
   readOnce?: true;
   /** It takes long, so its own module takes it up again after a stop, and has it end before one. */
   isLong?: true;
+  /** The digest of an upload that it reads, by which a purge finds the file. */
+  archiveOf?(body: JsonObject): string | null;
+  /** Before the first write of a body whose own words can hold a secret. Null: it holds no words. */
+  prepare?(body: JsonObject): Promise<Prepared | null>;
   /** Before anything is kept: refuses a body that is none, or names a file that this device does not have. */
   check(r: Reader, body: JsonObject, deviceId: string): void;
   start(body: B, job: ImportJob): Promise<void>;
@@ -37,6 +56,8 @@ export interface Importers {
   again(kind: ImportKind): Promise<void>;
   /** Before a stop: those that take long end at the next file, and go on at the next start. */
   close(): Promise<void>;
+  /** Forgets what names the folder or the archive of an import that has been over for a day, whoever still wants it. */
+  tidy(kind: ImportKind): void;
 }
 /** The reason of a signal that a stop of the program has aborted, and not the owner. */
 export const CLOSING = 'closing';
@@ -47,6 +68,46 @@ declare module '../../host.ts' {
 }
 
 const importers = new Registry<ImportKind, Importer>('importer');
+
+/** Whether an import still goes on. A purge ends one from outside, also while it is read. */
+export const isReading = (r: Reader, id: string): boolean =>
+  r.prepare("SELECT 1 AS n FROM imports WHERE id = ? AND state = 'reading'").get([id]) !== undefined;
+/** The same for one that writes, in the transaction of the write: the owner has not stopped it either. */
+export const goesOn = (r: Reader, id: string): boolean =>
+  r
+    .prepare(
+      "SELECT 1 AS n FROM imports WHERE id = ? AND state = 'reading' AND ifnull(report ->> '$.stopped', 0) = 0",
+    )
+    .get([id]) !== undefined;
+/** Whether the owner has had it purged. One that was read for a moment has at least an empty list. */
+export const isPurged = (r: Reader, id: string): boolean =>
+  r.prepare("SELECT 1 AS n FROM imports WHERE id = ? AND state <> 'reading' AND report = '{}'").get([id]) !==
+  undefined;
+/** Whether something else than a purge has ended it while it was read, as a value does that is taken back. Its list stays. */
+export const isCutOff = (r: Reader, id: string): boolean =>
+  r
+    .prepare(
+      "SELECT 1 AS n FROM imports WHERE id = ? AND state = 'failed' AND json_type(report, '$.items') = 'array'",
+    )
+    .get([id]) !== undefined;
+
+/** What names the folder is there no more: it was purged, its day is over, or it was in no backup. */
+export const folderGone = (): XinuError =>
+  new XinuError('conflict', 'the folder has to be picked once more', { reason: 'folder_gone' });
+/** What was handed over for an import, and what stands beside it. */
+interface Handed {
+  input: JsonObject;
+  deviceId: string;
+  more?: JsonObject;
+}
+/** What a report says of an error that has ended the import. */
+export const faultOf = (e: unknown): { error: string; message: string; details?: JsonObject } =>
+  e instanceof XinuError
+    ? {
+        ...{ error: e.code, message: e.message },
+        ...(e.details === undefined ? {} : { details: e.details }),
+      }
+    : { error: 'internal', message: 'the import failed' };
 
 export interface ImportParts {
   store: () => Store;
@@ -77,43 +138,72 @@ export class Imports implements Importers {
       throw new XinuError('unsupported', 'this version cannot import folders yet');
   }
 
-  /** Keeps what was handed over. The reading begins after the commit. */
-  add(t: Tx, kind: ImportKind, input: JsonObject, deviceId: string): string {
+  /** Before the transaction of `add`: takes the secrets out of what may hold some. */
+  async prepare(kind: ImportKind, input: JsonObject): Promise<Prepared | null> {
+    return (await importers.get(kind)?.prepare?.(input)) ?? null;
+  }
+
+  /** Keeps what was handed over. The reading begins after the commit. `more`: for `ImportJob.more`. */
+  add(
+    t: Tx,
+    kind: ImportKind,
+    input: JsonObject,
+    deviceId: string,
+    { prepared = null, more = {} }: { prepared?: Prepared | null; more?: JsonObject } = {},
+  ): string {
     const importer = importers.get(kind);
     if (importer === undefined) throw new XinuError('unsupported', 'this version cannot import this yet');
     importer.check(t, input, deviceId);
+    const sha256 = this.#putInput(t, {
+      ...{ input: prepared?.input ?? input, deviceId },
+      more: { ...more, ...prepared?.more },
+    });
+    // An id without its prefix is a ULID.
+    const id = `imp_${this.#o.newId('prp').slice('prp_'.length)}`;
+    t.prepare(
+      `INSERT INTO imports (id, kind, state, source_blob, report, created_at, archive)
+       VALUES (?, ?, 'reading', ?, '{}', ?, ?)`,
+    ).run([id, kind, sha256, this.#o.clock.now(), importer.archiveOf?.(input) ?? null]);
+    prepared?.write(t, id);
+    return id;
+  }
+  /** With a reference. It gives the digest of the file. */
+  #putInput(t: Tx, { input, deviceId, more = {} }: Handed): string {
     const blobs = this.#o.blobs();
-    const kept = Buffer.from(JSON.stringify({ input, deviceId }));
-    const { sha256 } = blobs.putIn(t, kept, {
+    const kept = { input, deviceId, ...(Object.keys(more).length === 0 ? {} : { more }) };
+    const { sha256 } = blobs.putIn(t, Buffer.from(JSON.stringify(kept)), {
       ...{ mediaType: 'application/json', origin: 'imported' },
       labels: { spaces: [], private: true, untrusted: true, privateSources: [] },
     });
     blobs.addRef(t, sha256);
-    // An id without its prefix is a ULID.
-    const id = `imp_${this.#o.newId('prp').slice('prp_'.length)}`;
-    t.prepare(
-      `INSERT INTO imports (id, kind, state, source_blob, report, created_at) VALUES (?, ?, 'reading', ?, '{}', ?)`,
-    ).run([id, kind, sha256, this.#o.clock.now()]);
-    return id;
+    return sha256;
   }
 
   read(r: Reader, id: string): { id: string; kind: ImportKind; state: ImportState; report: Json } {
-    const row = r.prepare('SELECT id, kind, state, report FROM imports WHERE id = ?').get([id]);
+    // While it is read, what it has said so far is its own. Whoever asks meanwhile only wants to know whether it is over.
+    const row = r
+      .prepare(
+        `SELECT id, kind, state, iif(state = 'reading', json_remove(report, '$.items'), report) AS report
+         FROM imports WHERE id = ?`,
+      )
+      .get([id]);
     if (row === undefined) throw new XinuError('not_found', 'no such import');
+    const state = row['state'] as ImportState;
+    const report = JSON.parse(String(row['report'])) as JsonObject;
     return {
-      ...{ id, kind: row['kind'] as ImportKind, state: row['state'] as ImportState },
-      report: JSON.parse(String(row['report'])) as Json,
+      ...{ id, kind: row['kind'] as ImportKind, state },
+      report: state === 'reading' ? report : withParts(r, id, report),
     };
   }
 
   /** What was handed over for an import, and by which device, while it is still kept. */
-  async inputOf(id: string): Promise<{ input: JsonObject; deviceId: string } | null> {
+  async inputOf(id: string): Promise<Handed | null> {
     const row = this.#o
       .store()
       .readTx((r) => r.prepare('SELECT source_blob FROM imports WHERE id = ?').get([id]));
     const blob = row?.['source_blob'];
     if (typeof blob !== 'string') return null;
-    return JSON.parse(await textOf(this.#o.blobs(), blob)) as { input: JsonObject; deviceId: string };
+    return JSON.parse(await textOf(this.#o.blobs(), blob)) as Handed;
   }
   /** Writes more into the report of one that is over. */
   note(t: Tx, id: string, more: JsonObject): void {
@@ -121,13 +211,28 @@ export class Imports implements Importers {
     t.prepare('UPDATE imports SET report = ? WHERE id = ?').run([
       ...[JSON.stringify({ ...(report as JsonObject), ...more }), id],
     ]);
+    dropParts(t, id);
   }
 
-  /** At start: what a crash cut off. */
+  /** At start: what a crash cut off, also of a removal. */
   async resume(): Promise<void> {
+    this.#settle();
     for (const { id, kind } of this.#cutOff()) {
       const importer = importers.get(kind);
       if (importer !== undefined && importer.isLong !== true) await this.go(id);
+    }
+  }
+  /** Archives that nobody waits for any more, and files whose row has gone without them. */
+  #settle(): void {
+    const { store, blobs, log } = this.#o;
+    try {
+      store().tx((t) => {
+        fillArchives(t, blobs());
+        settleArchives(t, blobs());
+      });
+      blobs().dropOrphans();
+    } catch (e) {
+      log().error('bots.import', e);
     }
   }
   async again(kind: ImportKind): Promise<void> {
@@ -148,14 +253,40 @@ export class Imports implements Importers {
     await Promise.all(long.map((x) => x.done));
   }
 
+  tidy(kind: ImportKind): void {
+    if (importers.get(kind)?.readOnce !== true) return;
+    const { store, clock, blobs } = this.#o;
+    const old = store().readTx((r) =>
+      r
+        .prepare(
+          `SELECT id FROM imports WHERE kind = ? AND state <> 'reading' AND created_at <= ?
+             AND (source_blob IS NOT NULL OR archive IS NOT NULL)`,
+        )
+        .all([kind, clock.now() - SWEEP_AGE_MS]),
+    );
+    store().tx((t) => {
+      for (const { id } of old) {
+        forgetInput(t, blobs(), String(id));
+        // The file itself has gone with the uploads of that day.
+        t.prepare('UPDATE imports SET archive = NULL WHERE id = ?').run([String(id)]);
+      }
+      settleArchives(t, blobs());
+    });
+  }
+
   /** Reads it, unless that is done or under way. It never throws: what went wrong stands in the report. */
   go(id: string): Promise<void> {
     const there = this.#running.get(id);
     if (there !== undefined) return there.done;
-    const row = this.#o.store().readTx((r) => r.prepare('SELECT kind FROM imports WHERE id = ?').get([id]));
+    const row = this.#o
+      .store()
+      .readTx((r) =>
+        r.prepare("SELECT kind, report ->> '$.stopped' AS stopped FROM imports WHERE id = ?").get([id]),
+      );
     const isLong = importers.get(row?.['kind'] as ImportKind)?.isLong === true;
     if (isLong && this.#isClosing) return Promise.resolve();
     const stop = new AbortController();
+    if (Number(row?.['stopped'] ?? 0) === 1) stop.abort();
     const done = this.#read(id, stop.signal)
       .catch((e: unknown) => this.#o.log().error('bots.import', e, { importId: id }))
       .finally(() => this.#running.delete(id));
@@ -163,9 +294,20 @@ export class Imports implements Importers {
     return done;
   }
 
-  /** What it has asked for stays, and its report says that it is not whole. One that is over takes no notice. */
-  stop(id: string): void {
+  /**
+   * The owner's word, in the transaction that answers them. What it has asked for stays, and its report says that it is not
+   * whole. One that is over takes no notice. The word is kept until that report is written: one that waits for its turn
+   * after a start, or is cut off once more, ends too.
+   */
+  stop(t: Tx, id: string): void {
+    t.prepare(
+      "UPDATE imports SET report = json_set(report, '$.stopped', json('true')) WHERE id = ? AND state = 'reading'",
+    ).run([id]);
+  }
+  /** After that commit: the one that is read hears of it, and one that is not is ended. */
+  stopped(id: string): void {
     this.#running.get(id)?.stop.abort();
+    void this.go(id);
   }
 
   async #read(id: string, signal: AbortSignal): Promise<void> {
@@ -174,39 +316,38 @@ export class Imports implements Importers {
       .readTx((r) => r.prepare('SELECT kind, state, source_blob FROM imports WHERE id = ?').get([id]));
     if (row?.['state'] !== 'reading') return;
     const importer = importers.get(row['kind'] as ImportKind);
+    let handed: Handed | null = null;
     const report: ImportJob['report'] = (r, state, { also, keepsInput } = {}) =>
       this.#o.store().tx((t) => {
+        // Of one that was purged meanwhile nothing is told any more.
+        if (!isReading(t, id) && !isCutOff(t, id)) return;
         also?.(t);
         const { value } = this.#o.redactor().redactJson(r, 'store', { thread: null });
         t.prepare('UPDATE imports SET report = ?, state = ? WHERE id = ?').run([
           ...[JSON.stringify(value), state, id],
         ]);
-        if (importer?.readOnce !== true || state === 'reading' || keepsInput === true) return;
-        const blob = t.prepare('SELECT source_blob FROM imports WHERE id = ?').get([id])?.['source_blob'];
-        if (typeof blob !== 'string') return;
-        t.prepare('UPDATE imports SET source_blob = NULL WHERE id = ?').run([id]);
-        this.#o.blobs().dropNow(t, blob);
+        if (state !== 'reading') dropParts(t, id);
+        if (importer?.readOnce !== true || state === 'reading') return;
+        forgetInput(t, this.#o.blobs(), id);
+        if (keepsInput !== undefined && handed !== null) {
+          const again = this.#putInput(t, { ...handed, more: keepsInput });
+          t.prepare('UPDATE imports SET source_blob = ? WHERE id = ?').run([again, id]);
+        }
+        settleArchives(t, this.#o.blobs());
       });
     try {
       if (importer === undefined)
         throw new XinuError('unsupported', 'this version cannot import this any more');
-      const kept = JSON.parse(await textOf(this.#o.blobs(), String(row['source_blob']))) as {
-        input: JsonObject;
-        deviceId: string;
-      };
-      await importer.start(kept.input, { importId: id, deviceId: kept.deviceId, report, signal });
+      handed = await this.inputOf(id);
+      if (handed === null) throw folderGone();
+      const { input, deviceId, more = {} } = handed;
+      await importer.start(input, { importId: id, deviceId, more, report, signal });
     } catch (e) {
       if (signal.reason === CLOSING) return;
       if (!(e instanceof XinuError)) this.#o.log().error('bots.import', e, { importId: id });
-      const known = e instanceof XinuError;
-      report(
-        {
-          error: known ? e.code : 'internal',
-          message: known ? e.message : 'the import failed',
-          ...(known && e.details !== undefined ? { details: e.details } : {}),
-        },
-        'failed',
-      );
+      // What it has asked for waits all the same, so its list stays.
+      const items = this.#o.store().readTx((r) => savedOf(r, id).items);
+      report({ ...faultOf(e), ...(items.length === 0 ? {} : { items: items as unknown as Json }) }, 'failed');
     }
   }
 }

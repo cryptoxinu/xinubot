@@ -266,6 +266,7 @@ private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", bl
     }
     try await first.settle(ids[0], .accepted)
     try await first.type(unsent("canary draft"), in: thread)
+    try await first.replaceVault(VaultItemsAnswer(items: [], setUp: true, opens: true))
     try await first.keepView(ofBefore, of: thread)
     try first.close()
 
@@ -279,6 +280,8 @@ private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", bl
     #expect(try await second.view(ofBefore.id) == nil)
     #expect(try await second.outbox().map(\.state) == [.held, .held, .expired])
     #expect(try await second.thread(thread, limit: 1).thread == nil)
+    #expect(
+      try await second.vault() == VaultContent(), "its key of the vault ended with the old pairing")
     #expect(try await second.composer(thread).text.text == "canary draft")
     #expect(try await second.link().epoch == 5)
     try await second.speak(as: "dev_2", at: 1)

@@ -7,10 +7,11 @@ const OF_HEALTH = 'off until the owner switches it on, and in no copy of an inst
 const PASSING = 'only for a while, and made again when it is needed';
 export const EMPTY: Readonly<Record<string, string>> = {
   ...{ wiki_pages: LATER, wiki_sources: LATER, wiki_links: LATER, wiki_lines: LATER, wiki_nights: LATER },
-  telegram_messages: LATER,
+  telegram_messages: 'only once the owner has connected a Telegram bot, which no kept installation has',
   ...{ leases: PASSING, breakers: PASSING, cache: PASSING, vectors: PASSING },
   usage_months: 'made of what was used once its month has passed',
   house_days: 'made of the log of the house once it is old',
+  house_presence: 'only once a phone of the owner says whether it is at home',
   house_doing: 'only until it is known how an adding or a removal ended',
   run_accounts: 'made of the steps of a run once a night has taken them',
   ...{ health_days: OF_HEALTH, health_runs: OF_HEALTH },
@@ -21,6 +22,12 @@ export const EMPTY: Readonly<Record<string, string>> = {
   sign_ins: 'how the last sign-ins with a login of the owner went, and only on the Mac where they were',
   invited_starts: 'only once an event that somebody else called has started work, and for two days',
   open_invitations: 'only once an automation looks at a calendar with an invitation that waits for an answer',
+  import_parts: 'only until the report of an import is written',
+  extensions: 'only once the owner has imported a plug-in, which the tests of the plug-ins do',
   skill_loads: 'which skill a run has loaded, and only the look back of the week reads it',
+  plan_leaves: 'only once the owner signs a leave for a plan, which no kept installation has',
+  plan_turns: 'only once a run draws on a signed plan leave, which no kept installation does',
+  vault_keys: 'only once a device of the owner has set up the vault, which is switched off',
+  vault_asks: 'only until that device is let into the vault',
 };
 export const isLater = (table: string): boolean => EMPTY[table] === LATER;

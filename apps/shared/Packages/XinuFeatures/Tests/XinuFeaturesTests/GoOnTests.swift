@@ -169,14 +169,14 @@ import XinuSync
       MessageOffer.on(message, isEarlier: model.isEarlier(message))
     }
     #expect(offered(model.content.earlier[0], in: model) == [.copy, .goOn])
-    #expect(offered(model.content.earlier[1], in: model) == [.copy, .quote, .goOn])
+    #expect(offered(model.content.earlier[1], in: model) == [.copy, .quote, .notes, .goOn])
     let own = try #require(model.content.messages.first)
     #expect(offered(own, in: model) == [.copy, .goOn, .save, .forget])
 
     let (old, endOld) = try await shown(talk.old, talk.workspace)
     defer { endOld() }
     #expect(offered(talk.said[0], in: old) == [.copy, .goOn, .save, .forget])
-    #expect(offered(talk.said[1], in: old) == [.copy, .quote, .goOn, .forget])
+    #expect(offered(talk.said[1], in: old) == [.copy, .quote, .notes, .goOn, .forget])
   }
 
   // MARK: What was said before is not here

@@ -28,7 +28,7 @@ export interface FilesLab extends ConnectionsTest {
 }
 
 /** Accounts with files as the daemon has them. Only the web is ours. */
-export async function filesLab(t: TestContext): Promise<FilesLab> {
+export async function filesLab(t: TestContext, o: { picks?: true } = {}): Promise<FilesLab> {
   let root = '';
   const c = await connectionsStart(t, {
     fakes: false,
@@ -44,7 +44,7 @@ export async function filesLab(t: TestContext): Promise<FilesLab> {
           toTrash: () => Promise.resolve(),
           quarantined: () => Promise.resolve(false),
         }),
-        cloudFilesModule({ folder: root, ca: web.ca }),
+        cloudFilesModule({ folder: root, ca: web.ca, ...o }),
       ];
     },
   });

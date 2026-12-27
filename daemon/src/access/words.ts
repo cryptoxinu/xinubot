@@ -25,6 +25,9 @@ const LOOKUPS =
 const NUMBERS =
   'Tell you your steps, sleep, resting pulse and training from Apple Health, once you have switched them on yourself. Only a model on your own host may read them';
 const MAIL = 'Search and read the mail of the accounts you connected';
+const TELEGRAM =
+  'Read and search the private chats of the Telegram bot you connected, and keep a file from them for the task';
+const SLACK = 'Read and search the Slack conversations you opened to your bots';
 const CALENDAR = 'Look at your calendars and find free time';
 const EVENTS =
   'Make, change and delete single events in calendars that only you can see. What others can see or are told of still asks, and so do whole series and what cannot be undone';
@@ -54,6 +57,8 @@ const TOGETHER =
   'Ask your other bots, share work with them and keep a list of tasks. Telling one something sensitive it does not know still asks';
 const BOTS = 'Read and export your bots, and suggest changes to them';
 const PLANS = 'Remind you, show you what is planned, and start or stop work that you allowed';
+const SYSTEMS =
+  'Build and test code for work that repeats, run it on paper, and pause it, go back a version or remove it';
 const SHEETS = 'See what you signed for it to do alone, and suggest changes that you then sign';
 const PLANNING = 'Planning new work that begins by itself, except a reminder or a check that costs nothing';
 
@@ -64,6 +69,7 @@ const PLANNING = 'Planning new work that begins by itself, except a reminder or 
 const ROWS: Readonly<Record<string, string>> = {
   'talk.ask': TALK,
   'talk.screen_help': TALK,
+  'talk.ask_secret': 'Ask you for something secret in a form, which goes into your vault and not to the bot',
   'talk.card_model': TALK,
   'talk.card_text': TALK,
   'talk.card_file': TALK,
@@ -76,6 +82,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'talk.view_change': VIEWS,
   'talk.view_help': VIEWS,
   'talk.draft': 'Write mails and messages for you as drafts, the way you write. Drafting sends nothing',
+  'talk.conversation': 'Read the one conversation that you tapped to have it answered',
   'tools.search': TOOLS,
   'tools.call': TOOLS,
   'tools.wishes': 'Look up what you asked for that it cannot do yet',
@@ -116,6 +123,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'web.search': WEB,
   'web.x_search': WEB,
   'web.fetch': WEB,
+  'web.check': WEB,
   'browse.open': BROWSE,
   'browse.read': BROWSE,
   'browse.picture': BROWSE,
@@ -129,6 +137,14 @@ const ROWS: Readonly<Record<string, string>> = {
   'find.hand_over': FIND,
   'mail.read': MAIL,
   'mail.thread': MAIL,
+  'telegram.chats': TELEGRAM,
+  'telegram.history': TELEGRAM,
+  'telegram.search': TELEGRAM,
+  'telegram.save': TELEGRAM,
+  'slack.channels': SLACK,
+  'slack.history': SLACK,
+  'slack.thread': SLACK,
+  'slack.search': SLACK,
   'calendar.list': CALENDAR,
   'calendar.free_time': CALENDAR,
   'calendar.create': EVENTS,
@@ -143,6 +159,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'bots.read': BOTS,
   'bots.propose': BOTS,
   'bots.export': BOTS,
+  'bots.design': 'Note what you say about a bot that you want, and ask you what is missing',
   'memory.search': MEMORY,
   'memory.save': MEMORY,
   'memory.forget': MEMORY,
@@ -188,6 +205,17 @@ const ROWS: Readonly<Record<string, string>> = {
   'schedule.remind': PLANS,
   'schedule.stop': PLANS,
   'schedule.start': PLANS,
+  'schedule.alarm_kind': PLANS,
+  'systems.list': SYSTEMS,
+  'systems.status': SYSTEMS,
+  'systems.logs': SYSTEMS,
+  'systems.checkout': SYSTEMS,
+  'systems.guide': SYSTEMS,
+  'systems.try': SYSTEMS,
+  'systems.run_step': SYSTEMS,
+  'systems.pause': SYSTEMS,
+  'systems.rollback': SYSTEMS,
+  'systems.remove': SYSTEMS,
   'mandate.see': SHEETS,
   'mandate.propose': SHEETS,
 };
@@ -205,7 +233,7 @@ const NEVER: Readonly<Record<string, string>> = {
   near: 'Starting the program that asks one thing at home for a connector. It reaches that thing alone',
   cred: 'Typing a password or code of yours into a website. You sign for each sign-in on your device',
   connect: 'Installing something new, or connecting an account',
-  'mcp:*.*': `Using a tool of an outside service that you added, unless you signed that it only reads. It asks until you choose "Always" on its card. ${BY_MODE}. One that you set to "Ask each time" asks at every call. One that is "Off" stays off, and a new one whose name says that it sends, posts or shares something is "Off" until you change that`,
+  'mcp:*.*': `Using a tool of an outside service that you added, unless you signed that it only reads. It asks until you choose "Always" on its card. ${BY_MODE}. One that you set to "Ask each time" asks at every call. One that is "Off" stays off. A new one begins as "Off" when its name sounds like sending, posting or sharing. That is a guess by the name alone and can miss one, so look at what each does before you sign`,
   delete_for_good: 'Deleting anything for good, or changing a file so that Undo could not bring it back',
   starts_itself:
     'Writing a file that starts by itself, such as a git hook, a task of an editor, a .command file or a login item',
@@ -229,8 +257,11 @@ const NEVER: Readonly<Record<string, string>> = {
   'schedule.create': PLANNING,
   'schedule.update': PLANNING,
   'schedule.enable': PLANNING,
+  'system.propose': PLANNING,
   'calendar.respond': 'Answering an invitation in your name',
   'mail.leave_list': 'Asking a mailing list to take you off',
+  'slack.react': 'Putting a reaction on a Slack message in your name',
+  'slack.delete_own': 'Taking back something you wrote in Slack',
   command_line: 'Reaching outside from a chat that the command line started',
   always_ask: 'Anything you set to "Always ask". What you set to "Never" stays blocked',
 };

@@ -21,6 +21,7 @@ for both apps, works in light and dark, with large text and VoiceOver, and says 
 | L25a, inbox and editors | 5 | L09b, L12, L13a, L19a | 1 to 28, 54 | group A | table A | list A |
 | L25b, work views | 5 | L14, L17, L19b, L93, L25a | 29 to 43 | group B | table B | list B |
 | L25c, optional surfaces | 5 | L24, L25a | 44 to 53 | group C | table C | list C |
+| L25d, the real alarm; L25e, four health numbers; L25f, the phone's place for one question | 5 | `05-build-plan.md` | R-641; R-642; R-589 | `W18-plans-to-calls.md`, sections 3, 4 and 2 | in those rulings | in that brief |
 
 L25c is built as every other slice (R-523): it is no longer left to a later wish, since L84a's share sheet is its
 share extension and nothing of the plan is skipped. Its share extension is built first. Rules 1 to 5 describe all
@@ -53,7 +54,7 @@ Read on `build/next` after the vault was merged (L80a). Where the plan and the c
 | Bot-made screens are merged: a view is typed data, checked by code, and its live rows come from a source with a name out of a closed list | `daemon/src/views/`, `proto/schema/views.json` (R-401, R-411) | What a screen of this lane shows can also be asked for in the chat once its rows are a source. Rule 54 adds three: `usage`, `health`, `waiting` |
 | A change of a rule is judged by code as stricter or looser, and a proposal of kind `rule` is built | `daemon/src/policy/loosens.ts`, `daemon/src/bots/proposals.ts` | A change asked for in the chat is that proposal: stricter is one tap, looser is the signed sheet of rules 14 and 15. The editor is the second way, not the only one |
 | The staged change, its diff and the signed confirmation are built routes of the policy | `daemon/src/policy/routes.ts` | Rules 14 and 15 draw what those routes answer and hold no copy of a rule |
-| The tools `weather` and `places` are built and have a place for the phone's own: the port `ownerPlace`, which nobody provides (`CHANGES.md`, entry 1030) | `daemon/src/lookups/parts.ts` | L25c provides it: the phone is asked only when a question needs its place, and null means that it does not say. Until then the bot asks the owner near which place |
+| The tools `weather` and `places` are built and have a place for the phone's own: the port `ownerPlace`, which nobody provides (`CHANGES.md`, entry 1030) | `daemon/src/lookups/parts.ts` | Slice L25f provides it (R-589, `lanes/W18-plans-to-calls.md`), not L25c: the phone is asked only when a question needs its place, and null means that it does not say. Until then the bot asks the owner near which place |
 | The scheduler (L19a, L19b), memory (L12), voices (L13a), trackers (L24, L93), budgets (L14) and the browser (L17) are not merged | | The slices open after them, as the build plan says, and read their code then |
 
 ## What only the owner can give

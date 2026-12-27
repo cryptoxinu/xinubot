@@ -42,6 +42,7 @@ import {
   findServer,
   hasWorked,
   isInForce,
+  isStaged,
   keyOf,
   openTool,
   serverById,
@@ -61,7 +62,7 @@ export interface HubParts extends Omit<Beginning, 'settle' | 'keep' | 'document'
   states: () => Pick<ActionStates, 'supersede'>;
   connections: () => Pick<
     Connections,
-    'ask' | 'use' | 'check' | 'keep' | 'remove' | 'pause' | 'document' | 'reportFailure'
+    'ask' | 'use' | 'check' | 'keep' | 'remove' | 'pause' | 'document' | 'reportFailure' | 'signed' | 'cutOff'
   >;
   http: Http;
   copies: PinnedCopies;
@@ -489,7 +490,7 @@ export class McpHub implements DeferredSource, HubPart {
   async forget(server: string): Promise<void> {
     await this.stop(server, 'removed');
     this.#p.store().tx((t) => this.#dropSigned(t, server));
-    await this.#p.copies.remove(server);
+    await this.#p.copies.remove(server, 'server');
   }
   #dropSigned(t: Tx, server: string): void {
     const key = keyOf(server);
@@ -517,9 +518,11 @@ export class McpHub implements DeferredSource, HubPart {
         continue;
       }
       if (!isInForce(t, s)) continue;
-      if (s.tools !== undefined && this.#isAllConfirmed(t, s, tools) && s.toolsBinding !== s.account.binding)
+      const isSeen = s.tools !== undefined && (hasWorked(s) || isStaged(s));
+      if (isSeen && this.#isAllConfirmed(t, s, tools) && s.toolsBinding !== s.account.binding)
         changeServer(t, this.#p.clock, s.id, { toolsBinding: s.account.binding });
-      if (isReady(s) || isUnread(s))
+      if (isStaged(s)) openOf(t).afterCommit.push(() => this.#begin(() => this.#take(s.id, deviceId)));
+      else if (isReady(s) || isUnread(s))
         openOf(t).afterCommit.push(() => this.#begin(() => this.#connect(s.id, deviceId)));
     }
   }
@@ -549,6 +552,34 @@ export class McpHub implements DeferredSource, HubPart {
       if (!(e instanceof XinuError)) throw e;
       this.#p.log().info('mcp.connect', { account: accountId, code: e.code });
     }
+  }
+
+  /** The access that waited for this signature is stored and works from now on. When it cannot, nothing was signed. */
+  async #take(accountId: string, deviceId: string): Promise<void> {
+    try {
+      await this.#p.connections().signed(accountId);
+    } catch (e) {
+      this.#p.log().error('mcp.take', e, { account: accountId });
+      this.#p.store().tx((t) => {
+        const s = serverById(t, accountId);
+        if (s !== null) this.#comesToNothing(t, s);
+      });
+      return;
+    }
+    const now = this.#p.store().readTx((r) => serverById(r, accountId));
+    if (now !== null && isUnread(now)) await this.#connect(accountId, deviceId);
+  }
+  /**
+   * The owner has signed, and the access is gone: the process ended in between, or the key store took nothing. What was
+   * signed was for whoever had signed in and for what they saw, so the next sign-in has a sheet of its own.
+   */
+  #comesToNothing(t: Tx, s: Server): void {
+    if (!isStaged(s) || hasWorked(s) || s.account.state === 'removing') return;
+    dropSettings(t, settingKeysOf(t, keyOf(s.server)));
+    changeServer(t, this.#p.clock, s.id, { tools: undefined, toolsBinding: undefined });
+    const { reason = 'interrupted' } = stateOf(s.account);
+    changeRow(t, this.#p.clock, s.id, { connection: { staged: undefined, shown: undefined, reason } });
+    this.#audit(t, s.server, 'not_taken');
   }
 
   /** What was committed: a sheet is always what is wanted now. */
@@ -589,10 +620,20 @@ export class McpHub implements DeferredSource, HubPart {
   /** A sign-in that waits for its one signature is given up after an hour and at a start (rule 4, L36 rule 34). */
   #isGivenUp(t: Tx, s: Server, isStart: boolean): boolean {
     const { clock, connections } = this.#p;
-    const at = s.tools?.at;
+    if (s.account.state === 'removing') return false;
+    const { staged } = stateOf(s.account);
+    const isSigned = signedServer(t, s.server) !== null;
+    if (isStart && staged !== undefined) {
+      connections().cutOff(t, s.id);
+      if (isSigned) this.#comesToNothing(t, s);
+      else connections().remove(t, s.id);
+      return true;
+    }
+    const at = staged?.at ?? (hasWorked(s) ? s.tools?.at : undefined);
     // Once the owner has signed its tools it is theirs, whatever they take back later.
-    const isNew = s.entry !== undefined && s.toolsBinding === undefined && signedServer(t, s.server) === null;
-    if (!isNew || !hasWorked(s) || s.account.state === 'removing' || at === undefined) return false;
+    const isNew =
+      (s.entry !== undefined || staged !== undefined) && s.toolsBinding === undefined && !isSigned;
+    if (!isNew || at === undefined) return false;
     const left = at + HOUR_MS - clock.now();
     if (isStart || left <= 0) {
       connections().remove(t, s.id);
@@ -639,7 +680,7 @@ export class McpHub implements DeferredSource, HubPart {
   async tidyCopies(): Promise<void> {
     for (const server of await this.#p.copies.claimed()) {
       const isKnown = this.#p.store().readTx((r) => findServer(r, server) !== null);
-      if (!isKnown && !this.#p.ids.isBegun(server)) await this.#p.copies.remove(server);
+      if (!isKnown && !this.#p.ids.isBegun(server)) await this.#p.copies.remove(server, 'server');
     }
   }
 

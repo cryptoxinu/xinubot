@@ -40,6 +40,7 @@ const LONGEST_BACK_MS = 6 * 60 * MINUTE;
 const REFUSED_MS = 15 * MINUTE;
 const TOLD_AT = 3;
 const HELD_AT = 10;
+const SOURCE_SAYS = 'automation_source';
 /** What changes whether, or at what, somebody looks. */
 const WAKES_IT = new Set([
   ...['automation.changed', 'bot.changed', 'mandate.changed', 'device.changed'],
@@ -201,8 +202,14 @@ export class Watcher {
     let found: Look;
     try {
       const state = row.state === null ? null : (JSON.parse(row.state) as Json);
-      const late = () => new XinuError('timeout', 'its source took too long', { reason: 'timeout' });
-      found = await withDeadline(p.clock, LOOK_MS, stopped(source.poll(w, state, signal), signal), late);
+      // Nobody waits for it any more, so what it still does with the sign-in that it was lent ends as well.
+      const over = new AbortController();
+      const late = () => {
+        over.abort();
+        return new XinuError('timeout', 'its source took too long', { reason: 'timeout' });
+      };
+      const work = source.poll(w, state, AbortSignal.any([signal, over.signal]));
+      found = await withDeadline(p.clock, LOOK_MS, stopped(work, signal), late);
     } catch (error) {
       if (signal.aborted) return;
       p.log().error('triggers.source', error, { watch: placeOf(row), source: row.source });
@@ -269,9 +276,10 @@ export class Watcher {
   }
 
   /** The state and all that was found, in one transaction (rule 33). */
-  #moved(t: Tx, row: Watched, { firings, state, more }: Look): void {
+  #moved(t: Tx, row: Watched, { firings, state, more, tells = [] }: Look): void {
     const x = this.#started(t, row, firings);
     if (x === null) return;
+    for (const text of tells) this.#host().holds.tell(t, x.s, SOURCE_SAYS, text);
     FAULT: fault('amid_watch_move');
     const now = this.#host().p.clock.now();
     patchWatched(t, row, {

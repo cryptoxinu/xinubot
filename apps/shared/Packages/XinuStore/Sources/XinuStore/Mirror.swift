@@ -114,6 +114,7 @@ extension Store {
           DELETE FROM kept_views;
           DELETE FROM house;
           DELETE FROM permissions;
+          DELETE FROM lists;
           UPDATE link SET last_seq = 0, state_seq = 0, needs_snapshot = 1, inbox = NULL;
           """)
       return true
@@ -138,7 +139,7 @@ extension Store {
       try dropMirror(db)
       let tables = [
         "outbox", "ledger", "composer", "half_written", "uploads", "originals", "views",
-        "kept_views", "house", "permissions",
+        "kept_views", "house", "permissions", "lists", "quick",
       ]
       for table in tables {
         try db.execute(sql: "DELETE FROM \(table)")
@@ -148,6 +149,7 @@ extension Store {
           UPDATE link SET last_seq = 0, state_seq = 0, ledger_n = 0, epoch = 0, next_expected_at = NULL,
             last_contact = NULL, paused = 0, needs_snapshot = 1, needs_ledger = 0, inbox = NULL
           """)
+      try dropVault(db)
     }
     files.dropAll()
   }
@@ -170,8 +172,14 @@ extension Store {
     case .messageBlock(let change): try put(change, event, db)
     case .vaultSaved(let saved):
       if let message = saved.messageId { try show(saved.chip, in: message, db) }
-    case .vaultChanged(let change): try rename(change.chip.item, to: change.chip, db)
-    case .vaultRemoved(let gone): try rename(gone.item, to: nil, db)
+      try vaultChanged(db)
+    case .vaultChanged(let change):
+      try rename(change.chip.item, to: change.chip, db)
+      try vaultChanged(db)
+    case .vaultRemoved(let gone):
+      try rename(gone.item, to: nil, db)
+      try dropFromVault(gone.item, db)
+      try vaultChanged(db)
     case .runState(let change):
       if let thread = event.threadId {
         try put(change, in: thread, since: event.at, seq: event.seq, db)
@@ -434,6 +442,7 @@ extension Store {
 
   /// Takes the content of every id out of mirror, composer, outbox and files. A thread takes all it holds with it.
   private func remove(refs: [String], seqs: [Int], _ db: Database) throws {
+    try dropLists(db)
     for seq in seqs {
       try db.execute(
         sql: "UPDATE events SET type = 'purged', json = NULL WHERE seq = ?", arguments: [seq])
@@ -464,6 +473,7 @@ extension Store {
       try db.execute(
         sql: "DELETE FROM owner_state WHERE key = ? OR key = ?",
         arguments: ["unsent:\(ref)", "read:\(ref)"])
+      try dropFromVault(ref, db)
     }
     gone.formUnion(try gone.flatMap { try partners(of: $0, db) })
     let named = try filesNamed(where: nil, db)
@@ -505,6 +515,7 @@ extension Store {
   /// Words went out of a view that stays. The copy here has them still, under the same revision, so it goes and is read
   /// again when somebody looks at it. What else is named comes as an event of its own.
   private func drop(reworded ids: [String], _ db: Database) throws {
+    if !ids.isEmpty { try dropLists(db) }
     for id in ids { try db.execute(sql: "DELETE FROM views WHERE id = ?", arguments: [id]) }
     // The name that the owner gave it may be among them. The list is read again after this.
     let gone = Set(ids)
@@ -515,11 +526,14 @@ extension Store {
   /// this device knows was removed, and any other is not told.
   func take(over move: Move, as pairing: PairingId, _ db: Database) throws {
     try dropMirror(db)
+    try dropLists(db)
     // What the Mac before has of files, this one has not.
     try db.execute(
       sql: """
         DELETE FROM kept_views; DELETE FROM house; DELETE FROM permissions; DELETE FROM uploads;
         """)
+    // What lies here of the vault was sealed for a key of this device that ends with the earlier pairing.
+    try dropVault(db)
     if move.isProven { try endEpoch(db) } else { try keepOnlyWords(db) }
     try db.execute(
       sql: """
@@ -539,6 +553,7 @@ extension Store {
         WHERE kind IN ('decision', 'denial') AND state IN ('queued', 'sending');
         UPDATE outbox SET state = 'held' WHERE state IN ('queued', 'sending') AND kind != 'revoke';
         """)
+    try dropLists(db)
     // Of a view it can have another one under the same revision or an earlier one.
     try db.execute(sql: "DELETE FROM views; DELETE FROM kept_views")
     // The daemon counts from an earlier number again, so what it has now may be anything.
