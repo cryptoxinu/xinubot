@@ -389,7 +389,7 @@ test('capture.no_double: two things that can both be so stand side by side, and 
   await s.tap(card?.id ?? '', yes);
   assert.deepEqual(inForce(s), [
     ...[`owner | child/${valueKey('Leo')} | Leo`, `owner | child/${valueKey('Max')} | Max`],
-    ...['owner | doctor | Dr Moss', 'owner | doctor/dentist | Dr Orr'],
+    ...['owner | doctor | Dr Moss', `owner | doctor/dentist_${valueKey('Dr Orr')} | Dr Orr`],
     `owner | preference/${valueKey('coffee')} | coffee`,
   ]);
 });

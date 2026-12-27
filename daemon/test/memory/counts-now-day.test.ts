@@ -38,10 +38,17 @@ test('now.other_bot: a talk is told that a dose in it is in doubt, without the w
   const x = await lab(t, { '5 mg': [dose('5 mg')], '10 mg': [dose('10 mg')] });
   x.bot('ada');
   const own = x.chat();
-  await x.tell(own, 'I take ramipril, 5 mg.');
+  await x.tell(own, 'I take 5 mg ramipril every day.');
   await x.wait(60_000);
-  await x.tell(x.chat({ bot: 'ada' }), 'I take ramipril, 10 mg.');
+  await x.tell(x.chat({ bot: 'ada' }), 'I take 10 mg ramipril every day.');
   await x.wait(60_000);
+  assert.deepEqual(
+    x.rows().map((r) => [r.value, r.known, r.over]),
+    [
+      ['5 mg ramipril every day', ['primary'], false],
+      ['10 mg ramipril every day', ['ada'], false],
+    ],
+  );
   await x.tell(own, 'And what about the garden?');
   const block = x.recalled();
   assert.match(block, /5 mg ramipril/);
