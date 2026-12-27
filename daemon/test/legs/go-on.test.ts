@@ -372,9 +372,9 @@ test('legs.provider: a word that lay there unread when the wait began is no such
 
 test('legs.cost: the day’s limit stops the next leg and not the step under way', async (t) => {
   const x = await legsLab(t, { stepLimit: 3 });
-  x.limit('day', 4);
+  x.limit('day', 5);
   const w = await atWork(x);
-  x.spend(w.ctx, 2.5 * DOLLAR);
+  x.spend(w.ctx, 3 * DOLLAR);
   const step = w.ctx.beginStep({ kind: 'tool', tool: 'x', operation: 'y', argsDigest: 'last' });
   assert.equal(w.ctx.signal.aborted, false);
   w.ctx.endStep(step.id, { status: 'done' });
@@ -389,15 +389,15 @@ test('legs.cost: the day’s limit stops the next leg and not the step under way
     spent: number;
   };
   assert.equal(x.lines(w.run.id)[0]?.['spentMicro'], spent);
-  assert.match(bodyOf(x, w.run.id).text, /It has spent \$2\.50 of \$4\.00\./);
+  assert.match(bodyOf(x, w.run.id).text, /It has spent \$3\.00 of \$5\.00\./);
 
   // Two limits have no room: when one is raised, the card asks for the other.
-  assert.deepEqual(bodyOf(x, w.run.id).raise, { limit: 'run', runId: w.run.id, ceilingMicro: 8 * DOLLAR });
-  x.limit(`run:${w.run.id}`, 8);
+  assert.deepEqual(bodyOf(x, w.run.id).raise, { limit: 'run', runId: w.run.id, ceilingMicro: 9 * DOLLAR });
+  x.limit(`run:${w.run.id}`, 9);
   await rest();
   assert.deepEqual(stands(x, w.run.id), held('budget'));
-  assert.deepEqual(bodyOf(x, w.run.id).raise, { limit: 'day', ceilingMicro: 8 * DOLLAR });
-  const again = await atWork(x, () => x.limit('day', 8));
+  assert.deepEqual(bodyOf(x, w.run.id).raise, { limit: 'day', ceilingMicro: 9 * DOLLAR });
+  const again = await atWork(x, () => x.limit('day', 9));
   assert.equal(again.run.id, w.run.id);
 });
 
