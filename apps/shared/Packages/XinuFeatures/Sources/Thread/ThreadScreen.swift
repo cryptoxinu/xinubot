@@ -630,7 +630,8 @@ private struct TimelineRowView: View {
     case .waiting(let item):
       WaitingMessage(
         item: item, stage: stage, outbox: model.workspace.outbox,
-        isLive: model.workspace.link.isLive, shares: model.workspace.shares
+        isLive: model.workspace.link.isLive,
+        waitsForRestart: model.workspace.news.macBackAt != nil, shares: model.workspace.shares
       ) { Task { await model.composer.takeBack(item) } }
     case .ended(let run): EventLine(Text(WorkingLine.ending(run)))
     }

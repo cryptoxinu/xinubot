@@ -230,9 +230,9 @@ import XinuSync
       (body.coversTainted, body.coversDisclosure) = (row.coversTainted, row.coversDisclosure)
       #expect(SharesView.conditions(body) == row.words)
       let fields = GrantWords.fields(body, bot: "Poppy", now: samples.now, saysCovers: true)
-      // A permission to send lets nothing go in this version, and its sheet says so.
-      let waits = fields.first { $0.name == "For now" }?.value
-      #expect((waits?.contains("waits for your Send") == true) == (row.kind == "send"))
+      // A permission to send lets a message go without the owner, and its sheet says so.
+      let goes = fields.first { $0.name == "Without you" }?.value
+      #expect(goes == (row.kind == "send" ? GrantWords.sends : nil))
       let said = fields.suffix(row.kind == "disclose" ? 1 : 2).map(\.value)
       #expect(said.joined(separator: " ") == row.words)
     }

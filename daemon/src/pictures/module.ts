@@ -28,7 +28,8 @@ export function picturesModule(o: PicturesOptions): DaemonModule {
   return {
     name: 'pictures',
     core: false,
-    requires: ['modelClient', 'helper', 'toolRegistry', 'fileParts', 'budget'],
+    requires: ['helper', 'toolRegistry', 'budget'],
+    wants: ['modelClient', 'fileParts'],
     wire(h) {
       const { clock } = h;
       let files: FileParts | null = null;

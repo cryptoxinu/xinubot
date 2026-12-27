@@ -36,6 +36,7 @@ import { takeBackAutomations } from './disowned.ts';
 import { nextExpected } from './expected.ts';
 import type { TaskForm } from './forms.ts';
 import { Held } from './held.ts';
+import { payHolds } from './holds-owed.ts';
 import { type Holds, StoredHolds, accountHolds, inForce } from './holds.ts';
 import { PRIVATE_LEFT, endLeft, pauseLeft } from './left-behind.ts';
 import {
@@ -108,6 +109,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
   let bots = (): Promise<unknown> => Promise.resolve();
   const pulse = (): void => scheduler?.pulse();
   let follow = (): (() => void) => () => undefined;
+  let pay = (): void => undefined;
   let lookAtLeft = (): void => undefined;
   return {
     name: 'scheduler',
@@ -129,6 +131,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       bots = () => h.need('bots');
       const p = partsOf(h, o);
       const holds = new StoredHolds(p, pulse);
+      pay = () => h.store.tx((t) => payHolds(t, holds));
       const tools = () => h.port('toolRegistry').all();
       const versions = new Versions(p, {
         ...{ proposals: () => h.port('proposals'), holds, tools },
@@ -328,7 +331,11 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
           }
         });
       });
-      setAutomationGate((t, run) => whyNot(p, t, run), {
+      const gate = (t: Tx, run: Run): string | null => {
+        payHolds(t, holds);
+        return whyNot(p, t, run);
+      };
+      setAutomationGate(gate, {
         accounts: (run) => accountsIn(p, run),
         work: (r, run) => workOf(p, r, run),
         takesBack: (t, run) => takesBack(p, t, run),
@@ -338,6 +345,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       // Before it the bots are not there, and their work would look as if it were nobody's.
       await bots();
       if (attempt.signal.aborted) return;
+      pay();
       lookAtLeft();
       scheduler?.begin();
       const unfollow = follow();

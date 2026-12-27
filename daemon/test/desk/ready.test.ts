@@ -34,12 +34,13 @@ function lab(wish: AlwaysReady | null = FOUR) {
   const log = { info: () => undefined, error: () => undefined };
   const life: MacLife = new MacLife({
     ...{ clock, log, admission: room, proxy, machine: mac, kept },
-    ...{ isPaused: () => x.isPaused, onBroken: () => void x.broken++, keeper: () => ready },
+    ...{ mayBegin: () => !x.isPaused, onBroken: () => void x.broken++, keeper: () => ready },
     mayGoOut: () => Promise.resolve(x.mayGoOut),
     isEnabled: () => x.isEnabled,
+    isPaused: () => x.isPaused,
   });
   const ready: MacReady = new MacReady({
-    ...{ clock, log, life: () => life, word: () => x.wish, isPaused: () => x.isPaused },
+    ...{ clock, log, life: () => life, word: () => x.wish, mayBegin: () => !x.isPaused },
     memory: () => x.memory,
     localTime: (at) => {
       const t = new Date(at);

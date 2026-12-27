@@ -889,6 +889,7 @@ final class SigningModel {
             ? OwnerWords.title(body, change, of: self.account) : NewBotWords.act,
           ifStill: self.isStillAsked)
         if !counts { self.note = Words.countsLater }
+        if counts, case .resume = body { self.note = self.workspace.stillHeld }
         if counts { await self.askForKeys(of: body, change) }
       case .mandate(let sheets, _):
         try await workspace.confirm(

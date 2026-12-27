@@ -86,7 +86,7 @@ struct HostPage: View {
       if let restart = host.value?.restart, trouble == nil {
         if [.stopping, .ready].contains(restart.state) {
           Pill("Do not restart it", .pale, size: .large, id: "host.goon") {
-            Task { await stage.perform(.sign(.owner(OwnerAsk.resume)), card: nil) }
+            Task { await stage.perform(.sign(.owner(OwnerAsk.noRestart)), card: nil) }
           }
         } else if let chosen = choice(restart) {
           Pill("Stop everything for a restart", size: .large, id: "host.restart") { sign(chosen) }
@@ -103,7 +103,7 @@ struct HostPage: View {
       Hero(.app, state: .asleep, title: Text(trouble.title), line: Text(trouble.words))
     } else if let answer = host.value {
       Hero(
-        .app, state: answer.next == nil ? .done : .needs, title: Text("Can it be left alone?"),
+        .app, state: Self.look(answer), title: Text("Can it be left alone?"),
         // The rows below say the rest of the answer.
         line: Text(verbatim: answer.ready.split(separator: "\n").first.map(String.init) ?? ""))
     } else {
@@ -113,13 +113,23 @@ struct HostPage: View {
     }
   }
 
+  /// It looks done only when every row is known and right, or was left so by the owner.
+  static func look(_ answer: HostAnswer) -> AvatarState {
+    if answer.next != nil { return .needs }
+    let isKnown =
+      !answer.rows.isEmpty && answer.rows.allSatisfy { [.right, .wrong].contains($0.state) }
+    return isKnown ? .done : .waiting
+  }
+
   // MARK: What it needs
 
   private func row(_ row: HostRow) -> some View {
     ListRow(Text(verbatim: row.title), line: Text(verbatim: row.detail)) {
       Tile(Self.symbol(row))
     } end: {
-      if row.isChosen {
+      if case .unknown = row.state {
+        Text("Not known")
+      } else if row.isChosen {
         Text("Your choice")
       } else if row.state == .wrong {
         WordButton("Leave it", .ink, id: "host.leave.\(row.id)") { leave(row) }.disabled(isBusy)

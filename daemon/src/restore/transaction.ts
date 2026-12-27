@@ -3,7 +3,7 @@ import { tellOnce } from '../backup/health.ts';
 import { noteTold } from '../backup/known.ts';
 import { endForRestore } from '../export/rows.ts';
 import { nextDue } from '../engine/jobs.ts';
-import { EXPECTED_BACK } from '../engine/rows.ts';
+import { EXPECTED_BACK, HELD_BY } from '../engine/rows.ts';
 import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { formerKeys } from '../gateway/meta.ts';
@@ -64,6 +64,9 @@ export function commitRestore(p: CommitParts, j: Journal, f: Found): void {
     t.prepare('DELETE FROM breakers').run();
     emptyCache(t);
     putMeta(t, EXPECTED_BACK, null, at);
+    // Whoever held it when the set was made does so no more. It waits for the owner alone.
+    t.prepare('DELETE FROM meta WHERE key GLOB ?').run([`${HELD_BY}*`]);
+    putMeta(t, `${HELD_BY}owner`, 'restore', at);
     if (j.kind === 'restore') {
       endUndo(t);
       afterRestore(t, at);
