@@ -464,7 +464,7 @@ test('digest: an item names what a tool has returned, and a gap is said by code'
   const good = said(await digest('msg_77'));
   assert.deepEqual([lastCard().range.gaps, good['gaps']], [[], undefined]);
   assert.deepEqual(good['itemIds'], [lastCard().items[0]?.id]);
-  assert.deepEqual(lastCard().items[0]?.actions, ['open', 'dismiss'], 'nothing can write a reply yet');
+  assert.deepEqual(lastCard().items[0]?.actions, ['open', 'dismiss'], 'it names no conversation that can be answered');
   for (const ref of ['msg_99', 'msg_7', 'invented'])
     refusedWith(await digest(ref), 'invalid_argument', /no tool of this run/);
   gap = { from: 50, to: 120 };

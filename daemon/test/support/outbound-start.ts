@@ -1,17 +1,30 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
-import type { ApprovalBody, CardRecord, DraftCard, Json, JsonObject, PrepareAnswer } from '@xinu/proto';
+import type {
+  ApprovalBody,
+  CardRecord,
+  DraftCard,
+  GrantBody,
+  Json,
+  JsonObject,
+  PrepareAnswer,
+} from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { epochOf } from '../../src/engine/rows.ts';
 import { XinuError } from '../../src/errors.ts';
 import { answerRefs, cardAnswers } from '../../src/gateway/ports.ts';
 import { visibleCard } from '../../src/gateway/routes/cards.ts';
 import { isKnown } from '../../src/policy/correspondents.ts';
+import { everydayOf } from '../../src/policy/mandates/rows.ts';
+import { putGrant } from '../../src/policy/minting.ts';
 import { outboundModule } from '../../src/outbound/module.ts';
 import { Mutations, routes } from '../../src/routes.ts';
 import type { DaemonModule } from '../../src/host.ts';
 import type { Draft } from '../../src/voices/types.ts';
 import { accountId } from '../fakes/fixture-channel.ts';
+import { subjectOfSend } from '../fakes/fixture-tools.ts';
 import { Counting } from './counting.ts';
+import { signEveryday } from './mandates.ts';
 import { type Signer, enrol, newNonce, newSigner } from './signer.ts';
 import { DEVICE } from './temp-store.ts';
 import { type VoicesTest, voicesStart } from './voices-start.ts';
@@ -45,6 +58,10 @@ export interface OutboundTest extends Omit<VoicesTest, 'send'> {
   settling(): (CardRecord & { body: DraftCard })[];
   /** An answer on any card, as the route takes it. */
   answerOn(cardId: string, answer: JsonObject, device?: string): Promise<void>;
+  /** A voice with this many texts of the owner, and one person whom it is for and the owner has written to. */
+  hasVoice(o?: { texts?: number }): string;
+  /** The owner has signed that this bot may send there without them. */
+  grants(target: JsonObject, o?: Partial<GrantBody>): string;
   /** What the card said when `mail` or `text` had made it. */
   shown(d: Draft): string;
   /** A draft of a mail to one known person, or of what `args` say. */
@@ -55,6 +72,16 @@ export const MIRA = 'mira@holt.example';
 export const NORA = '+12125550101';
 /** What the writer answers. The voice puts its greeting and its end around it. */
 export const WORDS = 'The plan comes tomorrow, and I will send it to you then.';
+/** What the owner has written themself to customers, by which a voice knows them. */
+const OWN = [
+  'The order is on its way now, and the driver calls you before noon.',
+  'We start at nine, so please leave the side door open for us.',
+  'The hall is free on Monday, and nobody else has asked for it so far.',
+  'Your list came in today. We go through it and answer by the evening.',
+  'The paint is dry by now, so the chairs can go back to their places.',
+];
+const FRONT =
+  '---\nchannel: mail\naudience: customer\nsource: owner_written\ndate: 2026-10-01\nlanguage: en\n---\n';
 
 /** The daemon with the voices, the way out and a made-up service that counts what it gets. */
 export async function outboundStart(
@@ -158,6 +185,39 @@ export async function outboundStart(
     });
     await x.wait(1);
   };
+  x.hasVoice = ({ texts = 5 } = {}) => {
+    x.put(
+      Object.fromEntries(
+        OWN.slice(0, texts).map((text, n) => [
+          `owner/voices/work-partner/exemplars/mail-new/${n}.md`,
+          `${FRONT}${text}\n`,
+        ]),
+      ),
+    );
+    x.tx((tx) => x.port('contactsSent').record(tx, toMira.account, MIRA, x.clock.now(), 'owner'));
+    return x.person({ name: 'Mira Holt', handles: [MIRA], audience: 'customer' });
+  };
+  x.grants = (target, more = {}) => {
+    x.channel.hasSubjects = true;
+    const now = x.clock.now();
+    const [subject] = subjectOfSend(target);
+    if (subject === undefined) throw new Error('nobody can permit that');
+    const mine = { bot: 'primary', space: 'work' };
+    const { newId } = x.e;
+    const mandateId = x.store.readTx((r) => everydayOf(r, mine.bot, mine.space))?.id ?? newId('mnd');
+    const body: GrantBody = {
+      ...{ v: 1, kind: 'grant', grantId: newId('grt'), tool: 'draft_message', operation: 'send', subject },
+      ...{ ...mine, mandateId, binding: 1, epoch: x.store.readTx(epochOf), scope: 'standing' },
+      ...{ coversTainted: false, coversDisclosure: false, issuedAt: now, notAfter: now + 24 * 60 * 60_000 },
+      ...{ deviceId: DEVICE, nonce: newNonce() },
+      ...more,
+    };
+    x.tx((tx) => {
+      putGrant(tx, x.port('audit'), x.signer.authority('grant', body), body, now);
+      signEveryday(tx, x.signer, { ...mine, mandateId, now, newId });
+    });
+    return body.grantId;
+  };
   const first = new Map<string, string>();
   const made = async (...a: Parameters<VoicesTest['draft']>): Promise<Draft> => {
     const d = await x.draft(...a);
@@ -205,5 +265,10 @@ export const errorOf = async (work: Promise<unknown>): Promise<{ code: string; d
     return e as { code: string; details: Json };
   }
   assert.fail('it was not refused');
+};
+/** A mail to Mira alone, as its builder makes it. */
+export const toMira: JsonObject & { account: string } = {
+  ...{ channel: 'mail', account: accountId('mail', 'work'), to: [MIRA], cc: [], bcc: [] },
+  ...{ subject: 'plan', attachments: [] },
 };
 export { accountId };
