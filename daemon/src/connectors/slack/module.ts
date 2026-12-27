@@ -2,9 +2,10 @@ import type { JsonObject, SlackTarget, Subject } from '@xinu/proto';
 import { registerConnection, registerGuide } from '../../connections/registry.ts';
 import { slackGuide } from '../../connections/guides/slack.ts';
 import { findRow } from '../../connections/rows.ts';
+import { byOwner, onActionState } from '../../engine/registry.ts';
 import type { DaemonModule } from '../../host.ts';
 import { registerSendFacts } from '../../outbound/facts.ts';
-import { onSent, registerSender } from '../../outbound/senders.ts';
+import { registerSender } from '../../outbound/senders.ts';
 import {
   registerFacts,
   registerFloor,
@@ -132,11 +133,12 @@ export function slackModule(o: {
           ...(broadcastsIn(textOf(payload)).length > 0 ? [term('several_people')] : []),
         ];
       });
-      onSent((t, d, how) => {
-        if (d.channel !== 'slack' || how !== 'confirmed') return;
-        const { account, conversation } = d.target as unknown as SlackTarget;
-        const row = findRow(t, account);
-        // Whoever has closed it since, or has removed the account, has the last word.
+      // The yes itself opens the conversation, in its own transaction, whatever becomes of the post (rule 18, R-123).
+      onActionState('draft_message', 'send', (t, a, from) => {
+        if (from !== 'proposed' || a.state !== 'approved' || !byOwner(a)) return;
+        const { channel, account, conversation } = a.target as unknown as SlackTarget;
+        const row = channel === 'slack' ? findRow(t, account) : null;
+        // Whoever has closed it before has the last word.
         if (row !== null && accessOf(t, row, conversation) === 'read')
           setAccess(t, clock, account, conversation, 'write');
       });
