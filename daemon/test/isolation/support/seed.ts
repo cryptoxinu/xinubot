@@ -35,6 +35,7 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   taught: { state: 'left' },
   cache: { ttl: 8e14 },
   accounts: { kind: 'mail' },
+  extracted_items: { kind: 'mail', extractor: 'booking', tries: 0 },
   // One that is still open would be looked up at the start, and be gone.
   kept_files: { state: 'undone', not_after: 8e15 },
   model_changes: { state: 'undone' },
@@ -93,8 +94,8 @@ export function fill(db: DatabaseSync, mark: Mark, inv: Inventory): void {
   const there = new Set(tablesIn(db));
   const first = new Map<string, Record<string, Cell>>();
   let n = 0;
-  // The reader distinguishes an absent file from a malformed name. Keep the mark in hex in the name.
-  const blobName = (index: number): string =>
+  // File names and mail digests both take 64 hex digits. Keep the mark readable in hex.
+  const markedDigest = (index: number): string =>
     Buffer.from(mark.text).toString('hex') + index.toString(16).padStart(16, '0');
   /** What a column holds that points to a row: the cell of the first row there, so a key of two columns fits too. */
   const pointedAt = ({ table, to, seq }: Reference): Cell => {
@@ -125,7 +126,8 @@ export function fill(db: DatabaseSync, mark: Mark, inv: Inventory): void {
           const size = new RegExp(`length ?\\(${name}\\) = (\\d+)`).exec(sql)?.[1];
           return [[name, Buffer.from(size === undefined ? text : text.padEnd(Number(size), '\0'))]];
         }
-        if (c.mark === 'content' && c.type === 'text' && name.endsWith('_blob')) return [[name, blobName(n)]];
+        if (c.mark === 'content' && c.type === 'text' && name.endsWith('_blob'))
+          return [[name, markedDigest(n)]];
         if (c.mark === 'content')
           return [[name, c.type === 'json' ? JSON.stringify({ first: text, then: halves(mark) }) : text]];
         if (c.optional === true) return [];
@@ -150,11 +152,28 @@ export function fill(db: DatabaseSync, mark: Mark, inv: Inventory): void {
     if (!first.has(table)) first.set(table, kept);
     return kept;
   };
+  const address = `${mark.text}@example.com`;
   for (const [table, columns] of Object.entries(inv.tables)) {
     const holds = Object.values(columns).some((c) => c.mark === 'content');
-    if (holds && there.has(table) && !BY_PRODUCT.includes(table) && !first.has(table)) add(table);
+    if (!holds || !there.has(table) || BY_PRODUCT.includes(table) || first.has(table)) continue;
+    if (table === 'contact_times') add(table, { address });
+    else if (table === 'extracted_items') {
+      // Only waiting mail has addresses. Once read, it has a digest instead.
+      add(table, { state: 'open', content: '', pending_handles: JSON.stringify([address]) });
+      add(table, { state: 'done', content: markedDigest(n), pending_handles: '[]' });
+    } else add(table);
   }
-  add('wiki_sources', { kind: 'added', text: null, blob: blobName(0) });
+  // Beside the row with a history, a booking and a figure in the fields of their shipped trackers.
+  if (first.has('records')) {
+    const trip = {
+      ...{ trip: formOf(mark, 0), kind: 'flight', provider: 'Example Air' },
+      ...{ reference: 'ABC123', service: 'EA1', status: 'booked' },
+    };
+    const figure = { metric: formOf(mark, 2), period: '2026', value: 42, unit: 'USD', status: 'draft' };
+    add('records', { space: 'personal', collection: 'trips', data: JSON.stringify(trip) });
+    add('records', { space: 'work', collection: 'company-metrics', data: JSON.stringify(figure) });
+  }
+  add('wiki_sources', { kind: 'added', text: null, blob: markedDigest(0) });
   // The mirror of the messages is written by code, one of several tables by their triggers. No code writes the rest yet.
   for (const [mirror, { source, columns }] of Object.entries(inv.mirrors)) {
     if (mirror === 'messages_fts' || typeof source !== 'string' || !there.has(mirror)) continue;

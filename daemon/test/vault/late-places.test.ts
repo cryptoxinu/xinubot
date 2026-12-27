@@ -26,6 +26,7 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   views: ['title', 'body', 'name'],
   view_revs: ['body', 'change'],
   view_state: ['state'],
+  view_examples: ['wish'],
   doc_edits: ['path', 'diff', 'online'],
   doc_files: ['place', 'name'],
   facts: ['subject', 'predicate', 'value', 'reason', 'search_terms'],
@@ -46,6 +47,7 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   file_jobs: ['args', 'checks', 'outputs', 'fault'],
   find_picks: ['request', 'words', 'candidates', 'picked'],
   audit_log: ['body', 'salt'],
+  // Trip bookings and company metrics share these tracker rows and their history.
   records: ['data'],
   record_history: ['before', 'after', 'evidence'],
   sheet_links: ['rel_path', 'place', 'columns'],

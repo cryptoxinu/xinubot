@@ -7,7 +7,7 @@ import { setImmediate } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
 import { ROUTES } from '@xinu/proto';
 import { copyDatabase } from '../support/database-copy.ts';
-import { tempRoot } from '../support/temp-store.ts';
+import { tempRoot, tempStore } from '../support/temp-store.ts';
 import { judged } from './support/cases.ts';
 import { markedRows } from './support/database.ts';
 import { changes, rowsHeld } from './support/fixed-query.ts';
@@ -131,6 +131,31 @@ test('isolation.seeder: absent import and wiki files have valid names that ident
   } finally {
     db.close();
   }
+});
+
+test('isolation.seeder: tracker mail, trips and figures carry only their own marks after migration', (t) => {
+  tempStore(t).raw((db) => {
+    fill(db, A, inventory());
+    const mail = db.prepare('SELECT * FROM extracted_items WHERE state = ?');
+    const waiting = mail.get('open');
+    const read = mail.get('done');
+    const contact = db.prepare('SELECT address FROM contact_times').get();
+    assert.equal(contact?.['address'], `${A.text}@example.com`);
+    assert.equal(waiting?.['content'], '');
+    assert.deepEqual(JSON.parse(String(waiting?.['pending_handles'])), [contact?.['address']]);
+    assert.deepEqual(JSON.parse(String(waiting?.['previous_firings'])), []);
+    assert.deepEqual(JSON.parse(String(read?.['pending_handles'])), []);
+    const digest = String(read?.['content']);
+    assert.match(digest, /^[0-9a-f]{64}$/);
+    const trip = db.prepare("SELECT data ->> 'trip' AS name FROM records WHERE collection = 'trips'").get();
+    const figure = db
+      .prepare("SELECT data ->> 'metric' AS name FROM records WHERE collection = 'company-metrics'")
+      .get();
+    for (const value of [digest, trip?.['name'], figure?.['name']]) {
+      assert.ok(count(String(value), A) > 0);
+      assert.equal(count(String(value), B), 0);
+    }
+  });
 });
 
 test('isolation.seeder: a new table with a key of two columns, a key to a number or a column of bytes is filled', () => {
