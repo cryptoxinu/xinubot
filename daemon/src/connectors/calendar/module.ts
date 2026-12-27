@@ -51,10 +51,8 @@ export function calendarModule(o: {
   return {
     name: 'calendar-contacts',
     core: false,
-    requires: [
-      ...(['connections', 'policy', 'toolRegistry', 'guardedDialer', 'redactor'] as const),
-      ...(['proposals', 'labels'] as const),
-    ],
+    requires: ['policy', 'toolRegistry', 'redactor', 'proposals', 'labels'],
+    wants: ['connections', 'guardedDialer'],
     wire(h) {
       const { clock } = h;
       const store = (): Store => h.store;

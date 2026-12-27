@@ -23,6 +23,9 @@ enum OwnerAsk {
 
   static let resume = OwnerBody.resume(
     OwnerResume(expiresAt: 0, epoch: 0, deviceId: "", nonce: ""))
+  /// "Do not restart it": a pause of the owner's own, or of an empty battery, stays.
+  static let noRestart = OwnerBody.resume(
+    OwnerResume(expiresAt: 0, epoch: 0, deviceId: "", nonce: "", only: "restart"))
 
   static func policy(_ staged: PolicyPendingAnswer) -> OwnerBody {
     policy(staged.pendingId, staged.diffDigest, staged.policyVersion, staged.automations)

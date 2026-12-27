@@ -34,7 +34,8 @@ export function cloudFilesModule(o: {
   return {
     name: 'cloud-files',
     core: false,
-    requires: ['connections', 'workspace', 'guardedDialer'],
+    requires: [],
+    wants: ['connections', 'workspace', 'guardedDialer'],
     wire(h) {
       const { clock } = h;
       const http = new Http({

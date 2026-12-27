@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { ApprovalCard, JsonObject, Labels, MessageBlock } from '@xinu/proto';
 import { PRESENT } from '../../src/access/rows.ts';
-import { registerEffect } from '../../src/engine/registry.ts';
+import { registerEffect, setAutomationGate } from '../../src/engine/registry.ts';
 import { registerFacts, registerSubjectRule, siteOfLookup } from '../../src/policy/index.ts';
 import { type Decision, RECIPIENT_KINDS } from '../../src/policy/types.ts';
 import type { Call } from '../fakes/fixture-tools.ts';
@@ -42,8 +42,15 @@ const typing = (origin: string, text: string, o: { fromResults?: true; is?: stri
 });
 const said = (d: Decision): string => `${d.answer} ${ruleIds(d).join()}`;
 
-async function lab(t: TestContext, ...blocks: (string | MessageBlock[])[]) {
-  const x = await table(t, { wire });
+const lab = (t: TestContext, ...blocks: (string | MessageBlock[])[]) =>
+  labWith(t, () => undefined, ...blocks);
+async function labWith(t: TestContext, more: () => void, ...blocks: (string | MessageBlock[])[]) {
+  const x = await table(t, {
+    wire() {
+      wire();
+      more();
+    },
+  });
   for (const b of blocks) x.p.say(x.w.run.threadId, b);
   await rest();
   return x;
@@ -136,7 +143,9 @@ test('errand.card: a site that nobody named has one card for the task, and the y
 });
 
 test('errand.always: a standing yes serves an automation, and the word in a talk does not', async (t) => {
-  const { p, w, judge } = await lab(t, 'Watch the fares on flywell.com every morning');
+  // The part that keeps the automations says that this one may start; without it no automation does a thing.
+  const gate = (): void => setAutomationGate(() => null);
+  const { p, w, judge } = await labWith(t, gate, 'Watch the fares on flywell.com every morning');
   const automatic = { source: 'automation', attended: 0 };
   assert.equal(said(await judge(press(FLY), BOTH)), 'allow errand.named');
   const d = await judge(press(FLY), BOTH, automatic);

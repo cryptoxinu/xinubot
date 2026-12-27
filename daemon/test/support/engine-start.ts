@@ -340,6 +340,7 @@ function hostWith(h: Host, provide: Host['provide']): Host {
     need: (m) => h.need(m),
     ready: (m) => h.ready(m),
     health: () => h.health(),
+    without: () => h.without(),
     moduleOf: (w, k) => h.moduleOf(w, k),
   };
 }

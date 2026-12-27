@@ -103,7 +103,9 @@ test('restore.vault: items come back as they were sealed, one that was removed s
   assert.ok(!readFileSync(join(d.root, 'xinu.db')).includes(String(sealed[1]?.at(-1)?.['envelope'])));
 
   const itsHome = join(d.root, 'home');
-  assert.equal(names(itsHome), byHand);
+  // The bots are at work here already, and may have moved it from `kept` to `done`.
+  const anyFolder = (all: string): string => all.replaceAll(/refs\/xinu\/(kept|done)\//g, '');
+  assert.equal(anyFolder(names(itsHome)), anyFolder(byHand));
   const [, commit = ''] = byHand.split('\n')[0]?.split(' ') ?? [];
   assert.match(gitIn(itsHome, 'show', `${commit}:${SOUL}`), /A thought of mine\./);
   assert.equal(gitIn(itsHome, 'fsck', '--strict', '--no-dangling'), '');
