@@ -231,12 +231,13 @@ test('try.walls: the parts that send or reach out are not in it, and a new part 
       // They reach a page, an account, a service, the house or the owner's devices.
       ...['web', 'browser', 'connections', 'cloud-files', 'mcp', 'mail', 'lookups', 'house', 'push'],
       ...['sheet-links', 'pictures', 'find', 'outbound', 'calendar-contacts', 'credentials', 'errands'],
-      // They start programs.
-      ...['core-shell', 'documents', 'file-jobs', 'claude-plan', 'codex-plan', 'mac'],
+      ...['telegram', 'slack', 'github-notices'],
+      // They start programs, or are brought by somebody else.
+      ...['core-shell', 'documents', 'file-jobs', 'claude-plan', 'codex-plan', 'mac', 'extensions'],
       // They open files of the owner, hand some out, or ask somebody else.
       ...['importer', 'export', 'second-opinion', 'computers'],
       // They are about the real installation.
-      ...['up', 'restore', 'backup', 'update', 'shipped', 'try'],
+      ...['up', 'restore', 'backup', 'update', 'shipped', 'try', 'host'],
     ].sort(),
     'say in try/modules.ts or here whether a try-out has this part',
   );
