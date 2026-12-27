@@ -63,7 +63,7 @@ extension Size {
     public static var sentence: CGFloat { Compat.grown(42) }
     static var waitingDot: CGFloat { Compat.grown(6) }
     /// The widest that the words under a big avatar get.
-    static var hero: CGFloat { Compat.grown(420) }
+    public static var hero: CGFloat { Compat.grown(420) }
     static var itemTop: CGFloat { Compat.grown(34) }
     public static var sum: CGFloat { Compat.grown(82) }
     /// The black of taking over: above the picture, beside it, and below what stands under it.
