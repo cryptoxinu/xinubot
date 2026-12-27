@@ -41,7 +41,7 @@ export function noCorrection(p: XPost, now: number): string | null {
   const other =
     'You can take it back and post it anew instead: these are two steps, and likes and answers stay with the old one';
   if (p.edits === null || !p.edits.may) return `X does not let this post be corrected. ${other}`;
-  if (p.edits.until <= now) return `The hour in which X takes a correction is over. ${other}`;
+  if (p.edits.until <= now) return `The time in which X takes a correction is over. ${other}`;
   return p.edits.left > 0 ? null : `This post was corrected as often as X lets it be. ${other}`;
 }
 export const isMine = (p: XPost, me: Pick<XWho, 'id'>): boolean => p.authorId === me.id;
