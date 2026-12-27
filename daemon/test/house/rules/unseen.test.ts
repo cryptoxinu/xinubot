@@ -33,11 +33,11 @@ async function lab(t: TestContext) {
   return {
     ...{ l, up },
     /** Somebody does it while nobody listens. */
-    turns(n: number, ability: 'power' | 'sensor', value: Value): void {
+    turns: (n: number, ability: 'power' | 'sensor', value: Value): void => {
       const part = l.driver.parts.get(prt(n));
       if (part !== undefined) part.told[ability] = value;
     },
-    async isDown(ms: number): Promise<void> {
+    isDown: async (ms: number): Promise<void> => {
       const from = l.b.clock.now();
       up.known = { since: 0, away: { from, until: from + ms } };
       await l.dies(ms);

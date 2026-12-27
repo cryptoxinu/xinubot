@@ -160,7 +160,10 @@ export class Runs {
       if (left > 0) await pause(clock, left, signal);
     }
     if (failed.length === 0) return { result: 'nothing' };
-    return report(store().readTx((r) => this.#toldOf(r, i, failed)));
+    return {
+      ...report(store().readTx((r) => this.#toldOf(r, i, failed))),
+      ...(failed.some(isWatched) ? { toldIfStopped: true as const } : {}),
+    };
   };
 
   /** Whether this rule may still do something: it is on, nobody holds it, and it says what it said when this began. */
@@ -232,8 +235,6 @@ export class Runs {
   /** What closes a way into the house or shuts a thing off rings, and all else that did not do it is one quiet line. */
   #toldOf(r: Reader, i: JobInput, failed: readonly Happened[]): Told[] {
     const rows = failed.map((h) => ({ h, part: readPart(r, h.part.id) }));
-    const isWatched = ({ part, ability, value }: Happened): boolean =>
-      isSafer(part.kind, ability, value, part.limits);
     const [watched, others] = [failed.filter(isWatched), failed.filter((h) => !isWatched(h))];
     const name = this.#nameIn(r, i);
     return [
@@ -275,6 +276,9 @@ export class Runs {
     quoted(this.#p.host().holds.nameOf(r, idIn(i)) ?? i.automation);
 }
 
+/** What closes a way into the house or shuts a thing off. */
+const isWatched = ({ part, ability, value }: Happened): boolean =>
+  isSafer(part.kind, ability, value, part.limits);
 /** A card, and of what it tells. */
 interface Told {
   content: EngineContent;

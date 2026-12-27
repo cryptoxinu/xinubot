@@ -96,12 +96,11 @@ export async function rulesLab(
   return {
     ...{ lab, b, thread, view, enrolled, houseCards },
     /** A talk that this device alone sees. */
-    privateTalk: (device: string): string =>
-      b.tx((x) => {
-        const id = b.childThread(x, device);
-        x.prepare("UPDATE threads SET space = 'personal' WHERE id = ?").run([id]);
-        return id;
-      }),
+    privateTalk(device: string): string {
+      const id = b.thread('personal');
+      b.tx((x) => x.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([device, id]));
+      return id;
+    },
     /** The owner asks why something is as it is. Null: it is no such question. */
     asks(words: string, threadId = thread): HouseCard | null {
       const why = whyHandler({

@@ -58,7 +58,9 @@ export interface JobOutput {
   /** Of what it has read beside its input. */
   labels?: Labels;
   /** It did nothing, for this reason: it stands in the row of the firing as if it had never begun. */
-  over?: 'missed';
+  over?: 'missed' | 'held' | 'disabled';
+  /** It says what is not safe now because of what was done already, so the owner hears it also when it was stopped meanwhile. */
+  toldIfStopped?: true;
 }
 /** Of a sentence that says what a job does: words of ours, and names and values as they are. */
 export type Span = { text: string } | { name: string };

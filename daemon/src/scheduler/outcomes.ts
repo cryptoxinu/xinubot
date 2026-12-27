@@ -163,7 +163,7 @@ export class Outcomes {
     const ids = deliver(this.#p, t, f, cards);
     if (found.over !== undefined) {
       move(this.#p, t, o.id, 'skipped', { reason: found.over });
-      this.#endOnce(t, f);
+      if (found.over === 'missed') this.#endOnce(t, f);
       return null;
     }
     this.#well(t, f, ids.length === 0 ? 'nothing_to_do' : 'done', ids.length, found.state);

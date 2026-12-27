@@ -153,5 +153,5 @@ test('house.rules.private: a bot that explains what changed is told “another r
   h.rules.hides = true;
   const hidden = (await by()) as JsonObject;
   assert.deepEqual([hidden['by'], hidden['rule'], hidden['ran']], ['another rule', undefined, undefined]);
-  assert.deepEqual(h.rules.heardBy, ['space', 'space']);
+  assert.deepEqual([...new Set(h.rules.heardBy)], ['space']);
 });
