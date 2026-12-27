@@ -29,7 +29,10 @@ export interface InstalledParts {
 export class InstalledSkills implements SkillSource {
   readonly origin = 'plugin';
   readonly #p: InstalledParts;
-  readonly #known = new Map<string, { digest: string; as: string; watched: string[]; skills: ListedSkill[] }>();
+  readonly #known = new Map<
+    string,
+    { digest: string; as: string; watched: string[]; skills: ListedSkill[] }
+  >();
 
   constructor(p: InstalledParts) {
     this.#p = p;

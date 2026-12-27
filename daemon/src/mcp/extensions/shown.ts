@@ -35,7 +35,8 @@ export function shownPlugIns(r: Reader, proposals: Proposals): JsonObject[] {
 function wordsOf(r: Reader, p: PlugIn, isOn: (key: string, digest: string) => boolean): JsonObject {
   const report = reportOf(r, p.importId);
   if (report === null) return { name: p.id, items: [], unsupported: [], skipped: [] };
-  const { name, version, description, author, homepage, license, files, items, unsupported, skipped } = report;
+  const { name, version, description, author, homepage, license, files, items, unsupported, skipped } =
+    report;
   const some = { version, description, author, homepage, license };
   return {
     ...{ name, files },
@@ -45,7 +46,7 @@ function wordsOf(r: Reader, p: PlugIn, isOn: (key: string, digest: string) => bo
       ...(i.kind === 'skill' ? { enabled: p.state === 'installed' && isOn(i.key, i.digest) } : {}),
       // What the apps say in the place of a switch.
       ...(i.state === 'needs_container' ? { unsupported: { kind: 'not_built', lane: CONTAINERS } } : {}),
-    })) as unknown as Json,
+    })),
     ...{ unsupported: unsupported as unknown as Json, skipped: skipped as unknown as Json },
   };
 }

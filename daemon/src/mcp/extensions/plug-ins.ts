@@ -170,7 +170,10 @@ export class PlugIns {
     });
   }
   async #holdsParts(root: string): Promise<boolean> {
-    return ['skills', 'commands', 'SKILL.md'].some(hasIn(root)) || (await readManifest(root, hasIn(root))).path !== null;
+    return (
+      ['skills', 'commands', 'SKILL.md'].some(hasIn(root)) ||
+      (await readManifest(root, hasIn(root))).path !== null
+    );
   }
   async #stage({ source, space }: PlugInInput): Promise<Staged> {
     const files = filesOfSource(source);
@@ -200,7 +203,16 @@ export class PlugIns {
       const paths = new Set(files.map((f) => f.path));
       if ((await nameIn(root, (p) => paths.has(p), { folder: staged.name, clean })) !== name)
         throw changedMeanwhile();
-      const { report, found, hooks } = await inspect({ root, id, digest, files, source, name, left: [...left], clean });
+      const { report, found, hooks } = await inspect({
+        root,
+        id,
+        digest,
+        files,
+        source,
+        name,
+        left: [...left],
+        clean,
+      });
       const current = this.#read((r) => currentOf(r, id));
       const whole = await this.#against(current, { root, files, hooks }, report);
       requireGoing(job);
@@ -224,11 +236,17 @@ export class PlugIns {
     const { copies, clean } = this.#p;
     const files = await copies.files(current.id, current.digest, null);
     if (files === null) {
-      report.previous = { digest: current.digest, diff: 'The files of the version before are no longer here.' };
+      report.previous = {
+        digest: current.digest,
+        diff: 'The files of the version before are no longer here.',
+      };
       return '  The files of the version before are no longer here, so nothing can be compared.';
     }
     const root = copies.pathOf(current.id, current.digest);
-    const hooks = await hooksIn(root, files.map((f) => f.path));
+    const hooks = await hooksIn(
+      root,
+      files.map((f) => f.path),
+    );
     const { short, whole } = await changesOf({ root, files, hooks }, next, clean);
     report.previous = { digest: current.digest, diff: short };
     return whole;
@@ -252,7 +270,14 @@ export class PlugIns {
   /** The newest wish about a plug-in is the only one. */
   #ask(
     t: Tx,
-    o: { report: TrustReport; importId: string; why: Why; whole: string; base: PlugIn | null; again?: number },
+    o: {
+      report: TrustReport;
+      importId: string;
+      why: Why;
+      whole: string;
+      base: PlugIn | null;
+      again?: number;
+    },
   ): string {
     const { report, importId, why, whole, base } = o;
     const { id, digest, name } = report;
@@ -292,7 +317,10 @@ export class PlugIns {
     void [previous, proposalId];
     const report: TrustReport = { ...rest, source: { kind: 'previous', id } };
     const root = copies.pathOf(id, before.digest);
-    const hooks = await hooksIn(root, files.map((f) => f.path));
+    const hooks = await hooksIn(
+      root,
+      files.map((f) => f.path),
+    );
     const whole = await this.#against(current, { root, files, hooks }, report);
     job.report(report as unknown as JsonObject, 'ready', {
       also: (t) => {
@@ -311,7 +339,10 @@ export class PlugIns {
   async #offerAgain(p: PlugIn): Promise<void> {
     const { copies, blobs, store } = this.#p;
     const known = this.#read((r) => ({
-      isAsked: this.#p.proposals().open(r, 'extension').some((x) => changeOf(x).id === p.id),
+      isAsked: this.#p
+        .proposals()
+        .open(r, 'extension')
+        .some((x) => changeOf(x).id === p.id),
       report: reportOf(r, p.importId),
       blob: r.prepare('SELECT source_blob FROM imports WHERE id = ?').get([p.importId])?.['source_blob'],
     }));
@@ -352,7 +383,11 @@ export class PlugIns {
     // What is the same, byte by byte, keeps what the owner signed of it. What was off for changed files stays off.
     const stays = (key: string): boolean => {
       const name = key.slice(`skill:${id}:`.length);
-      return current?.state === 'installed' && next.skills[name] !== undefined && next.skills[name] === current.skills[name];
+      return (
+        current?.state === 'installed' &&
+        next.skills[name] !== undefined &&
+        next.skills[name] === current.skills[name]
+      );
     };
     dropSettings(
       t,

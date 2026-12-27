@@ -4,7 +4,6 @@ import { LEARN_LOOP } from '../../scheduler/offer.ts';
 import { hidesNothing } from '../../skills/hidden.ts';
 import { loopRunOf } from '../../skills/learn/limits.ts';
 import { type Library, SkillChanged, isCalled } from '../../skills/library.ts';
-import { isImported } from '../../skills/settings.ts';
 import type { Lacking } from '../../skills/tools-here.ts';
 import { type ListedSkill, NONE } from '../../skills/types.ts';
 import type { Reader } from '../../engine/rows.ts';
@@ -68,7 +67,7 @@ export function skillTool(o: SkillToolParts): Tool {
             ...{ name: ref.name, qualifiedName: ref.qualifiedName, root, files: files.slice(0, MOST_FILES) },
             ...(files.length > MOST_FILES ? { filesInAll: files.length } : {}),
             ...{ blockedScripts, truncated, trusted },
-            ...(isImported(ref) && blockedScripts.length > 0 ? { scriptsNotYet: NOT_YET } : {}),
+            ...(ref.origin === 'plugin' && blockedScripts.length > 0 ? { scriptsNotYet: NOT_YET } : {}),
             ...(truncated ? { whole: `${root}/SKILL.md` } : {}),
             ...(missing.length === 0 ? {} : { missingTools: missing }),
             ...(notAllowed.length === 0 ? {} : { toolsNotAllowed: notAllowed }),

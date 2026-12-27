@@ -17,7 +17,8 @@ interface Entry {
 }
 const SAYS: Readonly<Record<CatalogueEntry['state'], string>> = {
   can_import: 'It is in this catalogue and can be looked at.',
-  later: 'It is on the web. Xinu Bot does not fetch plug-ins from there yet: download it, and import the folder.',
+  later:
+    'It is on the web. Xinu Bot does not fetch plug-ins from there yet: download it, and import the folder.',
   not_pinned: 'It is not pinned to a commit, so nobody can say what would come. It cannot be imported.',
 };
 
@@ -74,7 +75,8 @@ export async function entryIn(
   const { entries } = await entriesIn(root, has, (text) => text);
   const hits = entries.filter((e) => e.name === wanted);
   const [hit] = hits;
-  if (hit === undefined) throw new XinuError('not_found', 'the catalogue has no such entry', { field: 'entry' });
+  if (hit === undefined)
+    throw new XinuError('not_found', 'the catalogue has no such entry', { field: 'entry' });
   if (hits.length > 1)
     throw new XinuError('invalid_argument', 'the catalogue has two entries of this name', { field: 'entry' });
   const { where } = hit;

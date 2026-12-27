@@ -74,7 +74,8 @@ function asFound(id: string, files: SkillFiles, paths: string[], at: string): Fo
     ...{ origin: 'plugin' as const, source: id, key: `skill:${id}`, trusted: false },
     ...(at === '' ? {} : { folder: posix.basename(at) }),
   });
-  const { front } = skillFront(new TextDecoder().decode(files.get(SKILL_FILE))) ?? { front: {} };
+  const front: Record<string, unknown> =
+    skillFront(new TextDecoder().decode(files.get(SKILL_FILE)))?.front ?? {};
   const said = front['description'];
   return {
     ...{ skill, files, at, paths, isCommand: false, hasHooks: front['hooks'] !== undefined },

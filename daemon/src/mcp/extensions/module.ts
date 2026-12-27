@@ -69,7 +69,17 @@ export function extensionsModule(o: { /** The data folder. */ folder: string }):
   return {
     name: 'extensions',
     core: false,
-    requires: ['importers', 'proposals', 'skills', 'folders', 'policy', 'audit', 'quotas', 'redactor', 'blobs'],
+    requires: [
+      'importers',
+      'proposals',
+      'skills',
+      'folders',
+      'policy',
+      'audit',
+      'quotas',
+      'redactor',
+      'blobs',
+    ],
     wire(h) {
       const store = (): Store => h.store;
       const made = new PlugIns({
@@ -94,7 +104,13 @@ export function extensionsModule(o: { /** The data folder. */ folder: string }):
             if (seen.held(files.blob) === null)
               throw new XinuError('not_found', 'no such file', { field: 'blob' });
           }
-          if (files?.kind === 'folder' && !h.port('folders').list(space).some((f) => f.id === files.place.folderId))
+          if (
+            files?.kind === 'folder' &&
+            !h
+              .port('folders')
+              .list(space)
+              .some((f) => f.id === files.place.folderId)
+          )
             throw new XinuError('not_found', 'this folder is not open in this space', { field: 'folderId' });
           if (source.kind === 'previous' && versionsOf(r, source.id).length === 0)
             throw new XinuError('not_found', 'there is no such plug-in', { field: 'id' });

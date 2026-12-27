@@ -40,7 +40,9 @@ export async function changesOf(
         ? [await textOf(before.root, a), await textOf(after.root, b)]
         : [undefined];
     if (texts.includes(undefined)) {
-      whole.push(`  ${head} (not shown here: ${b === undefined ? 'it is gone' : `its digest is ${b.sha256}`})`);
+      whole.push(
+        `  ${head} (not shown here: ${b === undefined ? 'it is gone' : `its digest is ${b.sha256}`})`,
+      );
       continue;
     }
     left -= size;
@@ -63,7 +65,11 @@ const FROM: Readonly<Record<ImportSource['kind'], string>> = {
 };
 
 /** What the owner signs to have a plug-in installed. All words of its author stand behind a mark of ours. */
-export function installText(r: TrustReport, why: 'install' | 'update' | 'back' | 'again', whole: string): string {
+export function installText(
+  r: TrustReport,
+  why: 'install' | 'update' | 'back' | 'again',
+  whole: string,
+): string {
   const title = {
     install: `Install the plug-in "${r.name}"`,
     update: `Update the plug-in "${r.name}"`,

@@ -31,10 +31,13 @@ export const versionsOf = (r: Reader, id: string): PlugIn[] =>
   r.prepare('SELECT * FROM extensions WHERE id = ? ORDER BY created_at, digest').all([id]).map(plugInOf);
 /** The version that is installed, whether its files are whole or not. */
 export const isCurrent = (p: PlugIn): boolean => p.state === 'installed' || p.state === 'files_changed';
-export const currentOf = (r: Reader, id: string): PlugIn | null =>
-  versionsOf(r, id).find(isCurrent) ?? null;
+export const currentOf = (r: Reader, id: string): PlugIn | null => versionsOf(r, id).find(isCurrent) ?? null;
 
-export function offerPlugIn(t: Tx, p: Pick<PlugIn, 'id' | 'digest' | 'importId' | 'skills'>, at: number): void {
+export function offerPlugIn(
+  t: Tx,
+  p: Pick<PlugIn, 'id' | 'digest' | 'importId' | 'skills'>,
+  at: number,
+): void {
   // A version that is here already keeps its place until the owner has signed.
   t.prepare(
     `INSERT INTO extensions (id, digest, state, import_id, skills, created_at) VALUES (?, ?, 'offered', ?, ?, ?)

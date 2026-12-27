@@ -59,7 +59,8 @@ function fileSourceOf(v: JsonObject): FileSource {
     only(v, 'kind', 'place');
     return { kind: 'folder', place: checkPlace(v['place']) };
   }
-  if (v['kind'] !== 'archive') return wrong('kind', 'a plug-in comes from a folder, an archive or a catalogue');
+  if (v['kind'] !== 'archive')
+    return wrong('kind', 'a plug-in comes from a folder, an archive or a catalogue');
   only(v, 'kind', 'blob');
   const { blob } = v;
   return typeof blob === 'string' && BLOB.test(blob)
@@ -76,7 +77,7 @@ export interface Staged {
   /** What it is called where nothing in it says so. */
   name: string;
   left: string[];
-  done(): Promise<void>;
+  done: () => Promise<void>;
 }
 export interface SourceParts {
   blobs: () => Pick<BlobStore, 'open'>;
@@ -108,7 +109,9 @@ export async function stage(p: SourceParts, source: FileSource, space: string): 
 /** The folder of one entry of a catalogue, in the place of the whole. */
 export async function stageEntry(all: Staged, entry: string): Promise<Staged> {
   const { path, name } = await entryIn(all.root, hasIn(all.root), entry);
-  const left = all.left.flatMap((p) => (path === '' ? [p] : p.startsWith(`${path}/`) ? [p.slice(path.length + 1)] : []));
+  const left = all.left.flatMap((p) =>
+    path === '' ? [p] : p.startsWith(`${path}/`) ? [p.slice(path.length + 1)] : [],
+  );
   return { root: below(all.root, path), name, left, done: all.done };
 }
 export const hasIn =
@@ -121,7 +124,11 @@ function below(root: string, path: string): string {
   const top = realOf(root);
   const at = realOf(join(top, path));
   if (at !== join(top, path) || !isIn(at, top))
-    throw new XinuError('invalid_argument', 'the way to this folder leads over a link, or is written in other letters', { field: 'source' });
+    throw new XinuError(
+      'invalid_argument',
+      'the way to this folder leads over a link, or is written in other letters',
+      { field: 'source' },
+    );
   return at;
 }
 function realOf(path: string): string {

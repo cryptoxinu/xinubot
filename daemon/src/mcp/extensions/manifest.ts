@@ -33,7 +33,8 @@ export interface Layout {
 }
 
 /** Also the files of other programs that name commands to run on an event. */
-const HOOK = /(?:^|\/)hooks(?:\/|\.json$)|(?:^|\/)\.(?:claude|cursor)\/(?:settings(?:\.local)?|hooks)\.json$/i;
+const HOOK =
+  /(?:^|\/)hooks(?:\/|\.json$)|(?:^|\/)\.(?:claude|cursor)\/(?:settings(?:\.local)?|hooks)\.json$/i;
 const SKILL = /(?:^|\/)SKILL\.md$/;
 
 export function layoutOf(paths: readonly string[], { path: manifest, said }: Manifest): Layout {

@@ -72,7 +72,8 @@ async function unpacked(bytes: Buffer, entry: Packed, path: string): Promise<Uin
 
 function requireSound(path: string): void {
   const parts = path.split('/');
-  if (path.startsWith('/') || /^[a-z]:/i.test(path)) refuse('a path in it does not begin in the archive', path);
+  if (path.startsWith('/') || /^[a-z]:/i.test(path))
+    refuse('a path in it does not begin in the archive', path);
   if (parts.some((p) => p === '..' || p === '.')) refuse('a path in it leads out of the archive', path);
   if (parts.includes('')) refuse('a path in it is none', path);
   // A name that is no UTF-8 stands here with the sign for it.
@@ -93,8 +94,7 @@ class Names {
       const isThis = isFile && n === parts.length;
       const there = this.#all.get(foldedName(name));
       if (there === undefined) this.#all.set(foldedName(name), { name, isFile: isThis });
-      else if (there.name !== name)
-        refuse('two names in it are the same but for capitals or accents', path);
+      else if (there.name !== name) refuse('two names in it are the same but for capitals or accents', path);
       else if (there.isFile || isThis) refuse('one name in it is there twice', path);
     }
   }
