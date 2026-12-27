@@ -104,4 +104,9 @@ test('daemon.house_rule: a bot that puts something else in the place of a rule w
   turns = [finds('schedule', 'update', { slug: shown.slug, automation }), says('It waits for you.')];
   assert.equal(await d.ask(thread, 'And now?'), 'needs_owner', d.lines.slice(-8).join(''));
   assert.equal(stored()?.['version'], shown.version);
+  // What a phone said of where it is goes at once when the owner sends that phone away.
+  await d.phone.change('POST', '/house/presence', { state: 'home', at: d.host.clock.now() });
+  assert.equal(d.rows('SELECT 1 FROM house_presence').length, 1);
+  d.host.port('devices').revoke(d.phone.id, d.phone.id);
+  assert.equal(d.rows('SELECT 1 FROM house_presence').length, 0);
 });
