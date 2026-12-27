@@ -20,8 +20,12 @@ export interface GitHubRun {
   actorId: number | null;
   /** Only a match with the signed repository's id proves this is not a fork. */
   headRepoId: number | null;
-  /** Private outside text, for equality with the default branch only. */
+  /** Private outside text, for equality only. */
   branch: string | null;
+}
+export interface GitHubFailedRun extends GitHubRun {
+  runNumber: number;
+  createdAt: string;
 }
 export interface GitHubReview {
   id: number;
@@ -78,20 +82,7 @@ export class GitHubClient {
     const rows = page(body['workflow_runs']);
     const items: GitHubRun[] = [];
     for (const row of rows) {
-      if (
-        typeof row['status'] !== 'string' ||
-        (row['status'] === 'completed' && typeof row['conclusion'] !== 'string')
-      )
-        throw unreadable();
-      if (row['status'] !== 'completed' || row['conclusion'] !== status) continue;
-      items.push({
-        id: id(row['id']),
-        attempt: id(row['run_attempt']),
-        workflowId: id(row['workflow_id']),
-        actorId: idOf(row['actor']),
-        headRepoId: idOf(row['head_repository']),
-        branch: row['head_branch'] === null ? null : branch(row['head_branch']),
-      });
+      if (conclusion(row) === status) items.push(runOf(row));
     }
     const count = body['total_count'];
     return {
@@ -115,18 +106,58 @@ export class GitHubClient {
     const rows = page(jsonOf(got.body));
     const items: GitHubReview[] = [];
     for (const row of rows) {
-      if (row['state'] === 'closed') continue;
-      const reviewers = row['requested_reviewers'];
-      if (row['state'] !== 'open' || !Array.isArray(reviewers)) throw unreadable();
-      const ids = reviewers.map((r) => id(record(r)['id']));
-      if (!ids.includes(ownerId)) continue;
-      items.push({
-        id: id(row['id']),
-        number: id(row['number']),
-        insider: ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(textIn(row, 'author_association')),
-      });
+      const review = reviewOf(row, ownerId);
+      if (review) items.push(review);
     }
     return { items, etag: tag(got.headers.etag), more: more(got, rows) };
+  }
+
+  async review(
+    c: Credentials,
+    repo: string,
+    pullNumber: number,
+    ownerId: number,
+  ): Promise<GitHubReview | null> {
+    requireId(pullNumber);
+    requireId(ownerId);
+    const got = await this.#get(c, `${this.#path(repo)}/pulls/${pullNumber}`);
+    return reviewOf(record(jsonOf(got.body)), ownerId);
+  }
+
+  async failedRun(c: Credentials, repo: string, runId: number): Promise<GitHubFailedRun | null> {
+    requireId(runId);
+    const got = await this.#get(c, `${this.#path(repo)}/actions/runs/${runId}`);
+    const row = record(jsonOf(got.body));
+    const result = conclusion(row);
+    if (result !== 'failure' && result !== 'timed_out') return null;
+    const createdAt = textIn(row, 'created_at');
+    if (!validTime(createdAt)) throw unreadable();
+    return { ...runOf(row), runNumber: id(row['run_number']), createdAt };
+  }
+
+  /** Keep branch names out of the request. Include the same second, then order by workflow run number. */
+  async hasLaterSuccess(c: Credentials, repo: string, run: GitHubFailedRun): Promise<boolean> {
+    const { workflowId, createdAt } = run;
+    requireId(workflowId);
+    if (!validTime(createdAt)) throw new XinuError('invalid_argument', 'give the start of the GitHub run');
+    const path = `${this.#path(repo)}/actions/workflows/${workflowId}/runs`;
+    const since = encodeURIComponent(`>=${createdAt}`);
+    const got = await this.#get(c, `${path}?status=success&created=${since}&per_page=${PER_PAGE}`);
+    const body = record(jsonOf(got.body));
+    const rows = page(body['workflow_runs']);
+    for (const row of rows) {
+      if (conclusion(row) !== 'success') continue;
+      const other = runOf(row);
+      if (other.workflowId !== workflowId || other.headRepoId !== run.headRepoId) continue;
+      // A rerun can finish between the two reads. Two absent branches never identify the same branch.
+      if (other.id === run.id) {
+        if (other.attempt >= run.attempt) return true;
+      } else if (run.branch !== null && other.branch === run.branch && id(row['run_number']) > run.runNumber)
+        return true;
+    }
+    // A partial answer cannot prove that the failure still stands.
+    if (more(got, rows) || body['total_count'] !== rows.length) throw unreadable();
+    return false;
   }
 
   #path(repo: string): string {
@@ -173,6 +204,43 @@ export class GitHubClient {
     if (status >= 500) throw new ConnectionError('server_unreachable');
     throw new ProviderRefused({ status, codes: [] }, 'GitHub');
   }
+}
+
+function requireId(value: number): void {
+  if (!Number.isSafeInteger(value) || value < 1)
+    throw new XinuError('invalid_argument', 'give a positive GitHub id');
+}
+function validTime(value: string): boolean {
+  return /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(value) && Number.isFinite(Date.parse(value));
+}
+function conclusion(row: JsonObject): string | null {
+  if (!textIn(row, 'status')) throw unreadable();
+  if (row['status'] !== 'completed') return null;
+  const result = textIn(row, 'conclusion');
+  if (!result) throw unreadable();
+  return result;
+}
+function runOf(row: JsonObject): GitHubRun {
+  return {
+    id: id(row['id']),
+    attempt: id(row['run_attempt']),
+    workflowId: id(row['workflow_id']),
+    actorId: idOf(row['actor']),
+    headRepoId: idOf(row['head_repository']),
+    branch: row['head_branch'] === null ? null : branch(row['head_branch']),
+  };
+}
+function reviewOf(row: JsonObject, ownerId: number): GitHubReview | null {
+  if (row['state'] === 'closed') return null;
+  const reviewers = row['requested_reviewers'];
+  if (row['state'] !== 'open' || !Array.isArray(reviewers)) throw unreadable();
+  const ids = reviewers.map((r) => id(record(r)['id']));
+  if (!ids.includes(ownerId)) return null;
+  return {
+    id: id(row['id']),
+    number: id(row['number']),
+    insider: ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(textIn(row, 'author_association')),
+  };
 }
 
 function validRepo(repo: string): boolean {
