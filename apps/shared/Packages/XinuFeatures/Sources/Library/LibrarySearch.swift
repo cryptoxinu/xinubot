@@ -36,11 +36,13 @@ final class LibrarySelection {
   }
 
   func search(in roster: RosterModel) -> LibrarySearch {
+    let target: LibrarySearch.Scope
     switch scope {
-    case .bot(let bot): LibrarySearch(.bot(bot), words: words)
+    case .bot(let bot): target = .bot(bot)
     case .space(let space):
-      LibrarySearch(.space(space, bots: roster.bots(in: space).map(\.slug).sorted()), words: words)
+      target = .space(space, bots: roster.bots(in: space).map(\.slug).sorted())
     }
+    return LibrarySearch(target, words: words, roster: roster.bots)
   }
 }
 
@@ -53,10 +55,20 @@ struct LibrarySearch: Hashable, Sendable {
 
   let scope: Scope
   let words: String
+  private let namedBots: Set<Slug>
 
-  init(_ scope: Scope, words: String = "") {
+  init(_ scope: Scope, words: String = "", roster: [BotRecord] = []) {
     self.scope = scope
-    self.words = words.trimmingCharacters(in: .whitespacesAndNewlines)
+    let query = words.trimmingCharacters(in: .whitespacesAndNewlines)
+    self.words = query
+    // A delegated task can name a bot outside the picker, including an archived one.
+    namedBots =
+      query.isEmpty
+      ? []
+      : Set(
+        roster.compactMap {
+          $0.name.localizedStandardContains(query) ? $0.slug : nil
+        })
   }
 
   var bot: Slug? { if case .bot(let bot) = scope { bot } else { nil } }
@@ -90,14 +102,26 @@ struct LibrarySearch: Hashable, Sendable {
     words.isEmpty || values.contains { $0.localizedStandardContains(words) }
   }
 
+  func includes(_ ability: LibraryAbility) -> Bool {
+    let row = ability.row
+    guard bots.contains(ability.bot) else { return false }
+    if let space, row.space != space { return false }
+    return namedBots.contains(ability.bot) || matches(row.title, row.line, row.when, row.name)
+  }
+
   func includes(_ task: LibraryTask) -> Bool {
     let row = task.record
     if let bot, row.fromBot != bot, row.toBot != bot { return false }
     if let space, row.space != space { return false }
-    if words.isEmpty { return true }
-    return matches(
-      row.title, task.detail, task.state, row.fromBot ?? "", row.toBot ?? "", Words.space(row.space)
-    )
+    if words.isEmpty || matchesParticipant(row.fromBot) || matchesParticipant(row.toBot) {
+      return true
+    }
+    return matches(row.title, task.detail, task.state, Words.space(row.space))
+  }
+
+  private func matchesParticipant(_ slug: Slug?) -> Bool {
+    guard let slug else { return false }
+    return namedBots.contains(slug) || matches(slug, Words.space(slug))
   }
 }
 

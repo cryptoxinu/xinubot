@@ -5,6 +5,7 @@ import XinuCards
 import XinuCardsTesting
 import XinuDemo
 import XinuProtocol
+import XinuStore
 
 @testable import XinuFeatures
 @testable import XinuSync
@@ -75,6 +76,65 @@ import XinuProtocol
     #expect(item.state == "Done")
     #expect(item.detail == "Compare the trains\n\nTwo travellers\n\nBlue line")
     #expect(!LibrarySearch(.bot("atlas"), words: "internal").includes(item))
+  }
+
+  @Test func displayedBotNamesFindParticipantsAndAbilityOwnersWithinScope() async throws {
+    let (demo, workspace) = try await open(.empty)
+    defer { withExtendedLifetime(demo) {} }
+    let roster = RosterModel(workspace: workspace)
+    var content = RosterContent()
+    content.bots = [
+      BotRecord(slug: "primary", name: "Atlas", state: .active, primary: true, spaces: ["work"]),
+      BotRecord(slug: "helper", name: "Fern", state: .active, primary: false, spaces: ["work"]),
+    ]
+    roster.take(content)
+    let host = LibraryFixture()
+    let model = LibraryModel(host: host)
+    let sent = task("tsk_sent", from: "primary", to: "helper")
+    let received = task("tsk_received", from: "helper", to: "primary")
+    var elsewhere = task("tsk_elsewhere", from: "primary", to: "other")
+    elsewhere.space = "personal"
+    let unrelated = task("tsk_unrelated", from: "helper", to: "other")
+    let page = TasksPage(tasks: [sent, received, elsewhere, unrelated])
+    try host.answer("/tasks?space=work", page)
+    try host.answer("/tasks?bot=helper", page)
+    try host.answer("/tasks?bot=primary", page)
+    let ability = TaskRow(
+      name: "route", title: "Plan a trip", when: "When asked", line: "Compare trains",
+      used: 1, madeBy: .owner, space: "work")
+    var personal = ability
+    personal.name = "weekend"
+    personal.space = "personal"
+    host.taught = ["primary": [ability, personal], "helper": [ability]]
+
+    let selection = LibrarySelection(bot: nil, roster: roster)
+    selection.scope = .space("work")
+    selection.words = " aTLaS "
+    await model.read(selection.search(in: roster))
+    #expect(model.tasks.map(\.record) == [sent, received])
+    #expect(model.abilities.map(\.id) == ["primary/route"])
+
+    selection.scope = .bot("helper")
+    await model.read(selection.search(in: roster))
+    #expect(model.tasks.map(\.record) == [sent, received])
+    #expect(model.abilities.isEmpty)
+
+    selection.scope = .bot("primary")
+    let before = selection.search(in: roster)
+    await model.read(before)
+    #expect(model.tasks.map(\.record) == [sent, received, elsewhere])
+    #expect(model.abilities.map(\.id) == ["primary/route", "primary/weekend"])
+    content.bots[0].name = "Maple"
+    roster.take(content)
+    let after = selection.search(in: roster)
+    #expect(before != after)
+    await model.read(after)
+    #expect(model.tasks.isEmpty && model.abilities.isEmpty)
+    selection.words = "primary"
+    #expect(selection.search(in: roster).includes(LibraryTask(record: sent)))
+    selection.words = "Old Helper"
+    let former = task("tsk_former", from: "old-helper", to: "primary")
+    #expect(selection.search(in: roster).includes(LibraryTask(record: former)))
   }
 
   @Test func spaceSearchReadsOnlyItsNotesAndOpensTheRightBotsAbility() async throws {
