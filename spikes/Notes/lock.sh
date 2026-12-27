@@ -24,30 +24,32 @@ for _ in 1 2 3; do
   ui 'click (first button of sheet 1 of window 1 whose name is "Continue" or name is "Cancel")' >/dev/null
   sleep 1
 done
-# press <name>: a button wherever it lies in the sheet; fields: how many places there are to type into.
-press() { ui "repeat with e in (entire contents of sheet 1 of window 1)
-try
-if role of e is \"AXButton\" and name of e is \"$1\" then
-click e
-return \"pressed $1\"
-end if
-end try
-end repeat
-return \"no button $1\""; }
-fields() { ui 'set n to 0
+# What lies in the sheet, however deep, with the name and the place of each part.
+parts() { ui 'set found to ""
 repeat with e in (entire contents of sheet 1 of window 1)
 try
-if role of e is "AXTextField" then set n to n + 1
+set p to position of e
+set z to size of e
+set found to found & (role of e) & " [" & (description of e) & "] at " & ((item 1 of p) + (item 1 of z) div 2) & "," & ((item 2 of p) + (item 2 of z) div 2) & linefeed
 end try
 end repeat
-return n as text'; }
+return found'; }
+# A click of the mouse at a place of the picture, for a button that tells no name.
+mouse() { perl -e 'alarm 25; exec @ARGV' osascript -l JavaScript -e "ObjC.import('CoreGraphics');
+for (const kind of [5, 1, 2]) { \$.CGEventPost(0, \$.CGEventCreateMouseEvent(null, kind, { x: $1, y: $2 }, 0)); delay(0.2) }
+'clicked at $1,$2'" 2>&1; }
+# "Create Password" is the lowest button of the sheet.
+place() { parts | sed -n 's/^AXButton .* at \([0-9]*\),\([0-9]*\)$/\2 \1/p' | sort -n | tail -1; }
 look before; pick; look asked
-press 'Create Password'; look password
-count=$(fields); echo "fields to type into: $count"
-case "$count" in [2-9]) ;; *) echo 'nobody asks for a password, so nothing is typed'; exit 0 ;; esac
+parts
+read -r y x <<<"$(place)"
+mouse "${x:-512}" "${y:-626}"; look password; parts
 ui 'keystroke "trial-pass-1"
 keystroke tab
 keystroke "trial-pass-1"
 keystroke tab
 keystroke "made up"'
 look typed; ui 'key code 36'; look after
+echo "the menu now: $(ui 'get name of every menu item of menu 1 of menu bar item "File" of menu bar 1 whose name contains "Lock"')"
+# With the password there, the note itself may still have to be locked.
+pick; look again
