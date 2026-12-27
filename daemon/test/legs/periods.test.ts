@@ -48,6 +48,24 @@ async function inSecond(x: LegsTest, dollars = 1): Promise<AtWork> {
   assert.equal(x.run(w.run.id).leg, 2);
   return w;
 }
+/**
+ * The same, and time went by between the request of the first leg, the start of the second one, and the request in that. The
+ * state before 0113 did not write down whose a request is, so only its time says so.
+ */
+async function longAgo(x: LegsTest): Promise<AtWork> {
+  const w = await atWork(x);
+  x.spend(w.ctx, DOLLAR);
+  x.clock.set(1000);
+  x.toEnd(w.ctx);
+  x.write(w.ctx);
+  assert.equal(
+    legsOfRun(w.ctx).next(() => undefined),
+    null,
+  );
+  x.clock.set(1000);
+  x.spend(w.ctx, 0.25 * DOLLAR);
+  return w;
+}
 const stands = (x: LegsTest, id: string): unknown[] => {
   const { state, needs, waitRef, leg } = x.run(id);
   return [state, needs, waitRef, leg];
@@ -101,10 +119,7 @@ test('legs.upgrade: a leg from before there were reservations gets one as a star
   await t.test('with room it keeps the rest of what the dearest leg has cost', async (t) => {
     const x = await legsLab(t, { stepLimit: 3 });
     x.limit('day', 3.5);
-    const a = await inSecond(x);
-    // That state did not write down whose a request is, so only its time says that it is one of the second leg.
-    x.clock.set(1000);
-    x.spend(a.ctx, 0.25 * DOLLAR);
+    const a = await longAgo(x);
     before0097(x);
     const again = await atWork(x, () => x.start());
     assert.deepEqual([again.run.id, again.run.leg, keeps(x)], [a.run.id, 2, 0.75 * DOLLAR]);
@@ -117,9 +132,7 @@ test('legs.upgrade: a leg from before there were reservations gets one as a star
     async (t) => {
       const x = await legsLab(t, { stepLimit: 3 });
       x.limit('day', 3);
-      const a = await inSecond(x);
-      x.clock.set(1000);
-      x.spend(a.ctx, 0.25 * DOLLAR);
+      const a = await longAgo(x);
       x.limit('day', 1.5);
       before0097(x);
       const seen = x.worker.seen.length;
