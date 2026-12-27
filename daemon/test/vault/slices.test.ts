@@ -195,7 +195,10 @@ describe('a history that is cleaned while the process is killed', () => {
       await again.helper.call('daemon.shutdown', {});
       await again.ended;
 
-      assert.equal(left(d), 0);
+      const jobs = d.rows("SELECT key, value FROM meta WHERE key GLOB 'vault_withdrawal:*'");
+      const told = d.phone.applied().filter((e) => e.type === 'purge.applied');
+      const log = again.lines().filter((line) => /vault|error|purge/.test(line));
+      assert.deepEqual(jobs, [], JSON.stringify({ told, log: log.slice(-20) }, null, 1));
       const stood = old.filter((id) => /they call it \[vault: [^\]]+\] there/.test(blocksOf(d, id)));
       assert.equal(stood.length, old.length);
       assert.doesNotMatch(requests(d, asked), /Kettle9/, 'the model was asked with it');

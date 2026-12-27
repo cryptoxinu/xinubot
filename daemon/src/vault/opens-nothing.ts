@@ -125,7 +125,7 @@ function wholeNumber(text: string, p: Place): Place {
   const first = said.findIndex((word) => !/\p{Ll}/u.test(word));
   const start = p.start + said.slice(0, Math.max(0, first)).join('').length;
   const lead =
-    /(?<![\p{L}\d])(?:(?!PIN|PUK|TAN|WPA|KEY)[A-Z\d]{1,4}[ -])+$/u.exec(text.slice(0, start))?.[0].length ??
+    /(?<![\p{L}\d-])(?:(?!PIN|PUK|TAN|WPA|KEY)[A-Z\d]{1,4}[ -])+$/u.exec(text.slice(0, start))?.[0].length ??
     0;
   const rest = /^(?:[ -][A-Z\d]{2,4})+(?![\p{L}\d])/u.exec(text.slice(p.end))?.[0].length ?? 0;
   return { start: start - lead, end: p.end + rest };

@@ -25,7 +25,7 @@ const TALK = [
 /** So long at most the app waits for the answer that its message is stored. The figures are far below, also on a slow machine. */
 const MOST_MS = 60_000;
 /** So long at most the daemon does nothing else. It works in slices of a few hundredths of a second (rule 27e). */
-const MOST_BUSY_MS = 400;
+const MOST_BUSY_MS = 250;
 
 const texts = (d: WholeDaemon, space: string): Map<string, string> =>
   new Map(
@@ -46,7 +46,9 @@ test(
   'vault.long_history: a password leaves 400 of 20,000 older messages, and the others stay to the letter',
   { timeout: 600_000 },
   async (t) => {
-    const d = await wholeDaemon(t, [says('Kept.'), says('Nothing today.')], { spaces: ['personal', 'work'] });
+    const d = await wholeDaemon(t, [says('Morning.'), says('Kept.'), says('Nothing today.')], {
+      spaces: ['personal', 'work'],
+    });
     const newId = idMaker(systemClock);
     const threads: string[] = [];
     for (let i = 0; i < THREADS; i++) threads.push(await d.thread());
@@ -78,6 +80,8 @@ test(
     assert.equal(before.size, MESSAGES);
     const work = digest(texts(d, 'work').values());
 
+    // The first message of a daemon's life takes longer, whatever it says.
+    assert.equal(await d.ask(threads[2] ?? '', 'good morning'), 'succeeded');
     const loop = monitorEventLoopDelay({ resolution: 5 });
     loop.enable();
     const from = performance.now();
