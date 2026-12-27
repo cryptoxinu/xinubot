@@ -86,6 +86,9 @@ test('access.words: the mode of the bot is named where it lets something go, and
   for (const what of ['mcp:*.*', 'house.act', 'house.scene'])
     assert.match(wordsOfNever(what) ?? '', byMode, what);
   assert.match(wordsOfNever('mcp:*.*') ?? '', /unless you signed that it only reads/);
+  // The setting of the tool itself comes before the mode, and one that writes to people begins as "Off".
+  assert.match(wordsOfNever('mcp:*.*') ?? '', /set to "Ask each time" asks at every call/);
+  assert.match(wordsOfNever('mcp:*.*') ?? '', /"Off" stays off, and a new one whose name says that it sends, posts/);
   // Whatever comes from a tab is text from outside, so no mode answers a press: `errand.full_access`.
   assert.doesNotMatch(wordsOfNever('browser.act') ?? '', /own mode/);
   const lookup = 'looking something up on a site where you told it to look or signed in for it';
@@ -116,6 +119,7 @@ test('access.words: a choice to send says what it does in this version, and what
   assert.match(none, /^In this version full access lets no bot send by itself/m);
   assert.match(none, /unless a permission that you signed covers it/);
   assert.match(none, /tool of an outside service can also send one .*own mode is to work without asking/);
+  assert.match(none, /without asking, unless that tool is "Off" or set to "Ask each time"\./);
   const sends = await said(t, FIXTURES, 'send');
   assert.doesNotMatch(sends, /lets no bot send/);
   assert.match(sends, /After a bot has read .* its message still asks you first/);

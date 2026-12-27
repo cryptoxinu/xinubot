@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { PRESENT } from '../../src/access/rows.ts';
+import { signedTool } from '../../src/mcp/rows.ts';
 import { registerFacts } from '../../src/policy/index.ts';
 import { RECIPIENT_KINDS } from '../../src/policy/types.ts';
 import type { ActionFacts } from '../../src/tools/types.ts';
@@ -12,7 +13,7 @@ import { fakeServer } from '../fakes/mcp-server.ts';
 import { botsStart } from '../support/bots-start.ts';
 import { manifests, turnOn, wireAccess } from '../support/full-access.ts';
 import { mcpStart, withTool } from '../support/mcp-start.ts';
-import { changesStart } from '../support/policy-changes.ts';
+import { changesStart, confirm, stage } from '../support/policy-changes.ts';
 import { TAINTED } from '../support/policy-start.ts';
 import { ruleIds } from '../support/policy-table.ts';
 import { codeIs } from '../support/temp-store.ts';
@@ -104,6 +105,16 @@ test('manifest.never_real: the mode of a bot lets a tool of an outside service g
   await x.ready(server, { change: withTool('find_task', { effect: 'read' }) });
   turnOn(x, RECIPIENT_KINDS, PRESENT);
   const post = 'mcp:tasks:post_message';
+  // Its name says that it writes to people, so the sheet has it off, and no mode opens what the owner signed as off.
+  const { setting, ...unset } =
+    x.read((r) => signedTool(r, 'tasks', 'post_message')) ?? assert.fail('it is not signed');
+  assert.equal(setting, 'block');
+  const before = await x.atWork({ thread: x.thread(), mode: 'run_everything' });
+  assert.equal((await x.call(before, post)).code, 'not_found');
+  assert.equal(server.calls.length, 0);
+  await before.end();
+  await confirm(x, await stage(x, { kind: 'thing_setting', key: post, value: unset }));
+  await x.rest();
   const w = await x.atWork({ thread: x.thread(), mode: 'run_everything' });
   assert.equal((await x.call(w, post)).isError, false);
   assert.equal(server.calls.length, 1, 'nobody has said "Always" to it');
