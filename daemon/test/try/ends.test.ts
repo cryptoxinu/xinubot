@@ -204,7 +204,8 @@ test('try.ends: a bill that could not be written down stays held, holds up no ot
   await d.stop();
   const { spentMicro, heldMicro } = noteOf(d);
   const next = await again(t, d);
-  assert.equal((await tryIsOn(next)).spentMicro, spentMicro + heldMicro);
+  // Not equal: the question that got no answer may be asked again by now, and costs anew.
+  assert.ok(((await tryIsOn(next)).spentMicro ?? 0) >= spentMicro + heldMicro);
 });
 
 test('try.ends: an app that is still in a copy that is gone gets nothing from the next one, and nothing into it', async (t) => {

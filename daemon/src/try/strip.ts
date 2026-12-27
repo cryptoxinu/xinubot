@@ -28,6 +28,7 @@ export const GOES: Readonly<Record<string, { why: string; blob?: string }>> = {
   plan_turns: { why: 'the real plan’s day-count against a leave' },
   exports: { why: 'files of the real daemon, and who may open them' },
   house_doing: { why: 'what the program of the real house has not answered yet' },
+  host_state: { why: 'how this Mac is and what it was asked, which a try-out does not hear' },
   cursors: { why: 'places in the streams of accounts that are signed out here' },
   kept_files: { why: 'earlier versions of files that are not in the copy', blob: 'old_blob' },
   folders: { why: 'folders of the owner, which are not in the copy' },

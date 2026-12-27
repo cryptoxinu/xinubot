@@ -1,5 +1,4 @@
 import { setPriority } from 'node:os';
-import { join } from 'node:path';
 import type { ReleaseEntry, TryFault, TryStatus } from '@xinu/proto';
 import { newKey } from '@xinu/proto/keys';
 import { WorkerLink } from '../backup/worker-link.ts';
