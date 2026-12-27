@@ -350,9 +350,7 @@ export const modules = (o: {
         ]
       : []),
     // The switches of the parts that are on trial (L95b).
-    ...(o.waits === undefined
-      ? [{ module: featuresModule({ root: o.dir.root }), whenPaused: true as const }]
-      : []),
+    ...(o.waits === undefined ? [{ module: featuresModule(), whenPaused: true as const }] : []),
     {
       module: gatewayModule({
         // The link looks for its socket in the data folder itself, also while the rest works on a copy of it.

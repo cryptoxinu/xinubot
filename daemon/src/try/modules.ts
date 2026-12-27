@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { accessModule } from '../access/module.ts';
 import { attentionModule } from '../attention/module.ts';
+import { attentionRulesModule } from '../attention/rules.ts';
 import { delegationModule } from '../bots/delegation/module.ts';
 import { botsModule } from '../bots/module.ts';
 import { BUILD_KIND } from '../build-info.ts';
@@ -30,6 +31,7 @@ import { skillsModule } from '../skills/module.ts';
 import type { DataDir } from '../store/datadir.ts';
 import { storeModule } from '../store/module.ts';
 import { tasksModule } from '../tasks/module.ts';
+import { taskRulesModule } from '../tasks/rules/module.ts';
 import { coreToolsModule } from '../tools/core-tools.ts';
 import { trackersModule } from '../trackers/module.ts';
 import { vaultModule } from '../vault/module.ts';
@@ -70,11 +72,13 @@ export const tryModules = (o: {
     { module: trackersModule() },
     { module: moneyModule() },
     { module: captureModule() },
+    { module: taskRulesModule() },
     { module: tasksModule() },
     { module: voicesModule() },
     { module: policyModule({ dir }), ...always },
     { module: accessModule(), ...always },
     { module: silenceModule() },
+    { module: attentionRulesModule() },
     { module: engineModule({ folder }), ...always, stopMs: GRACE_MS + 1000 },
     { module: ledgerModule({ dir, isCopy: true }), ...always },
     { module: purgeModule({ dir }), ...always },
@@ -87,7 +91,7 @@ export const tryModules = (o: {
     { module: vaultModule({}), ...always },
     { module: viewsModule(), ...always },
     { module: retentionModule({ dir }), ...always },
-    { module: featuresModule({ root: folder }), ...always },
+    { module: featuresModule(), ...always },
     {
       module: gatewayModule({
         listener: waysIn({ run: join(folder, 'run'), address: null }),
