@@ -212,7 +212,8 @@ test('apart.list: another device is told that something is allowed there, and no
 });
 
 test('apart.purge: the search before a purge names no permission of another device’s talk', async (t) => {
-  const { lab, p, mac, ofPhone } = await start(t);
+  const { lab, p, mac, hides, ofPhone } = await start(t);
+  hides();
   const [mine, shared] = [await lab.made({ purpose: RING }), await lab.made({ purpose: NEWS })];
   ofPhone(mine);
   const of = (id: string): string[] =>
@@ -227,6 +228,7 @@ test('apart.purge: the search before a purge names no permission of another devi
         .all([id])
         .map((d) => `mdr:${String(d['id'])}`),
     ]);
+  // Of a kind that nobody knows, only a device from which nothing is kept is told.
   const refs = [...of(mine), ...of(shared), 'xyz_1'];
   assert.equal(refs.length, 7);
   const store = null as never;
@@ -234,5 +236,5 @@ test('apart.purge: the search before a purge names no permission of another devi
     p.read((r) =>
       refs.filter(shownTo(r, { store, root: '', deviceId, now: 0, digest: () => '', kept: new Set() })),
     );
-  assert.deepEqual([seenBy(mac), seenBy(p.phone)], [of(shared), refs.slice(0, -1)]);
+  assert.deepEqual([seenBy(mac), seenBy(p.phone)], [of(shared), refs]);
 });

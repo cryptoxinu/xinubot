@@ -17,7 +17,7 @@ import { systemRows } from '../../systems/purge.ts';
 import { trackerRows } from '../../trackers/purge.ts';
 import type { Reader } from '../types.ts';
 import { draftTo } from './names.ts';
-import type { RefStart } from './shown.ts';
+import type { RefStart } from './starts.ts';
 import { type Finder, preview, saidIn } from './texts.ts';
 
 export type Digest = (text: string) => string;

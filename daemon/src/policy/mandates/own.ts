@@ -1,6 +1,7 @@
 import type { GrantSwitch, TermDraft } from '@xinu/proto';
 import { attendedTime } from '../../engine/periods.ts';
 import type { Reader } from '../../engine/rows.ts';
+import { omit } from '../case.ts';
 import { DISCLOSE, type GrantRow } from '../grants.ts';
 import { type For, forRun } from './audience.ts';
 import { type Want, countingTerms, termKey } from './draw.ts';
@@ -42,7 +43,7 @@ export function ownWant(
   const own = ownOf(r, m.id, whose);
   if (own !== null) return { ...want, mandateId: own.id };
 
-  const { mandateId: _, remove = [], add = [], ...rest } = want;
+  const { remove = [], add = [], ...rest } = omit(want, 'mandateId');
   const stays = countingTerms(r, m, attendedTime(r, o.now))
     .map(({ g }) => g)
     .filter((g) => !remove.includes(g.id) && !isForOnce(g))

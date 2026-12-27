@@ -1,5 +1,5 @@
 import type { DeviceKind, Json, JsonObject, MessageBlock, OwnerBody, Proof } from '@xinu/proto';
-import type { RefStart } from './memory/purge/shown.ts';
+import type { RefStart } from './memory/purge/starts.ts';
 import type { KeptWords } from './redact/kept.ts';
 import type { Held, Whose } from './redact/withheld.ts';
 import type { Tx } from './store/index.ts';

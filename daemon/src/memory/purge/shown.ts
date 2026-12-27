@@ -6,6 +6,7 @@ import { type Row, type Store, cardRecord, eventRow } from '../../store/index.ts
 import type { Reader } from '../types.ts';
 import { blobRef, homeRef, pathRef, pathsByRef, runOfPath } from './files.ts';
 import type { Digest } from './rows.ts';
+import type { RefStart } from './starts.ts';
 
 interface Asks {
   store: Store;
@@ -193,7 +194,8 @@ const OF_AUTOMATION: Told = { rule: (x, key) => x.automation(...namesIn(key)) };
 
 /**
  * For every kind of thing that a purge names, by how its refs begin: who may hear of it. Each place of a purge has one of
- * these starts, so that a new kind without a rule is an error of the types and not a row that is told to everybody.
+ * these starts (`RefStart`), so that a new kind without a rule is an error of the types and not a row that is told to
+ * everybody.
  */
 const RULES = {
   msg_: { rule: (x, _, ref) => x.message(ref) },
@@ -348,9 +350,7 @@ const RULES = {
   'hst:': SHARED,
   'hlg:': SHARED,
   'hdy:': SHARED,
-} satisfies Record<string, Told>;
-/** How the refs of a place begin. */
-export type RefStart = keyof typeof RULES;
+} satisfies Record<RefStart, Told>;
 const TOLD: ReadonlyMap<string, Told> = new Map(Object.entries(RULES));
 
 /**
