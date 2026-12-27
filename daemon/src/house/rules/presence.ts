@@ -66,13 +66,13 @@ export function writePresence(t: Tx, p: Omit<PresenceRow, 'id'>, now: number): P
 }
 
 const KEEP_MS = 30 * 24 * 60 * 60_000;
-/** After 30 days a time is gone. The last word of a phone stays as a word: without it nobody would know who is home. */
+/**
+ * After 30 days a word is gone, the last one of a phone too (R-485): nobody knows then where it is until it says so again.
+ * What a phone said that is the owner's no more is gone at once.
+ */
 export function keepPresenceSmall(t: Tx, now: number): void {
-  t.prepare(
-    `DELETE FROM house_presence WHERE at < ?1 AND id <> (
-       SELECT id FROM house_presence l WHERE l.device_id = house_presence.device_id
-       ORDER BY l.at DESC, l.id DESC LIMIT 1)`,
-  ).run([now - KEEP_MS]);
-  // Of one that has stayed as it is for so long only that is kept, and not since when.
-  t.prepare('UPDATE house_presence SET at = ?1 WHERE at < ?1').run([now - KEEP_MS]);
+  t.prepare(`DELETE FROM house_presence AS p WHERE p.at < ? OR NOT ${THEIRS}`).run([now - KEEP_MS]);
 }
+/** This device has been sent away. */
+export const forgetPresence = (t: Tx, device: string): void =>
+  void t.prepare('DELETE FROM house_presence WHERE device_id = ?').run([device]);
