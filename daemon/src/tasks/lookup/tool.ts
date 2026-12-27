@@ -8,15 +8,16 @@ import { XinuError } from '../../errors.ts';
 import type { NewId } from '../../ids.ts';
 import type { Clock } from '../../ports.ts';
 import { siteKey } from '../../policy/named-sites.ts';
+import type { AddressFacts } from '../../policy/types.ts';
 import type { BlobStore, Store } from '../../store/index.ts';
 import { NONE } from '../../tools/labels.ts';
 import { requireGoing } from '../../tools/limits.ts';
 import type { ActionFacts, Tool, ToolContext, ToolResult, WaitEnd } from '../../tools/types.ts';
-import type { AddressRecord } from '../../web/address-record.ts';
 import type { Comparisons } from '../compare/make.ts';
 import { CASH, POINTS, TOTAL, freshFor, offerOf, wantsCode } from '../compare/offer.ts';
 import { dropOffers, offersOf, putOffers } from '../compare/store.ts';
 import { type NotChecked, SAID_WHY, type SaidWhy } from '../plan-types.ts';
+import type { TaskJson } from '../schema/types.ts';
 import { type SiteEntry, entryOf, searchLink } from '../sites/list.ts';
 import { takeTurn } from '../sites/pace.ts';
 import { AT_ONCE, type Desk, type SiteSource, type TaskAt, type Work } from './desk.ts';
@@ -43,7 +44,6 @@ export interface LookupParts {
   blobs(): BlobStore;
   /** Null: there is no browser in this daemon. */
   browser(): Browser | null;
-  addresses(): AddressRecord;
   desk: Desk;
   sites: readonly SiteEntry[];
   comparisons: Comparisons;
@@ -398,13 +398,10 @@ export function lookupTool(p: LookupParts): Tool {
       w.tab = tab;
       const b = browser();
       const page = await b.visit(tab, `${x.source.origin}/`, { signal: ctx.signal });
-      if (
-        page.refusal === undefined &&
-        page.challenge === undefined &&
-        (await b.form(b.tabs.view(tab))).signIn === 'form'
-      )
-        return await signsIn(w, x, ctx);
-      return await shown(w, tab, page, ctx);
+      if (page.refusal !== undefined || page.challenge !== undefined) return await shown(w, tab, page, ctx);
+      if ((await b.form(b.tabs.view(tab))).signIn === 'form') return await signsIn(w, x, ctx);
+      // Reading its form was a look of its own, and only the last one can be acted on.
+      return await shown(w, tab, await b.look(tab, { signal: ctx.signal }), ctx);
     } catch (e) {
       if (w.waits === undefined && desk.of(runId).includes(w)) {
         const isWall = e instanceof XinuError && e.code === 'challenge' && w.tab !== null;
@@ -666,10 +663,10 @@ export function lookupTool(p: LookupParts): Tool {
       const payload = new TextEncoder().encode(`${op} a place of a task`);
       const none = { subject: null, risks: [], machine: 'host' as const, account: null, payload };
       if (op === 'compare' || op === 'close') return { ...none, target: {} };
-      const { source: s, row } = at(ctx, (args as { source: string }).source);
+      const { source: s, row, task } = at(ctx, (args as { source: string }).source);
       const url = `${s.origin}/`;
       const target = { origin: s.origin, url };
-      if (op === 'open') return { ...none, target, address: await p.addresses().facts(ctx.threadId, url) };
+      if (op === 'open') return { ...none, target, address: addressOf(task, url) };
       if (op !== 'search') return { ...none, target };
       const typed = (args as SearchArgs).fill.flatMap(({ input, part, as }) => {
         const value = row.inputs.find((i) => i.name === input)?.value;
@@ -710,6 +707,14 @@ export function lookupTool(p: LookupParts): Tool {
   };
 }
 
+/**
+ * The address of a place stands in the task, where code wrote it down from the owner's words, the site list or a run that
+ * was made a task. Nothing of it is of the model, which only says which of the places. Who named it the policy sees itself.
+ */
+const addressOf = (task: Pick<TaskJson, 'id'>, url: string): AddressFacts => ({
+  ...{ url, unchanged: true, siteGiven: true, composedLength: 0, ownerNamed: false, masked: false },
+  learnedFrom: `task:${task.id}`,
+});
 const REASONS: Partial<Record<XinuError['code'], NotChecked>> = {
   ...{ policy_blocked: 'blocked', challenge: 'blocked', needs_sign_in: 'sign_in' },
   ...{ timeout: 'timed_out', lease_limit: 'busy', host_busy: 'busy' },

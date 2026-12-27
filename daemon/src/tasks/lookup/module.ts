@@ -77,7 +77,6 @@ export function lookupModule({ ca, sites = SITES }: LookupOptions = {}): DaemonM
       const tool = lookupTool({
         ...{ clock, newId: idMaker(clock), store, blobs, desk: made, sites, comparisons: all },
         browser: () => h.optional('signInBrowser'),
-        addresses: () => h.port('addressRecord'),
       });
       h.extend('toolRegistry', (r) => r.register(tool));
       registerFacts(LOOKUP_TOOL, 'open', ['address']);
