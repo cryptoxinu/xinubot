@@ -30,6 +30,7 @@ import { ledgerModule } from './ledger/module.ts';
 import { calendarModule } from './connectors/calendar/module.ts';
 import { mailModule } from './connectors/mail/module.ts';
 import { lookupsModule } from './lookups/module.ts';
+import { extensionsModule } from './mcp/extensions/module.ts';
 import { mcpModule } from './mcp/module.ts';
 import { memoryModule } from './memory/module.ts';
 import { purgeModule } from './memory/purge/module.ts';
@@ -214,6 +215,8 @@ export const modules = (o: {
               ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
             }),
           },
+          // Plug-ins of somebody else (L28b): their instructions alone are used, and nothing in them is run.
+          { module: extensionsModule({ folder: o.dir.root }), whenPaused: true as const },
           // The owner's mail at Google, Microsoft 365 and iCloud or another server of IMAP (L20a). It reads and has no way to
           // send.
           { module: mailModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },

@@ -15,7 +15,6 @@ export const LATER = 'no part of this version does this yet';
 /** The routes that are not asked, each with its reason. */
 export const UNASKED: Readonly<Record<string, string>> = {
   'GET /pair/status': 'only for a device that is not paired yet',
-  'GET /extensions': LATER,
 };
 
 const raw = readRaw(join(import.meta.dirname, '../../..'));

@@ -38,6 +38,8 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   extracted_items: { kind: 'mail', extractor: 'booking', tries: 0 },
   // One that is still open would be looked up at the start, and be gone.
   kept_files: { state: 'undone', not_after: 8e15 },
+  // One that is installed would be held against its files at the start.
+  extensions: { state: 'previous' },
   model_changes: { state: 'undone' },
   doc_edits: { state: 'undone', not_after: 8e15 },
   // One that is still open would be ended at the start.

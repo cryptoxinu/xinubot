@@ -19,6 +19,7 @@ export const EMPTY: Readonly<Record<string, string>> = {
   sign_ins: 'how the last sign-ins with a login of the owner went, and only on the Mac where they were',
   invited_starts: 'only once an event that somebody else called has started work, and for two days',
   open_invitations: 'only once an automation looks at a calendar with an invitation that waits for an answer',
+  extensions: 'only once the owner has imported a plug-in, which the tests of the plug-ins do',
   skill_loads: 'which skill a run has loaded, and only the look back of the week reads it',
 };
 export const isLater = (table: string): boolean => EMPTY[table] === LATER;

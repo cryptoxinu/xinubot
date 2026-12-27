@@ -1409,6 +1409,22 @@
       },
       "primaryKey": ["n"]
     },
+    "extensions": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "digest": { "type": "text", "mark": "metadata" },
+        "state": {
+          "type": "text",
+          "values": ["offered", "installed", "previous", "files_changed"],
+          "mark": "metadata"
+        },
+        "import_id": { "type": "text", "mark": "metadata" },
+        "skills": { "type": "json", "mark": "metadata" },
+        "changed_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id", "digest"]
+    },
     "import_items": {
       "columns": {
         "key": { "type": "text", "mark": "metadata" },
