@@ -74,6 +74,7 @@ test('try.stripped: every column that can hold a key is in a table that goes, or
     'import_parts',
     'online_reads',
     'host_state',
+    'house_presence',
     'vault_keys',
     'vault_asks',
   ])
@@ -160,6 +161,11 @@ test('try.copy: what the real bots are doing is not done a second time, and a pa
   await d.ask(thread, 'How do I get to Lisbon?');
   d.store.tx((tx) => {
     tx.prepare("UPDATE runs SET state = 'needs_owner', ended_at = NULL WHERE thread_id = ?").run([thread]);
+    // It works for long, and in its second stretch it keeps money back.
+    tx.prepare(
+      `INSERT INTO run_legs (run_id, leg, started_at, reserved_from, created_at)
+       SELECT id, 2, 1, 1, 1 FROM runs WHERE thread_id = ?`,
+    ).run([thread]);
     for (const [key, value] of Object.entries({ paused: '1', paused_by: d.phone.id, expected_back_at: '5' }))
       putMeta(tx, key, value, 1);
   });
@@ -169,6 +175,11 @@ test('try.copy: what the real bots are doing is not done a second time, and a pa
     'SELECT state, state_reason, ended_at IS NULL AS goes_on FROM runs WHERE thread_id = ?',
   );
   assert.deepEqual({ ...runs.get(thread) }, { state: 'cancelled', state_reason: 'try_out', goes_on: 0 });
+  const kept = db.prepare('SELECT reserved_from FROM run_legs WHERE leg = 2').all();
+  assert.deepEqual(
+    kept.map((row) => row['reserved_from']),
+    [null],
+  );
   const meta = db.prepare(
     "SELECT key, value FROM meta WHERE key IN ('paused', 'paused_by', 'expected_back_at')",
   );
