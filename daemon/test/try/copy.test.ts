@@ -180,28 +180,31 @@ test('try.copy: a file that is swept away meanwhile makes the copy begin again, 
   await d.phone.call('POST', '/blobs', bytes);
   const { blobs } = dataDir(d.root);
   await until('its place', () => existsSync(join(blobs, sha)));
-  // The store alone counts what refers to a file, so this is written beside it.
-  const beside = new DatabaseSync(dataDir(d.root).database, { timeout: 5_000 });
-  t.after(() => beside.close());
-  const isKept = (refs: number): void =>
-    void beside.prepare('UPDATE blobs SET refs = ? WHERE sha256 = ?').run(refs, sha);
-  isKept(1);
   renameSync(join(blobs, sha), join(blobs, 'away'));
 
   let began = 0;
+  /** Whether something refers to the file at the moment of the snapshot. */
+  let isNamed = true;
   const store: CopyParts['store'] = {
-    snapshotInto: (path, goOn) => ((began += 1), d.store.snapshotInto(path, goOn)),
+    async snapshotInto(path, goOn) {
+      began += 1;
+      await d.store.snapshotInto(path, goOn);
+      const db = new DatabaseSync(path);
+      const { changes } = db.prepare('UPDATE blobs SET refs = ? WHERE sha256 = ?').run(isNamed ? 1 : 0, sha);
+      db.close();
+      assert.equal(changes, 1);
+    },
   };
-  // Nothing refers to it any more, so the next snapshot does not name it.
   const missing: CopyParts['missing'] = (sha256) => {
     assert.equal(sha256, sha);
-    isKept(0);
+    // The next snapshot does not name it any more.
+    isNamed = false;
     return Promise.resolve('swept');
   };
   const folder = await copied(t, d, { store, missing });
   assert.equal(began, 2);
   assert.notEqual(folder.note(), null);
-  isKept(1);
+  isNamed = true;
   await copied(t, d, { store });
   assert.equal(began, 3);
   assert.equal(existsSync(join(dataDir(folder.data(ID)).blobs, sha)), false);
