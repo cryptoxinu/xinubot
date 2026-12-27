@@ -1,8 +1,10 @@
 import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { type DateText, dateText, monthOf } from '../documents/dates.ts';
 import { docFile } from '../documents/files.ts';
+import { currencyOf } from '../documents/formats.ts';
 import { DocFault } from '../documents/limits.ts';
 import type { DocumentWork } from '../documents/module.ts';
+import { numberText } from '../documents/numbers.ts';
 import { Unread } from '../documents/parser-process.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -91,7 +93,10 @@ export interface Read {
   /** Of the owner's words: the whole message that holds the quote. */
   message?: string;
 }
-/** `before`: what the field holds now. A date without a year keeps the year of that. */
+/**
+ * `type`: what the template says of the field. Without one the value itself says it. `before`: what the field holds now. A date
+ * without a year keeps the year of that.
+ */
 export async function readSource(
   p: SourceParts,
   ref: SourceRef,
@@ -134,7 +139,7 @@ export async function readSource(
 
 /** The row of the tool that says so to the owner. */
 export const UNREAD = 'unread';
-function notRead(e: unknown): never {
+export function notRead(e: unknown): never {
   const fault = e instanceof Unread ? e.fault : e;
   if (!(fault instanceof DocFault)) throw e;
   const { code, message } = fault;
@@ -160,13 +165,15 @@ function cell(
   const value = row.data[name];
   if (value === undefined || value === null || value === '' || isGone(value))
     return wrong(`${name} is empty in this row`);
-  const type = wanted ?? TYPES[def.type] ?? 'text';
+  const type = wanted ?? TYPES[def.type];
   const text = shown(value);
   // A number of a tracker has one meaning. Only a text of it has to be read.
   const isRead = def.type === 'number' || def.type === 'money';
   return {
     field: {
-      ...(isRead && type !== 'date' ? { type, value: text } : formed(text, text, { type })),
+      ...(isRead && type !== undefined && type !== 'date'
+        ? { type, value: text }
+        : formed(text, text, type === undefined ? {} : { type })),
       source: { tracker: { collection, record, field: name, rev } },
       from: `${collection}: ${titleOf(c, row.data)}, ${name}`.slice(0, 300),
     },
@@ -232,19 +239,52 @@ const MONTH_ALONE = /^(\p{L}+)\.? (\d{1,2})(?:st|nd|rd|th)?$/u;
 function formed(
   quote: string,
   text: string,
-  { type = 'text', before }: { type?: FieldType; before?: Field },
+  { type, before }: { type?: FieldType; before?: Field },
 ): Pick<Field, 'type' | 'value' | 'day'> {
   const value = squeezed(quote);
-  if (type === 'text') return { type, value };
-  if (type === 'date') {
+  // The template wants its words as they are, and even so nobody can tell what 03/04/2027 is.
+  if (type === 'text') return { type, value: clear(value) };
+  if (type === 'date' || (type === undefined && isDate(value, before))) {
     const day = dayOf(value, text, before?.day);
-    return { type, value: dayWords(day), day };
+    return { type: 'date', value: dayWords(day), day };
   }
+  const read = numberText(value);
+  if (type === undefined && read === null) return { type: 'text', value: clear(value) };
   if (!/\d/.test(value)) return wrong(`"${value}" is no ${type === 'money' ? 'amount' : 'number'}`);
   // 1.234 is a little more than one, or more than a thousand.
-  if (/^[^\d]*\d{1,3}[.,]\d{3}[^\d]*$/.test(value))
-    return unclear(`"${value}" can be read in two ways. Ask the owner which number is meant`);
-  return { type, value };
+  if (/^[^\d]*\d{1,3}[.,]\d{3}[^\d]*$/.test(value)) return twoNumbers(value);
+  return { type: type ?? (read?.unit === undefined ? 'number' : 'money'), value };
+}
+const twoNumbers = (value: string): never =>
+  unclear(`"${value}" can be read in two ways. Ask the owner which number is meant`);
+const twoDays = (value: string): never =>
+  unclear(`"${value}" can be read in two ways. Ask the owner which day is meant`);
+
+/** Whether a value of which nobody has said a type is a day. Without a year it is one only where a day stood before. */
+function isDate(value: string, before: Field | undefined): boolean {
+  const read = dateText(value);
+  if (read !== null) return read.time === '';
+  const month = DAY_ALONE.exec(value)?.[2] ?? MONTH_ALONE.exec(value)?.[1];
+  return before?.day !== undefined && month !== undefined && monthOf(month) > 0;
+}
+const DAY_IN_WORDS = /(?<![\d./-])\d{1,4}([./-])\d{1,2}\1\d{1,4}(?![\d/-]|\.\d)/g;
+const AMOUNT_IN_WORDS =
+  /(?:(?<![\p{L}.])([\p{L}\p{Sc}.]{1,4})\s?)?(?<![\d.,'’])(\d{1,3}[.,]\d{3})(?![\d'’]|[.,]\d)(?:\s?([\p{L}\p{Sc}]{1,4})(?!\p{L}))?/gu;
+/** Words, as long as no day and no amount among them can mean two things. */
+function clear(value: string): string {
+  for (const [day] of value.matchAll(DAY_IN_WORDS)) {
+    const read = dateText(day);
+    if (read !== null && daysOf(read).length > 1) return twoDays(day);
+  }
+  for (const [amount, before = '', , after = ''] of value.matchAll(AMOUNT_IN_WORDS))
+    if ([before, after].some((unit) => unit !== '' && currencyOf(unit) !== null))
+      return twoNumbers(amount.trim());
+  return value;
+}
+/** The days that a text can mean. Nobody writes points between numbers with the month in front. */
+function daysOf({ days, hasPoints }: DateText): string[] {
+  const dayFirst = hasPoints === true ? (days.dmy ?? days.ymd) : undefined;
+  return dayFirst === undefined ? [...new Set(Object.values(days))] : [dayFirst];
 }
 function dayOf(value: string, text: string, before: string | undefined): string {
   const [, d, m] = DAY_ALONE.exec(value) ?? [];
@@ -262,11 +302,9 @@ function dayOf(value: string, text: string, before: string | undefined): string 
   return onlyDay(dateText(value.replace(/(\d)(?:st|nd|rd|th)\b/, '$1')), value);
 }
 function onlyDay(read: DateText | null, value: string): string {
-  const days = [...new Set(Object.values(read?.days ?? {}))];
-  if (read === null || days.length === 0) return wrong(`"${value}" is no date`);
-  const [day = ''] = days;
-  if (days.length > 1 || read.isShort === true)
-    return unclear(`"${value}" can be read in two ways. Ask the owner which day is meant`);
+  if (read === null) return wrong(`"${value}" is no date`);
+  const [day = '', ...others] = daysOf(read);
+  if (others.length > 0 || read.isShort === true) return twoDays(value);
   return day;
 }
 

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { DocumentCard, JsonObject } from '@xinu/proto';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import { calls, seen, then } from '../documents/support/talk.ts';
+import { textPdf } from '../file-jobs/support/pdfs.ts';
 import { ownerRoot } from '../support/folders.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { openFolder } from '../support/open-folder.ts';
@@ -137,4 +138,49 @@ test('daemon.document: a figure that no source holds stops the build, and nothin
   );
   assert.match(seen(), /this version is not finished/);
   assert.deepEqual(d.rows("SELECT id FROM actions WHERE operation = 'deliver'"), []);
+});
+
+test('daemon.document: a document that the owner gives becomes a template with one yes, and the next one is made of it', async (t) => {
+  const LAW = 'The law of the place applies.';
+  const d = await trackerDay(t, nothingToKeep);
+  const thread = await d.thread();
+  const bytes = await textPdf(['Dear Heron Works,', LAW]);
+  d.script.add(
+    calls('document', {
+      ...{ op: 'propose_template', path: sha256(bytes), template: 'offer', kind: 'letter', fixed: ['law'] },
+      fields: [{ name: 'client', type: 'text' }],
+      tree: [
+        { id: 'to', t: 'para', text: ['Dear ', { field: 'client' }, ','] },
+        { id: 'law', t: 'para', text: [LAW] },
+      ],
+    }),
+    says('Say yes on the card, and I use it.'),
+  );
+  await d.gives(thread, 'Use this as a template for our offers', 'offer.pdf', bytes);
+  const [asked, ...others] = d.rows("SELECT id, kind, target, state FROM proposals WHERE kind = 'home_edit'");
+  assert.deepEqual([asked?.['state'], others], ['open', []], seen().slice(-800));
+  const isThere = (): boolean => existsSync(join(d.root, 'home', String(asked?.['target'])));
+  assert.equal(isThere(), false, 'it is in force before the yes');
+  await d.phone.change('POST', `/proposals/${String(asked?.['id'])}/resolve`, { decision: 'accept' });
+  assert.equal(isThere(), true);
+  d.script.add(
+    calls('document', { op: 'start', kind: 'letter', title: 'Offer', template: 'offer' }),
+    next('write', {
+      base: 0,
+      tree: [
+        { id: 'to', t: 'para', text: ['Dear ', { field: 'client' }, ','] },
+        { id: 'law', t: 'fixed', ref: 'law' },
+      ],
+      fields: [{ name: 'client', source: { ownerWords: { quote: 'Blue Boats' } } }],
+    }),
+    next('render', { version: 1 }),
+    says('Here is the offer.'),
+  );
+  assert.equal(await d.ask(thread, 'Write the offer for Blue Boats'), 'succeeded');
+  const [card] = cards(d);
+  assert.deepEqual(
+    [card?.finished, card?.fields.map((f) => f.value)],
+    [true, ['Blue Boats']],
+    seen().slice(-800),
+  );
 });

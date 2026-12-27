@@ -15,7 +15,7 @@ export function composeModule(): DaemonModule {
   return {
     name: 'compose',
     core: false,
-    requires: ['toolRegistry', 'fileParts', 'documentWork', 'homeRepo'],
+    requires: ['toolRegistry', 'fileParts', 'documentWork', 'homeRepo', 'proposals', 'roster'],
     wire(h) {
       let files: FileParts | null = null;
       h.extend('fileParts', (p) => (files = p));
@@ -30,6 +30,7 @@ export function composeModule(): DaemonModule {
           documentTool({
             ...{ rows: () => rows, files: parts, store: () => h.store, newId: () => newId('doc') },
             ...{ documents: () => h.port('documentWork'), home: () => h.port('homeRepo') },
+            ...{ roster: () => h.port('roster'), proposals: () => h.port('proposals') },
           }),
         ),
       );

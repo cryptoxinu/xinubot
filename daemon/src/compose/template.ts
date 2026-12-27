@@ -9,6 +9,8 @@ import { argsFault } from '../tools/schema.ts';
 import { type Block, type DocKind, type FreeBlock, KINDS, TREE, fieldsIn, isName, treeOf } from './tree.ts';
 
 export const FIELD_TYPES = ['text', 'date', 'money', 'number'] as const;
+/** The name of a template, as its folder is called. */
+export const SLUG = '^[a-z0-9][a-z0-9-]{0,63}$';
 export type FieldType = (typeof FIELD_TYPES)[number];
 
 /** A form that the owner has confirmed. A document keeps the one that it began with (rule 2). */

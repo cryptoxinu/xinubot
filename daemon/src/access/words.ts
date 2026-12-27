@@ -12,7 +12,7 @@ const PAPERS =
 const PAGES =
   'Take pages out of PDFs, put them together, make scans searchable and compare two versions. Your own files stay as they are, and a result is checked before you get it';
 const COMPOSE =
-  'Write letters, reports and contracts for you in versions, with the source of each value, and save a finished one in the folders you opened for writing. It replaces no file and signs nothing';
+  'Write letters, reports and contracts for you in versions, with the source of each value, and save a finished one in the folders you opened for writing. A document of yours becomes a template only after your yes. It replaces no file and signs nothing';
 const ONLINE =
   'Change sheets online that only you can open, and put changed copies beside other files there, in the accounts where you let bots edit. Rows that go or change places in a sheet ask you each time. Undo takes the change of a sheet back where that is sure';
 const CHANGE =
@@ -123,6 +123,7 @@ const ROWS: Readonly<Record<string, string>> = {
   'compose.compare': COMPOSE,
   'compose.restore': COMPOSE,
   'compose.deliver': COMPOSE,
+  'compose.propose_template': COMPOSE,
   'files.write': CHANGE,
   'files.edit': CHANGE,
   'files.move': MOVE,

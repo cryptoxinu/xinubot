@@ -1,6 +1,8 @@
 import type { TestContext } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import type { HomeRepo } from '../../../src/bots/home-repo.ts';
+import type { ProposalDraft, Proposals } from '../../../src/bots/proposals.ts';
+import type { Roster } from '../../../src/bots/roster.ts';
 import { composeModule } from '../../../src/compose/module.ts';
 import { documentsModule } from '../../../src/documents/module.ts';
 import type { Called } from '../../../src/tools/types.ts';
@@ -49,6 +51,8 @@ export const ROW: JsonObject = {
 export interface DocLab extends CoreTools {
   /** The files of `home/`. */
   home: Map<string, string>;
+  /** What was put before the owner. */
+  proposed: ProposalDraft[];
   doc(w: AtWork, op: string, args: JsonObject): Promise<Called>;
   /** The row of the tracker that the fields are read from. */
   row(space: string, data?: JsonObject, rev?: number): void;
@@ -62,19 +66,26 @@ export interface DocLab extends CoreTools {
 /** The tool as the daemon runs it: real store, engine, policy and documents, with a plain child in place of the sandbox. */
 export async function docLab(t: TestContext): Promise<DocLab> {
   const home = new Map<string, string>();
+  const proposed: ProposalDraft[] = [];
   const view = { commit: '', read: (path: string) => home.get(path) ?? null };
   const x = await coreTools(t, {
     canary: () => Promise.resolve([]),
     more: (folder) => [
       documentsModule({ folder, sandbox: new PlainRunner() }),
       fakeModule('home', {
-        wire: (h) => h.provide('homeRepo', { view: () => view } as unknown as HomeRepo),
+        wire: (h) => {
+          const repo = { view: () => view, lastChange: () => null, check: () => undefined };
+          h.provide('homeRepo', repo as unknown as HomeRepo);
+          h.provide('roster', { find: () => null } as unknown as Roster);
+          const queue = (_: unknown, draft: ProposalDraft): string => `prp_${proposed.push(draft)}`;
+          h.provide('proposals', { queue } as unknown as Proposals);
+        },
       }),
       composeModule(),
     ],
   });
   const lab: Omit<DocLab, keyof CoreTools> = {
-    home,
+    ...{ home, proposed },
     doc: (w, op, args) => x.call(w, 'document', { op, ...args }),
     row(space, data = ROW, rev = 1) {
       x.p.tx((tx) => {

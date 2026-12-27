@@ -1,6 +1,5 @@
 import { basename, dirname, extname, join } from 'node:path';
 import type { DocumentCard, Json, JsonObject, Labels } from '@xinu/proto';
-import type { HomeRepo } from '../bots/home-repo.ts';
 import type { DocumentEditor, EditAsk } from '../documents/editor.ts';
 import { XinuError } from '../errors.ts';
 import { originOf } from '../file-jobs/job.ts';
@@ -17,14 +16,15 @@ import {
   type Field,
   type Fields,
   SOURCE,
-  type SourceParts,
+  type SourceRef,
   UNREAD,
   ownMessages,
   readSource,
   refOf,
   requireMeant,
 } from './sources.ts';
-import { STYLE_DIGEST, type Template, outlineOf, pinned, printed, requireFixed } from './template.ts';
+import { PROPOSE, type ProposeParts, proposeTemplate } from './propose.ts';
+import { SLUG, STYLE_DIGEST, type Template, outlineOf, pinned, printed, requireFixed } from './template.ts';
 import { type Block, KINDS, TREE, fieldsIn, isName, treeOf } from './tree.ts';
 
 const MOST_FIELDS = 100;
@@ -51,7 +51,7 @@ const SCHEMAS = {
       kind: { type: 'string', enum: [...KINDS, ...LATER] },
       title: { type: 'string', minLength: 1, maxLength: 200 },
       template: {
-        ...{ type: 'string', pattern: '^[a-z0-9][a-z0-9-]{0,63}$' },
+        ...{ type: 'string', pattern: SLUG },
         description: 'a form that the owner has confirmed for this space. Left out: none',
       },
     },
@@ -83,6 +83,7 @@ const SCHEMAS = {
     },
     ['docId', 'version', 'to'],
   ),
+  propose_template: PROPOSE,
 };
 
 const NOT_YET = {
@@ -104,11 +105,10 @@ const NOT_YET = {
 } as const satisfies Readonly<Record<string, Unsupported>>;
 
 const DESCRIPTION =
-  'Letters, reports, one-pagers and contracts as a PDF, kept in versions. `start`, then `write` the whole tree of blocks. Each date, amount, percentage and other figure is a {field}, whose value code reads from its `source`: never type one yourself. A change of one value is `set_field`, never a new tree. `render` shows the version to the owner on a card and tells what the checks found; repair that with `write` until `finished`. Only a finished version that was shown can be given out with `deliver`, when the owner asks for the file. You never sign: `sign_here` leaves an empty place. `versions` gives the current tree, and without a docId the documents of this conversation. An existing file is changed with `doc`.';
+  'Letters, reports, one-pagers and contracts as a PDF, kept in versions. `start`, then `write` the whole tree of blocks. Each date, amount, percentage and other figure is a {field}, whose value code reads from its `source`: never type one yourself. A change of one value is `set_field`, never a new tree. `render` shows the version to the owner on a card and tells what the checks found; repair that with `write` until `finished`. Only a finished version that was shown can be given out with `deliver`, when the owner asks for the file. You never sign: `sign_here` leaves an empty place. `versions` gives the current tree, and without a docId the documents of this conversation. `propose_template`: when the owner gives a document to use as a form for others of its kind; read it with `doc` first. The owner confirms it on a card, and `start` takes it then. An existing file is changed with `doc`.';
 
-export interface ComposeParts extends SourceParts {
+export interface ComposeParts extends ProposeParts {
   rows: () => DocRows;
-  home: () => HomeRepo;
   newId: () => string;
 }
 type Args = {
@@ -227,15 +227,7 @@ export function documentTool(p: ComposeParts): Tool {
       if (!isName(field) || !used.includes(field))
         throw new XinuError('invalid_argument', `no block of the tree has the field ${field}`);
       if (values.has(field)) throw new XinuError('invalid_argument', `the field ${field} has two sources`);
-      const type = types?.[field] ?? old?.fields[field]?.type;
-      const before = old?.fields[field];
-      values.set(
-        field,
-        await readSource(p, refOf(source), ctx, {
-          ...(type === undefined ? {} : { type }),
-          ...(before === undefined ? {} : { before }),
-        }),
-      );
+      values.set(field, await valueOf(refOf(source), ctx, { field, used, types, fields: old?.fields ?? {} }));
     }
     const fields: Fields = {
       ...old?.fields,
@@ -247,6 +239,33 @@ export function documentTool(p: ComposeParts): Tool {
     ]);
     const { n, checked } = await made(doc, { base: from, tree, fields, labels }, ctx);
     return written(doc, n, checked);
+  }
+
+  /** The value of a field from its source. Words of the owner that change one have to mean this field (rule 15). */
+  async function valueOf(
+    ref: SourceRef,
+    ctx: ToolContext,
+    o: {
+      field: string;
+      used: readonly string[];
+      types: Template['fields'] | undefined;
+      fields: Fields;
+      /** The call is for this field alone, so its value is always held against the others. */
+      isAlone?: true;
+    },
+  ): Promise<{ field: Field; labels: Labels }> {
+    const [type, before] = [o.types?.[o.field], o.fields[o.field]];
+    const { field, labels, message } = await readSource(p, ref, ctx, {
+      ...(type === undefined ? {} : { type }),
+      ...(before === undefined ? {} : { before }),
+    });
+    const isChange = o.isAlone === true || (before !== undefined && before.value !== field.value);
+    if (isChange && message !== undefined && 'ownerWords' in ref) {
+      const typeOf = (f: string): Field['type'] => o.types?.[f] ?? o.fields[f]?.type ?? field.type;
+      const others = o.used.filter((f) => f !== o.field && typeOf(f) === field.type);
+      requireMeant(message, ref.ownerWords.quote, o.field, others);
+    }
+    return { field, labels };
   }
 
   /** One value from another source, and nothing else (rules 15 and 16). */
@@ -262,25 +281,10 @@ export function documentTool(p: ComposeParts): Tool {
         'invalid_argument',
         `the document has no field ${field}. It has: ${used.join(', ')}`,
       );
-    const typeOf = (f: string): Field['type'] | undefined =>
-      doc.template?.body.fields[f] ?? old.fields[f]?.type;
-    const [type, before] = [typeOf(field), old.fields[field]];
-    const ref = refOf(source);
-    const {
-      field: value,
-      labels,
-      message,
-    } = await readSource(p, ref, ctx, {
-      ...(type === undefined ? {} : { type }),
-      ...(before === undefined ? {} : { before }),
+    const types = doc.template?.body.fields;
+    const { field: value, labels } = await valueOf(refOf(source), ctx, {
+      ...{ field, used, types, fields: old.fields, isAlone: true },
     });
-    if (message !== undefined && 'ownerWords' in ref)
-      requireMeant(
-        message,
-        ref.ownerWords.quote,
-        field,
-        used.filter((f) => f !== field && (typeOf(f) ?? value.type) === value.type),
-      );
     const fields = { ...old.fields, [field]: value };
     const spills = new Set<Finding['check']>(['fixed_text', 'field_place', 'text_cut']);
     const had = new Set(old.findings.map((f) => f.check));
@@ -432,6 +436,7 @@ export function documentTool(p: ComposeParts): Tool {
       versions: operation(SCHEMAS.versions, 'read', BUILD_MS),
       compare: operation(SCHEMAS.compare, 'read', BUILD_MS),
       restore: operation(SCHEMAS.restore, 'internal_write', BUILD_MS),
+      propose_template: operation(SCHEMAS.propose_template, 'internal_write', BUILD_MS),
       deliver: operation(
         SCHEMAS.deliver,
         (args, ctx) => {
@@ -460,6 +465,10 @@ export function documentTool(p: ComposeParts): Tool {
           return compare(args, ctx);
         case 'restore':
           return restore(args, ctx);
+        case 'propose_template': {
+          const { said, labels } = await proposeTemplate(p, args, ctx);
+          return answer(said, labels);
+        }
         default:
           return deliver(args, ctx);
       }
@@ -485,6 +494,7 @@ const SUMMARIES: Readonly<Record<string, string>> = {
     compare: 'Comparing two versions',
   },
   ...{ restore: 'Going back to an earlier version', deliver: 'Saving a document' },
+  propose_template: 'Making a template of a document',
 };
 const answer = (value: JsonObject, labels: Labels, files: string[] = []): ToolResult => ({
   ...{ content: facts(value), origin: originOf(labels), labels },
@@ -495,6 +505,10 @@ const usedIn = (tree: readonly Block[], template: Template | null): string[] => 
 ];
 const valuesOf = (fields: Fields): Values =>
   Object.fromEntries(Object.entries(fields).map(([k, f]) => [k, f.value]));
+/** The longest value that a card takes. A longer one is cut there with a mark, and stands whole in the document. */
+const MOST_SHOWN = 500;
+const cut = (value: string): string =>
+  value.length <= MOST_SHOWN ? value : `${value.slice(0, MOST_SHOWN - 1).replace(/[\ud800-\udbff]$/, '')}…`;
 const fieldsOf = (fields: Fields): { name: string; value: string; from: string }[] =>
   Object.entries(fields).map(([k, { value, from }]) => ({ name: k, value, from }));
 /** From 1. */
@@ -526,7 +540,9 @@ function cardOf(doc: DocRow, v: Version): DocumentCard {
       ...{ check, detail: detail.slice(0, 300) },
       ...(page === undefined ? {} : { page }),
     })),
-    fields: fieldsOf(v.fields).slice(0, MOST_FIELDS),
+    fields: fieldsOf(v.fields)
+      .slice(0, MOST_FIELDS)
+      .map((f) => ({ ...f, value: cut(f.value) })),
   };
 }
 /** For an app that does not know the card. */

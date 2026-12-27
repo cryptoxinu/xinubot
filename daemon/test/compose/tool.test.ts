@@ -1,13 +1,15 @@
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, it } from 'node:test';
+import { describe, it, test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import { openPdf } from '../../src/documents/pdf/read.ts';
 import { refusedWith, said, words } from '../support/core-tools.ts';
 import { textPdf } from '../file-jobs/support/pdfs.ts';
-import { CONTRACT, ROW, cell, docLab, found } from './support/lab.ts';
+import type { Called } from '../../src/tools/types.ts';
+import type { AtWork } from '../support/engine-start.ts';
+import { CONTRACT, type DocLab, ROW, cell, docLab, found } from './support/lab.ts';
 
 const para = (id: string, ...text: Json[]): JsonObject => ({ id, t: 'para', text });
 const textOf = async (bytes: Buffer): Promise<string> => {
@@ -281,5 +283,125 @@ describe('document.start', () => {
     const other = await x.p.atWork();
     refusedWith(await x.doc(other, 'versions', { docId }), 'not_found', /in this conversation/);
     assert.deepEqual(said(await x.doc(other, 'versions', {})), { documents: [] });
+  });
+});
+
+describe('fields.untyped', () => {
+  /** A letter without a template, with one value in the words of the owner. */
+  async function letter(x: DocLab, w: AtWork, quote: string): Promise<{ docId: string; c: Called }> {
+    const { docId } = said(await x.doc(w, 'start', { kind: 'letter', title: 'Offer' })) as { docId: string };
+    x.p.say(w.run.threadId, `Write this: ${quote}`);
+    const c = await x.doc(w, 'write', {
+      ...{ docId, base: 0, tree: [para('a', 'We say ', { field: 'it' }, '.')] },
+      fields: [{ name: 'it', source: { ownerWords: { quote } } }],
+    });
+    return { docId, c };
+  }
+  for (const quote of ['03/04/2027', 'from 03/04/2027 on', '1.234', '1.500 EUR', '1.500 EUR a month'])
+    it(`"${quote}" can mean two things, so the owner is asked`, async (t) => {
+      const x = await docLab(t);
+      refusedWith((await letter(x, await x.p.atWork(), quote)).c, 'ambiguous_target', /two ways/);
+      assert.deepEqual(x.rows('SELECT * FROM doc_versions'), []);
+    });
+  for (const [quote, type, value] of [
+    ['2027-04-03', 'date', '3 April 2027'],
+    ['03.04.2027', 'date', '3 April 2027'],
+    ['1,500.50 EUR', 'money', '1,500.50 EUR'],
+    ['12', 'number', '12'],
+    ['3 March', 'text', '3 March'],
+    ['Heron Works', 'text', 'Heron Works'],
+  ] as const)
+    it(`"${quote}" means one thing, and nobody is asked`, async (t) => {
+      const x = await docLab(t);
+      const { c } = await letter(x, await x.p.atWork(), quote);
+      assert.notEqual(c.isError, true, words(c));
+      const [row] = x.rows('SELECT fields FROM doc_versions');
+      const { it: field } = JSON.parse(String(row?.['fields'])) as { it: JsonObject };
+      assert.deepEqual([field['type'], field['value']], [type, value]);
+    });
+  it('a day keeps its year, and words that fit two fields change none, also with a whole new tree', async (t) => {
+    const x = await docLab(t);
+    const w = await x.p.atWork();
+    x.row(w.run.space);
+    const { docId } = said(await x.doc(w, 'start', { kind: 'letter', title: 'Offer' })) as { docId: string };
+    const tree = [para('a', 'From ', { field: 'start_date' }, ' to ', { field: 'end_date' }, '.')];
+    const fields = [
+      { name: 'start_date', source: cell('start') },
+      { name: 'end_date', source: cell('end') },
+    ];
+    said(await x.doc(w, 'write', { docId, base: 0, tree, fields }));
+    x.p.say(w.run.threadId, 'Make the date 3 March');
+    const source = { ownerWords: { quote: '3 March' } };
+    const again = { docId, base: 1, tree, fields: [{ name: 'start_date', source }] };
+    refusedWith(await x.doc(w, 'write', again), 'ambiguous_target', /more than one field/);
+    x.p.say(w.run.threadId, 'Make the start date 3 March');
+    assert.equal(said(await x.doc(w, 'write', again))['finished'], true);
+    const diff = said(await x.doc(w, 'compare', { docId, a: 1, b: 2 }));
+    assert.deepEqual(diff['fields'], [{ name: 'start_date', was: '1 February 2027', is: '3 March 2027' }]);
+  });
+});
+
+test('a value that is too long for the card is cut there with a mark, and stands whole in the document', async (t) => {
+  const x = await docLab(t);
+  const w = await x.p.atWork();
+  const long = Array.from({ length: 120 }, () => 'heron').join(' ');
+  x.row(w.run.space, { ...ROW, firm: long });
+  const { docId } = said(await x.doc(w, 'start', { kind: 'letter', title: 'Offer' })) as { docId: string };
+  const fields = [{ name: 'who', source: cell('firm') }];
+  said(await x.doc(w, 'write', { docId, base: 0, tree: [para('a', 'For ', { field: 'who' })], fields }));
+  const c = await x.doc(w, 'render', { docId, version: 1 });
+  assert.notEqual(c.isError, true, words(c));
+  const [card] = x.p.cards('document');
+  const [shown] = card?.body['fields'] as { value: string }[];
+  assert.equal(shown?.value, `${long.slice(0, 499)}…`);
+  const [row] = x.rows('SELECT sha256 FROM doc_versions');
+  const bytes = Buffer.concat(await Array.fromAsync(x.p.port('blobs').open(String(row?.['sha256']))));
+  assert.ok((await textOf(bytes)).includes(long));
+});
+
+describe('template.proposed', () => {
+  const LAW = 'The law of the place applies.';
+  const args = (more: JsonObject = {}): JsonObject => ({
+    ...{ path: 'offer.pdf', template: 'offer', kind: 'letter', fixed: ['law'] },
+    fields: [{ name: 'client', type: 'text' }],
+    tree: [para('to', 'Dear ', { field: 'client' }, ','), para('law', LAW)],
+    ...more,
+  });
+  it('a document of the owner becomes a template on one card, and is one only after the yes', async (t) => {
+    const x = await docLab(t);
+    const w = await x.p.atWork({ words: 'Use this as a template' });
+    await x.placed(w, 'offer.pdf', await textPdf(['Dear Heron Works,', LAW]));
+    const c = await x.doc(w, 'propose_template', args());
+    assert.equal(said(c)['state'], 'proposed', words(c));
+    const [draft, ...others] = x.proposed;
+    assert.deepEqual(others, []);
+    const path = `spaces/${w.run.space}/templates/offer/template.yaml`;
+    assert.deepEqual([draft?.kind, draft?.target], ['home_edit', path]);
+    assert.match(draft?.diff ?? '', /client: text[\s\S]*The law of the place applies/);
+    const wanted = { kind: 'letter', title: 'Offer', template: 'offer' };
+    refusedWith(await x.doc(w, 'start', wanted), 'not_found', /no such template/);
+    // The owner says yes: the file of the proposal is in force.
+    const { files } = draft?.change as unknown as { files: { text: string }[] };
+    x.home.set(path, files[0]?.text ?? '');
+    const begun = said(await x.doc(w, 'start', wanted));
+    assert.deepEqual(begun['fields'], { client: 'text' });
+    assert.deepEqual((begun['tree'] as JsonObject[])[1], { id: 'law', t: 'fixed', ref: 'law' });
+    assert.equal(said(await x.doc(w, 'propose_template', args()))['state'], 'in_force');
+    assert.equal(x.proposed.length, 1);
+  });
+  it('words that do not stand in the document are no fixed text, and nothing is proposed', async (t) => {
+    const x = await docLab(t);
+    const w = await x.p.atWork();
+    await x.placed(w, 'offer.pdf', await textPdf(['Dear Heron Works,', LAW]));
+    for (const [more, why] of [
+      [
+        { tree: [para('to', { field: 'client' }), para('law', 'The law of another place applies.')] },
+        /do not stand/,
+      ],
+      [{ fixed: ['other'] }, /no block other/],
+      [{ fields: [] }, /has no type/],
+    ] as const)
+      refusedWith(await x.doc(w, 'propose_template', args(more)), 'invalid_argument', why);
+    assert.deepEqual(x.proposed, []);
   });
 });
