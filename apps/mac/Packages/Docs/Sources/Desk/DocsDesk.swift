@@ -108,7 +108,7 @@ public actor DocsDesk: NamespaceHandling {
       case .notAFile: (.invalidFile, "the Mac cannot open this file")
       case .password: (.invalidFile, "the file asks for a password")
       case .noSuchPage: (.invalidArgument, "the file has no such page")
-      case .tooLarge: (.tooLarge, "a page is too large to be drawn")
+      case .tooLarge: (.tooLarge, "the pages are too large to be drawn")
       case .language: (.invalidArgument, "this Mac cannot read one of these languages")
       case .notPrinted: (.toolFailed, "the page was not printed")
       case .diskFull: (.diskLow, "the disk of the Mac is full")

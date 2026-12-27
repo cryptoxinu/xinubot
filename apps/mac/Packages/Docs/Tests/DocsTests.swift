@@ -252,6 +252,20 @@ private let isVirtual: Bool = {
     #expect(second.isRed(700, 200) && second.isWhite(100, 200))
   }
 
+  @Test("a new file that nobody could read back ends as too large, and with fewer dots it is made")
+  func stopsLarge() async throws {
+    let lab = try Lab()
+    try lab.put(Fixture.noise())
+    let pages = Array(repeating: DocsPage(file: 0, page: 1), count: 8)
+    let large = try await lab.run(ask(.rebuild, pages: pages, dpi: 300))
+    #expect(large.state == .failed && large.code == .tooLarge)
+    // It ended on the way, and not after the last page.
+    #expect(large.done < 8)
+    let small = try await lab.run(ask(.rebuild, step: "two", pages: pages, dpi: 150))
+    #expect(small.state == .done && small.done == 8)
+    #expect(try lab.made("two/rebuilt.pdf").count <= 50 * 1024 * 1024)
+  }
+
   @Test("what cannot be opened or drawn says why, in words that hold nothing of the file")
   func refuses() async throws {
     let lab = try Lab()

@@ -61,6 +61,29 @@ enum Fixture {
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 14400 14400] >>",
   ])
 
+  /// One page of dots without any order, 2000 by 2000 at 300 dots an inch, which nothing can pack into fewer bytes.
+  static func noise() -> Data {
+    var random = SystemRandomNumberGenerator()
+    var dots = Data(capacity: 2000 * 2000 * 4)
+    for _ in 0..<(2000 * 2000 / 2) {
+      withUnsafeBytes(of: random.next()) { dots.append(contentsOf: $0) }
+    }
+    let image = CGImage(
+      width: 2000, height: 2000, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 8000,
+      space: CGColorSpace(name: CGColorSpace.sRGB)!,
+      bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+      provider: CGDataProvider(data: dots as CFData)!, decode: nil, shouldInterpolate: false,
+      intent: .defaultIntent)!
+    let out = NSMutableData()
+    var box = CGRect(x: 0, y: 0, width: 480, height: 480)
+    let made = CGContext(consumer: CGDataConsumer(data: out)!, mediaBox: &box, nil)!
+    made.beginPage(mediaBox: &box)
+    made.draw(image, in: box)
+    made.endPage()
+    made.closePDF()
+    return out as Data
+  }
+
   static func picture(_ lines: [String]) -> CGImage {
     let context = CGContext(
       data: nil, width: 1200, height: 600, bitsPerComponent: 8, bytesPerRow: 0,
