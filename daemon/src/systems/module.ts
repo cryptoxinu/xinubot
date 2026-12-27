@@ -7,6 +7,8 @@ import { registerBriefSection } from '../scheduler/brief.ts';
 import { registerJob } from '../scheduler/registries.ts';
 import { findAutomation } from '../scheduler/rows.ts';
 import { registerTriggerSource } from '../scheduler/triggers/port.ts';
+import { registerReadyView } from '../views/ready.ts';
+import { registerViewSource } from '../views/source-registry.ts';
 import { registerBuilder } from '../tools/not-yet.ts';
 import { whyNotNow } from '../scheduler/view.ts';
 import type { DataDir } from '../store/datadir.ts';
@@ -17,12 +19,15 @@ import { KEEP, MADE, wireSystemTool } from '../tools/system/wire.ts';
 import { paperDays } from './book.ts';
 import { healthOf } from './health.ts';
 import { cleanHistory, oweHistory } from './history.ts';
-import { BY_HAND, SYSTEM_JOB, StepJob } from './job.ts';
+import { BY_HAND, REDRAW, SYSTEM_JOB, StepJob, formEvent } from './job.ts';
 import { automationSlug } from './manifest.ts';
+import { PageViews } from './page-views.ts';
 import './port.ts';
+import type { FormInput } from './result.ts';
 import { mountSystems } from './routes.ts';
 import { type SystemId, findSystem, findVersion, ledgerOf, systemsWhere } from './rows.ts';
 import { StepRunner } from './runner.ts';
+import { SYSTEM_VIEW, ShownPages } from './shown.ts';
 import { Systems } from './systems.ts';
 
 /** What may have taken something away that a system stands on, or let it go on. */
@@ -54,11 +59,12 @@ export function systemsModule(o: {
   return {
     name: 'systems',
     core: false,
-    requires: ['ownJobs', 'homeRepo', 'triggerHost', 'fire', 'toolRegistry'],
+    requires: ['ownJobs', 'homeRepo', 'triggerHost', 'fire', 'toolRegistry', 'blobs', 'redactor'],
     wire(h) {
       const p = {
         ...{ store: () => h.store, clock: h.clock, log: () => h.log, home: () => h.port('homeRepo') },
         ...{ root: join(o.dir.root, 'home'), jobs: () => h.port('ownJobs') },
+        ...{ blobs: () => h.port('blobs'), redactor: () => h.port('redactor') },
       };
       const systems = new Systems(p);
       const runner = new StepRunner({
@@ -73,6 +79,10 @@ export function systemsModule(o: {
       const job = new StepJob({
         ...{ p, runner: () => runner, fetchPage: () => h.optional('fetchPage') },
         changed: (t, id) => systems.changedOnDisk(t, id),
+        ran(t, id) {
+          const s = findSystem(t, id);
+          if (s !== null) systems.announce(t, s);
+        },
       });
       settleNow = () => {
         systems.settle();
@@ -89,7 +99,7 @@ export function systemsModule(o: {
       });
       registerSystemJob('systems.upkeep', 'daily@04:50', () => Promise.try(() => systems.upkeep()));
 
-      const start = (t: Tx, id: SystemId, step: string, key: string): string => {
+      const start = (t: Tx, id: SystemId, step: string, key: string, form?: FormInput): string => {
         const s = findSystem(t, id);
         const at = { bot: id.bot, slug: automationSlug(id.slug, step) };
         const a = findAutomation(t, at);
@@ -102,13 +112,36 @@ export function systemsModule(o: {
           });
         const why = whyNotNow(h.port('triggerHost').p, t, a);
         if (why !== null) throw new XinuError('conflict', why, { reason: 'not_now' });
-        return h.port('fire')(t, at, { key, labels: v.labels });
+        const typed = form === undefined ? {} : { event: formEvent(form), alone: true as const };
+        return h.port('fire')(t, at, { key, labels: v.labels, ...typed });
       };
+      const shown = new ShownPages({ p, start });
+      const views = new PageViews({
+        ...{ shown, kept: () => h.optional('keptViews'), cards: () => h.optional('viewCards') },
+      });
+      registerReadyView(SYSTEM_VIEW, shown.ready);
+      registerViewSource(SYSTEM_VIEW, shown.source);
       // `fire` looks for work itself, after the commit.
-      mountSystems({ systems, start, pulse: () => undefined });
+      mountSystems({ systems, start, shown, views });
+      systems.onVersion = (t, s, { draft }, was) => {
+        const { pages = [] } = draft.system;
+        views.keepNew(t, s, pages);
+        // A first version has its page from the moment it was tried. A later one draws it with what is kept now.
+        if (was === null || s.state !== 'on') return;
+        for (const step of new Set(pages.map((x) => x.step)))
+          h.port('fire')(
+            t,
+            { bot: s.bot, slug: automationSlug(s.slug, step) },
+            { key: `${REDRAW}${s.digest.slice(0, 16)}:${h.clock.now()}`, labels: s.labels },
+          );
+      };
+      systems.onRestored = (t, id, at) => views.bringBack(t, id, at);
 
       const removed: ((t: Tx, id: SystemId) => void)[] = [];
-      systems.onRemoved = (t, id) => removed.forEach((fn) => fn(t, id));
+      systems.onRemoved = (t, id) => {
+        views.hide(t, id);
+        removed.forEach((fn) => fn(t, id));
+      };
       h.provide('systems', {
         paperDays: (r, id, digest) => paperDays(ledgerOf(r, id), digest),
         health(r, id) {
@@ -140,7 +173,7 @@ export function systemsModule(o: {
           ),
         }),
       );
-      const tool = wireSystemTool(h, { systems, runner, start });
+      const tool = wireSystemTool(h, { systems, runner, start, views });
       onNoticeAction(KEEP, tool.onKeep);
       onNoticeAction(MADE, tool.onUndo);
       h.extend('purger', (x) =>

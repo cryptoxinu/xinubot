@@ -1,5 +1,5 @@
 import type { SystemBook } from '@xinu/proto';
-import { ownerZone, clockTime } from '../engine/zone.ts';
+import { ownerZone, clockTime, dayOf } from '../engine/zone.ts';
 import type { Reader } from '../engine/rows.ts';
 import { whenWords } from '../scheduler/words.ts';
 import { type Step, type System, hostsOf } from './manifest.ts';
@@ -18,6 +18,14 @@ export function bookLine(b: SystemBook): string {
   return against === undefined
     ? own
     : `${own} The same money in ${plain(against.instrument)}: ${against.value}. Difference: ${against.difference}.`;
+}
+
+/** The last line of a page: when its step wrote it, and what it was made from. */
+export function drawnLine(at: number, zone: string, hosts: readonly string[]): string {
+  const day = Temporal.PlainDate.from(dayOf(at, zone).name).toLocaleString('en-GB', {
+    ...{ day: 'numeric', month: 'long' },
+  });
+  return `Drawn ${day}, ${clockTime(at, zone)}${hosts.length === 0 ? '' : `, from ${hosts.join(', ')}`}.`;
 }
 
 /**
@@ -73,6 +81,7 @@ const HOW: Readonly<Record<Step['delivery'], string>> = {
 };
 export function stepWhen(r: Reader, step: Step): string {
   const { trigger } = step;
+  if (trigger.kind === 'form') return 'when you send its form';
   return trigger.kind === 'manual' ? 'when you start it' : whenWords(trigger, ownerZone(r), r);
 }
 export const stepWords = (r: Reader, step: Step): string =>
@@ -86,7 +95,7 @@ export const sheetWords = (r: Reader, s: System): string =>
   [
     `${plain(s.name)}: ${plain(s.purpose)}`,
     ...s.steps.map((x) => `- ${stepWords(r, x)}.`),
-    'It is code. It asks no model, has no network of its own and sees nothing of yours. Before each step Xinu Bot reads these pages for it, and no others:',
+    `It is code. It asks no model, has no network of its own and sees nothing of yours${s.pages === undefined ? '' : ' but what you type into its pages'}. Before each step Xinu Bot reads these addresses for it, and no others:`,
     ...s.inputs.map((x) => `- ${x}`),
     ...(s.book === undefined
       ? []
@@ -99,6 +108,8 @@ const REASONS: Readonly<Record<string, string>> = {
   empty_result: 'its data were missing',
   not_repeatable: 'it gave two results for the same data',
   bad_result: 'its result had another form',
+  bad_page: 'its page had another form',
+  bad_picture: 'a picture on its page could not be used',
   forecast_wording: 'it spoke of what nobody knows',
   exit: 'its code ended with an error, as when a site changes its format',
   timeout: 'it took too long',

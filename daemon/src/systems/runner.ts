@@ -1,4 +1,14 @@
-import { lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { dirname, join } from 'node:path';
 import { sha256Hex } from '@xinu/proto/signing';
 import { XinuError } from '../errors.ts';
@@ -7,7 +17,9 @@ import { JOB_LIMITS, type SandboxRunner } from '../tools/shell/runner.ts';
 import { StepFailed } from './failed.ts';
 import type { Draft, Step } from './manifest.ts';
 import { pinText } from './pin.ts';
+import { PICTURE_BYTES } from './png.ts';
 import { RESULT_BYTES, type StepInput } from './result.ts';
+import { MAX_VIEW_BYTES } from '../views/check.ts';
 
 const SECONDS = 30;
 const MEMORY_MB = 256;
@@ -22,9 +34,14 @@ export interface Page {
   url: string;
   text: string;
 }
-/** What a step has given, and the digests that say of what it was made. */
-export interface StepRan {
+/** What a step has written: its result, and the pages and pictures of a system that has pages, by their names. */
+export interface Written {
   raw: string;
+  pages: Record<string, string>;
+  pictures: Record<string, Buffer>;
+}
+/** With the digests that say of what it was made. */
+export interface StepRan extends Written {
   log: string;
   inputSha: string;
   resultSha: string;
@@ -79,20 +96,24 @@ export class StepRunner {
       ...{ files: { ...draft.files, ...texts }, now: input.now, seed: inputSha, commands: step.run },
       ...{ seconds: step.timeoutSeconds ?? SECONDS, memoryMb: step.memoryMb ?? MEMORY_MB },
     };
+    const hasPages = draft.system.pages !== undefined;
     const both = await Promise.allSettled(
-      ['a', 'b'].map((x) => this.#run({ ...work, id: `${o.id}-${x}` }, signal, readRaw)),
+      ['a', 'b'].map((x) =>
+        this.#run({ ...work, id: `${o.id}-${x}` }, signal, (at) => readWritten(at, hasPages)),
+      ),
     );
     const [first, second] = both.map((x) => {
       if (x.status === 'rejected') throw x.reason;
       return x.value;
     });
     if (first === undefined || second === undefined) throw new StepFailed('it did not run', 'exit');
-    if (first.found !== second.found)
+    const resultSha = shaOf(first.found);
+    if (resultSha !== shaOf(second.found))
       throw new StepFailed(
         'the same input gave two results. A step uses only its input: no path, no order that chance decides',
         ...(['not_repeatable', first.log] as const),
       );
-    return { raw: first.found, log: first.log, inputSha, resultSha: sha256Hex(first.found) };
+    return { ...first.found, log: first.log, inputSha, resultSha };
   }
 
   /** Runs the tests, and says how many there were. A file without a test counts for nothing. */
@@ -113,12 +134,12 @@ export class StepRunner {
     return [...found.matchAll(/^# pass (\d+)$/gm)].reduce((sum, [, n]) => sum + Number(n), 0);
   }
 
-  async #run(
+  async #run<T>(
     w: Work,
     signal: AbortSignal,
-    read: (work: string, log: string) => string,
+    read: (work: string, log: string) => T,
     flags: readonly string[] = [],
-  ): Promise<{ found: string; log: string }> {
+  ): Promise<{ found: T; log: string }> {
     const sandbox = await this.#o.sandbox();
     if (sandbox === null || !(await sandbox.available()))
       throw new XinuError(
@@ -129,7 +150,7 @@ export class StepRunner {
     try {
       mkdirSync(join(folder, 'work'), { recursive: true, mode: 0o700 });
       const work = realpathSync.native(join(folder, 'work'));
-      for (const d of ['src', 'tests', 'in/pages', 'out', 'tmp'])
+      for (const d of ['src', 'tests', 'in/pages', 'out/pages', 'tmp'])
         mkdirSync(join(work, d), { recursive: true, mode: 0o700 });
       const pin = pinText({ now: w.now, seed: Number.parseInt(w.seed.slice(0, 8), 16) });
       for (const [path, text] of Object.entries({ ...w.files, 'pin.mjs': pin })) {
@@ -196,11 +217,49 @@ const lastLines = (log: string): string =>
     .join('\n')
     .slice(-1500);
 
-/** `out/result.json`, a plain file: a link in its place could lead anywhere. */
-function readRaw(work: string): string {
-  const file = join(work, 'out/result.json');
+const MOST_PICTURES = 12;
+const PAGE = /^([a-z0-9]{1,20})\.json$/;
+const PICTURE = /^[a-z0-9][a-z0-9_.-]{0,59}\.png$/;
+
+/** A plain file in a plain folder: a link in the place of either could lead anywhere. Null: there is none. */
+function readPlain(work: string, folder: string, name: string, most: number): Buffer | null {
+  const at = join(work, folder);
+  if (!existsSync(at) || realpathSync.native(at) !== at)
+    throw new StepFailed(`${folder} is no folder of its own any more`, 'output');
+  const file = join(at, name);
   const s = lstatSync(file, { throwIfNoEntry: false });
-  if (s?.isFile() !== true) throw new StepFailed('it wrote no out/result.json', 'output');
-  if (s.size > RESULT_BYTES) throw new StepFailed('out/result.json is larger than 64 KB', 'output');
-  return readFileSync(file, 'utf8');
+  if (s?.isFile() !== true) return null;
+  if (s.size > most)
+    throw new StepFailed(`${folder}/${name} is larger than ${Math.round(most / 1024)} KB`, 'output');
+  return readFileSync(file);
 }
+const namesIn = (folder: string): string[] =>
+  lstatSync(folder, { throwIfNoEntry: false })?.isDirectory() === true ? readdirSync(folder).sort() : [];
+
+function readWritten(work: string, hasPages: boolean): Written {
+  const raw = readPlain(work, 'out', 'result.json', RESULT_BYTES);
+  if (raw === null) throw new StepFailed('it wrote no out/result.json', 'output');
+  const pages: Written['pages'] = {};
+  const pictures: Written['pictures'] = {};
+  if (hasPages) {
+    for (const file of namesIn(join(work, 'out/pages'))) {
+      const name = PAGE.exec(file)?.[1];
+      const page = name === undefined ? null : readPlain(work, 'out/pages', file, MAX_VIEW_BYTES);
+      if (name === undefined || page === null)
+        throw new StepFailed('out/pages/ holds only <name>.json, the pages of this system', 'bad_page');
+      pages[name] = page.toString('utf8');
+    }
+    const drawn = namesIn(join(work, 'out')).filter((x) => PICTURE.test(x));
+    if (drawn.length > MOST_PICTURES)
+      throw new StepFailed(`it drew more than ${MOST_PICTURES} pictures`, 'bad_picture');
+    for (const file of drawn) {
+      const bytes = readPlain(work, 'out', file, PICTURE_BYTES);
+      if (bytes !== null) pictures[file] = bytes;
+    }
+  }
+  return { raw: raw.toString('utf8'), pages, pictures };
+}
+const shaOf = ({ raw, pages, pictures }: Written): string =>
+  sha256Hex(
+    JSON.stringify([raw, pages, Object.entries(pictures).map(([name, bytes]) => [name, sha256Hex(bytes)])]),
+  );

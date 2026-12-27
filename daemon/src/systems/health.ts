@@ -1,10 +1,10 @@
-import type { SystemRun, SystemStep, SystemView } from '@xinu/proto';
+import type { SystemPagePlace, SystemRun, SystemStep, SystemView } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { nextTimes } from '../scheduler/missed.ts';
 import { findAutomation } from '../scheduler/rows.ts';
 import { bookView } from './book.ts';
-import { type Step, automationSlug } from './manifest.ts';
+import { type PagePlan, type Step, automationSlug } from './manifest.ts';
 import type { SystemParts } from './parts.ts';
 import { type StepRun, type Stored, findVersion, ledgerOf, runsWhere } from './rows.ts';
 import { lastLine, stepWhen } from './words.ts';
@@ -88,8 +88,13 @@ export function healthOf(
   return { health: 'ok', steps };
 }
 
-/** A system as a screen and a bot read it. Null: its version is gone. */
-export function viewOf(p: HealthParts, r: Reader, s: Stored): SystemView | null {
+/** A system as a screen and a bot read it. Null: its version is gone. `places`: where its pages are found. */
+export function viewOf(
+  p: HealthParts,
+  r: Reader,
+  s: Stored,
+  places: (pages: readonly PagePlan[]) => SystemPagePlace[],
+): SystemView | null {
   const v = findVersion(r, s, s.digest);
   if (v === null) return null;
   const { system } = v.draft;
@@ -100,6 +105,7 @@ export function viewOf(p: HealthParts, r: Reader, s: Stored): SystemView | null 
     ...(words === undefined ? {} : { healthWords: words }),
     ...{ inputs: system.inputs, steps: steps.map((x) => x.view) },
     ...(system.book === undefined ? {} : { book: bookView(system.book, ledgerOf(r, s), s.digest) }),
+    ...(system.pages === undefined ? {} : { pages: places(system.pages) }),
     canRollBack:
       s.state !== 'removed' && s.previousDigest !== null && findVersion(r, s, s.previousDigest) !== null,
     ...(s.threadId === null ? {} : { threadId: s.threadId }),

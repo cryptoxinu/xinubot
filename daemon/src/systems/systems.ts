@@ -11,6 +11,7 @@ import { healthOf } from './health.ts';
 import { systemOf } from './history.ts';
 import { SYSTEM_JOB, paramsOf } from './job.ts';
 import { MANIFEST, automationSlug, folderOf, manifestText } from './manifest.ts';
+import { dropLostPages, dropPages } from './page-rows.ts';
 import type { SystemParts } from './parts.ts';
 import {
   type Right,
@@ -43,6 +44,9 @@ export class Systems {
   readonly p: SystemParts;
   /** Set in `wire`: what else ends with a system. */
   onRemoved: (t: Tx, id: SystemId) => void = () => undefined;
+  /** Another version is in force than before, or the first one. */
+  onVersion: (t: Tx, now: Stored, v: Version, was: Stored | null) => void = () => undefined;
+  onRestored: (t: Tx, id: SystemId, removedAt: number) => void = () => undefined;
   constructor(p: SystemParts) {
     this.p = p;
   }
@@ -105,6 +109,7 @@ export class Systems {
     this.#files(t, v, by);
     putSystem(t, s);
     this.#steps(t, s, v, isOn);
+    if (!isSame) this.onVersion(t, s, v, was);
     this.announce(t, s);
     return s;
   }
@@ -228,7 +233,9 @@ export class Systems {
     if (s.state !== 'removed') return s;
     const v = this.#version(t, s, s.digest);
     this.#move(t, s, 'stopped');
-    return this.install(t, v, s.authority, by, { isOn: true });
+    const back = this.install(t, v, s.authority, by, { isOn: true });
+    this.onRestored(t, s, s.removedAt ?? 0);
+    return back;
   }
 
   /** Its files are not the ones that were checked. It stands still, and the owner is told once. */
@@ -295,6 +302,10 @@ export class Systems {
     if (findSystem(t, id) !== null) return;
     this.onRemoved(t, id);
     this.#clear(t, id, { by: 'code' });
+    this.#dropAll(t, id);
+  }
+  #dropAll(t: Tx, id: SystemId): void {
+    dropPages(t, this.p.blobs(), 'bot = ? AND slug = ?', [id.bot, id.slug]);
     dropRows(t, id);
   }
   #lacks(s: Stored, v: Version): boolean {
@@ -306,7 +317,7 @@ export class Systems {
   #end(t: Tx, s: Stored): void {
     if (s.state !== 'removed') this.onRemoved(t, s);
     this.#clear(t, s, { by: 'code' });
-    dropRows(t, s);
+    this.#dropAll(t, s);
   }
   /** What is kept for a time only: a removed system, a draft that nobody kept, and very old runs. */
   upkeep(): void {
@@ -315,6 +326,7 @@ export class Systems {
       for (const s of systemsWhere(t, "state = 'removed' AND removed_at < ?", [now - KEPT_MS]))
         this.#end(t, s);
       t.prepare('DELETE FROM system_versions WHERE version IS NULL AND created_at < ?').run([now - KEPT_MS]);
+      dropLostPages(t, this.p.blobs());
       t.prepare('DELETE FROM system_runs WHERE created_at < ?').run([now - RUNS_KEPT_MS]);
     });
   }

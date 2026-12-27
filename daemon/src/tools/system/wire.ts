@@ -15,7 +15,7 @@ const noButton = (): XinuError => new XinuError('unsupported', 'this notice has 
 /** In `wire`: the tool, and what the buttons of its notices do. */
 export function wireSystemTool(
   h: Host,
-  o: Pick<SystemToolParts, 'systems' | 'runner' | 'start'>,
+  o: Pick<SystemToolParts, 'systems' | 'runner' | 'start' | 'views'>,
 ): { onKeep: NoticeAct; onUndo: NoticeAct } {
   const { systems } = o;
   const p: SystemToolParts = {

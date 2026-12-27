@@ -10,16 +10,27 @@ import { unionLabels } from '../../store/tx.ts';
 import type { Tx } from '../../store/index.ts';
 import { EMPTY } from '../../systems/book.ts';
 import { StepFailed } from '../../systems/failed.ts';
-import { type Finished, type OneRun, automationOf, labelsOf, readPages, runStep } from '../../systems/job.ts';
+import {
+  type Finished,
+  type OneRun,
+  automationOf,
+  cleaner,
+  labelsOf,
+  readPages,
+  runStep,
+} from '../../systems/job.ts';
 import {
   type Draft,
   type Step,
+  type System,
   automationSlug,
   digestOf,
   readDraft,
   testsOf,
 } from '../../systems/manifest.ts';
-import { forecastIn } from '../../systems/result.ts';
+import { putPage } from '../../systems/page-rows.ts';
+import type { PageViews } from '../../systems/page-views.ts';
+import { type FormInput, forecastIn } from '../../systems/result.ts';
 import {
   type SystemId,
   type Version,
@@ -47,12 +58,15 @@ export interface TryParts {
   policy: () => Pick<Policy, 'evaluate' | 'refusalText'>;
   robots: () => Robots | null;
   fetchPage: () => FetchPage | null;
+  views: PageViews;
 }
 export interface TryArgs {
   manifest: JsonObject;
   files: Record<string, string>;
   step?: string;
   state?: Json;
+  /** With a step that a form starts: what the owner might type. */
+  form?: { values: JsonObject; row?: string };
   says?: string;
 }
 const refuse = (what: string, field: string): never => {
@@ -110,7 +124,10 @@ export async function tryDraft(p: TryParts, args: TryArgs, ctx: ToolContext): Pr
       : { url, text };
   });
   const at = clock.now();
-  const base = { bot: ctx.bot, draft, digest, zone: now.zone, dueAt: at, now: at, missed: 0 };
+  const base = {
+    ...{ bot: ctx.bot, draft, digest, zone: now.zone, dueAt: at, now: at, missed: 0 },
+    clean: cleaner(systems.p),
+  };
   const isWhole = args.step === undefined;
   let tests = 0;
   if (isWhole) {
@@ -127,6 +144,7 @@ export async function tryDraft(p: TryParts, args: TryArgs, ctx: ToolContext): Pr
       {
         ...{ ...base, step, id: `try_${ctx.stepId}-${i}`, occurrenceId: `try_${step.name}`, pages, ledger },
         ...{ state: states.get(step.name) ?? null, steps: others(states, step) },
+        ...formFor(step, args, at),
       },
       ctx.signal,
     );
@@ -134,8 +152,10 @@ export async function tryDraft(p: TryParts, args: TryArgs, ctx: ToolContext): Pr
     ledger = f.posted?.ledger ?? ledger;
     ran.push({ step, f });
   }
+  if (isWhole) requirePages(system, ran);
   const results = ran.map(({ step, f }) => ({
     ...{ step: step.name, result: f.r.result },
+    ...(f.pages.length === 0 ? {} : { pages: f.pages.map((x) => x.page) }),
     ...(f.r.result === 'report' ? { card: f.card } : {}),
     ...(f.log === '' ? {} : { printed: f.log.slice(-LOG_SHOWN) }),
   }));
@@ -153,15 +173,25 @@ export async function tryDraft(p: TryParts, args: TryArgs, ctx: ToolContext): Pr
   return ctx.commit((t) => {
     systems.requireName(t, id, ctx.space);
     putVersion(t, version);
+    const isRunning = findSystem(t, id);
+    const isInForce = isRunning?.digest === digest && isRunning.state === 'on';
+    if (!isInForce) {
+      for (const { f } of ran)
+        for (const page of f.pages)
+          putPage(t, systems.p.blobs(), page, {
+            ...{ ...id, space: ctx.space, digest, labels: all, createdAt: at },
+            ...(f.r.asOf === undefined ? {} : { asOf: f.r.asOf }),
+          });
+      p.views.show(t, version, { threadId: ctx.threadId, runId: ctx.runId });
+    }
     for (const { f } of ran)
-      if (f.r.result === 'report')
+      // What a page shows is not said once more under it.
+      if (f.r.result === 'report' && f.pages.length === 0)
         t.putCard({
           ...{ kind: 'text', threadId: ctx.threadId, runId: ctx.runId, createdBy: 'engine', labels: all },
           body: { markdown: f.card },
         });
     const right = systems.rightOf(t, version);
-    const isRunning = findSystem(t, id);
-    const isInForce = isRunning?.digest === digest && isRunning.state === 'on';
     if (right !== null && !isInForce)
       offerKeep(t, clock, {
         ...{ id, digest, ctx, labels: all },
@@ -190,6 +220,19 @@ export async function tryDraft(p: TryParts, args: TryArgs, ctx: ToolContext): Pr
     };
   });
 }
+/** An app would open on nothing. */
+function requirePages({ pages = [] }: System, ran: readonly { step: Step; f: Finished }[]): void {
+  for (const { name, step } of pages)
+    if (ran.find((x) => x.step.name === step)?.f.pages.some((x) => x.page === name) !== true)
+      throw new StepFailed(`${step} wrote no out/pages/${name}.json, and it draws this page`, 'bad_page');
+}
+function formFor({ name, trigger }: Step, { form, step }: TryArgs, at: number): { form?: FormInput } {
+  if (form === undefined) return {};
+  if (step !== name || trigger.kind === 'cron') return refuse('a form goes with its "step"', 'form');
+  const { values, row } = form;
+  const id = trigger.kind === 'form' ? trigger.form : 'tap';
+  return { form: { id, values, at, ...(row === undefined ? {} : { row }) } };
+}
 const others = (states: ReadonlyMap<string, Json>, step: Step): Record<string, Json> =>
   Object.fromEntries([...states].filter(([name]) => name !== step.name));
 
@@ -212,7 +255,7 @@ async function runTests(p: TryParts, draft: Draft, ctx: ToolContext): Promise<nu
 /** A step that is silent otherwise is shown to do both: to report, and to say nothing. */
 async function tryRecorded(
   p: TryParts,
-  base: Pick<OneRun, 'bot' | 'draft' | 'digest' | 'zone' | 'dueAt' | 'now' | 'missed' | 'step'>,
+  base: Pick<OneRun, 'bot' | 'draft' | 'digest' | 'zone' | 'dueAt' | 'now' | 'missed' | 'step' | 'clean'>,
   ctx: ToolContext,
 ): Promise<void> {
   const { step, draft } = base;
@@ -326,7 +369,11 @@ const numbersIn = (s: string): string[] => (s.match(NUMBER) ?? []).map((x) => x.
 function saying(t: Tx, says: string | undefined, draft: Draft, ran: readonly Finished[]): string {
   const plan = planWords(t, draft.system);
   if (says === undefined || forecastIn(says) !== null) return plan;
-  const known = new Set(ran.flatMap((f) => numbersIn(`${f.card} ${JSON.stringify(f.r.rows ?? [])}`)));
+  const known = new Set(
+    ran.flatMap((f) =>
+      numbersIn(`${f.card} ${JSON.stringify([f.r.rows ?? [], f.pages.map((x) => x.view)])}`),
+    ),
+  );
   for (const x of numbersIn(`${draft.system.purpose} ${plan}`)) known.add(x);
   return numbersIn(says).every((x) => known.has(x)) ? `${plain(says)}\n${plan}` : plan;
 }

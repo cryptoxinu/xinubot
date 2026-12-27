@@ -1,5 +1,7 @@
+import type { View } from '@xinu/proto';
 import type { RowPlace } from '../memory/purge/rows.ts';
 import { IS_CHECKPOINT } from '../store/purge.ts';
+import { filesOf } from '../views/pictures.ts';
 
 const REFS = '(SELECT value FROM json_each(?1))';
 const VERSION = "'svs:' || v.bot || '/' || v.slug || '/' || v.digest";
@@ -10,6 +12,11 @@ const GONE = `SELECT v.bot, v.slug, v.digest FROM system_versions v
 /** What it kept goes with it. The rows of `systems` and the files follow in the same moment (`Systems.settle`). */
 const withVersion = (table: string, ref: string): string =>
   `SELECT ${ref} AS ref FROM ${table} x JOIN (${GONE}) g ON g.bot = x.bot AND g.slug = x.slug AND g.digest = x.digest`;
+/** The revisions of views that show a page of such a version, in whatever talk they stand. */
+export const PAGES_SHOWN = `SELECT 'vwr:' || w.view_id || ':' || w.rev AS ref
+  FROM view_revs w JOIN views o ON o.id = w.view_id, json_each(w.body, '$.sources') s
+  WHERE json_extract(w.body, '$.ready') = 'system'
+    AND (o.bot, s.value ->> '$.query.system', s.value ->> '$.query.digest') IN (${GONE})`;
 
 /** What a purge takes out of the systems, also while their module is off. */
 export const systemRows: RowPlace[] = [
@@ -38,6 +45,14 @@ export const systemRows: RowPlace[] = [
     title: "'What a step of a system kept'",
     goes: withVersion('system_runs', "'srn:' || x.occurrence_id"),
     remove: 'DELETE FROM system_runs WHERE occurrence_id = :key',
+  },
+  {
+    ...{ name: 'system_pages.view system_pages.as_of', table: 'system_pages', kind: 'record', ids: 'spg:' },
+    key: "x.bot || '/' || x.slug || '/' || x.digest || '/' || x.page",
+    ...{ at: 'x.created_at', title: "'A page of a system'" },
+    goes: withVersion('system_pages', "'spg:' || x.bot || '/' || x.slug || '/' || x.digest || '/' || x.page"),
+    within: (row) => filesOf(JSON.parse(String(row['view'])) as View),
+    remove: "DELETE FROM system_pages WHERE bot || '/' || slug || '/' || digest || '/' || page = :key",
   },
   {
     name: 'system_orders.intent system_orders.instrument system_orders.quantity system_orders.limit_micro system_orders.fill_micro system_orders.cost_micro',

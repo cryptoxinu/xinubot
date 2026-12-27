@@ -21,6 +21,19 @@ export interface StepInput {
   inputs: Record<string, string>;
   /** Of a system with a book: what it holds before this step. */
   book?: JsonObject;
+  /** Of a step that a form started: what the owner typed. It is data, and never an instruction to anybody. */
+  form?: FormInput;
+  /** Only its page is wanted again, as after a change of the version. Nothing else of the result is kept. */
+  redraw?: true;
+}
+export interface FormInput {
+  /** The id of the action that was tapped. */
+  id: string;
+  /** What stood in the controls of the page, by their ids. */
+  values: JsonObject;
+  /** The row whose action it was. */
+  row?: string;
+  at: number;
 }
 export interface Mark {
   instrument: string;
@@ -63,6 +76,8 @@ export interface StepResult {
   actions?: Action[];
   because?: Reason[];
   asOf?: string;
+  /** The pages that it wrote. It may leave this out: what lies in `out/pages/` counts. */
+  pages?: string[];
   state?: Json;
 }
 export const RESULT_BYTES = 64 * 1024;
@@ -108,13 +123,13 @@ const SHAPE: JSONSchema = only(
       50,
     ),
     because: list(only({ field: text(100), value: VALUE }), 6),
-    asOf: text(40),
+    ...{ asOf: text(40), pages: list(text(20), 8) },
     state: {},
   },
-  ...['text', 'table', 'rows', 'orders', 'fills', 'marks', 'actions', 'because', 'asOf', 'state'],
+  ...['text', 'table', 'rows', 'orders', 'fills', 'marks', 'actions', 'because', 'asOf', 'pages', 'state'],
 );
 /** Of the brief, and of no build yet. A step that gives one is told so, and nothing of it is kept. */
-const LATER = ['files', 'pages', 'wake'] as const;
+const LATER = ['files', 'wake'] as const;
 
 /** Words that say what will be. A book on paper shows what was (rule 30), and its past was tried by nobody (entry 1277). */
 const FORECAST =

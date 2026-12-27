@@ -157,6 +157,102 @@ test('under', () => assert.deepEqual([isUnder(89, 100), isUnder(90, 100)], [true
   };
 }
 
+/** The stock picker with a page of its own. */
+export function pickerPage(): Sample {
+  const s = picker();
+  const draws = `writeFileSync('out/pages/book.json', JSON.stringify({
+  title: 'Picks', blocks: [{ type: 'stat', id: 'pick', label: 'Cheaper today', value: pick }],
+}));
+gives({`;
+  return {
+    manifest: { ...s.manifest, pages: [{ name: 'book', title: 'Picks', step: 'pick' }] },
+    files: { ...s.files, 'src/pick.mjs': (s.files['src/pick.mjs'] ?? '').replace('gives({', draws) },
+  };
+}
+
+/** The state of the log as each of its steps draws it. An older version kept no note. */
+const LOG_VIEW = (withNote: boolean): string => `
+const runs = all.map((r) => ({ id: 'r' + r.n, title: r.day, end: r.km${withNote ? ', ...(r.note ? { detail: r.note } : {})' : ''} }));
+const view = {
+  title: 'Runs',
+  blocks: [
+    { type: 'stat', id: 'total', label: 'All runs', value: { rule: 'sum', of: { block: 'runs', field: 'end' } }, unit: 'km' },
+    { type: 'section', id: 'new', title: 'Add a run', blocks: ['km'${withNote ? ", 'note'" : ''}, 'send'] },
+    { type: 'stepper', id: 'km', label: 'Distance', min: 1, max: 60, value: 5, unit: 'km' },${
+      withNote ? "\n    { type: 'field', id: 'note', label: 'How it felt', lines: 'one' }," : ''
+    }
+    { type: 'button', id: 'send', action: 'add' },
+    { type: 'list', id: 'runs', title: 'Runs', rows: runs.reverse(), unit: 'km' },
+  ],
+  actions: [{ id: 'add', label: 'Add', role: 'main', does: { step: 'log' } }],
+};
+writeFileSync('out/pages/log.json', JSON.stringify(view));`;
+/** "Log my runs" (OJ24): a page with a form, a chart, and a step that adds up each week. No step has an address. */
+export function runLog({ withNote = false } = {}): Sample {
+  return {
+    manifest: {
+      ...{ name: 'Running log', slug: 'running-log', purpose: 'Keeps every run and adds them up each week' },
+      pages: [
+        { name: 'log', title: 'Runs', step: 'log' },
+        { name: 'weeks', title: 'Weeks', step: 'week' },
+      ],
+      steps: [
+        {
+          ...{ name: 'log', run: [['node', 'src/log.mjs']], delivery: 'none' },
+          trigger: { kind: 'form', page: 'log', form: 'add' },
+        },
+        {
+          ...{ name: 'week', run: [['node', 'src/week.mjs']], delivery: 'inbox' },
+          trigger: { kind: 'cron', expr: '0 8 * * 1', tz: 'owner' },
+        },
+      ],
+    },
+    files: {
+      'src/rules.mjs': `export const dayOf = (at) => new Date(at).toISOString().slice(0, 10);
+/** The Monday of its week. */
+export const weekOf = (day) => {
+  const at = Date.parse(day);
+  return dayOf(at - ((new Date(at).getUTCDay() + 6) % 7) * 86_400_000);
+};
+export const sums = (runs) => {
+  const by = new Map();
+  for (const r of runs) by.set(weekOf(r.day), (by.get(weekOf(r.day)) ?? 0) + r.km);
+  return [...by].map(([week, km]) => ({ week, km }));
+};
+`,
+      'src/log.mjs': `${READS}import { dayOf } from './rules.mjs';
+const was = input.state?.runs ?? [];
+const km = input.form?.values.km;
+if (input.form && !(Number.isInteger(km) && km > 0)) throw new Error('no distance');
+const all = input.form
+  ? [...was, { n: was.length + 1, day: dayOf(input.form.at), km${withNote ? ", note: String(input.form.values.note ?? '')" : ''} }]
+  : was;
+${LOG_VIEW(withNote)}
+gives({ result: 'nothing', rows: all.map((r) => ({ key: 'r' + r.n, values: { day: r.day, km: r.km } })), state: { runs: all } });
+`,
+      'src/week.mjs': `${READS}import { sums } from './rules.mjs';
+const weeks = sums(input.steps.log?.runs ?? []);
+const view = {
+  title: 'Weeks',
+  blocks: weeks.length === 0
+    ? [{ type: 'text', id: 'none', text: 'No runs yet.' }]
+    : [{ type: 'chart', id: 'weeks', title: 'Each week', kind: 'bars', x: weeks.map((w) => w.week), series: [{ name: 'Distance', values: weeks.map((w) => w.km), unit: 'km' }] }],
+};
+writeFileSync('out/pages/weeks.json', JSON.stringify(view));
+gives(weeks.length === 0
+  ? { result: 'nothing' }
+  : { result: 'report', text: 'So far ' + weeks.reduce((sum, w) => sum + w.km, 0) + ' km in ' + weeks.length + ' weeks' });
+`,
+      'tests/rules.test.mjs': `import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { sums, weekOf } from '../src/rules.mjs';
+test('week', () => assert.deepEqual(['2026-01-05', '2026-01-11'].map(weekOf), ['2026-01-05', '2026-01-05']));
+test('sums', () => assert.deepEqual(sums([{ day: '2026-01-05', km: 3 }, { day: '2026-01-06', km: 4 }]), [{ week: '2026-01-05', km: 7 }]));
+`,
+    },
+  };
+}
+
 /** One step without any page, started by hand. `body` is what it does with `input`, `page` and `gives`. */
 export const byHand = (body: string, more: JsonObject = {}, step: JsonObject = {}): Sample => ({
   manifest: {

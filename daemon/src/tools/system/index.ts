@@ -194,7 +194,7 @@ export function systemTool(p: SystemToolParts): Tool {
   function status(slug: string, ctx: ToolContext): ToolResult {
     return read((r) => {
       const s = own(r, slug, ctx);
-      const view = viewOf(parts, r, s);
+      const view = viewOf(parts, r, s, (pages) => p.views.places(r, s, pages));
       if (view === null) throw new XinuError('not_found', 'its version is not there any more');
       return outside(labelsFor(r, s), view as unknown as Json);
     });
@@ -297,6 +297,13 @@ export function systemTool(p: SystemToolParts): Tool {
             },
             step: text(20, 'Only this step runs, and nothing is kept'),
             state: { description: 'With step: what it saved last' },
+            form: only(
+              {
+                values: { type: 'object', description: 'What stands in the controls, by their ids' },
+                row: text(60),
+              },
+              'values',
+            ),
             says: text(
               300,
               'One sentence to the owner above the button Keep. Its figures stand in the result',

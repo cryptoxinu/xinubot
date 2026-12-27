@@ -11,15 +11,15 @@ import { tempRoot } from '../support/temp-store.ts';
 import { onNewMac, pairAgain, rested } from '../support/used-daemon.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 import { logOf, reads, systemDay, tries } from './day.ts';
-import { MARKET, marketOf, picker } from './samples.ts';
+import { MARKET, marketOf, pickerPage } from './samples.ts';
 
-const OURS = ['systems', 'system_versions', 'system_runs', 'system_orders', 'system_marks'];
+const OURS = ['systems', 'system_versions', 'system_runs', 'system_orders', 'system_marks', 'system_pages'];
 
 test('backup.keep: a set brings back what is in force, its code, its runs and the book on paper', async (t) => {
   const disk = join(dirname(tempRoot(t)), 'disk');
   mkdirSync(disk);
   const key = await deriveBundle(randomBytes(32));
-  const y = await systemDay(t, [reads(MARKET), tries(picker()), says('Tap Keep.')], {
+  const y = await systemDay(t, [reads(MARKET), tries(pickerPage()), says('Tap Keep.')], {
     backup: { root: disk, key: JSON.stringify(key) },
     sites: (web, now) =>
       web.set('example.com/market.json', () => {
