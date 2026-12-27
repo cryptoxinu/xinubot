@@ -210,7 +210,7 @@ private struct ActPage: View {
   var body: some View {
     let content = approval.content
     let place = ActionWords.place(content.target)
-    SheetQuestion(question: ActionWords.question(content), place: place?.words)
+    SheetQuestion(question: ActionWords.question(approval), place: place?.words)
     ForEach(Array(differences.enumerated()), id: \.offset) { _, difference in
       SheetWarning(Self.words(difference))
     }
@@ -218,12 +218,16 @@ private struct ActPage: View {
     if !approval.earlier.isEmpty { earlier }
     StrangeWarnings(strange: model.strange)
     Facts {
-      if let text = ShortText.of(approval.payloadText) {
+      if approval.series == nil, let text = ShortText.of(approval.payloadText) {
         SignedFact(content.tool == "sign_in" ? "Login" : "What", text)
           .accessibilityIdentifier("signing.payload")
       }
       if let account = ActionWords.account(content.target) {
-        SignedFact(content.tool == "draft_message" ? "From" : "Account", account)
+        // The name is for reading. What is signed is the account behind it.
+        let handle = content.tool == "draft_message" ? model.draft?.x?.handle : nil
+        SignedFact(
+          content.tool == "draft_message" ? "From" : "Account",
+          handle.map { "\($0)\n\(account)" } ?? account)
       }
       ForEach(ActionWords.fields(content).filter { $0.id != place?.key }) { SignedFact($0) }
       SignedFact(
@@ -267,8 +271,28 @@ private struct ActPage: View {
     .padding(.top, Space.l)
   }
 
+  /// Every post by itself, for each of them is signed and goes by itself, in this order.
+  private func posts(_ series: VerifiedSeries) -> some View {
+    ForEach(Array(series.parts.enumerated()), id: \.offset) { at, part in
+      VStack(alignment: .leading, spacing: Space.xs) {
+        Text("Post \(at + 1) of \(series.parts.count)").font(Letters.small.medium)
+          .foregroundStyle(Tint.text2)
+        Text(MarkedText.attributed(part.text)).font(Letters.message).exactly()
+          .textSelection(.enabled)
+          .frame(maxWidth: .infinity, alignment: .leading)
+          .padding(.horizontal, Space.l).padding(.vertical, Space.card)
+          .ground(.bubble)
+      }
+      .padding(.top, Space.m)
+      .accessibilityElement(children: .combine)
+      .accessibilityIdentifier("signing.post.\(at)")
+    }
+  }
+
   @ViewBuilder private var payload: some View {
-    if let text = approval.payloadText {
+    if let series = approval.series {
+      posts(series)
+    } else if let text = approval.payloadText {
       if !text.isEmpty, ShortText.of(text) == nil {
         Group {
           if approval.content.tool != "draft_message",
@@ -758,7 +782,7 @@ struct SignPill: View {
       let again =
         !approval.earlier.isEmpty || approval.draftFlags.contains(.youReplied)
         || approval.mayHaveGone != nil || model.draft?.mayHaveGone != nil
-      let act = again ? "Send anyway" : ActionWords.act(approval.content)
+      let act = again ? "Send anyway" : ActionWords.act(approval)
       return model.choice == .once ? act : "Allow, and \(ActionWords.inSentence(act))"
     case .renewal: return "Renew"
     case .mandate(let sheets, _): return MandateWords.act(sheets.map(\.offer))

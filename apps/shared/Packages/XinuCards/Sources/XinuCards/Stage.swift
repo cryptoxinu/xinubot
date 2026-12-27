@@ -379,7 +379,9 @@ public final class Stage {
       }
     case .atHome(let mutation): try await host.atHome(mutation)
     case .openInMessages(let rev):
-      if let card { try await openInMessages(card, rev: rev) }
+      if let card { try await open(card, rev: rev, in: .messages) }
+    case .openOnX(let rev):
+      if let card { try await open(card, rev: rev, in: .x) }
     case .copy(let words):
       Compat.copy(words)
       done = DoneLine("Copied")

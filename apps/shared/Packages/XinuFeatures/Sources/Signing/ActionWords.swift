@@ -2,6 +2,7 @@ import Foundation
 import Look
 import XinuCards
 import XinuProtocol
+import XinuVerify
 
 /// What an action does, in words made here from its tool, operation and target. A bot's own description never gets on
 /// the signing sheet.
@@ -9,6 +10,7 @@ enum ActionWords {
   static func title(_ content: ActionContent) -> String {
     switch (content.tool, content.operation) {
     case ("draft_message", "send"): return send(content.target)
+    case ("x", "delete_own"): return "Take back a post on X"
     case ("files_write", "write"): return "Write a file"
     case ("files_write", "edit"): return "Change a file"
     case ("files_write", "move"): return "Move a file"
@@ -57,7 +59,13 @@ enum ActionWords {
     return total
   }
 
+  private static func isOnX(_ target: JSONObject) -> Bool { target["channel"] == .string("x") }
+
   private static func send(_ target: JSONObject) -> String {
+    if isOnX(target) {
+      return target["edits"] != nil
+        ? "Correct a post on X" : target["replyTo"] != nil ? "Answer a post on X" : "Post on X"
+    }
     if target["to"] != nil { return "Send a mail" }
     if target["participants"] != nil { return "Send a text" }
     if target["conversation"] != nil { return "Post in Slack" }
@@ -76,6 +84,18 @@ enum ActionWords {
       return "Use “\(name)” of the add-on “\(parts[1])”"
     }
     return "Do “\(content.operation)” with “\(content.tool)”"
+  }
+
+  /// "Post these 3 on X?", for a draft that goes out as several posts.
+  static func question(_ approval: VerifiedApproval) -> String {
+    guard let count = approval.series?.parts.count else { return question(approval.content) }
+    return "Post these \(count) on X?"
+  }
+  static func act(_ approval: VerifiedApproval) -> String {
+    approval.series.map { "Post all \($0.parts.count)" } ?? act(approval.content)
+  }
+  static func prompt(_ approval: VerifiedApproval) -> String {
+    approval.series.map { "Post \($0.parts.count) posts on X" } ?? prompt(approval.content)
   }
 
   /// "Send this mail?"
@@ -111,8 +131,13 @@ enum ActionWords {
   static func act(_ content: ActionContent) -> String {
     switch (content.tool, content.operation) {
     case ("draft_message", "send"):
+      if isOnX(content.target) {
+        return content.target["edits"] != nil
+          ? "Correct post" : content.target["replyTo"] != nil ? "Post answer" : "Post"
+      }
       if content.target["to"] != nil { return "Send mail" }
       return content.target["participants"] != nil ? "Send text" : "Send message"
+    case ("x", "delete_own"): return "Take back"
     case ("files_write", "write"): return "Write file"
     case ("files_write", "edit"): return "Change file"
     case ("files_write", "move"): return "Move file"
@@ -226,6 +251,7 @@ enum ActionWords {
     ("total", "Total"), ("card", "Card"),
     ("label", "Service"), ("host", "Address"), ("signedInAs", "Signed in as"),
     ("listed", "In our list"),
+    ("replyTo", "Answers"), ("edits", "Corrects the post"), ("follows", "Comes after"),
   ]
 
   /// The fields of an act, without the sum of a purchase: the question and the pill say it. No other act says its total.
@@ -245,7 +271,7 @@ enum ActionWords {
     if !attachments(target).isEmpty { shownElsewhere.insert("attachments") }
     if sender(target) != nil { shownElsewhere.insert("from") }
     let known = names.filter { !shownElsewhere.contains($0.key) }.compactMap { key, name in
-      target[key].flatMap { time(key, $0) ?? value($0) }
+      target[key].flatMap { time(key, $0) ?? answered(key, $0) ?? value($0) }
         .map { Field(id: key, name: name, value: $0) }
     }
     let rest = target.keys.sorted()
@@ -256,6 +282,14 @@ enum ActionWords {
         }
       }
     return known + rest
+  }
+
+  /// Whom a post on X answers, and which post. One that holds more is shown as it is.
+  private static func answered(_ key: String, _ value: JSONValue) -> String? {
+    guard key == "replyTo", case .object(let fields) = value, fields.count == 2,
+      case .string(let author)? = fields["author"], case .string(let post)? = fields["postId"]
+    else { return nil }
+    return author.isEmpty ? "the post \(post)" : "@\(author), the post \(post)"
   }
 
   /// A time in words. One that holds more than its known parts is shown as it is, so that nothing is left out.

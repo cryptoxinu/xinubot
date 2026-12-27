@@ -861,7 +861,7 @@ final class SigningModel {
       case .decision(let approval, _):
         try await workspace.decide(
           approval, choice, covering: covering, despite: !approval.earlier.isEmpty,
-          reason: ActionWords.prompt(approval.content), thread: card?.threadId, card: card?.id,
+          reason: ActionWords.prompt(approval), thread: card?.threadId, card: card?.id,
           ifStill: self.isStillAsked)
       case .renewal(let grants, _):
         guard let card else { return }

@@ -1,0 +1,201 @@
+import Foundation
+import Testing
+import XinuCards
+import XinuCardsTesting
+import XinuDemo
+import XinuProtocol
+import XinuSync
+
+@testable import XinuFeatures
+
+/// A post on X as its card shows it, and what can be tapped there (L44).
+@MainActor @Suite struct DraftOnXTests {
+  private let samples = Samples()
+  private let catalog = Catalog(registrations)
+  private let mara = XAnswered(postId: "12", author: "mara_lind", text: "When do you open?")
+
+  private func draft(_ body: CardRecord.Body) throws -> DraftCard {
+    try DraftModule.model(samples.card(body)).draft
+  }
+  private func actions(
+    _ body: CardRecord.Body, _ status: CardStatus = CardStatus()
+  ) -> [CardAction] {
+    catalog.actions(samples.card(body), status)
+  }
+  private func titles(_ actions: [CardAction]) -> [String] {
+    actions.map { String(localized: $0.title) }
+  }
+
+  @Test func aPostIsSentLikeAnyDraftAndNamesItsAccount() throws {
+    let body = Samples.onX()
+    let send = try #require(actions(body).first { $0.id == "send" })
+    guard case .sign(.draft(_, _, .x(let target), let text, let signature)) = send.effect else {
+      Issue.record("it does something else")
+      return
+    }
+    #expect(text == "The garden opens on Friday." && signature == nil && target.replyTo == nil)
+    #expect(!actions(body).contains { $0.id == "handoff" })
+    #expect(try DraftModule.model(samples.card(body)).from == "@sam_acorn")
+    #expect(Addressed(.x(target)).to.isEmpty)
+  }
+
+  /// X lets no program do it: the page opens with a tap and nothing is sent from here.
+  @Test func whatOnlyTheOwnerCanDoOpensThere() throws {
+    let answer = Samples.onX(replyTo: mara, canSend: .copyOnly, byHand: .x)
+    let open = try #require(actions(answer).first { $0.id == "handoff" })
+    guard case .openOnX(let rev) = open.effect else {
+      Issue.record("it does something else")
+      return
+    }
+    #expect(rev == 3 && open.style == .main && titles([open]) == ["Open in X"])
+    #expect(!actions(answer).contains { ["send", "copy_text"].contains($0.id) })
+    #expect(DraftWay.way(try draft(answer), CardStatus(), actions(answer)) == .x)
+    #expect(DraftNotes.words(.copyOnly, on: .x) != DraftNotes.words(.copyOnly))
+    // No words go along with these two, and there is a button all the same.
+    for (act, words) in [
+      (XByHand(follow: "mara_lind"), "Follow @mara_lind"),
+      (XByHand(like: "12"), "Like the post 12"),
+    ] {
+      let body = Samples.onX([""], act: act, canSend: .copyOnly, byHand: .x)
+      #expect(actions(body).map(\.id).contains("handoff"))
+      #expect(!actions(body).map(\.id).contains("send"))
+      #expect(XWords.act(act) == words)
+    }
+  }
+
+  /// There is no "Send anyway" and no "Check again": the owner looks at X, and says it.
+  @Test func aPostInDoubtAsksOnlyWhetherItIsThere() throws {
+    let action = "act_01JZ0000000000000000000001"
+    for body in [
+      Samples.onX(state: .sending, action: action, settles: Settles(actionId: action)),
+      Samples.onX(settles: Settles(actionId: action)),
+    ] {
+      let all = actions(body)
+      #expect(all.map(\.id) == ["confirmed", "failed"])
+      #expect(titles(all) == ["It is there", "It is not there"])
+      let after = try #require(AfterSend(draft(body), CardStatus()))
+      #expect(after.title(at: .now, by: .post).contains("may be on X"))
+      #expect(after.line(thisDevice: nil, by: .post)?.contains("Look at X") == true)
+    }
+    let handoff = Handoff(id: "hnd_1", deviceId: "dev_1", state: .open, at: 1)
+    let open = Samples.onX(state: .handedOff, handoff: handoff, byHand: .x)
+    #expect(actions(open).map(\.id) == ["reported_sent", "not_sent"])
+    let after = try #require(AfterSend(draft(open), CardStatus()))
+    #expect(after.title(at: .now, place: "on My iPhone", by: .post) == "Open in X on My iPhone")
+    let follow = Samples.onX(
+      [""], act: XByHand(follow: "mara_lind"), state: .handedOff, handoff: handoff, byHand: .x)
+    #expect(titles(actions(follow)) == ["I did it", "Not done"])
+  }
+
+  @Test func afterARestoreTheLookIsTheOnlyWayOn() throws {
+    for way in [nil, ByHand.x] {
+      let body = Samples.onX(mustLook: true, byHand: way)
+      let ids = actions(body).map(\.id)
+      #expect(ids.contains(DraftXLook.id) && !ids.contains("send") && !ids.contains("handoff"))
+      let look = try #require(actions(body).first { $0.id == DraftXLook.id })
+      guard case .open(XLookSurface.id, let parameters) = look.effect else {
+        Issue.record("it opens something else")
+        return
+      }
+      #expect(parameters == ["account": "acc_01JZ0000000000000000000009"])
+      #expect(DraftWay.way(try draft(body), CardStatus(), actions(body)) == nil)
+    }
+    #expect(!actions(Samples.onX()).map(\.id).contains(DraftXLook.id))
+    let place = NoticePlace(
+      place: .connectionSheet, values: ["service": .string("x"), "account": .string("acc_1")])
+    guard case .open(XLookSurface.id, ["account": "acc_1"])? = NoticeModule.way(to: place) else {
+      Issue.record("the notice leads elsewhere")
+      return
+    }
+    let connect = NoticePlace(place: .connectionSheet, values: ["service": .string("x")])
+    guard case .open(ConnectionsSurface.id, _)? = NoticeModule.way(to: connect) else {
+      Issue.record("the offer leads elsewhere")
+      return
+    }
+  }
+
+  @Test func eachPostSaysWhatBecameOfIt() throws {
+    let body = Samples.onX(
+      ["One", "Two", "Three", "Four"],
+      states: [.stands, .refused, .unknown("unknown"), .waits])
+    let posts = try #require(draft(body).x).posts
+    let said = posts.map { XWords.state($0, hasBegun: true).map { String(localized: $0) } }
+    #expect(
+      said == ["It is on X", "X did not take it", "Nobody knows whether it is on X", "Waits"])
+    #expect(XWords.state(posts[3], hasBegun: false) == nil)
+    var long = posts[0]
+    long.length = 281
+    #expect(XWords.isTooLong(long) && !XWords.isTooLong(posts[0]))
+    #expect(XWords.length(long) == "281 of 280")
+    #expect(XWords.leads(XLink(text: "t.example/a", host: "shop.example")).contains("shop.example"))
+  }
+
+  @Test func whatIsSignedIsNamedInPlainWords() throws {
+    func content(_ change: (inout XTarget) -> Void) throws -> ActionContent {
+      var target = XTarget(account: "acc_1", attachments: [])
+      change(&target)
+      var content = samples.action()
+      (content.tool, content.operation) = ("draft_message", "send")
+      content.target = Samples.object(target)
+      return content
+    }
+    let post = try content { _ in }
+    #expect(ActionWords.question(post) == "Post on X?" && ActionWords.act(post) == "Post")
+    #expect(ActionWords.fields(post).isEmpty)
+    let answer = try content { $0.replyTo = XReplyTo(postId: "12", author: "mara_lind") }
+    #expect(ActionWords.question(answer) == "Answer this post on X?")
+    #expect(ActionWords.fields(answer).map(\.value) == ["@mara_lind, the post 12"])
+    let correction = try content { $0.edits = "34" }
+    #expect(ActionWords.question(correction) == "Correct this post on X?")
+    #expect(ActionWords.fields(correction).map(\.value) == ["34"])
+  }
+
+  // MARK: The look
+
+  private func looking(_ host: HarnessHost, _ looked: Bool = false) throws {
+    let answer = XLookedAnswer(
+      epoch: 2, looked: looked,
+      posts: [XNewestPost(postId: "9", text: "Hello", url: "https://x.com/a/status/9")],
+      drafts: looked
+        ? [] : ["drf_1", "drf_2"].map { XOpenDraft(draftId: $0, text: $0, at: 1) },
+      url: "https://x.com/a")
+    host.answer = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(answer))
+  }
+
+  @Test func theOwnerLooksOnceAndNamesWhatStandsThere() async throws {
+    let host = HarnessHost()
+    let stage = Stage(host: host, catalog: catalog)
+    stage.surface = SurfaceRoute(surface: XLookSurface.id, parameters: ["account": "acc_1"])
+    let model = XLookModel(account: "acc_1", stage: stage)
+    try looking(host)
+    await model.load()
+    await model.load()
+    #expect(host.sentNow.map(\.route) == ["POST /accounts/acc_1/x-looked"], "each look can cost")
+    #expect(host.sentNow[0].body["right"] == nil && model.seen?.posts?.count == 1)
+    model.mark("drf_1")
+    model.mark("drf_2")
+    model.mark("drf_1")
+    try looking(host, true)
+    await model.areRight()
+    #expect(
+      host.sentNow.last?.body["right"]
+        == .object(["epoch": .integer(2), "there": .array([.string("drf_2")])]))
+    #expect(stage.surface == nil && model.problem == nil)
+  }
+
+  /// Another restore came in between, so nothing counts and the newest posts are read anew.
+  @Test func aLookAtOlderDataCountsForNothing() async throws {
+    let host = HarnessHost()
+    let stage = Stage(host: host, catalog: catalog)
+    let route = SurfaceRoute(surface: XLookSurface.id, parameters: ["account": "acc_1"])
+    stage.surface = route
+    let model = XLookModel(account: "acc_1", stage: stage)
+    try looking(host)
+    await model.load()
+    model.mark("drf_1")
+    host.refusal = DaemonError.refused(
+      ErrorBody(code: .staleEpoch, message: "internal words", retryable: false))
+    await model.areRight()
+    #expect(model.there.isEmpty && model.problem != nil && stage.surface == route)
+  }
+}

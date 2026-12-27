@@ -172,6 +172,9 @@ struct DraftTyping: Equatable {
     case .slack(var slack):
       slack.attachments = filesLeft
       return .slack(slack)
+    case .x(var post):
+      post.attachments = filesLeft
+      return .x(post)
     case .text(var text):
       text.attachments = filesLeft
       return .text(text)

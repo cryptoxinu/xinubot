@@ -26,7 +26,7 @@ public enum DraftModule: CardModule {
         return [from.name, from.address].compactMap(\.self).filter { !$0.isEmpty }
           .joined(separator: "\n")
       }
-      return draft.accountName.flatMap { $0.isEmpty ? nil : $0 }
+      return draft.x?.handle ?? draft.accountName.flatMap { $0.isEmpty ? nil : $0 }
     }
   }
 
@@ -39,7 +39,9 @@ public enum DraftModule: CardModule {
     let reopen = CardAction(
       id: "reopen", title: "Reopen", style: .main,
       effect: .answer(CardAnswerBody(action: "reopen")), afterExpiry: true)
-    if let after = AfterSend(model.draft, status) { return after.actions }
+    if let after = AfterSend(model.draft, status) {
+      return after.actions(by: .init(model.draft))
+    }
     let state = status.draft ?? model.draft.state
     guard state == .open || state == .prepared else {
       return state == .expired ? [reopen] : []
@@ -67,7 +69,7 @@ public enum DraftModule: CardModule {
   }
 }
 
-/// The people and the subject of a message, the same for mail, Slack and texts.
+/// The people and the subject of a message, the same for mail, Slack, texts and posts.
 struct Addressed {
   var to: [String]
   var copies: [String] = []
@@ -97,6 +99,12 @@ struct Addressed {
       symbol = "message"
       to = text.participants
       attachments = text.attachments
+    case .x(let post):
+      kind = "X"
+      symbol = "quote.bubble"
+      // Everybody reads a post. Whom it answers stands above it with what they wrote.
+      to = []
+      attachments = post.attachments
     }
   }
 }
@@ -117,7 +125,7 @@ private struct DraftView: View {
       .accessibilityElement(children: .combine)
       if let after = AfterSend(model.draft, context.status) {
         AfterSendLine(
-          state: after, stage: context.stage, now: context.status.now,
+          state: after, by: .init(model.draft), stage: context.stage, now: context.status.now,
           uncertain: model.draft.mayHaveGone != nil || !model.draft.earlier.isEmpty)
       }
       VStack(alignment: .leading, spacing: 0) {
@@ -135,8 +143,14 @@ private struct DraftView: View {
           AddressRow("Hidden copy", MarkedText.attributed(names(target.hidden)))
         }
       }
-      Paragraphs(text: model.draft.text, limit: context.isInTalk ? Self.inTalk : nil) {
-        isCut = $0
+      if let x = model.draft.x {
+        DraftOnXView(draft: model.draft, x: x, limit: context.isInTalk ? Self.inTalk : nil) {
+          isCut = $0
+        }
+      } else {
+        Paragraphs(text: model.draft.text, limit: context.isInTalk ? Self.inTalk : nil) {
+          isCut = $0
+        }
       }
       if model.draft.withSignature, let block = DraftSend.signature(model.draft.lint) {
         Text(MarkedText.attributed(block)).exactly().font(Letters.message)
@@ -188,7 +202,7 @@ struct DraftNotes: View {
           tint: Tint.danger)
       }
       if let canSend = draft.canSend, canSend != .ok {
-        NoteLine(symbol: "paperplane", text: Text(Self.words(canSend)))
+        NoteLine(symbol: "paperplane", text: Text(Self.words(canSend, on: draft.byHand)))
       }
       ForEach(Array(DraftJSON.lint(draft.lint).enumerated()), id: \.offset) { _, line in
         NoteLine(symbol: "textformat.abc.dottedunderline", text: Text(line))
@@ -273,8 +287,10 @@ struct DraftNotes: View {
     }
   }
 
-  static func words(_ state: CanSend) -> LocalizedStringKey {
+  static func words(_ state: CanSend, on way: ByHand? = nil) -> LocalizedStringKey {
     switch state {
+    case .copyOnly where way == .x:
+      "Only you can do this on X. The button opens its page, filled in"
     case .hostLocked: "Your Mac has to be unlocked to send this"
     case .permissionMissing: "Your Mac needs a permission to send this"
     case .replyWindow: "The time for an answer here has passed"
@@ -346,6 +362,8 @@ private struct DraftEditor: View {
           } else {
             AddressRow("Subject", MarkedText.attributed(mail.subject))
           }
+        } else if let x = model.draft.x {
+          XHead(x: x)
         } else {
           DraftHead(draft: model.draft)
         }
@@ -365,6 +383,7 @@ private struct DraftEditor: View {
           }
         }
         files
+        if let x = model.draft.x { XSays(x: x) }
         DraftNotes(draft: model.draft)
         DraftPeople(model: model, context: context)
         DraftWay(model: model, context: context)
