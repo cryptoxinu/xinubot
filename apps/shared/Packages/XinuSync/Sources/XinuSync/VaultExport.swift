@@ -38,7 +38,7 @@ extension VaultDesk {
   /// Mac nor any file on this device sees a value.
   public func export(with passphrase: String, reason: String) async throws -> VaultExport {
     guard let workspace else { throw VaultProblem.needsLink }
-    guard content.opens else { throw VaultProblem.cannotOpen }
+    try mustOpen()
     var ready: [(VaultItem, VaultEnvelopeAnswer)] = []
     var left: [String] = []
     for item in content.items {

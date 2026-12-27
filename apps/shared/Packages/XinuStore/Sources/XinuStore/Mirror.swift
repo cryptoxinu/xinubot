@@ -180,6 +180,7 @@ extension Store {
       try rename(gone.item, to: nil, db)
       try dropFromVault(gone.item, db)
       try vaultChanged(db)
+    case .vaultOpeners: try vaultChanged(db)
     case .runState(let change):
       if let thread = event.threadId {
         try put(change, in: thread, since: event.at, seq: event.seq, db)
