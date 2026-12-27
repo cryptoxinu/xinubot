@@ -8,20 +8,41 @@ import XinuSync
 
 /// The reminders that sound as a real alarm on one phone: whether they may, on which phone, and what stands there.
 struct AlarmsCard: View {
-  /// More of them would push the other cards off the page.
-  private static let most = 6
   let workspace: Workspace
   let stage: Stage
   @State private var answer = Reading<AlarmsAnswer>()
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.m) {
-      if let now = answer.value { card(now) }
+      if let now = answer.value {
+        AlarmsView(now: now, time: workspace.now()) { change($0) }
+          .disabled(!workspace.link.isLive)
+      }
     }
     .rereads(workspace, stage, on: workspace.news.automations) { await read() }
   }
 
-  private func card(_ now: AlarmsAnswer) -> some View {
+  private func read() async { await answer.read("/alarms", of: workspace) }
+
+  private func change(_ body: JSONObject) {
+    Task {
+      do {
+        _ = try await workspace.now(Mutation(kind: .other, route: "POST /alarms", body: body))
+        await read()
+      } catch { stage.problem = Words.problem(error) }
+    }
+  }
+}
+
+/// The card itself, for an answer of the Mac.
+struct AlarmsView: View {
+  /// More of them would push the other cards off the page.
+  private static let most = 6
+  let now: AlarmsAnswer
+  let time: Date
+  let change: (JSONObject) -> Void
+
+  var body: some View {
     VStack(alignment: .leading, spacing: Space.m) {
       CardHead(Text("Real alarms"), line: Text(verbatim: AlarmWords.line(now)))
       if now.on {
@@ -54,7 +75,7 @@ struct AlarmsCard: View {
             Text(MarkedText.attributed(one.text)),
             line: Text(
               MarkedText.attributed(
-                "\(Words.at(Date(millis: one.at), now: workspace.now())). \(one.line)"))
+                "\(Words.at(Date(millis: one.at), now: time)). \(one.line)"))
           )
           .accessibilityElement(children: .combine).accessibilityIdentifier("alarms.one")
         }
@@ -66,21 +87,9 @@ struct AlarmsCard: View {
         Pill("Allow real alarms", id: "alarms.on") { change(["on": .bool(true)]) }
       }
     }
-    .disabled(!workspace.link.isLive)
     .frame(maxWidth: .infinity, alignment: .leading)
     .padding(Space.l).ground(.card).padding(.horizontal, Space.l)
     .accessibilityElement(children: .contain).accessibilityIdentifier("alarms")
-  }
-
-  private func read() async { await answer.read("/alarms", of: workspace) }
-
-  private func change(_ body: JSONObject) {
-    Task {
-      do {
-        _ = try await workspace.now(Mutation(kind: .other, route: "POST /alarms", body: body))
-        await read()
-      } catch { stage.problem = Words.problem(error) }
-    }
   }
 }
 
