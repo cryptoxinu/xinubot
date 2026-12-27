@@ -497,3 +497,30 @@ test('extract.gate: the owner is told how to grant an older pipeline access and 
   await x.looked();
   assert.equal(x.asked.length, 1);
 });
+
+test('pipeline.older: reaffirming the same step and day quietly supersedes a delayed change', async (t) => {
+  const x = await pipelineDaemon(t, { people: PEOPLE });
+  await x.aged();
+  const now = x.d.host.clock.now();
+  const due = dayIn(x, 3);
+  const send = async (n: number, step: string, day: string) => {
+    x.reads = () => ({ next_step: step, next_step_due: day });
+    x.mail({
+      from: FROM_DANA,
+      at: now - (4 - n) * 60_000,
+      subject: `Mail ${n}`,
+      text: `Update ${n}: ${step} by ${day}`,
+    });
+    await x.looked();
+  };
+  await send(1, 'send the deck', due);
+  const first = await x.row('Dana Reed');
+  await send(3, 'send the deck', due);
+  await send(2, 'call the team', dayIn(x, 2));
+  assert.equal(x.asked.length, 3);
+  const row = await x.row('Dana Reed');
+  assert.equal(row.rev, first.rev);
+  assert.deepEqual([row.data['next_step'], row.data['next_step_due']], ['send the deck', due]);
+  assert.deepEqual(x.proposals(), []);
+  assert.deepEqual(x.digests(), []);
+});
