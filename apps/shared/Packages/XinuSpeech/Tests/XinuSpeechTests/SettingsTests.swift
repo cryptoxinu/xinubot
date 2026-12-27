@@ -47,7 +47,9 @@ import XinuProtocol
     #expect(bench.field.set == [.slower] && bench.field.text.isEmpty)
     #expect(bench.talk.state == .idle && !bench.talk.isLeaving && bench.field.sent.isEmpty)
     try await bench.says("Speak slower than last time, he said")
-    #expect(bench.field.set == [.slower] && bench.field.reviewed.count == 1)
+    // This one is a message: it waits until its Undo has run out.
+    #expect(bench.field.set == [.slower] && bench.talk.isLeaving)
+    #expect(bench.field.kept == "Speak slower than last time, he said")
   }
 
   @Test func besideOtherWordsItIsAMessage() async throws {
@@ -75,6 +77,14 @@ import XinuProtocol
     #expect(again.values == settings.values && again.values.hasAsked)
     #expect(again.values.voice(of: "sage") == "two" && again.values.voice(of: "scout") == nil)
     #expect(TalkSettings(device: "dev_b", defaults: defaults).values == TalkValues())
+  }
+
+  @Test func nothingOfThemStaysWhenThePairingIsOver() throws {
+    let defaults = try scratch()
+    TalkSettings(device: "dev_a", defaults: defaults).values.set(.speakReplies(.always))
+    TalkSettings.forget(in: defaults)
+    #expect(TalkSettings(device: "dev_a", defaults: defaults).values == TalkValues())
+    #expect(defaults.data(forKey: "talking") == nil)
   }
 
   /// They lie outside the protected store.

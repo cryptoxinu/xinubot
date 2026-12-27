@@ -75,31 +75,47 @@ final class HandClock: Clock {
   }
 }
 
-/// The field of a talk, as far as a turn by voice sees it.
+/// The field of a talk, as far as a turn by voice sees it, and the place beside it where the words of a turn wait.
 @MainActor
 final class FakeField: TurnSink {
-  var text = ""
+  private(set) var text: String
+  private(set) var kept = ""
   var work = TurnWork.nothing
   var hasLink = true
+  /// The place for what is to be sent cannot be written.
+  var isFull = false
   private(set) var sent: [String] = []
   private(set) var stopped: [String] = []
-  private(set) var reviewed: [String] = []
+  private(set) var written: [String] = []
   private(set) var set: [SaidSetting] = []
-  private var base = ""
+  private var wasEmpty = true
+  private var edits = 0
+  private var editsBefore = 0
 
   init(_ text: String = "") { self.text = text }
 
-  var wasEmpty: Bool { base.isEmpty }
-  func begin() { base = text }
-  func hold(_ words: String) { text = base.isEmpty ? words : base + " " + words }
-  func drop() { text = base }
-  func review(_ words: String) {
-    hold(words)
-    reviewed.append(words)
+  /// Typed here, or come from another device.
+  func types(_ text: String) {
+    self.text = text
+    edits += 1
   }
-  func submit() async {
-    sent.append(text)
-    text = ""
+  /// A picture, a file or a quoted message.
+  func attaches() { edits += 1 }
+
+  var isUntouched: Bool { wasEmpty && edits == editsBefore }
+  func begin() { (wasEmpty, editsBefore) = (text.isEmpty, edits) }
+  func keep(_ words: String) { kept = words }
+  func drop() { kept = "" }
+  func write(_ words: String) {
+    text = text.isEmpty ? words : text + " " + words
+    written.append(words)
+    kept = ""
+  }
+  func send(_ words: String) async -> Bool {
+    guard !isFull else { return false }
+    sent.append(words)
+    kept = ""
+    return true
   }
   func stop(_ word: String) async throws {
     guard hasLink else { throw CancellationError() }

@@ -62,6 +62,34 @@ import XinuSpeechTesting
     #expect(bench.output.said == ["Two."])
   }
 
+  /// The same device, and sound comes out of its loudspeaker now, or the other way round: quiet first, then a question.
+  @Test(arguments: [TalkValues.SpeakReplies.headphones, .always])
+  func anyChangeOfTheWayStopsTheSoundFirst(when: TalkValues.SpeakReplies) async throws {
+    let bench = try await Bench { $0.speakReplies = when }
+    defer { bench.end() }
+    bench.output.holds()
+    bench.talk.read([line("One."), line("Two.")])
+    try await eventually("nothing is said") { bench.output.said == ["One."] }
+    bench.audio.changesSocket()
+    try await eventually("it speaks on") { bench.output.stops == 1 && bench.talk.state == .idle }
+    #expect(bench.output.said == ["One."] && bench.talk.isCutOff)
+    try await bench.says("And now?")
+    #expect(!bench.talk.isCutOff)
+  }
+
+  @Test func offStopsTheSentenceThatIsBeingSaid() async throws {
+    let bench = try await Bench()
+    defer { bench.end() }
+    bench.output.holds()
+    bench.talk.read([line("One."), line("Two.")])
+    try await eventually("nothing is said") { bench.output.said == ["One."] }
+    bench.settings.values.rate = 1.5
+    #expect(bench.output.stops == 0)
+    bench.settings.values.speakReplies = .off
+    try await eventually("it speaks on") { bench.output.stops == 1 && bench.talk.state == .idle }
+    #expect(bench.output.said == ["One."])
+  }
+
   /// "Always" holds for a loudspeaker too, but not for one that takes over in the midst of a reply.
   @Test func alwaysAsksNothingAndStillNeverMovesOver() async throws {
     let bench = try await Bench { $0.speakReplies = .always }

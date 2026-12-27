@@ -6,7 +6,7 @@ import XinuSpeech
 /// The analyser of the system, which runs on the device. Sound goes from the microphone into it through memory and
 /// nowhere else.
 public actor SystemSpeechInput: SpeechInput {
-  enum Problem: Error { case noMicrophone, noModel, notStarted }
+  enum Problem: Error { case noMicrophone, noModel, notStarted, notWanted, unfinished }
 
   /// The newer model where the device and the language have it, else the one of the keyboard, which is on the device too.
   private enum Listener {
@@ -44,6 +44,10 @@ public actor SystemSpeechInput: SpeechInput {
   private var reading: Task<Void, Never>?
   private var watching: Task<Void, Never>?
   private var stable = ""
+  /// What is not certain yet. Something is left here at the end only when the analyser gave up.
+  private var tentative = ""
+  private var hasFailed = false
+  private var wish = TalkWish()
 
   public init() {}
 
@@ -97,7 +101,7 @@ public actor SystemSpeechInput: SpeechInput {
     await AssetInventory.release(reservedLocale: oldest)
   }
 
-  public func start(locale: Locale) async throws
+  public func start(locale: Locale, for wish: TalkWish) async throws
     -> AsyncThrowingStream<TranscriptUpdate, any Error>
   {
     await cancel()
@@ -108,16 +112,22 @@ public actor SystemSpeechInput: SpeechInput {
       modules: [listener.module],
       options: SpeechAnalyzer.Options(priority: .userInitiated, modelRetention: .lingering))
     try await analyzer.prepareToAnalyze(in: format)
+    guard wish.isWanted else { throw Problem.notWanted }
 
     let (sounds, sound) = AsyncStream<AVReadOnlyAudioPCMBuffer>.makeStream()
     let (inputs, input) = AsyncStream<AnalyzerInput>.makeStream()
     let (stream, updates) = AsyncThrowingStream<TranscriptUpdate, any Error>.makeStream()
-    (self.analyzer, self.sound, self.updates, stable) = (analyzer, sound, updates, "")
+    (self.analyzer, self.sound, self.updates, self.wish) = (analyzer, sound, updates, wish)
+    (stable, tentative, hasFailed) = ("", "", false)
     feeding = Task { try await Self.feed(sounds, into: input, as: format) }
     reading = Task { await self.read(listener, of: analyzer, into: updates) }
-    try await analyzer.start(inputSequence: inputs)
-    do { try listen() } catch {
-      await cancel()
+    do {
+      try await analyzer.start(inputSequence: inputs)
+      // Each wait above was long enough for the owner to let go, or for the app to go away.
+      try listen()
+      guard wish.isWanted, self.analyzer === analyzer else { throw Problem.notWanted }
+    } catch {
+      if self.analyzer === analyzer { await cancel() }
       throw error
     }
     return stream
@@ -154,7 +164,8 @@ public actor SystemSpeechInput: SpeechInput {
       guard self.analyzer === analyzer else { return }
       let words = String(words.characters)
       if isFinal { stable += words }
-      updates.yield(TranscriptUpdate(stable: stable, tentative: isFinal ? "" : words))
+      tentative = isFinal ? "" : words
+      updates.yield(TranscriptUpdate(stable: stable, tentative: tentative))
     }
     do {
       switch listener {
@@ -164,12 +175,16 @@ public actor SystemSpeechInput: SpeechInput {
         for try await result in module.results { take(result.text, result.isFinal) }
       }
       updates.finish()
-    } catch { updates.finish(throwing: error) }
+    } catch {
+      if self.analyzer === analyzer { hasFailed = true }
+      updates.finish(throwing: error)
+    }
   }
 
   // MARK: The microphone
 
   private func listen() throws {
+    guard wish.isWanted else { throw Problem.notWanted }
     let engine = AVAudioEngine()
     let format = engine.inputNode.outputFormat(forBus: 0)
     guard format.sampleRate > 0, format.channelCount > 0, let sound else {
@@ -211,6 +226,7 @@ public actor SystemSpeechInput: SpeechInput {
     // It took too long, and the next turn has begun.
     guard self.analyzer === analyzer else { throw Problem.notStarted }
     defer { forget() }
+    guard !hasFailed, tentative.allSatisfy(\.isWhitespace) else { throw Problem.unfinished }
     return stable
   }
 

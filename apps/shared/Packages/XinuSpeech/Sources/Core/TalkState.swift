@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 public enum TalkState: Sendable, Equatable {
   case idle
@@ -17,6 +18,8 @@ public enum TalkState: Sendable, Equatable {
 public enum TalkFailure: String, Sendable, CaseIterable {
   case microphoneDenied, modelMissing, languageUnsupported, interrupted, noSpeech, tooLong
   case audioUnavailable
+  /// The last words never became certain. What is certain waits for the owner, and nothing else comes of it.
+  case unfinished
 }
 
 /// What has to be settled before anybody can listen.
@@ -36,30 +39,44 @@ public enum TalkNote: Sendable, Equatable {
   case downloaded
   case downloadFailed
   case noVoice
+  /// The microphone was allowed while the app was not in front, so nobody listens yet.
+  case allowed
 }
 
 /// What a stop word would stop.
 public enum TurnWork: Sendable { case nothing, atWork, asking }
 
-/// Where the words of a turn go: the field of one talk, by the same way as typed ones.
+/// Where the words of a turn go. Until the turn is over they have a place of their own on this device, and not the field,
+/// which the owner's other devices see too.
 @MainActor
 public protocol TurnSink: AnyObject {
-  /// Nothing was in the field when the turn began.
-  var wasEmpty: Bool { get }
   var work: TurnWork { get }
-  /// A turn begins. What is in the field now stays in front of its words.
+  /// The field was empty when the turn began, and nobody has written or put anything into it since.
+  var isUntouched: Bool { get }
   func begin()
-  /// The words that are certain so far.
-  func hold(_ words: String)
-  /// Takes the words of this turn out again.
+  /// The words that are certain so far, so that a lock or a crash takes no more than the last ones.
+  func keep(_ words: String)
+  /// Nothing comes of the words of this turn.
   func drop()
-  /// The turn is over. The words stay for the owner to look at.
-  func review(_ words: String)
-  func submit() async
+  /// Puts the words behind what is in the field now. The owner sends them.
+  func write(_ words: String)
+  /// Sends these words and nothing else. Returns whether they are kept to be sent.
+  func send(_ words: String) async -> Bool
   /// Sends the word at once. It throws when there is no live link, and nothing waits.
   func stop(_ word: String) async throws
   /// The owner said how this device should listen or speak. Returns whether that was all he said.
   func took(setting words: String) -> Bool
+}
+
+/// One press of the button. Taking the microphone has several waits in it, and after each of them this says whether the
+/// owner still wants it.
+public final class TalkWish: Sendable {
+  private let isOver = Mutex(false)
+
+  public init() {}
+
+  public var isWanted: Bool { !isOver.withLock { $0 } }
+  func end() { isOver.withLock { $0 = true } }
 }
 
 @MainActor

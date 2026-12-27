@@ -69,7 +69,15 @@ public struct TalkValues: Codable, Sendable, Equatable {
 /// Another pairing begins with the usual values, for the bots and their voices are others then.
 @MainActor @Observable
 public final class TalkSettings {
-  public var values: TalkValues { didSet { if values != oldValue { save() } } }
+  public var values: TalkValues {
+    didSet {
+      guard values != oldValue else { return }
+      save()
+      changed()
+    }
+  }
+  /// Whoever reads aloud heeds a new setting at once.
+  @ObservationIgnored var changed: () -> Void = {}
   @ObservationIgnored private let device: DeviceId
   @ObservationIgnored private let defaults: UserDefaults
   private nonisolated static let key = "talking"
@@ -86,6 +94,11 @@ public final class TalkSettings {
       try? JSONDecoder().decode(Kept.self, from: $0)
     }
     values = kept.flatMap { $0.device == device ? $0.values : nil } ?? TalkValues()
+  }
+
+  /// When the pairing is over, nothing of it stays.
+  public static func forget(in defaults: UserDefaults = .standard) {
+    defaults.removeObject(forKey: key)
   }
 
   public var locale: Locale { values.language.map(Locale.init(identifier:)) ?? .current }
