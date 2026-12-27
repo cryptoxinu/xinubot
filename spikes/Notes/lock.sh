@@ -19,7 +19,15 @@ end repeat
 end repeat
 return found')"; }
 pick() { ui 'click (first menu item of menu 1 of menu bar item "File" of menu bar 1 whose name starts with "Lock Note")'; }
+# The sheets of a first start: its welcome, and the offer of iCloud, which is not taken.
+for _ in 1 2 3; do
+  ui 'click (first button of sheet 1 of window 1 whose name is "Continue" or name is "Cancel")' >/dev/null
+  sleep 1
+done
 look before; pick; look asked
+fields=$(ui 'return (count of (text fields of sheet 1 of window 1)) as text')
+echo "fields for a password: $fields"
+case "$fields" in [1-9]) ;; *) echo 'nobody asks for a password, so nothing is typed'; exit 0 ;; esac
 ui 'keystroke "trial-pass-1"
 keystroke tab
 keystroke "trial-pass-1"
