@@ -151,11 +151,13 @@ test('migrate.forward: a table that is made anew keeps its indexes and triggers,
   tempStore(t, { dir: old.dir }).raw((db) => {
     const after = beside(db);
     // Long work makes this one anew, so that the words of a checkpoint take no round of the conversation along (0036).
+    // The other one is gone, because the owner may have two accounts at one site (0081).
     const changed = [...before.beside].filter(([name, made]) => after.get(name) !== made);
     assert.deepEqual(
       changed.map(([name]) => name),
-      ['messages_reworded'],
+      ['accounts_one_site', 'messages_reworded'],
     );
+    assert.ok(!after.has('accounts_one_site') && after.has('accounts_of_a_site'));
     assert.match(String(after.get('messages_reworded')), /NEW\.role <> 'system'/);
     assert.deepEqual(
       rows(db, 'SELECT * FROM usage_months'),
