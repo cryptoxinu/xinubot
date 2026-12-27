@@ -59,13 +59,14 @@
       ].map { number, name, room in
         HouseCardPart(
           id: housePart(number), name: name, kind: .light, icon: "light", room: room,
-          state: HouseSetting(ability: .power, value: .string("off")))
+          state: HouseSetting(ability: .power, value: .string(ask == nil ? "off" : "on")))
       }
       return .house(
         HouseCard(
           line: ask == nil
-            ? "Turned off 3 things. Left on: Hall light, as you said, and Fish tank, which you marked “leave alone”. The door stays locked."
-            : ask?.kind == .which ? "Which one?" : "Turn off 3 things?", parts: parts,
+            ? "Turned off 3 lights. Left on: Hall light, as you said, and Fish tank, which you marked “leave alone”. The door stays locked."
+            : ask?.kind == .which ? "Which light should turn off?" : "Turn off 3 lights?",
+          parts: parts,
           undo: ask == nil
             ? HouseUndo(
               until: until,
@@ -139,8 +140,21 @@
           ProgressStep(label: "Write a short summary", state: .todo),
         ]))
 
-    /// A step that waits for the owner, one that was left out, and what a daemon may not send.
     public static let waitingProgress = CardRecord.Body.progress(
+      ProgressCard(
+        title: "Looking for a room",
+        steps: [
+          ProgressStep(
+            label: "Harbour Inn", state: .waiting, note: "Choose a room type.",
+            action: StepAction(kind: .openLink, url: "https://rooms.example/harbour")),
+          ProgressStep(label: "Hotel Linden", state: .failed, note: "The site did not respond."),
+          ProgressStep(
+            label: "Bay Hotel", state: .skipped, note: "The hotel is closed for the season."),
+          ProgressStep(label: "Hilltop Guesthouse", state: .doing),
+        ]))
+
+    /// A missing sign-in screen, an overlong note and a link that must not open.
+    public static let progressLimits = CardRecord.Body.progress(
       ProgressCard(
         title: "Looking for a room",
         steps: [
@@ -203,7 +217,9 @@
         ])
     }
 
-    public static let fileData = Data("Name,Night\nPension Alder,94\nHotel Lantern,128\n".utf8)
+    public static let fileData = Data(
+      "Name,Night\nPension Alder,94\nHotel Lantern,128\nThe Old Mill,81\n".utf8)
+    public static let places = text("All three places fit your dates.")
     public static let file = CardRecord.Body.file(
       FileCard(
         blob: sha256Hex(fileData), name: "Places to stay.csv", preview: "3 places, prices per night"
@@ -972,7 +988,7 @@
       switch kind {
       case .text:
         return [
-          Self.text("Both fit your dates."), Self.text(long), Self.text(""),
+          Self.places, Self.text(long), Self.text(""),
           Self.text(Self.lookAlike), Self.text(word),
           Self.text(Self.manyParts),
         ]
@@ -1022,7 +1038,7 @@
         ]
       case .progress:
         return [
-          Self.progress, Self.waitingProgress,
+          Self.progress, Self.waitingProgress, Self.progressLimits,
           .progress(
             ProgressCard(
               title: long,
