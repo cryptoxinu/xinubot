@@ -1,24 +1,29 @@
 import type { Json } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { jsonIn } from './files.ts';
+import { COMMIT, type GitWish, wishOf } from './git/address.ts';
 import { insideOf } from './manifest.ts';
 import { type CatalogueEntry, type CatalogueReport, type Clean, isObject, line } from './types.ts';
 
 /** A list of plug-ins that the owner has on the disk. Reading it fetches nothing. */
 export const CATALOGUES = ['marketplace.json', '.claude-plugin/marketplace.json'];
 const MOST_ENTRIES = 500;
-const COMMIT = /^[0-9a-f]{40}$/;
+/** As long as what `entry` of an import takes. */
+export const MOST_OF_NAME = 200;
 
-type Where = { state: 'can_import'; path: string } | { state: 'later' | 'not_pinned' };
+/** Where an entry lies: in the catalogue itself, or in a repository at the commit that the catalogue names. */
+export type EntryPlace = { path: string } | { git: GitWish };
+type Where = ({ state: 'can_import' } & EntryPlace) | { state: 'later' | 'not_pinned' };
 interface Entry {
   name: string;
   where: Where;
   shown: CatalogueEntry;
 }
+const FETCHED =
+  'It is on the web, pinned to one commit. Xinu Bot fetches it when you choose it, and runs nothing.';
 const SAYS: Readonly<Record<CatalogueEntry['state'], string>> = {
   can_import: 'It is in this catalogue and can be looked at.',
-  later:
-    'It is on the web. Xinu Bot does not fetch plug-ins from there yet: download it, and import the folder.',
+  later: 'It is in a place that Xinu Bot does not fetch plug-ins from: download it, and import the folder.',
   not_pinned: 'It is not pinned to a commit, so nobody can say what would come. It cannot be imported.',
 };
 
@@ -39,9 +44,9 @@ async function entriesIn(root: string, has: (path: string) => boolean, clean: Cl
       {
         ...{ name: v['name'], where },
         shown: {
-          ...{ name: line(clean, v['name'], 60), description: line(clean, v['description']) },
+          ...{ name: line(clean, v['name'], MOST_OF_NAME), description: line(clean, v['description']) },
           ...(version === '' ? {} : { version }),
-          ...{ state: where.state, text: SAYS[where.state] },
+          ...{ state: where.state, text: 'git' in where ? FETCHED : SAYS[where.state] },
         },
       },
     ];
@@ -53,8 +58,22 @@ function whereOf(source: Json | undefined): Where {
     const path = insideOf(source);
     return path === null ? { state: 'not_pinned' } : { state: 'can_import', path };
   }
-  const isPinned = isObject(source) && typeof source['sha'] === 'string' && COMMIT.test(source['sha']);
-  return { state: isPinned ? 'later' : 'not_pinned' };
+  if (!isObject(source)) return { state: 'not_pinned' };
+  const { source: from, sha, repo, url, path } = source;
+  if (typeof sha !== 'string' || !COMMIT.test(sha)) return { state: 'not_pinned' };
+  const isAtGitHub = from === 'github' && typeof repo === 'string' && /^[\w.-]+\/[\w.-]+$/.test(repo);
+  if (!isAtGitHub && from !== 'url' && from !== 'git-subdir') return { state: 'later' };
+  try {
+    const git = wishOf({
+      ...{ url: isAtGitHub ? `https://github.com/${repo}` : (url ?? null), commit: sha },
+      ...(from === 'git-subdir' ? { subdir: path ?? null } : {}),
+    });
+    return { state: 'can_import', git };
+  } catch (e) {
+    // An address that is not of the open web, such as one for a key of the owner's.
+    if (e instanceof XinuError) return { state: 'later' };
+    throw e;
+  }
 }
 
 export async function readCatalogue(
@@ -66,22 +85,23 @@ export async function readCatalogue(
   return { catalogue: { name, entries: entries.map((e) => e.shown) } };
 }
 
-/** The folder of one entry, from the top of the catalogue. */
+/** One entry: its folder from the top of the catalogue, or its repository. */
 export async function entryIn(
   root: string,
   has: (path: string) => boolean,
+  /** The name as the list shows it, or as it stands in the file. */
   wanted: string,
-): Promise<{ path: string; name: string }> {
-  const { entries } = await entriesIn(root, has, (text) => text);
-  const hits = entries.filter((e) => e.name === wanted);
+  clean: Clean,
+): Promise<{ at: EntryPlace; name: string }> {
+  const { entries } = await entriesIn(root, has, clean);
+  const hits = entries.filter((e) => e.shown.name === wanted || e.name === wanted);
   const [hit] = hits;
   if (hit === undefined)
     throw new XinuError('not_found', 'the catalogue has no such entry', { field: 'entry' });
   if (hits.length > 1)
     throw new XinuError('invalid_argument', 'the catalogue has two entries of this name', { field: 'entry' });
   const { where } = hit;
-  if (where.state === 'can_import') return { path: where.path, name: hit.name };
-  if (where.state === 'later')
-    throw new XinuError('unsupported', SAYS.later, { kind: 'not_built', lane: 'L28b' });
+  if (where.state === 'can_import') return { at: where, name: hit.name };
+  if (where.state === 'later') throw new XinuError('unsupported', SAYS.later, { field: 'entry' });
   throw new XinuError('invalid_argument', SAYS.not_pinned, { field: 'entry', reason: 'not_pinned' });
 }

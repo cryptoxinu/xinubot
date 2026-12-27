@@ -2,7 +2,7 @@ import type { Tx } from '../store/index.ts';
 import { laneAfterBreak } from './after-break.ts';
 import { BROKE, offerAgain } from './again.ts';
 import type { Engine } from './engine.ts';
-import { keepsAgain } from './go-on.ts';
+import { claimsAgain, signedAnew } from './go-on.ts';
 import { cancelAll, cancelTree } from './cancel.ts';
 import { cancelledBy } from './fence.ts';
 import { noteUnchecked } from './health.ts';
@@ -47,6 +47,7 @@ export function recover(e: Engine, t: Tx): Recovered {
     if (by !== null)
       orAside(e, t, run, () => void cancelTree(e, t, run, by), { state: 'cancelled', reason: by });
   }
+  signedAnew(e, t);
   // The Mac was not restarted yet, or has no power: the runs stay where they were put down.
   const parks = isParking(t);
   if (isPaused(t)) {
@@ -68,7 +69,10 @@ export function recover(e: Engine, t: Tx): Recovered {
   return { runs, unconfirmed: inFlight.length };
 }
 
-/** Those at work that nobody in this process works on, each under a new generation. */
+/**
+ * Those at work that nobody in this process works on, each under a new generation. What their legs keep is given out anew,
+ * in the one order for that and not in the order of the runs, and whoever gets nothing waits for money.
+ */
 export function takeOverAll(e: Engine, t: Tx, isLeft: (run: Run) => boolean): Run[] {
   const runs: Run[] = [];
   for (const run of stillActive(e, t)) {
@@ -76,7 +80,8 @@ export function takeOverAll(e: Engine, t: Tx, isLeft: (run: Run) => boolean): Ru
     const next = orAside(e, t, run, () => takeOver(e, t, run));
     if (next?.state === 'running') runs.push(next);
   }
-  return runs;
+  e.budget.renew(t, { all: true });
+  return runs.filter((run) => orAside(e, t, run, () => claimsAgain(e, t, run)) === true);
 }
 
 /**
@@ -137,14 +142,12 @@ function takeOver(e: Engine, t: Tx, run: Run): Run | null {
   }
   const lane = laneAfterBreak(t, run, { lane: run.lane, now, since: worked });
   endWork(e, t, run, 'goes_on');
-  const next = moveRun(t, run, 'running', {
+  return moveRun(t, run, 'running', {
     set: {
       ...{ generation: run.generation + 1, lease_owner: e.self, lease_until: now + LEASE_MS },
       ...{ recoveries: run.recoveries + crashes, deadline_at: deadline, lane },
     },
   });
-  // A leg from before there were reservations has none, and one of yesterday has none for today.
-  return keepsAgain(e, t, next) ? next : null;
 }
 
 /** Actions that nobody can answer: the process died between the row and its card. Their run may be over. */

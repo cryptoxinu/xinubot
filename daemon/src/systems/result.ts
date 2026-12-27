@@ -54,7 +54,7 @@ export interface Fill {
   at: number;
 }
 export type Action = { instrument: string; at: number } & (
-  { kind: 'split'; ratio: number } | { kind: 'dividend'; amount: number }
+  { kind: 'split'; gives: number; for: number } | { kind: 'dividend'; amount: number }
 );
 export interface Reason {
   field: string;
@@ -91,6 +91,8 @@ const only = (properties: JsonObject, ...optional: string[]): JsonObject => ({
 /** Below it every amount in millionths is a whole number that JavaScript holds exactly. */
 const PRICE: JsonObject = { type: 'number', minimum: 0.000001, maximum: 1_000_000_000 };
 const AT: JsonObject = { type: 'integer', minimum: 1, maximum: 8_640_000_000_000_000 };
+/** Of a split: 2 for 1, or 1 for 3. */
+const SHARES: JsonObject = { type: 'integer', minimum: 1, maximum: 1_000_000 };
 const VALUE: JsonObject = { type: ['string', 'number'], maxLength: 500 };
 const SHAPE: JSONSchema = only(
   {
@@ -116,9 +118,9 @@ const SHAPE: JSONSchema = only(
       only(
         {
           ...{ instrument: text(20), kind: { type: 'string', enum: ['split', 'dividend'] } },
-          ...{ ratio: { type: 'number', minimum: 0.001, maximum: 1000 }, amount: PRICE, at: AT },
+          ...{ gives: SHARES, for: SHARES, amount: PRICE, at: AT },
         },
-        ...['ratio', 'amount'],
+        ...['gives', 'for', 'amount'],
       ),
       50,
     ),
@@ -186,8 +188,12 @@ function checkBook(r: StepResult, { book }: System, now: number): void {
     if (!book.instruments.includes(m.instrument))
       bad(`${m.instrument} is no instrument of this book`, 'not_on_list');
   for (const a of r.actions ?? [])
-    if ((a.kind === 'split') !== 'ratio' in a || (a.kind === 'dividend') !== 'amount' in a)
-      bad('a split has a ratio, and a dividend has an amount');
+    if (
+      (a.kind === 'split') !== 'gives' in a ||
+      (a.kind === 'split') !== 'for' in a ||
+      (a.kind === 'dividend') !== 'amount' in a
+    )
+      bad('a split says how many shares it "gives" "for" how many, and a dividend has an amount');
 }
 /** Rule 45: an old or empty answer is a failure and never "nothing to tell". */
 function checkExpected(r: StepResult, { expects = {} }: Step, now: number): void {

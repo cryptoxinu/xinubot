@@ -17,15 +17,15 @@ import { developerTools } from '../tools/shell/developer.ts';
 import type { SandboxRunner } from '../tools/shell/runner.ts';
 import { KEEP, MADE, wireSystemTool } from '../tools/system/wire.ts';
 import { paperDays } from './book.ts';
-import { healthOf } from './health.ts';
+import { healthOf, inMorningCard } from './health.ts';
 import { cleanHistory, oweHistory } from './history.ts';
-import { BY_HAND, REDRAW, SYSTEM_JOB, StepJob, formEvent } from './job.ts';
+import { BY_HAND, REDRAW, SYSTEM_JOB, StepJob, formEvent, ledgerFor } from './job.ts';
 import { automationSlug } from './manifest.ts';
 import { PageViews } from './page-views.ts';
 import './port.ts';
 import type { FormInput } from './result.ts';
 import { mountSystems } from './routes.ts';
-import { type SystemId, findSystem, findVersion, ledgerOf, systemsWhere } from './rows.ts';
+import { type SystemId, findSystem, findVersion } from './rows.ts';
 import { StepRunner } from './runner.ts';
 import { SYSTEM_VIEW, ShownPages } from './shown.ts';
 import { Systems } from './systems.ts';
@@ -83,6 +83,7 @@ export function systemsModule(o: {
           const s = findSystem(t, id);
           if (s !== null) systems.announce(t, s);
         },
+        moved: (t, id, e) => systems.movedAway(t, id, e),
       });
       settleNow = () => {
         systems.settle();
@@ -143,35 +144,16 @@ export function systemsModule(o: {
         removed.forEach((fn) => fn(t, id));
       };
       h.provide('systems', {
-        paperDays: (r, id, digest) => paperDays(ledgerOf(r, id), digest),
+        paperDays: (r, id, digest) =>
+          paperDays(ledgerFor(r, id, findVersion(r, id, digest)?.draft.system.book), digest),
         health(r, id) {
           const s = findSystem(r, id);
           return s === null ? null : healthOf(p, r, s).health;
         },
         onRemoved: (fn) => void removed.push(fn),
       });
-      // The morning card names a step of its own that failed already. Of the others it hears from here.
       registerBriefSection('Systems', (space) =>
-        Promise.resolve({
-          accounts: [],
-          items: h.store.readTx((r) =>
-            systemsWhere(r, "space = ? AND state IN ('on', 'held')", [space]).flatMap((s) => {
-              const { health, words, steps } = healthOf(p, r, s);
-              if (health === 'ok' || words === undefined) return [];
-              const isTold = steps
-                .filter((x) => x.isFailing || x.isLate || x.view.held !== undefined)
-                .some((x) => x.view.delivery !== 'brief');
-              if (health !== 'held' && !isTold) return [];
-              const name = findVersion(r, s, s.digest)?.draft.system.name ?? s.slug;
-              return [
-                {
-                  ...{ id: `system/${s.bot}/${s.slug}`, title: name, summary: words, asksOwner: false },
-                  ...{ source: { kind: 'xinu' as const, ref: `system:${s.bot}/${s.slug}` }, actions: [] },
-                },
-              ];
-            }),
-          ),
-        }),
+        Promise.resolve({ accounts: [], items: h.store.readTx((r) => inMorningCard(p, r, space)) }),
       );
       const tool = wireSystemTool(h, { systems, runner, start, views });
       onNoticeAction(KEEP, tool.onKeep);

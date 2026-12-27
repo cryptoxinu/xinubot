@@ -6,17 +6,10 @@ import { says } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
 import { beginNow } from '../support/triggers-now.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
-import { logOf, reads, system, systemDay, tries } from './day.ts';
+import { logOf, privateThread, reads, refused, system, systemDay, tries } from './day.ts';
 import { MARKET, type Sample, byHand, marketOf, pickerPage, pricesOf, runLog } from './samples.ts';
 
 type Day = Awaited<ReturnType<typeof systemDay>>;
-const refused = async (work: Promise<unknown>): Promise<string> => {
-  try {
-    return `not refused: ${JSON.stringify(await work)}`;
-  } catch (e) {
-    return String(e) + JSON.stringify(e);
-  }
-};
 const blockOf = <T extends Block['type']>(view: View, id: string, type: T): Extract<Block, { type: T }> => {
   const found = view.blocks.find((b) => b.id === id);
   assert.equal(found?.type, type, `${id}: ${JSON.stringify(view.blocks.map((b) => b.id))}`);
@@ -303,6 +296,47 @@ test('page.trial: a draft shows its page before anybody keeps it, and none witho
   const kept = await appOf(y, 'running-log').view('log');
   assert.equal(kept.id, log.id, 'the card in the talk is the page from then on');
   assert.ok(hasBlock(kept, 'send'));
+  d.script.check();
+});
+
+test('page.private: a log that a private talk has changed is drawn in that talk alone', async (t) => {
+  const propose = system('propose', { slug: 'running-log' });
+  const { d, app, ...y } = await keptDay(t, runLog(), [
+    ...[tries(runLog({ withNote: true })), propose, says('It asks how it felt from now on.')],
+  ]);
+  const other = await d.clients.device('phone').pair(d.host.port('pairing').begin().qr);
+  await app.tap('log', { km: 7 });
+  await y.kept(1);
+  const was = await app.view('log');
+  const asOther = async (): Promise<View> =>
+    ((await other.call('GET', `/views/${was.id}`)) as unknown as ViewAnswer).view;
+  assert.deepEqual(runsOf(await asOther()), [['r1', 7]]);
+
+  const mine = await privateThread(d);
+  assert.equal(await d.ask(mine, 'Ask me how it felt, too.'), 'succeeded', logOf(d));
+  await app.drawn('log');
+  const now = await app.view('log');
+  assert.notEqual(now.id, was.id, 'it stands in the private talk');
+  assert.ok(hasBlock(now, 'send'));
+  await app.tap('log', { km: 9 });
+  await y.kept(2);
+  assert.ok(runsOf(await app.view('log')).some(([, km]) => km === 9));
+
+  // What was shown to both stays as it was, and nothing new comes into it.
+  const theirs = await asOther();
+  assert.match(textOf(theirs, 'sys_top'), /not there any more/);
+  assert.ok(!hasBlock(theirs, 'send'));
+  assert.deepEqual(runsOf(theirs), [['r1', 7]]);
+  const places = (await other.call('GET', '/views'))['views'] as unknown as KeptView[];
+  assert.deepEqual(places, [], 'and it has its place beside the bot no more');
+  const at = '/systems/primary/running-log/pages/log';
+  assert.match(await refused(other.call('GET', at)), /not_found/);
+  const act = { rev: theirs.rev, action: 'add', values: { km: 1 } };
+  assert.match(
+    await refused(other.change('POST', `/views/${was.id}/act`, act)),
+    /not_found|invalid_argument/,
+  );
+  assert.equal(y.runs().length, 2);
   d.script.check();
 });
 

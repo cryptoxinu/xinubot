@@ -1,4 +1,5 @@
 import type { SystemPagePlace, View } from '@xinu/proto';
+import { type Audience, audienceOfThreads } from '../engine/automation-visibility.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Visibility } from '../gateway/private.ts';
@@ -6,6 +7,7 @@ import type { Tx } from '../store/index.ts';
 import type { KeptViews } from '../views/keep.ts';
 import type { ViewCards } from '../views/module.ts';
 import { readView } from '../views/store.ts';
+import { isHeard } from './audience.ts';
 import type { PagePlan } from './manifest.ts';
 import { findPage } from './page-rows.ts';
 import type { Stored, SystemId, Version } from './rows.ts';
@@ -61,21 +63,28 @@ export class PageViews {
     const cards = this.#o.cards();
     if (cards === null) return;
     const { bot, slug, space, digest } = v;
+    const there: Audience = audienceOfThreads(t, [run.threadId]);
     for (const { name } of v.draft.system.pages ?? []) {
       const drawn = this.#o.shown.drawn(
         t,
         { bot, slug, space },
         { system: slug, page: name, digest, draft: true },
+        there,
       );
       if (drawn !== null) cards.put(t, { bot, space, ...run, ...drawn });
     }
   }
 
-  /** Each page of what is in force now has its place beside its bot, unless the owner has taken it away. */
-  keepNew(t: Tx, s: SystemId, pages: readonly PagePlan[]): void {
+  /**
+   * Each page of what is in force now has its place beside its bot, unless the owner has taken it away. A view in a talk
+   * that hears no more of the system loses its place.
+   */
+  keepNew(t: Tx, s: Stored, pages: readonly PagePlan[]): void {
     const kept = this.#o.kept();
     if (kept === null) return;
-    const all = viewsOf(t, s);
+    const hears = (x: Standing): boolean => isHeard(t, audienceOfThreads(t, [x.threadId]), s);
+    const [all, lost] = [viewsOf(t, s).filter(hears), viewsOf(t, s).filter((x) => !hears(x))];
+    this.#takeAway(t, lost);
     for (const { name } of pages) {
       const own = all.filter((x) => x.page === name);
       const view = own.some((x) => x.isKept) ? null : readView(t, own[0]?.id ?? '');
@@ -90,7 +99,10 @@ export class PageViews {
   }
 
   hide(t: Tx, id: SystemId): void {
-    for (const x of viewsOf(t, id)) {
+    this.#takeAway(t, viewsOf(t, id));
+  }
+  #takeAway(t: Tx, those: readonly Standing[]): void {
+    for (const x of those) {
       const view = x.isKept ? readView(t, x.id) : null;
       if (view !== null) this.#o.kept()?.remove(t, view);
     }

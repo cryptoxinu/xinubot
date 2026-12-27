@@ -117,8 +117,14 @@ import XinuStore
     await daemon.add(thread: plainThread())
     let workspace = try await Device(daemon, id: "dev_1").open()
     try await eventually("the vault is read") { workspace.secrets.content.isRead }
-    // What the phone reads right after it connected can still be on its way.
-    let written = { await daemon.seen.filter { $0.method != "GET" }.count }
+    // Right after it connected the phone gives the Mac its secret, and that can still be on its way to the Mac itself.
+    // What it reads then can be too.
+    try await eventually("the secret is there") {
+      await daemon.seen.contains { $0.path == "/devices/continuity" }
+    }
+    let written = {
+      await daemon.seen.filter { $0.method != "GET" }.map { "\($0.method) \($0.path)" }
+    }
     let (greeted, before) = await (daemon.greetings, written())
     await daemon.turn {
       $0.impostor = true

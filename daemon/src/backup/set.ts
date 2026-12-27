@@ -50,6 +50,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   // Since when the owner keeps something from a bot: without it an old yes would hold again.
   'kept_back',
   'told_facts',
+  // Which facts may not both hold: without it a restore would give each of them as certain.
+  'fact_rivals',
   ...['recall_log', 'tasks', 'automations', 'occurrences', 'deliveries', 'system_jobs', 'attention_log'],
   // Without it what the owner wants less of would ring again after a restore.
   'attention_rates',
@@ -80,7 +82,7 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['model_choices', 'model_changes', 'model_bounds', 'views', 'view_revs', 'view_state'],
   'view_examples',
   ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
-  ...['house_seen', 'house_state', 'house_log', 'house_days'],
+  ...['house_seen', 'house_state', 'house_log', 'house_days', 'house_presence'],
   // The envelopes go as they are, and so does the owner's key, sealed for each device: neither a set nor its test can open one.
   ...[
     'vault_items',

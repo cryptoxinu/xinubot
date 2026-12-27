@@ -1,4 +1,5 @@
 import type { Json, JsonObject, Labels, SystemPage, View } from '@xinu/proto';
+import { type Audience, audienceOfThreads } from '../engine/automation-visibility.ts';
 import type { Reader } from '../engine/rows.ts';
 import { dayOf, ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
@@ -12,9 +13,10 @@ import { omit } from '../views/rows.ts';
 import { answered } from '../views/source-query.ts';
 import type { Cell, Read, Refused, ViewSource } from '../views/source-registry.ts';
 import { controlsOf } from '../views/state.ts';
+import { audienceOf, isHeard, isVersionHeard } from './audience.ts';
 import { bookView } from './book.ts';
 import { healthOf } from './health.ts';
-import { type PagePlan, type System, hostsOf } from './manifest.ts';
+import type { PagePlan, System } from './manifest.ts';
 import { type StoredPage, findPage } from './page-rows.ts';
 import { NO_ID, OURS } from './pages.ts';
 import type { SystemParts } from './parts.ts';
@@ -77,13 +79,14 @@ export class ShownPages {
     tap: (t, tap) => this.#tap(t, tap),
   };
 
-  #make(r: Reader, { bot, space, asked, whole }: Which): Composed {
+  #make(r: Reader, { bot, space, threadId, asked, whole }: Which): Composed {
+    const there = audienceOfThreads(r, [threadId]);
     const stands = whole === undefined ? null : pageQuery(whole);
-    const q = stands ?? this.#askedFor(r, { bot, space }, asked ?? {});
+    const q = stands ?? this.#askedFor(r, { bot, space, there }, asked ?? {});
     if ('none' in q) return q;
     const id = { bot, slug: q.system };
-    const s = findSystem(r, id);
-    const now = this.pageOf(r, { ...id, space }, q);
+    const s = heardBy(r, there, findSystem(r, id));
+    const now = this.pageOf(r, { ...id, space }, q, there);
     if (now !== null) return now;
     const last = whole ?? { title: 'Page', blocks: [] };
     const why =
@@ -105,7 +108,7 @@ export class ShownPages {
   /** What a bot asks for: it may leave out the name where there is one system with a page. */
   #askedFor(
     r: Reader,
-    { bot, space }: { bot: string; space: string },
+    { bot, space, there }: { bot: string; space: string; there: Audience },
     asked: JsonObject,
   ): PageQuery | (Composed & { none: string }) {
     const { system, page } = asked;
@@ -113,7 +116,9 @@ export class ShownPages {
       none: why,
       view: { title: 'Page', blocks: [{ type: 'text', id: 'none', text: 'There is no such page.' }] },
     });
-    const all = systemsWhere(r, "bot = ? AND space = ? AND state <> 'removed'", [bot, space]).flatMap((s) => {
+    const own = systemsWhere(r, "bot = ? AND space = ? AND state <> 'removed'", [bot, space]);
+    const all = own.flatMap((s) => {
+      if (!isHeard(r, there, s)) return [];
       const pages = findVersion(r, s, s.digest)?.draft.system.pages ?? [];
       return pages.length > 0 && (system === undefined || system === s.slug) ? [{ s, pages }] : [];
     });
@@ -128,16 +133,19 @@ export class ShownPages {
       : { system: s.slug, page: plan.name, digest: s.digest };
   }
 
-  /** A page as it stands now. Null: this version has not drawn it, or there is no such thing. */
-  pageOf(r: Reader, id: SystemId & { space: string }, q: PageQuery): Composed | null {
-    const s = findSystem(r, id);
+  /**
+   * A page as it stands now, for those who read along there. Null: this version has not drawn it, or there is no such
+   * thing for them.
+   */
+  pageOf(r: Reader, id: SystemId & { space: string }, q: PageQuery, there: Audience): Composed | null {
+    const s = heardBy(r, there, findSystem(r, id));
     if (s !== null && s.space !== id.space) return null;
     // Once it is kept, a draft is the version in force like any other, and its card goes on with it.
     const isDraft = q.draft === true && q.digest !== s?.digest && !wasKept(r, id, q.digest);
     const digest = isDraft ? q.digest : s?.digest;
     const v = digest === undefined ? null : findVersion(r, id, digest);
     const plan = v?.draft.system.pages?.find((x) => x.name === q.page);
-    if (v === null || digest === undefined || plan === undefined) return null;
+    if (v === null || digest === undefined || plan === undefined || !isVersionHeard(r, there, v)) return null;
     const row = findPage(r, id, digest, q.page);
     if (row?.space !== id.space) return null;
     return this.#shown(r, { s: isDraft ? null : s, v, plan, row });
@@ -148,7 +156,9 @@ export class ShownPages {
     const { system } = v.draft;
     const zone = ownerZone(r);
     const book =
-      system.book === undefined || s === null ? null : bookView(system.book, ledgerOf(r, s), s.digest);
+      system.book === undefined || s === null
+        ? null
+        : bookView(system.book, ledgerOf(r, s, system.book), s.digest);
     const isOn = s?.state === 'on';
     const top =
       s === null
@@ -178,14 +188,19 @@ export class ShownPages {
   }
 
   /** The page as the kit draws it, for a card that code makes and for an app that asks for the page itself. */
-  drawn(r: Reader, id: SystemId & { space: string }, q: PageQuery): { view: View; labels: Labels } | null {
-    const made = this.pageOf(r, id, q);
+  drawn(
+    r: Reader,
+    id: SystemId & { space: string },
+    q: PageQuery,
+    there: Audience,
+  ): { view: View; labels: Labels } | null {
+    const made = this.pageOf(r, id, q, there);
     if (made === null) return null;
     const { view, steps = [], pictures = [], asOf } = made;
     const now = this.#o.p.clock.now();
     const zone = ownerZone(r);
     const query = pageQuery(view as unknown as View);
-    const read = rowsOf(r, { ...id, query: { ...query } });
+    const read = rowsOf(r, { ...id, there, query: { ...query } });
     const { whole, faults } = checkView(view, {
       ...{ id: NO_ID, rev: 1, by: 'bot', bot: { id: id.bot, name: 'The bot' }, last: false, now, zone },
       ...{ today: dayOf(now, zone).name, untrusted: read.labels.untrusted, drawn: DRAWN, steps },
@@ -208,7 +223,7 @@ export class ShownPages {
       s === null ? undefined : findVersion(r, s, s.digest)?.draft.system.pages?.find((x) => x.name === page);
     if (s === null || plan === undefined) throw new XinuError('not_found', 'this system has no such page');
     const row = findPage(r, s, s.digest, page);
-    const drawn = this.drawn(r, s, { system: s.slug, page, digest: s.digest });
+    const drawn = this.drawn(r, s, { system: s.slug, page, digest: s.digest }, audienceOf(r, s));
     return {
       ...{ name: page, title: plan.title, digest: s.digest },
       ...(row === null || drawn === null ? {} : { writtenAt: row.createdAt, view: drawn.view }),
@@ -218,6 +233,8 @@ export class ShownPages {
   #tap(t: Tx, { view, action, row, values, digest, clientOpId }: StepTap): string {
     const q = pageQuery(view.whole);
     if (q === null) throw new XinuError('unsupported', 'this view is no page of a system');
+    const s = findSystem(t, { bot: view.bot, slug: q.system });
+    if (heardBy(t, audienceOfThreads(t, [view.threadId]), s) === null) throw gone();
     return this.submit(t, {
       ...{ bot: view.bot, slug: q.system, page: q.page, form: action, clientOpId },
       values: controlsOf(view.whole, values),
@@ -229,8 +246,7 @@ export class ShownPages {
   /** One entry is one run of its step, also when the app sends it twice (rule 38). */
   submit(t: Tx, e: Entry): string {
     const s = findSystem(t, e);
-    if (s === null || s.state === 'removed')
-      throw new XinuError('not_found', 'this system is not there any more');
+    if (s === null || s.state === 'removed') throw gone();
     if (s.digest !== e.digest)
       throw new XinuError('conflict', 'this page is of an earlier version. Look at it again, then send it', {
         ...{ reason: 'changed_since', digest: s.digest },
@@ -260,17 +276,28 @@ export class ShownPages {
     },
     required: ['system'],
     right: { tool: 'system', operation: 'logs' },
-    read: (query, { host, bot, space }) =>
-      Promise.try(() => host.store.readTx((r) => rowsOf(r, { bot, space, query }))),
+    read: (query, { host, bot, space, call }) =>
+      Promise.try(() =>
+        host.store.readTx((r) =>
+          rowsOf(r, { bot, space, there: audienceOfThreads(r, [call.threadId]), query }),
+        ),
+      ),
     changedOn: ['system.changed'],
     touches: (query, event, { bot }) => event['bot'] === bot && event['slug'] === query['system'],
   };
 }
 
+/** One of another private talk is not there. */
+const heardBy = (r: Reader, there: Audience, s: Stored | null): Stored | null =>
+  s !== null && isHeard(r, there, s) ? s : null;
+const gone = (): XinuError => new XinuError('not_found', 'this system is not there any more');
+/** A step stays on the site of its address, so this is where its pages were read. */
+const hostsOf = ({ inputs }: System): string[] => [...new Set(inputs.map((x) => new URL(x).hostname))];
+
 const OUTSIDE: Labels = { ...NONE, untrusted: true };
 function rowsOf(
   r: Reader,
-  { bot, space, query }: { bot: string; space: string; query: JsonObject },
+  { bot, space, there, query }: { bot: string; space: string; there: Audience; query: JsonObject },
 ): Read | Refused {
   const id = { bot, slug: String(query['system']) };
   const { page, digest, step } = query;
@@ -279,7 +306,7 @@ function rowsOf(
     const of = typeof digest === 'string' ? findPage(r, id, digest, page) : null;
     return { rows: [], fields: [], labels: { ...OUTSIDE, ...of?.labels, untrusted: true } };
   }
-  const s = findSystem(r, id);
+  const s = heardBy(r, there, findSystem(r, id));
   if (s?.space !== space) return { refused: 'you have no such system in this space', labels: OUTSIDE };
   const [run] = runsWhere(
     ...([

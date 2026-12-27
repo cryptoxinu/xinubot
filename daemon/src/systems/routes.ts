@@ -16,6 +16,7 @@ import type { CallContext } from '../ports.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
+import { isHeard } from './audience.ts';
 import { isObject } from '../views/form.ts';
 import { rowOf } from '../views/routes.ts';
 import { cleanState, controlsOf, stateFrom } from '../views/state.ts';
@@ -40,11 +41,11 @@ interface RouteParts {
 
 /** What the owner sees and does in an app. None of it gives a system more than was signed, so the device is enough. */
 export function mountSystems({ systems, start, shown: pages, views }: RouteParts): void {
-  /** One that was made in a chat of another device is nobody else's to see. */
-  const isShown = (seen: Visibility, s: Stored): boolean => s.threadId === null || seen.thread(s.threadId);
+  /** One that a chat of another device has made or changed is nobody else's to see. */
+  const isShown = (r: Reader, s: Stored, c: CallContext): boolean => isHeard(r, { device: c.deviceId }, s);
   function named(r: Reader, params: RouteInput['params'], c: CallContext): Stored {
     const s = findSystem(r, { bot: params['bot'] ?? '', slug: params['slug'] ?? '' });
-    return s === null || !isShown(new Visibility(r, c.deviceId), s) ? hidden('system') : s;
+    return s === null || !isShown(r, s, c) ? hidden('system') : s;
   }
   const asView = (r: Reader, s: Stored, c: CallContext): SystemView | null =>
     viewOf(systems.p, r, s, (plans) => views.places(r, s, plans, new Visibility(r, c.deviceId)));
@@ -57,8 +58,7 @@ export function mountSystems({ systems, start, shown: pages, views }: RouteParts
 
   mount<RouteInput, SystemsAnswer>('GET /systems', {
     handle(t, _, c) {
-      const seen = new Visibility(t, c.deviceId);
-      const all = systemsWhere(t).filter((s) => isShown(seen, s));
+      const all = systemsWhere(t).filter((s) => isShown(t, s, c));
       return ok({ systems: all.flatMap((s) => asView(t, s, c) ?? []).slice(0, MOST_SHOWN) });
     },
   });
@@ -72,7 +72,7 @@ export function mountSystems({ systems, start, shown: pages, views }: RouteParts
   mount<RouteInput<SystemStateRequest>, SystemStateAnswer>('POST /systems/{bot}/{slug}/state', {
     handle(t, { params, body }, c) {
       const s = named(t, params, c);
-      const by: By = { by: 'owner', deviceId: c.deviceId };
+      const by: By = { by: 'owner', deviceId: c.deviceId, evenSo: body.evenSo === true };
       ownerActed(t, c.deviceId, systems.p.clock.now());
       switch (body.state) {
         case 'pause':

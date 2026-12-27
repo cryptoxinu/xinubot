@@ -9,10 +9,19 @@ import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
 import type { FetchPage } from '../tools/web/fetch-tool.ts';
-import { type Ledger, bookForStep, bookView, post } from './book.ts';
+import { plainAddress } from '../web/address-record.ts';
+import { EMPTY, type Ledger, bookForStep, bookView, post } from './book.ts';
 import { onDisk } from './disk.ts';
-import { StepFailed } from './failed.ts';
-import { type Draft, NOTIFY, type Step, type System, automationSlug, digestOf } from './manifest.ts';
+import { MovedAway, StepFailed } from './failed.ts';
+import {
+  type BookPlan,
+  type Draft,
+  NOTIFY,
+  type Step,
+  type System,
+  automationSlug,
+  digestOf,
+} from './manifest.ts';
 import { type MadePage, putPage } from './page-rows.ts';
 import { readPagesOf } from './pages.ts';
 import type { SystemParts } from './parts.ts';
@@ -89,6 +98,10 @@ function inForce(r: Reader, at: Params): { s: Stored; v: Version; step: Step } |
   return v === null || step === undefined ? null : { s, v, step };
 }
 
+/** What a system has kept in the book that its version goes on with. */
+export const ledgerFor = (r: Reader, id: SystemId, book: BookPlan | undefined): Ledger =>
+  book === undefined ? EMPTY : ledgerOf(r, id, book);
+
 /** What a step did, before any of it is kept. */
 interface Done {
   /** How all stood that the step read. */
@@ -146,7 +159,7 @@ export async function runStep(runner: StepRunner, o: OneRun, signal: AbortSignal
     const posted =
       book === undefined ? null : post(book, o.ledger, r, { ...at, dayOf: (ms) => dayOf(ms, o.zone).name });
     const card = cardText({
-      ...{ system, step: o.step, r, lines: posted?.lines ?? [] },
+      ...{ system, step: o.step, r, lines: posted?.lines ?? [], from: o.pages.map(sourceOf) },
       ...(book === undefined || posted === null ? {} : { book: bookView(book, posted.ledger, o.digest) }),
     });
     return { r, pages, card, posted, ...{ log: ran.log, inputSha: ran.inputSha, resultSha: ran.resultSha } };
@@ -168,6 +181,8 @@ interface JobNeeds {
   changed: (t: Tx, id: SystemId) => void;
   /** A run of it is over, well or not. */
   ran: (t: Tx, id: SystemId) => void;
+  /** A page of it sends on to another site. */
+  moved: (t: Tx, id: SystemId, e: MovedAway) => void;
 }
 
 /** The job of every step: pages in, code in the sandbox, and all that came of it in the one transaction of its card. */
@@ -194,7 +209,7 @@ export class StepJob {
       const now = inForce(t, read(params));
       if (now === null) return 'skip';
       // Another step of it has posted or drawn something meanwhile, so this one looks again.
-      if (done === undefined || done.mark !== standOf(t, now.s, done.hasPages))
+      if (done === undefined || done.mark !== standOf(t, now.s, now.v.draft.system))
         return { moveTo: this.#o.p.clock.now() + AGAIN_MS };
       done.write(t, o);
       return 'fire';
@@ -218,10 +233,10 @@ export class StepJob {
         x.name,
         stateOf(r, { bot: at.bot, slug: automationSlug(at.slug, x.name) }) as Json,
       ]);
-      const hasPages = now.v.draft.system.pages !== undefined;
+      const { system } = now.v.draft;
       return {
-        ...{ ...now, ledger: ledgerOf(r, now.s), steps: Object.fromEntries(saved), zone: ownerZone(r) },
-        ...{ hasPages, mark: standOf(r, now.s, hasPages) },
+        ...{ ...now, ledger: ledgerFor(r, now.s, system.book), steps: Object.fromEntries(saved) },
+        ...{ zone: ownerZone(r), hasPages: system.pages !== undefined, mark: standOf(r, now.s, system) },
       };
     });
     if (found === null) throw new StepFailed('it is not in force', 'not_in_force');
@@ -280,7 +295,8 @@ export class StepJob {
             ...(rows === undefined ? {} : { rows }),
           };
           putRun(t, run);
-          if (posted !== null) putPosted(t, s, posted, p.clock.now());
+          const { book } = v.draft.system;
+          if (posted !== null && book !== undefined) putPosted(t, s, book, posted, p.clock.now());
           putPages(t, o.id);
         },
       });
@@ -300,7 +316,12 @@ export class StepJob {
       if (!signal.aborted) {
         const reason = e instanceof StepFailed ? e.reason : 'error';
         const log = e instanceof StepFailed && e.log !== '' ? { log: e.log } : {};
-        store.tx((t) => putRun(t, { ...row, result: 'failed', reason, ...log, createdAt: p.clock.now() }));
+        store.tx((t) => {
+          // What was purged while it worked is gone, and nothing of what it had read comes back.
+          if (findSystem(t, s) === null || findVersion(t, s, s.digest) === null) return;
+          if (e instanceof MovedAway) this.#o.moved(t, s, e);
+          putRun(t, { ...row, result: 'failed', reason, ...log, createdAt: p.clock.now() });
+        });
       }
       throw e;
     }
@@ -313,11 +334,12 @@ export class StepJob {
 }
 
 /** Says whether another run of it has changed something that a step reads. */
-const standOf = (r: Reader, s: SystemId, hasPages: boolean): string => {
-  const [last] = hasPages
-    ? runsWhere(r, "bot = ? AND slug = ? AND result <> 'failed'", [s.bot, s.slug], 1)
-    : [];
-  return `${markOf(ledgerOf(r, s))} ${last?.occurrenceId ?? ''}`;
+const standOf = (r: Reader, s: SystemId, { book, pages }: System): string => {
+  const [last] =
+    pages === undefined
+      ? []
+      : runsWhere(r, "bot = ? AND slug = ? AND result <> 'failed'", [s.bot, s.slug], 1);
+  return `${markOf(ledgerFor(r, s, book))} ${last?.occurrenceId ?? ''}`;
 };
 export const cleaner =
   (p: Pick<SystemParts, 'redactor'>) =>
@@ -331,7 +353,18 @@ function formOf(events: readonly JsonObject[]): FormInput | undefined {
   return event?.['form'] as unknown as FormInput | undefined;
 }
 
-/** The pages of a system that is in force, as the clock reads them: these very addresses, which its owner gave or signed. */
+/** A longer page is not read in part: a step would find nothing in it, and say so. */
+export const MOST_PAGE_CHARS = 1_000_000;
+/** Where a page was read, for the card. One that has moved within its site is named in full. */
+const sourceOf = ({ url, readAt = url }: Page): string => {
+  const { hostname, pathname } = new URL(readAt);
+  return plainAddress(url)?.href === plainAddress(readAt)?.href ? hostname : `${hostname}${pathname}`;
+};
+
+/**
+ * The pages of a system, read whole and in one way, at the time of a step and when a draft is tried: these very addresses,
+ * which its owner gave or signed. A page that has moved to another site is another address, so nothing of it is used.
+ */
 export async function readPages(
   fetch: FetchPage | null,
   space: string,
@@ -342,12 +375,19 @@ export async function readPages(
   if (fetch === null) throw new StepFailed('no page can be read now', 'web_off');
   return Promise.all(
     urls.map(async (url) => {
-      const page = await fetch(space, url, 'owner', signal, PAGE_AGE_MS, { whole: true });
+      const page = await fetch(space, url, 'owner', signal, PAGE_AGE_MS, { whole: true, sameHost: true });
+      if (page.status === 'error' && page.sentTo !== undefined) throw new MovedAway(url, page.sentTo);
       if (page.status !== 'ok') {
         const why = page.status === 'error' ? page.error.code : page.reason;
         throw new StepFailed(`${new URL(url).hostname} could not be read (${why})`, 'page_unread');
       }
-      return { url, text: page.text };
+      const { text, finalUrl } = page;
+      if (text.length > MOST_PAGE_CHARS)
+        throw new StepFailed(
+          `the page ${url} is longer than ${MOST_PAGE_CHARS.toLocaleString('en-US')} characters. Look for one that gives less at a time`,
+          'page_long',
+        );
+      return { url, text, readAt: finalUrl };
     }),
   );
 }

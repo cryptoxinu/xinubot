@@ -108,6 +108,50 @@ export function audienceOfAutomation(r: Reader, a: { bot: string; slug: string }
   return row === undefined ? 'nobody' : audienceOf(listed(row['owners']));
 }
 
+const talkOwner = (id: string, talk: string): string =>
+  `CASE WHEN ${id} IS NOT NULL AND ${talk}.id IS NULL THEN 0 ELSE ${talk}.private_to END`;
+/** For whom a system is: by the talk that made it, and by that of its version in force. */
+const systemOwners = `SELECT json_array(${talkOwner('s.thread_id', 'made')}, ${talkOwner('v.thread_id', 'changed')}) AS owners
+  FROM systems s LEFT JOIN system_versions v ON v.bot = s.bot AND v.slug = s.slug AND v.digest = s.digest
+  LEFT JOIN threads made ON made.id = s.thread_id LEFT JOIN threads changed ON changed.id = v.thread_id
+  WHERE s.bot = ? AND s.slug = ?`;
+/** The history of its files outlives a system, so it is written down for whom it has been. */
+export function keepSystemAudience(t: Tx, { bot, slug }: { bot: string; slug: string }, now: number): void {
+  const owners = t.prepare(systemOwners).get([bot, slug])?.['owners'];
+  if (owners === undefined) return;
+  t.prepare(
+    `INSERT INTO meta (key, value, created_at) VALUES (?, ?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = (SELECT json_group_array(value) FROM (
+       SELECT value FROM json_each(meta.value) UNION SELECT value FROM json_each(excluded.value)))`,
+  ).run([`system_audience:${bot}/${slug}`, String(owners), now]);
+}
+
+const FILE = /^bots\/([^/]+)\/(automations|systems)\/([^/]+)(?:\/|$)/;
+const OWNERS: Readonly<Record<string, { now: string; kept: string }>> = {
+  automations: {
+    now: `SELECT ${audience} AS owners FROM automations a ${threads} WHERE a.bot = ? AND a.slug = ?`,
+    kept: 'automation_audience',
+  },
+  systems: { now: systemOwners, kept: 'system_audience' },
+};
+/**
+ * Whether this device may read what `home/` holds of an automation or a system. `before`: also as it was, for one that is
+ * shared now can have been private, and one that was removed stays with whom it was for. Any other file is neither's.
+ */
+export function showsFileOf(r: Reader, path: string, deviceId: string, { before = false } = {}): boolean {
+  const [, bot, kind = '', slug] = FILE.exec(path) ?? [];
+  const of = OWNERS[kind];
+  if (bot === undefined || slug === undefined || of === undefined) return true;
+  const now = r.prepare(of.now).get([bot, slug]);
+  const kept = r.prepare('SELECT value FROM meta WHERE key = ?').get([`${of.kept}:${bot}/${slug}`]);
+  return [
+    ...(now === undefined ? [] : [now['owners']]),
+    ...(before || now === undefined ? [kept?.['value']] : []),
+  ]
+    .flatMap((x) => (x === undefined ? [] : listed(x)))
+    .every((owner) => owner === null || owner === deviceId);
+}
+
 /** For whom these talks are together. Null is none; one that is gone is nobody's. */
 export function audienceOfThreads(r: Reader, ids: readonly (string | null)[]): Audience {
   const find = r.prepare('SELECT private_to FROM threads WHERE id = ?');

@@ -2,8 +2,9 @@ import { XinuError } from '../../errors.ts';
 import type { NoticeAct } from '../../gateway/ports.ts';
 import type { Host } from '../../host.ts';
 import { registerFacts } from '../../policy/index.ts';
+import { isHeard, isVersionHeard } from '../../systems/audience.ts';
+import { findSystem, findVersion } from '../../systems/rows.ts';
 import type { By } from '../../systems/systems.ts';
-import { findVersion } from '../../systems/rows.ts';
 import { registerLinks } from '../../web/address-record.ts';
 import { SYSTEM_TOOL, type SystemToolParts, systemTool } from './index.ts';
 import { behind, didOf } from './notices.ts';
@@ -31,7 +32,10 @@ export function wireSystemTool(
       if (action !== 'other') throw noButton();
       const id = behind(t, card.id);
       const v = id === null ? null : findVersion(t, id, id.kept);
-      if (v === null)
+      const s = v === null ? null : findSystem(t, v);
+      const there = { device: c.deviceId };
+      // A private talk may have made it its own since, and nobody else is told so.
+      if (v === null || !isVersionHeard(t, there, v) || (s !== null && !isHeard(t, there, s)))
         throw new XinuError('conflict', 'this draft is not kept any more: ask for it once more', {
           reason: 'too_late',
         });
@@ -50,7 +54,8 @@ export function wireSystemTool(
       const { did, digest } = didOf(id.kept);
       const s = systems.read(t, id);
       const by: By = { by: 'owner', deviceId: c.deviceId };
-      if (s.digest !== digest)
+      const isPausedStill = did !== 'paused' || s.state === 'paused';
+      if (s.digest !== digest || !isPausedStill || !isHeard(t, { device: c.deviceId }, s))
         throw new XinuError('conflict', 'it has changed since, so this cannot be taken back', {
           reason: 'changed_since',
         });

@@ -20,6 +20,7 @@ export type SourceName =
   | 'bot'
   | 'time'
   | 'file'
+  | 'house'
   | 'event:web'
   | 'event:file';
 
@@ -112,8 +113,18 @@ export interface TriggerSource<T extends Trigger = Trigger> {
    * The same for a source that has to ask its service, right before the work: outside any transaction, for 30 seconds at
    * most. When it throws or is late nobody knows, so nothing starts and it is asked again later, for a day.
    */
-  confirm?(w: Watch<T>, keys: readonly string[], signal: AbortSignal): Promise<StillTrue>;
+  confirm?(w: Watch<T>, keys: readonly string[], signal: AbortSignal): Promise<Confirmed>;
+  /**
+   * What these firings are of, for a line to the owner when their work came to nothing: a link or a name each. Of what the
+   * owner has signed and the keys alone, and nothing that somebody else wrote.
+   */
+  names?(r: Reader, w: Watch<T>, keys: readonly string[]): string[];
 }
+/**
+ * `learned`: what its service said that the next look has to know, for the state as it is by then. Without it a thing that
+ * was gone at the confirmation, and came back before the next look, would look as if it had been there all the time.
+ */
+export type Confirmed = StillTrue & { learned?: (state: Json) => Json };
 /** What was found while a look was at work counts for the next one. In a transaction it is heeded after the commit. */
 export type SourceChanged = (name: SourceName) => void;
 declare module '../../host.ts' {

@@ -25,7 +25,7 @@ export const UNDO_MS = 10 * 60_000;
  * (rule 8). `rooms`: those whose names stand in it.
  */
 export const labelsOf = (
-  parts: readonly Pick<PartRow, 'nameBy' | 'via'>[],
+  parts: readonly (Pick<PartRow, 'nameBy' | 'via'> & Partial<Pick<PartRow, 'state'>>)[],
   others = false,
   o: { space?: string | undefined; rooms?: readonly Pick<RoomRow, 'by'>[] } = {},
 ): Labels => {
@@ -35,8 +35,17 @@ export const labelsOf = (
     ...{ spaces: [space], private: true },
     // What came through the account of a maker is found by it, when he takes that away with all that was read there.
     privateSources: ['house', ...new Set([...parts.flatMap((p) => p.via?.account ?? []), ...named])],
-    untrusted: others || parts.some((p) => p.nameBy === 'device') || rooms.some((r) => r.by !== OWNER),
+    untrusted:
+      others ||
+      parts.some((p) => p.nameBy === 'device' || namesTitle(p)) ||
+      rooms.some((r) => r.by !== OWNER),
   };
+};
+
+/** What plays has a title that a station or a service wrote. */
+const namesTitle = ({ state = [] }: Partial<Pick<PartRow, 'state'>>): boolean => {
+  const told = stateOf(state, 'media')?.value;
+  return typeof told === 'object' && told !== null && ('title' in told || 'by' in told);
 };
 
 /** What a part is, in one word or two. */

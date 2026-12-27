@@ -146,7 +146,7 @@ test('view.money: a payment that may be there twice has no amount, and the page 
   const says = (): string[] =>
     x.store.readTx((r) => {
       const [bot = ''] = findCollection(r, 'work', 'money-transactions')?.schema.writers ?? [];
-      const { view } = moneyView.make(r, { space: 'work', bot });
+      const { view } = moneyView.make(r, { space: 'work', bot, threadId: 'thr_none' });
       return (view['blocks'] as JsonObject[]).flatMap((b) =>
         b['type'] === 'text' ? [textOf(b['text'])] : [],
       );

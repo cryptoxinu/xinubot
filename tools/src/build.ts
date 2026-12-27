@@ -45,6 +45,7 @@ export const FILES = [
   ['daemon/src/memory/retrieve', 'care.yaml'],
   ['daemon/src/memory/pass', 'triggers.yaml'],
   ['daemon/src/memory/pass', 'prompt.md'],
+  ['daemon/src/memory/pass', 'settle.md'],
   ['daemon/src/tasks/teach', 'teach-prompt.md'],
   ['daemon/src/skills/learn', 'challenge-prompt.md'],
   ['daemon/src/prompt', 'harness.md'],

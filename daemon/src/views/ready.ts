@@ -15,6 +15,8 @@ export interface Reads {
 }
 /** What a view was asked with, or the one that stands: a part with more than one view finds in it which one this is. */
 export interface Which extends Reads {
+  /** The talk in which it stands. Whoever reads there sees all that it shows. */
+  threadId: string;
   asked?: JsonObject;
   whole?: View;
 }
@@ -32,7 +34,7 @@ export interface Composed {
 }
 /** A tap on an action with a step, with what stands in the controls. */
 export interface StepTap {
-  view: { id: string; rev: number; bot: string; space: string; whole: View };
+  view: { id: string; rev: number; bot: string; space: string; threadId: string; whole: View };
   action: string;
   row?: string;
   values: State;

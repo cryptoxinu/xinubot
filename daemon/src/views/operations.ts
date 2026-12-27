@@ -144,8 +144,8 @@ class BotViews {
 
   async send(given: Json, ctx: ToolContext, asPage: boolean): Promise<ToolResult> {
     const asked = askedReady(given);
-    const { bot, space } = ctx;
-    const which = { bot, space, ...(isObject(given) ? { asked: given } : {}) };
+    const { bot, space, threadId } = ctx;
+    const which = { bot, space, threadId, ...(isObject(given) ? { asked: given } : {}) };
     const composed = asked && this.#p.host().store.readTx((r) => asked.ready.make(r, which));
     if (composed?.none !== undefined)
       return said({ faults: [{ path: 'ready', code: 'missing', says: composed.none }] }, '', true);

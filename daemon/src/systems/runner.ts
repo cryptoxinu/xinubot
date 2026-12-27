@@ -33,6 +33,8 @@ const TEST_NOW = Date.UTC(2026, 0, 1);
 export interface Page {
   url: string;
   text: string;
+  /** Where it was read, when its site has sent on. */
+  readAt?: string;
 }
 /** What a step has written: its result, and the pages and pictures of a system that has pages, by their names. */
 export interface Written {

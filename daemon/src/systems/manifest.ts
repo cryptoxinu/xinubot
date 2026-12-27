@@ -268,6 +268,3 @@ export const folderOf = ({ bot, slug }: { bot: string; slug: string }): string =
 export const manifestText = (s: System): string => `${JSON.stringify(s, null, 2)}\n`;
 /** The name of the automation of a step. A step has no hyphen, so it can be read in one way alone. */
 export const automationSlug = (slug: string, step: string): string => `sys-${slug}-${step}`;
-export const hostsOf = (s: Pick<System, 'inputs'>): string[] => [
-  ...new Set(s.inputs.map((x) => new URL(x).hostname)),
-];

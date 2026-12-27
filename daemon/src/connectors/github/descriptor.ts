@@ -1,10 +1,22 @@
 import { ConnectionError } from '../../connections/oauth.ts';
 import type { Account, ConnectionDescriptor, Credentials } from '../../connections/types.ts';
 import { failed, healthOf } from '../shared/suite-part.ts';
-import type { GitHubClient } from './client.ts';
+import type { GitHubClient, GitHubKind, GitHubReach } from './client.ts';
 
 export const GITHUB_NOTICES = 'github_notices';
 const shown = (id: number): string => `GitHub user ${id}`;
+
+/** As GitHub calls the permissions of a token. */
+const PERMISSION: Readonly<Record<GitHubKind, string>> = {
+  ...{ runs: 'Actions', pulls: 'Pull requests', commits: 'Contents' },
+};
+/** One short line, for the owner. A token with less can still be of use, so it is no reason to refuse it. */
+function reachWords({ hasRepository, refused }: GitHubReach): string {
+  if (!hasRepository) return 'Its token shows no repository. Choose some for it at GitHub.';
+  return refused.length === 0
+    ? 'GitHub lets it read checks, pull requests and commits.'
+    : `At GitHub, let its token read: ${refused.map((kind) => PERMISSION[kind]).join(', ')}.`;
+}
 
 /** Neither a server of the directory nor a part of a suite may lend this connection its credentials. */
 function requireNotices(a: Account): void {
@@ -25,7 +37,7 @@ export function githubOwnerOf(a: Account): { id: number } {
   return { id };
 }
 
-export function githubNoticesDescriptor(client: Pick<GitHubClient, 'owner'>): ConnectionDescriptor {
+export function githubNoticesDescriptor(client: Pick<GitHubClient, 'owner' | 'reach'>): ConnectionDescriptor {
   async function owner(a: Account, c: Credentials): Promise<number> {
     requireNotices(a);
     try {
@@ -39,11 +51,14 @@ export function githubNoticesDescriptor(client: Pick<GitHubClient, 'owner'>): Co
     ...{ id: GITHUB_NOTICES, accountKind: GITHUB_NOTICES, name: 'GitHub notices' },
     ...{ group: 'other', route: 'built_in', signIn: 'key', isUntried: true },
     aliases: ['Git Hub notices'],
-    can: { reads: ['GitHub Actions runs and pull requests in the repositories you choose'], asks: [] },
+    can: {
+      reads: ['GitHub Actions runs, pull requests and commits in the repositories you choose'],
+      asks: [],
+    },
     entries: [{ name: 'token', label: 'Fine-grained personal access token', secret: true }],
     keyPage:
-      'https://github.com/settings/personal-access-tokens/new?name=Xinu%20Bot%20notices&actions=read&pull_requests=read',
-    note: 'Choose the repositories to follow. Only GitHub Actions checks are covered. A classic token cannot give read-only access to private repositories.',
+      'https://github.com/settings/personal-access-tokens/new?name=Xinu%20Bot%20notices&actions=read&pull_requests=read&contents=read',
+    note: 'Choose the repositories to follow. Only GitHub Actions checks are covered. Contents is asked for so that a model can see what was changed. A classic token cannot give read-only access to private repositories.',
     removeBy: 'delete the fine-grained token in your GitHub developer settings.',
     mayUse: () => false,
     granted: (_a, _c, _scopes, use) => Promise.resolve(use === 'read' ? 'yes' : 'no'),
@@ -57,7 +72,11 @@ export function githubNoticesDescriptor(client: Pick<GitHubClient, 'owner'>): Co
         identity?.service === GITHUB_NOTICES && identity.ownerId !== undefined
           ? identity.ownerId
           : await owner(a, c);
-      return { account: shown(id), item: 'GitHub confirmed your user ID.' };
+      try {
+        return { account: shown(id), item: reachWords(await client.reach(c)) };
+      } catch (e) {
+        throw failed(e);
+      }
     },
     health: (a, c) =>
       healthOf(async () => {

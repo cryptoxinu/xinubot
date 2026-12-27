@@ -353,9 +353,9 @@ export class Pipeline {
     const people = withPeople(t, account.id, base, target, place.resolved);
     const { claims, context, needsFigure } = this.#marked(t, people, w, by);
     const made = (d: Draft): Made => {
-      if (needsFigure !== undefined && context.flags.includes('claim_open'))
-        askForFigure(t, d, labels, needsFigure, this.#p.clock.now());
-      return this.#made(t, d);
+      if (needsFigure === undefined || !context.flags.includes('claim_open')) return this.#made(t, d);
+      const now = this.#p.clock.now();
+      return this.#made(t, askForFigure(t, this.#p, { d, labels, what: needsFigure, now }));
     };
     const said = {
       ...{ target, language: w.language, claims, lint: w.lint, voice: w.voice.slug },
@@ -401,6 +401,7 @@ export class Pipeline {
             ...{ ...kept, step: by.stepId, wroteBefore: allWritten(old) },
             ...(old.context.mayHaveGone === true ? { mayHaveGone: true as const } : {}),
             ...(old.context.was === undefined ? {} : { was: old.context.was }),
+            ...(old.context.askedOn === undefined ? {} : { askedOn: old.context.askedOn }),
           },
           rev: old.rev + 1,
         },

@@ -106,10 +106,10 @@ const STAYS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   client_ops: { response: 'only names what was written, wherever that has content' },
   systems: { authority: SIGNED },
   system_orders: {
-    ...{ intent: PAPER, instrument: PAPER, quantity: PAPER, limit_micro: PAPER, fill_micro: PAPER },
-    cost_micro: PAPER,
+    ...{ book: PAPER, intent: PAPER, instrument: PAPER, quantity: PAPER, limit_micro: PAPER },
+    ...{ fill_micro: PAPER, cost_micro: PAPER },
   },
-  system_marks: { instrument: PAPER, micro: PAPER },
+  system_marks: { book: PAPER, instrument: PAPER, micro: PAPER },
   sheet_links: { file_id: 'the id by which a service knows a sheet, and no words of anybody' },
   doc_edits: { earlier: 'the bytes of a file of the owner, which stays as it is too' },
   blob_notes: { taken_at: 'the time at which a picture was taken' },

@@ -11,10 +11,10 @@ import {
   LEG_DEADLINE_MS,
   LIMIT_WAIT_MS,
   endOfHold,
+  claimsAgain,
   hasAsked,
   hold,
   isOverdue,
-  keepsAgain,
   limitReason,
   takeOrder,
   takeSaid,
@@ -22,10 +22,10 @@ import {
   waitFor,
   whyNot,
 } from './go-on.ts';
-import { closeLeg, mayStepAside, openLeg, presentLeg } from './legs.ts';
+import { closeLeg, letGo, mayStepAside, openLeg, presentLeg } from './legs.ts';
 import { STEPS, legOf, stepLimit } from './limits.ts';
 import { ANSWER_NOW, DEADLINE, hearsOwner, isBelow, timeUp } from './links.ts';
-import { automationGate, linkHooks } from './registry.ts';
+import { automationGate, isTakenBack, linkHooks } from './registry.ts';
 import { tryLater } from './retry.ts';
 import { PARKED, actionsWhere, isPaused, readRun } from './rows.ts';
 import { type End, endRun } from './run-end.ts';
@@ -159,7 +159,7 @@ export class Workers {
       const started = moveRun(t, queued, 'running', {
         set: {
           ...this.#lease(queued.generation + 1),
-          ...{ mode: plan.mode, model: plan.model, budget_micro: plan.budgetMicro },
+          ...{ mode: plan.mode, model: plan.model, budget_micro: plan.budgetMicro, limit_seq: 0 },
           lane: laneAfterBreak(t, queued, { lane: plan.lane, now }),
           ...{ step_limit: plan.stepLimit ?? STEPS, leg: inLegs ? 1 : null },
           deadline_at: Math.min(queued.deadlineAt ?? Infinity, now + time, inLegs ? ends : Infinity),
@@ -224,7 +224,7 @@ export class Workers {
       }
       const run = this.#goOn(t, waiting, by, lane);
       // While the owner had its computer it kept no money, so others may have taken it.
-      if (wait.needs === 'owner_takeover' && !keepsAgain(e, t, run)) return null;
+      if (wait.needs === 'owner_takeover' && !claimsAgain(e, t, run)) return null;
       return { run, resumed: { ref: wait.ref, by } };
     });
     FAULT: fault('after_lease_commit');
@@ -273,14 +273,17 @@ export class Workers {
   /** After a restart: recovery has given these a new generation of this process. One may have waited for its place since. */
   startRecovered(found: Run, lowDisk: boolean): void {
     const e = this.#e;
-    const run = e.store.tx((t) => {
+    const next = e.store.tx((t) => {
       const now = readRun(t, found.id);
       if (now.state !== 'running' || now.generation !== found.generation) return null;
-      if (now.deadlineAt === undefined || now.deadlineAt > e.clock.now()) return now;
+      if (isTakenBack(t, now)) return { stopped: cancelTree(e, t, now, 'held') };
+      if (now.deadlineAt === undefined || now.deadlineAt > e.clock.now()) return { run: now };
       endRun(e, t, now, timeUp(now));
       return null;
     });
-    if (run !== null) this.#start(run, lowDisk, { ref: '', by: 'crash' });
+    if (next === null) return;
+    if ('stopped' in next) return void finishStops(e, next.stopped);
+    this.#start(next.run, lowDisk, { ref: '', by: 'crash' });
   }
 
   #limitName(t: Pick<Tx, 'prepare'>, run: Run): string {
@@ -440,6 +443,8 @@ export class Workers {
       return { run: this.#goOn(t, run, ended), resumed: { ref: wait.ref, by: ended } };
     }
     e.budget.settleLeft(t, run.id);
+    // Nobody knows for how long the owner has its computer, so its money is free meanwhile.
+    if (wait.needs === 'owner_takeover') letGo(t, run.id);
     const reason = wait.needs !== 'limit' ? undefined : wait.ref === '' ? limitReason(e, t, run) : wait.ref;
     moveRun(t, run, 'needs_owner', {
       needs: wait.needs,
@@ -757,7 +762,7 @@ export class Workers {
           if (presentLeg(t, run)?.endedBy === undefined)
             throw new XinuError('conflict', 'the present leg is not over');
           // Those at work since yesterday come before the next leg of another one.
-          e.budget.keepAll(t);
+          e.budget.renew(t);
           const why = whyNot(e, t, run, hasAsked(t, run.id));
           if (why !== null) return why;
           fn(t, e.signals.nextLeg(t, run.id));

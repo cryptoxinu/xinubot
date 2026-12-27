@@ -5,8 +5,10 @@ import type { Proposals } from '../../bots/proposals.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 
 /** The plug-ins that are here, and the end of one. They come with `POST /imports`, and a signature installs them. */
-export function mountExtensions(o: { plugIns: PlugIns; proposals: () => Proposals }): void {
+export function mountExtensions(o: { plugIns: PlugIns; proposals: () => Proposals | null }): void {
   mount<RouteInput, ExtensionsAnswer>('GET /extensions', {
+    // One whose files were changed a moment ago is not shown as one that works.
+    prepare: () => o.plugIns.look(),
     handle: (t) => ({ status: 200, response: { extensions: shownPlugIns(t, o.proposals()) } }),
   });
   mount<RouteInput<Operation>, { id: string }>('DELETE /extensions/{id}', {
