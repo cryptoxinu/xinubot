@@ -3,6 +3,7 @@ import { requireFewAsks } from '../../bots/designer/asks.ts';
 import { XinuError } from '../../errors.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { facts, wordsOnly } from '../files/parts.ts';
+import { cardOf } from '../outcome.ts';
 import type { Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
 import { type HelpPort, afterHelp, askForHelp, screenHelp } from './screen-help.ts';
 
@@ -29,15 +30,6 @@ export function askOwnerTool(o: {
   /** The computers of the bots (L54). */
   computers?: () => HelpPort | null;
 }): Tool {
-  /** The card of this call. A run asks one question at a time, so it is the last one. */
-  const cardOf = (t: Pick<Tx, 'prepare'>, ctx: ToolContext) =>
-    t
-      .prepare(
-        `SELECT id, state, body FROM cards WHERE run_id = ? AND thread_id = ? AND kind = 'question'
-         AND created_by = 'bot' ORDER BY rowid DESC LIMIT 1`,
-      )
-      .get([ctx.runId, ctx.threadId]);
-
   return {
     name: 'ask_owner',
     description:
@@ -96,14 +88,16 @@ export function askOwnerTool(o: {
       });
       return Promise.resolve({
         ...{ origin: 'system', content: facts({ cardId, status: 'waiting' }) },
-        wait: { needs: 'question', expiresAt: ctx.clock.now() + ANSWER_MS },
+        wait: { needs: 'question', card: cardId, expiresAt: ctx.clock.now() + ANSWER_MS },
       });
     },
     async resume(op, _, ctx, end: WaitEnd): Promise<ToolResult> {
-      if (op === 'screen_help') return afterHelp(o.store(), ctx, end);
-      const { by } = end;
+      if (op === 'screen_help') return afterHelp(o.store(), end);
+      const { by, wait } = end;
       const card = o.store().tx((t) => {
-        const row = cardOf(t, ctx);
+        const row = t
+          .prepare("SELECT id, state, body FROM cards WHERE id = ? AND kind = 'question'")
+          .get([cardOf(wait) ?? '']);
         if (row === undefined) return null;
         const open = row['state'] === 'open';
         // Nobody waits for an answer any more, so the card takes none.

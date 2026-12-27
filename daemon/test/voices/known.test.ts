@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fakeModule } from '../support/fake-start.ts';
 import { type VoicesTest, voicesStart } from '../support/voices-start.ts';
-import type { ToolContext } from '../../src/tools/types.ts';
+import { botCards } from '../../src/tools/bot-cards.ts';
+import type { ToolContext, ToolResult } from '../../src/tools/types.ts';
 import type { Asker, DraftArgs, Pipeline } from '../../src/voices/pipeline.ts';
 import { draftTool } from '../../src/voices/tool.ts';
 import { Ambiguous } from '../../src/voices/who.ts';
@@ -151,7 +152,7 @@ test('voice.retired: the old address is chosen by a tap of the owner, for that o
   // A bot cannot say in its arguments that the owner has chosen it.
   const args = mail([{ handle: OLD, tapped: true }, { entity: 'ent_of_ivo' }], { tapped: [OLD] });
   const goesOn = (runId: string, device: string): Promise<unknown> => {
-    x.tx((tx) => {
+    const card = x.tx((tx) => {
       const body = { prompt: 'Which "Nora Lind" do you mean?', options: [isOld.label], allowFreeText: false };
       const id = tx.putCard({
         ...{ kind: 'question', threadId: thread, runId, createdBy: 'bot', labels: NO_LABELS },
@@ -161,9 +162,11 @@ test('voice.retired: the old address is chosen by a tap of the owner, for that o
         body: { ...body, answer: isOld.label },
         ...{ state: 'resolved', resolvedBy: device },
       });
+      return id;
     });
     const ctx = { runId, stepId: 'stp_1', threadId: thread, bot: 'primary', space: 'work' };
-    const end = { stepId: 'stp_1', by: 'answer', wait: { needs: 'question', expiresAt: 0 } } as const;
+    const wait = { needs: 'question', card, expiresAt: 0 } as const;
+    const end = { stepId: 'stp_1', by: 'answer', wait, asked: [card] } as const;
     return Promise.resolve(tool.resume?.('draft', args, ctx as unknown as ToolContext, end));
   };
   x.tx((tx) =>
@@ -179,4 +182,47 @@ test('voice.retired: the old address is chosen by a tap of the owner, for that o
   assert.deepEqual(asked.splice(0), [{ to: args.recipients, tapped: [] }]);
   await assert.rejects(goesOn(`run_${'0'.repeat(25)}2`, DEVICE), /it would be drafted now/);
   assert.deepEqual(asked.at(-1), { to: [{ handle: OLD }, { entity: 'ent_of_ivo' }], tapped: [OLD] });
+});
+
+test('voice.which: an answer counts for the whole question, so other choices under the same name are asked anew', async (t) => {
+  const x = await voicesStart(t);
+  const [thread, runId] = [x.chat(), `run_${'0'.repeat(25)}3`];
+  const labels = ['Nora (one)', 'Nora (two)', 'Nora (three)'];
+  let options = labels.slice(0, 2);
+  const chosen: unknown[] = [];
+  const pipeline = {
+    draft(a: DraftArgs) {
+      const [to] = a.recipients;
+      if (to?.handle !== 'Nora') {
+        chosen.push(to?.handle);
+        throw new Error('it would be drafted now');
+      }
+      throw new Ambiguous(
+        'Nora',
+        { handle: 'Nora' },
+        options.map((label) => ({ label, handle: label })),
+      );
+    },
+  } as unknown as Pipeline;
+  const tool = draftTool({ store: () => x.store, pipeline: () => pipeline });
+  const cards = botCards({ runId, threadId: thread, labels: () => NO_LABELS, commit: (fn) => x.tx(fn) });
+  const ctx = {
+    ...{ runId, stepId: 'stp_1', threadId: thread, bot: 'primary', space: 'work' },
+    cards,
+    clock: x.clock,
+  };
+  const drafts = (): Promise<ToolResult> =>
+    tool.run('draft', mail([{ handle: 'Nora' }]), ctx as unknown as ToolContext);
+  const { wait } = await drafts();
+  assert.equal(wait?.needs, 'question');
+  const card = wait.needs === 'question' ? wait.card : '';
+  x.tx((tx) => {
+    const body = { prompt: 'Which "Nora" do you mean?', options, allowFreeText: false, answer: 'Nora (one)' };
+    tx.updateCard(card, { body, state: 'resolved', resolvedBy: DEVICE });
+  });
+  await assert.rejects(drafts(), /it would be drafted now/);
+  options = labels;
+  const anew = await drafts();
+  assert.deepEqual([anew.wait?.needs, chosen], ['question', ['Nora (one)']]);
+  assert.notEqual(anew.wait?.needs === 'question' ? anew.wait.card : card, card);
 });

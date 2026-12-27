@@ -369,35 +369,27 @@ test('place.after_consent: the phone hears nothing before the yes to the service
   assert.equal(web.asked.length, 2);
 });
 
-test('place.after_consent: a phone that is silent after the yes is not asked again when the owner names the place', async (t) => {
-  const near = lookup('places', 'find', { kind: 'cafe', near: 'Lisbon' });
-  const x = await lab(
-    t,
-    [nearMe, says('Near which place?'), near, says('Café Central [s1].'), weather(), says('For which town?')],
-    { isOn: false },
-  );
+test('place.after_consent: when the phone is silent after the yes, the place is asked on a card of its own', async (t) => {
+  const x = await lab(t, [nearMe, says('Café Central [s1].'), weather(), says('Dry.')], { isOn: false });
   const { d, web } = x;
-  /** Says yes to the service, and nothing of where the phone is. */
-  const silent = async (text: string, thread?: string): Promise<void> => {
-    const runId = await x.send(text, thread);
-    assert.equal(await x.rests(runId), 'needs_owner');
-    const before = asks(d.phone).length;
+  for (const [text, row, words, n] of [
+    ['Coffee near me', PLACES, /^Near which place\?$/, 1],
+    ['Rain?', FORECAST, /^Which town is it for\?$/, 2],
+  ] as const) {
+    const runId = await x.send(text);
+    assert.equal(await x.rests(runId), 'needs_owner', d.lines.slice(-8).join(''));
     await answer(d, { option: 'Yes' });
-    await until('the phone is asked', () => asks(d.phone).length > before);
+    await until('the phone is asked', () => asks(d.phone).length === n);
     await reply(d.phone, asks(d.phone).at(-1) ?? assert.fail(), {});
-    assert.equal(await x.rests(runId), 'succeeded', d.lines.slice(-8).join(''));
-  };
-  const read = (): string => d.script.seen.map(textOf).join('\n');
-  const thread = await d.thread();
-  await silent('Coffee near me', thread);
-  assert.match(read(), /Ask the owner now:.*Near which place\?/);
-  assert.equal(web.asked.length, 0);
-  assert.equal(await x.rests(await x.send('Near Lisbon', thread)), 'succeeded', d.lines.slice(-8).join(''));
-  assert.match(x.card(), /Café Central/);
-  assert.deepEqual([asks(d.phone).length, x.prompts().length], [1, 1], 'each was asked once');
-  await silent('Rain?');
-  assert.match(read(), /Ask the owner now:.*Which town is it for\?/);
-  assert.equal(web.hits(FORECAST), 0);
+    await until('the place is asked in words', () => x.prompts().length === 2 * n);
+    assert.match(x.prompts().at(-1) ?? '', words);
+    assert.equal(await x.rests(runId), 'needs_owner', 'the yes to the service names no place');
+    assert.equal(web.hits(row), 0);
+    await answer(d, { text: 'Lisbon' });
+    assert.equal(await d.settled(runId, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+    assert.deepEqual([asks(d.phone).length, x.prompts().length], [n, 2 * n], 'each was asked once');
+    assert.ok(web.hits(row) > 0);
+  }
 });
 
 test('place.no_old_answer: what is kept for a town at the same spot does not stand in for the phone', async (t) => {

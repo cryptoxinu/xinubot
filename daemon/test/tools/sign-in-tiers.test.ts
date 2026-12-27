@@ -7,7 +7,7 @@ import type { ToolContext } from '../../src/tools/types.ts';
 const ACCOUNT = 'acc_01JZ0000000000000000000000';
 
 /** The tool with a way that answers in turn what it is told to, and a browser that only notes what is asked of it. */
-function lab(answers: SignInResult[], known: 'ok' | SignInFailure | null = null) {
+function lab(answers: SignInResult[], known: 'ok' | SignInFailure | null | SignInParts['outcome'] = null) {
   const log: string[] = [];
   const site = { account: ACCOUNT, label: 'club' };
   const browser = {
@@ -20,7 +20,7 @@ function lab(answers: SignInResult[], known: 'ok' | SignInFailure | null = null)
     bySignIn: () => Promise.resolve(void log.push('owner')).then(() => ({ cardId: 'crd_1', until: 1 })),
   } as unknown as SignInParts['browser'];
   const tool = signInTool({
-    ...{ browser, canClaim: () => true, outcome: () => known },
+    ...{ browser, canClaim: () => true, outcome: typeof known === 'function' ? known : () => known },
     tiers: () => [
       {
         tier: 1,
@@ -48,7 +48,7 @@ function lab(answers: SignInResult[], known: 'ok' | SignInFailure | null = null)
     const said = JSON.parse(block?.type === 'text' ? block.text : '{}') as { ok: boolean; reason?: string };
     return said.reason ?? 'ok';
   };
-  return { log, ask };
+  return { log, ask, tool };
 }
 
 test('signin.refused_once: a login that the site refused stands at the account, and the same run sends it no second time', async () => {
@@ -72,4 +72,13 @@ test('signin.refused_once: one that may have worked is not sent again either, an
   const y = lab([], 'unconfirmed');
   assert.equal(await y.ask('run_1'), 'the owner');
   assert.deepEqual(y.log, ['owner']);
+});
+
+test('card.own_answer: after a restart a sign-in is told from its own card, and not from another one of the run', async () => {
+  const { tool } = lab([], (of) => ('card' in of && of.card === 'crd_1' ? 'denied' : 'ok'));
+  const wait = { needs: 'sign_in', card: 'crd_1', expiresAt: 1 } as const;
+  const end = { stepId: 'step_1', by: 'answer', wait, asked: ['crd_1'] } as const;
+  const r = await tool.resume?.('sign_in', { account: ACCOUNT }, { runId: 'run_1' } as ToolContext, end);
+  const [block] = r?.content ?? [];
+  assert.deepEqual(JSON.parse(block?.type === 'text' ? block.text : ''), { ok: false, reason: 'denied' });
 });

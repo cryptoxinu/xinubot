@@ -190,10 +190,10 @@ test('flush.labels: the name of a file that waits to be read marks the flush, it
 });
 
 test('flush.no_wait: a note that asks something holds up no run, and what it brought marks the request that has it', async (t) => {
-  const { needs, expiresAt } = { needs: 'question', expiresAt: 9e12 } as const;
+  const wait = { needs: 'question', card: 'crd_none', expiresAt: 9e12 } as const;
   const save = {
     ...({ effect: 'internal_write', flush: true, labels: 'per_result' } as const),
-    does: () => words('SECRET of a mail', { labels: MAIL, wait: { needs, expiresAt } }),
+    does: () => words('SECRET of a mail', { labels: MAIL, wait }),
   };
   const { x, talk, reasons } = await lab(t, { tools: [fakeTool('notes', { save })] });
   x.policy.allow('notes.save');

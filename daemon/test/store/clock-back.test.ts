@@ -127,11 +127,12 @@ test('clock_back.answer: a question gets its own answer, and not that of one bef
     );
   answer(ask('The old drafts?'), 'The old drafts?', 'Yes');
   x.putBack();
-  answer(ask('The photos as well?'), 'The photos as well?', 'No');
+  const card = ask('The photos as well?');
+  answer(card, 'The photos as well?', 'No');
   const ctx = { runId, threadId: x.thread } as ToolContext;
-  const wait = { needs: 'question', expiresAt: 0 } as const;
+  const wait = { needs: 'question', card, expiresAt: 0 } as const;
   const { content } = await (askOwnerTool({ store: () => x.s.store }).resume?.('ask', {}, ctx, {
-    ...{ stepId: x.s.newId('stp'), by: 'answer', wait },
+    ...{ stepId: x.s.newId('stp'), by: 'answer', wait, asked: [card] },
   }) as Promise<ToolResult>);
   assert.equal(
     (JSON.parse(String((content[0] as { text?: string }).text)) as { option?: string }).option,

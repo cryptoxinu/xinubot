@@ -12,9 +12,18 @@ export interface StoredCall {
   call: { name: string; operation: string; args: Json; left?: string[] };
   /** What the tool itself waits for. An action that waits is found by its step. */
   wait?: ToolWait;
+  /** The cards that the call has waited for, in their order. */
+  asked?: string[];
+  /** The cards that it has made since then, for a crash before its next wait or its end. */
+  made?: MadeCard[];
   result?: StoredResult;
   /** The model has read "still waiting". `over`: the result here is how it ended, which the model has not read yet. */
   late?: 'waiting' | 'over';
+}
+/** A card of a call: known by its place among those that the call made since its last wait, and by what it says. */
+export interface MadeCard {
+  id: string;
+  digest: string;
 }
 export interface StoredResult {
   content: ContentBlock[];

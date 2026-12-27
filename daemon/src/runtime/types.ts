@@ -64,7 +64,7 @@ export type RuntimeEvent =
   | ({ type: 'answered'; seen: boolean; background?: true } & WhoAnswered)
   | { type: 'tool'; callId: string; name: string; phase: 'started' | 'finished'; summary: string }
   | { type: 'usage'; ref: ModelRef; usage: TokenUsage; costMicro: number }
-  /** `ref` becomes `runs.wait_ref`: the step, or the draft for `draft_review`. */
+  /** `ref` becomes `runs.wait_ref`: the card, the draft or the account that it waits for, else the step. */
   | { type: 'waiting'; needs: Needs; stepId: string; ref: string; expiresAt: number }
   /** The last event of a turn, also after `waiting`. */
   | { type: 'done'; reason: 'end' | 'interrupted' | 'error'; error?: ErrorBody };

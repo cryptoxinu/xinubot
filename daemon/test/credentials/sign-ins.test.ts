@@ -900,12 +900,8 @@ function withCard(t: TestContext) {
         r.updateCard(x.cardId, { state: 'resolved', resolvedBy: DEVICE });
       });
     },
-    /** By its card, and by the run alone, as after a restart. */
-    heard(): string {
-      const [now, later] = x.store.readTx((r) => [outcomeFor(r, { card: x.cardId }), outcomeFor(r, { run })]);
-      assert.equal(now, later, 'the same in both');
-      return String(now);
-    },
+    /** By its card, which the wait names, after a restart too. */
+    heard: () => String(x.store.readTx((r) => outcomeFor(r, { card: x.cardId }))),
     state: () =>
       String(
         x.store.readTx((r) => r.prepare('SELECT state FROM cards WHERE id = ?').get([x.cardId]))?.['state'],

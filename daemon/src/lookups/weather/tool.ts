@@ -3,7 +3,7 @@ import { XinuError } from '../../errors.ts';
 import { refuseLocalOnly } from '../../tools/web/search-tool.ts';
 import type { Tool, ToolContext, ToolResult } from '../../tools/types.ts';
 import { webResult } from '../../web/results.ts';
-import { CANNOT, answered, askFirst, askInWords } from '../first-ask.ts';
+import { CANNOT, answered, askFirst } from '../first-ask.ts';
 import { lookupFacts, townAsItLeaves } from '../leaving.ts';
 import { LOOKS_UP, type LookupParts, answerWith, object, unitsFor } from '../parts.ts';
 import { SERVICES } from '../services.ts';
@@ -78,7 +78,7 @@ export function weatherTool(p: LookupParts & { forecast: ForecastPort }): Tool {
   }
 
   /** The owner has said yes to the service, so the phone may be asked now. */
-  async function goOn(args: WeatherArgs, ctx: ToolContext, saidYes = false): Promise<ToolResult> {
+  async function goOn(args: WeatherArgs, ctx: ToolContext): Promise<ToolResult> {
     const { place, usual = false } = args;
     if (place !== undefined) {
       const where = await named(place, usual, ctx);
@@ -90,7 +90,7 @@ export function weatherTool(p: LookupParts & { forecast: ForecastPort }): Tool {
     if (here !== null) return look(args, ctx, { point: here, name: HERE, others: [], isPhones: true });
     const town = usualTown();
     if (town !== null) return look(args, ctx, whereOf(town, []));
-    return (saidYes ? null : askFirst(p, { ...asked, place: WHICH_TOWN }, ctx)) ?? askInWords(WHICH_TOWN);
+    return askFirst(p, { ...asked, place: WHICH_TOWN }, ctx);
   }
 
   return {
@@ -132,12 +132,12 @@ export function weatherTool(p: LookupParts & { forecast: ForecastPort }): Tool {
       return askFirst(p, { ...asked, ...(lacks ? { place: WHICH_TOWN } : {}) }, ctx) ?? goOn(args, ctx);
     },
     async resume(_, given, ctx, end) {
-      const said = answered(p, 'weather', ctx, end);
+      const said = answered(p, 'weather', end);
       if ('stop' in said) return said.stop;
       const { place } = said.go;
       // Asked for the place, the owner names the town that counts from now on.
       const args = { ...(given as WeatherArgs), ...(place === undefined ? {} : { place, usual: true }) };
-      return goOn(args, ctx, true);
+      return goOn(args, ctx);
     },
   };
 }

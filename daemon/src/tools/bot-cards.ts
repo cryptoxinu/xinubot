@@ -33,6 +33,14 @@ export function registerBotCard(kind: CardKind, check: Check): void {
   later.add(kind, check);
 }
 
+/** What one call remembers of its cards. */
+export interface CardsOfCall {
+  /** The card that a crash has left of the one that is to be made now. Null: there is none, so it is a new card. */
+  again(t: Tx, c: CardContent): string | null;
+  /** In the transaction of the new card. */
+  keep(t: Tx, id: string, c: CardContent): void;
+}
+
 /**
  * The cards of one tool call: made by the bot, in its own thread and with the labels of its context (rules 25 and 27). A
  * kind of the engine that a module has registered is the engine's here as well: a tool of ours has written all of its body.
@@ -42,7 +50,7 @@ export function botCards(o: {
   threadId: string;
   labels: () => Labels;
   commit: (fn: (t: Tx) => void) => void;
-  made?: (id: string) => void;
+  ofCall?: CardsOfCall;
   /** Puts links in the place of the marks of sources. */
   cite?: (text: string) => string;
 }): BotCards {
@@ -69,15 +77,21 @@ export function botCards(o: {
       o.commit((t) => {
         const labels = labelled(also);
         const m = made(t, body, labels);
+        const content = checked(kind, m.body);
+        const there = o.ofCall?.again(t, content) ?? null;
+        if (there !== null) {
+          id = there;
+          return;
+        }
         const card = {
           ...{ threadId: o.threadId, runId: o.runId, labels, ...inWords(m) },
-          ...checked(kind, m.body),
+          ...content,
           createdBy: isMaker('bot', kind) ? 'bot' : 'engine',
         } as NewCard;
         id = t.putCard(card);
         m.then?.(id);
+        o.ofCall?.keep(t, id, content);
       });
-      o.made?.(id);
       return id;
     },
     update(id, body, also, { elsewhere } = { elsewhere: false }) {

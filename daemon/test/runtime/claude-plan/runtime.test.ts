@@ -651,7 +651,7 @@ test('EN-31: a resumed call that still waits takes neither the owner follow-up n
       content: [],
       origin: 'owner',
       stepId: 'tool-1',
-      wait: { needs: 'sign_in', expiresAt: 1_800_000_100_000 },
+      wait: { needs: 'sign_in', card: 'crd_1', expiresAt: 1_800_000_100_000 },
     },
   };
   const m = makeRuntime({

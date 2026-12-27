@@ -4,7 +4,7 @@ import { XinuError } from '../../errors.ts';
 import { refuseLocalOnly } from '../../tools/web/search-tool.ts';
 import type { Tool, ToolContext, ToolResult } from '../../tools/types.ts';
 import { webResult } from '../../web/results.ts';
-import { CANNOT, answered, askFirst, askInWords } from '../first-ask.ts';
+import { CANNOT, answered, askFirst } from '../first-ask.ts';
 import { asItLeaves, lookupFacts } from '../leaving.ts';
 import { LOOKS_UP, type LookupParts, answerWith, object, unitsFor } from '../parts.ts';
 import { SERVICES } from '../services.ts';
@@ -87,7 +87,7 @@ export function placesTool(p: LookupParts & { finder: PlaceFinder }): Tool {
   }
 
   /** Asks for the yes to the map first, then the phone when the place is still open, and then the map. */
-  async function goOn(args: PlacesArgs, ctx: ToolContext, saidYes = false): Promise<ToolResult> {
+  async function goOn(args: PlacesArgs, ctx: ToolContext): Promise<ToolResult> {
     const { runId, threadId, signal } = ctx;
     const isOpen = args.nearMe === true && args.near === undefined;
     const withPlace = { ...asked, place: NEAR_WHAT };
@@ -97,7 +97,7 @@ export function placesTool(p: LookupParts & { finder: PlaceFinder }): Tool {
     if (first !== null || !isOpen) return first ?? look(args, ctx, null);
     const here = (await p.ownerPlace()?.now({ runId, threadId, purpose: 'places', signal })) ?? null;
     if (here !== null) return look(args, ctx, here);
-    return (saidYes ? null : askFirst(p, withPlace, ctx)) ?? askInWords(NEAR_WHAT);
+    return askFirst(p, withPlace, ctx);
   }
 
   return {
@@ -139,10 +139,10 @@ export function placesTool(p: LookupParts & { finder: PlaceFinder }): Tool {
     },
     run: (_, given, ctx) => goOn(given as PlacesArgs, ctx),
     async resume(_, given, ctx, end) {
-      const said = answered(p, 'places', ctx, end);
+      const said = answered(p, 'places', end);
       if ('stop' in said) return said.stop;
       const { place } = said.go;
-      return goOn({ ...(given as PlacesArgs), ...(place === undefined ? {} : { near: place }) }, ctx, true);
+      return goOn({ ...(given as PlacesArgs), ...(place === undefined ? {} : { near: place }) }, ctx);
     },
   };
 }

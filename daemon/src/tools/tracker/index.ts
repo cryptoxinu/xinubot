@@ -68,6 +68,7 @@ import { switchedOff } from '../../routes.ts';
 import { BULK } from '../files/files-write.ts';
 import { bytes } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
+import { cardOf } from '../outcome.ts';
 import type { LabelStore, Tool, ToolContext, ToolResult, WaitEnd } from '../types.ts';
 import { type ExtractParts, extractOne } from './extract.ts';
 import { follow, unfollow } from './link.ts';
@@ -508,15 +509,18 @@ export function trackerTool(o: TrackerToolParts): Tool {
     );
   }
 
-  /** What the owner has chosen in this run on the card with these words. What a device in question says is no answer. */
-  const answeredIn = (t: Tx, runId: string, prompt: string): string | null => {
+  /**
+   * What the owner has chosen on that card of this very call which has these words: the same words can be about another
+   * file in the next call. What a device in question says is no answer.
+   */
+  const answeredIn = (t: Tx, runId: string, asked: readonly string[], prompt: string): string | null => {
     const card = t
       .prepare(
         `SELECT c.body ->> 'answer' AS answer FROM cards c JOIN devices d ON d.id = c.resolved_by
-         WHERE c.run_id = ? AND c.kind = 'question' AND c.state = 'resolved' AND c.created_by = 'bot'
+         WHERE c.id IN (SELECT value FROM json_each(?)) AND c.kind = 'question' AND c.state = 'resolved'
            AND d.is_owners = 1 AND c.body ->> 'prompt' = ? ORDER BY c.rowid DESC LIMIT 1`,
       )
-      .get([runId, t.clean(prompt, threadOfRun(t, runId))]);
+      .get([JSON.stringify(asked), t.clean(prompt, threadOfRun(t, runId))]);
     return typeof card?.['answer'] === 'string' ? card['answer'] : null;
   };
   /** A file that can be read in two ways waits for the one word of the owner, and then goes in. */
@@ -529,12 +533,12 @@ export function trackerTool(o: TrackerToolParts): Tool {
       const cardId = ctx.cards.create('question', body, labels);
       return {
         ...answer({ status: 'waiting', cardId }, labels),
-        wait: { needs: 'question', expiresAt: ctx.clock.now() + ANSWER_MS },
+        wait: { needs: 'question', card: cardId, expiresAt: ctx.clock.now() + ANSWER_MS },
       };
     }
   }
 
-  async function fill(a: JsonObject, ctx: ToolContext): Promise<ToolResult> {
+  async function fill(a: JsonObject, ctx: ToolContext, answers: readonly string[] = []): Promise<ToolResult> {
     const slug = textOf(a['collection']);
     const source = a['source'] as string | Given;
     const { labels: before } = o.labels().read(ctx.threadId);
@@ -611,7 +615,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
         const words = asked.map((m) => m.words).join('\n');
         const kept = keeper?.list(t, {
           ...{ collection: c, table: got.table, columns, every, words },
-          answered: (prompt) => answeredIn(t, ctx.runId, prompt),
+          answered: (prompt) => answeredIn(t, ctx.runId, answers, prompt),
         });
         const { list, unmapped } =
           kept === undefined ? plainList(c, got.table, columns) : { list: kept, ...kept };
@@ -840,28 +844,24 @@ export function trackerTool(o: TrackerToolParts): Tool {
           throw new XinuError('unsupported', 'the tracker has no such operation');
       }
     },
-    async resume(op, given, ctx, { by }: WaitEnd) {
+    async resume(op, given, ctx, { by, wait, asked }: WaitEnd) {
       if (op !== 'fill' && op !== 'query')
         throw new XinuError('unsupported', 'nothing else here waits for an answer');
       const slug = textOf((given as JsonObject)['collection']);
       if (by === 'answer') {
-        if (op === 'fill') return fill(given as JsonObject, ctx);
+        if (op === 'fill') return fill(given as JsonObject, ctx, asked);
         const reply = read((r) =>
           r
-            .prepare(
-              "SELECT body ->> 'answer' AS answer FROM cards WHERE run_id = ? AND kind = 'question' AND state = 'resolved' ORDER BY rowid DESC LIMIT 1",
-            )
-            .get([ctx.runId]),
+            .prepare("SELECT body ->> 'answer' AS answer FROM cards WHERE id = ? AND state = 'resolved'")
+            .get([cardOf(wait) ?? '']),
         );
         if (reply?.['answer'] === 'Check again') return queryRows(given as JsonObject, ctx, false);
         return answer({ records: [], total: 0, note: 'Leave the figure out.' }, ofSpace(ctx, slug));
       }
       o.store().tx((t) => {
         const open = t
-          .prepare(
-            `SELECT id FROM cards WHERE run_id = ? AND kind = 'question' AND state = 'open' ORDER BY rowid DESC LIMIT 1`,
-          )
-          .get([ctx.runId]);
+          .prepare("SELECT id FROM cards WHERE id = ? AND state = 'open'")
+          .get([cardOf(wait) ?? '']);
         if (open !== undefined)
           t.updateCard(String(open['id']), { state: by === 'expired' ? 'expired' : 'superseded' });
       });

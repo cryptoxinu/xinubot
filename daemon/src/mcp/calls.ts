@@ -494,7 +494,7 @@ const isOther = (e: unknown): boolean =>
   e instanceof XinuError && e.details?.['reason'] === OTHER_ACCOUNT.reason;
 /** The owner has signed in, and it is proved to be the account that the call was looked at for. */
 const isSame = (s: Server, { by, wait }: WaitEnd): boolean =>
-  by === 'answer' && wait.needs === 'sign_in' && wait.binding === s.account.binding;
+  by === 'answer' && wait.needs === 'sign_in' && 'binding' in wait && wait.binding === s.account.binding;
 const isTurnedAway = (e: unknown): boolean => connectionReason(e)?.reason === 'turned_away';
 const isBusy = (e: unknown): boolean => e instanceof XinuError && e.details?.['reason'] === 'busy';
 const isWorthAnother = (e: unknown): boolean => {

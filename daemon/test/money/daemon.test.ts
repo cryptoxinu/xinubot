@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { calls, seen, sends, then } from '../documents/support/talk.ts';
+import { calls, seen, sends, sendsAll, then } from '../documents/support/talk.ts';
+import { until } from '../support/engine-start.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { textOf } from '../../src/trackers/types.ts';
 import { trackerDay } from '../trackers/support/day.ts';
@@ -188,6 +189,43 @@ test('daemon.money_everyday: a day that reads two ways is asked once for a bank,
   assert.deepEqual(trackers.map((c) => c.slug).sort(), ['money-accounts', 'money-transactions']);
   assert.doesNotMatch(d.lines.join(''), /Wren|Current 7/i, 'the log holds no value');
   d.script.check();
+});
+
+test('daemon.money_which_file: how the days of one file are read is no answer for the next file of the same run', async (t) => {
+  const d = await trackerDay(t, [
+    ...[fill('april', 'money-transactions'), fill('may', 'money-transactions'), says('Both are in.')],
+  ]);
+  d.store.tx((tx) => {
+    tx.prepare("UPDATE devices SET time_zone = 'Asia/Tokyo'").run([]);
+  });
+  // Each is of two accounts, so the question names none of them and says the same of both files.
+  const csv = (...lines: string[]): Buffer =>
+    Buffer.from(['Account,Date,Description,Amount,Currency', ...lines].join('\n'));
+  const april = csv('Current 1,05/04/2024,Rent,-3.50,EUR', 'Savings 1,05/04/2024,Phone,-4.50,EUR');
+  const may = csv('Current 2,05/04/2024,Books,-5.50,EUR', 'Savings 2,05/04/2024,Tea,-6.50,EUR');
+  const questions = (): { id: string; prompt: string; options: string[] }[] =>
+    d.rows("SELECT id, body FROM cards WHERE kind = 'question' ORDER BY rowid").map((c) => ({
+      ...(JSON.parse(String(c['body'])) as { prompt: string; options: string[] }),
+      id: String(c['id']),
+    }));
+  const run = await sendsAll(d.phone, await d.thread(), 'My two banks', [
+    ['april.csv', april],
+    ['may.csv', may],
+  ]);
+  for (const [n, first] of ['day', 'month'].entries()) {
+    await until(`question ${n + 1}`, () => questions().length === n + 1);
+    const { id, prompt, options } = questions()[n] ?? assert.fail();
+    assert.equal(prompt, 'What day is 05/04/2024 in this file?');
+    await d.phone.answer(id, { option: options.find((o) => o.includes(`${first} first`)) ?? '' });
+  }
+  assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+  const { rows } = await d.page('money-transactions');
+  assert.deepEqual(rows.map(({ data }) => [data['text'], data['date']]).sort(), [
+    ['Books', '2024-05-04'],
+    ['Phone', '2024-04-05'],
+    ['Rent', '2024-04-05'],
+    ['Tea', '2024-05-04'],
+  ]);
 });
 
 /** A tracker of payments from before code kept anything in it, with what the owner has made of its file. */
