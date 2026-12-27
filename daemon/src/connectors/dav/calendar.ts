@@ -5,18 +5,20 @@ import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import { TooMuch, newBudget, requireSameDays } from '../calendar/recurrence.ts';
 import { type TimeRange, isSameTime, zoneNamed } from '../calendar/time.ts';
-import type {
-  Answered,
-  At,
-  CalendarBackend,
-  CalendarInfo,
-  Calendars,
-  EventChanges,
-  EventDraft,
-  FoundEvent,
-  Listed,
-  Seen,
-  Wrote,
+import {
+  ACCEPTED,
+  type Answered,
+  type At,
+  type CalendarBackend,
+  type CalendarInfo,
+  type Calendars,
+  type EventChanges,
+  type EventDraft,
+  type FoundEvent,
+  type Listed,
+  type Removed,
+  type Seen,
+  type Wrote,
 } from '../calendar/types.ts';
 import { whoseIs } from '../calendar/whose.ts';
 import { CalledOff, Gone, KnownNumber, Unreadable } from '../calendar/became.ts';
@@ -448,7 +450,7 @@ export class DavCalendar implements CalendarBackend {
     const url = new URL(name, await this.#place(c, cal));
     const body = newFile(d, name.replace(/\.ics$/, ''), this.#clock.now());
     try {
-      const mark = await this.#client.change(c, 'PUT', url, { body, type: TYPE, none: true });
+      const { mark } = await this.#client.change(c, 'PUT', url, { body, type: TYPE, none: true });
       return await this.#wrote(c, cal, idOf(name), zone, { mark, body });
     } catch (e) {
       // It is there already, made by an earlier try with the same key.
@@ -514,21 +516,25 @@ export class DavCalendar implements CalendarBackend {
       if (one === null || one.status === 'cancelled') throw notThere();
       body = oneChanged(got.entry, key, one, d, now);
     }
-    const mark = await this.#client.change(c, 'PUT', got.url, { body, type: TYPE, is: got.etag });
+    const { mark } = await this.#client.change(c, 'PUT', got.url, { body, type: TYPE, is: got.etag });
     return this.#wrote(c, cal, at.id, zone, { mark, body });
   }
-  async remove(c: Credentials, cal: CalendarInfo, at: At): Promise<string | null> {
+  async remove(c: Credentials, cal: CalendarInfo, at: At): Promise<Removed> {
     const { got, key } = await this.#asLooked(c, cal, at, this.#zone(), 'deletes');
     const body = key === null ? null : oneTaken(got.entry, key, this.#clock.now());
-    if (body === null) {
-      await this.#client.change(c, 'DELETE', got.url, { is: got.etag });
-      return '';
+    if (key === null || body === null) {
+      const { status } = await this.#client.change(c, 'DELETE', got.url, { is: got.etag });
+      return status === ACCEPTED ? { left: null, isSeen: false } : { left: '', isSeen: true };
     }
-    const mark = await this.#client.change(c, 'PUT', got.url, { body, type: TYPE, is: got.etag });
-    if (mark !== null) return mark;
-    // The one is taken out whatever comes of this look.
-    const left = await this.#entry(c, cal, partsIn(at.id).name, this.#zone()).catch(() => null);
-    return left !== null && isLeftBy(left, { mark, body }) ? left.etag : null;
+    const { mark } = await this.#client.change(c, 'PUT', got.url, { body, type: TYPE, is: got.etag });
+    if (mark !== null) return { left: mark, isSeen: true };
+    // It has said nothing of what it keeps now, so this look is what shows it.
+    const left = await this.#entry(c, cal, partsIn(at.id).name, this.#zone(), key).catch(() => null);
+    if (left === null) return { left: null, isSeen: false };
+    if (isLeftBy(left, { mark, body })) return { left: left.etag, isSeen: true };
+    // Somebody has written over it, and the one may be out of it all the same.
+    const one = await this.#one(c, cal, left, key).catch(() => undefined);
+    return { left: null, isSeen: one === null || one?.status === 'cancelled' };
   }
   respond(): Promise<Answered> {
     return Promise.reject(

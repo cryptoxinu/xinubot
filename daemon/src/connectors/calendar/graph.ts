@@ -30,6 +30,7 @@ import {
   zoneNamed,
 } from './time.ts';
 import {
+  ACCEPTED,
   type Answered,
   type At,
   type Attendee,
@@ -41,6 +42,7 @@ import {
   type EventDraft,
   type FoundEvent,
   type Listed,
+  type Removed,
   type Response,
   type Seen,
 } from './types.ts';
@@ -263,10 +265,10 @@ export class GraphCalendar implements CalendarBackend {
     if (event !== null) return { event, isOurs: event.version !== '' };
     return { event: await lookAfter('event', () => this.get(c, cal, at.id, zone)), isOurs: false };
   }
-  async remove(c: Credentials, cal: CalendarInfo, at: At): Promise<string> {
+  async remove(c: Credentials, cal: CalendarInfo, at: At): Promise<Removed> {
     await this.#asLooked(c, cal, at);
-    await this.#client.send(c, 'DELETE', eventPath(cal, at.id), { version: at.version });
-    return '';
+    const { status } = await this.#client.send(c, 'DELETE', eventPath(cal, at.id), { version: at.version });
+    return status === ACCEPTED ? { left: null, isSeen: false } : { left: '', isSeen: true };
   }
   /** Microsoft takes no condition with an answer. So it is read once more right before, and what stands there is told. */
   async respond(
@@ -284,10 +286,14 @@ export class GraphCalendar implements CalendarBackend {
     await this.#client.send(c, 'POST', eventPath(cal, at.id, `/${ACTS[r]}`), {
       body: { sendResponse: true, ...(comment === undefined ? {} : { comment }) },
     });
-    // The answer is given whatever comes of this look. One that was declined is often gone.
-    const after = await this.get(c, cal, at.id, zone).catch(() => null);
-    const isMoved = after !== null && (after.startUtc !== event.startUtc || after.endUtc !== event.endUtc);
-    return isMoved ? { event, movedTo: after } : { event };
+    // It says only that it has taken the answer, so this look is what shows it. One that was declined is often gone.
+    const after = await this.get(c, cal, at.id, zone).catch((e: unknown) => {
+      return e instanceof XinuError && e.code === 'not_found' ? ('gone' as const) : null;
+    });
+    if (after === null || after === 'gone') return { event, isSeen: after === 'gone' && r === 'declined' };
+    const isSeen = after.myResponse === r;
+    const isMoved = after.startUtc !== event.startUtc || after.endUtc !== event.endUtc;
+    return isMoved ? { event, movedTo: after, isSeen } : { event, isSeen };
   }
 
   check(d: EventChanges, e: FoundEvent | null, start: EventTime): void {

@@ -29,6 +29,7 @@ import {
   zoneNamed,
 } from './time.ts';
 import {
+  ACCEPTED,
   type Answered,
   type At,
   type Attendee,
@@ -41,6 +42,7 @@ import {
   type EventDraft,
   type FoundEvent,
   type Listed,
+  type Removed,
   type Response,
   type Seen,
   type Wrote,
@@ -237,14 +239,14 @@ export class GoogleCalendar implements CalendarBackend {
     });
     return this.#wrote(c, cal, at.id, body, zone);
   }
-  async remove(c: Credentials, cal: CalendarInfo, at: At): Promise<string> {
+  async remove(c: Credentials, cal: CalendarInfo, at: At): Promise<Removed> {
     const now = await this.#asLooked(c, cal, at);
-    await this.#client.send(c, 'DELETE', eventPath(cal, at.id), {
+    const { status } = await this.#client.send(c, 'DELETE', eventPath(cal, at.id), {
       query: { sendUpdates: tells(listIn(now, 'attendees'), {}) ? 'all' : 'none' },
       version: at.version,
     });
     // It keeps the whole of it, and nobody can change what is deleted.
-    return '';
+    return status === ACCEPTED ? { left: null, isSeen: false } : { left: '', isSeen: true };
   }
   async respond(
     c: Credentials,
@@ -266,7 +268,8 @@ export class GoogleCalendar implements CalendarBackend {
     const { body } = await this.#client.send(c, 'PATCH', eventPath(cal, at.id), {
       ...{ query: { sendUpdates: 'all' }, body: { attendees }, version: at.version },
     });
-    return { event: written(body, cal, zone) ?? before };
+    const after = written(body, cal, zone);
+    return { event: after ?? before, isSeen: after?.myResponse === r };
   }
 
   /** It keeps every rule as it is written, and the days that were taken out of a series too, at the times that they had. */

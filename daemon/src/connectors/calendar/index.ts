@@ -25,6 +25,7 @@ import type {
   EventChanges,
   EventDraft,
   FoundEvent,
+  Removed,
   Response,
   Seen,
   Wrote,
@@ -386,8 +387,7 @@ export class CalendarConnector {
   ): Promise<Wrote<CalendarEvent>> {
     return this.#into(a, calendarId, o, (b, c, cal) => b.update(c, cal, at, d, this.zone()));
   }
-  /** The version of what it leaves, for `restore`, or null where nobody can say which that is. */
-  remove(a: Account, calendarId: string, at: At, o?: Agreed): Promise<string | null> {
+  remove(a: Account, calendarId: string, at: At, o?: Agreed): Promise<Removed> {
     return this.at(a, async (b, c) => b.remove(c, await this.#agreed(a, b, c, calendarId, o), at), o);
   }
   respond(

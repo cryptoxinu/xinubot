@@ -156,10 +156,10 @@ export function calendarTool(p: CalendarParts): Tool {
     if (aim.act === 'respond') {
       const { calendarId, response = 'tentative', comment } = aim;
       const answered = await calendar.respond(a, calendarId, at, response, comment, o);
-      return { made: null, left: null, answered };
+      return { made: null, left: null, answered, isSeen: answered.isSeen };
     }
-    const version = await calendar.remove(a, aim.calendarId, at, o);
-    return { made: null, left: version === null ? null : { eventId: at.id, version } };
+    const { left: version, isSeen } = await calendar.remove(a, aim.calendarId, at, o);
+    return { made: null, left: version === null ? null : { eventId: at.id, version }, isSeen };
   };
   /**
    * Under its number, so that an earlier try at the same event and this one can never make two of it. A number whose event
@@ -182,11 +182,12 @@ export function calendarTool(p: CalendarParts): Tool {
   const doneOf = ({ event, isOurs }: Wrote<CalendarEvent>): Done => ({
     made: event,
     left: isOurs ? { eventId: ownId(event), version: event.version } : null,
+    isSeen: true,
   });
   const doneResult = (
     aim: Aim,
     a: Account,
-    { made, left, answered, canUndo }: Done & { canUndo: boolean },
+    { made, left, answered, canUndo, isSeen }: Done & { canUndo: boolean },
     at: number,
   ): ToolResult => {
     const zone = p.calendar.zone();
@@ -211,9 +212,10 @@ export function calendarTool(p: CalendarParts): Tool {
           : {}),
     };
     const receipt: Receipt = {
-      // What came back is the event as the service keeps it now.
-      ...{ level: made === null ? 'submitted' : 'read_back', at },
+      // What came back is the event as the service keeps it now, or its word that the event is gone.
+      ...{ level: isSeen ? 'read_back' : 'submitted', at },
       ref: {
+        ...(isSeen ? {} : { unseen: true }),
         ...{ account: a.id, event: made === null ? (aim.eventId ?? '') : made.id },
         ...(answered === undefined ? {} : { start: { ...answered.event.start } }),
       },
@@ -388,6 +390,8 @@ interface Done {
   /** Null: nobody can say which version of the event is that of this change. */
   left: Made | null;
   answered?: Answered;
+  /** Whether the service has shown what it made of it. Else it has only taken it, and it is looked up. */
+  isSeen: boolean;
 }
 /** For which time the owner's answer was given, and whether the meeting was moved at that very moment. */
 const answeredFor = ({ event, movedTo }: Answered, zone: string): JsonObject => ({

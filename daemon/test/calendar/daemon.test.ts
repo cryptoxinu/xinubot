@@ -180,6 +180,76 @@ test('daemon.calendar_lost: the answer of the service is lost, and the event is 
   );
 });
 
+for (const p of ['google', 'microsoft'] as const)
+  test(`daemon.calendar_taken: a deletion that the service has only taken is looked for before it is called done: ${p}`, async (t) => {
+    const x = await played(t);
+    const { d, calendars, next } = x;
+    await x.calendar(p, sam);
+    const event = calendars.book(sam).put({ title: 'Dentist', start: at('15:00'), end: at('16:00') });
+    const looksAfter = (): number => {
+      const all = calendars.asked;
+      return all.slice(all.findLastIndex((a) => a.method !== 'GET') + 1).length;
+    };
+    calendars.acceptsNext = 'done';
+    next.push(
+      () => use('calendar', 'list', { from: DAY, to: DAY }),
+      () => use('calendar', 'delete', x.read()),
+      () => {
+        assert.ok(looksAfter() > 0, 'the bot goes on before anybody has looked');
+        return says('The dentist is out.');
+      },
+    );
+    assert.equal(
+      await d.ask(await d.thread(), 'Take the dentist out.'),
+      'succeeded',
+      d.lines.slice(-8).join(''),
+    );
+    assert.deepEqual([event.gone, calendars.writes().length], [true, 1], x.heard());
+    assert.deepEqual(
+      d.rows('SELECT state, receipt_level, state_reason FROM actions').map((a) => Object.values(a)),
+      [['confirmed', 'read_back', 'lookup']],
+    );
+    assert.match(x.heard(), /it was looked up since: it was done/);
+    assert.deepEqual(waiting(x), []);
+  });
+
+for (const p of ['google', 'microsoft'] as const)
+  test(`daemon.calendar_answer: an answer to an invitation is done once the calendar shows it: ${p}`, async (t) => {
+    const x = await played(t);
+    const { d, calendars, next } = x;
+    await x.calendar(p, sam);
+    const guests = [{ address: sam.email, answer: 'none' as const }];
+    const event = calendars
+      .book(sam)
+      .put({ title: 'Lunch', start: at('12:00'), end: at('13:00'), by: DANA.address, guests });
+    const invitation = (): JsonObject => {
+      const { account = '', eventId = '' } = x.read();
+      return { account, eventId, response: 'accepted' };
+    };
+    next.push(
+      () => use('calendar', 'list', { from: DAY, to: DAY }),
+      () => use('calendar', 'respond', invitation()),
+    );
+    assert.equal(await d.ask(await d.thread(), 'I am coming to lunch.'), 'needs_owner', x.heard());
+    // Google says something that nobody can read. Microsoft never says more than that it has it, and then cannot be read.
+    if (p === 'google') calendars.garblesNext = true;
+    let isTaken = false;
+    calendars.after = (one) => {
+      if (p === 'microsoft' && one.method === 'POST' && !isTaken) {
+        isTaken = true;
+        calendars.refuse({ status: 404, body: '{}' });
+      }
+      return Promise.resolve();
+    };
+    next.push(() => says('They know that you are coming.'));
+    assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+    assert.deepEqual([event.guests[0]?.answer, calendars.writes().length], ['accepted', 1], x.heard());
+    assert.deepEqual(
+      d.rows('SELECT state, receipt_level, state_reason FROM actions').map((a) => Object.values(a)),
+      [['confirmed', 'read_back', 'lookup']],
+    );
+  });
+
 test('daemon.calendar_late_secret: a password that stood in an event goes out of what Undo had kept, and Undo says so', async (t) => {
   const VALUE = 'Heron#Lamp';
   const x = await played(t);
