@@ -10,9 +10,10 @@ import { sealFor } from '../backup/seal.ts';
 import { XinuError, diskError } from '../errors.ts';
 import type { SqlDriver } from '../store/driver.ts';
 import { openDatabase } from '../store/driver-node-sqlite.ts';
+import { earlierData } from './earlier.ts';
 import { type Asked, Content, type Counts, type FileOut } from './gather.ts';
 import type { Works } from './notes.ts';
-import { Dates, chatPage, knownPage, startPage } from './pages.ts';
+import { Dates, chatPage, earlierPage, knownPage, startPage } from './pages.ts';
 import { FORMAT, type Part, tarOf, tarSize } from './tar.ts';
 import type { LeftOut } from './what.ts';
 
@@ -166,12 +167,21 @@ function* partsOf(db: SqlDriver, content: Content, p: LookOrder): Generator<Part
   };
   const dates = new Dates(content.zone);
   const nameOf = botNames(db, p.root);
-  const { chats, notes, leftOut } = content;
+  const { chats, earlierChats, notes, leftOut } = content;
   const space = SPACE_NAMES[p.space] ?? p.space;
   yield noted(
     textPart(
       'Start Here.html',
-      startPage({ space, at: p.at, dates, chats, notes: notes.length, files: content.counts.files, leftOut }),
+      startPage({
+        space,
+        at: p.at,
+        dates,
+        chats,
+        earlierChats,
+        notes: notes.length,
+        files: content.counts.files,
+        leftOut,
+      }),
     ),
   );
   yield noted(textPart('What I Know.html', knownPage(content.facts(), content.people(), dates)));
@@ -181,6 +191,7 @@ function* partsOf(db: SqlDriver, content: Content, p: LookOrder): Generator<Part
     const body = chatPage(chat, content.items(chat), { dates, botName: nameOf(chat.bot), before });
     yield noted(textPart(chat.path, body));
   }
+  for (const chat of earlierChats) yield noted(textPart(chat.path, earlierPage(chat, dates)));
   for (const note of notes) yield noted(textPart(note.out, note.text));
   for (const f of content.files.values()) if (f.path !== null) yield noted(filePart(f, f.path, p.root));
   const data = (): Iterable<string> => dataOf(content, p.space, p.at);
@@ -222,7 +233,9 @@ function* dataOf(content: Content, space: string, at: number): Generator<string>
     yield `${isFirst ? '' : ','}\n${JSON.stringify({ id, title, bot, at: since, isArchived, goesOnFrom, page: path, messages })}`;
     isFirst = false;
   }
-  yield `],\n"facts":${JSON.stringify(content.facts())},\n"people":${JSON.stringify(content.people())}`;
+  yield `],\n"earlierChats":`;
+  yield* earlierData(content.earlierChats);
+  yield `,\n"facts":${JSON.stringify(content.facts())},\n"people":${JSON.stringify(content.people())}`;
   yield `,\n"lists":${JSON.stringify(content.lists())},\n"pages":${JSON.stringify(content.pages())}`;
   yield `,\n"notes":${JSON.stringify(notes.map((n) => ({ path: n.path, file: n.out })))}}\n`;
 }
