@@ -304,6 +304,9 @@ export class Watcher {
     // The answer of a look that took so long that it does not count any more is dropped, and found again.
     if (x.is !== 'ready') {
       this.#not(t, row, x);
+      // Only its state is another one: something was learned meanwhile. So it is looked at again, and at once.
+      const there = findWatched(t, row);
+      if (there?.arming === row.arming && there.state !== row.state) this.#told.add(placeOf(row));
       return null;
     }
     const { a, w, name } = x;
