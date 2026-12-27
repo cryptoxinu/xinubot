@@ -16,10 +16,25 @@ const MOST = 2000;
 export function fallbackOf(view: View): string {
   const lead = view.blocks.find((b) => b.id === view.lead) ?? view.blocks[0];
   const out = view.blocks.flatMap((b) => (b.type === 'left_out' && b !== lead ? [b.text] : []));
-  const ours = [...out, ...(view.fixed ?? []).flatMap((f) => f.text ?? [])].join('\n');
   const said = [view.title, ...(lead === undefined ? [] : inWords(view, lead))]
     .filter((l) => l !== '')
     .join('\n');
+  return withNotes(view, said, out);
+}
+
+/** Rebuild the short answers and comparison from the stored view. The full answer stays on the page. */
+export function opinionFallback(view: View): string {
+  const lines = view.blocks.flatMap((b) =>
+    b.type === 'list' && (b.id === 'both' || b.id === 'between')
+      ? b.rows.map((r) => `${r.title}: ${r.detail ?? ''}`)
+      : [],
+  );
+  const note = view.blocks.flatMap((b) => (b.type === 'text' && b.id === 'note' ? [b.text] : []));
+  return withNotes(view, [view.title, ...lines].join('\n'), note);
+}
+
+function withNotes(view: View, said: string, notes: string[]): string {
+  const ours = [...notes, ...(view.fixed ?? []).flatMap((f) => f.text ?? [])].join('\n');
   const end = shorten(ours, MOST / 2);
   return [shorten(said, MOST - end.length - 1), end].filter((t) => t !== '').join('\n');
 }

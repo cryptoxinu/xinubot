@@ -2,9 +2,11 @@ import type { KeptView, View, ViewPlaces, ViewRevision } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import { DAY_MS } from '../retention/night.ts';
+import { TITLE as OPINION } from '../second-opinion/card.ts';
 import type { Row, Tx } from '../store/index.ts';
 import { cardBlocks } from './cut.ts';
 import { shown } from './compose.ts';
+import { opinionFallback } from './fallback.ts';
 import { learnFrom, unlearn } from './learn.ts';
 import { fold } from './rows.ts';
 import {
@@ -12,6 +14,7 @@ import {
   type ViewRows,
   askedAsPage,
   cardOf,
+  isOfCode,
   readRevision,
   readView,
   viewCard,
@@ -63,6 +66,14 @@ const keptOf = (r: Reader, id: string): KeptView | null => {
 };
 
 const same = (a: string, b: string): boolean => fold(a) === fold(b);
+
+/** A second opinion carries more than its lead. A bot can give an ordinary list the same title. */
+function keptCard(t: Tx, whole: View, page: boolean): ReturnType<typeof cardOf> {
+  const card = cardOf(whole, page);
+  return whole.title === OPINION && whole.lead === 'both' && isOfCode(t, whole.id)
+    ? { ...card, fallback: opinionFallback(whole) }
+    : card;
+}
 
 /** The kept view of a bot with this name, which is what the owner calls it. */
 export const keptAs = (r: Reader, o: { bot: string; space: string }, name: string): KeptView | null =>
@@ -130,7 +141,7 @@ export class KeptViews {
       const view = readView(t, id);
       if (view === null) throw new XinuError('not_found', 'no such view');
       // Source rows may have changed since the card was made.
-      t.updateCard(was.cardId, { ...cardOf(view.whole, card.body.page === true), labels: view.labels });
+      t.updateCard(was.cardId, { ...keptCard(t, view.whole, card.body.page === true), labels: view.labels });
     }
     return this.#told(t, id);
   }
@@ -169,7 +180,7 @@ export class KeptViews {
   next(t: Tx, view: StoredView, body: View, change?: string): number {
     const whole = { ...body, rev: view.rev + 1 };
     const page = askedAsPage(t, view);
-    if (page !== null) t.updateCard(view.cardId, cardOf(whole, page));
+    if (page !== null) t.updateCard(view.cardId, keptCard(t, whole, page));
     const { labels, untrusted } = view;
     const line = change === undefined ? {} : { change };
     this.#rows().next(t, view, whole, { by: 'owner', labels, untrusted, ...line });
