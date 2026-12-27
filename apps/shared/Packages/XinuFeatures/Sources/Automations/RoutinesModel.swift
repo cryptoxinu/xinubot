@@ -32,10 +32,12 @@ final class RoutineShelf {
 }
 
 extension AutomationView {
-  /// Which one the owner has before them. Both numbers count: a change that waited can be approved on another device.
+  /// Which one the owner has before them. The tag is another one after every change, and for one that was made anew under
+  /// the same name. A Mac from before it knows only the numbers, and takes nothing that it does not know.
   var seen: JSONValue {
     var seen: JSONObject = ["version": .integer(Int64(version))]
     seen["approvedVersion"] = approvedVersion.map { .integer(Int64($0)) }
+    seen["tag"] = tag.map { .string($0) }
     return .object(seen)
   }
 }
