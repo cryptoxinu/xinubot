@@ -40,7 +40,7 @@ const SENTENCES: readonly (readonly [string, Home])[] = [
   ['Always write my runs down', 'none'],
   ['Every morning I run 5k', 'none'],
   ['remember that I ran 5k', 'none'],
-  ['Remember that the plumber costs 240 euros', 'none'],
+  ['Remember: the plumber costs 240 euros', 'none'],
   ['forget that I ran 5k', 'none'],
   ['Forget the plumber', 'none'],
   ['add ran 5k to the wiki', 'none'],
@@ -64,6 +64,19 @@ const COFFEES = RUNS.replace('ran|run|jogged', 'coffee|coffees')
   .replace('type: number }', 'type: money }')
   .replace('type: number, unit: km', 'type: money, unit: EUR');
 
+/** It takes any words for the name of a thing, so also "Remember: the plumber": only the look at other homes stops it. */
+const PRICES = `
+fields:
+  - { name: date, type: date }
+  - { name: what, type: text }
+  - { name: price, type: money }
+  - { name: ref, type: text }
+key: [ref]
+writers: [primary]
+capture:
+  - words: ['{what}', 'cost|costs', '{price}']
+    slots: [{ field: what, type: text }, { field: price, type: money }]
+`;
 /** The model answers, and memory takes every sentence that it is shown for a fact, which is the most it could keep. */
 const keepsAll = (seen: Seen): Turn => {
   const text = seen.blocks.map((b) => b.text ?? '').join('\n');
@@ -104,6 +117,7 @@ async function wholeDay(t: TestContext) {
     });
   put('runs', RUNS);
   put('coffees', COFFEES);
+  put('prices', PRICES);
   const counts = (): Record<keyof typeof KEPT, number> =>
     Object.fromEntries(
       Object.entries(KEPT).map(([home, sql]) => [home, Number(d.rows(sql)[0]?.['n'])]),
