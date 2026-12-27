@@ -53,6 +53,8 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   house_names: { group_id: null },
   house_links: { reach: 'away' },
   house_devices: { reach: 'away' },
+  // One that is still wanted would be taken for an alarm that no reminder asks for.
+  alarms: { state: 'gone', is_wanted: 0, due_at: 8e15, command: 1, sent: 0, tries: 0 },
 };
 /** Marked as content, and no mark fits in: 16 random bytes that `audit_log` itself makes, and numbers of the house. */
 const UNMARKED = ['audit_log.salt', 'house.lat_tenths', 'house.lon_tenths', 'house_days.meter_sum'];

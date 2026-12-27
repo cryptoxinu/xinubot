@@ -13,6 +13,11 @@ export type MetaKey =
   | `push_again:${string}`
   | `notices_heard:${string}`
   | 'device_notices'
+  /** The highest number of a command about an alarm to this phone, and what it last said of its alarms (R-641). */
+  | `alarm_command:${string}`
+  | `alarms_said:${string}`
+  /** The newest list of reminders from which a device has said what it holds. */
+  | `held_seq:${string}`
   | 'link'
   | 'successors'
   | `digest_done:${string}`

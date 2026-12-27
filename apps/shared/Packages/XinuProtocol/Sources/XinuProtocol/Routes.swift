@@ -5232,8 +5232,9 @@ public struct ReminderRequest: Codable, Sendable, Equatable {
   public var nag: NagWish?
   public var doneWhen: RowCondition?
   public var last: Millis?
+  public var alarm: Bool?
 
-  public init(clientOpId: ClientOpId, bot: Slug, space: Slug? = nil, words: String? = nil, said: Millis? = nil, text: String? = nil, at: String? = nil, every: String? = nil, except: [String]? = nil, tz: String? = nil, until: String? = nil, unless: RowCondition? = nil, nag: NagWish? = nil, doneWhen: RowCondition? = nil, last: Millis? = nil) {
+  public init(clientOpId: ClientOpId, bot: Slug, space: Slug? = nil, words: String? = nil, said: Millis? = nil, text: String? = nil, at: String? = nil, every: String? = nil, except: [String]? = nil, tz: String? = nil, until: String? = nil, unless: RowCondition? = nil, nag: NagWish? = nil, doneWhen: RowCondition? = nil, last: Millis? = nil, alarm: Bool? = nil) {
     self.clientOpId = clientOpId
     self.bot = bot
     self.space = space
@@ -5249,6 +5250,7 @@ public struct ReminderRequest: Codable, Sendable, Equatable {
     self.nag = nag
     self.doneWhen = doneWhen
     self.last = last
+    self.alarm = alarm
   }
 }
 
@@ -5380,9 +5382,10 @@ public struct ReminderStateRequest: Codable, Sendable, Equatable {
   public var nag: NagWish?
   public var doneWhen: RowCondition?
   public var last: Millis?
+  public var alarm: Bool?
   public var without: [Without]?
 
-  public init(clientOpId: ClientOpId, state: State, firingId: String? = nil, until: String? = nil, words: String? = nil, said: Millis? = nil, change: ReminderChange? = nil, text: String? = nil, at: String? = nil, every: String? = nil, except: [String]? = nil, tz: String? = nil, unless: RowCondition? = nil, nag: NagWish? = nil, doneWhen: RowCondition? = nil, last: Millis? = nil, without: [Without]? = nil) {
+  public init(clientOpId: ClientOpId, state: State, firingId: String? = nil, until: String? = nil, words: String? = nil, said: Millis? = nil, change: ReminderChange? = nil, text: String? = nil, at: String? = nil, every: String? = nil, except: [String]? = nil, tz: String? = nil, unless: RowCondition? = nil, nag: NagWish? = nil, doneWhen: RowCondition? = nil, last: Millis? = nil, alarm: Bool? = nil, without: [Without]? = nil) {
     self.clientOpId = clientOpId
     self.state = state
     self.firingId = firingId
@@ -5399,6 +5402,7 @@ public struct ReminderStateRequest: Codable, Sendable, Equatable {
     self.nag = nag
     self.doneWhen = doneWhen
     self.last = last
+    self.alarm = alarm
     self.without = without
   }
 
@@ -5533,12 +5537,14 @@ public struct HeldFiring: Codable, Sendable, Equatable {
 public struct HeldRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var deviceId: DeviceId
+  public var seq: Int?
   public var held: [HeldFiring]
   public var shown: [String]?
 
-  public init(clientOpId: ClientOpId, deviceId: DeviceId, held: [HeldFiring], shown: [String]? = nil) {
+  public init(clientOpId: ClientOpId, deviceId: DeviceId, seq: Int? = nil, held: [HeldFiring], shown: [String]? = nil) {
     self.clientOpId = clientOpId
     self.deviceId = deviceId
+    self.seq = seq
     self.held = held
     self.shown = shown
   }
@@ -5547,9 +5553,327 @@ public struct HeldRequest: Codable, Sendable, Equatable {
 /// The firings of held and shown that are wrong by now. The device takes them away.
 public struct HeldAnswer: Codable, Sendable, Equatable {
   public var gone: [String]
+  public var stale: Bool?
 
-  public init(gone: [String]) {
+  public init(gone: [String], stale: Bool? = nil) {
     self.gone = gone
+    self.stale = stale
+  }
+}
+
+/// One alarm in the phone's own record, compared with the list of its system. setting: it had begun, and the list could not be read. refused: the system did not take it.
+public struct AlarmReport: Codable, Sendable, Equatable {
+  public var firingId: String
+  public var command: Int
+  public var rev: String
+  public var state: State
+  public var reason: Reason?
+
+  public init(firingId: String, command: Int, rev: String, state: State, reason: Reason? = nil) {
+    self.firingId = firingId
+    self.command = command
+    self.rev = rev
+    self.state = state
+    self.reason = reason
+  }
+
+  public enum State: OpenEnum {
+    case setting
+    case set
+    case rang
+    case stopped
+    case gone
+    case refused
+    case unknown(String)
+
+    public static let known: [Self] = [.setting, .set, .rang, .stopped, .gone, .refused]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "setting": self = .setting
+      case "set": self = .set
+      case "rang": self = .rang
+      case "stopped": self = .stopped
+      case "gone": self = .gone
+      case "refused": self = .refused
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .setting: "setting"
+      case .set: "set"
+      case .rang: "rang"
+      case .stopped: "stopped"
+      case .gone: "gone"
+      case .refused: "refused"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Reason: OpenEnum {
+    case limit
+    case failed
+    case unknown(String)
+
+    public static let known: [Self] = [.limit, .failed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "limit": self = .limit
+      case "failed": self = .failed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .limit: "limit"
+      case .failed: "failed"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// All that a phone knows of its alarms. A firing that is not named does not stand there. n rises with each one, so that an older one that comes late changes nothing. known: the highest number of a command that this phone has ever had, so that a daemon which came back from an older copy goes on above it.
+public struct AlarmStateRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var deviceId: DeviceId
+  public var n: Int
+  public var known: Int
+  public var can: Can
+  public var alarms: [AlarmReport]
+
+  public init(clientOpId: ClientOpId, deviceId: DeviceId, n: Int, known: Int, can: Can, alarms: [AlarmReport]) {
+    self.clientOpId = clientOpId
+    self.deviceId = deviceId
+    self.n = n
+    self.known = known
+    self.can = can
+    self.alarms = alarms
+  }
+
+  public enum Can: OpenEnum {
+    case allowed
+    case denied
+    case unasked
+    case unsupported
+    case unknown(String)
+
+    public static let known: [Self] = [.allowed, .denied, .unasked, .unsupported]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "allowed": self = .allowed
+      case "denied": self = .denied
+      case "unasked": self = .unasked
+      case "unsupported": self = .unsupported
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .allowed: "allowed"
+      case .denied: "denied"
+      case .unasked: "unasked"
+      case .unsupported: "unsupported"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// The words are those of the same firing with the same rev in GET /reminders/upcoming.
+public struct AlarmOrder: Codable, Sendable, Equatable {
+  public var firingId: String
+  public var command: Int
+  public var rev: String
+  public var at: Millis
+
+  public init(firingId: String, command: Int, rev: String, at: Millis) {
+    self.firingId = firingId
+    self.command = command
+    self.rev = rev
+    self.at = at
+  }
+}
+
+public struct AlarmClear: Codable, Sendable, Equatable {
+  public var firingId: String
+  public var command: Int
+
+  public init(firingId: String, command: Int) {
+    self.firingId = firingId
+    self.command = command
+  }
+}
+
+/// The phone carries out what has a higher number than its record of the firing, and says after that what stands there. asks: an alarm waits for the permission, so the app asks for it when the owner is in front of it. known: the highest number of a command to this phone. stale: the firings whose report named an older command, which changed nothing.
+public struct AlarmOrders: Codable, Sendable, Equatable {
+  public var set: [AlarmOrder]
+  public var clear: [AlarmClear]
+  public var asks: Bool
+  public var known: Int
+  public var stale: [String]
+
+  public init(set: [AlarmOrder], clear: [AlarmClear], asks: Bool, known: Int, stale: [String]) {
+    self.set = set
+    self.clear = clear
+    self.asks = asks
+    self.known = known
+    self.stale = stale
+  }
+}
+
+/// What is left out stays. kinds: words of the owner, such as flights; a reminder of theirs with one of them is an alarm.
+public struct AlarmSettingsRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var on: Bool?
+  public var phone: DeviceId?
+  public var kinds: [String]?
+
+  public init(clientOpId: ClientOpId, on: Bool? = nil, phone: DeviceId? = nil, kinds: [String]? = nil) {
+    self.clientOpId = clientOpId
+    self.on = on
+    self.phone = phone
+    self.kinds = kinds
+  }
+}
+
+public struct AlarmSettings: Codable, Sendable, Equatable {
+  public var on: Bool
+  public var phone: DeviceId?
+  public var kinds: [String]
+
+  public init(on: Bool, phone: DeviceId? = nil, kinds: [String]) {
+    self.on = on
+    self.phone = phone
+    self.kinds = kinds
+  }
+}
+
+public struct AlarmPhone: Codable, Sendable, Equatable {
+  public var id: DeviceId
+  public var name: String
+  public var can: Can?
+
+  public init(id: DeviceId, name: String, can: Can? = nil) {
+    self.id = id
+    self.name = name
+    self.can = can
+  }
+
+  public enum Can: OpenEnum {
+    case allowed
+    case denied
+    case unasked
+    case unsupported
+    case unknown(String)
+
+    public static let known: [Self] = [.allowed, .denied, .unasked, .unsupported]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "allowed": self = .allowed
+      case "denied": self = .denied
+      case "unasked": self = .unasked
+      case "unsupported": self = .unsupported
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .allowed: "allowed"
+      case .denied: "denied"
+      case .unasked: "unasked"
+      case .unsupported: "unsupported"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// mayRing names the devices that hold the usual reminder still, so they may ring too.
+public struct AlarmView: Codable, Sendable, Equatable {
+  public var firingId: String
+  public var bot: Slug
+  public var slug: Slug
+  public var text: String
+  public var at: Millis
+  public var state: State
+  public var line: String
+  public var mayRing: [String]
+
+  public init(firingId: String, bot: Slug, slug: Slug, text: String, at: Millis, state: State, line: String, mayRing: [String]) {
+    self.firingId = firingId
+    self.bot = bot
+    self.slug = slug
+    self.text = text
+    self.at = at
+    self.state = state
+    self.line = line
+    self.mayRing = mayRing
+  }
+
+  public enum State: OpenEnum {
+    case reserved
+    case asked
+    case set
+    case refused
+    case rang
+    case stopped
+    case gone
+    case unknown(String)
+
+    public static let known: [Self] = [.reserved, .asked, .set, .refused, .rang, .stopped, .gone]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "reserved": self = .reserved
+      case "asked": self = .asked
+      case "set": self = .set
+      case "refused": self = .refused
+      case "rang": self = .rang
+      case "stopped": self = .stopped
+      case "gone": self = .gone
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .reserved: "reserved"
+      case .asked: "asked"
+      case .set: "set"
+      case .refused: "refused"
+      case .rang: "rang"
+      case .stopped: "stopped"
+      case .gone: "gone"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// on is false until the owner first asks for an alarm. phone: the one that sets them.
+public struct AlarmsAnswer: Codable, Sendable, Equatable {
+  public var on: Bool
+  public var phone: DeviceId?
+  public var phones: [AlarmPhone]
+  public var kinds: [String]
+  public var alarms: [AlarmView]
+
+  public init(on: Bool, phone: DeviceId? = nil, phones: [AlarmPhone], kinds: [String], alarms: [AlarmView]) {
+    self.on = on
+    self.phone = phone
+    self.phones = phones
+    self.kinds = kinds
+    self.alarms = alarms
   }
 }
 
@@ -7890,8 +8214,9 @@ public struct PushBody: Codable, Sendable, Equatable {
   public var ids: [String]?
   public var held: [HeldGone]?
   public var once: Bool?
+  public var alarm: Int?
 
-  public init(kind: String, title: String, body: String, url: String, bot: Slug? = nil, picture: Sha256? = nil, cardId: CardId? = nil, actionId: ActionId? = nil, badge: Int? = nil, ids: [String]? = nil, held: [HeldGone]? = nil, once: Bool? = nil) {
+  public init(kind: String, title: String, body: String, url: String, bot: Slug? = nil, picture: Sha256? = nil, cardId: CardId? = nil, actionId: ActionId? = nil, badge: Int? = nil, ids: [String]? = nil, held: [HeldGone]? = nil, once: Bool? = nil, alarm: Int? = nil) {
     self.kind = kind
     self.title = title
     self.body = body
@@ -7904,6 +8229,7 @@ public struct PushBody: Codable, Sendable, Equatable {
     self.ids = ids
     self.held = held
     self.once = once
+    self.alarm = alarm
   }
 }
 
@@ -9102,6 +9428,9 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/reminders/{bot}/{slug}/state", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/reminders/upcoming", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/reminders/held", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/alarms", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/alarms", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/alarms/state", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/reminders/dayparts", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/today", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/attention/held", auth: .device, approvalKey: nil, mutation: false, transient: false),

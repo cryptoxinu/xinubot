@@ -5150,6 +5150,7 @@ export interface ReminderRequest {
   nag?: NagWish;
   doneWhen?: RowCondition;
   last?: Millis;
+  alarm?: boolean;
 }
 
 export interface ReminderAnswer {
@@ -5215,6 +5216,7 @@ export interface ReminderStateRequest {
   nag?: NagWish;
   doneWhen?: RowCondition;
   last?: Millis;
+  alarm?: boolean;
   without?: ("unless" | "nag" | "doneWhen" | "last")[];
 }
 
@@ -5252,6 +5254,7 @@ export interface HeldFiring {
 export interface HeldRequest {
   clientOpId: ClientOpId;
   deviceId: DeviceId;
+  seq?: number;
   held: HeldFiring[];
   shown?: string[];
 }
@@ -5259,6 +5262,89 @@ export interface HeldRequest {
 /** The firings of held and shown that are wrong by now. The device takes them away. */
 export interface HeldAnswer {
   gone: string[];
+  stale?: boolean;
+}
+
+/** One alarm in the phone's own record, compared with the list of its system. setting: it had begun, and the list could not be read. refused: the system did not take it. */
+export interface AlarmReport {
+  firingId: string;
+  command: number;
+  rev: string;
+  state: "setting" | "set" | "rang" | "stopped" | "gone" | "refused";
+  reason?: "limit" | "failed";
+}
+
+/** All that a phone knows of its alarms. A firing that is not named does not stand there. n rises with each one, so that an older one that comes late changes nothing. known: the highest number of a command that this phone has ever had, so that a daemon which came back from an older copy goes on above it. */
+export interface AlarmStateRequest {
+  clientOpId: ClientOpId;
+  deviceId: DeviceId;
+  n: number;
+  known: number;
+  can: "allowed" | "denied" | "unasked" | "unsupported";
+  alarms: AlarmReport[];
+}
+
+/** The words are those of the same firing with the same rev in GET /reminders/upcoming. */
+export interface AlarmOrder {
+  firingId: string;
+  command: number;
+  rev: string;
+  at: Millis;
+}
+
+export interface AlarmClear {
+  firingId: string;
+  command: number;
+}
+
+/** The phone carries out what has a higher number than its record of the firing, and says after that what stands there. asks: an alarm waits for the permission, so the app asks for it when the owner is in front of it. known: the highest number of a command to this phone. stale: the firings whose report named an older command, which changed nothing. */
+export interface AlarmOrders {
+  set: AlarmOrder[];
+  clear: AlarmClear[];
+  asks: boolean;
+  known: number;
+  stale: string[];
+}
+
+/** What is left out stays. kinds: words of the owner, such as flights; a reminder of theirs with one of them is an alarm. */
+export interface AlarmSettingsRequest {
+  clientOpId: ClientOpId;
+  on?: boolean;
+  phone?: DeviceId;
+  kinds?: string[];
+}
+
+export interface AlarmSettings {
+  on: boolean;
+  phone?: DeviceId;
+  kinds: string[];
+}
+
+export interface AlarmPhone {
+  id: DeviceId;
+  name: string;
+  can?: "allowed" | "denied" | "unasked" | "unsupported";
+}
+
+/** mayRing names the devices that hold the usual reminder still, so they may ring too. */
+export interface AlarmView {
+  firingId: string;
+  bot: Slug;
+  slug: Slug;
+  text: string;
+  at: Millis;
+  state: "reserved" | "asked" | "set" | "refused" | "unknown" | "rang" | "stopped" | "gone";
+  line: string;
+  mayRing: string[];
+}
+
+/** on is false until the owner first asks for an alarm. phone: the one that sets them. */
+export interface AlarmsAnswer {
+  on: boolean;
+  phone?: DeviceId;
+  phones: AlarmPhone[];
+  kinds: string[];
+  alarms: AlarmView[];
 }
 
 export interface HeldBackQuery {
@@ -5854,6 +5940,7 @@ export interface PushBody {
   ids?: string[];
   held?: HeldGone[];
   once?: boolean;
+  alarm?: number;
 }
 
 /** Notices that the device set by itself and that are wrong by now, whether they wait or have rung. One that it set from a list with a seq of before or newer is right and stays. */
@@ -7874,6 +7961,9 @@ export const ROUTES = {
   "POST /reminders/{bot}/{slug}/state": {"method":"POST","path":"/reminders/{bot}/{slug}/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /reminders/upcoming": {"method":"GET","path":"/reminders/upcoming","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /reminders/held": {"method":"POST","path":"/reminders/held","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /alarms": {"method":"GET","path":"/alarms","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /alarms": {"method":"POST","path":"/alarms","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /alarms/state": {"method":"POST","path":"/alarms/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /reminders/dayparts": {"method":"POST","path":"/reminders/dayparts","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /today": {"method":"GET","path":"/today","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /attention/held": {"method":"GET","path":"/attention/held","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},

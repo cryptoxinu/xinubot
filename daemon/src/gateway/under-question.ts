@@ -180,6 +180,10 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /reminders/{bot}/{slug}/state': 'kept',
   // Which firings this device says itself while Xinu Host cannot be reached.
   'POST /reminders/held': 'own',
+  // Which phone makes a sound, and for what.
+  'POST /alarms': 'refused',
+  // Which alarms stand on this device.
+  'POST /alarms/state': 'own',
   // When every later "in the morning" of the owner is.
   'POST /reminders/dayparts': 'refused',
   // What makes no sound any more, the owner would not hear of.

@@ -50,7 +50,7 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['recall_log', 'tasks', 'automations', 'occurrences', 'deliveries', 'system_jobs', 'attention_log'],
   // Without it what the owner wants less of would ring again after a restore.
   'attention_rates',
-  ...['watches', 'mandates', 'mandate_drafts', 'periods', 'held_firings'],
+  ...['watches', 'mandates', 'mandate_drafts', 'periods', 'held_firings', 'alarms'],
   // Without it the limits of a day for what invitations start would begin anew after a restore.
   'invited_starts',
   // Without it a yes of the owner would pass for one that the invitation says of itself.

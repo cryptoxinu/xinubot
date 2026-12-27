@@ -93,7 +93,16 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out(null, 'bookkeeping of this installation'),
   ),
   ...all(
-    ['file_refs', 'file_records', 'memory_due', 'told_facts', 'held_firings', 'picture_refs', 'run_accounts'],
+    [
+      'file_refs',
+      'file_records',
+      'memory_due',
+      'told_facts',
+      'held_firings',
+      'alarms',
+      'picture_refs',
+      'run_accounts',
+    ],
     out(null, 'marks about other rows'),
   ),
   ...all(['leases', 'handoffs', 'outward_text', 'reservations', 'house_doing'], out(null, 'work under way')),
