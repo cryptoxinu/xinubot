@@ -211,11 +211,15 @@ describe('deliver.digest', () => {
     const docId = await x.contract(w);
     const { sha256: digest } = said(await x.doc(w, 'render', { docId, version: 1 }));
     const to = join(x.owner, 'Agreement.pdf');
-    const save = async (): ReturnType<typeof x.doc> => {
-      const c = await x.doc(w, 'deliver', { docId, version: 1, to });
-      return c.wait === undefined ? c : x.answer(w, c);
-    };
-    const first = await save();
+    const save = (): ReturnType<typeof x.doc> => x.doc(w, 'deliver', { docId, version: 1, to });
+    const waits = await save();
+    assert.equal(waits.wait?.needs, 'approval', words(waits));
+    assert.match(JSON.stringify(x.p.card(x.actionOf(waits).id).body), /version 1, as its card showed it/);
+    assert.deepEqual(
+      readdirSync(x.owner).filter((n) => n.endsWith('.pdf')),
+      [],
+    );
+    const first = await x.answer(w, waits);
     assert.notEqual(first.isError, true, words(first));
     assert.equal(sha256(readFileSync(join(x.owner, 'Agreement v1.pdf'))), digest);
     refusedWith(await save(), 'conflict', /is there already/);

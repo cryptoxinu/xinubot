@@ -8,7 +8,7 @@ import { calls, seen, then } from '../documents/support/talk.ts';
 import { ownerRoot } from '../support/folders.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { openFolder } from '../support/open-folder.ts';
-import type { Turn } from '../support/scripted-provider/script.ts';
+import { type Turn, nothingToKeep } from '../support/scripted-provider/script.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 import { type TrackerDay, trackerDay } from '../trackers/support/day.ts';
 
@@ -64,7 +64,7 @@ async function withRow(d: TrackerDay): Promise<JsonObject> {
 
 test('daemon.document: a letter takes its date from the tracker, one word changes that alone, and the file is the shown one', async (t) => {
   const owner = ownerRoot(t);
-  const d = await trackerDay(t, []);
+  const d = await trackerDay(t, nothingToKeep);
   const source = await withRow(d);
   await openFolder(d, owner);
   const thread = await d.thread();
@@ -88,7 +88,7 @@ test('daemon.document: a letter takes its date from the tracker, one word change
 
   // Over a new start of the daemon.
   await d.stop();
-  const again = await trackerDay(t, [], { root: d.root });
+  const again = await trackerDay(t, nothingToKeep, { root: d.root });
   again.script.add(
     next('set_field', { base: 1, field: 'start_date', source: { ownerWords: { quote: '3 March' } } }),
     next('render', { version: 2 }),
@@ -108,16 +108,17 @@ test('daemon.document: a letter takes its date from the tracker, one word change
     next('deliver', { version: 2, to: join(owner, 'Letter.pdf') }),
     says('It is in your folder.'),
   );
-  let state = await again.ask(thread, 'Give me the file');
-  if (state !== 'succeeded') state = await again.settled(await again.approve());
-  assert.equal(state, 'succeeded', seen().slice(-800));
+  // Nothing is written into the owner's folder before the yes on the phone.
+  assert.equal(await again.ask(thread, 'Give me the file'), 'needs_owner', asked(again));
+  assert.deepEqual(readdirSync(owner), []);
+  assert.equal(await again.settled(await again.approve(), 'needs_owner'), 'succeeded', asked(again));
   assert.deepEqual(readdirSync(owner), ['Letter v2.pdf']);
   assert.equal(sha256(readFileSync(join(owner, 'Letter v2.pdf'))), two?.digest);
   assert.doesNotMatch(again.lines.join(''), /Dana|Heron|Letter/, 'the log holds no word of it');
 });
 
 test('daemon.document: a figure that no source holds stops the build, and nothing is called finished or given out', async (t) => {
-  const d = await trackerDay(t, []);
+  const d = await trackerDay(t, nothingToKeep);
   const source = await withRow(d);
   d.script.add(
     calls('document', { op: 'start', kind: 'letter', title: 'Start of the work' }),
