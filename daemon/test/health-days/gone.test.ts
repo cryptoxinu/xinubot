@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
 import { everythingIn } from '../support/everything-in.ts';
 import { until } from '../support/model-lab.ts';
 import { purges } from '../support/strangers.ts';
@@ -36,12 +35,12 @@ test('health.purged, health.late_upload, health.no_reimport: the days and the an
   const other = d.device('phone');
   await other.pair(d.host.port('pairing').begin().qr);
 
-  const card = (await d.phone.call('GET', `/memory/search?places=1&refs=${ALL}`)) as JsonObject;
+  const card = await d.phone.call('GET', `/memory/search?places=1&refs=${ALL}`);
   assert.match(JSON.stringify(card), /apple_health/, 'the card says what it does not reach');
   const { revision } = (await shown(d)).state;
   const { tombstoneId } = await purges(d.phone, ALL);
   await assert.rejects(d.phone.change('POST', '/health-days', sent), { code: 'conflict' });
-  await until('the purge', () => isOver(d, String(tombstoneId)));
+  await until('the purge', () => isOver(d, tombstoneId as string));
   await assert.rejects(other.call('POST', '/health-days', waits), { code: 'conflict' });
 
   const now = await shown(d);

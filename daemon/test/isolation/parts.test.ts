@@ -271,12 +271,13 @@ test('isolation.coverage: a place that was left out of the seeder or the sweeper
   });
 });
 
-test('isolation.coverage: what bears no mark is the salt and three numbers, and each open route has been judged', () => {
+test('isolation.coverage: what bears no mark is the salt and four numbers, and each open route has been judged', () => {
   const left = Object.entries(inventory().tables).flatMap(([t, columns]) =>
     Object.keys(columns).flatMap((c) => (judged.tables[t]?.[c] === undefined ? [`${t}.${c}`] : [])),
   );
   assert.deepEqual(left, [
     ...['audit_log.salt', 'house.lat_tenths', 'house.lon_tenths', 'house_days.meter_sum'],
+    'health_days.value',
   ]);
   const open = Object.entries(ROUTES).flatMap(([id, r]) => (r.auth === 'none' ? [id] : []));
   assert.deepEqual(open.sort(), Object.keys(OPEN).sort());

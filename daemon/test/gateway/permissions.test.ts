@@ -43,6 +43,8 @@ const allowed = (kind: DeviceKind, id: RouteId, method: string): boolean => {
   if (kind === 'node' || id === 'WS /node') return kind === 'node' && id === 'WS /node';
   // Only the device that signed for an export sees it, and a command line has no key to sign with.
   if (kind === 'cli' && id.includes(' /exports')) return false;
+  // Nor is it told a number from Apple Health (R-642).
+  if (kind === 'cli' && id.includes(' /health-days')) return false;
   return kind !== 'cli' || method === 'GET' || CLI.includes(id);
 };
 
@@ -119,7 +121,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
     },
   });
   const cli = await add('cli');
-  assert.equal(own.length, 15);
+  assert.equal(own.length, 16);
   for (const { id, route, path } of own) {
     const field = id === 'POST /devices/enrol' ? 'owner' : 'authority';
     const [kind = 'resume'] = route.approvalKey ?? [];

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { ACK, inbox } from '../support/newcomers.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 import { STEPS, plus, report, sendDays, shown, switchOff, switchOn, withSteps } from './support/lab.ts';
 
@@ -40,8 +41,15 @@ test('health.kinds: nothing is taken before a signature, and then only the kinds
   );
   // A Mac reads no Apple Health, and a command line is told nothing.
   const mac = d.device('mac');
-  await mac.pair(d.host.port('pairing').begin().qr);
-  await assert.rejects(mac.change('POST', '/health-days', await report(d, days)), { code: 'policy_blocked' });
+  mac.daemonPub = d.phone.daemonPub;
+  await d.phone.enrol(mac.offer({ approve: true }));
+  await mac.wait();
+  const asked = (await inbox(d.phone)).cards.find((c) => c.body.device?.id === mac.id);
+  if (asked !== undefined) await d.phone.answer(asked.id, ACK);
+  await assert.rejects(
+    mac.change('POST', '/health-days', await report(d, days)),
+    /only a phone reads Apple Health/,
+  );
   const cli = d.device('cli');
   await cli.pair(d.host.port('pairing').begin().qr);
   await assert.rejects(cli.call('GET', '/health-days'), { code: 'policy_blocked' });

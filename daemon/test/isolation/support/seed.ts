@@ -54,8 +54,11 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   house_links: { reach: 'away' },
   house_devices: { reach: 'away' },
 };
-/** Marked as content, and no mark fits in: 16 random bytes that `audit_log` itself makes, and numbers of the house. */
-const UNMARKED = ['audit_log.salt', 'house.lat_tenths', 'house.lon_tenths', 'house_days.meter_sum'];
+/** Marked as content, and no mark fits in: 16 random bytes that `audit_log` itself makes, and numbers of the house and of a day. */
+const UNMARKED = [
+  ...['audit_log.salt', 'house.lat_tenths', 'house.lon_tenths', 'house_days.meter_sum'],
+  'health_days.value',
+];
 /** Filled by the daemon's own code: the log through its chain, the rest by what the owner does (`seedRoutes`). */
 const BY_PRODUCT = ['audit_log', 'events', 'messages', 'client_ops', 'owner_state', 'collections'];
 

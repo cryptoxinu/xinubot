@@ -29,8 +29,12 @@ const filterOf = (b: BotsTest): PolicyFilter =>
       }) as never,
   });
 const allowed = (b: BotsTest, spaces: string[], slug = 'one', cls = 'personal', model = 'mid'): boolean =>
-  filterOf(b).allowed([{ provider: slug, model }], { spaces, private: false, health: false, dataClass: cls as never })
-    .length === 1;
+  filterOf(b).allowed([{ provider: slug, model }], {
+    spaces,
+    private: false,
+    health: false,
+    dataClass: cls as never,
+  }).length === 1;
 
 test('space.isolation', async (t) => {
   const b = await botsStart(t);

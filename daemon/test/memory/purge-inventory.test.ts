@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import { healthPlace } from '../../src/health-days/purge.ts';
 import { voicesModule } from '../../src/voices/module.ts';
 import { CANARY, columnsWith, inventory, plant, traces } from '../support/canary.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
@@ -33,7 +34,15 @@ async function begun(t: TestContext): Promise<{ x: MemoryTest; fact: string }> {
 
 test('purge.inventory: every place that holds content has somebody who purges it', async (t) => {
   // With the modules that bring a place of their own.
-  const x = await memoryStart(t, { extend: filePlaces, modules: [voicesModule()] });
+  const x = await memoryStart(t, {
+    extend(h) {
+      filePlaces(h);
+      h.extend('purger', (p) => {
+        p.place(healthPlace(() => h.store));
+      });
+    },
+    modules: [voicesModule()],
+  });
   const known = new Set(x.port('purger').names());
   const { tables, paths } = inventory();
   assert.ok(tables.size > 30 && paths.length > 8);

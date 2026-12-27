@@ -105,7 +105,7 @@ export async function withSteps(d: WholeDaemon): Promise<{ today: string }> {
 
 /** A model of the owner's own, on a socket of this host, that the owner has signed for on the phone. */
 export const HOME = {
-  ...{ id: 'H', label: 'At home', slug: 'home', wire: 'openai_compatible', model: 'own' },
+  ...{ id: 'H', label: 'At home', slug: 'home', wire: 'openai_compatible' as const, model: 'own' },
 } as const;
 export async function atHome(t: TestContext, d: WholeDaemon): Promise<ModelSocket> {
   const folder = ownFolder(t);

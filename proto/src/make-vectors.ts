@@ -314,7 +314,11 @@ good(
   owner('link_relay', { url: 'https://relay.example/', billDay: 14 }),
 );
 good('owner, no relay of its own', 'OwnerBody', owner('link_relay'));
-good('owner, two numbers of Health', 'OwnerBody', owner('health_kinds', { revision: 1, kinds: ['steps', 'sleep'] }));
+good(
+  'owner, two numbers of Health',
+  'OwnerBody',
+  owner('health_kinds', { revision: 1, kinds: ['steps', 'sleep'] }),
+);
 good(
   'owner, numbers of Health from an older day',
   'OwnerBody',

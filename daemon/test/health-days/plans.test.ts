@@ -30,7 +30,7 @@ const claude = (got: unknown[]): Step => {
 
 async function answered(d: WholeDaemon, isAtHome: boolean): Promise<void> {
   const thread = await d.thread();
-  const runId = String((await d.phone.send(thread, ASKS))['runId']);
+  const runId = (await d.phone.send(thread, ASKS))['runId'] as string;
   assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-14).join(''));
   const said = botSaid(d, thread).join('\n');
   assert.match(said, isAtHome ? new RegExp(SAID) : /Steps: 48,213 yesterday/);
