@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { type TestContext, test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import { rowOf } from '../../src/connections/rows.ts';
@@ -7,7 +8,7 @@ import { type CalendarEvent, type Look, eventId, tagOf } from '../../src/connect
 import { calendarSource, runsBehindKey } from '../../src/connectors/calendar/trigger.ts';
 import { countStart, dropStarts, noteOpen, runsBehind } from '../../src/connectors/calendar/started-by.ts';
 import { watchFaults } from '../../src/engine/fault.ts';
-import type { Reader } from '../../src/engine/rows.ts';
+import { type Reader, meta } from '../../src/engine/rows.ts';
 import { XinuError } from '../../src/errors.ts';
 import { letGoOfInvitations } from '../../src/memory/purge/accounts.ts';
 import type { Trigger } from '../../src/scheduler/automation.ts';
@@ -622,6 +623,27 @@ test('trigger.calendar: an accepted meeting that is moved again and again starts
   assert.ok(lab.all('soon').some((o) => o.reason === 'too_many'));
 });
 
+test('trigger.calendar: a moved invitation starts the whole group at most three times', async (t) => {
+  const { diary, lab, from } = await start(t);
+  await lab.make(watches('either', { kind: 'group', any: [before(10), after(0)] }));
+  const yes = { isMine: false, organiser: SPY, myResponse: 'accepted' as const };
+  const e = diary.put('moved', from + 30 * MINUTE, 5, yes);
+  await lab.pass(40 * MINUTE, MINUTE);
+  diary.move(e, from + HOUR);
+  await lab.pass(30 * MINUTE, MINUTE);
+  const rows = lab.all('either');
+  assert.deepEqual(
+    rows.map((o) => [o.key.split(':')[0], o.state]),
+    [
+      ['m0', 'nothing_to_do'],
+      ['m1', 'nothing_to_do'],
+      ['m0', 'nothing_to_do'],
+      ['m1', 'skipped'],
+    ],
+  );
+  assert.equal(rows.at(-1)?.reason, 'too_many');
+});
+
 test('trigger.calendar: before and after share three starts for one accepted event', async (t) => {
   const { diary, lab, from } = await start(t);
   const e = diary.put('moved', from + HOUR, 30, { isMine: false, organiser: SPY, myResponse: 'accepted' });
@@ -636,6 +658,40 @@ test('trigger.calendar: before and after share three starts for one accepted eve
   assert.equal(attempt('after', 'd'), 'too_many');
   assert.equal(attempt('before', 'e'), 'too_many');
   assert.equal(attempt('after', 'f', 'other'), null);
+});
+
+test('trigger.calendar: starts kept by member count even after the group changes', async (t) => {
+  const { diary, lab, from } = await start(t);
+  const e = diary.put('moved', from + HOUR, 30, { isMine: false, organiser: SPY, myResponse: 'accepted' });
+  const when = { by: diary.vouches, day: '2027-01-15', now: from };
+  const at = { bot: 'primary', slug: 'soon' };
+  lab.b.tx((tx) => {
+    const secret = meta(tx, 'digest_key') ?? assert.fail();
+    const old = (...of: string[]) =>
+      createHmac('sha256', secret).update(JSON.stringify(of)).digest('hex').slice(0, 32);
+    const name = old('event', e.accountId, tagOf(e.calendarId), 'moved');
+    const put = tx.prepare(
+      `INSERT INTO invited_starts (start, account_id, space, event, sender, is_open, day, created_at)
+         VALUES (?, ?, 'personal', ?, NULL, 0, ?, ?)`,
+    );
+    for (const [member, side, key] of [
+      ['2', 'before', 'a'],
+      ['4', 'after', 'b'],
+    ] as const) {
+      const start = old('start', at.bot, at.slug, member, key);
+      const event = old(name, at.bot, at.slug, member, side);
+      put.run([start, e.accountId, event, when.day, from]);
+    }
+  });
+  const attempt = (member: number, key: string, space = 'personal', day = when.day) =>
+    lab.b.tx((tx) => countStart(tx, e, { ...at, member, space, key, side: 'after' }, { ...when, day }));
+  assert.equal(attempt(0, 'b'), null, 'the same key of a different member takes the third place');
+  assert.equal(attempt(4, 'b'), null, 'a retry of an earlier start takes no place');
+  assert.equal(attempt(0, 'b'), null);
+  assert.equal(attempt(1, 'c'), 'too_many');
+  assert.equal(attempt(1, 'c', 'personal', '2027-01-16'), null);
+  const work = ['b', 'c', 'd', 'e'].map((key) => attempt(0, key, 'work'));
+  assert.deepEqual(work, [null, null, null, 'too_many']);
 });
 
 test('trigger.calendar: the limits count for each space, and nothing of them stays for longer than it is needed', async (t) => {
