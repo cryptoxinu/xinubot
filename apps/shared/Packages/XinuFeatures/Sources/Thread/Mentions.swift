@@ -49,7 +49,7 @@ enum Mentions {
       $0.slug != own && $0.state == .active && $0.spaces.contains(space)
     }
     let words = String(text[text.index(after: begun)...])
-    // A shared name still needs completing, even if it was written in full.
+    // A shared name or the start of a longer name still needs completing.
     if let exact = here.first(where: { $0.name == words || $0.slug == words }),
       unique(words, for: exact, among: bots)
     {
@@ -66,30 +66,48 @@ enum Mentions {
   }
 
   /// The Mac looks up names and slugs together, including those of the bot already in the talk.
-  private static func unique(_ name: String, for bot: BotRecord, among bots: [BotRecord]) -> Bool {
+  private static func unique(
+    _ name: String, punctuation: String = "", for bot: BotRecord, among bots: [BotRecord]
+  ) -> Bool {
     let key = name.lowercased()
     // A second @ can start another call. The Mac slices by the UTF-16 length of the lowercased key.
     guard !key.isEmpty, !name.contains("@"), key.utf16.count == name.utf16.count else {
       return false
     }
-    return !bots.contains {
-      $0.slug != bot.slug && ($0.name.lowercased() == key || $0.slug.lowercased() == key)
+    // The longest match wins. Neither the punctuation nor the words after the space
+    // may turn this address into another bot's name.
+    let end = key + punctuation
+    let prefix = end + " "
+    return !bots.contains { other in
+      other.slug != bot.slug
+        && [other.name, other.slug].contains {
+          let candidate = $0.lowercased()
+          return candidate == key || candidate == end || candidate.utf16.starts(with: prefix.utf16)
+        }
     }
   }
 
-  private static func address(for bot: BotRecord, among bots: [BotRecord]) -> String? {
-    [bot.name, bot.slug].first { unique($0, for: bot, among: bots) }
+  private static func address(
+    for bot: BotRecord, among bots: [BotRecord]
+  ) -> (name: String, punctuation: String)? {
+    for punctuation in ["", ","] {
+      for name in [bot.name, bot.slug]
+      where unique(name, punctuation: punctuation, for: bot, among: bots) {
+        return (name, punctuation)
+      }
+    }
+    return nil
   }
 
   static func label(for bot: BotRecord, among bots: [BotRecord]) -> String {
-    address(for: bot, among: bots) == bot.name ? bot.name : "\(bot.name) @\(bot.slug)"
+    address(for: bot, among: bots)?.name == bot.name ? bot.name : "\(bot.name) @\(bot.slug)"
   }
 
   static func completed(_ text: String, with bot: BotRecord, among bots: [BotRecord]) -> String {
-    guard let begun = begun(in: text), let name = address(for: bot, among: bots) else {
+    guard let begun = begun(in: text), let address = address(for: bot, among: bots) else {
       return text
     }
-    return String(text[...begun]) + name + " "
+    return String(text[...begun]) + address.name + address.punctuation + " "
   }
 
   /// The @ with which a name begins at the end of the text.

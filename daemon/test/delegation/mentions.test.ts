@@ -26,6 +26,14 @@ test('mentions: a name counts where the owner calls somebody, whole and in any c
   assert.deepEqual(called('@doc-1 or @Frau Müller'), [['doc-1'], ['doc-1', 'doc-2']]);
 });
 
+test('mentions: completion can end a shorter name with a comma before the next words', () => {
+  const maps = { slug: 'maps', name: 'Maps' };
+  const helper = { slug: 'helper', name: 'Maps Help' };
+  const bots = [maps, helper];
+  assert.deepEqual(calledIn('@Maps, help me', bots), [[maps]]);
+  assert.deepEqual(calledIn('@Maps help me', bots), [[helper]]);
+});
+
 test('mentions: an address, a path, a longer word and an unknown name call nobody', () => {
   for (const words of [
     'mail me@chef.example and a@Chef',

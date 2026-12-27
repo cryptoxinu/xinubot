@@ -25,6 +25,33 @@ import XinuProtocol
     #expect(help("Ask @maps", []) == .none)
   }
 
+  @Test func aLongerNameCannotTakeOverACompletedCall() {
+    let maps = Self.bot("maps", "Maps")
+    let helper = Self.bot("helper", "Maps Help")
+    let bots = [Self.home, maps, helper]
+    let choices = Mentions.offered(for: "@Maps", among: bots, besides: "atlas", in: "personal")
+    #expect(choices.contains(maps) && choices.contains(helper))
+    #expect(Mentions.label(for: maps, among: bots) == "Maps")
+    #expect(Mentions.completed("@Ma", with: maps, among: bots) + "help me" == "@Maps, help me")
+    #expect(Mentions.completed("@Ma", with: helper, among: bots) == "@Maps Help ")
+  }
+
+  @Test func aPrefixOfTheCurrentBotsNameUsesTheGuestsSlug() {
+    let maps = Self.bot("guide", "Maps")
+    let bots = [Self.bot("atlas", "MAPS Help"), maps]
+    #expect(Mentions.label(for: maps, among: bots) == "Maps @guide")
+    #expect(Mentions.completed("Ask @Ma", with: maps, among: bots) == "Ask @guide ")
+  }
+
+  @Test(arguments: ["Maps,", "Maps, Help"])
+  func aCommaInAnotherNameCanRuleOutTheLastSafeCompletion(_ name: String) {
+    let maps = Self.bot("maps", "Maps")
+    let bots = [Self.home, maps, Self.bot("helper", "Maps Help"), Self.bot("more", name)]
+    let choices = Mentions.offered(for: "@Ma", among: bots, besides: "atlas", in: "personal")
+    #expect(!choices.contains(maps))
+    #expect(Mentions.completed("@Ma", with: maps, among: bots) == "@Ma")
+  }
+
   @Test func aDisplayNameCannotIntroduceASecondCall() {
     let guest = Self.bot("guide", "Guide @maps")
     #expect(Mentions.completed("@gu", with: guest, among: Self.bots + [guest]) == "@guide ")
