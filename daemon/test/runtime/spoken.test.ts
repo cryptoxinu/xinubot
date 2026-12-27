@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json, MessageBlock } from '@xinu/proto';
+import { item } from '../support/capture-lab.ts';
 import { until } from '../support/model-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { says } from '../support/teach-day.ts';
 import { factsOf, fakeTool } from '../support/tool-start.ts';
-import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
+import { BACKGROUND, type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 type Kind = 'typed' | 'spoken';
 
@@ -15,8 +16,11 @@ async function say(
   threadId: string,
   text: string,
   inputKind: Kind = 'spoken',
+  pasted?: string,
 ): Promise<string> {
-  const blocks: MessageBlock[] = [{ type: 'text', text, inputKind }];
+  const start = pasted === undefined ? -1 : text.indexOf(pasted);
+  const ranges = [{ start, end: start + (pasted?.length ?? 0), kind: 'pasted' as const }];
+  const blocks: MessageBlock[] = [{ type: 'text', text, inputKind, ...(start < 0 ? {} : { ranges }) }];
   const { runId } = await d.phone.send(threadId, text, { blocks: blocks as unknown as Json });
   return runId as string;
 }
@@ -124,4 +128,32 @@ test('daemon.spoken: a card number that was spoken is in no message and in no re
     String(d.rows("SELECT blocks FROM messages WHERE role = 'owner'")[0]?.['blocks']),
     /travel card/,
   );
+});
+
+test('daemon.spoken: a spoken "remember that" is kept as the owner\'s word, and a paste beside it is not', async (t) => {
+  // The model that reads the messages finds both each time. What of it counts is not for the model to say.
+  const found = [
+    item({ subject: 'the umbrella', predicate: 'place', value: 'behind the door' }),
+    item({ subject: 'the gate', predicate: 'colour', value: 'dark green' }),
+  ];
+  const d = await wholeDaemon(
+    t,
+    (seen) => says(seen.model === BACKGROUND ? JSON.stringify({ items: found }) : 'Fine.'),
+    { background: true },
+  );
+  assert.equal(await d.host.need('memory'), 'ready', d.lines.slice(-8).join(''));
+  const kept = async (text: string, pasted?: string): Promise<unknown[]> => {
+    const run = await say(d, await d.thread(), text, 'spoken', pasted);
+    assert.equal(await d.settled(run), 'succeeded', d.lines.slice(-8).join(''));
+    await until('the reading', () => d.rows('SELECT 1 FROM memory_due WHERE read = 0').length === 0);
+    return d.rows('SELECT value, origin FROM facts ORDER BY created_at, id').map((f) => ({ ...f }));
+  };
+  const umbrella = { value: 'behind the door', origin: 'owner' };
+  const gate = 'The gate is dark green';
+  assert.deepEqual(await kept(`Remember that the umbrella is behind the door. ${gate}`, gate), [umbrella]);
+  // The same sentence counts once it is spoken.
+  assert.deepEqual(await kept(`Remember this too. ${gate}`), [
+    umbrella,
+    { value: 'dark green', origin: 'owner' },
+  ]);
 });
