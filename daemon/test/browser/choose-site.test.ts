@@ -80,11 +80,19 @@ test('choose.another: a further account comes from plain words of the owner, onc
   const [second, ...more] = rows().filter((r) => r.id !== mine);
   assert.ok(second !== undefined && more.length === 0);
   assert.deepEqual([made, second.label], [{ account: second.id }, `${HOST} 2`]);
+  // The clock is put back while the bot asks: what one message wants is still made once.
+  const w = await x.p.atWork({ words: `I have another account at ${HOST}, sign in with that` });
+  x.p.clock.set(-3_600_000);
+  const third = x.browser.chooseSite(SPACE, SITE, { runId: w.run.id });
+  assert.deepEqual(x.browser.chooseSite(SPACE, SITE, { runId: w.run.id }), third);
+  x.p.clock.set(3_600_000);
+  await w.end();
+  assert.equal(rows().length, 3);
   // No run that began by itself makes one, whatever stands in its chat.
   const thread = x.p.thread();
   x.p.say(thread, `Use another account at ${HOST}`);
   await asks('Go on', { thread, source: 'automation' });
-  assert.equal(rows().length, 2);
+  assert.equal(rows().length, 3);
 });
 
 test('choose.new: an account that the owner added and gave to nobody is taken, one of another bot never', async (t) => {

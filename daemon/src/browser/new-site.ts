@@ -34,7 +34,8 @@ interface Row extends NamedAccount {
   wasUsed: boolean;
   /** The bots that it served until the owner said no to the site. */
   endedFor: string[];
-  createdAt: number;
+  /** The number of the last message that was there when it was made. The clock can be put back, and that number cannot. */
+  afterMessage: number;
 }
 
 /**
@@ -68,7 +69,7 @@ export function chooseSite(
   if (mine.length > 0 && asked !== undefined && isProved()) {
     // The bot may ask more than once for what one message of the owner wants. Where there was none before it, the message
     // wants two, and the second one comes once somebody is signed in to the first.
-    const made = mine.filter((a) => a.createdAt >= asked.at);
+    const made = mine.filter((a) => a.afterMessage >= asked.n);
     const isFirst = made.length === mine.length && made.length === 1;
     const last = isFirst && made[0]?.state === 'ok' ? undefined : made.at(-1);
     return { account: last?.account ?? add(t, [bot]) };
@@ -97,21 +98,26 @@ function rowsAt(r: Reader, space: string, origin: string): Row[] {
     .map((a) => {
       const account = String(a['id']);
       const list = listOf(r, account);
-      const { connection, endedFor = [] } = JSON.parse(String(a['config'])) as {
+      const {
+        connection,
+        endedFor = [],
+        afterMessage = -1,
+      } = JSON.parse(String(a['config'])) as {
         connection?: { inForce?: number };
         endedFor?: string[];
+        afterMessage?: number;
       };
       return {
         ...{ account, label: String(a['label']), state: String(a['state']), isPaused: a['paused'] === 1 },
         ...{ bots: list ?? namedTo(r, account), hasList: list !== null, endedFor },
-        ...{ wasUsed: (connection?.inForce ?? 0) > 0, createdAt: Number(a['created_at']) },
+        ...{ wasUsed: (connection?.inForce ?? 0) > 0, afterMessage },
       };
     });
 }
 
 interface Said {
   text: string;
-  at: number;
+  n: number;
 }
 const textOf = (all: readonly Said[]): string => all.map((m) => m.text).join('\n');
 const wordsIn = (blocks: readonly MessageBlock[]): string =>
@@ -120,14 +126,14 @@ const wordsIn = (blocks: readonly MessageBlock[]): string =>
 const orderOf = (r: Reader, rootId: string): Said[] =>
   r
     .prepare(
-      `SELECT m.blocks, m.created_at FROM messages m JOIN devices d ON d.id = m.device_id
+      `SELECT m.blocks, m.n FROM messages m JOIN devices d ON d.id = m.device_id
        WHERE m.run_id = ? AND m.role = 'owner' AND m.source = 'owner' AND d.kind <> 'cli' AND d.is_owners = 1
        ORDER BY m.n`,
     )
     .all([rootId])
     .map((m) => ({
       text: wordsIn(JSON.parse(String(m['blocks'])) as MessageBlock[]),
-      at: Number(m['created_at']),
+      n: Number(m['n']),
     }));
 
 /** One of those that this bot may use. */

@@ -59,9 +59,11 @@ export class SiteAccounts implements SiteConnections {
     const { clock, newId } = this.#p;
     const isMine = (a: Account): boolean =>
       (listOf(t, a.id) ?? namedTo(t, a.id)).some((b) => bots.includes(b));
+    const last = t.prepare('SELECT max(n) AS n FROM messages').get();
     const a = insertRow(t, clock, {
       ...{ id: newId('acc'), space, kind: KIND, label: freeLabel(t, space, origin, isMine) },
-      config: { namedTo: [...bots] },
+      // For which message of the owner it was made says this number (`browser/new-site.ts`).
+      config: { namedTo: [...bots], afterMessage: Number(last?.['n'] ?? 0) },
       connection: { service: SITE, inForce: 0, since: clock.now(), deadlines: [] },
     });
     placeAt(t, a, origin);
