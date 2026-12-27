@@ -29,6 +29,7 @@ import type { ModuleEntry } from './host.ts';
 import { ledgerModule } from './ledger/module.ts';
 import { calendarModule } from './connectors/calendar/module.ts';
 import { mailModule } from './connectors/mail/module.ts';
+import { xModule } from './connectors/x/module.ts';
 import { lookupsModule } from './lookups/module.ts';
 import { mcpModule } from './mcp/module.ts';
 import { memoryModule } from './memory/module.ts';
@@ -219,6 +220,8 @@ export const modules = (o: {
           { module: mailModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
           // The owner's calendars at the same services (L21).
           { module: calendarModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
+          // The owner's own account at X (L44). It is off until the owner signs in there.
+          { module: xModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
           // The weather, places and their opening hours (W36): public services, each with its switch under Connections.
           { module: lookupsModule() },
         ]

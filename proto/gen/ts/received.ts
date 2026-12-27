@@ -150,7 +150,7 @@ export type Effect = "read" | "internal_write" | "external_effect" | "unknown";
 
 export type Mode = "read_only" | "ask" | "run_everything" | "unknown";
 
-export type Channel = "mail" | "slack" | "text" | "unknown";
+export type Channel = "mail" | "slack" | "text" | "x" | "unknown";
 
 export type InputKind = "typed" | "spoken" | "pasted" | "quoted" | "attached" | "unknown";
 

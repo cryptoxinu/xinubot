@@ -1971,7 +1971,7 @@ return errors === 0;
 }
 
 const checkChannel = validate89;
-const schema67 = {"type":"string","enum":["mail","slack","text"]};
+const schema67 = {"type":"string","enum":["mail","slack","text","x"]};
 
 function validate89(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -1980,7 +1980,7 @@ if(typeof data !== "string"){
 validate89.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!(((data === "mail") || (data === "slack")) || (data === "text"))){
+if(!((((data === "mail") || (data === "slack")) || (data === "text")) || (data === "x"))){
 validate89.errors = [{instancePath,schemaPath:"#/enum",keyword:"enum",params:{allowedValues: schema67.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }

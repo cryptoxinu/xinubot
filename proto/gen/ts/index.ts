@@ -148,7 +148,7 @@ export type Effect = "read" | "internal_write" | "external_effect";
 
 export type Mode = "read_only" | "ask" | "run_everything";
 
-export type Channel = "mail" | "slack" | "text";
+export type Channel = "mail" | "slack" | "text" | "x";
 
 export type InputKind = "typed" | "spoken" | "pasted" | "quoted" | "attached";
 
