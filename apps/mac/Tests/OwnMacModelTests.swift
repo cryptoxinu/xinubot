@@ -17,6 +17,7 @@ import XinuProtocol
   var space: String?
   var isConfirmed = true
   var isAway = false
+  var failsToPrepare = false
   var answer = MacAsked.State.asked
   var end = MakingEnd.made(os: "27.0.0")
   var progress: MakingView?
@@ -55,6 +56,7 @@ import XinuProtocol
         make: { [self] space, kept in
           done.append("make \(space) \(kept.attempt)")
           await within()
+          if failsToPrepare { throw HelperFailure(.toolFailed, "kit failed") }
           if case .made = end { self.space = space }
           return end
         },
@@ -132,6 +134,14 @@ import XinuProtocol
       around.acts == ["confirm makeMac", "reserve personal 4096", "make personal 9", "changed"])
     #expect(model.progress == nil && model.there == "personal" && model.trouble == nil)
     #expect(around.done.last == "look personal true")
+  }
+
+  @Test func thrownPreparationReleasesPlace() async {
+    let model = around.model()
+    around.failsToPrepare = true
+    await model.make()
+    #expect(around.acts.last == "changed")
+    #expect(model.trouble == "Kit failed." && model.progress == nil && !model.isBusy)
   }
 
   @Test(arguments: MakingFault.allCases)

@@ -69,7 +69,9 @@ public struct BuildSwitch: Sendable {
   /// a restore, and no restore begins meanwhile.
   private func changes(_ change: @Sendable () async throws -> Void) async -> Bool {
     let isMade = try? await core.supervisor.whileHeld {
-      guard core.mayChangeBuild else { throw PlaceFault.running }
+      guard core.mayChangeBuild, await core.machineEnded(), core.mayChangeBuild else {
+        throw PlaceFault.running
+      }
       try await change()
       await leave()
     }

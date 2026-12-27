@@ -50,8 +50,22 @@ extension MachineKeeper {
   }
 
   /// Asks Apple which macOS a guest would get, for the checks of the page. Only `xinu-vm` may ask that.
-  public func lookForImage() async {
-    if let image, isFresh(image.at) { return }
+  public func lookForImage(retry: Bool = false) async {
+    guard !imageBusy, asked == nil, run == nil, !isChanging else { return }
+    if !retry, let image, isFresh(image.at) { return }
+    if !retry, let imageRetry, imageRetry > parts.clock.now() { return }
+    imageBusy = true
+    image = nil
+    defer {
+      imageBusy = false
+      if image == nil {
+        imageRetry = parts.clock.now().addingTimeInterval(retryDelay)
+        retryDelay = min(600, retryDelay * 2)
+      } else {
+        imageRetry = nil
+        retryDelay = 30
+      }
+    }
     guard daemon != nil, !parts.run.isStopped,
       let (process, record) = try? launch(as: .image, in: MachineSandbox(work: .look))
     else { return }
@@ -87,32 +101,44 @@ extension MachineKeeper {
     }
     let ask = Asked(attempt: kept.attempt, isMaking: true, daemon: kept.daemon)
     asked = ask
-    defer { if asked == ask { asked = nil } }
+    defer {
+      if asked == ask {
+        asked = nil
+        last = (ask.attempt, true)
+      }
+    }
     let vm = MachinePlace.vm(in: disk)
     guard await clear(vm) else {
       throw HelperFailure(.toolFailed, "what an earlier try has left could not be removed")
     }
+    guard asked == ask, parts.place().disk == disk else {
+      throw HelperFailure(.conflict, "setup was interrupted")
+    }
     try Self.prepare(vm)
+    remember(.image, in: vm)
     guard let kit = await parts.kit(vm) else {
       throw HelperFailure(.toolFailed, "the disk with its helper could not be made")
     }
     // Meanwhile a Stop, a Pause or the end of the daemon may have come.
-    guard try placeForStart(of: ask).guest == nil else {
+    let current = try placeForStart(of: ask)
+    guard current.disk == disk, current.guest == nil else {
       throw HelperFailure(.conflict, "there is a Mac already")
     }
     let login = GuestLogin.new()
     let files = GuestFolder(root: vm.appending(path: space, directoryHint: .isDirectory))
     let process: any RunningDaemon
     let record: ProcessRecord
+    do { try files.reserve(exclusive: true) } catch {
+      throw HelperFailure(.conflict, "the folder is already taken or cannot be made")
+    }
     do {
       // The folder comes first: whatever cuts this short, the next look finds it and takes the password away with it.
-      try files.reserve()
       try parts.keepLogin(space, login.password)
       (process, record) = try launch(
         as: .machine,
         in: MachineSandbox(work: .make, folder: Disk.path(files.root), kit: Disk.path(kit)))
     } catch {
-      forget(files, space)
+      forget(files)
       throw error as? HelperFailure ?? HelperFailure(.toolFailed, "its files could not be written")
     }
     asked = nil
@@ -132,21 +158,32 @@ extension MachineKeeper {
     let disks = [files.fresh, files.live].map { $0.appending(path: GuestFolder.disk) }
     let task = Task {
       // It may have been ended by force before it could take its files away. One that stands is never touched.
-      await follow(process, record, on: disks) { if !files.isMade { forget(files, space) } }
+      await follow(process, record, on: disks) { forget(files) }
     }
     following = task
     await task.value
     softening.cancel()
     // What stands on the disk counts, also when its program ended before it could say so.
-    if files.isMade { return .made(os: files.os ?? "") }
+    if files.isMade {
+      forgetStep(in: vm)
+      return .made(os: files.os ?? "")
+    }
     if case .not(let fault)? = lastMade { return .not(fault) }
     return .not(.closed)
   }
 
   /// Nothing of it stays, no file and no password. What cannot be removed now is looked for again.
-  private func forget(_ files: GuestFolder, _ space: String) {
-    do { try files.delete() } catch { cleared = nil }
-    try? parts.keepLogin(space, nil)
+  private func forget(_ files: GuestFolder) {
+    guard files.state == .unfinished else { return }
+    do { try files.delete(removeLogin: removeLogin) } catch {
+      cleared = nil
+      cleanupPending = true
+    }
+  }
+
+  nonisolated private func removeLogin(_ space: String) throws {
+    guard Self.isSpace(space) else { throw CopyFault.notWhole }
+    try parts.keepLogin(space, nil)
   }
 
   /// A making that was cut short with this Mac has left up to 54 GB, and the next one would find no room beside them. So
@@ -162,9 +199,12 @@ extension MachineKeeper {
 
   private func clear(_ vm: URL) async -> Bool {
     // Removing a large file takes its time, and nobody else waits for that.
-    let spaces = await Task.detached { try? GuestFolder.sweep(vm) }.value
-    for space in spaces ?? [] { try? parts.keepLogin(space, nil) }
-    return spaces != nil
+    let done = await Task.detached { [self] in
+      (try? GuestFolder.sweep(vm, removeLogin: removeLogin)) != nil
+    }.value
+    cleanupPending = !done
+    if !done { cleared = nil }
+    return done
   }
 
   /// The owner gives it up.
@@ -176,19 +216,24 @@ extension MachineKeeper {
   /// Everything in the guest since it was set up is lost.
   public func goBack() async throws {
     try await change { guest in
+      guard guest.files.kept.contains(.setup) else { throw CopyFault.notWhole }
       try guest.files.clean()
       try guest.files.goBack(to: .setup)
     }
+    warning = nil
   }
 
   /// The guest with its copies. Its space may get another one then.
   public func delete() async throws {
-    let space = try await change { guest in
-      try guest.files.delete()
-      return guest.space
+    try await change { [self] guest in
+      do { try guest.files.delete(removeLogin: removeLogin) } catch {
+        throw DeletionFailed()
+      }
     }
-    try? parts.keepLogin(space, nil)
+    warning = nil
   }
+
+  private struct DeletionFailed: Error {}
 
   private func change<T: Sendable>(
     _ work: @escaping @Sendable (MachinePlace.Guest) throws -> T
@@ -199,21 +244,33 @@ extension MachineKeeper {
     isChanging = true
     defer { isChanging = false }
     // Deleting a large file takes its time, and nobody else waits for that.
-    return try await Task.detached {
-      do { return try work(guest) } catch {
-        throw HelperFailure(.toolFailed, "its files could not be changed")
-      }
-    }.value
+    do {
+      return try await Task.detached { try work(guest) }.value
+    } catch is DeletionFailed {
+      cleared = nil
+      cleanupPending = guest.files.state == .absent
+      // Only a renamed guest can be swept automatically. Otherwise the owner must retry.
+      if !cleanupPending { warning = "Deletion could not finish. Check the files and password." }
+      throw HelperFailure(.toolFailed, "deletion could not finish. Check the files and password")
+    } catch {
+      throw HelperFailure(.toolFailed, "its files could not be changed")
+    }
   }
 
   func takeMaking(_ report: Report, _ attempt: Int) {
     switch report {
     case .making(attempt, let step, let percent):
+      if run?.making?.step != step, let disk = parts.place().disk {
+        remember(step, in: MachinePlace.vm(in: disk))
+      }
       run?.making = MakingView(step: step, percent: percent)
     case .made(attempt, let os):
       run?.made = .made(os: os)
       run?.mayEnd = true
     case .notMade(attempt, let fault):
+      if let step = run?.making?.step, let disk = parts.place().disk {
+        remember(step, fault: fault, in: MachinePlace.vm(in: disk))
+      }
       run?.made = .not(fault)
       if fault != .closed { run?.hasFailed = true }
       run?.mayEnd = true

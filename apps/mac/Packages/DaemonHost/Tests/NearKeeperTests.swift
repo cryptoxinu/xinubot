@@ -205,7 +205,8 @@ private func value(_ line: Data?) throws -> JSONValue {
   }
 
   @Test func eachLivesInTheNetworkForWhichItWasAsked() async throws {
-    let b = try await Bench()
+    // SIGTERM must not close the stub's sockets while the last line is still queued.
+    let b = try await Bench(obeys: [SIGKILL])
     #expect(await b.fault { try await b.start(1, in: Bench.other) } == .conflict)
     #expect(b.launcher.count == 0)
     let own = NetworkNow(mark: Bench.mark, waysOut: ["192.0.2.1"])
@@ -224,18 +225,23 @@ private func value(_ line: Data?) throws -> JSONValue {
     // Another one, with routers of its own, of which this program hears nothing.
     await b.network(NetworkNow(mark: Bench.other, waysOut: ["198.51.100.1"]))
     #expect(try value(await lines.next()) == waysOut(nil))
+    await until { !b.made[0].signals.isEmpty }
+    b.made[0].end(DaemonExit(code: nil))
     await until { b.roles.isEmpty }
     #expect(b.made[0].signals == [SIGTERM])
   }
 
   /// The network changes between the last look and the first word, and nobody has said so yet.
   @Test func theFirstWordIsOfTheNetworkThatWasAskedFor() async throws {
-    let b = try await Bench()
+    // SIGTERM must not close the stub's sockets while the last line is still queued.
+    let b = try await Bench(obeys: [SIGKILL])
     let other = NetworkNow(mark: Bench.other, waysOut: ["198.51.100.1"])
     b.launcher.whenMade.withLock { $0 = { b.now.network.withLock { $0 = other } } }
     try await b.start(1)
     var lines = b.made[0].far.lines.makeAsyncIterator()
     #expect(try value(await lines.next()) == waysOut(nil))
+    await until { !b.made[0].signals.isEmpty }
+    b.made[0].end(DaemonExit(code: nil))
     await until { b.roles.isEmpty }
     #expect(b.made[0].signals == [SIGTERM])
   }

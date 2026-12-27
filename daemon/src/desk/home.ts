@@ -25,6 +25,7 @@ export interface HomeKept {
 export class HomeSeen {
   readonly #p: HomeParts;
   #timer: { cancel(): void } | null = null;
+  #generation = 0;
   #isClosed = false;
 
   constructor(p: HomeParts) {
@@ -33,14 +34,26 @@ export class HomeSeen {
 
   /** From now on it is asked for every six hours. */
   async begin(): Promise<void> {
-    this.#timer?.cancel();
-    if (this.#isClosed) return;
-    this.#timer = this.#p.clock.setTimer(LOOKED_EVERY_MS, () => void this.begin());
+    if (this.#isClosed || this.#timer !== null) return;
+    const generation = this.#generation;
+    this.#timer = this.#p.clock.setTimer(LOOKED_EVERY_MS, () => {
+      if (generation !== this.#generation) return;
+      this.#timer = null;
+      void this.begin();
+    });
     await this.#look();
   }
+
+  /** A later guest may start discovery again. Keep the original deadline for an unknown address. */
+  stop(): void {
+    this.#generation++;
+    this.#timer?.cancel();
+    this.#timer = null;
+  }
+
   close(): void {
     this.#isClosed = true;
-    this.#timer?.cancel();
+    this.stop();
   }
 
   get isUnknown(): boolean {
@@ -49,15 +62,19 @@ export class HomeSeen {
 
   /** Before each start and each wake. */
   async mayGoOut(): Promise<boolean> {
+    if (this.#isClosed) return false;
+    const generation = this.#generation;
     await this.#look();
+    if (generation !== this.#generation) return false;
     const since = this.#p.kept.unknownSince;
     return since === null || this.#p.clock.now() - since < UNKNOWN_MOST_MS;
   }
 
   async #look(): Promise<void> {
+    const generation = this.#generation;
     const { kept, clock } = this.#p;
     const isKnown = await this.#p.ask().catch(() => false);
-    if (this.#isClosed) return;
+    if (generation !== this.#generation) return;
     const now = clock.now();
     if (isKnown) kept.unknownSince = null;
     // A clock that was set back would make the day longer.

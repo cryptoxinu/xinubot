@@ -58,3 +58,31 @@ test('home.looked: it is asked for every six hours, until the bot ends', async (
   await x.clock.advance(2 * LOOKED_EVERY_MS);
   assert.deepEqual([x.asked, x.clock.waiting], [3, 0]);
 });
+
+test('home.looked: removing a guest cancels discovery and discards its late answer', async () => {
+  const clock = new FakeClock();
+  const late = Promise.withResolvers<boolean>();
+  let asked = 0;
+  const home = new HomeSeen({
+    clock,
+    kept: { unknownSince: null },
+    ask: () => (++asked === 1 ? late.promise : Promise.resolve(true)),
+  });
+  const first = home.begin();
+  assert.deepEqual(clock.due, [LOOKED_EVERY_MS]);
+  home.stop();
+  assert.equal(clock.waiting, 0);
+  await clock.advance(2 * LOOKED_EVERY_MS);
+  assert.deepEqual([asked, clock.waiting], [1, 0]);
+  await home.begin();
+  await home.begin();
+  late.resolve(false);
+  await first;
+  assert.deepEqual([asked, clock.waiting, home.isUnknown], [2, 1, false]);
+  await clock.advance(2 * LOOKED_EVERY_MS);
+  assert.deepEqual([asked, clock.waiting], [4, 1]);
+  home.close();
+  await home.begin();
+  await clock.advance(2 * LOOKED_EVERY_MS);
+  assert.deepEqual([asked, clock.waiting], [4, 0]);
+});

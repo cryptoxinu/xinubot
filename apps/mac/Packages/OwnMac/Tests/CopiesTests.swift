@@ -132,7 +132,7 @@ import Testing
     #expect(Self.read(new.live) == "made")
   }
 
-  @Test func whatAMakingThatWasCutShortHasLeftIsGoneBeforeTheNext() throws {
+  @Test func aSetupCopySurvivesAnInterruptedPublication() throws {
     struct Cut: Error {}
     var new = GuestFolder(root: scratch.url.appending(path: "vm/work"))
     try new.begin()
@@ -140,12 +140,11 @@ import Testing
     new.step = { if $0 == "copied" { throw Cut() } }
     #expect(throws: Cut.self) { try new.finish() }
     #expect(!new.isMade && new.kept == [.setup])
-    try FileManager.default.createDirectory(at: new.live, withIntermediateDirectories: true)
-    try new.begin()
-    #expect(new.kept.isEmpty)
-    let left = try FileManager.default.contentsOfDirectory(atPath: new.root.path())
-    #expect(left == [new.fresh.lastPathComponent])
-    #expect(throws: CopyFault.notWhole) { try new.finish() }
+    #expect(throws: CopyFault.self) { try new.begin() }
+    #expect(try GuestFolder.sweep(new.root.deletingLastPathComponent()).isEmpty)
+    #expect(Self.read(new.folder(of: .setup)) == "made")
+    try new.goBack(to: .setup)
+    #expect(Self.read(new.live) == "made")
   }
 
   /// A making that was cut short leaves up to 54 GB, and no guest that anybody could delete.
@@ -175,6 +174,15 @@ import Testing
       FileManager.default.fileExists(atPath: damaged.live.appending(path: GuestFolder.disk).path()))
   }
 
+  @Test func deletionMustBeAbleToInspectTheGuest() throws {
+    let disk = guest.live.appending(path: GuestFolder.disk)
+    let blocked = GuestFolder(root: disk.appending(path: "personal", directoryHint: .isDirectory))
+    #expect(throws: CopyFault.system("lstat", ENOTDIR)) {
+      try blocked.delete { _ in Issue.record("the password must stay") }
+    }
+    #expect(Self.read(guest.live) == "first")
+  }
+
   @Test func aDeletedGuestIsNoneFromTheFirstStepOn() throws {
     struct Cut: Error {}
     let vm = scratch.url.appending(path: "vm")
@@ -184,7 +192,7 @@ import Testing
     #expect(throws: Cut.self) { try made.delete() }
     #expect(!made.isMade)
     #expect(try FileManager.default.contentsOfDirectory(atPath: vm.path()).count == 1)
-    try GuestFolder.sweep(vm)
+    #expect(try GuestFolder.sweep(vm) == ["work"])
     #expect(try FileManager.default.contentsOfDirectory(atPath: vm.path()).isEmpty)
     made.step = nil
     try write("made", to: made.live)

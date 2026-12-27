@@ -14,7 +14,6 @@ import { HomeSeen } from './home.ts';
 import { HostMac } from './host-mac.ts';
 import { MacLife, type StartAnswer } from './lifecycle.ts';
 import type { MacAdmission, MacKept, MacProxy } from './ports.ts';
-import type { MacFacts } from './precheck.ts';
 import { MacReady } from './ready.ts';
 import { macWord, readyWord, registerMacSettings } from './settings.ts';
 import { mostMemory, sizesOf } from './size.ts';
@@ -44,7 +43,7 @@ const MAKING_IS_OPEN = false;
 /** How the card of a purge calls it. */
 const LEFT_OUT_AS = 'own_mac';
 const BROKEN =
-  "The bot's own Mac did not start three times in a row. Open Xinu Host at the Mac and choose Reset. It goes back to how it was after the setup.";
+  "The bot's own Mac did not start three times in a row. Open Xinu Host at the Mac and choose Set Back. It goes back to how it was after the setup.";
 
 /** The bot's own Mac (L60a): one macOS guest on this host. With no guest, or no Xinu Host that can run one, it does nothing. */
 export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}): DaemonModule {
@@ -53,24 +52,17 @@ export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}):
   let home: HomeSeen;
   let isStopped = false;
   let unhook = (): void => undefined;
-  let sawFacts: (facts: MacFacts) => void = () => undefined;
+  let hasBegun = false;
   let again: { cancel(): void } | null = null;
   /** Null: nobody has said yet. */
   let isThere: boolean | null = null;
+  let guestSpace: string | null = null;
 
-  /** What there is of a guest. A volume that is closed may hide one. */
-  const look = async (space = ANY_SPACE): Promise<void> => {
+  const look = async (changed = false): Promise<void> => {
     try {
-      const facts = await life.look(space);
-      sawFacts(facts);
-      ready.look();
-      const wasThere = isThere;
-      isThere = facts.guestSpace !== null || facts.place === 'closed';
-      // Only for a guest it matters by which address the internet sees this home.
-      if (isThere && wasThere !== true) void home.begin();
+      if (!isStopped) await life.look(ANY_SPACE, changed);
     } catch (error) {
       if (!(error instanceof XinuError) || error.code !== 'unsupported') throw error;
-      isThere = false;
     }
   };
 
@@ -88,7 +80,6 @@ export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}):
         ask: () => proxy.knowsHome(),
       });
       const isEnabled = (space: string): boolean => store().readTx((r) => macWord(r, space)).isEnabled;
-      sawFacts = (facts) => sawOs(store(), h.clock, facts);
       life = new MacLife({
         ...{ clock: h.clock, log: h.log, proxy, mayGoOut: () => home.mayGoOut() },
         machine: new HostMac({
@@ -101,6 +92,21 @@ export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}):
         isPaused: () => store().readTx(isPaused),
         isEnabled,
         keeper: () => ready,
+        onFacts(facts, changed) {
+          // A poll can settle discovery while startup is waiting to retry. Status still needs its own answer.
+          if (hasBegun) again?.cancel();
+          const previous = guestSpace;
+          guestSpace = facts?.guestSpace ?? null;
+          // A closed volume belongs on the purge card, but only a confirmed guest needs discovery.
+          const hasGuest = guestSpace !== null;
+          isThere = hasGuest || facts?.place === 'closed';
+          if (hasGuest) void home.begin();
+          else home.stop();
+          if (facts !== null) sawOs(store(), h.clock, facts);
+          // Keeping a guest ready asks for facts itself. Only a change needs another decision.
+          if (changed) ready.goOn();
+          else if (previous !== guestSpace) ready.look();
+        },
         onBroken: () => void store().tx((t) => putNotice(t, { code: 'own_mac_broken', text: BROKEN })),
       });
       ready = new MacReady({
@@ -146,10 +152,12 @@ export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}):
       const find = async (): Promise<void> => {
         try {
           await life.begin();
-          await look();
+          hasBegun = true;
+          if (isThere === null) await look();
         } catch (error) {
           h.log.error('desk.look', error);
-          if (!isStopped) again = h.clock.setTimer(AGAIN_MS, () => void find());
+          if (!isStopped && (!hasBegun || isThere === null))
+            again = h.clock.setTimer(AGAIN_MS, () => void find());
         }
       };
       // Nobody waits for it: a Xinu Host that is slow holds up no other part.
@@ -171,6 +179,15 @@ export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}):
 
 /** The one place among the large parts of this host (R-560). */
 const roomFrom = (pieces: () => BigPieces): MacAdmission => ({
+  async recheck(need) {
+    try {
+      await pieces().recheckMachine(need);
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof XinuError) return { ok: false, code: error.code, why: error.message };
+      throw error;
+    }
+  },
   async take(need) {
     try {
       return { ok: true, giveBack: await pieces().take('machine', need) };
@@ -209,7 +226,7 @@ const proposed = (life: MacLife, room: BigPieces): number | undefined =>
 function answer(
   h: Host,
   own: () => { life: MacLife; ready: MacReady; letGoOn: (t: Tx) => void },
-  look: (space?: string) => Promise<void>,
+  look: (changed?: boolean) => Promise<void>,
 ): void {
   const spaceIn = (space: string): string => {
     if (!isSpace(space)) throw new XinuError('invalid_argument', 'there is no such space');
@@ -265,8 +282,7 @@ function answer(
     // The page has made a guest, set it back or deleted it.
     host.handle('daemon.mac_changed', async () => {
       own().life.repaired();
-      await look();
-      own().ready.goOn();
+      await look(true);
       return { ok: true };
     });
   });

@@ -64,6 +64,9 @@ export class HostPieces implements BigPieces {
   get quietMs(): number {
     return this.#signs.quietMs(this.#e.clock.elapsed());
   }
+  get severeMs(): number {
+    return this.#signs.severeMs;
+  }
   get freeBytes(): number | null {
     return this.#memory?.freeBytes ?? null;
   }
@@ -93,6 +96,15 @@ export class HostPieces implements BigPieces {
     return () => void this.#held.delete(held);
   }
 
+  async recheckMachine(need: Need): Promise<void> {
+    const sample = await this.#e.host.look();
+    const held = [...this.#held].find((h) => h.piece === 'machine' && h.isKept);
+    if (held === undefined || held.bytes !== need.memoryBytes)
+      throw new XinuError('host_busy', 'the reserved size is no longer available');
+    this.#refuseOver('machine', need, held);
+    this.#refuseFull(sample, need);
+  }
+
   #refuseFull(sample: HostSample | null, need: Need): void {
     const growth = need.diskBytes ?? 0;
     // What a volume holds it takes from the start disk too.
@@ -107,14 +119,15 @@ export class HostPieces implements BigPieces {
       throw new XinuError('disk_low', "there is not enough free disk on this Mac for a bot's Mac");
   }
 
-  #refuseOver(piece: Piece, { memoryBytes: bytes, isKept = false }: Need): void {
+  #refuseOver(piece: Piece, { memoryBytes: bytes, isKept = false }: Need, own?: Held): void {
     const busy = (why: string): never => {
       throw new XinuError('host_busy', `this Mac has no room for ${NAMES[piece]} now: ${why}`);
     };
     const isLarge = piece === 'machine' || piece === 'reader';
     const isInTheWay = (h: Held): boolean =>
       h.piece === piece || ((h.piece === 'machine' || h.piece === 'reader') && !h.isKept && !isKept);
-    if (isLarge && [...this.#held].some(isInTheWay)) busy('another large part is at work');
+    const others = [...this.#held].filter((h) => h !== own);
+    if (isLarge && others.some(isInTheWay)) busy('another large part is at work');
     if (this.#memory === null) {
       // Only a large one needs to know: a development build has nobody to ask.
       if (isLarge) busy('its free memory is not known');
@@ -122,7 +135,8 @@ export class HostPieces implements BigPieces {
     }
     if (this.#level !== 'calm' || this.#memory.pressure !== 1) busy('its memory is short');
     const now = this.#e.clock.elapsed();
-    const coming = [...this.#held].reduce((n, h) => n + (now - h.since < SETTLES_MS ? h.bytes : 0), 0);
+    // No per-guest resident count is available. Reserve the full limit even after compression or exit.
+    const coming = others.reduce((n, h) => n + (h.isKept || now - h.since < SETTLES_MS ? h.bytes : 0), 0);
     if (this.#memory.freeBytes - coming < bytes + BESIDE[piece]) busy('other work needs its memory');
   }
 
@@ -131,7 +145,7 @@ export class HostPieces implements BigPieces {
     this.#memory = memory ?? null;
     const mine = [...this.#held].reduce((n, h) => n + (h.piece === 'machine' ? h.bytes : 0), 0);
     this.#looks.saw(this.#e.clock.elapsed(), memory === undefined ? null : memory.freeBytes + mine);
-    if (memory === undefined) return;
+    if (memory === undefined) return this.#signs.interrupted();
     const before = this.#level;
     this.#level = this.#signs.level(this.#e.clock.elapsed(), memory);
     if (this.#level === before) return;

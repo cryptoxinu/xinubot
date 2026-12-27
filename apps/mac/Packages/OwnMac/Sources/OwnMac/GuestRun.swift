@@ -84,6 +84,16 @@ import MacCore
   private var isHoldingBack = false
   /// The processors stand still, also when an order came in between.
   private var isStill = false
+  private var transition = 0
+
+  private func nextTransition() -> Int {
+    transition += 1
+    return transition
+  }
+
+  private func completed(_ number: Int) {
+    parts.report(.completed(attempt: progress.attempt, number: number))
+  }
   /// One thing at a time is done with the machine.
   private var last: Task<Void, Never>?
 
@@ -106,6 +116,14 @@ import MacCore
     // Another attempt is nobody here.
     default: return
     }
+  }
+
+  /// The channel reader is independent of the main actor. Give orderly shutdown its usual grace.
+  public nonisolated static func waitForParentLoss(
+    clock: any HostClock, lost: @Sendable () -> Bool
+  ) async throws {
+    while !lost() { try await clock.sleep(seconds: 1) }
+    try await clock.sleep(seconds: 75)
   }
 
   /// Nobody is there any more who could give an order. It returns once the guest is off.
@@ -142,8 +160,10 @@ import MacCore
 
   /// The way out is closed here and now. The rest follows as soon as the machine can.
   private func rest() {
+    let number = nextTransition()
     closeWay()
     then { [self] in
+      if state == .resting { return completed(number) }
       guard state == .running, let machine else { return }
       // A wake that stood in the row before this has brought a credential since.
       closeWay()
@@ -153,10 +173,12 @@ import MacCore
       state = .resting
       progress.rested()
       tell()
+      completed(number)
     }
   }
 
   private func wake(_ proxy: ProxyCredential?) {
+    let number = nextTransition()
     then { [self] in
       guard state == .running || state == .resting, let machine else { return }
       if state == .resting {
@@ -170,6 +192,7 @@ import MacCore
       (quiet, isHoldingBack) = (0, false)
       progress.woke()
       tell()
+      completed(number)
       sayTime()
     }
   }
@@ -182,6 +205,7 @@ import MacCore
       if state == .starting || state == .empty { end(.off) }
       return
     }
+    let number = isPause ? nextTransition() : nil
     state = .closing
     then { [self] in
       guard state == .closing, let machine else { return }
@@ -190,9 +214,10 @@ import MacCore
           try await machine.halt()
           isStill = true
         }
-        if isPause {
+        if let number {
           progress.rested()
           tell()
+          completed(number)
         }
         if isStill { try await machine.goOn() }
         isStill = false
