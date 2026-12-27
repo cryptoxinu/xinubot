@@ -165,6 +165,8 @@ public protocol Notifier: Sendable {
   func askPermission() async -> Bool
   /// Now. It takes the place of one with the same id, a scheduled one included.
   func show(_ notice: Notice) async
+  /// Prepare the preview after any system lookups and again on each delivery attempt.
+  func show(preparing notice: @Sendable () -> Notice) async
   /// The same at a time or a place. Throws when the system does not take it.
   func schedule(_ notice: Notice, _ time: NoticeTime) async throws
   func withdraw(_ ids: [String]) async
@@ -182,6 +184,7 @@ public protocol Notifier: Sendable {
 }
 
 extension Notifier {
+  public func show(preparing notice: @Sendable () -> Notice) async { await show(notice()) }
   public func own() async -> [OwnNotice] { [] }
   /// Those of them that this device set by itself from a list that is older than `version`. One from a newer list is right,
   /// however late this word comes, and so is what the daemon sent under the same id.

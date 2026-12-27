@@ -158,14 +158,7 @@ actor NoticeLine {
     switch (try? decoder.decode(Word.self, from: data))?.type {
     case "show":
       let show = try decoder.decode(NoticeShow.self, from: data)
-      let (notice, badge) = (await notice(show), show.body.badge)
-      let isOnce = show.body.once == true
-      await tell {
-        // This Mac has rung for it by itself, and it stands there.
-        let isThere = isOnce ? await $0.delivered().contains(notice.id) : false
-        if !isThere { await $0.show(notice) }
-        if let badge { await $0.setBadge(badge) }
-      }
+      await self.show(show)
       try Task.checkCancellation()
       try await say(NoticeGot(id: show.id), on: socket)
     case "gone":
@@ -188,15 +181,25 @@ actor NoticeLine {
     try await socket.send(String(decoding: JSONEncoder().encode(got), as: UTF8.self))
   }
 
-  private func notice(_ show: NoticeShow) async -> Notice {
-    let body = show.body
-    let offered = preview(body)
-    return Notice(
-      id: show.notice, title: offered.words?.title ?? Notice.plainTitle,
-      body: offered.words?.body ?? Notice.plainBody, category: body.kind,
-      level: Notice.Level(show.level), rings: show.level != .passive, url: URL(string: body.url),
-      group: body.talk, actionId: body.actionId, comesOverApp: await !isAttended(),
-      picture: offered.picture)
+  func show(_ message: NoticeShow) async {
+    let body = message.body
+    let overApp = await !isAttended()
+    await tell { [preview] notifier in
+      // This Mac may already have rung for it by itself.
+      let isThere = body.once == true ? await notifier.delivered().contains(message.notice) : false
+      if !isThere {
+        await notifier.show {
+          let offered = preview(body)
+          return Notice(
+            id: message.notice, title: offered.words?.title ?? Notice.plainTitle,
+            body: offered.words?.body ?? Notice.plainBody, category: body.kind,
+            level: Notice.Level(message.level), rings: message.level != .passive,
+            url: URL(string: body.url), group: body.talk, actionId: body.actionId,
+            comesOverApp: overApp, picture: offered.picture)
+        }
+      }
+      if let badge = body.badge { await notifier.setBadge(badge) }
+    }
   }
 }
 

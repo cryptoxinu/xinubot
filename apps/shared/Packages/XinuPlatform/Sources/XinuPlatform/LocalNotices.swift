@@ -34,6 +34,54 @@ public final class LocalNotices: Sendable {
   /// screen or still waits.
   public func show(_ notice: Notice) async { try? await add(notice, nil) }
 
+  public func show(preparing notice: @Sendable () -> Notice) async {
+    try? await Self.showNow(
+      preparing: notice, previews: { await center.notificationSettings().showPreviewsSetting },
+      submit: { try await center.add($0) })
+  }
+
+  static func showNow(
+    preparing notice: () -> Notice, previews: () async -> UNShowPreviewsSetting,
+    submit: (UNNotificationRequest) async throws -> Void
+  ) async throws {
+    let setting = await previews()
+    let current = notice()
+    let content = Self.content(of: current)
+    attachAvatar(current.picture, to: content, previews: setting)
+    let copy = content.attachments.first?.url
+    defer {
+      if let copy { try? FileManager.default.removeItem(at: copy) }
+    }
+    do {
+      try await submit(
+        UNNotificationRequest(identifier: current.id, content: content, trigger: nil))
+    } catch {
+      guard copy != nil else { throw error }
+      // Permission or the pairing may have changed while the system considered the attachment.
+      try Task.checkCancellation()
+      let retry = notice()
+      try await submit(
+        UNNotificationRequest(identifier: retry.id, content: Self.content(of: retry), trigger: nil))
+    }
+  }
+
+  /// The phone starts with the generic push. Do not read its preview or make an attachment until
+  /// both system lookups have finished. Nil leaves the original push untouched.
+  public static func push(
+    alreadyShown: () async -> Bool, previews: () async -> UNShowPreviewsSetting,
+    prepare: () -> (UNMutableNotificationContent, Data?)?
+  ) async -> UNNotificationContent? {
+    let silent = await alreadyShown()
+    let setting = await previews()
+    guard let (content, picture) = prepare() else { return nil }
+    if silent {
+      content.sound = nil
+      content.interruptionLevel = .passive
+    }
+    attachAvatar(picture, to: content, previews: setting)
+    return content
+  }
+
   public func schedule(_ notice: Notice, at date: Date) async throws {
     let wait = max(date.timeIntervalSinceNow, 1)
     try await add(notice, UNTimeIntervalNotificationTrigger(timeInterval: wait, repeats: false))
@@ -45,23 +93,7 @@ public final class LocalNotices: Sendable {
   }
 
   public func add(_ notice: Notice, _ trigger: UNNotificationTrigger?) async throws {
-    // A scheduled notice could ring long after the picture or the owner's choice changed.
-    if trigger == nil, let picture = notice.picture {
-      let previews = await center.notificationSettings().showPreviewsSetting
-      let content = Self.content(of: notice)
-      Self.attachAvatar(picture, to: content, previews: previews)
-      if let copy = content.attachments.first?.url {
-        defer { try? FileManager.default.removeItem(at: copy) }
-        do {
-          try await center.add(
-            UNNotificationRequest(identifier: notice.id, content: content, trigger: nil))
-          return
-        } catch {
-          // If the system refused the attachment, the notice must still arrive.
-          try Task.checkCancellation()
-        }
-      }
-    }
+    // Only immediate notices with a live preview source can carry a picture.
     try await center.add(
       UNNotificationRequest(
         identifier: notice.id, content: Self.content(of: notice), trigger: trigger))

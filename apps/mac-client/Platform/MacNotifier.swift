@@ -20,6 +20,9 @@ final class MacNotifier: NSObject, Notifier, UNUserNotificationCenterDelegate {
   func askPermission() async -> Bool { await notices.askPermission() }
 
   func show(_ notice: Notice) async { await notices.show(notice) }
+  func show(preparing notice: @Sendable () -> Notice) async {
+    await notices.show(preparing: notice)
+  }
 
   /// A Mac has no notices for a place.
   func schedule(_ notice: Notice, _ time: NoticeTime) async throws {

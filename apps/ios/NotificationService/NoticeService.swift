@@ -10,45 +10,44 @@ final class NoticeService: UNNotificationServiceExtension {
     withContentHandler deliver: @escaping (UNNotificationContent) -> Void
   ) {
     // This phone may have set the same one by itself, for the case that nothing comes. It has come.
-    let center = UNUserNotificationCenter.current()
     let id = request.identifier
-    center.removePendingNotificationRequests(withIdentifiers: [id])
+    UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [id])
+    let identities = KeychainIdentityStore(
+      service: PhoneKeychain.service, group: PhoneKeychain.shared)
     let reader = PushReader(
-      identities: KeychainIdentityStore(
-        service: PhoneKeychain.service, group: PhoneKeychain.shared),
+      identities: identities,
       keys: EnclaveVault(service: PhoneKeychain.service, shared: PhoneKeychain.shared))
-    guard let notice = reader.notice(request.content.userInfo),
-      let content = request.content.mutableCopy() as? UNMutableNotificationContent
+    guard let keys = (try? identities.identity())?.keys,
+      let body = try? reader.open(request.content.userInfo), body.kind != PushReader.withdraw
     else { return deliver(request.content) }
-    if let words = notice.words { (content.title, content.body) = words }
-    if let badge = notice.badge { content.badge = NSNumber(value: badge) }
-    content.categoryIdentifier = notice.category ?? ""
-    content.threadIdentifier = notice.group ?? ""
-    guard let picture = notice.picture, notice.words != nil else {
-      return Self.finish(content, once: notice.once, id: id, deliver: deliver)
-    }
-    nonisolated(unsafe) let said = content
-    nonisolated(unsafe) let hand = deliver
-    center.getNotificationSettings { settings in
-      LocalNotices.attachAvatar(picture, to: said, previews: settings.showPreviewsSetting)
-      Self.finish(said, once: notice.once, id: id, deliver: hand)
-    }
-  }
 
-  private static func finish(
-    _ content: UNMutableNotificationContent, once: Bool, id: String,
-    deliver: @escaping (UNNotificationContent) -> Void
-  ) {
-    guard once else { return deliver(content) }
-    // Both are handed on once, and nothing here touches them after that.
-    nonisolated(unsafe) let said = content
+    // Only the task uses these, and hands the result to the system once.
+    nonisolated(unsafe) let original = request.content
     nonisolated(unsafe) let hand = deliver
-    UNUserNotificationCenter.current().getDeliveredNotifications { shown in
-      if shown.contains(where: { $0.request.identifier == id }) {
-        said.sound = nil
-        said.interruptionLevel = .passive
-      }
-      hand(said)
+    Task {
+      let content = await LocalNotices.push(
+        alreadyShown: {
+          guard body.once == true else { return false }
+          return await UNUserNotificationCenter.current().deliveredNotifications().contains {
+            $0.request.identifier == id
+          }
+        },
+        previews: {
+          guard body.picture != nil else { return .never }
+          return await UNUserNotificationCenter.current().notificationSettings().showPreviewsSetting
+        },
+        prepare: {
+          guard let current = try? identities.identity(), current.isBound, current.keys == keys,
+            let content = original.mutableCopy() as? UNMutableNotificationContent
+          else { return nil }
+          let notice = identities.preview(body, for: keys)
+          if let words = notice.words { (content.title, content.body) = words }
+          if let badge = notice.badge { content.badge = NSNumber(value: badge) }
+          content.categoryIdentifier = notice.category ?? ""
+          content.threadIdentifier = notice.group ?? ""
+          return (content, notice.picture)
+        })
+      hand(content ?? original)
     }
   }
 }

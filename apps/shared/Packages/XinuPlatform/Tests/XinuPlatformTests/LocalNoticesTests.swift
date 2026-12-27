@@ -91,6 +91,76 @@ import UserNotifications
   }
 }
 
+/// The extension gets the generic push back if the pairing disappeared during either system lookup.
+@Test func aPushUsesThePreviewAfterBothLookups() async throws {
+  let picture = try noticePNG()
+  for unpaired in [false, true] {
+    var paired = true
+    var allowed = true
+    let content = await LocalNotices.push(
+      alreadyShown: {
+        if unpaired { paired = false }
+        return true
+      },
+      previews: {
+        allowed = false
+        return .always
+      },
+      prepare: {
+        guard paired else { return nil }
+        let content = UNMutableNotificationContent()
+        content.title = allowed ? "Mara" : Notice.plainTitle
+        content.body = allowed ? "Finished" : Notice.plainBody
+        content.sound = .default
+        return (content, allowed ? picture : nil)
+      })
+    defer {
+      if let file = content?.attachments.first?.url {
+        try? FileManager.default.removeItem(at: file)
+      }
+    }
+    if unpaired {
+      #expect(content == nil)
+    } else {
+      let shown = try #require(content)
+      #expect(shown.title == Notice.plainTitle && shown.body == Notice.plainBody)
+      #expect(
+        shown.attachments.isEmpty && shown.sound == nil && shown.interruptionLevel == .passive)
+    }
+  }
+}
+
+@Test func immediateDeliveryChecksAgainAfterSettingsAndAfterARefusedAttachment() async throws {
+  struct Refused: Error {}
+  let picture = try noticePNG()
+  for refuse in [false, true] {
+    var allowed = true
+    var attempts = 0
+    try await LocalNotices.showNow(
+      preparing: {
+        allowed
+          ? Notice(id: "one", title: "Mara", body: "Finished", picture: picture)
+          : Notice(id: "one", title: Notice.plainTitle, body: Notice.plainBody)
+      },
+      previews: {
+        if !refuse { allowed = false }
+        return .always
+      },
+      submit: { request in
+        attempts += 1
+        let content = request.content
+        if refuse && attempts == 1 {
+          #expect(content.title == "Mara" && content.attachments.count == 1)
+          allowed = false
+          throw Refused()
+        }
+        #expect(content.title == Notice.plainTitle && content.body == Notice.plainBody)
+        #expect(content.attachments.isEmpty)
+      })
+    #expect(attempts == (refuse ? 2 : 1))
+  }
+}
+
 private func noticePNG() throws -> Data {
   let context = try #require(
     CGContext(

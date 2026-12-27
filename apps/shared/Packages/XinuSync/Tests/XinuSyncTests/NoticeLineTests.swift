@@ -133,6 +133,58 @@ private final class ClosedForGood: Transport {
     #expect(device.identities.preview(message.body, for: device.keys).picture == nil)
   }
 
+  enum Change: CaseIterable { case off, unpaired, pairedAgain, newPicture }
+
+  @Test(arguments: Change.allCases)
+  func aPreviewCanChangeWhileTheMacChecksAttendance(_ change: Change) async throws {
+    let device = try await mac()
+    let identities = device.identities
+    let keys = device.keys
+    var owner = try #require(try identities.identity())
+    owner.previews = true
+    identities.save(.paired(owner))
+    let cache = try #require(identities.noticePictures)
+    let digest = String(repeating: "a", count: 64)
+    var message = show("one")
+    message.body.bot = "sage"
+    message.body.picture = digest
+    message.body.once = true
+    try cache.keep(needs: Data([1]), done: Data([2]), bot: "sage", digest: digest, for: keys)
+    #expect(identities.preview(message.body, for: keys).picture == Data([1]))
+
+    let line = NoticeLine(
+      daemon: Daemon(
+        transport: daemon.transport, signer: try device.vault.signers(keys).device,
+        deviceId: owner.deviceId, daemonPub: owner.daemonPub),
+      isItsOwn: false, notifier: device.notifier, clock: StoppedClock(),
+      preview: { identities.preview($0, for: keys) },
+      isAttended: { [owner] in
+        switch change {
+        case .off:
+          var disabled = owner
+          disabled.previews = false
+          identities.save(.paired(disabled))
+        case .unpaired: identities.clear()
+        case .pairedAgain: identities.save(.paired(owner.with(keys: KeyRef(with: owner.daemonPub))))
+        case .newPicture:
+          let next = String(repeating: "b", count: 64)
+          do {
+            try cache.keepOnly(["sage": next], for: keys)
+            try cache.keep(needs: Data([3]), done: Data([4]), bot: "sage", digest: next, for: keys)
+          } catch { Issue.record(error) }
+        }
+        return false
+      }, onRevoked: {})
+    await line.show(message)
+    let shown = try #require(device.notifier.state.withLock { $0.notes.last })
+    #expect(shown.picture == nil && shown.comesOverApp)
+    if case .newPicture = change {
+      #expect(shown.title == message.body.title && shown.body == message.body.body)
+    } else {
+      #expect(shown.title == Notice.plainTitle && shown.body == Notice.plainBody)
+    }
+  }
+
   /// A reminder that this Mac holds was moved on the phone. The Mac says that it has taken the old one away.
   @Test func whatTheMacHoldsAndIsWrongGoesAndItSaysSo() async throws {
     let device = try await mac()
