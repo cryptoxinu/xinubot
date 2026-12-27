@@ -12,7 +12,7 @@ struct BotEditPage: View {
   let stage: Stage
   let go: (Place) -> Void
   @State private var editor: BotEditor
-  @State private var preparing = false
+  @State private var choice = BotPictureChoice()
   @State private var missing = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -33,10 +33,11 @@ struct BotEditPage: View {
           } else {
             FileRead(model: editor.settings, workspace: workspace) {
               VStack(spacing: Space.s) {
-                Avatar(editor.face, size: Size.Avatar.page, pictureMissing: $missing)
+                Avatar(
+                  editor.face, size: Size.Avatar.page, pictureMissing: $missing,
+                  preview: choice.preview)
                 BotPicturePicker(
-                  workspace: workspace, picture: $editor.picture, preparing: $preparing,
-                  missing: missing
+                  workspace: workspace, picture: $editor.picture, choice: choice, missing: missing
                 )
                 .disabled(editor.settings.isBusy || editor.settings.conflict != nil)
               }
@@ -61,7 +62,7 @@ struct BotEditPage: View {
         if editor.end == nil {
           if editor.hasName {
             FileSave(model: editor.settings, workspace: workspace)
-              .disabled(preparing)
+              .disabled(choice.preparing)
           } else if editor.settings.file != nil {
             FootLine(Text("It needs a name."), isDanger: true, id: "bot.edit.no_name") {
               EmptyView()

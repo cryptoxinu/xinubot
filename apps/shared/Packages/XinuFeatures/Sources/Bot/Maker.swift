@@ -37,7 +37,7 @@ public struct Maker: View {
   private let isBusy: Bool
   private let isLive: Bool
   private let workspace: Workspace?
-  @State private var preparing = false
+  @State private var choice = BotPictureChoice()
   @State private var missing = false
   private let startsWithName: Bool
   private let close: () -> Void
@@ -101,11 +101,14 @@ public struct Maker: View {
     GeometryReader { room in
       ScrollView {
         VStack(spacing: Space.xl) {
-          Avatar(wish.look, state: state, size: Size.Avatar.maker, pictureMissing: $missing)
-            .padding(.top, Space.xxl + Space.l)
+          Avatar(
+            wish.look, state: state, size: Size.Avatar.maker, pictureMissing: $missing,
+            preview: choice.preview
+          )
+          .padding(.top, Space.xxl + Space.l)
           if let workspace {
             BotPicturePicker(
-              workspace: workspace, picture: $wish.picture, preparing: $preparing, missing: missing
+              workspace: workspace, picture: $wish.picture, choice: choice, missing: missing
             )
             .padding(.horizontal, Space.page)
           }
@@ -120,12 +123,12 @@ public struct Maker: View {
     .safeAreaBar(edge: .top, spacing: 0) {
       HeaderBar {
         RoundButton("Close", "xmark", id: "maker.close") { startsWithName ? turn(true) : close() }
-          .disabled(startsWithName && preparing)
+          .disabled(startsWithName && choice.preparing)
       }
     }
     .safeAreaInset(edge: .bottom, spacing: Space.xl) {
       StepButtons { Pill("Next", size: .large, id: "maker.next") { turn(true) } }
-        .disabled(preparing)
+        .disabled(choice.preparing)
     }
   }
 
@@ -138,7 +141,7 @@ public struct Maker: View {
           Button {
             turn(false)
           } label: {
-            Avatar(wish.look, state: state, size: Size.Avatar.pin)
+            Avatar(wish.look, state: state, size: Size.Avatar.pin, preview: choice.preview)
           }
           .buttonStyle(.plain).accessibilityLabel("Change how it looks")
           .accessibilityIdentifier("maker.look")

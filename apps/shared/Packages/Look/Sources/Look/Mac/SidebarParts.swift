@@ -5,14 +5,19 @@ public struct SideRow: View {
   /// How loud the line of a bot is.
   public enum Rank: Sendable { case plain, unread, needs }
 
-  private let bot: BotFace
+  let bot: BotFace
+  let title: String
   private let state: AvatarState
   private let line: String
   private let rank: Rank
   private let time: String?
 
-  public init(_ bot: BotFace, state: AvatarState, line: String, rank: Rank, time: String?) {
+  public init(
+    _ bot: BotFace, title: String? = nil, state: AvatarState, line: String, rank: Rank,
+    time: String?
+  ) {
     self.bot = bot
+    self.title = title ?? bot.name
     self.state = state
     self.line = line
     self.rank = rank
@@ -24,7 +29,7 @@ public struct SideRow: View {
       Avatar(bot, state: state, size: Size.Avatar.macRow)
       VStack(alignment: .leading, spacing: 0) {
         HStack(alignment: .firstTextBaseline, spacing: Space.tight) {
-          Text(verbatim: bot.name).font(Letters.row).lines(.row).foregroundStyle(Tint.ink)
+          Text(verbatim: title).font(Letters.row).lines(.row).foregroundStyle(Tint.ink)
             .frame(maxWidth: .infinity, alignment: .leading)
           if let time {
             Text(verbatim: time).font(Letters.caption).foregroundStyle(Tint.text2).fixedSize()

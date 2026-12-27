@@ -3,13 +3,16 @@ import SwiftUI
 /// A bot in the pose of what it does. VoiceOver hears the state as a word from
 /// the row or the header around it.
 public struct Avatar: View {
+  public typealias Preview = (digest: String, image: Image)
+
   private let look: BotFace
+  private let preview: Image?
   private let state: AvatarState
   private let isHead: Bool
   private let base: CGFloat
   private let missing: Binding<Bool>?
   @Environment(\.avatarPictures) private var pictures
-  @State private var loaded: (digest: String, image: Image)?
+  @State private var loaded: Preview?
   @ScaledMetric private var grown: CGFloat
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.avatarsHoldStill) private var holdStill
@@ -25,9 +28,10 @@ public struct Avatar: View {
   /// `isHead` is for the header of a chat, where the one bot on the screen may breathe at any size.
   public init(
     _ look: BotFace, state: AvatarState = .idle, size: CGFloat = Size.Avatar.row,
-    isHead: Bool = false, pictureMissing: Binding<Bool>? = nil
+    isHead: Bool = false, pictureMissing: Binding<Bool>? = nil, preview: Preview? = nil
   ) {
     self.look = look
+    self.preview = preview?.digest == look.picture ? preview?.image : nil
     self.state = state
     self.isHead = isHead
     missing = pictureMissing
@@ -35,18 +39,21 @@ public struct Avatar: View {
     _grown = ScaledMetric(wrappedValue: size, relativeTo: .body)
   }
 
+  /// A verified draft is ready in the first frame, even if the same digest failed to load earlier.
+  var pictureToLoad: String? { preview == nil ? look.picture : nil }
+
   public var body: some View {
     let holds = holdStill || reduceMotion
     let moves =
       (state.movesEverywhere || ((isHead || base >= Self.breathes) && state != .asleep))
       && isSeen && phase != .background && !holds && !savesPower
-    let picture = loaded?.digest == look.picture ? loaded?.image : nil
+    let picture = preview ?? (loaded?.digest == look.picture ? loaded?.image : nil)
     MovingFigure(look: look, picture: picture, state: state, moves: moves, holds: holds)
       .frame(width: side, height: side)
       .accessibilityHidden(true)
-      .task(id: Request(digest: look.picture, live: pictures?.isLive == true)) {
+      .task(id: Request(digest: pictureToLoad, live: pictures?.isLive == true)) {
         missing?.wrappedValue = false
-        guard let digest = look.picture else {
+        guard let digest = pictureToLoad else {
           loaded = nil
           return
         }

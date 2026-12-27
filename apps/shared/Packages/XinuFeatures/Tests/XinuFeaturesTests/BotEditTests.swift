@@ -1,11 +1,16 @@
 import Foundation
-import Look
+import SwiftUI
 import Testing
-import XinuCards
+import UniformTypeIdentifiers
+import XinuCompat
 import XinuDemo
 import XinuProtocol
+import XinuSigning
+import XinuStore
 import XinuSync
 
+@testable import Look
+@testable import XinuCards
 @testable import XinuFeatures
 
 /// Who a bot is, as the owner changes it, and how one leaves the list.
@@ -123,6 +128,84 @@ import XinuSync
     #expect(
       BotEditWords.left(.init(facts: 1, automations: 0, threads: 12))
         == "It has 1 thing it knows, no automations, and 12 talks.")
+  }
+
+  @Test func theVerifiedPictureIsVisibleBeforeSaveWithoutAnotherLoad() async throws {
+    let (demo, workspace, _, editor) = try await opened("mara")
+    let source = DemoPictures.photo(1, width: 96, height: 80, type: .png)
+    let jpeg = DemoPictures.photo(2, width: 64, height: 64)
+    let digest = sha256Hex(jpeg)
+    await demo.daemon.turn { daemon in
+      daemon.keep(jpeg)
+      daemon.beside = { method, path, _ in
+        guard method == "POST", path == "/bot-pictures" else { return nil }
+        return try JSONEncoder().encode(BlobAnswer(sha256: digest, size: jpeg.count))
+      }
+    }
+    let choice = BotPictureChoice()
+    choice.choose(PickedItem(PickedFile(data: source, name: "Mine.png", type: .png)))
+    #expect(choice.preparing && !editor.settings.isChanged)
+    var firstFrame: Avatar?
+    try await choice.prepare(in: workspace) { picture in
+      editor.picture = picture
+      #expect(choice.preparing && choice.preview?.digest == picture)
+      firstFrame = Avatar(editor.face, preview: choice.preview)
+    }
+    #expect(!choice.preparing && editor.settings.isChanged && editor.picture == digest)
+
+    // Render the first frame with no workspace loader. The source photo differs from the helper's JPEG.
+    let face = editor.face
+    let avatar = try #require(firstFrame)
+    #expect(avatar.pictureToLoad == nil)
+    func pixels(_ view: some View) throws -> Data {
+      let frame = view.environment(\.avatarsHoldStill, true).dynamicTypeSize(.large)
+      let image = try #require(ImageRenderer(content: frame).whole)
+      return try #require(image.dataProvider?.data as Data?)
+    }
+    let expected = try #require(await Compat.picture(jpeg, longest: 828))
+    let shown = try pixels(avatar)
+    let verified = try pixels(Avatar(face, preview: (digest, expected)))
+    let fallback = try pixels(Avatar(face))
+    #expect(shown == verified && shown != fallback)
+
+    choice.choose(PickedItem(PickedFile(data: Data(), name: "Bad.jpg", type: .jpeg)))
+    await #expect(throws: PickedItem.Unreadable.self) {
+      try await choice.prepare(in: workspace) { editor.picture = $0 }
+    }
+    #expect(!choice.preparing && choice.preview?.digest == digest && editor.picture == digest)
+    editor.picture = sha256Hex("another device")
+    #expect(Avatar(editor.face, preview: choice.preview).pictureToLoad == editor.picture)
+    editor.picture = nil
+    let removed = try pixels(Avatar(editor.face, preview: choice.preview))
+    #expect(removed == fallback)
+  }
+
+  @Test(arguments: [false, true])
+  func theKeptRowAndCanDoKeepTheRosterFace(gone: Bool) async throws {
+    let (_, workspace, stage, _) = try await opened("mara")
+    let digest = sha256Hex("Mara's picture")
+    let bot = BotRecord(
+      slug: "mara", name: "Mara", state: .active, primary: false, spaces: ["personal"],
+      look: BotLook(shape: "gem", colour: "teal", picture: digest, gone: gone))
+    let roster = RosterModel(workspace: workspace)
+    var content = RosterContent()
+    content.bots = [bot]
+    roster.take(content)
+    let view = KeptView(
+      id: "vw_01JZ0000000000000000000001", bot: bot.slug, space: "personal", threadId: "thr_1",
+      cardId: "crd_1", name: "Trains", title: "Trains", rev: 1, keptAt: 1, changedAt: 1,
+      places: ViewPlaces(pin: false, home: true, widget: false))
+    let face = roster.face(of: view)
+    #expect(face.picture == (gone ? nil : digest))
+    let row = KeptSideRows.row(view, bot: face, now: workspace.now())
+    #expect(row.title == view.name && row.bot == face)
+    for task: Slug? in [nil, "fares"] {
+      await stage.perform(CanDoSurface.open(face, task: task), card: nil)
+      let route = try #require(stage.surface)
+      #expect(route.surface == CanDoSurface.id && route.parameters["task"] == task)
+      let screen = CanDoSurface.screen(route.parameters, SurfaceContext(stage: stage))
+      #expect(screen.bot == face)
+    }
   }
 
   @Test func aPictureChangesOnlyItsOwnLineAndUsesTheFileRevision() async throws {

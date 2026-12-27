@@ -66,6 +66,12 @@ struct KeptSideRows: View {
   let stage: Stage
   let desk: Desk
 
+  static func row(_ view: KeptView, bot: BotFace, now: Date) -> SideRow {
+    SideRow(
+      bot, title: view.name, state: .idle, line: bot.name, rank: .plain,
+      time: Words.when(Date(millis: view.changedAt), now: now))
+  }
+
   var body: some View {
     ForEach(views, id: \.id) { view in
       let bot = roster.face(of: view)
@@ -73,10 +79,7 @@ struct KeptSideRows: View {
       Button {
         desk.go(to: .view(view.id))
       } label: {
-        SideRow(
-          BotFace(slug: bot.slug, name: view.name, shape: bot.shape, colour: bot.colour),
-          state: .idle, line: bot.name, rank: .plain,
-          time: Words.when(Date(millis: view.changedAt), now: roster.workspace.now()))
+        Self.row(view, bot: bot, now: roster.workspace.now())
       }
       .buttonStyle(HoverStyle(.row, isOpen: isOpen))
       .padding(.horizontal, Space.s)

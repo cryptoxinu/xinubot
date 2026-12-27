@@ -1,4 +1,5 @@
 import Look
+import Observation
 import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
@@ -11,13 +12,16 @@ enum BotPicture {
   private static let longest = 828
 
   /// Don't change the draft until the very picture the Mac will keep can be shown.
-  @MainActor static func prepare(_ item: PickedItem, in workspace: Workspace) async throws -> Sha256
-  {
+  @MainActor static func prepare(
+    _ item: PickedItem, in workspace: Workspace, show: (Avatar.Preview) -> Void = { _ in }
+  ) async throws -> Sha256 {
     let file = try await item.load()
     let jpeg = try await Preparation.botPicture(file.data)
     try Task.checkCancellation()
     let answer = try await workspace.prepareBotPicture(jpeg: jpeg)
-    _ = try await image(answer.sha256, in: workspace, size: answer.size)
+    let verified = try await image(answer.sha256, in: workspace, size: answer.size)
+    try Task.checkCancellation()
+    show((answer.sha256, verified))
     return answer.sha256
   }
 
@@ -33,22 +37,44 @@ enum BotPicture {
   }
 }
 
+/// The page owns the preview so it stays visible when the picker goes away.
+@MainActor @Observable
+final class BotPictureChoice {
+  private struct Selection {
+    let id = UUID()
+    let item: PickedItem
+  }
+
+  private(set) var preview: Avatar.Preview?
+  private var picked: Selection?
+  var selection: UUID? { picked?.id }
+  var preparing: Bool { picked != nil }
+
+  func choose(_ item: PickedItem) { picked = Selection(item: item) }
+
+  func prepare(in workspace: Workspace, set: (Sha256) -> Void) async throws {
+    guard let picked else { return }
+    defer { if selection == picked.id { self.picked = nil } }
+    _ = try await BotPicture.prepare(picked.item, in: workspace) { verified in
+      guard selection == picked.id else { return }
+      preview = verified
+      set(verified.digest)
+    }
+  }
+
+  func remove() { preview = nil }
+}
+
 /// The same choice while making a bot and while changing its file. A failed replacement leaves the old one.
 struct BotPicturePicker: View {
   let workspace: Workspace
   @Binding var picture: Sha256?
-  @Binding var preparing: Bool
+  let choice: BotPictureChoice
   let missing: Bool
   @State private var photos = false
   @State private var files = false
   @State private var photo: PhotosPickerItem?
-  @State private var picked: Selection?
   @State private var problem: String?
-
-  private struct Selection: Identifiable {
-    let id = UUID()
-    let item: PickedItem
-  }
 
   var body: some View {
     VStack(spacing: Space.s) {
@@ -63,15 +89,18 @@ struct BotPicturePicker: View {
       }
       .buttonStyle(.plain)
       .accessibilityIdentifier("bot.picture.choose")
-      .disabled(!workspace.link.isLive || preparing)
-      if preparing {
+      .disabled(!workspace.link.isLive || choice.preparing)
+      if choice.preparing {
         note("Preparing the picture…")
       } else {
         if let problem { note(problem) }
         if picture != nil {
-          if missing { note("The picture is unavailable. The bot shows its usual face.") }
+          if missing && choice.preview?.digest != picture {
+            note("The picture is unavailable. The bot shows its usual face.")
+          }
           WordButton("Remove picture", .ink, id: "bot.picture.remove") {
             problem = nil
+            choice.remove()
             picture = nil
           }
         }
@@ -93,16 +122,9 @@ struct BotPicturePicker: View {
         if (error as? CocoaError)?.code != .userCancelled { problem = Self.unreadable }
       }
     }
-    .task(id: picked?.id) {
-      guard let picked else { return }
-      defer {
-        self.picked = nil
-        preparing = false
-      }
+    .task(id: choice.selection) {
       do {
-        let digest = try await BotPicture.prepare(picked.item, in: workspace)
-        try Task.checkCancellation()
-        picture = digest
+        try await choice.prepare(in: workspace) { picture = $0 }
       } catch is CancellationError {
         return
       } catch WorkspaceError.tooLarge {
@@ -117,8 +139,7 @@ struct BotPicturePicker: View {
 
   private func choose(_ item: PickedItem) {
     problem = nil
-    preparing = true
-    picked = Selection(item: item)
+    choice.choose(item)
   }
 
   private func note(_ words: String) -> some View {

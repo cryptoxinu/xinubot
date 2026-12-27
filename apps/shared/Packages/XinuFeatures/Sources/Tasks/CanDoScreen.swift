@@ -13,17 +13,18 @@ enum CanDoSurface: Surface {
       "bot": bot.slug, "name": bot.name, "shape": bot.shape.rawValue,
       "colour": bot.colour.rawValue,
     ]
+    parameters["picture"] = bot.picture
     parameters["task"] = task
     return .open(surface: id, parameters)
   }
 
-  static func screen(_ parameters: [String: String], _ context: SurfaceContext) -> some View {
+  static func screen(_ parameters: [String: String], _ context: SurfaceContext) -> CanDoScreen {
     let bot = parameters["bot"] ?? ""
     return CanDoScreen(
       model: CanDoModel(bot: bot, stage: context.stage),
       bot: BotFace(
         slug: bot, name: parameters["name"] ?? Words.space(bot), shape: parameters["shape"],
-        colour: parameters["colour"]),
+        colour: parameters["colour"], picture: parameters["picture"]),
       task: parameters["task"], stage: context.stage)
   }
 }
@@ -31,7 +32,7 @@ enum CanDoSurface: Surface {
 struct CanDoScreen: View {
   @State private var model: CanDoModel
   @State private var path: [Slug]
-  private let bot: BotFace
+  let bot: BotFace
   private let stage: Stage
 
   init(model: CanDoModel, bot: BotFace, task: Slug?, stage: Stage) {
