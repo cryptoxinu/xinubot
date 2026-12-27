@@ -1,4 +1,5 @@
 import type { FileEditAnswer } from '@xinu/proto';
+import { keepAutomationAudience } from '../engine/automation-visibility.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { putBotItems } from '../policy/bot-items.ts';
@@ -112,6 +113,7 @@ export class Ends {
           ...{ at: this.#o.clock.now(), deviceId: actor.deviceId, signed: null },
         },
       );
+    keepAutomationAudience(t, slug);
     t.prepare('DELETE FROM automations WHERE bot = ?').run([slug]);
     for (const k of listeners.keys()) listeners.get(k)?.(t, { slug, spaces });
     return info;

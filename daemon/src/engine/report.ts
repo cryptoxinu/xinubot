@@ -1,6 +1,7 @@
 import type { UsageQuery } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
+import { showsAutomation } from './automation-visibility.ts';
 import { type Limit, credit, systemLimits } from './budget.ts';
 import { ceilingOf, narrowLimits } from '../policy/signed-items.ts';
 import type { UsageReport, UsageSelection } from './types.ts';
@@ -34,6 +35,13 @@ export function usageReport(
   const month = monthOf(now, zone);
   const inMonth = { ...ALL, period: month };
   const lines = { ...(deviceId === undefined ? ALL : shownTo(deviceId)), period: month };
+  // A hand-off can work in a shared thread even when the automation began in a private one.
+  const originVisible =
+    deviceId === undefined
+      ? '1'
+      : 'o.thread_id IN (SELECT id FROM threads WHERE private_to IS NULL OR private_to = ?)';
+  const shows = (bot: string, slug: string): boolean =>
+    deviceId === undefined || showsAutomation(r, bot, slug, deviceId);
   const byDay = Array.from({ length: DAYS_SHOWN }, (_, i) =>
     dayOf(dayStart(now, zone, i - DAYS_SHOWN + 1), zone),
   );
@@ -44,16 +52,20 @@ export function usageReport(
       bot: String(c['bot']),
       costMicro: Number(c['cost']),
     })),
-    byAutomation: costBy(r, 'a.bot AS bot, a.automation AS automation', {
+    byAutomation: costBy(r, 'o.bot AS bot, o.automation AS automation', {
       ...lines,
-      where: `a.automation IS NOT NULL AND ${lines.where}`,
-    }).map((c) => ({
-      ...{ bot: String(c['bot']), automation: String(c['automation']), costMicro: Number(c['cost']) },
-    })),
+      where: `o.automation IS NOT NULL AND ${lines.where} AND ${originVisible}`,
+      params: deviceId === undefined ? lines.params : [...lines.params, deviceId],
+      byOrigin: true,
+    })
+      .filter((c) => shows(String(c['bot']), String(c['automation'])))
+      .map((c) => ({
+        ...{ bot: String(c['bot']), automation: String(c['automation']), costMicro: Number(c['cost']) },
+      })),
     byProvider: costBy(r, 'u.provider AS provider', lines).map((c) => ({
       ...{ provider: String(c['provider']), costMicro: Number(c['cost']) },
     })),
-    limits: limitsInForce(r, now, zone).map((l) => standing(r, l, now, zone)),
+    limits: limitsInForce(r, now, zone, shows).map((l) => standing(r, l, now, zone)),
     credits: r
       .prepare('SELECT DISTINCT provider FROM credits ORDER BY provider')
       .all()
@@ -104,12 +116,18 @@ function selected(
 }
 
 /** Those of the system, of each bot and of each automation. */
-function limitsInForce(r: Reader, now: number, zone: string): (Limit & { of?: string })[] {
+function limitsInForce(
+  r: Reader,
+  now: number,
+  zone: string,
+  shows: (bot: string, slug: string) => boolean,
+): (Limit & { of?: string })[] {
   const day = dayOf(now, zone);
   const narrow = narrowLimits(r).flatMap((key): (Limit & { of: string })[] => {
     const name = key.startsWith('bot_day:') ? ('bot_day' as const) : ('automation' as const);
     const of = key.slice(name.length + 1);
     const [bot = '', slug = ''] = of.split('/');
+    if (name === 'automation' && !shows(bot, slug)) return [];
     const ceiling = ceilingOf(r, key);
     if (ceiling === null) return [];
     const money = name === 'bot_day' ? ofBot(bot) : ofAutomation(bot, slug);

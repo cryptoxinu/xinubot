@@ -891,6 +891,13 @@ test('automatic.plans: a plan is for what the owner writes, and not for what a t
     return [found.mode, found.chain.some((r) => r.profile === id), found.automatic?.work];
   };
   assert.deepEqual(chosen({}), ['automatic', true, 'strong']);
+  // Even a plan that may answer this owner turn cannot give a second opinion.
+  const where = { space: 'personal', threadId, runId };
+  const beside = d.store.readTx((r) =>
+    d.host.port('modelChoice').otherMaker(r, where, { first: main, wanted: 500_000 }),
+  );
+  assert.ok(beside.ok);
+  assert.ok(beside.chain.every((ref) => ref.provider === 'other' && ref.profile !== id));
   // The owner may be watching all of these, and the words of the talk are not what they were begun with.
   for (const as of [
     { automation: 'morning' },

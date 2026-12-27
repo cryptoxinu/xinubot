@@ -123,3 +123,34 @@ test('idle.away: who comes back after two days is told once, in one line, what w
   assert.equal(lab.notices('away_report').length, 1);
   assert.equal(lab.pushes.kinds().filter((k) => k === 'away_report').length, 1);
 });
+
+test('idle.away: the shared cost line leaves out the name from a private talk', async (t) => {
+  const lab = await schedulerLab(t);
+  const { b } = lab;
+  const act = (): void => b.tx((x) => ownerActed(x, b.phone.deviceId, b.clock.now()));
+  act();
+  const threadId = b.thread('personal');
+  b.tx((x) => x.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([b.phone.deviceId, threadId]));
+  lab.scripts.answer = () => ({ wake: true, context: 'New.' });
+  const gate = { language: 'sh', source: 'gate' } as const;
+  for (const [slug, hour] of [
+    ['ring', 12],
+    ['gift', 13],
+  ] as const)
+    await lab.make(
+      automation({
+        ...{ slug, name: `Buy the ${slug}`, gate, prompt: 'Look.' },
+        trigger: every(`0 ${hour} * * *`),
+      }),
+      { by: 'bot', provenance: 'user', threadId },
+    );
+  b.worker.usual = billed(0.01);
+  await lab.pass(2 * DAY, HOUR);
+  const stored = lab.stored('gift');
+  b.tx((x) => lab.versions.remove(x, stored, { bot: 'primary', by: 'owner', labels: NO_LABELS }));
+  act();
+  await rest();
+  const [away] = lab.notices('away_report');
+  assert.equal(away?.match(/a private automation \(0\.02 dollars\)/g)?.length, 2);
+  assert.doesNotMatch(away ?? '', /ring|gift/);
+});

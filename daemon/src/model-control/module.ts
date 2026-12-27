@@ -12,7 +12,7 @@ import { planLanes } from '../runtime/runtimes.ts';
 import { registerTurnHandler } from '../runtime/turn-handlers.ts';
 import type { Tx } from '../store/index.ts';
 import type { AnsweredBy } from '../store/messages.ts';
-import { answeredBy } from './automatic-words.ts';
+import { answeredBy, shownName } from './automatic-words.ts';
 import { takeBackBounds } from './bounds.ts';
 import { Changes } from './changes.ts';
 import { chosenAt } from './chosen-at.ts';
@@ -20,6 +20,7 @@ import { registerModelCard } from './for-bots.ts';
 import { namedOfSignIns } from './disowned.ts';
 import { Places } from './places.ts';
 import { Resolver } from './resolver.ts';
+import { type OtherMaker, otherMaker } from './other-maker.ts';
 import { mountPickerRoutes } from './picker-routes.ts';
 import { mountProgramRoutes } from './program-routes.ts';
 import { mountRoutes } from './routes.ts';
@@ -44,6 +45,13 @@ export interface ModelChoice {
   }): AnsweredBy;
   /** Tells the owner in one line which models turned their order down, with the others to try it with (R-547). Once for a run. */
   turnedDown(t: Tx, run: Run, by: readonly ModelRef[]): void;
+  /**
+   * Who may be asked beside `first`, the model that has answered: one of another company, or why nobody (R-591).
+   * `wanted`: the most that it may cost, in millionths of a dollar.
+   */
+  otherMaker(r: Reader, where: Where, o: { first: ModelRef; wanted: number }): OtherMaker;
+  /** The name of a model as the owner reads it. */
+  nameOf(ref: ModelRef): string;
   /** When the owner last chose the model that this run begins with; 0 when they never did. */
   chosenAt(r: Reader, run: Run): number;
   /** For writing to other people: a card that asks which model may take over. Gives its id. */
@@ -93,6 +101,8 @@ export function modelControlModule(): DaemonModule {
         answered: (ctx, a) => noteStandIn(ctx, { clock, control: maybeControl, store: () => h.store }, a),
         answeredBy: (a) => answeredBy(facts()?.all() ?? [], a),
         turnedDown: (t, run, by) => talk.turnedDown(t, run, by),
+        otherMaker: (r, where, o) => otherMaker(r, { clock, control: maybeControl, facts }, where, o),
+        nameOf: (ref) => shownName(facts()?.all() ?? [], ref),
         chosenAt: (r, run) => chosenAt(r, resolver, run),
         askForWriting: (t, a) => talk.askForWriting(t, a),
       });
