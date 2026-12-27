@@ -1,4 +1,7 @@
+import Foundation
+import GRDB
 import Testing
+import XinuPlatform
 import XinuProtocol
 
 @testable import XinuStore
@@ -79,5 +82,89 @@ import XinuProtocol
     var lists = store.observeRoster().makeAsyncIterator()
     let list = try #require(await lists.next())
     #expect(list.away.map(\.id) == [thread] && list.threads.map(\.id) == [otherThread])
+  }
+}
+
+/// A retained mirror can go on from its cursor without ever getting another snapshot.
+@Suite struct AsideUpgradeTests {
+  @Test(arguments: [false, true]) func retainedQuestionsAndGuests(isSealed: Bool) async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let location = StoreLocation(
+      folder: folder, key: isSealed ? Data(repeating: 7, count: 32) : nil)
+    let old = try Store(location, of: "one")
+    let side = ulid("thr", 3)
+    let guestRun = ulid("run", 1)
+    let sideRun = ulid("run", 2)
+    var guest = threadRecord(otherThread, title: "Called into a talk with Sage")
+    guest.bot = "rex"
+    var began = message(
+      3, "You called it into another talk by its name.", in: otherThread, role: .peer)
+    began.runId = guestRun
+    var answer = message(6, "The last train leaves at ten.", role: .peer)
+    (answer.runId, answer.guest, answer.asked) = (guestRun, "rex", ulid("msg", 1))
+    var question = message(8, "How long is the walk?", role: .owner)
+    (question.runId, question.beside, question.origin) = (sideRun, true, .owner)
+    let job = ulid("run", 3)
+    // The completed guest has no run in the snapshot. Its answer comes from an older page.
+    try await old.replace(
+      with: snapshot(
+        seq: 10,
+        threads: [threadRecord(), guest, threadRecord(side, title: "A question beside the work")],
+        messages: [began, question],
+        runs: [
+          SnapshotRun(
+            threadId: thread, startedAt: 7, run: RunStateChanged(runId: job, state: .running)),
+          SnapshotRun(
+            threadId: side, startedAt: 9, run: RunStateChanged(runId: sideRun, state: .running)),
+        ]))
+    try await old.backfill([event(6, .messageCreated(MessageCreated(message: answer)))], of: thread)
+    try await old.type(unsent("Which platform?"), in: thread)
+    let before = try await old.link()
+    // Reopen from before the table existed, or from the release that left it empty.
+    try await old.db.write { db in
+      try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = 'index retained asides'")
+      if isSealed {
+        try db.execute(sql: "DELETE FROM asides")
+      } else {
+        try db.execute(
+          sql: """
+            DROP TABLE asides;
+            DROP INDEX messages_run;
+            DELETE FROM grdb_migrations WHERE identifier = 'asides';
+            """)
+      }
+    }
+    try old.close()
+
+    let upgraded = try Store(location, of: "one")
+    #expect(try await upgraded.link() == before)
+    #expect(try await upgraded.firstSeq(of: thread) == 6)
+    #expect(try await upgraded.composer(thread).text == unsent("Which platform?"))
+    let talk = try await upgraded.thread(thread)
+    #expect(talk.messages == [answer, question])
+    #expect(talk.run?.id == job)
+    #expect(talk.asides.map(\.id) == [sideRun])
+    #expect(talk.asides.first?.guest == nil)
+    let name = try await upgraded.db.read { db in
+      try String.fetchOne(
+        db, sql: "SELECT opened(bot) FROM asides WHERE run_id = ?", arguments: [guestRun])
+    }
+    #expect(name == "rex")
+    let edit = MessageBlockDone(
+      messageId: question.id, blockIndex: 0, block: .text(TextBlock(text: "How far is the walk?")))
+    try await upgraded.apply([
+      event(11, .messageBlock(edit)),
+      event(12, .runState(RunStateChanged(runId: sideRun, state: .succeeded)), in: side),
+    ])
+    try await upgraded.backfill(
+      [event(8, .messageCreated(MessageCreated(message: question)))], of: thread)
+    let later = try await upgraded.thread(thread)
+    #expect(later.asides.isEmpty && later.run?.id == job)
+    #expect(later.messages.last?.blocks == [edit.block])
+    var lists = upgraded.observeRoster().makeAsyncIterator()
+    let all = try #require(await lists.next()).threads
+    #expect(Set(all.filter(\.isAside).map(\.id)) == [otherThread, side])
+    try upgraded.close()
   }
 }

@@ -1,5 +1,6 @@
 import type { CardRecord, Json, JsonObject } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
+import { CALLED_BY, IS_GUEST } from '../store/guests.ts';
 import { type EventRow, type SqlDriver, type Store, THREAD_OF_PROPOSAL } from '../store/index.ts';
 
 type Reader = Pick<SqlDriver, 'prepare'>;
@@ -90,6 +91,18 @@ export class Visibility {
     return thread === null || this.thread(thread);
   }
 
+  /** The question is stored first. Only its committed run, visible to this device, may be stopped from it. */
+  besideRun(messageId: string, threadId: string): string | null {
+    const run = this.#r
+      .prepare(
+        `SELECT g.id, g.thread_id FROM messages m JOIN runs g ON g.id = m.run_id
+         WHERE m.id = ? AND m.thread_id = ? AND g.thread_id <> m.thread_id
+           AND ${IS_GUEST} AND ${CALLED_BY} = m.id`,
+      )
+      .get([messageId, threadId]);
+    return run !== undefined && this.thread(String(run['thread_id'])) ? String(run['id']) : null;
+  }
+
   /** Whether a JSON object, an event's payload or the body of an audit row, is about a thread that is shown. */
   object(o: Json): boolean {
     if (this.all || !isObject(o)) return true;
@@ -131,6 +144,15 @@ export const hidden = (what: string): never => {
 /** An event as this device gets it: whole, or `withheld` under the same `seq`. */
 export function frameFor(e: EventRow, v: Visibility, store: Store, deviceId: string): Json {
   if (!v.event(e)) return { seq: e.seq, type: 'withheld', payload: {}, at: e.at };
+  // On disk an owner event with a run id means Stop. Add the side run id only on the way to the apps,
+  // for both live delivery and replay. Its original blocks stay in order with later edits.
+  if (e.type === 'message.created' && e.threadId !== undefined && isObject(e.payload)) {
+    const message = e.payload['message'];
+    if (isObject(message) && message['beside'] === true && message['runId'] === undefined) {
+      const runId = v.besideRun(String(message['id']), e.threadId);
+      if (runId !== null) return { ...e, payload: { ...e.payload, message: { ...message, runId } } };
+    }
+  }
   // The stored counts are those of all threads. The present ones of this device stand in for them.
   if (e.type === 'inbox.changed' && (!v.all || v.missesCards))
     return { ...e, payload: { ...store.inbox(deviceId) } };

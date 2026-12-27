@@ -63,7 +63,7 @@ public final class Store: Sendable {
     // A store without a disk keeps nothing on one. What a file on its way needs there ends with the app.
     files = try Files(
       location.folder, location.folder == nil ? Seal(SymmetricKey(size: .bits256)) : seal)
-    try Self.migrator.migrate(db)
+    try migrator.migrate(db)
     try db.write { db in
       try checkSeal(db)
       try db.execute(
@@ -107,7 +107,7 @@ public final class Store: Sendable {
     try db.close()
   }
 
-  private static var migrator: DatabaseMigrator {
+  private var migrator: DatabaseMigrator {
     var migrator = DatabaseMigrator()
     migrator.registerMigration("1") { db in
       try db.execute(
@@ -244,6 +244,18 @@ public final class Store: Sendable {
           CREATE TABLE asides (run_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, bot TEXT);
           CREATE INDEX asides_thread ON asides (thread_id);
           CREATE INDEX messages_run ON messages (run_id) WHERE run_id IS NOT NULL;
+          """)
+    }
+    // Also repairs stores that already have the table. Keep the cursor, history and any later guest name.
+    migrator.registerMigration("index retained asides") { db in
+      guard try String.fetchOne(db, sql: "SELECT pairing FROM link") != nil else { return }
+      try self.checkSeal(db)
+      try db.execute(
+        sql: """
+          INSERT INTO asides (run_id, thread_id, bot)
+          SELECT run_id, thread_id, sealed(opened(json) ->> '$.guest') FROM messages
+          WHERE run_id IS NOT NULL AND (opened(json) ->> '$.guest' IS NOT NULL OR opened(json) ->> '$.beside' = 1)
+          ON CONFLICT (run_id) DO UPDATE SET bot = coalesce(asides.bot, excluded.bot)
           """)
     }
     return migrator

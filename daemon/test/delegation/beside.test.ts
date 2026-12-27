@@ -69,7 +69,8 @@ test('beside.answered: a question beside the work is answered while that goes on
     .applied()
     .flatMap((e) => (e.type === 'message.created' ? [e.payload.message] : []))
     .find((m) => m.id === question?.['id']);
-  assert.deepEqual([live?.beside, (await record(question?.['id']))?.beside], [true, true]);
+  const saved = await record(question?.['id']);
+  assert.deepEqual([live?.beside, live?.runId, saved?.beside, saved?.runId], [true, side, true, side]);
 
   await goesOn();
   assert.equal(stateOf(job), 'succeeded', latest(d));
@@ -98,14 +99,37 @@ test('beside.alone: the question has its own money, and neither ends with the ot
   });
   const left = (): number => d.store.readTx((r) => d.host.port('linkedRuns').left(r, job));
   const before = left();
-  const first = await asks();
+  await d.phone.resume();
+  const sent = await d.phone.send(x.thread, ASKED, { beside: true });
+  const first = sent['runId'] as string;
   await until('the question is asked', () => x.hosts().length === 2);
   const [row] = d.rows('SELECT root_id, parent_id, budget_micro FROM runs WHERE id = ?', first);
   assert.deepEqual([row?.['root_id'], row?.['parent_id']], [first, job]);
   assert.ok(Number(row?.['budget_micro']) > 0);
   assert.equal(left(), before, 'nothing of what the work may spend goes to it');
 
-  await d.phone.change('POST', `/runs/${first}/cancel`, {});
+  // There is no announcement when the same bot answers. Stop has only the events so far.
+  await until('the phone sees the side run', () =>
+    d.phone.applied().some((e) => e.type === 'run.state' && e.payload.runId === first),
+  );
+  d.phone.drop();
+  const events = d.phone.applied();
+  const created = events.find((e) => e.seq === sent['seq']);
+  assert.ok(created?.type === 'message.created');
+  const question = created.payload.message;
+  assert.equal(question.id, sent['messageId']);
+  assert.equal(question.beside, true);
+  assert.equal(question.runId, first);
+  const [stored] = d.rows(
+    "SELECT json_extract(payload, '$.message.runId') AS id FROM events WHERE seq = ?",
+    created.seq,
+  );
+  assert.equal(stored?.['id'], null, 'the stored event is not a Stop command');
+  const queued = events.find(
+    (e) => e.type === 'run.state' && e.payload.runId === question.runId && e.payload.state === 'queued',
+  );
+  assert.ok(queued && queued.seq > created.seq && queued.threadId !== x.thread);
+  await d.phone.change('POST', `/runs/${question.runId}/cancel`, {});
   await until('the question is over', () => stateOf(first) === 'cancelled');
   assert.equal(stateOf(job), 'running');
 
