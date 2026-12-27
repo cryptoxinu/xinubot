@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { done } from '../support/calendar-became.ts';
+import { cardOf, done } from '../support/calendar-became.ts';
 import { type CalendarTest, calendarStart, eventsOf, factsOf, textOf } from '../support/calendar-start.ts';
 import {
   ACTS,
@@ -210,10 +210,11 @@ both('calendar.lost_answer, an answer that is looked up says for which time it w
   await w.end();
 });
 
-for (const op of ['create', 'delete'] as const)
+for (const result of ['create', 'delete', 'gone', 'gone after acknowledgement'] as const)
   for (const legacy of [false, true])
-    test(`calendar.write_once, Undo before receipt: ${op}, ${legacy ? 'legacy' : 'new'}`, async (t) => {
+    test(`calendar.write_once, Undo before receipt: ${result}, ${legacy ? 'legacy' : 'new'}`, async (t) => {
       const { x, of } = await stopsAt(t, 'google');
+      const op = result === 'delete' ? 'delete' : 'create';
       // At this restart the run ends before the engine looks up the action.
       const w = await x.atWork({ recoveries: 3 });
       if (op === 'delete') x.book(sam).put({ title: 'Gym', start: at('18:00') });
@@ -236,6 +237,14 @@ for (const op of ['create', 'delete'] as const)
       );
       const id = action?.['id'];
       assert.ok(typeof id === 'string');
+      const markDeleted = (): void => {
+        const made = live(x)[0] ?? assert.fail('the creation did not reach Google');
+        made.gone = true;
+      };
+      if (result === 'gone') markDeleted();
+      // At first the service says nothing about this number, not even that the event was deleted.
+      if (result === 'gone after acknowledgement')
+        x.calendars.refuse({ status: 404, body: '{}' }, { times: 100, when: /\/events\// });
       if (legacy) {
         await x.restart((db) => {
           const cleared = db.prepare('UPDATE cards SET action_id = NULL WHERE id = ?').run(card.id);
@@ -246,7 +255,17 @@ for (const op of ['create', 'delete'] as const)
         assert.equal(saved?.['action_id'], id);
         await x.restart();
       }
-      await pass(x, 20_000);
+      if (result === 'gone after acknowledgement') {
+        await pass(x, 45_000);
+        assert.equal(x.action(id).state, 'unconfirmed');
+        const old = cardOf(x, id);
+        assert.equal(old.state, 'open');
+        x.tx((tx) => tx.updateCard(old.id, { state: 'resolved', resolvedBy: x.phone.deviceId }));
+        markDeleted();
+        x.calendars.refusals.length = 0;
+        await soon(x, x.port('engine').lookAgain(id));
+        assert.deepEqual(cardOf(x, id), { ...old, state: 'resolved' });
+      } else await pass(x, 20_000);
       assert.equal(x.run(w.run.id).state, 'outcome_unknown');
       assert.equal(x.action(id).state, 'confirmed');
       assert.equal(x.calendars.writes().length, 1);
@@ -254,6 +273,24 @@ for (const op of ['create', 'delete'] as const)
         const code = c.body['code'];
         return code === 'calendar_changed' || code === 'outcome_done' || code === 'outcome_not_done';
       });
+      if (result === 'gone' || result === 'gone after acknowledgement') {
+        assert.equal(x.action(id).receipt?.ref['gone'], true);
+        assert.equal(open(x), 0);
+        assert.deepEqual(
+          told.map((c) => [c.id, c.state, c.body['code']]),
+          [[card.id, 'open', 'outcome_done']],
+        );
+        const body = told[0]?.body ?? assert.fail();
+        assert.match(body['text'] as string, /deleted since/);
+        assert.deepEqual(body['actions'], ['open', 'ack']);
+        const saved = x.read((r) => r.prepare('SELECT action_id FROM cards WHERE id = ?').get([card.id]));
+        assert.equal(saved?.['action_id'], id);
+        const undo = x.read((r) =>
+          r.prepare('SELECT 1 FROM cursors WHERE stream = ?').get([`card:${card.id}`]),
+        );
+        assert.equal(undo, undefined);
+        return;
+      }
       assert.deepEqual(told, [card]);
       assert.equal(card.state, 'open');
       assert.deepEqual(card.body['actions'], ['undo', 'ack']);
