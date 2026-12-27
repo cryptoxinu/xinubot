@@ -154,7 +154,8 @@ const ANSWER_LIMITS = [15_000, 20_000];
 const onLinux = {
   clock: {
     ...systemClock,
-    setTimer: (ms: number, fn: () => void) => systemClock.setTimer(ANSWER_LIMITS.includes(ms) ? ms * 20 : ms, fn),
+    setTimer: (ms: number, fn: () => void) =>
+      systemClock.setTimer(ANSWER_LIMITS.includes(ms) ? ms * 20 : ms, fn),
   },
   pressure: () => Promise.resolve(1),
   memory: () => Promise.resolve(0),
