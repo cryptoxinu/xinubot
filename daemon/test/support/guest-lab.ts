@@ -43,7 +43,7 @@ export async function guestLab(t: TestContext): Promise<GuestLab> {
   const the = <K extends keyof Parts>(k: K): Parts[K] => {
     const part = got[k];
     assert.ok(part, `${k} is there`);
-    return part as Parts[K];
+    return part;
   };
   const lab = await computerLab(t, {
     wire(h) {
@@ -52,13 +52,24 @@ export async function guestLab(t: TestContext): Promise<GuestLab> {
       const room = new FakeRoom();
       const node = new GuestNode(guest);
       const life = new MacLife({
-        ...{ clock, log: h.log, admission: room, proxy: new FakeProxy(), machine: mac, kept: { failures: 0 } },
+        ...{
+          clock,
+          log: h.log,
+          admission: room,
+          proxy: new FakeProxy(),
+          machine: mac,
+          kept: { failures: 0 },
+        },
         isPaused: () => false,
         onState: () => got.source?.look(),
         onBroken: () => undefined,
       });
       const files = new GuestFiles({
-        ...{ node, folder: h.dir.root, life: () => life, computers: () => h.optional('computers') },
+        ...{ node, life: () => life, computers: () => h.optional('computers') },
+        // Known once the daemon stands.
+        get folder() {
+          return guest.root;
+        },
         room: () => undefined,
       });
       const source = new MacSource({
