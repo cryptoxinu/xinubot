@@ -6,7 +6,7 @@ import { FakeClock } from '../support/fake-clock.ts';
 const MINUTE = 60_000;
 const dated = (at: number): string => new Date(at).toUTCString();
 
-test('host.clock: two providers that agree say how far the clock is off, and one alone or two that differ say nothing', async () => {
+test('host.clock: two providers that agree say how far the clock is off, and one alone or two that differ say nothing', () => {
   const clock = new FakeClock();
   const said = new TimeSaid(clock);
   assert.equal(said.offMs(), null);
