@@ -22,6 +22,7 @@ import { PlugIns } from './plug-ins.ts';
 import { currentOf, reportOf, versionsOf } from './rows.ts';
 import { filesOfSource, inputOf } from './source.ts';
 import { CONTAINERS, notNow } from './types.ts';
+import { outsideName } from '../../policy/outside-name.ts';
 
 /** The key of a part that runs code, which nobody can sign yet: `extension:<id>:<part>`. */
 const PARTS = 'extension:';
@@ -62,7 +63,7 @@ function wordsOf(r: Reader, { key }: ChangedItem): string[] {
   if (at === null || report === null) return [];
   const item = report.items.find((i) => i.kind === 'skill' && i.name === at.name);
   return [
-    `a skill of the plug-in "${report.name}", in the words of its author`,
+    `a skill of the plug-in "${outsideName(report.name)}", in the words of its author`,
     ...(item?.kind === 'skill' && item.description !== '' ? [`it says: ${item.description}`] : []),
   ];
 }

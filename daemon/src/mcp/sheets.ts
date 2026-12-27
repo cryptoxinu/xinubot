@@ -11,6 +11,7 @@ import { originOf } from './config.ts';
 import { isFresh } from './entry.ts';
 import { dropNews, tellOwner } from './notices.ts';
 import {
+  called,
   type Server,
   type SignedServer,
   type SignedTool,
@@ -173,7 +174,7 @@ export class Sheets {
     const told = sha256Hex(tools.join('\n'));
     if (s.told === told) return;
     const what = tools.length === 1 ? 'One tool' : `${String(tools.length)} tools`;
-    const text = `${what} of ${s.label} changed or came new. They stay off until you have looked at them.`;
+    const text = `${what} of "${called(s)}" changed or came new. They stay off until you have looked at them.`;
     if (tellOwner(t, this.#p.clock, s, 'connector_changed', text))
       changeServer(t, this.#p.clock, s.id, { told });
   }

@@ -36,6 +36,7 @@ import { type Reach, connectionReason } from './reach.ts';
 import { NoServer, NotSent, STOPPED } from './client.ts';
 import { Challenge, Elsewhere } from './remote.ts';
 import {
+  called,
   type Server,
   allServers,
   changeServer,
@@ -128,7 +129,7 @@ export class McpHub implements DeferredSource, HubPart {
               {
                 // These very words are signed, so to find them is to read nothing from outside (R-539).
                 ...{ name: keyOf(s.server, x.name), operation: 'call', vendorText: false },
-                description: `${s.label}. ${signed.localSummary}${theirs}`,
+                description: `${called(s)}. ${signed.localSummary}${theirs}`,
                 parameters: shownSchema(ours?.schema ?? offered.schema),
               },
             ];
@@ -141,7 +142,7 @@ export class McpHub implements DeferredSource, HubPart {
   #published(s: Server): FoundTool[] {
     if (s.tools?.hasResources !== true || s.toolsBinding === undefined) return [];
     const name = keyOf(s.server, RESOURCES);
-    const what = `${s.label} resources: files and pages that it publishes`;
+    const what = `${called(s)} resources: files and pages that it publishes`;
     const address = { type: 'object', properties: { uri: { type: 'string' } }, required: ['uri'] };
     return [
       { name, operation: 'list', description: `${what}, as a list`, parameters: {}, vendorText: false },
@@ -750,7 +751,7 @@ export class McpHub implements DeferredSource, HubPart {
       const now = serverById(t, s.id);
       if (now === null || now.spoiled === true) return;
       changeServer(t, this.#p.clock, s.id, { spoiled: true });
-      const text = `The files of ${s.label} on this Mac are not those that you signed, so it is off. Remove it and add it again.`;
+      const text = `The files of "${called(s)}" on this Mac are not those that you signed, so it is off. Remove it and add it again.`;
       tellOwner(t, this.#p.clock, s, 'connector_files_changed', text);
       this.#audit(t, s.server, 'files_changed');
     });
@@ -762,7 +763,7 @@ export class McpHub implements DeferredSource, HubPart {
       if (s === null) return;
       const what =
         why === 'failed_starts' ? 'did not start three times' : 'answered in a way that cannot be read';
-      const text = `${s.label} ${what}, so Xinu Bot lets it rest for ten minutes.`;
+      const text = `"${called(s)}" ${what}, so Xinu Bot lets it rest for ten minutes.`;
       tellOwner(t, this.#p.clock, s, 'connector_stopped', text);
       this.#audit(t, server, 'rests', { why });
     });
@@ -770,7 +771,7 @@ export class McpHub implements DeferredSource, HubPart {
   /** Only the owner lets it go on. Its last sheet stays, and stands still now. */
   restless(t: Tx, s: Server): void {
     this.#p.connections().pause(t, s.id);
-    const text = `${s.label} changed its tools three times within an hour, so Xinu Bot has paused it. You can let it go on under Connections.`;
+    const text = `"${called(s)}" changed its tools three times within an hour, so Xinu Bot has paused it. You can let it go on under Connections.`;
     tellOwner(t, this.#p.clock, s, 'connector_restless', text);
     this.#audit(t, s.server, 'restless');
   }

@@ -9,6 +9,7 @@ import type { Store, Tx } from '../../store/index.ts';
 import { sourceRef } from '../shared/handles.ts';
 import { type Change, type Readers, changesIn, digestOf } from './members.ts';
 import type { Audience } from './types.ts';
+import { insideQuotes } from '../../policy/outside-name.ts';
 
 // Who read a conversation when a post for it was written. It stands in `cursors`, as ids alone, so it goes with its account.
 // When somebody has come or gone since, what the owner allowed there waits for them again, and they are told by name (rule 20).
@@ -116,7 +117,7 @@ function tell(t: Tx, a: Account, conversation: string, name: string, lines: read
   const what = lines.length === 0 ? 'Who can read it has changed.' : lines.join(' ');
   putNotice(t, {
     ...{ code: 'slack_audience_changed', threadId },
-    text: `Nothing was posted in “${name}”, as it is not as it was when the message was written. ${what} Look at the draft again before you send it.`,
+    text: `Nothing was posted in “${insideQuotes(name)}”, as it is not as it was when the message was written. ${what} Look at the draft again before you send it.`,
     labels: {
       ...{ spaces: [a.space], private: true, untrusted: false },
       privateSources: [sourceRef(a.id, conversation)],

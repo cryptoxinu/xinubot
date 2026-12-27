@@ -1,6 +1,7 @@
 import type { HousePart } from '@xinu/proto';
 import { canBeOn, contactOf, isOfNow, isOn, isWatched, isWordless, stateOf, wayOf } from './model.ts';
 import { RECONNECTING, degrees, isAsked, listed, thing } from './words.ts';
+import { outsideName } from '../policy/outside-name.ts';
 
 // The one sentence above the rooms. `HouseSum` of the apps says the same in the same order, for the time in which it
 // knows less than the house: `proto/fixtures/house-table.json` holds the two against each other (R-537, point 5).
@@ -123,7 +124,7 @@ const areOf = (parts: readonly Said[]): string => (parts.length === 1 ? 'is' : '
 /** "The front door and the back door". A name that a device gave itself is its own word, and stands in quotation marks. */
 function named(parts: readonly Said[]): string {
   const names = parts.map(({ name, nameBy, kind }) =>
-    nameBy === 'device' ? `“${name}”` : thing(name, kind),
+    nameBy === 'device' ? `“${outsideName(name)}”` : thing(name, kind),
   );
   const [first = '', ...rest] = names.slice(0, NAMED);
   const more = parts.length - NAMED;
@@ -143,7 +144,7 @@ function countOf(parts: readonly Said[]): string[] {
   return [on === 0 ? 'Nothing is on.' : on === 1 ? '1 thing is on.' : `${on} things are on.`];
 }
 
-const name = (p: Said): string => (p.nameBy === 'device' ? `“${p.name}”` : p.name);
+const name = (p: Said): string => (p.nameBy === 'device' ? `“${outsideName(p.name)}”` : p.name);
 function doNotSay(blank: readonly Said[]): string {
   const [first] = blank;
   return blank.length === 1 && first !== undefined

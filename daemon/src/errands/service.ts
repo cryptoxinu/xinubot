@@ -22,6 +22,7 @@ import type { Errand, KeptField, PageMap, PlanLine } from './types.ts';
 import { lineFrom } from './meaning.ts';
 import { keptOn, requireSamePlace, stateOf } from './verify.ts';
 import { payloadOf } from './words-of.ts';
+import { insideQuotes } from '../policy/outside-name.ts';
 
 /** What a bot may say of one field. There is no way to give text that goes out unread: a draft waits for a signature. */
 export interface LineArgs {
@@ -246,7 +247,8 @@ export class Errands {
     if (op === 'step' || op === 'submit') {
       const { snapshotId, ref } = args as PressArgs;
       const { label } = controlFor(this.tabs.at(e, snapshotId), ref, op === 'step' ? 'step' : 'final');
-      does = op === 'step' ? `Go on with “${label}”` : `Send the form with “${label}”`;
+      does =
+        op === 'step' ? `Go on with “${insideQuotes(label)}”` : `Send the form with “${insideQuotes(label)}”`;
     }
     const target = { ...at, page: e.plan.at, fields: digestsOf(lines) };
     const text = lines.map((l) => (l.source.kind === 'file' ? '' : l.value)).join('\n');

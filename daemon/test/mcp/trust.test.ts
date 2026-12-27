@@ -452,7 +452,10 @@ test('tools.restless: a server with other tools at each look is paused at the th
   await look(6 * 60_000);
   assert.equal(isPaused(), true);
   assert.equal(notices().length, 1);
-  assert.match(JSON.stringify(notices()[0]?.body), /tasks changed its tools three times within an hour, so/i);
+  assert.match(
+    JSON.stringify(notices()[0]?.body),
+    /\\"tasks\\" changed its tools three times within an hour, so/i,
+  );
   // It is asked for nothing more, and the last sheet stands still so that it can be read.
   const asked = s.messages.length;
   assert.equal((await look(6 * 60_000)).isError, true);
