@@ -20,8 +20,8 @@ const LONGEST_TITLE = 60;
 /** The cards of a run that are a result. Any other asks something, or says how the work went. */
 export const RESULTS = ['text', 'file', 'table', 'trip', 'digest', 'view'];
 
-/** Stands where a device does, and is none: what nobody can say for whom it was is shown to nobody. */
-const NOBODY = 'nobody';
+/** Has the form of a device's id, and no device gets it: what nobody can say for whom it was is shown to nobody. */
+export const NOBODY = 'dev_00000000000000000000000000';
 /** Whether what is said in this talk reaches those that it is for, and no other device. */
 function isFor(r: Reader, threadId: string, its: Audience): boolean {
   const there = audienceOfThreads(r, [threadId]);

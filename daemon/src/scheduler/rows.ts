@@ -154,7 +154,7 @@ export function talkOf(r: Reader, s: Pick<Stored, 'threadId' | 'originThread'>):
  */
 export function announce(t: Tx, id: AutomationId): void {
   const a = readStored(t, id);
-  const threadId = audienceOf(t, a) === 'space' ? null : talkOf(t, a);
+  const threadId = audienceOf(t, a) === 'space' ? null : (talkOf(t, a) ?? a.threadId);
   t.append({
     type: 'automation.changed',
     ...(threadId === null ? {} : { threadId }),

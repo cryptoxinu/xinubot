@@ -4,6 +4,7 @@ import type { AutomationsAnswer, DigestCard, UpcomingAnswer } from '@xinu/proto'
 import { audienceOfAutomation } from '../../src/engine/automation-visibility.ts';
 import { Visibility } from '../../src/gateway/private.ts';
 import { meant } from '../../src/reminders/which.ts';
+import { NOBODY } from '../../src/scheduler/delivery.ts';
 import type { Asked } from '../../src/scheduler/versions.ts';
 import { tell } from '../../src/sheet-links/notices.ts';
 import type { OpenedStore } from '../../src/store/index.ts';
@@ -64,8 +65,11 @@ async function start(t: Parameters<typeof schedulerLab>[0]) {
         }),
       ),
     head: (): number => store().readEvents({ after: 0, limit: 100_000 }).at(-1)?.seq ?? 0,
+    /** Without those that the bot was shipped with. */
     listed: async (by = b.phone) =>
-      (await b.route<AutomationsAnswer>('GET /automations', {}, b.context(by))).automations,
+      (await b.route<AutomationsAnswer>('GET /automations', {}, b.context(by))).automations.filter(
+        (a) => a.space === 'personal',
+      ),
   };
 }
 const said = (lab: SchedulerLab, text = 'It is there again.'): void => {
@@ -117,6 +121,7 @@ test('private.opened: only the signature on a version of a shared talk opens it,
     false,
   );
   b.tx((x) => lab.versions.put(x, next, asked, { by: 'free' }));
+  await rest();
   assert.deepEqual(audience('gift'), { device: b.phone.deviceId }, 'no other word opens it');
 
   const waits = lab.propose(automation({ ...GIFT, script: LOOKS }), from(open));
@@ -128,12 +133,18 @@ test('private.opened: only the signature on a version of a shared talk opens it,
     params: { bot: 'primary', slug: 'gift' },
     body: { clientOpId: 'op-run' },
   });
-  await lab.pass(1000);
-  assert.deepEqual(lab.states('gift').at(-1), 'running');
+  await rest();
+  assert.equal(lab.scripts.seen.length, 2, 'the script has begun');
   await assert.rejects(lab.sign(waits), codeIs('conflict'));
   release();
-  await lab.pass(1000);
+  await rest();
   assert.deepEqual(cards('text', 'secret find'), [b.phone.deviceId, b.phone.deviceId]);
+  const newest = lab.all('gift').at(-1)?.id ?? '';
+  const last = (state: string): void =>
+    b.tx((x) => x.prepare('UPDATE occurrences SET state = ? WHERE id = ?').run([state, newest]));
+  last('running');
+  await assert.rejects(lab.sign(waits), codeIs('conflict'), 'nor while a run is at it');
+  last('done');
 
   await lab.sign(waits);
   assert.equal(audience('gift'), 'space');
@@ -288,7 +299,7 @@ test('private.nobody: where the talk that asked is gone, what it finds is shown 
   await lab.pass(2 * DAY, HOUR);
   const to = cards('text', 'lost find');
   assert.equal(to.length, 2);
-  assert.ok(to.every((x) => x === 'nobody'));
+  assert.ok(to.every((x) => x === NOBODY));
   assert.equal(
     new Set(
       b

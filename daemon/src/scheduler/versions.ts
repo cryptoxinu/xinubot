@@ -291,10 +291,10 @@ export class Versions implements Automations, AutomationDigests {
     if (its === there || isSameAudience(its, there) || (its === 'space' && isSame)) return;
     if (its !== 'space') {
       if (why.by !== 'signed') return;
-      // What it has read for one talk is told there, and nowhere else.
-      if (
-        occurrencesWhere(t, "bot = ? AND automation = ? AND state = 'running'", [id.bot, id.slug]).length > 0
-      )
+      // What it has read for one talk is told there, and nowhere else. A script at work still stands as due.
+      const atWork =
+        "bot = ? AND automation = ? AND (state = 'running' OR (state = 'due' AND started_at IS NOT NULL))";
+      if (occurrencesWhere(t, atWork, [id.bot, id.slug]).length > 0)
         throw new XinuError('conflict', 'it is at work now: change it once that has ended', {
           reason: 'at_work',
         });
