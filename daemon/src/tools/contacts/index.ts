@@ -228,13 +228,16 @@ export function contactsTool(p: ContactsParts): Tool {
   }
   /**
    * Joins on the owner's own tap on this very question, and on nothing that a bot says of it. Another run may have joined
-   * one of them to a third person meanwhile, or the owner has called them two: then the Yes was for somebody else, and
-   * they are asked anew with what is there now.
+   * one of them to a third person meanwhile, or the owner has called them two: then the answer was about somebody else,
+   * whether it was Yes or No, and they are asked anew with what is there now.
    */
   function answered({ a, b }: Pair, ctx: ToolContext, { by, wait }: WaitEnd): ToolResult {
     const isOther = read((r) => {
       const card = cardOf(r, ctx.runId, ctx.threadId);
-      if (by !== 'answer' || card === null || !isTapOn(card) || card.answer !== YES) return false;
+      if (by !== 'answer' || card === null || !isTapOn(card)) return false;
+      const [x, y] = [a, b].map((one) => people.get(r, { space: ctx.space }, one)?.entityId);
+      // They are one by now, or are two already, so a No changes nothing any more.
+      if (card.answer !== YES && (card.answer !== NO || x === y || people.areApart(r, a, b))) return false;
       const now = shownOf(r, ctx, { a, b });
       if (now === null) return false;
       return now !== (wait.needs === 'question' ? wait.shown : undefined) || people.areApart(r, a, b);
@@ -258,6 +261,8 @@ export function contactsTool(p: ContactsParts): Tool {
           labels: own(ctx),
         };
       if (card.answer !== YES) {
+        if (x.entityId === y.entityId)
+          return { ...said({ joined: true, note: 'They are one already' }), labels: own(ctx) };
         if (card.answer === NO) people.apart(t, x.entityId, y.entityId);
         return { ...said({ joined: false, note: 'The owner says that these are two' }), labels: own(ctx) };
       }

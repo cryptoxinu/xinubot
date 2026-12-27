@@ -7,6 +7,7 @@ import {
   type EventChanges,
   type EventDraft,
 } from '../../connectors/calendar/index.ts';
+import { Unreadable } from '../../connectors/calendar/became.ts';
 import { changedNothing } from '../../connectors/shared/api-writer.ts';
 import { putNotice } from '../../engine/health.ts';
 import { XinuError } from '../../errors.ts';
@@ -30,6 +31,7 @@ interface Kept {
   binding: number;
   calendarId: string;
   eventId: string;
+  ref?: string;
   /** Of what the change has left. Whatever was written since is not ours to take back. */
   version: string | null;
   before: EventChanges | null;
@@ -73,25 +75,27 @@ export class CalendarUndo {
     this.#p = p;
   }
 
-  /** In the transaction that keeps the receipt of the change. Whether the owner has a button for it now. */
+  /** The card can commit before the receipt. Its action also identifies it when the change is looked up. */
   offer(
     t: Tx,
     aim: Aim,
     { eventId, version }: Made,
-    o: { action: string; binding: number; threadId?: string; runId: string; labels: Labels },
+    o: { action: string; binding: number; threadId?: string; runId: string; labels: Labels; isLate?: true },
   ): boolean {
     if (!aim.canUndo || aim.act === 'respond') return false;
+    // Without the version of what was there, or of what stands there now, nobody could say whose work is taken back.
+    if ((aim.act === 'delete' ? aim.version : version) === '') return false;
     if (isOffered(t, o.action)) return true;
     const text = t.clean(doneText(aim, this.#p.calendar.zone()), o.threadId ?? null);
     const card = putNotice(t, {
-      ...{ code: CALENDAR_CHANGED, text },
+      ...{ code: CALENDAR_CHANGED, text, actionId: o.action },
       ...{ actions: ['undo', 'ack'], runId: o.runId, labels: o.labels },
       ...(o.threadId === undefined ? {} : { threadId: o.threadId }),
     });
     if (card === null) return false;
     const kept: Kept = {
       ...{ action: o.action, act: aim.act, account: aim.account, binding: o.binding },
-      ...{ calendarId: aim.calendarId, eventId },
+      ...{ calendarId: aim.calendarId, eventId, ...(aim.ref === undefined ? {} : { ref: aim.ref }) },
       ...{ version, before: aim.before, after: aim.after, title: aim.title },
     };
     this.#keep(t, card, kept);
@@ -190,22 +194,28 @@ export class CalendarUndo {
     const { calendar } = this.#p;
     // It was offered because nobody else saw the calendar, and says so to nobody else now.
     const under = { binding: k.binding, seen: { audience: 'own' as const, readers: [] } };
-    const now = await calendar.now(a, k.calendarId, k.eventId, under);
+    const at = { id: k.eventId, ...(k.ref === undefined ? {} : { ref: k.ref }) };
+    const found = await calendar.now(a, k.calendarId, at, under);
+    // It is looked at again before anything is written over what nobody can read.
+    if (found.is === 'unreadable') throw new Unreadable();
+    const now = found.is === 'there' ? found.event : null;
     if (k.act === 'delete') {
       const before = k.before as EventDraft;
-      // The service may still show it, or somebody has brought it back in another form.
+      // The service may still show it, or somebody has brought it back in another form or place.
       if (now !== null) return calendar.isAs(now, before) ? 'back' : 'changed';
       const more = { ...under, key: `undo-${card}`, left: k.version ?? '' };
       await calendar.restore(a, k.calendarId, k.eventId, before, more);
       return 'back';
     }
     if (k.act === 'create') {
-      if (now === null) return 'back';
-      if (now.version !== k.version) return 'changed';
+      // One that is not where it was, and can be in a calendar that nobody could look through, is not taken back.
+      if (found.is !== 'there')
+        return found.is === 'gone' || found.unsearched.length === 0 ? 'back' : 'changed';
+      if (now?.version !== k.version || found.isMoved) return 'changed';
       await calendar.remove(a, k.calendarId, { id: k.eventId, version: now.version }, under);
       return 'back';
     }
-    if (now === null) return 'changed';
+    if (now === null || (found.is === 'there' && found.isMoved)) return 'changed';
     const before = k.before ?? {};
     if (now.version !== k.version) return calendar.isAs(now, before) ? 'back' : 'changed';
     await calendar.update(a, k.calendarId, { id: k.eventId, version: now.version }, before, under);

@@ -38,6 +38,8 @@ const ALWAYS: Readonly<Record<string, true | ((r: Reader, i: AttentionItem) => b
       )
       .get([i.id]) !== undefined,
 };
+/** News of work that is over. Nobody waits for it, whoever began that work, so nothing lets it speak at night. */
+const NEVER_EXEMPT = new Set(['outcome_not_done']);
 const CHANNEL: Readonly<Record<PushLevel, AttentionChannel>> = {
   ...{ time_sensitive: 'urgent', active: 'notify', passive: 'row' },
 };
@@ -58,11 +60,12 @@ export function ownerGate(o: {
       const behind = o.work.behind(r, item);
       const always = ALWAYS[item.kind];
       const isExempt =
+        !NEVER_EXEMPT.has(item.class ?? '') &&
         // The bell of a safety notice rings at any hour. Which those are says whoever asks.
-        (item.kind === 'notice' && wanted === 'time_sensitive') ||
-        behind?.isTheirs === true ||
-        item.asked ||
-        (typeof always === 'function' ? always(r, item) : always === true);
+        ((item.kind === 'notice' && wanted === 'time_sensitive') ||
+          behind?.isTheirs === true ||
+          item.asked ||
+          (typeof always === 'function' ? always(r, item) : always === true));
       if (isExempt) {
         if (before?.channel !== asked) say(asked, 'exempt');
         return send;

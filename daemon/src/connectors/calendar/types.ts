@@ -1,5 +1,7 @@
 import type { Account, Credentials } from '../../connections/types.ts';
+import type { Lasts } from './clock.ts';
 import type { EventTime, TimeRange } from './time.ts';
+import type { Vouches } from './whose.ts';
 
 export type { EventTime, TimeRange } from './time.ts';
 
@@ -15,17 +17,25 @@ export interface Attendee {
 export interface FoundEvent {
   id: string;
   seriesId: string | null;
-  /** Of the event itself; `writable` says nothing of it. */
+  /** Of the event itself; `writable` says nothing of it. Empty: the service has not said it, and nothing is written then. */
   version: string;
+  /** The number that it keeps in whichever calendar it is put, where its id does not. */
+  ref?: string;
+  /** The number that whoever made it gave it, where the service keeps that beside an id of its own. */
+  number?: string;
   title: string;
   start: EventTime;
   end: EventTime;
   startUtc: number;
   endUtc: number;
+  /** It says so many days itself, and no hour at which it ends. */
+  lasts?: Lasts;
+  /** The zone in which its whole days begin, where the service keeps one with the event itself. */
+  days?: string;
   location?: string;
   notes?: string;
   organiser?: string;
-  /** The owner called this meeting, so a change of it goes to everybody who was invited. */
+  /** The owner called this meeting (`whose.ts`), so a change of it goes to everybody who was invited. */
   isMine: boolean;
   attendees: Attendee[];
   /** False: the service holds more of them than it says, or none may be read. */
@@ -44,9 +54,9 @@ export interface FoundEvent {
   holdsFiles?: true;
   /** Once it was deleted, `restore` makes the same of it again, with nothing left out. */
   comesBack?: true;
-  /** Of these texts the service has more than is said here, and whoever writes over them cannot bring that back. */
-  richer?: ('location' | 'notes')[];
-  /** Single days are taken out of its series, or put into it, at times that the service keeps and nobody here moves. */
+  /** Of these the service has more than is said here, and whoever writes over them cannot bring that back. */
+  richer?: ('location' | 'notes' | 'start' | 'end')[];
+  /** Single days are taken out of its series, put into it or changed in it, at times that the service keeps. */
   fixedDays?: true;
   /** So many minutes before it the service reminds the owner, where `restore` has to say so. Null: it does not. */
   reminder?: number | null;
@@ -97,8 +107,9 @@ export interface EventDraft {
   attendees: readonly string[];
   /** Text of a rule, or empty: it does not repeat. */
   recurrence?: string;
-  /** Only of an event that is made once more. */
+  /** Both only of an event that is made once more, or put back as it was: as `FoundEvent` has them. */
   reminder?: number | null;
+  days?: string;
 }
 export type EventChanges = Partial<EventDraft>;
 /** The event as it was looked at. Nothing is written over another one. */
@@ -125,6 +136,8 @@ export interface Listed {
   events: FoundEvent[];
   /** False: there are more than anybody here reads, or some that nobody can read. */
   all: boolean;
+  /** Where a long list goes on. `isClean`: that is all that is missing. */
+  more?: { next: string; isClean: boolean };
 }
 export interface Calendars {
   calendars: CalendarInfo[];
@@ -139,20 +152,29 @@ export interface CalendarBackend {
   invites: boolean;
   /** Whether the owner finds a deleted event again at the service (rule 9). */
   keepsDeleted: boolean;
+  vouches: Vouches;
+  /** The service takes a number of ours once in each calendar, and not once in the whole account. */
+  numbersPerPlace?: boolean;
   calendars(c: Credentials): Promise<Calendars>;
   /** The address of the owner in this account. */
   me(c: Credentials): Promise<string>;
-  /** Instances that touch the range, moved ones where they are now and cancelled ones left out. */
-  list(c: Credentials, cal: CalendarInfo, r: TimeRange, zone: string): Promise<Listed>;
-  /** `not_found` for one that is not there or was cancelled. */
+  /**
+   * Instances that touch the range, moved ones where they are now and cancelled ones left out. `after`: the `next` of an
+   * earlier part of this very list.
+   */
+  list(c: Credentials, cal: CalendarInfo, r: TimeRange, zone: string, after?: string): Promise<Listed>;
+  /** `Gone`, `CalledOff` or `Unreadable` where that is known, and else `not_found` (`became.ts`). */
   get(c: Credentials, cal: CalendarInfo, id: string, zone: string): Promise<FoundEvent>;
   audience(c: Credentials, cal: CalendarInfo): Promise<Seen>;
   /** How many instances of a series still come, counted to `most` and no further. One that nobody can count is `most`. */
   ahead(c: Credentials, cal: CalendarInfo, seriesId: string, from: number, most: number): Promise<number>;
+  /** `KnownNumber`: the service has met this key before. */
   create(c: Credentials, cal: CalendarInfo, d: EventDraft, key: string, zone: string): Promise<Wrote>;
+  /** The event with this number, for a service that gives it another id in another calendar. It throws as `get` does. */
+  byRef?(c: Credentials, cal: CalendarInfo, ref: string, zone: string): Promise<FoundEvent>;
   /**
-   * The event that `create` made with this key, if it lies in this calendar now. Null: it does not. `unknown`: nobody can
-   * say. It only looks. `since`: no longer ago than this it was made.
+   * The event that `create` made with this key, if it lies in this calendar now. It throws as `get` does, and only looks.
+   * `since`: no longer ago than this it was made.
    */
   made(
     c: Credentials,
@@ -161,7 +183,7 @@ export interface CalendarBackend {
     key: string,
     zone: string,
     since?: number,
-  ): Promise<FoundEvent | null | 'unknown'>;
+  ): Promise<FoundEvent>;
   update(c: Credentials, cal: CalendarInfo, at: At, d: EventChanges, zone: string): Promise<Wrote>;
   /** The version of what is left of it, for `restore`. Null: nobody can say which of them is that of this deletion. */
   remove(c: Credentials, cal: CalendarInfo, at: At): Promise<string | null>;

@@ -92,6 +92,8 @@ export interface StillTrue {
   labels?: Labels;
   /** By its key: the event of one that goes on, where it is not as it was. */
   as?: Readonly<Record<string, JsonObject>>;
+  /** At the start: of these nobody can say it now. They are asked about again by themselves, and keep no other waiting. */
+  later?: readonly string[];
   /** At the start: nobody can say it now, so nothing begins and it is asked again. */
   unknown?: true;
 }

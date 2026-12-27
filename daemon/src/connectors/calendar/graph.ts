@@ -10,10 +10,13 @@ import {
   listIn,
   objectIn,
   pageIn,
+  recordsIn,
   textIn,
 } from '../shared/api-reader.ts';
-import { type ApiWriter, ChangedMeanwhile, NotShown, lookAfter } from '../shared/api-writer.ts';
-import { optional, readAll } from './google.ts';
+import { type ApiWriter, NotShown, lookAfter, sameVersion } from '../shared/api-writer.ts';
+import { CalledOff, KnownNumber, Unreadable, readable } from './became.ts';
+import { daysOf, finer } from './clock.ts';
+import { type Pages, optional, readAll } from './google.ts';
 import { countOf, graphRule, parseRule, ruleOfGraph, ruleText } from './recurrence.ts';
 import { NOBODY_SAYS, ofOwner, seenBy, tellsNobody } from './seen.ts';
 import {
@@ -41,6 +44,7 @@ import {
   type Response,
   type Seen,
 } from './types.ts';
+import { whoseIs } from './whose.ts';
 
 // The calendars of Microsoft Graph 1.0 as Microsoft publishes them, for work accounts and personal ones alike.
 
@@ -104,6 +108,8 @@ export class GraphCalendar implements CalendarBackend {
   readonly id = 'graph';
   readonly invites = true;
   readonly keepsDeleted = true;
+  /** Both are said of the mailbox itself, and no invitation can write them. */
+  readonly vouches = { caller: true, answer: true };
   readonly #client: Pick<ApiWriter, 'json' | 'send'>;
 
   constructor(client: Pick<ApiWriter, 'json' | 'send'>) {
@@ -119,11 +125,10 @@ export class GraphCalendar implements CalendarBackend {
       return {
         ...{ id: textIn(x, 'id'), name: textIn(x, 'name'), timeZone: null, writable },
         isDefault: x['isDefaultCalendar'] === true,
-        ...(owner === ''
-          ? { ofNobodySaid: true as const }
-          : isSame(owner, me)
-            ? {}
-            : { owner, ...(writable ? {} : { person: owner }) }),
+        ...whoseIs({
+          isOwners: owner === '' || me === '' ? null : isSame(owner, me),
+          ...{ owner, isOnePersons: !writable },
+        }),
       };
     });
     return { calendars, all: all && named.length === items.length };
@@ -133,17 +138,21 @@ export class GraphCalendar implements CalendarBackend {
     return textIn(me, 'mail') || textIn(me, 'userPrincipalName');
   }
 
-  async list(c: Credentials, cal: CalendarInfo, r: TimeRange, zone: string): Promise<Listed> {
-    const { items, all } = await this.#pages(c, calendarPath(cal, '/calendarView'), {
+  async list(
+    ...[c, cal, r, zone, after]: [Credentials, CalendarInfo, TimeRange, string, string?]
+  ): Promise<Listed> {
+    const query = {
       ...{ startDateTime: iso(r.start), endDateTime: iso(r.end), $select: FIELDS, $top: PAGE },
       $orderby: 'start/dateTime',
-    });
-    return readAll(items, all, (x) => eventOf(x, zone));
+    };
+    // The address of the next page says all of the question itself.
+    const pages = await (after === undefined
+      ? this.#pages(c, calendarPath(cal, '/calendarView'), query)
+      : this.#pages(c, after, {}));
+    return readAll(pages, (x) => eventOf(x, zone));
   }
   async get(c: Credentials, cal: CalendarInfo, id: string, zone: string): Promise<FoundEvent> {
-    const event = eventOf(await this.#raw(c, cal, id), zone);
-    if (event === null || event.status === 'cancelled') throw notThere();
-    return event;
+    return standing(await this.#raw(c, cal, id), zone);
   }
   #raw(c: Credentials, cal: CalendarInfo, id: string): Promise<JsonObject> {
     return this.#client.json(c, eventPath(cal, id), { $select: FIELDS });
@@ -192,13 +201,13 @@ export class GraphCalendar implements CalendarBackend {
   async create(c: Credentials, cal: CalendarInfo, d: EventDraft, key: string, zone: string) {
     try {
       const { body } = await this.#client.send(c, 'POST', calendarPath(cal, '/events'), {
-        body: { ...bodyOf(d, d, [], zone), transactionId: key },
+        body: { ...bodyOf(d, d, [], daysOf(d, zone)), transactionId: key },
       });
       const event = said(body, zone);
-      if (event !== null) return { event, isOurs: true };
+      if (event !== null) return { event, isOurs: event.version !== '' };
     } catch (e) {
       // It knows this number, so an earlier try of the same action has made it.
-      if (!(e instanceof ProviderRefused && e.status === 409)) throw e;
+      throw e instanceof ProviderRefused && e.status === 409 ? new KnownNumber() : e;
     }
     const event = await lookAfter('event', async () => {
       const made = await this.#withKey(c, cal, key, around(d, zone));
@@ -207,22 +216,24 @@ export class GraphCalendar implements CalendarBackend {
     if (event === null) throw new NotShown('event');
     return { event, isOurs: false };
   }
-  async made(c: Credentials, cal: CalendarInfo, d: EventDraft, key: string, zone: string, since?: number) {
+  async made(...[c, cal, d, key, zone, since]: Parameters<CalendarBackend['made']>): Promise<FoundEvent> {
     const near = await this.#withKey(c, cal, key, around(d, zone));
-    if (near !== null) return eventOf(near.x, zone) ?? 'unknown';
+    if (near !== null) return standing(near.x, zone);
     // It may have been moved since. Only a list of all that was made from then on shows that this was not.
-    if (since === undefined) return 'unknown';
+    if (since === undefined) throw new Unreadable('nobody can say whether this event is there');
+    let made: { items: JsonObject[]; all: boolean };
     try {
-      const { items, all } = await this.#pages(c, calendarPath(cal, '/events'), {
+      made = await this.#pages(c, calendarPath(cal, '/events'), {
         ...{ $filter: `createdDateTime ge ${iso(since)}`, $select: FIELDS, $top: PAGE },
       });
-      const there = items.find((x) => textIn(x, 'transactionId') === key);
-      if (there !== undefined) return eventOf(there, zone) ?? 'unknown';
-      return all ? null : 'unknown';
     } catch (e) {
-      if (e instanceof ProviderRefused) return 'unknown';
-      throw e;
+      throw e instanceof ProviderRefused
+        ? new Unreadable('this calendar does not say what was made in it')
+        : e;
     }
+    const there = made.items.find((x) => textIn(x, 'transactionId') === key);
+    if (there !== undefined) return standing(there, zone);
+    throw made.all ? notThere() : new Unreadable('this calendar was not read whole');
   }
   /** The event that was made with this number, where it was to be. */
   async #withKey(
@@ -241,13 +252,15 @@ export class GraphCalendar implements CalendarBackend {
   async update(c: Credentials, cal: CalendarInfo, at: At, d: EventChanges, zone: string) {
     const now = await this.#asLooked(c, cal, at);
     const before = eventOf(now, zone);
-    if (before === null) throw notThere();
+    if (before === null) throw new XinuError('conflict', 'the event cannot be read as it is now');
     this.check(d, before, d.start ?? before.start);
+    // A whole day stays one of the zone in which it is kept, wherever the owner is when it is changed or put back.
+    const days = daysOf(d.days === undefined ? before : d, zone);
     const { body } = await this.#client.send(c, 'PATCH', eventPath(cal, at.id), {
-      ...{ body: bodyOf(d, { ...before, ...d }, listIn(now, 'attendees'), zone), version: at.version },
+      ...{ body: bodyOf(d, { ...before, ...d }, listIn(now, 'attendees'), days), version: at.version },
     });
     const event = said(body, zone);
-    if (event !== null) return { event, isOurs: true };
+    if (event !== null) return { event, isOurs: event.version !== '' };
     return { event: await lookAfter('event', () => this.get(c, cal, at.id, zone)), isOurs: false };
   }
   async remove(c: Credentials, cal: CalendarInfo, at: At): Promise<string> {
@@ -285,8 +298,10 @@ export class GraphCalendar implements CalendarBackend {
   }
   /** Microsoft has no way back for a program, so it is made anew. The same number is never taken twice there. */
   async restore(c: Credentials, cal: CalendarInfo, _id: string, d: EventDraft, key: string, zone: string) {
-    const there = await this.made(c, cal, d, key, zone);
-    return there === null || there === 'unknown' ? (await this.create(c, cal, d, key, zone)).event : there;
+    // One that an earlier try of this has made is looked for by this number, which the service says when it is given again.
+    const there = await this.#withKey(c, cal, key, around(d, zone));
+    if (there !== null) return standing(there.x, zone);
+    return (await this.create(c, cal, d, key, zone)).event;
   }
 
   async busyOf(c: Credentials, addresses: readonly string[], r: TimeRange) {
@@ -299,13 +314,13 @@ export class GraphCalendar implements CalendarBackend {
         availabilityViewInterval: 30,
       },
     });
-    const all = listIn(body ?? {}, 'value');
+    const { items: all } = pageIn(body ?? {}, 'value');
     return new Map(
       addresses.map((a) => {
         const one = all.find((x) => isSame(textIn(x, 'scheduleId'), a));
-        if (one === undefined || objectIn(one, 'error') !== undefined || !Array.isArray(one['scheduleItems']))
-          return [a, null] as const;
-        const busy = listIn(one, 'scheduleItems')
+        const said = pageIn(one ?? {}, 'scheduleItems');
+        if (!said.isWhole || (one?.['error'] ?? null) !== null) return [a, null] as const;
+        const busy = said.items
           .filter((x) => !['free', 'workingElsewhere'].includes(textIn(x, 'status')))
           .map((x) => ({ start: instant(objectIn(x, 'start')), end: instant(objectIn(x, 'end')) }));
         return [a, busy.some((b) => Number.isNaN(b.end - b.start)) ? null : busy] as const;
@@ -316,7 +331,7 @@ export class GraphCalendar implements CalendarBackend {
   async #asLooked(c: Credentials, cal: CalendarInfo, at: At): Promise<JsonObject> {
     const now = await this.#raw(c, cal, at.id);
     if (now['isCancelled'] === true) throw notThere();
-    if (textIn(now, '@odata.etag') !== at.version) throw new ChangedMeanwhile('event');
+    sameVersion('event', textIn(now, '@odata.etag'), at.version);
     return now;
   }
   async #pages(
@@ -324,20 +339,29 @@ export class GraphCalendar implements CalendarBackend {
     path: string,
     query: Record<string, string | number>,
     most = Infinity,
-  ): Promise<{ items: JsonObject[]; all: boolean }> {
+  ): Promise<Pages> {
     const items: JsonObject[] = [];
-    let isWhole = true;
+    let isClean = true;
     let page = await this.#client.json(c, path, query);
+    let asked = path;
     for (let n = 1; ; n += 1) {
-      const got = pageIn(page, 'value');
+      const got = pageIn(page, 'value', { next: '@odata.nextLink' });
+      const { next } = got;
       items.push(...got.items);
-      isWhole &&= got.isWhole;
-      const next = textIn(page, '@odata.nextLink');
-      if (next === '' || items.length >= most) return { items, all: isWhole };
-      if (n >= MOST_PAGES) return { items, all: false };
-      page = await this.#client.json(c, next);
+      isClean &&= got.isWhole;
+      if (next === '' || items.length >= most) return { items, all: isClean, next: '', isClean };
+      // One that leads to itself leads nowhere.
+      if (next === asked) return { items, all: false, next: '', isClean: false };
+      if (n >= MOST_PAGES) return { items, all: false, next, isClean };
+      page = await this.#client.json(c, (asked = next));
     }
   }
+}
+/** An event that is there. One that was called off stays in the calendar until the owner takes it out. */
+function standing(x: JsonObject, zone: string): FoundEvent {
+  const event = readable(() => eventOf(x, zone));
+  if (event.status === 'cancelled') throw new CalledOff(event);
+  return event;
 }
 /** What came back with a change that was made. Null: it is not to be read, which says nothing against the change. */
 function said(body: JsonObject | null, zone: string): FoundEvent | null {
@@ -359,7 +383,7 @@ function lastEnd(e: FoundEvent): number | null {
 
 /** Where a new event is to be looked for. */
 function around(d: EventDraft, zone: string): TimeRange {
-  const start = utcOf(d.start, zone);
+  const start = utcOf(d.start, daysOf(d, zone));
   return { start: start - DAY_MS, end: start + 2 * DAY_MS };
 }
 
@@ -372,9 +396,10 @@ function eventOf(x: JsonObject, owners: string): FoundEvent | null {
   const id = textIn(x, 'id');
   const [startUtc, endUtc] = [instant(objectIn(x, 'start')), instant(objectIn(x, 'end'))];
   if (id === '' || Number.isNaN(endUtc - startUtc)) return null;
-  const zone = zoneNamed(textIn(x, 'originalStartTimeZone') || owners) ?? owners;
-  // A whole day begins at midnight where the event is kept. Who wrote it in UTC has said nothing of where that is.
-  const days = /^(?:Etc\/)?UTC$/.test(zone) ? owners : zone;
+  const named = textIn(x, 'originalStartTimeZone');
+  // A whole day begins at midnight where the event is kept, and with the owner where nobody says where that is.
+  const kept = named === '' ? null : zoneNamed(named);
+  const zone = kept ?? owners;
   const endZone = zoneNamed(textIn(x, 'originalEndTimeZone') || zone) ?? zone;
   const isAllDay = x['isAllDay'] === true;
   // A whole day stands there as midnight. Where it came out as another time, its own zone says which day it is.
@@ -385,8 +410,9 @@ function eventOf(x: JsonObject, owners: string): FoundEvent | null {
     : timedAt(endUtc, endZone);
   const said = objectIn(x, 'recurrence');
   const rule = said === undefined ? null : ruleOfGraph(said);
+  const invited = recordsIn(x, 'attendees');
+  const guests = (invited ?? []).filter((a) => a['type'] !== 'resource');
   const isMine = x['isOrganizer'] === true;
-  const guests = listIn(x, 'attendees').filter((a) => a['type'] !== 'resource');
   const attendees = guests.flatMap((a) => {
     const who = objectIn(a, 'emailAddress');
     const address = textIn(who, 'address');
@@ -398,6 +424,8 @@ function eventOf(x: JsonObject, owners: string): FoundEvent | null {
   const notes = textIn(objectIn(x, 'body'), 'content').trim();
   // Its texts have a form there that nobody here sees, and a place has an address and a point on the map.
   const richer = [
+    // Of a zone that nobody here knows, nobody could write down the times again.
+    ...(named !== '' && kept === null ? (['start', 'end'] as const) : finer(startUtc, endUtc)),
     ...(isPlainPlace(objectIn(x, 'location')) ? [] : (['location'] as const)),
     ...(notes === '' ? [] : (['notes'] as const)),
   ];
@@ -406,18 +434,23 @@ function eventOf(x: JsonObject, owners: string): FoundEvent | null {
     ...{ id, seriesId: textIn(x, 'seriesMasterId') || (x['type'] === 'seriesMaster' ? id : null) },
     ...{ version: textIn(x, '@odata.etag'), title: textIn(x, 'subject'), start, end },
     ...(start.kind === 'all_day' && end.kind === 'all_day'
-      ? { startUtc: midnightOf(start.date, days), endUtc: midnightOf(end.date, days) }
+      ? {
+          ...{ startUtc: midnightOf(start.date, zone), endUtc: midnightOf(end.date, zone) },
+          ...(kept === null ? {} : { days: kept }),
+        }
       : { startUtc, endUtc }),
     ...optional('location', textIn(objectIn(x, 'location'), 'displayName')),
     ...optional('notes', notes),
     ...optional('organiser', textIn(objectIn(objectIn(x, 'organizer'), 'emailAddress'), 'address')),
     ...{ isMine, attendees, reminder },
-    attendeesKnown: (isMine || x['hideAttendees'] !== true) && attendees.length === guests.length,
+    attendeesKnown:
+      (isMine || x['hideAttendees'] !== true) && invited !== null && attendees.length === guests.length,
     rooms: listIn(x, 'attendees')
       .filter((a) => a['type'] === 'resource')
       .map((a) => objectIn(a, 'emailAddress'))
       .map((who) => textIn(who, 'name') || textIn(who, 'address')),
     ...(isMine || mine === '' || mine === 'none' ? {} : { myResponse: ANSWERS[mine] ?? 'none' }),
+    ...optional('number', textIn(x, 'transactionId')),
     ...optional('recurrence', rule === null ? '' : ruleText(rule)),
     status: x['isCancelled'] === true ? 'cancelled' : x['showAs'] === 'tentative' ? 'tentative' : 'confirmed',
     isFree: ['free', 'workingElsewhere'].includes(textIn(x, 'showAs')),

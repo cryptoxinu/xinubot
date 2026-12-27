@@ -379,6 +379,9 @@ public enum NoticeModule: CardModule {
         case .follow: "Keep in step"
         case .unfollow: "Stop following"
         case .useNow: "Use the sheet as it is now"
+        case .lookAgain: "Look again"
+        case .notThere: "It is not there"
+        case .notDone: "It was not done"
         case .notMe, .unknown: nil
         }
       return title.map {

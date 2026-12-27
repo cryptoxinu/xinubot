@@ -611,7 +611,10 @@
         "other",
         "follow",
         "unfollow",
-        "use_now"
+        "use_now",
+        "look_again",
+        "not_there",
+        "not_done"
       ]
     },
     "NoticeCard": {

@@ -93,7 +93,14 @@ export function cardText(aim: Aim, account: string, zone: string): string {
   const said = ((): string[] => {
     switch (aim.act) {
       case 'create':
-        return [`New event in ${at}`, ...scopeOf(aim), ...fieldsOf(aim.after ?? {}, zone, true)];
+        return [
+          `New event in ${at}`,
+          ...(aim.beside === undefined
+            ? []
+            : ['The same event was asked for before, and it is not known yet whether that one was made.']),
+          ...scopeOf(aim),
+          ...fieldsOf(aim.after ?? {}, zone, true),
+        ];
       case 'update':
         return [
           `Change ${title} in ${at}`,

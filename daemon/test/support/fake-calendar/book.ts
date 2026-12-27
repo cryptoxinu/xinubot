@@ -3,7 +3,7 @@ import type { Person } from '../fake-auth/server.ts';
 
 // A calendar as a service holds it, with arithmetic of its own: nothing here comes from the code that it tests.
 
-/** `at` on the clock of `zone`, or a whole `date`. */
+/** `at` on the clock of `zone`, or a whole `date`, which begins there. */
 export interface When {
   at?: string;
   zone?: string;
@@ -87,12 +87,12 @@ const MOST = 1500;
 export const instantOf = (w: When, zone: string): number =>
   w.moment ??
   (w.at === undefined
-    ? Temporal.PlainDate.from(w.date ?? '').toZonedDateTime(zone)
+    ? Temporal.PlainDate.from(w.date ?? '').toZonedDateTime(w.zone ?? zone)
     : Temporal.PlainDateTime.from(w.at).toZonedDateTime(w.zone ?? zone)
   ).epochMilliseconds;
 const dayOf = (w: When): Temporal.PlainDate => Temporal.PlainDate.from(w.date ?? (w.at ?? '').slice(0, 10));
 const on = (w: When, day: Temporal.PlainDate): When =>
-  w.at === undefined ? { date: day.toString() } : { ...w, at: `${day.toString()}T${w.at.slice(11)}` };
+  w.at === undefined ? { ...w, date: day.toString() } : { ...w, at: `${day.toString()}T${w.at.slice(11)}` };
 
 /** What one person has at one service. */
 /** One card in an address book. */
@@ -127,6 +127,10 @@ export class Book {
   /** Everybody who was written to about an event, as the service writes to them. */
   readonly mails: { to: string; about: string; what: 'invited' | 'changed' | 'called off' | 'answered' }[] =
     [];
+  /** Numbers of events that are gone for good. A service gives none of them out again. */
+  readonly taken = new Set<string>();
+  /** Out of which calendars an event was put into another one, by its id. */
+  readonly #left = new Map<string, Set<string>>();
   /** Entries on one page at the most. */
   page = 50;
   /** When others are busy, for those who let this person see it. */
@@ -229,6 +233,20 @@ export class Book {
     this.entries.push(made);
     return this.shown(made);
   }
+  /** Somebody puts it into another calendar. The service still knows its number in the first one. */
+  move(e: Entry, to: Cal): void {
+    const there = this.entries.find((x) => x.id === e.id) ?? e;
+    this.#left.set(there.id, (this.#left.get(there.id) ?? new Set()).add(there.calendar));
+    there.calendar = to.id;
+  }
+  hasLeft = (id: string, calendar: string): boolean => this.#left.get(id)?.has(calendar) === true;
+  /** It was deleted so long ago, or so thoroughly, that the service says no more of it than that it is not there. */
+  purge(e: Entry): void {
+    const at = this.entries.findIndex((x) => x.id === e.id);
+    if (at >= 0) this.entries.splice(at, 1);
+    this.taken.add(e.id);
+    if (e.key !== undefined) this.taken.add(e.key);
+  }
   /** The service writes to these people. */
   tell(what: Book['mails'][number]['what'], about: string, to: readonly string[]): void {
     for (const one of to) if (one !== this.person.email) this.mails.push({ to: one, about, what });
@@ -237,7 +255,7 @@ export class Book {
 
 const hourAfter = (s: When): When =>
   s.at === undefined
-    ? { date: dayOf(s).add({ days: 1 }).toString() }
+    ? { ...s, date: dayOf(s).add({ days: 1 }).toString() }
     : { ...s, at: Temporal.PlainDateTime.from(s.at).add({ hours: 1 }).toString({ smallestUnit: 'minute' }) };
 
 function* daysOf(first: Temporal.PlainDate, r: Repeats): Generator<Temporal.PlainDate> {

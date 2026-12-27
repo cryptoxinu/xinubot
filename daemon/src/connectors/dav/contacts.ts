@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Credentials } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Book, BookGroup, ContactCard, ContactsBackend, GroupBook } from '../contacts/types.ts';
+import { BookReading } from '../contacts/whole.ts';
 import { type DavClient, isOfKind, readersOf, samePlace, textOfProp } from './client.ts';
 import { type Component, componentsIn, lineOf, linesOf, textIn, textsIn } from './lines.ts';
 import { type Said, childIn, childrenIn, propfind, question, xmlText } from './xml.ts';
@@ -31,6 +32,11 @@ interface Place {
   ownersAlone: boolean;
 }
 
+interface Discovery {
+  places: Place[];
+  all: boolean;
+}
+
 export class DavContacts implements ContactsBackend {
   readonly id = 'dav';
   readonly #client: DavClient;
@@ -48,33 +54,32 @@ export class DavContacts implements ContactsBackend {
   }
   /** The one of every book together. Null when one of them has none. A book that is shared is not changed by that. */
   async stamp(c: Credentials): Promise<string | null> {
-    const stamps = (await this.#books(c)).map(({ said, url, ownersAlone }) => {
+    const { places, all } = await this.#books(c);
+    if (!all) return null;
+    const stamps = places.map(({ said, url, ownersAlone }) => {
       const own = textOfProp(said, 'getctag') || textOfProp(said, 'sync-token');
       return own === '' ? null : `${url.pathname} ${own} ${String(ownersAlone)}`;
     });
     return stamps.includes(null) ? null : stamps.sort().join('\n');
   }
   async book(c: Credentials): Promise<Book> {
-    const { read, all } = await this.#read(c, FIELDS);
-    return { cards: read.flatMap((b) => b.entries.flatMap((x) => x.card ?? [])), all };
+    return (await this.#read(c, FIELDS)).book;
   }
   /** A group holds cards of its own book alone: in another one somebody else may change whom a card means. */
   async groups(c: Credentials): Promise<GroupBook> {
-    const { read, all } = await this.#read(c, [...FIELDS, ...OF_GROUPS]);
-    return {
-      cards: read.flatMap((b) => b.entries.flatMap((x) => x.card ?? [])),
-      all,
-      groups: read.flatMap(({ place, entries }) => groupsIn(entries, place)),
-    };
+    const { read, book } = await this.#read(c, [...FIELDS, ...OF_GROUPS]);
+    return { ...book, groups: read.flatMap(({ place, entries }) => groupsIn(entries, place)) };
   }
   async #read(
     c: Credentials,
     fields: readonly string[],
-  ): Promise<{ read: { place: Place; entries: Entry[] }[]; all: boolean }> {
+  ): Promise<{ read: { place: Place; entries: Entry[] }[]; book: Book }> {
     const out: { place: Place; entries: Entry[] }[] = [];
+    const reading = new BookReading();
     let left = MOST_CARDS;
-    let all = true;
-    for (const place of await this.#books(c)) {
+    const { places, all } = await this.#books(c);
+    reading.part(all);
+    for (const place of places) {
       const { url } = place;
       const inIt: Entry[] = [];
       out.push({ place, entries: inIt });
@@ -85,7 +90,7 @@ export class DavContacts implements ContactsBackend {
         return samePlace(at.href, url.href, url.href) ? [] : [{ at, isRead: x.props.has('getetag') }];
       });
       // One of which the server says nothing is one that nobody has read.
-      if (entries.length > left || entries.some((x) => !x.isRead)) all = false;
+      reading.part(entries.length <= left && entries.every((x) => x.isRead));
       const read = entries
         .filter((x) => x.isRead)
         .map((x) => x.at)
@@ -94,13 +99,14 @@ export class DavContacts implements ContactsBackend {
       for (let n = 0; n < read.length; n += AT_ONCE) {
         const got = await this.#entries(c, url, read.slice(n, n + AT_ONCE), fields);
         inIt.push(...got.entries);
-        if (!got.all) all = false;
+        reading.part(got.all);
       }
+      for (const { card } of inIt) if (card !== undefined) reading.add(card);
     }
-    return { read: out, all };
+    return { read: out, book: reading.book };
   }
 
-  async #books(c: Credentials): Promise<Place[]> {
+  async #books(c: Credentials): Promise<Discovery> {
     try {
       return await this.#booksNow(c);
     } catch (e) {
@@ -109,20 +115,27 @@ export class DavContacts implements ContactsBackend {
       return this.#booksNow(c);
     }
   }
-  async #booksNow(c: Credentials): Promise<Place[]> {
+  async #booksNow(c: Credentials): Promise<Discovery> {
     const out = new Map<string, Place>();
+    let all = true;
     const { homes, principal } = await this.#client.home(c);
     for (const home of homes)
       for (const said of await this.#client.said(c, {
         ...{ method: 'PROPFIND', url: new URL(home), depth: 1, body: BOOKS },
       })) {
+        if (said.status === 404) continue;
+        // A sibling whose kind we cannot read may be another book with a group of the same name.
+        if (said.status !== 200 || !said.props.has('resourcetype')) {
+          all = false;
+          continue;
+        }
         if (!isOfKind(said, 'addressbook')) continue;
         const url = this.#client.at(c, said.href, home);
         const { audience } = readersOf(said, principal, url.href);
         const isKnown = audience === 'own' || (audience === 'unknown' && SHARES_NONE.test(url.hostname));
         out.set(url.pathname, { said, url, ownersAlone: isKnown && mayWrite(said) });
       }
-    return [...out.values()];
+    return { places: [...out.values()], all };
   }
   async #entries(
     c: Credentials,
@@ -178,6 +191,8 @@ const plainUid = (s: string): string =>
 
 function entriesIn(text: string, path: string): Entry[] {
   const all = componentsIn(text).filter((c) => c.name === 'VCARD');
+  // The server gave something under this name, and nobody is in it who could be read.
+  if (all.length === 0) throw new XinuError('unsupported', 'an entry of the address book has no card in it');
   const said = (c: Component, name: string): string => textIn(lineOf(c, name)?.value ?? '').trim();
   const cards = cardsOf(
     all.filter((c) => !isList(c)),
@@ -212,7 +227,7 @@ function groupsIn(entries: readonly Entry[], { url, ownersAlone }: Place): BookG
       members: new Set(members.flatMap((m) => people.get(m) ?? [])),
     })),
     ...[...words].map(([name, members]) => ({
-      ...{ id: `word ${url.pathname} ${name}`, name, members, ownersAlone },
+      ...{ id: `word ${url.pathname} ${name}`, name, members, ownersAlone, isNameOnly: true as const },
     })),
   ];
 }

@@ -23,6 +23,16 @@ export class ChangedMeanwhile extends XinuError {
   }
 }
 
+/** Nothing is written over a thing that is another one by now, or of which the service does not say whether it is. */
+export function sameVersion(thing: string, now: string, looked: string): void {
+  if (now === '')
+    throw new XinuError(
+      'conflict',
+      `the service does not say whether this ${thing} was changed meanwhile, so nothing is written over it`,
+    );
+  if (now !== looked) throw new ChangedMeanwhile(thing);
+}
+
 /** The service took the change, and what it made of it was not to be read after that. */
 export class NotShown extends XinuError {
   constructor(thing: string) {

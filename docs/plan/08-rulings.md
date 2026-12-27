@@ -7934,65 +7934,104 @@ Tests: `people.join`, `people.confirmed`, `people.retired`, `people.forgotten`, 
 **R-630. A permission for a group reaches whom the owner knows to be in it.** The subject `contacts_group` of a mandate
 names a group of the owner's own address book. The group changes after the sheet was signed, so this says whom it means.
 
-1. A group is a label of Google, a contact folder or a category of Microsoft, or in a book of CardDAV a list or a word of
-   its cards. The one that counts is in the address book of the same connection as the account that sends, or for a service
+1. A group is a label of Google, a contact folder of Microsoft, or a list in a book of CardDAV. A category of Microsoft and
+   a word on the cards of CardDAV are known by their name alone. Another one that is given this name later would look the
+   same, so no permission stands on them, and the people are named instead. (Changed by entry 1234.) The one that counts is in the address book of the same connection as the account that sends, or for a service
    whose parts are connected one by one, of the same address. The book of another account says nothing.
 2. Nobody is in it when that is not certain: the book was not read whole, the group is not there, has another name or was
    made anew, two groups have the name, or an address stands on two cards. The bot then asks, as without the permission.
 3. Only a book that the owner alone can change counts. In an organisation nobody can say here who else may, so its books do
    not count, nor does a shared one. For these the owner names the people.
-4. What was read holds for 60 seconds from the start of the reading, and is read anew after 30. That is long enough for the
-   messages of one answer and for the time between the yes and the act, and short enough that whoever is taken out is out
-   with the next thing the bot does. It is read before the judgement and again before the act, and is held in memory alone.
+4. (Changed by entry 1234.) Right before the act the book is read anew, by a reading that begins then, so whoever was
+   taken out a second ago gets nothing. For the judgement before that, which only decides whether the owner is asked, what
+   was read counts for 60 seconds from the start of the reading and is read anew after 30. A reading that fails, takes too
+   long or is not whole lets go of the one before, and the bot asks. All of it is held in memory alone.
 5. The sheet names the group and says how many are in it now, and how many of them have no address of their own.
 6. Whoever comes later is reached only after the owner was told by name: the notice and the wider reach are written in one
-   transaction. The books are read before each act and every hour, so that the notice mostly comes first by itself.
+   transaction. (Entry 1234.) Everybody is named, with their whole address; only a name can be shortened. Twenty stand on
+   one notice, and five notices come of one look. Whoever is not named yet is not reached yet, and is named at the next one. The books are read before each act and every hour, so that the notice mostly comes first by itself.
    A book that did not answer is asked again ten minutes later.
-   Somebody who was taken out and comes back is told of again. When a group is gone, the owner hears that once.
+   Somebody who was taken out and comes back is told of again. When a group is gone, or
+   is no longer surely the one that was signed for, the owner hears that once and the permission is over for good: only
+   another yes brings it back, and not a later reading.
 7. Everybody whom a message goes to has to be in the group. A new mail to several people asks all the same, as with every
    permission that does not name exactly these people (`several_people`). Whatever else asks goes on asking, and the
    owner's drafts of mail still go by their own signature.
 8. Beside a term stand only digests of the addresses. They go with the term and with the account, and a restore drops them.
+   (Entry 1234.) When the address book is forgotten they go too, the owner is told once, and no other book that is
+   connected later takes its place.
 
 Tests: `group.reach`, `group.closed`, `group.count`, `group.grows`, `group.sheet`, `group.dispatch`, `group.forget`,
-`daemon.contact_group`, `daemon.contact_group_killed`.
+`group.lost`, `daemon.contact_group`, `daemon.contact_group_killed`.
 
 **R-633. What is said of a calendar, a write or a person says what it rests on.** For L21's second look (entry 1211). Adds
 to R-608 and R-609. Most of what the two readers found had one cause: something was taken for known that was only likely.
 
-1. *What became of a write.* An event that is not there after a write without a clear answer is "not known", and it is
-   looked for until ten minutes after the write went out. A request is given up after 30 seconds, so nothing can come
-   later than that, and only then is it "not done". Until then the owner sees the card that says so, and it closes by
-   itself, also when the daemon was stopped or paused in between.
-2. *The same try has the same number.* A new event carries a number of our own at the service. When the same event is asked
-   for again within 24 hours, and nobody knows yet what became of the first try, the second one takes the number of the
-   first, so the service itself refuses a second event.
+1. *What became of a write.* (Changed by entry 1234.) A write without a clear answer is "not known" until something proves
+   the one or the other, and time alone never does. It is looked for by itself, for a week with growing pauses, also when
+   the daemon was stopped or paused in between. After ten minutes the owner reads "I still can't confirm this. It may
+   already be on your calendar.", which calendars nobody could look through, and when it was looked for last. The card
+   stays, with "Look again" and "It is not there" ("It was not done" for a change, a deletion or an answer). "Not done"
+   comes only from a clear refusal or from the owner's word. That word needs no signature, since nothing goes out by it.
+   There, gone, not to be found, and not to be read are four different answers, and beside each stands what was not
+   searched. "Gone" is said by the service alone, and Google says it of an event that was moved as well: that proves that
+   the event was made, and not that it was deleted. An event that is not to be found counts as deleted only once every
+   calendar of the account was looked through, and that is no proof that lets anybody take it back.
+2. *The same event has the same number.* (Changed by entry 1234.) A new event carries a number of our own at the service. It
+   is worked out when the action is prepared, from what is made: the calendar, the title, the time, the place, the notes,
+   the rule and the guests, whatever their order and whichever fields were left empty. So two tries at the same have the
+   same number, also at the same moment, after a restart, a month later, and after the owner's "It is not there". Before a
+   second try the first one is looked for. If it is there, nothing is made and the bot says so; one more beside it is made
+   only when the owner wants one more, and while the first is unclear that asks with a signature (`second_one`). A number
+   whose event was deleted since is used up at the service, and the next one holds in its place, in the same call.
 3. *Which version is ours.* Undo and the look afterwards go by the version that the service gave for our own write. A
-   server that gives none is compared line by line; where that does not settle it, it is "not known". A server that
-   cannot look for an entry by its number leaves it so too.
+   server that gives none is compared line by line, the description of its zones too; where that does not settle it, it is
+   "not known". Without a version there is no button, and nothing is written over what is there. A server that cannot look
+   for an entry by its number leaves it so too. Undo of a deletion needs the service's own word that it was deleted.
 4. *Free or not.* A time is called free only when every calendar that counts was read whole, also the list of them. One
-   page, one record or one list that nobody can read makes it "not read whole", and the calendar is named.
+   page, one record or one list that nobody can read makes it "not read whole", and the calendar is named. (Entry 1234.)
+   A calendar of somebody that one account could not read stays a gap, whatever another account says of them. A new event
+   goes into the usual calendar, or into one that is called by its name, only when the service has named all of them; its
+   number alone is enough at any time.
 5. *Where a fact about a person came from.* Each address says which cards have it and which had it once, and each address
    book how it calls them. "Had it once" is no reason to keep an address when the last book that had it is forgotten.
+   (Entry 1234.) A card without a name, or one that may be of several people, says of each of them that this book has their
+   address too, and names and joins nobody. When one person is made two again, a book goes on naming the one of whom it has
+   a card. Somebody who was a stranger before a book named them is a stranger again when no book does.
 6. *A book.* What was not read whole takes no address from anybody, and is asked for again after a minute even if the
-   server says that nothing was changed. What a search finds is taken from the book as it was read last, in the
+   server says that nothing was changed. (Entry 1234.) One place says whether a book was read whole, and a search and the
+   groups go by the same reading: the same folders, and of what stands on a card only what the owner has written. One
+   card, one address or one page that nobody can read makes it "not whole", and such a card is not taken in at all. A card
+   that was read whole says which addresses it has no more, also in a book that is not whole. What a search finds is taken from the book as it was read last, in the
    transaction that keeps it. So a search that waited long brings nothing old back.
 7. *How many there are.* A search takes in up to 20 cards and everybody who is called the same in any book, and says how
-   many more match. So a name that two people have is never settled by the one who was found first.
+   many more match. So a name that two people have is never settled by the one who was found first. (Entry 1234.) That ends
+   at 50 cards of one book. The store has one writer, so ten thousand people who are known may hold it for two seconds at
+   the most, whether a whole book is looked at again or a search takes its 50 in (`contacts.large`, measured in each run).
 8. *Zones and rules.* A name of a zone that everybody knows counts more than the description beside it. A name that a
    program has made up is checked against its description over five years, and where the two differ the calendar is named
    as not read whole.
-9. *What starts work.* A calendar whose owner the service does not tell takes the owner's time and starts nothing. An
-   event that an automation made or moved starts none of those that led to it, over any number of steps.
+9. *Whose it is, and what starts work.* (Changed by entry 1234.) A calendar is the owner's own only by what the service
+   proves: it is the usual one of the account, or the service names the owner as the one who has it. The right to change
+   or to manage it proves nothing. One whose owner the service does not tell takes the owner's time and starts nothing. A
+   meeting with guests of which nobody says who called it is one of a stranger. What a service only hands on, because it
+   stands in the invitation, is no proof either: at Google the answer, and at a server of CalDAV the answer and who called
+   it. Such a yes counts when the invitation was seen here before it was answered, when the answer went out through here,
+   or when the service itself names somebody to whom the owner writes as the one who called it. All else is an invitation
+   that nobody has answered. Those start work three times a day of one sender and ten times in all, in each space by
+   itself. One event of somebody else, answered or not, starts one automation three times a day at the most, however often
+   it is moved. An event that an automation made or moved starts none of those that led to it, over any number of steps,
+   also while the answer of the service is still on its way.
 10. *Where a change goes.* A sheet of an automation names a calendar by its account and its number, never by its name
     alone.
 11. Forgetting an account is not forgetting one person. Somebody whom the owner had forgotten comes back when a connected
     book still has them and they are asked for, because the card is still there. To be rid of them for good, the card has
     to go from the book.
 
-Tests: `calendar.write_once`, `calendar.made`, `calendar.late_change`, `calendar.whole`, `calendar.free_busy`,
-`calendar.hidden_people`, `calendar.no_way_back`, `calendar.permission`, `contacts.whole`, `contacts.order`,
-`contacts.more`, `people.forgotten`, `purge.people`, `time.zones`, `trigger.calendar`, `mandate.place`.
+Tests: `calendar.one_event`, `calendar.became`, `reconcile.late`, `calendar.write_once`, `calendar.made`,
+`calendar.late_change`, `calendar.precheck`, `calendar.whole`, `calendar.free_busy`, `calendar.hidden_people`,
+`calendar.no_way_back`, `calendar.permission`, `contacts.whole`, `contacts.order`, `contacts.more`, `contacts.large`, `people.forgotten`, `people.split`, `purge.people`,
+`people.same_person`, `time.zones`, `trigger.calendar`, `calendar.whose`, `mandate.place`.
 
 **R-576. One offer for a service, where the owner is.** Adds to L36 rule 58.
 

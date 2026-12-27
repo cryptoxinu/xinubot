@@ -20,6 +20,7 @@ import { Decisions } from './decision.ts';
 import { takeBackRules } from './disowned.ts';
 import { StoredPolicy } from './engine.ts';
 import { CODE as FLOOD, release } from './flood.ts';
+import { onNoticeAction } from '../gateway/mount.ts';
 import { acknowledged, cardAnswers } from '../gateway/ports.ts';
 import { StoredGrants } from './grants.ts';
 import { HostRules, requireCounts } from './host-rules.ts';
@@ -31,6 +32,7 @@ import { mountMandates } from './mandates/routes.ts';
 import { promptPart } from '../prompt/parts.ts';
 import { registerFacts } from './registries.ts';
 import { SignedByOwner } from './owner-authority.ts';
+import { ownerOutcome } from './owner-outcome.ts';
 import { mountPolicy } from './routes.ts';
 import { RulesFiles } from './rules-files.ts';
 import { brokenItems, hostMayApprove } from './signed-items.ts';
@@ -215,6 +217,7 @@ function build(h: Host, dir: DataDir) {
   });
   onMandateLimit((t, id, limit) => mandates.offerMore(t, id, limit));
   acknowledged.add(FLOOD, (t) => release(t, (t, id) => approvals.requestIn(t, id)));
+  onNoticeAction('outcome_unknown', ownerOutcome({ states, engine: () => h.port('engine'), audit, log }));
   mountPolicy({
     ...{ clock, log, audit, auditLog, authority, changes, grants, states },
     signals: () => h.port('signals'),

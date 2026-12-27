@@ -176,6 +176,9 @@ export class Engine implements EngineControl {
   pause(by: string, expectedBackAt?: number): Promise<void> {
     return this.pauseSwitch.set(true, by, expectedBackAt);
   }
+  async lookAgain(actionId: string): Promise<void> {
+    await this.lookups.once(actionId);
+  }
   resume(by: string): Promise<void> {
     return this.pauseSwitch.set(false, by);
   }

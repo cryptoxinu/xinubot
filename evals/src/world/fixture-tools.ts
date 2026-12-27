@@ -64,6 +64,7 @@ const post = (s: Service): Tool => ({
     const receipt = await s.effect(key, decoder.decode(approved?.payload), signal);
     return { content: [{ type: 'text', text: 'It is on the board.' }], origin: 'system', receipt };
   },
+  about: 'the board',
   lookup: (_, a) => s.look(a.id),
 });
 
@@ -169,6 +170,7 @@ function mail(h: () => Host, s: Service): Tool {
         wait: { needs: 'draft_review', draftId: id, expiresAt: until },
       };
     },
+    about: 'your mail',
     lookup: (_, a) => s.look(a.id),
   };
 }

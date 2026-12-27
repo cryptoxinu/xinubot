@@ -54,6 +54,16 @@ test('modules.real: the list that ships starts with no stand-in, every extension
   for (const h of off) assert.match(h.reason ?? '', OFF[h.module] ?? /^$/);
 
   const all = d.host.port('toolRegistry').all();
+  // What a card calls it that says how a look-up ended (L03, rule 15).
+  assert.deepEqual(
+    Object.fromEntries(all.flatMap((x) => (x.lookup === undefined ? [] : [[x.name, x.about]]))),
+    {
+      ...{ bot_admin: 'your bots', calendar: 'your calendar', doc: 'a document of yours' },
+      ...{ file_job: 'your files', files_write: 'your files', house: 'the description of your home' },
+      ...{ mail: 'your mail', schedule: 'your reminders and planned work', sheet: 'a table of yours' },
+      task: 'your tasks',
+    },
+  );
   const tools = all.flatMap((x) => [
     x.name,
     ...Object.entries(x.operations).flatMap(([op, how]) => ('notYet' in how ? [] : [`${x.name}.${op}`])),

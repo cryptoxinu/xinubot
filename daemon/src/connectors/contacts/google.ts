@@ -11,6 +11,7 @@ import {
   textIn,
 } from '../shared/api-reader.ts';
 import type { Book, BookGroup, ContactCard, ContactsBackend, GroupBook } from './types.ts';
+import { BookReading, valuesOn } from './whole.ts';
 
 // The People API of Google, version 1, as Google publishes it. Only the people whom the owner has saved are read, and not
 // the "other contacts" that Google makes of everybody who ever wrote.
@@ -50,30 +51,26 @@ export class GoogleContacts implements ContactsBackend {
     return Promise.resolve(null);
   }
   async book(c: Credentials): Promise<Book> {
-    const { items, all } = await this.#pages(c, PEOPLE, 'connections', { personFields: FIELDS });
-    const cards = items.map(cardOf);
-    return { cards: cards.filter((x) => x !== null), all: all && !cards.includes(null) };
+    return (await this.#people(c, FIELDS)).reading.book;
   }
-  /** Without `sources` Google adds what people say of themselves in their own profile, and that is not the owner's word. */
   async groups(c: Credentials): Promise<GroupBook> {
     const groups = await this.#pages(c, GROUPS, 'contactGroups', { groupFields: 'name,groupType' });
-    const people = await this.#pages(c, PEOPLE, 'connections', {
-      ...{ personFields: 'names,emailAddresses,memberships', sources: `READ_SOURCE_TYPE_${OWN}` },
-    });
-    const cards = people.items.map(ownCardOf);
-    const isWhole = people.items.every((x) => recordsIn(x, 'memberships') !== null) && !cards.includes(null);
+    const { reading, items } = await this.#people(c, `${FIELDS},memberships`);
+    reading.part(groups.all);
     const members = new Map<string, Set<string>>();
-    for (const x of people.items)
-      for (const m of listIn(x, 'memberships')) {
+    for (const x of items) {
+      const of = recordsIn(x, 'memberships');
+      reading.part(of !== null);
+      for (const m of of ?? []) {
         const id = textIn(objectIn(m, 'contactGroupMembership'), 'contactGroupResourceName');
         members.set(id, (members.get(id) ?? new Set()).add(textIn(x, 'resourceName')));
       }
+    }
     // In an organisation the owner can hand the whole book to somebody else, and no answer here says whether they have.
     const claims = c.claims();
     const ownersAlone = claims !== null && claims['hd'] === undefined;
     return {
-      cards: cards.filter((x) => x !== null),
-      all: groups.all && people.all && isWhole,
+      ...reading.book,
       // The others are Google's own, and it puts people in them by itself.
       groups: groups.items
         .filter((g) => textIn(g, 'groupType') === 'USER_CONTACT_GROUP')
@@ -82,6 +79,23 @@ export class GoogleContacts implements ContactsBackend {
           return { id, name: textIn(g, 'name'), members: members.get(id) ?? new Set(), ownersAlone };
         }),
     };
+  }
+  /**
+   * The people of the book, the same for a search and for a group. Without `sources` Google adds what people say of
+   * themselves in their own profile, and that is not the owner's word.
+   */
+  async #people(c: Credentials, fields: string): Promise<{ reading: BookReading; items: JsonObject[] }> {
+    const { items, all } = await this.#pages(c, PEOPLE, 'connections', {
+      ...{ personFields: fields, sources: `READ_SOURCE_TYPE_${OWN}` },
+    });
+    const reading = new BookReading();
+    reading.part(all);
+    for (const x of items) {
+      reading.add(cardOf(x));
+      // Of one without a source nobody knows the writer.
+      reading.part(ADDRESSES.every((k) => (recordsIn(x, k) ?? []).every((f) => writerOf(f) !== '')));
+    }
+    return { reading, items };
   }
   async #pages(
     c: Credentials,
@@ -97,29 +111,33 @@ export class GoogleContacts implements ContactsBackend {
         ...{ ...query, pageSize: PAGE },
         ...(pageToken === '' ? {} : { pageToken }),
       });
-      const got = pageIn(page, list, { mayLack: true });
+      const got = pageIn(page, list, { mayLack: true, next: 'nextPageToken' });
       items.push(...got.items);
       isWhole &&= got.isWhole;
-      pageToken = textIn(page, 'nextPageToken');
+      pageToken = got.next;
       if (pageToken === '') return { items, all: isWhole };
     }
     return { items, all: false };
   }
 }
 
-/** Whether the owner has written this into the card. One without a source is of no known writer. */
-const isOwn = (field: JsonObject): boolean =>
-  textIn(objectIn(objectIn(field, 'metadata'), 'source'), 'type') === OWN;
-/** The card with the addresses that the owner has written into it. */
-function ownCardOf(x: JsonObject): ContactCard | null {
-  const emails = recordsIn(x, 'emailAddresses');
-  return emails === null ? null : cardOf({ ...x, emailAddresses: emails.filter(isOwn) });
-}
+const ADDRESSES = ['emailAddresses', 'phoneNumbers'];
+/** Who has written this into the card. */
+const writerOf = (field: JsonObject): string =>
+  textIn(objectIn(objectIn(field, 'metadata'), 'source'), 'type');
 
-/** Null: nobody can read it, and nobody may take it for one without an address. */
+/** The card with what the owner has written into it. Null: nobody can read it. */
 function cardOf(x: JsonObject): ContactCard | null {
   const id = textIn(x, 'resourceName');
-  const [emails, phones] = [recordsIn(x, 'emailAddresses'), recordsIn(x, 'phoneNumbers')];
+  const own = (k: string): JsonObject[] | null =>
+    recordsIn(x, k)?.filter((f) => ['', OWN].includes(writerOf(f))) ?? null;
+  const [mails, numbers] = [own('emailAddresses'), own('phoneNumbers')];
+  const emails = valuesOn(mails, 'value');
+  // Google knows the country of the owner's account, which is the better guess.
+  const phones = valuesOn(
+    numbers?.map((p) => ({ value: p['canonicalForm'] ?? p['value'] ?? null })) ?? null,
+    'value',
+  );
   if (id === '' || emails === null || phones === null) return null;
   const [name] = listIn(x, 'names');
   const [organisation] = listIn(x, 'organizations');
@@ -127,8 +145,6 @@ function cardOf(x: JsonObject): ContactCard | null {
   return {
     ...{ id, name: textIn(name, 'displayName') },
     ...(firm === '' ? {} : { organisation: firm }),
-    emails: emails.map((e) => textIn(e, 'value')),
-    // Google knows the country of the owner's account, which is the better guess.
-    phones: phones.map((p) => textIn(p, 'canonicalForm') || textIn(p, 'value')),
+    ...{ emails, phones },
   };
 }

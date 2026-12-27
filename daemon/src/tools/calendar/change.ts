@@ -16,7 +16,8 @@ import {
   eventId as idOf,
   ownId,
 } from '../../connectors/calendar/index.ts';
-import { countOf, lasting, movedRule, parseRule, ruleText } from '../../connectors/calendar/recurrence.ts';
+import { lasting } from '../../connectors/calendar/clock.ts';
+import { countOf, movedRule, parseRule, ruleText } from '../../connectors/calendar/recurrence.ts';
 import {
   checkedTime,
   dayAfter,
@@ -28,7 +29,7 @@ import {
 import { ChangedMeanwhile } from '../../connectors/shared/api-writer.ts';
 import { parseHandle } from '../../connectors/shared/handles.ts';
 import { RESET_HIDDEN, SIGN_IN_HIDDEN } from '../../connectors/shared/mask.ts';
-import { type Reader, actionsWhere } from '../../engine/rows.ts';
+import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import { handleOf } from '../../policy/case.ts';
 import { retiredAmong, writtenLately } from '../../memory/people.ts';
@@ -38,17 +39,20 @@ import type { StoreAccess } from '../../policy/facts.ts';
 import type { ActionFacts, ToolContext } from '../types.ts';
 import type { CalendarToolParts } from './read.ts';
 import { cardText } from './card.ts';
+import { anotherOf, hasGoneOut, isOpen, kindOf, nextNumber, numberNow, triesOf } from './number.ts';
 
 /** More events than this at once go only with a signature on just that, as with files (rule 9). */
 export const MOST_AT_ONCE = 20;
 const HOUR_MS = 60 * 60_000;
 /**
- * So long after a change went out without an answer it can still come into effect. A request is given up here after half a
- * minute, and no service holds one for so many times as long.
+ * So long after a change went out without an answer the owner is told that it still cannot be confirmed. That is no proof
+ * of anything: a service can show it after that too, and time alone never makes it "not done" (R-633, point 1).
  */
 export const LATE_MS = 10 * 60_000;
-/** So long the same event made once more counts as the same try, while nobody knows what came of the first one. */
-export const SAME_TRY_MS = 24 * HOUR_MS;
+/** The clocks of the service and of this machine are not the same. */
+export const APART_MS = 15 * 60_000;
+/** Of the numbers of one kind of event, so many are looked for before one more is made. */
+const MOST_NUMBERS = 5;
 
 export type Scope = 'this' | 'all';
 /** A time as a model writes it. Without a zone it is on the clock of the owner. */
@@ -67,7 +71,7 @@ interface Fields {
   attendees?: string[];
   recurrence?: string;
 }
-export type CreateArgs = Fields & { account?: string; calendarId?: string };
+export type CreateArgs = Fields & { account?: string; calendarId?: string; another?: boolean };
 export interface UpdateArgs {
   account: string;
   eventId: string;
@@ -112,6 +116,8 @@ export interface Aim {
   /** Of the service. Null for one that is still to be made. */
   eventId: string | null;
   version: string | null;
+  /** The number that it keeps in another calendar, where its id does not. */
+  ref?: string;
   title: string;
   scope: Scope | null;
   /** The fields that change, as they are and as they will be. Of a deleted one the whole of it. */
@@ -137,11 +143,10 @@ export interface Aim {
   comesBack: boolean;
   /** It can, and nobody else sees or hears of that. */
   canUndo: boolean;
-  /**
-   * An earlier try to make this very event, of which nobody knows yet what came. The service gets the number of that one
-   * again, so that the two can never make two events of it.
-   */
+  /** The number of a new event at its service, which comes from what it is: two tries at the same never make two of it. */
   mark?: string;
+  /** The owner wants one more, and nobody knows yet whether the first one is there. */
+  beside?: 'unsure';
 }
 
 export const SPACE_OF_TEXT = { title: 500, location: 500, notes: 8000 } as const;
@@ -156,6 +161,11 @@ export function accountFor(p: CalendarToolParts, r: Reader, space: string, id: s
   if (only !== undefined && all.length === 1) return only;
   const names = all.map((a) => `${a.id} (${descriptorNamed(stateOf(a).service)?.name ?? 'a calendar'})`);
   throw new XinuError('invalid_argument', `say in which account: ${names.join(', ')}`, { field: 'account' });
+}
+/** Whoever is invited by this and was not before. */
+export function invitedAnew({ before, after }: Aim): string[] {
+  const there = new Set((before?.attendees ?? []).map(handleOf));
+  return (after?.attendees ?? []).filter((h) => !there.has(handleOf(h)));
 }
 /** Whether the owner has allowed this account to be changed. A server with a password of its own knows no less than all. */
 export const mayWrite = (a: Account): boolean =>
@@ -264,14 +274,21 @@ const draftOf = (e: CalendarEvent): EventDraft => ({
   ...(e.notes === undefined ? {} : { notes: e.notes }),
   ...(e.recurrence === undefined ? {} : { recurrence: e.recurrence }),
 });
-/** What of an event a change writes over and nobody here could bring back. */
+/** What of an event a change writes over and nobody here could bring back. A time is written anew with every change of it. */
 const losesMore = (e: CalendarEvent, d: EventChanges): boolean =>
-  (e.richer ?? []).some((k) => d[k] !== undefined && d[k] !== (e[k] ?? ''));
+  (e.richer ?? []).some((k) => d[k] !== undefined && (k === 'start' || k === 'end' || d[k] !== (e[k] ?? '')));
+/** Where its whole days begin, for whoever puts them back. */
+const daysIn = (e: CalendarEvent): Pick<EventDraft, 'days'> =>
+  e.start.kind === 'all_day' && e.days !== undefined ? { days: e.days } : {};
 const othersIn = (e: CalendarEvent): string[] =>
   e.attendees.filter((x) => x.isMe !== true).map((x) => x.address);
 /** Others are invited, or may be. */
 const isMeeting = (e: CalendarEvent): boolean => e.attendees.length > 0 || !e.attendeesKnown;
 const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+const atOf = (e: CalendarEvent): Pick<Aim, 'eventId' | 'version' | 'ref'> => ({
+  ...{ eventId: ownId(e), version: e.version },
+  ...(e.ref === undefined ? {} : { ref: e.ref }),
+});
 
 // -- What it would do
 
@@ -345,7 +362,7 @@ export class Planner {
         const own = args.attendees === undefined ? '' : await b.me(c);
         return { place, own, seen: aimSeen(await b.audience(c, place)) };
       },
-      { signal: ctx.signal },
+      { signal: ctx.signal, binding: a.binding },
     );
     const attendees = peopleOf(this.#p, ctx, args.attendees ?? [], { own });
     const after: EventDraft = {
@@ -361,27 +378,57 @@ export class Planner {
       ...{ before: null, after, attendees, hidesPeople: false, told: this.#told(a, attendees) },
       ...{ rooms: [], seen, asInvited: null, hidden: [], ahead: timesOf(after), comesBack: true },
       canUndo: attendees.length === 0 && seen.audience === 'only_owner',
-      ...this.#sameTry(a, place.id, after),
+      ...(await this.#number(a, place.id, after, { ...ctx, isAnother: args.another === true })),
     };
   }
-  #sameTry(a: Account, calendarId: string, after: EventDraft): Pick<Aim, 'mark'> {
-    const { store, clock } = this.#p;
-    const now = clock.now();
-    const open = store().readTx((r) =>
-      actionsWhere(
-        r,
-        `tool = 'calendar' AND operation = 'create' AND account = ? AND created_at > ?
-           AND (state IN ('dispatched', 'unconfirmed') OR (state = 'failed' AND dispatched_at > ?))`,
-        [a.id, now - SAME_TRY_MS, now - LATE_MS],
-      ),
-    );
-    const earlier = open.findLast((x) => {
-      const aim = x.target as unknown as Partial<Aim>;
-      return aim.calendarId === calendarId && same(aim.after, after);
-    });
-    return earlier === undefined
-      ? {}
-      : { mark: (earlier.target as unknown as Partial<Aim>).mark ?? earlier.id };
+  /**
+   * The number under which it is made. The same event asked for once more keeps it, and what the first try has made is
+   * looked for before that: one that is there is no reason to make a second, unless the owner has said so.
+   */
+  async #number(
+    a: Account,
+    calendarId: string,
+    after: EventDraft,
+    o: Pick<ToolContext, 'signal' | 'runId'> & { isAnother: boolean },
+  ): Promise<Pick<Aim, 'mark' | 'beside'>> {
+    const { calendar, store } = this.#p;
+    const kind = kindOf(a.id, calendarId, after, calendar.zone());
+    const tries = store().readTx((r) => triesOf(r, a, kind));
+    if (o.isAnother) return { mark: anotherOf(kind), ...(tries.some(isOpen) ? { beside: 'unsure' } : {}) };
+    const marks = [...new Set(tries.map((x) => x.mark))].slice(0, MOST_NUMBERS);
+    const free: string[] = [];
+    const { numbersPerPlace = false } = calendar.backend(a);
+    for (const mark of marks) {
+      const sent = tries.filter((x) => x.mark === mark && hasGoneOut(x));
+      const open = sent.filter(isOpen);
+      // Where the service takes a number once in each calendar, one that lies out of sight is no reason for it to refuse.
+      let isMissed = false;
+      if (sent.length > 0) {
+        const key = store().readTx((r) => numberNow(r, a, mark));
+        const since = Math.min(...sent.map((x) => x.at)) - APART_MS;
+        const found = await calendar.made(a, calendarId, after, key, since, {
+          signal: o.signal,
+          binding: a.binding,
+        });
+        // Whoever still waits to hear what became of the first one hears it now.
+        if (found.is === 'there' || found.is === 'gone')
+          for (const { id } of open) await this.#p.lookAgain(id);
+        if (found.is === 'there') {
+          // Somebody has made something else of it since, so this is one more event, with a number of its own.
+          if (open.length === 0 && !calendar.isAs(found.event, after)) continue;
+          throw new XinuError(
+            'conflict',
+            'this very event was made from here before and is in the calendar, so nothing was made. Tell the owner that it is there. Only if they want one more beside it: the same call with `another`',
+            { event: idOf(found.calendar.id, found.event.id) },
+          );
+        }
+        isMissed = numbersPerPlace && (found.is === 'unreadable' || found.unsearched.length > 0);
+      }
+      // One of which nobody knows anything yet comes first: it may still turn up.
+      if (open.length > 0) return { mark, ...(isMissed ? { beside: 'unsure' } : {}) };
+      free.push(mark);
+    }
+    return { mark: free[0] ?? (marks[0] === undefined ? kind : nextNumber(marks[0])) };
   }
 
   async #update(args: UpdateArgs, a: Account, ctx: ToolContext): Promise<Aim> {
@@ -456,8 +503,9 @@ export class Planner {
     const asInvited = { ...now, ...after, ...(aimed.isOnline === true ? { isOnline: true as const } : {}) };
     return {
       ...this.#place(a, found.calendar),
-      ...{ act: 'update', eventId: ownId(aimed), version: aimed.version, title: aimed.title },
-      ...{ scope: event.seriesId === null ? null : scope, before: pick(now, ''), after },
+      ...{ act: 'update', ...atOf(aimed), title: aimed.title },
+      ...{ scope: event.seriesId === null ? null : scope, after },
+      before: { ...pick(now, ''), ...(keys.includes('start') ? daysIn(aimed) : {}) },
       ...{ attendees: [...new Set(people.map(handleOf))], hidesPeople: !aimed.attendeesKnown },
       ...{ told: this.#told(a, people), rooms: aimed.rooms, seen, comesBack },
       asInvited: isAdded ? asInvited : null,
@@ -483,7 +531,8 @@ export class Planner {
           ? lasting(event, start)
           : usualEnd(start);
     checkOrder(start, end, owners);
-    if (aimed.id === event.id) return { start, end };
+    // The one that a series is made of is all of it, by whichever id somebody came to it.
+    if (aimed.id === event.id && aimed.seriesId !== ownId(aimed)) return { start, end };
     // The series begins as many days earlier or later as this one of it moves, at the new time.
     const day = (t: EventTime): string => (t.kind === 'timed' ? t.at.slice(0, 10) : t.date);
     const days = Temporal.PlainDate.from(day(event.start)).until(day(start), { largestUnit: 'day' }).days;
@@ -501,7 +550,9 @@ export class Planner {
       start.kind === 'timed'
         ? { ...start, at: `${first}T${start.at.slice(11)}` }
         : { kind: 'all_day', date: first };
-    const said = { start: begins, end: lasting({ start, end }, begins) };
+    const { lasts } = event;
+    const isAsLong = c.end === undefined && lasts !== undefined && start.kind === event.start.kind;
+    const said = { start: begins, end: lasting({ start, end, ...(isAsLong ? { lasts } : {}) }, begins) };
     if (aimed.recurrence === undefined || c.recurrence !== undefined) return said;
     const rule = movedRule(parseRule(aimed.recurrence), aimed.start, begins);
     if (rule === null)
@@ -523,6 +574,7 @@ export class Planner {
     const before: EventDraft = {
       ...draftOf(aimed),
       ...(aimed.reminder === undefined ? {} : { reminder: aimed.reminder }),
+      ...daysIn(aimed),
     };
     // From a meeting of somebody else only the owner goes, and whoever called it is told.
     const isOfOther = !aimed.isMine && isMeeting(aimed) && aimed.organiser !== undefined;
@@ -534,7 +586,7 @@ export class Planner {
     const comesBack = isWhole && !isSeries && isAlone && aimed.comesBack === true;
     return {
       ...this.#place(a, found.calendar),
-      ...{ act: 'delete', eventId: ownId(aimed), version: aimed.version, title: aimed.title },
+      ...{ act: 'delete', ...atOf(aimed), title: aimed.title },
       ...{ scope: found.event.seriesId === null ? null : scope, before, after: null },
       ...{ attendees: people.map(handleOf), hidesPeople: !aimed.attendeesKnown, ahead },
       ...{ told: this.#told(a, people), rooms: aimed.rooms, seen, asInvited: null, hidden: [], comesBack },
@@ -553,7 +605,7 @@ export class Planner {
     const people = [aimed.organiser ?? ''].filter((x) => x !== '');
     return {
       ...this.#place(a, found.calendar),
-      ...{ act: 'respond', eventId: ownId(aimed), version: aimed.version, title: aimed.title },
+      ...{ act: 'respond', ...atOf(aimed), title: aimed.title },
       ...{ scope: found.event.seriesId === null ? null : scope, response: args.response },
       before: { start: aimed.start, end: aimed.end },
       after: null,
@@ -613,7 +665,12 @@ export class Planner {
       { signal: ctx.signal },
     );
   }
-  #mayTouch({ calendar }: Found, what: string): void {
+  #mayTouch({ calendar, event }: Found, what: string): void {
+    if (event.version === '')
+      throw new XinuError(
+        'unsupported',
+        `the service does not say whether this event is still as it was read, so nobody can ${what} it from here`,
+      );
     if (!calendar.writable)
       throw new XinuError(
         'unsupported',

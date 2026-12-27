@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { isKnown } from '../../src/connectors/shared/handles.ts';
 import type { ContactCard, FromCard, Person } from '../../src/memory/people.ts';
 import { handleFrom, letGoOfPeople } from '../../src/memory/people.ts';
 import { cardRef } from '../../src/memory/people-handles.ts';
@@ -228,4 +229,112 @@ test('people.forgotten: an address that one book has no more goes with the last 
   // The one that the owner knew by themselves is all there is, and it is one to write to.
   assert.deepEqual(lab.values(lab.get(dana.entityId)), ['dana@post.example']);
   assert.deepEqual(old(lab.get(dana.entityId)), []);
+});
+
+const forgets = (lab: Lab, ...books: string[]): void =>
+  lab.p.tx((x) => {
+    letGoOfPeople(x, books);
+  });
+const rowOf = ({ p }: Lab, id: string) =>
+  p.read((r) => r.prepare('SELECT * FROM entities WHERE id = ?').get([id])) ??
+  assert.fail('there is no such row');
+
+test('people.forgotten: a card without a name keeps the address of somebody whom another book has named', async (t) => {
+  const lab = await peopleStart(t);
+  const dana = reads(lab, card('c', 'Dana Reed', ['dana'])).person?.entityId ?? assert.fail();
+  const other = reads(lab, card('zz', '', ['dana', 'second']), OTHER).person?.entityId ?? assert.fail();
+  assert.notEqual(other, dana);
+  forgets(lab, BOOK);
+  assert.deepEqual(lab.values(lab.get(dana)), ['dana@post.example']);
+  assert.deepEqual(old(lab.get(dana)), []);
+  forgets(lab, OTHER);
+  assert.deepEqual(lab.values(lab.get(dana)), []);
+});
+
+test('people.forgotten: a card that may be of two people keeps the addresses of both, and names neither', async (t) => {
+  const lab = await peopleStart(t);
+  const [lee, berg] = [card('a', 'Anna Lee', ['lee']), card('b', 'Anna Berg', ['berg'])].map(
+    (c) => reads(lab, c).person?.entityId ?? assert.fail(),
+  );
+  assert.equal(reads(lab, card('zz', 'Anna', ['lee', 'berg']), OTHER).maybe.length, 2);
+  forgets(lab, BOOK);
+  for (const [id = '', address] of [
+    [lee, 'lee'],
+    [berg, 'berg'],
+  ])
+    assert.deepEqual(lab.values(lab.get(id)), [`${String(address)}@post.example`]);
+});
+
+test('people.forgotten: whoever a book names as well is known from that book too', async (t) => {
+  const lab = await peopleStart(t);
+  const id = reads(lab, card('c', 'Dana Reed', ['dana'])).person?.entityId ?? assert.fail();
+  reads(lab, card('zz', 'Dana Reed', ['dana']), OTHER);
+  const sources = (): string[] =>
+    (JSON.parse(String(rowOf(lab, id)['labels'])) as { privateSources: string[] }).privateSources;
+  assert.deepEqual(sources(), [BOOK, OTHER]);
+  forgets(lab, BOOK);
+  assert.deepEqual([sources(), lab.get(id)?.name], [[OTHER], 'Dana Reed']);
+});
+
+test('people.split: a book names after it whom it has a card of', async (t) => {
+  const lab = await peopleStart(t);
+  const { p, people } = lab;
+  const names = (id: string): unknown => JSON.parse(String(rowOf(lab, id)['card_names']));
+  // Once with the row of before, which comes back, and once with a new one.
+  const dana = reads(lab, card('c', 'Dana Reed', ['dana'])).person?.entityId ?? assert.fail();
+  const kim = reads(lab, card('zz', 'Kim Vale', ['kim']), OTHER).person?.entityId ?? assert.fail();
+  p.tx((x) => people.merge(x, dana, kim, 'owner'));
+  p.tx((x) => people.split(x, dana, [mail('kim')]));
+  assert.deepEqual([names(dana), names(kim)], [{ [BOOK]: 'Dana Reed' }, { [OTHER]: 'Kim Vale' }]);
+  const both = reads(lab, card('d', 'Uma Bell', ['uma', 'bell'])).person?.entityId ?? assert.fail();
+  reads(lab, card('yy', 'Uma', ['bell']), OTHER);
+  const alone = p.tx((x) => people.split(x, both, [mail('uma')])).entityId;
+  assert.deepEqual(
+    [names(both), names(alone)],
+    [{ [BOOK]: 'Uma Bell', [OTHER]: 'Uma' }, { [BOOK]: 'Uma Bell' }],
+  );
+});
+
+test('people.forgotten: a stranger whom a book had named is a stranger again, and known by nobody’s word', async (t) => {
+  const lab = await peopleStart(t);
+  const { p, people } = lab;
+  const MAIL = `acc_${'0'.repeat(25)}3`;
+  const writes = (address: string, from_: object): string =>
+    p.tx((x) => people.ensure(x, { ...WORK, ...from_ }, mail(address), 'Your bank', 'untrusted'))?.entityId ??
+    assert.fail();
+  const kim = writes('kim', { privateSources: [MAIL] });
+  const uma = writes('uma', {});
+  assert.equal(reads(lab, card('k', 'Kim Vale', ['kim'])).person?.entityId, kim);
+  assert.equal(reads(lab, card('u', 'Uma Bell', ['uma'])).person?.entityId, uma);
+  assert.deepEqual(
+    [rowOf(lab, kim)['origin'], rowOf(lab, kim)['origin_before_card']],
+    ['imported', 'untrusted'],
+  );
+  const isTheOwners = (address: string): boolean =>
+    p.read((r) => isKnown(r, 'work', `${address}@post.example`));
+  assert.equal(isTheOwners('kim'), true);
+  forgets(lab, BOOK);
+  assert.deepEqual([isTheOwners('kim'), isTheOwners('uma')], [false, false]);
+  // The mail that they wrote is still there, and nobody else has told of the other one.
+  assert.deepEqual(
+    [rowOf(lab, kim)['origin'], lab.values(lab.get(kim)), lab.values(lab.get(uma))],
+    ['untrusted', ['kim@post.example'], []],
+  );
+});
+
+test('people.forgotten: a stranger who was joined to somebody of a book gains nothing that outlasts the book', async (t) => {
+  const lab = await peopleStart(t);
+  const { p, people } = lab;
+  const kim = reads(lab, card('k', 'Kim Vale', ['kim'])).person?.entityId ?? assert.fail();
+  p.tx((x) => people.ensure(x, WORK, mail('other'), 'Kim', 'untrusted'));
+  reads(lab, card('k', 'Kim Vale', ['kim', 'other']));
+  assert.equal(count(lab), 1);
+  forgets(lab, BOOK);
+  assert.deepEqual(lab.values(lab.get(kim)), []);
+  // What the owner has said themselves holds, whatever a stranger or a book said before.
+  const dana = lab.make('Dana Reed', [mail('dana')]);
+  p.tx((x) => people.ensure(x, WORK, mail('d'), 'Dana', 'untrusted'));
+  reads(lab, card('d', 'Dana Reed', ['dana', 'd']));
+  forgets(lab, BOOK);
+  assert.ok(lab.values(lab.get(dana.entityId)).includes('dana@post.example'));
 });

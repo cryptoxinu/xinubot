@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { done } from '../support/calendar-became.ts';
 import { type CalendarTest, calendarStart, eventsOf, factsOf, textOf } from '../support/calendar-start.ts';
 import {
   ACTS,
@@ -121,6 +122,7 @@ both(
       assert.ok(earlier.every((id) => x.action(id).state === 'confirmed'));
       earlier.push(x.actionOf(c).id);
       await w.end();
+      await pass(x, 70_000);
     }
   },
 );
@@ -158,17 +160,20 @@ both('calendar.late_change, the same once more is the same try, and never a seco
   assert.equal(live(x).length, 1);
   await tooLate(x);
   assert.deepEqual([x.actionOf(c).state, x.actionOf(again).state], ['confirmed', 'confirmed']);
-  // Once both are known, one more of the same is meant as one more.
-  assert.equal(factsOf(await x.tool(later, 'create', gym))['done'], 'create');
+  // It is there by now, so one more is made only when the owner wants one more.
+  assert.match(textOf(await x.tool(later, 'create', gym)), /is in the calendar, so nothing was made/);
+  assert.equal(live(x).length, 1);
+  assert.equal(factsOf(await x.tool(later, 'create', { ...gym, another: true }))['done'], 'create');
   assert.equal(live(x).length, 2);
   await later.end();
 });
 
-both('calendar.late_change, what has not come for ten minutes was not done', async (x) => {
+both('calendar.late_change, what has not come for ten minutes is still not known', async (x) => {
   x.book(sam).put({ title: 'Dentist', start: at('08:00') });
   const before = await x.atWork();
   const target = await named(x, before, 'Dentist');
   await before.end();
+  let n = 0;
   for (const [op, args] of [
     ['create', gym],
     ['update', { ...target, changes: { title: 'Doctor' } }],
@@ -179,12 +184,13 @@ both('calendar.late_change, what has not come for ten minutes was not done', asy
     x.calendars.holdsNext = true;
     const c = await soon(x, x.begin(w, op, args));
     const { id } = x.actionOf(c);
-    assert.deepEqual([x.action(id).state, open(x)], ['unconfirmed', 1], `${op}: ${textOf(c)}`);
+    n += 1;
+    assert.deepEqual([x.action(id).state, open(x)], ['unconfirmed', n], `${op}: ${textOf(c)}`);
     // A stop in between forgets nothing of it.
     if (op === 'create') await x.restart();
     else await w.end();
     await tooLate(x);
-    assert.deepEqual([x.action(id).state, open(x)], ['failed', 0], op);
+    assert.deepEqual([x.action(id).state, open(x)], ['unconfirmed', n], op);
   }
   assert.deepEqual([live(x).length, live(x, 'Dentist').length], [0, 1]);
 });
@@ -204,25 +210,82 @@ both('calendar.lost_answer, an answer that is looked up says for which time it w
   await w.end();
 });
 
-both('calendar.lost_answer, a deletion that the next daemon looks up has its Undo', async (x) => {
-  const e = x.book(sam).put({ title: 'Dentist', start: at('08:00') });
-  const w = await x.atWork();
-  const target = await named(x, w, 'Dentist');
-  const over = Promise.withResolvers<undefined>();
-  x.calendars.after = (one) => {
-    if (one.method === 'GET') return Promise.resolve();
-    over.resolve(undefined);
-    return new Promise(() => undefined);
-  };
-  void x.begin(w, 'delete', target).catch(() => undefined);
-  await over.promise;
-  x.calendars.after = () => Promise.resolve();
-  await x.restart();
-  await pass(x, 20_000);
-  assert.deepEqual([e.gone, x.changes().length], [true, 1]);
-  await x.undo();
-  assert.equal(live(x, 'Dentist').length, 1);
-});
+for (const op of ['create', 'delete'] as const)
+  for (const legacy of [false, true])
+    test(`calendar.write_once, Undo before receipt: ${op}, ${legacy ? 'legacy' : 'new'}`, async (t) => {
+      const { x, of } = await stopsAt(t, 'google');
+      // At this restart the run ends before the engine looks up the action.
+      const w = await x.atWork({ recoveries: 3 });
+      if (op === 'delete') x.book(sam).put({ title: 'Gym', start: at('18:00') });
+      const args = op === 'delete' ? await named(x, w, 'Gym') : gym;
+      const stopped = Promise.withResolvers<void>();
+      of.meet((step) => {
+        if (step !== 'before_receipt_commit') return Promise.resolve();
+        stopped.resolve();
+        return new Promise(() => undefined);
+      });
+      try {
+        const call = x.begin(w, op, args).then((c) => assert.fail(textOf(c)));
+        await soon(x, Promise.race([stopped.promise, call]));
+      } finally {
+        of.meet(null);
+      }
+      const card = x.changes()[0] ?? assert.fail('Undo was not offered before the receipt');
+      const action = x.read((r) =>
+        r.prepare("SELECT id FROM actions WHERE run_id = ? AND state = 'dispatched'").get([w.run.id]),
+      );
+      const id = action?.['id'];
+      assert.ok(typeof id === 'string');
+      if (legacy) {
+        await x.restart((db) => {
+          const cleared = db.prepare('UPDATE cards SET action_id = NULL WHERE id = ?').run(card.id);
+          assert.equal(cleared.changes, 1);
+        });
+      } else {
+        const saved = x.read((r) => r.prepare('SELECT action_id FROM cards WHERE id = ?').get([card.id]));
+        assert.equal(saved?.['action_id'], id);
+        await x.restart();
+      }
+      await pass(x, 20_000);
+      assert.equal(x.run(w.run.id).state, 'outcome_unknown');
+      assert.equal(x.action(id).state, 'confirmed');
+      assert.equal(x.calendars.writes().length, 1);
+      const told = x.cards('notice').filter((c) => {
+        const code = c.body['code'];
+        return code === 'calendar_changed' || code === 'outcome_done' || code === 'outcome_not_done';
+      });
+      assert.deepEqual(told, [card]);
+      assert.equal(card.state, 'open');
+      assert.deepEqual(card.body['actions'], ['undo', 'ack']);
+      await x.undo(card.id);
+      assert.equal(live(x).length, op === 'delete' ? 1 : 0);
+    });
+
+both(
+  'calendar.lost_answer, a deletion that the next daemon looks up has its Undo where the service proves it',
+  async (x, _, p) => {
+    const e = x.book(sam).put({ title: 'Dentist', start: at('08:00') });
+    const w = await x.atWork();
+    const target = await named(x, w, 'Dentist');
+    const over = Promise.withResolvers<undefined>();
+    x.calendars.after = (one) => {
+      if (one.method === 'GET') return Promise.resolve();
+      over.resolve(undefined);
+      return new Promise(() => undefined);
+    };
+    void x.begin(w, 'delete', target).catch(() => undefined);
+    await over.promise;
+    x.calendars.after = () => Promise.resolve();
+    await x.restart();
+    await pass(x, 20_000);
+    assert.equal(e.gone, true);
+    // Microsoft says no more than that it is not there, which it says of one that was moved as well.
+    assert.equal(x.changes().length, p === 'google' ? 1 : 0);
+    if (p === 'microsoft') return;
+    await x.undo();
+    assert.equal(live(x, 'Dentist').length, 1);
+  },
+);
 
 both('calendar.lost_answer, an event that was put into another calendar meanwhile is found', async (x) => {
   const book = x.book(sam);
@@ -249,6 +312,35 @@ both('calendar.lost_answer, an event that was put into another calendar meanwhil
   await w.end();
 });
 
+for (const op of ['create', 'delete'] as const)
+  test(`calendar.lost_answer, a new binding during credential renewal cannot confirm a ${op}`, async (t) => {
+    const x = await calendarStart(t);
+    await x.link('google', sam);
+    const w = await x.atWork();
+    x.book(sam).put({ title: 'Dentist', start: at('08:00') });
+    const args = op === 'create' ? gym : await named(x, w, 'Dentist');
+    const { calendars } = x;
+    calendars.losesNext = true;
+    let reads = 0;
+    let refused = false;
+    calendars.after = (one) => {
+      if (one.method !== 'GET') {
+        calendars.refuse({ status: 401, body: '{}' }, { when: /\/events\// });
+      } else if (one.status === 401) {
+        refused = true;
+        x.tx((tx) => tx.prepare('UPDATE accounts SET binding = binding + 1').run([]));
+      } else if (refused && one.path.includes('/events/')) {
+        reads += 1;
+      }
+      return Promise.resolve();
+    };
+    const c = await done(x, w, op, args);
+    await tooLate(x);
+    assert.ok(refused);
+    assert.deepEqual([reads, x.actionOf(c).state, x.changes().length], [0, 'unconfirmed', 0]);
+    await w.end();
+  });
+
 // -- At a server of CalDAV
 
 test('calendar.late_change, a file that comes late is known then, and the same is never put twice: dav', async (t) => {
@@ -266,6 +358,28 @@ test('calendar.late_change, a file that comes late is known then, and the same i
   assert.equal(home.files.size, 1);
   await tooLate(x);
   assert.deepEqual([x.actionOf(c).state, home.files.size], ['confirmed', 1]);
+  await w.end();
+});
+
+test('calendar.lost_answer, a renamed file in the same calendar is still there: dav', async (t) => {
+  const { x, dav, home, connect } = await davStart(t);
+  await connect();
+  dav.put(home, 'old.ics', [`${VIENNA}${DAY.replaceAll('-', '')}T120000`, 'DURATION:PT1H', 'SUMMARY:Gym']);
+  const w = await x.atWork();
+  const target = await named(x, w, 'Gym');
+  dav.holdsNext = true;
+  dav.before = (one) => {
+    if (one.method === 'DELETE') {
+      const file = home.files.get('old.ics') ?? assert.fail('missing original file');
+      home.files.delete('old.ics');
+      dav.keep(home, 'renamed.ics', file.body);
+    }
+    return Promise.resolve();
+  };
+  const c = await done(x, w, 'delete', target);
+  await tooLate(x);
+  assert.ok(home.files.has('renamed.ics'));
+  assert.deepEqual([x.actionOf(c).state, x.changes().length], ['unconfirmed', 0]);
   await w.end();
 });
 

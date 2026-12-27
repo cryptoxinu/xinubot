@@ -7,6 +7,7 @@ import type { DaemonModule } from '../../host.ts';
 import type { Store } from '../../store/index.ts';
 import { CALENDAR_TOOL, calendarTool } from '../../tools/calendar/index.ts';
 import { registerCalendarPolicy } from '../../tools/calendar/policy.ts';
+import { dropSpent } from '../../tools/calendar/number.ts';
 import { CALENDAR_CHANGED, CalendarUndo } from '../../tools/calendar/undo.ts';
 import { registerBriefSection } from '../../scheduler/brief.ts';
 import { registerBehindKey, registerTriggerSource } from '../../scheduler/triggers/port.ts';
@@ -27,6 +28,7 @@ import { GRAPH_CALENDAR, GraphCalendar } from './graph.ts';
 import { CalendarConnector } from './index.ts';
 import { linksIn } from './links.ts';
 import { todaySection } from './today.ts';
+import { dropStarts } from './started-by.ts';
 import { calendarSource, runsBehindKey } from './trigger.ts';
 
 /** What this part gives to others. */
@@ -88,6 +90,8 @@ export function calendarModule(o: {
         ...{ clock, store, calendar, undo: taking },
         askForMore: (id) => h.port('connections').reportFailure(id, 'more_access_needed'),
         addressesOf: (space, person) => mailOf(h.store, people, space, person),
+        lookAgain: (id) => h.port('engine').lookAgain(id),
+        log: () => h.log,
         // An event that begins in a few minutes may have just been put in.
         changed: () => {
           for (const name of ['calendar:calendar', 'calendar:suite'] as const)
@@ -112,7 +116,15 @@ export function calendarModule(o: {
         },
         { alsoSettled: true },
       );
-      registerSystemJob('calendar.undo', 'daily@04:25', () => Promise.try(() => taking.sweep()));
+      registerSystemJob('calendar.undo', 'daily@04:25', () =>
+        Promise.try(() => {
+          taking.sweep();
+          h.store.tx((t) => {
+            dropSpent(t, clock.now());
+            dropStarts(t, clock.now());
+          });
+        }),
+      );
       h.provide('calendar', { connector: calendar, contacts });
     },
     work() {

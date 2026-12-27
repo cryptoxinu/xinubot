@@ -42,7 +42,7 @@ test('contacts.whole: a card that the server does not give takes no address from
   await connect('dav_contacts');
   assert.equal(peopleIn(await search(x, 'guest')).length, 3);
   const cleo = book.files.get('Cleo.vcf') ?? assert.fail();
-  for (const odd of ['silent', 'empty', 'elsewhere', 'unmarked'] as const) {
+  for (const odd of ['silent', 'empty', 'elsewhere', 'unmarked', 'hollow'] as const) {
     cleo.odd = odd;
     book.version += 1;
     await x.clock.advance(LATER);
@@ -78,6 +78,10 @@ both('contacts.whole: a page that nobody can read is not an empty book', async (
     ],
     ['addresses that are none', (b: JsonObject) => [{ ...first(b), emailAddresses: 'dana@acorn.example' }]],
     ['an address that is none', (b: JsonObject) => [{ ...first(b), emailAddresses: [null] }]],
+    [
+      'an address without its words',
+      (b: JsonObject) => [{ ...first(b), emailAddresses: [{ name: 'Dana' }] }],
+    ],
   ] as [string, (b: JsonObject) => unknown][]) {
     x.calendars.spoils = (one, body) =>
       /connections$|\/contacts$/.test(one.path)

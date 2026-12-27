@@ -34,9 +34,10 @@ export interface Watch<T extends Trigger = Trigger> extends AutomationId {
 export interface FoundFiring extends Firing {
   /**
    * The runs of ours that brought it about, as one that changed a row or did a task. What an automation has done itself,
-   * directly or through others, does not start it (rules 37 and 40).
+   * directly or through others, does not start it (rules 37 and 40). As a question it is asked in the transaction of the
+   * start, for what a run has done can be seen outside before it is known here.
    */
-  byRun?: string | readonly string[];
+  byRun?: string | readonly string[] | ((r: Reader) => readonly string[]);
   /**
    * Why it may not start after all, for what only the transaction of the start can say, such as a limit that several
    * automations share. Asked when nothing else speaks against it. It writes there what it has to remember.
@@ -50,13 +51,13 @@ export interface Look {
   firings: FoundFiring[];
   /** Given back at the next look. It may hold content, and a purge takes it away. */
   state: Json;
-  /** There is more: it is asked again at once. For a long backlog, about a hundred firings at a time. */
+  /** There is more: it is asked again at once, with the state that it gave. For whatever takes more than one look. */
   more?: true;
 }
 
 /**
- * Looks at one place. The new state and the firings of a look are written in one transaction, so a crash leaves both or
- * neither (rule 33). It is not asked while everything is paused, its space is closed or a hold stands, and goes on from its
+ * Looks at one place. The new state is written in one transaction with the firings of a look, or with the last of them where
+ * they are more than a hundred, so a crash loses none (rule 33). It is not asked while everything is paused, its space is closed or a hold stands, and goes on from its
  * state after that.
  */
 export interface TriggerSource<T extends Trigger = Trigger> {

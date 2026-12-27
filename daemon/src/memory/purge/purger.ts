@@ -21,6 +21,7 @@ import type {
   Purger,
   RevocationLedger,
 } from '../../ports.ts';
+import { letGoOfGroups } from '../../policy/mandates/groups.ts';
 import { visible } from '../../policy/odd-characters.ts';
 import type { BlobStore, EventRow, Store, Tx } from '../../store/index.ts';
 import { isAway } from '../../store/datadir.ts';
@@ -32,7 +33,7 @@ import { note, noted } from '../ledger.ts';
 import { type Match, digests, matchOf, openPurges, putTombstone } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
 import { letGoOfPeople } from '../people.ts';
-import { accountsIn, cameFrom, letGoOfThreads, runsOf, writtenBy } from './accounts.ts';
+import { accountsIn, cameFrom, letGoOfInvitations, letGoOfThreads, runsOf, writtenBy } from './accounts.ts';
 import { copiesOf } from './copies.ts';
 import {
   BLOBS,
@@ -841,7 +842,9 @@ export class DataPurger implements Purger {
       for (const p of events) removeRows(t, p, { ...about, refs: seqs });
       this.#withoutTarget(t, refs);
       letGoOfThreads(t, accountsIn(refs));
+      letGoOfInvitations(t, accountsIn(refs));
       letGoOfPeople(t, accountsIn(refs));
+      letGoOfGroups(t, accountsIn(refs), clock.now());
       clearState(t, refs);
       const proof = this.#p.revocations()?.proof(id);
       t.append({

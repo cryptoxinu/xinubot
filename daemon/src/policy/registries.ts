@@ -70,13 +70,16 @@ export interface GroupNow {
 }
 /**
  * Why nobody is in a group. `unread`: the book was not read just now, or not whole. `twice`: two have that name.
- * `not_alone`: somebody else can write in the book, or nobody can say whether they can.
+ * `not_alone`: somebody else can write in the book, or nobody can say whether they can. `name_only`: its service knows it by
+ * its name alone, so nobody can say whether it is the same one later.
  */
-export type NoGroup = 'no_book' | 'unread' | 'not_there' | 'twice' | 'not_alone';
+export type NoGroup = 'no_book' | 'unread' | 'not_there' | 'twice' | 'not_alone' | 'name_only';
 /** The groups in the address book that belongs to an account, and in no other. */
 export interface ContactGroups {
-  /** Reads the book, unless that was done a moment ago. */
-  read(account: string): Promise<void>;
+  /** Reads the book, unless that was done a moment ago. `isAnew`: by a reading that begins after this was asked. */
+  read(account: string, o?: { isAnew?: boolean }): Promise<void>;
+  /** What was read counts no more, since nobody could read the book again. */
+  letGo(account: string): void;
   now(r: Reader, account: string, group: string): GroupNow | NoGroup;
 }
 /** A calendar of an account of this space, with those who see it now, as the owner would sign for it. */

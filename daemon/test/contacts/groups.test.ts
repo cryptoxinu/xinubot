@@ -5,7 +5,7 @@ import type { Credentials } from '../../src/connections/types.ts';
 import { AddressGroups } from '../../src/connectors/contacts/groups.ts';
 import type { ContactsBackend, GroupBook } from '../../src/connectors/contacts/types.ts';
 import { floorsOfSend } from '../../src/outbound/floors.ts';
-import { GROUP_CHANGED } from '../../src/policy/mandates/groups.ts';
+import { GROUP_CHANGED, letGoOfGroups } from '../../src/policy/mandates/groups.ts';
 import { registerFloor } from '../../src/policy/registries.ts';
 import { mail as letterTo, send } from '../fakes/fixture-tools.ts';
 import { type CalendarTest, calendarStart } from '../support/calendar-start.ts';
@@ -23,6 +23,9 @@ const [DANA, KIM, IVO] = ['dana@acorn.example', 'kim@firm.example', 'ivo@marsh.e
 const TEAM = 'contactGroups/a1';
 
 const group = (b: Book) => b.cardGroups[0] ?? assert.fail('there is no group');
+
+const refused = (reason: string) => (e: { code?: string; details?: JsonObject }) =>
+  e.code === 'unsupported' && e.details?.['reason'] === reason;
 
 let ops = 0;
 /** What the owner and a bot do with a permission about a group of an account. */
@@ -121,7 +124,6 @@ for (const [name, provider, put] of [
       return { folder: 'AAteam' };
     },
   ],
-  ['a category at microsoft', 'microsoft', () => ({ groups: ['Team'] })],
 ] as const)
   test(`group.reach: a permission for a group reaches whoever is in it now, and nobody else: ${name}`, async (t) => {
     const x = await calendarStart(t);
@@ -155,7 +157,7 @@ for (const [name, provider, put] of [
     await w.end();
   });
 
-test('group.reach: the lists and the words of a book at Apple are groups too', async (t) => {
+test('group.reach: the lists of a book at Apple are groups too, and its words are none that a permission can stand on', async (t) => {
   const { x, dav, connect } = await davStart(t);
   const account = await connect('dav');
   const cards = dav.book();
@@ -170,14 +172,17 @@ test('group.reach: the lists and the words of a book at Apple are groups too', a
   await connect('dav_contacts');
   assert.equal(x.account(account).config['address'], ADDRESS);
   const l = lab(x, account);
-  for (const [group, one, other] of [
-    ['Team', KIM, DANA],
-    ['Club', DANA, KIM],
-  ] as const) {
-    const w = await l.allowed(group);
-    assert.deepEqual([await l.says(w, one), await l.says(w, other)], ['allow', 'ask'], group);
-    await w.end();
-  }
+  const w = await l.allowed('Team');
+  assert.deepEqual([await l.says(w, KIM), await l.says(w, DANA)], ['allow', 'ask']);
+  await w.end();
+  // A word that is taken off every card and given to others later is the same to anybody who looks.
+  await assert.rejects(l.stage('Club'), refused('group_name_only'));
+});
+test('group.reach: a category at Microsoft is known by its name alone, so the people are named instead', async (t) => {
+  const x = await calendarStart(t);
+  const account = await together(x, 'microsoft', sam);
+  x.book(sam).people.push({ name: 'Dana Reed', mails: [DANA], groups: ['Team'] });
+  await assert.rejects(lab(x, account).stage('Team'), refused('group_name_only'));
 });
 
 test('group.reach: where a letter to several people asks, as with a new mail, a group does not answer that', async (t) => {
@@ -265,12 +270,45 @@ for (const [what, change] of [
     await w.end();
   });
 
+test('group.closed: an unreadable book beside the known one may hold another group of the same name', async (t) => {
+  const { x, dav, connect } = await davStart(t);
+  const account = await connect('dav');
+  const cards = dav.book();
+  dav.card(cards, 'dana.vcf', 'UID:u-dana', 'FN:Dana Reed', `EMAIL:${DANA}`);
+  dav.card(cards, 'club.vcf', 'UID:u-club', 'FN:Club', 'KIND:group', 'MEMBER:urn:uuid:u-dana');
+  await connect('dav_contacts');
+  const { allowed, says } = lab(x, account);
+  const w = await allowed('Club');
+  assert.equal(await says(w, DANA), 'allow');
+  // The visible book has its old stamp, both when asking for the stamp and when reading the groups.
+  const body = `<multistatus xmlns="DAV:" xmlns:A="urn:ietf:params:xml:ns:carddav">
+    <response><href>/77/carddavhome/card/</href><propstat><prop>
+      <resourcetype><collection/><A:addressbook/></resourcetype><getctag>tag-${cards.version}</getctag>
+      <owner><href>/77/principal/</href></owner>
+    </prop><status>HTTP/1.1 200 OK</status></propstat></response>
+    <response><href>/77/carddavhome/other/</href><propstat><prop><resourcetype/></prop>
+      <status>HTTP/1.1 403 Forbidden</status></propstat></response>
+  </multistatus>`;
+  dav.refuse('PROPFIND', { status: 207, type: 'application/xml', body }, 2, /carddavhome[/]$/);
+  await x.clock.advance(LATER);
+  assert.equal(await says(w, DANA), 'ask');
+  await x.clock.advance(LATER);
+  assert.equal(await says(w, DANA), 'allow');
+  await w.end();
+});
+
 test('group.closed: a card that the server left out is asked for again, also when it says that nothing was changed', async (t) => {
   const { x, dav, connect } = await davStart(t);
   const account = await connect('dav');
   const cards = dav.book();
-  dav.card(cards, 'dana.vcf', 'UID:u-dana', 'FN:Dana Reed', `EMAIL:${DANA}`, 'CATEGORIES:Club');
+  dav.card(cards, 'dana.vcf', 'UID:u-dana', 'FN:Dana Reed', `EMAIL:${DANA}`);
   dav.card(cards, 'kim.vcf', 'UID:u-kim', 'FN:Kim Vale', `EMAIL:${KIM}`);
+  dav.card(
+    cards,
+    'club.vcf',
+    ...['UID:u-club', 'FN:Club', 'X-ADDRESSBOOKSERVER-KIND:group'],
+    'X-ADDRESSBOOKSERVER-MEMBER:urn:uuid:u-dana',
+  );
   await connect('dav_contacts');
   const { allowed, says } = lab(x, account);
   const w = await allowed('Club');
@@ -289,8 +327,6 @@ test('group.closed: a card that the server left out is asked for again, also whe
 
 test('group.closed: a sheet about a group that nobody can speak for is not drawn, and says why', async (t) => {
   const { x, account, book, stage } = await team(t);
-  const refused = (reason: string) => (e: { code?: string; details?: JsonObject }) =>
-    e.code === 'unsupported' && e.details?.['reason'] === reason;
   await assert.rejects(stage('Family'), refused('group_not_there'));
   // The book of another account answers for nobody.
   const other = await x.link('google', alex);
@@ -399,6 +435,88 @@ test('group.grows: a book that does not answer is asked again at the next round,
   assert.equal(told().length, 1, x.f.lines.slice(-6).join(''));
 });
 
+test('group.grows: everybody is named with the whole address before a message reaches them, however many come at once', async (t) => {
+  const { x, book, allowed, says, told } = await team(t);
+  const w = await allowed('Team');
+  const domain = `${'long-name-of-a-firm.'.repeat(4)}example`;
+  const at = (n: number): string => `guest${String(n).padStart(3, '0')}@${domain}`;
+  for (let n = 0; n < 105; n += 1) book.people.push({ name: `Guest ${n}`, mails: [at(n)], groups: [TEAM] });
+  await x.clock.advance(LATER);
+  await says(w, DANA);
+  const named = (): number[] =>
+    Array.from({ length: 105 }, (_, n) => n).filter((n) =>
+      told().some((text) => text.includes(`(${at(n)})`)),
+    );
+  // At once it is a hundred on five notices, and the others are named by the next look and reached with it.
+  assert.deepEqual([named().length, told().length], [100, 5]);
+  const [left = -1] = Array.from({ length: 105 }, (_, n) => n).filter((n) => !named().includes(n));
+  assert.equal(await says(w, at(left)), 'allow');
+  assert.deepEqual([named().length, told().length], [105, 6]);
+  for (let n = 0; n < 105; n += 1) assert.equal(await says(w, at(n)), 'allow', at(n));
+  assert.equal(told().length, 6);
+  await w.end();
+});
+
+test('group.lost: a group that was gone once needs another yes, also when it is there again', async (t) => {
+  const { x, book, allowed, says, told } = await team(t);
+  const w = await allowed('Team');
+  const was = group(book).name;
+  group(book).name = 'Old team';
+  await x.clock.advance(LATER);
+  assert.equal(await says(w, DANA), 'ask');
+  group(book).name = was;
+  for (let n = 0; n < 2; n += 1) {
+    await x.clock.advance(LATER);
+    assert.equal(await says(w, DANA), 'ask');
+  }
+  assert.equal(told().length, 1);
+  assert.match(told()[0] ?? '', /allow it for the group anew/);
+  await w.end();
+  const again = await allowed('Team');
+  assert.equal(await says(again, DANA), 'allow');
+  await again.end();
+});
+
+test('group.lost: whoever could not be told that it is gone hears it later', async (t) => {
+  const { x, book, allowed, says, told } = await team(t);
+  const w = await allowed('Team');
+  const archive = (at: number | null) =>
+    x.tx((tx) => void tx.prepare('UPDATE threads SET archived_at = ?').run([at]));
+  archive(x.clock.now());
+  book.cardGroups.splice(0);
+  await x.clock.advance(LATER);
+  assert.deepEqual([await says(w, DANA), told()], ['ask', []]);
+  archive(null);
+  for (let n = 0; n < 2; n += 1) {
+    await x.clock.advance(LATER);
+    await says(w, DANA);
+  }
+  assert.equal(told().length, 1);
+  await w.end();
+});
+
+test('group.lost: with its address book the digests of a group go, the owner is told once, and no later book counts', async (t) => {
+  const { x, account, allowed, says, told } = await team(t);
+  const w = await allowed('Team');
+  const kept = (): string =>
+    JSON.stringify(
+      x.read((r) => r.prepare("SELECT position FROM cursors WHERE stream GLOB 'group:*'").all()),
+    );
+  const [book] = x.read((r) => r.prepare("SELECT id FROM accounts WHERE kind = 'contacts'").all());
+  const id = String(book?.['id']);
+  assert.match(kept(), new RegExp(id));
+  for (let n = 0; n < 2; n += 1)
+    x.tx((tx) => {
+      letGoOfGroups(tx, [id], x.clock.now());
+    });
+  assert.doesNotMatch(kept(), new RegExp(`${id}|[0-9a-f]{32}`));
+  assert.equal(told().length, 1);
+  assert.match(told()[0] ?? '', /address book with your group “Team” was forgotten.*“primary” asks again/);
+  await x.clock.advance(LATER);
+  assert.deepEqual([await says(w, DANA), told().length, account === id], ['ask', 1, false]);
+  await w.end();
+});
+
 test('group.sheet: whoever came between the sheet and the signature is told of, whatever the sheet says by then', async (t) => {
   const { x, book, stage, sign, told } = await team(t);
   const offer = await stage('Team');
@@ -428,6 +546,38 @@ test('group.dispatch: whoever is taken out after the yes of the permission gets 
   assert.equal(x.service.done.length, 1);
   await w.end();
 });
+
+for (const [what, change] of [
+  [
+    'the owner took them out a second ago',
+    (b) => void b.people.splice(0, 1, { name: 'Dana Reed', mails: [DANA] }),
+  ],
+  [
+    'the book cannot be read any more',
+    (_, x) => x.calendars.refuse({ status: 503 }, { times: 50, when: /contactGroups|connections/ }),
+  ],
+  [
+    'the book is read in part alone',
+    (_, x) => {
+      x.calendars.spoils = (one, body) =>
+        /connections$/.test(one.path) ? { ...body, nextPageToken: 7 } : body;
+    },
+  ],
+] as [string, (b: Book, x: CalendarTest) => void][])
+  test(`group.dispatch: the last look before the act is one of now: ${what}`, async (t) => {
+    const { x, book, allowed, propose, says } = await team(t);
+    const w = await allowed('Team');
+    const one = await propose(w, DANA);
+    assert.equal(one.action?.state, 'approved');
+    change(book, x);
+    const id = one.action?.id ?? '';
+    await inTime(x, x.send(w.ctx, id)).catch(() => undefined);
+    assert.notEqual(x.action(id).state, 'confirmed');
+    assert.equal(x.service.done.length, 0);
+    // Whatever was read before does not come back for the next one.
+    assert.equal(await says(w, DANA), 'ask');
+    await w.end();
+  });
 
 test('group.forget: what stands beside a term goes with the term and with the account', async (t) => {
   const { x, account, stage, sign } = await team(t);

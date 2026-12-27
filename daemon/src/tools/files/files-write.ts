@@ -148,6 +148,7 @@ export function filesWriteTool(p: FileParts): Tool {
       await placeAttachments(p, ctx);
       return stated(op, args, ctx);
     },
+    about: 'your files',
     lookup(op, action) {
       // It is asked first of all after a crash, so the owner reads of the change no later than of the end of the run.
       void p.kept.resume();

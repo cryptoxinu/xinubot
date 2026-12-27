@@ -402,6 +402,7 @@ export function houseTool(p: HouseToolParts): Tool {
     },
     // What a thing was asked for is not looked up again: it says itself what it is.
     looksUp: ['describe'],
+    about: 'the description of your home',
     lookup: (_, action) => Promise.try(() => p.describing.wasKept(action.target)),
     summary: (op) =>
       ({

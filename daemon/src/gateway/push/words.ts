@@ -1,5 +1,6 @@
 import type { CardRecord, MessageBlock } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { ownerStopped } from '../../engine/links.ts';
 import { isGuest } from '../../store/guests.ts';
 import { type SqlDriver, cardRecord } from '../../store/index.ts';
 import { readRow } from '../../computers/rows.ts';
@@ -146,7 +147,7 @@ export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
   const run =
     card.runId === undefined
       ? undefined
-      : r.prepare('SELECT source FROM runs WHERE id = ?').get([card.runId]);
+      : r.prepare('SELECT source, state, state_reason AS reason FROM runs WHERE id = ?').get([card.runId]);
   // Code says what an automation found on a card without a run. A reminder and a notice are more than that.
   const isResult =
     card.runId === undefined &&
@@ -155,6 +156,10 @@ export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
     r.prepare('SELECT 1 AS n FROM deliveries WHERE card_id = ?').get([card.id]) !== undefined;
   // Found files are a question only when the run waits for one of them. Else they are there to look at, like a file.
   const kind = card.kind === 'files' && card.body.waits !== true ? 'file' : card.kind;
+  const isStopped =
+    card.kind === 'notice' &&
+    run !== undefined &&
+    ownerStopped({ state: run['state'], reason: run['reason'] });
   return {
     ...{ id: card.id, kind: isResult ? 'result' : kind, subject: `card:${card.id}` },
     ...{
@@ -162,6 +167,7 @@ export function itemOfCard(r: Reader, card: CardRecord): AttentionItem {
       space: row === undefined ? null : String(row['space']),
     },
     ...(card.kind === 'notice' ? { class: card.body.code } : {}),
+    ...(isStopped ? { isStopped } : {}),
     // An approval is asked for by the engine whoever began the run; the rest waits for the owner when they began it.
     asked: card.kind === 'approval' || run?.['source'] === 'owner',
   };

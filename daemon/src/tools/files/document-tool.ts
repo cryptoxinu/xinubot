@@ -40,6 +40,8 @@ export function documentTool(o: {
   files: () => FileParts;
   name: string;
   description: string;
+  /** What it changes, as the owner calls it. */
+  about: string;
   schemas: Record<string, JSONSchema>;
   summary: string;
   read(op: string, from: DocSource, args: JsonObject, ctx: ToolContext): Promise<Answer>;
@@ -149,6 +151,7 @@ export function documentTool(o: {
       const a = asked(write, given, ctx);
       return 'online' in a ? onlineOnce(a.online, a.ask, ctx) : writeOnce(o.editor, a.ask, ctx);
     },
+    about: o.about,
     lookup: async (_, action) => (await o.online.outcome(action.id)) ?? o.editor.outcome(action.id),
     facts(op, given, ctx) {
       const write = writeOf(op);

@@ -726,6 +726,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
       if (name !== 'list' && name !== 'guide') p.pulse();
       return { origin: 'system', content: said(value) };
     },
+    about: 'your reminders and planned work',
     lookup: (name, action) =>
       Promise.try(() => read((r) => (isDone(r, name, action) ? 'applied' : 'not_applied'))),
     summary: (name) => SUMMARY[name] ?? 'Looking at what is planned',

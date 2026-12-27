@@ -36,7 +36,8 @@ export interface Shorter {
 export type Watched =
   /**
    * `follows`: a formula that was made longer for new rows. It goes back by itself when they go. `back`: one that is put
-   * back before they go, while the rows that it reads have other numbers. It stands in `row` once they are gone.
+   * back before they go, while the rows that it reads have other numbers. It stands in `row` once they are gone. `was`:
+   * the row where it stands until the rows above it have come or gone, when that is another one than that of `spot`.
    */
   | {
       is: 'cell';
@@ -44,6 +45,7 @@ export type Watched =
       spot: Spot;
       before: Holds;
       after: Holds;
+      was?: number;
       follows?: true;
       back?: { holds: Holds; row: number };
     }

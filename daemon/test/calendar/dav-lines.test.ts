@@ -5,6 +5,7 @@ import {
   componentsIn,
   lineOf,
   paramOf,
+  saysTheSame,
   textFor,
   textIn,
   textsIn,
@@ -76,8 +77,13 @@ test('dav.zones: a zone by its own name, by that of Outlook, behind an address, 
   ];
   assert.deepEqual(at('Europe/Vienna'), ['2027-01-21T09:00']);
   assert.deepEqual(at('Eastern Standard Time'), ['2027-01-21T15:00']);
-  assert.deepEqual(at('/example.org/20070129_1/America/New_York'), ['2027-01-21T15:00']);
+  const behind = '/example.org/20070129_1/America/New_York';
+  const own = made.map((l) => l.replace('Our office', behind));
+  assert.deepEqual(at(behind, ...own), ['2027-01-21T15:00']);
   assert.deepEqual(at('Our office', ...made), ['2027-01-21T15:00']);
+  // One that only borrows the name of a place, and says nothing of its clocks, is no zone that anybody knows.
+  for (const none of [[], ['BEGIN:VTIMEZONE', `TZID:${behind}`, 'END:VTIMEZONE']])
+    assert.throws(() => at(behind, ...none), /cannot be read/);
 });
 
 test('dav.zones: a zone that only borrows the name of a place is what its own clocks do', () => {
@@ -106,6 +112,34 @@ test('dav.zones: a zone that only borrows the name of a place is what its own cl
   assert.throws(() => at(beside, ...zone(beside, '-2', place)), /cannot be read/);
   // What everybody knows by its name is that, whatever old rules a file has copied.
   assert.deepEqual(at('Europe/Vienna', ...zone('Europe/Vienna', '-2')), ['2027-01-21T09:00']);
+});
+
+test('dav.zones: a borrowed name counts for the years that somebody asks about, however old the event is', () => {
+  const behind = '/example.org/8/Europe/Vienna';
+  /** Vienna, until its clocks stay on summer time from the spring of this year on. */
+  const zone = (last: number): string[] => [
+    ...['BEGIN:VTIMEZONE', `TZID:${behind}`, 'BEGIN:STANDARD', 'DTSTART:19701025T030000'],
+    `RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=10;UNTIL=${last - 1}1231T000000Z`,
+    ...[
+      'TZOFFSETFROM:+0200',
+      'TZOFFSETTO:+0100',
+      'END:STANDARD',
+      'BEGIN:DAYLIGHT',
+      'DTSTART:19700329T020000',
+    ],
+    `RRULE:FREQ=YEARLY;BYDAY=-1SU;BYMONTH=3;UNTIL=${last}1231T000000Z`,
+    ...['TZOFFSETFROM:+0100', 'TZOFFSETTO:+0200', 'END:DAYLIGHT', 'END:VTIMEZONE'],
+  ];
+  const weekly = (last: number, asked: { start: number; end: number }): number => {
+    const lines = event(`DTSTART;TZID=${behind}:20180108T100000`, 'DURATION:PT1H', 'RRULE:FREQ=WEEKLY');
+    const e = entryIn(file(...zone(last), ...lines), 'Europe/Vienna', { asked });
+    return e === null ? 0 : eventsIn(e, NAMED, asked).length;
+  };
+  const winter = { start: Date.UTC(2027, 10, 1), end: Date.UTC(2027, 11, 1) };
+  assert.equal(weekly(2040, winter), 5);
+  // Its first years are those of Vienna, and in the year that is asked for its clocks do something else.
+  assert.throws(() => weekly(2027, winter), /cannot be read/);
+  assert.equal(weekly(2027, { start: Date.UTC(2025, 10, 1), end: Date.UTC(2025, 11, 1) }), 4);
 });
 
 test('dav.times: how long an event lasts is told to the second, and never as less', () => {
@@ -164,4 +198,15 @@ test('dav.recurrence: daily, monthly and added days, by the rule and beside it',
     '2027-01-04T08:00',
     '2027-01-11T08:00',
   ]);
+});
+
+test('dav.lines: a file in which somebody has changed the zone alone is another one', () => {
+  const zone = (offset: string): string[] => [
+    ...['BEGIN:VTIMEZONE', 'TZID:Our office', 'BEGIN:STANDARD', 'DTSTART:20000101T020000'],
+    ...['TZOFFSETFROM:+0100', `TZOFFSETTO:${offset}`, 'END:STANDARD', 'END:VTIMEZONE'],
+  ];
+  const lines = event('DTSTART;TZID=Our office:20270119T180000', 'DURATION:PT1H', 'SUMMARY:Gym');
+  const of = (...more: string[]) => componentsIn(file(...more))[0] ?? assert.fail('no file');
+  assert.ok(saysTheSame(of(...zone('+0100'), ...lines), of(...lines, ...zone('+0100'))));
+  assert.ok(!saysTheSame(of(...zone('+0100'), ...lines), of(...zone('+0200'), ...lines)));
 });

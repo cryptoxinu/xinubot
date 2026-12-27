@@ -1,5 +1,5 @@
 import type { Json, JsonObject, Labels, Origin } from '@xinu/proto';
-import type { Handle } from '../connectors/shared/handles.ts';
+import { type Handle, partOf } from '../connectors/shared/handles.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { NewId } from '../ids.ts';
@@ -183,9 +183,21 @@ export class StoredPeople implements People {
       throw e;
     }
   }
+  /** Those among whom is whoever has one of these. The database looks first, for a search can bring many cards. */
+  #near(r: Reader, space: string, handles: readonly Handle[]): Row[] {
+    const parts = handles.map((h) => partOf(handleOf(h.value)));
+    // What JSON or the database may write in another way is looked for in every row.
+    if (!parts.every((x) => /^[\x20\x21\x23-\x5b\x5d-\x7e]+$/.test(x))) return this.#rows(r, space);
+    return r
+      .prepare(
+        `${SELECT} AND space = ?1 AND merged_into IS NULL AND EXISTS (SELECT 1 FROM json_each(?2) p
+           WHERE instr(lower(handles), lower(p.value)) > 0) ORDER BY created_at, id`,
+      )
+      .all([space, JSON.stringify(parts)]);
+  }
   byHandle(r: Reader, { space }: PeopleContext, h: Handle): Person | null {
     return (
-      this.#rows(r, space)
+      this.#near(r, space, [h])
         .map(personOf)
         .find((p) => p.handles.some((x) => isSame(x, h))) ?? null
     );
@@ -273,11 +285,14 @@ export class StoredPeople implements People {
     if (!isBetter && more.length === 0) return;
     const entries = [...entriesIn(row['handles']), ...more];
     const labels = unionLabels(labelsIn(row), labelsFor(ctx, origin));
-    t.prepare('UPDATE entities SET name = ?, handles = ?, origin = ?, labels = ? WHERE id = ?').run([
+    t.prepare(
+      'UPDATE entities SET name = ?, handles = ?, origin = ?, labels = ?, origin_before_card = ? WHERE id = ?',
+    ).run([
       isBetter ? t.clean(name, null) : String(row['name']),
       textOfEntries(entries),
       isBetter ? origin : String(row['origin']),
       JSON.stringify({ ...labels, untrusted: !isBetter && row['origin'] === 'untrusted' }),
+      isBetter ? beforeCard(row, origin, ctx.account) : beforeOf(row),
       String(row['id']),
     ]);
   }
@@ -287,18 +302,18 @@ export class StoredPeople implements People {
     const ref = cardRef(ctx.account ?? 'book', card.id);
     const given = addressesOn(card).filter((h) => !this.#isOwn(t, ctx.space, h));
     this.#letGo(t, ctx.space, ref, given);
-    const holders = this.#rows(t, ctx.space)
+    const holders = this.#near(t, ctx.space, given)
       .map(holderOf)
       .filter((p) => p.entries.some((h) => isAmong(given, h)));
     // Nobody but the card has said it, so it goes with the card.
     const ofRef = (h: Handle): Entry => ({ ...h, from: [ref] });
     const free = given.filter((h) => !holders.some((p) => isAmong(p.entries, h)));
     const [only] = holders;
-    // Without a name it can only be about the one who has all of it.
-    if (name === null && only !== undefined && holders.length === 1 && free.length === 0) {
-      this.#hold(t, ctx, [only.id], { ref, given, name });
+    // Without a name it says nobody else has them, so whoever has one keeps it while this book does. Nobody is joined for it.
+    if (name === null) this.#holdBy(t, ctx, holders, { ref, given, name });
+    // It can only be about the one who has all of it.
+    if (name === null && only !== undefined && holders.length === 1 && free.length === 0)
       return { person: this.get(t, ctx, only.id), shared: [], maybe: [] };
-    }
 
     const { theirs, isOne } = meantBy(name, holders, (id, other) => this.areApart(t, id, other));
     const shared = holders
@@ -312,7 +327,11 @@ export class StoredPeople implements People {
       const { entityId } = this.#insert(t, ctx, handles.map(ofRef), name, 'imported');
       return this.get(t, ctx, entityId);
     };
-    if (!isOne) return { person: alone(free), shared, maybe: people(theirs) };
+    if (!isOne) {
+      // Whoever of them it is, this book has their addresses too.
+      this.#holdBy(t, ctx, theirs, { ref, given, name: null });
+      return { person: alone(free), shared, maybe: people(theirs) };
+    }
     if (theirs.length === 0) return { person: alone(free), shared, maybe: [] };
 
     // The owner once said that such an address is of somebody else, and a card does not know better.
@@ -321,18 +340,12 @@ export class StoredPeople implements People {
     // What the owner said of somebody was said of those addresses, so one more is a question to them.
     const mustAsk = confirmed.length > 0 && theirs.length + fresh.length > 1;
     const [first, ...others] = mustAsk ? theirs.filter((p) => !p.isConfirmed) : theirs;
-    if (mustAsk)
-      this.#hold(
-        t,
-        ctx,
-        confirmed.map((p) => p.id),
-        { ref, given, name },
-      );
+    if (mustAsk) this.#holdBy(t, ctx, confirmed, { ref, given, name });
     const maybe = mustAsk ? people(confirmed) : [];
     if (first === undefined) return { person: alone(fresh), shared, maybe };
     for (const other of others) this.merge(t, first.id, other.id, 'code');
     this.#learn(t, ctx, first.id, fresh.map(ofRef), name, 'imported');
-    this.#hold(t, ctx, [first.id], { ref, given, name });
+    this.#holdBy(t, ctx, [first], { ref, given, name });
     if (fresh.length > 0) this.#tell(t, ctx.space, first.id, fresh);
     return { person: this.get(t, ctx, first.id), shared, maybe };
   }
@@ -340,21 +353,29 @@ export class StoredPeople implements People {
     const text = textOfEntries(now);
     if (text !== was) t.prepare('UPDATE entities SET handles = ? WHERE id = ?').run([text, id]);
   }
-  /** This card is one of theirs: it has these addresses of them, and calls them so. */
-  #hold(
-    ...[t, { account }, ids, card]: [
-      ...[Tx, PeopleContext, readonly string[]],
+  /**
+   * This card has these addresses of them, and where it is surely theirs it calls them so. Its book is one of those that they
+   * are known from, so that they stay when another one is forgotten.
+   */
+  #holdBy(
+    ...[t, { account }, holders, card]: [
+      ...[Tx, PeopleContext, readonly Pick<Holder, 'id'>[]],
       { ref: string; given: readonly Handle[]; name: string | null },
     ]
   ): void {
-    for (const one of ids) {
-      const row = this.#row(t, one);
+    for (const one of holders) {
+      const row = this.#row(t, one.id);
       const id = String(row['id']);
       this.#setEntries(t, id, row['handles'], heldBy(entriesIn(row['handles']), card.ref, card.given));
-      if (account === undefined || card.name === null) continue;
-      const names = JSON.stringify({ ...cardNamesOf(row), [account]: t.clean(card.name, null) });
-      if (names !== row['card_names'])
-        t.prepare('UPDATE entities SET card_names = ? WHERE id = ?').run([names, id]);
+      if (account === undefined) continue;
+      const own = card.name === null ? {} : { [account]: t.clean(card.name, null) };
+      const names = JSON.stringify({ ...cardNamesOf(row), ...own });
+      const { privateSources, ...labels } = labelsIn(row);
+      const from = { ...labels, privateSources: [...new Set([...privateSources, account])] };
+      if (names !== row['card_names'] || from.privateSources.length > privateSources.length)
+        t.prepare('UPDATE entities SET card_names = ?, labels = ? WHERE id = ?').run([
+          ...[names, JSON.stringify(from), id],
+        ]);
     }
   }
   /** Also in the rows that were joined to others, which can come back. */
@@ -370,20 +391,28 @@ export class StoredPeople implements People {
     cards: (refs: ReadonlySet<string>) => ReadonlyMap<string, ContactCard>,
     isWhole: boolean,
   ): void {
-    const refs = new Set(
-      t
-        .prepare('SELECT handles FROM entities WHERE space = ? AND instr(handles, ?) > 0')
-        .all([space, `"${account}/`])
-        .flatMap((row) => cardsOf(entriesIn(row['handles']), account)),
-    );
+    // Also in the rows that were joined to others. Each is read once, however many cards the book has.
+    const rows = t
+      .prepare(`${SELECT} AND space = ? AND instr(handles, ?) > 0`)
+      .all([space, `"${account}/`])
+      .map((row) => ({ row, entries: entriesIn(row['handles']) }));
+    const refs = new Set(rows.flatMap(({ entries }) => cardsOf(entries, account)));
     if (refs.size === 0) return;
     const there = cards(refs);
-    for (const ref of refs) {
+    // A card is here only where all of it was read. One that is not in a book that broke off may be in the rest of it.
+    const left = (all: Entry[], ref: string): Entry[] => {
       const card = there.get(ref);
-      // One that was not found in a book that broke off may be in the rest of it.
-      if (card !== undefined || isWhole)
-        this.#letGo(t, space, ref, card === undefined ? [] : addressesOn(card));
-    }
+      return card === undefined && !isWhole
+        ? all
+        : letGoBy(all, ref, card === undefined ? [] : addressesOn(card));
+    };
+    for (const { row, entries } of rows)
+      this.#setEntries(
+        t,
+        String(row['id']),
+        row['handles'],
+        [...new Set(cardsOf(entries, account))].reduce(left, entries),
+      );
   }
 
   // -- Two who are one, and one who is two
@@ -408,13 +437,13 @@ export class StoredPeople implements People {
     const labels = { ...unionLabels(labelsIn(a), labelsIn(b)), untrusted: origin === 'untrusted' };
     t.prepare(
       `UPDATE entities SET name = ?, handles = ?, audience = ?, audience_confirmed = ?, voice_pin = ?, origin = ?,
-         labels = ?, card_names = ? WHERE id = ?`,
+         labels = ?, card_names = ?, origin_before_card = ? WHERE id = ?`,
     ).run([
       isTheirName ? from.name : into.name,
       textOfEntries(joined(mine, theirs)),
       ...[audience, !isDivided && said.length > 0 ? 1 : 0, isDivided ? null : ([...pins][0] ?? null)],
       ...[String(origin), JSON.stringify(labels)],
-      ...[JSON.stringify({ ...cardNamesOf(b), ...cardNamesOf(a) }), into.entityId],
+      ...[JSON.stringify({ ...cardNamesOf(b), ...cardNamesOf(a) }), beforeJoined(a, b), into.entityId],
     ]);
     // The row stays as it was, under its own id, so that a split gives the same person back.
     t.prepare('UPDATE entities SET merged_into = ?1 WHERE id = ?2 OR merged_into = ?2').run([
@@ -482,10 +511,13 @@ export class StoredPeople implements People {
         return had.length > 0 && without(had, theirs).length === 0;
       });
     const before = back === undefined ? null : this.#beforeJoin(t, id, String(back['id']), keptOf(row));
+    const rest = without(entries, theirs);
+    const names = cardNamesOf(row);
     t.prepare(
-      'UPDATE entities SET handles = ?, audience = ?, audience_confirmed = ?, voice_pin = ? WHERE id = ?',
+      `UPDATE entities SET handles = ?, card_names = ?, audience = ?, audience_confirmed = ?, voice_pin = ?
+       WHERE id = ?`,
     ).run([
-      textOfEntries(without(entries, theirs)),
+      ...[textOfEntries(rest), JSON.stringify(namesFor(names, rest, theirs))],
       ...(before === null
         ? [p.audience, p.audienceConfirmed ? 1 : 0, p.voicePin]
         : [before.audience, before.audienceConfirmed ? 1 : 0, before.voicePin]),
@@ -500,11 +532,16 @@ export class StoredPeople implements People {
         theirs,
         p.name,
         origin,
-        cardNamesOf(row),
+        namesFor(names, theirs, rest),
       );
+      t.prepare('UPDATE entities SET origin_before_card = ? WHERE id = ?').run([
+        ...[beforeOf(row), other.entityId],
+      ]);
     } else {
-      t.prepare('UPDATE entities SET merged_into = NULL, handles = ? WHERE id = ?').run([
-        ...[textOfEntries(theirs), String(back['id'])],
+      // By what a book called them before they were joined, and by what one has said of these addresses since.
+      const theirNames = { ...namesFor(names, theirs, rest), ...cardNamesOf(back) };
+      t.prepare('UPDATE entities SET merged_into = NULL, handles = ?, card_names = ? WHERE id = ?').run([
+        ...[textOfEntries(theirs), JSON.stringify(theirNames), String(back['id'])],
       ]);
       other = personOf(this.#row(t, String(back['id'])));
     }
@@ -613,26 +650,63 @@ const labelsFor = ({ space, privateSources = [], account }: PeopleContext, origi
   privateSources: [...new Set([...privateSources, ...(account === undefined ? [] : [account])])],
 });
 
+// -- Who somebody was before an address book named them
+
+const beforeOf = (row: Row): Origin | null =>
+  typeof row['origin_before_card'] === 'string' ? (row['origin_before_card'] as Origin) : null;
+const isBelowCards = (o: unknown): boolean => rank(o as Origin) < rank('imported');
+/** For a row that gets a better name. The word of the owner holds by itself. */
+function beforeCard(row: Row, origin: Origin, account: string | undefined): Origin | null {
+  if (origin !== 'imported' || account === undefined) return null;
+  return isBelowCards(row['origin']) ? (row['origin'] as Origin) : beforeOf(row);
+}
+/** For two who are one now: what holds of them without a book is what holds of the less known one of both. */
+function beforeJoined(a: Row, b: Row): Origin | null {
+  if ([a, b].some((x) => x['origin'] === 'owner') || [a, b].every((x) => isBelowCards(x['origin'])))
+    return null;
+  const were = [a, b].flatMap((x) =>
+    isBelowCards(x['origin']) ? [x['origin'] as Origin] : (beforeOf(x) ?? []),
+  );
+  return were.sort((x, y) => rank(x) - rank(y))[0] ?? null;
+}
+/** Which books name whom after a split. One whose cards have addresses of the others alone has never named these. */
+function namesFor(names: CardNames, mine: readonly Entry[], others: readonly Entry[]): CardNames {
+  const isIn = (all: readonly Entry[], account: string): boolean =>
+    all.some((e) => [...(e.from ?? []), ...(e.had ?? [])].some((ref) => ref.startsWith(`${account}/`)));
+  return Object.fromEntries(
+    Object.entries(names).filter(([account]) => isIn(mine, account) || !isIn(others, account)),
+  );
+}
+
 /**
  * What is left of somebody without these accounts. Null: nobody else has said who this is. The owner's own word stays, and so
- * does what another address book has. A name that only a forgotten book had gives way to that of another one.
+ * does what another address book has. A name that only a forgotten book had gives way to that of another one. Whoever was a
+ * stranger before a book named them is one again when no book does, and is known by nobody's word.
  */
 function leftOf(
   row: Row,
   accounts: readonly string[],
-): { name: string; handles: Entry[]; names: CardNames } | null {
-  const isOwners = row['origin'] === 'owner';
-  // Cards and the owner alone have made such a row, so an address without a card is the word of the owner.
-  const isKnown = isOwners || row['origin'] === 'imported';
-  const handles = forgotten(entriesIn(row['handles']), accounts).filter((h) => isKnown || isOfCard(h));
+): { name: string; handles: Entry[]; names: CardNames; origin: Origin; before: Origin | null } | null {
   const names = Object.fromEntries(
     Object.entries(cardNamesOf(row)).filter(([account]) => !accounts.includes(account)),
   );
   const others = Object.values(names);
+  const all = forgotten(entriesIn(row['handles']), accounts);
+  const before = beforeOf(row);
+  const isAgain = before !== null && others.length === 0 && all.every((h) => h.from === undefined);
+  const origin = isAgain ? before : (row['origin'] as Origin);
+  const isOwners = origin === 'owner';
+  // Cards and the owner alone have made such a row, so an address without a card is the word of the owner.
+  const isKnown = isOwners || origin === 'imported';
+  // Whoever told of them before is still there, or there is nobody who did.
+  const isTold =
+    isAgain && labelsIn(row).privateSources.some((s) => !accounts.some((account) => s.startsWith(account)));
+  const handles = all.filter((h) => isKnown || isTold || (!isAgain && isOfCard(h)));
+  const left = { handles, names, origin, before: isAgain ? null : before };
   const name = String(row['name']);
-  if (isOwners || (handles.length > 0 && others.includes(name))) return { name, handles, names };
+  if (isOwners || (handles.length > 0 && others.includes(name))) return { name, ...left };
   const [first] = handles;
-  return first === undefined ? null : { name: others[0] ?? first.value, handles, names };
+  return first === undefined ? null : { name: others[0] ?? first.value, ...left };
 }
 /** Whether somebody stays when these accounts are forgotten, because others know them as well. */
 export function staysWithout(r: Reader, entityId: string, accounts: readonly string[]): boolean {
@@ -646,11 +720,16 @@ export function letGoOfPeople(t: Tx, accounts: readonly string[]): void {
       .prepare(`${SELECT} AND instr(handles, ?) + instr(labels, ?) + instr(card_names, ?) > 0`)
       .all([`"${account}/`, account, account])) {
       const labels = labelsIn(row);
-      const left = leftOf(row, accounts) ?? { name: '', handles: [], names: {} };
-      t.prepare('UPDATE entities SET name = ?, handles = ?, card_names = ?, labels = ? WHERE id = ?').run([
-        ...[left.name, textOfEntries(left.handles), JSON.stringify(left.names)],
+      const left = leftOf(row, accounts) ?? {
+        ...{ name: '', handles: [], names: {}, origin: row['origin'] as Origin, before: null },
+      };
+      t.prepare(
+        `UPDATE entities SET name = ?, handles = ?, card_names = ?, origin = ?, origin_before_card = ?, labels = ?
+         WHERE id = ?`,
+      ).run([
+        ...[left.name, textOfEntries(left.handles), JSON.stringify(left.names), left.origin, left.before],
         JSON.stringify({
-          ...labels,
+          ...{ ...labels, untrusted: labels.untrusted || left.origin === 'untrusted' },
           privateSources: labels.privateSources.filter((s) => !accounts.some((x) => s.startsWith(x))),
         }),
         String(row['id']),

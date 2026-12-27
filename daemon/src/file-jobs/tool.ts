@@ -246,6 +246,7 @@ export function fileJobTool(p: ToolParts): Tool {
           return writeOnce(p.editor(), askOf(args, ctx), ctx);
       }
     },
+    about: 'your files',
     lookup: (_, action) => p.editor().outcome(action.id),
     facts: (op, args, ctx) =>
       op === 'save'

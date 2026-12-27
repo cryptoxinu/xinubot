@@ -125,6 +125,10 @@ interface FiredMember {
   name: SourceName | null;
   source: TriggerSource | null;
 }
+const laterOf = (all: readonly (readonly [FiredMember, StillTrue])[]): Pick<StillTrue, 'later'> => {
+  const later = all.flatMap(([f, now]) => (now.later ?? []).map((k) => `${f.prefix}${k}`));
+  return later.length === 0 ? {} : { later };
+};
 /** What holds of each member, as one answer for the whole trigger. */
 const together = (all: readonly (readonly [FiredMember, StillTrue])[]): StillTrue => ({
   keys: all.flatMap(([f, now]) => now.keys.map((k) => `${f.prefix}${k}`)),
@@ -137,6 +141,7 @@ const together = (all: readonly (readonly [FiredMember, StillTrue])[]): StillTru
   as: Object.fromEntries(
     all.flatMap(([f, now]) => Object.entries(now.as ?? {}).map(([k, event]) => [`${f.prefix}${k}`, event])),
   ),
+  ...laterOf(all),
   ...(all.some(([, now]) => now.unknown === true) ? { unknown: true } : {}),
 });
 
@@ -209,14 +214,22 @@ export function watchedParts(o: {
         }
         return all;
       });
-      return together(
-        await Promise.all(
-          fired.map(async (f): Promise<[FiredMember, StillTrue]> => {
-            const { w, own, source } = f;
+      const errors: unknown[] = [];
+      const said = await Promise.all(
+        fired.map(async (f): Promise<[FiredMember, StillTrue]> => {
+          const { w, own, source } = f;
+          try {
             return [f, (await source?.confirm?.(w, own, signal)) ?? { keys: own }];
-          }),
-        ),
+          } catch (e) {
+            // A member that does not answer keeps no other from its work.
+            errors.push(e);
+            return [f, { keys: [], later: own }];
+          }
+        }),
       );
+      const isAny = said.some(([, now]) => now.keys.length + (now.events?.length ?? 0) > 0);
+      if (errors.length > 0 && !isAny) throw errors[0];
+      return together(said);
     },
   };
 }

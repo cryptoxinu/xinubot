@@ -1,7 +1,7 @@
 import { withDeadline } from '../clock.ts';
 import { XinuError } from '../errors.ts';
 import type { Engine } from './engine.ts';
-import { noteUnknown, toldActions, unknownActions } from './health.ts';
+import { noteUnknown, noteUnsure, toldActions, unknownActions } from './health.ts';
 import { findSpec } from './registry.ts';
 import { isBlanked, readAction } from './rows.ts';
 import type { Action, Applied, LookedUp } from './types.ts';
@@ -10,13 +10,16 @@ import type { Action, Applied, LookedUp } from './types.ts';
 const TRIES_MS = [0, 5000, 30_000];
 /** What is older than this is left to the owner, whose card is there. */
 const LATEST_MS = 7 * 24 * 60 * 60_000;
+/** The pause before the next look is as long as the effect is old, within these. So it grows, also over a stop. */
+const SOONEST_MS = 60_000;
+const SELDOM_MS = 12 * 60 * 60_000;
 
 /** Finds out what an effect did whose result was lost, by reading alone (rule 15). Nothing is ever sent again. */
 export class Lookups {
   readonly #e: Engine;
   readonly #asking = new Map<string, Promise<Action>>();
   readonly #settling = new Map<string, Promise<Action>>();
-  /** Those of which this process has the last look before it, or behind it. */
+  /** Those that wait for their next look, and no others: what is over, or was looked at in vain, is not in here. */
   readonly #late = new Set<string>();
 
   constructor(e: Engine) {
@@ -43,6 +46,7 @@ export class Lookups {
     const a = this.#read(id);
     const spec = findSpec(a.tool, a.operation);
     if (a.state !== 'unconfirmed' || isBlanked(a) || spec?.lookup === undefined) return a;
+    const late = spec.comesLate === true;
     let found: LookedUp = 'unknown';
     try {
       found = await withDeadline(
@@ -52,13 +56,24 @@ export class Lookups {
     } catch (error) {
       e.log.error('engine.lookup', error, { action: id });
     }
-    if (found === 'unknown' || e.stopping) return this.#read(id);
-    if (typeof found === 'object' && found.state === 'not_yet') {
-      const { until } = found;
-      // One look more, once nothing can come of it any more. After a pause or a stop in between, `pass` sees to it.
-      this.#late.add(id);
-      e.wakes.set(`late:${id}`, Math.max(until, e.clock.now() + 1), () => void this.#later(id));
+    if (e.stopping) return this.#read(id);
+    if (found === 'unknown') {
+      // The way to the service was shut, which says nothing of what is there.
+      if (late) this.#wait(a);
       return this.#read(id);
+    }
+    if (typeof found === 'object' && found.state === 'not_yet') {
+      this.#wait(a, found.until);
+      return this.#read(id);
+    }
+    if (typeof found === 'object' && found.state === 'unsure') {
+      const { text, no } = found;
+      this.#wait(a);
+      return e.store.tx((t) => {
+        const now = readAction(t, id);
+        if (now.state === 'unconfirmed') noteUnsure(t, now, { text, no });
+        return now;
+      });
     }
     const { state, ref, keep }: Applied | { state: string; ref?: never; keep?: never } =
       typeof found === 'object' ? found : { state: found };
@@ -67,17 +82,29 @@ export class Lookups {
       // The owner was first, and what the owner said stands.
       if (now.state !== 'unconfirmed') return now;
       const to = state === 'not_applied' ? 'failed' : 'confirmed';
+      // Resolution announces the outcome. Give the tool's own card precedence in the same transaction.
+      if (!isBlanked(now)) keep?.(t);
       e.states.resolve(t, id, to, 'lookup', state === 'in_part' ? { part: true } : ref);
-      keep?.(t);
       e.effects.noteReceipt(t, id);
       return readAction(t, id);
     });
   }
 
+  /** The next look by itself, at `until` at the latest. After a pause or a stop in between, `pass` sees to it. */
+  #wait(a: Action, until?: number): void {
+    const { clock, wakes } = this.#e;
+    const now = clock.now();
+    const age = now - (a.dispatchedAt ?? a.createdAt);
+    if (age >= LATEST_MS) return;
+    const next = Math.min(until ?? Infinity, now + Math.min(SELDOM_MS, Math.max(SOONEST_MS, age)));
+    this.#late.add(a.id);
+    wakes.set(`late:${a.id}`, Math.max(next, now + 1), () => void this.#later(a.id));
+  }
+
   async #later(id: string): Promise<void> {
+    this.#late.delete(id);
     try {
-      if (this.#e.barrier) this.#late.delete(id);
-      else await this.once(id);
+      if (!this.#e.barrier) await this.once(id);
     } catch (error) {
       this.#e.log.error('engine.lookup', error, { action: id });
     }
@@ -120,7 +147,6 @@ export class Lookups {
     }));
     for (const a of told) {
       if (this.#late.has(a.id) || findSpec(a.tool, a.operation)?.comesLate !== true) continue;
-      this.#late.add(a.id);
       void this.#later(a.id);
     }
     for (const a of open) {

@@ -18,6 +18,8 @@ export interface BookGroup {
   members: ReadonlySet<string>;
   /** Nobody but the owner can put somebody in it, or change the address of whoever is. What a service does not say is no. */
   ownersAlone: boolean;
+  /** Its service knows it by its name alone, so nobody can say whether it is the same group later. */
+  isNameOnly?: true;
 }
 export interface GroupBook extends Book {
   groups: BookGroup[];

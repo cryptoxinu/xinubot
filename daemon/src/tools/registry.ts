@@ -32,6 +32,7 @@ export class Tools implements ToolRegistry {
           ? {}
           : { lookup: (a) => t.lookup?.(operation, a) ?? Promise.resolve('unknown') }),
         ...(t.comesLate === undefined ? {} : { comesLate: t.comesLate }),
+        ...(t.about === undefined ? {} : { about: t.about }),
       } satisfies EffectSpec);
     }
   }
@@ -74,6 +75,8 @@ function faultOf(t: Tool): string | null {
   if ((t.localSummary ?? '').length > MAX_SUMMARY) return `its summary is over ${MAX_SUMMARY} characters`;
   const ops = Object.entries(t.operations);
   if (ops.length === 0) return 'it has no operation';
+  if (t.lookup !== undefined && (t.about ?? '').trim() === '')
+    return 'it looks up what came of a change, and does not say what it changes';
   for (const [row, words] of Object.entries(t.notYet ?? {})) {
     const wrong = wordsFault(words);
     if (wrong !== null) return `the row ${row} of notYet ${wrong}`;

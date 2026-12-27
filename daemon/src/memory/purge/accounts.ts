@@ -78,6 +78,7 @@ const CAME: Readonly<Record<string, string>> = {
 /** Tables that name an account, or have labels, and keep nothing of it in words. */
 export const WITHOUT_WORDS = [
   ...['threads', 'sessions', 'steps', 'run_accounts', 'handoffs', 'blobs', 'file_records', 'sign_ins'],
+  ...['invited_starts', 'open_invitations'],
 ];
 export const COVERED: readonly string[] = [...Object.keys(CAME), ...WITHOUT_WORDS];
 
@@ -119,6 +120,14 @@ export function cameFrom(
       .all([ids])
       .map((x) => blobRef(o.digest, String(x['sha256']))),
   ].filter((ref) => !gone.has(ref));
+}
+
+/** The digests of events and of whoever invited the owner to them, which say nothing without their calendar. */
+export function letGoOfInvitations(t: Tx, accounts: readonly string[]): void {
+  for (const table of ['invited_starts', 'open_invitations'])
+    t.prepare(`DELETE FROM ${table} WHERE account_id IN (SELECT value FROM json_each(?))`).run([
+      JSON.stringify(accounts),
+    ]);
 }
 
 /** Nothing in these chats came from there any more. The next session begins without it and says anew what it holds. */

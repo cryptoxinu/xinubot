@@ -66,6 +66,25 @@ test('cards.answer: a notice is acknowledged, or does what its button says', asy
   assert.equal(state(b), 'resolved');
 });
 
+test('cards.answer: an unresolved outcome keeps its recovery buttons until the owner chooses one', async (t) => {
+  const { g, phone } = await paired(t);
+  const code = 'outcome_unknown';
+  const thread = g.thread();
+  const card = putCard(g, thread, {
+    kind: 'notice',
+    body: { code, text: 'Still unsure', actions: ['look_again', 'not_there'] },
+  });
+  await assert.rejects(phone.answer(card, { action: 'ack' }), { code: 'invalid_argument' });
+  await assert.rejects(phone.answer(card, { text: ' ack ' }), { code: 'invalid_argument' });
+  assert.equal(g.rows('SELECT state FROM cards WHERE id = ?', card)[0]?.['state'], 'open');
+  const generic = putCard(g, thread, {
+    kind: 'notice',
+    body: { code, text: 'Unknown', actions: ['open', 'ack'] },
+  });
+  await phone.answer(generic, { action: 'ack' });
+  assert.equal(g.rows('SELECT state FROM cards WHERE id = ?', generic)[0]?.['state'], 'resolved');
+});
+
 test('cards.answer: what follows an answered notice runs with it, after the card is resolved', async (t) => {
   const seen: unknown[] = [];
   let fails = false;

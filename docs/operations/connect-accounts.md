@@ -78,6 +78,8 @@ says of it, and three things are good to know:
 - In a calendar of a firm everybody there usually sees when you are busy. So it counts as shared, and bots ask until you
   allow that calendar on a card. The card says who sees it. Where the provider does not tell who sees a calendar, you
   allow one change at a time, because nobody could tell you when somebody more gets to see it.
+- A calendar of somebody else stays theirs, also when they let you change and manage it. Bots ask before they put
+  something there, and nothing that begins there starts an automation of yours.
 - When somebody more gets to see the calendar later, that permission ends and you are asked again.
 
 ## iCloud and other calendars and address books

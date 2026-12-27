@@ -20,8 +20,12 @@ type GroupSubject = Extract<Subject, { kind: 'contacts_group' }>;
 export const GROUP_CHANGED = 'group_changed';
 /** Well inside the time that a judgement has. A longer reading goes on, and serves the next act. */
 const READ_MS = 5_000;
+/** For the reading right before an act, which a large book may take longer for, and nothing else waits behind it. */
+const ANEW_MS = 20_000;
 const MOST_NAME = 60;
-const SOME = 3;
+/** So many people stand on one notice, and so many notices are written of a group at once. The others come with the next look. */
+const NAMED = 20;
+const MOST_NOTICES = 5;
 
 /** Beside a term, in `cursors`: it goes with the account, and a restore drops it, so that nobody counts by what was once. */
 interface Told {
@@ -30,8 +34,10 @@ interface Told {
   book: string;
   /** Digests of the addresses, for the addresses themselves are the book's to hold. */
   known: string[];
-  /** The owner has heard that it reaches nobody now. */
+  /** It was seen to be no longer the group that was signed for. It reaches nobody until the owner signs anew. */
   lost?: true;
+  /** Nobody could tell them so yet. */
+  isUntold?: true;
 }
 const STREAM = 'group:';
 const digest = (grant: string, address: string): string => sha256Hex(`${grant} ${address}`).slice(0, 32);
@@ -54,7 +60,7 @@ const isSame = (g: GroupNow, told: Told): boolean => g.id === told.group && g.bo
 /** Every address that this term reaches at this moment. Whatever is not certain makes it none. */
 export function reachedBy(r: Reader, grant: string, s: GroupSubject): ReadonlySet<string> {
   const [g, told] = [nowOf(r, s), toldOf(r, grant)];
-  if (typeof g === 'string' || told === null || !isSame(g, told)) return new Set();
+  if (typeof g === 'string' || told === null || told.lost === true || !isSame(g, told)) return new Set();
   const known = new Set(told.known);
   return new Set([...g.reached.keys()].filter((a) => known.has(digest(grant, a))));
 }
@@ -68,6 +74,8 @@ const WHY: Readonly<Record<NoGroup, string>> = {
   twice: 'two groups there have this name. Ask the owner to give one of them another',
   not_alone:
     'somebody beside the owner may be able to change this address book, so a permission cannot stand on its groups. Name the people',
+  name_only:
+    'the service of this account knows such a group by its name alone, so nobody could tell it from another one that is given this name later. Name the people',
 };
 /** The wish with each group as the owner writes it, or a refusal that says why there is nothing to sign. */
 export function withGroups(r: Reader, terms: readonly TermDraft[]): TermDraft[] {
@@ -102,9 +110,9 @@ export function noteDrawn(t: Tx, offer: MandateOffer, now: number): void {
       putTold(t, grantId, subject.account, { group: g.id, book: g.book, known }, now);
     } else if (replaces !== undefined && before === null) {
       const old = toldOf(t, replaces);
-      // The digests are of the other term, so its people are told of anew; the group stays the one that it was.
-      if (old !== null)
-        putTold(t, grantId, subject.account, { group: old.group, book: old.book, known: [] }, now);
+      // The digests are of the other term, so its people are told of anew; the group stays the one that it was, also when
+      // it was lost.
+      if (old !== null) putTold(t, grantId, subject.account, { ...old, known: [] }, now);
     }
   }
 }
@@ -136,63 +144,125 @@ const short = (words: string): string => {
   const one = visible(words);
   return one.length > MOST_NAME ? `${one.slice(0, MOST_NAME)}…` : one;
 };
-const someOf = (all: readonly [string, string][]): string => {
-  const shown = all.slice(0, SOME).map(([address, name]) => `${short(name)} (${short(address)})`);
-  return `${shown.join(', ')}${all.length > SOME ? ` and ${all.length - SOME} more` : ''}`;
-};
+interface Somebody {
+  address: string;
+  name: string;
+  /** The digest of the address beside this term. */
+  of: string;
+}
+/** A name can be shortened. An address stands whole, for its end says to whom it goes. */
+const named = ({ name, address }: Somebody): string => `${short(name)} (${visible(address)})`;
+
+/** Writes notices of groups. What stands on one, or null where nobody could be told. */
+type Say = (x: Pick<Standing, 'space'>, text: string, book?: string) => string | null;
+/** Several terms of one sheet may be about one group. The owner reads it once. */
+function teller(t: Tx): Say {
+  const said = new Map<string, string | null>();
+  return ({ space }, words, book) => {
+    const key = JSON.stringify([space, words]);
+    const before = said.get(key);
+    if (before !== undefined) return before;
+    const threadId = noticeThread(t, [space]);
+    const labels: Labels = {
+      ...{ spaces: [space], private: true, untrusted: false },
+      privateSources: book === undefined ? [] : [book],
+    };
+    const text = threadId === null ? null : t.clean(words, threadId);
+    const card =
+      threadId === null || text === null
+        ? null
+        : putNotice(t, { code: GROUP_CHANGED, text, threadId, labels });
+    const stands = card === null ? null : text;
+    said.set(key, stands);
+    return stands;
+  };
+}
+/** Tells of these people by name. Gives those who stand on a notice now. */
+function tellOf(x: Standing, book: string, fresh: readonly Somebody[], say: Say): Set<string> {
+  const told = new Set<string>();
+  for (let n = 0; n < Math.min(fresh.length, NAMED * MOST_NOTICES); n += NAMED) {
+    const some = fresh.slice(n, n + NAMED);
+    const text = say(
+      x,
+      `Your group “${short(x.subject.group)}” has somebody whom you were not told of: ${some.map(named).join(', ')}. ` +
+        `“${x.bot}” may now send to them too without asking, as you allowed for this group.`,
+      book,
+    );
+    // What was taken out of the words as a secret has told the owner of nobody.
+    for (const one of some) if (text?.includes(visible(one.address)) === true) told.add(one.of);
+  }
+  return told;
+}
+/** The permission reaches nobody from now on, and a later reading does not bring it back. The owner is told once. */
+function lose(t: Tx, x: Standing, say: Say, o: { now: number; why?: string; book?: string }): void {
+  const why =
+    o.why ?? `Nobody can say any more whether your group “${short(x.subject.group)}” is the one you meant`;
+  const text = `${why}, so “${x.bot}” asks again before it sends anything to its people. If you still want that, allow it for the group anew.`;
+  const isTold = say(x, text, o.book) !== null;
+  const nobody: Told = { group: '', book: o.book ?? '', known: [], lost: true };
+  putTold(t, x.grant, x.subject.account, isTold ? nobody : { ...nobody, isUntold: true }, o.now);
+}
 
 /**
  * Compares the groups of the terms in force with whom the owner was told of. Somebody new is reached from the moment at which
- * the notice of it stands, and not before: both are written together, or neither.
+ * the notice that names them stands, and not before: both are written together, or neither.
  */
 export function tellGroups(t: Tx, now: number, account?: string): void {
-  // Several terms of one sheet may be about one group. The owner reads it once.
-  const said = new Map<string, boolean>();
-  const say = (x: Standing, book: string, text: string): boolean => {
-    const key = JSON.stringify([x.space, text]);
-    const before = said.get(key);
-    if (before !== undefined) return before;
-    const threadId = noticeThread(t, [x.space]);
-    const labels: Labels = {
-      ...{ spaces: [x.space], private: true, untrusted: false, privateSources: [book] },
-    };
-    const card =
-      threadId === null
-        ? null
-        : putNotice(t, { code: GROUP_CHANGED, text: t.clean(text, threadId), threadId, labels });
-    said.set(key, card !== null);
-    return card !== null;
-  };
+  const say = teller(t);
   for (const x of standing(t, account)) {
-    const { grant, bot, subject } = x;
+    const { grant, subject } = x;
     const [g, told] = [nowOf(t, subject), toldOf(t, grant)];
-    const group = `“${short(subject.group)}”`;
+    if (told?.lost === true) {
+      if (told.isUntold === true) lose(t, x, say, { book: told.book, now });
+      continue;
+    }
     if (g === 'unread' || g === 'no_book') continue;
     if (typeof g === 'string' || (told !== null && !isSame(g, told))) {
-      if (told === null || told.lost === true) continue;
+      if (told === null) continue;
+      const group = `“${short(subject.group)}”`;
       const why =
         g === 'not_alone'
           ? `Somebody else may be able to change your group ${group} now`
           : `Your address book has no group ${group} any more that is surely the one you meant`;
-      if (say(x, told.book, `${why}, so “${bot}” asks again before it sends anything to its people.`))
-        putTold(t, grant, subject.account, { ...told, lost: true }, now);
+      lose(t, x, say, { why, book: told.book, now });
       continue;
     }
     const before = new Set(told?.known);
     const all = [...g.reached].map(([address, name]) => ({ address, name, of: digest(grant, address) }));
-    const fresh = all.filter(({ of }) => !before.has(of));
-    const isTold =
-      fresh.length === 0 ||
-      say(
-        x,
-        g.book,
-        `Your group ${group} has somebody whom you were not told of: ${someOf(fresh.map((f) => [f.address, f.name]))}. ` +
-          `“${bot}” may now send to them too without asking, as you allowed for this group.`,
-      );
+    const fresh = tellOf(
+      x,
+      g.book,
+      all.filter(({ of }) => !before.has(of)),
+      say,
+    );
     // Whoever was taken out is told of again when they come back.
-    const known = all.filter(({ of }) => isTold || before.has(of)).map(({ of }) => of);
-    if (told === null || told.lost === true || known.join() !== told.known.join())
+    const known = all.filter(({ of }) => fresh.has(of) || before.has(of)).map(({ of }) => of);
+    if (told === null || known.join() !== told.known.join())
       putTold(t, grant, subject.account, { group: g.id, book: g.book, known }, now);
+  }
+}
+
+/**
+ * These accounts are forgotten. Where the book of a group was among them, the digests of its people go, and the permission
+ * reaches nobody until the owner signs anew, whatever book comes later.
+ */
+export function letGoOfGroups(t: Tx, accounts: readonly string[], now: number): void {
+  const say = teller(t);
+  const inForce = new Map(standing(t).map((x) => [x.grant, x]));
+  for (const row of t
+    .prepare('SELECT account_id, stream, position FROM cursors WHERE substr(stream, 1, ?) = ?')
+    .all([STREAM.length, STREAM])) {
+    const { book } = JSON.parse(String(row['position'])) as Told;
+    if (!accounts.includes(book)) continue;
+    const [account, grant] = [String(row['account_id']), String(row['stream']).slice(STREAM.length)];
+    const x = inForce.get(grant);
+    // What stands beside a sheet that nobody has signed is worked out anew when it is drawn.
+    if (x === undefined) t.prepare('DELETE FROM cursors WHERE stream = ?').run([`${STREAM}${grant}`]);
+    else if (!accounts.includes(account))
+      lose(t, x, say, {
+        why: `The address book with your group “${short(x.subject.group)}” was forgotten`,
+        now,
+      });
   }
 }
 
@@ -212,26 +282,36 @@ type Parts = { store: Store; clock: Clock; log: Logger };
  * Reads the books of these accounts and says what is new. It never throws: a book that is silent has nobody in its groups.
  * Gives whether each of them has answered.
  */
-async function look(o: Parts, accounts: Iterable<string>): Promise<boolean> {
+async function look(
+  o: Parts,
+  accounts: Iterable<string>,
+  { isAnew = false }: { isAnew?: boolean } = {},
+): Promise<boolean> {
   const groups = contactGroups();
   if (groups === undefined) return true;
   const one = async (account: string): Promise<boolean> => {
     try {
       const late = (): Error => new XinuError('timeout', 'the address book did not answer in time');
-      await withDeadline(o.clock, READ_MS, groups.read(account), late);
+      await withDeadline(o.clock, isAnew ? ANEW_MS : READ_MS, groups.read(account, { isAnew }), late);
       o.store.tx((t) => tellGroups(t, o.clock.now(), account));
       return true;
     } catch (e) {
       o.log.error('policy.groups', e, { account });
+      // What was read before says nothing of now, once somebody asked for now and got no answer.
+      groups.letGo(account);
       return false;
     }
   };
   return (await Promise.all([...new Set(accounts)].map(one))).every((x) => x);
 }
-/** Before an act is judged, and again before it goes out: only where it tells somebody and a term about a group stands. */
+/**
+ * Before an act is judged, and again before it goes out: only where it tells somebody and a term about a group stands.
+ * `isAnew`: this is the last look before the act, so that whoever was taken out a second ago is out.
+ */
 export async function readGroups(
   o: Parts,
   act: Pick<ProposedAction, 'target' | 'recipients'>,
+  how: { isAnew?: boolean } = {},
 ): Promise<void> {
   let accounts: Set<string>;
   try {
@@ -243,6 +323,7 @@ export async function readGroups(
   await look(
     o,
     o.store.readTx((r) => [...accounts].filter((a) => standing(r, a).length > 0)),
+    how,
   );
 }
 /** For a sheet about groups: the count on it is one of now. */

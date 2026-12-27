@@ -77,6 +77,7 @@ export function taskTool(o: TaskToolParts): Tool {
       if (op === 'update') return o.own().update(args as TaskChange, ctx);
       return o.own().list(args as TaskFilter, ctx);
     },
+    about: 'your tasks',
     lookup: (op, action) =>
       Promise.resolve(op === 'handoff' && o.isDone(action.stepId) ? 'applied' : 'not_applied'),
     summary: (op) => SUMMARY[op] ?? 'Looking at the tasks',
