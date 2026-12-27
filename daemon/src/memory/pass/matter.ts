@@ -1,5 +1,5 @@
 import { type Predicate, amountsIn, besideAmounts, predicateOf, secondOf, shownKey } from '../predicates.ts';
-import { UNSPACED, plain } from '../tombstones.ts';
+import { UNSPACED, holds, plain } from '../tombstones.ts';
 import type { Fact } from '../types.ts';
 import { clausesOf, sentencesOf } from './own-words.ts';
 import { type Place, saysLittle } from './phrases.ts';
@@ -52,15 +52,25 @@ export function endedBy(said: Valued, rows: readonly Fact[]): Fact[] {
   const names = namesOf(said);
   return own.filter((f) => names.length > 0 && (isWithin(names, namesOf(f)) || isWithin(namesOf(f), names)));
 }
-/** The medicines, allergies or illnesses that a new saying may change: what the reading names, or a new amount of one. */
-export function changedBy(said: Valued, named: Fact | undefined, rows: readonly Fact[]): Fact[] {
+/**
+ * The medicines, allergies or illnesses that the owner is asked about when something new is said: a new amount of one, and
+ * what the reading names. An illness beside another that the owner's `words` do not mention is only told with it.
+ */
+export function changedBy(
+  said: Valued,
+  named: Fact | undefined,
+  rows: readonly Fact[],
+  words: string,
+): Fact[] {
   const isAmount = amountsIn(said.value).length > 0;
   const isBare = isAmount && namesOf(said).length === 0;
+  const isMentioned = (f: Fact): boolean => namesOf(f).some((w) => holds(plain(words), w));
   const isOne = (f: Fact): boolean => {
     if (headOf(f.predicate) !== headOf(said.predicate)) return false;
     // "The dose of Quokkaril" is about a medicine that somebody takes.
     if (!isOneSubject(f.subject, said.subject)) return isAmount && namesOf(f).includes(plain(said.subject));
-    if (f.id === named?.id || (isBare && amountsIn(f.value).length > 0)) return true;
+    const isMeant = isAmount || predicateOf(f.predicate)?.many !== true || isMentioned(f);
+    if ((f.id === named?.id && isMeant) || (isBare && amountsIn(f.value).length > 0)) return true;
     return (isAmount || predicateOf(f.predicate)?.many !== true) && endedBy(said, [f]).length > 0;
   };
   const all = [...(named === undefined ? [] : [named]), ...rows].map((f): [string, Fact] => [f.id, f]);

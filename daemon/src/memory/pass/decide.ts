@@ -3,6 +3,7 @@ import { SAID_OF } from '../ledger.ts';
 import { type Place, type Word, placeOf } from '../place.ts';
 import {
   besideAmounts,
+  isOneKey,
   predicateKey,
   predicateOf,
   secondOf,
@@ -208,7 +209,7 @@ function one(i: PassItem, t: Turn, { own, said, where, at, others }: Seen): Deci
   const isNews = i.stance === 'affirmed' && !byBot;
   const isHealth = isNews && (isCared(key) || (row !== undefined && isCared(row.predicate)));
   if (isHealth && isCared(key) && again === undefined && isKnownOf(now, known)) return [];
-  const ask = isHealth ? changedBy(now, row, known) : [];
+  const ask = isHealth ? changedBy(now, row, known, t.words) : [];
   const old = row !== undefined && !byBot && isOneMatter(now, row) ? row : undefined;
   const predicate = again?.predicate ?? key;
   const kind = predicateOf(predicate);
@@ -276,8 +277,10 @@ function ending(
     MOST_AROUND,
   );
   const kind = predicateOf(now.predicate);
-  const sensitive =
-    rows.some((f) => f.sensitive) || isSensitive(i, now.subject, kind?.slug, kind?.sensitive ?? null);
+  const isOwnSecret = isSensitive(i, now.subject, kind?.slug, kind?.sensitive ?? null);
+  const sensitive = rows.some((f) => f.sensitive) || isOwnSecret;
+  // Whoever may know of the dentist may not for that know of the therapist, whichever row the reading names.
+  const isOfRow = first !== undefined && (!isOwnSecret || isOneKey(first.predicate, now.predicate));
   const word = wordOf(i, t, spot);
   const place = placeOf({
     ...{ ctx: t.ctx, about: i.about, subject: now.subject, predicate: kind, sensitive, word },
@@ -286,7 +289,7 @@ function ending(
   const statement: Statement = {
     ...{ do: 'keep', kind: 'fact', subject: first?.subject ?? now.subject, quote: i.span },
     ...{ predicate: `${SAID_OF}_${valueKey(words)}`, value: absolute(words, t.today), of: rows, isEnd: true },
-    ...(first === undefined || word === 'only_you' ? place : asKnown(first, t.ctx.bot)),
+    ...(isOfRow && word !== 'only_you' ? asKnown(first, t.ctx.bot) : place),
     ...{ sensitive, unsure: false, past: false, byBot: false },
   };
   const cared = rows.filter((f) => isCared(f.predicate));

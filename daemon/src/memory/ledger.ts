@@ -12,7 +12,16 @@ import { unionLabels } from '../store/tx.ts';
 import { type Day, dayIn, startOf, whenWords, withIsoDays } from './dates.ts';
 import { holdsSecret } from './secrets.ts';
 import { NONE as OF_OWNER } from '../tools/labels.ts';
-import { besideKey, isTimed, predicateKey, predicateOf, secondOf, shownKey, spoken } from './predicates.ts';
+import {
+  besideKey,
+  isOneKey,
+  isTimed,
+  predicateKey,
+  predicateOf,
+  secondOf,
+  shownKey,
+  spoken,
+} from './predicates.ts';
 import { lineOf, tie, untie } from './rivals.ts';
 import { HIDDEN, between, isTombstoned, plain } from './tombstones.ts';
 import type { Audience, AudienceCause, Fact, Kept, Key, NewFact, Reader } from './types.ts';
@@ -154,7 +163,12 @@ export class Ledger {
       throw new XinuError('conflict', 'the owner had this forgotten');
     const rivals = owner && clean.validTo === undefined ? this.#rivals(t, clean) : [];
     let there = this.inForce(t, clean) ?? this.#ending(t, clean);
-    const twin = rivals.find((x) => this.same(t, x.value, clean.value) && isOneMatter(x, clean));
+    // One name can be that of the dentist and of the therapist.
+    const isTwin = (x: Fact): boolean =>
+      isOneKey(x.predicate, clean.predicate) || [x, clean].some((f) => secondOf(f.predicate) === '');
+    const twin = rivals.find(
+      (x) => this.same(t, x.value, clean.value) && isOneMatter(x, clean) && isTwin(x),
+    );
     if (twin !== undefined && (there === null || !this.same(t, there.value, clean.value))) {
       there = twin;
       clean = { ...clean, predicate: twin.predicate };
@@ -166,7 +180,8 @@ export class Ledger {
       there?.knownBy === 'owner' &&
       (there.knownTo !== null || isNamed || this.same(t, there.value, clean.value)) &&
       clean.knownBy !== 'owner' &&
-      clean.scope.startsWith('space:')
+      clean.scope.startsWith('space:') &&
+      (clean.knownTo === null || !isApart(there, clean))
     )
       clean = { ...clean, knownTo: there.knownTo, knownBy: 'owner' };
     if (there !== null && clean.validTo === undefined && this.same(t, there.value, clean.value)) {
@@ -722,10 +737,14 @@ function renewed(there: Fact, f: NewFact): NewFact {
 
 /** Who knows a new value that comes without a word about it. */
 function knowingOf(there: Fact, f: NewFact): Pick<NewFact, 'knownTo' | 'knownBy'> {
+  if (isApart(there, f)) return f;
   if (there.knownTo === null) return f.sensitive ? f : { knownTo: null, knownBy: there.knownBy };
   const both = f.knownTo === null ? null : [...new Set([...there.knownTo, ...f.knownTo])];
   return { knownTo: both, knownBy: f.sensitive ? f.knownBy : there.knownBy };
 }
+
+/** Something protected that is not the very thing of a row: whoever knows that one does not for that know this. */
+const isApart = (there: Fact, f: NewFact): boolean => f.sensitive && !isOneKey(there.predicate, f.predicate);
 
 type Known = { knownTo: string[] | null; by: Fact['knownBy'] };
 const only = (bots: readonly string[]): Audience => ({ to: 'bot', bot: bots[0] ?? '' });

@@ -65,6 +65,14 @@ export const valueKey = (text: string): string => `${VALUE}${digest(slug(text))}
 export const shownKey = (key: string): string => key.replace(new RegExp(`[/_]${VALUE}.*`), '');
 /** What the second part of a key says. */
 export const secondOf = (key: string): string => shownKey(key).split('/')[1] ?? '';
+/**
+ * Whether two keys name the very same thing: `doctor/dentist` is not `doctor/therapist`, and of a kind with many values two
+ * that say nothing more are one only when they are the same to the letter.
+ */
+export const isOneKey = (a: string, b: string): boolean =>
+  a.toLowerCase() === b.toLowerCase() ||
+  (shownKey(a).toLowerCase() === shownKey(b).toLowerCase() &&
+    (secondOf(a) !== '' || predicateOf(a)?.many !== true));
 /** A key for a thing that stands beside one of the same key. */
 export const besideKey = (key: string, value: string): string =>
   `${shownKey(key)}${secondOf(key) === '' ? '/' : '_'}${valueKey(`${key} ${value}`)}`;
