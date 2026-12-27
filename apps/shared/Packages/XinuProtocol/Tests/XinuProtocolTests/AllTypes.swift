@@ -459,6 +459,8 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "FileVersion": FileVersion.self,
   "FileCandidate": FileCandidate.self,
   "LookedPlace": LookedPlace.self,
+  "LookedLimit": LookedLimit.self,
+  "FilesDraft": FilesDraft.self,
   "FilesCard": FilesCard.self,
   "Operation": Operation.self,
   "SignedOperation": SignedOperation.self,

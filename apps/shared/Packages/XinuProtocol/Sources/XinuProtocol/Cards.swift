@@ -3179,13 +3179,15 @@ public struct LookedPlace: Codable, Sendable, Equatable {
   public var found: Int
   public var namesOnly: Bool?
   public var cut: Bool?
+  public var limits: [LookedLimit]?
 
-  public init(label: String, state: State, found: Int, namesOnly: Bool? = nil, cut: Bool? = nil) {
+  public init(label: String, state: State, found: Int, namesOnly: Bool? = nil, cut: Bool? = nil, limits: [LookedLimit]? = nil) {
     self.label = label
     self.state = state
     self.found = found
     self.namesOnly = namesOnly
     self.cut = cut
+    self.limits = limits
   }
 
   public enum State: OpenEnum {
@@ -3228,11 +3230,66 @@ public struct LookedPlace: Codable, Sendable, Equatable {
   }
 }
 
+/// `parts_by_name`: folders in it that the index of the system does not know were searched by name. `scans`: pages and pictures without text. `archives`: files inside others. `not_downloaded`: files that only a cloud has whole. `withheld`: a folder that the system does not let us read. `picked_only`: the service shows only the files that the owner picked for us.
+public enum LookedLimit: OpenEnum {
+  case partsByName
+  case scans
+  case archives
+  case notDownloaded
+  case withheld
+  case pickedOnly
+  case unknown(String)
+
+  public static let known: [Self] = [.partsByName, .scans, .archives, .notDownloaded, .withheld, .pickedOnly]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "parts_by_name": self = .partsByName
+    case "scans": self = .scans
+    case "archives": self = .archives
+    case "not_downloaded": self = .notDownloaded
+    case "withheld": self = .withheld
+    case "picked_only": self = .pickedOnly
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .partsByName: "parts_by_name"
+    case .scans: "scans"
+    case .archives: "archives"
+    case .notDownloaded: "not_downloaded"
+    case .withheld: "withheld"
+    case .pickedOnly: "picked_only"
+    case .unknown(let value): value
+    }
+  }
+}
+
+/// The draft that a chosen file goes into, as it was at the search. Once it is another one, it takes no file from this card.
+public struct FilesDraft: Codable, Sendable, Equatable {
+  public var channel: String
+  public var subject: String?
+  public var accountName: String?
+  public var recipients: [RecipientName]
+  public var more: Int
+
+  public init(channel: String, subject: String? = nil, accountName: String? = nil, recipients: [RecipientName], more: Int) {
+    self.channel = channel
+    self.subject = subject
+    self.accountName = accountName
+    self.recipients = recipients
+    self.more = more
+  }
+}
+
 /// What a search for a file has found, and where it looked. The owner's answers: `{ action: 'pick', candidate }` with the id of a candidate or a version, `{ action: 'more' }`, `{ action: 'none' }`.
 public struct FilesCard: Codable, Sendable, Equatable {
   public var findId: FindId
   public var request: String
   public var `for`: For
+  public var draft: FilesDraft?
   public var candidates: [FileCandidate]
   public var more: Int
   public var looked: [LookedPlace]
@@ -3240,10 +3297,11 @@ public struct FilesCard: Codable, Sendable, Equatable {
   public var chosen: String?
   public var problem: String?
 
-  public init(findId: FindId, request: String, `for`: For, candidates: [FileCandidate], more: Int, looked: [LookedPlace], waits: Bool? = nil, chosen: String? = nil, problem: String? = nil) {
+  public init(findId: FindId, request: String, `for`: For, draft: FilesDraft? = nil, candidates: [FileCandidate], more: Int, looked: [LookedPlace], waits: Bool? = nil, chosen: String? = nil, problem: String? = nil) {
     self.findId = findId
     self.request = request
     self.`for` = `for`
+    self.draft = draft
     self.candidates = candidates
     self.more = more
     self.looked = looked

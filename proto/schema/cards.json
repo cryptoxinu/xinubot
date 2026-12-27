@@ -666,7 +666,10 @@
       "additionalProperties": false,
       "required": ["place"],
       "properties": {
-        "place": { "type": "string", "enum": ["connection_sheet", "import_folder", "import_list", "editor_at"] },
+        "place": {
+          "type": "string",
+          "enum": ["connection_sheet", "import_folder", "import_list", "editor_at"]
+        },
         "id": { "type": "string" },
         "values": { "$ref": "common.json#/$defs/JsonObject" }
       }
@@ -1614,7 +1617,35 @@
         },
         "found": { "type": "integer", "minimum": 0 },
         "namesOnly": { "description": "It was searched by the names alone.", "type": "boolean" },
-        "cut": { "description": "It had more than it gave.", "type": "boolean" }
+        "cut": { "description": "It had more than it gave.", "type": "boolean" },
+        "limits": {
+          "description": "What could not be found there by what is in it.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/LookedLimit" },
+          "maxItems": 6
+        }
+      }
+    },
+    "LookedLimit": {
+      "description": "`parts_by_name`: folders in it that the index of the system does not know were searched by name. `scans`: pages and pictures without text. `archives`: files inside others. `not_downloaded`: files that only a cloud has whole. `withheld`: a folder that the system does not let us read. `picked_only`: the service shows only the files that the owner picked for us.",
+      "type": "string",
+      "enum": ["parts_by_name", "scans", "archives", "not_downloaded", "withheld", "picked_only"]
+    },
+    "FilesDraft": {
+      "description": "The draft that a chosen file goes into, as it was at the search. Once it is another one, it takes no file from this card.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "recipients", "more"],
+      "properties": {
+        "channel": { "type": "string", "maxLength": 100 },
+        "subject": { "type": "string", "maxLength": 300 },
+        "accountName": {
+          "description": "The account it goes out from, as the owner calls it.",
+          "type": "string",
+          "maxLength": 300
+        },
+        "recipients": { "type": "array", "items": { "$ref": "#/$defs/RecipientName" }, "maxItems": 10 },
+        "more": { "description": "How many others it goes to.", "type": "integer", "minimum": 0 }
       }
     },
     "FilesCard": {
@@ -1630,6 +1661,7 @@
           "type": "string",
           "enum": ["chat", "work", "draft"]
         },
+        "draft": { "$ref": "#/$defs/FilesDraft" },
         "candidates": {
           "description": "The best first. Empty: nothing was found.",
           "type": "array",

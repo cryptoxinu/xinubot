@@ -140,14 +140,17 @@
       }
     },
     "FileFindResult": {
-      "description": "The best first. covered: the index of the system knows this folder. Without it nothing was found for that reason alone.",
+      "description": "The best first. covered: the index of the system knows this folder. Without it nothing was found for that reason alone. uncovered: folders in it that the index does not know. scans, archives: nothing was found, and there are pages or pictures without text, or archives, in which it may be.",
       "type": "object",
       "additionalProperties": false,
       "required": ["hits", "covered", "truncated"],
       "properties": {
         "hits": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/FileFound" } },
         "covered": { "type": "boolean" },
-        "truncated": { "type": "boolean" }
+        "truncated": { "type": "boolean" },
+        "uncovered": { "type": "array", "maxItems": 50, "items": { "type": "string", "maxLength": 4096 } },
+        "scans": { "type": "boolean" },
+        "archives": { "type": "boolean" }
       }
     },
     "FilePublishParams": {

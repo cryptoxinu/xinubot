@@ -251,16 +251,22 @@ public struct FileFound: Codable, Sendable, Equatable {
   }
 }
 
-/// The best first. covered: the index of the system knows this folder. Without it nothing was found for that reason alone.
+/// The best first. covered: the index of the system knows this folder. Without it nothing was found for that reason alone. uncovered: folders in it that the index does not know. scans, archives: nothing was found, and there are pages or pictures without text, or archives, in which it may be.
 public struct FileFindResult: Codable, Sendable, Equatable {
   public var hits: [FileFound]
   public var covered: Bool
   public var truncated: Bool
+  public var uncovered: [String]?
+  public var scans: Bool?
+  public var archives: Bool?
 
-  public init(hits: [FileFound], covered: Bool, truncated: Bool) {
+  public init(hits: [FileFound], covered: Bool, truncated: Bool, uncovered: [String]? = nil, scans: Bool? = nil, archives: Bool? = nil) {
     self.hits = hits
     self.covered = covered
     self.truncated = truncated
+    self.uncovered = uncovered
+    self.scans = scans
+    self.archives = archives
   }
 }
 

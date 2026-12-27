@@ -3348,6 +3348,19 @@ export interface LookedPlace {
   found: number;
   namesOnly?: boolean;
   cut?: boolean;
+  limits?: LookedLimit[];
+}
+
+/** `parts_by_name`: folders in it that the index of the system does not know were searched by name. `scans`: pages and pictures without text. `archives`: files inside others. `not_downloaded`: files that only a cloud has whole. `withheld`: a folder that the system does not let us read. `picked_only`: the service shows only the files that the owner picked for us. */
+export type LookedLimit = "parts_by_name" | "scans" | "archives" | "not_downloaded" | "withheld" | "picked_only";
+
+/** The draft that a chosen file goes into, as it was at the search. Once it is another one, it takes no file from this card. */
+export interface FilesDraft {
+  channel: string;
+  subject?: string;
+  accountName?: string;
+  recipients: RecipientName[];
+  more: number;
 }
 
 /** What a search for a file has found, and where it looked. The owner's answers: `{ action: 'pick', candidate }` with the id of a candidate or a version, `{ action: 'more' }`, `{ action: 'none' }`. */
@@ -3355,6 +3368,7 @@ export interface FilesCard {
   findId: FindId;
   request: string;
   for: "chat" | "work" | "draft";
+  draft?: FilesDraft;
   candidates: FileCandidate[];
   more: number;
   looked: LookedPlace[];
@@ -6373,11 +6387,14 @@ export interface FileFound {
   from?: string;
 }
 
-/** The best first. covered: the index of the system knows this folder. Without it nothing was found for that reason alone. */
+/** The best first. covered: the index of the system knows this folder. Without it nothing was found for that reason alone. uncovered: folders in it that the index does not know. scans, archives: nothing was found, and there are pages or pictures without text, or archives, in which it may be. */
 export interface FileFindResult {
   hits: FileFound[];
   covered: boolean;
   truncated: boolean;
+  uncovered?: string[];
+  scans?: boolean;
+  archives?: boolean;
 }
 
 /** Both paths are files of one folder. replaces: the two change places in one step, and temporary holds what stood at path. Without it, temporary gets the name path, which nothing may have. */
