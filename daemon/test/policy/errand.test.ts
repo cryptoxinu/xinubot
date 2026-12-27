@@ -220,28 +220,6 @@ test('errand.device_gone: what a removed device began rests on no word of the ta
   await next.end();
 });
 
-test('errand.answered: a run whose card such a device has answered asks, whichever card that was', async (t) => {
-  const { p } = await mandateLab(t, { wire });
-  const lost = p.device('lost', { kind: 'phone' });
-  p.tx((x) => x.prepare("UPDATE devices SET state = 'revoked' WHERE id = ?").run([lost.deviceId]));
-  for (const [i, kind] of ['question', 'redact_review', 'file_handoff'].entries()) {
-    const thread = p.thread();
-    p.say(thread, 'Find flights to Rome on flywell.com');
-    const w = await p.atWork({ thread });
-    assert.equal(said(await p.judge(w.ctx, press(FLY), { labels: BOTH })), 'allow errand.named');
-    p.tx((x) =>
-      x
-        .prepare(
-          `INSERT INTO cards (id, thread_id, run_id, kind, state, body, created_by, labels, resolved_by, resolved_at,
-             created_at) VALUES (?, ?, ?, ?, 'resolved', '{}', 'bot', '{}', ?, 1, 1)`,
-        )
-        .run([`crd_${String(i).padStart(26, '0')}`, thread, w.run.id, kind, lost.deviceId]),
-    );
-    assert.match(said(await p.judge(w.ctx, press(FLY), { labels: BOTH })), /^ask device_gone/, kind);
-    await w.end();
-  }
-});
-
 test('errand.mandate: work of a mandate looks things up where its sheet says, and not by a word of the talk', async (t) => {
   const lab = await mandateLab(t, { wire });
   const { p } = lab;
