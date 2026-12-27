@@ -73,6 +73,9 @@ const NEXT = [
   '(?:now|then|before that|after that)\\s+(?:i|we|he|she|it|they|my|our)',
 ].join('|');
 const BEFORE_NEXT = new RegExp(`\\s(?=(?:${NEXT})\\s)`, 'giu');
+/** At the start of a clause: the signs before it and the word that joins it to the one before. */
+export const NEXT_WORD =
+  /^[^\p{L}\p{N}]*(?:(?:but|because|although|though|while|whereas|so|and|aber|pero|mais)\s+)?/iu;
 /** Before "after I lived there" and "then they took me on", and not before "after March 2024". */
 const BEFORE_WHEN =
   /\s(?=(?:after|before|when|where|once|then|nachdem|bevor|als|wo|dann)\s+(?!\d|(?:\p{L}+\s+)?\d{4}))/giu;

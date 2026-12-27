@@ -66,6 +66,10 @@ struct TaskBoardPage: View {
     }
     .refreshable { await model.load() }
     .task(id: news) { await model.load() }
+    .task(id: model.isAtWork) {
+      guard model.isAtWork, let news = (model.stage.host as? Workspace)?.news else { return }
+      await model.followSpending { news.spending }
+    }
     // The question has the words of the task in it.
     .onChange(of: news.line.purges) { stops = nil }
     .onChange(of: news.line.isUnsure) { stops = nil }

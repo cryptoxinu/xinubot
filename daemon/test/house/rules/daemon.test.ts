@@ -64,6 +64,53 @@ test('daemon.house_rule: "turn the hall light on at sunset" is a card of code, a
   assert.equal(d.server.calls().length, asked, 'a model was asked after the proposal');
 });
 
+test('daemon.house_rule: a bot that puts something else in the place of a rule waits for the owner, and one that stops it says so with a way back', async (t) => {
+  let turns: Turn[] = [];
+  const { d, home } = await withHouse(t, (seen) => nothingToKeep(seen) ?? turns.shift() ?? says('Done.'));
+  const lamp = await home.lamp('Hall light');
+  await pair(d, lamp.code);
+  const [part] = (await view(d)).parts;
+  assert.ok(part !== undefined);
+  await d.host.need('houseRules');
+  const rule = {
+    when: { state: part.id, ability: 'power', is: 'on', for: 600 },
+    do: [{ part: part.id, ability: 'power', value: 'off' }],
+  };
+  turns = [finds('house', 'rule', { name: 'Forgotten', rule }), says('It is on the card.')];
+  const thread = await d.thread();
+  assert.equal(await d.ask(thread, 'Turn the lamp off when it was on for ten minutes.'), 'succeeded');
+  const [row] = d.rows("SELECT body FROM cards WHERE kind = 'proposal' AND state = 'open'");
+  const { proposalId, rule: shown } = JSON.parse(String(row?.['body'])) as ProposalCard;
+  assert.ok(shown !== undefined, 'the card holds no rule');
+  await d.phone.change('POST', `/proposals/${proposalId}/resolve`, { decision: 'accept' });
+  const stored = () => d.rows('SELECT * FROM automations WHERE slug = ?', shown.slug)[0];
+  assert.deepEqual([stored()?.['enabled'], stored()?.['authority']], [1, '{"by":"free"}']);
+
+  turns = [finds('schedule', 'disable', { slug: shown.slug }), says('It is off.')];
+  assert.equal(await d.ask(thread, 'What do you think of it?'), 'succeeded', d.lines.slice(-8).join(''));
+  assert.equal(stored()?.['enabled'], 0);
+  const told = (): string[] =>
+    d
+      .rows("SELECT body FROM cards WHERE kind = 'notice'")
+      .map((c) => JSON.parse(String(c['body'])) as { code: string; text: string; actions?: string[] })
+      .filter((c) => c.code === 'automation_stopped' && c.actions?.includes('undo') === true)
+      .map((c) => c.text);
+  assert.deepEqual(told(), ['“Forgotten” was stopped by your bot.']);
+
+  const automation = {
+    ...{ name: 'Forgotten', slug: shown.slug, trigger: { kind: 'cron', expr: '0 8 * * *', tz: 'owner' } },
+    script: { language: 'sh', source: 'echo \'{"result":"nothing"}\'' },
+  };
+  turns = [finds('schedule', 'update', { slug: shown.slug, automation }), says('It waits for you.')];
+  assert.equal(await d.ask(thread, 'And now?'), 'needs_owner', d.lines.slice(-8).join(''));
+  assert.equal(stored()?.['version'], shown.version);
+  // What a phone said of where it is goes at once when the owner sends that phone away.
+  await d.phone.change('POST', '/house/presence', { state: 'home', at: d.host.clock.now() });
+  assert.equal(d.rows('SELECT 1 FROM house_presence').length, 1);
+  d.host.port('devices').revoke(d.phone.id, d.phone.id);
+  assert.equal(d.rows('SELECT 1 FROM house_presence').length, 0);
+});
+
 test('daemon.house_rule: in a start without the scheduler the house goes on by hand, and no rule is asked', async (t) => {
   const { d, home } = await withHouse(t, [], undefined, { missing: 'scheduler' });
   assert.equal(await d.host.need('houseRules'), 'ready');

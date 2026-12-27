@@ -17,6 +17,7 @@ import { REFUSED, judge } from './right.ts';
 import { type Stored, automationsWhere, occurrencesWhere } from './rows.ts';
 import { hooksOf } from './triggers/hooks.ts';
 import { waitsIn } from './triggers/kinds.ts';
+import { tagOf } from './tag.ts';
 import type { Versions } from './versions.ts';
 import { whenWords } from './words.ts';
 
@@ -54,10 +55,11 @@ export function viewOf(
   // One that came with a new bot was never approved, and is off until the owner signs the same sheet.
   const again = a !== null ? mayNot(p, r, versions, s) : {};
   const hooks = hooksOf(r, s);
-  const models = mindsOf(p, r, shown, s.bot);
+  const models = mindsOf(p, r, shown, { bot: s.bot, mandateId: a === null ? null : s.mandateId });
   return {
     ...(models === null ? {} : { models }),
     ...{ bot: s.bot, slug: s.slug, name: shown.name, space: s.space, version: s.version },
+    tag: tagOf(p, r, s),
     ...(s.approvedVersion === null ? {} : { approvedVersion: s.approvedVersion }),
     ...{ enabled: s.enabled, holds: s.holds, provenance: s.provenance, priority: s.priority },
     ...(s.holds.length === 0 ? {} : { holdWords: s.holds.map((h) => holdWords(h.cause)) }),

@@ -6,6 +6,7 @@ import type { Clock } from '../ports.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { Store, Tx } from '../store/index.ts';
 import type { LabelStore } from '../tools/types.ts';
+import { beginsAnew } from '../voices/reply-to.ts';
 import { sameModel } from './context.ts';
 import { extraDay } from './extra-day.ts';
 import type { PickModels } from './resolve-models.ts';
@@ -53,6 +54,7 @@ export function mountRoutes(p: Parts): void {
       assertAtRest(t, threadId);
       const { prefix, labels } = prepared as BuiltPrefix;
       p.labels.startSession(t, threadId, labels);
+      beginsAnew(t, threadId);
       const { no } = p.sessions.open(t, { threadId, reason: 'reset', prefix, labels });
       return { status: 200, response: { sessionNo: no } };
     },

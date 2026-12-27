@@ -31,7 +31,7 @@ import { mandateLine } from './mandates/lines.ts';
 import { STOPPED_THINGS } from './mandates/restored.ts';
 import { mountMandates } from './mandates/routes.ts';
 import { promptPart } from '../prompt/parts.ts';
-import { registerFacts } from './registries.ts';
+import { registerFacts, setBotNames } from './registries.ts';
 import { SignedByOwner } from './owner-authority.ts';
 import { type ReadOrder, orderReader } from './order-reader.ts';
 import { ownerOutcome } from './owner-outcome.ts';
@@ -131,6 +131,7 @@ function build(h: Host, dir: DataDir, given: ReadOrder | undefined) {
   const auditLog = new StoredAuditLog({ store, clock });
   const audit = auditLog;
   const bots = new Bots(() => h.optional('botList'));
+  setBotNames((t, bot) => bots.nameOf(t, bot));
   const approvals: Approvals = new Approvals({
     ...{ store, clock, audit, labels, newId, blobs: dir.blobs },
     botName: (t, bot) => bots.nameOf(t, bot),

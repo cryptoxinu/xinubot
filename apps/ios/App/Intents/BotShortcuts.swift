@@ -1,6 +1,6 @@
 import AppIntents
 
-/// Ready in Siri, Spotlight and the action button as soon as the app is there.
+/// Ready in Siri, Spotlight and the action button as soon as the app is there. An app has one such list for everything.
 struct BotShortcuts: AppShortcutsProvider {
   static var appShortcuts: [AppShortcut] {
     AppShortcut(
@@ -19,5 +19,8 @@ struct BotShortcuts: AppShortcutsProvider {
         "New message in \(.applicationName)",
       ],
       shortTitle: "Write to a Bot", systemImageName: "square.and.pencil")
+    AppShortcut(
+      intent: StartTalking(), phrases: ["Start talking in \(.applicationName)"],
+      shortTitle: "Start Talking", systemImageName: "mic")
   }
 }

@@ -10,7 +10,8 @@ For each note give back its number `n` and `answer`:
 
 - `settled`: the new words say outright that the whole note is over or has another value from now on: "I moved to York"
   about the note that the owner lives in Leeds, "The dinner is cancelled" about that very dinner.
-- `later`: they say so for a day that is still to come. Give that day in `from`, as `2027-05-01`.
+- `later`: they say so for a day that is still to come and that they name. Give that day in `from`, as `2027-05-01`. Where
+  they name no day, or only a month, it is `part`.
 - `part`: it is so only for a part of it, for some people, for some time, or under a condition: "until Friday", "for
   half of them", "if the board agrees", "for this week".
 - `other`: they speak of somebody or something else, also where the name is nearly the same: another person of the same
@@ -21,5 +22,5 @@ For each note give back its number `n` and `answer`:
 When you hesitate between `settled` and another answer, it is the other one. A note that stays by mistake does little harm,
 and one that goes by mistake is lost to the owner.
 
-`quote`: the shortest part of the new words on which the answer rests, copied letter for letter. `from`: null, except for
-`later`. Give one answer for every note and nothing else.
+`quote`: the clause of the new words on which the answer rests, whole and copied letter for letter: "I moved to York last
+week", and never a word or two of it. `from`: null, except for `later`. Give one answer for every note and nothing else.

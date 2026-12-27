@@ -13,10 +13,11 @@ export interface OtherRule {
   name: string;
   rule: HouseRule;
   starts?: string;
+  /** It is of a talk that is not for who reads this, so neither its name nor what starts it is told. */
+  isHidden?: true;
 }
 export interface Overlap {
   id: string;
-  name: string;
   parts: string[];
   /** "This also sets Hall light, which Evening sets at sunset." */
   words: string;
@@ -42,8 +43,9 @@ export function overlaps(rule: HouseRule, others: readonly OtherRule[], h: RuleH
     const parts = [...new Set(both.map((t) => t.part))];
     if (parts.length === 0) return [];
     const rows = parts.flatMap((id) => partIn(h, id) ?? []);
-    const words = `This also sets ${together(rows)}, which ${other.name} sets ${startOf(other, h)}.`;
-    return [{ id: other.id, name: other.name, parts, words }];
+    const who =
+      other.isHidden === true ? 'another rule sets, too' : `${other.name} sets ${startOf(other, h)}`;
+    return [{ id: other.id, parts, words: `This also sets ${together(rows)}, which ${who}.` }];
   });
 }
 

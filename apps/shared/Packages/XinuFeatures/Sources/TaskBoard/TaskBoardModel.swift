@@ -136,20 +136,24 @@ final class TaskBoardModel {
     var tasks: [TaskState: [TaskRecord]] = [:]
     var next: [TaskState: String] = [:]
     for state in Self.states {
-      var page = try await read(state, after: nil)
-      var all = page.tasks
-      var pages = 1
-      while Self.whole.contains(state), let after = page.next, pages < Self.mostPages {
-        page = try await read(state, after: after)
-        all += page.tasks
-        pages += 1
-      }
-      (tasks[state], next[state]) = (all, page.next)
+      (tasks[state], next[state]) = try await pages(state)
     }
     let groups = Self.once(tasks).map { state, tasks in
       (state.rawValue, TaskShelf.Copy.Group(tasks: tasks, next: next[state]))
     }
     return TaskShelf.Copy(states: Dictionary(uniqueKeysWithValues: groups))
+  }
+
+  private func pages(_ state: TaskState) async throws -> (tasks: [TaskRecord], next: String?) {
+    var page = try await read(state, after: nil)
+    var all = page.tasks
+    var pages = 1
+    while Self.whole.contains(state), let after = page.next, pages < Self.mostPages {
+      page = try await read(state, after: after)
+      all += page.tasks
+      pages += 1
+    }
+    return (all, page.next)
   }
 
   /// One that moved on between two answers is in both of them. It stands where it is further.
@@ -161,6 +165,39 @@ final class TaskBoardModel {
     }
     return result
   }
+
+  // MARK: What it has cost so far
+
+  /// Something is at work, so its cost grows.
+  var isAtWork: Bool { tasks?[.claimed]?.isEmpty == false }
+
+  /// Runs while the page is open and something is at work. `spent` goes up with everything that was paid for. However
+  /// often that is, the Mac is asked once in each `pause`, and not at all when nothing was.
+  func followSpending(
+    _ spent: @MainActor () -> Int,
+    pause: @MainActor () async throws -> Void = { try await Task.sleep(for: .seconds(5)) }
+  ) async {
+    var known = spent()
+    while (try? await pause()) != nil, !Task.isCancelled {
+      let now = spent()
+      guard now != known, stage.host.isInSight else { continue }
+      known = now
+      await readCosts()
+    }
+  }
+
+  /// Only what is at work, in its place on the page. One that moved on is told of by an event of its own.
+  private func readCosts() async {
+    let (mine, purges) = (generation, stage.host.purges)
+    // Without an answer the last known cost stays, and the next look asks again.
+    guard isLoaded, let newest = try? await pages(.claimed).tasks,
+      mine == generation, stage.host.isClean(purges)
+    else { return }
+    let now = Dictionary(newest.map { ($0.id, $0) }, uniquingKeysWith: { one, _ in one })
+    shelf.tasks?[.claimed] = shelf.tasks?[.claimed]?.map { now[$0.id] ?? $0 }
+  }
+
+  // MARK: Older ones
 
   func earlier(_ state: TaskState) async {
     guard !isReadingEarlier, isLoaded, let after = shelf.next[state] else { return }
@@ -210,10 +247,12 @@ final class TaskBoardModel {
 }
 
 extension TaskRecord {
-  /// Who has it, and how far it is, as the owner has it before them.
+  /// Who has it, how far it is and which attempt at it goes on, as the owner has it before them. The same bot can have let
+  /// go of it and taken it again since.
   var seen: JSONValue {
     var seen: JSONObject = ["state": .string(state.rawValue)]
     seen["toBot"] = toBot.map { .string($0) }
+    seen["claimedBy"] = claimedBy.map { .string($0) }
     return .object(seen)
   }
 

@@ -55,7 +55,11 @@ test('digest.exact_range: over 1,000 made-up histories each message is told once
         const luck = random();
         if (luck < 0.25) {
           const end = window.untilTs ?? tsAt(now);
-          done.push({ window, covered: null, gap: { afterTs: window.afterTs, untilTs: end, why: 'limit' } });
+          done.push({
+            window,
+            covered: null,
+            gaps: [{ afterTs: window.afterTs, untilTs: end, why: 'limit' }],
+          });
           continue;
         }
         const inside = said
@@ -67,7 +71,7 @@ test('digest.exact_range: over 1,000 made-up histories each message is told once
         done.push({
           window,
           covered: compareTs(upto, from) > 0 ? covered : null,
-          gap: from === window.afterTs ? null : { afterTs: window.afterTs, untilTs: from, why: 'limit' },
+          gaps: from === window.afterTs ? [] : [{ afterTs: window.afterTs, untilTs: from, why: 'limit' }],
         });
       }
       // A run that did not end well counts as none: what it was given comes again.
@@ -107,7 +111,7 @@ test('digest.exact_range: the edges, a gap that closes and one that is too old',
   ]);
   const closed = after(
     missed,
-    windows.map((window) => ({ window, covered: { ...window, untilTs: window.untilTs ?? c }, gap: null })),
+    windows.map((window) => ({ window, covered: { ...window, untilTs: window.untilTs ?? c }, gaps: [] })),
     BEGAN + 3 * HOUR,
   );
   assert.deepEqual(closed, { covered: [{ afterTs: a, untilTs: c }], gaps: [] });

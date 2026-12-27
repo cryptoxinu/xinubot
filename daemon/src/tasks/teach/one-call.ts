@@ -42,6 +42,8 @@ export async function askOnce(
     return null;
   };
   if (refusal !== null) return none(refusal);
+  // Whoever asked has stopped waiting while the models were looked up.
+  if (signal.aborted) return null;
   // It is asked after the turn as well, when the run has ended and no other account of it is open.
   const gate = new BudgetGate(o.stepId === undefined ? p.budget().quiet() : p.budget());
   gate.step = { runId: of.runId, stepId: o.stepId ?? `task:${of.runId}` };

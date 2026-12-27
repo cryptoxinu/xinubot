@@ -63,7 +63,7 @@ export function lineOf(i: RecallItem, zone: string): string {
 export function doubtOf({ asks, sides, more = 0 }: Unsettled, zone: string): string {
   const what =
     sides.length > 1
-      ? `not settled: ${sides.map((s) => sideOf(s, sides, zone)).join(' or ')}${more > 0 ? `, and ${more} said before these` : ''}. Tell each with its day, never one alone`
+      ? `not settled: ${sides.map((s) => sideOf(s, sides, zone)).join(' or ')}${more > 0 ? `, and ${more} more that had no room here` : ''}. Tell each with its day, never one alone`
       : 'not settled: it may have changed or be over. Never tell it as certain';
   return asks === undefined ? what : `${what}. ${ASKS[asks]}`;
 }
@@ -84,6 +84,7 @@ function sideOf(s: Side, all: readonly Side[], zone: string): string {
     ...(s.from === undefined ? [] : [`from ${s.from} on,`]),
     `said on ${day}${isOneDay ? ` at ${timeIn(s.said, zone)}` : ''}`,
     ...(s.words === undefined ? [] : [`in "${escaped(s.words, 120)}"`]),
+    ...(s.until === undefined ? [] : [`until ${dayIn(s.until, zone)}`]),
   ].join(' ');
 }
 /** Of what the owner decided, promised or likes, the subject goes without saying. */

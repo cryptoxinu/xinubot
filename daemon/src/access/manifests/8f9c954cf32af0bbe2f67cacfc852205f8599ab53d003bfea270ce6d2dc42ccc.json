@@ -1100,6 +1100,24 @@
       "lane": "L92a"
     },
     {
+      "rowId": "house.rule",
+      "kind": "operation",
+      "tool": "house",
+      "operation": "rule",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L92b"
+    },
+    {
+      "rowId": "house.place",
+      "kind": "operation",
+      "tool": "house",
+      "operation": "place",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L92b"
+    },
+    {
       "rowId": "schedule.list",
       "kind": "operation",
       "tool": "schedule",

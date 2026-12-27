@@ -5,7 +5,10 @@ import { samAtWork } from './fake-auth/profiles.ts';
 import { type MailProvider, proofLines } from './fake-mail/index.ts';
 import { textOf } from './loop-lab.ts';
 import { type MailDaemon, mailDaemon, tapSend } from './mail-daemon.ts';
+import { mandateApp } from './mandate-app.ts';
+import { ownTexts } from './own-texts.ts';
 import type { Seen, Turn } from './scripted-provider/script.ts';
+import type { WholeDaemon } from './whole-daemon.ts';
 
 const HOUR = 60 * 60_000;
 export const UNDO_MS = 10_000;
@@ -25,6 +28,40 @@ export interface Desk extends MailDaemon {
   /** One tap on "Send": the phone prepares, and signs what came back. */
   send(s: Shown, text?: string): Promise<PrepareAnswer>;
   action(id: string): Record<string, unknown>;
+}
+/** Dana is a customer, the owner has said so, and the voice for customers knows how the owner writes. */
+export function knowsDana(d: WholeDaemon): void {
+  d.store.tx((tx) => {
+    const files = Object.entries(ownTexts()).map(([path, text]) => ({ path, text }));
+    const actor = { kind: 'system', job: 'test' } as const;
+    d.host.port('homeRepo').commitIn(tx, { verb: 'edit', files, origin: 'owner', actor });
+    tx.prepare(
+      `INSERT INTO entities (id, space, kind, name, handles, audience, audience_confirmed, origin, labels, created_at)
+       VALUES (?, 'work', 'person', 'Dana Reed', ?, 'customer', 1, 'owner', '{}', 0)`,
+    ).run([`ent_${'DANA'.padStart(26, '0')}`, JSON.stringify([DANA])]);
+  });
+}
+/**
+ * The owner has written to Dana before, and has signed that this bot may answer them in this conversation of Work without
+ * the owner. `coversDisclosure`: also with something private from elsewhere in its hand.
+ */
+export async function mayAnswerDana(
+  d: WholeDaemon,
+  account: string,
+  conversation: string,
+  coversDisclosure = false,
+): Promise<void> {
+  d.store.tx((tx) =>
+    d.host.port('contactsSent').record(tx, account, DANA, d.host.clock.now() - HOUR, 'owner'),
+  );
+  const sheets = mandateApp(d, d.phone);
+  const subject = { kind: 'conversation', account, conversation, recipients: [DANA] };
+  const covers = { coversTainted: true, coversDisclosure };
+  const offer = await sheets.stage({
+    ...{ space: 'work', everyday: true },
+    add: [{ tool: 'draft_message', operation: 'send', subject, ...covers }],
+  });
+  await sheets.confirm(sheets.sign(offer));
 }
 /** A bot that writes Dana a new mail, whatever it is asked. */
 export const writesToDana = (seen: Seen): Turn => {
