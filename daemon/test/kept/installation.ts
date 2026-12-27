@@ -50,12 +50,12 @@ export async function makeInstallation(
   const keep = join(dirname(tempRoot(t)), 'keep');
   const disk = join(keep, 'disk');
   mkdirSync(disk, { recursive: true });
-  const { identity, backup, fingerprint } = await secretsOf(seed);
+  const { identity, backup, fingerprint, forms } = await secretsOf(seed);
   const installation = bytesOf(seed, 'installation').subarray(0, 16).toString('base64url');
   const w = await world(t, version, {
     ...{ clockOff: MADE_AT - Date.now(), phoneKeys: phoneKeysOf(seed), backup: { root: disk, key: backup } },
     vault: vaultOf(seed, installation),
-    secrets: { 'daemon.identity': identity },
+    secrets: { 'daemon.identity': identity, 'errands.key': forms },
   });
   const { d } = w;
   const found: Opened['found'] = {};
