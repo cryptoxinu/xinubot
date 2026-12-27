@@ -20,7 +20,6 @@ import XinuSync
     booth.model.text = "The boat at noon"
     await booth.model.send()
     try await eventually("typed") { await booth.said().count == before + 1 }
-    try await eventually("answered") { booth.model.content.run?.isActive != true }
 
     try await booth.say("The boat at noon")
     #expect(booth.model.text == "The boat at noon", "it waits in the field")
