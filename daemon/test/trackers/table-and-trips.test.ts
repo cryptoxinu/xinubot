@@ -46,7 +46,7 @@ test('daemon.table: a stale edit changes nothing and brings the other value, and
   const details = said['details'] as JsonObject;
   assert.deepEqual(
     { ...details, data: (details['data'] as JsonObject)['stage'] },
-    { reason: 'changed_since', id: alder, rev: 2, data: 'meeting', removed: false },
+    { reason: 'changed_since', id: alder, rev: 2, data: 'meeting', origin: 'owner', removed: false },
   );
   assert.deepEqual(await pageOf(d, TABLE), before);
   assert.deepEqual(await historyOf(d, alder), past);
