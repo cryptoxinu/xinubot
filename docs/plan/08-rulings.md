@@ -2916,7 +2916,8 @@ Leeds" ended where Lena lives), and kept both sides as certain where they failed
    sentence, in the place, for the bots and as sensitive as the row that it speaks of.
 2. **Told as one.** Recall, a search, "what do you know about me", the sheet and an export give rivals together: the
    newest first, each with the day on which it was said, with the hour when both are of one day, and marked "not settled".
-   They are one item, so no order and no limit parts them. Where such an item has no room the block says that there is
+   They are one item, so no order and no limit parts them. A talk
+   that already holds one side is given both at its next turn. Where such an item has no room the block says that there is
    more.
 3. **Settled by meaning.** Only where a reading names a stored row, one narrow question goes to the model of the pass:
    do the new words themselves say that this row, all of it, no longer holds, now? It answers settled, later (from which
