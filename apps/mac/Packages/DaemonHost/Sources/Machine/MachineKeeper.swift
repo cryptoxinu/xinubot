@@ -465,7 +465,7 @@ public actor MachineKeeper: NamespaceHandling {
           stop(attempt, byForce: false)
           return
         }
-        if run?.files.mayRun(os, on: parts.hostOS) == false {
+        if !files.mayRun(os, on: parts.hostOS) {
           warning = "\(Self.tooNew.prefix(1).uppercased())\(Self.tooNew.dropFirst())."
           run?.hasFailed = true
           if run?.mayEnd == false { stop(attempt, byForce: false) }

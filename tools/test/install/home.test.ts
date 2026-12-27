@@ -170,7 +170,8 @@ test('home-setup: the data gets its whole share, and the own Mac of the bot wait
   assert.equal(Object.keys(l.mac.open).length, 2);
 
   // What it holds by now is no reason to take it back when others fill the disk.
-  l.change((m) => (m.freeGb = 60));
+  // The 20 and the 64 GB that are kept for the two volumes count as used, so the others have 40.
+  l.change((m) => (m.freeGb = 40 + 20 + 64));
   const full = l.mac;
   assert.equal(l.run().status, 0);
   assert.deepEqual(l.mac, full);
