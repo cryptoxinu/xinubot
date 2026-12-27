@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, describe, it, test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
-import { systemClock } from '../../src/clock.ts';
+import type { JsonObject, RedactReviewCard } from '@xinu/proto';
 import { openPdf } from '../../src/documents/pdf/read.ts';
 import { withWords } from '../../src/documents/pdf/words.ts';
 import { DocFault } from '../../src/documents/limits.ts';
@@ -14,10 +13,13 @@ import type { JobParts } from '../../src/file-jobs/job.ts';
 import { compare } from '../../src/file-jobs/kinds/compare.ts';
 import { ocr } from '../../src/file-jobs/kinds/ocr.ts';
 import { pages } from '../../src/file-jobs/kinds/pages.ts';
+import { redact } from '../../src/file-jobs/kinds/redact.ts';
 import { toImages } from '../../src/file-jobs/kinds/to-images.ts';
+import { toWord } from '../../src/file-jobs/kinds/to-word.ts';
+import { toWorkbook } from '../../src/file-jobs/kinds/to-workbook.ts';
 import { ROUTES, SAME_BYTES } from '../../src/file-jobs/routes.ts';
 import { HOLD_MS } from '../../src/file-jobs/tool.ts';
-import type { JobWork, Made } from '../../src/file-jobs/types.ts';
+import type { Found, JobWork, Made } from '../../src/file-jobs/types.ts';
 import { sha256 } from '../../src/tools/files/hash.ts';
 import type { Called } from '../../src/tools/types.ts';
 import { words } from '../support/core-tools.ts';
@@ -28,6 +30,7 @@ import { signedForm, signer } from '../documents/support/signed.ts';
 import { line } from './support/desk.ts';
 import { type JobLab, answerOf, failedIn, jobLab } from './support/lab.ts';
 import { encrypted, reachingOut, scanPdf, textPdf } from './support/pdfs.ts';
+import { watchTimers } from './support/timers.ts';
 
 const PAGES = (...take: JsonObject[]): JsonObject => ({ kind: 'pdf.pages', take });
 const FIRST = { input: 1, pages: '1' };
@@ -386,8 +389,11 @@ describe('pdf.compare', () => {
 });
 
 test('declined.nothing_out: a failed check and one that did not answer leave nothing, for every kind', async (t) => {
-  const file = await scanPdf([1, 2]);
-  const real = { 'pdf.pages': pages, 'pdf.ocr': ocr, 'pdf.to_images': toImages, 'pdf.compare': compare };
+  const [file, text] = [await scanPdf([1, 2]), await textPdf(['rent 900', 'rent 950'])];
+  const real = {
+    ...{ 'pdf.pages': pages, 'pdf.ocr': ocr, 'pdf.to_images': toImages, 'pdf.compare': compare },
+    ...{ 'pdf.redact': redact, 'pdf.to_word': toWord, 'pdf.to_workbook': toWorkbook },
+  };
   const ways: [string, (m: Made, name: string) => Made][] = [
     [
       'failed',
@@ -400,17 +406,23 @@ test('declined.nothing_out: a failed check and one that did not answer leave not
     'pdf.ocr': [{ kind: 'pdf.ocr' }, 1],
     'pdf.to_images': [{ kind: 'pdf.to_images', pages: '1', maxEdge: 100 }, 1],
     'pdf.compare': [{ kind: 'pdf.compare' }, 2],
+    'pdf.redact': [{ kind: 'pdf.redact', targets: [{ page: 1, rect: [0.1, 0.1, 0.5, 0.2] }] }, 1],
+    'pdf.to_word': [{ kind: 'pdf.to_word' }, 1],
+    'pdf.to_workbook': [{ kind: 'pdf.to_workbook' }, 1],
   };
   const now = { spoil: (m: Made): Made => m };
   const kinds = Object.fromEntries(
     Object.entries(real).map(([k, fn]) => [
       k,
-      async (job: JobWork) => now.spoil(await (fn as (j: JobWork) => Promise<Made>)(job)),
+      async (job: JobWork) => {
+        const made = await (fn as (j: JobWork) => Promise<Made | Found>)(job);
+        return 'places' in made ? made : now.spoil(made);
+      },
     ]),
   ) as JobParts['kinds'];
   const x = await jobLab(t, { kinds: kinds ?? {} });
   x.desk.words = () => [line('found')];
-  const before = x.blobs();
+  let seen = x.blobs();
   for (const row of ROUTES)
     for (const name of row.checks)
       for (const [way, spoil] of ways) {
@@ -418,11 +430,20 @@ test('declined.nothing_out: a failed check and one that did not answer leave not
         const [options, count] = asked[row.kind] ?? assert.fail(row.kind);
         // Each in a run of its own, as a run ends that asks for the same thing over and over.
         const w = await x.p.atWork();
-        const c = await x.job(
+        // A draft is made of words, and the others of any page.
+        const source = row.kind.startsWith('pdf.to_wor') ? text : file;
+        let c = await x.job(
           w,
-          Array.from({ length: count }, () => file),
+          Array.from({ length: count }, () => source),
           options,
         );
+        if (row.kind === 'pdf.redact') {
+          const { body } = x.asked('redact_review');
+          x.replies('redact_review', { action: 'all', digest: (body as RedactReviewCard).digest });
+          // The pictures of the review are the owner's to see, and are not what came of it.
+          seen = x.blobs();
+          c = await x.goOn(w, c);
+        }
         assert.deepEqual(
           [answerOf(c)['state'], failedIn(c)],
           ['declined', [name]],
@@ -430,7 +451,7 @@ test('declined.nothing_out: a failed check and one that did not answer leave not
         );
         await w.end();
       }
-  nothingOut(x, before);
+  nothingOut(x, seen);
 });
 
 test('an encrypted file is refused by every kind, with a password and without', async (t) => {
@@ -657,28 +678,6 @@ test('idle.zero: with no job nothing is asked, no timer waits and no process is 
   await new Promise((done) => setTimeout(done, 1500));
   assert.deepEqual([x.desk.calls.length, x.runner.jobs.length, timers.set], [calls, jobs, set]);
 });
-type Timer = ReturnType<typeof systemClock.setTimer>;
-/** The timers of the clock that the module has, and which of them still wait. */
-function watchTimers(t: TestContext): { set: number; open: Set<Timer> } {
-  const all = { set: 0, open: new Set<Timer>() };
-  const own = systemClock.setTimer.bind(systemClock);
-  t.mock.method(systemClock, 'setTimer', (ms: number, fn: () => void) => {
-    all.set += 1;
-    const timer = own(ms, () => {
-      all.open.delete(one);
-      fn();
-    });
-    const one: Timer = {
-      cancel: () => {
-        all.open.delete(one);
-        timer.cancel();
-      },
-    };
-    all.open.add(one);
-    return one;
-  });
-  return all;
-}
 
 describe('job.says_why', () => {
   const start = async (x: JobLab, more: JsonObject) => {
