@@ -7847,6 +7847,8 @@ public struct PushBody: Codable, Sendable, Equatable {
   public var title: String
   public var body: String
   public var url: String
+  public var bot: Slug?
+  public var picture: Sha256?
   public var cardId: CardId?
   public var actionId: ActionId?
   public var badge: Int?
@@ -7854,11 +7856,13 @@ public struct PushBody: Codable, Sendable, Equatable {
   public var held: [HeldGone]?
   public var once: Bool?
 
-  public init(kind: String, title: String, body: String, url: String, cardId: CardId? = nil, actionId: ActionId? = nil, badge: Int? = nil, ids: [String]? = nil, held: [HeldGone]? = nil, once: Bool? = nil) {
+  public init(kind: String, title: String, body: String, url: String, bot: Slug? = nil, picture: Sha256? = nil, cardId: CardId? = nil, actionId: ActionId? = nil, badge: Int? = nil, ids: [String]? = nil, held: [HeldGone]? = nil, once: Bool? = nil) {
     self.kind = kind
     self.title = title
     self.body = body
     self.url = url
+    self.bot = bot
+    self.picture = picture
     self.cardId = cardId
     self.actionId = actionId
     self.badge = badge

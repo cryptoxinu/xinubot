@@ -5189,6 +5189,8 @@ export interface PushBody {
   title: string;
   body: string;
   url: string;
+  bot?: Slug;
+  picture?: Sha256;
   cardId?: CardId;
   actionId?: ActionId;
   badge?: number;

@@ -1702,6 +1702,7 @@ L19a is merged: the card `reminder`, the routes `/reminders`, the operations of 
 | L48b | tool | `look` | deferred. read: `at`, one model request under the space's provider rules |
 | L48b | tables | `blob_notes`, `picture_refs`, `picture_reads` | id prefix `pic`. `text`, `taken_at`, `name` and `description` are `content`; read by reference to the blob |
 | L48b | interface, helper | `Pictures`; `media.convert`, `media.text`, `media.page` | `modelCopy`, `note`, `seeing`, `attachmentNote`. Blobs in and out, never paths; a model copy of at most 1,568 pixels |
+| L48b | helper | `MediaConvertParams.photo?: boolean` | With `true` the helper keeps a bot picture upright in one frame and omits the time it was taken. An absent flag keeps the usual layout for long screenshots. |
 | L48b | defaults | pictures | 40 model reads a day for a space; a scan in batches of 10 pages, at most 100; 5 pictures a request |
 
 L45a adds three error codes to section 9: `invalid_file`, `too_large` and `needs_app`. The other answers of these
@@ -2153,6 +2154,7 @@ Names that wait for their lane, as the rest of this section. Sections 13.19 and 
 | L91a | device | `HeldReminders` in the shared packages | At most 48 pending notices and 10 regions; the store of the rest; acts that wait in the outbox |
 | L91a | push, line | `PushBody.held`, `NoticeGone.held`: `{before, ids[]}[]` | Notices that the device set by itself and that are wrong by now, whether they wait or have rung. One that it set from a list with a `seq` of `before` or newer stays (R-612). On `WS /notices` the app answers a `gone` that has an `id` with `got` |
 | L91a | push, line | `PushBody.once` | Every push of a reminder has it. The device makes no sound for it where a notice with its id stands already (R-612) |
+| L91a | push, line | `PushBody.bot?: Slug`, `PushBody.picture?: Sha256` | The sealed preview may name the visible bot and its current picture. The clear notice stays generic. A device with previews off shows neither. A missing or mismatched picture leaves the ordinary icon. |
 | L91a | route | `GET /today` | `{asOf, quiet, next?, parts[]}`; a part is `{name, space?, rows[]}`, its names `needs_you`, `now`, `due`, `people`, `prepared`, `space`, `done`, `held_back`; a row is `{id, kind, title, why?, at?, private?, actions[], more[], on?}` with at most 2 actions, and `on` names what they act on. `registerTodayPart(name, part, rows)`, where `part` is `now`, `due`, `people` or `prepared` and `rows` is `(r, space, now, seen)`. No event `today.changed`: whatever changes a row has an event already (CHANGES 976) |
 | L91a | card | `digest` | The morning card is Today at its hour; `kind: 'evening'` and `'week'` are the two looks of R-455 |
 | L91b | tables | `finds`, `find_history` | A find as R-431 has it: `kind`, `space`, `subject` (unique in a space), `state`, `stage`, `clock`, `evidence` (ids and labels), `quote?` (200 characters, content), `name?`, `named_by` (`code` or `model`), `prepared[]` with their undo, `ends_at`. Content, registered with `Purger` by source |
