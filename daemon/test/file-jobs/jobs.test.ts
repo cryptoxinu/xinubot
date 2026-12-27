@@ -691,18 +691,6 @@ describe('job.says_why', () => {
       ...more,
     });
   };
-  for (const [what, more, kind, says] of [
-    ['a kind of L50b', { options: { kind: 'pdf.to_word' } }, 'not_built', /Word file yet/],
-    ['a program of a vendor', { app: 'acrobat' }, 'not_allowed', /Adobe allows no program/],
-  ] as const)
-    it(`${what}: the row says it, no job is there and the Mac is asked nothing`, async (t) => {
-      const x = await jobLab(t);
-      const c = await start(x, more);
-      assert.equal(c.unsupported?.kind, kind, words(c));
-      assert.match(words(c), says);
-      if (kind === 'not_built') assert.equal(c.unsupported?.lane, 'L50b');
-      assert.deepEqual([x.rows(), x.desk.calls], [[], []]);
-    });
   it('a locked Mac: the one thing that the owner has to do', async (t) => {
     const x = await jobLab(t);
     x.desk.locked = true;

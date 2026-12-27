@@ -1,7 +1,7 @@
 import { XinuError } from '../errors.ts';
 import type { Unsupported } from '../tools/types.ts';
-import { LATER } from './options.ts';
-import type { JobKind, LaterKind } from './types.ts';
+import { REDACT_CHECKS } from './checks/redact.ts';
+import type { JobKind } from './types.ts';
 
 export type HostState = 'unlocked' | 'locked';
 export type AppName = 'acrobat' | 'office';
@@ -52,6 +52,18 @@ export const ROUTES: readonly RouteRow[] = [
     ...{ kind: 'pdf.compare', route: 'library', on: true, ...EVERY, maxSeconds: 600 },
     checks: ['every page read', 'every page drawn'],
   },
+  {
+    ...{ kind: 'pdf.redact', route: 'library', on: true, ...EVERY, maxPages: 100, maxSeconds: 900 },
+    checks: [...REDACT_CHECKS],
+  },
+  {
+    ...{ kind: 'pdf.to_word', route: 'library', on: true, ...EVERY, maxSeconds: 180 },
+    checks: ['it opens', 'every number in its order'],
+  },
+  {
+    ...{ kind: 'pdf.to_workbook', route: 'library', on: true, ...EVERY, maxSeconds: 180 },
+    checks: ['it opens', 'every number in its order'],
+  },
 ];
 export const APPS: readonly AppRow[] = [
   {
@@ -66,24 +78,9 @@ export const APPS: readonly AppRow[] = [
   },
 ];
 
-const WHAT: Readonly<Record<LaterKind, { what: string; nearest: string }>> = {
-  'pdf.redact': {
-    what: 'Xinu Bot cannot black out parts of a PDF yet. Nothing was changed.',
-    nearest: 'It can make a PDF without the pages that nobody may see.',
-  },
-  'pdf.to_word': {
-    what: 'Xinu Bot cannot turn a PDF into a Word file yet.',
-    nearest: 'It can read the PDF and write a new document.',
-  },
-  'pdf.to_workbook': {
-    what: 'Xinu Bot cannot turn a PDF into a workbook yet.',
-    nearest: 'It can read the tables of the PDF and make a new workbook.',
-  },
-};
 export const UNLOCK = 'unlock';
 /** All that the tool says of what it cannot do (R-339), out of the tables above. */
 export const NOT_YET: Readonly<Record<string, Unsupported>> = {
-  ...Object.fromEntries(LATER.map((k) => [k, { kind: 'not_built', ...WHAT[k], lane: 'L50b' } as const])),
   ...Object.fromEntries(
     APPS.map((a) => [a.app, { kind: 'not_allowed', what: `${a.why}.`, nearest: a.nearest } as const]),
   ),

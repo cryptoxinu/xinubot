@@ -15,6 +15,15 @@ const GOOD: Record<string, [JsonObject, number]> = {
   'pdf.ocr': [{ kind: 'pdf.ocr', languages: ['de-DE'] }, 1],
   'pdf.to_images': [{ kind: 'pdf.to_images', pages: '1', maxEdge: 1600 }, 1],
   'pdf.compare': [{ kind: 'pdf.compare' }, 2],
+  'pdf.redact': [
+    {
+      ...{ kind: 'pdf.redact', searchable: true },
+      targets: [{ text: 'Anna Muster' }, { page: 2, rect: [0.1, 0.1, 0.5, 0.2] }],
+    },
+    1,
+  ],
+  'pdf.to_word': [{ kind: 'pdf.to_word' }, 1],
+  'pdf.to_workbook': [{ kind: 'pdf.to_workbook' }, 1],
 };
 
 test('options.closed: an unknown field, a wrong type and a value over a limit are refused for every kind', () => {
@@ -46,6 +55,23 @@ test('options.closed: an unknown field, a wrong type and a value over a limit ar
   refused({ kind: 'pdf.ocr', languages: ['../de'] });
   refused({ kind: 'pdf.to_images', pages: '1', maxEdge: 5000 });
   refused({ kind: 'pdf.to_images', pages: '1' });
+  const gone = (...targets: JsonObject[]): JsonObject => ({ kind: 'pdf.redact', targets });
+  refused(gone());
+  refused(gone({}));
+  refused(gone({ text: 'a' }));
+  refused(gone({ text: ' -. ' }));
+  refused(gone({ text: 'x'.repeat(201) }));
+  refused(gone({ page: 1 }));
+  refused(gone({ text: 'Anna', page: 1, rect: [0, 0, 1, 1] }));
+  for (const rect of [
+    [0, 0, 1],
+    [0.5, 0, 0.4, 1],
+    [0, 0, 1.1, 1],
+    [0.1, 0.1, 0.101, 0.5],
+  ])
+    refused(gone({ page: 1, rect }));
+  // The word of the owner on the list comes from their own tap and never from a bot.
+  refused({ ...gone({ text: 'Anna' }), reviewed: '0'.repeat(64) });
 });
 
 test('route.off_never_runs: a row that is off is never chosen, and nothing exists that could run one', () => {

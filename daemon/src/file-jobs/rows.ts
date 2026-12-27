@@ -1,7 +1,17 @@
-import type { JsonObject, Labels } from '@xinu/proto';
-import type { Reader } from '../engine/rows.ts';
+import type { JsonObject, Labels, RunState } from '@xinu/proto';
+import { type Reader, isActive } from '../engine/rows.ts';
 import type { Store, Tx } from '../store/index.ts';
-import type { Check, JobFault, JobKind, JobRow, JobState, Output } from './types.ts';
+import {
+  type Check,
+  DRAFTS,
+  type Handoff,
+  type JobFault,
+  type JobKind,
+  type JobRow,
+  type JobState,
+  type Output,
+  type Review,
+} from './types.ts';
 
 /** How long a job that is over is known. The files that came of it lie with their cards for as long as those do. */
 const KEPT_MS = 30 * 24 * 60 * 60 * 1000;
@@ -11,10 +21,13 @@ export interface Given {
   files: Output[];
   notes: string[];
   report?: JsonObject;
+  /** What a job waits for. Its end takes it out. */
+  review?: Review;
+  handoff?: Handoff;
 }
 const json = (v: unknown): string => JSON.stringify(v);
 /** Digests and ids of ours are no words, and a filter of secrets could take one for a key. */
-const NOT_WORDS = new Set(['blob', 'sha256', 'tag', 'card', 'pictures']);
+const NOT_WORDS = new Set(['blob', 'sha256', 'tag', 'card', 'pictures', 'digest', 'picture']);
 /** The same value with other words. */
 export function inWords(v: unknown, change: (text: string) => string, key = ''): unknown {
   if (typeof v === 'string') return NOT_WORDS.has(key) ? v : change(v);
@@ -29,13 +42,15 @@ const cleaned = (t: Tx, v: unknown, threadId: string): string =>
 function rowOf(r: Record<string, unknown>): JobRow {
   const text = (name: string): string => String(r[name]);
   const parsed = <T>(name: string): T => JSON.parse(text(name)) as T;
-  const { files, notes, report } = parsed<Given>('outputs');
+  const { files, notes, report, review, handoff } = parsed<Given>('outputs');
   return {
     ...{ id: text('id'), threadId: text('thread_id'), runId: text('run_id'), bot: text('bot') },
     ...{ space: text('space'), kind: text('kind') as JobKind, route: text('route') as JobRow['route'] },
     ...{ state: text('state') as JobState, draft: r['draft'] === 1, labels: parsed<Labels>('labels') },
     ...{ args: parsed<JobRow['args']>('args'), checks: parsed<Check[]>('checks'), outputs: files, notes },
     ...(report === undefined ? {} : { report }),
+    ...(review === undefined ? {} : { review }),
+    ...(handoff === undefined ? {} : { handoff }),
     fault: r['fault'] === null ? null : parsed<JobFault>('fault'),
     isGiving: r['is_giving'] === 1,
     endedAt: r['ended_at'] === null ? null : Number(r['ended_at']),
@@ -52,27 +67,78 @@ export class JobRows {
     this.#store = store;
   }
 
+  /** `handoff`: nobody here does it, so it waits for the owner from the start. */
   add(
-    row: Pick<JobRow, 'id' | 'threadId' | 'runId' | 'bot' | 'space' | 'labels' | 'args'>,
+    row: Pick<JobRow, 'id' | 'threadId' | 'runId' | 'bot' | 'space' | 'labels' | 'args' | 'handoff'>,
     at: number,
   ): void {
     this.#store().tx((t) => {
-      const { id, threadId, runId, bot, space, labels, args } = row;
+      const { id, threadId, runId, bot, space, labels, args, handoff } = row;
+      const { kind } = args.options;
+      const [route, state] = handoff === undefined ? ['library', 'queued'] : ['owner', 'review'];
+      const given: Given = { files: [], notes: [], ...(handoff === undefined ? {} : { handoff }) };
       t.prepare(
         `INSERT INTO file_jobs (id, thread_id, run_id, bot, space, kind, route, state, draft, labels, args, checks,
            outputs, fault, is_giving, ended_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'library', 'queued', 0, ?, ?, '[]', ?, NULL, 0, NULL, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, '[]', ?, NULL, 0, NULL, ?)`,
       ).run([
-        ...[id, threadId, runId, bot, space, args.options.kind, json(labels)],
-        ...[cleaned(t, args, threadId), json({ files: [], notes: [] } satisfies Given), at],
+        ...[id, threadId, runId, bot, space, kind, route, state, DRAFTS.includes(kind) ? 1 : 0],
+        ...[json(labels), cleaned(t, args, threadId), cleaned(t, given, threadId), at],
       ]);
-      said(t, threadId, id, 'queued');
+      said(t, threadId, id, state as JobState);
     });
   }
 
   read(id: string): JobRow | null {
-    const row = this.#store().readTx((r) => r.prepare('SELECT * FROM file_jobs WHERE id = ?').get([id]));
+    return this.#store().readTx((r) => JobRows.in(r, id));
+  }
+  static in(r: Reader, id: string): JobRow | null {
+    const row = r.prepare('SELECT * FROM file_jobs WHERE id = ?').get([id]);
     return row === undefined ? null : rowOf(row);
+  }
+
+  /** From now on the owner has the word. False when it is over already. */
+  waits(id: string, review: Review): boolean {
+    return this.#store().tx((t) => {
+      const row = JobRows.in(t, id);
+      if (row === null || row.endedAt !== null) return false;
+      t.prepare("UPDATE file_jobs SET state = 'review' WHERE id = ?").run([id]);
+      JobRows.change(t, row, { review });
+      said(t, row.threadId, id, 'review');
+      return true;
+    });
+  }
+  /** What a job waits for, as it is now. */
+  static change(t: Tx, row: JobRow, now: Pick<Given, 'review' | 'handoff'>): void {
+    const given: Given = { files: row.outputs, notes: row.notes, ...now };
+    t.prepare('UPDATE file_jobs SET outputs = ? WHERE id = ?').run([cleaned(t, given, row.threadId), row.id]);
+  }
+  /** The newest job of a run that has waited for the owner: a run waits for one at a time. */
+  lastOf(runId: string): JobRow | null {
+    const row = this.#store().readTx((r) =>
+      r
+        .prepare(
+          `SELECT * FROM file_jobs WHERE run_id = ? AND (state = 'review' OR kind = 'pdf.redact' OR route = 'owner')
+           ORDER BY state = 'review' DESC, rowid DESC LIMIT 1`,
+        )
+        .get([runId]),
+    );
+    return row === undefined ? null : rowOf(row);
+  }
+  /** Of a run: the jobs that wait for the owner. */
+  waiting(runId?: string): JobRow[] {
+    const of = runId === undefined ? '' : 'AND run_id = ?';
+    return this.#store().readTx((r) =>
+      r
+        .prepare(`SELECT * FROM file_jobs WHERE state = 'review' AND ended_at IS NULL ${of} ORDER BY rowid`)
+        .all(runId === undefined ? [] : [runId])
+        .map(rowOf),
+    );
+  }
+  /** Whether the run is there that would take the result. */
+  isWanted({ runId }: Pick<JobRow, 'runId'>): boolean {
+    const row = this.#store().readTx((r) => r.prepare('SELECT state FROM runs WHERE id = ?').get([runId]));
+    return row !== undefined && isActive(String(row['state']) as RunState);
   }
 
   /** False when it is over already: the end of a job is written once. */

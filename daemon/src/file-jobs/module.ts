@@ -1,16 +1,21 @@
 import type { RunState } from '@xinu/proto';
+import { validateFileHandoffCard, validateRedactReviewCard } from '@xinu/proto/validators';
 import type { DaemonModule } from '../host.ts';
+import { onCardAnswer } from '../gateway/mount.ts';
 import { registerSystemJob } from '../engine/module.ts';
 import { isActive } from '../engine/rows.ts';
 import { idMaker } from '../ids.ts';
 import { registerFacts, registerStoreAccess, registerSubjectRule } from '../policy/index.ts';
 import type { EventRow } from '../store/index.ts';
+import { registerBotCard } from '../tools/bot-cards.ts';
 import { folderSubjects } from '../tools/files/files-write.ts';
 import type { FileParts } from '../tools/files/parts.ts';
 import { accessIn } from '../tools/files/place.ts';
 import { registerLinks } from '../web/address-record.ts';
 import { DocsWorker } from './docs.ts';
+import { handoffAnswer } from './handoff.ts';
 import { FileJobs, type JobParts } from './job.ts';
+import { reviewAnswer } from './review.ts';
 import { type ToolParts, fileJobTool } from './tool.ts';
 
 declare module '../host.ts' {
@@ -28,7 +33,7 @@ export interface FileJobsOptions {
   kinds?: JobParts['kinds'];
 }
 
-/** Work on whole PDFs, done by libraries in closed processes and checked by readers that share nothing with the writer (L50a). */
+/** Work on whole PDFs, done by libraries in closed processes and checked by readers that share nothing with the writer (L50a, L50b). */
 export function fileJobsModule(o: FileJobsOptions): DaemonModule {
   let jobs: FileJobs | null = null;
 
@@ -75,10 +80,11 @@ export function fileJobsModule(o: FileJobsOptions): DaemonModule {
       registerStoreAccess('file_job', (target) => accessIn(parts())(target));
       // Changed lines of a file of others may name an address. It opens no page, and nobody vouches for it.
       registerLinks('file_job', () => [], { opens: false });
-      registerSystemJob('file_jobs.upkeep', 'daily@04:20', () => {
-        made.rows.tidy(h.clock.now());
-        return Promise.resolve();
-      });
+      registerSystemJob('file_jobs.upkeep', 'daily@04:20', () => made.tidy());
+      registerBotCard('redact_review', validateRedactReviewCard);
+      registerBotCard('file_handoff', validateFileHandoffCard);
+      onCardAnswer('redact_review', reviewAnswer);
+      onCardAnswer('file_handoff', handoffAnswer({ store: () => h.store, clock: h.clock }));
     },
     async work(h, t) {
       // After the commit, as a job that is stopped writes its own row.

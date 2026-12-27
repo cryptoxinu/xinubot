@@ -23,8 +23,16 @@ const unpack = promisify(inflateRaw) as (
   options: { maxOutputLength: number },
 ) => Promise<Buffer>;
 
-/** Whether two pictures show the same page. `apart`: the places that may differ, from 0 to 1 of the page. */
-export async function isSame(a: Drawn, b: Drawn, apart: readonly Area[] = []): Promise<boolean> {
+/**
+ * Whether two pictures show the same page. `apart`: the places that may differ, from 0 to 1 of the page. `equal`: the part of
+ * the other dots that may.
+ */
+export async function isSame(
+  a: Drawn,
+  b: Drawn,
+  apart: readonly Area[] = [],
+  equal = EQUAL,
+): Promise<boolean> {
   const [wide, high] = a.size;
   if (wide !== b.size[0] || high !== b.size[1]) return false;
   const room = { maxOutputLength: wide * high * 3 + 1 };
@@ -38,12 +46,32 @@ export async function isSame(a: Drawn, b: Drawn, apart: readonly Area[] = []): P
     const [u, v] = [dot % wide, Math.floor(dot / wide)];
     return free.some(([l = 0, t = 0, r = 0, d = 0]) => u >= l && u <= r && v >= t && v <= d);
   };
-  const most = Math.floor(wide * high * EQUAL);
+  const most = Math.floor(wide * high * equal);
   for (let i = 0, count = 0; i < x.length; i += 3) {
-    const differs = [0, 1, 2].some((k) => Math.abs((x[i + k] ?? 0) - (y[i + k] ?? 0)) > STEP);
+    const differs =
+      Math.abs((x[i] ?? 0) - (y[i] ?? 0)) > STEP ||
+      Math.abs((x[i + 1] ?? 0) - (y[i + 1] ?? 0)) > STEP ||
+      Math.abs((x[i + 2] ?? 0) - (y[i + 2] ?? 0)) > STEP;
     if (differs && !isFree(i / 3) && ++count > most) return false;
   }
   return true;
+}
+
+/** Whether every dot in each of these places is black. A place without a dot of its own is not. */
+export async function isBlack(a: Drawn, areas: readonly Area[]): Promise<boolean> {
+  const [wide, high] = a.size;
+  const x = await unpack(a.bytes, { maxOutputLength: wide * high * 3 + 1 });
+  if (x.length !== wide * high * 3) return false;
+  return areas.every(([l, t, r, d]) => {
+    // A soft edge belongs to neither side.
+    const [from, to] = [Math.ceil(l * wide) + 1, Math.floor(r * wide) - 1];
+    const [top, low] = [Math.ceil(t * high) + 1, Math.floor(d * high) - 1];
+    if (from >= to || top >= low) return false;
+    for (let v = top; v < low; v++)
+      for (let i = (v * wide + from) * 3; i < (v * wide + to) * 3; i++)
+        if ((x[i] ?? 255) > STEP) return false;
+    return true;
+  });
 }
 
 /** What a step has drawn, in the order in which it was asked for. */
