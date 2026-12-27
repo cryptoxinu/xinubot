@@ -1,5 +1,5 @@
 import type { Tx } from '../store/index.ts';
-import type { Cost } from './types.ts';
+import { type Cost, PROVIDER } from './types.ts';
 import type { Period } from './zone.ts';
 
 type Reader = Pick<Tx, 'prepare'>;
@@ -88,6 +88,26 @@ export function held(r: Reader, s: Scope): number {
   return Number(row?.['n']);
 }
 export const spent = (r: Reader, s: Scope): number => settled(r, s) + held(r, s);
+
+/** A run that is over keeps nothing, and neither does one that waits for money: else two of them could wait for each other. */
+const KEEPS = `(r.state = 'running' OR (r.state = 'needs_owner' AND NOT (r.needs = 'limit' AND r.wait_ref IS NOT '${PROVIDER}')))`;
+/**
+ * What the legs under way have reserved and not spent yet. It is for requests that are still to come, so it counts now,
+ * whenever its leg began. `but`: those runs do not count, for what a run keeps is there for itself and all below it.
+ */
+export function kept(r: Reader, s: Scope, but: readonly string[] = []): number {
+  return r
+    .prepare(
+      `SELECT u.run_id AS id, u.reserved_to_micro AS most
+       FROM (SELECT run_id, reserved_to_micro, '' AS step_id FROM run_legs
+         WHERE ended_at IS NULL AND reserved_to_micro IS NOT NULL) u ${from(s)}
+       WHERE ${KEEPS} AND ${s.where}`,
+    )
+    .all([...s.params])
+    .map((x) => ({ id: String(x['id']), most: Number(x['most']) }))
+    .filter((x) => !but.includes(x.id))
+    .reduce((n, x) => n + Math.max(0, x.most - spent(r, ofTree(x.id))), 0);
+}
 
 export interface Stretch {
   kind: 'usage' | 'held';

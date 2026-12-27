@@ -18,6 +18,8 @@ export interface Leg {
   steps: number;
   digest?: string;
   spentMicro: number;
+  /** Up to this total of the run its money is kept for it. */
+  reservedTo?: number;
 }
 
 const legOfRow = (r: Record<string, unknown>): Leg => ({
@@ -25,6 +27,7 @@ const legOfRow = (r: Record<string, unknown>): Leg => ({
   ...{ steps: Number(r['steps'] ?? 0), spentMicro: Number(r['spent_micro'] ?? 0) },
   ...(r['ended_by'] === null ? {} : { endedBy: r['ended_by'] as LegEnd | 'end' }),
   ...(typeof r['checkpoint_digest'] === 'string' ? { digest: r['checkpoint_digest'] } : {}),
+  ...(typeof r['reserved_to_micro'] === 'number' ? { reservedTo: r['reserved_to_micro'] } : {}),
 });
 export const legsOf = (r: Reader, runId: string): Leg[] =>
   r.prepare('SELECT * FROM run_legs WHERE run_id = ? ORDER BY leg').all([runId]).map(legOfRow);
@@ -35,11 +38,22 @@ export function presentLeg(r: Reader, run: Run): Leg | null {
   return row === undefined ? null : legOfRow(row);
 }
 
-export function openLeg(t: Tx, runId: string, leg: number, now: number): void {
+/**
+ * `keepsMicro`: what the leg may cost. From here on no other run gets that, until the leg is over, and it ends with the row:
+ * nobody has to give it back. The first leg keeps nothing, as nobody knows yet what one costs.
+ */
+export function openLeg(t: Tx, runId: string, leg: number, now: number, keepsMicro = 0): void {
   t.prepare(
-    'INSERT INTO run_legs (run_id, leg, started_at, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING',
-  ).run([runId, leg, now, now]);
+    `INSERT INTO run_legs (run_id, leg, started_at, created_at, reserved_to_micro) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT DO NOTHING`,
+  ).run([runId, leg, now, now, keepsMicro === 0 ? null : spent(t, ofTree(runId)) + keepsMicro]);
 }
+/** What is left of that for the present leg. */
+export const keptOf = (r: Reader, run: Run): number => {
+  const leg = presentLeg(r, run);
+  if (leg?.reservedTo === undefined || leg.endedBy !== undefined) return 0;
+  return Math.max(0, leg.reservedTo - spent(r, ofTree(run.id)));
+};
 
 const stepsIn = (r: Reader, run: Run): number =>
   Number(

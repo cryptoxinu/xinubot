@@ -12,6 +12,7 @@ import {
   costBy,
   costOf,
   held,
+  kept,
   ofAutomation,
   ofBot,
   settled,
@@ -140,7 +141,7 @@ function standing(
   zone: string,
 ): UsageReport['limits'][number] {
   const spentMicro = settled(r, l.money);
-  const heldMicro = held(r, l.money);
+  const heldMicro = held(r, l.money) + kept(r, l.money);
   const leftMicro = Math.max(0, l.ceiling - spentMicro - heldMicro);
   const from = dayStart(now, zone, -PACE_DAYS);
   const today = dayOf(now, zone);

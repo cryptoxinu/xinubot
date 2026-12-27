@@ -8,6 +8,7 @@ import {
   type Refused,
   dollars,
   isUnset,
+  leftToday,
   offerMore,
   runLimit,
   waitReason,
@@ -17,7 +18,7 @@ import { orderRun, runsOfOrder, takesUp } from './again.ts';
 import { cancelTree, finishStops } from './cancel.ts';
 import type { Engine } from './engine.ts';
 import { putNotice } from './health.ts';
-import { closeLeg, legsOf, openLeg, presentLeg, worstLeg } from './legs.ts';
+import { closeLeg, keptOf, legsOf, openLeg, presentLeg, worstLeg } from './legs.ts';
 import { legOf } from './limits.ts';
 import { wasStopped } from './links.ts';
 import { attendedTime } from './periods.ts';
@@ -27,10 +28,10 @@ import type { End } from './run-end.ts';
 import { pushInput, storedInputs, writeInputs } from './run-states.ts';
 import { saidLimits } from './said-limits.ts';
 import { type HoldReason, PROVIDER, type ResumedBy, type Run } from './types.ts';
-import { ALL, ofTree, settled, spent } from './usage.ts';
+import { ofTree, settled, spent } from './usage.ts';
 import type { Wait } from './waits.ts';
 import { noteWrongClock } from './wrong-clock.ts';
-import { dayOf, ownerZone } from './zone.ts';
+import { ownerZone } from './zone.ts';
 
 // How long work goes on, or waits for the owner (L87, rules 4, 5 and 15). All of it is decided from rows, by code.
 
@@ -55,11 +56,14 @@ function deadlineNow(r: Reader, run: Run, now: number): number {
 }
 export const isOverdue = (r: Reader, run: Run, now: number): boolean => deadlineNow(r, run, now) <= now;
 
-/** What the refused request, or one more leg like the dearest so far, would take. */
+/**
+ * What the refused request, or one more leg like the dearest so far, would take. A leg that waited for money kept nothing
+ * meanwhile, so it goes on only when there is room again for the rest of what it had reserved.
+ */
 function needed(r: Reader, run: Run): number {
   if (presentLeg(r, run)?.endedBy !== undefined) return worstLeg(r, run.id);
   const refused = storedInputs(r, run.id).findLast((i) => i.kind === 'limit');
-  return refused?.amountMicro ?? 0;
+  return Math.max(refused?.amountMicro ?? 0, keptOf(r, run));
 }
 
 /** What the run says of the limit that it waits for. The smallest sum tells whether anything is left at all. */
@@ -97,12 +101,11 @@ export const hasAsked = (r: Reader, runId: string): boolean =>
 // -- What the owner said
 
 /** Everything that this run may still spend today, with what it has spent. */
-function mostToday(r: Reader, run: Run, now: number): number {
-  const day = ceilingOf(r, 'day');
-  if (day === null) return Infinity;
-  const today = { ...ALL, period: dayOf(now, ownerZone(r)) };
-  return Math.max(0, day - spent(r, today)) + spent(r, ofTree(run.id));
-}
+const mostToday = (r: Reader, run: Run, now: number): number =>
+  leftToday(r, run, now) + spent(r, ofTree(run.id));
+/** The limit that the owner reads: never more than today still lets the run spend, also of one that they signed. */
+const shownLimit = (r: Reader, run: Run, now: number): number =>
+  Math.min(runLimit(r, run), mostToday(r, run, now));
 
 /**
  * Takes the money and the hour from messages of the owner's (rule 15). It is called with the messages that this run reads,
@@ -150,14 +153,18 @@ function leftOf(r: Reader, run: Run, messageId: string, micro: number): number {
     before.reduce((left, b) => left - spent(r, ofTree(b.id)), micro),
   );
 }
-/** Whether the day had less left than the most that they named last. */
+/** Whether the day had less left than the most that they named last, or else than what they signed for every run. */
 function wasCut(e: Engine, r: Reader, run: Run): boolean {
   const said = ownersOf(r, run).flatMap((id) => {
     const own = wordsOf(e, r, id);
     const { micro, onlyLess } = own === null ? {} : saidLimits(own.text, own.at, 'UTC');
     return micro === undefined || onlyLess === true ? [] : [leftOf(r, run, id, micro)];
   });
-  return (said.at(-1) ?? 0) > runLimit(r, run);
+  const last = said.at(-1);
+  if (last !== undefined) return last > runLimit(r, run);
+  const now = e.clock.now();
+  const signed = run.automation === undefined ? (ceilingOf(r, 'run') ?? 0) : 0;
+  return signed > runLimit(r, run) && runLimit(r, run) >= mostToday(r, run, now);
 }
 const wordsOf = (e: Engine, r: Reader, messageId: string): { text: string; at: number } | null =>
   e.h.optional('planner')?.words?.(r, messageId) ?? null;
@@ -213,7 +220,7 @@ function taskWords(e: Engine, r: Reader, run: Run): string {
 
 /** Tells the owner of a leg that is over (rule 6). The first line says so when their limit was cut to what the day has. */
 export function tellLeg(e: Engine, t: Tx, run: Run, line: string): void {
-  const limitMicro = runLimit(t, run);
+  const limitMicro = shownLimit(t, run, e.clock.now());
   const cutTo =
     legOf(run) === 1 && wasCut(e, t, run)
       ? `The limit is ${dollars(limitMicro)}, which is all that is left of today. `
@@ -305,7 +312,7 @@ export function showHold(e: Engine, t: Tx, run: Run, why: HoldReason): string | 
   const text = [
     `“${taskWords(e, t, run)}${WAITS}${time(e.clock.now() - began)}.`,
     ...(line === null ? [] : [`So far: ${line}`]),
-    `It has spent ${dollars(settled(t, ofTree(run.id)))} of ${dollars(runLimit(t, run))}.`,
+    `It has spent ${dollars(settled(t, ofTree(run.id)))} of ${dollars(shownLimit(t, run, e.clock.now()))}.`,
     why === 'budget'
       ? no === null
         ? 'There is not enough left for it.'
@@ -425,13 +432,13 @@ export function answerHold(
   openOf(t).afterCommit.push(() => void finishStops(e, stopped));
 }
 
-/** The next leg of this run, which the caller has decided on. */
+/** The next leg of this run, which the caller has decided on. It keeps its money from this transaction on (rule 4). */
 export function openNext(e: Engine, t: Tx, run: Run): number {
   const now = e.clock.now();
   closeLeg(t, run, 'step_limit', now);
   const leg = legOf(run) + 1;
   t.prepare('UPDATE runs SET leg = ?, recoveries = 0 WHERE id = ?').run([leg, run.id]);
-  openLeg(t, run.id, leg, now);
+  openLeg(t, run.id, leg, now, worstLeg(t, run.id));
   writeInputs(
     t,
     run.id,

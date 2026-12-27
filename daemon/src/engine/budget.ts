@@ -20,6 +20,7 @@ import {
   UNATTENDED,
   ofAutomation,
   held,
+  kept,
   ofBot,
   ofMandate,
   ofTree,
@@ -40,7 +41,7 @@ import {
   timeFor,
 } from './periods.ts';
 import { noteWrongClock } from './wrong-clock.ts';
-import type { Period } from './zone.ts';
+import { type Period, dayOf, ownerZone } from './zone.ts';
 
 type Reader = Pick<Tx, 'prepare'>;
 
@@ -73,6 +74,19 @@ export const runLimit = (r: Reader, run: Run): number =>
   Math.max(run.budgetMicro, ceilingOf(r, `run:${run.id}`) ?? 0);
 const above = (r: Reader, run: Run): Run | null =>
   run.id === run.rootId || run.parentId === undefined ? null : findRun(r, run.parentId);
+/** The runs whose reserved money this one works with: its own, and that of each one above it. */
+function lineOf(r: Reader, run: Run): string[] {
+  const ids: string[] = [];
+  for (let up: Run | null = run; up !== null; up = above(r, up)) ids.push(up.id);
+  return ids;
+}
+/** What this run may still take of today: less what is spent, and what others keep. Without a limit for the day, no end. */
+export function leftToday(r: Reader, run: Run, now: number): number {
+  const day = ceilingOf(r, 'day');
+  if (day === null) return Infinity;
+  const today = { ...ALL, period: dayOf(now, ownerZone(r)) };
+  return Math.max(0, day - spent(r, today) - kept(r, today, lineOf(r, run)));
+}
 
 /** The limits of the whole system, as far as the owner has set them. */
 export function systemLimits(r: Reader, day: InTime, month: InTime): Limit[] {
@@ -129,13 +143,15 @@ export function mandateLeft(r: Reader, id: string, now: number): MandateLeft & {
   const monthMicro = !isSet || months === undefined ? 0 : left(months);
   return {
     ...{ dayMicro: !isSet || days === undefined ? 0 : Math.min(left(days), monthMicro), monthMicro },
-    heldMicro: held(r, ofMandate(id)),
+    heldMicro: held(r, ofMandate(id)) + kept(r, ofMandate(id)),
     decides: isSet ? (least(all)?.name ?? 'day') : ceilingOf(r, 'day') === null ? 'day' : 'month',
   };
 }
-/** `isKnown`: what is known counts, for the owner is there. */
-const usedOf = (r: Reader, l: Limit, isKnown = false): number =>
-  l.unsure !== undefined && !isKnown ? Math.max(l.ceiling, spent(r, l.money)) : spent(r, l.money);
+/** `isKnown`: what is known counts, for the owner is there. `line`: what these runs keep is no money of others. */
+function usedOf(r: Reader, l: Limit, isKnown = false, line: readonly string[] = []): number {
+  const used = spent(r, l.money) + kept(r, l.money, line);
+  return l.unsure !== undefined && !isKnown ? Math.max(l.ceiling, used) : used;
+}
 const botLimit = (r: Reader, bot: string, day: InTime): Limit[] => {
   const ceiling = ceilingOf(r, `bot_day:${bot}`);
   if (ceiling === null) return [];
@@ -259,8 +275,10 @@ export class Budgets implements Budget {
       return { ok: false, limit: name, scope, spent: 0, ceiling: 0 };
     }
     const mark = quiet ? 100 : this.#mark(r, run);
+    // Quiet work is no part of the leg, so it takes nothing of what that keeps.
+    const line = quiet ? [] : lineOf(r, run);
     for (const l of this.#limits(r, run, at, quiet)) {
-      const now = usedOf(r, l, here);
+      const now = usedOf(r, l, here, line);
       const refused = {
         ...{ ok: false as const, limit: l.name, scope: l.scope, spent: now, ceiling: l.ceiling },
         ...(l.threadId === undefined ? {} : { threadId: l.threadId }),
@@ -526,7 +544,8 @@ export class Budgets implements Budget {
 
   #warn(t: Tx, run: Run, quiet: boolean): void {
     for (const l of this.#limits(t, run, this.#now(t, run), quiet)) {
-      const now = usedOf(t, l, true);
+      // The owner is warned of what was spent, not of what a leg may come to spend.
+      const now = spent(t, l.money);
       if (l.isPart === true || l.ceiling === 0 || now * 100 < l.ceiling * NOTICE_MARK) continue;
       this.#tell(t, 'budget.warning', { ...l, limit: l.name, spent: now });
     }
