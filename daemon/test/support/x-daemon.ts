@@ -108,6 +108,14 @@ export async function xDaemon(
   };
 }
 
+/** The page with X's prices was read so long ago that nobody believes it, and the owner enters their own on the phone. */
+export async function ownPrices({ d }: Pick<XDaemon, 'd'>, units: JsonObject): Promise<void> {
+  d.store.tx((t) =>
+    t.prepare("UPDATE prices SET checked_at = 0 WHERE provider = 'x' AND source = 'catalogue'").run([]),
+  );
+  await d.phone.change('POST', '/prices', { entry: { kind: 'price', provider: 'x', model: 'api', units } });
+}
+
 export async function viewOf({ phone }: Pick<WholeDaemon, 'phone'>, id: string): Promise<ConnectionView> {
   const { accounts } = (await phone.call('GET', '/accounts')) as unknown as AccountsAnswer;
   return accounts.find((a) => a.id === id) ?? assert.fail('the list has no such account');

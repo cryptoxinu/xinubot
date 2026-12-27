@@ -16,14 +16,18 @@ import {
 const TEXT = 'A word about gardens & cake?';
 const holds = (x: XDesk): unknown[] =>
   x.d.rows('SELECT "from", state, ended FROM x_holds ORDER BY rowid').map((h) => Object.values(h));
+/** The one card of this talk. `heard`: what the bot was told, for when there is none. */
+function cardIn(x: XDesk, thread: string, heard: string): Shown {
+  const [row] = x.d.rows("SELECT id FROM cards WHERE kind = 'draft' AND thread_id = ?", thread);
+  return row === undefined ? assert.fail(`no card: ${heard}`) : x.card({ cardId: String(row['id']) });
+}
 /** A card for an answer to somebody who has not asked, which X lets no program send. */
 async function offered(x: XDesk, text = TEXT): Promise<{ s: Shown; postId: string }> {
   const { id: postId } = x.x.add({ by: x.other, text: 'I like gardens.' });
   const words = `Answer the post ${postId} for me.`;
   const { state, thread, heard } = await x.talk([calls('hand_off', { what: 'reply', postId, text })], words);
   assert.equal(state, 'succeeded', heard);
-  const [row] = x.d.rows("SELECT id FROM cards WHERE kind = 'draft' AND thread_id = ?", thread);
-  return { s: x.card({ cardId: String(row?.['id']) }), postId };
+  return { s: cardIn(x, thread, heard), postId };
 }
 
 test('x.hand_off: before the press nothing is open; after it X’s own page holds exactly the text and the post, and only the owner ends it', async (t) => {
@@ -95,13 +99,12 @@ test('x.hand_off: what has changed between the offer and the press opens nothing
 
 test('x.hand_off: following and liking open X’s page and are no post; a name from outside is shown first', async (t) => {
   const x = await xDesk(t);
-  const { thread, state } = await x.talk(
+  const { thread, state, heard } = await x.talk(
     [calls('hand_off', { what: 'follow', handle: '@garden_club' })],
     'Let me follow garden_club there.',
   );
   assert.equal(state, 'succeeded');
-  const [row] = x.d.rows("SELECT id FROM cards WHERE kind = 'draft' AND thread_id = ?", thread);
-  const s = x.card({ cardId: String(row?.['id']) });
+  const s = cardIn(x, thread, heard);
   assert.equal((await x.open(s)).url, 'https://x.com/intent/follow?screen_name=garden_club');
   assert.deepEqual(holds(x), []);
 
@@ -126,9 +129,8 @@ test('x.hand_off: it is there with an account that nobody has signed in to yet, 
   await x.d.phone.change('POST', `/secrets/connector.${id}`, { entry: 'client_id', value: X_CLIENT });
   const asked = x.x.requests.length;
   const args: JsonObject = { what: 'reply', postId: '4242', text: TEXT, account: id };
-  const { thread } = await x.talk([calls('hand_off', args)], 'Answer 4242 there.');
-  const [row] = x.d.rows("SELECT id FROM cards WHERE kind = 'draft' AND thread_id = ?", thread);
-  const given = await x.open(x.card({ cardId: String(row?.['id']) }));
+  const { thread, heard } = await x.talk([calls('hand_off', args)], 'Answer 4242 there.');
+  const given = await x.open(cardIn(x, thread, heard));
   assert.match(given.url ?? '', /in_reply_to=4242/);
   assert.equal(x.x.requests.length, asked);
 });

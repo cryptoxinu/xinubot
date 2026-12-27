@@ -125,6 +125,7 @@ export function xModule(o: {
       const tool = xTool({
         ...{ store, x: connector, mask, claims: book, meter, drafts, drafting, log },
         labels: (threadId) => h.port('labels').read(threadId).labels,
+        neutral: (r, space) => h.port('voices').neutral(r, space),
         acceptPrice(t, actionId) {
           acceptDeletion(t, store, clock);
           const entry = { kind: 'per_item', provider: 'x', model: 'api', unit: 'x_delete' };

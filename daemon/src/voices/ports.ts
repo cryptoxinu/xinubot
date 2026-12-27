@@ -93,6 +93,8 @@ export interface VoicesPort {
   /** Who the owner may take somebody for in a space. */
   audiences(r: Reader, space: string): string[];
   has(r: Reader, space: string, voice: string): boolean;
+  /** The voice of a space for whoever has none of their own. */
+  neutral(r: Reader, space: string): string;
   edit: Editor;
   /** Reads the thread and the target of a draft again, and puts on its card what has changed. */
   look(draftId: string): Promise<void>;

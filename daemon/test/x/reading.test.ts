@@ -3,16 +3,12 @@ import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { alex, sam } from '../support/fake-auth/profiles.ts';
 import { NO_CREDIT } from '../support/fake-x/index.ts';
-import { type XDaemon, xDaemon } from '../support/x-daemon.ts';
-
-/** One price of the owner's own, as an app sends it. */
-const price = (x: XDaemon, units: JsonObject): Promise<unknown> =>
-  x.d.phone.change('POST', '/prices', { entry: { kind: 'price', provider: 'x', model: 'api', units } });
+import { ownPrices, xDaemon } from '../support/x-daemon.ts';
 
 test('x.contract: it is off until the owner signs in, asks to read alone, and each reading operation books what came', async (t) => {
   const x = await xDaemon(t);
   assert.match(await x.call('mine'), /No X account is connected/);
-  assert.deepEqual(x.x.requests, [], 'X was asked before anybody signed in');
+  assert.equal(x.x.requests.length, 0, 'X was asked before anybody signed in');
 
   const id = await x.connect();
   const [grant] = x.auth.grants;
@@ -27,7 +23,7 @@ test('x.contract: it is off until the owner signs in, asks to read alone, and ea
     'who is signed in is asked once',
   );
   const v = await x.view(id);
-  assert.equal(v.state, 'ok');
+  assert.equal(v.words, 'working');
 
   const [me, other] = [x.x.person(sam), x.x.person(alex)];
   const own = x.x.add({ by: me, text: 'The garden is open on Sunday.' });
@@ -57,7 +53,7 @@ test('x.contract: it is off until the owner signs in, asks to read alone, and ea
     ],
   );
   assert.deepEqual(x.x.writes(), []);
-  const labels = x.d.rows("SELECT labels FROM steps WHERE tool = 'x' AND status = 'succeeded' LIMIT 1")[0];
+  const labels = x.d.rows("SELECT labels FROM steps WHERE tool = 'x' AND status = 'done' LIMIT 1")[0];
   const { untrusted, private: isPrivate } = JSON.parse(String(labels?.['labels'])) as JsonObject;
   assert.deepEqual([untrusted, isPrivate], [true, true]);
 });
@@ -70,15 +66,14 @@ test('x.reserved: without a price, above the limit, or when X refuses, the bot s
   const before = asked();
 
   // The most that the reading could cost is more than a day may cost, though what is there costs next to nothing.
-  await price(x, { x_own_read: 90_000_000 });
+  await ownPrices(x, { x_own_read: 90_000_000 });
   assert.match(await x.call('mine', { limit: 50 }), /more than your limit leaves/);
   assert.equal(asked(), before);
-  await price(x, { x_own_read: 1_500 });
+  await ownPrices(x, { x_own_read: 1_500 });
   assert.match(await x.call('mine'), /One\./);
   assert.deepEqual(x.booked().at(-1), { units: { x_own_read: 1 }, micro: 1_500, estimated: false });
 
-  // Half a year after the page was read nobody believes it any more; what the owner has entered counts.
-  x.d.later(181 * 24 * 60 * 60_000);
+  // Now only what the owner has entered counts, and that says nothing of other people's posts.
   const old = asked();
   assert.match(
     await x.call('conversation', { postId: '1000001' }),

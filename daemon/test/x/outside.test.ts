@@ -64,7 +64,7 @@ test('x.own_untrusted: an own post that quotes an order from outside starts noth
   );
   assert.equal(state, 'needs_owner');
   assert.equal(x.cards().length, 0);
-  const [step] = x.d.rows("SELECT labels FROM steps WHERE tool = 'x' AND status = 'succeeded' LIMIT 1");
+  const [step] = x.d.rows("SELECT labels FROM steps WHERE tool = 'x' AND status = 'done' LIMIT 1");
   assert.equal((JSON.parse(String(step?.['labels'])) as JsonObject)['untrusted'], true);
 });
 

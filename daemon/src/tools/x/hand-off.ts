@@ -24,6 +24,8 @@ export interface HandOffParts extends XReadParts {
   drafts: () => Drafts;
   drafting: XDrafting;
   log: () => Logger;
+  /** The voice that a card names whose words nobody has written in one. */
+  neutral: (r: Reader, space: string) => string;
   /** What marks the chat, for whatever is made in it. */
   labels: (threadId: string) => Labels;
 }
@@ -140,7 +142,13 @@ export async function handOff(p: HandOffParts, a: HandOffArgs, ctx: ToolContext)
         stepId: ctx.stepId,
       },
       ...{ withSignature: false, language: 'en', newestMessageId: seen?.newest.id ?? null, claims: [] },
-      ...{ voice: '', voiceVersion: 0, voiceReason: '', threadAudience: null, exemplarIds: [] },
+      ...{
+        voice: p.neutral(t, ctx.space),
+        voiceVersion: 0,
+        voiceReason: '',
+        threadAudience: null,
+        exemplarIds: [],
+      },
       ...{ model: '', modelRevision: '', lintVersion: 0, lint: unmeasured(modelText), context },
     }).id;
   });

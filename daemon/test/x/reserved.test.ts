@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
 import type { XUnit } from '../../src/models/types.ts';
 import { type Units, type XRequest, unitsOf } from '../../src/connectors/x/table.ts';
-import { calls } from '../support/x-daemon.ts';
+import { calls, ownPrices } from '../support/x-daemon.ts';
 import { type XDesk, refused, xDesk } from '../support/x-desk.ts';
 
 /** Each unit has a price of its own that no sum of the others gives, so an amount says what was counted. */
@@ -11,8 +10,6 @@ const PRICES = {
   ...{ x_own_read: 1_001, x_read: 2_003, x_user_read: 3_007 },
   ...{ x_post_create: 4_013, x_post_create_link: 5_021, x_reply_called: 6_029, x_delete: 7_039 },
 } satisfies Units;
-const price = (x: XDesk, units: JsonObject): Promise<unknown> =>
-  x.d.phone.change('POST', '/prices', { entry: { kind: 'price', provider: 'x', model: 'api', units } });
 const amounts = (x: XDesk): number[] =>
   x.d
     .rows("SELECT amount_micro FROM reservations WHERE provider = 'x' ORDER BY rowid")
@@ -57,7 +54,7 @@ test('x.reserved: each operation has its row, and one without a row has no price
 
 test('x.reserved: every request holds the most that it can cost at the owner’s own prices, and a read by another’s app the dearer one', async (t) => {
   const x = await xDesk(t);
-  await price(x, PRICES);
+  await ownPrices(x, PRICES);
   const p = PRICES;
   const own = x.x.add({ by: x.me, text: 'The garden is open on Sunday.' });
   const named = x.x.add({ by: x.other, text: 'Is there cake?', names: [x.me.id] });
@@ -110,7 +107,7 @@ test('x.reserved: every request holds the most that it can cost at the owner’s
 test('x.reserved: a post that costs more than the limit leaves makes no request, and says so', async (t) => {
   const x = await xDesk(t);
   const s = await x.draft('This one is dear.');
-  await price(x, { x_post_create: 900_000_000 });
+  await ownPrices(x, { x_post_create: 900_000_000 });
   const before = [x.x.requests.length, x.booked().length];
   // It may be refused when it is prepared or when it goes; in both cases X hears nothing of it.
   const p = await x.tap(s).catch((e: unknown) => e as Error);

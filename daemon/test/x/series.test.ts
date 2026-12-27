@@ -136,10 +136,11 @@ test('x.series: a member that is changed in the data after the yes voids what ha
       const s = await x.draft(TEXT);
       const p = await x.prepare(s, TEXT);
       const fourth = p.series?.members[3]?.actionId ?? '';
-      const change = (): void =>
+      const change = (): void => {
         x.d.store.tx((tx) =>
           tx.prepare('UPDATE send_series SET n = n + 10 WHERE action_id = ?').run([fourth]),
         );
+      };
       let n = 0;
       x.x.before = (r) => {
         if (isPosting(r) && ++n === at) change();
