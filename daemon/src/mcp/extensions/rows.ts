@@ -74,6 +74,24 @@ export function installPlugIn(t: Tx, p: Pick<PlugIn, 'id' | 'digest' | 'importId
     `UPDATE extensions SET state = 'installed', import_id = ?, changed_at = NULL WHERE id = ? AND digest = ?`,
   ).run([p.importId, p.id, p.digest]);
 }
+/**
+ * Counts in the report of its import that the files are fetched once more for a plug-in that went off at this moment, where
+ * a crash leaves the number. It gives how often that was begun and did not end.
+ */
+export function countFetch(t: Tx, { importId, changedAt }: PlugIn, by: 1 | -1): number {
+  const row = t.prepare("SELECT report -> '$.fetches' AS f FROM imports WHERE id = ?").get([importId]);
+  const f = JSON.parse(String(row?.['f'] ?? '{}')) as { of?: number; begun?: number };
+  const before = f.of === changedAt ? (f.begun ?? 0) : 0;
+  const begun = Math.max(0, before + by);
+  if (begun === 0)
+    t.prepare("UPDATE imports SET report = json_remove(report, '$.fetches') WHERE id = ?").run([importId]);
+  else
+    t.prepare(
+      "UPDATE imports SET report = json_set(report, '$.fetches', json_object('of', ?, 'begun', ?)) WHERE id = ?",
+    ).run([changedAt, begun, importId]);
+  return begun;
+}
+
 /** False when it is no longer the one that is installed. */
 export const spoilPlugIn = (t: Tx, p: Pick<PlugIn, 'id' | 'digest'>, at: number): boolean =>
   t
@@ -85,6 +103,7 @@ export const spoilPlugIn = (t: Tx, p: Pick<PlugIn, 'id' | 'digest'>, at: number)
 /** What its import said of it, or null when that is gone. */
 export function reportOf(r: Reader, importId: string): TrustReport | null {
   const row = r.prepare("SELECT report FROM imports WHERE id = ? AND kind = 'extension'").get([importId]);
-  const report = JSON.parse(String(row?.['report'] ?? '{}')) as Partial<TrustReport>;
+  const report = JSON.parse(String(row?.['report'] ?? '{}')) as Partial<TrustReport> & { fetches?: unknown };
+  delete report.fetches;
   return Array.isArray(report.items) ? (report as TrustReport) : null;
 }
