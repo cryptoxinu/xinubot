@@ -45,6 +45,15 @@ const ONLY_WORDS = /^[\t\n\r\x20-\x7e]+$/;
 /** The head of a PDF, and the line behind it that says to other programs that the file is no text. */
 const PDF_HEAD = /^(%PDF-\d\.\d\r?\n)%[\x80-\xff]+(?=\r?\n)/;
 const PDF_STREAM = /(?<=\bstream\r?\n)[^]*?(?=endstream\b)/g;
+/** The letters that a PDF brings with it, as our writer puts them in: a font of TrueType, cut down to what is used. */
+const FONT = ['\0\x01\0\0', 'true'];
+/** What such a font says for copying: which letters each of its codes stands for. */
+const MEANINGS = 'begincmap';
+const LIST = /(?<=\bbeginbfchar\b)[^]*?(?=\bendbfchar\b)/g;
+const MEANING = /<([0-9a-f]{4})>\s*<((?:[0-9a-f]{4})+)>/gi;
+const DRAWN = /<([0-9a-f]+)>/gi;
+/** A title or another text about the file, in letters of two bytes. */
+const ABOUT = /<feff((?:[0-9a-f]{4})+)>/gi;
 
 /** `isRead`: all of it was understood. What was not may hold anything, whatever words were found in it. */
 export interface Words {
@@ -97,22 +106,65 @@ function objectIn(b: Buffer): { isFile: boolean; body: Buffer } | null {
   }
 }
 
-/** A PDF of words and of streams that hold words, or null. One with a picture or a font of its own is not read. */
+const lettersOf = (hex: string): string => Buffer.from(hex, 'hex').swap16().toString('utf16le');
+
+/**
+ * The words that a PDF draws by the codes of its fonts. Which font a word has is not asked: it is read by each that knows
+ * all its codes, and as plain letters where it can be. Null: nobody can say what one of them means.
+ */
+function drawnIn(streams: readonly string[]): string[] | null {
+  const fonts = streams
+    .filter((s) => s.includes(MEANINGS))
+    .map((s) => {
+      const pairs = [...s.matchAll(LIST)].flatMap(([list]) => [...list.matchAll(MEANING)]);
+      return new Map(pairs.map(([, code = '', means = '']) => [code.toLowerCase(), lettersOf(means)]));
+    });
+  const byFont = fonts.map((font) => (hex: string): string | null => {
+    const letters = (hex.match(/.{1,4}/g) ?? []).map((code) => font.get(code));
+    return letters.includes(undefined) ? null : letters.join('');
+  });
+  const plainly = (hex: string): string | null => {
+    const text = hex.length % 2 === 0 ? Buffer.from(hex, 'hex').toString('latin1') : '';
+    return ONLY_WORDS.test(text) ? text : null;
+  };
+  const texts: string[] = [];
+  for (const stream of streams.filter((s) => !s.includes(MEANINGS))) {
+    const drawn = [...stream.matchAll(DRAWN)].map(([, hex = '']) => hex.toLowerCase());
+    const ways = [...byFont, plainly].map((reads) => drawn.map(reads));
+    if (drawn.some((_, i) => ways.every((way) => way[i] === null))) return null;
+    texts.push(...ways.map((way) => way.filter((text) => text !== null).join(' ')));
+  }
+  return texts.filter((text) => text !== '');
+}
+
+/**
+ * A PDF of words, of streams that hold words, and of the letters that these are drawn with, or null. One with a picture is
+ * not read.
+ */
 function pdfIn(b: Buffer): string[] | null {
   const all = b.toString('latin1');
   if (!PDF_HEAD.test(all)) return null;
   const inside: string[] = [];
+  const letters: string[] = [];
   const rest = all.replace(PDF_HEAD, '$1').replaceAll(PDF_STREAM, (stream) => {
-    if (stream === '' || ONLY_WORDS.test(stream)) return stream;
+    if (stream === '') return stream;
+    if (ONLY_WORDS.test(stream)) {
+      inside.push(stream);
+      return '';
+    }
     try {
-      inside.push(inflateSync(Buffer.from(stream, 'latin1')).toString('latin1'));
+      const text = inflateSync(Buffer.from(stream, 'latin1')).toString('latin1');
+      (FONT.some((head) => text.startsWith(head)) ? letters : inside).push(text);
       return '';
     } catch {
       return stream;
     }
   });
   const texts = [rest, ...inside.filter((text) => text !== '')];
-  return texts.every((text) => ONLY_WORDS.test(text)) ? texts : null;
+  const drawn = texts.every((text) => ONLY_WORDS.test(text)) ? drawnIn(inside) : null;
+  if (drawn === null) return null;
+  const about = [...rest.matchAll(ABOUT)].map(([, hex = '']) => lettersOf(hex));
+  return [...texts, ...drawn, ...about, ...letters.map((font) => runsIn(Buffer.from(font, 'latin1')))];
 }
 
 const joined = (all: readonly Words[]): Words => ({

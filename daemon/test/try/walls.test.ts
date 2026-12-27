@@ -233,7 +233,8 @@ test('try.walls: the parts that send or reach out are not in it, and a new part 
       ...['sheet-links', 'pictures', 'find', 'outbound', 'calendar-contacts', 'credentials', 'errands'],
       ...['telegram', 'slack', 'github-notices'],
       // They start programs, or are brought by somebody else.
-      ...['core-shell', 'documents', 'file-jobs', 'claude-plan', 'codex-plan', 'mac', 'extensions'],
+      ...['core-shell', 'documents', 'file-jobs', 'compose', 'mac', 'extensions'],
+      ...['claude-plan', 'codex-plan'],
       // They open files of the owner, hand some out, or ask somebody else.
       ...['importer', 'export', 'second-opinion', 'computers'],
       // They are about the real installation.
