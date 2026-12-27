@@ -79,6 +79,53 @@ test('second.withdrawn: polite or wrapped withdrawals supersede a request', () =
   }
 });
 
+test('second.withdrawn_wrapped: the last line of a wrapped withdrawal is no request of its own', () => {
+  for (const withdrawal of [
+    'Please cancel the\nsecond opinion.',
+    'No\nsecond opinion.',
+    'Stop\nthe\nsecond opinion.',
+    'Cancel the\r\nsecond opinion.',
+    'Cancel the\nsecond opinion\nplease.',
+  ]) {
+    assert.equal(takesBack(withdrawal), true, withdrawal);
+    assert.equal(lastWish(withdrawal), 'back', withdrawal);
+    assert.equal(lastWish('Get a second opinion. ' + withdrawal), 'back', withdrawal);
+    assert.equal(lastWish('Get a second opinion\n' + withdrawal + '\nExplain the fees.'), 'back', withdrawal);
+    assert.equal(lastWish(withdrawal + '\nGet a second opinion.'), 'inside', withdrawal);
+  }
+  for (const text of [
+    'Never mind\nGet a second opinion.',
+    'Cancel the second opinion\nSecond opinion please',
+    'Cancel the\nsecond opinion\nGet a second opinion',
+    'Cancel the booking\nSecond opinion please',
+    'Second opinion please\n> Cancel the\n> second opinion.',
+    'Get a second opinion. She said “Cancel the\nsecond opinion.”',
+  ])
+    assert.equal(lastWish(text), 'inside', text);
+});
+
+test('second.withdrawn_symbols: an emoji or a mark beside a withdrawal does not defeat it', () => {
+  for (const withdrawal of [
+    'Please cancel the second opinion 🙏',
+    'Please cancel the second opinion 🙏🏽!',
+    'Cancel the second opinion \u2764\ufe0f',
+    'Cancel the second opinion 🤷\u200d♀\ufe0f',
+    'Cancel the second opinion please 🙏',
+    '🙏 Please cancel the second opinion',
+    'No second opinion …',
+    'Please cancel the\nsecond opinion 🙏',
+    'Never mind 🙂',
+  ]) {
+    assert.equal(takesBack(withdrawal), true, withdrawal);
+    assert.equal(lastWish('Get a second opinion. ' + withdrawal), 'back', withdrawal);
+    assert.equal(lastWish(withdrawal + '\nGet a second opinion.'), 'inside', withdrawal);
+  }
+  for (const text of ['🙏', 'Cancel the booking 🙏', '“Never mind 🙏”']) {
+    assert.equal(takesBack(text), false, text);
+    assert.equal(lastWish('Get a second opinion. ' + text), 'inside', text);
+  }
+});
+
 test('second.words_steered: a withdrawal differs from steering that says nothing about the wish', () => {
   for (const text of ['Never\nmind.', 'Include fees. Never mind.', 'Cancel the second opinion. Explain why.'])
     assert.equal(lastWish(text), 'back', text);

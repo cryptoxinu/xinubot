@@ -70,18 +70,43 @@ const BACK: ReadonlySet<string> = new Set<string>([
   ...['never mind', 'nevermind', 'undo', 'undo it', 'undo that', 'forget it', 'leave it'],
   ...['stop the second opinion', 'cancel the second opinion', 'no second opinion'],
 ]);
+/** The longest text that is looked at as a withdrawal. */
+const BACK_LENGTH = 60;
 const isBack = (text: string): boolean =>
-  text.length <= 60 &&
+  text.length <= BACK_LENGTH &&
   BACK.has(
     plain(text)
-      .replaceAll(/[\p{P}\p{S}]/gu, '')
+      // An emoji can hold invisible characters beside its symbol.
+      .replaceAll(/[\p{P}\p{S}\p{Cf}\p{Variation_Selector}]/gu, '')
       .replaceAll(/\s+/g, ' ')
+      .trim()
       .replace(/^please /, '')
       .replace(/ please$/, ''),
   );
 
 /** Only a whole message can stop a second opinion already in progress. */
 export const takesBack = (text: string): boolean => isBack(text) && ownWords(text) === text;
+
+/** Whether these words are a withdrawal, alone or with the lines from `next` on: a short one may wrap. */
+function isBackWith(words: string, lines: readonly string[], next: number): boolean {
+  let span = words;
+  for (let i = next; span.length <= BACK_LENGTH; i++) {
+    if (isBack(span)) return true;
+    if (i >= lines.length) return false;
+    span += ' ' + (lines[i] ?? '');
+  }
+  return false;
+}
+
+/** Whether a withdrawal that began on an earlier line runs through this one: "cancel the / second opinion". */
+function endsBack(lines: readonly string[], at: number): boolean {
+  let span = lines[at] ?? '';
+  for (let i = at - 1; i >= 0 && span.length <= BACK_LENGTH; i--) {
+    span = (lines[i] ?? '') + ' ' + span;
+    if (isBackWith(span, lines, at + 1)) return true;
+  }
+  return false;
+}
 
 /** A withdrawal in a sentence can undo a wish earlier in this message or in the question it steers. */
 export function lastWish(text: string): Wish | 'back' {
@@ -91,14 +116,9 @@ export function lastWish(text: string): Wish | 'back' {
     const lines = sentence.split(/\n+/);
     for (let i = lines.length - 1; i >= 0; i--) {
       const line = lines[i] ?? '';
-      // A short withdrawal may wrap across lines, even after a request on the preceding line.
-      let words = line;
-      for (let j = i; words.length <= 60;) {
-        if (isBack(words)) return 'back';
-        if (++j === lines.length) break;
-        words += ' ' + (lines[j] ?? '');
-      }
-      if (standsIn(line)) return 'inside';
+      if (isBackWith(line, lines, i + 1)) return 'back';
+      // The end of a wrapped withdrawal can read like a request of its own.
+      if (standsIn(line)) return endsBack(lines, i) ? 'back' : 'inside';
     }
   }
   return null;
