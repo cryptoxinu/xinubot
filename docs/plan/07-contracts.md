@@ -684,7 +684,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `ask_owner` | A | internal_write: `ask`, `screen_help` | none | L07; `screen_help` L54 |
 | `ask_secret` | deferred | internal_write: `ask` (kind, fields, why) | none | L81a |
 | `send_card` | A | internal_write: `text`, `file`, `progress`, `table`, `trip`, `digest`, `model`, `view`, `page`, `change`. read: `help` | none | L07; `model` L40; the last four L90a |
-| `draft_message` | deferred | internal_write: `draft` (channel: mail, slack, text). external_effect: `send`, which only the engine calls, for a prepared draft | none | L13a; `send` L13b |
+| `draft_message` | deferred | internal_write: `draft` (channel: mail, slack, text). read: `conversation`, with no arguments: the one conversation for which the owner opened this chat with "Draft a reply". external_effect: `send`, which only the engine calls, for a prepared draft | per_result | L13a; `conversation` and `send` L13b |
 | `files` | A | read: `read`, `list`, `search` | per_result: private outside the workspace; otherwise the labels of the file | L07 |
 | `files_write` | A | by zone: `write`, `edit`, `move` (both ends), `trash` | none | L07 |
 | `shell` | A | by command class: `run` (`environment`: `workspace`, `container`) | untrusted; private when a granted folder is mounted | L07 |
