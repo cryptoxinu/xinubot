@@ -24,7 +24,7 @@ import type { Clock } from '../../ports.ts';
 import type { BlobStore, Store, Tx } from '../../store/index.ts';
 import { threadOfRun } from '../../store/talks.ts';
 import { unionLabels } from '../../store/tx.ts';
-import { type DefineParts, type Wanted, define } from '../../trackers/define.ts';
+import { type DefineParts, type Wanted, define, guardFirst } from '../../trackers/define.ts';
 import { isApproved, keepsDrafts } from '../../trackers/drafts.ts';
 import { evidenceFor, givenIn } from '../../trackers/evidence.ts';
 import {
@@ -317,12 +317,15 @@ export function trackerTool(o: TrackerToolParts): Tool {
     return ctx.commit((t) =>
       t.savepoint(() => {
         const changeId = o.records().newChange();
-        const c = requireSight(
+        const there = requireSight(
           t,
           o.records().collectionFor(t, { space: ctx.space, slug, changeId, runId: ctx.runId }),
           ...([slug, ctx.bot] as const),
         );
-        requireRight(t, c, ctx.bot);
+        requireRight(t, there, ctx.bot);
+        const c = guardFirst(t, o.files, there, {
+          ...{ words: wordsAbout(t, ctx.runId, a), bot: ctx.bot, runId: ctx.runId },
+        });
         const given =
           a['key'] === undefined
             ? partedBy(c, a['values'] as Values)
@@ -336,6 +339,13 @@ export function trackerTool(o: TrackerToolParts): Tool {
       }),
     );
   }
+  /** What the owner says in this run, and what is to be written of it. */
+  const wordsAbout = (t: Tx, runId: string, a: JsonObject): string[] => [
+    ...askedBy(t, runId).flatMap((m) => (m.isTheirs ? [m.words] : [])),
+    ...[a['key'], a['values']].flatMap((v) =>
+      Object.values((v ?? {}) as Values).filter((x) => typeof x === 'string'),
+    ),
+  ];
   /** The newest are the ones that the owner says now. */
   function withPatterns(t: Tx, c: Collection, more: readonly Pattern[], ctx: ToolContext): Collection {
     const kept = (c.schema.capture ?? []).filter((x) => !more.some((p) => same(p as never, x as never)));
@@ -472,7 +482,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
         const told = toldIn(t, { ...ctx, labels });
         const changeId = o.records().newChange();
         const wanted = rest as unknown as Wanted;
-        const asked = row === undefined ? wanted : withRow(wanted, there?.schema ?? null, words.join(' '));
+        const asked = row === undefined ? wanted : withRow(wanted, there?.schema ?? null);
         const got = define(t, o, asked, {
           ...{ bot: ctx.bot, space: ctx.space, threadId: ctx.threadId, runId: ctx.runId, labels },
           sentence: words.length === 0 ? null : words.join('\n'),
