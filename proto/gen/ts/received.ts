@@ -2290,8 +2290,15 @@ export interface NoticeOther {
   label: string;
 }
 
-/** The limit that `raise` signs, through `POST /limits/raise` and in no other way. */
+/** The limit that `raise` signs, through `POST /limits/raise` and in no other way. `also`: further limits that stand in the way of the same work, which the same tap signs, for one of them alone would free nothing. */
 export interface NoticeRaise {
+  limit: "run" | "day" | "month" | "unknown";
+  runId?: RunId;
+  ceilingMicro: number;
+  also?: NoticeRaisePart[];
+}
+
+export interface NoticeRaisePart {
   limit: "run" | "day" | "month" | "unknown";
   runId?: RunId;
   ceilingMicro: number;
@@ -2855,6 +2862,13 @@ export interface Operation {
 export interface SignedOperation {
   clientOpId: ClientOpId;
   authority: OwnerSigned;
+}
+
+/** A limit that the owner has signed. `card`: the notice whose button `raise` gave the signature. Then it only raises: where as much or more counts by now nothing is stored, and the work of that card is looked at again. */
+export interface LimitRaise {
+  clientOpId: ClientOpId;
+  authority: OwnerSigned;
+  card?: CardId;
 }
 
 /** rev is the one that the owner saw. */
@@ -8236,6 +8250,7 @@ export interface ReceivedTypes {
   "SecretFormCard": SecretFormCard;
   "NoticeOther": NoticeOther;
   "NoticeRaise": NoticeRaise;
+  "NoticeRaisePart": NoticeRaisePart;
   "NoticePlace": NoticePlace;
   "NoticeDevice": NoticeDevice;
   "ModelRef": ModelRef;
@@ -8311,6 +8326,7 @@ export interface ReceivedTypes {
   "FilesCard": FilesCard;
   "Operation": Operation;
   "SignedOperation": SignedOperation;
+  "LimitRaise": LimitRaise;
   "LinkChoiceRequest": LinkChoiceRequest;
   "LinkMoreRequest": LinkMoreRequest;
   "SignedPairing": SignedPairing;
