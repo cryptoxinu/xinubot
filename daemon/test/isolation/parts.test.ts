@@ -104,6 +104,31 @@ test('isolation.fixed_query: one row changed, added or taken away is named, and 
   }
 });
 
+test('isolation.seeder: an absent import file has a valid name that still identifies its installation', () => {
+  const db = new DatabaseSync(':memory:');
+  try {
+    db.exec(`
+      CREATE TABLE imports (source_blob TEXT) STRICT;
+      CREATE TABLE wiki_sources (kind TEXT NOT NULL, text TEXT, blob TEXT) STRICT`);
+    const content = { type: 'text', mark: 'content' } as const;
+    fill(db, A, {
+      tables: {
+        imports: { source_blob: { ...content, optional: true } },
+        wiki_sources: { kind: { ...content, values: ['said'] }, text: content, blob: content },
+      },
+      mirrors: {},
+      paths: {},
+      routes: [],
+    });
+    const name = String(db.prepare('SELECT source_blob FROM imports').get()?.['source_blob']);
+    assert.match(name, /^[0-9a-f]{64}$/);
+    assert.ok(count(name, A) > 0);
+    assert.equal(count(name, B), 0);
+  } finally {
+    db.close();
+  }
+});
+
 test('isolation.seeder: a new table with a key of two columns, a key to a number or a column of bytes is filled', () => {
   const db = new DatabaseSync(':memory:');
   try {

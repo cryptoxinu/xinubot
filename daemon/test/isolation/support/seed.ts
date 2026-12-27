@@ -122,6 +122,9 @@ export function fill(db: DatabaseSync, mark: Mark, inv: Inventory): void {
           const size = new RegExp(`length ?\\(${name}\\) = (\\d+)`).exec(sql)?.[1];
           return [[name, Buffer.from(size === undefined ? text : text.padEnd(Number(size), '\0'))]];
         }
+        // The reader distinguishes an absent file from a malformed name. Keep the mark in hex in the name.
+        if (c.mark === 'content' && c.type === 'text' && name.endsWith('_blob'))
+          return [[name, Buffer.from(mark.text).toString('hex') + n.toString(16).padStart(16, '0')]];
         if (c.mark === 'content')
           return [[name, c.type === 'json' ? JSON.stringify({ first: text, then: halves(mark) }) : text]];
         if (c.optional === true) return [];
