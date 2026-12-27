@@ -2735,6 +2735,16 @@
       },
       "primaryKey": ["part_id", "day"]
     },
+    "house_presence": {
+      "columns": {
+        "id": { "type": "integer", "mark": "metadata" },
+        "device_id": { "type": "text", "mark": "metadata" },
+        "state": { "type": "text", "values": ["home", "away"], "mark": "metadata" },
+        "at": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
     "pushes": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },

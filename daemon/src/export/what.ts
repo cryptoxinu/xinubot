@@ -114,7 +114,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out(null, 'about the services'),
   ),
   ...all(
-    ['contacts_sent', 'host_state', 'house_seen', 'house_state', 'pushes'],
+    ['contacts_sent', 'host_state', 'house_seen', 'house_state', 'house_presence', 'pushes'],
     out(null, 'the state of this installation'),
   ),
   ...all(['automations', 'occurrences', 'deliveries'], out(null, 'when a routine ran; its file is in Notes')),

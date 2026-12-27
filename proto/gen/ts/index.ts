@@ -2350,6 +2350,13 @@ export interface HouseView {
   bare?: HouseDevice[];
   often?: PartId[];
   counts: HouseCounts;
+  held?: HouseHeld;
+}
+
+/** So many rules for the home stand still, and why. Without it none does. */
+export interface HouseHeld {
+  rules: number;
+  words: string;
 }
 
 export interface HouseName {
@@ -2979,6 +2986,32 @@ export interface ProposalCard {
   items?: ProposalItem[];
   fullAccess?: boolean;
   task?: ProposedTask;
+  rule?: ProposedRule;
+}
+
+/** A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature. */
+export interface ProposedRule {
+  bot: Slug;
+  slug: Slug;
+  name: string;
+  spans: RuleSpan[];
+  tested: string;
+  changes: string;
+  overlaps: string[];
+  isTapEnough: boolean;
+}
+
+/** A piece of the sentence of a rule. One with field is a pill: value is what the rule says there, and a choice is sent back with the same field. A name in text can come from a device. */
+export interface RuleSpan {
+  text: string;
+  field?: string;
+  value?: Json;
+  choices?: RuleChoice[];
+}
+
+export interface RuleChoice {
+  text: string;
+  value: Json;
 }
 
 /** What a proposed way of doing something means for the owner, made by code out of the files that diff holds. pasted: whose words it is made of, when they are not the bot's own. sharedBy: it would hold for all bots, or for the one that asks. */
@@ -6916,6 +6949,20 @@ export interface HouseGroupPatch {
   members?: HouseMember[];
 }
 
+/** The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone. */
+export interface HousePresenceRequest {
+  clientOpId: ClientOpId;
+  state: "home" | "away";
+  at: Millis;
+}
+
+/** One pill of the sentence of a rule: its field, and the value of the choice. */
+export interface HouseRulePatch {
+  clientOpId: ClientOpId;
+  field: string;
+  value: Json;
+}
+
 /** Saves the lights, plugs and blinds as they are now, all of them or those of parts. A scene of this name is made anew. */
 export interface HouseSceneRequest {
   clientOpId: ClientOpId;
@@ -8806,6 +8853,9 @@ export const ROUTES = {
   "POST /house/pair": {"method":"POST","path":"/house/pair","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":true},
   "DELETE /house/devices/{id}": {"method":"DELETE","path":"/house/devices/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /house/scenes": {"method":"POST","path":"/house/scenes","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /house/presence": {"method":"POST","path":"/house/presence","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "PATCH /house/rules/{bot}/{slug}": {"method":"PATCH","path":"/house/rules/{bot}/{slug}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /house/rules/{bot}/{slug}/try": {"method":"POST","path":"/house/rules/{bot}/{slug}/try","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /house/remove": {"method":"POST","path":"/house/remove","auth":"device","approvalKey":["house_remove"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /house/parts/{id}/no-heat": {"method":"POST","path":"/house/parts/{id}/no-heat","auth":"device","approvalKey":["house_no_heat"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "PATCH /house/parts/{id}": {"method":"PATCH","path":"/house/parts/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
