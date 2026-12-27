@@ -69,10 +69,10 @@ struct MacShell: View {
       // Back from the lock, the keyboard is where it was.
       if desk.isInTalk { desk.write() }
     }
-    .onChange(of: stage.surface) { _, route in
+    .onChange(of: stage.surface, initial: true) { _, route in
       if let route, desk.take(route) { stage.surface = nil }
     }
-    .onChange(of: stage.signing?.id) { _, id in
+    .onChange(of: stage.signing?.id, initial: true) { _, id in
       desk.isSigning = id != nil
       openCard()
     }
@@ -81,23 +81,23 @@ struct MacShell: View {
       if !isBehind, desk.isInTalk { desk.write() }
     }
     .onChange(of: stage.opened, initial: true) { openCard() }
-    .onChange(of: stage.talk) { _, talk in
+    .onChange(of: stage.talk, initial: true) { _, talk in
       guard let talk else { return }
       stage.talk = nil
       desk.go(to: .thread(talk))
     }
-    .onChange(of: stage.page) { _, card in
+    .onChange(of: stage.page, initial: true) { _, card in
       guard let card else { return }
       stage.page = nil
       desk.go(to: .card(card))
     }
-    .onChange(of: stage.pageSurface) { _, route in
+    .onChange(of: stage.pageSurface, initial: true) { _, route in
       guard let route else { return }
       stage.pageSurface = nil
       stage.open(nil)
       desk.go(to: .surface(route))
     }
-    .onChange(of: stage.rule) { _, rule in
+    .onChange(of: stage.rule, initial: true) { _, rule in
       guard let rule else { return }
       stage.rule = nil
       // The card or the sheet that it was asked from is over.
@@ -115,6 +115,7 @@ struct MacShell: View {
     .onChange(of: firstWithTalk?.id, initial: true) { openFirst() }
     .onChange(of: roster.setUp.isUnfinished, initial: true) { openSetUp() }
     .onEscape { leave() }
+    .modifier(MacAsks(desk: desk, stage: stage, workspace: workspace))
   }
 
   private var firstWithTalk: RosterModel.Entry? {

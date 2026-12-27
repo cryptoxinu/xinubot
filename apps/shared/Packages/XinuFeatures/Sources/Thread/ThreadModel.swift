@@ -160,6 +160,9 @@ public final class ThreadModel {
     limit += Self.page
   }
 
+  /// Shows at least so many of the last messages, all of which this device has.
+  func reach(back count: Int) { if count > limit { limit = count + Self.page } }
+
   private func fetchOlder() async -> Bool {
     guard workspace.link.isLive else { return false }
     do {

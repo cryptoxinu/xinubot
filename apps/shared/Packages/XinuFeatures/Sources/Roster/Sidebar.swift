@@ -23,15 +23,20 @@ struct Sidebar: View {
           if desk.isSearching {
             let archived = model.archived(matching: search)
             rows(found)
+            GoRows(places: foundPlaces, desk: desk) { desk.isSearching = false }
             if let kept {
               KeptSideRows(
                 model: kept, views: foundKept, roster: model, stage: stage, desk: desk)
             }
-            if found.isEmpty, foundKept.isEmpty, archived.isEmpty {
+            if found.isEmpty, foundPlaces.isEmpty, foundKept.isEmpty, archived.isEmpty {
               Text("Nothing matches").font(Letters.second).foregroundStyle(Tint.text2)
                 .padding(.top, Space.xl)
             }
             ArchivedBots(bots: archived, workspace: model.workspace, stage: stage)
+          } else if desk.unreadOnly {
+            let unread = model.unread
+            UnreadHead(isEmpty: unread.isEmpty) { desk.toggleUnread() }
+            rows(unread)
           } else {
             if !model.pinned.isEmpty { pins }
             if let kept {
@@ -76,7 +81,7 @@ struct Sidebar: View {
       if desk.isSearching {
         SideSearch(text: $search, isTyping: $isTyping, id: "roster.search.text")
           .padding(.horizontal, Space.m).padding(.bottom, Space.s)
-          .onSubmit { if let first = found.first { open(first) } }
+          .onSubmit { goToFirst() }
           .onAppear { isTyping = true }
           .onDisappear { search = "" }
           .transition(.opacity)
@@ -126,6 +131,17 @@ struct Sidebar: View {
       $0.face.name.localizedStandardContains(words)
         || model.line($0).words.localizedStandardContains(words)
     }
+  }
+
+  private var foundPlaces: [GoPlace] {
+    GoPlace.found(search, in: model, hasRooms: desk.hasRooms, hasScreen: desk.hasScreen)
+  }
+
+  private func goToFirst() {
+    if let bot = found.first { return open(bot) }
+    guard let place = foundPlaces.first else { return }
+    desk.go(place.spot)
+    desk.isSearching = false
   }
 
   private var foundKept: [KeptView] { kept?.found(search) ?? [] }

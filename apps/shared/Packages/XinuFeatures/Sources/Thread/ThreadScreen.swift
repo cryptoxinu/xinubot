@@ -79,6 +79,9 @@ public struct ThreadScreen: View {
       .safeAreaBar(edge: .top, spacing: 0) {
         VStack(spacing: Space.ten) {
           header
+          if let desk, desk.find.isOpen {
+            FindBar(find: desk.find, thread: model.id, workspace: workspace) { desk.write() }
+          }
           LinkBanner(workspace: workspace, stage: stage)
           if !isBlocked { modelPill }
           if let keptViews, let space = model.content.thread?.space {
@@ -180,6 +183,7 @@ public struct ThreadScreen: View {
       // After a lock the first read can precede the snapshot. It cannot say that the saved row is gone.
       let isKnown = model.content.isKnown
       rows.task(id: isKnown) { if isKnown { await bringBack(scroll) } }
+        .task(id: desk?.find.hit) { await show(desk?.find.hit, scroll) }
     }
     // It goes there in a step or two, which nobody has to see.
     .opacity(wanted == nil ? 1 : 0)
@@ -197,6 +201,7 @@ public struct ThreadScreen: View {
             item: item, model: model, bot: bot, stage: stage, live: item.own(live),
             face: face, goOn: goOn
           )
+          .background { if let hit = desk?.find.hit, hit.row == item.id { FoundMark() } }
           .told(as: item.id, to: desk == nil ? nil : inView)
           .padding(.top, item.space)
           .transition(.arriving(reduceMotion))
@@ -376,6 +381,22 @@ public struct ThreadScreen: View {
       position.scrollTo(y: inView.offset + off)
     }
     end.moved(isAtEnd: isAtEnd)
+  }
+
+  /// Goes to what was found, which may lie further up than what is shown.
+  private func show(_ hit: TalkFind.Hit?, _ scroll: ScrollViewProxy) async {
+    guard let hit else { return }
+    wanted = nil
+    end.moved(isAtEnd: false)
+    model.reach(back: hit.back)
+    // Rows that were not drawn yet have a guessed height, so one step seldom gets there.
+    for _ in 0..<6 {
+      if model.items.contains(where: { $0.id == hit.row }) {
+        scroll.scrollTo(hit.row, anchor: .center)
+      }
+      try? await Task.sleep(for: .milliseconds(50))
+      guard !Task.isCancelled, !isMoved else { return }
+    }
   }
 
   private func toEnd() {
