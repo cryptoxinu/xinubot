@@ -41,13 +41,14 @@ import {
   isCared,
   isDebt,
   isKnownOf,
+  isMoney,
   isOneSubject,
   isOnlyOver,
   judge,
   saysPaid,
 } from './matter.ts';
 import { isIn, namesIn, wordsIn } from './names.ts';
-import { isLeftOver, whoOwes } from './over.ts';
+import { isLeftOver, oversIn, whoOwes } from './over.ts';
 import { type Sentence, isAcknowledgement, sentencesOf, timesOf, withoutNames } from './own-words.ts';
 import { type Phrase, type Place as Spot, isSaidOf, saysLittle } from './phrases.ts';
 
@@ -247,9 +248,17 @@ function one(i: PassItem, t: Turn, { own, said, where, at, others }: Seen): Deci
   // Of a debt that nobody knew of, none is open now. What was paid of one that is open is kept beside it.
   const isPayment = end === null && isDebt(key) && known.length > 0 && saysPaid(t.words, at);
   if (isSettling && known.length === 0) return [];
-  if (isEnd && !isPayment && end === null) return null;
   // What was paid and settles nothing is kept in the words of its clause: a bare sum would read as one more debt.
   const paid = clauseAt(t.words, at, undefined).replace(/^[\s,;]+|[\s,;.!]+$/gu, '');
+  if (isEnd && !isPayment && end === null) {
+    // Something is over, and which row that is stays open: the words are kept beside all of them.
+    const isOff = oversIn(t.words, at).some((o) => o.class !== 'paid');
+    if (!isOff || paid === '' || [key, row?.predicate ?? ''].some((k) => isCared(k) || isMoney(k))) return null;
+    const status = { ...now, key: 'status', value: paid };
+    return keeping({ ...i, kind: 'fact', value: paid, stance: 'affirmed' }, t, {
+      ...{ own, said, where, at, others, now: status, end, known: of('status'), isNews, ask, beside: [] },
+    });
+  }
   const kept =
     isPayment && paid !== '' && paid.length <= MOST_AROUND ? paid : isEnd && end === null ? quote : i.value;
   const as = isEnd ? ('affirmed' as const) : i.stance;
