@@ -300,7 +300,10 @@ test('form.stranger: the form of a run that a stranger began goes with that run,
   assert.equal(await d.settled(runId as string), 'needs_owner');
   const form = (): JsonObject | undefined =>
     d.rows("SELECT id, state FROM cards WHERE kind = 'secret_form'")[0] as JsonObject | undefined;
-  assert.equal(form()?.['state'], 'open');
+  // The owner hears first that a device of which they were asked stands behind it, and only then sees the form.
+  assert.equal(form(), undefined);
+  await d.approve();
+  await until(() => form()?.['state'] === 'open', 'the form');
   await notMe(d, mac);
   assert.equal(form()?.['state'], 'superseded');
   const fields = [{ name: 'code', value: '447133' }];
