@@ -41,6 +41,9 @@ struct YouPage: View {
             "book", "What it knows", line: "About you, and who may know it", id: "you.memory"
           ) { go(.memory(nil)) }
           PageCard(
+            "doc.text", "Library", line: "Files, notes and tasks by bot or space", id: "you.library"
+          ) { go(.library(nil)) }
+          PageCard(
             "chart.bar", "Company figures", line: "Review the figures your bots can quote",
             id: "you.figures"
           ) { go(.surface(SurfaceRoute(surface: MetricApprovalSurface.id))) }

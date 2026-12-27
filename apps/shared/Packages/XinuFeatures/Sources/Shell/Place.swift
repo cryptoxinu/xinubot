@@ -54,6 +54,8 @@ public enum Place: Hashable, Sendable {
   case kept
   /// What all bots know, or one of them.
   case memory(Slug?)
+  /// The library of a bot, or a space when opened from You.
+  case library(Slug?)
   /// The way to a new bot.
   case newBot
   case update
@@ -222,6 +224,8 @@ struct PhoneShell: View {
       case "log": return .log
       case "memory": return .memory(nil)
       case _ where name.hasPrefix("memory."): return .memory(String(name.dropFirst(7)))
+      case "library": return .library(nil)
+      case _ where name.hasPrefix("library."): return .library(String(name.dropFirst(8)))
       case "suggestions": return .suggestions
       case "voices": return .voices
       case _ where name.hasPrefix("voice."): return .voice(String(name.dropFirst(6)))
@@ -252,7 +256,8 @@ struct PhoneShell: View {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "edit.<slug>", "thread.<id>", "new_bot", "inbox", "rooms",
     /// "you", "mandates", "mac", "log", "connection", "relay", "device", "setup", "limits", "models", "waiting", "folder",
     /// "kept", "export", "access", "access.<slug>", "rules", "rules.<slug>", "rule.<id of a rule>", "allow", "memory",
-    /// "memory.<slug>", "suggestions", "voices", "voice.<slug>", "audiences", "file.<path>", "history.<path>", the name
+    /// "memory.<slug>", "library", "library.<slug>", "suggestions", "voices", "voice.<slug>", "audiences",
+    /// "file.<path>", "history.<path>", the name
     /// of a surface, or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change
     /// of the rules, and "card.<slug>" the first card that waits there, whole.
     @Entry public var opensAtStart: String?
@@ -348,6 +353,9 @@ struct PlaceView: View {
     case .kept: KeptPage(workspace: workspace, stage: stage)
     case .memory(let bot):
       MemoryPage(workspace: workspace, roster: roster, stage: stage, bot: bot, go: go).id(bot)
+    case .library(let bot):
+      LibraryPage(workspace: workspace, roster: roster, stage: stage, bot: bot, go: go)
+        .id(bot).id(ObjectIdentifier(workspace))
     case .newBot:
       NewBotPage(workspace: workspace, roster: roster, stage: stage, open: replace)
     case .access(let bot): AccessPage(bot: bot, roster: roster, stage: stage, go: go).id(bot)
