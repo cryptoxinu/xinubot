@@ -299,11 +299,17 @@ test('chats.ends: a file that could not be kept this time says how much of it is
   ).join('\n');
   const long = 'sessions/2026-06-01.jsonl';
   const { id } = await x.bring({ root: oldFolder(t, { ...CHAT_FILES, [long]: talk }) });
-  // The newest file comes first. Its first four hundred messages are written, and then something goes wrong.
-  const put = t.mock.method(x.d.host.port('indexer'), 'put');
-  put.mock.mockImplementationOnce(() => {
-    throw new Error('a fault that is there once');
-  }, 1);
+  // Its first four hundred messages are written, and then something goes wrong.
+  const indexer = x.d.host.port('indexer');
+  const put = indexer.put.bind(indexer);
+  let isBroken = true;
+  t.mock.method(indexer, 'put', (...[tx, all]: Parameters<typeof put>) => {
+    if (isBroken && all.some(({ source }) => source.id.endsWith('.400'))) {
+      isBroken = false;
+      throw new Error('a fault that is there once');
+    }
+    put(tx, all);
+  });
   const cut = await x.keepChats(id);
   assert.deepEqual([cut.state, cut.report.partial], ['ready', true], 'it says that all of them are here');
   const item = cut.report.items.find((i) => i.source === long);
