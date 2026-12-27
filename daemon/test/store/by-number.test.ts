@@ -71,6 +71,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/gateway/routes/read.ts': {
     'ORDER BY cards.created_at, cards.id': 'a list that a person reads by the day',
   },
+  'daemon/src/host/holders.ts': {
+    'min(created_at)': 'since when a run may have touched a file, held against the times of the files',
+  },
   'daemon/src/house/helped.ts': {
     'ORDER BY id': 'all of them are taken, and the order only lists them',
   },

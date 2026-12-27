@@ -47,6 +47,8 @@ public final class Workspace {
   /// The owner's own numbers of Apple Health, and the switch for them.
   public let healthDays: HealthDays
   public let news: News
+  /// What still holds everything back after the owner's last word on a pause, in the words of the Mac. Nil: nothing.
+  public private(set) var stillHeld: String?
   /// What the stream says of the house.
   public let house: HouseFeed
   /// How far the files of waiting messages are.
@@ -1241,6 +1243,13 @@ public final class Workspace {
         let answer = try await now(
           Mutation(kind: .other, route: route.path, body: fields), patience: Self.patience(asked))
         if case .object(let said) = answer, said["countsLater"] == .bool(true) { allCount = false }
+        if case .resume = asked {
+          if case .object(let said) = answer, case .string(let held)? = said["held"] {
+            stillHeld = held
+          } else {
+            stillHeld = nil
+          }
+        }
       } catch DaemonError.refused(let body) where body.countsLater { allCount = false }
     }
     return allCount

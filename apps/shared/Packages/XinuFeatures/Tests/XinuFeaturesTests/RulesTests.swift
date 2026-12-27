@@ -254,7 +254,7 @@ import XinuVerify
     for isFull in [false, true] {
       let message = said("floor.first_contact", isFull: isFull)
       #expect(message.contains("sends no messages in this version"))
-      #expect(message.hasSuffix("Such a message waits for your Send."))
+      #expect(message.contains("waits for your OK, unless a permission that you signed covers it"))
     }
     #expect(said("full_access.show.kind.new", reaches: true).contains("you choose who hears"))
     #expect(said("floor.invitation", reaches: true).contains("invites nobody"))

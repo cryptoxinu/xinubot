@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Effect } from '@xinu/proto';
 import { WorkerLink } from '../../src/backup/worker-link.ts';
+import { ALL_NUMBERS } from '../../src/health-days/kinds.ts';
 import { PolicyFilter } from '../../src/models/policy-filter.ts';
 import type { Profile } from '../../src/models/profiles.ts';
 import { HOLD_MS } from '../../src/second-opinion/opinions.ts';
@@ -11,8 +12,11 @@ import { copyForTry } from '../../src/try/copy.ts';
 import { TryFolder } from '../../src/try/folder.ts';
 import { SECOND } from '../support/codex-lab.ts';
 import { everythingIn } from '../support/everything-in.ts';
+import { HostMemory } from '../support/host-memory.ts';
 import { until } from '../support/model-lab.ts';
 import { ruleIds } from '../support/policy-table.ts';
+import { samePhone } from '../support/same-phone.ts';
+import { purges } from '../support/strangers.ts';
 import { tempStore } from '../support/temp-store.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import { HOME, atHome, botSaid, isIn, noCloudSawIt, walks, withSteps } from './support/lab.ts';
@@ -27,7 +31,7 @@ const LOOKS = [
   ...['session_search', 'sheet', 'skill', 'task', 'tool_search', 'tracker'],
 ];
 /** Where a number would be kept, sent or read by another program: each of these is refused for this reason and no other. */
-const REFUSED: readonly [tool: string, operation: string, effect: Effect][] = [
+const REFUSED: readonly (readonly [tool: string, operation: string, effect: Effect])[] = [
   // What a bot builds, and what an automation, an alarm or a rule of the house says later.
   ...([
     ['system', 'try', 'internal_write'],
@@ -136,7 +140,7 @@ const PLACES: readonly [what: string, profile: object | null, model: string, isH
 
 test('health.this_host: only a model on the socket of this installation counts, whatever its name says', (t) => {
   const { store } = tempStore(t);
-  const with_ = { spaces: ['personal'], dataClass: 'personal', private: true, health: true } as const;
+  const with_ = { spaces: ['personal'], dataClass: 'personal' as const, private: true, health: true };
   for (const [what, profile, model, isHere] of PLACES) {
     const found =
       profile === null
@@ -214,4 +218,39 @@ test('health.second_opinion: no other company is asked about an answer with a nu
   assert.equal(d.script.seen.at(-1)?.provider, SECOND.slug);
   noCloudSawIt(d);
   assert.ok(!isIn(d.rows("SELECT body FROM cards WHERE kind = 'notice'")));
+});
+
+test('health.without_part: in a start without the part of health a number still goes to no cloud, and nothing is said to be gone', async (t) => {
+  const d = await wholeDaemon(t, walks(), { signIns: [HOME] });
+  await atHome(t, d);
+  await withSteps(d);
+  const thread = await d.thread();
+  await d.ask(thread, ASKS);
+  assert.ok(isIn(botSaid(d, thread)), 'there is an answer with it');
+  await d.phone.sync();
+  await d.stop();
+  d.phone.cursor = Number(d.rows('SELECT max(seq) AS n FROM events')[0]?.['n']);
+
+  const next = await wholeDaemon(t, walks(), {
+    again: {
+      ...{ root: d.root, secrets: Object.fromEntries(d.mac.secrets) },
+      mac: { memory: HostMemory.from(d.mac.memory.kept()), vault: d.mac.vault },
+    },
+    missing: 'health-days',
+  });
+  samePhone(d.phone, next.phone);
+  assert.deepEqual(next.host.without(), ['health-days']);
+  await next.ask(thread, 'Something else.');
+  await next.ask(thread, ASKS);
+  assert.ok(
+    next.script.seen.some((s) => s.provider !== HOME.slug),
+    'a cloud was asked',
+  );
+  noCloudSawIt(next);
+  await assert.rejects(next.phone.call('GET', `/memory/search?places=1&refs=${ALL_NUMBERS}`), {
+    code: 'unsupported',
+  });
+  await purges(next.phone, ALL_NUMBERS).catch(() => undefined);
+  assert.deepEqual(next.rows("SELECT 1 FROM memory_audit WHERE op = 'purge_done'"), []);
+  assert.ok(next.rows('SELECT 1 FROM health_days').length > 0, 'it waits for a start with every part');
 });
