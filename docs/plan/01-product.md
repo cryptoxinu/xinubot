@@ -1174,7 +1174,8 @@ its automations off. Each answers one fixed question about its job. The full pre
 
 ## 6. Non-goals
 
-R-159 decided each of these again.
+This list describes the limits of the product (R-159). A bot turns down an order only when the act is plainly
+meant to hurt somebody or is plainly a crime against somebody. It says so in one sentence (R-547, point 7).
 
 - Teams, shared bots, roles, billing, credits and referrals.
 - A hosting service. No sign-up, no self-service, no plans, no payment taken from another person, and one hosted
@@ -1199,7 +1200,10 @@ R-159 decided each of these again.
 - Driving a vendor's app, such as Acrobat or Word, by its interface or its window, while its terms do not clearly
   allow that. The owner uses the app by hand (R-192).
 - Signing, certifying or accepting a document for the owner.
-- Unattended use of the owner's main vault, Apple Account, primary e-mail password or a bank sign-in.
+- Unattended use of the owner's main vault. The owner decides separately for each item kept in Xinu Bot, including
+  an Apple Account, the primary e-mail password or a bank sign-in. Each starts at "Ask me", which needs Face ID on
+  the owner's device for each use. "Never" bars use by a bot. The owner signs "Always" with Face ID for the chosen
+  bots and places. The limits on which runs it covers still apply (R-316).
 - Touching a vendor's login or billing identity. Use of a subscription login outside the vendor's own program.
 - Sending to a kind of recipient for which the owner has not chosen "send", without showing the message first.
 - Sending again, ordering again, or sending a form again, to find out whether the first went out. It is looked up, or
