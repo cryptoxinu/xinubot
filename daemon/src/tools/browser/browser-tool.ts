@@ -18,6 +18,7 @@ import type { AddressRecord, Link, ReadStep } from '../../web/address-record.ts'
 import type { Citations } from '../../web/citations.ts';
 import { isGivenByOwner } from '../../web/address-record.ts';
 
+import { isOnlyChosen } from '../files/attachments.ts';
 import { readWhole, sha256 } from '../files/hash.ts';
 import { nameInWorkspace } from '../files/parts.ts';
 import { NONE } from '../labels.ts';
@@ -110,7 +111,8 @@ export function browserTool(p: BrowserToolParts): Tool {
     p.store().readTx((r) => {
       const row = r.prepare('SELECT labels FROM blobs WHERE sha256 = ?').get([digest]);
       const labels = row === undefined ? null : (JSON.parse(String(row['labels'])) as Labels);
-      if (labels === null || labels.spaces.some((s) => s !== ctx.space))
+      const isNone = labels === null || labels.spaces.some((s) => s !== ctx.space);
+      if (isNone || isOnlyChosen(r, digest, ctx))
         throw new XinuError('not_found', 'there is no such file in this conversation');
       const came = r
         .prepare(

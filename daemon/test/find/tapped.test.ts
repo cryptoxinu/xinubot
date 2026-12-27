@@ -176,3 +176,54 @@ test('daemon.find.draft_moved: a draft that the owner has rewritten since gets n
   assert.equal(isKept(d, LEASE), false);
   assert.deepEqual(x.mails.writes(), []);
 });
+
+test('daemon.find.draft_alone: a run without the owner puts no file in a letter that they chose for another run, and may ask for it', async (t) => {
+  const digest = sha256(LEASE);
+  const letter = (): Turn =>
+    call(
+      {
+        ...{ op: 'draft', channel: 'mail', recipients: [{ handle: 'dana@firm.example' }] },
+        ...{ brief: 'here is the lease', subject: 'The lease', verbatim: ['Here is the lease.'] },
+        attachments: [{ name: 'Harbour lease.pdf', sha256: digest, size: LEASE.length }],
+      },
+      'draft_message',
+    );
+  const x = await dayWith(
+    t,
+    () => search({ kind: 'work' }),
+    handOver,
+    () => says('I have it.'),
+    // The same talk goes on, and nobody is there.
+    () => {
+      d.store.tx((tx) => tx.prepare("UPDATE runs SET attended = 0 WHERE state = 'running'").run());
+      return letter();
+    },
+    () => search({ kind: 'work' }),
+    handOver,
+    letter,
+    () => says(JSON.stringify({ text: 'Here is the lease.', missing: [] })),
+    () => says('The letter is written.'),
+  );
+  const { d, drive } = x;
+  drive.add({ id: 'lease', name: 'Harbour lease.pdf', body: LEASE });
+  const chat = await d.thread();
+  assert.equal(await d.ask(chat, 'Get the harbour lease.'), 'needs_owner', story(d));
+  await x.picks();
+  assert.equal(await x.rests(chat), 'succeeded', story(d));
+
+  assert.equal(await d.ask(chat, 'Write to Dana tonight and attach it.'), 'needs_owner', story(d));
+  const drafts = (): Record<string, unknown>[] => d.rows("SELECT body FROM cards WHERE kind = 'draft'");
+  assert.deepEqual(drafts(), [], 'what is stored was enough');
+  assert.match(heard(d.script.seen.at(-1)), /not_found: this chat has no such file as attachments\[0\]/);
+  // It has asked with a card of its own, and the tap on that is for this run.
+  await x.picks();
+  assert.equal(await x.rests(chat), 'succeeded', story(d));
+  const [row, ...more] = drafts();
+  assert.deepEqual(more, []);
+  const { target } = JSON.parse(String(row?.['body'])) as DraftCard;
+  assert.deepEqual(
+    (target as unknown as { attachments: { sha256: string }[] }).attachments.map((a) => a.sha256),
+    [digest],
+  );
+  assert.deepEqual(x.mails.writes(), []);
+});
