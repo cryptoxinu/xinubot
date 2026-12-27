@@ -3533,6 +3533,11 @@ export interface ViewHeld {
   until?: Millis;
 }
 
+/** cardId: the line in the talk that says who is asked, with its Undo, or why nobody is. */
+export interface SecondOpinionAsked {
+  cardId: CardId;
+}
+
 export interface MessageAccepted {
   messageId: MessageId;
   runId: RunId;
@@ -7009,6 +7014,7 @@ export const ROUTES = {
   "POST /threads/{id}/reset": {"method":"POST","path":"/threads/{id}/reset","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "PUT /threads/{id}/model": {"method":"PUT","path":"/threads/{id}/model","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /threads/{id}/messages": {"method":"POST","path":"/threads/{id}/messages","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /messages/{id}/second-opinion": {"method":"POST","path":"/messages/{id}/second-opinion","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /runs/{id}/steer": {"method":"POST","path":"/runs/{id}/steer","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /runs/{id}/cancel": {"method":"POST","path":"/runs/{id}/cancel","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /cards/{id}/answer": {"method":"POST","path":"/cards/{id}/answer","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

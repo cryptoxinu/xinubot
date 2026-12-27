@@ -2934,6 +2934,11 @@ export interface ViewHeld {
   until?: Millis;
 }
 
+/** cardId: the line in the talk that says who is asked, with its Undo, or why nobody is. */
+export interface SecondOpinionAsked {
+  cardId: CardId;
+}
+
 export interface MessageAccepted {
   messageId: MessageId;
   runId: RunId;
@@ -6792,6 +6797,7 @@ export interface ReceivedTypes {
   "ViewActRequest": ViewActRequest;
   "ViewActAnswer": ViewActAnswer;
   "ViewHeld": ViewHeld;
+  "SecondOpinionAsked": SecondOpinionAsked;
   "MessageAccepted": MessageAccepted;
   "SteerRequest": SteerRequest;
   "CardAnswerRequest": CardAnswerRequest;
