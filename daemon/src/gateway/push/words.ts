@@ -48,10 +48,10 @@ function linkOf(card: CardRecord): string {
   return `${link}?reminder=${bot}/${slug}&firing=${encodeURIComponent(firingId)}`;
 }
 
-/** Only a notice that names a bot can show its face. The app decides whether to show a preview. */
-function faceOf(bot: BotRecord | undefined): Pick<PushMessage, 'bot' | 'picture'> {
+/** The app has only done and needs poses. Omit the picture when neither fits. */
+function faceOf(bot: BotRecord | undefined, showPicture = true): Pick<PushMessage, 'bot' | 'picture'> {
   if (bot === undefined) return {};
-  const picture = bot.look?.picture;
+  const picture = showPicture ? bot.look?.picture : undefined;
   return { bot: bot.slug, ...(picture === undefined ? {} : { picture }) };
 }
 
@@ -130,14 +130,15 @@ export function messageOf(
     const blocks = row['blocks'];
     const said = typeof blocks === 'string' ? firstText(JSON.parse(blocks) as MessageBlock[]) : '';
     const bot = find(String(row['bot']));
-    const whatElse = row['state'] === 'succeeded' ? 'It is done.' : 'It stopped before it was done.';
+    const succeeded = row['state'] === 'succeeded';
+    const whatElse = succeeded ? 'It is done.' : 'It stopped before it was done.';
     return {
       ...{
         kind: called || row['source'] === 'owner' ? 'answer' : 'result',
         title: cut(bot?.name ?? APP, 80),
         body: cut(said === '' ? whatElse : said),
       },
-      ...faceOf(bot),
+      ...faceOf(bot, succeeded),
       url: `xinubot://thread/${thread}`,
     };
   }
@@ -150,7 +151,8 @@ export function messageOf(
         : undefined;
     return {
       ...{ kind: 'hand_back', url: `xinubot://computer/${id}` },
-      ...faceOf(bot),
+      // While the owner has control, the bot is waiting.
+      ...faceOf(bot, false),
       title: cut(row.bot === undefined ? `Hand back ${row.name}?` : `Hand back to ${bot?.name ?? APP}?`, 80),
       body: 'You had control of its computer. It waits until you give it back.',
     };

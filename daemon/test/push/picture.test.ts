@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { BotRecord } from '@xinu/proto';
 import { validatePushBody, validatePushSealed } from '@xinu/proto/validators';
+import { writeRow } from '../../src/computers/rows.ts';
 import { MAX_PAYLOAD } from '../../src/gateway/push/apns.ts';
 import { guestStep } from '../../src/store/guests.ts';
 import { putCard, question } from '../support/cards.ts';
@@ -49,6 +50,51 @@ test('push: only the box names the bot and its current picture, even on a retry'
   assert.ok(!('picture' in again));
   const log = x.g.f.lines.join('\n');
   assert.ok(!log.includes(picture) && !log.includes(replacement));
+});
+
+test('push: only a successful answer shows the done pose, even when a stopped run has words', async (t) => {
+  const x = await pushLab(t, { wire: (h) => h.provide('botList', { list: () => [bot] }) });
+  const outcomes = [
+    ['failed', 'I could not finish.'],
+    ['out_of_budget', undefined],
+    ['outcome_unknown', undefined],
+    ['succeeded', 'Finished.'],
+  ] as const;
+  for (const [i, [state, words]] of outcomes.entries()) {
+    const thread = x.g.thread();
+    x.ends(x.run(thread), words, state);
+    const answer = (await x.told(i + 1))[i];
+    assert.ok(validatePushBody(answer));
+    assert.deepEqual(
+      [answer.kind, answer.bot, answer.url],
+      ['answer', bot.slug, `xinubot://thread/${thread}`],
+    );
+    assert.equal(answer.body, words ?? 'It stopped before it was done.');
+    if (state === 'succeeded') assert.equal(answer.picture, picture);
+    else assert.ok(!('picture' in answer), state);
+  }
+});
+
+test('push: a bot waiting for its computer keeps its name without the needs pose', async (t) => {
+  const x = await pushLab(t, { wire: (h) => h.provide('botList', { list: () => [bot] }) });
+  const computer = 'cmp_scripted_work';
+  const run = x.run(x.g.thread());
+  x.g.host.store.tx((tx) =>
+    writeRow(
+      tx,
+      computer,
+      { gen: 1, since: 0, barred: true, closed: true, runs: [run], name: 'Work browser', bot: bot.slug },
+      x.g.clock.now(),
+    ),
+  );
+  x.g.host.port('notify').askBack({ computer, gen: 1, space: 'work', bot: bot.slug });
+  const [notice] = await x.told(1);
+  assert.ok(validatePushBody(notice));
+  assert.deepEqual(
+    [notice.kind, notice.bot, notice.title, notice.url],
+    ['hand_back', bot.slug, 'Hand back to Meadow?', `xinubot://computer/${computer}`],
+  );
+  assert.ok(!('picture' in notice));
 });
 
 test('push: a guest speaks for itself in the original talk, within the size Apple takes', async (t) => {
