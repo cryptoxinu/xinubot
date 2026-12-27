@@ -20,6 +20,8 @@ export interface Updating {
   /** `lays`: what is in the app that it lays for a try-out. */
   check: { hold: Promise<void> | null; refuses?: string; lays?: (app: string) => Promise<void> };
   disk: { free: number };
+  /** The end of the night in the last order. `isOld`: Xinu Host is of a version that does not know it. */
+  order: { until?: number; isOld?: boolean };
   /** `more`: what else the owner signs, such as `tonight`. */
   sign(on?: WholeDaemon, more?: JsonObject): Promise<JsonObject>;
   status(): Promise<UpdateStatus>;
@@ -28,8 +30,9 @@ export interface Updating {
   asksToInstall(): Promise<void>;
   /** Xinu Host has put the new build in its place, and starts it. */
   asNew(state?: 'good' | 'watching'): Promise<WholeDaemon>;
-  /** The same build starts again, and what begins before its part for updates needs until `turn`. */
-  asBefore(turn: Promise<void>): Promise<WholeDaemon>;
+  /** The same build starts again, and what begins before its part for updates needs until `turn`. `clockOff`: how far its
+   * clock is ahead by then. */
+  asBefore(turn: Promise<void>, clockOff?: number): Promise<WholeDaemon>;
 }
 
 /** A daemon with a model, and a release that it was offered. */
@@ -43,14 +46,20 @@ export async function updating(
   const seen: UpdateSeen = { state: 'none', updater: true, repository: REPOSITORY };
   const check: Updating['check'] = { hold: null };
   const disk = { free: 1000 ** 4 };
+  const order: Updating['order'] = {};
   const paused = (): string => String(runs.rows("SELECT value FROM meta WHERE key = 'paused'")[0]?.['value']);
   const update = {
     ...{ version: '1.0.0', proves: provesWith(shelf.pub), free: () => Promise.resolve(disk.free) },
     fixtures: {
       'system.update.state': () => ({ ...seen }),
       'system.update.order'(params: Json) {
+        const { release, until } = params as unknown as { release: ReleaseEntry; until?: number };
         asked.push(`order, ${shelf.images()} fetched`);
-        seen.ordered = (params as unknown as { release: ReleaseEntry }).release.sha256;
+        // Its schema takes no field that it does not know.
+        if (order.isOld === true && until !== undefined) return { error: 'invalid_argument', details: {} };
+        delete order.until;
+        if (until !== undefined) order.until = until;
+        seen.ordered = release.sha256;
         return { ok: true };
       },
       async 'system.update.verify'() {
@@ -75,8 +84,12 @@ export async function updating(
         return { ok: true };
       },
       'system.update.install'() {
-        asked.push(`install, paused ${paused()}`);
         delete seen.ordered;
+        if (runs.host.clock.now() >= (order.until ?? Infinity)) {
+          asked.push('too late');
+          return { error: 'conflict', details: { reason: 'no_quiet' } };
+        }
+        asked.push(`install, paused ${paused()}`);
         return { ok: true };
       },
       'system.update.forget'() {
@@ -112,7 +125,7 @@ export async function updating(
   await status();
   await until('the offer', () => d.rows("SELECT 1 FROM meta WHERE key = 'update_offer'").length === 1);
   return {
-    ...{ d, shelf, entry, asked, seen, check, disk, status, state },
+    ...{ d, shelf, entry, asked, seen, check, disk, order, status, state },
     sign(on = d, more = {}) {
       const { version, commit, sha256: digest } = entry;
       const body = { kind: 'release', version, commit, digest, ...more } as const;
@@ -126,8 +139,9 @@ export async function updating(
       Object.assign(seen, { state, from: '1.0.0', to: '1.1.0', previous: '1.0.0' });
       return again('1.1.0');
     },
-    asBefore: (turn) =>
+    asBefore: (turn, clockOff) =>
       again('1.0.0', {
+        ...(clockOff === undefined ? {} : { clockOff }),
         swap: (m) => (m.name !== 'ledger' ? m : { ...m, work: (h, w) => turn.then(() => m.work?.(h, w)) }),
       }),
   };

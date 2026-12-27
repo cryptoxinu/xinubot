@@ -53,8 +53,11 @@ import Testing
       let here = try Listener(on: address.bytes)
       let isOpen = try await dials(address.text, here, port: here.port, isThisMacOpen: true)
       #expect(isOpen == [true, true], "without the refusal")
-      #expect(try await dials(address.text, here, port: here.port) == [false, true])
-      #expect(try await dials("::ffff:\(address.text)", here, port: here.port) == [false, true])
+      // Named, so that a red test says which of the two it was: inside, or the control.
+      let plain = try await dials(address.text, here, port: here.port)
+      #expect(plain == [false, true])
+      let mapped = try await dials("::ffff:\(address.text)", here, port: here.port)
+      #expect(mapped == [false, true])
       withExtendedLifetime(here) {}
     }
   }
