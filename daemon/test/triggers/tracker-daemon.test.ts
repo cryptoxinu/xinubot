@@ -57,10 +57,10 @@ test('daemon.tracker_trigger: asked for in a chat and signed, a row that the own
   await moves(alder, 'contacted');
   await moves(birch, 'meeting');
   await until('it is done', () => x.rows("SELECT id FROM occurrences WHERE state = 'done'").length === 1);
-  const [revision] = x.rows('SELECT id FROM record_history WHERE record_id = ? AND rev = 2', birch);
+  const [revision] = x.rows('SELECT change_id FROM record_history WHERE record_id = ? AND rev = 2', birch);
   assert.deepEqual(
     x.rows('SELECT trigger_key FROM occurrences').map((o) => o['trigger_key']),
-    [`r:${String(revision?.['id'])}`],
+    [`r:personal/pipeline/${String(revision?.['change_id'])}/`],
   );
   assert.equal(x.rows("SELECT id FROM cards WHERE kind = 'text'").length, 1);
   const [asked] = x.script.seen.slice(3).map(textOf);

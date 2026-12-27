@@ -324,9 +324,9 @@ test('tracker.delivery: its own next step does not take its words back, and that
 
 test('tracker.last_word: what somebody else says after the work has moved the row on takes its words back', async (t) => {
   const lab = await dealsLab(t);
-  await lab.write('Birch', { stage: 'lead' });
+  const { id } = await lab.write('Birch', { stage: 'lead' });
   await lab.make(watches('meets', toMeeting, { prompt: 'Say what to prepare.' }));
-  const owner = { origin: 'owner', deviceId: lab.b.phone.deviceId } as const;
+  const owner = { origin: 'owner', deviceId: lab.b.phone.deviceId, recordId: id, key: {} } as const;
   /** What happens to the row while the work is on: by the work itself or by the owner. */
   const says = async (...all: ['own' | 'owner', Values][]): Promise<(string | undefined)[] | undefined> => {
     lab.b.worker.usual = async (ctx) => {
@@ -364,7 +364,8 @@ test('tracker.long_import: rows on both sides of the end of a look are one chang
       const { seq } = JSON.parse(String(place)) as { seq: number };
       const last = Number(x.prepare('SELECT max(seq) AS seq FROM events').get([])?.['seq']);
       for (let i = last - seq; i < 4998; i++) {
-        const payload = { space: 'personal', collection: 'others', recordId: 'rec_none', rev: 1 };
+        const recordId = 'rec_01JZ0000000000000000000000';
+        const payload = { space: 'personal', collection: 'others', recordId, rev: 1 };
         x.append({ type: 'record.changed', payload });
       }
       for (const row of ['a', 'b', 'c', 'd']) lab.put(x, `Row ${n}${row}`, {}, { changeId });
