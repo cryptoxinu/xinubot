@@ -357,12 +357,9 @@ test('designer.asks_open: what the wish says is not asked, and with the last ans
   refusedWith(await question(x, said6, 'What is it for?'), 'policy_blocked', /nothing is open/);
 });
 
-/** All that was done is a day older. The clock stands, since a run at work would lose its place by a jump. */
+/** The way to make a bot was loaded a day earlier. The clock stands, since a run at work would lose its place by a jump. */
 const dayGoesBy = (x: DesignerLab): void =>
-  x.tx((tx) => {
-    for (const table of ['runs', 'skill_loads', 'cards', 'messages'])
-      tx.prepare(`UPDATE ${table} SET created_at = created_at - ?`).run([DAY + 1000]);
-  });
+  x.tx((tx) => tx.prepare('UPDATE skill_loads SET created_at = created_at - ?').run([DAY + 1000]));
 
 test('designer.asks_open: one count for the whole interview, also the next day and in another run', async (t) => {
   const x = await designerLab(t);
