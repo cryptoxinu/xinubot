@@ -63,6 +63,40 @@ import XinuSync
     #expect(model.items.contains { if case .ended = $0.row { true } else { false } })
   }
 
+  /// The square in the composer ends the job, as its row does. While the job waits for the owner its card alone does, and
+  /// without that card there is still a way.
+  @Test func oneThingEndsTheJobAndSaysSo() async throws {
+    let (_, model, task) = try await follow("work")
+    defer { task.cancel() }
+    try await eventually("it works") { works(model).first?.state == .works }
+    #expect(model.offersStop && model.endsJob)
+
+    let (demo, waiting, other) = try await follow("work_waits")
+    defer { other.cancel() }
+    try await eventually("it waits with its card") {
+      works(waiting).first?.state == .waits && !waiting.content.cards.isEmpty
+    }
+    #expect(waiting.canStop && !waiting.offersStop && waiting.offersSend)
+    let card = try #require(waiting.content.cards.first)
+    await demo.daemon.update(card.id) { $0.state = .resolved }
+    try await eventually("the card is answered and the job is there still") {
+      waiting.offersStop && waiting.endsJob
+    }
+  }
+
+  /// An answer that is being written is no job.
+  @Test func anAnswerIsStoppedAndNoJobEnds() async throws {
+    let (demo, workspace) = try await open()
+    let talk = await demo.daemon.threads.first { $0.bot == "post" }
+    let model = ThreadModel(try #require(talk).id, workspace: workspace)
+    let task = Task { await model.follow() }
+    defer { task.cancel() }
+    model.text = "wait"
+    await model.send()
+    try await eventually("it works") { model.offersStop }
+    #expect(!model.endsJob)
+  }
+
   @Test func theHeadIsWrittenByTheApp() async throws {
     func leg(_ number: Int) -> RunLeg {
       RunLeg(

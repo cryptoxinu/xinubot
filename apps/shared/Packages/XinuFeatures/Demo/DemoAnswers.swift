@@ -50,6 +50,12 @@
         await daemon.stopRuns(in: thread)
         return
       }
+      if let place = await daemon.thread(of: run), place != thread {
+        // Beside the work of the talk. "Slowly" leaves time to look at it.
+        try? await Task.sleep(for: words.contains("slowly") ? .seconds(600) : pace * 20)
+        if !Task.isCancelled { await daemon.answer(message, run, "Yes, there is still time.") }
+        return
+      }
       await daemon.run(run, .running, in: thread)
       if words == "wait" { return }
       if let cuts = Self.number(after: "cut ", in: words) {

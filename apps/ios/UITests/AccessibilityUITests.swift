@@ -183,6 +183,23 @@ final class AccessibilityUITests: DemoCase {
     }
   }
 
+  func testShelf() throws { try shelf(without: [.dynamicType, .textClipped]) }
+
+  func testShelfWithLargeLetters() throws {
+    app.launchArguments = Self.largeText
+    try shelf(without: .textClipped)
+  }
+
+  private func shelf(without left: XCUIAccessibilityAuditType) throws {
+    start("scene.shelf", ["XINU_FACTS": "0", "XINU_OPEN": "bot.poppy"])
+    goDown(to: "talks.away")
+    try audit("shelf", with: "talks.away", without: left)
+    start(
+      "scene.shelf",
+      ["XINU_FACTS": "0", "XINU_OPEN": "thread.thr_01JZ0000000000000000000081"])
+    try audit("beside", with: "aside.atlas", without: left)
+  }
+
   /// Pages with little on them show every word at the largest letters. The audit names whole words on these pages too, so
   /// the height of a text is measured against what its words need.
   func testEmptyPagesWithTheLargestLetters() {

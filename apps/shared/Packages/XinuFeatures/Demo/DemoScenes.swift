@@ -71,6 +71,8 @@
             ]
           }
         }
+      // Talks at every place where one can stand, and one with questions beside its work.
+      case "shelf": await shelf()
       // The Mac came back from a backup, and nobody has read what that changed.
       case "back":
         await quiet()

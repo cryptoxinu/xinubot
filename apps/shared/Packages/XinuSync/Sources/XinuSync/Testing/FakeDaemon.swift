@@ -480,6 +480,13 @@
       for socket in sockets.values { socket.push(text) }
     }
 
+    /// As after a purge, a pin or a word about where it stands.
+    func change(_ thread: ThreadRecord) {
+      guard let index = threads.firstIndex(where: { $0.id == thread.id }) else { return }
+      threads[index] = thread
+      append(.threadUpdated(ThreadChanged(thread: thread)), in: thread.id)
+    }
+
     public func add(thread: ThreadRecord) {
       threads.append(thread)
       append(.threadCreated(ThreadChanged(thread: thread)), in: thread.id)
@@ -604,6 +611,15 @@
         run(id, .cancelled, in: thread)
       }
     }
+
+    /// Its own work, and what answers in it from a thread of its own.
+    func isAtWork(_ thread: ThreadId) -> Bool {
+      runs.contains { $0.value == thread && isActive($0.key) }
+        || messages.contains { $0.threadId == thread && $0.runId.map(isActive) == true }
+    }
+
+    /// Where a run works. Of one that answers beside a talk that is not the thread of the question.
+    public func thread(of run: RunId) -> ThreadId? { runs[run] }
 
     private func isActive(_ run: RunId) -> Bool {
       [.queued, .running, .needsOwner].contains(active[run])
@@ -831,6 +847,8 @@
           throw refusal(.notFound)
         }
         return try json(page)
+      case ("GET", "threads", 3) where words[2] == "file":
+        return try json(file(of: words[1], after: number("after")))
       case ("GET", "threads", 3):
         if broken == .emptyHistory { return try json(ThreadEventsPage(events: [], more: true)) }
         let before = number("before") ?? .max
@@ -958,6 +976,8 @@
           privateTo: origin?.privateTo, forkedFrom: origin?.fork, createdAt: now().millis)
         add(thread: thread)
         return try json(ThreadAnswer(thread: thread))
+      case ("threads", "place"):
+        return try json(place(words[1], read(ThreadPlaceRequest.self, body), device))
       case ("threads", "messages"):
         guard body.count <= largestMessage else {
           throw refusal(.invalidArgument, ["maxBytes": .integer(Int64(largestMessage))])
@@ -1461,18 +1481,28 @@
     private func accept(
       _ request: MessageRequest, in thread: ThreadId, _ device: String, _ op: String
     ) throws -> Data {
-      let run = id("run")
+      let asked = asks(request, in: thread)
+      let run = asked.first?.run ?? id("run")
       let message = MessageRecord(
         id: id("msg"), threadId: thread, role: .owner, source: .owner, blocks: request.blocks,
-        deviceId: device, clientOpId: op, runId: run, origin: .owner, createdAt: now().millis)
+        deviceId: device, clientOpId: op, runId: run, origin: .owner,
+        beside: asked.isEmpty ? nil : true, createdAt: now().millis)
       add(message: message)
+      // Whoever writes in a talk that sleeps has it back.
+      if var talk = threads.first(where: { $0.id == thread }), talk.asleepUntil != nil {
+        talk.asleepUntil = nil
+        change(talk)
+      }
+      for one in asked { come(one, to: message) }
       let key = "unsent:\(thread)"
       if let rev = request.composerRev, let entry = state[key], entry.rev == rev {
         store(key, .null, device)
       }
-      runs[run] = thread
+      if asked.isEmpty { runs[run] = thread }
       if let script {
-        working[run] = Task { await script(self, message, run) }
+        for one in asked.isEmpty ? [run] : asked.map(\.run) {
+          working[one] = Task { await script(self, message, one) }
+        }
       }
       return try json(MessageAccepted(messageId: message.id, runId: run, seq: log.last?.seq ?? 0))
     }

@@ -9,6 +9,7 @@ struct PhotoWarning: Identifiable {
   let id = UUID()
   let draft: UnsentText
   let about: String?
+  let beside: Bool
   let newThread: Bool
 }
 
@@ -24,7 +25,8 @@ extension ThreadModel {
       guard photoWarning?.id == warning.id, warning.newThread == newThread else { return false }
       photoWarning = nil
       // Another window may have changed the message, or a late photo may have arrived.
-      guard composer.canSend, composer.typed == warning.draft, composer.about == warning.about
+      guard composer.canSend, composer.typed == warning.draft, composer.about == warning.about,
+        composer.isBeside == warning.beside
       else {
         composer.problem = "The message changed. Check it before sending."
         return false
@@ -38,7 +40,8 @@ extension ThreadModel {
         $0.mediaType.lowercased().hasPrefix("image/") || ShownFile($0).isPicture
       }), !photoDefaults.bool(forKey: key)
     else { return true }
-    photoWarning = PhotoWarning(draft: composer.typed, about: composer.about, newThread: newThread)
+    photoWarning = PhotoWarning(
+      draft: composer.typed, about: composer.about, beside: composer.isBeside, newThread: newThread)
     return false
   }
 }

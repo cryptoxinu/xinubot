@@ -94,6 +94,8 @@ struct MessageView: View {
   var goOn: (() -> Void)?
   /// It was said in the thread that this one goes on from.
   var isEarlier = false
+  /// The bot that was called into this talk and says this.
+  var guest: BotFace?
 
   var body: some View {
     Group {
@@ -152,7 +154,9 @@ struct MessageView: View {
     switch role {
     case .owner: OwnerBubble(blocks: message.blocks, stage: stage, message: message)
     case .bot: botBlocks
-    case .peer: PeerNote(text: message.words)
+    // The bot of the talk itself, which answered beside its work.
+    case .peer where message.guest == bot.slug: BotWords(text: message.words)
+    case .peer: PeerNote(text: message.words, guest: guest)
     default: EventLine(Text(MarkedText.attributed(message.words)))
     }
   }
@@ -176,26 +180,6 @@ struct MessageView: View {
 
   private var receipts: [ReceiptBlock] {
     message.blocks.compactMap { if case .receipt(let receipt) = $0 { receipt } else { nil } }
-  }
-}
-
-/// What another bot said to this one. The message does not say which, so the mark of the app stands before it.
-private struct PeerNote: View {
-  let text: String
-
-  var body: some View {
-    TalkSide(isOwner: false) {
-      Bubble(from: .bot) {
-        HStack(alignment: .top, spacing: Space.s) {
-          // The picture is hidden from who listens, so the words are on something of their own in its place.
-          Avatar(.app, size: Size.Avatar.inline)
-            .overlay {
-              Color.clear.accessibilityElement().accessibilityLabel("From another bot")
-            }
-          MarkdownView(text)
-        }
-      }
-    }
   }
 }
 

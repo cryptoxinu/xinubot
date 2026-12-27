@@ -228,6 +228,7 @@ struct PhoneShell: View {
       case _ where stage.catalog.hasSurface(name): return .surface(SurfaceRoute(surface: name))
       case _ where name.hasPrefix("edit."): return .botEdit(String(name.dropFirst(5)))
       case _ where name.hasPrefix("bot."): return .bot(String(name.dropFirst(4)))
+      case _ where name.hasPrefix("thread."): return .thread(String(name.dropFirst(7)))
       default: return roster.entry(name)?.toOpen.map { .thread($0.id) }
       }
     }
@@ -236,7 +237,7 @@ struct PhoneShell: View {
 
 #if DEBUG
   extension EnvironmentValues {
-    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "edit.<slug>", "new_bot", "inbox", "rooms",
+    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "edit.<slug>", "thread.<id>", "new_bot", "inbox", "rooms",
     /// "you", "mandates", "mac", "log", "connection", "relay", "device", "setup", "limits", "models", "waiting", "folder",
     /// "kept", "access", "access.<slug>", "rules", "rules.<slug>", "rule.<id of a rule>", "allow", "memory",
     /// "memory.<slug>", "suggestions", "voices", "voice.<slug>", "audiences", "file.<path>", "history.<path>", the name
@@ -262,7 +263,7 @@ struct PlaceView: View {
     case .thread(let id):
       ThreadScreen(
         id, bot: roster.face(of: id), state: roster.state(of: id),
-        threads: roster.siblings(of: id), stage: stage, workspace: workspace,
+        threads: roster.siblings(of: id), bots: roster.bots, stage: stage, workspace: workspace,
         isBlocked: roster.setUp.isBlocked, openThread: { replace(.thread($0)) }, go: go
       ) {
         if let bot = roster.threads[id]?.thread.bot { go(.bot(bot)) }

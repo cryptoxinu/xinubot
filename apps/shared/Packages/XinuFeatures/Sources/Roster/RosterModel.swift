@@ -13,18 +13,36 @@ public final class RosterModel {
   public struct Entry: Identifiable, Equatable {
     public let bot: BotRecord
     public let face: BotFace
-    /// Newest first.
+    /// The talks of the list, newest first.
     public let threads: [ThreadSummary]
+    /// They come back by themselves, and what waits in them waits all the same.
+    public let asleep: [ThreadSummary]
+    /// Where the bot worked on an answer for another talk.
+    public let asides: [ThreadSummary]
+    /// Those that the owner put away.
+    public let away: [ThreadSummary]
     /// What waits for the owner, the oldest first.
     public let needs: [CardRecord]
     public let isPinned: Bool
     public var id: Slug { bot.slug }
 
+    init(
+      _ bot: BotRecord, _ threads: [ThreadSummary], away: [ThreadSummary] = [],
+      needs: [CardRecord] = [], isPinned: Bool = false
+    ) {
+      (self.bot, face) = (bot, BotFace(bot))
+      (self.needs, self.isPinned, self.away) = (needs, isPinned, away)
+      asides = threads.filter(\.isAside)
+      asleep = threads.filter { !$0.isAside && $0.thread.asleepUntil != nil }
+      self.threads = threads.filter { !$0.isAside && $0.thread.asleepUntil == nil }
+    }
+
     var newest: ThreadSummary? { threads.first }
     var isUnread: Bool { threads.contains(where: \.unread) }
     /// The thread that a tap opens: the one that needs the owner, else the newest.
-    var toOpen: ThreadSummary? { threads.first { $0.waiting > 0 } ?? newest }
-    var run: RunStatus? { threads.first { $0.run?.isActive == true }?.run }
+    var toOpen: ThreadSummary? { all.first { $0.waiting > 0 } ?? newest }
+    var run: RunStatus? { all.first { $0.run?.isActive == true }?.run }
+    private var all: [ThreadSummary] { threads + asleep + asides }
   }
 
   /// The one line of a row, and how loud it is.
@@ -85,14 +103,15 @@ public final class RosterModel {
   func take(_ new: RosterContent) {
     noteEnds(from: content, to: new)
     content = new
-    threads = Dictionary(new.threads.map { ($0.id, $0) }) { $1 }
+    threads = Dictionary((new.away + new.threads).map { ($0.id, $0) }) { $1 }
     let byBot = Dictionary(grouping: new.threads, by: \.thread.bot)
+    let away = Dictionary(grouping: new.away, by: \.thread.bot)
     let needs = Dictionary(grouping: new.waiting) { threads[$0.threadId]?.thread.bot }
     let isPinned = Set(new.roster.pinned)
     let entries = new.bots.filter { $0.state != .archived }
       .map {
         Entry(
-          bot: $0, face: BotFace($0), threads: byBot[$0.slug] ?? [], needs: needs[$0.slug] ?? [],
+          $0, byBot[$0.slug] ?? [], away: away[$0.slug] ?? [], needs: needs[$0.slug] ?? [],
           isPinned: isPinned.contains($0.slug))
       }
     let result = Self.arrange(entries, new.roster)
@@ -201,6 +220,10 @@ public final class RosterModel {
     }
     guard let last = entry.newest?.last else { return Line(words: "Ready", rank: .plain) }
     let words = BotRow.preview(last)
+    // Another bot was called into the talk, and the row is not that one's.
+    if last.isOfGuest, let guest = last.guest, guest != entry.id {
+      return Line(words: "\(name(of: guest)): \(words)", rank: rank)
+    }
     return Line(words: last.role == .owner ? "You: \(words)" : words, rank: rank)
   }
 
@@ -240,10 +263,15 @@ public final class RosterModel {
   }
 
   public var faces: [BotFace] { content.bots.map(BotFace.init) }
+  public var bots: [BotRecord] { content.bots }
 
+  /// The talks with the bot of this one, those on top first. What sleeps or is put away is on the page of the bot.
   public func siblings(of thread: ThreadId) -> [ThreadSummary] {
     guard let bot = threads[thread]?.thread.bot else { return [] }
-    return content.threads.filter { $0.thread.bot == bot }
+    let all = content.threads.filter {
+      $0.thread.bot == bot && !$0.isAside && $0.thread.asleepUntil == nil
+    }
+    return all.filter { $0.thread.pinnedAt != nil } + all.filter { $0.thread.pinnedAt == nil }
   }
 
   // MARK: Pin and hide

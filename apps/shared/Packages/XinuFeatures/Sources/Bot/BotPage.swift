@@ -14,6 +14,7 @@ struct BotPage: View {
   let stage: Stage
   let go: (Place) -> Void
   @State private var models: ModelPickerAnswer?
+  @State private var saving: ThreadId?
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
@@ -22,12 +23,9 @@ struct BotPage: View {
         LazyVStack(alignment: .leading, spacing: 0) {
           Hero(entry.face, state: model.state(entry), title: Text(verbatim: entry.face.name))
           cards(entry).padding(.top, Space.page)
-          if !entry.threads.isEmpty {
-            GroupLabel("Threads").padding(.top, Space.m)
-            ForEach(entry.threads) { thread in
-              ThreadRow(thread: thread, now: model.workspace.now()) { go(.thread(thread.id)) }
-            }
-          }
+          TalkList(
+            entry: entry, stage: stage, now: model.workspace.now(),
+            open: { go(.thread($0)) }, save: { saving = $0 })
         }
         .padding(.top, Space.xl).padding(.bottom, Space.xxl).pageWidth()
       } else if model.isLoaded {
@@ -50,7 +48,9 @@ struct BotPage: View {
       }
       .padding(.bottom, Space.tight)
     }
+    .swipeActionsContainer()
     .saysDone(stage)
+    .savesTalk($saving, stage)
     .background(Tint.canvas)
     .readsModels(for: .bot(bot), model.workspace, stage, into: $models)
     .task(id: model.workspace.link.isLive) { await model.access.load() }
@@ -122,31 +122,5 @@ struct BotPage: View {
       RoundLabel("More", "ellipsis")
     }
     .buttonStyle(.plain).accessibilityIdentifier("bot.menu")
-  }
-}
-
-/// One talk: what it is about, its last words and when.
-private struct ThreadRow: View {
-  let thread: ThreadSummary
-  let now: Date
-  let open: () -> Void
-
-  var body: some View {
-    Button(action: open) {
-      ListRow(
-        Text(verbatim: thread.thread.title.isEmpty ? "Untitled" : thread.thread.title),
-        line: thread.last.map { Text(verbatim: BotRow.preview($0)) }
-      ) {
-        EmptyView()
-      } end: {
-        if let last = thread.last {
-          Text(verbatim: Words.when(Date(millis: last.createdAt), now: now)).font(Letters.small)
-        }
-      }
-      .lineLimit(1)
-    }
-    .buttonStyle(RowStyle())
-    .accessibilityElement(children: .combine)
-    .accessibilityIdentifier("thread.\(thread.id)")
   }
 }

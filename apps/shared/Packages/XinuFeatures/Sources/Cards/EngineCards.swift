@@ -464,6 +464,7 @@ public enum NoticeModule: CardModule {
       return ("exclamationmark.triangle", true)
     }
     if code == longWork { return ("pause.circle", false) }
+    if code == "talk_awake" { return ("sunrise", false) }
     if code.hasPrefix("vault_") { return ("lock", false) }
     if code.contains("device") { return ("key", true) }
     if code.contains("budget") || code.contains("limit") || code.contains("flood") {

@@ -5,11 +5,11 @@ import Testing
 import UniformTypeIdentifiers
 import XinuCards
 import XinuCompat
-import XinuDemo
 import XinuProtocol
 import XinuStore
 import XinuSync
 
+@testable import XinuDemo
 @testable import XinuFeatures
 
 private func about(_ data: Data) throws -> [CFString: Any] {
@@ -279,6 +279,27 @@ private func photo(_ number: Int, isLive: Bool = false, of type: UTType = .jpeg)
     let task = Task { await model.follow() }
     try await eventually("loaded") { model.isLoaded }
     return task
+  }
+
+  @Test func aPhotoForASideQuestionCannotBeSentToTheJobInstead() async throws {
+    let (demo, workspace) = try await open(.scene("shelf"))
+    let model = ThreadModel(DemoScenes.boats, workspace: workspace)
+    let follow = try await running(model)
+    defer { follow.cancel() }
+    let suite = UUID().uuidString
+    model.photoDefaults = try #require(UserDefaults(suiteName: suite))
+    defer { model.photoDefaults.removePersistentDomain(forName: suite) }
+    try await eventually("the job is there") { model.canStop }
+    model.composer.isBeside = true
+    await model.take([photo(1)])
+    let draft = model.composer.typed
+    #expect(await !model.sendMessage())
+    let warning = try #require(model.photoWarning)
+    model.composer.isBeside = false
+    #expect(await !model.sendMessage(confirming: warning))
+    #expect(model.composer.typed == draft)
+    #expect(try await workspace.store.outbox().isEmpty)
+    #expect(await demo.daemon.taken.isEmpty)
   }
 
   @Test func aDifferentTaskCannotTravelWithTheConfirmedPhoto() async throws {

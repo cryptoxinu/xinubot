@@ -167,7 +167,7 @@ struct MacShell: View {
       case .thread(let id):
         ThreadScreen(
           id, bot: roster.face(of: id), state: roster.state(of: id),
-          threads: roster.siblings(of: id), stage: stage, workspace: workspace,
+          threads: roster.siblings(of: id), bots: roster.bots, stage: stage, workspace: workspace,
           isBlocked: roster.setUp.isBlocked, reading: desk.reading[id],
           openThread: { desk.go(.thread($0)) },
           go: { desk.go(to: $0) }

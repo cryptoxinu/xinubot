@@ -316,6 +316,13 @@ extension Store {
         message.id, message.threadId, position(message.id), seq, message.role.rawValue,
         message.clientOpId, message.runId, try encoded(message),
       ])
+    if let run = message.runId, message.guest != nil || message.beside == true {
+      try db.execute(
+        sql: """
+          INSERT INTO asides (run_id, thread_id, bot) VALUES (?, ?, sealed(?))
+          ON CONFLICT (run_id) DO UPDATE SET bot = coalesce(excluded.bot, bot)
+          """, arguments: [run, message.threadId, message.guest])
+    }
     if let op = message.clientOpId {
       // The daemon's own copy takes the place of the one that waited here.
       try removeWaiting(where: "client_op_id = ?", [op], areSent: true, db)
@@ -415,7 +422,7 @@ extension Store {
         ("threads", "id"), ("messages", "id"), ("messages", "thread_id"), ("cards", "id"),
         ("cards", "thread_id"), ("drafts", "id"), ("drafts", "card_id"), ("runs", "thread_id"),
         ("composer", "thread_id"), ("half_written", "card_id"), ("half_written", "thread_id"),
-        ("history", "thread_id"), ("views", "id"), ("views", "thread_id"),
+        ("history", "thread_id"), ("asides", "thread_id"), ("views", "id"), ("views", "thread_id"),
       ] { try db.execute(sql: "DELETE FROM \(table) WHERE \(column) = ?", arguments: [ref]) }
       try db.execute(
         sql:
@@ -513,6 +520,6 @@ extension Store {
 func dropMirror(_ db: Database) throws {
   for table in [
     "threads", "events", "messages", "cards", "bots", "drafts", "owner_state", "runs",
-    "actions", "history",
+    "actions", "history", "asides",
   ] { try db.execute(sql: "DELETE FROM \(table)") }
 }

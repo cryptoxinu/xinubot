@@ -648,12 +648,14 @@ public final class Workspace {
   public func read(_ path: String) async throws -> Data { try await engine.read(path) }
 
   /// Kept on this device in one step, which also takes `typed` out of the composer it was written in, if that still
-  /// holds it. Text typed after this stays. Without `from` that is the composer of the same thread.
+  /// holds it. Text typed after this stays. Without `from` that is the composer of the same thread. `beside`: a question
+  /// that the work of the talk does not read.
   public func send(
     _ blocks: [MessageBlock], in thread: ThreadId, typed: UnsentText? = nil,
-    from composer: ThreadId? = nil
+    from composer: ThreadId? = nil, beside: Bool = false
   ) async throws {
-    let body: JSONObject = ["blocks": try json(blocks)]
+    var body: JSONObject = ["blocks": try json(blocks)]
+    if beside { body["beside"] = .bool(true) }
     guard try Daemon.bytes(body).count + Self.messageMargin <= Self.largestMessage else {
       throw WorkspaceError.messageTooLong(Self.largestMessage)
     }
@@ -705,8 +707,9 @@ public final class Workspace {
 
   public func cancel(run: RunId, in thread: ThreadId) async throws {
     try await outbox.enqueue(
-      Mutation(kind: .cancel, route: "POST /runs/\(run)/cancel", threadId: thread))
+      Mutation(kind: .cancel, route: Self.cancelRoute(run), threadId: thread))
   }
+  public static func cancelRoute(_ run: RunId) -> String { "POST /runs/\(run)/cancel" }
 
   /// The system's own sign-in window. The app sees only the address that it comes back with.
   public func consent(_ url: URL, callbackScheme: String) async throws -> URL {
