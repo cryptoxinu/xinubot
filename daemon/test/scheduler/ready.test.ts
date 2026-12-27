@@ -10,6 +10,7 @@ import type {
   UpcomingAnswer,
 } from '@xinu/proto';
 import { actionsWhere } from '../../src/engine/rows.ts';
+import type { RunContext } from '../../src/engine/types.ts';
 import { XinuError } from '../../src/errors.ts';
 import { noticeActs } from '../../src/gateway/ports.ts';
 import {
@@ -345,7 +346,7 @@ for (const lost of ['writer', 'mail'] as const) {
   });
 }
 
-test('ready.receipts: schedule.enable lookup cannot confirm an identical earlier version', async (t) => {
+async function enabledReceipts(t: TestContext) {
   let wired!: ReturnType<typeof wireTools>;
   const x = await start(t, {
     setup: {
@@ -355,28 +356,38 @@ test('ready.receipts: schedule.enable lookup cannot confirm an identical earlier
       tools: ({ root }) => [coreToolsModule({ folder: root, toTrash: () => Promise.resolve() })],
     },
   });
-  const { b, lab } = x;
   const slug = 'receipts';
   x.connect('personal');
   x.tracker('personal', ['primary']);
   const propose = async () => (await x.act(slug, 'on', { at: '20:00' })).sheet?.ref ?? assert.fail();
   const first = await propose();
   await x.sign(first);
+  const { executor } = wired;
+  const ask = async (ctx: RunContext) => {
+    const args = { op: 'call', name: 'schedule', operation: 'enable', args: { slug } };
+    const asked = await executor.call({ id: 'call_enable', name: 'tool_call', args }, ctx);
+    assert.equal(asked.wait?.needs, 'approval');
+    const [action] = x.b.read((r) => actionsWhere(r, 'step_id = ?', [asked.stepId]));
+    assert.ok(action);
+    return action;
+  };
+  return { x, slug, first, propose, executor, ask };
+}
+
+test('ready.receipts: schedule.enable lookup cannot confirm an identical earlier version', async (t) => {
+  const { x, slug, first, propose, executor, ask } = await enabledReceipts(t);
+  const { b, lab } = x;
   const edit = await propose();
   assert.equal(edit.digest, first.digest);
   assert.notEqual(edit.version, first.version);
 
   const w = await b.atWork({ thread: b.thread('personal') });
   try {
-    const args = { op: 'call', name: 'schedule', operation: 'enable', args: { slug } };
-    const asked = await wired.executor.call({ id: 'call_enable', name: 'tool_call', args }, w.ctx);
-    assert.equal(asked.wait?.needs, 'approval');
-    const [action] = b.read((r) => actionsWhere(r, 'step_id = ?', [asked.stepId]));
-    assert.ok(action);
+    const action = await ask(w.ctx);
     assert.deepEqual(action.target, { slug, version: edit.version, digest: first.digest, waiting: true });
     x.tracker('personal', ['ada']);
     b.decide(action.id, 'once');
-    const [ended] = await wired.executor.resume(w.ctx);
+    const [ended] = await executor.resume(w.ctx);
     const { state, stateReason } = b.action(action.id);
     assert.deepEqual([state, stateReason], ['failed', 'lookup']);
     assert.equal(ended?.result.isError, true);
@@ -385,6 +396,60 @@ test('ready.receipts: schedule.enable lookup cannot confirm an identical earlier
       b.read((r) => lab.versions.waitingSheet(r, id(slug))?.sheet.ref),
       edit,
     );
+  } finally {
+    await w.end();
+  }
+});
+
+test('ready.receipts: schedule.enable reports a rejected restart of the enabled version', async (t) => {
+  const { x, slug, first, executor, ask } = await enabledReceipts(t);
+  const { b, lab } = x;
+  const before = lab.stored(slug);
+  assert.equal(before.enabled, true);
+  const w = await b.atWork({ thread: b.thread('personal') });
+  try {
+    const action = await ask(w.ctx);
+    assert.deepEqual(action.target, { slug, version: first.version, digest: first.digest, waiting: false });
+    x.tracker('personal', ['ada']);
+    b.decide(action.id, 'once');
+    const [ended] = await executor.resume(w.ctx);
+    const { state, stateReason } = b.action(action.id);
+    assert.deepEqual([state, stateReason], ['failed', 'lookup']);
+    assert.equal(ended?.result.isError, true);
+    assert.deepEqual(lab.stored(slug), before);
+  } finally {
+    await w.end();
+  }
+});
+
+test('ready.receipts: schedule.enable recovers a committed restart after losing its receipt', async (t) => {
+  const { x, slug, executor, ask } = await enabledReceipts(t);
+  const { b, lab } = x;
+  const w = await b.atWork({ thread: b.thread('personal') });
+  try {
+    const action = await ask(w.ctx);
+    b.decide(action.id, 'once');
+    let calls = 0;
+    const { effects } = w.ctx;
+    const [ended] = await executor.resume({
+      ...w.ctx,
+      effects: {
+        ...effects,
+        dispatch: (key, run) =>
+          effects.dispatch(key, async (...args) => {
+            await run(...args);
+            calls++;
+            throw new Error('lost the receipt');
+          }),
+      },
+    });
+    const { state, stateReason } = b.action(action.id);
+    assert.deepEqual([state, stateReason], ['confirmed', 'lookup']);
+    assert.ok(ended && !ended.result.isError);
+    const after = lab.stored(slug);
+    assert.deepEqual(await executor.resume(w.ctx), []);
+    assert.deepEqual(lab.stored(slug), after);
+    assert.equal(calls, 1);
   } finally {
     await w.end();
   }

@@ -517,8 +517,10 @@ export function scheduleTool(p: ScheduleParts): Tool {
         const { sheet, s, isWaiting } = again(t, { slug: id.slug }, ctx);
         const isSame = sheet.ref.digest === target['digest'] && sheet.ref.version === target['version'];
         if (!isSame) throw new EffectNotApplied('it has changed since it was shown');
-        if (isWaiting) p.versions.install(t, s, sheet.ref.version, why);
-        else p.versions.restart(t, s, why);
+        // A restart can leave the version, file and signing key unchanged. Keep the action with its authority.
+        const authority = { ...why, actionId: key };
+        if (isWaiting) p.versions.install(t, s, sheet.ref.version, authority);
+        else p.versions.restart(t, s, authority);
       } else {
         const a = readAutomation(target['automation']);
         if (digest(t, ctx.bot, a) !== target['digest'])
@@ -774,13 +776,16 @@ function isDone(r: Reader, op: string, action: Action): boolean {
   }
   const { slug, digest, version } = action.target;
   const s = typeof slug === 'string' ? findAutomation(r, { bot: run.bot, slug }) : null;
-  // An earlier version can still be on with identical contents after installation failed.
+  // The same version may already have been on before this action was dispatched.
   if (op === 'enable')
     return (
       s?.enabled === true &&
       s.holds.length === 0 &&
       s.approvedVersion === version &&
-      s.approvedDigest === digest
+      s.approvedDigest === digest &&
+      s.authority !== null &&
+      'actionId' in s.authority &&
+      s.authority.actionId === action.id
     );
   return s !== null && s.approvedDigest !== null && s.approvedDigest === digest;
 }
