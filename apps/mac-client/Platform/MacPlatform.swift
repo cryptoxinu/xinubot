@@ -6,7 +6,8 @@ extension Platform {
   /// The Mac's side of the seams.
   @MainActor static func mac(keys: any KeyVault, mirror: any MirrorVault) -> Platform {
     Platform(
-      keys: keys, mirror: mirror, notifier: MacNotifier(), links: MacLinks(), session: MacSession())
+      keys: keys, mirror: mirror, notifier: MacNotifier(), links: MacLinks(), session: MacSession(),
+      notes: MacOwnerNotes())
   }
 }
 
