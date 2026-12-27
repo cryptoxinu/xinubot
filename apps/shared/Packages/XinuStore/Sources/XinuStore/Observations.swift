@@ -553,7 +553,8 @@ private let asked =
 /// waits for the choice. An errand stays open even at steps where the bot has the next turn.
 private let waits = """
   (\(asked) OR (kind = 'notice' AND opened(json) ->> '$.body.code' NOT IN ('files_changed', 'reminder_made',
-      'reminder_changed', 'daypart_changed', 'attention_less', 'attention_held'))
+      'reminder_changed', 'daypart_changed', 'attention_less', 'attention_held', 'second_opinion',
+      'second_opinion_over'))
     OR (kind = 'files' AND opened(json) ->> '$.body.waits' = 1)
     OR (kind = 'errand' AND opened(json) ->> '$.body.step' IN (
       'proposed', 'sheet', 'more', 'class', 'puzzle', 'sign_in', 'view', 'unconfirmed', 'handed_over'))

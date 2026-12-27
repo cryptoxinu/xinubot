@@ -6,6 +6,7 @@ import { hearsOwner, wasStopped } from '../engine/links.ts';
 import { sentByEngine } from '../engine/registry.ts';
 import { actionsWhere, findRun } from '../engine/rows.ts';
 import type { GivenBack, ResumedBy, Run } from '../engine/types.ts';
+import { IN_HAND } from '../gateway/owner-act.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
 import { ASKED_BESIDE, GUEST_WORDS } from '../store/guests.ts';
 import type { Tx } from '../store/index.ts';
@@ -387,14 +388,25 @@ export function saidTo(r: Reader, threadId: string, runId?: string): SaidTo {
     )
     .all([threadId, runId ?? null]);
   const parts = rows.flatMap(ownersParts);
-  const own = rows.flatMap((row): string[] => {
-    if (row['role'] !== 'owner' || row['origin'] !== 'owner' || !FULL_VOICE.has(String(row['kind'])))
-      return [];
-    const texts = blocksOf(row).flatMap((b) => (b.type === 'text' ? [withoutStrange(b)] : []));
-    return texts.length === 0 ? [] : [texts.join('\n').trim()];
-  });
+  const own = rows.flatMap(ownVoice);
   return { own, labels: labelsOfParts(parts), hasPicture: parts.some((p) => p.block.type === 'image') };
 }
+/** What a message says in the owner's own voice: typed or spoken on a phone or a Mac, without words of another hand. */
+function ownVoice(row: Record<string, unknown>): string[] {
+  if (row['role'] !== 'owner' || row['origin'] !== 'owner' || !FULL_VOICE.has(String(row['kind']))) return [];
+  const texts = blocksOf(row).flatMap((b) => (b.type === 'text' ? [withoutStrange(b)] : []));
+  return texts.length === 0 ? [] : [texts.join('\n').trim()];
+}
+/** The same of each message that this run has read, oldest first. */
+export const ownVoiceIn = (r: Reader, runId: string): { text: string; deviceId: string }[] =>
+  r
+    .prepare(
+      `SELECT m.role, m.blocks, m.origin, d.kind, d.id FROM messages m JOIN devices d ON d.id = m.device_id
+       WHERE m.run_id = ? AND d.id IN (SELECT id FROM devices WHERE ${IN_HAND})
+         AND m.id NOT IN (${HIDDEN}) AND ${FROM_OWNER} ORDER BY m.n`,
+    )
+    .all([runId])
+    .flatMap((row) => ownVoice(row).map((text) => ({ text, deviceId: String(row['id']) })));
 function withoutStrange(b: Extract<MessageBlock, { type: 'text' }>): string {
   let [text, at] = ['', 0];
   for (const { start, end } of strangeIn(b)) {

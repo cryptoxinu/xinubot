@@ -307,6 +307,15 @@ export class Budgets implements Budget {
       ratio: (p, m) => this.ratio(p, m),
       report: (deviceId, asked) => this.report(deviceId, asked),
       quiet: () => this.quiet(),
+      beside: () => this.beside(),
+    };
+  }
+
+  beside(): Pick<Budget, 'reserve' | 'settle' | 'ratio'> {
+    return {
+      reserve: (q) => this.#reserve(q, () => undefined, 'beside'),
+      settle: (id, usage) => this.settle(id, usage),
+      ratio: (p, m) => this.ratio(p, m),
     };
   }
 
@@ -325,21 +334,25 @@ export class Budgets implements Budget {
     });
   }
 
-  #reserve(q: Reservation, check: (t: Tx) => void): { ok: true; id: string } | Refusal {
+  #reserve(
+    q: Reservation,
+    check: (t: Tx) => void,
+    mode: 'run' | 'beside' = 'run',
+  ): { ok: true; id: string } | Refusal {
     FAULT: fault('before_reserve_commit');
     const answer = this.#e.store.tx((t) => {
       check(t);
-      return this.reserveIn(t, q);
+      return this.reserveIn(t, q, mode);
     });
     FAULT: fault('after_reserve_commit');
     return answer;
   }
 
   /**
-   * In the caller's transaction. A refusal writes its notice and is no error. It has one moment, so that it is checked,
+   * In the caller's transaction. A refusal of the run writes its notice. The request is checked,
    * named and counted in the same day also when midnight passes meanwhile.
    */
-  reserveIn(t: Tx, q: Reservation): { ok: true; id: string } | Refusal {
+  reserveIn(t: Tx, q: Reservation, mode: 'run' | 'beside' = 'run'): { ok: true; id: string } | Refusal {
     if (!isAmount(q.amountMicro) || !Number.isInteger(q.priceVersion))
       throw new XinuError('price_unknown', 'a request without a price is not made');
     const run = readRun(t, q.runId);
@@ -348,9 +361,10 @@ export class Budgets implements Budget {
     const { at: now } = open;
     const no = this.#refusal(t, run, q.amountMicro, now, quiet);
     if (no !== null) {
-      this.#reached(t, run, no);
+      // A second opinion explains its own refusal. The run it counts against may already have ended.
+      if (mode === 'run') this.#reached(t, run, no);
       // Long work waits with it, whoever began it.
-      if ((run.attended || legOf(run) > 1) && !quiet) {
+      if (mode === 'run' && (run.attended || legOf(run) > 1) && !quiet) {
         writeInputs(
           t,
           run.id,

@@ -564,6 +564,11 @@ export interface Budget {
    * have ended, counts as unattended money and not under the limit of that run, and never asks the owner to raise one.
    */
   quiet(): Pick<Budget, 'reserve' | 'settle' | 'ratio'>;
+  /**
+   * For a request that code makes because the owner asked for it with their own words or a tap, beside a run that may have
+   * ended. It counts like one of that run, under every limit that holds for it.
+   */
+  beside(): Pick<Budget, 'reserve' | 'settle' | 'ratio'>;
   /** The highest number of input tokens for each byte of a request seen for this model; null with no history. */
   ratio(provider: string, model: string): number | null;
   /**

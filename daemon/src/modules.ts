@@ -52,6 +52,7 @@ import { codexPlanModule } from './runtime/codex-plan/index.ts';
 import { schedulerModule } from './scheduler/module.ts';
 import { silenceModule } from './scheduler/silence-module.ts';
 import { triggersModule } from './scheduler/triggers/module.ts';
+import { secondOpinionModule } from './second-opinion/module.ts';
 import { shippedModule } from './shipped/module.ts';
 import { skillsModule } from './skills/module.ts';
 import { type DataDir, dataDir } from './store/datadir.ts';
@@ -271,6 +272,9 @@ export const modules = (o: {
       whenPaused: true,
     },
     { module: viewsModule(), whenPaused: true },
+    // A model of another company answers the same question, when the owner asks for it (L96). Nobody asks in the copy of a
+    // daemon that waits.
+    ...(o.waits === undefined ? [{ module: secondOpinionModule(), whenPaused: true as const }] : []),
     // Nothing grows old in the copy of a daemon that waits.
     ...(o.waits === undefined
       ? [{ module: retentionModule({ dir: o.dir }), whenPaused: true as const }]

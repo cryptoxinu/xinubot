@@ -278,10 +278,18 @@ public final class Stage {
     switch effect {
     case .answer(let body):
       guard let card else { return }
-      try await host.queue(
-        Mutation(
-          kind: .answer, route: "POST /cards/\(card.id)/answer", body: ["answer": body.answer],
-          threadId: card.threadId, cardId: card.id))
+      let stopsOpinion = card.isSecondOpinion && body.action == NoticeAction.undo.rawValue
+      let mutation = Mutation(
+        kind: stopsOpinion ? .cancel : .answer, route: "POST /cards/\(card.id)/answer",
+        body: ["answer": body.answer], threadId: card.threadId, cardId: card.id)
+      if stopsOpinion {
+        // Only the updated notice can say whether the other model had already been asked.
+        guard card.state == .open else { throw WorkspaceError.askedNoLonger }
+        guard host.link.isLive else { throw TransportError.hostSilent }
+        _ = try await host.now(mutation)
+      } else {
+        try await host.queue(mutation)
+      }
     case .queue(let mutation): try await host.queue(mutation)
     case .sendAgain(let item): try await host.sendAgain(item)
     case .discard(let item): try await host.discard(item)

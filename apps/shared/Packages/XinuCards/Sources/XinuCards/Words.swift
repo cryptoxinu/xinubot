@@ -241,6 +241,14 @@ public enum Words {
 
   /// The line under a card: what happened to it, or to the answer given here.
   static func status(_ card: CardRecord, _ status: CardStatus, thisDevice: DeviceId?) -> String? {
+    if card.isSecondOpinion {
+      if status.state == .expired || card.state == .expired {
+        return "The time to undo this request has passed."
+      }
+      if status.state == .open, !status.link.isLive {
+        return "Undo needs a connection to your Mac. The request may still go ahead."
+      }
+    }
     switch status.outbox {
     case .queued, .sending: return "Your answer is waiting to be sent"
     case .held where status.state == .open:

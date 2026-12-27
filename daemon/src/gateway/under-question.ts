@@ -27,6 +27,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'PUT /threads/{id}/place': 'named',
   'POST /threads/{id}/reset': 'named',
   'PUT /threads/{id}/model': 'named',
+  // What was said in the talk would go to another company, and nothing brings it back.
+  'POST /messages/{id}/second-opinion': 'refused',
   'POST /runs/{id}/steer': 'back',
   'POST /runs/{id}/cancel': 'named',
   'POST /tasks/{id}/cancel': 'refused',

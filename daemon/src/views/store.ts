@@ -92,10 +92,21 @@ export function isOfVersion(r: Reader, view: Pick<StoredView, 'id' | 'rev'>, rev
   return rev === view.rev || rev >= firstOfVersion(r, view);
 }
 
+/** Whether code composed this view: its words are nobody's to change. */
+export const isOfCode = (r: Reader, id: string): boolean =>
+  r
+    .prepare(
+      "SELECT 1 AS n FROM views v JOIN cards c ON c.id = v.card_id WHERE v.id = ? AND c.created_by = 'engine'",
+    )
+    .get([id]) !== undefined;
+
 /** The newest view that this bot made in a conversation, to name it to a bot that has named none. */
 export function newestOf(r: Reader, o: { bot: string; threadId: string }): string | null {
   const row = r
-    .prepare('SELECT id FROM views WHERE thread_id = ? AND bot = ? AND removed_at IS NULL ORDER BY id DESC')
+    .prepare(
+      `SELECT v.id FROM views v JOIN cards c ON c.id = v.card_id
+       WHERE v.thread_id = ? AND v.bot = ? AND v.removed_at IS NULL AND c.created_by = 'bot' ORDER BY v.id DESC`,
+    )
     .get([o.threadId, o.bot]);
   return row === undefined ? null : String(row['id']);
 }

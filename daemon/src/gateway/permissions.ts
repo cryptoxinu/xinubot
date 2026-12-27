@@ -34,6 +34,8 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /threads/{id}/reset': 'talk',
   'PUT /threads/{id}/model': 'write',
   'POST /threads/{id}/messages': 'talk',
+  // It spends money with nothing typed, so a command line is not let through.
+  'POST /messages/{id}/second-opinion': 'write',
   'POST /runs/{id}/steer': 'talk',
   'POST /runs/{id}/cancel': 'talk',
   // A command line answers a `question` or a `notice` only: `mayAnswer`.

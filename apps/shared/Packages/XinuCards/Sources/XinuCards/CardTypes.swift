@@ -187,7 +187,7 @@ public struct CardAnswerBody: Sendable, Equatable {
 }
 
 public enum ActionEffect: Sendable {
-  /// `POST /cards/{id}/answer`, through the outbox.
+  /// `POST /cards/{id}/answer`, through the outbox unless stopping a second opinion.
   case answer(CardAnswerBody)
   /// Another route: through the outbox, or only on a live, verified link.
   case queue(Mutation)
@@ -288,5 +288,12 @@ public struct CardContext {
     let stage = stage
     let card = card
     Task { await stage.perform(effect, card: card) }
+  }
+}
+
+extension CardRecord {
+  public var isSecondOpinion: Bool {
+    guard createdBy == .engine, case .notice(let notice) = body else { return false }
+    return notice.code == "second_opinion"
   }
 }

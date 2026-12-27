@@ -10,6 +10,7 @@ import {
   type RunContext,
   setAutomationGate,
 } from '../../src/engine/module.ts';
+import { storedInputs, writeInputs } from '../../src/engine/run-states.ts';
 import {
   type AtWork,
   type EngineTest,
@@ -341,6 +342,27 @@ test('budget.cases', async (t) => {
       { actions: ['open', 'ack'], opens: { place: 'editor_at', values: { limit: 'day' } } },
     );
     await w.end();
+  });
+  await t.test('a refused second opinion leaves run inputs and the next daily notice alone', async (t) => {
+    const x = await limited(t);
+    const w = await atWork(x);
+    const { id: runId } = await w.end();
+    const inputs = [{ kind: 'limit', limit: 'run', amountMicro: 10 }] as const;
+    x.tx((tx) => writeInputs(tx, runId, inputs));
+    const result = x.e.budget.beside().reserve({
+      runId,
+      stepId: 'second:card:1',
+      attempt: 1,
+      amountMicro: 1001,
+      priceVersion: 1,
+    });
+    assert.deepEqual(result, { ok: false, limit: 'day', spent: 0, ceiling: 1000 });
+    assert.deepEqual(x.store.readTx((r) => storedInputs(r, runId)), inputs);
+    assert.deepEqual(x.cards('notice'), []);
+    const next = await atWork(x);
+    assert.equal(refused(next.ctx, 1001).limit, 'day');
+    assert.deepEqual(x.cards('notice')[0]?.body['actions'], ['raise', 'ack']);
+    await next.end();
   });
   await t.test('each priority stops at its mark', async (t) => {
     const x = await limited(t, {}, () => setAutomationGate(() => null));

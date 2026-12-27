@@ -156,6 +156,9 @@ const BY_TIME: Record<string, Record<string, string>> = {
   'daemon/src/scheduler/reminders.ts': {
     'ORDER BY c.id': 'all of them are taken, and the order only lists them',
   },
+  'daemon/src/second-opinion/opinions.ts': {
+    'ended_at >=': 'answers since wiring, which has only a time, until the listener starts',
+  },
   'daemon/src/skills/learn/collect.ts': {
     'r.created_at >=': 'a span of days, or at most an hour before; which run it is says the number',
   },

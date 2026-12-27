@@ -2076,6 +2076,15 @@ public struct ViewHeld: Codable, Sendable, Equatable {
   }
 }
 
+/// cardId: the line in the talk that says who is asked, with its Undo, or why nobody is.
+public struct SecondOpinionAsked: Codable, Sendable, Equatable {
+  public var cardId: CardId
+
+  public init(cardId: CardId) {
+    self.cardId = cardId
+  }
+}
+
 public struct MessageAccepted: Codable, Sendable, Equatable {
   public var messageId: MessageId
   public var runId: RunId
@@ -8965,6 +8974,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/threads/{id}/reset", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "PUT", path: "/threads/{id}/model", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/threads/{id}/messages", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/messages/{id}/second-opinion", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/runs/{id}/steer", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/runs/{id}/cancel", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/cards/{id}/answer", auth: .device, approvalKey: nil, mutation: true, transient: false),

@@ -197,6 +197,7 @@ public final class Catalog {
 
   /// The actions that are drawn now: none that the state forbids.
   public func actions(_ card: CardRecord, _ status: CardStatus) -> [CardAction] {
+    if card.isSecondOpinion, !status.link.isLive || card.state != .open { return [] }
     if status.outbox == .held, status.state == .open, let held = status.held {
       let discard = CardAction(id: "discard", title: "Discard answer", effect: .discard(held))
       if case .question = card.body, Words.heldAnswer(card, status) == nil || load(card) == nil {

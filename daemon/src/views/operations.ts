@@ -29,6 +29,7 @@ import {
   askedAsPage,
   cardOf,
   isOfVersion,
+  isOfCode,
   newestOf,
   readRevision,
   readView,
@@ -277,7 +278,7 @@ class BotViews {
     const view = store.readTx((r) => {
       if (typeof id !== 'string') return null;
       const named = readView(r, id) ?? readView(r, keptAs(r, { bot, space }, id)?.id ?? '');
-      return named !== null && reach(r, named, ctx).mayRead ? named : null;
+      return named !== null && !isOfCode(r, named.id) && reach(r, named, ctx).mayRead ? named : null;
     });
     if (view === null) {
       const newest = store.readTx((r) => newestOf(r, { bot, threadId }));

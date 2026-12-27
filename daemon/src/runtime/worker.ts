@@ -22,6 +22,7 @@ import { restoredAt } from '../restore/restored.ts';
 import type { Executor } from '../tools/executor.ts';
 import { NONE } from '../tools/labels.ts';
 import type { LabelStore } from '../tools/types.ts';
+import { besideOf } from './beside.ts';
 import type { Checkpoints } from './checkpoint.ts';
 import { type Contexts, type Tail, hasExpired, isGone } from './context.ts';
 import { DECLINED, isTurnedDown, turnedDown } from './declined.ts';
@@ -721,9 +722,12 @@ export class Worker implements RunWorker {
     const about = { runId: run.id, input: [...order, ...input] };
     const { labels = UNKNOWN, ...given } = await sources().volatile(about);
     // What a module gives goes to the disk with the step, so it is cleaned like everything that does.
-    return volatileTexts({ now, ...given }).map(({ kind, text }) =>
-      textPart(kind, redactor().redact(text, 'store', { thread: run.threadId }).text, labels),
-    );
+    return [
+      ...volatileTexts({ now, ...given }).map(({ kind, text }) =>
+        textPart(kind, redactor().redact(text, 'store', { thread: run.threadId }).text, labels),
+      ),
+      ...store().readTx((r) => besideOf(r, run)),
+    ];
   }
 }
 
