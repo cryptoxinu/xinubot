@@ -206,7 +206,7 @@ export async function seedRoutes(i: Installation): Promise<void> {
   });
   i.ids = {
     threadId,
-    sha: sha256 as string,
+    sha: sha256,
     runId: runId as string,
     cardId: '',
     deviceId: phone.id,
