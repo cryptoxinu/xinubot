@@ -1,6 +1,6 @@
 import type { Block, Json, Operand, Part, Scalar, View, Worked } from '@xinu/proto';
 import { type Outcome, failed, toldIn, unitOf, workOut } from './derive.ts';
-import { type Amount, amountOf, canonical, dayIn, holds, isTooLarge, tidy } from './numbers.ts';
+import { type Amount, amountOf, canonical, dayIn, holds, isTooLarge, sumOf, tidy } from './numbers.ts';
 import {
   type Row,
   type State,
@@ -143,7 +143,7 @@ export function ofTwo(view: View, w: Worked, state: State, today: string | undef
   if (x.unit !== '' && y.unit !== '' && canonical(x.unit) !== canonical(y.unit))
     return { side: 'b', fault: 'mixed_units' };
   if (!holds(x.n - y.n)) return { side: 'b', fault: 'too_large' };
-  return { ...asked, result: tidy(x.n - y.n), ...missing, ...toldIn(w.unit, { unit: x.unit || y.unit }) };
+  return { ...asked, result: sumOf([x.n, -y.n]), ...missing, ...toldIn(w.unit, { unit: x.unit || y.unit }) };
 }
 const lacking = (missing: number): { missing?: number } => (missing === 0 ? {} : { missing });
 

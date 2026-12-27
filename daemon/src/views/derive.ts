@@ -28,6 +28,8 @@ import {
   sayAmount,
   sayNumber,
   saySpan,
+  sayPercent,
+  sumOf,
   tidy,
 } from './numbers.ts';
 import { arranged } from './arrange.ts';
@@ -138,7 +140,6 @@ function amounts(
   return { list: found.map((a) => a.n), unit: units[0] ?? '', missing: given.length - found.length };
 }
 
-const total = (list: number[]): number => tidy(list.reduce((a, b) => a + b, 0));
 const lacking = (missing: number): { missing?: number } => (missing === 0 ? {} : { missing });
 const inUnit = (unit: string): { unit?: string } => (unit === '' ? {} : { unit });
 
@@ -213,25 +214,25 @@ function reckon(w: Worked, rows: Row[], around: Around): Outcome {
   const missing = got.missing + (isAdded ? parts(stand) : 0);
   if (rule === 'sum') {
     if (list.length === 0 && missing > 0) return lacking(missing);
-    return { result: total(list), ...inUnit(unit), ...lacking(missing) };
+    return { result: sumOf(list), ...inUnit(unit), ...lacking(missing) };
   }
   if (rule === 'mean') {
     if (list.length === 0) return lacking(missing);
-    return { result: tidy(total(list) / list.length), ...inUnit(unit), ...lacking(missing) };
+    return { result: tidy(sumOf(list) / list.length), ...inUnit(unit), ...lacking(missing) };
   }
   if (rule === 'share') {
     const all = amounts(given(rows), own);
     if ('fault' in all) return all;
-    const whole = total(all.list);
+    const whole = sumOf(all.list);
     const lacks = lacking(all.missing + parts(rows));
     if (whole === 0) return lacks;
-    return { result: tidy((total(list) / whole) * 100), unit: '%', ...lacks };
+    return { result: tidy((sumOf(list) / whole) * 100), unit: '%', ...lacks };
   }
   const [first, last] = [list[0], list.at(-1)];
   if (first === undefined || last === undefined || list.length < 2) return lacking(missing);
-  if (w.as !== 'percent') return { result: tidy(last - first), ...inUnit(unit), ...lacking(missing) };
+  if (w.as !== 'percent') return { result: sumOf([last, -first]), ...inUnit(unit), ...lacking(missing) };
   if (first === 0) return lacking(missing);
-  return { result: tidy(((last - first) / Math.abs(first)) * 100), unit: '%', ...lacking(missing) };
+  return { result: tidy((sumOf([last, -first]) / Math.abs(first)) * 100), unit: '%', ...lacking(missing) };
 }
 
 function progress(rows: Row[], field: string | undefined, w: Worked): Outcome {
@@ -350,7 +351,7 @@ function computed(
     return rows.map((row) => {
       const parts = keys.map((k) => read(row, k));
       if (keys.some((k) => isUnread(row[k]))) return null;
-      return parts.every((p) => p === null) ? null : total(parts.filter((p) => p !== null));
+      return parts.every((p) => p === null) ? null : sumOf(parts.filter((p) => p !== null));
     });
   }
   // Only what ranks or weighs needs the rows as they are judged.
@@ -361,7 +362,7 @@ function computed(
     const list = whole.map((row) => read(row, key));
     const counted = list.filter(counts);
     const known = counted.filter((n) => n !== null);
-    const all = known.length < counted.length ? 0 : total(known);
+    const all = known.length < counted.length ? 0 : sumOf(known);
     return list.map((n) => (n === null || all === 0 ? null : tidy((n / all) * 100)));
   }
   if (c.kind !== 'score' || c.parts === undefined) return null;
@@ -567,7 +568,7 @@ export function sayValue(v: Value | undefined, unit = ''): string {
   if (v.rule === 'progress' && v.total !== undefined)
     return `${sayNumber(result)} of ${sayNumber(v.total)}${own === '' ? '' : ` ${own}`}`;
   if (v.rule === 'share' || own === '%')
-    return `${sayNumber(half(result * 10) / 10)}%${own === '%' || own === '' ? '' : ` ${own}`}`;
+    return `${sayPercent(result)}${own === '%' || own === '' ? '' : ` ${own}`}`;
   return sayAmount(result, own);
 }
 

@@ -140,6 +140,8 @@ const SAYS: [number, string, number?][] = [
     [0.004, 'EUR'],
     [0.00419, ''],
     [5.5e-17, ''],
+    [-3.2e-10, 'EUR'],
+    [4.21e-13, ''],
     [1234567.891, ''],
     [26, '°'],
   ] as [number, string][]),
@@ -150,6 +152,10 @@ const SAYS: [number, string, number?][] = [
     [1200, 'years'],
     [99.999, 'EUR'],
     [5, 'km', 1],
+    [-0.02, '%', 0],
+    [0.0004, 'km', 1],
+    [0.06, 'km', 1],
+    [0, 'EUR', 2],
   ] as [number, string, number?][]),
 ];
 
@@ -559,6 +565,32 @@ const DERIVED: { name: string; view: View; state?: State; today?: string }[] = [
           columns: [{ key: 'both', title: 'Both', kind: 'sum', of: ['x', 'y'] }],
         },
         rows: [{ cells: { x: 6e14, y: 6e14 } }, { cells: { x: 1, y: 2 } }],
+      },
+    ]),
+  },
+  {
+    name: 'small numbers that are there, and what a computer leaves of a zero',
+    view: viewOf([
+      ...every('n'),
+      stat('sum', {}, 'dust'),
+      { type: 'stat', id: 'less', value: { rule: 'left', a: 1e-10, b: 4e-10 } },
+      { type: 'stat', id: 'nothing', value: { rule: 'left', a: 0.3, b: 0.3 } },
+      rows(
+        ...[
+          [2e-10, 0.1],
+          [-5e-10, 0.2],
+          [1e-10, -0.3],
+        ].map(([n = 0, dust = 0]) => ({ cells: { n, dust } })),
+      ),
+    ]),
+  },
+  {
+    name: 'a small change in percent',
+    view: viewOf([
+      stat('change', { as: 'percent' }, 'n'),
+      {
+        ...{ type: 'chart', id: 'rows', kind: 'line', x: ['2025', '2026'] },
+        series: [{ name: 'n', values: [20_000, 19_999.96] }],
       },
     ]),
   },

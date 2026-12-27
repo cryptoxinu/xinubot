@@ -70,6 +70,16 @@ export function isOtherMoney(a: string, b: string): boolean {
 /** 12 digits, so that 0.1 + 0.2 is 0.3 in both languages. */
 export const tidy = (n: number): number => Number(n.toPrecision(12));
 
+/**
+ * All of them together. What is left of 0.1 + 0.2 - 0.3 is dust and no amount, and how much of it there can be depends on
+ * the size of the numbers: beside small ones a billionth is a real value.
+ */
+export function sumOf(list: readonly number[]): number {
+  const all = list.reduce((a, b) => a + b, 0);
+  const size = list.reduce((a, b) => a + Math.abs(b), 0);
+  return Math.abs(all) <= size * list.length * Number.EPSILON ? 0 : tidy(all);
+}
+
 /** Beyond this a number has lost its units, and an app cannot count with it. */
 export const MOST = 1e15;
 export const holds = (n: number): boolean => Math.abs(n) <= MOST;
@@ -172,24 +182,32 @@ export const dayText = (day: number): string => new Date(day * DAY_MS).toISOStri
 /** One number to order moments by, in minutes. */
 export const instant = (m: Moment): number => (m.day ?? 0) * 1440 + (m.minute ?? 0) - (m.offset ?? 0);
 
-/** What is less is the dust of a sum such as 0.1 + 0.2 - 0.3. */
-const LEAST = 1e-9;
+/** Less than this nobody has written down: it is what a computer leaves of a zero. */
+const LEAST = 1e-15;
+const halfUp = (n: number): number => Math.floor(n + 0.5);
 
 /** 1284.3 is "1,284.30" where it is money, "1,284.3" elsewhere. What is not nothing never reads as 0. */
 export function sayNumber(n: number, unit = '', decimals?: number): string {
   const size = Math.abs(n);
   const money = /^([€$£¥]|[A-Z]{3})/.test(unit);
   const whole = Number.isInteger(tidy(size));
-  const isSmall = decimals === undefined && size >= LEAST && size < 0.005;
+  const isSmall = size >= LEAST && halfUp(tidy(size * 10 ** (decimals ?? 2))) === 0;
   // Two digits of it, wherever they begin.
   const places = isSmall ? 1 - Math.floor(Math.log10(size)) : (decimals ?? (whole ? 0 : 2));
   const scale = 10 ** places;
-  let text = (Math.floor(tidy(size * scale) + 0.5) / scale).toFixed(places);
-  if (decimals === undefined && (!money || isSmall) && text.includes('.')) text = text.replace(/\.?0+$/, '');
+  let text = (halfUp(tidy(size * scale)) / scale).toFixed(places);
+  if ((isSmall || (decimals === undefined && !money)) && text.includes('.'))
+    text = text.replace(/\.?0+$/, '');
   const [left = '', right] = text.split('.');
   const grouped = left.replace(/\B(?=(\d{3})+$)/g, ',');
   const zero = Number(text) === 0;
   return `${n < 0 && !zero ? '−' : ''}${grouped}${right === undefined ? '' : `.${right}`}`;
+}
+
+/** A share or a change in percent: with one decimal, and more only where it would read as nothing. */
+export function sayPercent(n: number): string {
+  const tenth = halfUp(n * 10) / 10;
+  return `${sayNumber(tenth === 0 ? n : tenth)}%`;
 }
 
 /** The number with its unit: "26%", "10,412.60 EUR", "€12". */
