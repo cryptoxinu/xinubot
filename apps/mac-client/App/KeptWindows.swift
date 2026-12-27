@@ -1,4 +1,5 @@
 import AppKit
+import Look
 import Observation
 import SwiftUI
 import XinuCards
@@ -10,7 +11,6 @@ import XinuSync
 @MainActor
 final class KeptWindows: NSObject, NSWindowDelegate {
   static let key = "keptWindows"
-  private static let minimum = CGSize(width: 480, height: 260)
   private let defaults: UserDefaults?
   private let makeWindow: @MainActor (CGRect, NSWindow.StyleMask) -> NSWindow
   private var showMain: (@MainActor () -> Void)?
@@ -43,7 +43,7 @@ final class KeptWindows: NSObject, NSWindowDelegate {
     self.client = client
     self.desk = desk
     watching = Task { [weak self] in
-      for await (session, signing) in Observations({ (Session(client), desk.isSigning) }) {
+      for await (session, signing) in Observations({ (WindowSession(client), desk.isSigning) }) {
         guard !Task.isCancelled else { return }
         self?.changed(session, signing: signing)
       }
@@ -63,23 +63,7 @@ final class KeptWindows: NSObject, NSWindowDelegate {
 
   isolated deinit { stop() }
 
-  private enum Session: Sendable {
-    case rest, forget
-    case open(Workspace)
-
-    @MainActor init(_ client: Client) {
-      switch client.phase {
-      case .starting, .locked, .broken: self = .rest
-      case .unpaired, .removing, .notRemoved: self = .forget
-      case .open(let workspace):
-        self =
-          client.isCovered || client.offering != nil || client.pairing != nil
-          ? .rest : .open(workspace)
-      }
-    }
-  }
-
-  private func changed(_ session: Session, signing: Bool) {
+  private func changed(_ session: WindowSession, signing: Bool) {
     if case .open(let current) = session, current === workspace {
       if signing {
         if !windows.isEmpty { showMain?() }
@@ -180,7 +164,7 @@ final class KeptWindows: NSObject, NSWindowDelegate {
     else { return nil }
     if let existing = windows[id] { return existing }
     let window = makeWindow(
-      CGRect(x: 0, y: 0, width: Self.minimum.width, height: 540),
+      CGRect(origin: .zero, size: Size.Mac.keptWindow),
       [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
     window.isReleasedWhenClosed = false
     window.isRestorable = false
@@ -195,7 +179,7 @@ final class KeptWindows: NSObject, NSWindowDelegate {
         view, client: client, workspace: workspace, desk: desk, showMain: showMain))
     page.sizingOptions = []
     window.contentView = page
-    window.contentMinSize = Self.minimum
+    window.contentMinSize = Size.Mac.smallestKeptWindow
     if let frame = frames[id] {
       window.setFrame(from: frame)
     } else {

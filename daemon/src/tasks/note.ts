@@ -114,6 +114,28 @@ export function blockOf(
   for (const rule of rules) if (isRoom({ ...base, rules: [...kept, rule] })) kept.push(rule);
   return text({ ...base, rules: kept });
 }
+/**
+ * What a part of the work that a run gives away is told of the tasks of that run: all the rules of the owner, word for word
+ * (R-376, point 2). What the part is to do stands in its order. Null: no rule holds.
+ */
+export function rulesForPart(tasks: readonly TaskJson[], most = MOST_TOKENS): string | null {
+  const rules = tasks.flatMap((t) => t.rules);
+  if (rules.length === 0) return null;
+  const text = (shown: readonly TaskRule[]): string => {
+    const left = rules.length - shown.length;
+    return [
+      `You do a part of ${listed(tasks.map((t) => `"${flat(t.title, 60)}"`))}, which the owner has taught. Their rules for it hold for your part too:`,
+      ...shown.map(ruleLine),
+      // Never half a rule, as in the block of the run itself.
+      ...(left === 0
+        ? []
+        : [`${left} more rules have no room here. Say in your result that you have not read them.`]),
+    ].join('\n');
+  };
+  const kept: TaskRule[] = [];
+  for (const rule of rules) if (textTokens(text([...kept, rule])) <= most) kept.push(rule);
+  return text(kept);
+}
 /** How a step that cannot be done is closed, so that the end says why. */
 const GIVE_UP = 'A step that cannot be done: close it with skill.close (step, why).';
 /** The rules that the last rows did not keep, as code has checked them. */
@@ -327,4 +349,9 @@ export function taskNote(
   }
   // No room is enough for all that was given, so nothing else goes for it.
   return isDone ? note : (ruled ?? note);
+}
+/** The rules for a part of the work with what else stands beside its order, when there is room for both. */
+export function noteOfPart(rules: string | null, note: string): string {
+  const both = [rules ?? '', note].filter((x) => x !== '').join('\n');
+  return rules === null || textTokens(both) <= MOST_TOKENS ? both : rules;
 }

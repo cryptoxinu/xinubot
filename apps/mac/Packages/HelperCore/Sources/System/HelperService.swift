@@ -41,6 +41,9 @@ public final class HelperService: Sendable {
     public var signer: (any HostSigning)?
     /// The network this Mac stands in, none, or that nobody can tell yet.
     public var network: @Sendable () async -> NetworkSeen
+    /// How the Mac is set and fed. Reading them changes nothing.
+    public var readiness: @Sendable () async -> ReadinessResult
+    public var power: any PowerReading
 
     public init(
       state: StateBox, secrets: Secrets, mac: any MacFacts, sleep: any SleepBlocking,
@@ -54,7 +57,9 @@ public final class HelperService: Sendable {
       place: @escaping @Sendable () throws -> LinkPlace? = { nil },
       dial: @escaping @Sendable (OfferedLink) async throws -> LinkPlace? = { _ in nil },
       signer: (any HostSigning)? = nil,
-      network: @escaping @Sendable () async -> NetworkSeen = { NetworkSeen() }
+      network: @escaping @Sendable () async -> NetworkSeen = { NetworkSeen() },
+      readiness: @escaping @Sendable () async -> ReadinessResult = { .unread },
+      power: any PowerReading = UnreadPower()
     ) {
       self.state = state
       self.secrets = secrets
@@ -77,6 +82,8 @@ public final class HelperService: Sendable {
       self.dial = dial
       self.signer = signer
       self.network = network
+      self.readiness = readiness
+      self.power = power
     }
   }
 
@@ -174,6 +181,8 @@ final class HelperSession: Sendable {
     var peer: RpcPeer?
     /// Ended with the channel, so that no window stays open for a daemon that is gone.
     var asking: [UUID: Task<Bool, any Error>] = [:]
+    /// Tells the daemon of each change of the power, for as long as the channel is open.
+    var feeding: Task<Void, Never>?
   }
 
   private let service: HelperService
@@ -191,11 +200,12 @@ final class HelperSession: Sendable {
 
   func end() {
     awake.end()
-    let asking = now.withLock { now in
+    let (asking, feeding) = now.withLock { now in
       now.peer = nil
-      return now.asking.values
+      return (now.asking.values, now.feeding)
     }
     for one in asking { one.cancel() }
+    feeding?.cancel()
   }
 
   /// The parameters were checked against the schema before this.
@@ -253,7 +263,10 @@ final class HelperSession: Sendable {
       defer { now.greeted = true }
       return now.greeted ? nil : now.peer
     }
-    if let first { greeted(first) }
+    if let first {
+      greeted(first)
+      tellPower(first)
+    }
     let parts = service.parts
     return try jsonValue(
       HealthResult(
@@ -264,6 +277,21 @@ final class HelperSession: Sendable {
         loadPerCore: .number(parts.mac.loadPerCore()), freeDiskBytes: parts.mac.freeDiskBytes(),
         freeOutsideBytes: parts.mac.freeOutsideBytes(), volume: parts.mac.volume(),
         memory: parts.mac.memory()))
+  }
+
+  private func tellPower(_ peer: RpcPeer) {
+    let power = service.parts.power
+    let feeding = Task {
+      for await state in power.changes() {
+        // One that is lost is made good by the next, and by the look of the daemon at each start and each hour.
+        let _: Done? = try? await peer.call(.daemonPowerChanged, state)
+      }
+    }
+    let isOver = now.withLock { now in
+      now.feeding = feeding
+      return now.peer == nil
+    }
+    if isOver { feeding.cancel() }
   }
 
   private func system(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {
@@ -330,6 +358,8 @@ final class HelperSession: Sendable {
     case .systemLinkAdmit:
       await parts.admit(try fromJSON(LinkAdmitParams.self, params))
       return .object(["ok": .bool(true)])
+    case .systemReadiness: return try jsonValue(await parts.readiness())
+    case .systemPower: return try jsonValue(parts.power.now())
     case .systemNetworkMark: return try jsonValue(await parts.network())
     case .systemAlarmDevices:
       let list = try fromJSON(AlarmDevicesParams.self, params).devices

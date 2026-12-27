@@ -15,4 +15,5 @@ views:
     columns: [date, shop, what, total]
     sort: [{ field: date, dir: desc }]
 writers: [primary]
+private: true
 when: [receipts, receipt list, what I spent]

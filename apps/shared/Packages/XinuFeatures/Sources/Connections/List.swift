@@ -16,6 +16,10 @@ enum ConnectionsSurface: Surface {
     ["account": account, "repair": "yes"]
   }
 
+  nonisolated static func route(to tool: ConnectorKey) -> SurfaceRoute {
+    SurfaceRoute(surface: id, parameters: ["thing": "mcp:\(tool.server)"])
+  }
+
   @ViewBuilder static func screen(_ parameters: [String: String], _ context: SurfaceContext)
     -> some View
   {

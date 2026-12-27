@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import type { ConnectionView, JsonObject } from '@xinu/proto';
 import { fakeServer } from '../fakes/mcp-server.ts';
 import { rawEntry, vendorTools } from '../support/directory.ts';
@@ -20,33 +20,68 @@ const find = turn('tool_search', { op: 'search', query: 'find tasks' });
 const use = turn('tool_call', { op: 'call', name: TOOL, operation: 'call', args: { q: 'paint' } });
 const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 
-test('daemon.directory: connected by its name, used in its own space alone, and gone with its access', async (t) => {
+/** As `until`, for what only the daemon can answer. */
+async function soon(what: string, done: () => Promise<boolean>): Promise<void> {
+  for (let i = 0; i < 400; i += 1) {
+    if (await done()) return;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  assert.fail(`waited in vain for ${what}`);
+}
+
+const offer = turn('tool_call', {
+  ...{ op: 'call', name: 'connections', operation: 'offer', args: { service: 'Example Tasks' } },
+});
+
+/** The daemon as it ships, one service of the list, and an owner who asks for it in a conversation and signs in. */
+async function begun(t: TestContext, turns: Turn[]) {
   const web = await startFixtureWeb(t);
   const s = fakeServer(web, { tools: vendorTools() });
   // The clock of the daemon is the one of this Mac, and so is the one of the service.
   const clock = { now: () => Date.now() };
   const desk = signInAt({ web, clock } as unknown as Parameters<typeof signInAt>[0], s);
-  const none = [find, use, says('I find nothing here.')];
-  const turns = [find, use, says('Paint is on it.'), ...none, ...none];
-  const d = await wholeDaemon(t, turns, {
+  const d = await wholeDaemon(t, [offer, says('Tap the card.'), ...turns], {
     ...{ web, directory: [rawEntry(Date.now())], spaces: ['personal', 'work'] },
   });
   const owner = ownerOf(d);
-  const { services } = (await d.phone.call('GET', '/accounts')) as unknown as {
-    services: { id: string; name: string }[];
+  assert.equal(
+    await d.ask(await d.thread(), 'Connect Example Tasks'),
+    'succeeded',
+    d.lines.slice(-8).join(''),
+  );
+  const cards = () =>
+    d.rows("SELECT id, state, body FROM cards WHERE body ->> '$.code' = 'connect_offer' ORDER BY id");
+  const [card] = cards();
+  assert.equal(card?.['state'], 'open', d.script.seen.map(textOf).at(-1));
+  const { opens } = JSON.parse(String(card['body'])) as { opens: { values: JsonObject } };
+  // The tap opens the page of the service and begins nothing.
+  await d.phone.answer(String(card['id']), { action: 'open' });
+  assert.deepEqual(await owner.accounts(), []);
+
+  const said = (await d.phone.change('POST', '/accounts', opens.values)) as unknown as {
+    accounts: ConnectionView[];
   };
-  const known = services.find((x) => x.name === 'Example Tasks') ?? assert.fail('the list has no such name');
-  const said = (await d.phone.change('POST', '/accounts', {
-    ...{ service: known.id, space: 'personal' },
-  })) as unknown as { accounts: ConnectionView[] };
-  const { id = '', next } = said.accounts[0] ?? {};
-  assert.equal(next, 'sign_in');
+  const { id = '', next, space } = said.accounts[0] ?? {};
+  assert.deepEqual([next, space], ['sign_in', 'personal']);
   const { url } = (await owner.post(`/accounts/${id}/oauth/start`, {
     redirect: { kind: 'loopback', port: 49391 },
   })) as unknown as { url: string };
   const done = await owner.post(`/accounts/${id}/oauth/finish`, desk.auth.consent(url, { as: sam }));
   assert.equal(done['status'], 'connected', JSON.stringify(done));
-  assert.match((await owner.sign(id)).diff, /a\.example\.com/);
+  // The sheet is there, and the access is nowhere but in the memory of the daemon.
+  assert.match((await owner.sheet(id)).diff, /a\.example\.com/);
+  assert.equal(d.mac.secrets.has(`connector.${id}`), false);
+  return { d, s, desk, owner, id, offerState: () => cards()[0]?.['state'] };
+}
+
+test('daemon.directory: asked for in a conversation, connected, used in its own space alone, and gone with its access', async (t) => {
+  const none = [find, use, says('I find nothing here.')];
+  const turns = [find, use, says('Paint is on it.'), ...none, ...none];
+  const { d, s, desk, owner, id, offerState } = await begun(t, turns);
+  await owner.sign(id);
+  await soon('the first use', async () => (await owner.view(id)).words === 'working');
+  assert.equal(d.mac.secrets.has(`connector.${id}`), true);
+  assert.equal(offerState(), 'resolved');
 
   assert.equal(
     await d.ask(await d.thread(), 'Is paint on my list?'),
@@ -73,10 +108,26 @@ test('daemon.directory: connected by its name, used in its own space alone, and 
 
   await owner.remove(id);
   await until('the access has ended', () => desk.auth.alive(sam).length === 0);
-  for (let i = 0; i < 400 && (await owner.accounts()).length > 0; i += 1)
-    await new Promise((r) => setTimeout(r, 25));
-  assert.deepEqual(await owner.accounts(), []);
+  await soon('the end of the row', async () => (await owner.accounts()).length === 0);
   await isNotThere(await d.thread());
   for (const secret of desk.auth.secrets()) assert.ok(!d.lines.join('').includes(secret));
   d.script.check();
+});
+
+test('daemon.directory: a daemon that stops while the sheet waits ends the access and leaves nothing of it', async (t) => {
+  const { d, desk, owner, id } = await begun(t, []);
+  assert.equal(desk.auth.alive(sam).length, 1);
+  d.phone.drop();
+  const next = await d.asProcess();
+  assert.equal(desk.auth.alive(sam).length, 0);
+  // The modules of a real daemon begin one after the other, and the connectors are among the last.
+  await next.logged('module.ready', { module: 'mcp' });
+  await soon('the end of the row', async () => (await owner.accounts()).length === 0);
+  assert.equal(next.helper.secrets.has(`connector.${id}`), false);
+  // While it runs, it keeps its database to itself.
+  d.phone.drop();
+  await next.helper.call('daemon.shutdown', {});
+  await next.ended;
+  // Nothing is left at the service, so the owner is told of nothing.
+  assert.deepEqual(d.rows("SELECT 1 FROM cards WHERE body ->> '$.code' = 'connection_forgotten'"), []);
 });

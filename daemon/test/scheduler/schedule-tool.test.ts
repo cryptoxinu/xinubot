@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { registerTriggerSource } from '../../src/scheduler/triggers/port.ts';
 import type { Versions } from '../../src/scheduler/versions.ts';
 import { GUIDE } from '../../src/tools/schedule/index.ts';
 import { WHY, automation } from '../support/automations.ts';
@@ -10,6 +11,7 @@ import { until } from '../support/model-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 import { fakeTool } from '../support/tool-start.ts';
+import { Feed } from '../support/triggers-lab.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 const schedule = (operation: string, args: JsonObject = {}): Turn =>
@@ -82,6 +84,27 @@ test('schedule.effects: a free job and a reminder need no yes, and what asks a m
   assert.equal(await x.settled(await x.approve(), 'needs_owner'), 'succeeded', logOf(x));
   assert.equal(row('evening')?.['enabled'], 1);
   x.script.check();
+});
+
+test('schedule.prepare: the owner is shown what a source has looked up for the bot, and signs just that', async (t) => {
+  const trigger = {
+    ...{ kind: 'event_source', source: { type: 'registered', name: 'asks', params: { place: 'harbour' } } },
+    ...{ extract: { type: 'text' }, state: 'new_items', cooldown: 0 },
+  };
+  const source = Object.assign(new Feed(), {
+    prepare: () =>
+      Promise.resolve({ params: { place: 'harbour', number: 'berth 42' }, recheck: () => undefined }),
+  });
+  const { x, thread, row } = await lab(
+    t,
+    [schedule('create', { automation: { ...ASKS, trigger } }), says('It waits for you.')],
+    { rules: () => registerTriggerSource('registered:asks', source) },
+  );
+  assert.equal(await x.ask(thread, 'Tell me what is new at the harbour.'), 'needs_owner', logOf(x));
+  const [card] = x.rows("SELECT body FROM cards WHERE kind = 'approval' AND state = 'open'");
+  assert.match(String(card?.['body']), /berth 42/);
+  assert.equal(await x.settled(await x.approve(), 'needs_owner'), 'succeeded', logOf(x));
+  assert.equal(row('evening')?.['enabled'], 1);
 });
 
 test('remind.tool: from the owner’s own words, with one line that has Undo, no yes and no model when it comes', async (t) => {

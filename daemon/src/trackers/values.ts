@@ -177,6 +177,42 @@ export function fromCell(f: FieldDef, cell: FileCell): Json | undefined {
       return undefined;
   }
 }
+/**
+ * What a cell has to hold for `fromCell` to read this very value out of it. Undefined where no cell of its kind does, as for
+ * a moment in its zone or a person, and for a text that would become a formula.
+ */
+export function toCell(
+  f: FieldDef,
+  value: Json | null,
+  { unit, isText }: { unit?: string; isText: boolean },
+): CellValue | undefined {
+  if (value === null) return null;
+  const holds = (v: CellValue): boolean =>
+    same(
+      fromCell(f, {
+        ...{ value: v, shown: typeof v === 'string' ? v : '' },
+        ...(unit === undefined ? {} : { unit }),
+      }),
+      value,
+    );
+  return cellsOf(f, value, isText).find(holds);
+}
+function cellsOf(f: FieldDef, value: Json, isText: boolean): CellValue[] {
+  if (typeof value === 'string') {
+    if (f.type === 'date') return isText ? [value, { date: value }] : [{ date: value }];
+    return f.type === 'person' || value.startsWith('=') ? [] : [value];
+  }
+  if (typeof value === 'number') {
+    const n = decimalOf(String(value));
+    return f.type !== 'number' || n === null ? [] : [{ n }];
+  }
+  if (f.type !== 'money' || !isObject(value)) return [];
+  const { minor, currency } = value as { minor: number; currency: string };
+  // A number where the sheet says what it counts, and else a text that says it.
+  const said = amountText(BigInt(minor), currency);
+  const n = decimalOf(said.slice(0, -currency.length).trim());
+  return n === null || isText ? [said] : [{ n }, said];
+}
 /** A number that can be read in one way only. */
 function sureNumber(text: string): { digits: string; unit?: string } | null {
   const n = numberText(text);

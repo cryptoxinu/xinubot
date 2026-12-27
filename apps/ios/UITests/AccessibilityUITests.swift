@@ -11,6 +11,9 @@ final class AccessibilityUITests: DemoCase {
     "Do this once", "Pay 18.40 EUR", "Not now", "3 need you", "Read to the end to go on.",
   ]
 
+  private static let item = "something in the vault"
+  private static let addresses = ["sam@example.com", "market.example"]
+
   /// The part of the screen that no bar of glass lies over. What slides under one is measured together with the glass.
   private var clear: ClosedRange<CGFloat> {
     let above = [element("header.back"), element("roster.you")]
@@ -67,10 +70,16 @@ final class AccessibilityUITests: DemoCase {
       // The audit can mistake the face in a pill or glass behind the words for lettering.
       case .contrast where (isOnBar || hasFace) && (seen?.contrast(in: frame) ?? 0) >= 4.5:
         return true
+      // Its words are ink on grey. What is measured there is the face of the bot beside them.
+      case .contrast where screen == Self.item && element.label == "Poppy": return true
       case .dynamicType where Self.capped.contains(element.label): return true
       // The list of bots and the row of an approval show the beginning. The rest is one tap away.
       case .textClipped where element.label.count > 40 || element.identifier.hasPrefix("bot."):
         return true
+      // The second line of a thing in the vault goes on where it is opened, and an address breaks in its pill.
+      case .textClipped where Self.addresses.contains(element.label): return true
+      // An address is what it is.
+      case .sufficientElementDescription where Self.addresses.contains(element.label): return true
       case .dynamicType where small != nil:
         small?(element.label, frame.height)
         return true
@@ -238,6 +247,48 @@ final class AccessibilityUITests: DemoCase {
       with: room, options: .usesLineFragmentOrigin, attributes: [.font: font], context: nil
     ).height
   }
+
+  /// Growing letters move these pages: a row leaves the list, a name stands above its button and not beside it. The audit
+  /// takes what went for text that does not grow. So growth is measured with the largest letters below.
+  func testVault() throws {
+    start("talks", ["XINU_FACTS": "0", "XINU_OPEN": "vault"])
+    try audit("vault", with: Self.shop, without: .dynamicType)
+    tap(Self.shop)
+    try audit(Self.item, with: "vault.choice.1", without: .dynamicType)
+    tap("vault.show")
+    try audit("a value", with: "show.value.password", without: .dynamicType)
+  }
+
+  func testTheVaultGrowsWithTheLetters() {
+    let usual = heightsInTheVault()
+    app.launchArguments = Self.largestText
+    for (words, height) in heightsInTheVault() {
+      XCTAssertGreaterThan(height, (usual[words] ?? 0) * 1.5, "“\(words)” does not grow")
+    }
+  }
+
+  private func heightsInTheVault() -> [String: CGFloat] {
+    start("talks", ["XINU_FACTS": "0", "XINU_OPEN": "vault"])
+    var heights = ["the row": see(Self.shop).frame.height]
+    func measure(_ words: String) {
+      let text = app.staticTexts[words].firstMatch
+      XCTAssertTrue(comes(text), "no “\(words)”")
+      heights[words] = text.frame.height
+    }
+    tap(Self.shop)
+    for words in ["Northern Market", "market.example"] { measure(words) }
+    let place = see("vault.place")
+    heights["the pill of a place"] = place.frame.height
+    XCTAssertLessThanOrEqual(place.frame.maxX, app.frame.maxX)
+    // A listener hears a field and what stands in it as one.
+    let user = see("vault.field.user")
+    XCTAssertEqual([user.label, user.value as? String], ["User name", "sam@example.com"])
+    tap("vault.show")
+    for words in ["Password", "Only you can see this."] { measure(words) }
+    return heights
+  }
+
+  private static let shop = "vault.item.itm_01JZ0000000000000000000001"
 
   func testDraft() throws {
     start("card.draft", ["XINU_FACTS": "0"])

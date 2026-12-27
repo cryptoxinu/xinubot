@@ -38,8 +38,11 @@ function sentIn(r: Reader, messageId: string, space: string): Sent | null {
   const blocks = JSON.parse(String(row['blocks'])) as MessageBlock[];
   return { blocks, kind: row['kind'], deviceId: String(row['device_id']) };
 }
+/** All of it stands in marks of a quotation, whatever its length: then somebody else has said it. */
+const QUOTATION = /^\s*["“”„‟«»‹›'‘’‚‛][^"“”„‟«»‹›]*["“”‟«»‹›'‘’][\s.!?…]*$/u;
+
 function isTheirWord(blocks: readonly MessageBlock[], words: string | null): boolean {
-  if (words === null || FORWARDED.test(words)) return false;
+  if (words === null || FORWARDED.test(words) || QUOTATION.test(words)) return false;
   // Behind a mark of a quotation or inside a fence stand the words of somebody else, typed or not.
   const own = ownWords(blocks);
   const letters = (text: string): string => text.replace(/\s+/g, '');
@@ -65,8 +68,9 @@ export function askedBy(
     .all([runId])
     .map((m) => {
       const blocks = JSON.parse(String(m['blocks'])) as MessageBlock[];
+      const words = ownWords(blocks);
       return {
-        ...{ id: String(m['id']), blocks, words: ownWords(blocks) },
+        ...{ id: String(m['id']), blocks, words: QUOTATION.test(words) ? '' : words },
         isTheirs: m['is_owners'] === 1 && (m['kind'] === 'phone' || m['kind'] === 'mac'),
       };
     });

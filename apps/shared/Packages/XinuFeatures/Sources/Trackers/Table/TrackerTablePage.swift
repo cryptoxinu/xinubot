@@ -7,7 +7,6 @@ import XinuProtocol
 struct TrackerPageView: View {
   @Bindable var model: TrackerModel
   let stage: Stage
-  @State private var most = TrackerKit.step
   @FocusState private var typing: Bool
 
   var body: some View {
@@ -15,9 +14,17 @@ struct TrackerPageView: View {
       if let copy = model.copy {
         VStack(alignment: .leading, spacing: Space.l) {
           TrackerStanding(model: model).padding(.horizontal, Space.page)
-          if copy.rows.isEmpty { empty } else { rows(copy) }
+          if copy.rows.isEmpty {
+            empty
+          } else if let shown = model.shown {
+            rows(copy, shown)
+          } else {
+            ComingRows("Putting the rows in order")
+          }
         }
         .padding(.top, Space.s)
+      } else if model.isGone {
+        empty
       } else if !model.host.link.isLive {
         TrackerAway()
       } else if let problem = model.problem {
@@ -32,7 +39,6 @@ struct TrackerPageView: View {
       .disabled(!model.host.link.isLive || model.isReading)
     }
     .modifier(ReadsTracker(model: model, stage: stage))
-    .onChange(of: model.choice) { most = TrackerKit.step }
   }
 
   private var empty: some View {
@@ -40,10 +46,10 @@ struct TrackerPageView: View {
       .padding(.top, Space.xl).accessibilityIdentifier("tracker.empty")
   }
 
-  @ViewBuilder private func rows(_ copy: TrackerCopy) -> some View {
-    let shown = copy.shown(model.choice)
+  @ViewBuilder private func rows(_ copy: TrackerCopy, _ shown: TrackerShown) -> some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      TrackerSentence(choice: $model.choice, copy: copy).padding(.horizontal, Space.page)
+      TrackerSentence(choice: $model.choice, copy: copy, shown: shown)
+        .padding(.horizontal, Space.page)
       SearchField(
         text: $model.choice.words, isTyping: $typing, in: .page, id: "tracker.search",
         label: "Search these rows"
@@ -56,7 +62,7 @@ struct TrackerPageView: View {
       }
       .padding(.horizontal, Space.page)
     }
-    if shown.isEmpty {
+    if shown.count == 0 {
       VStack(spacing: Space.l) {
         Hero(.app, title: Text("Nothing matches"), line: Text("No row says that."))
         QuietAction(.reset, words: "Show all rows", id: "tracker.reset") {
@@ -64,15 +70,15 @@ struct TrackerPageView: View {
         }
       }
       .frame(maxWidth: .infinity).padding(.top, Space.xl)
-    } else {
-      KitRows(TrackerKit.view(copy, model.choice, Array(shown.prefix(most)))) { row in
+    } else if let view = shown.view {
+      KitRows(view) { row in
         go(TrackerRowSurface.open(row, in: model))
       }
       .padding(.horizontal, Space.page)
     }
     VStack(alignment: .leading, spacing: Space.s) {
-      if shown.count > most {
-        QuietAction(to: Text("More rows"), id: "tracker.more") { most += TrackerKit.step }
+      if shown.count > shown.drawn {
+        QuietAction(to: Text("More rows"), id: "tracker.more") { model.showMore() }
       }
       if copy.unread > 0 {
         Text("\(copy.unread) more rows are only on your Mac.")
@@ -92,9 +98,9 @@ struct TrackerPageView: View {
 private struct TrackerSentence: View {
   @Binding var choice: TrackerChoice
   let copy: TrackerCopy
+  let shown: TrackerShown
 
   var body: some View {
-    let kinds = copy.kinds
     Sentence {
       Text("Show")
       InlinePill(view, id: "tracker.view") {
@@ -103,13 +109,13 @@ private struct TrackerSentence: View {
           Button(TrackerWords.view(name)) { choice.view = name }
         }
       }
-      if !kinds.isEmpty || copy.hasOutside {
+      if !shown.kinds.isEmpty || shown.hasOutside {
         InlinePill(only, id: "tracker.only") {
           Button("of every kind") { choice.only = nil }
-          if copy.hasOutside {
+          if shown.hasOutside {
             Button("that came from outside") { choice.only = .fromOutside }
           }
-          ForEach(kinds) { kind in
+          ForEach(shown.kinds) { kind in
             Menu(TrackerWords.field(kind.field.name)) {
               ForEach(kind.values, id: \.self) { value in
                 Button(said(value, kind.field)) {

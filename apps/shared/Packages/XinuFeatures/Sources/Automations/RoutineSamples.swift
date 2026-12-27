@@ -29,25 +29,35 @@
       form: .check, runsPerMonth: 21, modelRunsPerMonthMax: 21, monthMicroMax: 1_050_000,
       words: "About 21 times a month, at most $1.05.")
 
+    /// Who thinks for them: first one far away, and one on the Mac when that does not answer.
+    static let minds = [
+      AutomationModel(name: "Cumulus 2", isCloud: true),
+      AutomationModel(name: "Pebble", isCloud: false),
+    ]
+
     static func routineSheet(
       _ slug: Slug, name: String, version: Int = 1, digest: Character = "a",
       when: String = "every weekday at 07:30, Berlin time"
     ) -> AutomationSheet {
-      AutomationSheet(
+      var sheet = AutomationSheet(
         ref: AutomationRef(
           bot: "poppy", slug: slug, version: version, digest: String(repeating: digest, count: 64)),
         automation: routine(slug, name: name), cost: routineCost, when: when, next: [],
         addresses: [], text: "\(name) (poppy/\(slug))\n\nRuns: \(when)\nSpace: personal\n")
+      sheet.models = minds
+      return sheet
     }
 
     /// One that is on and calm.
     static func routineView(_ slug: Slug, name: String, now: Date = .now) -> AutomationView {
-      AutomationView(
+      var view = AutomationView(
         bot: "poppy", slug: slug, name: name, space: "personal", version: 1, approvedVersion: 1,
         enabled: true, holds: [], provenance: "user", priority: "normal", notify: "push",
         form: .check, cost: routineCost, when: "every weekday at 07:30, Berlin time",
         next: [(now + 3600).millis], unread: 0, threadId: "thr_shop",
         last: AutomationLast(at: (now - 7200).millis, state: "done"))
+      view.models = minds
+      return view
     }
 
     static func held(

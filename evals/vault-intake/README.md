@@ -31,6 +31,12 @@ kinds. There the model that answers gets them, with the prompt and the tool that
 `node evals/src/live.ts --suite vault --cap 5` says how much, and sends nothing. **It has not run yet.** Steps 1 to 4 leave
 10 of 161 values there and take 4 of 137 clean messages wrongly, with the rules made in view of these sets.
 
+`XINU_READER_DIR=<folder> node evals/vault-intake/hidden.ts <set.json>` reads a set that is kept outside the repository and
+prints numbers and kinds alone, so that its run may be public. `--detail <file>` writes the words of each fault for who keeps
+the set. It also says what `taken.ts` does not: a value that is taken in part, and one that the vault holds with words or
+signs that are none of it. On Linux the reader runs without the sandbox and the graphics part, for what it finds and not
+for its times.
+
 `node evals/vault-intake/reader-times.ts` says how long a start and each message take, and the memory.
 
 ## The study
@@ -196,3 +202,24 @@ in the vault with Undo, or the reader stays silent about that message. What code
    That choice was made with `check` in view, so it is a proposal for L80 and no result.
 
 The gate of L80 is therefore a set that its auditor writes and its builder never sees.
+
+The fourth hidden set, of 2026-12-27, by somebody who had built none of it. Before it was frozen they had read the rulings
+and the brief of the lane, the kinds of LC-38 among them, and neither the code nor the sets here. The code read it twice, as
+the first run ended without the reader, and the reader once, at 33dd77a21, on Linux; no message was left unread:
+
+| Hidden set, the fourth                                 | Missed           | In the vault with more than the value | False            |
+| ------------------------------------------------------ | ---------------- | ------------------------------------- | ---------------- |
+| Messages of every day, with the reader                 | 0.4 (1 of 228)   | 4.8 (11 of 228)                       | 4.0 (4 of 99)    |
+| Clean messages that name a secret or carry a number    |                  |                                       | 7.2 (7 of 97)    |
+| The same by code alone: every day, both sorts of clean | 6.6 (15 of 228)  | 3.9 (9 of 228)                        | 1.5 (3 of 196)   |
+| Values built to be taken in part (LC-38)               | 4.8 (5 of 105)   | 1.9 (2 of 105)                        |                  |
+
+The bar of R-550 for misses is held. That of 3 taken wrongly in 100 is not, and the reader makes most of those. **What the
+column in the middle counts is new:** the message shows a stand-in and the vault holds a password that opens nothing, as the
+full stop of the sentence or the next words are in it. All 11 are passwords, out of 78. Of the values of LC-38 7 were taken in
+part: a sign at the beginning or the end, and a letter that stands apart from its number.
+
+**One password in 20,000 messages (LC-39),** measured with `history.ts` on GitHub's Linux, twice: stored after 0.5 s when it
+stands nowhere else and after 2.1 s when it stands in 500 other messages, of which the daemon does nothing else for 1.8 s in
+one stretch. A plain message takes 0.04 to 0.09 s. `vault.long_history` holds that all older messages lose the value and that
+no other one changes.

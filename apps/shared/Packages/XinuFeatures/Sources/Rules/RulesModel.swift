@@ -39,6 +39,7 @@ final class RulesModel {
 
   /// Those that speak of exactly this act, the closest first.
   func settings(for rule: RuleAsk.Rule) -> [Rules.Item] {
+    if let tool = rule.tool { return settings(ofTool: tool, for: rule) }
     guard let act = rule.act else { return settings.filter { $0.value != .string("allow") } }
     let any = act.split(separator: ".").first.map { "\($0).*" }
     return (rules?.items ?? []).filter { item in
@@ -50,6 +51,20 @@ final class RulesModel {
         && (parts.space == nil || rule.space == nil || parts.space == rule.space)
     }
     .sorted { $0.key.count { $0 == "*" } < $1.key.count { $0 == "*" } }
+  }
+
+  /// Of a tool of an outside service: the one that is signed with the tool itself, for every bot, and before it those
+  /// for one bot or space.
+  private func settings(ofTool tool: ConnectorKey, for rule: RuleAsk.Rule) -> [Rules.Item] {
+    let own = (rules?.items ?? []).filter { item in
+      guard item.kind == "thing_setting", let parts = RuleWords.parts(of: item.key) else {
+        return false
+      }
+      return parts.act == rule.act
+        && (parts.bot == nil || rule.bot == nil || parts.bot == rule.bot)
+        && (parts.space == nil || rule.space == nil || parts.space == rule.space)
+    }
+    return own + [item("thing_setting", tool.key)].compactMap(\.self)
   }
 
   func item(_ kind: String, _ key: String) -> Rules.Item? {

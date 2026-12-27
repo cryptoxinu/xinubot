@@ -150,6 +150,10 @@ struct EndingKeys: KeyVault {
   func signers(_ ref: KeyRef) throws -> (
     device: any DeviceSigner, approval: (any ApprovalSigner)?
   ) { try inner.signers(ref) }
+  func vaultKey(_ ref: KeyRef) throws -> String { try inner.vaultKey(ref) }
+  func ask(_ ref: KeyRef, for use: GestureUse, reason: String) async throws -> any OwnerGesture {
+    try await inner.ask(ref, for: use, reason: reason)
+  }
   func approvalState(_ ref: KeyRef) -> ApprovalKeyState { inner.approvalState(ref) }
   func approvalKeyId(_ ref: KeyRef) -> String? { inner.approvalKeyId(ref) }
   func destroyApproval(_ ref: KeyRef) throws {

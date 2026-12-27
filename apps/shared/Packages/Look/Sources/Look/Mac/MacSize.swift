@@ -10,6 +10,22 @@ extension Size {
     public static let smallestWindow = CGSize(width: 900, height: 600)
     /// The sheet with the things of the house that are connected.
     public static let connected = CGSize(width: 520, height: 440)
+    /// The window with the keys of the app.
+    public static var keys: CGSize {
+      CGSize(width: Compat.grown(460), height: Compat.grown(560))
+    }
+    /// What opens under the item in the menu bar, and the most that its list takes.
+    public static var menuPanel: CGFloat { Compat.grown(340) }
+    public static var menuList: CGFloat { Compat.grown(320) }
+    /// The quick question, and the most that its answer takes.
+    public static var quick: CGFloat { Compat.grown(600) }
+    public static var quickAnswer: CGFloat { Compat.grown(400) }
+    /// A talk or "Needs you" in a window of its own.
+    public static let ownWindow = CGSize(width: 560, height: 640)
+    public static let smallestOwnWindow = CGSize(width: 420, height: 360)
+    /// A page that a bot made and the owner kept, in a window of its own.
+    public static let keptWindow = CGSize(width: 480, height: 540)
+    public static let smallestKeptWindow = CGSize(width: 480, height: 260)
     /// The row of the window's three buttons.
     public static var top: CGFloat { Compat.grown(52) }
     /// What the window's three buttons need for themselves. They never grow.

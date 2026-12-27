@@ -30,16 +30,22 @@ import { credentialsModule } from './credentials/module.ts';
 import type { ModuleEntry } from './host.ts';
 import { ledgerModule } from './ledger/module.ts';
 import { calendarModule } from './connectors/calendar/module.ts';
+import { githubNoticesModule } from './connectors/github/module.ts';
 import { mailModule } from './connectors/mail/module.ts';
+import { telegramModule } from './connectors/telegram/module.ts';
+import { slackModule } from './connectors/slack/module.ts';
 import { lookupsModule } from './lookups/module.ts';
+import { extensionsModule } from './mcp/extensions/module.ts';
 import { mcpModule } from './mcp/module.ts';
 import { memoryModule } from './memory/module.ts';
 import { purgeModule } from './memory/purge/module.ts';
 import { modelControlModule } from './model-control/module.ts';
+import { hostModule } from './host/module.ts';
 import { upModule } from './host/up.ts';
 import { houseModule } from './house/module.ts';
 import { moneyModule } from './money/module.ts';
 import { sheetLinksModule } from './sheet-links/module.ts';
+import { systemsModule } from './systems/module.ts';
 import { trackersModule } from './trackers/module.ts';
 import { type ModelsOptions, modelsModule } from './models/module.ts';
 import { outboundModule } from './outbound/module.ts';
@@ -64,6 +70,8 @@ import { computersModule } from './computers/module.ts';
 import { coreToolsModule } from './tools/core-tools.ts';
 import { coreShellModule } from './tools/shell/module.ts';
 import type { ToTrash } from './tools/files/trash.ts';
+import { tryModule } from './try/module.ts';
+import type { TryOutParts } from './try/out.ts';
 import type { Known } from './update/ages.ts';
 import { OPEN_WHILE_WAITING, type Waits } from './update/listener.ts';
 import { updateModule } from './update/module.ts';
@@ -112,6 +120,8 @@ export const modules = (o: {
   forms?: boolean;
   /** Only a test gives it: a phone line that is not real. No build has a way to a real one (R-643). */
   phone?: Phone;
+  /** Only a test gives it: whether GitHub may start work, in the place of the switch in `connectors/github/open.ts`. */
+  github?: boolean;
   /** The synthetic import fixtures opt in while the lane is under review. */
   importer?: boolean;
   /** Only a test gives it: its stand-in for Apple's push service. */
@@ -126,6 +136,8 @@ export const modules = (o: {
   ages?: () => Known;
   /** Only a test gives it: the bytes that are free on the disk. */
   freeForUpdate?: () => Promise<number>;
+  /** Only a test gives it: the program of a try-out, and what is free for one. */
+  tries?: Pick<TryOutParts, 'open' | 'program' | 'laid' | 'free'>;
   /** Only a test gives it: where other programs of this Mac call. */
   hookPort?: number;
   /** Only a test gives it: how long the bots work on a new build before it is good. */
@@ -139,6 +151,8 @@ export const modules = (o: {
     ...(o.waits === undefined ? [{ module: upModule({ dir: o.dir }), whenPaused: true as const }] : []),
     { module: restoreModule({ dir: o.dir, isCopy: o.waits !== undefined }), whenPaused: true },
     { module: helperModule({ ...o, run: join(o.dir.root, 'run') }), whenPaused: true },
+    // The Mac itself (L85b): right behind its helper, so that the first news after a restart is how long it was away.
+    ...(o.waits === undefined ? [{ module: hostModule(o), whenPaused: true as const }] : []),
     { module: modelsModule(o.models) },
     // Model control (L40): the owner's scoped model choices and the Fixed/Balanced switching orders, above L04. Nothing is
     // chosen while a daemon waits, and no sign-in of a plan is used then.
@@ -169,6 +183,8 @@ export const modules = (o: {
     ...(o.waits === undefined ? [{ module: captureModule() }] : []),
     // Trackers that stay in step with a sheet that the owner keeps (L94).
     ...(o.waits === undefined ? [{ module: sheetLinksModule() }] : []),
+    // Systems that a bot builds, on paper alone: code with tests, whose steps the clock starts (L41a).
+    ...(o.waits === undefined ? [{ module: systemsModule({ dir: o.dir }) }] : []),
     // What the owner teaches a bot by talking (L89a), above skills and memory. The copy of a daemon that waits has no memory.
     ...(o.waits === undefined ? [{ module: tasksModule() }] : []),
     { module: webModule({ folder: o.dir.root, ...o.web }) },
@@ -224,11 +240,30 @@ export const modules = (o: {
               ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
             }),
           },
+          // Plug-ins of somebody else (L28b): their instructions alone are used, and nothing in them is run.
+          {
+            module: extensionsModule({
+              ...{ folder: o.dir.root },
+              ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
+            }),
+            whenPaused: true as const,
+          },
           // The owner's mail at Google, Microsoft 365 and iCloud or another server of IMAP (L20a). It reads and has no way to
           // send.
           { module: mailModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
+          // The owner's private Telegram chats through a bot of their own (L37a). Nothing is asked without one.
+          { module: telegramModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
           // The owner's calendars at the same services (L21).
           { module: calendarModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
+          // Failed checks and requested reviews at GitHub, which start work of the owner's. Its switch is off.
+          {
+            module: githubNoticesModule({
+              ...(o.github === undefined ? {} : { isOpen: o.github }),
+              ...(o.web?.ca === undefined ? {} : { ca: o.web.ca }),
+            }),
+          },
+          // The owner's Slack workspaces (L22). Nothing of it is asked before the owner has signed in there.
+          { module: slackModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
           // The weather, places and their opening hours (W36): public services, each with its switch under Connections.
           { module: lookupsModule() },
         ]
@@ -268,7 +303,7 @@ export const modules = (o: {
           { module: exportModule({ dir: o.dir }), whenPaused: true as const },
           // A Mac of the bot's own (L60a), behind the purge that names it. A Pause has to reach it, and a daemon that waits
           // starts nothing.
-          { module: macModule(), whenPaused: true as const },
+          { module: macModule({ folder: o.dir.root }), whenPaused: true as const },
           // Nothing begins by itself while a daemon waits.
           { module: schedulerModule({ dir: o.dir }) },
           { module: triggersModule({ dir: o.dir, hookPort: o.hookPort ?? besides(o.address) }) },
@@ -278,7 +313,10 @@ export const modules = (o: {
       : []),
     // Nothing is read in the copy of a daemon that waits, as nobody says anything there.
     {
-      module: vaultModule(o.waits === undefined ? { reader: (h) => localReader(h, o.dir) } : {}),
+      module: vaultModule({
+        isCopy: o.waits !== undefined,
+        ...(o.waits === undefined ? { reader: (h) => localReader(h, o.dir) } : {}),
+      }),
       whenPaused: true,
     },
     { module: viewsModule(), whenPaused: true },
@@ -303,6 +341,15 @@ export const modules = (o: {
     },
     // What a new version brings to the bots that are there (L95b), once the update says that the version stays.
     ...(o.waits === undefined ? [{ module: shippedModule(), whenPaused: true as const }] : []),
+    // The place to try things, on a copy of the data (L95d). A purge ends it also during a pause.
+    ...(o.waits === undefined
+      ? [
+          {
+            module: tryModule({ dir: o.dir, version: () => o.link().health.appVersion, ...o.tries }),
+            whenPaused: true as const,
+          },
+        ]
+      : []),
     // The switches of the parts that are on trial (L95b).
     ...(o.waits === undefined
       ? [{ module: featuresModule({ root: o.dir.root }), whenPaused: true as const }]

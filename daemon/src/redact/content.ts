@@ -45,6 +45,8 @@ export const CONTENT: ReadonlySet<string> = new Set([
     'topic',
   ],
   ...['variant', 'what'],
+  // Of a call to a business: whom, what is said and agreed to there, and where the owner is reached.
+  ...['asks', 'business', 'callback', 'changes', 'mayAgree', 'number', 'opening', 'ordered', 'page', 'tells'],
   // Behind a result: where a task stands, with the name that it has from the owner's words.
   'stands',
   ...['total', 'trip', 'unit', 'until', 'url', 'value', 'voiceReason', 'was', 'why', 'words', 'x', 'y'],
@@ -57,8 +59,30 @@ export const WHOLE: ReadonlySet<string> = new Set([
 ]);
 /** What holds a record together: kinds, states, times, digests, names of rows, models and machines. */
 export const FORM: ReadonlySet<string> = new Set([
-  ...['approvalKeyId', 'at', 'audienceDigest', 'body', 'bot', 'brand', 'bundleId', 'by', 'candidates'],
-  ...['card', 'cause', 'claimedBy', 'code', 'codeSource', 'commit', 'component', 'control', 'counts'],
+  ...[
+    'approvalKeyId',
+    'askId',
+    'at',
+    'audienceDigest',
+    'body',
+    'bot',
+    'brand',
+    'bundleId',
+    'by',
+    'candidates',
+  ],
+  ...[
+    'card',
+    'cause',
+    'channel',
+    'claimedBy',
+    'code',
+    'codeSource',
+    'commit',
+    'component',
+    'control',
+    'counts',
+  ],
   ...['current', 'date', 'day', 'decidedBy', 'deviceId', 'emoji', 'ending', 'field', 'folderId', 'from'],
   ...['grantId', 'handoffId', 'icon', 'id', 'key', 'keyId', 'kind', 'language', 'letter', 'lines', 'lint'],
   ...['machine', 'marks', 'mediaType', 'membersDigest', 'messageId', 'model', 'nodeId', 'nonce', 'of'],
@@ -77,6 +101,8 @@ export const FORM: ReadonlySet<string> = new Set([
   'tools',
   // Of a proposed way of doing something: what becomes of it, how its programs were tried, and the names of tools.
   ...['becomes', 'mark', 'trial', 'wants'],
+  // Of a call to a business: its ids, and the name of a time zone.
+  ...['accountId', 'actionId', 'zone'],
 ]);
 /** What names a kind also in the words of a call: a tool that is asked to "[vault: Shed]" instead of to "send" fails. */
 const NAMES_A_KIND: ReadonlySet<string> = new Set(['id', 'kind', 'op', 'operation', 'role', 'state', 'type']);

@@ -40,6 +40,8 @@ export interface UnderWay {
   /** Whether that is the commit that was proved. Somebody can make a tag by hand. */
   isTagRight?: boolean;
   build?: Run;
+  /** The run that looks at the trials by hand and makes the draft public. */
+  offer?: Run;
   phone?: Run;
 }
 

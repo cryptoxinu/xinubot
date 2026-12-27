@@ -4,11 +4,13 @@ import type { Host } from '../host.ts';
 import type { CallContext } from '../ports.ts';
 import type { OwnerMessage, SqlDriver, Tx } from '../store/index.ts';
 import type { Intake, Taken } from '../vault/intake.ts';
-import { type Source, isMoved, moved, noteTakes, writeItems } from '../vault/items.ts';
+import type { Typed } from '../vault/left-out.ts';
+import { type Source, asTold, isMoved, moved, noteTakes, writeItems } from '../vault/items.ts';
 import { tellReplaced } from '../vault/replaced.ts';
 import { type Looked, type Plan, isLate } from '../vault/withdraw.ts';
 import type { Devices } from './devices.ts';
 import { Files } from './files.ts';
+import { isHeld } from './held.ts';
 import type { LateWords } from './late-words.ts';
 import { Visibility, hidden } from './private.ts';
 
@@ -62,7 +64,10 @@ export class OwnerWords {
   /** Before the transaction: takes the values out and has them sealed. */
   async take(c: CallContext, m: OwnMessage, how: How = {}): Promise<Taken> {
     const { threadId, stored, ...given } = m;
-    const space = this.#h().store.readTx((r) => spaceOf(r, threadId, c.deviceId));
+    const [space, isInQuestion] = this.#h().store.readTx((r) => [
+      spaceOf(r, threadId, c.deviceId),
+      isHeld(r, c.deviceId),
+    ]);
     const { source = null, at = Infinity, was = [] } = stored ?? {};
     const whose = { threadId, space, source, since: at, was };
     let looked: Looked | undefined;
@@ -70,7 +75,7 @@ export class OwnerWords {
     try {
       taken = await this.#intake.take(
         {
-          ...{ ...given, space, thread: threadId, ...(source === null ? {} : { source }) },
+          ...{ ...given, space, isInQuestion, thread: threadId, ...(source === null ? {} : { source }) },
           found: async (values) => {
             looked = await this.#late.look(whose, values);
           },
@@ -84,6 +89,11 @@ export class OwnerWords {
       await this.#intake.undo(taken);
       throw e;
     }
+  }
+
+  /** The same for the fields of a form, which stood in no message. */
+  takeTyped(o: { space: string; threadId: string; op: string }, typed: Typed): Promise<Taken> {
+    return this.#intake.takeTyped({ space: o.space, thread: o.threadId, op: o.op }, typed);
   }
 
   /**
@@ -153,7 +163,7 @@ export class OwnerWords {
       if (b.type === 'attachment' && !files.mayName(b.blob, m.threadId)) hidden('file');
     // A word that stops a run is heard whatever has become of the bot.
     if (m.stops === undefined) this.#requireBot(t, m.threadId);
-    const chips = this.write(t, space, taken);
+    const chips = this.write(t, c, space, taken);
     const accepted = t.acceptOwnerMessage({ ...m, deviceId: c.deviceId, blocks: taken.blocks, chips });
     this.note(t, { messageId: accepted.messageId }, m.threadId, taken);
     // Whoever waits for this one goes on after the transaction, as that ends in the same turn.
@@ -168,18 +178,24 @@ export class OwnerWords {
     if (row !== undefined) this.#h().optional('roster')?.require(t, String(row['bot']), String(row['space']));
   }
 
-  write(t: Tx, space: string, { items, stamp, isStill }: Taken): ReturnType<typeof writeItems> {
+  write(
+    t: Tx,
+    { deviceId }: Pick<CallContext, 'deviceId'>,
+    space: string,
+    { items, stamp, isStill }: Taken,
+  ): ReturnType<typeof writeItems> {
     const { clock } = this.#h();
     // The owner has said a value somewhere else meanwhile, so that is to be sealed as well.
     if (!isStill(t)) moved();
-    return writeItems(t, { space, items, stamp, clock, audit: this.#h().port('audit') });
+    const heldBy = isHeld(t, deviceId) ? deviceId : undefined;
+    return writeItems(t, { space, items, stamp, heldBy, clock, audit: this.#h().port('audit') });
   }
   /** With what was taken, after it is stored. A reader that is not done is waited for from here on. */
   note(t: Tx, source: Source, threadId: string, taken: Taken, by: 'intake' | 'owner' = 'intake'): void {
     noteTakes(t, { source, threadId, items: taken.items, clock: this.#h().clock });
     const plan = this.#plans.get(taken);
     if (plan !== undefined) this.#late.carryOut(t, plan, source, taken, by);
-    tellReplaced(t, { source, threadId, items: taken.items });
+    tellReplaced(t, { source, threadId, items: asTold(t, taken.items) });
     this.#late.follow(source, taken);
   }
 }

@@ -71,6 +71,61 @@ const runAudience = `coalesce(
 export const visibleOrigin = `o.thread_id IN (SELECT id FROM threads WHERE private_to IS NULL OR private_to = ?)
   AND NOT EXISTS (SELECT 1 FROM json_each(${runAudience}) WHERE value IS NOT NULL AND value IS NOT ?)`;
 
+/** Whom something that was read may be told: all devices, one, or nobody where it cannot be said for whom it was. */
+export type Audience = 'space' | 'nobody' | { device: string };
+
+/** `owners`: null for shared, a device, or 0 for a thread that is gone. Two devices have nothing in common. */
+function audienceOf(owners: readonly unknown[]): Audience {
+  const [first, ...more] = new Set(owners.filter((x) => x !== null));
+  if (first === undefined) return 'space';
+  return more.length === 0 && typeof first === 'string' ? { device: first } : 'nobody';
+}
+const listed = (json: unknown): unknown[] => JSON.parse(String(json)) as unknown[];
+
+/**
+ * For whom a run works: by its thread and by those of the runs above it, and of an automation also by the thread that asked
+ * for it, for its own is a shared one.
+ */
+export function audienceOfRun(r: Reader, runId: string): Audience {
+  const rows = r
+    .prepare(
+      `WITH RECURSIVE up (id) AS (
+         SELECT ?1 UNION SELECT j.value FROM up JOIN runs k ON k.id = up.id,
+           json_each(json_array(k.parent_id, k.root_id)) j WHERE j.value IS NOT NULL)
+       SELECT iif(w.id IS NULL, 0, w.private_to) AS owner,
+         iif(o.automation IS NULL, '[]', ${runAudience}) AS asked
+       FROM up LEFT JOIN runs o ON o.id = up.id LEFT JOIN threads w ON w.id = o.thread_id`,
+    )
+    .all([runId]);
+  return audienceOf(rows.flatMap((x) => [x['owner'], ...listed(x['asked'])]));
+}
+
+/** For whom an automation looks at something, without a run. */
+export function audienceOfAutomation(r: Reader, a: { bot: string; slug: string }): Audience {
+  const row = r
+    .prepare(`SELECT ${audience} AS owners FROM automations a ${threads} WHERE a.bot = ? AND a.slug = ?`)
+    .get([a.bot, a.slug]);
+  return row === undefined ? 'nobody' : audienceOf(listed(row['owners']));
+}
+
+/** For whom these talks are together. Null is none; one that is gone is nobody's. */
+export function audienceOfThreads(r: Reader, ids: readonly (string | null)[]): Audience {
+  const find = r.prepare('SELECT private_to FROM threads WHERE id = ?');
+  return audienceOf(
+    ids.flatMap((id) => {
+      if (id === null) return [];
+      const row = find.get([id]);
+      return [row === undefined ? 0 : row['private_to']];
+    }),
+  );
+}
+/** Two that are nobody's have nothing in common. */
+export const isSameAudience = (x: Audience, y: Audience): boolean =>
+  typeof x === 'object' && typeof y === 'object' ? x.device === y.device : x === 'space' && y === 'space';
+/** Whether whoever reads along there may hear of something that is for `of`. */
+export const mayHear = (there: Audience, of: Audience): boolean =>
+  of === 'space' || isSameAudience(there, of);
+
 /** Only a current run carries current labels. Only shared work may use a name. */
 export const awayAudience = `CASE WHEN o.automation IS NULL THEN 'other'
   WHEN NOT (${visibleOrigin}) THEN CASE

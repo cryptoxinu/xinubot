@@ -43,6 +43,8 @@ const allowed = (kind: DeviceKind, id: RouteId, method: string): boolean => {
   if (kind === 'node' || id === 'WS /node') return kind === 'node' && id === 'WS /node';
   // Only the device that signed for an export sees it, and a command line has no key to sign with.
   if (kind === 'cli' && id.includes(' /exports')) return false;
+  // Reading, but only a device with a key of its own opens it.
+  if (/^GET \/vault\/(keys|locks|items\/\{id\}\/(envelope|words))$/.test(id)) return kind !== 'cli';
   return kind !== 'cli' || method === 'GET' || CLI.includes(id);
 };
 
@@ -100,6 +102,12 @@ test('permissions.table: a command line answers questions and notices only, and 
   assert.deepEqual(await cli.call('POST', '/sync/ledger', { entries: [] }), { applied: [], open: [] });
 });
 
+/** What they do with a right signature has tests of its own: `gateway/pairing` and `vault-screens`. */
+const TESTED: readonly RouteId[] = [
+  ...(['POST /devices/enrol', 'POST /vault/setup', 'POST /vault/device', 'POST /vault/rekey'] as const),
+  'POST /vault/items/{id}/choice',
+];
+
 test('approval_key.k_routes: every route marked K asks for the right signature', async (t) => {
   const done: string[] = [];
   const own = ALL.filter(
@@ -108,7 +116,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
   const { g, phone, add } = await paired(t, {
     wire: () => {
       for (const { id } of own) {
-        if (['POST /resume', 'POST /devices/enrol', 'PUT /link/relay'].includes(id)) continue;
+        if (['POST /resume', 'PUT /link/relay'].includes(id) || TESTED.includes(id)) continue;
         mount(id, {
           handle: (_t, _q, c) => {
             done.push(`${id} ${c.signed?.kind ?? 'unsigned'}`);
@@ -119,7 +127,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
     },
   });
   const cli = await add('cli');
-  assert.equal(own.length, 16);
+  assert.equal(own.length, 21);
   for (const { id, route, path } of own) {
     const field = id === 'POST /devices/enrol' ? 'owner' : 'authority';
     const [kind = 'resume'] = route.approvalKey ?? [];
@@ -133,7 +141,9 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
     };
     const fields = SIGNED[kind] ?? {};
     const right = { kind: kind as 'resume', ...fields };
-    if (id !== 'POST /proposals/{id}/resolve') assert.equal(await call(undefined), 'needs_approval', id);
+    // These two take a choice without a signature as well.
+    if (!['POST /proposals/{id}/resolve', 'POST /vault/items/{id}/choice'].includes(id))
+      assert.equal(await call(undefined), 'needs_approval', id);
     const other =
       kind === 'purge' ? { kind: 'resume' as const } : { kind: 'purge' as const, refs: ['fct_1'] };
     assert.equal(await call(phone.own(other)), 'approval_mismatch', id);
@@ -149,11 +159,12 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
       id,
     );
     assert.equal(await call(good, cli), 'policy_blocked', id);
-    if (id === 'POST /devices/enrol') continue; // Its offer has tests of its own.
+    if (TESTED.includes(id)) continue;
     assert.equal(await call(good), 'done', id);
     assert.equal(await call(good), 'conflict', `${id}: a used nonce`);
   }
-  assert.equal(done.length, own.length - 3);
+  // Those that are tested elsewhere, and the two that the gateway has itself.
+  assert.equal(done.length, own.length - TESTED.length - 2);
   assert.ok(done.every((d) => !d.endsWith('unsigned')));
   // Used up for good, a restart included.
   const again = phone.own({ kind: 'resume' });
@@ -170,6 +181,7 @@ const SIGNED: Record<string, JsonObject> = {
   automation: { purpose: 'enable', items: [] },
   purge: { refs: ['fct_1'] },
   resume: {},
+  restart: { expectedBackAt: 1 },
   house_remove: {},
   house_no_heat: { part: 'prt_1', name: 'Kettle' },
   link_relay: { url: 'https://relay.example/', billDay: 14 },
@@ -198,6 +210,10 @@ const SIGNED: Record<string, JsonObject> = {
     },
   },
   resolve: { actionId: 'act_1', outcome: 'confirmed' },
+  vault_setup: { ownerPub: 'x', wraps: [] },
+  vault_choice: { item: 'itm_1', version: 1, count: 1, choice: 'ask', places: [], everyBot: true, bots: [] },
+  vault_device: { ownerPub: 'x', forDevice: 'dev_1', vaultPub: 'x', wrap: 'x', proof: 'x' },
+  vault_rekey: { ownerPub: 'x', wraps: [], items: 0, former: 'x', digest: 'x' },
   release: { version: '1.1.0', commit: 'ab'.repeat(20), digest: 'ab'.repeat(32) },
   rollback: { version: '1.0.0' },
   device: {

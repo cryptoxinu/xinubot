@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { ownerRoot } from '../../../daemon/test/support/folders.ts';
@@ -28,6 +28,13 @@ export function folderOf(
 /** A daemon with a phone, whose model says hello and is asked nothing else. */
 export const importWorld = (t: TestContext): Promise<World> =>
   newWorld(t, { mac: false, start: { importer: true }, turns: [says('Good morning.')] });
+
+/** So many bytes the daemon has written until now, wherever they went. Only Linux counts them. */
+export function writtenBy(w: World): number | null {
+  if (process.platform !== 'linux') return null;
+  const io = readFileSync(`/proc/${String(w.daemon.child.pid)}/io`, 'utf8');
+  return Number(/^wchar: (\d+)$/m.exec(io)?.[1]);
+}
 
 export async function begins(w: World, path: string, body: JsonObject): Promise<string> {
   return (await w.phone.change('POST', path, body))['importId'] as string;

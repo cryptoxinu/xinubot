@@ -8,7 +8,9 @@ import { reasonOf } from '../model-control/labels.ts';
 import { standInsOf } from '../model-control/stand-in.ts';
 import { type Automation, isTimed } from './automation.ts';
 import { type CostLine, costLine } from './cost-line.ts';
+import { dayWords, hadItsDay } from './daily-cap.ts';
 import { WAITS_FOR_OWNER, holdWords, inForce } from './holds.ts';
+import { mindsOf } from './minds.ts';
 import { nextTimes } from './missed.ts';
 import type { Parts } from './parts.ts';
 import { REFUSED, judge } from './right.ts';
@@ -18,7 +20,7 @@ import { waitsIn } from './triggers/kinds.ts';
 import type { Versions } from './versions.ts';
 import { whenWords } from './words.ts';
 
-const LIMITS: Readonly<Record<LimitName | 'clock', string>> = {
+export const LIMITS: Readonly<Record<LimitName | 'clock', string>> = {
   clock: 'the clock of this Mac, which was wrong',
   ...{ run: 'the limit of one run', automation: 'its own limit for a day', bot_day: 'the limit of its bot' },
   ...{ mandate_day: 'what its mandate allows a day', mandate_month: 'what its mandate allows a month' },
@@ -32,8 +34,15 @@ const NOTHING: CostLine = {
 };
 
 /** One automation as a screen and a bot read it. `null`: there is nothing in force, and nothing waits. */
-export function viewOf(p: Parts, r: Reader, versions: Versions, s: Stored): AutomationView | null {
-  const waiting = versions.waitingSheet(r, s);
+export function viewOf(
+  p: Parts,
+  r: Reader,
+  versions: Versions,
+  s: Stored,
+  /** Whether whoever reads it sees this talk. A version that waits in another one is not there for them. */
+  sees?: (threadId: string) => boolean,
+): AutomationView | null {
+  const waiting = versions.waitingSheet(r, s, sees);
   const a = inForce(p, r, s);
   const shown = a ?? (waiting?.sheet.automation as Automation | undefined);
   if (shown === undefined) return null;
@@ -45,7 +54,9 @@ export function viewOf(p: Parts, r: Reader, versions: Versions, s: Stored): Auto
   // One that came with a new bot was never approved, and is off until the owner signs the same sheet.
   const again = a !== null ? mayNot(p, r, versions, s) : {};
   const hooks = hooksOf(r, s);
+  const models = mindsOf(p, r, shown, s.bot);
   return {
+    ...(models === null ? {} : { models }),
     ...{ bot: s.bot, slug: s.slug, name: shown.name, space: s.space, version: s.version },
     ...(s.approvedVersion === null ? {} : { approvedVersion: s.approvedVersion }),
     ...{ enabled: s.enabled, holds: s.holds, provenance: s.provenance, priority: s.priority },
@@ -121,14 +132,19 @@ export const viewsOf = (
   p: Parts,
   r: Reader,
   versions: Versions,
-  o: { bot?: string; space?: string; shows?: (s: Stored) => boolean } = {},
+  o: {
+    bot?: string;
+    space?: string;
+    shows?: (s: Stored) => boolean;
+    sees?: (threadId: string) => boolean;
+  } = {},
 ): AutomationView[] =>
   automationsWhere(r, '(?1 IS NULL OR bot = ?1) AND (?2 IS NULL OR space = ?2)', [
     o.bot ?? null,
     o.space ?? null,
   ])
     .filter((s) => o.shows?.(s) !== false && inForce(p, r, s)?.job?.runner !== 'reminder')
-    .flatMap((s) => viewOf(p, r, versions, s) ?? []);
+    .flatMap((s) => viewOf(p, r, versions, s, o.sees) ?? []);
 
 /**
  * What rests since a restore, reminders too, each with the reference that a signature with the purpose `restore` takes
@@ -143,7 +159,7 @@ export const restingOf = (r: Reader, versions: Versions, shows: (s: Stored) => b
 /** Why a firing by hand would start nothing now, in words; null when it may start. */
 export function whyNotNow(p: Parts, r: Reader, s: Stored): string | null {
   const j = judge(p, r, s);
-  if (j.ok) return null;
+  if (j.ok) return hadItsDay(r, s, j.a, p.clock.now()) ? `It ${dayWords(j.a)}` : null;
   return s.holds.length > 0 && j.why === 'held'
     ? s.holds.map((h) => holdWords(h.cause)).join(' ')
     : REFUSED[j.why];

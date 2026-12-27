@@ -103,6 +103,23 @@ import XinuProtocol
     return clock(try #require(clock(.now).stamp(now).date))
   }
 
+  /// In London half past two is an hour like every other on the night on which the clocks of New York skip it.
+  @Test func anHourOfAnotherPlaceIsNotMoved() throws {
+    let clock = try Self.newYork("2027-03-14T12:00")
+    let said = { (words: String) in words.replacing("\u{202f}", with: " ") }
+    let stamp = clock.stamp("2027-03-14T02:30")
+    #expect(said(clock.short(stamp)) == "2:30 AM")
+    #expect(said(clock.near(stamp)) == "2:30 AM")
+    #expect(said(clock.long(stamp)) == "March 14, 2:30 AM")
+    let event = TimelineEvent(
+      at: "2027-03-14T02:30", day: "2027-03-14", title: "London", state: .unknown("cancelled"),
+      tag: "Cancelled")
+    let words = try #require(EventWords.all([event], current: nil, clock).first)
+    #expect(said(words.spoken) == "2:30 AM. London. Cancelled")
+    // A moment with its zone is still told on the clock of the device.
+    #expect(said(clock.short(clock.stamp("2027-03-14T14:30:00Z"))) == "10:30 AM")
+  }
+
   @Test(arguments: ["2027-03-14", "2027-11-07", "2027-06-01"])
   func threeInTheAfternoonIsThree(day: String) throws {
     let clock = try Self.newYork("\(day)T00:10")

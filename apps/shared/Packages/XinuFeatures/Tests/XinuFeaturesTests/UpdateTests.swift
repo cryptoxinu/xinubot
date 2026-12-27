@@ -289,7 +289,12 @@ import XinuSync
     status.previous = UpdatePrevious(version: "1.0.0", until: 2)
     #expect(!look().isBusy && look().step == nil && look().other?.version == "1.0.0")
     #expect(look().title == "Version 1.1.0 is being tried")
+    #expect(look().text?.contains("the version before returns by itself") == true)
     status.previous = nil
+    // The vault got another key meanwhile, because a device was removed.
+    status.noPrevious = .vaultKey
+    #expect(look().other == nil && look().text?.contains("You can no longer go back") == true)
+    status.noPrevious = nil
     // Neither of the two runs: the page says why, and asks for nothing.
     status.state = UpdateState(state: .rescue, at: 1, version: "1.1.0", reason: "disk_low")
     for link in [LinkState.live, .updateWaits] {

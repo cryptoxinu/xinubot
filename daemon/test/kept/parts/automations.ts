@@ -59,7 +59,7 @@ export const automations: Part = {
     const [boat] = d.rows("SELECT id FROM cards WHERE kind = 'text' AND body LIKE '%new boat%'");
     await d.phone.change('POST', '/attention/less', { itemId: String(boat?.['id']), word: 'never' });
     assert.ok(await isHushed(w), 'it is not kept that the owner wants no notification for it');
-    await app.put(automation({ slug: PAUSED }));
+    await app.on(automation({ slug: PAUSED }));
     await app.state(PAUSED, 'pause');
 
     await app.remind({ text: TEXT, at: '20m' });
@@ -89,7 +89,12 @@ export const automations: Part = {
       d.rows('SELECT DISTINCT automation FROM runs WHERE automation IS NOT NULL').map((r) => r['automation']),
       [SIGNED],
     );
-    assert.equal(d.rows('SELECT 1 FROM deliveries').length, 2, 'the result and the reminder, once each');
+    // The step of a system is not one of these: see `systems.ts`.
+    const came = d.rows(
+      `SELECT 1 FROM deliveries x LEFT JOIN occurrences o ON o.id = x.occurrence_id
+       WHERE ifnull(o.automation, '') NOT GLOB 'sys-*'`,
+    );
+    assert.equal(came.length, 2, 'the result and the reminder, once each');
   },
   async between(w) {
     await automationApp(w.d.phone).state(SIGNED, 'pause');

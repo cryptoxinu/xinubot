@@ -8,6 +8,8 @@ import { copyFileSync, rmSync } from 'node:fs';
 import { test } from 'node:test';
 import type { ApprovalCard, Json, JsonObject } from '@xinu/proto';
 import { Breakers } from '../../../src/models/breakers.ts';
+import { readRun } from '../../../src/engine/rows.ts';
+import { PlanLeaves } from '../../../src/runtime/plan-leaves.ts';
 import { planHolds } from '../../../src/runtime/claude-plan/holds.ts';
 import { dataDir } from '../../../src/store/datadir.ts';
 import { STILL_OPEN } from '../../../src/runtime/claude-plan/message.ts';
@@ -87,6 +89,60 @@ test('LN-4: a plan sign-in that is not proven plan-safe runs on the native lane,
     d.rows('SELECT lane FROM runs WHERE id = ?', runId)[0]?.['lane'],
     'native',
     'an unproven plan login is kept off the subscription lane',
+  );
+});
+
+// R-637 / L39b: the owner's signed leave is the one switch that lets a run the owner did not attend draw on a plan. With
+// no leave such a run stays off the plan (native lane); once the owner signs a leave that covers it the SAME run follows
+// the plan lane to the vendor. `isOwnersTurn` is unchanged: an attended root owner turn needs no leave and is reached
+// without one. The real planner gate decides here (`force: false`), reading the one engine through `resolvedFor`.
+test('plan.entry: a run nobody attends reaches the plan only under the owner’s signed leave', async (t) => {
+  const d = await planDaemon(t, [answers('From the plan.')], {
+    force: false,
+    native: [{ events: [{ text: 'From an endpoint.' }, { stop: 'end' }] }],
+  });
+  const account = planSignIn(d);
+  const planner = d.host.port('planner');
+  // A real owner run row, which we vary to stand for a run nobody attends (its origin in the store stays the owner's).
+  const runId = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
+  assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-10).join(''));
+  assert.ok(
+    d.probe.sessions.length > 0,
+    'the attended owner turn reached the plan with no leave, as it needs none',
+  );
+  const row = d.store.readTx((r) => readRun(r, runId));
+  const unattended = { ...row, attended: false };
+
+  // Nobody attends it and there is no leave: it is kept off the plan lane, so no prompt would reach the vendor.
+  assert.equal(planner.plan(unattended).lane, 'native', 'no leave: a run nobody attends stays native');
+
+  // The owner signs a leave for all of their own work on this plan sign-in.
+  const leaves = new PlanLeaves({ store: () => d.store, clock: d.host.clock });
+  leaves.grant({ account, work: 'all', turnsPerDay: 10 });
+
+  // Now the same run follows the plan lane to the vendor, while the attended owner turn was never gated on a leave.
+  assert.equal(planner.plan(unattended).lane, 'runtime', 'with the leave: the plan lane is chosen');
+  assert.equal(planner.plan({ ...row, attended: true }).lane, 'runtime', 'an owner turn needs no leave');
+});
+
+// R-637 point 5 / plan.first_look: the gate that chooses a model only LOOKS; it writes no reservation. The one write is
+// `reserve`, later, in the plan runtime. An attended owner turn (exempt) reserves nothing either. So however many times
+// the choice is read, `plan_turns` stays empty until a turn is actually reserved.
+test('plan.first_look: choosing a model for a run under a leave reserves nothing', async (t) => {
+  const d = await planDaemon(t, [answers('From the plan.')], { force: false });
+  const account = planSignIn(d);
+  const leaves = new PlanLeaves({ store: () => d.store, clock: d.host.clock });
+  leaves.grant({ account, work: 'all', turnsPerDay: 10 });
+  const planner = d.host.port('planner');
+  const runId = (await d.phone.send(await d.thread(), 'Hello'))['runId'] as string;
+  assert.equal(await d.settled(runId), 'succeeded', d.lines.slice(-10).join(''));
+  const row = d.store.readTx((r) => readRun(r, runId));
+  for (let i = 0; i < 3; i++)
+    assert.equal(planner.plan({ ...row, attended: false }).lane, 'runtime', 'the leave is read on each look');
+  assert.equal(
+    Number(d.rows('SELECT count(*) AS n FROM plan_turns')[0]?.['n']),
+    0,
+    'no look (nor the exempt owner turn that ran) wrote a reservation',
   );
 });
 

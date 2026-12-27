@@ -121,16 +121,24 @@ test('add.one_signature: a service that names another place for the sign-in is n
 });
 
 for (const how of ['no', 'hour', 'restart'])
-  test(`add.one_signature: nothing is left without the signature, and the access is ended (${how})`, async (t) => {
+  test(`add.one_signature: nothing is left without the signature (${how})`, async (t) => {
     const { x, desk, add, signIn } = await lab(t);
     const { id } = await add();
     await signIn(id);
     assert.equal(desk.auth.alive(sam).length, 1);
+    assert.equal(x.keychain.secrets.size, 0, how);
+    // Where the owner reads what a killed daemon could not end.
+    x.thread();
     if (how === 'no') await x.decline(id);
     if (how === 'hour') await x.clock.advance(60 * 60_000);
     if (how === 'restart') await x.restart();
-    await until('the access has ended', () => desk.auth.alive(sam).length === 0);
     await x.gone();
+    const told = x.read((r) =>
+      r.prepare("SELECT 1 FROM cards WHERE body ->> '$.code' = 'connection_forgotten'").all(),
+    );
+    // The access was in the memory of the process that is gone, so only the owner can end it now, and is told so.
+    assert.equal(told.length, how === 'restart' ? 1 : 0, how);
+    if (how !== 'restart') await until('the access has ended', () => desk.auth.alive(sam).length === 0);
     assert.equal((await x.list()).accounts.length, 0, how);
     assert.equal(x.keychain.secrets.size, 0, how);
     const left = x.read((r) => r.prepare("SELECT 1 FROM policy_items WHERE key LIKE 'mcp:%'").all());

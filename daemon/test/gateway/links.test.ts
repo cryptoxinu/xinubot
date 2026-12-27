@@ -11,10 +11,18 @@ import { finished } from '../support/finished-run.ts';
 import { paired } from '../support/paired.ts';
 import { pngOf } from '../support/picture.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
-import { NO_LABELS } from '../support/temp-store.ts';
+import { NO_LABELS, typed } from '../support/temp-store.ts';
 
 const TENTS = 'https://example.org/tents';
-const HOUR = 60 * 60 * 1000;
+
+/** `privateTo`: the device whose private talk read it; null where nobody can say whose it was. */
+interface ReadOf {
+  space?: string;
+  finalUrl?: string;
+  withPictures?: boolean;
+  isKept?: boolean;
+  privateTo?: string | null;
+}
 
 /** The gateway with the real cards over the real cache. `asked`: every address that anything went out for. */
 async function lab(t: TestContext) {
@@ -43,11 +51,13 @@ async function lab(t: TestContext) {
   return {
     ...{ ...p, asked, newId },
     /** What stands in the store when a bot has read this page. */
-    async read(url: string, o: { space?: string; finalUrl?: string; withPictures?: boolean } = {}) {
-      const { space = 'work', finalUrl = url, withPictures = false } = o;
+    async read(url: string, o: ReadOf = {}) {
+      const { space = 'work', finalUrl = url, withPictures = false, isKept = false, privateTo } = o;
+      const audience =
+        privateTo === undefined ? 'space' : privateTo === null ? 'nobody' : { device: privateTo };
       const parts = { icon: 'https://example.org/icon.png', picture: 'https://example.org/big.png' };
       made?.read(
-        { space, url, signal: new AbortController().signal },
+        { space, url, audience, isKept },
         {
           ...{ finalUrl, title: `Title of ${finalUrl}`, text: '', via: 'local' },
           card: { site: 'The tent shop', ...(withPictures ? parts : {}) },
@@ -55,14 +65,20 @@ async function lab(t: TestContext) {
       );
       await made?.done();
     },
-    say(threadId: string, text: string, role: 'bot' | 'owner' | 'peer' = 'bot', more: MessageBlock[] = []) {
+    say(threadId: string, text: string, role: 'bot' | 'peer' = 'bot', more: MessageBlock[] = []) {
       const id = newId('msg');
-      const source = role === 'owner' ? 'owner' : 'bot';
-      const origin = role === 'owner' ? 'owner' : 'agent';
       const blocks: MessageBlock[] = [{ type: 'text', text }, ...more];
-      g.host.store.tx((x) => x.putMessage({ id, threadId, role, source, origin, blocks }));
+      const from = { source: 'bot', origin: 'agent' } as const;
+      g.host.store.tx((x) => x.putMessage({ id, threadId, role, ...from, blocks }));
       return id;
     },
+    /** The owner's own words come in by another way than those of a bot. */
+    ownerSays: (threadId: string, text: string): string =>
+      g.host.store.tx((x) =>
+        x.acceptOwnerMessage({
+          ...{ threadId, deviceId: p.phone.id, clientOpId: 'own-words', blocks: typed(text) },
+        }),
+      ).messageId,
   };
 }
 const linksOf = async (d: ScriptedDevice, id: string): Promise<MessageLinksAnswer['cards']> =>
@@ -106,7 +122,7 @@ test('links.card: only what a bot says has cards, and not what it wrote down for
   const x = await lab(t);
   await x.read(TENTS);
   const thread = x.g.thread();
-  assert.deepEqual(await linksOf(x.phone, x.say(thread, TENTS, 'owner')), []);
+  assert.deepEqual(await linksOf(x.phone, x.ownerSays(thread, TENTS)), []);
   assert.deepEqual(await urlsOf(x.phone, x.say(thread, TENTS, 'peer')), [TENTS]);
   const note: MessageBlock = { type: 'text', text: TENTS, checkpoint: true };
   assert.deepEqual(await linksOf(x.phone, x.say(thread, 'Half done.', 'bot', [note])), []);
@@ -138,11 +154,32 @@ test('links.private: a message in a private talk of another device looks like on
   assert.deepEqual(await urlsOf(x.phone, id), [TENTS]);
 });
 
-test('links.private: no card tells what a private talk of another device may have opened', async (t) => {
+test('links.private: a page that was read for one device alone has a card there and nowhere else', async (t) => {
   const x = await lab(t);
   const mac = await x.add('mac');
   const id = x.say(x.g.thread(), TENTS);
-  const elsewhere = x.say(x.g.thread({ space: 'personal' }), TENTS);
+  await x.read(TENTS, { privateTo: x.phone.id, withPictures: true });
+  assert.deepEqual(await linksOf(mac, id), []);
+  const [own] = await linksOf(x.phone, id);
+  assert.equal(own?.url, TENTS);
+  assert.equal((await mac.raw('GET', `/blobs/${own?.picture ?? ''}`)).status, 404);
+  // Once a shared talk has it too, it is no secret any more.
+  await x.read(TENTS, { isKept: true });
+  assert.deepEqual(await urlsOf(mac, id), [TENTS]);
+  assert.deepEqual(await urlsOf(x.phone, id), [TENTS]);
+});
+
+test('links.private: a card of nobody is made for nobody', async (t) => {
+  const x = await lab(t);
+  await x.read(TENTS, { privateTo: null });
+  assert.deepEqual(await linksOf(x.phone, x.say(x.g.thread(), TENTS)), []);
+});
+
+test('links.private: what a private talk does takes no card from a page that all may know of', async (t) => {
+  const x = await lab(t);
+  const mac = await x.add('mac');
+  const id = x.say(x.g.thread(), TENTS);
+  await x.read(TENTS);
   x.g.host.store.tx((tx) => {
     const run = finished(x.newId, tx, { bot: 'primary', space: 'work', privateTo: x.phone.id });
     const now = x.g.clock.now();
@@ -151,16 +188,9 @@ test('links.private: no card tells what a private talk of another device may hav
        VALUES (?, ?, 1, 'tool', 'web_fetch', 'fetch', ?, 'done', ?, ?, ?)`,
     ).run([x.newId('stp'), run, JSON.stringify(NO_LABELS), now, now, now]);
   });
-  await x.g.clock.advance(1000);
-  await x.read(TENTS);
-  await x.read(TENTS, { space: 'personal' });
-  assert.deepEqual(await linksOf(mac, id), []);
-  assert.deepEqual(await urlsOf(x.phone, id), [TENTS]);
-  assert.deepEqual(await urlsOf(mac, elsewhere), [TENTS], 'the other space is not held back');
-  // The card that it made is over, and one of an open talk is there again.
-  await x.g.clock.advance(DAY_MS + HOUR);
-  await x.read(TENTS);
+  await x.read(TENTS, { privateTo: x.phone.id, isKept: true });
   assert.deepEqual(await urlsOf(mac, id), [TENTS]);
+  assert.deepEqual(await urlsOf(x.phone, id), [TENTS]);
 });
 
 test('links.life: a card and the right to its pictures end after a day, and with the device', async (t) => {

@@ -47,12 +47,7 @@ export class Words implements LinkedInput {
       run.link === 'consult'
         ? `: ${by}, another bot of the owner, asks you what follows and waits for it${until}. You can only read. Answer from what you know in ${run.space}, with the date of what you rely on, and say so when you do not know. Your last message is the answer: ${LENGTH}.`
         : `: ${by} has given you this part of what the owner asked for${until}. You may use only: ${(run.linkTools ?? []).map((x) => x.replace(':inside', '')).join(', ')}. Your last message goes back as the result: ${LENGTH}. If you cannot finish, say how far you came and what is missing.`;
-    const rules = run.link === 'spawn' ? (this.#p.taskBlock()?.(parent.id) ?? null) : null;
-    return [
-      noted('told', lead, NONE),
-      ...(rules === null ? [] : [textPart('rules', rules, about)]),
-      ...this.#given(r, run).map((text) => textPart('task', text, about)),
-    ];
+    return [noted('told', lead, NONE), ...this.#given(r, run).map((text) => textPart('task', text, about))];
   }
   /** For a bot that the owner has called into a talk of another one (W44). */
   #asGuest(r: Reader, run: Run): Part[] {

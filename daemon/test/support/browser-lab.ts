@@ -6,6 +6,7 @@ import type { JsonObject } from '@xinu/proto';
 import { type BrowserOptions, browserModule } from '../../src/browser/module.ts';
 import type { Browser } from '../../src/browser/service.ts';
 import type { SiteConnections, SiteIdentity } from '../../src/browser/sites.ts';
+import { SITES, SiteAccounts, siteIdentityKey } from '../../src/connections/sites.ts';
 import type { Tx } from '../../src/store/index.ts';
 import type { Called, Resumed } from '../../src/tools/types.ts';
 import { CHROME_APP, type Ends, HEADLESS, spki } from './chrome-lab.ts';
@@ -15,37 +16,38 @@ import type { FixtureWeb } from './fixture-web.ts';
 import { accountId } from './policy-start.ts';
 import { SPACE, type WebLab, account, webLab } from './web-lab.ts';
 
-/** Stands for the connections of L36a: who owns which account, and what it was told. */
-export class FakeConnections implements SiteConnections {
-  readonly owners = new Map<string, string>();
+/** The real accounts of sites (L36a), and what they were told. */
+export class WatchedSites implements SiteConnections {
   readonly told: string[] = [];
-  /** In the transaction that notes it. */
-  onSignedIn: (account: string, t: Tx) => void = () => undefined;
+  readonly #real: SiteAccounts;
+  constructor(real: SiteAccounts) {
+    this.#real = real;
+  }
 
   owns(id: string, who: SiteIdentity): boolean | null {
-    const owner = this.owners.get(id);
-    return owner === undefined ? null : owner === who.principal;
+    return this.#real.owns(id, who);
   }
-  /** The account that it began with, or none: a site without a name raises `binding` by one. */
   signedIn(t: Tx, id: string, who: SiteIdentity | null, from: number): number | null {
-    const to = who === null ? from + 1 : from;
-    const { changes } = t
-      .prepare('UPDATE accounts SET binding = ? WHERE id = ? AND binding = ?')
-      .run([to, id, from]);
-    if (Number(changes) === 0) return null;
-    this.told.push(`signed in ${who?.shown ?? 'without a name'}`);
-    if (who !== null) this.owners.set(id, who.principal);
-    this.onSignedIn(id, t);
+    const to = this.#real.signedIn(t, id, who, from);
+    if (to !== null) this.told.push(`signed in ${who?.shown ?? 'without a name'}`);
     return to;
   }
-  reportFailure(_t: Tx, _id: string, reason: 'expired' | 'rejected', detail = 'nobody'): void {
+  reportFailure(t: Tx, id: string, reason: 'expired' | 'rejected', detail = 'nobody'): void {
     this.told.push(`${reason}: ${detail}`);
+    this.#real.reportFailure(t, id, reason);
   }
+}
+/** The switch of the build, for as long as this test runs. */
+export function openSites(t: Pick<TestContext, 'after'>): void {
+  SITES.open = true;
+  t.after(() => {
+    SITES.open = false;
+  });
 }
 
 export interface BrowserLab extends WebLab {
   browser: Browser;
-  connections: FakeConnections;
+  connections: WatchedSites;
   /** The tool `browser`. */
   b(w: AtWork, op: string, args: JsonObject): Promise<Called>;
   /** Opens a page and gives its facts and its outline. */
@@ -100,10 +102,17 @@ export async function browserLab(
     wire?: () => void;
   } = {},
 ): Promise<BrowserLab> {
-  const connections = new FakeConnections();
+  const made: { connections?: WatchedSites } = {};
   const x = (await webLab(given as TestContext, {
     wire: (h) => {
-      h.provide('siteConnections', connections);
+      made.connections = new WatchedSites(
+        new SiteAccounts({
+          ...{ clock: h.clock, store: () => h.store, signals: () => h.optional('signals') },
+          ...{ grants: () => h.optional('grants'), audit: () => h.optional('audit') },
+          holds: () => h.optional('accountHolds'),
+        }),
+      );
+      h.provide('siteConnections', made.connections);
       wire?.();
     },
     more: (root, web) => {
@@ -112,7 +121,7 @@ export async function browserLab(
     },
   })) as BrowserLab;
   Object.defineProperty(x, 'browser', { get: () => x.p.port('browser') });
-  x.connections = connections;
+  x.connections = made.connections ?? assert.fail('the lab was not wired');
   x.b = (w, op, args) => x.call(w, 'browser', { op, ...args });
   x.open = async (w, url, more = {}) => {
     const c = await x.b(w, 'open', { url, ...more });
@@ -138,8 +147,10 @@ export async function browserLab(
       ...more,
     };
     account(x.p, id, 'site', { state, config });
-    x.p.tx((t) => t.prepare('UPDATE accounts SET origin_url = ? WHERE id = ?').run([origin, id]));
-    connections.owners.set(id, 'alex@example.com');
+    x.p.tx((t) => {
+      const who = siteIdentityKey(t, { service: origin, principal: 'alex@example.com', shown: '' });
+      t.prepare('UPDATE accounts SET origin_url = ?, identity_key = ? WHERE id = ?').run([origin, who, id]);
+    });
     if (allowed) x.p.item('thing_setting', `browser.account.${id}`, ['primary']);
     return id;
   };

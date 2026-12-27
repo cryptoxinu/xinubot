@@ -89,6 +89,56 @@ export function held(r: Reader, s: Scope): number {
 }
 export const spent = (r: Reader, s: Scope): number => settled(r, s) + held(r, s);
 
+/**
+ * What the requests of this leg have cost, with those of all runs below it, and what is held for those since then. No time
+ * decides what has cost something: that would count twice, or never, once the clock was set back.
+ */
+export function takenBy(
+  r: Reader,
+  { runId, leg, since }: { runId: string; leg: number; since: number },
+): { settled: number; held: number } {
+  const tree = ofTree(runId);
+  const row = r
+    .prepare(
+      `SELECT ifnull(sum(c.cost_micro), 0) AS settled,
+         ifnull(sum(CASE WHEN u.state = 'held' AND u.created_at >= ? THEN u.amount_micro END), 0) AS held
+       FROM reservations u ${FROM} LEFT JOIN usage c ON c.reservation_id = u.id
+       WHERE ${tree.where} AND u.leg = ?`,
+    )
+    .get([since, ...tree.params, leg]);
+  return { settled: Number(row?.['settled']), held: Number(row?.['held']) };
+}
+
+/**
+ * What a leg may still cost: as much as the dearest one before it (`most`), less what it has cost. A request that is still
+ * out counts in the day and the month in which it began, and nobody knows its bill yet, so only one since `since` is taken
+ * off. When the bill of an older one comes, the leg has less left for it, and never more.
+ */
+export function restOf(r: Reader, leg: { runId: string; leg: number; most: number; since: number }): number {
+  const { settled, held } = takenBy(r, leg);
+  return Math.max(0, leg.most - settled - held);
+}
+/**
+ * What the legs with a claim keep, each under the day and the month for which it has it. `but`: those runs do not count,
+ * for what a run keeps is there for itself and all below it.
+ */
+export function kept(r: Reader, s: Scope, but: readonly string[] = []): number {
+  return r
+    .prepare(
+      `SELECT u.run_id AS id, u.leg AS leg, u.created_at AS since,
+         (SELECT ifnull(max(w.spent_micro), 0) FROM run_legs w WHERE w.run_id = u.run_id) AS most
+       FROM (SELECT run_id, leg, reserved_from AS created_at, '' AS step_id FROM run_legs
+         WHERE ended_at IS NULL AND leg > 1 AND reserved_from IS NOT NULL) u ${from(s)}
+       WHERE ${s.where}${during(s.period)}`,
+    )
+    .all([...s.params, ...times(s.period)])
+    .filter((x) => !but.includes(String(x['id'])))
+    .reduce((n, x) => {
+      const [leg, most, since] = [Number(x['leg']), Number(x['most']), Number(x['since'])];
+      return n + restOf(r, { runId: String(x['id']), leg, most, since });
+    }, 0);
+}
+
 export interface Stretch {
   kind: 'usage' | 'held';
   attended: 'yes' | 'no' | 'unknown';

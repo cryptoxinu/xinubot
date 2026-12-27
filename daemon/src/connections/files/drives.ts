@@ -17,6 +17,7 @@ import type { Account, ConnectionDescriptor, ConnectionReason, Credentials, Use 
 import { isInExcel } from './excel.ts';
 import { PDF, isOnlyThere, isPrinted } from './google.ts';
 import { Line, Met, noSuchFile } from './line.ts';
+import { pickedDrive, pickedOnly } from './picked.ts';
 import {
   type CloudAccount,
   type CloudFile,
@@ -28,6 +29,7 @@ import {
   type Proof,
   type Taking,
   type Waits,
+  type NamedReaders,
   type WhoCanOpen,
   asked,
   isFileId,
@@ -142,9 +144,19 @@ export class Drives implements CloudFiles {
   }
 
   access(a: CloudAccount, fileId: string, signal?: AbortSignal): Promise<WhoCanOpen> {
-    return this.#work(a, { fileId, signal }, async (drive, line) => {
+    return this.#asks(a, { fileId, signal }, (drive, line) => drive.access(line, fileId));
+  }
+  people(a: CloudAccount, fileId: string, signal?: AbortSignal): Promise<NamedReaders> {
+    return this.#asks(a, { fileId, signal }, (drive, line) => drive.people(line, fileId));
+  }
+  #asks<T>(
+    a: CloudAccount,
+    o: { fileId: string; signal: AbortSignal | undefined },
+    ask: (drive: Drive, line: Line) => Promise<T>,
+  ): Promise<T | 'unknown'> {
+    return this.#work(a, o, async (drive, line) => {
       try {
-        return await drive.access(line, fileId);
+        return await ask(drive, line);
       } catch (e) {
         // A no to this one question. That the service did not answer at all, or not to us, is said as it is.
         if (e instanceof XinuError && (e.code === 'not_found' || e.code === 'tool_failed') && !line.isOver)
@@ -174,7 +186,7 @@ export class Drives implements CloudFiles {
   keep(
     a: CloudAccount,
     fileId: string,
-    o: { maxBytes: number; signal?: AbortSignal },
+    o: { maxBytes: number; signal?: AbortSignal; expected?: string },
   ): Promise<{ blob: string; name: string; labels: Labels }> {
     return this.#bring(a, fileId, { ...o, mayPrint: true }, async ({ path, file, labels, maxBytes }) => {
       const mediaType = isOnlyThere(file) ? PDF : typeOf(file.mediaType);
@@ -188,7 +200,7 @@ export class Drives implements CloudFiles {
   #bring<T>(
     a: CloudAccount,
     fileId: string,
-    o: { runId?: string; maxBytes: number; signal?: AbortSignal; mayPrint?: true },
+    o: { runId?: string; maxBytes: number; signal?: AbortSignal; mayPrint?: true; expected?: string },
     keep: (one: Brought) => Promise<T>,
   ): Promise<T> {
     const { signal, runId } = o;
@@ -196,6 +208,8 @@ export class Drives implements CloudFiles {
     const by = { fileId, signal, ...(runId === undefined ? {} : { runId }) };
     return this.#work(a, by, async (drive, line) => {
       const before = await drive.meta(line, fileId);
+      if (o.expected !== undefined && stateIn(before) !== o.expected)
+        throw new XinuError('conflict', 'the file has changed since it was chosen');
       const isPrint = o.mayPrint === true && isPrinted(before);
       if (isOnlyThere(before) && !isPrint) throw onlyThere();
       const quarantine = this.#mine + randomUUID();
@@ -422,11 +436,8 @@ export class Drives implements CloudFiles {
 
   /** The part "Files" of the suite of this service. */
   descriptor(drive: Drive): ConnectionDescriptor {
-    const lineOf = (a: Account, c: Credentials): Line =>
-      this.#line(drive, a.id, c, c.signal ?? new AbortController().signal);
     return {
-      ...{ id: drive.id, name: 'Files', suite: drive.suite, group: 'files', accountKind: 'files' },
-      ...{ route: 'built_in', signIn: 'oauth', redirect: 'loopback' },
+      ...{ ...this.#base(drive), name: 'Files', suite: drive.suite },
       ...{ isWrittenOnlyIfAllowed: true, can: { reads: [drive.reads], asks: [drive.writes.asks] } },
       oauth: (_a, use) => ({ scopes: scopesFor(drive, use) }),
       granted: (_a, _c, scopes, use) =>
@@ -437,6 +448,26 @@ export class Drives implements CloudFiles {
               ? 'yes'
               : 'no',
         ),
+    };
+  }
+  /** The files that the owner picks one by one, as a service of its own. */
+  picked(): ConnectionDescriptor {
+    return { ...this.#base(pickedDrive), ...pickedOnly(this.#lineOf(pickedDrive)) };
+  }
+  #lineOf(drive: Drive): (a: Account, c: Credentials) => Line {
+    return (a, c) => this.#line(drive, a.id, c, c.signal ?? new AbortController().signal);
+  }
+  /** What every account with files has in common. */
+  #base(
+    drive: Drive,
+  ): Pick<
+    ConnectionDescriptor,
+    'id' | 'group' | 'accountKind' | 'route' | 'signIn' | 'redirect' | 'proof' | 'health'
+  > {
+    const lineOf = this.#lineOf(drive);
+    return {
+      ...{ id: drive.id, group: 'files', accountKind: 'files' },
+      ...{ route: 'built_in', signIn: 'oauth', redirect: 'loopback' },
       async proof(a, c) {
         const { email, preferred_username: name } = c.claims() ?? {};
         const account = [email, name, stateOf(a).shown].find((x) => typeof x === 'string') ?? '';

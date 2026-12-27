@@ -21,6 +21,7 @@ import { NativeRuntime } from './native.ts';
 import { isPassedOver } from './passed-over.ts';
 import { noteReader } from './pictures.ts';
 import { planCompactor } from './plan-compaction.ts';
+import { PlanLeaves } from './plan-leaves.ts';
 import { Planner } from './planner.ts';
 import { firstCostOf } from './first-cost.ts';
 import { mountRoutes } from './routes.ts';
@@ -60,7 +61,17 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
       const contexts = new Contexts(clock, store, blobs, redactor);
       const control = () => h.optional('modelControl');
       const choice = () => h.optional('modelChoice');
-      const pickModels = modelPicker({ store, sources, control, choice });
+      // The owner's signed leaves (R-637): the one engine both plans share, asked read-only here to decide whether a run
+      // nobody attends may offer a plan model at all. The reservation and the mark happen later, in the plan runtime.
+      const planLeaves = new PlanLeaves({ store, clock });
+      // A leave that hangs on a mandate ends when the mandate does, in the mandate's own stop transaction (R-637 points
+      // 3, 13). Registered here, from the one core place that holds the engine, so it fires once however many plan
+      // modules are loaded; idempotent, so a second plan module's own end would change nothing.
+      h.extend('mandates', (m) => m.onStop((t, id) => void planLeaves.endForMandate(t, id)));
+      const pickModels = modelPicker({
+        ...{ store, sources, control, choice },
+        leaveCovers: (run, account) => planLeaves.probe(run, account),
+      });
       h.provide('pickModels', pickModels);
       const resolveModels = modelResolver(pickModels);
       const noteOf = noteReader({ log, redactor, pictures: () => h.optional('pictures') });
@@ -113,7 +124,9 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
         return plan?.ready() === true && plan.billingSafe(signInOf(model));
       };
       const resolvedFor = (run: Run): Resolved | null => {
-        if (!isOwnersTurn(run)) return null;
+        // An attended root owner turn always resolves; a run nobody started that way resolves only where a signed leave
+        // could cover it (R-637). `isOwnersTurn` is unchanged for its other callers.
+        if (!isOwnersTurn(run) && !planLeaves.probe({ id: run.id, attended: run.attended })) return null;
         const policy = contextPolicy(labels.read(run.threadId).labels, run.space);
         const { bot, space, threadId, id: runId } = run;
         return h.optional('modelChoice')?.resolve('talk', { bot, space, threadId, runId }, policy) ?? null;
@@ -152,7 +165,6 @@ export function agentLoopModule(o: { texts?: OwnTexts } = {}): DaemonModule {
         'planner',
         new Planner({
           store,
-          clock,
           models: () => h.optional('botModels'),
           lane: (model) => (canRun(model) ? 'runtime' : null),
           laneModel,

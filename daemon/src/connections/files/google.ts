@@ -8,7 +8,9 @@ import {
   type Drive,
   type NewFile,
   type Taking,
+  type NamedReaders,
   type WhoCanOpen,
+  namedBy,
   fits,
   isFileId,
   listOf,
@@ -82,14 +84,26 @@ function fileOf(o: JsonObject): CloudFile | null {
   };
 }
 
+const isMine = (p: JsonObject): boolean => p['type'] === 'user' && p['role'] === 'owner';
 /** Nobody else is named, and nothing says that somebody else may open it. Whatever is missing is not taken for a no. */
 export function whoOpens(o: JsonObject): WhoCanOpen {
   const given = o['permissions'];
   const all = listOf(given);
-  const isMine = (p: JsonObject): boolean => p['type'] === 'user' && p['role'] === 'owner';
   if (o['ownedByMe'] === false || o['shared'] === true || textOf(o['driveId']) !== '') return 'shared';
   if (all.length > 1 || all.some((p) => !isMine(p))) return 'shared';
   return o['ownedByMe'] === true && o['shared'] === false && all.length === 1 ? 'only_owner' : 'unknown';
+}
+
+/** The same list, as far as each entry is one person with an address. */
+export function whoIsNamed(o: JsonObject): NamedReaders {
+  if (o['ownedByMe'] === false || textOf(o['driveId']) !== '') return 'open';
+  const all = listOf(o['permissions']);
+  const others = all.filter((p) => !isMine(p));
+  if (o['ownedByMe'] !== true || all.length - others.length !== 1) return 'unknown';
+  if (others.some((p) => p['type'] !== 'user' || p['view'] !== undefined)) return 'open';
+  // It says that others can open it, and names nobody.
+  if (others.length === 0 && o['shared'] !== false) return 'unknown';
+  return namedBy(others.map((p) => textOf(p['emailAddress'])));
 }
 
 /** So many pages of its versions are looked through, a thousand to a page. */
@@ -113,6 +127,12 @@ async function whoReads(line: Line, fileId: string): Promise<WhoCanOpen> {
     if (page === '') return 'only_owner';
   }
   return 'unknown';
+}
+
+/** Only what exists at Google alone, as a sheet of theirs, has a page on the web. */
+function canBePublished(body: JsonObject): boolean {
+  const type = textOf(body['mimeType']);
+  return type.startsWith(OWN) && type !== `${OWN}folder`;
 }
 
 /** The id that a new file will have, so that a lost answer leaves no doubt which one it is. */
@@ -207,9 +227,16 @@ export const googleDrive: Drive = {
     const url = address(`/${fileId}`, { fields, includePermissionsForView: 'published' });
     const body = await line.json(url, 'file');
     const who = whoOpens(body);
-    const type = textOf(body['mimeType']);
-    const canBePublished = type.startsWith(OWN) && type !== `${OWN}folder`;
-    return who === 'only_owner' && canBePublished ? whoReads(line, fileId) : who;
+    return who === 'only_owner' && canBePublished(body) ? whoReads(line, fileId) : who;
+  },
+  async people(line, fileId) {
+    const fields = 'mimeType,ownedByMe,shared,driveId,permissions(type,role,view,emailAddress)';
+    const url = address(`/${fileId}`, { fields, includePermissionsForView: 'published' });
+    const body = await line.json(url, 'file');
+    const who = whoIsNamed(body);
+    if (typeof who === 'string' || !canBePublished(body)) return who;
+    const readers = await whoReads(line, fileId);
+    return readers === 'only_owner' ? who : readers === 'shared' ? 'open' : readers;
   },
 
   bytes: (line, fileId, o) => line.bytes(address(`/${fileId}`, { alt: 'media' }), o),

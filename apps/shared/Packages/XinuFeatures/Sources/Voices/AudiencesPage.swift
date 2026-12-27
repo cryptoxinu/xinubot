@@ -83,7 +83,7 @@ struct AudiencesPage: View {
     } buttons: {
       FileSave(model: model, workspace: workspace)
     }
-    .rereads(workspace, stage, on: workspace.news.rules) {
+    .rereads(workspace, stage, on: workspace.readings(workspace.news.rules)) {
       await model.read()
       await voices.read()
     }

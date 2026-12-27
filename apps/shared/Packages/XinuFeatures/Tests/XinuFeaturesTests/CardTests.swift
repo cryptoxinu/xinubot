@@ -37,6 +37,7 @@ import XinuSync
   @Test func signIn() { #expect(check(SignInModule.self) == []) }
   @Test func proposal() { #expect(check(ProposalModule.self) == []) }
   @Test func grantRenewal() { #expect(check(GrantRenewalModule.self) == []) }
+  @Test func secretForm() { #expect(check(SecretFormModule.self) == []) }
   @Test func modelPicker() { #expect(check(PickerModule.self) == []) }
   @Test func house() { #expect(check(HouseModule.self) == []) }
   @Test func notice() { #expect(check(NoticeModule.self) == []) }
@@ -587,6 +588,32 @@ private let makers: [String: [String]] = {
     for body in [Samples.files(chosen: "1-1"), Samples.files(isEmpty: true)] {
       #expect(FilesModule.actions(try card(body), CardStatus()).isEmpty)
     }
+  }
+
+  @Test func theDraftAndWhomItGoesToStandWithTheFiles() throws {
+    var model = try card(Samples.files())
+    #expect(FilesModule.goal(model) == nil)
+    model.draft = FilesDraft(
+      channel: "mail", subject: "The lease", accountName: "Home",
+      recipients: [RecipientName(handle: "dana@firm.example", name: "Dana Reed")], more: 2)
+    #expect(FilesModule.title(model) == "Which file shall I attach?")
+    let goal = try #require(FilesModule.goal(model))
+    for words in ["“The lease”", "Dana Reed (dana@firm.example)", "2 others", "from Home"] {
+      #expect(goal.contains(words), "\(goal)")
+    }
+  }
+
+  @Test func whatCouldNotBeFoundByItsTextIsSaid() throws {
+    var model = try card(Samples.files())
+    #expect(FilesModule.limits(model).isEmpty)
+    model.looked = [
+      LookedPlace(
+        label: "Your folder Papers", state: .searched, found: 0, limits: [.partsByName, .archives])
+    ]
+    #expect(
+      FilesModule.limits(model) == [
+        "Your folder Papers: some folders by name only and nothing inside archives."
+      ])
   }
 
   @Test func aPlaceThatDidNotAnswerIsNamed() throws {

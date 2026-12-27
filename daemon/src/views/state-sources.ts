@@ -2,7 +2,8 @@ import type { CardRecord, JsonObject, Labels } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import type { UsageReport } from '../engine/types.ts';
 import { ALL, type Scope, UNATTENDED, costBy, ofAutomation, ofBot, shownTo, spent } from '../engine/usage.ts';
-import { dayOf, dayStart, monthOf } from '../engine/zone.ts';
+import { daysUpTo, periodsNow } from '../engine/periods.ts';
+import { dayStart } from '../engine/zone.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { Visibility } from '../gateway/private.ts';
@@ -120,7 +121,7 @@ function readUsage(q: JsonObject, c: SourceContext): Promise<Read | null> {
 }
 
 function usageRows(r: Reader, q: JsonObject, c: SourceContext): Omit<Read, 'labels'> {
-  const { host, space, now, zone, call } = c;
+  const { host, space, now, call } = c;
   const device = deviceOf(r, call.threadId);
   const seen = shownTo(device);
   const here: Scope = { where: `r.space = ? AND ${seen.where}`, params: [space, ...seen.params] };
@@ -136,8 +137,9 @@ function usageRows(r: Reader, q: JsonObject, c: SourceContext): Omit<Read, 'labe
   const { days } = q;
   if (q['show'] === 'bots' || q['show'] === 'providers') {
     // Without a number of days it is this month, as on the screen.
-    const from = typeof days === 'number' ? dayStart(now, zone, 1 - days) : monthOf(now, zone).from;
-    const rows = spentIn(from, dayOf(now, zone).to);
+    const { day, month } = periodsNow(r, now);
+    const from = typeof days === 'number' ? (daysUpTo(r, now, days)[0] ?? day).from : month.from;
+    const rows = spentIn(from, day.to);
     return q['show'] === 'bots'
       ? {
           rows: added(
@@ -157,9 +159,7 @@ function usageRows(r: Reader, q: JsonObject, c: SourceContext): Omit<Read, 'labe
         };
   }
   const count = typeof days === 'number' ? days : MOST_DAYS;
-  const rows = Array.from({ length: count }, (_, i) =>
-    dayOf(dayStart(now, zone, i - count + 1), zone),
-  ).flatMap((day) =>
+  const rows = daysUpTo(r, now, count).flatMap((day) =>
     added(
       spentIn(day.from, day.to),
       ({ who, provider }) => JSON.stringify([day.name, who.slug, provider]),
@@ -231,7 +231,7 @@ function limitRows(r: Reader, here: Scope, device: string, c: SourceContext): Om
   const { host, now, zone } = c;
   const paceFrom = dayStart(now, zone, -PACE_DAYS);
   const isSeen = ({ limit }: LimitRow, money: Scope): boolean => {
-    const from = limit.endsWith('month') ? Math.min(paceFrom, monthOf(now, zone).from) : paceFrom;
+    const from = limit.endsWith('month') ? Math.min(paceFrom, periodsNow(r, now).month.from) : paceFrom;
     const elsewhere: Scope = {
       ...{ ...money, where: `(${money.where}) AND NOT (${here.where})` },
       params: [...money.params, ...here.params],
@@ -464,7 +464,7 @@ function waitingIn(r: Reader, { host, space, call }: SourceContext): { kind: str
 }
 
 /** Kinds that wait at one step and not at the next, so that a change of one counts whatever it says now. */
-const BY_STEP: readonly string[] = ['digest', 'errand', 'files'];
+const BY_STEP: readonly string[] = ['call', 'digest', 'errand', 'files'];
 const objectAt = (o: JsonObject, name: string): JsonObject | null => {
   const v = o[name];
   return typeof v === 'object' && v !== null && !Array.isArray(v) ? v : null;

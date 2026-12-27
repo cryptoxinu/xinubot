@@ -79,7 +79,9 @@ test('house.purge: the late answer of a lamp whose row was purged is not taken f
   h.driver.tells(1, 'power', 'on');
   await h.clock.advance(10);
   assert.equal(h.last().body.line, 'Big lamp: on, sent and not confirmed yet.');
-  assert.equal(h.log_().at(-1)?.['result'], 'sent');
+  // What the desk lamp says now is a line of its own, and ends no act of anybody.
+  const big = h.log_().findLast((l) => l['part_id'] === prt(2));
+  assert.equal(big?.['result'], 'sent');
   h.driver.tells(2, 'power', 'on');
   await h.clock.advance(10);
   assert.equal(h.last().body.line, 'Big lamp: on.');

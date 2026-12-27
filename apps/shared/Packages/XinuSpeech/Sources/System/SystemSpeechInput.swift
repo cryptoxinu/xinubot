@@ -1,0 +1,247 @@
+import AVFAudio
+import Foundation
+import Speech
+import XinuSpeech
+
+/// The analyser of the system, which runs on the device. Sound goes from the microphone into it through memory and
+/// nowhere else.
+public actor SystemSpeechInput: SpeechInput {
+  enum Problem: Error { case noMicrophone, noModel, notStarted }
+
+  /// The newer model where the device and the language have it, else the one of the keyboard, which is on the device too.
+  private enum Listener {
+    case speech(SpeechTranscriber)
+    case dictation(DictationTranscriber)
+
+    var module: any SpeechModule {
+      switch self {
+      case .speech(let module): module
+      case .dictation(let module): module
+      }
+    }
+
+    init?(for locale: Locale) async {
+      if SpeechTranscriber.isAvailable,
+        let known = await SpeechTranscriber.supportedLocale(equivalentTo: locale)
+      {
+        self = .speech(SpeechTranscriber(locale: known, preset: .progressiveTranscription))
+      } else if let known = await DictationTranscriber.supportedLocale(equivalentTo: locale) {
+        self = .dictation(DictationTranscriber(locale: known, preset: .progressiveLongDictation))
+      } else {
+        return nil
+      }
+    }
+  }
+
+  /// From about a tenth of a second on the words come fast enough, and a shorter piece is not promised.
+  private static let piece: TimeInterval = 0.1
+
+  private var engine: AVAudioEngine?
+  private var analyzer: SpeechAnalyzer?
+  private var sound: AsyncStream<AVReadOnlyAudioPCMBuffer>.Continuation?
+  private var updates: AsyncThrowingStream<TranscriptUpdate, any Error>.Continuation?
+  private var feeding: Task<Void, any Error>?
+  private var reading: Task<Void, Never>?
+  private var watching: Task<Void, Never>?
+  private var stable = ""
+
+  public init() {}
+
+  public func availability(for locale: Locale) async -> SpeechAvailability {
+    guard AVAudioApplication.shared.recordPermission != .denied else { return .microphoneDenied }
+    guard let listener = await Listener(for: locale) else {
+      let all = await DictationTranscriber.supportedLocales
+      return SpeechTranscriber.isAvailable || !all.isEmpty ? .unsupportedLocale : .unsupportedDevice
+    }
+    return switch await AssetInventory.status(forModules: [listener.module]) {
+    case .installed: .ready
+    case .downloading: .downloading
+    // The system does not say how large it is.
+    case .supported: .needsDownload(bytes: nil)
+    case .unsupported: .unsupportedLocale
+    @unknown default: .unsupportedLocale
+    }
+  }
+
+  public nonisolated func installAssets(for locale: Locale) -> AsyncThrowingStream<
+    Double, any Error
+  > {
+    let (stream, progress) = AsyncThrowingStream<Double, any Error>.makeStream()
+    let work = Task {
+      do {
+        guard let listener = await Listener(for: locale) else { throw Problem.noModel }
+        try await Self.makeRoom(for: locale)
+        if let request = try await AssetInventory.assetInstallationRequest(
+          supporting: [listener.module])
+        {
+          let watch = request.progress.observe(\.fractionCompleted) { now, _ in
+            progress.yield(now.fractionCompleted)
+          }
+          defer { watch.invalidate() }
+          try await request.downloadAndInstall()
+        }
+        progress.finish()
+      } catch { progress.finish(throwing: error) }
+    }
+    progress.onTermination = { _ in work.cancel() }
+    return stream
+  }
+
+  /// An app holds a few languages at most. The one that was there longest goes for a new one.
+  private static func makeRoom(for locale: Locale) async throws {
+    let held = await AssetInventory.reservedLocales
+    guard held.count >= AssetInventory.maximumReservedLocales,
+      !held.contains(where: { $0.identifier(.bcp47) == locale.identifier(.bcp47) }),
+      let oldest = held.first
+    else { return }
+    await AssetInventory.release(reservedLocale: oldest)
+  }
+
+  public func start(locale: Locale) async throws
+    -> AsyncThrowingStream<TranscriptUpdate, any Error>
+  {
+    await cancel()
+    guard let listener = await Listener(for: locale),
+      let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [listener.module])
+    else { throw Problem.noModel }
+    let analyzer = SpeechAnalyzer(
+      modules: [listener.module],
+      options: SpeechAnalyzer.Options(priority: .userInitiated, modelRetention: .lingering))
+    try await analyzer.prepareToAnalyze(in: format)
+
+    let (sounds, sound) = AsyncStream<AVReadOnlyAudioPCMBuffer>.makeStream()
+    let (inputs, input) = AsyncStream<AnalyzerInput>.makeStream()
+    let (stream, updates) = AsyncThrowingStream<TranscriptUpdate, any Error>.makeStream()
+    (self.analyzer, self.sound, self.updates, stable) = (analyzer, sound, updates, "")
+    feeding = Task { try await Self.feed(sounds, into: input, as: format) }
+    reading = Task { await self.read(listener, of: analyzer, into: updates) }
+    try await analyzer.start(inputSequence: inputs)
+    do { try listen() } catch {
+      await cancel()
+      throw error
+    }
+    return stream
+  }
+
+  /// Turns what the microphone gives into what the model takes. Another microphone may give it another way.
+  private static func feed(
+    _ sounds: AsyncStream<AVReadOnlyAudioPCMBuffer>,
+    into input: AsyncStream<AnalyzerInput>.Continuation,
+    as format: AVAudioFormat
+  ) async throws {
+    defer { input.finish() }
+    var from: AVAudioFormat?
+    var converter = AnalyzerInputConverter(analyzerFormat: format)
+    for await piece in sounds {
+      if let from, from != piece.format {
+        for rest in try converter.flush() { input.yield(rest) }
+        converter = AnalyzerInputConverter(analyzerFormat: format)
+      }
+      from = piece.format
+      for next in try converter.convert(AVAudioPCMBuffer(copying: piece), at: nil) {
+        input.yield(next)
+      }
+    }
+    for rest in try converter.flush() { input.yield(rest) }
+  }
+
+  private func read(
+    _ listener: Listener, of analyzer: SpeechAnalyzer,
+    into updates: AsyncThrowingStream<TranscriptUpdate, any Error>.Continuation
+  ) async {
+    func take(_ words: AttributedString, _ isFinal: Bool) {
+      // What an earlier turn still says is not for this one.
+      guard self.analyzer === analyzer else { return }
+      let words = String(words.characters)
+      if isFinal { stable += words }
+      updates.yield(TranscriptUpdate(stable: stable, tentative: isFinal ? "" : words))
+    }
+    do {
+      switch listener {
+      case .speech(let module):
+        for try await result in module.results { take(result.text, result.isFinal) }
+      case .dictation(let module):
+        for try await result in module.results { take(result.text, result.isFinal) }
+      }
+      updates.finish()
+    } catch { updates.finish(throwing: error) }
+  }
+
+  // MARK: The microphone
+
+  private func listen() throws {
+    let engine = AVAudioEngine()
+    let format = engine.inputNode.outputFormat(forBus: 0)
+    guard format.sampleRate > 0, format.channelCount > 0, let sound else {
+      throw Problem.noMicrophone
+    }
+    try engine.inputNode.installAudioTap(
+      onBus: 0, bufferSize: AVAudioFrameCount(format.sampleRate * Self.piece), format: format
+    ) { piece, _ in sound.yield(piece) }
+    engine.prepare()
+    try engine.start()
+    self.engine = engine
+    let changes = NotificationCenter.default
+      .notifications(named: .AVAudioEngineConfigurationChange, object: engine).map { _ in }
+    watching = Task { for await _ in changes { self.changed() } }
+  }
+
+  /// Another microphone, or another rate. The turn goes on with it, or ends with what was heard.
+  private func changed() {
+    guard engine != nil else { return }
+    silence()
+    do { try listen() } catch { updates?.finish(throwing: error) }
+  }
+
+  private func silence() {
+    watching?.cancel()
+    engine?.inputNode.removeTap(onBus: 0)
+    engine?.stop()
+    (engine, watching) = (nil, nil)
+  }
+
+  public func finish() async throws -> String {
+    // The microphone goes off before anything is waited for.
+    silence()
+    sound?.finish()
+    guard let analyzer else { throw Problem.notStarted }
+    try await feeding?.value
+    try await analyzer.finalizeAndFinishThroughEndOfInput()
+    await reading?.value
+    // It took too long, and the next turn has begun.
+    guard self.analyzer === analyzer else { throw Problem.notStarted }
+    defer { forget() }
+    return stable
+  }
+
+  public func cancel() async {
+    silence()
+    sound?.finish()
+    updates?.finish()
+    feeding?.cancel()
+    reading?.cancel()
+    let analyzer = analyzer
+    forget()
+    await analyzer?.cancelAndFinishNow()
+  }
+
+  private func forget() {
+    (analyzer, sound, updates, feeding, reading, stable) = (nil, nil, nil, nil, nil, "")
+  }
+}
+
+/// The question of the system, the same on both devices.
+public struct SystemMicrophone: Microphone {
+  public init() {}
+
+  public var permission: MicrophonePermission {
+    switch AVAudioApplication.shared.recordPermission {
+    case .granted: .granted
+    case .denied: .denied
+    case .undetermined: .notAsked
+    @unknown default: .denied
+    }
+  }
+
+  public func ask() async -> Bool { await AVAudioApplication.requestRecordPermission() }
+}

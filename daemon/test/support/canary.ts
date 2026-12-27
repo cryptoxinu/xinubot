@@ -61,6 +61,8 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   wiki_sources: { kind: 'said', state: 'present', blob: null },
   proposals: { kind: 'fact', state: 'open', contradicts: null },
   imports: { kind: 'samples', state: 'ready' },
+  // Of another import, so that it is found by itself.
+  import_parts: { import_id: ulid('imp', 900) },
   imported_chats: { speaker: 'owner', space: 'work' },
   tombstones: { kind: 'item', mode: 'suppress', match: '{"refs":["none"]}', git_objects: null },
   style_events: { channel: 'mail', kind: 'edited' },
@@ -92,6 +94,14 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   vault_files: { source: ulid('crd', 9), item_id: ITEM },
   sheet_links: { state: 'on', next: 'step', collection: 'planted', account_id: ulid('acc', 500) },
   sheet_base: { collection: 'planted' },
+  systems: { bot: 'primary', slug: 'planted', state: 'removed' },
+  system_versions: { bot: 'primary', slug: 'planted' },
+  system_runs: { bot: 'primary', slug: 'planted', result: 'report' },
+  system_orders: {
+    ...{ bot: 'primary', slug: 'planted', side: 'buy', state: 'open' },
+    ...{ quantity: 1, limit_micro: 1, fill_micro: 1, cost_micro: 1 },
+  },
+  system_marks: { bot: 'primary', slug: 'planted', kind: 'mark', micro: 1 },
   contact_times: { kind: 'mail' },
   extracted_items: { kind: 'mail', state: 'done' },
   doc_files: { kind: 'xlsx' },
@@ -296,6 +306,7 @@ export function plant(x: MemoryTest): string {
     'logs',
     'update/listener',
     'work/file-jobs/fjb_1',
+    'run/mac-files',
   ]) {
     const path = join(x.dir.root, folder, folder.endsWith('listener') ? 'xinu.db' : 'a.txt');
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });

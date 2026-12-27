@@ -18,6 +18,7 @@ struct ToolsPage: View {
         if flow.row?.checkedLongAgo == true {
           Say(ConnectionWords.checkedLongAgo, colour: Tint.ink)
         }
+        if choices.wrappedValue.hasNew { Say(ConnectorWords.guessed, colour: Tint.ink) }
         if choices.wrappedValue.tools.count > 2 {
           WordMenu(id: "tools.all") {
             Button("As your rules say") { choices.wrappedValue.setAll(nil) }

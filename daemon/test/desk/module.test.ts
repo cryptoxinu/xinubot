@@ -4,8 +4,8 @@ import { existsSync } from 'node:fs';
 import { type Socket, connect } from 'node:net';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import type { HelperParams, HelperResults, Json, JsonObject } from '@xinu/proto';
-import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import type { Json, JsonObject } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import { LOOKED_EVERY_MS } from '../../src/desk/home.ts';
 import { HostMac } from '../../src/desk/host-mac.ts';
 import { macModule } from '../../src/desk/module.ts';
@@ -13,68 +13,17 @@ import { REST_MS } from '../../src/desk/lifecycle.ts';
 import { MOST_HOSTS } from '../../src/desk/pace.ts';
 import { MacReady } from '../../src/desk/ready.ts';
 import { MOST_MEMORY_BYTES } from '../../src/desk/size.ts';
-import type { FixtureMap } from '../support/fake-helper.ts';
 import { FakeProxy } from '../support/fake-mac.ts';
 import { startFixtureWeb } from '../support/fixture-web.ts';
 import { until } from '../support/model-lab.ts';
 import { onEnd } from '../support/on-end.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
+import { type Pending, VmHost, allowed, set, sign } from '../support/vm-host.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import { readyFacts } from './facts.ts';
 
 const GIB = 1024 ** 3;
 const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
-const SENTENCE = 'You run one copy of macOS on a Mac that you own.';
-
-/** Xinu Host with `xinu-vm`, as far as its answers go. */
-class VmHost {
-  readonly orders: string[] = [];
-  starts: HelperParams['vm.start'][] = [];
-  wakes: HelperParams['vm.wake'][] = [];
-  run: (Pick<HelperResults['vm.status'], 'stage' | 'resting' | 'inside'> & { attempt: number }) | null = null;
-  about: Partial<HelperResults['vm.precheck']> = { guestSpace: 'work', guestOs: '27.0' };
-
-  readonly fixtures: FixtureMap = {
-    'vm.precheck': () =>
-      ({
-        ...{ role: 'operator', memoryMb: 48 * 1024, place: 'open', startDiskFree: 200e9 },
-        ...{ volume: { used: 27e9, free: 37e9 }, liveHeld: 27e9, copies: ['setup'] },
-        ...{ hostOs: '27.0', imageOs: '27.0', shares: [] },
-        ...(this.run === null ? {} : { attempt: this.run.attempt }),
-        ...this.about,
-      }) as unknown as Json,
-    'vm.status': () =>
-      (this.run === null ? { stage: 'off' } : { ...this.run, volumeFree: 30e9 }) as unknown as Json,
-    'vm.start': (p) => {
-      const asked = p as unknown as HelperParams['vm.start'];
-      this.starts.push(asked);
-      this.run = { attempt: asked.attempt, stage: 'started' };
-      return this.#order('start');
-    },
-    'vm.stop': () => {
-      this.run = null;
-      return this.#order('stop');
-    },
-    'vm.rest': () => {
-      if (this.run !== null) this.run.resting = true;
-      return this.#order('rest');
-    },
-    'vm.wake': (p) => {
-      this.wakes.push(p as unknown as HelperParams['vm.wake']);
-      if (this.run !== null) this.run = { attempt: this.run.attempt, stage: 'ready' };
-      return this.#order('wake');
-    },
-    'vm.pause': () => {
-      this.run = null;
-      return this.#order('pause');
-    },
-  };
-
-  #order(name: string): Json {
-    this.orders.push(name);
-    return { ok: true };
-  }
-}
 
 /** Nobody has made a guest yet. */
 const EMPTY: VmHost['about'] = { volume: { used: 0, free: 64e9 }, liveHeld: 0, copies: [] };
@@ -105,8 +54,10 @@ async function lab(t: TestContext, o: LabOptions = { hasWay: true }): Promise<La
     ...(o.root === undefined ? {} : { root: o.root }),
     ...(o.hasWay
       ? {
-          swap: (m) =>
-            m.name === 'mac' ? macModule({ proxy, ...(o.makes === true ? { isMakingOpen: true } : {}) }) : m,
+          swap: (m, folder) =>
+            m.name === 'mac'
+              ? macModule({ folder, proxy, ...(o.makes === true ? { isMakingOpen: true } : {}) })
+              : m,
         }
       : { web: await startFixtureWeb(t) }),
   });
@@ -118,30 +69,6 @@ async function lab(t: TestContext, o: LabOptions = { hasWay: true }): Promise<La
 
 const MAKES: LabOptions = { hasWay: true, makes: true };
 
-/** The owner changes a setting on the phone, reads it and signs. */
-async function set(d: WholeDaemon, key: string, value: Json): Promise<string> {
-  const asked = await d.phone.change('POST', '/policy/pending', {
-    items: [{ kind: 'thing_setting', key, value }],
-  });
-  await sign(d, asked as unknown as Pending);
-  return asked['diff'] as string;
-}
-interface Pending {
-  pendingId: string;
-  diffDigest: string;
-  policyVersion: number;
-}
-async function sign(d: WholeDaemon, { pendingId, diffDigest, policyVersion }: Pending): Promise<void> {
-  const by = d.phone.approve ?? assert.fail('this phone cannot approve');
-  const body = canonicalJson({
-    ...{ v: 1, kind: 'policy', pendingId, diffDigest, policyVersion },
-    ...{ expiresAt: d.host.clock.now() + 60_000, deviceId: d.phone.id, nonce: d.phone.nonce() },
-    epoch: Number(d.rows("SELECT value FROM meta WHERE key = 'epoch'")[0]?.['value'] ?? 0),
-  });
-  await d.phone.change('POST', '/policy/confirm', {
-    authority: { body, keyId: by.keyId, signature: by.sign(body) },
-  });
-}
 /** What was chosen at the Mac and waits on the phone, by its card. */
 function waiting(d: WholeDaemon): (Pending & { diff: string })[] {
   return d
@@ -157,10 +84,6 @@ function waiting(d: WholeDaemon): (Pending & { diff: string })[] {
         policyVersion: Number(r['version']),
       };
     });
-}
-async function allowed(d: WholeDaemon): Promise<void> {
-  await set(d, 'mac:licence_confirmed', { at: 1, text: SENTENCE });
-  assert.match(await set(d, 'mac:work:enabled', true), /own Mac for Work is switched on/);
 }
 /** From the tap to a guest with a desktop. */
 async function awake({ d, vm }: Lab): Promise<number> {

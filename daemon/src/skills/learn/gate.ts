@@ -1,7 +1,7 @@
 import type { Json } from '@xinu/proto';
 import type { Reader } from '../../engine/rows.ts';
 import type { GateInput, GateOutput } from '../../scheduler/registries.ts';
-import type { Finding } from './collect.ts';
+import type { Finding, Place } from './collect.ts';
 import { isRefused, refusedOnes } from './refused.ts';
 
 const MOST = 10;
@@ -18,10 +18,10 @@ const seenIn = (state: Json): string[] => {
   return Array.isArray(seen) ? seen.filter((x) => typeof x === 'string') : [];
 };
 
-/** What the owner has not refused. */
-export const wantedOnes = (r: Reader, found: readonly Finding[], now: number): Finding[] => {
+/** What the owner has not refused to this bot in this space. */
+export const wantedOnes = (r: Reader, at: Place, found: readonly Finding[], now: number): Finding[] => {
   const refused = refusedOnes(r, now);
-  return found.filter((f) => !isRefused(r, f, refused));
+  return found.filter((f) => !isRefused(r, at, f, refused));
 };
 
 /**
@@ -30,12 +30,13 @@ export const wantedOnes = (r: Reader, found: readonly Finding[], now: number): F
  */
 export function gateOf(
   r: Reader,
+  at: Place,
   i: Pick<GateInput, 'now' | 'state'>,
   found: readonly Finding[],
 ): GateOutput {
   const seen = seenIn(i.state);
   const had = new Set(seen);
-  const fresh = wantedOnes(r, found, i.now).filter(
+  const fresh = wantedOnes(r, at, found, i.now).filter(
     (f) => !had.has(f.key) || f.refs.filter((id) => !had.has(id)).length >= NEW_CASES,
   );
   if (fresh.length === 0) return { wake: false };

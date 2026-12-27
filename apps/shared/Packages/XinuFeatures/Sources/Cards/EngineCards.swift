@@ -422,7 +422,8 @@ public enum NoticeModule: CardModule {
           id: action.rawValue, title: $0,
           style: action == .stopHere
             ? .destructive
-            : action == main && !ofConnections.contains(model.code) ? .main : .plain,
+            : action == main && !ofConnections.contains(model.code) && !opensPage(model)
+              ? .main : .plain,
           effect: .answer(CardAnswerBody(action: action.rawValue)),
           confirm: action == .stopHere ? "End this job? What is done stays done." : nil,
           afterAnswer: model.code == filesChanged && [.undo, .undoAll].contains(action))
@@ -455,6 +456,14 @@ public enum NoticeModule: CardModule {
         }
       }
       return RuleAsk(values) == nil ? nil : .open(surface: Stage.ruleSurface, values)
+    case .host: return open(HostSurface.page)
+    case .hostRestart:
+      var back: Millis?
+      if case .integer(let at)? = place.values?["expectedBackAt"] { back = Millis(at) }
+      return open(HostSurface.restart(backAt: back))
+    // The notice stays open until that page has done its work.
+    case .lostDevice: return .open(surface: VaultOpeners.id, place.id.map { ["device": $0] } ?? [:])
+    case .vaultTurnOn: return .open(surface: VaultTurnOn.id, place.id.map { ["item": $0] } ?? [:])
     case .unknown: return nil
     }
   }
@@ -469,6 +478,9 @@ public enum NoticeModule: CardModule {
     else { return nil }
     return SurfaceRoute(surface: surface, parameters: parameters)
   }
+  static func opensPage(_ model: NoticeCard) -> Bool {
+    model.opens.flatMap(way) != nil
+  }
   /// It says so where the button would stand.
   static func isUnknown(_ model: NoticeCard) -> Bool {
     model.opens.map { way(to: $0) == nil } ?? false
@@ -480,9 +492,18 @@ public enum NoticeModule: CardModule {
       HStack(alignment: .firstTextBaseline, spacing: Space.ten) {
         Image(systemName: look.symbol).foregroundStyle(look.isUrgent ? Tint.danger : Tint.text2)
           .accessibilityHidden(true)
-        Text(MarkedText.attributed(model.text)).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: Space.xs) {
+          Text(MarkedText.attributed(model.text)).fixedSize(horizontal: false, vertical: true)
+          if opensPage(model), let chips = model.chips, !chips.isEmpty {
+            Text(verbatim: chips.map(\.title).formatted(.list(type: .and))).exactly()
+              .font(Letters.second).foregroundStyle(Tint.text2)
+          }
+        }
       }
-      if let chips = model.chips, !chips.isEmpty { SavedFromFile(chips: chips, context: context) }
+      // What came from a file has its way back here. Of what a page is about, the names are enough.
+      if model.opens == nil, let chips = model.chips, !chips.isEmpty {
+        SavedFromFile(chips: chips, context: context)
+      }
       if isUnknown(model), context.isOpen {
         Text("This version of the app cannot open it. Update Xinu Bot on this device.")
           .font(Letters.second).foregroundStyle(Tint.text2)
@@ -505,6 +526,8 @@ public enum NoticeModule: CardModule {
     }
     if code == longWork { return ("pause.circle", false) }
     if code == "talk_awake" { return ("sunrise", false) }
+    if code == "host_battery_low" { return ("battery.25percent", true) }
+    if code.hasPrefix("host_") { return ("display", false) }
     if code.hasPrefix("vault_") { return ("lock", false) }
     if code.contains("device") { return ("key", true) }
     if code.contains("budget") || code.contains("limit") || code.contains("flood") {

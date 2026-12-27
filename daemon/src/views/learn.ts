@@ -1,7 +1,7 @@
 import type { Block, JsonObject, Labels, MessageBlock, View } from '@xinu/proto';
 import type { Tx } from '../store/index.ts';
 import type { Example } from './help.ts';
-import { omit } from './rows.ts';
+import { isWorked, omit } from './rows.ts';
 import type { StoredView } from './store.ts';
 import { shortened } from './words.ts';
 
@@ -74,10 +74,10 @@ export function examplesOf(r: Reader, o: { bot: string; space: string }): OwnExa
 /** Its form: a few rows of each block, none where a source gives them, and nothing that code sets. */
 function asExample(view: View): JsonObject {
   const blocks = view.blocks.filter((b) => b.type !== 'left_out').map(short);
-  return {
-    ...omit(view, 'v', 'id', 'rev', 'asOf', 'fixed', 'simple', 'ready'),
-    blocks,
-  } as unknown as JsonObject;
+  const form = { ...omit(view, 'v', 'id', 'rev', 'asOf', 'fixed', 'simple', 'ready'), blocks };
+  // What code has worked out from a source is no part of the form, and the bot may not be allowed to read it by now.
+  const bare = (_: string, v: unknown): unknown => (isWorked(v) ? omit(v, 'result') : v);
+  return JSON.parse(JSON.stringify(form, view.sources === undefined ? undefined : bare)) as JsonObject;
 }
 
 function short(b: Block): JsonObject {

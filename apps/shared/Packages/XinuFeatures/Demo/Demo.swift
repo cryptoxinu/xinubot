@@ -110,13 +110,16 @@
       /// A picked photo lies in iCloud and does not come.
       public static let stuckPhoto = Trouble(rawValue: 16_777_216)
 
+      /// The backup came back on another Mac, one device was lost, and another asks to be let into the vault.
+      public static let restored = Trouble(rawValue: 65536)
+
       private static let names: [String: Trouble] = [
         "mac-says-no": .macSaysNo, "mac-is-silent": .macIsSilent, "impostor": .impostor,
         "no-internet": .noInternet, "no-way": .noWay, "lost-answers": .lostAnswers,
         "other-face": .otherFace,
         "old-code": .oldCode, "stuck-data": .stuckData, "goes-away": .goesAway,
         "slow-list": .slowList, "new-device": .newDevice,
-        "another-mac": .anotherMac, "whose": .whose,
+        "another-mac": .anotherMac, "whose": .whose, "restored": .restored,
         "replaced-mac": .replacedMac, "two-macs": .twoMacs,
         "old-backup": .oldBackup, "earlier-down": .earlierDown, "host-here": .hostHere,
         "open-disk": .openDisk,
@@ -166,7 +169,8 @@
       _ scenario: Scenario = .talks, beside other: Demo? = nil, trouble: Trouble = [],
       session: any SessionGuard = TestSession(),
       mirror: any MirrorVault = MemoryVault(persistent: true), biometry: Biometry = .faceID,
-      pace: Duration = .milliseconds(60), clock: any Clock<Duration> = ContinuousClock()
+      pace: Duration = .milliseconds(60), clock: any Clock<Duration> = ContinuousClock(),
+      alarms: TestAlarms? = nil
     ) async throws {
       let daemon = other?.daemon ?? FakeDaemon()
       let device = other == nil ? Self.first : "dev_01JZ0000000000000000000002"
@@ -177,8 +181,8 @@
       vault = SoftwareVault(biometry: biometry)
       let pinned = trouble.contains(.anotherMac) ? otherMac.publicKey : daemon.publicKey
       var mirror = mirror
+      let keys = KeyRef(with: pinned)
       if ![.unpaired, .new].contains(scenario) {
-        let keys = KeyRef(with: pinned)
         let signer = vault.makeDeviceKey(keys)
         let approval = try vault.makeApprovalKey(keys)
         await daemon.enrol(
@@ -187,7 +191,8 @@
         var identity = Identity(
           // A Mac that is a client has no other way to the bots.
           place: biometry == .touchID ? .link(FakeDaemon.place) : .name("mac.example.net"),
-          daemonPub: pinned, deviceId: device, epoch: 1, keys: keys)
+          daemonPub: pinned, deviceId: device, epoch: 1, keys: keys,
+          hostSignPub: daemon.hostSignPub)
         identity.gaveSecret = true
         if trouble.contains(.ownOnly) {
           identity.link = Self.relays
@@ -209,7 +214,8 @@
         platform: Platform(
           keys: vault,
           mirror: trouble.contains(.stuckData) ? StuckVault(inner: mirror) : mirror,
-          notifier: notifier, links: links, session: session),
+          notifier: notifier, links: links, session: session,
+          alarms: alarms),
         identities: identities,
         transport: { [otherMac] place, _ in
           place == Self.otherPlace ? otherMac.transport : daemon.transport
@@ -223,7 +229,7 @@
             desk.open()
             return desk
           }),
-        clock: clock)
+        clock: clock, setsUpVault: true)
       desk = NoticeDesk(client: client, catalog: Catalog(registrations))
       desk.open()
       if other != nil { return }
@@ -246,6 +252,19 @@
           let isFull = settings.contains { $0.key.hasSuffix("full_access") && $0.value != .null }
           return isFull ? Samples.access : settings.map(\.key).joined(separator: "\n")
         }
+      }
+      if scenario != .unpaired, !isNew {
+        try await daemon.setUpVault(for: device, vaultPub: vault.vaultKey(keys))
+      }
+      if scenario != .empty, !isNew, scenario != .scene("one") {
+        try await DemoVault(daemon).fill()
+      }
+      await daemon.name(device, "Sam’s iPhone")
+      if trouble.contains(.restored) {
+        await daemon.addDevice("dev_3", "Old iPhone", isGone: true)
+        await daemon.makePaper()
+        await daemon.restoreVault()
+        await daemon.addDevice("dev_2", "Sam’s MacBook", .mac)
       }
       if trouble.contains(.inQuestion) { await daemon.set { $0.sayFirst = Self.sayFirst } }
       if !isNew, scenario != .empty {

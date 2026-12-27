@@ -276,7 +276,56 @@ import XinuVerify
     #expect(open.model.settings(for: home).isEmpty, "that one is for Work")
   }
 
+  /// The setting of a tool of an outside service stands with what was signed of the tool, and changes nothing else of it.
+  @Test func theSettingOfAnOutsideToolIsFoundAndChanged() async throws {
+    let open = try await opened("poppy")
+    let key = "mcp:tickets:add.many"
+    let signed: JSONObject = [
+      "toolDigest": .string("d1"), "localSummary": .string("Adds tickets"),
+      "description": .string("Adds many."), "readsPrivate": .bool(false),
+      "setting": .string("always_ask"),
+    ]
+    let item = Rules.Item(
+      kind: "thing_setting", key: key, value: .object(signed),
+      words: "Your bots need your OK each time to use add.many of tickets")
+    await open.daemon.set { $0.items.append(item) }
+    await open.model.read()
+    let asked = RuleAsk.Rule(
+      ids: ["floor.always_ask"], bot: "poppy", space: "work", act: "\(key).call")
+    let found = try #require(open.model.settings(for: asked).first)
+    #expect(open.model.settings(for: asked).map(\.key) == [key])
+    #expect(RuleWords.chosen(in: found) == .string("always_ask"))
+    var free = signed
+    free["setting"] = nil
+    #expect(RuleWords.value(of: found, choosing: .null) == .object(free))
+    free["setting"] = .string("block")
+    #expect(RuleWords.value(of: found, choosing: .string("block")) == .object(free))
+    #expect(RuleWords.act("\(key).call") == RuleWords.act(key, "call"))
+    let other = RuleAsk.Rule(
+      ids: ["floor.always_ask"], bot: "poppy", space: "work", act: "mcp:tickets:drop.call")
+    #expect(open.model.settings(for: other).isEmpty)
+  }
+
   #if os(macOS)
+    @Test func thePageOfAnOutsideToolDoesNotSayThatItsRuleIsGone() async throws {
+      let open = try await opened("poppy")
+      let item = Rules.Item(
+        kind: "thing_setting", key: "mcp:tickets:add",
+        value: .object(["toolDigest": .string("d1"), "setting": .string("always_ask")]),
+        words: "Your bots need your OK each time to use add of tickets")
+      await open.daemon.set { $0.items.append(item) }
+      let roster = RosterModel(workspace: open.workspace)
+      await roster.access.load()
+      let page = RulePage(
+        .rule(
+          .init(
+            ids: ["floor.always_ask"], bot: "poppy", space: "work", act: "mcp:tickets:add.call")),
+        roster: roster, stage: open.stage, go: { _ in })
+      let words = Heard(page).words.joined(separator: "\n")
+      #expect(words.contains("needs my OK each time"))
+      #expect(!words.contains("You have taken this back since"))
+    }
+
     @Test func theFloorCannotBeChanged() async throws {
       let open = try await opened("poppy")
       let roster = RosterModel(workspace: open.workspace)

@@ -756,6 +756,8 @@ export const FOLDERS: readonly FolderPlace[] = [
   ...['workspaces/', 'quarantine/', 'tmp/'].map((name) => ({ name, jobs: true }) as const),
   // Copies for a job that runs. One that loses them ends, and gives out nothing.
   { name: 'work/file-jobs/' },
+  // Files between a bot's own Mac and this one, and the names of those that runs have laid down there.
+  { name: 'run/mac-files/' },
   { name: 'logs/', emptied: true },
   // The copy that a daemon works on while an update waits for the owner. It is of use to that one alone.
   { name: 'update/', always: /[/\\]listener[/\\]/ },
@@ -764,7 +766,7 @@ export const FOLDERS: readonly FolderPlace[] = [
  * What only clears as a whole, by its own switch. Older backups go by their own clock (L34). The copy of the data from
  * before an update hears of each purge from the ledger, and goes with it, or when the update that needs it is over (L86).
  * A plan sign-in folder clears with its account (a purge takes it; a restore or way-back signs the account out), like
- * `profiles/` (L86).
+ * `profiles/` (L86). `try/` is no place of memory: `tryModule` ends the whole try-out with every purge (L95).
  */
 export const WHOLE = [
   'previous/',

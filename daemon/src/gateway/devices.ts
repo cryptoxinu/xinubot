@@ -2,6 +2,7 @@ import type { ClientEntry, DeviceChanged, DeviceKind, DeviceRecord, ProofBody } 
 import { XinuError } from '../errors.ts';
 import type { Host } from '../host.ts';
 import type { Row, SqlDriver, Tx } from '../store/index.ts';
+import { hadKey, openers } from '../vault/setup.ts';
 import { signProof } from './identity.ts';
 import type { DeviceService, Disowned, OnDisowned, OnRevoked } from './ports.ts';
 import { forgetUploadsOf } from './files.ts';
@@ -68,7 +69,7 @@ export const RUNS_OF = `WITH RECURSIVE said (id, thread_id, run_id) AS MATERIALI
   theirs (id) AS (
     SELECT run_id FROM said WHERE id NOT IN (SELECT id FROM stops WHERE id IS NOT NULL)
     UNION SELECT c.run_id FROM cards c
-    WHERE c.run_id IS NOT NULL AND c.kind IN ('question', 'draft')
+    WHERE c.run_id IS NOT NULL AND c.kind IN ('question', 'secret_form', 'draft')
       AND c.resolved_by IN (SELECT value FROM json_each(?1))
     UNION SELECT r.id FROM runs r JOIN theirs ON r.parent_id = theirs.id)
   SELECT id FROM theirs ORDER BY id`;
@@ -211,6 +212,8 @@ export class Devices implements DeviceService {
       lastSeenAt: Math.max(d.lastSeenAt, this.#seen.get(d.id) ?? 0),
       canApprove: key !== null,
       ...(key === null ? {} : { approvalKeyId: key }),
+      ...(openers(r).includes(d.id) ? { opensVault: true } : {}),
+      ...(d.revoked && hadKey(r, d.id) ? { openedVault: true } : {}),
       hostInstalled: d.hostInstalled,
       presence: d.revoked ? 'offline' : this.#presence.of(d.id),
     };

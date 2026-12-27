@@ -1,4 +1,6 @@
 import Foundation
+import XinuCards
+import XinuCardsTesting
 import XinuProtocol
 import XinuStore
 import XinuSync
@@ -9,7 +11,24 @@ import XinuSync
 /// written over (`daemon/test/trackers/table-and-trips.test.ts` proves the same answers through the real one).
 @MainActor final class TrackerFixture: TrackerHost {
   var link = LinkState.live
-  var trackerPurges = 0
+  /// The lists of this device, and what it knows of removals.
+  let device: HarnessHost
+  var purges: Int {
+    get { device.purges }
+    set { device.purges = newValue }
+  }
+  var isUnsure: Bool {
+    get { device.isUnsure }
+    set { device.isUnsure = newValue }
+  }
+  var jumps: Int {
+    get { device.jumps }
+    set { device.jumps = newValue }
+  }
+  var trackerNews: [String: Int] = [:]
+  var proposalNews = 0
+  var proposals: [ProposalRecord] = []
+  private(set) var answers: [(id: ProposalId, keeps: Bool)] = []
   var page: TrackerPage
   var views: [String: TrackerCopy.Seen] = [:]
   var people: [String: String] = [:]
@@ -20,13 +39,38 @@ import XinuSync
   var before: (@MainActor () -> Void)?
   /// The next change does not get through.
   var isCutOff = false
+  /// Runs when an answer has left the Mac and is not here yet.
+  var whenRead: (@MainActor (String) -> Void)?
+  var failsToRead = false
+  /// The tracker was removed on the Mac.
+  var isGone = false
+  /// Who keeps each one, by its name. Nil: the Mac does not say.
+  var writers: [Slug: [Slug]]?
   private(set) var asked: [String] = []
   private(set) var sent: [Mutation] = []
 
-  init(_ page: TrackerPage) { self.page = page }
+  /// `device`: with what it kept from the start before.
+  init(_ page: TrackerPage, device: HarnessHost = HarnessHost()) {
+    (self.page, self.device) = (page, device)
+  }
+
+  func isClean(_ purges: Int) -> Bool { device.isClean(purges) }
+  func storedList(_ name: String) async -> ListCopy? { await device.storedList(name) }
+  func readList<List: Codable & Sendable>(
+    _ name: String, at: Millis, _ read: @MainActor () async throws -> List
+  ) async throws -> ListRead<List> { try await device.readList(name, at: at, read) }
+
+  func openProposals() async throws -> [ProposalRecord] { proposals }
+  func answer(_ proposal: ProposalId, _ answer: ProposalAnswer) async throws -> ProposalOutcome {
+    answers.append((proposal, answer.keeps))
+    proposals.removeAll { $0.id == proposal }
+    return .done
+  }
 
   func read(_ path: String) async throws -> Data {
     asked.append(path)
+    if failsToRead { throw DaemonError.down }
+    defer { whenRead?(path) }
     guard let parts = URLComponents(string: path) else { throw DaemonError.unreadable }
     let query = Dictionary(
       (parts.queryItems ?? []).map { ($0.name, $0.value ?? "") }
@@ -37,14 +81,21 @@ import XinuSync
       return try JSONEncoder().encode(
         TrackersAnswer(
           trackers: all.map {
-            TrackerListed(
+            var listed = TrackerListed(
               space: $0.space, slug: $0.slug, rows: page.rows.count, private: false, updatedAt: 1)
+            listed.writers = writers?[$0.slug]
+            return listed
           }))
     case "/entities":
       let all = people.sorted { $0.key < $1.key }
         .map { ["entityId": $0.key, "name": $0.value] }
       return try JSONEncoder().encode(["people": all])
-    default: return try JSONEncoder().encode(try rows(query))
+    default:
+      if isGone {
+        throw DaemonError.refused(
+          ErrorBody(code: .notFound, message: "no such tracker", retryable: false))
+      }
+      return try JSONEncoder().encode(try rows(query))
     }
   }
 
@@ -85,7 +136,8 @@ import XinuSync
           code: .conflict, message: "changed since", retryable: false,
           details: [
             "reason": .string("changed_since"), "id": .string(id), "rev": .integer(Int64(row.rev)),
-            "data": .object(row.data), "removed": .bool(false),
+            "data": .object(row.data), "origin": .string(row.origin.rawValue),
+            "removed": .bool(false),
           ]))
     }
     change(id, values)
@@ -95,10 +147,11 @@ import XinuSync
   }
 
   /// A change that is made on the Mac.
-  func change(_ id: RecordId, _ values: JSONObject) {
+  func change(_ id: RecordId, _ values: JSONObject, by origin: Origin? = nil) {
     guard let place = page.rows.firstIndex(where: { $0.id == id }) else { return }
     for (field, value) in values { page.rows[place].data[field] = value == .null ? nil : value }
     page.rows[place].rev += 1
+    if let origin { page.rows[place].origin = origin }
   }
 
   func history(of record: RecordId, after: Int?) async throws -> RecordHistoryAnswer {

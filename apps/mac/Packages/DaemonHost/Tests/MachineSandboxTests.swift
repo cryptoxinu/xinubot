@@ -99,6 +99,12 @@ import Testing
     try #require(built?.status == 0, "\(built?.output ?? "no answer")")
     for box in [running, making] {
       #expect(await tries(box, probe, ["com.apple.SecurityServer"]) == (false, true), "\(box.work)")
+      // Its window needs neither the clipboard nor whoever grants the keys and the pictures of this Mac.
+      if box == running {
+        for name in ["com.apple.pasteboard.1", "com.apple.tccd"] {
+          #expect(await tries(box, probe, [name]).inside == false, "\(name)")
+        }
+      }
       // It looks at all, so the refusal is of that service.
       let notices = "com.apple.system.notification_center"
       #expect(await tries(box, probe, [notices]) == (true, true), "\(box.work)")

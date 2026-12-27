@@ -1,0 +1,183 @@
+import assert from 'node:assert/strict';
+import { type TestContext, test } from 'node:test';
+import type { Json, JsonObject } from '@xinu/proto';
+import { setAccess } from '../../src/connectors/slack/access.ts';
+import type { Automation, Trigger } from '../../src/scheduler/automation.ts';
+import { type FoundFiring, type Watch, findSource } from '../../src/scheduler/triggers/port.ts';
+import { DANA, KIM, OWNER } from '../support/fake-slack/index.ts';
+import { type SlackTest, slackStart } from '../support/slack-start.ts';
+
+const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
+
+/** One automation that waits for Slack, asked as the watcher of the triggers asks it. */
+class SlackWatch {
+  state: Json | null;
+  readonly got: FoundFiring[] = [];
+  readonly watch: Watch;
+  readonly #x: SlackTest;
+
+  constructor(x: SlackTest, account: string, filter: JsonObject[]) {
+    this.#x = x;
+    const trigger = { kind: 'message', account, filter } as unknown as Trigger;
+    this.watch = {
+      ...{ bot: 'primary', slug: 'on-slack', member: 0, trigger, space: 'work' },
+      a: { slug: 'on-slack', name: 'On Slack', trigger } as unknown as Automation,
+    };
+    x.read((r) => this.source.check?.(r, this.watch));
+    this.state = x.read((r) => this.source.begin?.(r, this.watch) ?? null);
+  }
+  get source() {
+    return findSource('message:slack') ?? assert.fail('nobody looks at Slack');
+  }
+  async look(): Promise<string[]> {
+    await this.#x.clock.advance(MINUTE);
+    const found = await this.#x.soon(this.source.poll(this.watch, this.state, new AbortController().signal));
+    this.state = found.state;
+    this.got.push(...found.firings);
+    return found.firings.map((f) => f.key);
+  }
+  still = (when: 'start' | 'delivery') =>
+    this.#x.read((r) =>
+      this.source.recheck?.(
+        r,
+        this.watch,
+        this.got.map((f) => f.key),
+        when,
+      ),
+    );
+}
+const ANY = [{ field: 'authenticated', op: 'equals', value: 'true' }];
+const ready = async (t: TestContext, filter: JsonObject[] = ANY) => {
+  const x = await slackStart(t);
+  const account = await x.link();
+  x.there.say('C0TEAM', DANA, 'Of old', { at: x.clock.now() - DAY });
+  x.may(account, 'starts_work', true);
+  const w = new SlackWatch(x, account, filter);
+  await w.look();
+  return { x, account, w };
+};
+const noticesOf = (x: SlackTest): string[] =>
+  x.cards('notice').flatMap((c) => (c.body['code'] === 'slack_gap' ? [JSON.stringify(c.body['text'])] : []));
+
+test('slack.trigger_table: a message starts the work once, and an edit, a reaction, a notice or a word of the owner nothing', async (t) => {
+  const { x, account, w } = await ready(t);
+  assert.equal(w.got.length, 0, 'what was there before is no news');
+  const said = x.there.say('C0TEAM', DANA, 'Where is the key?');
+  const key = `slack:${account}:C0TEAM:${said.ts}`;
+  assert.deepEqual(await w.look(), [key]);
+  const [firing] = w.got;
+  assert.deepEqual(firing?.labels, {
+    ...{ spaces: ['work'], private: true, untrusted: true, privateSources: [`${account}/C0TEAM`] },
+  });
+  assert.deepEqual((firing.event as JsonObject)['ref'], {
+    ...{ channel: 'slack', account, conversation: 'C0TEAM', threadTs: said.ts, ts: said.ts },
+  });
+  const cases: [what: string, change: () => void, starts: number][] = [
+    ['nothing', () => undefined, 0],
+    ['edited', () => void Object.assign(said, { text: 'Where is my key?', edited: true }), 0],
+    [
+      'a reaction',
+      () => void x.there.reactions.push({ room: 'C0TEAM', ts: said.ts, name: 'eyes', user: KIM }),
+      0,
+    ],
+    ['somebody joined', () => void x.there.say('C0TEAM', KIM, 'joined', { subtype: 'channel_join' }), 0],
+    ['the owner writes', () => void x.there.say('C0TEAM', OWNER, 'On the desk.', { thread: said.ts }), 0],
+    ['a reply in the thread', () => void x.there.say('C0TEAM', KIM, 'I have it.', { thread: said.ts }), 1],
+    ['a direct message', () => void x.there.say('D0DANA', DANA, 'Thanks'), 1],
+    ['a program says it', () => void x.there.say('C0TEAM', 'U0ANN', 'Built.', { subtype: 'bot_message' }), 1],
+    ['where the owner is not', () => void x.there.say('C0ELSE', KIM, 'Psst'), 0],
+  ];
+  for (const [what, change, starts] of cases) {
+    change();
+    assert.equal((await w.look()).length, starts, what);
+  }
+  assert.equal(new Set(w.got.map((f) => f.key)).size, w.got.length);
+  assert.deepEqual(x.there.writes(), []);
+});
+
+test('slack.trigger_table: a filter by who, where and whether the owner is named', async (t) => {
+  const named = [
+    { field: 'mentions_owner', op: 'equals', value: 'true' },
+    { field: 'channel', op: 'equals', value: '#planning' },
+    { field: 'from', op: 'equals', value: DANA },
+  ];
+  const { x, w } = await ready(t, named);
+  x.there.say('C0PLAN', DANA, 'For nobody');
+  x.there.say('C0PLAN', KIM, 'For <@U0SAM>, of Kim');
+  x.there.say('C0TEAM', DANA, 'For <@U0SAM>, elsewhere');
+  // Everybody is called, and the owner is not named.
+  x.there.say('C0PLAN', DANA, '<!here> lunch');
+  x.there.say('C0PLAN', DANA, 'the words @Sam Doe (U0SAM) alone');
+  const one = x.there.say('C0PLAN', DANA, 'For <@U0SAM>');
+  assert.deepEqual(
+    (await w.look()).map((k) => k.split(':').at(-1)),
+    [one.ts],
+  );
+});
+
+test('slack.socket_gap: what came while Slack was away starts the work once it is back, in the order of its time', async (t) => {
+  const { x, w } = await ready(t);
+  x.there.refuse({ status: 503 }, { times: 1000 });
+  const a = x.there.say('C0TEAM', DANA, 'One');
+  await assert.rejects(w.look(), /cannot be reached/);
+  const b = x.there.say('D0DANA', DANA, 'Two');
+  await assert.rejects(w.look(), /cannot be reached/);
+  x.there.refusals.length = 0;
+  assert.deepEqual(
+    (await w.look()).map((k) => k.split(':').at(-1)),
+    [a.ts, b.ts],
+  );
+  assert.deepEqual(await w.look(), []);
+});
+
+test('slack.poll_fallback: with more than can be read the owner is told of which times nothing started', async (t) => {
+  const { x, w } = await ready(t);
+  // There is a chat in which the owner can read of it.
+  x.thread();
+  for (let n = 0; n < 1500; n += 1) x.there.say('C0TEAM', DANA, `Number ${n}`);
+  const keys = await w.look();
+  assert.ok(keys.length > 0 && keys.length < 1500, `${keys.length}`);
+  assert.equal(noticesOf(x).length, 1);
+  assert.match(noticesOf(x)[0] ?? '', /More was written in Slack than could be looked at.*“team”/);
+});
+
+test('slack.poll_fallback: in a workspace of 90 conversations each one is looked at in turn, direct messages first', async (t) => {
+  const x = await slackStart(t);
+  for (let n = 0; n < 90; n += 1) x.there.room(`C1${n}`, `room-${n}`, [OWNER, DANA]);
+  const account = await x.link();
+  x.may(account, 'starts_work', true);
+  const w = new SlackWatch(x, account, ANY);
+  await w.look();
+  for (let n = 0; n < 90; n += 1) x.there.say(`C1${n}`, DANA, `In ${n}`);
+  for (let n = 0; n < 6 && w.got.length < 90; n += 1) await w.look();
+  assert.equal(new Set(w.got.map((f) => f.key)).size, 90);
+});
+
+test('slack.trigger_table: switched off, closed or deleted before the work, a message starts nothing', async (t) => {
+  const { x, account, w } = await ready(t);
+  const said = x.there.say('C0TEAM', DANA, 'Where is the key?');
+  await w.look();
+  assert.equal(w.still('start')?.keys.length, 1);
+  const asked = () => {
+    const keys = w.got.map((f) => f.key);
+    const said = w.source.confirm?.(w.watch, keys, new AbortController().signal);
+    return x.soon(said ?? assert.fail('nobody looks at a message once more'));
+  };
+  assert.equal((await asked()).keys.length, 1);
+  const { posts } = x.there.rooms.get('C0TEAM') ?? assert.fail();
+  posts.splice(posts.indexOf(said), 1);
+  assert.deepEqual((await asked()).keys, []);
+  x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'none'));
+  assert.deepEqual(w.still('start')?.keys, []);
+  x.tx((tx) => setAccess(tx, x.clock, account, 'C0TEAM', 'read'));
+  x.may(account, 'starts_work', null);
+  assert.deepEqual(w.still('start')?.keys, []);
+  const before = x.there.asked.length;
+  assert.deepEqual(await w.look(), []);
+  assert.equal(x.there.asked.length, before, 'while it is off nothing is asked');
+  assert.throws(
+    () => x.read((r) => w.source.mustBeAllowed?.(r, w.watch)),
+    /start no work until you switch that on/,
+  );
+});

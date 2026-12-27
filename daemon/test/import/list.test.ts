@@ -196,3 +196,23 @@ test('import.people: only somebody known by this very address gets a suggestion,
   assert.equal(x.count('SELECT count(*) FROM entities'), before);
   assert.equal(x.count('SELECT count(*) FROM contacts_sent'), 0);
 });
+
+test('import.slugs: two bots of one name that both still wait get two names, so that both can come', async (t) => {
+  const x = await importStart(t);
+  const bring = async (words: string) => {
+    const root = oldFolder(t, { 'bots/reader/SOUL.md': `Name: Reader\n\n${words}\n` });
+    const [bot] = (await x.list((await x.bring({ root })).id)).bots;
+    return bot ?? assert.fail(words);
+  };
+  const bots = [await bring('The first.'), await bring('The second.')];
+  assert.deepEqual(
+    bots.map((b) => [b.slug, b.name]),
+    [
+      ['reader', 'Reader'],
+      ['reader-imported', 'Reader 2'],
+    ],
+  );
+  for (const b of bots) await x.accept(b.proposalId, { signed: true });
+  const home = x.d.host.port('homeRepo');
+  for (const b of bots) assert.notEqual(await home.read(`bots/${b.slug}/BOT.yaml`), null, b.slug);
+});

@@ -16,6 +16,8 @@ public enum Approving: Sendable, Equatable {
   /// Another device let it in, and the owner has not said yet that it is theirs. What it signs counts for nothing until
   /// then (R-541). The daemon says where they answer.
   case inQuestion(String)
+  /// What is asked for in a try-out would be done by nobody, so it is signed by nobody (R-569).
+  case tryOut
 
   /// `isBarred`: Xinu Host is here, and the owner did not sign that this Mac may approve beside it. `sayFirst`: the
   /// words of the daemon while the owner is asked about this device.

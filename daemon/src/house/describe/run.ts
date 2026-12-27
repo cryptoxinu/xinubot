@@ -79,17 +79,21 @@ function readOf(ability: Ability, r: Reading, v: Json): Value | undefined {
   return value === undefined || value === null || !isTold(ability, value) ? undefined : value;
 }
 
+/** What a thing calls itself, where it says it in a form that can be asked for. */
+function refOf({ things }: Description, v: Json): string | null {
+  const ref = at(v, things.id);
+  return (typeof ref === 'string' || typeof ref === 'number') && REF.test(String(ref)) ? String(ref) : null;
+}
 function thingOf(d: Description, v: Json, key: string | null): Thing[] {
   const { things: t, abilities } = d;
-  const ref = at(v, t.id);
-  if (typeof ref !== 'string' && typeof ref !== 'number') return [];
-  if (!REF.test(String(ref)) || t.needs?.some((p) => at(v, p) === undefined) === true) return [];
+  const ref = refOf(d, v);
+  if (ref === null || t.needs?.some((p) => at(v, p) === undefined) === true) return [];
   const can = (Object.entries(abilities) as [HouseAbility, (typeof abilities)[HouseAbility] & object][])
     .filter(([, a]) => a.has === undefined || holds(a.has, v))
     .map(([ability, { read }]) => ({ ability, read }));
   if (can.length === 0) return [];
   const answers = t.answers === undefined || holds(t.answers, v);
-  if (key !== null && String(ref).includes(key)) throw new ConnectionError('bad_answer');
+  if (key !== null && ref.includes(key)) throw new ConnectionError('bad_answer');
   const text = (pointer: string | undefined): string => {
     const said = pointer === undefined ? undefined : at(v, pointer);
     // A maker that sends the key back would have it stand on a tile, and in front of a model.
@@ -100,7 +104,7 @@ function thingOf(d: Description, v: Json, key: string | null): Thing[] {
   const [name, model, room] = [text(t.name), text(t.model), text(t.room)];
   return [
     {
-      ...{ ref: String(ref), name: name === '' ? d.name : name, answers },
+      ...{ ref, name: name === '' ? d.name : name, answers },
       ...(model === '' ? {} : { model }),
       ...(room === '' ? {} : { room }),
       abilities: can.map((c) => c.ability),
@@ -202,6 +206,8 @@ export async function thingsOf(d: Description, w: Ways): Promise<Thing[]> {
   if (!isWell(status) || !Array.isArray(list)) throw new ConnectionError('bad_answer');
   // One switch of the owner's stands for all of its parts, so a thing with more of them than a thing has is refused.
   if (isNear && list.length > MOST_PARTS) throw new ConnectionError('bad_answer');
+  // One that is starting may answer before it knows who it is. That is no word on whether it is there.
+  if (isNear && !list.some((v) => refOf(d, v) !== null)) throw new ConnectionError('bad_answer');
   const all = list.slice(0, MOST_THINGS).flatMap((v) => thingOf(d, v, keyOf(d, w)));
   // One that is named twice is one thing.
   return [...new Map(all.map((x) => [x.ref, x])).values()];

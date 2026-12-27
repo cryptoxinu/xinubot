@@ -416,6 +416,11 @@
     "commits": ["3ee48c7f0890694525e2a0cd00099b6d26f8a1ae"]
   },
   {
+    "rule": "private-ip",
+    "path": "proto/vectors/origins-v1.json",
+    "reason": "Invented addresses in the ranges that every home network has: the one rule for origins takes http there and nowhere else"
+  },
+  {
     "rule": "home-path",
     "path": "security/corpus/tasks/file.yaml",
     "reason": "The folder home/ inside the data folder, whose own place stands as {data}",

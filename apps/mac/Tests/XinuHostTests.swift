@@ -429,7 +429,7 @@ import XinuProtocol
     // A phone that brought no key for it is not said to approve anything.
     #expect(phone(true)?.kind.contains("It may approve") == true)
     #expect(phone(false)?.kind.contains("It cannot approve") == true)
-    for question in [OwnerQuestion.resume, .start, .switchOn(namespace: "apple.notes")] {
+    for question in [OwnerQuestion.resume, .start, .switchOn(namespace: "apple.calendar")] {
       #expect(NewDevice(question) == nil)
       #expect(!question.reason.isEmpty)
     }

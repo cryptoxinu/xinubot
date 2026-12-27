@@ -160,3 +160,24 @@ test('directory.schema: an entry whose tools nobody has looked at yet is a draft
   assert.equal(readEntry(draft, { isDraft: true }).id, 'example_tasks');
   assert.throws(() => readEntry(draft));
 });
+
+test('directory.schema: an entry is left out of a build by its name and with a reason, and nothing else is', () => {
+  const [one, two] = [good, { ...good, id: 'another' }];
+  const reason = 'Its sign-in has moved';
+  const less = readDirectory([one, two], [{ id: 'another', reason }]);
+  assert.deepEqual(
+    [less.entries.map((e) => e.id), less.faults, less.leftOut],
+    [[readEntry(one).id], [], [{ id: 'another', reason }]],
+  );
+  for (const wrong of [
+    [{ id: 'nobody', reason }],
+    [{ id: 'another' }],
+    [{ id: 'another', reason: '' }],
+    [{ id: 'another', reason, until: 'soon' }],
+    ['another'],
+    {},
+  ]) {
+    const { faults, leftOut } = readDirectory([one, two], wrong);
+    assert.deepEqual([faults.length, leftOut], [1, []], JSON.stringify(wrong));
+  }
+});

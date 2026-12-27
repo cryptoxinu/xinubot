@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import XinuSigning
+import XinuVaultBox
 
 /// Signs every request of this device. Works after the first unlock, without Face ID.
 public protocol DeviceSigner: Sendable {
@@ -17,6 +18,17 @@ public protocol ApprovalSigner: Sendable {
   var publicKey: String { get }
   func sign(_ bodies: [SignedBody], reason: String) async throws -> [String]
 }
+
+/// One yes of the owner by face or finger, and what it may do until it is let go: sign with the approval key, and open
+/// what is sealed for the vault key of this device.
+public protocol OwnerGesture: VaultKeyHolder, Sendable {
+  /// The id of the approval key.
+  var keyId: String { get }
+  func sign(_ bodies: [SignedBody]) throws -> [String]
+}
+
+/// What a gesture is wanted for.
+public enum GestureUse: Sendable { case open, openAndSign }
 
 /// Opens what the daemon sealed for a push to this device. It signs nothing.
 public protocol PushKey: Sendable {
@@ -68,7 +80,7 @@ public struct KeyRef: Codable, Hashable, Sendable, CustomStringConvertible {
   public var description: String { "\(pairing).\(id)" }
 }
 
-/// The keys of this device: two that sign, and the one of the link.
+/// The keys of this device: two that sign, one that opens the vault, and the one of the link.
 public protocol KeyVault: Sendable {
   var biometry: Biometry { get }
   /// "enclave", or "software" in a test build.
@@ -93,11 +105,16 @@ public protocol KeyVault: Sendable {
   func give(_ from: KeyRef, to: KeyRef) throws
   /// `approval` is nil unless it can be used now.
   func signers(_ ref: KeyRef) throws -> (device: any DeviceSigner, approval: (any ApprovalSigner)?)
+  /// The public half of the key that the owner's key is sealed for on this device, as it travels. It is made when it is
+  /// first asked for, under the face or the fingers of the approval key, and never without that key.
+  func vaultKey(_ ref: KeyRef) throws -> String
+  /// Asks for the face or the finger once, with no way around it by a code.
+  func ask(_ ref: KeyRef, for use: GestureUse, reason: String) async throws -> any OwnerGesture
   /// Read anew each time: a lid closes and a finger is added without a word to the app.
   func approvalState(_ ref: KeyRef) throws -> ApprovalKeyState
   /// The name of that key at the daemon, also of one that no longer signs. Nil when there is none.
   func approvalKeyId(_ ref: KeyRef) throws -> String?
-  /// Gives the right to approve up. The other keys stay.
+  /// Gives the right to approve up, and with it the key that opens the vault. The other keys stay.
   func destroyApproval(_ ref: KeyRef) throws
   /// The key of the pushes, or nil before one was made. The notification extension reads this one and no other.
   func pushKey(_ ref: KeyRef) throws -> (any PushKey)?

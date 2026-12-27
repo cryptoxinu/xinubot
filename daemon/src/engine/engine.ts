@@ -30,7 +30,7 @@ import { Purges } from './purge.ts';
 import { Queue } from './queue.ts';
 import { StorageQuotas } from './quotas.ts';
 import { Lookups } from './reconcile.ts';
-import { recover } from './recovery.ts';
+import { recover, takeOverAll } from './recovery.ts';
 import { automationAccounts } from './registry.ts';
 import { Leases } from './resource-leases.ts';
 import { isPaused, runsWhere } from './rows.ts';
@@ -183,12 +183,26 @@ export class Engine implements EngineControl {
     return this.pauseSwitch.set(false, by);
   }
 
+  /** What was put down for the host goes on, once it may. Nothing of it was stopped, so nobody is asked. */
+  goOnParked(): void {
+    if (this.barrier) return;
+    try {
+      const left = (run: Run): boolean => !this.workers.has(run.id) && !this.queue.hasRecovered(run.id);
+      for (const run of this.store.tx((t) => takeOverAll(this, t, left))) this.queue.recovered(run);
+      this.queue.pulse();
+    } catch (error) {
+      this.log.error('engine.go_on', error);
+    }
+  }
+
   /** Step `reconcile` of a start: local rows only. */
   reconcile(): void {
     const newest = this.store.readTx((r) => r.prepare('SELECT max(id) AS id FROM steps').get())?.['id'];
     if (typeof newest === 'string') this.#idsFrom = timeOfId(newest) + 1;
     const marked = existsSync(this.#pausedMark);
     const { runs, unconfirmed } = this.store.tx((t) => {
+      // The Mac is back from the restart that this pause was for, so the runs go on where they were put down.
+      this.h.optional('hostReturn')?.letGo(t);
       // In one transaction with the recovery, so that no run goes on and nothing is sent in between.
       if (marked) this.pauseSwitch.write(t, true, 'host');
       const found = recover(this, t);

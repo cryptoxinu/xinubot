@@ -171,6 +171,35 @@ import XinuSync
     #expect(host.tries == 0 && stage.signing == nil)
   }
 
+  /// What the pages say of an act, of who is asked, of the cost and of a copy.
+  private func said() -> [String] {
+    let changed = DaemonError.refused(
+      ErrorBody(
+        code: .conflict, message: "", retryable: false,
+        details: ["reason": .string("changed"), "state": .string("open")]))
+    let states: [AutomationRunAnswer.State] = [.started, .next, .waits, .not, .unknown("new")]
+    let views = Samples.routines().automations
+    let ref = AutomationRef(bot: "poppy", slug: "shop", version: 2, digest: "d")
+    var all = [
+      RoutineWords.begun(nil), RoutineWords.minds(Samples.minds) ?? "", RoutineWords.mindsChange,
+      RoutineWords.problem(changed), TaskBoardWords.problem(changed), RoutineModel.notRead,
+      RoutineModel.dropped,
+    ]
+    for state in states {
+      let answer = AutomationRunAnswer(fired: .folded, state: state, joined: true)
+      all.append(RoutineWords.begun(answer))
+    }
+    for view in views {
+      all.append(RoutineWords.saved(AutomationPutAnswer(free: false, ref: ref), view))
+    }
+    for task in Samples.board() { all.append(TaskBoardWords.cost(task)) }
+    for isLive in [true, false] {
+      let age = ListAge(readAt: .now)
+      all.append(age.words(isLive: isLive, lastSeen: nil, problem: nil, now: .now) ?? "")
+    }
+    return all
+  }
+
   @Test func theWordsOfThePagesAreNoneOfOurs() {
     let causes = [
       "owner", "budget", "restore", "unread", "failures", "mandate", "check_failed", "model",
@@ -190,7 +219,7 @@ import XinuSync
       ]
     // "Run now" is what the plan calls that act, and the only one.
     let ours = /\b(automations?|runs?|triggers?|cron|models?|versions?|digests?)\b/.ignoresCase()
-    for words in shown {
+    for words in shown + said() {
       #expect(words.firstMatch(of: ours) == nil, "“\(words)” has a word of ours")
     }
   }

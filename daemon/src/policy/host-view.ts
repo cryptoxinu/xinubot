@@ -1,6 +1,6 @@
 import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
-import type { Row } from '../store/index.ts';
+import type { OpenedStore, Row } from '../store/index.ts';
 import { ASK_FIRST, SEND_KEY, isAccessKey } from './access-items.ts';
 
 /** `<bot>/<space>/<tool>.<operation>`, where bot and space may be `*`. */
@@ -47,12 +47,22 @@ export function hostRule(r: Reader, kind: string, key: string): HostRule | null 
 }
 
 /**
- * Who answers for the newest of each rule in this process. `host`: Xinu Host has. `nobody`: a test runs without one, and
- * only a test writes that. Null: it has not answered yet, and until then nothing that lets more happen counts.
+ * Who answers for the newest of each rule in this process. `host`: Xinu Host has. `nobody`: this one runs without, which
+ * only a try-out and a test say (`withoutHost`). Null: it has not answered yet, and until then nothing that lets more
+ * happen counts.
  */
 export function heardFrom(r: Reader): 'host' | 'nobody' | null {
   const by = r.prepare('SELECT by FROM host_heard').get()?.['by'];
   return by === 'host' || by === 'nobody' ? by : null;
+}
+
+/**
+ * For a daemon without a Xinu Host: each signed rule counts by its signature alone. Never for the real one, where an old
+ * database would then bring back what the owner has taken away.
+ */
+export function withoutHost(store: OpenedStore): OpenedStore {
+  store.tx((t) => t.prepare("INSERT INTO host_heard (id, by) VALUES (1, 'nobody')").run());
+  return store;
 }
 
 /** Whether Xinu Host has not answered the last time, or not at all yet. */

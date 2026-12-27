@@ -3,14 +3,16 @@ import { type TestContext, test } from 'node:test';
 import type { AutomationRef, Json, JsonObject, TaskRecord } from '@xinu/proto';
 import type { Validator } from '@xinu/proto/validator';
 import * as fits from '@xinu/proto/validators';
+import { foldUsage } from '../../src/engine/usage-months.ts';
 import type { Automation } from '../../src/scheduler/automation.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { WHY, automation, every } from '../support/automations.ts';
 import { calls, says, textOf } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
 import { putBot } from '../support/put-bot.ts';
+import { Refused, type ScriptedDevice } from '../support/scripted-client.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
-import { right, signs } from '../support/strangers.ts';
+import { pairAtHost, right, signs } from '../support/strangers.ts';
 import { refused } from '../support/two-models.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -106,6 +108,51 @@ test('daemon.work_views: a saved change runs nothing and waits, and the version 
   await app.enable(saved.ref);
   const after = await app.one('shop');
   assert.deepEqual([after.approvedVersion, after.priority, after.waiting], [2, 'high', undefined]);
+});
+
+test('daemon.work_views: of two devices that began from one version the second save is refused, and the first stands', async (t) => {
+  const { d, app, daily } = await routines(t);
+  await app.enable((await app.put(daily('shop'))).ref);
+  const mac = await pairAtHost(d);
+  const save = async (by: ScriptedDevice, a: Automation, more: JsonObject): Promise<number> => {
+    const answer: unknown = await by.change('PUT', `/automations/primary/${a.slug}`, {
+      ...{ automation: a as unknown as Json, ...more },
+    });
+    assert.ok(fits.validateAutomationPutAnswer(answer));
+    return answer.ref.version;
+  };
+  const has = (version: number) => (e: unknown) => {
+    assert.ok(e instanceof Refused && e.code === 'conflict', String(e));
+    assert.deepEqual(e.answer.body['details'], { reason: 'changed', version });
+    return true;
+  };
+  for (const by of [d.phone, mac]) assert.equal((await automationApp(by).one('shop')).version, 1);
+
+  const first = { ...daily('shop'), priority: 'high' as const };
+  const op = { clientOpId: 'save-the-first', baseVersion: 1 };
+  assert.equal(await save(d.phone, first, op), 2);
+  const second = daily('shop', 'Look at the other shop.');
+  const stands = async (): Promise<void> => {
+    const { version, waiting } = await automationApp(mac).one('shop');
+    assert.deepEqual(
+      [version, waiting?.ref.version, waiting?.automation['priority'], waiting?.automation['prompt']],
+      [2, 2, 'high', 'Look at the shop.'],
+    );
+  };
+  await assert.rejects(save(mac, second, { baseVersion: 1 }), has(2));
+  await stands();
+  assert.equal(await save(d.phone, first, op), 2, 'the same save once more is no second one');
+  await stands();
+
+  // Who has seen both goes on from the one that is there. An older app names none, and is taken as before.
+  assert.equal(await save(mac, second, { baseVersion: 2 }), 3);
+  assert.equal(await save(d.phone, first, {}), 4);
+  // A new one begins from nothing, and only once.
+  await assert.rejects(save(mac, daily('mail'), { baseVersion: 1 }), has(0));
+  assert.equal(await save(mac, daily('mail'), { baseVersion: 0 }), 1);
+  await assert.rejects(save(d.phone, daily('mail', 'Read it.'), { baseVersion: 0 }), has(1));
+  assert.equal((await app.one('shop')).approvedVersion, 1, 'nothing of this was signed');
+  assert.equal(begun(d), 0);
 });
 
 test('daemon.work_views: with other rights of its bot a routine stands still until it is signed anew', async (t) => {
@@ -208,4 +255,53 @@ test('daemon.work_views: "Stop" on the board ends the task and its run, and leav
   await stop(second.id);
   assert.equal(await d.settled(second.claimedBy ?? ''), 'cancelled');
   await assert.rejects(stop('tsk_01JZ0000000000000000000009'), refused('not_found'));
+});
+
+test('daemon.work_views: the board says what a task has cost as the ledger has it, and nothing where that has nothing', async (t) => {
+  const isAda = (seen: Seen): boolean => seen.head.some((h) => h.body.includes('Ada watches prices.'));
+  const ada = (text: string): Turn =>
+    text.includes('the trains')
+      ? { events: [{ stall_ms: 10 * HOUR }, { stop: 'end' }] }
+      : says('Three lamps are left.');
+  const primary = (text: string): Turn => {
+    if (text.includes('tool_result')) return says('It is noted.');
+    if (text.includes('Remember'))
+      return calls({ name: 'task', args: { op: 'create', title: 'Buy a lamp', body: 'A green one.' } });
+    const body = text.includes('the trains') ? 'Watch the trains.' : 'Count the lamps.';
+    return calls({ name: 'task', args: { op: 'handoff', bot: 'ada', body } });
+  };
+  const d = await wholeDaemon(t, (seen) => (isAda(seen) ? ada : primary)(textOf(seen)));
+  const tail = (): string => d.lines.slice(-10).join('');
+  for (const part of ['bots', 'delegation']) assert.equal(await d.host.need(part), 'ready', tail());
+  d.store.tx((tx) => {
+    putBot(d.host, tx, {
+      ...{ slug: 'ada', spaces: ['personal'], soul: 'Ada watches prices.\n', at: d.host.clock.now() },
+    });
+  });
+  for (const text of ['Have Ada count the lamps.', 'Have Ada watch the trains.', 'Remember to buy a lamp.'])
+    assert.equal(await d.ask(await d.thread(), text), 'succeeded', tail());
+  const states = (): unknown[] => d.rows('SELECT state FROM tasks ORDER BY state').map((r) => r['state']);
+  await until('one is done and one at work', () => states().join() === 'claimed,done,open');
+
+  const spent = async (state: string): Promise<TaskRecord['spent']> => {
+    const [task, ...more] = (await read(d, `/tasks?state=${state}`, fits.validateTasksPage)).tasks;
+    assert.ok(task !== undefined && more.length === 0, state);
+    return task.spent;
+  };
+  const [work] = d.rows(
+    "SELECT r.id AS run, sum(u.cost_micro) AS cost, max(u.estimated) AS estimated FROM runs r JOIN usage u ON u.run_id = r.id WHERE r.link = 'handoff'",
+  );
+  const cost = Number(work?.['cost']);
+  assert.ok(cost > 0);
+  const known = { costMicro: cost, ...(work?.['estimated'] === 1 ? { estimated: true } : {}) };
+  assert.deepEqual(await spent('done'), known, 'its own run alone, and not that of the bot that gave it');
+  assert.equal(await spent('claimed'), undefined, 'nothing of it is settled yet');
+  assert.equal(await spent('open'), undefined, 'a bot keeps this one for itself');
+
+  // Old usage goes into the totals of the months. The cost stays, and nobody can check it any more.
+  d.store.tx((tx) => {
+    const now = d.host.clock.now();
+    assert.ok(foldUsage(tx, String(work?.['run']), { before: now + HOUR, zone: 'UTC', now }));
+  });
+  assert.deepEqual(await spent('done'), { costMicro: cost, estimated: true });
 });

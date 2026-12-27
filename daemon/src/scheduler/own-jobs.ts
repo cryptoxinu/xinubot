@@ -3,11 +3,12 @@ import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
+import { type AutomationId, automationText } from './automation.ts';
 import { inForce } from './holds.ts';
 import type { Parts } from './parts.ts';
 import { findJob } from './registries.ts';
 import { isBotThere, isOurs, isWanted } from './right.ts';
-import { type Stored, automationsWhere } from './rows.ts';
+import { type Stored, automationsWhere, findAutomation, patchStored } from './rows.ts';
 import type { Versions } from './versions.ts';
 import { whyNotNow } from './view.ts';
 
@@ -32,6 +33,22 @@ export interface OwnJobs {
   why(r: Reader, slug: string): string | null;
   /** Those that there are with this job. */
   slugs(r: Reader, runner: string): string[];
+  /**
+   * For things that a bot has itself, so the name says little without the bot. Puts the one in force that its job makes now.
+   * `isAsked`: as in `begin`; without it one that stands still gets the new version and goes on standing. It keeps its
+   * thread and what it saved.
+   */
+  put(
+    t: Tx,
+    runner: string,
+    params: JsonObject,
+    o: { isAsked: boolean; bot: string; threadId?: string },
+  ): void;
+  /** It starts nothing any more, and `put` lets it go on. */
+  halt(t: Tx, id: AutomationId): void;
+  drop(t: Tx, id: AutomationId): void;
+  /** As `why`, of the one of this bot. */
+  whyOf(r: Reader, id: AutomationId): string | null;
 }
 declare module '../host.ts' {
   interface PortMap {
@@ -41,9 +58,9 @@ declare module '../host.ts' {
 
 export class StoredOwnJobs implements OwnJobs {
   readonly #p: Parts;
-  readonly #versions: Pick<Versions, 'propose' | 'remove'>;
+  readonly #versions: Pick<Versions, 'propose' | 'remove' | 'disable'>;
 
-  constructor(p: Parts, versions: Pick<Versions, 'propose' | 'remove'>) {
+  constructor(p: Parts, versions: Pick<Versions, 'propose' | 'remove' | 'disable'>) {
     this.#p = p;
     this.#versions = versions;
   }
@@ -84,8 +101,53 @@ export class StoredOwnJobs implements OwnJobs {
     if (there !== null) this.#remove(t, there);
   }
 
+  put(
+    t: Tx,
+    runner: string,
+    params: JsonObject,
+    { isAsked, bot, threadId }: { isAsked: boolean; bot: string; threadId?: string },
+  ): void {
+    const a = findJob(runner)?.made?.(t, params) ?? null;
+    if (a === null || !isWanted(t, a))
+      throw new XinuError('conflict', 'nobody has asked for what this would do');
+    const id = { bot, slug: a.slug };
+    const there = findAutomation(t, id);
+    if (there !== null && there.provenance !== 'system')
+      throw new XinuError('conflict', `there is another automation with the name ${a.slug}`, {
+        slug: a.slug,
+      });
+    if (there !== null) {
+      const now = inForce(this.#p, t, there);
+      const isSame = now !== null && automationText(now) === automationText(a);
+      const stands = !there.enabled || there.holds.length > 0;
+      if (isSame && (!stands || !isAsked)) return;
+      if (stands && isAsked) this.#remove(t, there);
+    }
+    this.#versions.propose(t, a, {
+      ...{ bot, by: 'owner', provenance: 'system', isCode: true, labels: NONE, given: [] },
+      ...(threadId === undefined ? {} : { threadId }),
+    });
+    if (there !== null && there.threadId !== null) patchStored(t, id, { threadId: there.threadId });
+  }
+  halt(t: Tx, id: AutomationId): void {
+    if (this.#ofBot(t, id) !== null) this.#versions.disable(t, id, 'disabled');
+  }
+  drop(t: Tx, id: AutomationId): void {
+    const there = this.#ofBot(t, id);
+    if (there !== null) this.#remove(t, there);
+  }
+  whyOf(r: Reader, id: AutomationId): string | null {
+    return this.#why(r, this.#ofBot(r, id));
+  }
+  #ofBot(r: Reader, id: AutomationId): Stored | null {
+    const there = findAutomation(r, id);
+    return there?.provenance === 'system' ? there : null;
+  }
+
   why(r: Reader, slug: string): string | null {
-    const there = this.#find(r, slug);
+    return this.#why(r, this.#find(r, slug));
+  }
+  #why(r: Reader, there: Stored | null): string | null {
     if (there === null) return 'Its automation is not there.';
     return isOurs(inForce(this.#p, r, there))
       ? whyNotNow(this.#p, r, there)

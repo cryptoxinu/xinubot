@@ -15,6 +15,8 @@ export interface AtEnd {
   missing: readonly string[];
   /** How the rules stood at the end of the leg before. */
   rules: readonly RuleRow[];
+  /** It has worked on the task, whatever of that code can see. */
+  hasWorked?: boolean;
   /** What the answer shows in rows. Null: there is none that code can read. */
   result: Result | null;
 }
@@ -101,7 +103,9 @@ export const hasOpenStep = (task: TaskJson, { reached }: AtEnd, { sources }: Clo
 export function endOf(over: Over, now: AtEnd, c: Closing, missing: readonly string[]): RunEnd {
   if (over === 'stopped') return 'stopped';
   const hasBegun =
-    now.reached.steps.some((s) => s.state === 'done') || c.sources.some((s) => s.state === 'read');
+    now.hasWorked === true ||
+    now.reached.steps.some((s) => s.state === 'done') ||
+    c.sources.some((s) => s.state === 'read');
   if (over === 'broken') return hasBegun ? 'partly' : 'failed';
   const needs = [...c.sources, ...now.reached.steps].some((x) => x.why === 'sign_in' || x.why === 'by_hand');
   if (needs) return 'needs_you';

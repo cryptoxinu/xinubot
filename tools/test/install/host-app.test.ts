@@ -15,14 +15,26 @@ import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { buildBundles } from '../../src/build.ts';
 import { pinnedTools } from '../../src/fetch-tools.ts';
-import { nameApp, namedKeys, placeDaemon, readIdentity, signApp, writeManifest } from '../../src/host-app.ts';
+import {
+  hostEntry,
+  nameApp,
+  namedKeys,
+  placeDaemon,
+  readIdentity,
+  signApp,
+  writeManifest,
+} from '../../src/host-app.ts';
 import {
   EMBEDDER_LIBRARIES,
   EMBEDDER_MODEL,
+  LICENCE_FILES,
   type Parts,
+  SIGNED_FILES,
   contentsProblems,
   daemonFolder,
   filesIn,
+  hostFiles,
+  schemaIn,
   sha256,
 } from '../../src/host-contents.ts';
 import { ROOT } from '../../src/lib.ts';
@@ -113,6 +125,19 @@ test('host-app: the embedder lies whole beside the daemon, under the names that 
   const pinned = pinnedTools().find((p) => p.name === 'bekko-embedding');
   assert.ok(pinned !== undefined && pinned.url.endsWith(`/${EMBEDDER_MODEL}`));
   assert.ok(asked.includes(EMBEDDER_MODEL) && asked.includes(pinned.sha256));
+});
+
+test('host-app: every file of the signed app is known without the app, and its schema is its newest migration', (t) => {
+  const { app, from, folder } = lab(t);
+  for (const name of SIGNED_FILES) write(join(app, name), 'of the signature');
+  // The lab has the licence of the runtime alone.
+  for (const name of LICENCE_FILES) write(join(folder, 'licences', name), 'a licence');
+  assert.deepEqual(hostFiles(filesIn(from.dist)), filesIn(app));
+
+  assert.throws(() => schemaIn(app), /holds no migration/);
+  for (const name of ['0002_two.sql', '0011_eleven.sql', '0009_nine.sql', '0040_notes.txt'])
+    write(join(folder, 'migrations', name), '');
+  assert.equal(schemaIn(app), 11);
 });
 
 test('host-app: the manifest names every file of the daemon with its digest', (t) => {
@@ -240,4 +265,15 @@ test('host-app: every program is signed, and only a try-out may load libraries o
     assert.match(said, /Identifier=org\.example\.embedder/, name);
     assert.match(said, /flags=0x\w+\(adhoc,runtime\)/, name);
   }
+});
+
+test('host-app: release.json says which schema the app brings', mac, (t) => {
+  const { app, folder } = lab(t);
+  write(join(folder, 'migrations/0042_last.sql'), '');
+  const info = { CFBundleIdentifier: 'org.example.host', CFBundleShortVersionString: '1.2.0' };
+  const more = { CFBundleVersion: '7', LSMinimumSystemVersion: '26.0' };
+  write(join(app, 'Contents/Info.plist'), JSON.stringify({ ...info, ...more }));
+  const image = write(join(scratchDir(t), 'one.dmg'), 'an image');
+  const entry = hostEntry(app, image, 'c0'.repeat(20));
+  assert.deepEqual([entry['schemaVersion'], entry['version'], entry['build']], [42, '1.2.0', 7]);
 });

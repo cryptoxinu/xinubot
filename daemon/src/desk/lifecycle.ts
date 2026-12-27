@@ -55,6 +55,8 @@ export interface MacParts {
   keeper?: () => MacKeeper;
   /** Only the latest reply, from any caller. Null means this host cannot run a guest. */
   onFacts?: (facts: MacFacts | null, changed: boolean) => void;
+  /** Its state may be another one now. Told behind the change and never in the middle of it. */
+  onState?: () => void;
   /** The third attempt in a row has failed: one card names the button "Set Back" at the Mac. */
   onBroken(): void;
 }
@@ -139,6 +141,7 @@ export class MacLife {
   /** The place among the large parts that stays taken between two guests that are always ready. */
   #place: { memoryMb: number; giveBack: () => void } | null = null;
   #lastFault: string | null = null;
+  #isTelling = false;
 
   constructor(p: MacParts) {
     this.#p = p;
@@ -206,6 +209,16 @@ export class MacLife {
     const changed = this.#pendingChange !== null && this.#pendingChange <= request;
     if (changed) this.#pendingChange = null;
     this.#p.onFacts?.(facts, changed);
+    this.#tellState();
+  }
+
+  #tellState(): void {
+    if (this.#isTelling || this.#isClosed) return;
+    this.#isTelling = true;
+    queueMicrotask(() => {
+      this.#isTelling = false;
+      if (!this.#isClosed) this.#p.onState?.();
+    });
   }
 
   /** At the start of the daemon: a guest that an earlier one left running is shut down. It has no way out any more. */
@@ -369,6 +382,7 @@ export class MacLife {
   giveUp(): void {
     this.#p.kept.failures = MOST_FAILURES;
     this.#p.onBroken();
+    this.#tellState();
   }
 
   /** A lease or a viewer. The guest does not rest while there is one. */
@@ -381,20 +395,26 @@ export class MacLife {
     });
   }
 
-  /** Before one act in the guest. Null: it is not there, or about to go. */
+  /** Before one act in the guest. Null: it is not there, or about to go. It counts as use, so its time runs from the end. */
   act(): (() => void) | null {
     const now = this.#now;
     if (now === null || now.state !== 'awake' || now.leaves !== null) return null;
     this.#acts++;
+    this.#idle(now);
     return once(() => {
       this.#acts--;
-      if (this.#acts === 0 && this.#now === now && now.leaves !== null) void this.#go(now);
+      // By now it may be another attempt. While an act was under way its time did not run either.
+      const is = this.#now;
+      if (this.#acts > 0 || is === null) return;
+      if (is.leaves !== null) void this.#go(is);
+      else if (is.state === 'awake') this.#idle(is);
     });
   }
 
   /** The owner has set the guest back at the Mac. */
   repaired(): void {
     this.#p.kept.failures = 0;
+    this.#tellState();
   }
 
   #isEnabled(space: string): boolean {
@@ -601,8 +621,17 @@ export class MacLife {
   }
 
   #open(id: number, space: string, state: Attempt['state'], memoryMb: number): Attempt {
+    const tell = (): void => this.#tellState();
+    let is = state;
     const made: Attempt = {
-      ...{ id, space, state, memoryMb, isSeen: false, credential: null, place: null },
+      ...{ id, space, memoryMb, isSeen: false, credential: null, place: null },
+      get state() {
+        return is;
+      },
+      set state(to) {
+        is = to;
+        tell();
+      },
       ...{
         leaves: null,
         hasBeenReady: false,
@@ -614,6 +643,7 @@ export class MacLife {
       },
     };
     this.#now = made;
+    tell();
     this.#lookLater(made);
     return made;
   }
@@ -723,7 +753,7 @@ export class MacLife {
   #idle(of: Attempt): void {
     of.limit?.cancel();
     of.limit = null;
-    if (this.#holds > 0) return;
+    if (this.#holds > 0 || this.#acts > 0) return;
     if (this.#keeper === null) this.#wait(of, IDLE_MS, () => void this.#shutDown(of, false));
     else this.#wait(of, REST_MS, () => this.#keeper?.idle());
   }
@@ -753,6 +783,7 @@ export class MacLife {
   #over(of: Attempt): void {
     const { state } = of;
     this.#now = null;
+    this.#tellState();
     of.limit?.cancel();
     of.look?.cancel();
     this.#revoke(of);

@@ -19,12 +19,14 @@ import {
   hasWorked,
   isInForce,
   isSame,
+  isStaged,
   jsonOf,
   keyOf,
   signedServer,
   signedTool,
 } from './rows.ts';
-import { type OfferedTool, isSummary, summaryOf, tellsOthers } from './tools.ts';
+import { tellsOthers } from './tells-others.ts';
+import { type OfferedTool, isSummary, summaryOf } from './tools.ts';
 
 export interface SheetParts {
   clock: Clock;
@@ -86,7 +88,7 @@ export class Sheets {
     if (signed !== null && isSame(s, signed)) return signed.enabled ? this.#toolsSheet(r, s, signed) : [];
     if (!this.isOneSheet(r, s)) return [this.#server(r, s), ...this.#bots(r, s)];
     // One signature for everything, so everything has to be known first: who signed in, and each of the tools.
-    if (s.tools === undefined || !hasWorked(s)) return [];
+    if (s.tools === undefined || !(hasWorked(s) || isStaged(s))) return [];
     return [
       ...[this.#server(r, s), ...this.#bots(r, s)],
       ...this.#offered(s).map((x) => this.#tool(r, s, x, true)),
@@ -94,7 +96,8 @@ export class Sheets {
   }
 
   #toolsSheet(r: Reader, s: Server, signed: SignedServer): SettingItem[] {
-    if (s.tools === undefined) return [];
+    // What somebody saw whose access came to nothing is nothing to sign.
+    if (s.tools === undefined || !(hasWorked(s) || isStaged(s))) return [];
     const isOther = s.toolsBinding !== undefined && s.toolsBinding !== s.account.binding;
     const items = this.#offered(s).flatMap((x) => {
       const now = signedTool(r, s.server, x.name);

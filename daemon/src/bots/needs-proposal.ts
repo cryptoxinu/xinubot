@@ -47,11 +47,12 @@ const READ_ONLY = /\.(?:md|txt|json|ya?ml|csv)$/i;
 export function needsKey(kind: ProposalKind, change: Json): boolean {
   if (SIGNED.includes(kind)) return true;
   if (kind !== 'skill' && kind !== 'home_edit') return false;
-  // Code has found a script in it, or a tool that it asks for anew.
+  // Code has found a script in it, a tool that it asks for anew, or that it would be used more often.
   if (isObject(change) && change['asks'] !== undefined) return true;
   return filesIn(change).some(({ path, isGone }) => {
     const of = kindOf(path);
-    if (of === null || of === 'automation' || (of === 'skill' && isScript(path))) return true;
+    if (of === null || of === 'automation' || of === 'system' || (of === 'skill' && isScript(path)))
+      return true;
     return isGone && (of === 'soul' || of === 'bot' || (of === 'voice' && path.endsWith('/CARD.md')));
   });
 }

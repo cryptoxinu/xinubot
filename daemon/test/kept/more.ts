@@ -35,6 +35,7 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'POST /devices/{id}/stop': 'only for a device that was removed, and here there is one',
   'POST /models/sign-ins/{id}': NEEDS_OTHER,
   'POST /bots/{slug}/shipped/{version}/undo': 'only after an update that has brought something to a bot',
+  'POST /try': 'a second daemon on a copy, which goes with every update and so is never in what is kept',
   'POST /accounts/{id}/stage': NEEDS_PAGE,
   'POST /secrets/stage/{stageId}/{field}': NEEDS_PAGE,
   'POST /accounts/{id}/fill': NEEDS_PAGE,
@@ -42,16 +43,22 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'PUT /link/relay': NEEDS_OTHER,
   'POST /link/more': NEEDS_OTHER,
   'POST /cards/{id}/notify': NOT_DONE,
+  'POST /host/readiness/{id}/leave': 'only for a row that is wrong, and here none was read',
+  'POST /host/restart/prepare': 'it stops everything until the Mac was restarted',
   'POST /views/{id}/simpler': 'only for a view that holds more than its card shows, and here there is none',
   'POST /tasks/{id}/cancel': NOT_DONE,
   'POST /rules/{bot}/undo': NOT_DONE,
   'POST /rules/{bot}/apply': NOT_DONE,
   'POST /memory/purge': NOT_DONE,
+  'POST /entities/{id}/merge': NOT_DONE,
+  'POST /entities/{id}/split': NOT_DONE,
+  'POST /entities/{id}/voice': NOT_DONE,
   'POST /wiki/{space}/pages': NOT_DONE,
   'POST /wiki/{space}/sources': NOT_DONE,
   'PUT /wiki/{space}/pages/{id}/lines/{line}': NOT_DONE,
   'POST /vault/items/{id}/use': NOT_DONE,
   'POST /vault/save': NOT_DONE,
+  'POST /vault/ask': 'only a device that approves, once the vault has a key of the owner',
   'POST /house/act': NOT_DONE,
   'POST /house/find': NOT_DONE,
   'DELETE /house/devices/{id}': NOT_DONE,
@@ -67,6 +74,9 @@ export const UNMADE: Readonly<Record<string, string>> = {
   'device.enrolled': NEEDS_OTHER,
   'update.state': NEEDS_OTHER,
   'link.changed': NEEDS_OTHER,
+  'host.restarting': 'only before a restart of the Mac',
+  'host.low_power': 'only on an empty battery',
+  'host.returned': 'only after a restart of the Mac',
 };
 
 /** What an owner does and no part needs. It takes things away, so it is done once the installation is packed. */
@@ -220,6 +230,16 @@ async function doesMore(w: World): Promise<void> {
     },
     secret: () =>
       phone.change('POST', `/vault/items/${only('SELECT item_id AS id FROM vault_takes')}/forget`),
+    // Typed into the vault by the owner, who then keeps it from every bot. That is narrower, so nobody signs it.
+    async typed() {
+      const fields = [{ name: 'text', value: 'Quillmast#7431' }];
+      const { chip } = await phone.change('POST', '/secrets/vault', {
+        item: { kind: 'note', title: 'Boathouse', space: 'personal', fields },
+      });
+      await phone.change('POST', `/vault/items/${(chip as { item: string }).item}/choice`, {
+        choice: 'never',
+      });
+    },
     archive: () => phone.change('POST', '/bots/fundraising/archive', { archived: true }),
     remove: () => phone.change('DELETE', '/bots/life-admin', { keepKnowledge: true }),
     run: () => phone.change('POST', `/runs/${only('SELECT id FROM runs ORDER BY created_at DESC')}/cancel`),

@@ -66,8 +66,12 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
 
   test('site.identity_first: nobody, somebody else, paused, or no permission: not a word of the page', async () => {
     const account = x.site('club', HOST);
+    const stateOf = (id: string) =>
+      x.p.read((r) => r.prepare('SELECT state FROM accounts WHERE id = ?').get([id]))?.['state'];
     const refuse = async (code: string, why: RegExp, given = account): Promise<void> => {
       x.browser.sites.forget();
+      // As it was before somebody else was seen there.
+      x.p.tx((t) => t.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([given]));
       const w = await x.p.atWork();
       const c = await x.b(w, 'open', { url, account: given });
       refusedWith(c, code, why);
@@ -78,7 +82,9 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
     who = null;
     await refuse('needs_sign_in', /nobody is signed in/);
     who = 'Sam@example.com';
+    assert.equal(stateOf(account), 'needs_sign_in');
     await refuse('needs_sign_in', /somebody else/);
+    assert.equal(stateOf(account), 'needs_sign_in');
     assert.deepEqual(x.connections.told.slice(-2), ['expired: nobody', 'expired: Sam@example.com']);
     who = 'Alex@example.com';
     x.p.tx((t) => t.prepare('UPDATE accounts SET paused = 1 WHERE id = ?').run([account]));
@@ -157,13 +163,12 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
       r.prepare("SELECT payload FROM events WHERE type = 'connection.changed'").all([]),
     );
     assert.deepEqual(
-      told.map((e) => JSON.parse(String(e['payload'])) as unknown),
+      told
+        .map((e) => JSON.parse(String(e['payload'])) as { accountId: string })
+        .filter((e) => e.accountId === account),
       [{ accountId: account, rev: 1 }],
     );
     // The owner signs in on the page and says that this is their account: the site shows no name to go by.
-    x.connections.onSignedIn = (id, t) => {
-      t.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([id]);
-    };
     const { tab } = said(c) as { tab: string };
     assert.equal(await x.browser.challenges.look(tab, { asked: 'owner' }), true);
     assert.deepEqual(said(await x.goOn(w, c, 'answer')), { ok: true, how: 'owner', tab });
@@ -397,9 +402,6 @@ describe('a site where the owner is signed in', { skip: noChrome }, () => {
   };
   /** A site that has no place for a name, where the owner has signed in for the bot that he named it to. */
   const named = async (): Promise<{ thread: string; account: string; w: AtWork; tab: string }> => {
-    x.connections.onSignedIn = (id, t) => {
-      t.prepare("UPDATE accounts SET state = 'ok' WHERE id = ?").run([id]);
-    };
     const thread = x.p.thread();
     x.p.say(thread, `Compare https://${HOST}/prices with others, I sign in there myself`);
     const w = await x.p.atWork({ thread });

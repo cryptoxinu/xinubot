@@ -17,8 +17,8 @@ import XinuSync
 @MainActor @Suite struct TrackerPictureTests {
   private let stage = Stage(host: HarnessHost(), catalog: Catalog(registrations))
 
-  private func opened(_ host: TrackerFixture) async throws -> TrackerModel {
-    let model = TrackerModel(space: "work", slug: host.page.slug, host: host)
+  private func opened(_ host: TrackerFixture, at now: Date = .now) async throws -> TrackerModel {
+    let model = TrackerModel(space: "work", slug: host.page.slug, host: host, clock: { now })
     await model.load()
     try #require(model.copy != nil && model.problem == nil)
     return model
@@ -30,10 +30,13 @@ import XinuSync
     try pictures("table") { TrackerPageView(model: model, stage: stage) }
     model.choice.only = .fromOutside
     model.choice.sort = .init(field: "amount", isDown: true)
+    await model.settled()
     try pictures("table-chosen") { TrackerPageView(model: model, stage: stage) }
     model.choice = TrackerChoice(words: "nobody")
+    await model.settled()
     try pictures("table-no-match") { TrackerPageView(model: model, stage: stage) }
     model.choice = TrackerChoice()
+    await model.settled()
     host.link = .unreachable
     try pictures("table-offline") { TrackerPageView(model: model, stage: stage) }
   }
@@ -51,7 +54,9 @@ import XinuSync
     func page(_ asked: String? = nil) -> TrackerRowPage {
       TrackerRowPage(
         model: model, record: row.id, stage: stage,
-        asked: TrackerRows.dealFields.first { $0.name == asked }.map { .init(field: $0, row: row) })
+        asked: TrackerRows.dealFields.first { $0.name == asked }.map {
+          TrackerAsked(field: $0, row: row, purges: host.purges)
+        })
     }
     try pictures("row") { page() }
     try pictures("row-stage") { page("stage") }
@@ -62,6 +67,28 @@ import XinuSync
     }
     #expect(await model.save(.string("contacted"), in: stageField, of: row) == .conflict)
     try pictures("row-conflict") { page() }
+    let amount = try #require(TrackerRows.dealFields.first { $0.name == "amount" })
+    #expect(
+      await model.save(TrackerRows.money(9_800_000, "EUR"), in: amount, of: row) == .conflict)
+    try pictures("row-two-conflicts") { page() }
+  }
+
+  @Test func theRowWithAChangeThatWaits() async throws {
+    let host = TrackerRows.dealsHost()
+    let model = try await opened(host)
+    host.proposals = [
+      ProposalRecord(
+        id: "prp_1", kind: .trackerField, target: "work/pipeline",
+        diff:
+          "Lantern Fund: stage\n- lead\n+ meeting\n  From a mail from lantern.example\n  It says: “Shall we meet on Monday?”",
+        origin: .untrusted,
+        source: .object(["records": .array([.string(TrackerRows.id(2))])]), tainted: true,
+        state: .open, createdAt: 1_800_000_000_000)
+    ]
+    await model.readProposals()
+    try pictures("row-waiting") {
+      TrackerRowPage(model: model, record: TrackerRows.id(2), stage: stage)
+    }
   }
 
   @Test func theTrips() async throws {
@@ -84,11 +111,17 @@ import XinuSync
         4, "flight", "Example Air", service: "EX 415", TrackerRows.time("2027-03-30T12:00", lisbon),
         TrackerRows.time("2027-03-30T15:40", york), from: "Lisbon", to: "New York"),
     ]
-    let model = try await opened(TrackerFixture(TrackerRows.trips(rows)))
+    var page = TrackerRows.trips(rows)
+    page.gaps = [
+      TripGaps(
+        trip: "Two cities",
+        gaps: [TripGap(date: "29 March", problem: "No room for the night after Pension Alder")])
+    ]
     let now = try #require(PlaceTime("2027-03-20T12:00", lisbon)).moment
-    try pictures("trips") { TripsPage(model: model, stage: stage, now: now) }
+    let model = try await opened(TrackerFixture(page), at: now)
+    try pictures("trips") { TripsPage(model: model, stage: stage) }
     let none = try await opened(TrackerFixture(TrackerRows.trips([])))
-    try pictures("trips-empty") { TripsPage(model: none, stage: stage, now: now) }
+    try pictures("trips-empty") { TripsPage(model: none, stage: stage) }
   }
 
   private func pictures(_ name: String, @ViewBuilder _ page: () -> some View) throws {

@@ -36,14 +36,15 @@ const textIn = (o: JsonObject, ...keys: string[]): string => {
   for (const k of keys) if (typeof o[k] === 'string' && o[k].trim() !== '') return o[k].trim();
   return '';
 };
-const MOST_JOBS = 500;
+/** So many jobs of one file are looked at. */
+export const MOST_JOBS = 500;
 
 /** The jobs of a file. Throws `SyntaxError` or `NotPlain` for one that cannot be read. */
 export function jobsIn(within: string, text: string): OldJob[] {
   if (within.endsWith('crontab')) return inCrontab(text);
   const all: unknown = /\.ya?ml$/.test(within) ? plainDocument(text).doc.toJS() : JSON.parse(text);
   const list = Array.isArray(all) ? all : listIn(all);
-  return list.slice(0, MOST_JOBS).map((j, n) => jobOf(isObject(j) ? j : {}, n));
+  return list.map((j, n) => jobOf(isObject(j) ? j : {}, n));
 }
 function listIn(all: unknown): unknown[] {
   if (!isObject(all)) return [];

@@ -1,6 +1,6 @@
+import { periodsNow } from '../engine/periods.ts';
 import type { Reader } from '../engine/rows.ts';
 import { ALL, spent } from '../engine/usage.ts';
-import { dayOf, ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import type { KnownKind } from '../models/facts.ts';
 import type { Disowned } from '../gateway/ports.ts';
@@ -110,7 +110,7 @@ export function changeBounds(t: Tx, c: BoundsChange, by: string, now: number): v
   const off = new Set([...before.off, ...(c.off ?? [])]);
   for (const id of c.on ?? []) off.delete(id);
   const { askFirst = before.askFirst, carefulFromMicro = before.carefulFromMicro } = c;
-  const today = dayOf(now, ownerZone(t)).name;
+  const today = periodsNow(t, now).day.name;
   const strongDay = c.strongToday === undefined ? before.strongDay : c.strongToday ? today : null;
   put(t, kept({ off, askFirst, carefulFromMicro, strongDay }), changesWith(t, by, before), now);
 }
@@ -127,7 +127,7 @@ export interface Today {
   isCareful: boolean;
 }
 export function todayOf(r: Reader, b: Bounds, now: number): Today {
-  const day = dayOf(now, ownerZone(r));
+  const { day } = periodsNow(r, now);
   const dayLimit = ceilingOf(r, 'day');
   const used = spent(r, { ...ALL, period: day });
   const isPreset = b.carefulFromMicro === null;

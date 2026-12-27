@@ -45,7 +45,10 @@ test('calls.migration: a home of before opens with every card where it was, of e
   const threads = [old.thread(), old.thread({ space: 'personal' }), old.thread({ archived: true })];
   const before = old.raw((db) => {
     const [kinds, states] = [allowed(db, 'kind'), allowed(db, 'state')];
-    assert.ok(kinds.includes('errand') && !kinds.includes('call'), kinds.join());
+    assert.ok(
+      ['errand', 'secret_form'].every((x) => kinds.includes(x)) && !kinds.includes('call'),
+      kinds.join(),
+    );
     const put = db.prepare(
       `INSERT INTO cards (id, thread_id, run_id, kind, state, body, created_by, action_id, labels, fallback, resolved_by,
          resolved_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -95,5 +98,30 @@ test('calls.migration: a home of before opens with every card where it was, of e
         .run(`crd_${id.padStart(26, 'Z')}`, threads[0] ?? '', kind);
     add('A', 'call');
     assert.throws(() => add('B', 'something'), /CHECK/);
+  });
+});
+
+test('calls.migration_late: a home that has every later migration and not this one gets it, and keeps its cards', (t) => {
+  const shipped = shippedMigrations();
+  const others = shipped.filter((m) => !m.name.endsWith('_calls.sql'));
+  assert.equal(others.length, shipped.length - 1);
+  assert.ok((others.at(-1)?.version ?? 0) > 110, 'one of a higher number has run already');
+  const old = tempStore(t, { migrations: others });
+  const thread = old.thread();
+  const before = old.raw((db) => {
+    const put = db.prepare(
+      `INSERT INTO cards (id, thread_id, kind, state, body, created_by, labels, created_at)
+       VALUES (?, ?, ?, 'open', '{}', 'engine', '{}', 1)`,
+    );
+    for (const [n, kind] of allowed(db, 'kind').entries())
+      put.run(`crd_${String(n).padStart(26, '0')}`, thread, kind);
+    return cardsOf(db);
+  });
+  const made = tempStore(t, { dir: old.dir, migrations: shipped });
+  made.raw((db) => {
+    assert.deepEqual(cardsOf(db), before);
+    assert.ok(allowed(db, 'kind').includes('call'));
+    assert.deepEqual(all(db, 'SELECT * FROM calls'), []);
+    assert.deepEqual(all(db, 'PRAGMA foreign_key_check'), []);
   });
 });

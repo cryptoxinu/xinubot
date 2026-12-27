@@ -159,7 +159,7 @@ test('stale.card: a card from before the update finds its rule by its words, or 
 
   await tell('always write the sum twice.');
   const second = await asked();
-  const line = (await note(id)).lines.find((l) => l.text.startsWith('Never round'))?.id ?? '';
+  const line = (await note(id)).lines.find((l) => l.text.startsWith('I never round'))?.id ?? '';
   await change('DELETE', `${id}/lines/${encodeURIComponent(line)}`);
   await d.phone.answer(second.id, { option: second.options[0] ?? '' });
   await until('the tap is answered', () => d.said(thread).text.includes('has changed since'));

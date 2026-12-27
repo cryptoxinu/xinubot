@@ -36,11 +36,32 @@ public struct HostDevices: Sendable, Equatable {
     public let id: String
     public let name: String
     public let canApprove: Bool
+    /// It holds a key of the vault that is in force.
+    public var opensVault = false
   }
   /// Nil when the daemon did not say.
   public var paired: [Device]?
   /// Revoked here, and the daemon has not said that it knows.
   public var pending: [Device]
+
+  public init(paired: [Device]? = nil, pending: [Device]) {
+    (self.paired, self.pending) = (paired, pending)
+  }
+
+  static let closesVault =
+    "It is also the last device that opens your vault. After this you can no longer see what is locked in there, and "
+    + "pairing it anew does not bring that back."
+
+  /// What the owner reads before a device is revoked. With the last one that opens the vault goes more than the device.
+  public func revocationWords(_ device: Device) -> String {
+    let words =
+      "It can no longer read, write or approve. To use it again you pair it anew. What it began goes on, but asks you "
+      + "first from now on, also where you gave full access. To stop that too, open the talk in Xinu Bot."
+    guard device.opensVault,
+      paired?.contains(where: { $0.opensVault && $0.id != device.id }) != true
+    else { return words }
+    return words + " " + Self.closesVault
+  }
 }
 
 /// One look: everything in it is of the same moment and the same daemon.
@@ -172,7 +193,7 @@ public final class HostCore: Sendable {
           await near?.serves(daemon.pid)
           _ = await service.serve(daemon.channel) { peer in
             line.now.withLock { $0 = Greeting(peer: peer, at: clock.now()) }
-            machine?.met()
+            machine?.met(peer)
             greeted()
             Self.tell(peer, line, service)
             Task { await network?.greeted() }
@@ -545,7 +566,11 @@ public final class HostCore: Sendable {
     let paired = list?.devices.filter { $0.state != .revoked && !enrolment.isRevoked($0.id) }
     let pending = enrolment.pendingRevocations.sorted()
     return HostDevices(
-      paired: paired?.map { .init(id: $0.id, name: shownName($0.name), canApprove: $0.canApprove) },
+      paired: paired?.map {
+        .init(
+          id: $0.id, name: shownName($0.name), canApprove: $0.canApprove,
+          opensVault: $0.opensVault == true)
+      },
       pending: pending.map {
         .init(id: $0, name: shownName(enrolment.name(of: $0)), canApprove: false)
       })

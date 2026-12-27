@@ -24,6 +24,11 @@ const DAY_MS = 86_400_000;
 /** Paid is less than zero, and got is more. */
 const PAID =
   /(?<!\p{L})(?:(?:paid|pays?)(?! me)|spent|spend|bought|buy|costs?|bezahlt|ausgegeben|gekauft|gekostet|überwiesen)(?!\p{L})/iu;
+/** "Was paid", "bezahlt bekommen": somebody else has paid. Whom, only the owner's own "I" proves. */
+const WAS_PAID =
+  /(?<!\p{L})(?:(?:was|were|been|being|be|am|are|is|get|gets|got|getting|[iI]['’]m|we['’]re)(?:\s+(?:just|also|already|only|finally))?\s+paid|bezahlt\s+(?:bekommen|bekam|gekriegt|worden)|(?:wurde|wurden|werde|werden|bekam|bekomme|bekommen|kriege|kriegte)\s[^.!?]*bezahlt)(?!\p{L})/iu;
+const I_WAS_PAID =
+  /(?<!\p{L})(?:(?:i|we)(?:['’]ve|\s+have|\s+had)?\s+(?:was|were|been|am|are|get|got)(?:\s+(?:just|also|already|only|finally))?\s+paid|(?:i['’]m|we['’]re)\s+paid|(?:ich|wir)\s[^.!?]*bezahlt\s+(?:bekommen|gekriegt)|(?:ich\s+(?:wurde|werde|bekam|bekomme)|wir\s+(?:wurden|werden|bekamen|bekommen))\s[^.!?]*bezahlt)(?!\p{L})/iu;
 const GOT =
   /(?<!\p{L})(?:refund(?:ed)?|received?|earned|salary|(?:paid|pays?) me|erhalten|erstattet|gehalt|verdient)(?!\p{L})/iu;
 const OWED =
@@ -280,7 +285,11 @@ export class MoneyRows implements Keeper {
       if (v.minor < 0 && !words.has(OWED)) refuse(field, 'is less than zero only when the owner says so');
       return v;
     }
-    const [isPaid, isGot] = [words.has(PAID), words.has(GOT)];
+    // Where the words do not prove which way it went, the sign is the one that was given: code never guesses it.
+    const [isPaid, isGot] = [
+      words.has(PAID) && !words.has(WAS_PAID),
+      words.has(GOT) || words.has(I_WAS_PAID),
+    ];
     return isPaid === isGot ? v : { ...v, minor: isPaid ? -size : size };
   }
 }

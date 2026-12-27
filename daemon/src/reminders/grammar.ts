@@ -29,6 +29,11 @@ export interface Grammar {
 
 export const grammar: Grammar = {
   read(text, now, zone, parts, space = 'personal') {
+    const { rest, isSure } = withoutAlarm(text);
+    if (rest !== null) {
+      const said = isSure ? grammar.read(rest, now, zone, parts, space) : null;
+      return said !== null && 'form' in said ? { ...said, alarm: true } : null;
+    }
     const all = tokensOf(text);
     if (all.length === 0 || all.length > MOST_WORDS || /[\n\r]/.test(text.trim())) return null;
     // Two sentences are two things.
@@ -38,6 +43,18 @@ export const grammar: Grammar = {
     return readParts(all) ?? readReminder(text, all, m) ?? readChange(all, m) ?? readSnooze(all, m);
   },
 };
+
+/**
+ * "... with a real alarm" at the end is no part of the text (R-641). "With an alarm" can be the clock that is to be bought, so a
+ * model reads that sentence.
+ */
+function withoutAlarm(text: string): { rest: string | null; isSure: boolean } {
+  const [whole, how = ''] =
+    /[\s,]+(as an? (?:real )?|with an? (?:real )?)alarm(?:,? please)?[.!]?\s*$/i.exec(text) ?? [];
+  return whole === undefined
+    ? { rest: null, isSure: false }
+    : { rest: text.slice(0, -whole.length), isSure: /^as|real/i.test(how) };
+}
 
 /** A word that says which half of the day a bare hour is in. With one of each nothing is said. */
 function halfWord(all: readonly Token[]): 'am' | 'pm' | null {

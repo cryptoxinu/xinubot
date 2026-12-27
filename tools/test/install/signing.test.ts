@@ -54,7 +54,9 @@ test('release-signing: the names of the builder are secrets of the one job that 
     ['host_app'],
   );
   // And nothing is signed before the app has come up in a trial and in a rescue, and was asked the questions of memory.
-  assert.deepEqual(jobs['host_app']?.needs, ['host_app_build', 'host_app_questions', 'mac_client_build']);
+  assert.deepEqual(jobs['host_app']?.needs, [
+    ...['host_app_build', 'host_app_questions', 'mac_client_build', 'directory_probe'],
+  ]);
   const asked = (jobs['host_app_questions']?.steps ?? []).map((s) => s.run ?? '').join('\n');
   for (const what of ['update', 'memory'])
     assert.ok(asked.includes(`node evals/${what}/built-app.ts "`), what);
@@ -112,6 +114,7 @@ test('release-kit: what gets the password of an administrator is signed and look
   pack('host-unsigned.tar', at('app'), 'Xinu Host.app');
   pack('client-unsigned.tar', at('app'), 'Xinu Bot.app');
   pack('install-kit.tar', root, 'Xinu Install');
+  writeFileSync(at('in', 'dependencies.json'), '{"packages":[]}');
 
   const flow = parse(readFileSync(join(ROOT, '.github/workflows/release-mac.yml'), 'utf8')) as Flow;
   const script = flow.jobs['host_app']?.steps.find((s) => s.run?.includes('create-keychain'))?.run ?? '';
@@ -130,9 +133,10 @@ test('release-kit: what gets the password of an administrator is signed and look
   });
   assert.equal(r.status, 0, r.stdout + r.stderr);
 
-  // Nothing beside the three images can be started.
+  // Nothing beside the three images can be started. The dependency list goes out with them.
   assert.deepEqual(readdirSync(at('out')).sort(), [
-    ...['Xinu-Bot.dmg', 'Xinu-Host.dmg', 'Xinu-Install.dmg', 'release.json'],
+    ...['Xinu-Bot.dmg', 'Xinu-Host.dmg', 'Xinu-Install.dmg'],
+    ...['dependencies.json', 'release.json'],
   ]);
   assert.deepEqual(JSON.parse(readFileSync(at('out/release.json'), 'utf8')), { host: 1, clientMac: 2 });
   const log = readFileSync(at('log'), 'utf8').split('\n');

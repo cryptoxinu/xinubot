@@ -143,6 +143,18 @@ test('attention.daemon: said in the talk or by a button, it holds at once, with 
       return classOf(tx, id)?.kind;
     });
   assert.deepEqual([classAs({}), classAs({ waits: true })], ['result', undefined]);
+  // And so does a run that asks for something secret.
+  const form = x.store.tx((tx) => {
+    const id = tx.putCard({
+      ...{ kind: 'secret_form', threadId: thread, runId: String(of?.['run_id']), createdBy: 'bot' },
+      ...{
+        labels: NO_LABELS,
+        body: { itemKind: 'code', fields: [{ name: 'code', secret: true }], why: 'It asks' },
+      },
+    });
+    return classOf(tx, id);
+  });
+  assert.equal(form, null);
 });
 
 test('attention.daemon: words about a later answer are not about a result above it, also after the clock was put back', async (t) => {

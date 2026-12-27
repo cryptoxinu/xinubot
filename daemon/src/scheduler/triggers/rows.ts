@@ -46,6 +46,8 @@ export const withoutTime = (r: Reader): string[] =>
     .prepare('SELECT * FROM watches WHERE next_at IS NULL')
     .all([])
     .map((x) => placeOf(watchedOf(x)));
+export const watchedOfOne = (r: Reader, id: AutomationId): Watched[] =>
+  r.prepare('SELECT * FROM watches WHERE bot = ? AND automation = ?').all([id.bot, id.slug]).map(watchedOf);
 export function findWatched(r: Reader, w: Place): Watched | null {
   const row = r
     .prepare('SELECT * FROM watches WHERE bot = ? AND automation = ? AND member = ?')

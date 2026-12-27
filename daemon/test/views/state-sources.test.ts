@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { HealthComponent, JsonObject, View } from '@xinu/proto';
+import { openPeriods } from '../../src/engine/periods.ts';
 import { dayOf, ownerZone } from '../../src/engine/zone.ts';
 import type { Host } from '../../src/host.ts';
 import { argsFault } from '../../src/tools/schema.ts';
 import { viewsModule } from '../../src/views/module.ts';
 import { amountText, answered } from '../../src/views/source-query.ts';
 import { type Read, type SourceContext, viewSources } from '../../src/views/source-registry.ts';
+import { phone } from '../support/engine-start.ts';
 import { profileOf } from '../support/loop-lab.ts';
 import { type MemoryTest, memoryStart } from '../support/memory-start.ts';
 import { until } from '../support/model-lab.ts';
@@ -174,6 +176,25 @@ test('sources.own_space: what is left under a limit is told only when all of it 
     assert.deepEqual(await limit(thread, 'Today'), ['Today', '100 USD', null, null, null, null]);
 });
 
+test('sources.own_space: after a change of the time zone the money stands under the day in which it counts', async (t) => {
+  const { x, cells, spends } = await lab(t);
+  phone(x, 'UTC');
+  const ada = x.chat({ bot: 'ada' });
+  const { name } = x.tx((tx) => openPeriods(tx, x.clock.now(), true).day);
+  spends(ada, DOLLAR);
+  // There it is one in the morning of the next day.
+  await x.clock.advance(3 * 60 * 60 * 1000);
+  phone(x, 'Pacific/Kiritimati');
+  assert.notEqual(
+    x.store.readTx((r) => dayOf(x.clock.now(), ownerZone(r)).name),
+    name,
+  );
+  assert.deepEqual(await cells('usage', ada), [[name, 'Ada', 'one', '1 USD', false]]);
+  assert.deepEqual(await cells('usage', ada, { show: 'bots', days: 1 }), [['Ada', '1 USD', false]]);
+  const today = (await cells('usage', ada, { show: 'limits' })).find(([limit]) => limit === 'Today');
+  assert.deepEqual(today?.slice(1, 5), ['100 USD', '1 USD', '0 USD', '99 USD']);
+});
+
 test('sources.own_space: what waits is a number by kind and bot, and never a word of it', async (t) => {
   const automations = ['brief', 'home', 'gone'].map((slug) => ({
     ...{ kind: 'automation', bot: 'ada', slug, name: SECRET, text: SECRET, since: 1 },
@@ -247,6 +268,11 @@ test('sources.own_space: what waits is a number by kind and bot, and never a wor
   };
   assert.equal(touched('waiting', card(first)), true);
   for (const id of [secret, elsewhere]) assert.equal(touched('waiting', card(id)), false);
+  // A call waits for a signature and then no more, and both are the same open card.
+  for (const step of ['sheet', 'checking']) {
+    const call = { ...(card(first)['card'] as JsonObject), kind: 'call', body: { step } };
+    assert.equal(touched('waiting', { card: call }), true, step);
+  }
   assert.equal(touched('waiting', { proposal: { id: asked } }), true);
   for (const id of [unasked, theirs, foreign]) assert.equal(touched('waiting', { proposal: { id } }), false);
   assert.equal(touched('waiting', { bot: 'ada', slug: 'brief' }), true);

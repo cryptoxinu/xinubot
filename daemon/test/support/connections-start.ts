@@ -159,6 +159,8 @@ export async function connectionsStart(
     mail?: 'made_up' | 'ships';
     /** The same of the calendars. */
     calendar?: 'made_up' | 'ships';
+    /** The same of Slack. */
+    slack?: 'made_up' | 'ships';
   } = {},
 ): Promise<ConnectionsTest> {
   const web = await startFixtureWeb(t);
@@ -206,6 +208,7 @@ export async function connectionsStart(
         if (o.fakes !== false)
           registerFakes(ask, {
             ...{ told, waits, mail: o.mail ?? 'made_up', calendar: o.calendar ?? 'made_up' },
+            slack: o.slack ?? 'made_up',
             ...(o.without === undefined ? {} : { without: o.without }),
           });
         if (beside === undefined) h.provide('toolRegistry', new Tools());

@@ -227,6 +227,18 @@ export const OF_SPACE = {
     ...{ columns: ['rel_path', 'place', 'columns'], from: `sheet_links x ${NO_TALK}`, space: 'x.space' },
     ...{ at: 'x.created_at', change: ({ t }, x) => forgetLink(t, x) },
   },
+  // Code with such a value in it does not run on: the system ends with that version.
+  system_versions: {
+    ...{ columns: ['manifest', 'files', 'given'], from: `system_versions x ${NO_TALK}`, space: 'x.space' },
+    at: 'x.created_at',
+    change: ({ t }, x) => void t.prepare('DELETE FROM system_versions WHERE rowid = ?').run([Number(x['n'])]),
+  },
+  system_runs: {
+    ...{ columns: ['as_of', 'because', 'rows', 'log'], from: `system_runs x ${NO_TALK}`, space: 'x.space' },
+    at: 'x.created_at',
+    change: ({ t }, x, swaps) =>
+      void rewrite(t, 'system_runs', x, ['as_of', 'because', 'rows', 'log'], swaps),
+  },
   entities: {
     columns: ['name', 'handles', 'card_names'],
     ...{ from: `entities x ${NO_TALK}`, space: 'x.space', at: 'x.created_at' },
@@ -330,6 +342,19 @@ export const OF_SPACE = {
         "UPDATE imports SET source_blob = NULL, state = iif(state = 'reading', 'failed', state) WHERE rowid = ?",
       ).run([Number(x['n'])]);
       if (typeof x['source_blob'] === 'string') blobs.dropNow(t, x['source_blob']);
+    },
+  },
+  import_parts: {
+    ...{ columns: ['report'], space: 'k.space', at: 'x.created_at' },
+    from: `import_parts x ${EACH_SPACE} ${NO_TALK}`,
+    // The import that said it ends, as one does whose report holds the value.
+    change: ({ t, blobs }, x, swaps) => {
+      if (rewrite(t, 'import_parts', x, ['report'], neutral(swaps)).length === 0) return;
+      const id = String(x['import_id']);
+      const of = t.prepare("SELECT source_blob FROM imports WHERE id = ? AND state = 'reading'").get([id]);
+      if (of === undefined) return;
+      t.prepare("UPDATE imports SET source_blob = NULL, state = 'failed' WHERE id = ?").run([id]);
+      if (typeof of['source_blob'] === 'string') blobs.dropNow(t, of['source_blob']);
     },
   },
   imported_chats: {

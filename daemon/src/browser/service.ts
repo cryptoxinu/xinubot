@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import type { Labels } from '@xinu/proto';
+import type { Downloads } from '../engine/downloads.ts';
 import { ACTIVE, type Reader, isPaused, readRun } from '../engine/rows.ts';
 import type { Quotas, ResourceLeases } from '../engine/types.ts';
 import { Quoted, XinuError, withMore } from '../errors.ts';
@@ -72,6 +73,7 @@ export interface BrowserParts {
   store(): Store;
   leases(): ResourceLeases;
   quotas(): Quotas;
+  downloads(): Downloads;
   blobs(): BlobStore;
   http(): Pick<Http, 'ask'>;
   helper(): Pick<Helper, 'call'> | null;
@@ -144,6 +146,7 @@ export class Browser implements BrowserService {
     this.files = new TabFiles({
       ...{ clock, quarantine: join(folder, 'quarantine'), scratch: join(folder, 'run', 'browser') },
       room: () => p.quotas().assertRoom('browser'),
+      allowance: () => p.downloads(),
     });
     this.running = new Running({
       ...{ clock, system: p.system, build: p.build, app: () => p.app(), start: (o) => p.start(o) },

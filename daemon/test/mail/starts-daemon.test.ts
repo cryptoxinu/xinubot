@@ -238,7 +238,7 @@ test('gather.morning: what waits is found by code, the card is held against the 
   assert.deepEqual(
     card.items.map((i) => [i.source.ref, i.asksOwner, i.actions]),
     [
-      [`${account}/key/key-1`, true, ['open', 'dismiss']],
+      [`${account}/key/key-1`, true, ['draft_reply', 'open', 'dismiss']],
       [`${account}/old/old-1`, false, ['open', 'dismiss']],
     ],
   );

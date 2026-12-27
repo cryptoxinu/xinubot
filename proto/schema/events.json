@@ -388,6 +388,20 @@
         "holds": { "type": "array", "items": { "$ref": "entities.json#/$defs/AutomationHold" } }
       }
     },
+    "SystemChanged": {
+      "description": "A system that a bot has built (L41) has another version, state or health.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "slug", "version", "digest", "state", "health"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "version": { "type": "integer", "minimum": 0 },
+        "digest": { "type": "string" },
+        "state": { "type": "string", "enum": ["on", "paused", "held", "stopped", "removed"] },
+        "health": { "type": "string", "enum": ["ok", "late", "failing", "held", "paused", "stopped"] }
+      }
+    },
     "FileJobChanged": {
       "description": "A job on files of the owner (L50) has another state.",
       "type": "object",
@@ -397,7 +411,17 @@
         "jobId": { "$ref": "common.json#/$defs/FileJobId" },
         "state": {
           "type": "string",
-          "enum": ["queued", "running", "review", "stopping", "done", "declined", "failed", "cancelled", "unknown"]
+          "enum": [
+            "queued",
+            "running",
+            "review",
+            "stopping",
+            "done",
+            "declined",
+            "failed",
+            "cancelled",
+            "unknown"
+          ]
         }
       }
     },
@@ -482,6 +506,31 @@
         }
       }
     },
+    "HostRestarting": {
+      "description": "Everything has stopped, and the Mac may be restarted by its administrator (L85b, rule 13).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["expectedBackAt"],
+      "properties": { "expectedBackAt": { "$ref": "common.json#/$defs/Millis" } }
+    },
+    "HostLowPower": {
+      "description": "The battery is nearly empty and everything is paused until the Mac is plugged in again (L85b, rule 12).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["percent"],
+      "properties": { "percent": { "type": "integer", "minimum": 0, "maximum": 100 } }
+    },
+    "HostReturned": {
+      "description": "The first event after a restart of the Mac: how long it was away, and whether the owner had asked for it (L85b, rules 16 and 17).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "until", "isPlanned"],
+      "properties": {
+        "from": { "$ref": "common.json#/$defs/Millis" },
+        "until": { "$ref": "common.json#/$defs/Millis" },
+        "isPlanned": { "type": "boolean" }
+      }
+    },
     "Withheld": {
       "description": "What a device gets in place of an event of a thread that is private to another device (R-127).",
       "type": "object",
@@ -512,6 +561,13 @@
         "on": { "type": "integer", "minimum": 0 },
         "again": { "type": "boolean" }
       }
+    },
+    "PlaceAsked": {
+      "description": "A question of the owner needs to know where they are now. Sent live to the phone that is in front of them, which answers with POST /place/answers.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["askId"],
+      "properties": { "askId": { "type": "string", "maxLength": 64 } }
     },
     "HousePartNow": {
       "type": "object",
@@ -594,12 +650,16 @@
     "device.enrolled": { "payload": { "$ref": "#/$defs/DeviceEnrolled" } },
     "connection.changed": { "payload": { "$ref": "#/$defs/ConnectionChanged" } },
     "automation.changed": { "payload": { "$ref": "#/$defs/AutomationChanged" } },
+    "system.changed": { "payload": { "$ref": "#/$defs/SystemChanged" } },
     "filejob.changed": { "payload": { "$ref": "#/$defs/FileJobChanged" } },
     "record.changed": { "payload": { "$ref": "#/$defs/RecordChanged" } },
     "view.changed": { "payload": { "$ref": "#/$defs/ViewChanged" } },
     "view.kept": { "payload": { "$ref": "#/$defs/ViewKept" } },
     "system.paused": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
     "system.resumed": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
+    "host.restarting": { "payload": { "$ref": "#/$defs/HostRestarting" } },
+    "host.low_power": { "payload": { "$ref": "#/$defs/HostLowPower" } },
+    "host.returned": { "payload": { "$ref": "#/$defs/HostReturned" } },
     "update.state": { "payload": { "$ref": "#/$defs/UpdateState" } },
     "features.changed": { "payload": { "$ref": "#/$defs/FeaturesChanged" } },
     "export.state": { "payload": { "$ref": "common.json#/$defs/ExportState" } },
@@ -607,6 +667,7 @@
     "computer.changed": { "payload": { "$ref": "#/$defs/ComputerChanged" } },
     "house.changed": { "payload": { "$ref": "#/$defs/HouseChanged" } },
     "house.now": { "payload": { "$ref": "#/$defs/HouseNow" }, "live": true },
+    "place.asked": { "payload": { "$ref": "#/$defs/PlaceAsked" }, "live": true },
     "vault.saved": { "payload": { "$ref": "#/$defs/VaultSaved" } },
     "vault.changed": { "payload": { "$ref": "#/$defs/VaultChanged" } },
     "vault.removed": { "payload": { "$ref": "#/$defs/VaultRemoved" } }

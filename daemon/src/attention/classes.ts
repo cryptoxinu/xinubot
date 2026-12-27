@@ -1,6 +1,7 @@
 import { sha256Hex } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
 import type { AutomationId } from '../scheduler/automation.ts';
+import { talkOf } from '../scheduler/rows.ts';
 
 /** Things alike, as the owner sees them: all that one piece of work has found (R-440). */
 export interface ItemClass {
@@ -14,7 +15,8 @@ const OF_CARD = `SELECT h.space, o.bot, o.automation FROM cards c JOIN threads h
     LEFT JOIN deliveries d ON d.card_id = c.id
     LEFT JOIN runs r ON r.id = c.run_id LEFT JOIN runs a ON a.id = r.root_id
     JOIN occurrences o ON o.id = ifnull(d.occurrence_id, a.occurrence_id)
-  WHERE c.id = ? AND c.kind NOT IN ('reminder', 'approval', 'question', 'screen_help', 'draft', 'challenge', 'sign_in', 'notice')
+  WHERE c.id = ? AND c.kind NOT IN ('reminder', 'approval', 'question', 'screen_help', 'secret_form', 'draft', 'challenge',
+      'sign_in', 'notice')
     AND NOT (c.kind = 'files' AND json_extract(c.body, '$.waits') IS 1)`;
 const OF_RUN = `SELECT h.space, a.bot, a.automation FROM runs r JOIN runs a ON a.id = r.root_id
     JOIN threads h ON h.id = r.thread_id
@@ -23,10 +25,11 @@ const OF_RUN = `SELECT h.space, a.bot, a.automation FROM runs r JOIN runs a ON a
 const CLASS = /^[0-9a-f]{32}$/;
 /** A piece of work and the talk it is of, found again by its class. Null when it is there no more. */
 function workOf(r: Reader, id: string): (ItemClass & { threadId: string | null }) | null {
-  for (const row of r.prepare('SELECT bot, slug, space, thread_id FROM automations').all([])) {
+  for (const row of r.prepare('SELECT bot, slug, space, thread_id, origin_thread FROM automations').all([])) {
     const of = { bot: String(row['bot']), slug: String(row['slug']) };
     if (classIdOf(of) !== id) continue;
-    const threadId = typeof row['thread_id'] === 'string' ? row['thread_id'] : null;
+    const idIn = (name: string): string | null => (typeof row[name] === 'string' ? row[name] : null);
+    const threadId = talkOf(r, { threadId: idIn('thread_id'), originThread: idIn('origin_thread') });
     return { space: String(row['space']), kind: 'result', class: id, of, threadId };
   }
   return null;

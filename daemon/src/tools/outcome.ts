@@ -1,7 +1,7 @@
 import type { ActionState, ErrorCode, Json } from '@xinu/proto';
 import { isLookedUp } from '../engine/health.ts';
 import { byOwner, sentByEngine } from '../engine/registry.ts';
-import { type Action, EffectNotApplied, saidOf } from '../engine/types.ts';
+import { type Action, EffectNotApplied, endedUnseen, isUnseen, saidOf } from '../engine/types.ts';
 import { Quoted, XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { TOOL_CALL } from './call.ts';
@@ -124,13 +124,21 @@ export function told(a: Action, ran: Outcome | null, row: Outcome): Outcome {
   if (ran === null) return row;
   if (a.state === 'failed') return ran.applied === false ? ran : row;
   if (a.state !== 'confirmed') return row;
-  if (ran.isError !== true) return ran;
+  if (ran.isError !== true) return isUnseen(ran.receipt) ? seenSince(a, ran) : ran;
   // It was done, and the tool had something to say against it.
   if (ran.receipt === undefined) return row;
   const { origin, labels, receipt } = ran;
   const content = [...row.content, ...ran.content];
   return { content, origin, receipt, isError: false, ...(labels === undefined ? {} : { labels }) };
 }
+
+const IN_PART =
+  'only a part of it is there: the rest was not done, or somebody has changed it since. Read it again, and tell the owner what is missing';
+/** Nobody had seen what came of it when the tool answered, and a look has found out since. */
+const seenSince = ({ receipt }: Action, ran: Outcome): Outcome => {
+  const text = `it was looked up since: ${receipt?.ref['part'] === true ? IN_PART : 'it is there'}`;
+  return { ...ran, content: [...ran.content, { type: 'text', text }] };
+};
 
 /** What the owner allowed on a card belongs to the engine: it sends it when the time to take it back is over. */
 export const sendsItself = (): Outcome => ({
@@ -267,17 +275,20 @@ function outcomeOf(a: Action): Outcome {
   switch (a.state) {
     case 'confirmed': {
       // It was given to a site, and nobody saw what the site made of it.
-      const ref = a.receipt?.ref as { outcome?: unknown; part?: unknown } | undefined;
+      const ref = a.receipt?.ref as { outcome?: unknown; part?: unknown; compared?: unknown } | undefined;
       if (ref?.outcome === 'unverified')
         return {
           ...said('it was given to the site, and what came of it is not known: look first'),
           isError: false,
         };
+      if (endedUnseen(a)) return unknown('it was taken');
       const back = noUndo(a.target);
+      const of =
+        ref?.compared === 'text' || ref?.compared === 'cells' ? `, of its ${ref.compared} alone` : '';
       const done =
         ref?.part === true
-          ? 'only a part of it is there: the rest was not done, or somebody has changed it since. Read it again, and tell the owner what is missing'
-          : `done${a.receiptLevel === undefined ? '' : `: ${a.receiptLevel}`}`;
+          ? IN_PART
+          : `done${a.receiptLevel === undefined ? '' : `: ${a.receiptLevel}`}${of}`;
       return { ...said(back === '' ? done : `${done}. Now ${back}`), isError: false };
     }
     case 'refused':

@@ -26,6 +26,18 @@ public enum Order: Codable, Equatable, Sendable {
   /// Makes the guest in `folder`, from Apple's image to the copy `setup` (L60, rules 4 and 6). A `stop` or a `pause` ends it,
   /// and then Xinu Host takes away what there is of it.
   case make(attempt: Int, folder: String, size: GuestSize, kit: String, login: GuestLogin)
+  /// For the view and the one folder. `number` comes back with the answer.
+  case desk(attempt: Int, number: Int, ask: DeskAsk)
+  /// The last picture of this capture was taken, so the next one may come.
+  case shown(attempt: Int, look: Int)
+
+  /// Whether this needs a window, and with it a program that is an app.
+  public var needsWindow: Bool {
+    switch self {
+    case .make, .desk(_, _, .show), .desk(_, _, .touch): true
+    default: false
+    }
+  }
 }
 
 /// From `xinu-vm` to Xinu Host, one JSON object a line.
@@ -43,6 +55,9 @@ public enum Report: Codable, Equatable, Sendable {
   /// The guest stands, is off, and its copy `setup` is taken.
   case made(attempt: Int, os: String)
   case notMade(attempt: Int, fault: MakingFault)
+  case answered(attempt: Int, number: Int, answer: DeskAnswer)
+  /// The next one of the same capture comes only after `shown`.
+  case picture(attempt: Int, picture: ScreenPicture)
 }
 
 /// How the guest is doing (R-586, point 16). Numbers in bytes.

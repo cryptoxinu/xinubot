@@ -50,7 +50,7 @@ export const SLOW_MS = 30_000;
 const NEAR_MS = 6_000;
 /** What the program does not get of it: its answer has to be here before the wait is over. */
 const REST_MS = 300;
-/** A word that comes after the wait still says how the act ended, for so long. Later it can be anybody's. */
+/** A word that comes after the wait still says how an act ended that the device had taken, for so long. Later it can be anybody's. */
 const LATE_MS = 10 * 60_000;
 /** What one act moves besides comes within this: a lamp that is switched on tells its level too. */
 const FOLLOWS_MS = 3_000;
@@ -555,7 +555,8 @@ export class Acts {
     const isOver = this.#o.clock.now() - (late.over ?? 0) > LATE_MS;
     const isIt = !isOver && isWhatWasAsked(ability, late.value, value);
     if (isOver || isIt) this.#late.delete(key(part, ability));
-    return isIt ? late : undefined;
+    // Of an act that nobody has taken it says nothing: somebody at the wall does the same. What the thing is, is written.
+    return isIt && late.heardAt !== undefined ? late : undefined;
   }
   #causeOf(s: State, value: Value, by: 'switch' | 'maker' | undefined): Cause {
     const recent = this.#recent.get(s.part);

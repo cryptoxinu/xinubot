@@ -14,6 +14,7 @@ import { MESSAGES_THAT_GO, purgeImports } from '../../bots/import/chats/purge.ts
 import { houseRows } from '../../house/purge.ts';
 import { pictureRows } from '../../pictures/purge.ts';
 import { TELLS_OF_LINK, sheetLinkRows } from '../../sheet-links/purge.ts';
+import { systemRows } from '../../systems/purge.ts';
 import { trackerRows } from '../../trackers/purge.ts';
 import type { Reader } from '../types.ts';
 import { draftTo } from './names.ts';
@@ -214,15 +215,16 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   // The vault: an item goes by itself, with all of its versions, and never with the talk it was given in. What stands in
   // these rows of a value is sealed.
   {
-    name: `vault_versions.envelope vault_versions.host_wrap vault_versions.blob vault_versions.hint
-           vault_versions.plain`.replace(/\s+/g, ' '),
+    name: `vault_versions.envelope vault_versions.host_wrap vault_versions.next_owner vault_versions.blob
+           vault_versions.hint vault_versions.plain`.replace(/\s+/g, ' '),
     ...{ table: 'vault_versions', kind: 'vault', ids: 'vlv:', key: "x.item_id || ':' || x.version" },
     ...{ at: 'x.created_at', blobs: ['blob'] },
     goes: `SELECT 'vlv:' || item_id || ':' || version AS ref FROM vault_versions WHERE item_id IN ${REFS}`,
     remove: "DELETE FROM vault_versions WHERE item_id || ':' || version = :key",
   },
   {
-    ...{ name: 'vault_items.title vault_items.person vault_items.places vault_items.hint vault_items.plain' },
+    name: `vault_items.title vault_items.person vault_items.places vault_items.hint vault_items.plain
+           vault_items.choice_body vault_items.signed_scope vault_items.held_names`.replace(/\s+/g, ' '),
     ...{ table: 'vault_items', kind: 'vault', ids: 'itm_', key: 'x.id', at: 'x.created_at' },
     goes: `SELECT item_id AS ref FROM vault_versions WHERE 'vlv:' || item_id || ':' || version IN ${REFS}
              UNION SELECT item_id FROM vault_takes WHERE 'vlt:' || source || ':' || item_id IN ${REFS}
@@ -425,6 +427,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   ...errandRows,
   ...callRows,
   ...fileJobRows,
+  ...systemRows,
   ...foundRows,
   ...pictureRows,
   // Pages about people and matters (L38 brings a place of its own).
@@ -447,6 +450,11 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ name: 'imports.source_blob imports.report', table: 'imports', kind: 'import', ids: 'imp_' },
     ...{ key: 'x.id', at: 'x.created_at', blobs: ['source_blob'] },
     remove: purgeImports,
+  },
+  // What one says while it is read stands beside it, and goes with the whole of it.
+  {
+    ...{ name: 'import_parts.report', table: 'import_parts', kind: 'import', ids: 'imp_' },
+    ...{ key: 'x.import_id', at: 'x.created_at', remove: purgeImports },
   },
   // What was said to an earlier assistant and by it (L15b). With its import all of it goes, and an empty row stays in the
   // place of a single message, so that no later import brings it back.

@@ -30,7 +30,7 @@ async function interrupted(t: TestContext) {
     {
       wire(h) {
         // Only the runtime planner applies the automation's per-run cap independently of its daily limit.
-        h.provide('planner', new Planner({ store: () => h.store, clock: h.clock }));
+        h.provide('planner', new Planner({ store: () => h.store }));
         registerGate(
           BOOKING_GATE,
           bookingGate({

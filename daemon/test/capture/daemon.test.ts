@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Json, NoticeCard } from '@xinu/proto';
+import type { Json, JsonObject, NoticeCard } from '@xinu/proto';
 import { calls } from '../documents/support/talk.ts';
-import { pictureDaemon } from '../pictures/support/whole.ts';
+import { answers, pictureDaemon } from '../pictures/support/whole.ts';
 import { until } from '../support/model-lab.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
-import { FIRST } from './support/lab.ts';
+import { FIRST, RUNS } from './support/lab.ts';
 
 const DAY = 24 * 60 * 60_000;
 const notices = (d: WholeDaemon) =>
@@ -74,4 +74,71 @@ test('daemon.capture: "Ran 5k" three times, a receipt, "no, 6" and weeks of sile
   assert.equal(d.rows('SELECT slug FROM collections WHERE put_away_at IS NOT NULL').length, 1);
   assert.equal(rowsOf(d, 'runs').length, 3, 'its rows stay');
   assert.equal(d.script.seen.length, 1);
+});
+
+test('daemon.capture: a choice, a receipt that is put right and a tracker of health, each as the owner meets it', async (t) => {
+  const ache: JsonObject = {
+    ...{ op: 'define', collection: 'headaches', key: ['day'], private: false },
+    fields: [
+      { name: 'day', type: 'date' },
+      { name: 'strength', type: 'number' },
+    ],
+  };
+  const d = await pictureDaemon(t, [calls('tracker', ache), answers('It is there.')]);
+  assert.equal(await d.host.need('capture'), 'ready', d.lines.slice(-8).join(''));
+  // The first files are those of the bots.
+  assert.equal(await d.host.need('bots'), 'ready');
+  const put = (slug: string, text: string): void =>
+    d.store.tx((tx) => {
+      d.host.port('homeRepo').commitIn(tx, {
+        ...{ verb: 'edit', origin: 'owner', actor: { kind: 'system', job: 'test' } },
+        files: [{ path: `spaces/personal/trackers/${slug}.yaml`, text }],
+      });
+    });
+  const thread = await d.thread();
+  assert.equal(await d.ask(thread, 'Make a list for how it is in the evening'), 'succeeded');
+  const [made] = d.rows(
+    "SELECT json_extract(schema, '$.private') AS few FROM collections WHERE slug = 'headaches'",
+  );
+  assert.equal(made?.['few'], 1, 'it has no row yet, and it is private');
+
+  put('runs', RUNS);
+  put('training', RUNS);
+  const open = () => d.rows("SELECT id FROM cards WHERE kind = 'question' AND state = 'open'");
+  const chooses = async (): Promise<void> => {
+    await d.phone.answer(String(open()[0]?.['id']), { option: 'Training' });
+    await until(
+      'it is carried out',
+      () => d.rows("SELECT 1 FROM cursors WHERE account_id LIKE 'capture:message:%'").length === 0,
+    );
+  };
+  assert.equal(await d.ask(thread, 'Ran 5k'), 'succeeded');
+  assert.equal(await d.ask(await d.thread(), 'stop tracking training'), 'succeeded');
+  await chooses();
+  assert.deepEqual(
+    [rowsOf(d, 'runs').length, rowsOf(d, 'training').length],
+    [0, 1],
+    'it is there, and is kept again',
+  );
+
+  assert.equal(await d.ask(thread, 'Ran 6k'), 'succeeded');
+  put('training', RUNS.replace('ran|run|jogged', 'swam'));
+  await chooses();
+  assert.equal(rowsOf(d, 'training').length, 1);
+  assert.match(d.replies().at(-1) ?? '', /I wrote nothing down/);
+
+  const day = String((JSON.parse(String(rowsOf(d, 'training')[0]?.['data'])) as { date: string }).date);
+  const text = `Café Morgenrot\n${day}\nSumme EUR 11,20\nKartenzahlung`;
+  await d.shows(thread, 'Log this receipt', { ...d.eyes.picture({ text }), name: 'IMG_0001.HEIC' });
+  assert.equal(await d.ask(thread, 'no, 12.20'), 'succeeded');
+  assert.equal(lines(d).at(-1), 'Paid: 12.20 EUR, Café Morgenrot, today. It was 11.20 EUR.');
+  const marks = d.rows(
+    `SELECT json_extract(labels, '$.untrusted') AS outside FROM cards
+     WHERE kind = 'notice' AND json_extract(body, '$.code') = 'tracker_entry' ORDER BY rowid DESC LIMIT 2`,
+  );
+  assert.deepEqual(
+    marks.map((m) => m['outside']),
+    [1, 1],
+    'the shop is the word of whoever printed it',
+  );
 });

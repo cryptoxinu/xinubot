@@ -9,6 +9,7 @@ import type { Installation } from './installation.ts';
 import { type Mark, count, formOf, halves } from './marks.ts';
 import { type Inventory, type Place, inventory, pathOf } from './places.ts';
 
+const SYSTEM = { bot: 'primary', slug: 'seeded', digest: 'seeded' };
 /**
  * What a row needs beside its marks, where the first value that the schema allows would set the daemon to work on it: a
  * seeded row is a thing of the past. A lane whose table the general rule below cannot fill adds its line here.
@@ -38,6 +39,8 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   extracted_items: { kind: 'mail', extractor: 'booking', tries: 0 },
   // One that is still open would be looked up at the start, and be gone.
   kept_files: { state: 'undone', not_after: 8e15 },
+  // One that is installed would be held against its files at the start.
+  extensions: { state: 'previous' },
   model_changes: { state: 'undone' },
   doc_edits: { state: 'undone', not_after: 8e15 },
   // One that is still open would be ended at the start.
@@ -51,14 +54,27 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   sheet_links: { account_id: 'acc_none' },
   // The ledger is made from them at the start, so they name something as every real one does.
   tombstones: { kind: 'item', mode: 'suppress', match: '{"refs":["none"]}' },
+  // A leave already taken back, and a turn already given back: each a thing of the past the daemon acts on no more.
+  plan_leaves: { ended_by: 'owner' },
+  plan_turns: { state: 'released' },
   // One row for an installation; a name belongs to a part or to a group; and without a home nothing is within reach.
   house: { id: 1 },
   house_names: { group_id: null },
   house_links: { reach: 'away' },
   house_devices: { reach: 'away' },
+  // One that is still wanted would be taken for an alarm that no reminder asks for.
+  alarms: { state: 'gone', is_wanted: 0, due_at: 8e15, command: 1, sent: 0, tries: 0 },
+  // Its version is there: without it a system ends at the start. And neither it nor its run is so old that it goes.
+  systems: { ...SYSTEM, state: 'removed', removed_at: 8e15 },
+  system_versions: { ...SYSTEM, version: 1 },
+  system_runs: { created_at: 8e15 },
 };
-/** Marked as content, and no mark fits in: 16 random bytes that `audit_log` itself makes, and numbers of the house. */
-const UNMARKED = ['audit_log.salt', 'house.lat_tenths', 'house.lon_tenths', 'house_days.meter_sum'];
+/** Marked as content, and no mark fits in: 16 random bytes that `audit_log` itself makes, and numbers of the house or a book. */
+const UNMARKED = [
+  ...['audit_log.salt', 'house.lat_tenths', 'house.lon_tenths', 'house_days.meter_sum'],
+  ...['quantity', 'limit_micro', 'fill_micro', 'cost_micro'].map((c) => `system_orders.${c}`),
+  'system_marks.micro',
+];
 /** Filled by the daemon's own code: the log through its chain, the rest by what the owner does (`seedRoutes`). */
 const BY_PRODUCT = ['audit_log', 'events', 'messages', 'client_ops', 'owner_state', 'collections'];
 

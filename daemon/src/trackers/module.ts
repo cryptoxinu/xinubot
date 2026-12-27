@@ -1,8 +1,11 @@
 import type { Labels } from '@xinu/proto';
+import type { Actor } from '../bots/home-repo.ts';
+import { trackerBehind } from '../capture/behind.ts';
 import { ENTRY } from '../capture/mark.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
+import { masker } from '../connectors/shared/mask.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
 import { onSent } from '../outbound/senders.ts';
@@ -19,21 +22,23 @@ import { BOOKING_GATE, bookingGate } from './booking-gate.ts';
 import { metricClaimsOf } from './claims.ts';
 import { PIPELINE, settleContacts } from './contact.ts';
 import { DEADLINES, deadlinesOf } from './deadlines.ts';
+import { TRACKER_PRIVATE, guardFirst, setPrivate } from './define.ts';
 import { takeBackRows } from './disowned.ts';
 import { TRIPS } from './domains.ts';
 import { TrackerFiles } from './files.ts';
 import { FRIDAY_JOB, fridayJob, fridayParts } from './friday.ts';
 import { type Keeper, Keepers } from './keeper.ts';
+import { LIST_JOB, listJob, listParts } from './list-job.ts';
 import { PARTICIPANT_GATE, participantGate } from './participant.ts';
 import { applierOfFields } from './proposals.ts';
 import { query, viewIn } from './query.ts';
 import { REMINDERS, REMIND_JOB, remindJob, remindParts, reminderSource } from './reminders.ts';
 import { collectionsIn, findCollection } from './rows.ts';
 import { mountTrackers } from './routes.ts';
-import { givenOn, saidOn } from './said.ts';
+import { askedBy, givenOn, saidOn, wordsOf } from './said.ts';
 import { readSchema } from './schema.ts';
 import { type SheetWriter, sheetWriter } from './sheet.ts';
-import { RecordStore, requireSight } from './store.ts';
+import { type By, RecordStore, requireSight } from './store.ts';
 import { shippedTemplates } from './templates.ts';
 import { ROW_KEY, runBehindRow, trackerSource } from './trigger.ts';
 import { onWhichTrip } from './trip-rows.ts';
@@ -116,6 +121,13 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
   const [home, proposals] = [() => h.port('homeRepo'), () => h.port('proposals')];
   const files = new TrackerFiles({ home, clock, log: () => h.log, templates });
   const keepers = new Keepers((slug) => files.template(slug)?.keptBy);
+  const actorOf = (t: Tx, { runId, deviceId }: By): Actor => {
+    const bot = runId === undefined ? null : botOf(t, runId);
+    if (deviceId !== undefined) return { kind: 'owner', deviceId };
+    return bot !== null && runId !== undefined
+      ? { kind: 'bot', bot, runId }
+      : { kind: 'system', job: 'trackers' };
+  };
   const store: RecordStore = new RecordStore({
     blobs: () => h.port('blobs'),
     ...{ clock, newId: idMaker(clock), saidOn, givenOn, keeperOf: (slug, by) => keepers.of(slug, by) },
@@ -125,14 +137,24 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
       if (schema === null) return null;
       files.put(t, {
         ...{ space, slug, schema, origin: 'system', madeBy: changeId },
-        actor:
-          deviceId !== undefined
-            ? { kind: 'owner', deviceId }
-            : bot !== null && runId !== undefined
-              ? { kind: 'bot', bot, runId }
-              : { kind: 'system', job: 'trackers' },
+        actor: actorOf(t, {
+          ...(runId === undefined ? {} : { runId }),
+          ...(deviceId === undefined ? {} : { deviceId }),
+        }),
       });
       return findCollection(t, space, slug);
+    },
+    guarded(t, c, { row, changeId, said, ...by }) {
+      if (c.schema.private) return c;
+      const { runId } = by;
+      const words = [
+        ...Object.values(row).filter((v) => typeof v === 'string'),
+        ...(said === undefined ? [] : [wordsOf(t, said)]),
+        ...(runId === undefined
+          ? []
+          : askedBy(t, runId).flatMap((m) => (m.isTheirs ? [wordsOf(t, m.id)] : []))),
+      ];
+      return guardFirst(t, files, c, { words, changeId, actor: actorOf(t, by) });
     },
     proposals,
   });
@@ -150,7 +172,7 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
     rename: (t, from, to) => store.rename(t, from, to),
     templates: () => templates,
     onUndone: (fn) => undo.onChange(fn),
-    sheet: sheetWriter(() => store),
+    sheet: sheetWriter(() => store, proposals),
     keep: (name, keeper) => keepers.add(name, keeper),
     rows(r, { space, collection, bot, view: name, where = [], sort, limit, after, forSums }) {
       const c = requireSight(r, findCollection(r, space, collection), collection, bot);
@@ -232,6 +254,13 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
           call: callParts(h, 'background'),
           mail: () => h.optional('mail')?.connector ?? null,
           calendar: () => h.optional('calendar')?.connector ?? null,
+          enclosed: {
+            mask: (text) => masker(h.port('redactor'))(text),
+            documents: async () => ((await h.need('documents')) === 'off' ? null : h.port('documentWork')),
+            pictures: () => h.optional('pictures'),
+            blobs: () => h.port('blobs'),
+            room: () => h.port('quotas').assertRoom('files'),
+          },
         },
         // The rows need no reader of files. Without one, a list from a file has to wait.
         workbooks: async () => {
@@ -258,6 +287,11 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
     fridayJob(() => h.store),
     fridayParts,
   );
+  registerJob(
+    LIST_JOB,
+    listJob(() => h.store),
+    listParts(() => clock.now()),
+  );
   mountTrackers({ store: () => store, undo: () => undo, clock, proposals });
   onNoticeAction(FILLED, (t, card, action, c) => {
     if (action === 'follow') {
@@ -275,6 +309,16 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
     (t, card, action, c) => {
       if (action !== 'undo') throw new XinuError('unsupported', 'this notice has no such button');
       undo.change(t, card.id, c.deviceId);
+      return 'final';
+    },
+    { alsoSettled: true },
+  );
+  onNoticeAction(
+    TRACKER_PRIVATE,
+    (t, card, action, { deviceId }) => {
+      const c = action === 'undo' ? trackerBehind(t, card.id) : null;
+      if (c === null) throw new XinuError('unsupported', 'this notice has no such button');
+      if (c.schema.private) setPrivate(t, files, c, { isPrivate: false, actor: { kind: 'owner', deviceId } });
       return 'final';
     },
     { alsoSettled: true },

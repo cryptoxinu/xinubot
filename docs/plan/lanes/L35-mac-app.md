@@ -272,7 +272,7 @@ uses. A lane registers a card, part, screen or command once, for both. On the Ma
     | Keys | Command | Keys | Command |
     |---|---|---|---|
     | Command-N | New thread | Command-K | Go to a bot, thread or screen |
-    | Command-0; Command-1 to 9 | Needs you; the bot in that place | Command-L | Focus the composer |
+    | Command-J; Command-1 to 9 | Needs you; the bot in that place | Command-L | Focus the composer |
     | Command-F; Command-G | Find in the thread; next | Command-Period | Stop the run |
     | Shift-Command-U | Show unread only | Option-Command-N | Open in New Window |
     | Command-D, in the inbox | Deny, after a confirmation | Shift-Command-P | Pause, after a confirmation |

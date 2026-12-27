@@ -76,6 +76,8 @@
     public var answers: Set<Slug> = ["personal", "work"]
     public var hasAsked = true
     public var hostIsReady = true
+    /// What the Mac needs to be left alone, and how far a restart of it is.
+    public var host = FakeSettings.leftAlone
     public var twoCanApprove = true
     /// Pausing takes effect only when the test lets it.
     public var isPaused = false
@@ -110,6 +112,29 @@
     public var audit: [AuditEntry] = []
 
     public init() { for _ in 0..<3 { note("start") } }
+
+    /// A Mac that is ready but for one row, and one that nobody has measured.
+    public static let leftAlone = HostAnswer(
+      rows: [
+        HostRow(
+          id: "mains", title: "Power", state: .right, detail: "This Mac is plugged in.", since: 1,
+          isChosen: false),
+        HostRow(
+          id: "os_updates", title: "macOS updates", state: .wrong,
+          detail:
+            "macOS may restart this Mac for an update, and your bots then wait until somebody signs in there. Switch it off in System Settings, under General and Software Update.",
+          since: 1, isChosen: false),
+        HostRow(
+          id: "clock", title: "Clock", state: .unknown("unknown"),
+          detail: "This could not be read.", since: 1, isChosen: false),
+      ], ready: "Not yet.", next: "os_updates",
+      restart: HostRestartView(
+        state: .none, suggestedMinutes: 10, mostMinutes: 120,
+        steps: [
+          "At the Mac, open Terminal in the account of an administrator.",
+          "Type \"sudo fdesetup authrestart\" and press Return.",
+          "Someone has to sign in at the Mac.",
+        ]))
 
     /// Paired a moment ago, and nothing else.
     public static var fresh: FakeSettings {
@@ -178,9 +203,10 @@
 
     func record(_ id: DeviceId) -> DeviceRecord {
       DeviceRecord(
-        id: id, name: names[id] ?? "Phone", kind: offered[id] == nil ? .phone : .mac,
-        state: .enrolled,
+        id: id, name: names[id] ?? "Phone",
+        kind: kinds[id] ?? (offered[id] == nil ? .phone : .mac), state: .enrolled,
         lastSeenAt: now().millis, canApprove: !settings.cannotApprove.contains(id),
+        opensVault: room.wraps[id] == nil ? nil : true,
         approvalKeyId: approvalKey(of: id), hostInstalled: besideHost.contains(id),
         presence: .offline)
     }
@@ -189,6 +215,7 @@
     func page(_ words: [String], _ query: (String) -> String?) throws -> Data? {
       switch words {
       case ["setup"]: return try json(SetupAnswer(rows: settings.rows))
+      case ["host"]: return try json(settings.host)
       case ["health"]:
         let fine = ["gateway", "store", "engine", "policy", "models", "push", "host"].map {
           HealthComponent(component: $0, state: "ok")
@@ -212,7 +239,7 @@
       case ["devices"]:
         return try json(
           DevicesAnswer(
-            devices: devices.keys.sorted().map(record), sayFirst: settings.sayFirst,
+            devices: devices.keys.sorted().map(record) + gone, sayFirst: settings.sayFirst,
             notByYou: settings.notByYou.isEmpty ? nil : settings.notByYou))
       case _ where words.first == "devices" && words.last == "work":
         return try json(DeviceWorkAnswer(work: settings.work[words[1]] ?? []))
@@ -247,8 +274,30 @@
         }
         guard settings.isPaused else { break }
         settings.isPaused = false
+        settings.host.restart.state = .none
+        settings.host.restart.expectedBackAt = nil
         restored?.paused = false
         append(.systemResumed(PausedOrResumed(by: device)), in: nil)
+      case ("host", "leave"):
+        guard
+          let row = settings.host.rows.firstIndex(where: { $0.id == words[2] && $0.state == .wrong }
+          )
+        else { throw refusal(.notFound) }
+        settings.host.rows[row].isChosen = true
+        (settings.host.next, settings.host.ready) = (nil, "Yes.")
+        return try json(settings.host)
+      case ("host", "prepare"):
+        guard case .restart(let body) = try owner(fields, [.restart], device) else {
+          throw refusal(.approvalMismatch)
+        }
+        settings.isPaused = true
+        settings.host.restart.state = .ready
+        settings.host.restart.expectedBackAt = body.expectedBackAt
+        append(
+          .systemPaused(PausedOrResumed(by: "restart", nextExpectedAt: body.expectedBackAt)),
+          in: nil)
+        append(.hostRestarting(HostRestarting(expectedBackAt: body.expectedBackAt)), in: nil)
+        return try json(settings.host)
       case ("limits", "raise"):
         guard case .limit(let body) = try owner(fields, [.limit], device) else { break }
         set {

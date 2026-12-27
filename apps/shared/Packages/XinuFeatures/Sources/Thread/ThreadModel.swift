@@ -160,6 +160,9 @@ public final class ThreadModel {
     limit += Self.page
   }
 
+  /// Shows at least so many of the last messages, all of which this device has.
+  func reach(back count: Int) { if count > limit { limit = count + Self.page } }
+
   private func fetchOlder() async -> Bool {
     guard workspace.link.isLive else { return false }
     do {
@@ -396,6 +399,7 @@ public final class ThreadModel {
     var status = Timeline.status(
       of: card, content, link: workspace.link, canApprove: workspace.canApprove, now: now)
     status.noOK = workspace.whyNoOK(card)
+    status.isTryOut = workspace.isTryOut
     return status
   }
 }

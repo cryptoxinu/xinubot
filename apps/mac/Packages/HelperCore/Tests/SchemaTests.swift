@@ -15,11 +15,6 @@ import XinuProtocol
   }
 
   static let limits = [
-    Limit(method: .appleRemindersUpdate, most: 100_000, beside: 6) {
-      .object([
-        "id": .string("a"), "version": .string("1"), "changes": .object(["title": .string($0)]),
-      ])
-    },
     Limit(method: .systemPolicySeen, most: 1_048_576, beside: 2) {
       .object([
         "kind": .string("text_rule"), "key": .string("a"),

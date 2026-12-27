@@ -1,5 +1,6 @@
 import Foundation
 import XinuProtocol
+import XinuVaultBox
 
 /// The namespace `cred`: the stage of one sign-in. It has no store. What the owner wants to keep goes from here into the
 /// vault, inside this process.

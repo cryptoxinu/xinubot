@@ -242,6 +242,7 @@ for (const how of ['no', 'hour', 'restart'])
     assert.equal((await x.check(id)).status, 'connected');
     await x.rest();
     assert.notEqual(await x.sheet(id), null);
+    assert.equal(x.keychain.secrets.size, 0);
     if (how === 'no') await x.decline(id);
     if (how === 'hour') await x.clock.advance(60 * 60_000);
     if (how === 'restart') await x.restart();

@@ -35,8 +35,13 @@ enum TaskBoardWords {
       : "Not heard from since \(Words.moment(end, now: now))"
   }
 
-  static func cost(_ task: TaskRecord) -> String? {
-    task.limitMicro.map { "Up to \(Money.words($0))" }
+  /// What it has cost so far, and the most that it may. Nothing is guessed where the Mac does not know.
+  static func cost(_ task: TaskRecord) -> String {
+    let spent = task.spent.map {
+      ($0.estimated == true ? "About " : "Cost ") + Money.words($0.costMicro) + " so far"
+    }
+    let limit = task.limitMicro.map { "up to \(Money.words($0))" }
+    return [spent ?? "Cost not known", limit].compactMap(\.self).joined(separator: ", ")
   }
 
   static func given(_ task: TaskRecord, now: Date) -> String {
@@ -45,8 +50,11 @@ enum TaskBoardWords {
 
   static func problem(_ error: any Error) -> String {
     guard case DaemonError.refused(let body) = error else { return Words.problem(error) }
+    let isOver = body.details?["state"].map { $0 == .string("done") || $0 == .string("cancelled") }
     return switch body.code {
-    case .conflict: "It was done before it could be stopped."
+    case .conflict where isOver == false:
+      "It changed hands, or is further by now, so nothing was stopped. This is how it is now."
+    case .conflict: "It was over before it could be stopped."
     case .notFound: "This task is no longer there."
     default: Words.problem(error)
     }

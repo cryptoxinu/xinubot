@@ -1,5 +1,6 @@
 import type { JsonObject, Labels } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
+import type { Audience } from '../engine/automation-visibility.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { jsonBlob, readJson } from '../tools/stored.ts';
@@ -10,7 +11,13 @@ export const DAY_MS = 24 * 60 * MINUTE;
 export const GONE_MS = 10 * MINUTE;
 const MOST_BYTES = 500 * 1000 ** 2;
 
-export type CacheKey = { kind: 'search' | 'fetch'; space: string } & JsonObject;
+/**
+ * `privateTo`: for whom it was read: one device, or empty for the whole space. It is a part of the key, so what was read for
+ * one is never found for another. Null: it says nothing of anybody, as that a site wants rest.
+ */
+export type CacheKey = { kind: 'search' | 'fetch'; space: string; privateTo: string | null } & JsonObject;
+/** Whose copy somebody may ask for and leave behind. Null: nobody can say for whom they read, so they have none. */
+export const whose = (a: Audience): string | null => (a === 'space' ? '' : a === 'nobody' ? null : a.device);
 export interface Kept<T> {
   value: T;
   labels: Labels;
@@ -23,7 +30,7 @@ export interface Fresh<T> {
   ttl: number;
 }
 
-/** Answers of searches and pages, each for the space that asked for it (rules 15 and 16). */
+/** Answers of searches and pages, each for the space and the audience that asked for it (rules 15 and 16). */
 export class WebCache {
   readonly #store: () => Store;
   readonly #blobs: () => BlobStore;
@@ -103,9 +110,9 @@ export class WebCache {
       this.#drop(t, 'key = ?', [key]);
       const sha256 = blob(t);
       t.prepare(
-        `INSERT INTO cache (key, space, kind, blob, labels, fetched_at, ttl, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-      ).run([key, k.space, k.kind, sha256, JSON.stringify(labels), now, ttl, now]);
+        `INSERT INTO cache (key, space, kind, private_to, blob, labels, fetched_at, ttl, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run([key, k.space, k.kind, k.privateTo, sha256, JSON.stringify(labels), now, ttl, now]);
     });
   }
 

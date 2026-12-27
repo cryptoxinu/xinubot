@@ -4,7 +4,19 @@ import type { FieldDef, Pattern, Slot, Values } from '../trackers/types.ts';
 import { digitsOf, isCurrency, same } from '../trackers/values.ts';
 import { daysAt } from './days.ts';
 import { type Read, currenciesOf, numbersAt } from './numbers.ts';
-import { ASKING, ASKS, LITTLE, NO_NAME, SMALL, isKnownUnit, measureOf } from './tables.ts';
+import {
+  ASKING,
+  ASKS,
+  COPULA,
+  HELPS,
+  LITTLE,
+  NO_NAME,
+  OWNER,
+  SMALL,
+  TURNS,
+  isKnownUnit,
+  measureOf,
+} from './tables.ts';
 import { type Token, phraseEnd, tokensOf } from './tokens.ts';
 
 /** Whoever says more than this tells a story, and a model reads that. */
@@ -27,6 +39,11 @@ export interface Reading {
   currencies?: ReadonlySet<string>;
   /** What this field held before, by which "1,200" is a thousand steps or a little more than one kilometre. */
   before?: (field: string) => readonly number[];
+  /**
+   * Of a tracker whose rows are the owner's own things: whether one of this name is there. A name before the first word of
+   * a pattern says whose or which thing it is, and "Annas Konto" looks like "Sparkassen Konto". So only a model begins one.
+   */
+  isTheirs?: (field: string, name: string) => boolean;
 }
 
 type Part = { phrases: readonly (readonly string[])[] } | { slot: Slot; field: FieldDef };
@@ -46,10 +63,15 @@ function partsOf(p: Pattern, fields: readonly FieldDef[]): Part[] {
   return named.some((x) => 'slot' in x) ? named : [...named, ...p.slots.flatMap((s) => slotOf(s.field))];
 }
 
+/** A mark of a quotation. What stands in one was said by somebody else, or is a title, and no code can tell. */
+const QUOTED = /["“”„‟«»‹›]|(?<![\p{L}\p{N}])['‘’‚‛]|['‘’](?![\p{L}\p{N}])/u;
+/** "Anna's account", "the kids' account". */
+const OF_SOMEBODY = /['’]s?(?!\p{L})/iu;
 /** Whether the words are a statement that can be a row: short, and neither a question nor a wish to see something. */
 export const mayBeEntry = (words: string): boolean =>
   words.trim() !== '' &&
   words.length <= MOST_CHARS &&
+  !QUOTED.test(words) &&
   !words.includes('?') &&
   !ASKS.test(words) &&
   !ASKING.test(words);
@@ -90,6 +112,10 @@ class Reader {
   readonly #how: Reading;
   readonly #days: readonly (readonly Read<string>[])[];
   readonly #found: Values[] = [];
+  /** An amount goes one way or the other, and the sentence has to prove which. */
+  readonly #isMoney: boolean;
+  /** The place of the first word that the pattern names itself. */
+  readonly #first: number;
   #steps = 0;
 
   constructor(p: Pattern, text: string, all: readonly Token[], how: Reading) {
@@ -98,6 +124,8 @@ class Reader {
     this.#all = all;
     this.#how = how;
     this.#days = all.map((_, i) => daysAt(all, i, how.today));
+    this.#isMoney = this.#parts.some((x) => 'slot' in x && x.field.type === 'money');
+    this.#first = this.#parts.findIndex((x) => 'phrases' in x);
   }
 
   read(): Values[] {
@@ -112,7 +140,7 @@ class Reader {
       if (part === undefined) this.#add(values, day);
       return;
     }
-    if (LITTLE.has(this.#all[i]?.word ?? '')) this.#from(i + 1, n, values, day);
+    if (this.#isLittle(i, n)) this.#from(i + 1, n, values, day);
     if (day === null) for (const d of this.#days[i] ?? []) this.#from(d.to, n, values, d.value);
     if (part === undefined) return;
     if ('phrases' in part) {
@@ -122,8 +150,20 @@ class Reader {
       }
       return;
     }
-    for (const { to, value } of this.#valuesAt(i, part))
+    for (const { to, value } of this.#valuesAt(i, n, part))
       this.#from(to, n + 1, { ...values, [part.field.name]: value }, day);
+  }
+
+  /** Whether the word at `i`, before this part of the pattern, says nothing of what happened and of who did it. */
+  #isLittle(i: number, n: number): boolean {
+    const word = this.#all[i]?.word ?? '';
+    if (!LITTLE.has(word)) return false;
+    // "Hatte ich" is the owner, and "hatte Anna" is not.
+    const isTheirs = [i - 1, i + 1].some((x) => OWNER.has(this.#all[x]?.word ?? ''));
+    if (HELPS.has(word) && n > this.#first && !isTheirs) return false;
+    if (!this.#isMoney) return true;
+    const part = this.#parts[n];
+    return !TURNS.has(word) && !(COPULA.has(word) && part !== undefined && 'phrases' in part);
   }
 
   /** The day is this one when none is said. One that no field holds must not be lost. */
@@ -138,7 +178,7 @@ class Reader {
     if (!this.#found.some((x) => same(x, row))) this.#found.push(row);
   }
 
-  #valuesAt(i: number, { slot, field }: Extract<Part, { slot: Slot }>): Read<Json>[] {
+  #valuesAt(i: number, nth: number, { slot, field }: Extract<Part, { slot: Slot }>): Read<Json>[] {
     switch (field.type) {
       case 'number':
         return this.#numbers(i, slot.unit).flatMap(({ to, value }) => {
@@ -154,7 +194,7 @@ class Reader {
           return to === null ? [] : [{ to, value: o }];
         });
       case 'text':
-        return this.#names(i);
+        return this.#names(i).filter(({ value }) => nth > this.#first || this.#isOfOwner(field.name, value));
       case 'date':
         return [...(this.#days[i] ?? [])];
       case 'datetime':
@@ -233,14 +273,22 @@ class Reader {
     return known.length === 1 ? (known[0] ?? null) : null;
   }
 
+  /** A name before the first word of the pattern is the one that has or does it. */
+  #isOfOwner(field: string, name: string): boolean {
+    return !OF_SOMEBODY.test(name) && this.#how.isTheirs?.(field, name) !== false;
+  }
+
   /** The name of a thing as it was written, without the little words around it. */
-  #names(i: number): Read<Json>[] {
-    const out: Read<Json>[] = [];
+  #names(i: number): Read<string>[] {
+    const out: Read<string>[] = [];
     if (LITTLE.has(this.#all[i]?.word ?? '')) return out;
     for (let to = i; to < this.#all.length && to - i < MOST_NAME; to++) {
       const t = this.#all[to];
       const isDay = (this.#days[to]?.length ?? 0) > 0;
       if (t === undefined || t.kind !== 'word' || isDay || NO_NAME.has(t.word)) break;
+      if (this.#isMoney && TURNS.has(t.word)) break;
+      // "Gekauft hat Anna Schuhe": a hat has no name behind it.
+      if (to > i && HELPS.has(this.#all[i]?.word ?? '')) break;
       if (LITTLE.has(t.word)) continue;
       out.push({ to: to + 1, value: this.#text.slice(this.#all[i]?.from, t.to) });
     }

@@ -1,0 +1,44 @@
+import type { SqlDriver, Tx } from '../store/index.ts';
+import type { PowerState } from './power.ts';
+import type { ReadinessState } from './readiness.ts';
+
+/** What has to outlast the process, and the Mac. All of it is about this Mac: no backup and no export holds it. */
+export interface HostState {
+  /** `isLidSaid`: the owner of a laptop has heard once what a closed lid does on the battery. */
+  readiness: { rows: ReadinessState; isLidSaid: boolean };
+  /** `tells`: `host.low_power` is still to be said, with this level. */
+  power: PowerState & { tells?: number };
+  /** A restart that was signed. `stopping` until nothing works any more. */
+  restart: { expectedBackAt: number; phase: 'stopping' | 'ready'; at: number; cardId?: string };
+  /** When the Mac had started that a daemon saw last. */
+  seen: { boot: number };
+  /** The last time that the Mac came back. */
+  returned: {
+    from: number;
+    until: number;
+    boot: number;
+    isPlanned: boolean;
+    isTold: boolean;
+    cardId?: string;
+  };
+}
+type Reader = Pick<SqlDriver, 'prepare'> | Pick<Tx, 'prepare'>;
+
+export function hostState<K extends keyof HostState>(r: Reader, key: K): HostState[K] | null {
+  const row = r.prepare('SELECT value FROM host_state WHERE key = ?').get([key]);
+  return row === undefined ? null : (JSON.parse(String(row['value'])) as HostState[K]);
+}
+
+/** Null takes it away. */
+export function setHostState<K extends keyof HostState>(
+  t: Tx,
+  key: K,
+  value: HostState[K] | null,
+  now: number,
+): void {
+  if (value === null) return void t.prepare('DELETE FROM host_state WHERE key = ?').run([key]);
+  t.prepare(
+    `INSERT INTO host_state (key, value, created_at) VALUES (?, ?, ?)
+     ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+  ).run([key, JSON.stringify(value), now]);
+}

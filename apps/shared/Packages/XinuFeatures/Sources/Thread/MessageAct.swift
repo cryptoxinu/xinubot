@@ -24,7 +24,7 @@ enum MessageAct {
 
 /// What the menu of a message can have, from top to bottom.
 enum MessageOffer: Equatable {
-  case copy, quote, secondOpinion, goOn, save, forget
+  case copy, quote, notes, secondOpinion, goOn, save, forget
 
   /// `isEarlier`: it was said in the thread that this one goes on from. What changes it is done there, where its undo
   /// stands.
@@ -32,7 +32,11 @@ enum MessageOffer: Equatable {
     let isSaid = [.owner, .bot].contains(message.role)
     let canChange = isSaid && !isEarlier && message.tap == nil && !message.words.isEmpty
     var offers: [MessageOffer] = [.copy]
-    if message.role == .bot || message.isOfGuest { offers.append(.quote) }
+    let isOfBot = message.role == .bot || message.isOfGuest
+    if isOfBot { offers.append(.quote) }
+    if isOfBot, message.tap == nil, message.words.contains(where: { !$0.isWhitespace }) {
+      offers.append(.notes)
+    }
     if canChange, message.role == .bot, message.runId != nil, message.beside != true {
       offers.append(.secondOpinion)
     }

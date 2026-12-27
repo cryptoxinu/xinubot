@@ -14,7 +14,17 @@ import {
 import { STAND_IN } from '../route/spoken.ts';
 import { bannedActs, isOnlySites, siteBansIn } from './bans.ts';
 import { boundIn, checkFor, isPartlyOnly, isPartlyWithout, mayBeLimit } from './checks.ts';
-import { isNamed, isRule, leftOut, openerOf, placeOf, refusalAt, sitesSaid, wordsAt } from './evidence.ts';
+import {
+  besideIt,
+  isNamed,
+  isRule,
+  leftOut,
+  openerOf,
+  placeOf,
+  refusalAt,
+  sitesSaid,
+  wordsAt,
+} from './evidence.ts';
 import { giveItem, isOfAnother } from './items.ts';
 import type { KeptItem, Said } from './said.ts';
 import { withoutStandIns } from './voice.ts';
@@ -161,9 +171,11 @@ export function madeOf(
   const sites = sitesSaid(said);
   const sources: TaskSource[] = [];
   const idOf = new Map<string, string>();
+  const placed: Span[] = [];
   for (const s of p.sources.slice(0, LIMITS.sources)) {
     const at = quoted(s.label, 'the place');
     if (at === null) continue;
+    placed.push(at);
     const label = short(wordsAt(said, at), LIMITS.text);
     const name = s.name !== undefined && placeOf(said, s.name) !== null ? clean(s.name) : label;
     const spoken =
@@ -227,7 +239,8 @@ export function madeOf(
   used.push(...named.flatMap((w) => placeOf(said, w) ?? []));
   for (const { messageId, items, masked } of said)
     used.push(...[...items, ...masked].map(({ start, end }) => ({ messageId, start, end })));
-  for (const at of leftOut(said, o.whole ?? [], used)) {
+  const whole = o.whole === undefined ? [] : [...o.whole, ...besideIt(said, o.whole, placed)];
+  for (const at of leftOut(said, whole, used)) {
     if (isRule(wordsAt(said, at)) && rules.length < LIMITS.rules)
       rules.push(ruleAt(said, at, { fields, sources, id: `r${rules.length + 1}` }));
     else if (steps.length < LIMITS.steps) {

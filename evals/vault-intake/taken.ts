@@ -29,6 +29,7 @@ import { openDataDir } from '../../daemon/src/store/datadir.ts';
 import { openStore } from '../../daemon/src/store/index.ts';
 import { Intake, type Taken } from '../../daemon/src/vault/intake.ts';
 import { noteTakes, writeItems } from '../../daemon/src/vault/items.ts';
+import { tied } from '../../daemon/src/local-model/sandbox.ts';
 import { ReaderChild } from '../../daemon/src/vault/reader/child.ts';
 import { WAIT_MS } from '../../daemon/src/vault/reader/look.ts';
 import { pinnedReader } from '../../daemon/src/vault/reader/pinned.ts';
@@ -143,8 +144,31 @@ const log = { info: () => undefined, warn: complain, error: complain } as unknow
 const redactor = new PatternRedactor();
 const store = openStore({ dir: openDataDir(join(root, 'data')), clock: systemClock, redactor, log });
 const newId = idMaker(systemClock);
+/** `ANSWER_MS` and `MESSAGE_MS` of `child.ts`. */
+const ANSWER_LIMITS = [15_000, 20_000];
+/**
+ * A machine without a Mac's sandbox and graphics part, such as GitHub's Linux: the same model and the same questions, on
+ * all its threads and with twenty times the patience for an answer. The limit of 4 GB is one for a Mac: without the
+ * graphics part the program holds up to 6. What is found is the reader's; the times and the memory are not.
+ */
+const onLinux = {
+  clock: {
+    ...systemClock,
+    setTimer: (ms: number, fn: () => void) =>
+      systemClock.setTimer(ANSWER_LIMITS.includes(ms) ? ms * 20 : ms, fn),
+  },
+  pressure: () => Promise.resolve(1),
+  memory: () => Promise.resolve(0),
+  start: (p: { program: string; file: string }, socket: string) =>
+    tied(p.program, [
+      ...['-m', p.file, '--host', socket, '-c', '8192', '-np', '2', '-t', '4', '--cache-ram', '0'],
+      ...['--ctx-checkpoints', '2', '--jinja', '--reasoning-budget', '0', '--no-slots'],
+      ...['--offline', '--no-webui', '--log-disable'],
+    ]),
+};
 const reader = new ReaderChild({
   ...{ clock: systemClock, log: () => log, pinned, socket: join(root, 'r.sock') },
+  ...(process.platform === 'darwin' ? {} : onLinux),
 });
 
 const vault = new FakeVault();

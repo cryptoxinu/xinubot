@@ -56,6 +56,38 @@ const APP_FILES = [
   'Contents/Resources/loss-export-retirement.md',
 ];
 
+/** What signing and Apple's ticket add to an app. */
+export const SIGNED_FILES = [
+  'Contents/CodeResources',
+  'Contents/_CodeSignature/CodeResources',
+  'Contents/embedded.provisionprofile',
+];
+/** The licences of the runtime, the embedder and its model, as they are called in the app. */
+export const LICENCE_FILES = ['bekko.txt', 'llama.cpp.txt', 'node.txt'] as const;
+
+/** Every file of the signed app, by what the build puts into it: `dist` names what `pnpm build --release` writes. */
+export const hostFiles = (dist: readonly string[]): string[] =>
+  [
+    ...APP_FILES,
+    ...SIGNED_FILES,
+    ...[
+      ...['xinud', MANIFEST, `embedder/${EMBEDDER_PROGRAM}`, `embedder/${EMBEDDER_MODEL}`],
+      ...EMBEDDER_LIBRARIES.map((name) => `embedder/${name}`),
+      ...LICENCE_FILES.map((name) => `licences/${name}`),
+      ...dist.filter((name) => name !== CLI),
+    ].map((name) => `Contents/Resources/daemon/${name}`),
+  ].sort();
+
+/** The newest migration that lies in the app: the schema version that its daemon gives a database. */
+export function schemaIn(app: string): number {
+  const found = readdirSync(join(daemonFolder(app), 'migrations')).flatMap((name) => {
+    const number = /^(\d{4})\D.*\.sql$/.exec(name)?.[1];
+    return number === undefined ? [] : [Number(number)];
+  });
+  if (found.length === 0) throw new Error('the app holds no migration');
+  return Math.max(...found);
+}
+
 /** Every file under a folder. A link stands for itself, whatever it leads to. */
 export function filesIn(folder: string): string[] {
   return readdirSync(folder, { recursive: true, encoding: 'utf8' })
@@ -93,20 +125,26 @@ export function manifestProblems(app: string): string[] {
   );
 }
 
-/** Every file of the daemon by its place in the app, and the file it is a copy of. */
-export function daemonParts(from: Parts): Map<string, string> {
+/** What somebody else made: each such file of the daemon by its place in the app, and the file it is a copy of. */
+export function partsOfOthers(from: Omit<Parts, 'dist'>): Map<string, string> {
   const beside = (name: string): string => join(from.server, '..', name);
   return new Map([
     ['xinud', from.runtime],
-    ...filesIn(from.dist)
-      .filter((p) => p !== CLI)
-      .map((p): [string, string] => [p, join(from.dist, p)]),
     [`embedder/${EMBEDDER_PROGRAM}`, from.server],
     ...EMBEDDER_LIBRARIES.map((name): [string, string] => [`embedder/${name}`, beside(name)]),
     [`embedder/${EMBEDDER_MODEL}`, from.model],
     ...Object.entries(from.licences).map(([name, file]): [string, string] => [`licences/${name}`, file]),
   ]);
 }
+
+/** Every file of the daemon by its place in the app, and the file it is a copy of. */
+export const daemonParts = (from: Parts): Map<string, string> =>
+  new Map([
+    ...filesIn(from.dist)
+      .filter((p) => p !== CLI)
+      .map((p): [string, string] => [p, join(from.dist, p)]),
+    ...partsOfOthers(from),
+  ]);
 
 /** What is wrong with an app that is built and not yet signed. Empty: every file is there, and it is the right one. */
 export function contentsProblems(app: string, from: Parts): string[] {

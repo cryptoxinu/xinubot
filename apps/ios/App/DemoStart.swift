@@ -27,6 +27,8 @@
     let picks: Int
     /// So many touches find the app at work for a second, as on a phone that has much to do.
     let busyTouches: Int
+    /// The microphone hears these words. Without them there is no button to talk.
+    let hears: String?
 
     @MainActor static let asked: DemoStart? = {
       let environment = ProcessInfo.processInfo.environment
@@ -40,7 +42,8 @@
         store: environment["XINU_STORE"], isDark: environment["XINU_DARK"] == "1",
         opens: environment["XINU_OPEN"], isStill: environment["XINU_STILL"] == "1",
         picks: environment["XINU_PICKS"].flatMap(Int.init) ?? 3,
-        busyTouches: environment["XINU_BUSY"].flatMap(Int.init) ?? 0)
+        busyTouches: environment["XINU_BUSY"].flatMap(Int.init) ?? 0,
+        hears: environment["XINU_HEARS"])
     }()
   }
 
@@ -61,6 +64,7 @@
             \.attachmentSources, Demo.sources(picking: start.picks, trouble: start.trouble)
           )
           .environment(\.avatarsHoldStill, start.isStill)
+          .environment(\.talkGear, demo.gear(hearing: start.hears))
           .task { await demo.pair(upTo: start.opens) }
           .overlay(alignment: .top) { if start.showsFacts { DemoFacts(demo) } }
           .background { if start.busyTouches > 0 { BusyAtTouches(count: start.busyTouches) } }

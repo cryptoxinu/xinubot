@@ -87,6 +87,7 @@ import Virtualization
     view.virtualMachine = machine
     return view
   }
+  public func openScreen() -> (any GuestScreen)? { HiddenScreen(screen()) }
   public func halt() async throws {
     try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, any Error>) in
       machine.pause { done.resume(with: $0) }
