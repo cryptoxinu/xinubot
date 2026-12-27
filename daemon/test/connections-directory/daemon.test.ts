@@ -120,12 +120,16 @@ test('daemon.directory: a daemon that stops while the sheet waits ends the acces
   d.phone.drop();
   const next = await d.asProcess();
   assert.equal(desk.auth.alive(sam).length, 0);
-  const said = () =>
-    [...d.rows('SELECT state, config FROM accounts').map((a) => JSON.stringify(a)), ...next.lines()]
-      .slice(-40)
-      .join('\n');
-  await soon('the end of the row', async () => (await owner.accounts()).length === 0, said);
+  await soon(
+    'the end of the row',
+    async () => (await owner.accounts()).length === 0,
+    () => next.lines().slice(-40).join('\n'),
+  );
   assert.equal(next.helper.secrets.has(`connector.${id}`), false);
+  // While it runs, it keeps its database to itself.
+  d.phone.drop();
+  await next.helper.call('daemon.shutdown', {});
+  await next.ended;
   // Nothing is left at the service, so the owner is told of nothing.
   assert.deepEqual(d.rows("SELECT 1 FROM cards WHERE body ->> '$.code' = 'connection_forgotten'"), []);
 });
