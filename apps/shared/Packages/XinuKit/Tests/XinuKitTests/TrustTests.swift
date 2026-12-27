@@ -120,6 +120,45 @@ import XinuProtocol
     #expect(try height("done", long) == height("done", "Closed"))
   }
 
+  @Test(arguments: ["both", "between"], [DynamicTypeSize.large, .accessibility5])
+  func aSecondOpinionShowsTheWholeDetail(id: String, letters: DynamicTypeSize) {
+    let long = String(repeating: "Check the last day. ", count: 17) + "It falls on Tuesday."
+    let short = "Tuesday."
+    let names = id == "both" ? ["One", "Two"] : ["They agree", "They differ"]
+    func height(
+      _ detail: String, _ form: KitForm, _ width: CGFloat, title: String = "Second opinion"
+    )
+      -> CGFloat
+    {
+      let list = Block.list(
+        ListBlock(id: id, rows: names.map { ListRow(title: $0, detail: detail) }))
+      let lead = Block.list(
+        ListBlock(id: "both", rows: [ListRow(title: "One"), ListRow(title: "Two")]))
+      let view = KitView(
+        id: "v", rev: 1, title: title, lead: "both", blocks: id == "both" ? [list] : [lead, list])
+      let drawn = BlockView(block: list).environment(KitModel(view)).environment(\.kitForm, form)
+        .drawnStill(at: Self.now)
+      return size(of: drawn, width: width, size: letters).height
+    }
+
+    for form in [KitForm.page, .panel] {
+      let width: CGFloat = form == .page ? 280 : 484
+      let row = VStack(alignment: .leading, spacing: 0) {
+        Text(verbatim: names[0]).letters(.rowTitle).cut()
+        Text(verbatim: long).letters(.small).wraps()
+      }
+      let whole = size(of: row, width: width, size: letters)
+      #expect(height(long, form, width) >= 2 * whole.height)
+      if !letters.isAccessibilitySize {
+        #expect(
+          height(long, form, width, title: "Trips") == height(short, form, width, title: "Trips"))
+      }
+    }
+    if !letters.isAccessibilitySize {
+      #expect(height(long, .card, 334) == height(short, .card, 334))
+    }
+  }
+
   @Test func whatTheViewNoLongerHasIsNotSent() throws {
     let before = """
       {"type":"slider","id":"old","label":"Old","min":0,"max":10,"value":1},

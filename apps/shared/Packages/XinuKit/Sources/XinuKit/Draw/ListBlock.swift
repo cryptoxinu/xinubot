@@ -66,7 +66,7 @@ struct ListView: View {
   @ViewBuilder private func line(
     _ row: ListRowWords, ends: ListRowWords.Ends?, swaps: TreeSwaps?, clock: Clock
   ) -> some View {
-    let line = RowView(row: row, ends: ends)
+    let line = RowView(row: row, ends: ends, wrapsDetail: form != .card && isOpinion)
     if let swaps, let place = swaps.place(of: row) {
       let menu = WordMenu(id: "kit.swap.\(block.id).\(place)") {
         swaps.buttons(place, in: model, reduceMotion: reduceMotion)
@@ -86,6 +86,12 @@ struct ListView: View {
     } else {
       line
     }
+  }
+
+  /// The two answers and, when available, their comparison in daemon/src/second-opinion/card.ts.
+  private var isOpinion: Bool {
+    (block.id == "both" || block.id == "between") && model.view.lead == "both"
+      && model.view.title == "Second opinion"
   }
 
   /// Who stands first in an order that is drawn anew by a tap: where such a list leads, that is what it says.
@@ -321,6 +327,7 @@ struct ListRowWords {
 struct RowView: View {
   let row: ListRowWords
   var ends: ListRowWords.Ends?
+  var wrapsDetail = false
   @Environment(KitModel.self) private var model
   @Environment(\.kitTap) private var tap
   @Environment(\.kitForm) private var form
@@ -407,8 +414,7 @@ struct RowView: View {
           .wraps()
       } else if let detail = row.detail {
         let words = Text(verbatim: detail).letters(.small).foregroundStyle(Tint.text2)
-        // Why something failed or was not checked is read to its end.
-        if row.isWarning { words.wraps() } else { words.cut() }
+        if row.isWarning || wrapsDetail { words.wraps() } else { words.cut() }
       }
     }
   }
