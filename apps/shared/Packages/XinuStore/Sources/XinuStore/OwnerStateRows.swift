@@ -31,7 +31,7 @@ public struct ComposerText: Sendable, Equatable {
 /// and the extra field never goes into owner state.
 private struct StoredDraft: Codable {
   let text: String
-  let ranges: [TextRange]
+  let ranges: [XinuProtocol.TextRange]
   let attachments: [AttachmentBlock]
   let beside: Bool?
 
