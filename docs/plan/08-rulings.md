@@ -10530,7 +10530,8 @@ views were there; what was missing is the number to reach, where it stands, and 
 4. **The owner hears of it when it is set** (one line with Undo), **when it falls behind and when it is reached**, each
    once. Behind counts again only after it was on course in between. Of several that are behind one is told a day and
    space, the one that is furthest behind. When the time is over and the number was not reached, one quiet line says where
-   it ended. The daily look is code and asks no model. There is no reminder.
+   it ended, unless they have heard already that it is behind. The daily look is code and asks no model. There is no
+   reminder.
 5. **It is seen on one card:** `{"ready":"aims"}` draws each aim of the space with where it stands, its number, its time
    and whether it is on course. The card follows the rows (R-620).
 6. **It is changed or dropped with a sentence,** and each change has its Undo while it is the newest. One that was dropped
