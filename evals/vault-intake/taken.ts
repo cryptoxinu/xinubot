@@ -146,12 +146,13 @@ const store = openStore({ dir: openDataDir(join(root, 'data')), clock: systemClo
 const newId = idMaker(systemClock);
 /**
  * A machine without a Mac's sandbox and graphics part, such as GitHub's Linux: the same model and the same questions, on
- * all its threads and with twenty times the patience. What is found is the reader's; the times are not.
+ * all its threads and with twenty times the patience for an answer (`ANSWER_MS` and `MESSAGE_MS` of `child.ts`). What is found is the reader's; the times are not.
  */
+const ANSWER_LIMITS = [15_000, 20_000];
 const onLinux = {
   clock: {
     ...systemClock,
-    setTimer: (ms: number, fn: () => void) => systemClock.setTimer(ms < 5_000 ? ms : ms * 20, fn),
+    setTimer: (ms: number, fn: () => void) => systemClock.setTimer(ANSWER_LIMITS.includes(ms) ? ms * 20 : ms, fn),
   },
   pressure: () => Promise.resolve(1),
   start: (p: { program: string; file: string }, socket: string) =>

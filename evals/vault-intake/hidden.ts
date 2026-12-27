@@ -55,15 +55,23 @@ function placesOf(text: string, parts: readonly string[], values: readonly Marke
   const out: [number, number][] = [];
   for (const part of parts.filter((p) => p !== '').toSorted((a, b) => b.length - a.length)) {
     const all: [number, number][] = [];
-    for (let at = text.indexOf(part); at >= 0; at = text.indexOf(part, at + 1)) all.push([at, at + part.length]);
+    for (let at = text.indexOf(part); at >= 0; at = text.indexOf(part, at + 1))
+      all.push([at, at + part.length]);
     const free = all.filter(([a, b]) => !out.some(([c, d]) => a < d && c < b));
-    const [place] = [...free.filter(([a, b]) => values.some((v) => v.must && a < v.end && v.start < b)), ...free];
+    const [place] = [
+      ...free.filter(([a, b]) => values.some((v) => v.must && a < v.end && v.start < b)),
+      ...free,
+    ];
     if (place !== undefined) out.push(place);
   }
   return out;
 }
 
-export function judge(text: string, values: readonly Marked[], line: Pick<TakenLine, 'vault' | 'dropped'>): Judged {
+export function judge(
+  text: string,
+  values: readonly Marked[],
+  line: Pick<TakenLine, 'vault' | 'dropped'>,
+): Judged {
   const places = placesOf(text, [...line.vault.flatMap((v) => v.said), ...line.dropped], values);
   const isGone = (i: number): boolean => places.some(([a, b]) => a <= i && i < b);
   const isKnown = (i: number): boolean => values.some((v) => v.start <= i && i < v.end);
@@ -99,7 +107,8 @@ interface Row {
   line: TakenLine;
   judged: Judged;
 }
-const of = (n: number, all: number): string => (all === 0 ? '-' : `${n} of ${all} (${((100 * n) / all).toFixed(1)})`);
+const of = (n: number, all: number): string =>
+  all === 0 ? '-' : `${n} of ${all} (${((100 * n) / all).toFixed(1)})`;
 
 /** Numbers, kinds and nothing else. */
 export function tell(rows: readonly Row[]): string[] {
@@ -152,7 +161,8 @@ const messagesOf = (list: readonly HiddenCase[]) =>
   );
 
 function main(args: readonly string[]): void {
-  const after = (flag: string): string | undefined => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
+  const after = (flag: string): string | undefined =>
+    args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined;
   const [n = 1, all = 1] = (after('--part') ?? '1/1').split('/').map(Number);
   const set = JSON.parse(readFileSync(args[0] ?? '', 'utf8')) as HiddenCase[];
   const messages = messagesOf(set.filter((_, i) => i % all === n - 1));
@@ -179,7 +189,9 @@ function main(args: readonly string[]): void {
     });
     for (const r of rows)
       if (r.judged.extra.length > 0 || r.judged.values.some((v) => v.fate !== 'whole'))
-        detail.push(JSON.stringify({ sort: r.c.sort, kind: r.c.kind, text: r.text, ...r.judged, line: r.line }));
+        detail.push(
+          JSON.stringify({ sort: r.c.sort, kind: r.c.kind, text: r.text, ...r.judged, line: r.line }),
+        );
     detail.push(JSON.stringify({ status: ran.status, said: ran.stderr }));
     // The numbers of each part, so that several runs can be added up.
     console.log(`part ${n} of ${all}: ${rows.length} of ${messages.length} messages answered`);

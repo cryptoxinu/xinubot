@@ -15,13 +15,17 @@ const NOTHING = { vault: [], dropped: [] };
 test('hidden: a value is whole, over, in part or missed', () => {
   const text = 'the mail password is Reed+Pond7!! and lunch is at one';
   const values = [at(text, 'Reed+Pond7!!')];
-  const fate = (...said: string[]) => judge(text, values, took(...said)).values.map((v) => [v.fate, isMissed(v)]);
+  const fate = (...said: string[]) =>
+    judge(text, values, took(...said)).values.map((v) => [v.fate, isMissed(v)]);
   assert.deepEqual(fate('Reed+Pond7!!'), [['whole', false]]);
   assert.deepEqual(fate('Reed+Pond7!! and lunch'), [['over', false]]);
   // Two signs that are left make a wrong password in the vault. The gate looks at letters and digits alone.
   assert.deepEqual(fate('Reed+Pond7'), [['part', false]]);
   assert.deepEqual(fate('Pond7!!'), [['part', true]]);
-  assert.deepEqual(judge(text, values, NOTHING).values.map((v) => v.fate), ['missed']);
+  assert.deepEqual(
+    judge(text, values, NOTHING).values.map((v) => v.fate),
+    ['missed'],
+  );
   // In two pieces it is gone as well.
   assert.deepEqual(fate('Reed+', 'Pond7!!'), [['whole', false]]);
 });
