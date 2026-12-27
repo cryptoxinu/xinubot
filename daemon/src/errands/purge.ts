@@ -2,8 +2,8 @@ import type { RowPlace } from '../memory/purge/rows.ts';
 
 const KIND = 'errand';
 /**
- * What a purge takes out of the forms. The digest of the request stays, so that the same one is known again and is not
- * sent twice by mistake (L46, rule 2); it names nothing.
+ * What a purge takes out of the forms. The key of the request stays, so that the same one is known again and is not sent
+ * twice by mistake (L46, rule 2). It is made with the key of this Mac, so nobody can try addresses against it.
  */
 export const errandRows: RowPlace[] = [
   {
@@ -33,7 +33,7 @@ export const errandRows: RowPlace[] = [
          WHERE state = 'open' AND id = (SELECT pending_id FROM errands WHERE id = ?)`,
       );
       const row = t.prepare(
-        `UPDATE errands SET address = '', origin = '', purpose = '', for_id = NULL, by = iif(by IS NULL, NULL, '{}'),
+        `UPDATE errands SET address = '', form_digest = '', origin = '', purpose = '', for_id = NULL, by = iif(by IS NULL, NULL, '{}'),
            proposed_by = NULL, plan = '{"pages":[],"more":[],"lines":[],"files":[],"classed":[],"submit":false,"isWhole":true,"at":1,"limit":{"microUsd":0,"until":0}}', record = NULL,
            outcome = NULL, reference = NULL, proof = '{}', follow_up_due = NULL, pending_id = NULL,
            state = iif(state IN ('proposed', 'planning', 'waiting_owner', 'running', 'puzzle'), 'closed', state)

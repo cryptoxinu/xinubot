@@ -417,6 +417,29 @@ describe('the browser service', { skip: noChrome }, () => {
     assert.deepEqual(await running(), []);
   });
 
+  test('walk.held: the owner gets a tab whose page does not answer, also when its Chrome ends then', async () => {
+    for (const does of ['fails', 'never answers'] as const) {
+      const o = await own('work');
+      await x.browser.visit(o, `${SHOP}/`);
+      const view = o.page;
+      assert.ok(view instanceof Tab);
+      const asked = Promise.withResolvers<void>();
+      view.letGo = () => {
+        asked.resolve();
+        return does === 'fails' ? Promise.reject(new Error('it is gone')) : new Promise(() => undefined);
+      };
+      const holding = x.browser.hold(o.id, 'owner');
+      await asked.promise;
+      if (does === 'never answers') await x.browser.pause();
+      const late = (): Error => new Error('nobody gets the tab');
+      const held = await withDeadline(systemClock, 20_000, holding, late);
+      assert.equal(o.hold, 'owner', does);
+      await held.release();
+      assert.equal(o.hold, null, does);
+      if (does === 'fails') await x.browser.drop(o);
+    }
+  });
+
   test('lifecycle.pause_fails: a browser that does not end while the tabs are still closing fails the pause, and nothing else', async () => {
     const { running: r, tabs } = x.browser;
     const [close, endAll] = [r.close.bind(r), tabs.endAll.bind(tabs)];

@@ -63,10 +63,17 @@ export interface DomDocument {
   getElementById(id: string): Dom | null;
   querySelectorAll(selector: string): ArrayLike<Dom>;
 }
+export interface DomEvent {
+  preventDefault(): void;
+  stopImmediatePropagation(): void;
+}
 /** Of the page, for a function that gets no element. */
 declare global {
   var document: DomDocument;
   var scrollX: number;
   var scrollY: number;
   function getComputedStyle(el: Dom): { opacity: string };
+  var customElements: { get(tag: string): { formAssociated?: boolean } | undefined };
+  function addEventListener(name: string, does: (e: DomEvent) => void, isFirst: boolean): void;
+  function removeEventListener(name: string, does: (e: DomEvent) => void, isFirst: boolean): void;
 }

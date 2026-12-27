@@ -4,7 +4,7 @@ import { sha256Hex } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
 import type { AnswerQuestion, Answers, KnownAnswer } from '../trackers/answers.ts';
 import { isEmptyValue } from './canonical.ts';
-import { MOST_FILE_BYTES } from './map.ts';
+import { LONGEST_SHOWN, MOST_FILE_BYTES } from './map.ts';
 import type { KeptField, PlanLine } from './types.ts';
 
 export interface SourceParts {
@@ -53,8 +53,8 @@ const FORMS: Partial<Record<ErrandFieldKind, [(v: string) => boolean, string]>> 
   email: [(v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v), 'this is no mail address'],
   url: [(v) => URL.parse(v) !== null, 'this is no address of a page'],
   number: [(v) => v.trim() !== '' && Number.isFinite(Number(v)), 'this is no number'],
-  date: [isDay, 'this is no date'],
-  phone: [(v) => (v.match(/\d/g)?.length ?? 0) >= 5, 'this is no phone number'],
+  date: [isDay, 'this is no date: write it as 2027-12-31'],
+  phone: [(v) => (v.match(/\d/g)?.length ?? 0) >= 6, 'this is no phone number'],
   check: [(v) => v === 'true' || v === 'false', 'a box is ticked or not'],
 };
 /** Whether the field takes it, before anything is typed (rule 12). Null: it does. */
@@ -68,6 +68,7 @@ export function misfit(f: Omit<KeptField, 'value'>, value: string): string | nul
         : 'the page wants something here';
   if (f.options !== undefined && !f.options.some((o) => o.value === value))
     return 'the page does not offer this';
+  if (value.length > LONGEST_SHOWN) return 'it is too long to be shown whole on a sheet';
   if (f.kind === 'text' && /[\r\n]/.test(value)) return 'the page takes one line here';
   if (f.maxChars !== undefined && value.length > f.maxChars)
     return `it is ${value.length} characters long and the page takes ${f.maxChars}`;

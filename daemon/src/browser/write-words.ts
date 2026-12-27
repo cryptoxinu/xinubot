@@ -360,10 +360,10 @@ export const isSearch = (words: readonly string[]): boolean =>
 
 /** Whoever sends the form owes it. A price or a sum alone says that of nobody. */
 const DUE = list(`
-  charged, deposit, deposits, prepayment, payable, billed, fee, fees, surcharge, due today, subscription, renews, trial ends
-  anzahlung, kaution, gebuhr, gebuhren, belastet, zu zahlen, abonnement, verlangert sich
-  acompte, arrhes, caution, debite, facture, a payer, abonnement
-  deposito, fianza, cargo, a pagar, suscripcion, cuota, se renueva
+  charged, deposit, deposits, prepayment, payable, billed, fee, fees, surcharge, due today, subscription, renews, trial ends, total, price, per month
+  anzahlung, gesamt, gesamtbetrag, gesamtpreis, summe, preis, pro monat, kaution, gebuhr, gebuhren, belastet, zu zahlen, abonnement, verlangert sich
+  total, prix, par mois, acompte, arrhes, caution, debite, facture, a payer, abonnement
+  total, precio, al mes, por mes, deposito, fianza, cargo, a pagar, suscripcion, cuota, se renueva
 `);
 export const isDue = (words: readonly string[]): boolean => holds(DUE, without(FREE, words).rest);
 

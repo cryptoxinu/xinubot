@@ -1,17 +1,17 @@
 import type { ActResult } from '../browser/types.ts';
-import { XinuError } from '../errors.ts';
+import { Quoted, XinuError } from '../errors.ts';
 import { requireGoing } from '../tools/limits.ts';
 import type { ToolContext } from '../tools/types.ts';
 import { isProvedUndone } from './fill.ts';
 import { end, requireFirst } from './flow.ts';
-import { type Said, outcomeOf } from './outcome.ts';
+import { type Said, isRefused, outcomeOf } from './outcome.ts';
 import { withPage } from './pages.ts';
 import { type ErrandParts, keyOf } from './parts.ts';
 import { change, endRelease, readErrand, releasesOf } from './store.ts';
 import type { Tx } from '../store/index.ts';
 import { type ErrandTabs, type Look, click } from './tab.ts';
 import { signedLines } from './typed.ts';
-import type { Control, Errand } from './types.ts';
+import type { Control, Errand, KeptPage } from './types.ts';
 import { isSamePage } from './pages.ts';
 import { keptOf } from './map.ts';
 import { requireAsSigned } from './verify.ts';
@@ -42,12 +42,8 @@ export function controlFor(look: Look, ref: string, is: 'step' | 'final'): Contr
  * Presses once. All that was signed is checked against the page twice: before the page is touched, and when the pointer is
  * there (rule 20). What differs ends it with the proof that nothing was sent.
  */
-async function pressOnce(
-  p: ErrandParts,
-  tabs: ErrandTabs,
-  o: PressOrder & { was: Look },
-): Promise<ActResult> {
-  const { e, snapshotId, ref, is, ctx, was } = o;
+async function pressOnce(p: ErrandParts, tabs: ErrandTabs, o: PressOrder, was: Look): Promise<ActResult> {
+  const { e, snapshotId, ref, is, ctx } = o;
   tabs.mark(e, was);
   const target = ctx.approved?.target ?? {};
   return p.browser().press(tabs.lease(e), snapshotId, click(ref), {
@@ -61,13 +57,39 @@ async function pressOnce(
         return found;
       });
       if (e.record === undefined) throw new XinuError('approval_mismatch', 'there is no sheet');
-      requireAsSigned(got, { record: e.record, map, was: was.map, lines, ref, is });
+      const given = (field: string): string | undefined => tabs.file(e, field)?.digest;
+      requireAsSigned(got, { record: e.record, map, lines, given, ref, is });
       requireGoing(ctx);
     },
     // While it is sent, what stands in it leaves for nobody else, wherever the page or the site leads it.
-    to: e.record?.receives ?? [],
-    signal: ctx.signal,
+    ...{ to: e.record?.receives ?? [], sends: true, signal: ctx.signal },
   });
+}
+/**
+ * The page wanted to send it to somebody who is not on the sheet, and all of it was held back: nothing has gone out. They
+ * go on the next sheet by name. A form that is sent through another window is the owner's.
+ */
+function requireLetOut(p: ErrandParts, e: Errand, look: Look | null): void {
+  if (look?.facts.pressed !== 'held') return;
+  const { wanted = [] } = look.facts;
+  const why =
+    wanted.length === 0
+      ? 'the form is sent through another window, which nobody can watch, so the last press is the owner’s'
+      : 'the form goes to somebody who is not on the sheet yet, so nothing was sent: `ask` puts them on it';
+  p.store().tx((t) => {
+    const now = readErrand(t, e.id);
+    if (wanted.length === 0)
+      return void end(p, t, now, {
+        ...{ state: 'handed_over', step: 'handed_over' },
+        more: { outcome: { said: why }, pressId: undefined, pressedAt: undefined, followUpDue: undefined },
+      });
+    const add = (k: KeptPage): KeptPage =>
+      k.page === now.plan.at ? { ...k, receives: [...new Set([...k.receives, ...wanted])].sort() } : k;
+    const plan = { ...now.plan, pages: now.plan.pages.map(add), more: now.plan.more.map(add) };
+    change(t, e.id, p.clock.now(), { plan });
+  });
+  const names = wanted.length === 0 ? '' : ` (${wanted.join(', ')})`;
+  throw new Quoted(new XinuError('approval_mismatch', `${why}${names}`, { applied: false, because: why }));
 }
 /** A picture for the owner. The errand does not hang on it. */
 async function printOf(p: ErrandParts, tabs: ErrandTabs, e: Errand): Promise<string | undefined> {
@@ -97,10 +119,16 @@ export async function step(p: ErrandParts, tabs: ErrandTabs, o: PressOrder): Pro
   const { e } = o;
   const before = tabs.at(e, o.snapshotId);
   controlFor(before, o.ref, 'step');
-  await pressOnce(p, tabs, { ...o, was: before });
+  await pressOnce(p, tabs, o, before);
   let look = await lookAfter(tabs, e);
   if (look === null) return { look, is: 'unclear' };
-  if (isSamePage(keptOf(look.map), keptOf(before.map))) return { look, is: 'stays' };
+  requireLetOut(p, e, look);
+  if (isSamePage(keptOf(look.map), keptOf(before.map))) {
+    // It is pressed again only when it is sure that the site has not taken it.
+    const { facts, map } = look;
+    const isTold = facts.pressed === 'seen' && (isRefused(facts) || map.errors.length > 0);
+    return { look, is: facts.pressed === 'nothing' || isTold ? 'stays' : 'unclear' };
+  }
   const said = outcomeOf(look, {
     sent: before.map.fields.map((f) => f.id),
     receives: e.record?.receives ?? [],
@@ -131,13 +159,14 @@ export async function submit(p: ErrandParts, tabs: ErrandTabs, o: PressOrder): P
   controlFor(before, o.ref, 'final');
   const shot = await printOf(p, tabs, e);
   try {
-    await pressOnce(p, tabs, { ...o, was: before });
+    await pressOnce(p, tabs, o, before);
   } catch (error) {
     if (isProvedUndone(error)) throw error;
     // It may be out. What the page says now decides, and nothing is pressed again.
     p.log().info('errands.press', { errand: e.id, code: error instanceof XinuError ? error.code : 'failed' });
   }
   const look = await lookAfter(tabs, e);
+  requireLetOut(p, e, look);
   const said = outcomeOf(look, {
     sent: before.map.fields.map((f) => f.id),
     receives: e.record?.receives ?? [],

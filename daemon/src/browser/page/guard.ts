@@ -11,6 +11,8 @@ export interface Going {
   /** The page itself or one inside it goes there. Else a script sends something. */
   isDocument: boolean;
   hasBody: boolean;
+  /** It is the page itself, and nothing inside it. */
+  isTop: boolean;
   /** Missing when Chrome does not tell it. */
   body?: string;
 }
@@ -24,7 +26,7 @@ export interface Refusal {
 /**
  * Stands before every document that a tab would load, whoever asks for it: an address that was typed, a link, a script or
  * a redirect (rules 24 to 26). Nothing else is stopped here, so the cache of Chrome works as it does for a person. Only
- * while a form is sent it also stands before what scripts send.
+ * while a form is filled in and sent it also stands before everything else that leaves the page.
  */
 export class Guard {
   readonly #page: Page;
@@ -34,8 +36,8 @@ export class Guard {
   /** The last address that was refused since `take` was called. */
   #refused: Refusal | null = null;
   #askedToSignIn = false;
-  /** While a form is sent: why something may not go where it is going. */
-  #strays: ((r: Going) => string | null) | null = null;
+  /** While a form is filled in or sent: whether something may go where it is going. */
+  #mayGo: ((r: Going) => boolean) | null = null;
 
   private constructor(page: Page, rules: GuardRules) {
     [this.#page, this.#rules] = [page, rules];
@@ -56,17 +58,23 @@ export class Guard {
     cdp.on('Fetch.requestPaused', ({ requestId, frameId, request, resourceType }) => {
       const isDocument = resourceType === 'Document';
       const { url, method, postData: body, hasPostData } = request;
-      const why =
-        (isDocument && frameId === top ? this.#judge(url) : null) ??
-        this.#strays?.({
-          ...{ url, method, isDocument, hasBody: hasPostData === true },
+      const isTop = isDocument && frameId === top;
+      const isRefused = isTop && this.#judge(url) !== null;
+      const mayGo =
+        isRefused ||
+        this.#mayGo === null ||
+        this.#mayGo({
+          ...{ url, method, isDocument, isTop, hasBody: hasPostData === true },
           ...(body === undefined ? {} : { body }),
-        }) ??
-        null;
-      const go =
-        why === null
+        });
+      const go = isRefused
+        ? cdp.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' })
+        : mayGo
           ? cdp.send('Fetch.continueRequest', { requestId })
-          : cdp.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
+          : isDocument
+            ? // The page stays as it is, with all that stands in it.
+              cdp.send('Fetch.fulfillRequest', { requestId, responseCode: 204 })
+            : cdp.send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
       void go.catch(() => undefined);
     });
     cdp.on('Fetch.authRequired', ({ requestId, authChallenge }) => {
@@ -81,23 +89,25 @@ export class Guard {
       if (f.url().startsWith('chrome-error:')) return;
       if (this.#judge(f.url()) !== null) void this.#page.goto('about:blank').catch(() => undefined);
     });
-    await this.#watch(['Document']);
+    await this.#watch({ urlPattern: '*', resourceType: 'Document' });
   }
-  async #watch(kinds: ('Document' | 'XHR' | 'Fetch' | 'Ping')[]): Promise<void> {
-    await this.#cdp?.send('Fetch.enable', {
-      handleAuthRequests: true,
-      patterns: kinds.map((resourceType) => ({ urlPattern: '*', resourceType })),
-    });
+  async #watch(pattern: { urlPattern: string; resourceType?: 'Document' }): Promise<void> {
+    await this.#cdp?.send('Fetch.enable', { handleAuthRequests: true, patterns: [pattern] });
   }
-  /** From now on `strays` is asked of everything that leaves, also of a redirect, until `letGo`. */
-  async hold(strays: (r: Going) => string | null): Promise<void> {
-    this.#strays = strays;
-    await this.#watch(['Document', 'XHR', 'Fetch', 'Ping']);
+  /** From now on `mayGo` is asked of everything that leaves, also of a redirect, until `letGo`. */
+  async hold(mayGo: (r: Going) => boolean): Promise<void> {
+    const isNew = this.#mayGo === null;
+    this.#mayGo = mayGo;
+    if (isNew) await this.#watch({ urlPattern: '*' });
   }
   async letGo(): Promise<void> {
-    if (this.#strays === null) return;
-    this.#strays = null;
-    await this.#watch(['Document']);
+    if (this.#mayGo === null) return;
+    this.#mayGo = null;
+    await this.#watch({ urlPattern: '*', resourceType: 'Document' });
+  }
+  /** A form is filled in or sent here. */
+  get isHeld(): boolean {
+    return this.#mayGo !== null;
   }
 
   #judge(address: string): string | null {

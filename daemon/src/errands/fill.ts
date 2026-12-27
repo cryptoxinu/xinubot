@@ -22,7 +22,13 @@ export interface Filled {
   touched: boolean;
   /** Why nothing more was typed. */
   stopped?: string;
+  /** The page wants to send what stands in it before anybody has said so: the rest is the owner's. */
+  sendsItself?: true;
 }
+
+/** What was typed was to be sent at once, and was not let. */
+export const isSentByItself = (e: unknown): e is XinuError =>
+  e instanceof XinuError && e.details?.['sendsItself'] === true;
 
 /** The page was given nothing at all. */
 export const isProvedUndone = (e: unknown): boolean =>
@@ -71,6 +77,8 @@ export async function fillPage(
   const done = new Set<string>();
   let touched = false;
   let stopped: string | undefined;
+  let sendsItself = false;
+  const given = (field: string): string | undefined => tabs.file(e, field)?.digest;
   let look = await tabs.look(e);
   const { record } = e;
   if (record === undefined) throw new XinuError('approval_mismatch', 'there is no sheet');
@@ -82,7 +90,7 @@ export async function fillPage(
       return (
         l !== undefined &&
         !done.has(f.id) &&
-        stateOf({ ...look.map, fields: [f] }, [l]).some((x) => x.now !== 'matches')
+        stateOf({ ...look.map, fields: [f] }, [l], given).some((x) => x.now !== 'matches')
       );
     });
     if (open.length === 0) break;
@@ -94,7 +102,7 @@ export async function fillPage(
         problems.set(f.id, 'it stands in a document of a site that is not on the sheet');
         continue;
       }
-      if (f.kind === 'file' && isGone(p, e, f, l)) {
+      if (f.kind === 'file' && isGone(p, tabs, { e, f, l })) {
         problems.set(f.id, 'the site has this file already and does not show it: it is not sent once more');
         continue;
       }
@@ -108,6 +116,10 @@ export async function fillPage(
         touched = true;
       } catch (error) {
         if (!(error instanceof XinuError) || ctx.signal.aborted || ctx.stopping.aborted) throw error;
+        if (isSentByItself(error)) {
+          [stopped, sendsItself, touched] = [error.message, true, true];
+          break;
+        }
         // Nothing more is typed for a sheet that is not in force.
         if (error.code === 'approval_mismatch') {
           stopped = error.message;
@@ -123,7 +135,7 @@ export async function fillPage(
     look = await tabs.look(e);
     if (stopped !== undefined) break;
   }
-  const fields = stateOf(look.map, lines);
+  const fields = stateOf(look.map, lines, given);
   const [typed, read] = [fields.map((x) => x.field), fields.filter((x) => x.now === 'matches')];
   p.store().tx((t) => {
     markLines(t, { id: e.id, rev: e.rev, fields: typed, state: 'typed' });
@@ -132,6 +144,7 @@ export async function fillPage(
   return {
     ...{ look, fields, touched, problems: [...problems].map(([field, why]) => ({ field, why })) },
     ...(stopped === undefined ? {} : { stopped }),
+    ...(sendsItself ? { sendsItself } : {}),
   };
 }
 
@@ -145,13 +158,21 @@ function otherPlace(e: Errand, record: ErrandRecord, look: Look): string | null 
     throw error;
   }
 }
-/** The file went out for this very sheet, or nobody knows whether it did. Many a page sends one at once and empties its field. */
-const isGone = (p: ErrandParts, e: Errand, f: Field, l: LineRow): boolean =>
-  p
+/**
+ * The file went out from this very field, or nobody knows whether it did, for whichever sheet that was. Many a page sends
+ * one at once and empties its field. One that only stood there went with the form, and goes in anew after a refusal.
+ */
+function isGone(p: ErrandParts, tabs: ErrandTabs, { e, f, l }: Pick<Put, 'e' | 'f' | 'l'>): boolean {
+  const last = tabs.file(e, f.id);
+  if (last?.digest === l.value) return last.isOut;
+  return p
     .store()
     .readTx((r) =>
-      releasesOf(r, e.id).some((x) => x.kind === 'file' && x.rev === e.rev && x.fields[f.id] === l.value),
+      releasesOf(r, e.id).some(
+        (x) => x.kind === 'file' && x.fields[f.id] === l.value && (last === undefined || x.state !== 'done'),
+      ),
     );
+}
 
 interface Put {
   e: Errand;
@@ -180,7 +201,7 @@ async function put(p: ErrandParts, tabs: ErrandTabs, o: Put): Promise<void> {
     if (n !== null) p.store().tx((t) => endRelease(t, e.id, n, as));
   };
   try {
-    await p.browser().press(tabs.lease(e), look.map.snapshotId, act, {
+    const { sent } = await p.browser().press(tabs.lease(e), look.map.snapshotId, act, {
       ...(files === undefined ? {} : { files }),
       check() {
         requireGoing(ctx);
@@ -198,5 +219,6 @@ async function put(p: ErrandParts, tabs: ErrandTabs, o: Put): Promise<void> {
     end(isProvedUndone(error) ? 'gone' : 'unknown');
     throw error;
   }
+  if (isFile) tabs.gave(e, f.id, { digest: l.value, isOut: sent !== undefined && sent.is !== 'nothing' });
   end('done');
 }

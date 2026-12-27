@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, MandatesAnswer } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import { until } from '../support/model-lab.ts';
 import {
   VALUES,
@@ -12,7 +13,7 @@ import {
   turnsFor,
 } from '../support/form-owner.ts';
 import { newMac } from '../support/new-mac.ts';
-import { FORMS, LOST, type PlayedForms, playedForms } from '../support/played-forms.ts';
+import { FORMS, KEEPS, KEPT, LOST, type PlayedForms, playedForms } from '../support/played-forms.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
 import { finds } from '../support/spellings.ts';
 import { letIn, notMe, purges } from '../support/strangers.ts';
@@ -98,7 +99,7 @@ test('errand.vault: a password that is noticed late closes the form that waits w
   const now: { d?: FormDay } = {};
   const turns = [
     ...turnsFor(() => now.d ?? assert.fail(), ONE),
-    ...turnsFor(() => now.d ?? assert.fail(), TWO).slice(0, 2),
+    ...turnsFor(() => now.d ?? assert.fail(), KEEPS).slice(0, 2),
     says('Kept.'),
   ];
   const d = (await wholeDaemon(t, turns, { forms: true })) as FormDay;
@@ -112,13 +113,17 @@ test('errand.vault: a password that is noticed late closes the form that waits w
   const sent = await fillsForm(d, first, values);
   await signsForm(d, first);
   await until('it is sent', () => formState(d, sent) === 'accepted');
-  await d.ask(second, asksFor(TWO));
+  await d.ask(second, asksFor(KEEPS));
   const waits = await fillsForm(d, second, values);
   assert.ok(finds(VALUE, await everywhere(d)).length > 0);
+  // What the page sends along unseen has the value in it too, and the sheet knows it by its digest.
+  const keepsDigest = () => JSON.stringify(d.rows('SELECT plan FROM errands')).includes(sha256Hex(KEPT));
+  assert.ok(KEPT.includes(VALUE) && keepsDigest());
 
   await d.ask(await d.thread(), `my netflix password is ${VALUE}`);
   assert.equal(items(d).length, 1, d.lines.slice(-5).join(''));
   assert.deepEqual(finds(VALUE, await everywhere(d)), []);
+  assert.equal(keepsDigest(), false, 'the value can be guessed by the digest of what the page sends along');
   assert.deepEqual([formState(d, sent), formState(d, waits)], ['accepted', 'closed']);
   await isDead(d, d.phone, second);
   assert.match(JSON.stringify(formCard(d, first).body.record), /\[vault: /);

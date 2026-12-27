@@ -24,10 +24,10 @@ function targetsOf(page: KeptPage): string[] {
 const questionOf = (f: KeptField): string => `${f.kind} ${plainLabel(f.label)}`;
 
 /** The request that this first page makes: where it goes and what it asks. Null: no page has been read. */
-export function keyOfPages(space: string, pages: readonly KeptPage[]): string | null {
+export function keyOfPages(key: string, space: string, pages: readonly KeptPage[]): string | null {
   const first = pages.find((x) => x.page === 1 && x.isPart !== true);
   if (first === undefined) return null;
-  return requestKeyOf({ space, to: targetsOf(first), asks: first.fields.map(questionOf).sort() });
+  return requestKeyOf(key, { space, to: targetsOf(first), asks: first.fields.map(questionOf).sort() });
 }
 
 /** The answers that are the owner's own, by the question. What a bot has worded makes no other request of it. */
@@ -52,11 +52,17 @@ function saysOtherwise(r: Reader, a: Errand, b: Errand): boolean {
   });
 }
 
+/** It has not sent anything of its own yet. */
+export const isUnderWay = (x: Pick<Earlier, 'state'>): boolean =>
+  x.state === 'running' || x.state === 'puzzle';
+
 /**
  * Earlier ones with this very request that may have reached the site: one that runs, was taken, or of which nobody knows,
- * however long ago that was. One that never let anything out and has ended counts for nothing. The same request is the
- * form at the same address, or one that goes to the same place with the same questions, unless the owner's own answers
- * say something else there. What a bot calls it, and the row that it is for, make no difference.
+ * however long ago that was. The one that went out last comes first. One of which the owner has said that it did not
+ * arrive is among them: that it goes out once more is theirs to say. One that never let anything out and has ended counts
+ * for nothing. The same request is the form at the same address, or one that goes to the same place with the same
+ * questions, unless the owner's own answers say something else there. What a bot calls it, and the row that it is for,
+ * make no difference.
  */
 export function earlierOf(r: Reader, e: Errand, now: number): Earlier[] {
   return errandsWhere(
@@ -64,11 +70,11 @@ export function earlierOf(r: Reader, e: Errand, now: number): Earlier[] {
     `(app_key = ? OR (space = ? AND form_digest = ?)) AND id <> ? AND by IS NOT NULL AND (
        (state = 'unconfirmed' AND resolved IS NULL)
        OR state IN ('running', 'puzzle', 'pressed')
-       OR (pressed_at > ? AND (state = 'accepted' OR ifnull(resolved, '') = 'arrived')))
-     ORDER BY created_at DESC, id DESC`,
+       OR (pressed_at > ? AND (state = 'accepted' OR resolved IS NOT NULL)))
+     ORDER BY state IN ('running', 'puzzle'), ifnull(pressed_at, created_at) DESC, id DESC`,
     [e.appKey, e.space, e.formDigest, e.id, now - SAME_FOR_MS],
   )
-    .filter((x) => x.formDigest === e.formDigest || !saysOtherwise(r, e, x))
+    .filter((x) => (x.formDigest !== '' && x.formDigest === e.formDigest) || !saysOtherwise(r, e, x))
     .slice(0, 20)
     .map((x) => ({
       ...{ errandId: x.id, at: x.pressedAt ?? x.createdAt, state: x.state },

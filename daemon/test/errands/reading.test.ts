@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ErrandFieldKind } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import type { PaymentFacts } from '../../src/browser/classify.ts';
 import type { FormFacts } from '../../src/browser/types.ts';
 import type { Reader } from '../../src/engine/rows.ts';
 import { Quoted } from '../../src/errors.ts';
+import { isOnSheet, isSeenAlong, keptAlong, namesOn } from '../../src/errands/along.ts';
 import { appKeyOf, canonicalAddress, formDigestOf } from '../../src/errands/app-key.ts';
 import { compare } from '../../src/errands/canonical.ts';
 import { classOf, obligationOf } from '../../src/errands/controls.ts';
@@ -15,18 +17,18 @@ import { outcomeOf } from '../../src/errands/outcome.ts';
 import type { SourceParts } from '../../src/errands/sources.ts';
 import type { Errand, ErrandRecord, KeptField, KeptPage, PageMap } from '../../src/errands/types.ts';
 import { requireAsSigned } from '../../src/errands/verify.ts';
-import { referenceIn, stepIn, stepSaid } from '../../src/errands/words.ts';
+import { referenceIn, saysReceived, stepIn, stepSaid } from '../../src/errands/words.ts';
 import type { KnownAnswer } from '../../src/trackers/answers.ts';
 
 test('fill.read_back: a mask of the page is the same value, and another value is not', () => {
   const same: [ErrandFieldKind, string, string][] = [
     ['phone', '+44 7700 900123', '07700 900123'],
     ['phone', '+44 7700 900123', '(0044) 7700-900-123'],
-    ['number', '1234.5', '1.234,50'],
-    ['number', '1234567', '1,234,567'],
-    ['number', '1234', '1.234'],
-    ['date', '2027-04-23', '23.04.2027'],
-    ['date', '2027-04-23', '4/23/2027'],
+    ['phone', '0039 06 555 0100', '06 555 0100'],
+    ['phone', '+1 202 555 0100', '(202) 555-0100'],
+    ['number', '1234.5', '1234.50'],
+    ['number', '1234', '1234'],
+    ['date', '2027-04-23', '2027-04-23'],
     ['url', 'example.com/a', 'https://example.com/a/'],
     ['email', 'Robin@example.net', 'robin@example.net'],
     ['text', 'Robin  Lark', ' Robin Lark'],
@@ -36,10 +38,13 @@ test('fill.read_back: a mask of the page is the same value, and another value is
     assert.equal(compare(kind, planned, now), 'matches', `${kind} ${planned} ${now}`);
   const other: [ErrandFieldKind, string, string][] = [
     ['phone', '+44 7700 900123', '07700 90012'],
+    // The same digits in another country, and one without the word for its country.
+    ['phone', '+44 7700 900123', '0047 700 900123'],
+    ['phone', '+44 7700 900123', '7700 900123'],
+    ['phone', '+44 7700 900123', '900123'],
     ['number', '1234.5', '12345'],
-    ['number', '1.234', '1,234'],
-    // The page took the day for the month.
-    ['date', '2027-04-03', '4/3/2027'],
+    ['number', '1234', '1.234'],
+    ['date', '2027-04-03', '2027-03-04'],
     ['text', 'Robin Lark', 'Robin'],
     ['choice', 'de', 'DE'],
     // It stands there, and no line has it.
@@ -53,22 +58,26 @@ test('fill.read_back: a mask of the page is the same value, and another value is
   assert.equal(compare('password', 'x', 'x'), 'unreadable');
 });
 
+/** An invented key of a Mac. */
+const MAC = 'a2V5';
 test('again: one form has one key in every spelling of its address, and another matter has another', () => {
   const at = canonicalAddress('https://www.example.com/apply/?b=2&utm_source=mail&a=1#top');
   assert.equal(at, 'https://www.example.com/apply?a=1&b=2');
   assert.equal(canonicalAddress('https://www.example.com/apply?a=1&b=2&gclid=x'), at);
   assert.equal(canonicalAddress('https://robin:pw@www.example.com/apply'), null);
   const formDigest = formDigestOf(at);
-  const key = appKeyOf({ space: 'personal', formDigest });
-  assert.equal(appKeyOf({ space: 'personal', formDigest }), key);
-  assert.notEqual(appKeyOf({ space: 'work', formDigest }), key);
+  const key = appKeyOf(MAC, { space: 'personal', formDigest });
+  assert.equal(appKeyOf(MAC, { space: 'personal', formDigest }), key);
+  assert.notEqual(appKeyOf(MAC, { space: 'work', formDigest }), key);
+  // It outlives a purge, so nobody can try an address against it without the key of this Mac.
+  assert.notEqual(appKeyOf('b3RoZXI', { space: 'personal', formDigest }), key);
   assert.doesNotMatch(key, /example/);
 });
 
 test('again: a request is where it goes and what it asks, and not what stands behind an address', () => {
   const key = (url: string, to: string[], asks = ['Full name'], space = 'personal'): string | null => {
     const fields = asks.map((label) => ({ label, kind: 'text' }));
-    return keyOfPages(space, [{ page: 1, url, to, fields } as unknown as KeptPage]);
+    return keyOfPages(MAC, space, [{ page: 1, url, to, fields } as unknown as KeptPage]);
   };
   const at = 'https://www.example.com/apply';
   const own = key(at, [`POST ${at}`]);
@@ -86,7 +95,7 @@ test('again: a request is where it goes and what it asks, and not what stands be
     key(at, [take], ['Full name'], 'work'),
   ])
     assert.notEqual(other, sent);
-  assert.equal(keyOfPages('personal', []), null);
+  assert.equal(keyOfPages(MAC, 'personal', []), null);
 });
 
 const PLAIN: PaymentFacts = {
@@ -101,7 +110,7 @@ const button = (name: string, more: Partial<SiteControl> = {}): SiteControl => (
 
 test('booking.free: a booking is free only when the page says so and everything on it was read', () => {
   const reserve = [button('Reserve')];
-  const no = { isDue: false };
+  const no = { isDue: false, makesAccount: false };
   assert.equal(obligationOf(FREE, reserve, no), 'none');
   assert.equal(obligationOf(PLAIN, reserve, no), 'unknown');
   assert.equal(obligationOf({ ...FREE, fields: 1 }, reserve, no), 'payment');
@@ -114,7 +123,11 @@ test('booking.free: a booking is free only when the page says so and everything 
   assert.equal(obligationOf(FREE, send, no), 'none');
   // A salary is a sum too. One that is said to be due is what the press costs.
   assert.equal(obligationOf({ ...PLAIN, amounts: 1 }, send, no), 'unknown');
-  assert.equal(obligationOf({ ...PLAIN, amounts: 1 }, send, { isDue: true }), 'payment');
+  assert.equal(obligationOf({ ...PLAIN, amounts: 1 }, send, { ...no, isDue: true }), 'payment');
+
+  // Free of charge or not, an account of the owner is not made without their yes.
+  assert.equal(obligationOf(FREE, [button('Create account')], no), 'unknown');
+  assert.equal(obligationOf(FREE, send, { ...no, makesAccount: true }), 'unknown');
 
   const about = { step: null, known: {} };
   assert.equal(classOf(button('Reserve'), { ...about, obligation: 'none' }).class, 'final');
@@ -226,6 +239,8 @@ test('outcome.site_said: "sent" takes the word of the site, and whatever is not 
     { lastRequest: { status: 500 } },
     { lastRequest: undefined, pressed: 'unsure' },
     { lastRequest: { status: 408 } },
+    { lastRequest: { status: 409 } },
+    { lastRequest: { status: 425 } },
   ])
     assert.equal(outcomeOf(pageAfter('', { map: errors, facts }), o).state, 'unconfirmed');
   // What stood there before the press is no answer to it.
@@ -234,8 +249,82 @@ test('outcome.site_said: "sent" takes the word of the site, and whatever is not 
     outcomeOf(pageAfter('', { facts: { lastRequest: { status: 422 } } }), o).state,
     'refused_by_site',
   );
+  // A number is also on a page that says no.
+  const denied = pageAfter('Your case. Reference ID 48213');
+  assert.equal(outcomeOf(denied, o).state, 'unconfirmed');
   assert.equal(referenceIn('Application 2027'), null);
   assert.equal(referenceIn('Your request was received. Ticket no. 4711-B'), '4711-B');
+});
+
+test('outcome.words: polite words are no receipt, and only a sentence that says what has arrived is one', () => {
+  for (const text of [
+    'Thank you for your application.',
+    'Thank you for contacting us, we will reply soon.',
+    'Your registration has been confirmed.',
+    'We have received your request.',
+    'You are on the list',
+    'Vielen Dank für Ihre Bewerbung.',
+    'Wir haben Ihre Anfrage erhalten.',
+    'Votre demande a bien été envoyée.',
+    'Merci pour votre candidature.',
+    'Hemos recibido su solicitud.',
+  ])
+    assert.equal(saysReceived(text), true, text);
+  for (const text of [
+    'This position is filled. Thank you for your interest.',
+    'Wir haben Ihre Sitzung beendet.',
+    'Votre session a expiré. Merci de recommencer.',
+    'Access denied. Reference ID 48213',
+    'Thank you for your visit.',
+    'Thank you for your interest in this application.',
+    'A code has been sent to your phone.',
+    'Your application will be confirmed later.',
+    'Once we have received your documents, your application is complete.',
+    'Please check that your form is complete.',
+    'Your request has been received. Something went wrong.',
+    'Applications closed. We have received your message.',
+  ])
+    assert.equal(saysReceived(text), false, text);
+});
+
+test('sheet.along: what a page sends along stands on the sheet with its value, and another value is noticed', () => {
+  const along = (name: string, text: string) => ({ name, text, digest: sha256Hex(text) });
+  const long = 'x'.repeat(80);
+  const all = [along('plan', 'free'), along('csrf_token', 'k1'), along('state', long), along('copy', '')];
+  const page = { page: 1, ...keptAlong(all) } as unknown as KeptPage;
+  assert.deepEqual(page.names, ['copy', 'csrf_token', 'plan = free', 'state']);
+  assert.doesNotMatch(JSON.stringify(page), /x{80}|k1/);
+  const seen = (name: string, text: string, values: string[] = []): boolean =>
+    isSeenAlong(along(name, text), [page], values);
+  for (const [name, text] of [
+    ['plan', 'free'],
+    ['csrf_token', 'k2'],
+    ['state', long],
+    ['copy', ''],
+  ] as const)
+    assert.equal(seen(name, text), true, name);
+  for (const [name, text] of [
+    ['plan', 'gold'],
+    ['state', `${long}y`],
+    ['copy', 'Robin'],
+    ['partner', '17'],
+  ] as const)
+    assert.equal(seen(name, text), false, name);
+  // Many a page keeps a second copy of what somebody has typed.
+  assert.equal(seen('copy', 'robin lark', ['Robin Lark']), true);
+  assert.equal(seen('copy', '447700900123', ['+44 7700 900123']), true);
+
+  // The last word of a page about a name takes the place of the one before.
+  const later = { page: 1, ...keptAlong([along('plan', 'gold')]) } as unknown as KeptPage;
+  assert.deepEqual(namesOn([page, later]), ['copy', 'csrf_token', 'plan = gold', 'state']);
+  const next = (...more: ReturnType<typeof along>[]): KeptPage =>
+    ({ page: 2, ...keptAlong(more) }) as unknown as KeptPage;
+  assert.equal(
+    isOnSheet(next(along('plan', 'free'), along('nonce', '7'), along('more', '')), page.names),
+    true,
+  );
+  assert.equal(isOnSheet(next(along('plan', 'gold')), page.names), false);
+  assert.equal(isOnSheet(next(along('state', long)), page.names), false);
 });
 
 test('stops.quoted: a reason that names what the page chose is told as text of that page', () => {
@@ -248,7 +337,7 @@ test('stops.quoted: a reason that names what the page chose is told as text of t
   const e = { origin: SITE } as unknown as Errand;
   assert.throws(
     () => {
-      requireAsSigned(e, { record, map, was: map, lines: [], ref: 'e1', is: 'final' });
+      requireAsSigned(e, { record, map, lines: [], given: () => undefined, ref: 'e1', is: 'final' });
     },
     (error: unknown) => error instanceof Quoted && error.message.includes(name),
   );

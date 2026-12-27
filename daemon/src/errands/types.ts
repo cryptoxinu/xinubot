@@ -78,11 +78,15 @@ export interface PageMap {
   /** How and to which address its buttons send it. */
   to: string[];
   /** What it sends along by itself, which nobody was ever to see. */
-  along: { name: string; digest: string }[];
+  along: { name: string; digest: string; text?: string }[];
   /** What holds something and cannot be shown to anybody. */
   loose: string[];
   /** Parts of it that did not say what they are. */
   unread: number;
+  /** Why nobody can say what it sends, or whether that can be watched. */
+  doubt?: string;
+  /** What a person reads on it. It is kept nowhere. */
+  text: string;
   money: MoneyLines;
   scripts: ErrandScripts;
   fields: Field[];
@@ -99,11 +103,13 @@ export interface PageMap {
 /** What is kept of a page for the sheet. References hold for one look at the page only, so none is here. */
 export type KeptPage = Omit<
   PageMap,
-  'snapshotId' | 'controls' | 'steps' | 'errors' | 'fields' | 'along' | 'loose' | 'unread'
+  'snapshotId' | 'controls' | 'steps' | 'errors' | 'fields' | 'along' | 'loose' | 'unread' | 'doubt' | 'text'
 > & {
   fields: Omit<Field, 'ref' | 'refs' | 'error' | 'invalid'>[];
-  /** What the page sends along, by its names. */
+  /** What the page sends along, by its names, with each value that a person can read. */
   names: string[];
+  /** The name and the digest of each other value, but for what is made anew for each visit. */
+  held?: string[];
   /** Only what has come up on a page that is on the sheet already. */
   isPart?: true;
 };

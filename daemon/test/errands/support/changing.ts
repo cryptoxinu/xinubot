@@ -11,6 +11,7 @@ export const AT_THE_BUTTON = {
   filled: adds('<label>Referred by <input name=ref value=Larkwing></label>'),
   wanted: adds('<label>Your salary <input name=pay required></label>'),
   along: adds('<input type=hidden name=partner value=17>'),
+  swapped: "form.plan.value = 'gold'",
   unseen: adds('<input name=partner value=17 style="display:none">'),
   terms: "form.terms.nextSibling.data = ' I accept the terms and a yearly plan'",
   option: "form.start.options[0].text = 'At once, without notice'",
@@ -36,6 +37,16 @@ export const UNTOLD: Readonly<Record<string, [body: string, why: RegExp]>> = {
       constructor() { super(); this.attachShadow({ mode: 'closed' }).innerHTML = '<input name=c value=1>' } })</script>`,
     /cannot be read/,
   ],
+  window: ['<script>document.forms[0].target = "_blank"</script>', /another window/],
+  forms: [
+    `</form><form method=post action=/other>${Array.from({ length: 6 }, (_, i) => `<label>Other ${i} <input name=o${i}></label>`).join('')}<button>Send</button>`,
+    /two forms/,
+  ],
+  frame: ['<iframe src="https://shop.example.net/part" title=More></iframe>', /a frame of another site/],
+  fires: [
+    '<div role=checkbox tabindex=0 aria-checked=false aria-required=true onclick="this.closest(\'form\').requestSubmit()"><button type=submit role=checkbox aria-checked=false aria-required=true>I agree</button></div>',
+    /a click on it would send/,
+  ],
 };
 
 export function laysChanging(web: FixtureWeb): void {
@@ -46,20 +57,20 @@ export function laysChanging(web: FixtureWeb): void {
   for (const [name, does] of Object.entries(AT_THE_BUTTON))
     at(
       `/button/${name}`,
-      `${jobAt(`/button/${name}`)}<script>const form = document.forms[0]; let done = false;
+      `${jobAt(`/button/${name}`).replace('<button>', '<input type=hidden name=plan value=free><button>')}<script>const form = document.forms[0]; let done = false;
         form.querySelector('button').addEventListener('mouseenter', () => {
           if (done || form.who.value === '') return; done = true; ${does} })</script>`,
     );
   web.set(`${HOST}/elsewhere`, THANKS);
   for (const [name, [more]] of Object.entries(UNTOLD))
     at(`/untold/${name}`, jobAt(`/untold/${name}`).replace('<button>', `${more}<button>`));
-  const others = Array.from({ length: 21 }, (_, i) => `https://s${i}.example.net/x`)
-    .map(
-      (to) =>
-        `<form method=post action="${to}"><label>Mail <input name=m></label><button>Join</button></form>`,
-    )
-    .join('');
-  at('/untold/many', `${jobAt('/untold/many')}${others}`);
+  const others = Array.from(
+    { length: 21 },
+    (_, i) => `<button formaction="https://s${i}.example.net/x">Send to ${i}</button>`,
+  ).join('');
+  at('/untold/many', jobAt('/untold/many').replace('</form>', `${others}</form>`));
+
+  web.set('shop.example.net/part', page('<form><label>Money raised <input name=raised></label></form>'));
 
   // It says nothing of what a press costs.
   at('/silent', jobAt('/silent').replace(FREE, ''));
@@ -90,4 +101,52 @@ export function laysChanging(web: FixtureWeb): void {
         fetch('/uploads/file', { method: 'POST', body: deck.files[0] }); deck.value = '' })</script>`,
   );
   web.set(`${HOST}/uploads/file`, { body: 'ok' });
+  // The same, and it says the name of the file that it has taken.
+  at(
+    '/drop',
+    `<form method=post action="/drop/sent">${FREE}<label>Full name <input name=who autocomplete=name required></label>
+      <label>Deck <input type=file accept=".pdf" id=deck></label><p id=has></p><button>Submit application</button></form>
+      <script>deck.addEventListener('change', () => { if (deck.files.length === 0) return;
+        has.textContent = 'Taken: ' + deck.files[0].name;
+        fetch('/uploads/file', { method: 'POST', body: deck.files[0] }); deck.value = '' })</script>`,
+  );
+  // It sends itself as soon as the mail address stands there.
+  at(
+    '/eager',
+    `${jobAt('/eager')}<script>const form = document.forms[0];
+      form.mail.addEventListener('change', () => form.requestSubmit()); form.mail.addEventListener('input', () => form.submit())</script>`,
+  );
+  // At the press it goes to a site that no sheet has named.
+  at(
+    '/away',
+    `${jobAt('/away')}<script>document.forms[0].addEventListener('submit', (e) => { e.target.action = 'https://shop.example.net/take' })</script>`,
+  );
+  // A notice lies over the button.
+  at(
+    '/covered',
+    `${jobAt('/covered')}<div style="position:fixed;inset:0;background:#fff8" id=over></div>
+      <script>over.style.display = 'none'; document.forms[0].who.addEventListener('input', () => { over.style.display = 'block' })</script>`,
+  );
+  // It says at the button that somebody else works in it now.
+  at(
+    '/taken',
+    `${jobAt('/taken')}<script>const form = document.forms[0]; form.querySelector('button').addEventListener('mouseenter', () => {
+      if (form.who.value === '') return; const x = new XMLHttpRequest(); x.open('GET', '/taken/now', false); x.send() })</script>`,
+  );
+  // "Next" is answered, and the page says nothing of it.
+  web.set(
+    `${HOST}/mute`,
+    page(`<p>Step 1 of 3</p><form method=post onsubmit="event.preventDefault(); fetch('/mute/sent', { method: 'POST', body: new URLSearchParams(new FormData(this)) })">
+      ${FREE}<label>Full name <input name=who autocomplete=name required></label><button>Next</button></form>`),
+  );
+  web.set(`${HOST}/mute/sent`, { body: 'ok' });
+  // A second copy of the mail address, and a sign that is made anew for each visit.
+  let visits = 0;
+  web.set(`${HOST}/copies`, () =>
+    page(
+      `${jobAt('/copies').replace('<button>', `<input type=hidden name=csrf_token value=k${++visits}><input type=hidden name=copy><button>`)}
+        <script>const form = document.forms[0]; form.mail.addEventListener('input', () => { form.copy.value = form.mail.value })</script>`,
+    ),
+  );
+  web.set(`${HOST}/copies/sent`, THANKS);
 }

@@ -35,8 +35,11 @@ export function errandsModule({ isOpen = FORMS.open }: { isOpen?: boolean } = {}
         ...{ mandates: () => h.port('mandates'), grants: () => h.port('grants') },
         ...{ answers: () => h.port('answers'), trackers: () => h.port('trackers') },
         signals: () => h.port('signals'),
+        forget: (id) => {
+          errands.tabs.forget(id);
+        },
       };
-      const errands = new Errands(p);
+      const errands: Errands = new Errands(p);
       if (isOpen)
         h.extend('toolRegistry', (r) =>
           r.register(errandTool({ parts: p, errands, addresses: () => h.port('addressRecord') })),
@@ -63,6 +66,8 @@ export function errandsModule({ isOpen = FORMS.open }: { isOpen?: boolean } = {}
       mountErrands();
       begin = () => {
         end = h.store.onCommit((events) => {
+          // A purge tells nobody which rows it took.
+          errands.tabs.sweep();
           if (!events.some((e) => e.type === 'mandate.changed')) return;
           try {
             h.store.tx((t) => redraw(p, t));
