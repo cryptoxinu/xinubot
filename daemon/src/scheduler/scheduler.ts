@@ -656,7 +656,10 @@ export class Scheduler {
 
   // -- Sleep
 
-  /** One timer, for the nearest time at which something is due. Without one, none. */
+  /**
+   * One timer, for the nearest time at which something is due. Without one, none, but while something is at work the clock
+   * is looked at all the same: a sleep that comes over it would go unnoticed.
+   */
   #sleep(again: number | null): void {
     const { clock } = this.#p;
     const next = this.#p.store().readTx((r) => {
@@ -668,7 +671,8 @@ export class Scheduler {
         .get([clock.now()])?.['at'];
       return Math.min(...times, typeof due === 'number' ? due : Infinity, again ?? Infinity);
     });
-    const at = next === Infinity ? null : Math.min(next, clock.now() + LOOK_AGAIN_MS);
+    const isIdle = next === Infinity && this.#work.size === 0;
+    const at = isIdle ? null : Math.min(next, clock.now() + LOOK_AGAIN_MS);
     this.#wakeAt = at;
     this.#wakes.set('next', at, () => this.pulse());
   }
