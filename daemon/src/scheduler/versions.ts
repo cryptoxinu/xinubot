@@ -242,6 +242,9 @@ export class Versions implements Automations, AutomationDigests {
     if (isOurs(a)) return from.isCode === true && isWanted(r, a);
     const s = findAutomation(r, { bot: from.bot, slug: a.slug });
     if (!isFree(a, from.bot, from.given) || (s?.mandateId ?? null) !== null) return false;
+    // Switching on a held template takes the enable sheet, even when its work is free.
+    if (from.by === 'owner' && from.provenance === 'template' && s !== null && s.holds.length > 0)
+      return false;
     if (from.by === 'bot' && s !== null && isOwners(s)) return false;
     return !this.#counts(s, from) || freeMade(r, from.bot, this.#p.clock.now()) < FREE_A_DAY;
   }

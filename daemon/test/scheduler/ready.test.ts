@@ -10,7 +10,7 @@ import type {
   UpcomingAnswer,
 } from '@xinu/proto';
 import { XinuError } from '../../src/errors.ts';
-import { readAutomation } from '../../src/scheduler/automation.ts';
+import { automationText, fileOf, readAutomation } from '../../src/scheduler/automation.ts';
 import type { Room } from '../../src/scheduler/ready/free-disk.ts';
 import { IDEAS } from '../../src/scheduler/ready/ideas.ts';
 import type { Filled } from '../../src/scheduler/ready/made.ts';
@@ -20,7 +20,7 @@ import { rest } from '../support/engine-start.ts';
 import { FakePages } from '../support/fake-pages.ts';
 import { fakeModule } from '../support/fake-start.ts';
 import { accountId } from '../support/policy-start.ts';
-import { DAY, HOUR, NINE, schedulerLab } from '../support/scheduler-lab.ts';
+import { DAY, HOUR, MINUTE, NINE, id, schedulerLab } from '../support/scheduler-lab.ts';
 import type { Signer } from '../support/signer.ts';
 import { codeIs } from '../support/temp-store.ts';
 import { fakeTool } from '../support/tool-start.ts';
@@ -68,6 +68,13 @@ async function start(t: TestContext, o: { tools?: string[] } = {}) {
     async sign(ref: AutomationRef) {
       const body = { kind: 'automation', items: [{ ...ref }], purpose: 'enable' };
       await b.signedRoute('POST /automations/enable', body, { beside: { clientOpId: `sign-${++n}` } });
+      await rest();
+    },
+    async disable(slug: string) {
+      await b.route('POST /automations/{bot}/{slug}/state', {
+        params: { bot: 'primary', slug },
+        body: { clientOpId: `disable-${++n}`, state: 'disable' },
+      });
       await rest();
     },
     automations: async () => (await b.route<AutomationsAnswer>('GET /automations')).automations,
@@ -146,6 +153,40 @@ test('ready.scope: a changed space or paused connection cannot start work from a
   for (const act of ['try', 'on'] as const)
     await assert.rejects(x.act('receipts', act, { at: '20:00' }), codeIs('not_found'));
   assert.equal(x.kept(), 0);
+});
+
+test('ready.receipts: only a writer in this space can try or start it, even from an older list', async (t) => {
+  const x = await start(t);
+  x.connect('personal');
+  const refused = async () => {
+    const ids = await x.ids();
+    assert.ok(!ids.includes('receipts'));
+    assert.ok(ids.includes('unanswered-mails'));
+    for (const act of ['try', 'on'] as const)
+      await assert.rejects(x.act('receipts', act, { at: '20:00' }), codeIs('not_found'));
+    assert.equal(x.kept(), 0);
+    assert.deepEqual(x.b.proposals('automation'), []);
+  };
+  assert.ok((await x.ids()).includes('receipts'), 'the first write can create the tracker');
+  await x.b.right('primary.mode', 'read_only');
+  await refused();
+  await x.b.right('primary.mode', 'ask');
+  const tracker = (space: string, writers: string[]) =>
+    x.b.tx((tx) =>
+      tx
+        .prepare(
+          `INSERT INTO collections (space, slug, schema, views, created_at) VALUES (?, 'receipts', ?, '[]', ?)
+         ON CONFLICT (space, slug) DO UPDATE SET schema = excluded.schema`,
+        )
+        .run([space, JSON.stringify({ fields: [], private: true, writers }), x.b.clock.now()]),
+    );
+  tracker('work', []);
+  assert.ok((await x.ids()).includes('receipts'));
+  tracker('personal', ['ada']);
+  await refused();
+  tracker('personal', ['primary']);
+  assert.ok((await x.act('receipts', 'on', { at: '20:00' })).sheet);
+  assert.equal(x.lab.stored('receipts').enabled, false);
 });
 
 test('ready.meetings: only an active calendar here is read, without permission to edit it', async (t) => {
@@ -241,9 +282,9 @@ test('ready.on_model: work for a model waits for one signature on its sheet, run
 
   await x.sign(sheet.ref);
   const [a] = await x.automations();
-  assert.deepEqual([a?.slug, a?.enabled], ['week-ahead', true]);
+  assert.deepEqual([a?.slug, a?.enabled], ['ready-week-ahead', true]);
   assert.deepEqual((await x.list()).find((i) => i.id === 'week-ahead')?.on, {
-    ...{ slug: 'week-ahead', when: 'every Friday at 17:00, where you are' },
+    ...{ slug: 'ready-week-ahead', when: 'every Friday at 17:00, where you are' },
   });
   // Monday morning until Friday evening.
   await x.lab.pass(4 * DAY + 9 * HOUR, HOUR);
@@ -251,9 +292,48 @@ test('ready.on_model: work for a model waits for one signature on its sheet, run
 
   // Filled in anew it is the same one, and waits again.
   const again = await x.act('week-ahead', 'on', { at: '18:00', day: 5 });
-  assert.equal(again.sheet?.ref.slug, 'week-ahead');
+  assert.equal(again.sheet?.ref.slug, 'ready-week-ahead');
   assert.equal(x.kept(), 1);
   assert.match((await x.list()).find((i) => i.id === 'week-ahead')?.on?.when ?? '', /17:00/);
+});
+
+test('ready.starter: the Personal week leaves the imported Work week untouched', async (t) => {
+  const x = await start(t);
+  const slug = 'week-ahead';
+  const path = fileOf(id(slug));
+  const text = automationText(
+    automation({ slug, provenance: 'imported', delivery: { space: 'work', notify: 'inbox' } }),
+  );
+  x.b.tx((tx) =>
+    x.b.port('homeRepo').commitIn(tx, {
+      verb: 'edit',
+      files: [{ path, text }],
+      origin: 'imported',
+      actor: { kind: 'system', job: 'seed' },
+    }),
+  );
+  const starter = x.lab.stored(slug);
+  assert.deepEqual([starter.provenance, starter.space, starter.enabled], ['imported', 'work', false]);
+  const { sheet } = await x.act(slug, 'on', { at: '17:00' });
+  const ref = sheet?.ref ?? assert.fail('it needs a signature');
+  assert.equal(ref.slug, 'ready-week-ahead');
+  assert.equal(x.lab.stored(ref.slug).enabled, false);
+  await x.sign(ref);
+  assert.equal((await x.list()).find((i) => i.id === slug)?.on?.slug, ref.slug);
+  await x.disable(ref.slug);
+  assert.ok((await x.act(slug, 'on', { at: '18:00' })).sheet);
+  assert.equal(x.lab.stored(ref.slug).enabled, false, 'a new signature is needed');
+  assert.deepEqual(x.lab.stored(slug), starter);
+  assert.equal(x.b.text(path), text);
+});
+
+test('ready.existing_week: an earlier template is still the one to show and edit', async (t) => {
+  const x = await start(t);
+  const slug = 'week-ahead';
+  await x.lab.make(automation({ slug }), { provenance: 'template' });
+  assert.equal((await x.list()).find((i) => i.id === slug)?.on?.slug, slug);
+  assert.equal((await x.act(slug, 'on', { at: '18:00' })).sheet?.ref.slug, slug);
+  assert.equal(x.kept(), 1);
 });
 
 test('ready.own_kept: what the owner made themself under that name is not written over', async (t) => {
@@ -310,6 +390,41 @@ test('ready.disk: it is told once when room runs out, and once more only after t
   await lab.pass(2 * HOUR, HOUR);
   assert.equal(told().length, 2);
   assert.deepEqual(lab.runs(), [], 'and no model was asked');
+});
+
+test('ready.restart: only a successful switch starts the disabled disk alert again', async (t) => {
+  const x = await start(t);
+  const slug = 'disk-full';
+  await x.act(slug, 'on', { at: '20' });
+  await x.disable(slug);
+  const off = x.lab.stored(slug);
+  assert.equal(off.enabled, false);
+  await assert.rejects(x.act(slug, 'on', { at: '21' }), codeIs('invalid_argument'));
+  assert.deepEqual(x.lab.stored(slug), off);
+  assert.deepEqual(await x.act(slug, 'on', { at: '50' }), { line: '“The disk gets full” is on.' });
+  assert.equal(x.lab.stored(slug).enabled, true);
+  assert.equal((await x.list()).find((i) => i.id === slug)?.on?.slug, slug);
+  x.room.free = 40 * GB;
+  await x.lab.pass(20 * MINUTE);
+  assert.ok(x.lab.told('text').some((m) => m.includes('40 GB free')));
+});
+
+test('ready.held: a pause or failure stops even a free alert until the owner signs', async (t) => {
+  const x = await start(t);
+  const slug = 'disk-full';
+  await x.act(slug, 'on', { at: '20' });
+  for (const cause of ['owner', 'failures']) {
+    x.b.tx((tx) => x.b.port('holds').add(tx, id(slug), cause));
+    assert.equal((await x.list()).find((i) => i.id === slug)?.on, undefined);
+    const { line, sheet } = await x.act(slug, 'on', { at: '50' });
+    assert.equal(line, undefined);
+    assert.deepEqual(
+      x.lab.stored(slug).holds.map((h) => h.cause),
+      [cause],
+    );
+    await x.sign(sheet?.ref ?? assert.fail('it needs a signature'));
+    assert.equal((await x.list()).find((i) => i.id === slug)?.on?.slug, slug);
+  }
 });
 
 test('ready.private: what a talk of the phone alone made is not named to the Mac, and not written over by it', async (t) => {

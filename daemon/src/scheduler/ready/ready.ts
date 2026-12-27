@@ -2,9 +2,10 @@ import type { ReadyAnswer, ReadyAutomation, ReadyDone, ReadyRequest, ReadyWhen }
 import type { Reader } from '../../engine/rows.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
-import { names, primaryOf, spacesOf, toolsOf } from '../../policy/settings.ts';
+import { modeOf, names, primaryOf, spacesOf, toolsOf } from '../../policy/settings.ts';
 import type { Tx } from '../../store/index.ts';
 import type { Tool } from '../../tools/types.ts';
+import { findCollection, maySee } from '../../trackers/rows.ts';
 import { openable } from '../../web/fetch/pipeline.ts';
 import type { Automation, AutomationId } from '../automation.ts';
 import { inForce } from '../holds.ts';
@@ -74,6 +75,12 @@ export class Ready {
     if (space === undefined) throw new XinuError('not_found', 'this bot has no space');
     return space;
   }
+  /** The first write creates the tracker with this bot among its writers. */
+  #canSaveReceipts(r: Reader, bot: string, space: string): boolean {
+    if (modeOf(r, bot) === 'read_only') return false;
+    const c = findCollection(r, space, 'receipts');
+    return c === null || (maySee(r, c, bot) && c.schema.writers.includes(bot));
+  }
   #offered(r: Reader, bot: string): Idea[] {
     const space = this.#space(r, bot);
     const isPrimary = primaryOf(r) === bot;
@@ -81,8 +88,16 @@ export class Ready {
       ({ web, needs = [], id }) =>
         (web !== true || (this.#o.hasWeb() && findSource('event:web') !== null)) &&
         (isPrimary || id !== 'morning-brief') &&
+        (id !== 'receipts' || this.#canSaveReceipts(r, bot, space)) &&
         this.#usable(r, bot, space, needs).length === needs.length,
     );
+  }
+
+  /** The starter owns week-ahead. Keep the original name only for an existing template. */
+  #slug(r: Reader, bot: string, id: string): string {
+    if (id !== 'week-ahead') return id;
+    const old = findAutomation(r, { bot, slug: id });
+    return old?.provenance === 'template' ? id : 'ready-week-ahead';
   }
 
   /** `shows`: whether the device that asks may hear of this automation. */
@@ -93,12 +108,15 @@ export class Ready {
     const space = this.#space(r, bot);
     const active = "bot = ? AND space = ? AND enabled = 1 AND provenance = 'template'";
     const running = automationsWhere(r, active, [bot, space]).flatMap((s) => {
-      if (!shows(s)) return [];
+      if (s.holds.length > 0 || !shows(s)) return [];
       const a = inForce(this.#o.p, r, s);
       return a === null ? [] : [a];
     });
-    const has = (i: Idea): Automation | undefined =>
-      i.many === true ? undefined : running.find((a) => a.slug === i.id);
+    const has = (i: Idea): Automation | undefined => {
+      if (i.many === true) return undefined;
+      const slug = this.#slug(r, bot, i.id);
+      return running.find((a) => a.slug === slug);
+    };
     return {
       ...{ bot, space },
       ready: this.#offered(r, bot).map((i): ReadyAutomation => {
@@ -132,7 +150,9 @@ export class Ready {
   #filled(r: Reader, i: Idea, bot: string, b: Blanks): Filled {
     const space = this.#space(r, bot);
     const slug =
-      i.many === true ? `${i.id}-${this.#o.p.newId('occ').slice('occ_'.length).toLowerCase()}` : i.id;
+      i.many === true
+        ? `${i.id}-${this.#o.p.newId('occ').slice('occ_'.length).toLowerCase()}`
+        : this.#slug(r, bot, i.id);
     return {
       ...{ at: this.#at(i.when, b.at), day: b.day ?? i.when.day ?? 0, about: this.#about(i, b.about) },
       ...{ slug, space, zone: ownerZone(r) },
@@ -225,7 +245,11 @@ export class Ready {
     this.#requireOwn(t, { bot: q.bot, slug: a.slug }, q.space, shows);
     const given = addresses.map((url) => ({ url, from: 'owner' }));
     const done = versions.propose(t, a, { ...from, provenance: 'template', given });
-    if (done.free) return { line: `“${a.name}” is on.` };
+    if (done.free) {
+      // A free edit alone keeps a disabled version off. The owner asked to start this exact version.
+      versions.enableAgain(t, done.ref, done.ref.digest);
+      return { line: `“${a.name}” is on.` };
+    }
     const waits = versions.waitingSheet(t, { bot: q.bot, slug: a.slug });
     if (waits === null) throw new Error('a version that needs a signature has no sheet');
     return { sheet: waits.sheet };
