@@ -76526,7 +76526,7 @@ return errors === 0;
 }
 
 const checkTryFault = validate1862;
-const schema647 = {"type":"string","enum":["no_room","purge_running","not_up","fell","failed","not_reached","not_ours","macos_old"]};
+const schema647 = {"type":"string","enum":["no_room","no_memory","purge_running","not_up","fell","failed","not_reached","not_ours","macos_old"]};
 
 function validate1862(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -76535,7 +76535,7 @@ if(typeof data !== "string"){
 validate1862.errors = [{instancePath,schemaPath:"#/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!((((((((data === "no_room") || (data === "purge_running")) || (data === "not_up")) || (data === "fell")) || (data === "failed")) || (data === "not_reached")) || (data === "not_ours")) || (data === "macos_old"))){
+if(!(((((((((data === "no_room") || (data === "no_memory")) || (data === "purge_running")) || (data === "not_up")) || (data === "fell")) || (data === "failed")) || (data === "not_reached")) || (data === "not_ours")) || (data === "macos_old"))){
 validate1862.errors = [{instancePath,schemaPath:"#/enum",keyword:"enum",params:{allowedValues: schema647.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
@@ -76544,7 +76544,7 @@ return errors === 0;
 }
 
 const checkTryStart = validate1863;
-const schema648 = {"type":"object","additionalProperties":false,"required":["clientOpId","model"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"model":{"type":"boolean"},"version":{"type":"string","maxLength":40}}};
+const schema648 = {"type":"object","additionalProperties":false,"required":["clientOpId","model"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"model":{"type":"boolean"},"version":{"type":"string","maxLength":40},"id":{"type":"string","maxLength":40}}};
 
 function validate1863(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -76559,7 +76559,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((key0 === "clientOpId") || (key0 === "model")) || (key0 === "version"))){
+if(!((((key0 === "clientOpId") || (key0 === "model")) || (key0 === "version")) || (key0 === "id"))){
 validate1863.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -76609,6 +76609,28 @@ var valid0 = _errs5 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.id !== undefined){
+let data3 = data.id;
+const _errs7 = errors;
+if(errors === _errs7){
+if(typeof data3 === "string"){
+if(data3.length > 40){
+validate1863.errors = [{instancePath:instancePath+"/id",schemaPath:"#/properties/id/maxLength",keyword:"maxLength",params:{limit: 40},message:"must NOT have more than 40 characters"}];
+return false;
+}
+}
+else {
+validate1863.errors = [{instancePath:instancePath+"/id",schemaPath:"#/properties/id/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+}
+var valid0 = _errs7 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }
