@@ -1,6 +1,7 @@
 import type { SendTarget } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
-import { findRow, signInOf } from '../connections/rows.ts';
+import { findRow, signInOf, stateOf } from '../connections/rows.ts';
+import { type Account, mayPass } from '../connections/types.ts';
 import type { Reader } from '../engine/rows.ts';
 import { type Action, EffectNotApplied, type EffectSpec } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
@@ -31,14 +32,27 @@ export function draftOfAction(r: Reader, drafts: Drafts, actionId: string): Draf
   if (row === undefined) throw new XinuError('conflict', 'no draft stands behind this send');
   return drafts.read(r, String(row['id']));
 }
-export function accountRow(
-  r: Reader,
-  id: string,
-): { id: string; kind: AccountKind; label: string; binding: number; state: string; signIn: string } {
+interface SendingAccount {
+  id: string;
+  kind: AccountKind;
+  label: string;
+  binding: number;
+  signIn: string;
+  /** Why nothing can be sent through it now. Null: it can. */
+  why: XinuError | null;
+}
+export function accountRow(r: Reader, id: string): SendingAccount {
   const row = findRow(r, id);
   if (row === null) throw new XinuError('needs_sign_in', 'this account is not connected any more');
-  const { kind, label, binding, state } = row;
-  return { ...{ id, kind, label, binding, state }, signIn: signInOf(r, row) };
+  const { kind, label, binding } = row;
+  return { ...{ id, kind, label, binding }, signIn: signInOf(r, row), why: whyNotReady(row) };
+}
+/** Whoever is only silent has refused nobody, and a sign-in would change nothing. */
+function whyNotReady(a: Account): XinuError | null {
+  if (a.state === 'ok') return null;
+  return mayPass(stateOf(a).reason ?? null)
+    ? new XinuError('timeout', 'this account does not answer now: Xinu Bot asks it again by itself')
+    : new XinuError('needs_sign_in', 'this account needs you to sign in again');
 }
 
 /** The one way in which a message leaves for somebody else, and the only call of a `Sender.send` (R-105). */
@@ -52,11 +66,11 @@ export function sendEffect(o: {
     ...SEND,
     ...{ timeoutMs: TIMEOUT_MS, by: 'engine', send: true },
     async precheck(a) {
-      const { kind, state } = o.store().readTx((r) => {
+      const { kind, why } = o.store().readTx((r) => {
         mustBeAsShown(r, o.drafts(), draftOfAction(r, o.drafts(), a.id), a);
         return accountRow(r, a.account ?? '');
       });
-      if (state !== 'ok') throw new XinuError('needs_sign_in', 'this account needs you to sign in again');
+      if (why !== null) throw why;
       const ways = waysOf(kind);
       const target = a.target as unknown as SendTarget;
       const refusal = refusalOf(ways === null ? 'unsupported' : ((await ways.canSend?.(target)) ?? 'ok'));

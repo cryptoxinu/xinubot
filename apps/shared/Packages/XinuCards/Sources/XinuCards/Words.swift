@@ -198,6 +198,7 @@ public enum Words {
     case .hostLocked: "This step needs your Mac unlocked."
     case .permissionMissing: "A permission is missing. This needs you at the Mac."
     case .needsSignIn: "This account needs a new sign-in."
+    case .timeout: "This did not answer. Nothing was done."
     case .duplicateUnresolved: "An earlier copy may have gone. Check that first."
     case .unsupported: "Your Mac does not support this yet."
     case .daemonTooOld: "Update Xinu Bot on your Mac first. Nothing was done."

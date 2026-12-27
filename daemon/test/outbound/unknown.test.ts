@@ -222,9 +222,20 @@ test('outbound.not_applied: proof that nothing left opens the draft again and sa
 
 test('outbound.stopped_first: what is found just before the send stops it, and the card says why', async (t) => {
   const x = await outboundStart(t);
+  const asks = (reason: string): void => {
+    const connection = { service: 'x', inForce: 1, since: 0, deadlines: [], reason };
+    x.tx((tx) =>
+      tx
+        .prepare(
+          "UPDATE accounts SET state = 'needs_sign_in', config = json_set(config, '$.connection', json(?))",
+        )
+        .run([JSON.stringify(connection)]),
+    );
+  };
   const cases: [() => void, RegExp][] = [
     [() => void (x.channel.can = 'host_locked'), /The Mac was locked/],
-    [() => x.tx((tx) => tx.prepare("UPDATE accounts SET state = 'needs_sign_in'").run()), /sign in again/],
+    [() => asks('server_unreachable'), /did not answer in time/],
+    [() => asks('expired'), /sign in again/],
   ];
   for (const [before, why] of cases) {
     const { d, p } = await signed(x);
@@ -233,6 +244,7 @@ test('outbound.stopped_first: what is found just before the send stops it, and t
     assert.deepEqual(x.states(d, p.actionId), ['open', 'superseded', 'open']);
     assert.match(x.card(d).body.notSent ?? '', why);
     x.channel.can = 'ok';
+    x.tx((tx) => tx.prepare("UPDATE accounts SET state = 'ok'").run());
   }
   assert.deepEqual(x.service.texts(), []);
 });
