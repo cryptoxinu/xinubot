@@ -738,11 +738,24 @@ public struct ViewChanged: Codable, Sendable, Equatable {
   public var viewId: ViewId
   public var rev: Int
   public var blocks: [BlockId]
+  public var data: Bool?
 
-  public init(viewId: ViewId, rev: Int, blocks: [BlockId]) {
+  public init(viewId: ViewId, rev: Int, blocks: [BlockId], data: Bool? = nil) {
     self.viewId = viewId
     self.rev = rev
     self.blocks = blocks
+    self.data = data
+  }
+}
+
+/// A view is kept, has another name or place, or is brought back. Without `view` it is kept no more.
+public struct ViewKept: Codable, Sendable, Equatable {
+  public var viewId: ViewId
+  public var view: KeptView?
+
+  public init(viewId: ViewId, view: KeptView? = nil) {
+    self.viewId = viewId
+    self.view = view
   }
 }
 
@@ -878,6 +891,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case filejobChanged(FileJobChanged)
     case recordChanged(RecordChanged)
     case viewChanged(ViewChanged)
+    case viewKept(ViewKept)
     case systemPaused(PausedOrResumed)
     case systemResumed(PausedOrResumed)
     case updateState(UpdateState)
@@ -929,6 +943,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .filejobChanged: "filejob.changed"
       case .recordChanged: "record.changed"
       case .viewChanged: "view.changed"
+      case .viewKept: "view.kept"
       case .systemPaused: "system.paused"
       case .systemResumed: "system.resumed"
       case .updateState: "update.state"
@@ -1001,6 +1016,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "filejob.changed": self.payload = .filejobChanged(try values.decode(FileJobChanged.self, forKey: .payload))
     case "record.changed": self.payload = .recordChanged(try values.decode(RecordChanged.self, forKey: .payload))
     case "view.changed": self.payload = .viewChanged(try values.decode(ViewChanged.self, forKey: .payload))
+    case "view.kept": self.payload = .viewKept(try values.decode(ViewKept.self, forKey: .payload))
     case "system.paused": self.payload = .systemPaused(try values.decode(PausedOrResumed.self, forKey: .payload))
     case "system.resumed": self.payload = .systemResumed(try values.decode(PausedOrResumed.self, forKey: .payload))
     case "update.state": self.payload = .updateState(try values.decode(UpdateState.self, forKey: .payload))
@@ -1060,6 +1076,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .filejobChanged(let value): try values.encode(value, forKey: .payload)
     case .recordChanged(let value): try values.encode(value, forKey: .payload)
     case .viewChanged(let value): try values.encode(value, forKey: .payload)
+    case .viewKept(let value): try values.encode(value, forKey: .payload)
     case .systemPaused(let value): try values.encode(value, forKey: .payload)
     case .systemResumed(let value): try values.encode(value, forKey: .payload)
     case .updateState(let value): try values.encode(value, forKey: .payload)
