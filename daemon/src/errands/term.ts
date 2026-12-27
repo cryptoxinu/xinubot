@@ -63,7 +63,7 @@ export function stageTerms(p: ErrandParts, t: Tx, e: Errand, record: ErrandRecor
     ...(mandate === undefined ? { everyday: true } : { mandateId: mandate }),
     ...(e.pendingId !== undefined && isWaiting(t, e.pendingId) ? { pendingId: e.pendingId } : {}),
   };
-  return p.mandates().stage(t, draft, { labels: e.labels }).pendingId;
+  return p.mandates().stage(t, draft, { labels: e.labels, runId: e.runId }).pendingId;
 }
 /** Who has signed this offer, and on which sheet it stands now. Null: nobody has. */
 export function isSigned(

@@ -124,7 +124,8 @@ export const waitingForOwner = (r: Reader): Stored[] =>
 
 const isMandateOver = (r: Reader, s: Stored): boolean => {
   const m = s.mandateId === null ? null : findMandate(r, s.mandateId);
-  return m?.state === 'suspended' && m.why === 'time';
+  // The end of one that is private is told on its device alone, so shared work under it says it for itself.
+  return m?.state === 'suspended' && m.why === 'time' && m.privateTo === undefined;
 };
 
 export class StoredHolds implements Holds {
