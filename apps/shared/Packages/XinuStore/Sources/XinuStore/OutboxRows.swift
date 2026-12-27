@@ -159,7 +159,9 @@ extension Store {
       }
       // The daemon clears its copy of the text with the message. One that waits for its files can take a day, and until
       // then another device would offer words that were sent. So this device puts the empty text itself.
-      let isCleared = composer?.thread == mutation.threadId && mutation.files.isEmpty
+      // Without a composer nothing is emptied, and the daemon refuses a field that the route does not have.
+      let isCleared =
+        composer.map { $0.thread == mutation.threadId && mutation.files.isEmpty } ?? false
       try put(mutation, id: id, at: now, namesRevision: isCleared, db)
       if let composer {
         try emptyComposer(composer.thread, of: composer.text, isCleared: isCleared, db)

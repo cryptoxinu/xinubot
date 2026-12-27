@@ -193,6 +193,20 @@ private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", bl
     #expect(try await store.outbox().map(\.state) == [.queued])
   }
 
+  /// The daemon refuses a field that a route does not have, and then nothing would have come of it.
+  @Test(arguments: [Mutation.Kind.revoke, .denial, .answer, .other])
+  func whatBelongsToNoTalkSaysNothingOfAComposer(kind: Mutation.Kind) async throws {
+    let id = UUID()
+    try await store.enqueue(
+      Mutation(kind: kind, route: "POST /grants/grt_1/revoke", body: ["own": .bool(true)]),
+      id: id, at: 0)
+    let sent = try #require(try await store.nextToSend(at: 1))
+    #expect(
+      sent.mutation.body == [
+        "own": .bool(true), "clientOpId": .string(id.uuidString.lowercased()),
+      ])
+  }
+
   /// The page said that the permission ends when the two connect again. So it does, also on a Mac that came back from a
   /// backup and for a device with new keys.
   @Test func whatWasTakenBackGoesToARestoredMacToo() async throws {
