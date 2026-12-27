@@ -48,6 +48,7 @@ public enum DocumentModule: CardModule {
     TileRow(
       "doc.text", title: Text(MarkedText.attributed(title(model))).exactly(),
       line: Text(verbatim: line(model)))
+    if let file = file(model) { FileRow(file: file, stage: context.stage) }
     if !model.pages.isEmpty {
       PictureStrip(
         files: model.pages.enumerated().map {
@@ -65,6 +66,10 @@ public enum DocumentModule: CardModule {
     }
   }
 
+  /// The very file of this version. It is the one that is given out later.
+  static func file(_ model: DocumentCard) -> ShownFile? {
+    model.digest.map { ShownFile(name: "\(title(model)) v\(model.version).pdf", blob: $0) }
+  }
   static func title(_ model: DocumentCard) -> String {
     model.title.isEmpty ? "A document without a title" : model.title
   }
