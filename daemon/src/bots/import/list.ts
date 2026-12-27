@@ -28,6 +28,7 @@ import type { HomeRepo } from '../home-repo.ts';
 import { newFrom } from '../new-bot.ts';
 import type { Proposal, ProposalQueue } from '../proposals.ts';
 import { skillFront } from '../skill-front.ts';
+import { ORDER_NOTE, readsAsOrder } from './orders.ts';
 import { type Imports, folderGone } from './registry.ts';
 import type { ChatSum, ImportReport, ReportItem } from './types.ts';
 
@@ -189,12 +190,28 @@ export class ImportLists {
     // Of those that were purged nothing is told, and they are not offered again.
     if (read === undefined || isGone) return null;
     const { count, from, to } = read;
-    const { kept = 0, leftOut = 0 } = by?.report.chats ?? {};
+    const { kept = 0, leftOut = 0, since = 0, needsFolder = false } = by?.report.chats ?? {};
+    const state = by?.state ?? 'open';
+    const waits = state === 'open' || state === 'failed';
     return {
-      ...{ count, state: by?.state ?? 'open' },
+      ...{ count, state },
+      // Before the tap, as it could only answer that.
+      ...(waits && (needsFolder || !this.#hasFolder(r, id)) ? { pickAgain: true } : {}),
+      ...(since === 0 ? {} : { since }),
       ...(from === undefined || to === undefined ? {} : { from, to }),
       ...(by === null ? {} : { importId: by.id, kept, leftOut }),
     };
+  }
+
+  /** Whether another import can still begin with the same folder, or with the archive that was sent. */
+  #hasFolder(r: Reader, id: string): boolean {
+    const row = r
+      .prepare(
+        `SELECT 1 FROM imports i WHERE id = ? AND source_blob IS NOT NULL
+           AND (archive IS NULL OR EXISTS (SELECT 1 FROM blobs b WHERE b.sha256 = i.archive))`,
+      )
+      .get([id]);
+    return row !== undefined;
   }
 
   /** The items of the report that asked for something, each proposal once. */
@@ -248,16 +265,18 @@ export class ImportLists {
 
   #line(r: Reader, { item, p }: Asked, last: ReadonlyMap<string, { last: string; n: number }>): ImportedLine {
     const bot = /^(?:bots|profiles|agents)\/([^/]+)\//i.exec(item.source)?.[1];
-    const line = {
-      ...{ proposalId: p.id, source: item.source, notes: item.notes },
+    const about = (isOrder: boolean) => ({
+      ...{ proposalId: p.id, source: item.source },
+      notes: isOrder ? [...item.notes, ORDER_NOTE] : item.notes,
       ...(item.part === undefined ? {} : { part: item.part }),
       ...(bot === undefined ? {} : { bot }),
-    };
+    });
     if (p.kind !== 'fact') {
       const sensitive = (p.source as JsonObject | null)?.['sensitive'] === true;
       const text = bodyOf(filesIn(p)[0]?.text ?? '');
+      const isOrder = readsAsOrder(text);
       return {
-        ...{ ...line, kind: 'note', text: cut(text), ticked: !sensitive },
+        ...{ ...about(isOrder), kind: 'note', text: cut(text), ticked: !sensitive && !isOrder },
         ...(text.length > MOST_CHARS ? { isCut: true } : {}),
         ...(sensitive ? { sensitive } : {}),
       };
@@ -266,9 +285,10 @@ export class ImportLists {
     const against = this.#o.memory().against(r, fact);
     const same = last.get(p.target);
     const isOneOfMore = same !== undefined && same.n > 1;
+    const isOrder = [fact.value, said(fact)].some(readsAsOrder);
     return {
-      ...{ ...line, kind: 'fact', text: said(fact) },
-      ticked: !fact.sensitive && against === null && (!isOneOfMore || same.last === p.id),
+      ...{ ...about(isOrder), kind: 'fact', text: said(fact) },
+      ticked: !fact.sensitive && !isOrder && against === null && (!isOneOfMore || same.last === p.id),
       ...(fact.sensitive ? { sensitive: true } : {}),
       ...(isOneOfMore ? { about: same.last } : {}),
       ...(against === null ? {} : { contradicts: { factId: against.id, text: said(against) } }),
