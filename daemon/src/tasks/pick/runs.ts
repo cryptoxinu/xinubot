@@ -123,6 +123,7 @@ export function startTask(
     space: spaceOf(o.view, o.bot, o.task) ?? '',
     threadId: o.threadId,
     runId: o.runId,
+    at: o.at,
   };
   const reached: Reached = { steps: [], sources: [] };
   const plan: Plan = { ...resolveInputs(t, json, where), ...reached };

@@ -113,7 +113,7 @@ export async function compose(p: ComposeParts, q: Wish, signal: AbortSignal): Pr
   const { set, zone, owner, people, isOurs } = p.store().readTx((r) => ({
     ...{ set: p.book.voices(r), zone: ownerZone(r), people: peopleOf(r, q.space).map((x) => x.name) },
     isOurs: ours(r, q.space),
-    owner: ownerName(r, p.home().view(r)?.read('owner/PROFILE.md') ?? null),
+    owner: ownerName(r, p.home().view(r)?.read('owner/PROFILE.md') ?? null, p.clock.now()),
   }));
   const voice = set.voices.get(q.resolved.voice);
   if (voice === undefined) throw new Unlogged('not_found', `there is no voice "${q.resolved.voice}"`);

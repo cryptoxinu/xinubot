@@ -459,7 +459,7 @@ test('settled.together: neither a short list, nor a small budget, nor many rows 
   assert.equal(items.length, 1);
   assert.equal(items[0]?.value, 'Turin', 'the newest first');
   assert.deepEqual([items[0]?.unsettled?.sides.length, items[0]?.unsettled?.more], [6, 2]);
-  assert.match(blockOf(items, 'UTC'), /and 2 said before these/);
+  assert.match(blockOf(items, 'UTC'), /and 2 more that had no room here/);
   // No room for all of them: none is told, and that there is more is.
   const none = await s.find(ask, { maxTokens: 200 });
   assert.deepEqual([none.items, none.isCut], [[], true]);

@@ -203,21 +203,25 @@ export class TurnRecall {
     if (about.session === null || !about.changed) return [];
     const { ledger, retriever } = this.#p;
     const { startedAt } = about.session;
-    const read = new Set(
+    /** When each was told here last. */
+    const read = new Map(
       t
         .prepare(
-          `SELECT DISTINCT i.value ->> 'ref' AS ref FROM recall_log l JOIN runs r ON r.id = l.run_id, json_each(l.items) i
-           WHERE r.thread_id = ? AND l.created_at >= ?`,
+          `SELECT i.value ->> 'ref' AS ref, max(l.created_at) AS at FROM recall_log l JOIN runs r ON r.id = l.run_id, json_each(l.items) i
+           WHERE r.thread_id = ? AND l.created_at >= ? GROUP BY ref`,
         )
         .all([q.ctx.threadId, startedAt])
-        .map((x) => String(x['ref'])),
+        .map((x) => [String(x['ref']), Number(x['at'])]),
     );
     const next = changedSince(t, startedAt, q.ctx.space).flatMap((f) => {
       const old = plain(f.value);
       const kept = f.kind !== 'fact' && f.thread === q.ctx.threadId && f.validFrom < startedAt;
       const seen = read.has(f.id) || kept || (old.length >= 3 && holds(prefix, old));
       const now = seen ? ledger.current(t, f.beside ?? f.id) : null;
-      return now === null || read.has(now.id) ? [] : [now.id];
+      if (now === null || read.has(now.id)) return [];
+      if (f.beside === null) return [now.id];
+      // This bot may not know the other side. Then its own one comes again, once, and says that there is a doubt.
+      return (read.get(f.id) ?? 0) > f.at ? [] : [now.id, f.id];
     });
     return retriever.factsOf(t, q, [...new Set(next)]).slice(0, LIMITS.items);
   }
@@ -284,6 +288,8 @@ function aboutRun(r: Reader, runId: string): AboutRun {
 
 interface Changed {
   id: string;
+  /** When that happened. */
+  at: number;
   /** What stands beside it now and may not hold with it. Null: it ended. */
   beside: string | null;
   kind: string;
@@ -298,7 +304,7 @@ interface Changed {
 const changedSince = (r: Reader, since: number, space: string): Changed[] =>
   r
     .prepare(
-      `SELECT f.id, c.beside, f.kind, f.scope, f.subject, f.predicate, f.value, f.valid_from, m.thread_id FROM (
+      `SELECT f.id, c.beside, c.created_at AS at, f.kind, f.scope, f.subject, f.predicate, f.value, f.valid_from, m.thread_id FROM (
          SELECT target AS id, NULL AS beside, created_at FROM memory_audit WHERE op = 'replace' AND created_at >= $since
          UNION ALL SELECT older, newer, created_at FROM fact_rivals WHERE created_at >= $since
          UNION ALL SELECT newer, older, created_at FROM fact_rivals WHERE created_at >= $since) c
@@ -307,7 +313,7 @@ const changedSince = (r: Reader, since: number, space: string): Changed[] =>
     )
     .all({ since, space })
     .map((f) => ({
-      ...{ id: String(f['id']), beside: f['beside'] as string | null },
+      ...{ id: String(f['id']), at: Number(f['at']), beside: f['beside'] as string | null },
       ...{ kind: String(f['kind']), scope: String(f['scope']) },
       ...{ subject: String(f['subject']), predicate: String(f['predicate']), value: String(f['value']) },
       ...{ validFrom: Number(f['valid_from']), thread: f['thread_id'] as string | null },

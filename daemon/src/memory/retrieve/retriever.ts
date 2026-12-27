@@ -134,14 +134,16 @@ export class HybridRetriever implements Retriever {
     const facts = this.itemsOf(r, q, ids).filter((i) => i.subject !== undefined);
     return together(r, q, facts, this.#p.clock.now());
   }
-  /** Of these refs, as a search gave them, what the bot may read now, row by row. */
+  /** Of these refs, as a search gave them, what the bot may read now, row by row and in their order. */
   itemsOf(r: Reader, q: Asking, refs: readonly string[]): RecallItem[] {
     if (refs.length === 0) return [];
     const codes = r
       .prepare(
-        `SELECT f.n * 2 AS code FROM json_each($refs) j JOIN facts f ON f.id = j.value
-         UNION SELECT c.n * 2 + 1 FROM json_each($refs) j JOIN chunks c ON c.id = j.value
-         UNION SELECT c.n * 2 + 1 FROM json_each($refs) j JOIN chunks c ON c.kind = 'round' AND c.path = j.value`,
+        `SELECT code FROM (SELECT f.n * 2 AS code, j.key AS at FROM json_each($refs) j JOIN facts f ON f.id = j.value
+           UNION ALL SELECT c.n * 2 + 1, j.key FROM json_each($refs) j JOIN chunks c ON c.id = j.value
+           UNION ALL SELECT c.n * 2 + 1, j.key FROM json_each($refs) j
+             JOIN chunks c ON c.kind = 'round' AND c.path = j.value)
+         GROUP BY code ORDER BY min(at)`,
       )
       .all({ refs: JSON.stringify(refs) })
       .map(codeOf);
@@ -151,7 +153,7 @@ export class HybridRetriever implements Retriever {
       rounds: { threads: [ctx.threadId], before: Number.MAX_SAFE_INTEGER },
       ...(onBehalfOf === undefined ? {} : { onBehalfOf }),
     };
-    return this.#read(r, reach, codes).map((c) => c.item);
+    return inOrder(this.#read(r, reach, codes), codes).map((c) => c.item);
   }
 
   /** The vector of a question, or null when it does not come in its time. */
