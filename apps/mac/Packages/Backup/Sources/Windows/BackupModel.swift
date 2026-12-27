@@ -50,8 +50,15 @@ public final class BackupModel {
 
   let restore: RestoreFlow
   @ObservationIgnored let drill: KeyForm
+  /// Only public parts of the checked key wait for the result of the drill.
+  private struct PendingDrill: Equatable {
+    let since: Int
+    let fingerprint: String
+    let exportPub: String?
+  }
+  private var pendingDrill: PendingDrill?
   /// While a drill goes on: when the one before it was, 0 for never.
-  private(set) var drillSince: Int?
+  var drillSince: Int? { pendingDrill?.since }
   @ObservationIgnored private let parts: BackupParts
   /// Chosen, and kept only once the key is on paper.
   @ObservationIgnored private var chosen: URL?
@@ -72,6 +79,12 @@ public final class BackupModel {
   public func follow(isPaused: Bool) async {
     if isPaused || owesLook { await lookAtRestore() }
     await tellPlace()
+    // The owner may close the window while the daemon is still trying the backup.
+    if pendingDrill != nil, let place = parts.memory.load(),
+      let key = try? parts.service.secrets.backupKey()
+    {
+      await lookAtStatus(place, key)
+    }
   }
 
   /// Whether the menu may lack something that `lookAtRestore` would tell it.
@@ -115,15 +128,18 @@ public final class BackupModel {
       status = nil
       return
     }
+    let pending = pendingDrill
     status = try? await daemon.call(.daemonBackupStatus, Nothing())
-    if let since = drillSince, let status, status.state != "running" {
-      drillSince = nil
-      if (status.lastDrillAt ?? 0) <= since {
+    if let pending, pending == pendingDrill, let status, status.state != "running" {
+      pendingDrill = nil
+      if (status.lastDrillAt ?? 0) <= pending.since {
         fault = status.testReason ?? "The test was stopped before its end. Try your key again."
+        parts.vault.hold(nil)
       } else {
-        do { try await parts.vault.opensInDrill() } catch { fault = sentence(error) }
+        do {
+          try await finishDrill(pending, daemon)
+        } catch { fault = sentence(error) }
       }
-      parts.vault.hold(nil)
     }
     if status?.state == "not_configured" { try? await tell(daemon, place, key) }
   }
@@ -347,9 +363,28 @@ public final class BackupModel {
       // Not before: 56 letters are not typed twice because a backup was under way.
       drill.clear()
       parts.vault.hold(try typed.paper.vaultKey())
-      (drillSince, stage) = (before, .kept)
+      pendingDrill = PendingDrill(
+        since: before, fingerprint: own.fingerprint,
+        exportPub: own.exportPub == nil ? typed.bundle.exportPub : nil)
+      stage = .kept
     } catch { fault = sentence(error) }
     await look()
+  }
+
+  private func finishDrill(_ pending: PendingDrill, _ daemon: any DaemonCalling) async throws {
+    do {
+      defer { parts.vault.hold(nil) }
+      try await parts.vault.opensInDrill()
+    }
+    // The owner may have changed keys since the drill began. Add only the missing public half.
+    guard let recipient = pending.exportPub, let key = try parts.service.secrets.backupKey(),
+      key.fingerprint == pending.fingerprint, key.exportPub == nil
+    else { return }
+    try parts.service.secrets.keepBackupKey(
+      KeyBundle(
+        ageIdentity: key.ageIdentity, macKey: key.macKey, fingerprint: key.fingerprint,
+        vaultPoint: key.vaultPoint, exportPub: recipient))
+    let _: Done = try await daemon.call(.daemonBackupLook, Nothing())
   }
 
   // -- What is damaged, and two copies of one Mac

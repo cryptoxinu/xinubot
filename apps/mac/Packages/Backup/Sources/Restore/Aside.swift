@@ -51,7 +51,7 @@ public struct Aside: Sendable {
   /// device would have to be added again.
   static let stays: Set = [
     "house",
-    "restore", "logs", "run", "runtimes", "vm", "previous", "tmp", "backup",
+    "restore", "logs", "run", "runtimes", "vm", "previous", "tmp", "backup", "exports",
     // What macOS keeps at the top of a volume, as the data folder may be one. Most of it only root can move.
     ".fseventsd", ".Spotlight-V100", ".Trashes", ".TemporaryItems", ".DocumentRevisions-V100",
     ".metadata_never_index",
@@ -105,6 +105,8 @@ public struct Aside: Sendable {
     let folder = DataFolder(url: data)
     let state = folder.state()
     guard state != .used || replaces else { throw DataFolder.inUse }
+    // A ready export and the plain copy of one still being made belong only to the stopped daemon.
+    try emptyScratch("exports", in: data)
     do {
       let name = state == .used ? Self.name(now) : nil
       try write(Note(step: .goes, folder: name, at: now, place: memory.load()))
@@ -142,7 +144,7 @@ public struct Aside: Sendable {
     note.forgets = look != .damaged
     do { try write(note) } catch  where Self.isFull(error) {
       // What the restore has fetched may be what fills the disk, and the backup has all of it.
-      try emptyStaging()
+      try emptyScratch("staging", in: restore)
       try write(note)
     }
     try settle()
@@ -154,12 +156,12 @@ public struct Aside: Sendable {
     default: false
     }
   }
-  private func emptyStaging() throws {
-    let staging = restore.appending(path: "staging")
+  private func emptyScratch(_ name: String, in folder: URL) throws {
+    let scratch = folder.appending(path: name)
+    guard try PathFacts(scratch, .data, followsLinks: false) != nil else { return }
     try gate()
-    guard try PathFacts(staging, .data) != nil else { return }
-    try FileManager.default.removeItem(at: staging)
-    try Files.flush(folder: restore, .data)
+    try FileManager.default.removeItem(at: scratch)
+    try Files.flush(folder: folder, .data)
   }
 
   /// A journal that cannot be read, of a restore whose report the owner has accepted: the restored one serves, and there
@@ -198,6 +200,7 @@ public struct Aside: Sendable {
     }
     let left = folders.appending(path: Self.name(note.at) + Self.ofRestore)
     if note.step == .leaves {
+      try emptyScratch("exports", in: data)
       try move(data, to: left)
       // It speaks of the restore that is given up.
       try gate()
@@ -221,7 +224,7 @@ public struct Aside: Sendable {
       try gate()
       try Files.remove(restore.appending(path: name), .data)
     }
-    try emptyStaging()
+    try emptyScratch("staging", in: restore)
     try gate()
     if try PathFacts(left, .data) != nil,
       try note.forgets || Files.names(in: left, .data).isEmpty

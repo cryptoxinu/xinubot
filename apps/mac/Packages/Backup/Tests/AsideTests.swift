@@ -99,6 +99,45 @@ private let new = "home/new.md"
     try bench.parts.files.write(journal)
   }
 
+  private func leaveExportScratch(_ bench: Bench) throws {
+    try bench.scratch.write("data/exports/exp_ready.tar.age", "sealed export")
+    try bench.scratch.write("data/exports/exp_busy-1/db.sqlite", "plain copy")
+  }
+
+  @Test func exportScratchNeverGoesAsideOrComesBack() throws {
+    let bench = try used()
+    let before = try picture(bench)
+    try leaveExportScratch(bench)
+    try begin(bench)
+    #expect(!bench.scratch.files("data").contains { $0.split(separator: "/").contains("exports") })
+
+    try isHalfPlaced(bench)
+    try leaveExportScratch(bench)
+    try bench.parts.aside.giveUp(at: bench.clock.now())
+    #expect(try picture(bench) == before)
+  }
+
+  @Test func exportScratchAloneNeedsNoReplacement() throws {
+    let bench = try Bench()
+    try leaveExportScratch(bench)
+    #expect(DataFolder(url: bench.data).state() == .empty)
+    try aside(bench).begin(
+      one, key.derive(), BackupPlace(bench.disk), at: bench.clock.now(), replaces: false)
+    #expect(bench.scratch.files("data/exports").isEmpty)
+    #expect(bench.scratch.files("data/restore/aside").isEmpty)
+  }
+
+  @Test func clearingExportsDoesNotFollowALink() throws {
+    let bench = try used()
+    let saved = try bench.scratch.write("saved/owner.tar.age", "mine")
+    let link = bench.data.appending(path: "exports")
+    try FileManager.default.createSymbolicLink(
+      at: link, withDestinationURL: saved.deletingLastPathComponent())
+    try begin(bench)
+    #expect(try PathFacts(link, .data, followsLinks: false) == nil)
+    #expect(try Data(contentsOf: saved) == Data("mine".utf8))
+  }
+
   @Test func allOfItLiesAside() throws {
     let bench = try used()
     let before = try picture(bench)
@@ -185,6 +224,7 @@ private let new = "home/new.md"
     let before = try picture(bench)
     try begin(bench)
     try isHalfPlaced(bench)
+    try leaveExportScratch(bench)
     try bench.scratch.write("data/restore/journal.json", "{")
     #expect(bench.parts.files.reasonToStay() != nil)
     try bench.parts.aside.giveUp(at: bench.clock.now())
