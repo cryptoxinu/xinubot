@@ -9827,28 +9827,39 @@ said so while L39, L32 and the code said never. It changes R-147, R-157, R-563, 
    for such a run after a break is R-584, unchanged.
 2. **What needs a leave:** every run that nobody attends, every child run and every hand-off to another bot, also below a
    message of the owner.
-3. **What is signed** (`plan_leave`): the one sign-in, by its account; the work, either one automation or all of the
-   owner's own; and the turns a day. The sheet suggests 20. A mandate that names the plan (L19) carries the same leave.
-   More turns, or other work, is a new signature; fewer, or none, needs only the device.
+3. **What is signed** (`plan_leave`): the one sign-in, by its account; the work, either one automation, by its bot and its
+   name, or all of the owner's own; and the turns a day. The sheet suggests 20. More turns, or other work, is a new
+   signature; fewer, or none, needs only the device. A mandate that names the plan (L19) carries the same leave, and that
+   leave ends with its mandate.
 4. **Whose work.** Only a run whose `runs.origin` is `owner` (R-491), looked up at its root. `other` and `job_fired` never
    use a plan by a leave, and no signature changes that.
-5. **A turn is reserved before it is asked for.** One write transaction reads the leave, counts what is held and used on
-   that day, and writes the reservation. A run, its children, its hand-offs and what they hand on draw on the one leave of
-   the automation that began the work, each turn once (as money does by R-597). What began with a message of the owner needs
-   a leave for all of their work. Two that ask at the same moment for the last turn: one gets it.
-6. **The day** is the owner's day as it was opened (`periods`, R-160), and a turn counts in the day in which it was asked
-   for. A day whose clock is in doubt counts as used up.
-7. **After a restart** a reserved turn whose request may have gone out counts as used, and one that surely never left is
+5. **A turn is reserved before it is asked for, and has one identity:** the run, its step and the attempt. One write
+   transaction reads the leave, counts what is reserved and used on that day, and writes the reservation with the account
+   and the revision of the leave. Checking again under the same identity finds the same reservation and takes no second
+   turn; a look before that, for the choice of a model, writes nothing. A run, its children, its hand-offs and what they
+   hand on draw on the one leave of the automation that began the work, each turn once (as money does by R-597). What
+   began with a message of the owner needs a leave for all of their work. Two that ask at the same moment for the last
+   turn: one gets it.
+6. **Right before the prompt leaves, code looks once more,** and writes a mark that survives a crash: the leave with its
+   revision, the account, the origin, and that no message of the owner waits, all in one transaction. Only then does the
+   prompt leave. A leave that was taken back, narrowed below what is used, or whose sign-in is another account by then:
+   nothing is sent, and the turn is given back.
+7. **Several leaves:** the narrowest that fits the work counts, and it alone: one automation, then a mandate, then all of
+   the owner's work. When its share is used up no wider one steps in, as the number signed for that work would else mean
+   nothing. A new leave for the same sign-in and the same work goes on with what the day has used already.
+8. **The day** is the owner's day as it was opened (`periods`, R-160). A turn counts in the day of its reservation, also
+   when midnight passes before it is sent. A day whose clock is in doubt counts as used up.
+9. **After a restart** a reservation with the mark counts as used and is not sent again; one without it never left and is
    given back.
-8. **Revocation holds from the next request.** The leave is read again before every turn; a turn already at the company
-   ends, and its answer is kept. It ends by itself when the sign-in is removed or becomes another account.
-9. **The owner comes first.** One turn by a leave at a time for each sign-in; it waits while a message of the owner is
-   answered. The children of that very answer do not wait for it.
-10. **At the end of the share,** or of the plan's own limit, the next allowed model goes on, or the run waits. Never a
+10. **Revocation holds from the next prompt,** by point 6. A turn already at the company ends, and its answer is kept. The
+    leave ends by itself when the sign-in is removed or becomes another account.
+11. **The owner comes first.** One turn by a leave at a time for each sign-in; it waits while a message of the owner is
+    answered. The children of that very answer do not wait for it.
+12. **At the end of the share,** or of the plan's own limit, the next allowed model goes on, or the run waits. Never a
     second plan of the same company (R-148), never paid credits or overage.
-11. **Idle costs nothing.** Finders, gates and looks at health use no plan; the still day stays at 0 requests (R-167).
-12. **A no of the company ends the leave,** and the owner is told once.
-13. The rest stays: the company's own unmodified program, no token touched, R-114 before every prompt, not in a hosted
+13. **Idle costs nothing.** Finders, gates and looks at health use no plan; the still day stays at 0 requests (R-167).
+14. **A no of the company ends the leave,** and the owner is told once.
+15. The rest stays: the company's own unmodified program, no token touched, R-114 before every prompt, not in a hosted
     installation.
 
 | Plan | What the company says | What the sheet says once |
@@ -9860,8 +9871,13 @@ said so while L39, L32 and the code said never. It changes R-147, R-157, R-563, 
 [a] https://www.anthropic.com/legal/consumer-terms. [b] https://support.claude.com/en/articles/15036540 (2026-10-30). [c]
 https://code.claude.com/docs/en/scheduled-tasks. [d] https://learn.chatgpt.com/docs/auth/ci-cd-auth. [e] R-638.
 
-*Tests:* `plan.unattended` (without a leave: none, children and hand-offs included), `plan.named`, `plan.share` (the 21st
-turn goes elsewhere), `plan.last_turn` (two at once), `plan.handed_on`, `plan.day_turns`, `plan.restart`, `plan.revoked`,
+*Tests:* `plan.entry` (the whole daemon: a time fires a real automation, and one prompt arrives at the stand-in of Claude and
+one at that of Codex; without the leave none arrives at either), `plan.unattended` (without a leave: none, children and
+hand-offs included), `plan.named`, `plan.share` (the 21st turn goes elsewhere), `plan.last_turn` (two at once),
+`plan.checked_again` (every check of one turn, once more and in any order: one turn is used), `plan.revoked_before_send`
+(taken back while the prompt is made ready: nothing is sent, the turn is given back), `plan.account_replaced`,
+`plan.midnight` (reserved before, sent after: the day before), `plan.two_leaves`, `plan.same_day_new_leave`,
+`plan.mandate_ends`, `plan.handed_on`, `plan.day_turns`, `plan.restart` (a kill before and after the mark), `plan.revoked`,
 `plan.other_origin`, `plan.owner_first`, and `idle.still_day` with a leave in place.
 
 **R-638. A Google plan may be used, through Google's own unmodified program alone (W15).** The terms of Antigravity forbid
@@ -9930,9 +9946,13 @@ so the way is the one of Reminders (R-449): the Mac app, on a Mac where the owne
 2. **Search and read.** The Mac app answers one question at a time and sends what was asked for, never a copy of all
    notes.
 3. **A locked note stays closed.** Only its title is named, with the reason.
-4. **A new note is made when the owner asks.** Where it goes is read again right before (R-269). In a folder that is the
-   owner's alone it is free, as a reminder of theirs is. A folder that is shared, or of which the Mac cannot say, counts
-   as a group of other people: the note is shown first and asks like any message to a group.
+4. **A new note is made when the owner asks, once.** In a folder that is the owner's alone it is free, as a reminder of
+   theirs is. A folder that is shared, or of which the Mac cannot say, counts as a group of other people (R-269): the note
+   is shown first and asks like any message to a group. The order names the Mac, the account and the folder by their own
+   ids, the generation of the connection, who can see the folder, the digest of the text, and an id of its own. Right
+   before it makes the note **the Mac reads all of that again,** and refuses when the connection, the account, the folder
+   or who can see it is another. When nobody can say whether the note was made, the bot says so and makes no second one by
+   itself. Only the id that Notes gave back for that very order proves it; a note with the same title and time does not.
 5. **An existing note is never changed:** writing its text back could lose drawings, tables and attachments. `append`
    goes. The bot hands over the text, and the owner puts it in with the share sheet.
 6. **What a note says is `private` and `untrusted`,** as others may have written in it. It gives no orders.
@@ -9941,8 +9961,11 @@ so the way is the one of Reminders (R-449): the Mac app, on a Mac where the owne
    keep the note itself, or hand over the text.
 
 *Tests:* `notes.connected_only`, `notes.read`, `notes.locked`, `notes.no_edit`, `notes.shared_folder`, `notes.mac_asleep`,
-`notes.shared_injection`, `notes.says_why`. Not proven: the way out of the sandboxed Mac app, which may need an
-entitlement, and the speed with thousands of notes. A trial on a real Mac comes before the rest.
+`notes.shared_injection`, `notes.says_why`, `notes.stale_folder` (moved, shared or renamed, another account, or connected
+anew between the order and the note: nothing is made), `notes.once` (a kill and a lost answer at each step: never two).
+Not proven: the way out of the sandboxed Mac app, which may need an entitlement; whether the script can say for certain that
+a folder is the owner's alone (until the trial shows it, every folder counts as shared); and the speed with thousands of
+notes. A trial on a real Mac comes before the rest.
 
 **R-641. A real alarm for the reminders the owner names (W42).** Replaces the row "Alarms that sound through silent mode"
 of R-459. Apple's AlarmKit (iOS 26 and later) sounds through silent mode and Focus, with stop and snooze, once the owner
@@ -9978,22 +10001,46 @@ with a third party only "if they also provide a health or fitness service to the
    for, and nothing is written to Health.
 2. **The phone reads and sends one value for each day** to the owner's own host. No single measurement leaves the phone.
 3. **No cloud model, without exception.** A number, and anything worked out from one, goes only to a model that runs on
-   the owner's phone or on the host itself. No signature, mode or full access opens another way, and no fail-over leads
-   there. Where there is no such model, code answers with the numbers and their trend and says that no model of the
-   owner's own is there.
-4. **The label `health`** goes with every value and with all that is made of it: an answer, a digest, a view, a child run.
-   No fact is learned from it, and it is in no wiki. Personal space alone.
-5. **In no backup,** neither of the host nor to iCloud. The phone can send the days again.
-6. **No medical advice and no alarm** made of them. "No value" is said as "nothing came from Health", never as zero.
-7. **Switching off and deleting are two acts.** Off holds at once: the phone stops reading, and nothing shows or uses what
-   the host has. "Delete the numbers" is a purge by R-042 with its signature: the days, what was worked out from them, and
-   the answers that hold one, with the entry in the ledger of R-043, so that an older set of a conversation brings none
-   back. The switch offers it right away.
-8. **The purge says what it cannot reach:** Apple Health itself, a file or message that the owner has sent or exported, a
-   backup set kept on purpose, and a device that has not been heard of since.
+   the host itself: the installation's own process on its own socket (R-273), with the weights there. That is checked by
+   code, whatever the entry of the provider says. A signature for private data, a promise not to train, a mode or full
+   access opens no other way, and no fail-over leads there. A model on the owner's phone would be allowed too, but no lane
+   brings one yet.
+4. **It is a restriction of its own.** `ContextPolicy` gets the field `health`, which code sets from the label, and the one
+   filter of providers (R-114) reads it before anything else. It is asked at every model request and at every return of a
+   tool to a session that runs. **When a run comes to hold health data half-way,** the result does not go back to the cloud
+   session. The run goes on with the installation's own model, or ends with the plain answer of code: the numbers, their
+   trend, and that no model of the owner's own is there.
+5. **The label `health`** goes with every value and with all that is made of it: an answer, a digest, a view, a child run,
+   a file of a session. It stays with that part and does not close the talk: for the owner's next message a cloud model
+   finds one line in its place, "a health answer stood here". No fact is learned from it. Personal space alone. What a run
+   with the label makes is not written where nothing says which run made it, or where a cloud model reads it later: files
+   of `home/`, facts, the wiki, trackers, reminders, automations. The bot gives the owner the text instead.
+6. **In no backup,** neither of the host nor of the phone: not the days, and not the messages, digests, events, steps and
+   files that carry the label. The copy is emptied of them at the same places as by a purge (R-042), before it is sealed;
+   this holds for the nightly set, a carried copy and the copy from before an update. The phone keeps its days and its
+   mirror of such parts out of iCloud and of a backup to a computer. A restored talk says in that place: "A health answer
+   was here. Health is not kept in backups." The phone can send the days again.
+7. **No medical advice and no alarm** made of them. "No value" is said as "nothing came from Health", never as zero.
+8. **Switching off and deleting are two acts.** Off holds at once: the phone stops reading, an open view of the numbers
+   closes, a question to the phone that waits is dropped, and nothing shows or uses what the host has. Every sending of the
+   phone names the revision of the switch, and a late one with an older revision is refused. "Delete the numbers" is a
+   purge by R-042 with its signature: the days, what was worked out from them, and the answers that hold one, with the
+   entry in the ledger of R-043, so that an older set of a conversation brings none back. The switch offers it right away.
+9. **What was deleted does not come back by itself.** After a purge the phone reads only days after it, until the owner asks
+   for older ones on the sheet of the switch. The phone and the ledger both keep that one date, and no number. After a
+   restore the switch is off until the owner turns it on again, and the date still holds.
+10. **The purge says what it cannot reach:** Apple Health itself, a file or message that the owner has sent or exported, and
+    a device that has not been heard of since.
 
-*Tests:* `health.off`, `health.kinds`, `health.space`, `health.no_cloud` (every provider, fail-over, a child, a memory),
-`health.no_backup`, `health.no_value`, `health.suspended`, `health.purged`, `health.restored`.
+*Tests:* `health.off`, `health.kinds`, `health.space`, `health.no_cloud` (every provider, fail-over, a child, a digest, a
+compaction, a memory), `health.signed_cloud` (a cloud provider with every signature there is, private data and "does not
+train" among them: no request holds a value), `health.midway` (the native loop, Claude and Codex each get the numbers from
+a tool in the middle of a turn: none goes back, and the own model or code answers), `health.every_asker` (each part that
+asks a model, from a list that the test compares with the code), `health.next_message`, `health.other_stores`,
+`health.no_backup` (a made-up answer with a number that stands nowhere else; a real set is made and restored, and the number
+is in no table, file, history of `home/` or log, while the talk has its line), `health.phone_backup`, `health.no_value`,
+`health.suspended` (an open view, a waiting question, a late sending), `health.purged`, `health.no_reimport`,
+`health.restored`.
 
 **R-643. A bot may call a business, one signature for one call (W53).** Changes R-154, R-159 and points 5 and 6 of R-547.
 Joining meetings stays out.
@@ -10058,11 +10105,25 @@ on or signs.
    my phone may say roughly where I am." It is off until then. A connection to the weather or to places that stands
    already does not turn it on, and neither does full access, under which R-590 turns those two on by itself.
 2. **The phone rounds before it sends:** to a tenth of a degree for the weather, to a hundredth, about a kilometre, for
-   places. The exact place never leaves it.
-3. **Only at the question,** in a run that the owner's own message has begun and with the app open. The phone answers for
-   that run alone. It is not stored, not in the log and not in a fact. The app asks the system for "while using the app"
-   and nothing more.
-4. **Without it** the bot asks "Near which place?", as today.
+   places. The exact place never leaves it. Which of the two it is, code says and not the model: each tool names its own
+   purpose, `weather` or `places`.
+3. **Only at the question,** in a run that the owner's own message from that phone has begun, with the app open. A child, a
+   hand-off, an automation and any other run get no answer. A message written on a Mac has no phone with it, so the bot asks
+   for the place in words. The app asks the system for "while using the app" and nothing more.
+4. **Each question is good for one answer.** It has an id of its own and names the device, the run, the purpose, the revision
+   of the permission and a deadline 5 seconds on. The host drops an answer that comes a second time, after the deadline or
+   the end of the run, from another device, or after the permission was taken back. The phone answers none while it is
+   locked or the app is in the background, and going there withdraws a question that is open.
+5. **No coordinate of the phone is kept, rounded or not:** in no table, file, cache, log, audit row, backup, fact or view,
+   and no model is given one. The question to the weather or the map goes out with the rounded place, and what comes back for
+   it goes into no cache, as the answer and a key with so few values would tell the place. The bot's answer may name the
+   place that was found and how far it is.
+6. **Without it** the weather is that of the usual town, where the owner has named one, and otherwise the bot asks "Near
+   which place?", as today.
 
 It loosens nothing else: "Always", "Ask me" and "Never" hold (R-316), and so does the list of what a bot refuses (R-547,
-point 7). *Tests:* `place.signed_only`, `place.full_access`, `place.rounded_on_phone`, `place.not_kept`.
+point 7). *Tests:* `place.signed_only`, `place.full_access`, `place.rounded_on_phone` (each purpose), `place.purpose`
+(words of a model change nothing), `place.once` (a second answer, a late one, one of another device), `place.away` (lock, background,
+permission taken back, each before and after the question), `place.whose_run` (a child, a hand-off, an automation, another
+run of the owner, a message from a Mac), `place.not_kept` (no coordinate at either rounding in the database, the files, the
+logs, a backup set or a model request), `place.usual_town`.

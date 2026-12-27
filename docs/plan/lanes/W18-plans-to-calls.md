@@ -13,7 +13,7 @@
 | No. | Ruling | Lane, slice | What | After | Today without the owner? | What waits for the owner |
 |---|---|---|---|---|---|---|
 | 1 | R-637 (W18) | L39b; the sheet with L40 | The leave, turns reserved in one transaction, `admit()`, the resolver, the sheet | nothing | **Yes** | The signature on a leave |
-| 2 | R-589, point 1 (W36) | L25f | `owner_place`: the signature, rounding on the phone, the port `ownerPlace` | nothing | **Yes** | The signature; one look on a real phone |
+| 2 | R-589, points 1 to 6 (W36) | L25f | `owner_place`: the signature, rounding on the phone, the port `ownerPlace` | nothing | **Yes** | The signature; one look on a real phone |
 | 3 | R-641 (W42) | L25d | The real alarm: the row, one speaker, the phone's side | nothing | **Yes**; how it sounds needs a real phone | One alarm in silent mode |
 | 4 | R-642 (W46) | L25e | Four health numbers, the label that keeps cloud models out, off and purge apart | nothing | **Yes**, with made-up days | The switch, and Apple's question on the phone |
 | 5 | R-638 (W15) | E2 for Antigravity, then L32 | First the look at the program's tools without a sign-in; then the adapter over ACP | nothing | **The look, yes.** The adapter only on its yes | The sign-in, and the word that data use is off |
@@ -29,27 +29,38 @@ after the other.
 
 ## 1. L39b: a leave for a plan (R-637)
 
-- **Files.** `daemon/src/runtime/claude-plan/admission.ts` and `runtime.ts`, `daemon/src/runtime/resolve-models.ts`
-  (`withoutPlans`), a new `daemon/src/runtime/plan-leaves.ts`, the signed body with its vector, the Models page.
-- **Build.** `plan_leaves` and `plan_turns`. `PlanLeaves.reserve` is the only place that decides; the resolver asks it
-  whether a leave could cover the run, and `admit()` takes a turn only with a reservation in hand. The look-up starts at
+- **Files.** `daemon/src/runtime/claude-plan/admission.ts` and `runtime.ts` (`codex-plan` uses the same engine), a new
+  `daemon/src/runtime/plan-leaves.ts`, the signed body with its vector, the Models page.
+- **Four places keep such a run off a plan today, each by itself,** and all four have to ask `PlanLeaves.look`:
+  `resolvedFor` in `daemon/src/runtime/module.ts`, the default of `laneModel` in `daemon/src/runtime/planner.ts`,
+  `withoutPlans` in `daemon/src/runtime/resolve-models.ts`, and `mayUsePlans` in
+  `daemon/src/model-control/automatic-facts.ts`. With one of them left out every test of admission passes and no planned
+  work ever reaches a plan. `isOwnersTurn` itself stays as it is: the turn handlers, the second opinion and what Automatic
+  reads of the owner's words use it for other questions.
+- **Build.** `plan_leaves` and `plan_turns`. `PlanLeaves` is the only place that decides. `look` for the choice; `reserve`
+  after the step of the turn is kept, as its id is a part of the identity; `send` in `#heldBack`, the last thing before
+  `session.push`. `admit()` runs four times in a turn today, and none of them may take a second turn. The look-up starts at
   the root of the run and follows a hand-over to the automation that began it, by the same way as `budget.handed_on`. An
   attended root turn of the owner needs none and is not counted.
-- **Both plans at once:** `codex-plan` uses the same engine and gets no rule of its own.
 - **Do not** change R-584, the checks of space, billing and overage, or their order. `for-bots.ts` stays: it guards who
   may open the picker.
-- **Done when** every test of R-637 passes with a kill at each step between reserve and settle, and `idle.still_day` is at
-  0 with a leave in place.
+- **Done when** `plan.entry` passes on the built daemon with both stand-ins, every other test of R-637 passes with a kill at
+  each step between `reserve`, `send` and `settle`, and `idle.still_day` is at 0 with a leave in place.
 
 ## 2. L25f: where the phone is, for one question (R-589)
 
-- **Files.** The port `ownerPlace` in `daemon/src/lookups/parts.ts` exists and nobody provides it; the phone's location
-  part beside `PhoneNotifier.swift`.
-- **Build.** The signed permission; a question to the phone that carries the run and `tenth` or `hundredth`; the phone
-  rounds and answers, or says no; null after 5 seconds. The switches for the weather and for places, and full access,
-  leave it off.
-- **Done when** no message, row, log line or backup holds more digits than asked for, and with the permission off the bot
-  asks "Near which place?" as today.
+- **Files.** The port `ownerPlace` in `daemon/src/lookups/parts.ts` exists and nobody provides it; its two callers, `phone`
+  in `lookups/weather/tool.ts` and in `lookups/places/tool.ts`; `lookups/desk.ts`; the phone's location part beside
+  `PhoneNotifier.swift`.
+- **Build.** The signed permission. The port takes `purpose`, which each tool sets as a constant, since today both ask the
+  same. The question to the phone with its id, run, purpose, revision and deadline; the phone rounds and answers, or says
+  no; null after 5 seconds. Only the run of an owner's message whose device is that phone is asked for. The switches for the
+  weather and for places, and full access, leave it off.
+- **The cache.** `LookupDesk.ask` puts every answer into the table `cache`, under a digest of the values asked for. For a
+  place of the phone it reads and writes none: `isKept: false` in the question, set by the two tools.
+- **Keep** the usual town: when the phone says nothing the weather is for it, as today.
+- **Done when** every test of R-589 passes. `place.not_kept` looks for the coordinates of the test at both roundings in the
+  whole data folder, and for an entry of the cache that came of them, and finds neither.
 
 ## 3. L25d: the real alarm (R-641)
 
@@ -64,14 +75,24 @@ after the other.
 
 ## 4. L25e: health numbers (R-642)
 
-- **Build.** The phone reads four kinds and sends one value a day. `health_days` in the daemon, left out of every backup
-  set. The source `health` in the labels, and one rule in the filter of providers: a context that holds it has only models
-  on the owner's phone or the host. The answer by code where there is none.
+- **Build.** The phone reads four kinds and sends one value a day, each sending with the revision of the switch.
+  `health_days` in the daemon. The answer by code where there is no model of the owner's own.
+- **The restriction.** `contextPolicy()` in `daemon/src/runtime/provider-check.ts` keeps `private` and drops
+  `privateSources` today, so no filter could see the label. It sets `ContextPolicy.health`; `PolicyFilter` in
+  `daemon/src/models/policy-filter.ts` asks it first and lets only an endpoint pass whose socket is the installation's own.
+  `daemon/src/runtime/claude-plan/tool-server.ts`, which both plans use, holds a result back before it goes to a running
+  session, as it does for `train` and `space`; the turn then ends there and the run goes on with the own model or with code.
+  Nobody but `contextPolicy()` makes a `ContextPolicy`, and `health.every_asker` keeps it so.
+- **The talk goes on.** The label stays with its parts. `threads.labels` would hold it for the whole talk, so the context for
+  a cloud model is built without those parts and with the one line in their place, before its policy is worked out.
+- **Backups.** Leaving out `health_days` is not enough: `daemon/src/backup/snapshot.ts` copies messages, events, steps and
+  every file that has a reference. In the copy, what the runs of `health_runs` made is emptied at the places that a purge
+  knows (`rowPlaces` in `daemon/src/memory/purge/rows.ts`), before `readFacts` lists the files. The phone's mirror is out
+  of its backups already (`Store.swift`); days that wait to be sent and what a widget or a notice holds must be too.
 - **Off** and **delete** are two operations; the second is a purge of the kind that exists, with its card of what it
-  cannot reach.
+  cannot reach, and it sets `from` in the switch, the phone and the ledger.
 - **Do not** add an exception for a provider, a field for one, or a text that speaks of one.
-- **Done when** `health.no_cloud` fails for no provider, over fail-over, a child, a digest, a compaction and a recalled
-  memory.
+- **Done when** every test of R-642 passes, `health.signed_cloud`, `health.midway` and `health.no_backup` first of all.
 
 ## 5. E2 and L32: Antigravity (R-638)
 
@@ -94,10 +115,13 @@ after the other.
 ## 7. L23 and L91b: Notes (R-640)
 
 - **First the trial,** on a runner with made-up notes: a sandboxed, signed build asks Notes for its folders, one note, a
-  locked one and a shared one, and makes one. Which entitlement it takes, how long 5,000 notes take, what macOS asks. A no
-  is written down, and the tool keeps saying why.
+  locked one and a shared one, and makes one. Which entitlement it takes, how long 5,000 notes take, what macOS asks,
+  whether accounts and folders have ids that last, whether the script says for certain that a folder is the owner's alone,
+  and whether it gives back the id of a new note. A no is written down, and the tool keeps saying why.
 - **Then L91b,** with the way that it builds for Reminders: the connection `apple_notes`, `notes.find`, `get` and
-  `create`. The audience is read again right before `create`; unknown counts as shared.
+  `create`. The order for a new note names Mac, account, folder, generation, audience and digest; the Mac app reads them
+  again right before, answers `conflict` when one is another, and keeps the id of the note that Notes gave back under the
+  id of the order. Unknown who can see a folder counts as shared, and an unknown outcome is said and not tried again.
 - **Do not** change a note that exists, copy notes to the host, or use the helper of the host.
 
 ## 8. L92k: a look at a camera (R-639)
