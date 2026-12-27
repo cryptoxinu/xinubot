@@ -11,61 +11,6 @@
   @testable import XinuFeatures
   @testable import XinuSync
 
-  /// A window that nobody sees, with a page in it. What is on the page is read and pressed as VoiceOver does it.
-  @MainActor private final class TrackerWindow {
-    private let window: NSWindow
-
-    init(_ page: some View) {
-      let host = NSHostingView(rootView: page.frame(width: 393, height: 1_400))
-      window = NSWindow(
-        contentRect: NSRect(x: -9000, y: -9000, width: 393, height: 1_400),
-        styleMask: [.borderless], backing: .buffered, defer: false)
-      window.isReleasedWhenClosed = false
-      window.alphaValue = 0
-      window.contentView = host
-      window.orderFrontRegardless()
-      host.layoutSubtreeIfNeeded()
-      // SwiftUI makes its tree for assistive technology only where one asks for it.
-      let set = Selector(("accessibilitySetValue:forAttribute:"))
-      NSApplication.shared.perform(set, with: true as NSNumber, with: "AXEnhancedUserInterface")
-      RunLoop.main.run(until: .now.addingTimeInterval(0.2))
-    }
-
-    deinit {
-      MainActor.assumeIsolated {
-        window.close()
-      }
-    }
-
-    /// The elements of SwiftUI answer as the protocol says, and do not say that they are of it. A plain cast finds none.
-    private static func element(_ one: Any) -> (any NSAccessibilityProtocol)? {
-      let one = one as AnyObject
-      let asks = [
-        "accessibilityIdentifier", "accessibilityLabel", "accessibilityTitle",
-        "accessibilityChildren", "accessibilityPerformPress",
-      ]
-      guard asks.allSatisfy({ one.responds(to: NSSelectorFromString($0)) }) else { return nil }
-      return unsafeBitCast(one, to: (any NSAccessibilityProtocol).self)
-    }
-
-    private static func first(
-      in view: NSView?, where fits: (any NSAccessibilityProtocol) -> Bool
-    ) -> (any NSAccessibilityProtocol)? {
-      func look(_ all: [Any]) -> (any NSAccessibilityProtocol)? {
-        for one in all.compactMap(element) {
-          if fits(one) { return one }
-          if let inside = look(one.accessibilityChildren() ?? []) { return inside }
-        }
-        return nil
-      }
-      return look(view?.accessibilityChildren() ?? [])
-    }
-
-    func find(_ id: String) -> (any NSAccessibilityProtocol)? {
-      Self.first(in: window.contentView) { $0.accessibilityIdentifier() == id }
-    }
-  }
-
   /// The pages of the trackers as they are registered, over the demo: each button is there and does what it says.
   @MainActor @Suite(.serialized) struct TrackerPressTests {
     private let record = Samples.records[0]
@@ -76,13 +21,13 @@
     }
 
     private func page(_ surface: String, _ parameters: [String: String], _ stage: Stage) throws
-      -> TrackerWindow
+      -> PageWindow
     {
       let route = SurfaceRoute(surface: surface, parameters: parameters)
-      return TrackerWindow(try #require(stage.catalog.screen(route, stage)))
+      return PageWindow(try #require(stage.catalog.screen(route, stage)))
     }
 
-    private func press(_ id: String, on page: TrackerWindow) async throws {
+    private func press(_ id: String, on page: PageWindow) async throws {
       try await eventually("\(id) can be pressed") {
         page.find(id)?.isAccessibilityEnabled() == true
       }
@@ -110,7 +55,7 @@
       try await press("tracker.changes", on: page)
       try await eventually("the history is asked for") { stage.surface != nil }
       let route = try #require(stage.surface)
-      let changes = TrackerWindow(try #require(stage.catalog.screen(route, stage)))
+      let changes = PageWindow(try #require(stage.catalog.screen(route, stage)))
       try await press("record.undo", on: changes)
       try await eventually("the row is as before") { stageOf(model) == .string("Meeting") }
       #expect(stage.problem == nil)

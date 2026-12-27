@@ -2,28 +2,11 @@
   import AppKit
   import SwiftUI
 
-  /// A window that nobody sees, and what VoiceOver would read in it.
+  /// What VoiceOver would read in a view, in a window that nobody sees.
   @MainActor final class Heard {
-    private let window: NSWindow
-    private let host: NSView
+    private let page: PageWindow
 
-    init(_ view: some View) {
-      host = NSHostingView(rootView: view.frame(width: 400))
-      window = NSWindow(
-        contentRect: NSRect(x: -9000, y: -9000, width: 400, height: 700),
-        styleMask: [.borderless], backing: .buffered, defer: false)
-      window.isReleasedWhenClosed = false
-      window.alphaValue = 0
-      window.contentView = host
-      window.orderFrontRegardless()
-      host.layoutSubtreeIfNeeded()
-      // SwiftUI makes its tree for assistive technology only where one asks for it.
-      let set = Selector(("accessibilitySetValue:forAttribute:"))
-      NSApplication.shared.perform(set, with: true as NSNumber, with: "AXEnhancedUserInterface")
-      RunLoop.main.run(until: .now.addingTimeInterval(0.2))
-    }
-
-    deinit { MainActor.assumeIsolated { window.close() } }
+    init(_ view: some View) { page = PageWindow(view, width: 400, height: nil) }
 
     /// In the order in which they are read.
     var words: [String] { elements.map(\.words).filter { !$0.isEmpty } }
@@ -49,7 +32,7 @@
           (text("accessibilityRole"), words.isEmpty ? text("accessibilityTitle") : words))
         for child in get("accessibilityChildren") as? [AnyObject] ?? [] { walk(child) }
       }
-      walk(host)
+      if let root = page.root { walk(root) }
       return found
     }
   }
