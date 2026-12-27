@@ -1,11 +1,11 @@
-import type { FileHandoffCard, Json } from '@xinu/proto';
+import type { FileHandoffCard } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import { Files, UNKNOWN_TYPE } from '../gateway/files.ts';
 import type { CardAnswer } from '../gateway/ports.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { TAKES } from './checks/returned.ts';
-import { APPS, type AppName } from './routes.ts';
+import { APPS, type AppName, SAME_BYTES } from './routes.ts';
 import { JobRows } from './rows.ts';
 import { type Check, type JobKind, type JobRow, WORD, WORKBOOK } from './types.ts';
 
@@ -63,7 +63,7 @@ export const handoffAnswer =
   (t, card, answer, c) => {
     if (card.kind !== 'file_handoff') return wrong();
     if (typeof answer !== 'object' || answer === null || Array.isArray(answer)) return wrong();
-    const { action, blob, name, ...rest } = answer as { [k: string]: Json };
+    const { action, blob, name, ...rest } = answer;
     if (Object.keys(rest).length > 0 || action !== 'give_back') return wrong();
     if (typeof blob !== 'string' || typeof name !== 'string' || name.trim() === '' || name.length > 300)
       return wrong();
@@ -100,6 +100,8 @@ export function markChecked(
   if (row === undefined) return;
   const body = JSON.parse(String(row['body'])) as FileHandoffCard;
   const failed = checks.flatMap((c) => (c.ok === true ? [] : [c.name.slice(0, 100)])).slice(0, 20);
-  const checked = !isGood ? 'failed' : checks.length === 0 ? 'none' : 'passed';
+  // That the bytes are still the same says nothing of what is in them.
+  const isLooked = checks.some((c) => c.name !== SAME_BYTES);
+  const checked = !isGood ? 'failed' : isLooked ? 'passed' : 'none';
   t.updateCard(card, { body: { ...body, checked, ...(failed.length === 0 ? {} : { failed }) } });
 }

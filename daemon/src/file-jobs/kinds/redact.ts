@@ -77,7 +77,11 @@ async function find(job: JobWork<'pdf.redact'>): Promise<Found> {
 }
 
 /** A picture of each page, on which the owner sees the places. */
-async function pictures(job: JobWork, file: string, count: number): Promise<Found['drawn']> {
+async function pictures(
+  job: Pick<JobWork, 'docs' | 'folder'>,
+  file: string,
+  count: number,
+): Promise<Found['drawn']> {
   const out: Found['drawn'] = [];
   for (let from = 0; from < count; from += AT_ONCE) {
     const some = Array.from({ length: Math.min(AT_ONCE, count - from) }, (_, i) => from + i);
@@ -131,7 +135,7 @@ async function paint(job: JobWork<'pdf.redact'>, places: readonly Place[]): Prom
 
 /** Words that a program reads off the painted pictures, put behind them. Of the source it sees nothing. */
 async function withWords(
-  job: JobWork,
+  job: Pick<JobWork, 'docs' | 'folder' | 'write'>,
   step: string,
   pages: number,
 ): Promise<[Buffer, { problem: string | null } | undefined, string[]]> {

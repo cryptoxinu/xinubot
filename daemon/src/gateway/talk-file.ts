@@ -168,10 +168,10 @@ function cardWords(card: CardRecord): { title: string; words: string } | null {
         title: 'You were asked for a decision',
         words: `It ${ENDS[card.state]}. This file only says that it was asked. Decisions are made in the app alone.`,
       };
-    case 'progress':
-    case 'screen_help':
     // What was blacked out is nobody else's business.
     case 'redact_review':
+    case 'progress':
+    case 'screen_help':
     case 'challenge':
     case 'sign_in':
     case 'model_picker':

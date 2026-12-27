@@ -19,6 +19,7 @@ const PLAIN: Readonly<Record<string, string>> = {
 };
 /** What a program that reads pictures takes for each other. */
 const ALIKE: Readonly<Record<string, string>> = { o: '0', l: '1', i: '1', s: '5', b: '8', z: '2' };
+type Sort = 'none' | 'digit' | 'small' | 'large';
 const IS_SIGN = /[\p{L}\p{N}]/u;
 /** Scripts that set no blanks between words. */
 const NO_BLANKS = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
@@ -37,11 +38,11 @@ interface Folded {
 }
 function fold(text: string): Folded {
   const out: Folded = { signs: '', at: [], starts: [] };
-  let before: 'none' | 'digit' | 'small' | 'large' = 'none';
+  let before: Sort = 'none';
   let at = 0;
   for (const one of text) {
     const plain = one.normalize('NFKD').replaceAll(/\p{M}/gu, '');
-    const kind = !IS_SIGN.test(plain)
+    const kind: Sort = !IS_SIGN.test(plain)
       ? // A mark of its own, or a sign that nobody sees, ends no word.
         /^[\p{M}\p{Cf}]*$/u.test(one)
         ? before

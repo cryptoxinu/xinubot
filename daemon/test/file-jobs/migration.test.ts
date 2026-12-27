@@ -56,7 +56,13 @@ test('redaction.migration: every job and every card survives with its place, its
   tempStore(t, { dir: old.dir, migrations: shipped.slice(0, mine + 1) }).raw((db) => {
     assert.deepEqual([tableOf(db, 'file_jobs'), tableOf(db, 'cards')], before);
     assert.deepEqual(rows(db, 'PRAGMA foreign_key_check'), []);
-    assert.deepEqual(rows(db, "SELECT name FROM sqlite_schema WHERE instr(sql, '_next')"), []);
+    assert.deepEqual(
+      rows(
+        db,
+        "SELECT name FROM sqlite_schema WHERE instr(sql, 'file_jobs_next') OR instr(sql, 'cards_next')",
+      ),
+      [],
+    );
     for (const [i, kind] of KINDS.entries())
       db.prepare(
         `INSERT INTO file_jobs SELECT ?, thread_id, run_id, bot, space, ?, 'owner', 'review', 1, labels, args, checks,

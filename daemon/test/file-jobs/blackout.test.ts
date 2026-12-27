@@ -89,7 +89,7 @@ test('daemon.blackout: the owner sees each place, adds one, says yes, and gets a
   const [card, ...more] = files(d);
   assert.deepEqual(more, []);
   assert.equal(card?.['name'], 'statement blacked out.pdf');
-  const bytes = Buffer.concat(await Array.fromAsync(d.host.port('blobs').open(String(card['blob']))));
+  const bytes = Buffer.concat(await Array.fromAsync(d.host.port('blobs').open(card['blob'] as string)));
   assert.deepEqual(await census(bytes), { pages: 3, pictures: 3, residues: [] });
   const made = await openPdf(bytes);
   for (let i = 0; i < made.count; i++) assert.equal((await made.unit(i)).text.trim(), '');

@@ -15,7 +15,16 @@ import { handoffCard, handoffWords, whyOf } from './handoff.ts';
 import { type FileJobs, originOf } from './job.ts';
 import { MOST_INPUTS, OPTIONS, optionsOf } from './options.ts';
 import { reviewCard, reviewWords } from './review.ts';
-import { APPS, type AppName, type Chosen, type HostState, NOT_YET, UNLOCK, choose } from './routes.ts';
+import {
+  APPS,
+  type AppName,
+  type Chosen,
+  type HostState,
+  NOT_YET,
+  SAME_BYTES,
+  UNLOCK,
+  choose,
+} from './routes.ts';
 import { JobRows } from './rows.ts';
 import { type JobKind, type JobRow, type Output, WORD, WORKBOOK, isOver } from './types.ts';
 
@@ -279,7 +288,9 @@ export function fileJobTool(p: ToolParts): Tool {
       says: [
         row.route === 'owner' ? 'Made by you, outside of Xinu Bot, of:' : `Made by ${WHAT[kind]} of:`,
         ...inputs.map((i) => `- ${i.name}`),
-        `Checked: ${checks.map((c) => c.name).join(', ')}`,
+        checks.some((c) => c.name !== SAME_BYTES)
+          ? `Checked: ${checks.map((c) => c.name).join(', ')}`
+          : 'Not checked: Xinu Bot has no check for such a file.',
         ...(row.draft ? ['A draft: its layout was not kept.'] : []),
       ],
     };

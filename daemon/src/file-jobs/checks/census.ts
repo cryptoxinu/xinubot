@@ -215,7 +215,7 @@ async function count(bytes: Buffer, out: Census): Promise<void> {
     t.take('endobj');
     things.set(n, thing);
   }
-  const table = /^xref\s+\d+ \d+\s+(?:\d{10} \d{5} [nf][ \r\n]{1,2})+/.exec(
+  const table = /^xref\s+(?:\d+ \d+\s+(?:\d{10} \d{5} [nf][ \r\n]{1,2})+)+/.exec(
     bytes.toString('latin1', t.at, Math.min(bytes.length, t.at + 40 * (things.size + 8))),
   );
   if (table === null) throw new Bad('the table of the objects is another one');

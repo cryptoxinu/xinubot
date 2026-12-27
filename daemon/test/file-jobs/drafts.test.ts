@@ -19,6 +19,7 @@ describe('draft.never_finished', () => {
     it(`${kind}: the file is called a draft by its name, on its card, in the answer and when it is saved`, async (t) => {
       const x = await jobLab(t);
       const w = await x.p.atWork();
+      await x.addFolder(x.owner, 'write');
       const c = await x.job(w, [await textPdf(PAGES)], { kind });
       const answer = answerOf(c);
       assert.deepEqual([answer['state'], answer['draft']], ['done', true], words(c));
@@ -26,7 +27,7 @@ describe('draft.never_finished', () => {
       const [card] = x.p.cards('file');
       assert.deepEqual([card?.body['name'], card?.body['note']], [`a (draft).${ending}`, NOTE]);
       assert.match(words(c), /the owner has to look it over before anybody else gets it/);
-      const to = join(x.owner, '..', `nowhere.${ending}`);
+      const to = join(x.owner, `letter.${ending}`);
       const asked = await x.call(w, 'file_job', { op: 'save', jobId: answer['jobId'] ?? '', to });
       assert.ok(asked.wait !== undefined, words(asked));
       const shown = JSON.stringify(x.p.cards('approval').at(-1)?.body);

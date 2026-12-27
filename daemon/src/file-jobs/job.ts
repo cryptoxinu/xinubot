@@ -618,7 +618,7 @@ export class FileJobs {
     const all = this.rows.left();
     const at = this.#p.clock.now();
     // What waits for the owner goes on waiting, as long as its run does and its folder is there.
-    const there = await readdir(placeOf(this.#p.data)).catch(() => []);
+    const there = await readdir(placeOf(this.#p.data)).catch((): string[] => []);
     const kept = new Set(
       all.flatMap((r) =>
         r.state === 'review' && there.includes(r.id) && this.rows.isWanted(r) ? [r.id] : [],

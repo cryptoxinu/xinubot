@@ -89,20 +89,22 @@ describe('handoff.return', () => {
     const l = await library();
     const titled = await l.PDFDocument.load(await textPdf(['Dear reader', 'the second page']));
     titled.setTitle(`Letter to ${NAME}`);
+    // Words under a box stand in what a reader gets, and in the bytes.
+    const LEFT = ['nothing left over', 'nothing beside the pages'];
     for (const [what, bytes, failed] of [
-      ['under a box', await textPdf([`Dear ${NAME}`, 'the second page (seen by me)']), 'nothing left over'],
-      ['in its title', Buffer.from(await titled.save()), 'nothing beside the pages'],
-      ['with a page less', await textPdf(['Dear reader']), 'page count'],
+      ['under a box', await textPdf([`Dear ${NAME}`, 'the second page (seen by me)']), LEFT],
+      ['in its title', Buffer.from(await titled.save()), ['nothing beside the pages']],
+      ['with a page less', await textPdf(['Dear reader']), ['page count']],
     ] as const) {
       const x = await jobLab(t);
       const w = await x.p.atWork();
       const c = await asksFor(x, w, 'acrobat', BLACKOUT);
       const done = await givesBack(x, w, c, bytes);
       assert.equal(answerOf(done)['state'], 'declined', `${what}: ${words(done)}`);
-      assert.deepEqual(failedIn(done), [failed], what);
+      assert.deepEqual(failedIn(done), failed, what);
       assert.deepEqual([answerOf(done)['outputs'], done.files ?? []], [undefined, []], what);
       const { checked, failed: named } = cardOf(x);
-      assert.deepEqual([checked, named], ['failed', [failed]], what);
+      assert.deepEqual([checked, named], ['failed', failed], what);
       assert.doesNotMatch(words(done), /Muster/);
     }
   });
@@ -141,7 +143,7 @@ describe('handoff.return', () => {
     const w = await x.p.atWork();
     const c = await asksFor(x, w, 'acrobat', BLACKOUT);
     const done = await givesBack(x, w, c, await encrypted(await textPdf(['a', 'b']), 'secret'));
-    assert.ok(['failed', 'declined'].includes(String(answerOf(done)['state'])), words(done));
+    assert.ok(['failed', 'declined'].includes(answerOf(done)['state'] as string), words(done));
     assert.equal(answerOf(done)['outputs'], undefined);
     assert.notEqual(cardOf(x).checked, 'passed');
   });
