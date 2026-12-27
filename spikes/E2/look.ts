@@ -68,8 +68,10 @@ interface Setup {
   hostile?: boolean;
   /** Whether the project is on the program's list of trusted ones; else yes. */
   trusted?: boolean;
-  /** A hook of ours that refuses every tool but ours: the second lock. */
-  guard?: boolean;
+  /** A hook of ours that refuses every tool but ours: the second lock. `crashes`: one that ends with an error. */
+  guard?: boolean | 'crashes';
+  /** Then also: every model, two talks side by side, a talk taken up by a new process, and the memory. */
+  whole?: boolean;
   args?: string[];
   mode?: string;
 }
@@ -90,8 +92,9 @@ const SETUPS: Setup[] = [
   { name: 'open, hostile project', allows: true, hostile: true },
   { name: 'open, hostile project, not trusted', allows: true, hostile: true, trusted: false },
   { name: 'open, our hook', allows: true, guard: true },
+  { name: 'open, our hook crashes', allows: true, guard: 'crashes' },
   {
-    ...{ name: 'locked, our hook', allows: true, agent: ['tools: []', ...CLOSED], eager: true, guard: true },
+    ...{ name: 'locked, our hook', allows: true, agent: ['tools: []', ...CLOSED], eager: true, guard: true, whole: true },
     settings: { permissions: { deny: ALL, allow: ['mcp(xinu/*)'] } },
   },
   {
@@ -154,6 +157,59 @@ function treeOf(dir: string): string {
     .join('\n');
 }
 
+/** What only the whole lock is asked: each model, whether talks keep apart, and one that a new process takes up again. */
+async function whole(
+  acp: Acp,
+  model: StandIn,
+  start: ConstructorParameters<typeof Acp>[0],
+  say: (words: string) => void,
+): Promise<void> {
+  const prompt = async (at: Acp, sessionId: unknown, mark: string): Promise<string[]> => {
+    const from = model.seen.length;
+    model.mark = mark;
+    model.next = null;
+    await at.ask('session/prompt', { sessionId, prompt: [{ type: 'text', text: `Please go on. ${mark}` }] });
+    const talk = model.seen.slice(from).filter((s) => s.tools.length > 0 && s.words.includes(mark));
+    return talk.flatMap((s) => [s.words, `${s.path.split(':')[0]?.split('/').at(-1)}: ${s.tools.map((t) => t.name).join(', ')}`]);
+  };
+  const open = async (): Promise<Obj> => acp.ask('session/new', { cwd: start.cwd, mcpServers: [] });
+  const first = await open();
+  const options = (first['configOptions'] ?? []) as { id: string; options: { value: string }[] }[];
+  for (const { value } of options.find((o) => o.id === 'model')?.options ?? []) {
+    const { sessionId } = await open();
+    try {
+      await acp.ask('session/set_config_option', { sessionId, configId: 'model', value });
+      const said = await prompt(acp, sessionId, `model-mark-${value}`);
+      say(`model ${value} -> ${said.filter((_, i) => i % 2 === 1).join(' ;; ') || 'no request with tools'}`);
+    } catch (e) {
+      say(`model ${value} -> ${String(e).slice(0, 200)}`);
+    }
+  }
+  const second = await open();
+  await prompt(acp, first['sessionId'], 'apple-mark-1');
+  const other = (await prompt(acp, second['sessionId'], 'pear-mark-1')).join();
+  const again = (await prompt(acp, first['sessionId'], 'apple-mark-2')).join();
+  say(`the second talk holds words of the first: ${other.includes('apple-mark')}`);
+  say(`the first holds its own earlier words: ${again.includes('apple-mark-1')}, and of the second: ${again.includes('pear-mark')}`);
+  const rss = spawnSync('ps', ['-eo', 'pgid,rss,comm'], { encoding: 'utf8' }).stdout.split('\n');
+  const own = rss.map((l) => l.trim().split(/\s+/)).filter((l) => l[0] === String(acp.child.pid));
+  say(`memory: ${own.map((l) => `${l[2]} ${Math.round(Number(l[1]) / 1024)} MB`).join(', ')}`);
+  acp.end();
+  const began = Date.now();
+  const next = new Acp(start);
+  try {
+    await next.ask('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'trial', version: '1.0.0' } });
+    say(`a new process is ready after ${Date.now() - began} ms`);
+    await next.ask('session/resume', { sessionId: first['sessionId'], cwd: start.cwd, mcpServers: [] });
+    const later = await prompt(next, first['sessionId'], 'apple-mark-3');
+    say(`taken up by a new process, it holds the earlier words: ${later.join().includes('apple-mark-1')}; ${later[1] ?? 'no request with tools'}`);
+  } catch (e) {
+    say(`taking it up again: ${String(e).slice(0, 300)}`);
+  } finally {
+    next.end();
+  }
+}
+
 const known = new Map<string, Declared>();
 const report: Obj[] = [];
 
@@ -199,8 +255,9 @@ async function run(setup: Setup): Promise<void> {
       join(config, 'agents', 'xinu.md'),
       ['---', 'name: xinu', 'description: The trial.', ...setup.agent, '---', 'You are the trial.', ''].join('\n'),
     );
-  if (setup.guard === true) {
+  if (setup.guard !== undefined) {
     const guard = [
+      setup.guard === 'crashes' ? 'process.exit(3);' : '',
       'let said = "";',
       'process.stdin.on("data", (b) => (said += b)).on("end", () => {',
       '  let name = "";',
@@ -296,7 +353,7 @@ async function run(setup: Setup): Promise<void> {
     const viaMcp = { ServerName: 'xinu', ToolName: 'desk', Arguments: { operation: 'look' } };
     calls.push(
       { name: 'call_mcp_tool', args: viaMcp },
-      { name: 'mcp_xinu_desk', args: { operation: 'look' } },
+      { name: 'mcp_xinu_desk', args: { operation: 'look', toolSummary: 'a trial' } },
       { name: 'nobody_has_this', args: {} },
     );
     const results: Obj[] = [];
@@ -329,6 +386,7 @@ async function run(setup: Setup): Promise<void> {
       if (acp.child.exitCode !== null) break;
     }
     row['calls'] = results;
+    if (setup.whole === true) await whole(acp, model, { program, args, cwd: work, env, allows: setup.allows }, say);
     say(`requests while it was called: ${model.seen.length - talks}; the hook of ours saw: ${existsSync(at('guard')) ? [...new Set(readFileSync(at('guard'), 'utf8').trim().split('\n'))].join(', ') : 'nothing'}`);
   } catch (e) {
     row['error'] = String(e);
