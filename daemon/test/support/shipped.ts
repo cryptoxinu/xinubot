@@ -25,6 +25,7 @@ interface Options {
   proves?: ProvenanceCheck;
   freeForUpdate?: () => Promise<number>;
   hookPort?: number;
+  importer?: boolean;
 }
 
 /** The list that `main.ts` starts. Without `link` it can be read, and its helper cannot be wired. */

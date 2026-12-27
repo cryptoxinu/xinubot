@@ -2,6 +2,7 @@ import type { Json } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Redactor } from '../ports.ts';
 import { put } from '../redact/edits.ts';
+import { remembered } from '../redact/remembered.ts';
 import { FIELD_TYPES } from '../trackers/types.ts';
 import { type Found, KINDS, isSecretField } from './kinds.ts';
 import { recognise, recogniseProgram } from './recognise.ts';
@@ -93,6 +94,9 @@ export function newLines(
   });
 }
 
+// Only raw recognition is reusable during one synchronous reading. Owner exceptions still depend on the path.
+const wordValues = remembered((text) => recognise(text));
+
 /**
  * Reads a file of `home/` as the owner's words, or as a program. In a skill and an automation the lines that the owner
  * wrote are read like a message, and the rest as a program. `inForce`: the text that stood there before the owner's
@@ -103,7 +107,7 @@ export const readingOf =
   (text: string): Found[] => {
     if (TRACKER.test(path)) return inTracker(text);
     if (CONNECTOR.test(path)) return inConnector(text);
-    if (WORDS.test(path)) return recognise(text);
+    if (WORDS.test(path)) return wordValues(text).map((f) => ({ ...f }));
     const found = recogniseProgram(text);
     if (inForce === undefined || !MIXED.test(path)) return found;
     const code = [...text.matchAll(FENCED)].map((m) => ({ start: m.index, end: m.index + m[0].length }));

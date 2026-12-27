@@ -73,6 +73,7 @@ async function knownPaths(w: World): Promise<Record<string, string[]>> {
     'GET /devices/{id}/work': of('SELECT id FROM devices', (id) => `/devices/${id}/work`),
     'GET /views/{id}': of('SELECT id FROM views', (id) => `/views/${id}`),
     'GET /imports/{id}': of('SELECT id FROM imports', (id) => `/imports/${id}`),
+    'GET /imports/{id}/list': of('SELECT id FROM imports', (id) => `/imports/${id}/list`),
     'GET /home/file': [`/home/file?path=${soul}`],
     'GET /home/history': [`/home/history?path=${soul}`],
     'GET /tasks/{bot}': ['/tasks/primary'],

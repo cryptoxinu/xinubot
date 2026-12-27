@@ -4,6 +4,7 @@ import { XinuError } from '../errors.ts';
 import type { IdPrefix } from '../ids.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
+import { isOldChat } from './old-chats.ts';
 import { HIDDEN } from './tombstones.ts';
 
 /** Of one source, and of one entry. What lies over them is left out, and the source counts as read in part. */
@@ -31,6 +32,11 @@ export interface Indexer {
   add(version: string, entries: readonly DocEntry[]): void;
   commit(version: string, o: { coverage: 'full' | 'partial' }): void;
   drop(t: Tx, sourceId: string): void;
+  /**
+   * Many short sources, each whole and at once, in the transaction that keeps their text. What is there of them goes.
+   * They stay until the next ones need the room: whoever gave them looks through the rest itself.
+   */
+  put(t: Tx, all: readonly { source: DocSource; entries: readonly DocEntry[] }[]): void;
   /** Whether a source needs no new version of the same text: its entries are still here, or it may have none. */
   has(sourceId: string): boolean;
 }
@@ -75,13 +81,8 @@ export class DocumentIndex implements Indexer {
     // It was purged or begun again meanwhile.
     if (open === undefined) return;
     const { source } = open;
-    const { newId, redactor, store } = this.#p;
-    const clean = (text: string): string => redactor().redact(text, 'store', { thread: null }).text;
-    store().tx((t) => {
-      const put = t.prepare(
-        `INSERT INTO chunks (id, kind, scope, space, path, heading, text, origin, labels, file_sha, created_at)
-         VALUES (?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      );
+    this.#p.store().tx((t) => {
+      const put = this.#putter(t, 'pending');
       for (const e of entries) {
         const length = e.title.length + e.text.length;
         if (
@@ -94,13 +95,35 @@ export class DocumentIndex implements Indexer {
         }
         open.entries++;
         open.characters += length;
-        put.run([
-          ...[newId('chk'), scopeOf(source), source.space, `${source.id}#${e.locator}`],
-          ...[clean(e.title), clean(e.text), source.labels.untrusted ? 'untrusted' : 'imported'],
-          ...[JSON.stringify(source.labels), version, source.at],
-        ]);
+        put(source, e, version);
       }
     });
+  }
+  #putter(t: Tx, kind: 'pending' | 'document'): (source: DocSource, e: DocEntry, version: string) => void {
+    const { newId, redactor } = this.#p;
+    const clean = (text: string): string => redactor().redact(text, 'store', { thread: null }).text;
+    const put = t.prepare(
+      `INSERT INTO chunks (id, kind, scope, space, path, heading, text, origin, labels, file_sha, created_at)
+       VALUES (?, '${kind}', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    return (source, e, version) =>
+      put.run([
+        ...[newId('chk'), scopeOf(source), source.space, `${source.id}#${e.locator}`],
+        ...[clean(e.title), clean(e.text), source.labels.untrusted ? 'untrusted' : 'imported'],
+        ...[JSON.stringify(source.labels), version, source.at],
+      ]);
+  }
+
+  put(t: Tx, all: readonly { source: DocSource; entries: readonly DocEntry[] }[]): void {
+    if (all.length === 0) return;
+    const put = this.#putter(t, 'document');
+    const version = `ver_${randomUUID()}`;
+    for (const { source, entries } of all) {
+      this.drop(t, source.id);
+      for (const e of entries.slice(0, CAPS.entries))
+        if (e.title.length + e.text.length <= CAPS.entry) put(source, e, version);
+    }
+    this.#makeRoom(t, '', version);
   }
 
   commit(version: string, o: { coverage: 'full' | 'partial' }): void {
@@ -159,21 +182,40 @@ export class DocumentIndex implements Indexer {
          AND file_sha <> ?`,
     ).run([sourceId, sourceId, but]);
   }
-  /** The sources used longest ago go first, and are read again when somebody uses them. */
-  #makeRoom(t: Tx, but: string): void {
+  /**
+   * The sources used longest ago go first, and are read again when somebody uses them. Old chats go before all others.
+   * What was just put, a source or a version, stays.
+   */
+  #makeRoom(t: Tx, but: string, version = ''): void {
     const count = (): number =>
       Number(t.prepare("SELECT count(*) AS n FROM chunks WHERE kind = 'document'").get()?.['n']);
     const most = this.#p.most ?? MOST_ENTRIES;
+    // The integer primary key bounds the number of rows. Two end lookups avoid recounting every previous batch.
+    const span = t.prepare('SELECT (SELECT max(n) FROM chunks) - (SELECT min(n) FROM chunks) + 1 AS n').get();
+    if (Number(span?.['n'] ?? 0) <= most) return;
+    const over = count() - most;
+    if (over <= 0) return;
+    this.#dropOldChats(t, over + Math.floor(most / 50), version);
     for (let left = count(); left > most; left = count()) {
       const oldest = t
         .prepare(
           `SELECT substr(path, 1, instr(path, '#') - 1) AS source FROM chunks WHERE kind = 'document'
-             AND substr(path, 1, instr(path, '#') - 1) <> ? ORDER BY created_at, n LIMIT 1`,
+             AND substr(path, 1, instr(path, '#') - 1) <> ? AND file_sha <> ? ORDER BY created_at, n LIMIT 1`,
         )
-        .get([but])?.['source'];
+        .get([but, version])?.['source'];
       if (typeof oldest !== 'string') return;
       this.#delete(t, oldest);
     }
+  }
+  /** At least so many entries of the oldest days, in one go: an import can bring a hundred thousand. */
+  #dropOldChats(t: Tx, entries: number, version: string): void {
+    t.prepare(
+      `WITH days AS (SELECT substr(path, 1, instr(path, '#') - 1) AS source, count(*) AS size, min(created_at) AS at
+           FROM chunks WHERE kind = 'document' AND ${isOldChat('path')} AND file_sha <> ?1 GROUP BY source),
+         gone AS (SELECT source, sum(size) OVER (ORDER BY at, source ROWS UNBOUNDED PRECEDING) - size AS ahead FROM days)
+       DELETE FROM chunks WHERE kind = 'document' AND ${isOldChat('path')} AND file_sha <> ?1
+         AND substr(path, 1, instr(path, '#') - 1) IN (SELECT source FROM gone WHERE ahead < ?2)`,
+    ).run([version, entries]);
   }
 }
 

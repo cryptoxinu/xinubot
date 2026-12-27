@@ -41,6 +41,9 @@ jobs:
             fi
           done
       - run: pnpm evals
+      # A large folder of an earlier assistant takes minutes, so no other run has it.
+      - if: ${{ !cancelled() }}
+        run: pnpm test:area import-long
       - if: always()
         run: cat evals/out/metrics.md >> "$GITHUB_STEP_SUMMARY"
       - if: always()

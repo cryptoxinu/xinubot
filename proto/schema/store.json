@@ -1379,6 +1379,30 @@
       },
       "primaryKey": ["id"]
     },
+    "import_items": {
+      "columns": {
+        "key": { "type": "text", "mark": "metadata" },
+        "import_id": { "type": "text", "mark": "metadata" },
+        "proposal_id": { "type": "text", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["key"]
+    },
+    "imported_chats": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "chat": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "import_id": { "type": "text", "mark": "metadata" },
+        "position": { "type": "integer", "mark": "metadata" },
+        "speaker": { "type": "text", "values": ["owner", "assistant"], "mark": "metadata" },
+        "said_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "text": { "type": "text", "mark": "content" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"],
+      "unique": [["chat", "position"]]
+    },
     "tombstones": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },

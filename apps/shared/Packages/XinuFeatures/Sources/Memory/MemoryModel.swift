@@ -17,13 +17,14 @@ final class MemoryModel {
     fileprivate var search: String { words.trimmingCharacters(in: .whitespacesAndNewlines) }
     fileprivate var isSearch: Bool { !search.isEmpty }
 
-    fileprivate func path(before: String?) -> String {
+    fileprivate func path(before: String?, chat: String? = nil) -> String {
       var parts = URLComponents()
       parts.path = "/memory/search"
       parts.queryItems = [
         URLQueryItem(name: "space", value: space), bot.map { URLQueryItem(name: "bot", value: $0) },
         isSearch ? URLQueryItem(name: "q", value: search) : nil,
         before.map { URLQueryItem(name: "before", value: $0) },
+        chat.map { URLQueryItem(name: "chat", value: $0) },
       ].compactMap(\.self)
       return (parts.string ?? parts.path).replacing("+", with: "%2B")
     }
@@ -33,6 +34,9 @@ final class MemoryModel {
   private(set) var things: [KnownThing] = []
   private(set) var lines: [KnownLine] = []
   private(set) var said: [SaidThere] = []
+  /// What was said to an earlier assistant: the pieces that a search has found, and without one how many there are.
+  private(set) var earlier: [EarlierTalk] = []
+  private(set) var oldChats: EarlierTalks?
   private(set) var next: String?
   /// Why there is nothing to show.
   private(set) var problem: String?
@@ -51,7 +55,9 @@ final class MemoryModel {
   var isKnown: Bool { answered?.space == asked.space && answered?.bot == asked.bot }
   var isAnswered: Bool { answered == asked }
   var isSearch: Bool { answered?.isSearch == true }
-  var isEmpty: Bool { things.isEmpty && lines.isEmpty && said.isEmpty }
+  var isEmpty: Bool {
+    things.isEmpty && lines.isEmpty && said.isEmpty && earlier.isEmpty && oldChats == nil
+  }
 
   // MARK: Reading
 
@@ -70,6 +76,7 @@ final class MemoryModel {
       // The owner has asked for something else in the meantime.
       guard asked == self.asked else { return }
       (things, lines, said) = (all, first.lines ?? [], first.said ?? [])
+      (earlier, oldChats) = (first.earlier ?? [], first.oldChats)
       (next, answered, problem) = (first.next, asked, nil)
     } catch is CancellationError {} catch {
       if asked == self.asked { problem = Words.problem(error) }
@@ -86,6 +93,12 @@ final class MemoryModel {
     let there = Set(things.map(\.id))
     things += (more.items ?? []).filter { !there.contains($0.id) }
     self.next = more.next
+  }
+
+  /// One conversation with an earlier assistant, page by page. It is kept nowhere here.
+  func talk(_ ref: String, after: String? = nil) async throws -> EarlierTalk {
+    let place = Asked(bot: nil, space: asked.space)
+    return try await workspace.load(place.path(before: after, chat: ref))
   }
 
   // MARK: Changing

@@ -1,4 +1,5 @@
 import type { Row, SqlValue } from '../../store/driver.ts';
+import { isOldChat } from '../old-chats.ts';
 import { HIDDEN } from '../tombstones.ts';
 import type { MemoryScope, RecallKind, SpaceContext } from '../types.ts';
 
@@ -11,6 +12,8 @@ export interface Reach {
   withheld: readonly string[];
   /** For the block of a turn: no document, no promise that is done, and a sensitive fact only for its own predicate. */
   auto: boolean;
+  /** Also what was said to an earlier assistant. */
+  past?: true;
   /** Sensitive predicates that the message names. */
   named: readonly string[];
   /** The owner's own words name these, so what another bot was told of them is wanted here (rules 34 and 35). */
@@ -56,6 +59,7 @@ const chunkIs = (q: Reach): string =>
     `CASE c.kind WHEN 'note' THEN c.scope IN ${IN('notes')} WHEN 'journal' THEN c.scope IN ${IN('journals')}
       WHEN 'round' THEN c.scope IN ${IN('threads')} AND c.created_at < $before
       ${q.auto ? '' : `WHEN 'document' THEN c.scope IN ${IN('facts')} OR c.scope = $here`} ELSE 0 END`,
+    ...(q.past === true ? [] : [`NOT ${isOldChat('c.path')}`]),
     ...(q.kinds === undefined ? [] : [`c.kind IN ${IN('kinds')}`]),
     ...(q.withheld.length === 0
       ? []

@@ -92,6 +92,13 @@
       "maxLength": 30,
       "examples": ["prp_01JZ0000000000000000000000"]
     },
+    "OldMessageId": {
+      "description": "One message of a talk with an earlier assistant (L15b).",
+      "type": "string",
+      "pattern": "^och_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["och_01JZ0000000000000000000000"]
+    },
     "TombstoneId": {
       "type": "string",
       "pattern": "^tmb_[0-9A-HJKMNP-TV-Z]{26}$",

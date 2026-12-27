@@ -127,6 +127,8 @@ export interface HomeRepo {
     commitOrChangeId: string,
   ): { change: LoggedChange; before: HomeView | null; after: HomeView };
   outsideEdits(): Promise<OutsideEdit[]>;
+  /** Throws for a text that cannot stand at this path. */
+  check(path: string, text: string): void;
   /** In `wire`, through `Host.extend`. `*` stands for one part of a path, `**` for any number. */
   addCheck(glob: string, check: Check): void;
   /** In `wire`: runs in the transaction of each commit, after the commit is recorded. */

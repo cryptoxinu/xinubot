@@ -91,6 +91,12 @@
         "sign_in": { "effect": "external_effect", "floor": "when a stored credential is released" }
       }
     },
+    "earlier_assistant": {
+      "load": "deferred",
+      "lane": "L15",
+      "labels": [],
+      "operations": { "offer": { "effect": "internal_write" } }
+    },
     "memory": {
       "load": "always",
       "lane": "L12",

@@ -260,6 +260,7 @@ export class ProposalQueue implements Proposals {
     if (q.decision === 'reject') {
       this.#settle(t, id, 'rejected', c.deviceId);
       appliers.get(p.kind)?.refused?.(t, p);
+      for (const below of this.broughtWith(t, p)) this.#settle(t, below, 'rejected', c.deviceId);
       return { proposal: this.#record(t, id) };
     }
     requireTheirs(t, { id: c.deviceId, kind: c.kind });
@@ -283,6 +284,20 @@ export class ProposalQueue implements Proposals {
     });
     this.#settle(t, id, 'accepted', c.deviceId);
     return { ...done, proposal: this.#record(t, id) };
+  }
+
+  /** What an import brought for a bot that came with it: without the bot it is nothing, so its "no" is one to all. */
+  broughtWith(r: Reader, p: ProposalRecord): string[] {
+    if (p.kind !== 'bot' || p.origin !== 'imported') return [];
+    return r
+      .prepare(
+        `SELECT id FROM proposals WHERE state = 'open' AND origin = 'imported' AND kind IN ('skill', 'automation')
+         AND target >= ?1 || '/' AND target < ?1 || '0'
+         AND source ->> '$.importId' = (SELECT source ->> '$.importId' FROM proposals WHERE id = ?2)
+         ORDER BY id`,
+      )
+      .all([p.target, p.id])
+      .map((x) => String(x['id']));
   }
 
   lapse(t: Tx, id: string): void {

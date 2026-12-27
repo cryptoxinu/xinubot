@@ -1959,6 +1959,277 @@ public struct ImportAnswer: Codable, Sendable, Equatable {
   }
 }
 
+public struct ImportListQuery: Codable, Sendable, Equatable {
+  public var after: String?
+
+  public init(after: String? = nil) {
+    self.after = after
+  }
+}
+
+/// What holds today in the place of an imported line.
+public struct ImportedAgainst: Codable, Sendable, Equatable {
+  public var factId: FactId
+  public var text: String
+
+  public init(factId: FactId, text: String) {
+    self.factId = factId
+    self.text = text
+  }
+}
+
+/// One thing that the earlier assistant knew. `ticked`: whether it is ticked from the start. Of the lines with the same `about` at most one can be kept.
+public struct ImportedLine: Codable, Sendable, Equatable {
+  public var proposalId: ProposalId
+  public var kind: Kind
+  public var text: String
+  public var isCut: Bool?
+  public var source: String
+  public var part: String?
+  public var bot: String?
+  public var ticked: Bool
+  public var sensitive: Bool?
+  public var about: String?
+  public var contradicts: ImportedAgainst?
+  public var notes: [String]
+
+  public init(proposalId: ProposalId, kind: Kind, text: String, isCut: Bool? = nil, source: String, part: String? = nil, bot: String? = nil, ticked: Bool, sensitive: Bool? = nil, about: String? = nil, contradicts: ImportedAgainst? = nil, notes: [String]) {
+    self.proposalId = proposalId
+    self.kind = kind
+    self.text = text
+    self.isCut = isCut
+    self.source = source
+    self.part = part
+    self.bot = bot
+    self.ticked = ticked
+    self.sensitive = sensitive
+    self.about = about
+    self.contradicts = contradicts
+    self.notes = notes
+  }
+
+  public enum Kind: OpenEnum {
+    case fact
+    case note
+    case unknown(String)
+
+    public static let known: [Self] = [.fact, .note]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "fact": self = .fact
+      case "note": self = .note
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .fact: "fact"
+      case .note: "note"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public enum ImportedState: OpenEnum {
+  case open
+  case accepted
+  case rejected
+  case unknown(String)
+
+  public static let known: [Self] = [.open, .accepted, .rejected]
+
+  public init(rawValue: String) {
+    switch rawValue {
+    case "open": self = .open
+    case "accepted": self = .accepted
+    case "rejected": self = .rejected
+    default: self = .unknown(rawValue)
+    }
+  }
+
+  public var rawValue: String {
+    switch self {
+    case .open: "open"
+    case .accepted: "accepted"
+    case .rejected: "rejected"
+    case .unknown(let value): value
+    }
+  }
+}
+
+public struct ImportedBot: Codable, Sendable, Equatable {
+  public var proposalId: ProposalId
+  public var state: ImportedState
+  public var slug: Slug
+  public var name: String
+  public var into: Bool?
+  public var brings: Int
+  public var notes: [String]
+
+  public init(proposalId: ProposalId, state: ImportedState, slug: Slug, name: String, into: Bool? = nil, brings: Int, notes: [String]) {
+    self.proposalId = proposalId
+    self.state = state
+    self.slug = slug
+    self.name = name
+    self.into = into
+    self.brings = brings
+    self.notes = notes
+  }
+}
+
+/// A task, a routine, or who somebody is. Each has its own yes. `when`: of a routine, in words. `waitsFor`: the bot that has to be taken first.
+public struct ImportedWork: Codable, Sendable, Equatable {
+  public var proposalId: ProposalId
+  public var state: ImportedState
+  public var name: String
+  public var text: String
+  public var when: String?
+  public var bot: Slug?
+  public var waitsFor: Slug?
+  public var notes: [String]
+
+  public init(proposalId: ProposalId, state: ImportedState, name: String, text: String, when: String? = nil, bot: Slug? = nil, waitsFor: Slug? = nil, notes: [String]) {
+    self.proposalId = proposalId
+    self.state = state
+    self.name = name
+    self.text = text
+    self.when = when
+    self.bot = bot
+    self.waitsFor = waitsFor
+    self.notes = notes
+  }
+}
+
+/// The old conversations that an import has found: one line of the list, ticked from the start. `kept` and `leftOut`: of the import that keeps them.
+public struct ImportedChats: Codable, Sendable, Equatable {
+  public var count: Int
+  public var from: Millis?
+  public var to: Millis?
+  public var state: State
+  public var importId: String?
+  public var kept: Int?
+  public var leftOut: Int?
+
+  public init(count: Int, from: Millis? = nil, to: Millis? = nil, state: State, importId: String? = nil, kept: Int? = nil, leftOut: Int? = nil) {
+    self.count = count
+    self.from = from
+    self.to = to
+    self.state = state
+    self.importId = importId
+    self.kept = kept
+    self.leftOut = leftOut
+  }
+
+  public enum State: OpenEnum {
+    case open
+    case reading
+    case kept
+    case failed
+    case unknown(String)
+
+    public static let known: [Self] = [.open, .reading, .kept, .failed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "open": self = .open
+      case "reading": self = .reading
+      case "kept": self = .kept
+      case "failed": self = .failed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .open: "open"
+      case .reading: "reading"
+      case .kept: "kept"
+      case .failed: "failed"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// What an import asks for (L15, rules 31 and 32). `next`: more lines come after these; bots, tasks, routines and people stand on the first page alone.
+public struct ImportList: Codable, Sendable, Equatable {
+  public var importId: String
+  public var state: State
+  public var kept: Int
+  public var known: [ImportedLine]
+  public var next: String?
+  public var conversations: ImportedChats?
+  public var bots: [ImportedBot]
+  public var tasks: [ImportedWork]
+  public var routines: [ImportedWork]
+  public var people: [ImportedWork]
+
+  public init(importId: String, state: State, kept: Int, known: [ImportedLine], next: String? = nil, conversations: ImportedChats? = nil, bots: [ImportedBot], tasks: [ImportedWork], routines: [ImportedWork], people: [ImportedWork]) {
+    self.importId = importId
+    self.state = state
+    self.kept = kept
+    self.known = known
+    self.next = next
+    self.conversations = conversations
+    self.bots = bots
+    self.tasks = tasks
+    self.routines = routines
+    self.people = people
+  }
+
+  public enum State: OpenEnum {
+    case reading
+    case ready
+    case failed
+    case unknown(String)
+
+    public static let known: [Self] = [.reading, .ready, .failed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "reading": self = .reading
+      case "ready": self = .ready
+      case "failed": self = .failed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .reading: "reading"
+      case .ready: "ready"
+      case .failed: "failed"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct ImportKeepRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var proposalIds: [ProposalId]
+  public var conversations: Bool?
+
+  public init(clientOpId: ClientOpId, proposalIds: [ProposalId], conversations: Bool? = nil) {
+    self.clientOpId = clientOpId
+    self.proposalIds = proposalIds
+    self.conversations = conversations
+  }
+}
+
+public struct ImportKept: Codable, Sendable, Equatable {
+  public var kept: Int
+  public var importId: String?
+
+  public init(kept: Int, importId: String? = nil) {
+    self.kept = kept
+    self.importId = importId
+  }
+}
+
 public struct ExtensionsAnswer: Codable, Sendable, Equatable {
   public var extensions: [JSONValue]
 
@@ -2105,14 +2376,16 @@ public struct MemorySearchQuery: Codable, Sendable, Equatable {
   public var space: Slug?
   public var bot: Slug?
   public var before: String?
+  public var chat: String?
   public var places: Int?
   public var refs: String?
 
-  public init(q: String? = nil, space: Slug? = nil, bot: Slug? = nil, before: String? = nil, places: Int? = nil, refs: String? = nil) {
+  public init(q: String? = nil, space: Slug? = nil, bot: Slug? = nil, before: String? = nil, chat: String? = nil, places: Int? = nil, refs: String? = nil) {
     self.q = q
     self.space = space
     self.bot = bot
     self.before = before
+    self.chat = chat
     self.places = places
     self.refs = refs
   }
@@ -7384,6 +7657,9 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/home/revert", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/imports", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/imports/{id}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/imports/{id}/list", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/imports/{id}/keep", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/imports/{id}/stop", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/extensions", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "DELETE", path: "/extensions/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/proposals", auth: .device, approvalKey: nil, mutation: false, transient: false),
