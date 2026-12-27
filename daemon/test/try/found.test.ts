@@ -221,6 +221,38 @@ test('try.found: a limit of the model that a try-out runs into holds back no que
   assert.deepEqual(d.rows("SELECT count(*) AS n FROM events WHERE type = 'health.changed'"), health);
 });
 
+test('try.found: "Pause everything" ends the question that a try-out has under way, and no later one is asked', async (t) => {
+  const asked: string[] = [];
+  const d = await wholeDaemon(
+    t,
+    (seen) => {
+      const text = JSON.stringify(seen);
+      asked.push(text);
+      return text.includes('And by bus?')
+        ? { events: [{ text: 'By bus' }, { stall_ms: 60_000 }, { stop: 'end' }] }
+        : says('By train then.');
+    },
+    { tries: TRIES },
+  );
+  const thread = await d.thread();
+  await d.ask(thread, 'How do I get to Lisbon?');
+  await tryOut(d, true);
+  const asks = (text: string): Promise<JsonObject> =>
+    d.phone.change('POST', `/try/on/threads/${thread}/messages`, {
+      blocks: [{ type: 'text', text, inputKind: 'typed' }],
+    });
+  await asks('And by bus?');
+  await until('it is asked', () => asked.some((text) => text.includes('And by bus?')), 30_000);
+  assert.ok(noteOf(d).heldMicro > 0);
+  await d.phone.change('POST', '/pause', {});
+  await until('the question is over', () => noteOf(d).heldMicro === 0, 30_000);
+  assert.doesNotMatch(spoken(d), /provider_not_allowed/);
+  const before = asked.length;
+  await asks('And by boat?');
+  await until('it was turned down', () => /try\.not_asked.*provider_not_allowed/.test(spoken(d)), 30_000);
+  assert.equal(asked.length, before);
+});
+
 test('try.found: a model that is allowed for one space alone is not asked while another has something in the copy', async (t) => {
   let asked = 0;
   const d = await wholeDaemon(t, () => ((asked += 1), says('Yes.')), { tries: TRIES });
@@ -235,12 +267,8 @@ test('try.found: a model that is allowed for one space alone is not asked while 
   await d.phone.change('POST', `/try/on/threads/${thread}/messages`, {
     blocks: [{ type: 'text', text: 'And now?', inputKind: 'typed' }],
   });
-  await until(
-    'it was turned down',
-    () => noteOf(d).spentMicro === 0 && /space|not allowed/.test(spoken(d)),
-    30_000,
-  );
-  assert.equal(asked, before);
+  await until('it was turned down', () => /try\.not_asked.*provider_not_allowed/.test(spoken(d)), 30_000);
+  assert.deepEqual([asked, noteOf(d).spentMicro], [before, 0]);
 });
 /** What the try-out has said of itself. */
 const spoken = (d: WholeDaemon): string => d.lines.filter((l) => l.includes('try.')).join('');

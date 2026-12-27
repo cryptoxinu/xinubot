@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { TryStatus } from '@xinu/proto';
@@ -144,6 +152,23 @@ test('try.newer: a build that is not ours is never started, and the owner reads 
     assert.deepEqual(left(u), []);
   }
   assert.deepEqual([laid, running(u)], [[], []]);
+});
+
+test('try.newer: the app of a release is started again only while it is still the one that was checked', async (t) => {
+  const { u, laid } = await offered(t);
+  u.check.lays = (app) => Promise.resolve(writeFileSync(join(app, 'xinud.mjs'), 'as it was checked'));
+  await tryOut(u.d, false, '1.1.0');
+  assert.equal(laid.length, 1);
+  await u.d.stop();
+  // As long as before, so that no size tells.
+  writeFileSync(join(u.d.root, 'try', 'build', 'staged.app', 'xinud.mjs'), 'as it was CHECKED');
+  const next = await u.asBefore(Promise.resolve());
+  takesPhone(next, u.d);
+  assert.equal(await next.host.need('try'), 'ready');
+  await until('it is gone', () => left(u).length === 0);
+  const { state, fault } = await tryIsGone(next);
+  assert.deepEqual([state, fault], ['none', 'not_ours']);
+  assert.deepEqual([laid.length, running(u)], [1, []]);
 });
 
 test('try.newer: "Delete" while the build is being checked leaves nothing, and starts nothing', async (t) => {
