@@ -268,7 +268,7 @@ import XinuSync
     let thing = try #require(Self.things().first)
     let page = CorrectWords(
       thing: thing, value: .constant("cashews"),
-      problem: "Your Mac cannot be reached right now.")
+      problem: CorrectSheet.saveProblem(DaemonError.down))
     let problems = LookPicture.check(
       page.padding(Space.l), "correct-\(size == .large ? "usual" : "largest")", size: size,
       hasField: true)
