@@ -53,6 +53,9 @@ const holds = (d: TrackerDay, firm: string, field: string, value: string): Promi
       ).length > 0,
     SOON_MS,
   );
+/** What to read when nothing came into the sheet. */
+const state = (d: TrackerDay): string =>
+  `${JSON.stringify(d.rows('SELECT * FROM sheet_links'))} ${JSON.stringify(d.rows('SELECT kind, state, path FROM doc_edits'))} ${d.lines.slice(-6).join('')}`;
 /** The step after an edit has found what the edit has written, so that both sides know the same. */
 const isEven = (d: TrackerDay, firm: string, field: string, value: string): Promise<void> =>
   until(
@@ -96,11 +99,7 @@ test('daemon.both_ways: a value changed in the tracker lands in its cell and now
   await edits(d, 'Firm 3', { next_step: 'Send the deck, then call' });
   const first = sheet({ 3: 'Firm 3,"Person, 3",lead,"Send the deck, then call",  x3 ' });
   await until('the cell', () => read() === first, SOON_MS).catch((e: unknown) => {
-    assert.equal(
-      read(),
-      first,
-      `${String(e)} ${JSON.stringify(d.rows('SELECT * FROM sheet_links'))} ${d.lines.slice(-6).join('')}`,
-    );
+    assert.equal(read(), first, `${String(e)} ${state(d)}`);
   });
   assert.deepEqual(readdirSync(folder), ['pipeline.csv'], 'no copy lies beside it');
   await isEven(d, 'Firm 3', 'next_step', 'Send the deck, then call');
@@ -150,7 +149,15 @@ test('daemon.both_ways_killed: a daemon that dies after it wrote into the sheet 
   const first = await d.asProcess({ XINU_FAULT: 'doc_written:1' }, CHILD);
   await beginNow(d.phone);
   await edits(d, 'Firm 2', { next_step: 'Visit' });
-  assert.deepEqual(await first.ended, { code: null, signal: 'SIGKILL' }, 'it ended where it was told to');
+  let end: Awaited<typeof first.ended> | null = null;
+  void first.ended.then((e) => {
+    end = e;
+  });
+  await until('its end', () => end !== null, SOON_MS).catch((e: unknown) => {
+    first.child.kill('SIGKILL');
+    assert.fail(`${String(e)} ${state(d)}`);
+  });
+  assert.deepEqual(end, { code: null, signal: 'SIGKILL' }, 'it ended where it was told to');
   const once = sheet({ 2: 'Firm 2,"Person, 2",lead,Visit,  x2 ' });
   assert.equal(read(), once);
   const second = await d.asProcess({}, CHILD);
@@ -186,9 +193,7 @@ test('daemon.both_ways_online: the cell of a sheet at a service is changed and n
 
   await edits(d, 'Firm 3', { next_step: 'Send the deck' });
   await until('the cell', () => online.at('D4') === 'Send the deck', SOON_MS).catch((e: unknown) =>
-    assert.fail(
-      `${String(e)} ${JSON.stringify(d.rows('SELECT * FROM sheet_links'))} ${d.lines.slice(-6).join('')}`,
-    ),
+    assert.fail(`${String(e)} ${state(d)}`),
   );
   const values = (all: typeof before) => all.map((r) => r.map((c) => c.v));
   const expected = values(before);
