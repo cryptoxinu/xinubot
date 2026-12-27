@@ -63,6 +63,11 @@ const ROWS = 'apps/shared/Packages/XinuStore/Sources/XinuStore/Rows.swift';
 
 test('parity.seams: no text of the store of the apps is read or written as it lies there', (t) => {
   const open = [
+    '"INSERT INTO asides (run_id, thread_id, bot) SELECT run_id, thread_id, opened(json) FROM messages"',
+    '"INSERT INTO asides (run_id, thread_id, bot) SELECT run_id, thread_id, sealed(json) FROM messages"',
+    '"UPDATE asides SET bot = coalesce(bot, ?)"',
+    '"UPDATE asides SET bot = coalesce(excluded.bot, thread_id)"',
+    '"UPDATE asides SET bot = coalesce(excluded.bot, bot) || ?"',
     'db.execute(sql: "SELECT json FROM threads WHERE id = ?")',
     'db.execute(sql: "SELECT id, cards.json AS json FROM cards")',
     'db.execute(sql: "SELECT * FROM composer")',
@@ -86,6 +91,8 @@ test('parity.seams: no text of the store of the apps is read or written as it li
   assert.match(runTool('check-seams.ts', [tree(t, { [ROWS]: later })]).output, /Rows\.swift:3/);
 
   const fine = [
+    '"INSERT INTO asides (run_id, thread_id, bot) SELECT run_id, thread_id, sealed(opened(json) ->> \'$.guest\') FROM messages WHERE run_id IS NOT NULL ON CONFLICT (run_id) DO UPDATE SET bot = coalesce(asides.bot, excluded.bot)"',
+    '"INSERT INTO asides (run_id, thread_id, bot) VALUES (?, ?, sealed(?)) ON CONFLICT (run_id) DO UPDATE SET bot = coalesce(excluded.bot, bot)"',
     `"SELECT id, opened(json) AS json FROM messages WHERE run_id = ? AND opened(json) ->> '$.body' = ?"`,
     '"INSERT INTO cards (id, state, json) VALUES (?, ?, sealed(?)) ON CONFLICT (id) DO UPDATE SET json = excluded.json"',
     '"UPDATE events SET type = \'purged\', json = NULL WHERE json IS NOT NULL AND instr(opened(json), ?)"',
