@@ -96,6 +96,9 @@ struct BotPage: View {
       PageCard(
         "doc.text", "Library", line: "Files, notes and tasks", id: "bot.library"
       ) { go(.library(bot)) }
+      PageCard(
+        "repeat", "Routines", line: RoutineWords.card(entry.face.name), id: "bot.routines"
+      ) { go(.surface(RoutinesSurface.route(bot))) }
       if entry.bot.state == .active {
         PageCard(
           "lightbulb", "Ideas", line: IdeaWords.card(entry.face.name), id: "bot.ideas"
