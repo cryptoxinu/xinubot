@@ -148,6 +148,7 @@ struct SheetWord: View {
   }
 
   var body: some View {
-    WordButton(title, kind, id: id, action: action).frame(minHeight: Size.touch)
+    WordButton(title, kind, id: id, action: action).multilineTextAlignment(.center)
+      .frame(minHeight: Size.touch)
   }
 }
