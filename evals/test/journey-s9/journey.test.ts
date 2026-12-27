@@ -50,7 +50,7 @@ const kind = (x: WholeDaemon, k: string) =>
   x.rows('SELECT id, state, body FROM cards WHERE kind = ? ORDER BY id', k);
 const count = (x: WholeDaemon): number => x.rows('SELECT n FROM home_changes').length;
 
-test('S9.interview: a bot is asked for in a chat, corrected, signed once, speaks first and is taken back', async (t) => {
+test('S9.interview: a bot is asked for in a chat, corrected, signed once, speaks first and is removed', async (t) => {
   const x = await world(t, [
     () => tool('skill', 'load', { name: 'designing-a-bot' }),
     () =>
@@ -124,8 +124,15 @@ test('S9.interview: a bot is asked for in a chat, corrected, signed once, speaks
   );
 
   const [made] = x.rows("SELECT change_id FROM home_changes WHERE verb = 'create' ORDER BY n DESC LIMIT 1");
-  await x.phone.change('POST', '/home/revert', { commit: String(made?.['change_id']) });
-  assert.deepEqual(await roster(x), ['primary'], 'a revert from the phone takes the bot back');
+  await assert.rejects(x.phone.change('POST', '/home/revert', { commit: String(made?.['change_id']) }), {
+    code: 'conflict',
+  });
+  assert.deepEqual(await roster(x), ['primary', 'trips']);
+  assert.ok((await app.all()).some((a) => a.bot === 'trips' && a.slug === 'dates' && a.enabled));
+  const detail = await x.phone.call('GET', '/bots/trips');
+  assert.partialDeepStrictEqual(detail['counts'], { automations: 2, threads: 1 });
+  await x.phone.change('DELETE', '/bots/trips', { keepKnowledge: false });
+  assert.deepEqual(await roster(x), ['primary']);
   assert.deepEqual(
     (await app.all()).filter((a) => a.bot === 'trips' && a.enabled),
     [],

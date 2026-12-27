@@ -39,6 +39,8 @@ public struct HomeChange: Decodable, Sendable, Equatable, Identifiable {
     case later
     case done
     case first
+    case remove
+    case unavailable
   }
 
   public let commit: String
@@ -57,8 +59,20 @@ public struct HomeChange: Decodable, Sendable, Equatable, Identifiable {
   public var id: String { changeId }
 
   /// Why it cannot be taken back.
-  public var reason: Stays? { stays.flatMap(Stays.init) }
-  public var canGoBack: Bool { stays == nil }
+  public var reason: Stays? {
+    if let stays { return Stays(rawValue: stays) ?? .unavailable }
+    // An older Mac can offer to take back a creation or restoration as a plain change of files.
+    for path in paths where path.hasPrefix("bots/") && path.hasSuffix("/BOT.yaml") {
+      if verb == "create" || back?.contains("--- \(path)\n+++ /dev/null\n") == true {
+        return .remove
+      }
+    }
+    guard let back, back.hasPrefix("--- "), back.contains("\n+++ "), back.contains("\n@@ ") else {
+      return .unavailable
+    }
+    return nil
+  }
+  public var canGoBack: Bool { reason == nil }
 }
 
 extension Workspace {
@@ -101,7 +115,8 @@ extension Workspace {
 
   /// The daemon refuses with `conflict` when a later change stands in the way.
   public func takeBack(_ change: HomeChange) async throws -> FileOutcome {
-    outcome(
+    guard change.canGoBack else { throw DaemonError.unreadable }
+    return outcome(
       try await now(
         Mutation(
           kind: .other, route: "POST /home/revert", body: ["commit": .string(change.changeId)])))

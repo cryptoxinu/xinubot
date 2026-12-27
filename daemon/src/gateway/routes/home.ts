@@ -8,9 +8,9 @@ import type {
   HomeRevertRequest,
   Json,
 } from '@xinu/proto';
+import { MOST_PREVIEW } from '../../bots/ends.ts';
 import { diffOf } from '../../bots/git/lines.ts';
 import { type LoggedChange, changesOf } from '../../bots/home-log.ts';
-import type { HomeRepo } from '../../bots/home-repo.ts';
 import { frontOf } from '../../bots/front-matter.ts';
 import { capOf, kindOf } from '../../bots/home-paths.ts';
 import type { Reader } from '../../engine/rows.ts';
@@ -56,7 +56,7 @@ export function mountHome(o: Pick<BotRoutes, 'home' | 'edits' | 'ends' | 'words'
     handle(t, { query: { path, limit = DEFAULT_LIMIT } }) {
       let room = MOST_SHOWN;
       const commits = changesOf(t, path, Number(limit)).map((change) => {
-        const shown = lookAt(o.home(), t, change, path.replace(/\/$/, ''), Math.min(room, MOST_OF_ONE));
+        const shown = lookAt(o, t, change, path.replace(/\/$/, ''), Math.min(room, MOST_PREVIEW));
         room -= (shown.diff?.length ?? 0) + (shown.back?.length ?? 0);
         return { ...change, ...shown };
       });
@@ -86,21 +86,26 @@ function aboutText(path: string, text: string): Pick<HomeFile, 'data' | 'cap'> {
   }
 }
 
-/** What a history shows in whole, and what one change of it does. */
+/** The space for all the changes of one answer. */
 const MOST_SHOWN = 1_000_000;
-const MOST_OF_ONE = 100_000;
 
 interface Shown {
   /** What it changed, of the files that were asked for. Not there when it is too long to be shown. */
   diff?: string;
   /** What taking it back would change now, in every file. Not there when that cannot be done, or not be shown. */
   back?: string;
-  /** Why it cannot be taken back: a later change touched the same lines, it was done already, or it is the first. */
-  stays?: 'later' | 'done' | 'first';
+  /** Why the owner cannot take the change back here. */
+  stays?: 'later' | 'done' | 'first' | 'remove' | 'unavailable';
 }
 
-function lookAt(home: HomeRepo, r: Reader, change: LoggedChange, path: string, room: number): Shown {
-  const { before, after } = home.sides(r, change.changeId);
+function lookAt(
+  o: Pick<BotRoutes, 'home' | 'ends'>,
+  r: Reader,
+  change: LoggedChange,
+  path: string,
+  room: number,
+): Shown {
+  const { before, after } = o.home().sides(r, change.changeId);
   const diff = change.paths
     .filter((p) => p === path || p.startsWith(`${path}/`))
     .map((p) => diffOf(p, before?.read(p) ?? null, after.read(p)))
@@ -108,14 +113,13 @@ function lookAt(home: HomeRepo, r: Reader, change: LoggedChange, path: string, r
   const shown: Shown = diff.length > room ? {} : { diff };
   if (before === null) return { ...shown, stays: 'first' };
   try {
-    const now = home.view(r);
-    const back = home
-      .inverse(r, change.changeId)
-      .files.map((f) => diffOf(f.path, now?.read(f.path) ?? null, f.text))
-      .join('\n');
-    return back.length > room - (shown.diff?.length ?? 0) ? shown : { ...shown, back };
+    const { back } = o.ends.preview(r, change);
+    if (back.length > room - (shown.diff?.length ?? 0)) return { ...shown, stays: 'unavailable' };
+    return { ...shown, back };
   } catch (e) {
     if (!(e instanceof XinuError) || e.code !== 'conflict') throw e;
+    const reason = e.details?.['reason'];
+    if (reason === 'remove' || reason === 'unavailable') return { ...shown, stays: reason };
     return { ...shown, stays: e.details?.['path'] === undefined ? 'done' : 'later' };
   }
 }
