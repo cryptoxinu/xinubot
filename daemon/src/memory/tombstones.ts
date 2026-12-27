@@ -64,6 +64,19 @@ export const between = (f: string): string => `(${f}.value = '(none)' AND ${f}.v
   AND ${f}.predicate GLOB 'said/*'
   AND EXISTS (SELECT 1 FROM facts made WHERE made.id = ${f}.superseded_by AND made.predicate <> ${f}.predicate))`;
 
+/**
+ * Purges to resume, oldest first. A backup may still hold what they remove.
+ * Both vault operations finish in the transaction that writes their tombstone.
+ */
+export const openPurges = (r: Reader): string[] =>
+  r
+    .prepare(
+      `SELECT id FROM tombstones t WHERE mode = 'purge' AND kind NOT IN ('vault_item', 'vault_value') AND NOT EXISTS (
+         SELECT 1 FROM memory_audit a WHERE a.op = 'purge_done' AND a.target = t.id) ORDER BY created_at, id`,
+    )
+    .all()
+    .map((x) => String(x['id']));
+
 export function putTombstone(
   t: Tx,
   o: {

@@ -1,4 +1,5 @@
 import { closeSync, fsyncSync, openSync } from 'node:fs';
+import { openPurges } from '../memory/tombstones.ts';
 import { type SqlDriver } from '../store/driver.ts';
 import { openDatabase } from '../store/driver-node-sqlite.ts';
 import { trouble } from './destination.ts';
@@ -46,14 +47,7 @@ export function readFacts(db: Pick<SqlDriver, 'prepare'>): CopyFacts {
     auditHead: noted === null ? NO_AUDIT : (JSON.parse(noted) as CopyFacts['auditHead']),
     ledgerN: Number(meta('ledger_n') ?? 0),
     letGo: JSON.parse(meta(LET_GO) ?? '[]') as string[],
-    openPurges: db
-      .prepare(
-        // One of an item of the vault is over with the transaction that notes it.
-        `SELECT id FROM tombstones t WHERE mode = 'purge' AND kind <> 'vault_item' AND NOT EXISTS (
-           SELECT 1 FROM memory_audit a WHERE a.op = 'purge_done' AND a.target = t.id)`,
-      )
-      .all()
-      .map((r) => String(r['id'])),
+    openPurges: openPurges(db),
     blobs: db
       .prepare('SELECT sha256, size FROM blobs WHERE refs > 0 ORDER BY sha256')
       .all()

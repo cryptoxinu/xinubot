@@ -29,7 +29,7 @@ import { sentence } from '../../host.ts';
 import { isFewWords, speaksOfTask, taughtBy } from '../../tasks/purge.ts';
 import { NOT_ME, repeatsOf } from '../forget.ts';
 import { note, noted } from '../ledger.ts';
-import { type Match, digests, matchOf, putTombstone } from '../tombstones.ts';
+import { type Match, digests, matchOf, openPurges, putTombstone } from '../tombstones.ts';
 import type { Reader } from '../types.ts';
 import { letGoOfPeople } from '../people.ts';
 import { accountsIn, cameFrom, letGoOfThreads, runsOf, writtenBy } from './accounts.ts';
@@ -938,16 +938,7 @@ export class DataPurger implements Purger {
     );
   }
   #open(): string[] {
-    return this.#p.store().readTx((r) =>
-      r
-        .prepare(
-          // Both of the vault, "don't keep that" and the late catch, are done in the transaction that writes the tombstone.
-          `SELECT id FROM tombstones t WHERE mode = 'purge' AND kind NOT IN ('vault_item', 'vault_value') AND NOT EXISTS (
-             SELECT 1 FROM memory_audit a WHERE a.op = 'purge_done' AND a.target = t.id) ORDER BY created_at, id`,
-        )
-        .all()
-        .map((x) => String(x['id'])),
-    );
+    return this.#p.store().readTx(openPurges);
   }
   #has(op: string, id: string): boolean {
     return this.#p.store().readTx((r) => noted(r, op, id));
