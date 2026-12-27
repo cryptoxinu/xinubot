@@ -239,8 +239,8 @@ final class OwnMacModel {
     switch fault {
     case .noImage:
       "Apple did not name a macOS that this Mac can run in a Mac of its own. Try again later."
-    case .newer:
-      "The macOS that Apple offers is newer than the one on this Mac. Update this Mac first."
+    case .refused:
+      "This Mac cannot run the macOS that Apple offers for a Mac of the bot. Update this Mac first."
     case .download:
       "macOS could not be loaded from Apple. Check the internet of this Mac and try again."
     case .install: "macOS could not be installed. Nothing of it was kept."

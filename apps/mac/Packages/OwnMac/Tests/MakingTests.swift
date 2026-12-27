@@ -88,7 +88,6 @@ private let least = GuestSize(memoryMb: 4096, cpus: 2)
     maker = GuestMaker(
       .init(
         tools: tools, clock: clock,
-        hostOs: OperatingSystemVersion(majorVersion: 27, minorVersion: 1, patchVersion: 0),
         free: { [weak self] _ in self?.free }, report: { [weak self] in self?.reports.append($0) },
         leave: { [weak self] in self?.hasLeft += 1 }))
   }
@@ -225,7 +224,8 @@ private let least = GuestSize(memoryMb: 4096, cpus: 2)
     let cases: [(offers: AppleImage?, fault: MakingFault)] = [
       (nil, .noImage),
       (image("https://apple.com.example/x"), .noImage),
-      (image("https://x.apple.com", "27.1.1"), .newer),
+      // Apple's framework says that it does not run here, however old it is.
+      (image("https://x.apple.com", "26.0", needs: nil), .refused),
       // With more than was kept free for it nothing is made.
       (image("https://x.apple.com", needs: GuestSize(memoryMb: 8192, cpus: 2)), .larger),
       (image("https://x.apple.com", needs: GuestSize(memoryMb: 4096, cpus: 4)), .larger),
@@ -243,8 +243,29 @@ private let least = GuestSize(memoryMb: 4096, cpus: 2)
     #expect(lab.isGone(.install), "it is not the one that was looked at")
   }
 
+  @Test("a Mac behind the newest image makes the guest that Apple's framework runs there")
+  func newerThanThisMac() async throws {
+    // Newer than any Mac that this test runs on.
+    lab.tools.offers = image("https://x.apple.com", "99.3.1")
+    lab.tools.installs = "99.3.1"
+    lab.make()
+    try await lab.helperSpeaks()
+    await lab.eventually { lab.tools.machine.heard.contains(HostWord(stop: true)) }
+    lab.tools.ended(.off)
+    await lab.inTime { lab.hasLeft == 1 }
+    #expect(lab.files.isMade && lab.reports.last == .made(attempt: 3, os: "99.3.1"))
+  }
+
+  @Test("the page hears only of an image that runs here", arguments: [true, false])
+  func looksForOne(_ runs: Bool) async throws {
+    lab.tools.offers = image("https://x.apple.com", "99.3.1", needs: runs ? least : nil)
+    lab.maker.take(.look)
+    await lab.eventually { lab.hasLeft > 0 }
+    #expect(lab.reports == [.image(os: runs ? "99.3.1" : nil)])
+  }
+
   private func image(
-    _ url: String, _ os: String = "27.0.0", needs: GuestSize = least
+    _ url: String, _ os: String = "27.0.0", needs: GuestSize? = least
   ) -> AppleImage { AppleImage(url: URL(string: url)!, os: os, needs: needs) }
 
   @Test(arguments: ["fetch", "install"])

@@ -73,16 +73,25 @@ public struct GuestFolder: Sendable {
     if runningOS != version { try Data(version.utf8).write(to: observation, options: .atomic) }
   }
 
-  public static func supports(_ version: String, on host: OperatingSystemVersion) -> Bool {
+  /// Whether this macOS inside may run here. Of an image Apple's framework says so itself, also of one that is newer than this
+  /// Mac, and the guest was made only then (L60 rule 4). It cannot be asked about a macOS that updated itself inside. Only there
+  /// the versions are compared: it is not newer than the one that the guest was made with, nor than this Mac's.
+  public func mayRun(_ version: String, on host: OperatingSystemVersion) -> Bool {
+    guard let inside = Self.numbers(version) else { return false }
+    let known: [[Int]?] = [
+      [host.majorVersion, host.minorVersion, host.patchVersion], os.flatMap(Self.numbers),
+    ]
+    return known.contains { $0.map { !$0.lexicographicallyPrecedes(inside) } ?? false }
+  }
+
+  private static func numbers(_ version: String) -> [Int]? {
     let parts = version.split(separator: ".", omittingEmptySubsequences: false)
     guard (1...3).contains(parts.count),
       parts.allSatisfy({
         (1...6).contains($0.count) && $0.utf8.allSatisfy { (48...57).contains($0) }
       })
-    else { return false }
-    let numbers = parts.compactMap { Int($0) } + Array(repeating: 0, count: 3 - parts.count)
-    return ![host.majorVersion, host.minorVersion, host.patchVersion].lexicographicallyPrecedes(
-      numbers)
+    else { return nil }
+    return parts.compactMap { Int($0) } + Array(repeating: 0, count: 3 - parts.count)
   }
 
   /// What the live files hold on the disk, with the blocks that a copy shares.

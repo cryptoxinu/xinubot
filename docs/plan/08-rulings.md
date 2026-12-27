@@ -3044,7 +3044,8 @@ reach of another's.
 6. **macOS inside the guest is not updated in this version;** its own download is off. Health says when it is 60 days behind,
    counted from the day on which it was first seen to be older than the host's, as nobody tells when Apple brought out a version.
    The way is to make the guest anew at the Mac: the page names what is lost, and deletes the old one first, as there is no
-   room for two. A guest newer than its host does not start. Before the owner signs in to anything inside a guest, an update
+   room for two. A guest whose macOS updated itself past the host's and past the one it was made with does not start
+   (CHANGES 1385). Before the owner signs in to anything inside a guest, an update
    inside it has to be proven.
 
 **R-226. Order of building.**

@@ -1934,7 +1934,7 @@
       }
     },
     "VmHost": {
-      "description": "What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. liveHeld: with the blocks that a copy shares. imageOs, guestOs: absent, nobody could say.",
+      "description": "What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. liveHeld: with the blocks that a copy shares. imageOs: Apple's newest that this Mac can run, as Apple's framework says. guestFits: the macOS in the guest may run here; the framework said so of the one that it was made with, and of one that updated itself the versions are compared. imageOs, guestOs, guestFits: absent, nobody could say.",
       "type": "object",
       "additionalProperties": false,
       "required": ["role", "memoryMb", "place", "startDiskFree", "liveHeld", "copies", "hostOs", "shares"],
@@ -1951,6 +1951,7 @@
         "hostOs": { "type": "string", "maxLength": 32 },
         "imageOs": { "type": "string", "maxLength": 32 },
         "guestOs": { "type": "string", "maxLength": 32 },
+        "guestFits": { "type": "boolean" },
         "shares": {
           "type": "array",
           "items": {

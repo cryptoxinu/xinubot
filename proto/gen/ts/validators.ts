@@ -151085,7 +151085,7 @@ return errors === 0;
 }
 
 const checkVmHost = validate3653;
-const schema1318 = {"type":"object","additionalProperties":false,"required":["role","memoryMb","place","startDiskFree","liveHeld","copies","hostOs","shares"],"properties":{"role":{"type":"string","enum":["operator","hosted"]},"guestSpace":{"type":"string","maxLength":64},"attempt":{"type":"integer","minimum":0,"maximum":9007199254740991},"memoryMb":{"type":"integer","minimum":0,"maximum":9007199254740991},"place":{"type":"string","enum":["data","open","closed","not_made"]},"startDiskFree":{"type":"integer","minimum":0,"maximum":9007199254740991},"volume":{"$ref":"#/$defs/VmVolume"},"liveHeld":{"type":"integer","minimum":0,"maximum":9007199254740991},"copies":{"type":"array","items":{"type":"string","enum":["setup","before_run"]}},"hostOs":{"type":"string","maxLength":32},"imageOs":{"type":"string","maxLength":32},"guestOs":{"type":"string","maxLength":32},"shares":{"type":"array","items":{"type":"string","enum":["folder","clipboard","sound","microphone","usb","other"]}}}};
+const schema1318 = {"type":"object","additionalProperties":false,"required":["role","memoryMb","place","startDiskFree","liveHeld","copies","hostOs","shares"],"properties":{"role":{"type":"string","enum":["operator","hosted"]},"guestSpace":{"type":"string","maxLength":64},"attempt":{"type":"integer","minimum":0,"maximum":9007199254740991},"memoryMb":{"type":"integer","minimum":0,"maximum":9007199254740991},"place":{"type":"string","enum":["data","open","closed","not_made"]},"startDiskFree":{"type":"integer","minimum":0,"maximum":9007199254740991},"volume":{"$ref":"#/$defs/VmVolume"},"liveHeld":{"type":"integer","minimum":0,"maximum":9007199254740991},"copies":{"type":"array","items":{"type":"string","enum":["setup","before_run"]}},"hostOs":{"type":"string","maxLength":32},"imageOs":{"type":"string","maxLength":32},"guestOs":{"type":"string","maxLength":32},"guestFits":{"type":"boolean"},"shares":{"type":"array","items":{"type":"string","enum":["folder","clipboard","sound","microphone","usb","other"]}}}};
 
 function validate3653(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -151380,25 +151380,37 @@ else {
 var valid0 = true;
 }
 if(valid0){
-if(data.shares !== undefined){
-let data13 = data.shares;
+if(data.guestFits !== undefined){
 const _errs27 = errors;
-if(errors === _errs27){
-if(Array.isArray(data13)){
-var valid2 = true;
-const len1 = data13.length;
-for(let i1=0; i1<len1; i1++){
-let data14 = data13[i1];
+if(typeof data.guestFits !== "boolean"){
+validate3653.errors = [{instancePath:instancePath+"/guestFits",schemaPath:"#/properties/guestFits/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs27 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.shares !== undefined){
+let data14 = data.shares;
 const _errs29 = errors;
-if(typeof data14 !== "string"){
+if(errors === _errs29){
+if(Array.isArray(data14)){
+var valid2 = true;
+const len1 = data14.length;
+for(let i1=0; i1<len1; i1++){
+let data15 = data14[i1];
+const _errs31 = errors;
+if(typeof data15 !== "string"){
 validate3653.errors = [{instancePath:instancePath+"/shares/" + i1,schemaPath:"#/properties/shares/items/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!((((((data14 === "folder") || (data14 === "clipboard")) || (data14 === "sound")) || (data14 === "microphone")) || (data14 === "usb")) || (data14 === "other"))){
+if(!((((((data15 === "folder") || (data15 === "clipboard")) || (data15 === "sound")) || (data15 === "microphone")) || (data15 === "usb")) || (data15 === "other"))){
 validate3653.errors = [{instancePath:instancePath+"/shares/" + i1,schemaPath:"#/properties/shares/items/enum",keyword:"enum",params:{allowedValues: schema1318.properties.shares.items.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
-var valid2 = _errs29 === errors;
+var valid2 = _errs31 === errors;
 if(!valid2){
 break;
 }
@@ -151409,10 +151421,11 @@ validate3653.errors = [{instancePath:instancePath+"/shares",schemaPath:"#/proper
 return false;
 }
 }
-var valid0 = _errs27 === errors;
+var valid0 = _errs29 === errors;
 }
 else {
 var valid0 = true;
+}
 }
 }
 }

@@ -43,6 +43,7 @@ import Virtualization
     guard let model = VZMacHardwareModel(dataRepresentation: kept.model),
       let identity = VZMacMachineIdentifier(dataRepresentation: kept.identity)
     else { throw CocoaError(.fileReadCorruptFile) }
+    guard model.isSupported else { throw ConfigurationFault.model }
     let platform = VZMacPlatformConfiguration()
     platform.hardwareModel = model
     platform.machineIdentifier = identity

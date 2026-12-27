@@ -20,6 +20,7 @@ export class VmHost {
         ...{ role: 'operator', memoryMb: 48 * 1024, place: 'open', startDiskFree: 200e9 },
         ...{ volume: { used: 27e9, free: 37e9 }, liveHeld: 27e9, copies: ['setup'] },
         ...{ hostOs: '27.0', imageOs: '27.0', shares: [] },
+        ...(this.about.guestOs === undefined ? {} : { guestFits: true }),
         ...(this.run === null ? {} : { attempt: this.run.attempt }),
         ...this.about,
       }) as unknown as Json,

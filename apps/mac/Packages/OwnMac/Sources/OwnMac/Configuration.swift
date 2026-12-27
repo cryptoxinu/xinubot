@@ -11,6 +11,8 @@ public enum ConfigurationFault: Error, Equatable {
   case storage
   /// It has no socket device, or more than one, and so no link.
   case link
+  /// Apple's framework does not run the kind of Mac that the guest was made as, not on this Mac.
+  case model
 }
 
 /// The disks of a guest. `helper` is the read-only one from which the owner installs our program.

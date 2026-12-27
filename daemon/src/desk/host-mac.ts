@@ -33,6 +33,7 @@ export class HostMac implements MacMachine {
         ...{ liveHeld: said.liveHeld, copies: said.copies },
       },
       ...{ hostOs: said.hostOs, imageOs: said.imageOs ?? null, guestOs: said.guestOs ?? null },
+      guestFits: said.guestFits ?? false,
     };
   }
 
