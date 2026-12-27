@@ -15,6 +15,10 @@ export interface Look {
   map: PageMap;
 }
 
+interface FileGiven {
+  digest: string;
+  isOut: boolean;
+}
 interface Open {
   lease: TabLease;
   look: Look | null;
@@ -25,7 +29,7 @@ interface Open {
   /** What stood there before the last press that sent something. */
   before: string[];
   /** The file that each field was given last. `isOut`: the page sent it at once. */
-  files: Map<string, { digest: string; isOut: boolean }>;
+  files: Map<string, FileGiven>;
 }
 
 const MOST_PIECES = 6;
@@ -65,10 +69,10 @@ export class ErrandTabs {
     const there = this.#open.get(e.id);
     if (there !== undefined) there.before = saidOn(look.facts, e.record?.receives ?? []);
   }
-  file(e: Errand, field: string): { digest: string; isOut: boolean } | undefined {
+  file(e: Errand, field: string): FileGiven | undefined {
     return this.#open.get(e.id)?.files.get(field);
   }
-  gave(e: Errand, field: string, file: { digest: string; isOut: boolean }): void {
+  gave(e: Errand, field: string, file: FileGiven): void {
     this.#open.get(e.id)?.files.set(field, file);
   }
   /** Nothing more is asked of its page, so nothing that stood on it is kept. */
@@ -132,7 +136,7 @@ export class ErrandTabs {
     // A part that was busy may tell what it is the second time.
     if (facts.unread > 0) facts = await this.#p.browser().form(lease);
     const look = { facts, map: this.#mapOf(e, facts, page) };
-    const { before = [], files = new Map() } = this.#open.get(e.id) ?? {};
+    const { before = [], files = new Map<string, FileGiven>() } = this.#open.get(e.id) ?? {};
     this.#open.set(e.id, { lease, look, choices: new Set(), before, files });
     return look;
   }

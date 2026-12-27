@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { BrowserAct } from '../browser/types.ts';
+import type { ActResult, BrowserAct } from '../browser/types.ts';
 import { EffectNotApplied } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import { requireGoing } from '../tools/limits.ts';
@@ -27,7 +27,7 @@ export interface Filled {
 }
 
 /** What was typed was to be sent at once, and was not let. */
-export const isSentByItself = (e: unknown): e is XinuError =>
+export const isSentByItself = (e: unknown): e is XinuError & { details: { sendsItself: true } } =>
   e instanceof XinuError && e.details?.['sendsItself'] === true;
 
 /** The page was given nothing at all. */
@@ -200,8 +200,9 @@ async function put(p: ErrandParts, tabs: ErrandTabs, o: Put): Promise<void> {
   const end = (as: 'done' | 'unknown' | 'gone'): void => {
     if (n !== null) p.store().tx((t) => endRelease(t, e.id, n, as));
   };
+  let sent: ActResult['sent'];
   try {
-    const { sent } = await p.browser().press(tabs.lease(e), look.map.snapshotId, act, {
+    ({ sent } = await p.browser().press(tabs.lease(e), look.map.snapshotId, act, {
       ...(files === undefined ? {} : { files }),
       check() {
         requireGoing(ctx);
@@ -214,7 +215,7 @@ async function put(p: ErrandParts, tabs: ErrandTabs, o: Put): Promise<void> {
       },
       to: e.record?.receives ?? [],
       signal: ctx.signal,
-    });
+    }));
   } catch (error) {
     end(isProvedUndone(error) ? 'gone' : 'unknown');
     throw error;
