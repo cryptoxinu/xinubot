@@ -757,7 +757,9 @@ apart, and a test holds their words against what goes out (CHANGES 1404). Sends 
 another person exists only as a draft, and its send is the action `tool: draft_message`, `operation: send`. A rewrite
 carries `replaces: {draftId, rev}` and is dropped when the draft has moved (R-112). A rental request carries the
 tracker's `desk` key and requires `review`. Saving the draft and its card completes that request in the same
-transaction.
+transaction. In a chat that a tap on "Draft a reply" opened, `send_if_allowed` behaves as
+`review`, and a recipient or place outside that conversation that the owner has not named answers `invalid_argument`
+(`recipients`); `draft_message.conversation` returns the `people` in it.
 
 **Registered floors** (R-104). Each lane states its floors in code with `registerFloor` (section 7):
 
@@ -1705,7 +1707,7 @@ before and after. Nobody adds them earlier. From the day the slice is merged, th
 | L03 | notice codes | `outcome_done`, `outcome_not_done` | How a look-up ended when the run was over or waiting for the owner (L03, rule 15). One card per action with `open` and `ack`, unless the tool's own card already names the change. Only a missing or partial change merits a phone notification, subject to quiet hours and the daily cap. After the owner's own stop it stays in the inbox. |
 | L42a | table | `kept_files` | Section 2 |
 | L19a | count | free things | Free reminders, automations and systems a bot made by itself, 20 for each bot in the owner's day |
-| L42b | | full access | Built: sections 2 (`policy_items`, `contacts_sent`), 4 (`GET /setup`) and 7. Facts of an action, set by code: `trashes` (how much it moves to the Trash), `draftHolds` (the check of the draft passed, SEC-177; missing, the message is shown), `audience` (set by the policy engine alone). Rule ids `full_access.own`, `full_access.send.<kind>`, `full_access.show.<kind.… \| draft \| text>`. Audit kind `access` |
+| L42b | | full access | Built: sections 2 (`policy_items`, `contacts_sent`), 4 (`GET /setup`) and 7. Facts of an action, set by code: `trashes` (how much it moves to the Trash), `draftHolds` (the check of the draft passed, SEC-177; missing, the message is shown), `ownVoice` (the voice of a draft whose text has nothing of a sample of it, L13b), `audience` (set by the policy engine alone). Rule ids `full_access.own`, `full_access.send.<kind>`, `full_access.show.<kind.… \| draft \| text>`. Audit kind `access` |
 | L42d | policy item, route | `send.replies_per_day`; `GET /activity` | The count of R-164, 0 to 200, 20 by default. The list "Done for you" |
 
 L42c is merged: `mandates`, its routes, card, event, tool and types stand in sections 2 to 7. The limits `mandate_day` and
