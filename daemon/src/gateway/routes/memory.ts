@@ -123,7 +123,7 @@ const refsIn = (refs = ''): string[] => refs.split(',').filter((ref) => ref !== 
 /** Purging, with the owner's signature over the very same ids. */
 export function mountPurge(o: { purger: () => DataPurger; authority: () => OwnerAuthority }): void {
   mount<RouteInput<PurgeRequest>, TombstoneAnswer>('POST /memory/purge', {
-    prepare: ({ body }) => o.purger().gather(body.refs),
+    prepare: ({ body }, c) => o.purger().gatherFor(body.refs, c.deviceId),
     handle(t, { body: { refs, keepOldSets = false } }, c, gathered) {
       o.authority().require(c, 'purge', { refs });
       return ok({ tombstoneId: o.purger().begin(t, gathered as Gathered, keepOldSets) });
