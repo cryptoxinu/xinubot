@@ -48,17 +48,26 @@ public enum FilesModule: CardModule {
     return card.waits == true ? "Which file is it?" : "Files for “\(card.request)”"
   }
 
-  /// Which draft the chosen file goes into, and to whom that one goes.
+  /// Which draft the chosen file goes into.
   static func goal(_ card: FilesCard) -> String? {
     guard let draft = card.draft, !card.candidates.isEmpty else { return nil }
-    let people = draft.recipients.map { person in
-      person.name.map { "\($0) (\(person.handle))" } ?? person.handle
-    }
-    let others = draft.more == 0 ? [] : [draft.more == 1 ? "1 other" : "\(draft.more) others"]
     let subject = draft.subject.flatMap { $0.isEmpty ? nil : "Your draft “\($0)”" } ?? "Your draft"
-    let all = (people + others).formatted(.list(type: .and))
-    let to = all.isEmpty ? subject : "\(subject) to \(all)"
-    return draft.accountName.map { "\(to), from \($0)" } ?? to
+    return draft.accountName.map { "\(subject), from \($0)" } ?? subject
+  }
+  /// Everybody to whom that draft goes, with one line for each way they get it. A hidden copy has a line of its own.
+  static func people(_ card: FilesCard) -> [String] {
+    guard let draft = card.draft, !card.candidates.isEmpty else { return [] }
+    func named(_ people: [RecipientName]) -> String {
+      people.map { person in person.name.map { "\($0) (\(person.handle))" } ?? person.handle }
+        .formatted(.list(type: .and))
+    }
+    let copies = draft.recipients.filter { $0.kind == .cc }
+    let hidden = draft.recipients.filter { $0.kind == .bcc }
+    let others = draft.recipients.filter { $0.kind != .cc && $0.kind != .bcc }
+    let lines = [("To", others), ("Copy to", copies), ("Hidden copy to", hidden)]
+      .filter { !$0.1.isEmpty }.map { "\($0.0): \(named($0.1))" }
+    guard draft.more > 0 else { return lines }
+    return lines + [draft.more == 1 ? "And 1 other" : "And \(draft.more) others"]
   }
 
   static func facts(_ file: FileCandidate) -> String {
@@ -104,8 +113,10 @@ public enum FilesModule: CardModule {
   /// The places that were searched, in one line.
   static func searched(_ card: FilesCard) -> String? {
     let names = card.looked.filter { $0.state == .searched }.map { place in
-      if place.namesOnly == true { return "\(place.label) (by name only)" }
-      return place.cut == true ? "\(place.label) (not all of it)" : place.label
+      let how = [
+        place.namesOnly == true ? "by name only" : nil, place.cut == true ? "not all of it" : nil,
+      ].compactMap(\.self)
+      return how.isEmpty ? place.label : "\(place.label) (\(how.joined(separator: ", ")))"
     }
     return names.isEmpty ? nil : "I looked in \(names.formatted(.list(type: .and)))."
   }
@@ -156,6 +167,9 @@ private struct FilesView: View {
         .font(Letters.message.semibold).fixedSize(horizontal: false, vertical: true)
       if let goal = FilesModule.goal(card) {
         NoteLine(symbol: "paperclip", text: Text(MarkedText.attributed(goal)).exactly())
+      }
+      ForEach(Array(FilesModule.people(card).enumerated()), id: \.offset) { _, line in
+        NoteLine(symbol: "person", text: Text(MarkedText.attributed(line)).exactly())
       }
       if let problem = card.problem, card.chosen == nil {
         NoteLine(symbol: "exclamationmark.circle", text: Text(verbatim: problem), tint: Tint.ink)

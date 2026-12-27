@@ -66,26 +66,43 @@ export const lookedOf = (all: readonly Looked[]): LookedPlace[] =>
     ...(limits === undefined ? {} : { limits }),
   }));
 
-const MOST_PEOPLE = 10;
-/** Which draft it is and to whom it goes, from its row: the owner sees with the files where the one they tap will be. */
+/** A bot writes to twenty at most, and the owner can add to them. */
+const MOST_PEOPLE = 100;
+const KINDS = ['to', 'cc', 'bcc'] as const;
+/**
+ * Which draft it is and to whom it goes, from its row: the owner sees with the files where the one they tap will be. Each
+ * one is named with how they get it. Of more than fit those stay whom the others do not see.
+ */
 export function draftOf({ channel, context }: Pick<Draft, 'channel' | 'context'>): FilesDraft {
   const { recipients, subject, accountName } = context;
+  const hidden = recipients.filter((p) => p.kind === 'bcc');
+  const kept = new Set([...hidden, ...recipients.filter((p) => p.kind !== 'bcc')].slice(0, MOST_PEOPLE));
+  const shown = KINDS.flatMap((kind) => recipients.filter((p) => p.kind === kind && kept.has(p)));
   return {
     channel: plain(channel, 100),
     ...(subject === undefined ? {} : { subject: plain(subject, LABEL) }),
     ...(accountName === undefined ? {} : { accountName: plain(accountName, LABEL) }),
-    recipients: recipients.slice(0, MOST_PEOPLE).map(({ handle, name }) => ({
-      handle: plain(handle, LABEL),
+    recipients: shown.map(({ handle, name, kind }) => ({
+      ...{ handle: plain(handle, LABEL), kind },
       ...(name === undefined ? {} : { name: plain(name, LABEL) }),
     })),
-    more: Math.max(0, recipients.length - MOST_PEOPLE),
+    more: recipients.length - shown.length,
   };
 }
-/** "“The lease” to Dana Reed <dana@firm.example> and 2 others". */
+/** "“The lease” to Dana Reed <dana@firm.example>; Cc: kim@firm.example; Bcc: lee@firm.example". */
 function draftInWords({ channel, subject, recipients, more }: FilesDraft): string {
-  const people = recipients.map(({ handle, name }) => (name === undefined ? handle : `${name} <${handle}>`));
-  const all = [...people, ...(more === 0 ? [] : [`${more} more`])].join(', ');
-  return `${subject === undefined || subject === '' ? channel : `“${subject}”`}${all === '' ? '' : ` to ${all}`}`;
+  const people = (of: (typeof KINDS)[number]): string =>
+    recipients
+      .filter(({ kind = 'to' }) => kind === of)
+      .map(({ handle, name }) => (name === undefined ? handle : `${name} <${handle}>`))
+      .join(', ');
+  const [to, cc, bcc] = KINDS.map(people);
+  return [
+    `${subject === undefined || subject === '' ? channel : `“${subject}”`}${to === '' ? '' : ` to ${to}`}`,
+    ...(cc === '' ? [] : [`Cc: ${cc}`]),
+    ...(bcc === '' ? [] : [`Bcc: ${bcc}`]),
+    ...(more === 0 ? [] : [`and ${more} more`]),
+  ].join('; ');
 }
 
 const FOR = { chat: 'chat', work: 'work', draft: 'draft' } as const;
@@ -125,10 +142,13 @@ export const LIMITS: Readonly<Record<LookedLimit, string>> = {
   withheld: 'the system keeps a folder in it from me',
   picked_only: 'no other file there can be found',
 };
-const howOf = ({ state, namesOnly, limits = [] }: LookedPlace): string =>
-  [STATES[state], ...(namesOnly === true ? ['by name only'] : []), ...limits.map((l) => LIMITS[l])].join(
-    '; ',
-  );
+const howOf = ({ state, namesOnly, cut, limits = [] }: LookedPlace): string =>
+  [
+    STATES[state],
+    ...(namesOnly === true ? ['by name only'] : []),
+    ...(cut === true ? ['not all of it'] : []),
+    ...limits.map((l) => LIMITS[l]),
+  ].join('; ');
 /** The card in words, for an app that does not know it yet. */
 export function inWords(c: FilesCard, zone: string): string {
   const files = c.candidates.map(
