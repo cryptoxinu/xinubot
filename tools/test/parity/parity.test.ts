@@ -67,6 +67,10 @@ test('parity.seams: no text of the store of the apps is read or written as it li
     '"INSERT INTO asides (run_id, thread_id, bot) SELECT run_id, thread_id, sealed(json) FROM messages"',
     '"INSERT INTO asides (run_id, thread_id, bot) SELECT run_id, thread_id, sealed(?) || lower(?) FROM messages"',
     '"INSERT INTO asides (run_id, thread_id, bot) VALUES (?, ?, sealed(?)) ON CONFLICT (run_id) DO UPDATE SET bot = coalesce(excluded.bot, bot) || ?"',
+    '"INSERT INTO ASIDES (run_id, thread_id, Bot) SELECT run_id, thread_id, opened(json) FROM messages"',
+    '"INSERT INTO views (id, state) SELECT id, state FROM cards"',
+    '"INSERT INTO cards (id, state) SELECT id, state FROM views"',
+    '"INSERT INTO asides (run_id, thread_id, bot) VALUES (?, ?, sealed(?)) ON CONFLICT (run_id) DO UPDATE SET thread_id = bot = coalesce(excluded.bot, bot)"',
     '"UPDATE asides SET bot = coalesce(bot, ?)"',
     '"UPDATE asides SET bot = coalesce(excluded.bot, thread_id)"',
     '"UPDATE asides SET bot = coalesce(excluded.bot, bot) || ?"',
@@ -93,6 +97,8 @@ test('parity.seams: no text of the store of the apps is read or written as it li
   assert.match(runTool('check-seams.ts', [tree(t, { [ROWS]: later })]).output, /Rows\.swift:3/);
 
   const fine = [
+    '"INSERT INTO views (id, state) SELECT id, sealed(state) FROM cards"',
+    '"INSERT INTO cards (id, state) SELECT id, opened(state) FROM views"',
     '"INSERT INTO asides (run_id, thread_id, bot) SELECT run_id, thread_id, sealed(opened(json) ->> \'$.guest\') FROM messages WHERE run_id IS NOT NULL ON CONFLICT (run_id) DO UPDATE SET bot = coalesce(asides.bot, excluded.bot)"',
     '"INSERT INTO asides (run_id, thread_id, bot) VALUES (?, ?, sealed(?)) ON CONFLICT (run_id) DO UPDATE SET bot = coalesce(excluded.bot, bot)"',
     `"SELECT id, opened(json) AS json FROM messages WHERE run_id = ? AND opened(json) ->> '$.body' = ?"`,
