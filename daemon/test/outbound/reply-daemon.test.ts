@@ -118,7 +118,7 @@ test('daemon.reply: a mail of the morning becomes a draft that only the owner se
   await d.phone.answer(draft().cardId, { action: 'discard', rev: draft().rev });
 
   // -- In a talk as any other it goes by that, and the daemon is killed when the mail has just gone.
-  wrote = 'The plan is with you tomorrow by noon.';
+  wrote = 'The plan is with you tomorrow, as I said.';
   const { thread: opened } = await d.phone.change('POST', '/threads', { bot: 'primary', space: 'work' });
   const { id: talk } = opened as { id: string };
   turns.push(call('draft_message', letter), says('It is on the card.'));

@@ -82,6 +82,20 @@ for (const question of QUESTIONS)
       assert.ok(!told(x).includes('Between us'));
     });
 
+test('sia.words_kept: what the owner has written over it and then put away is not told to the bot', async (t) => {
+  const { x, thread } = await withThread(t);
+  const met = meanwhile(x, ['canSend', 1], async (d) => {
+    const { rev } = await x.tap(d, { action: 'edit', rev: d.rev, text: THEIRS });
+    await x.tap(d, { action: 'discard', rev });
+  });
+  const d = await answer(x, thread);
+  await rest();
+  assert.ok(met.isDone);
+  assert.deepEqual([x.states(d)[0], waiting(x, d)[0], x.service.texts()], ['discarded', 'succeeded', []]);
+  assert.match(told(x), /discarded/);
+  assert.ok(!told(x).includes('Between us'));
+});
+
 test('sia.revision: only the draft that the call has made goes, and no later one', async (t) => {
   const x = await outboundStart(t);
   x.hasVoice();
@@ -91,7 +105,9 @@ test('sia.revision: only the draft that the call has made goes, and no later one
     notSent: { code: 'conflict', why: 'the draft has changed since' },
   });
   assert.deepEqual([x.states(d)[0], x.service.done.length], ['open', 0]);
-  assert.ok('sent' in ((await again(x, d, d.rev)) ?? {}), 'the same one goes');
+  // The one that the call has made is allowed. It does not go, since the run that asks waits for the owner by now.
+  await assert.rejects(again(x, d, d.rev), /no longer holds the run/);
+  assert.deepEqual([...x.states(d), x.service.done.length, uses(x)], ['open', null, 'open', 0, 0]);
 });
 
 const LATE: [what: string, does: (x: OutboundTest, talk: FixtureThread) => void, flag: string | null][] = [
@@ -116,7 +132,7 @@ for (const [what, does, flag] of LATE)
     assert.ok(met.isDone);
     assert.deepEqual([...x.states(d), x.service.done.length, uses(x)], ['open', null, 'open', 0, 0]);
     assert.deepEqual(waiting(x, d), ['needs_owner', 'draft_review']);
-    const { flags, notes, notSent } = x.card(d).body;
+    const { flags, notes = [], notSent } = x.card(d).body;
     if (flag !== null) assert.ok(flags.includes(flag as DraftCard['flags'][number]), JSON.stringify(flags));
     assert.ok(notes.some((n) => n.flag === (flag ?? 'thread_moved')));
     assert.ok(notSent);
@@ -184,8 +200,11 @@ test('sia.held_copies: a draft that stays because an earlier one may have gone s
   x.hasVoice();
   x.grants(toMira);
   assert.match(await lost(x), /^outcome_unknown/);
+  // Its run has ended there and asks the model nothing more.
+  x.script.drop();
   const [first] = x.drafts();
-  const actionId = first?.actionId ?? assert.fail('it was sent');
+  assert.ok(first !== undefined && first.actionId !== null);
+  const { actionId } = first;
   x.service.mode = 'ok';
   const other = 'The kitchen is ready, so you can bring the boxes in tomorrow.';
   x.writes(other);

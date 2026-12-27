@@ -111,7 +111,7 @@ test('own_voice.stored: the voice is the one in the store, and a text free of an
   assert.equal(codeOf(await again(x, d)), 'needs_approval', 'nobody has permitted it yet');
   x.grants(toMira);
   const free = (voice: string, of: string): void =>
-    x.tx((tx) =>
+    void x.tx((tx) =>
       tx
         .prepare("UPDATE drafts SET voice = ?, context = json_set(context, '$.freeOf', ?) WHERE id = ?")
         .run([voice, of, d.id]),
@@ -125,6 +125,7 @@ test('own_voice.stored: the voice is the one in the store, and a text free of an
     assert.equal(x.service.done.length, 0);
   }
   free('work-partner', 'work-partner');
-  assert.equal(codeOf(await again(x, d)), 'sent');
-  assert.deepEqual([x.service.done.length, uses(x)], [1, 1]);
+  // Allowed now: what stops it is that the run which asks waits for the owner by now.
+  await assert.rejects(again(x, d), /no longer holds the run/);
+  assert.deepEqual([x.service.done.length, uses(x)], [0, 0]);
 });
