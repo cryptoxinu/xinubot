@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { visibleCard } from '../../src/gateway/routes/cards.ts';
 import { MATCHES_FOR } from '../../src/outbound/handoff.ts';
 import { MAY_HAVE_GONE, endDrafts } from '../../src/voices/restored.ts';
 import type { Draft } from '../../src/voices/types.ts';
@@ -91,7 +92,27 @@ test('handoff.hidden: words kept off the card do not go to Messages either', asy
   const d = await x.text();
   const key = ['sk', 'ant', 'api03', 'x'.repeat(80)].join('-');
   await x.tap(d, { action: 'edit', rev: d.rev, text: `The key is ${key}` });
+  assert.equal(x.card(d).body.text.includes(key), false);
   assert.equal(await codeOf(x.tap(d, { action: 'handoff', rev: x.now(d).rev })), 'policy_blocked');
+  assert.deepEqual(x.port('handoffs').open(TEXTS), []);
+  assert.deepEqual(x.states(d), ['open', null, 'open']);
+  await x.tap(d, { action: 'edit', rev: x.now(d).rev, text: 'See you at the café.' });
+  assert.equal(x.words(await x.handOff(d))['text'], 'See you at the café.');
+});
+
+test('handoff.identity: a different card text cannot start or supply a hand-off', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.text();
+  const change = (text: string): void => {
+    const { body } = x.card(d);
+    x.tx((tx) => tx.updateCard(d.cardId, { body: { ...body, text } }));
+  };
+  change('Other words.');
+  assert.equal(await codeOf(x.handOff(d)), 'policy_blocked');
+  change(x.shown(d));
+  const id = await x.handOff(d);
+  change('Other words.');
+  assert.throws(() => x.words(id), { code: 'policy_blocked' });
   assert.deepEqual(x.port('handoffs').open(TEXTS), []);
 });
 
@@ -159,6 +180,25 @@ async function lost(x: OutboundTest): Promise<{ d: Draft; id: string; card: stri
   return { d, id, card: card?.id ?? '' };
 }
 
+test('handoff.settled: the question keeps what the owner said about that copy', async (t) => {
+  for (const action of ['not_sent', 'reported_sent']) {
+    const x = await outboundStart(t);
+    const { d, id, card } = await lost(x);
+    const before = x.settling()[0]?.body.handoff;
+    await x.answerOn(card, { action, handoffId: id }, OTHER);
+    const resolved = x.store.readTx((r) => visibleCard(r, card, DEVICE));
+    assert.ok(resolved.kind === 'draft');
+    assert.deepEqual([resolved.state, resolved.resolvedBy], ['resolved', OTHER]);
+    const state = action === 'not_sent' ? 'not_sent' : 'reported';
+    assert.deepEqual(resolved.body.handoff, { ...before, state });
+    assert.deepEqual(resolved.body.settles, { handoffId: id });
+    assert.equal(rowOf(x, id), state);
+    assert.equal(x.now(d).state, action === 'not_sent' ? 'expired' : 'sent');
+    const levels = reports(x).map((r) => r.level);
+    assert.deepEqual(levels, action === 'not_sent' ? [] : ['submitted']);
+  }
+});
+
 test('handoff.unknown: nothing is assumed when its time is over, and a card of its own takes one answer', async (t) => {
   const x = await outboundStart(t);
   const { d, id, card } = await lost(x);
@@ -207,7 +247,12 @@ test('handoff.purged: the words are gone, and the question stays without a name'
       assert.match(cards[0]?.fallback ?? '', /^A message you have since deleted may have gone/);
       assert.deepEqual([cards[0]?.body.text, cards[0]?.body.recipients], ['', []]);
     }
-    await x.answerOn(x.settling()[0]?.id ?? '', { action: 'reported_sent', handoffId: id });
+    const card = x.settling()[0]?.id ?? '';
+    await x.answerOn(card, { action: 'reported_sent', handoffId: id });
+    const resolved = x.store.readTx((r) => visibleCard(r, card, DEVICE));
+    assert.ok(resolved.kind === 'draft');
+    assert.equal(resolved.body.handoff?.state, 'reported');
+    assert.deepEqual([resolved.body.text, resolved.body.recipients, resolved.fallback], ['', [], undefined]);
     assert.deepEqual([rowOf(x, id), x.settling().length, events(x)], ['reported', 0, 0]);
   }
 });

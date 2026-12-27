@@ -1,4 +1,5 @@
 import type { Handoff, HandoffAnswer, Json, JsonObject, SendTarget } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import { type Reader, meta, readAction } from '../engine/rows.ts';
 import { keysUnder } from '../engine/send-keys.ts';
 import type { ActionStates } from '../engine/types.ts';
@@ -40,6 +41,9 @@ const givenOf = (r: Row): Given => ({
   state: String(r['state']) as State,
 });
 const shown = ({ id, deviceId, state, at }: Given): Handoff => ({ id, deviceId, state, at });
+function hidden(): never {
+  throw new XinuError('policy_blocked', 'only words shown on the card can go to Messages');
+}
 
 export interface HandoffParts {
   store: () => Store;
@@ -70,9 +74,16 @@ export class HandoffBook implements Handoffs {
           const d = this.#draftOf(r, g);
           if (d === null) return [];
           const { chat } = d.target as { chat?: string };
-          return [{ id: g.id, chat: chat ?? '', text: this.#o.drafts().textOf(r, d), at: g.at }];
+          const text = this.#shownText(r, d);
+          return text === null ? [] : [{ id: g.id, chat: chat ?? '', text, at: g.at }];
         }),
     );
+  }
+  /** The card can be redacted. Check its words against the stored bytes without reading them back. */
+  #shownText(r: Reader, d: Draft): string | null {
+    const drafts = this.#o.drafts();
+    const text = drafts.textOf(r, d);
+    return sha256Hex(text) === d.textBlob && drafts.shows(r, d, text) ? text : null;
   }
   /** The draft that is with the owner by this very hand-off. */
   #draftOf(r: Reader, g: Given): Draft | null {
@@ -102,9 +113,7 @@ export class HandoffBook implements Handoffs {
     const d = drafts().read(t, seen.id);
     const target = d.target as unknown as SendTarget;
     if (target.channel !== 'text') throw new XinuError('unsupported', 'only a text can go to Messages');
-    const text = drafts().textOf(t, d);
-    if (!drafts().shows(t, d, text))
-      throw new XinuError('policy_blocked', 'only words shown on the card can go to Messages');
+    const text = this.#shownText(t, d) ?? hidden();
     const keys = keysUnder(meta(t, 'digest_key') ?? '', target, text);
     const now = clock.now();
     const named = Array.isArray(answer['despite']) ? answer['despite'] : [];
@@ -137,7 +146,7 @@ export class HandoffBook implements Handoffs {
     const d = row === undefined ? null : this.#draftOf(t, givenOf(row));
     if (d === null) throw new XinuError('not_found', 'this is not open in Messages any more');
     const { participants } = d.target as unknown as { participants: string[] };
-    return { id, participants, text: this.#o.drafts().textOf(t, d) };
+    return { id, participants, text: this.#shownText(t, d) ?? hidden() };
   }
 
   /** `reported_sent` and `not_sent` on the card of the draft itself. */
@@ -168,15 +177,17 @@ export class HandoffBook implements Handoffs {
 
   /** On the card that only settles a hand-off (R-144). The draft moves only when it is still what was handed over. */
   readonly settle: CardAnswer = (t, card, answer, c) => {
-    const settles = card.kind === 'draft' ? card.body.settles : undefined;
+    const body = card.kind === 'draft' ? card.body : undefined;
     const { action, handoffId } = answer as JsonObject;
-    if (settles?.handoffId === undefined || (action !== 'reported_sent' && action !== 'not_sent'))
+    if (body?.settles?.handoffId === undefined || (action !== 'reported_sent' && action !== 'not_sent'))
       throw new XinuError('conflict', 'this card only says what became of a message');
     const g = this.#one(t, handoffId);
-    if (g.id !== settles.handoffId || g.state !== 'unknown')
+    if (g.id !== body.settles.handoffId || g.state !== 'unknown')
       throw new XinuError('conflict', 'that hand-off is over', { state: g.state });
-    this.#close(t, g, action === 'not_sent' ? 'not_sent' : 'reported');
-    if (action === 'not_sent') return 'final';
+    const state = action === 'not_sent' ? 'not_sent' : 'reported';
+    this.#close(t, g, state);
+    const final = { ...body, handoff: shown({ ...g, state }) };
+    if (state === 'not_sent') return { final };
     const same = t
       .prepare(
         "SELECT 1 AS n FROM drafts WHERE id = ? AND state = 'expired' AND rev = ? AND text_blob NOT LIKE 'purged:%'",
@@ -185,7 +196,7 @@ export class HandoffBook implements Handoffs {
     if (same === undefined) this.#log(t, g, { deviceId: c.deviceId });
     else
       this.#went(t, this.#o.drafts().read(t, g.draftId), g, { how: 'owner_reported', deviceId: c.deviceId });
-    return 'final';
+    return { final };
   };
 
   #close(t: Tx, g: Given, to: State): void {
