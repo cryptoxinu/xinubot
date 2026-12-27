@@ -61,7 +61,7 @@ struct PlaceTime: Equatable, Sendable {
 
   static func town(of name: String) -> String {
     guard let slash = name.lastIndex(of: "/"), !name.hasPrefix("Etc/") else { return name }
-    return name[name.index(after: slash)...].replacing("_", with: " ")
+    return String(name[name.index(after: slash)...]).replacing("_", with: " ")
   }
 
   /// "Sun 28 Mar", and with the year where it is asked for.
