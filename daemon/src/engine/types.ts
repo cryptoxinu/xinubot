@@ -146,6 +146,19 @@ export function unknownBy(e: unknown): string {
 export const saidOf = ({ stateReason }: Pick<Action, 'stateReason'>): string | undefined =>
   stateReason?.startsWith(SAID) === true ? stateReason.slice(SAID.length) : undefined;
 
+/**
+ * A receipt that says `unseen` in its `ref`: the thing was taken, and nobody has seen what came of it. That is no end of an
+ * effect. It counts as not known until a look has found out, as after a lost answer.
+ */
+export const isUnseen = (r: Pick<Receipt, 'ref'> | undefined): boolean => r?.ref['unseen'] === true;
+/**
+ * The same of an action that counts as confirmed. A file online whose receipt says only that it was handed in is one from
+ * before a receipt could say `unseen`.
+ */
+export const endedUnseen = ({ receipt, receiptLevel, target }: Action): boolean =>
+  isUnseen(receipt) ||
+  (target['online'] === true && receiptLevel === 'submitted' && receipt?.ref['part'] !== true);
+
 export interface NewAction {
   runId: string;
   stepId: string;
