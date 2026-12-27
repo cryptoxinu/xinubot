@@ -1,5 +1,5 @@
 import type { CardRecord, Json, JsonObject } from '@xinu/proto';
-import { showsFileOf } from '../engine/automation-visibility.ts';
+import { audienceOfRun, showsFileOf } from '../engine/automation-visibility.ts';
 import { XinuError } from '../errors.ts';
 import { CALLED_BY, IS_GUEST } from '../store/guests.ts';
 import { type EventRow, type SqlDriver, type Store, THREAD_OF_PROPOSAL } from '../store/index.ts';
@@ -112,6 +112,21 @@ export class Visibility {
     return row === undefined;
   }
 
+  /** By all that a run is for: also one in a shared talk that a private one had asked for. */
+  run(id: string): boolean {
+    const its = audienceOfRun(this.#r, id);
+    return typeof its === 'object' ? its.device === this.#deviceId : this.shows('runId', id);
+  }
+
+  /** One term of a mandate, or what was allowed for one task. */
+  grant(id: string): boolean {
+    const row = this.#r.prepare('SELECT mandate_id, run_id FROM grants WHERE id = ?').get([id]);
+    const [mandate, run] = [row?.['mandate_id'], row?.['run_id']];
+    return (
+      (typeof mandate !== 'string' || this.mandate(mandate)) && (typeof run !== 'string' || this.run(run))
+    );
+  }
+
   /** A file of `home/`. That of private work is for its own device; `before`: with all that it has been. */
   file(path: string, o: { before?: boolean } = {}): boolean {
     return this.all || showsFileOf(this.#r, path, this.#deviceId, o);
@@ -124,6 +139,8 @@ export class Visibility {
     if (thread !== null && !this.thread(thread)) return false;
     const mandate = idIn(o, 'mandateId');
     if (mandate !== null && !this.mandate(mandate)) return false;
+    const grant = idIn(o, 'grantId');
+    if (grant !== null && !this.grant(grant)) return false;
     if (REFS.some((ref) => idIn(o, ref) !== null && !this.shows(ref, idIn(o, ref) ?? ''))) return false;
     return ROWS.every((name) => {
       const row = o[name];
