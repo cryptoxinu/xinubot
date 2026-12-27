@@ -13,6 +13,7 @@ import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
 import { FORECAST, PLACES, forecastAnswer, openServices, place } from '../support/lookup-answers.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
+import { ACK, inbox } from '../support/newcomers.ts';
 import { putBot } from '../support/put-bot.ts';
 import type { ScriptedDevice } from '../support/scripted-client.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
@@ -76,9 +77,19 @@ const answer = async (d: WholeDaemon, said: JsonObject): Promise<void> => {
   await d.phone.answer(String(card?.['id']), said);
 };
 
-/** Another device of the owner. It was paired at Xinu Host, so nobody has to say first that it is theirs. */
-const second = (d: WholeDaemon, kind: 'phone' | 'mac'): Promise<ScriptedDevice> =>
-  d.device(kind).pair(d.host.port('pairing').begin().qr);
+/** Another phone of the owner. It was paired at Xinu Host, so nobody has to say first that it is theirs. */
+const second = (d: WholeDaemon): Promise<ScriptedDevice> =>
+  d.device('phone').pair(d.host.port('pairing').begin().qr);
+/** A Mac of the owner, let in by one phone and known to the other as theirs. */
+async function macOf(d: WholeDaemon): Promise<ScriptedDevice> {
+  const mac = d.device('mac');
+  mac.daemonPub = d.phone.daemonPub;
+  await (await second(d)).enrol(mac.offer({ approve: true }));
+  await mac.wait();
+  const notice = (await inbox(d.phone)).cards.find((c) => c.body.device?.id === mac.id);
+  await d.phone.answer(notice?.id ?? assert.fail('nobody was told of the Mac'), ACK);
+  return mac;
+}
 
 interface Lab {
   d: WholeDaemon;
@@ -163,7 +174,7 @@ test('place.signed_only: off until the phone signs, on for the next question, an
   const other = phone.own({ kind: 'link_relay', url: 'https://relay.example/' }) as unknown as JsonObject;
   await assert.rejects(phone.change('PUT', '/owner-place', { authority: other }));
   await assert.rejects(phone.change('PUT', '/owner-place', {}));
-  const mac = await second(d, 'mac');
+  const mac = await macOf(d);
   await assert.rejects(allow(mac), { code: 'policy_blocked' }, 'a Mac says for no phone where it is');
   assert.deepEqual(await phonesOf(phone), []);
 
@@ -443,7 +454,7 @@ test('place.once: an answer counts once, in time, for its own question and from 
   const later = await x.asked('Rain there?');
   assert.notEqual(first.ask.askId, later.ask.askId);
   assert.deepEqual([first.ask.runId, later.ask.runId], [first.runId, later.runId]);
-  const other = await second(d, 'phone');
+  const other = await second(d);
   await allow(other);
   await other.connect();
   await inFront(d, other);
@@ -542,8 +553,8 @@ test('place.owners_words: a talk that has read what a stranger wrote does not ge
 test('place.whose_run: only a message written on that phone asks for its place, and no other device or timer', async (t) => {
   const x = await lab(t, () => weather());
   const { d, web } = x;
-  const mac = await second(d, 'mac');
-  const other = await second(d, 'phone');
+  const mac = await macOf(d);
+  const other = await second(d);
   const cli = d.device('cli');
   await cli.pair(d.host.port('pairing').begin().qr);
   await other.connect();
@@ -558,7 +569,7 @@ test('place.whose_run: only a message written on that phone asks for its place, 
   assert.equal(await d.host.need('scheduler'), 'ready');
   const app = automationApp(d.phone);
   const made = await app.put(
-    automation({ prompt: 'Look at the weather here.', tools: ['weather'], model: 'main' }),
+    automation({ prompt: 'Look at the weather here.', tools: ['weather'], model: 'primary' }),
   );
   await app.enable(made.ref);
   await app.run('shop');
@@ -641,13 +652,12 @@ test('place.usual_town: without the phone the forecast is for the town that the 
 test('place.device_gone: with the phone goes its permission, and a restore ends it', async (t) => {
   const x = await lab(t, []);
   const { d } = x;
-  const other = await second(d, 'phone');
+  const other = await second(d);
   await allow(other);
   assert.deepEqual(new Set((await phonesOf(d.phone)) as string[]), new Set([d.phone.id, other.id]));
   await d.phone.change('POST', `/devices/${other.id}/revoke`);
   assert.deepEqual(await phonesOf(d.phone), [d.phone.id]);
   // A restore begins a new epoch, and what the set still says of the permission is of the old one.
-  d.store.tx((tx) => tx.prepare("UPDATE meta SET value = value + 1 WHERE key = 'epoch'").run());
-  d.phone.epoch += 1;
+  d.phone.epoch = d.store.bumpEpoch('restore', 0);
   assert.deepEqual(await phonesOf(d.phone), []);
 });
