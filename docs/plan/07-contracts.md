@@ -269,7 +269,7 @@ content stays until it has.
 | Vault | `vault_items.title`, `.person`, `.places`, `.hint`, `.plain`, `vault_versions.envelope`, `.host_wrap`, `.blob`, `.hint`, `.plain`, `vault_takes.said`, `vault_files.stand_in`, `.kept` |
 | Model choices | `model_changes.steps` |
 | Wishes | `wishes.tool`, `.operation` |
-| Work | `automations.addresses`, `occurrences.event_blob`, `tasks.title`, `.body`, `collections.schema`, `.views`, `records.data`, `record_history.before`, `.after`, `.evidence`, `sheet_links.rel_path`, `.file_id`, `.place`, `.columns`, `sheet_base.key`, `.data`, `.was` |
+| Work | `contact_times.address`, `extracted_items.content`, `.pending_handles`, `automations.addresses`, `occurrences.event_blob`, `tasks.title`, `.body`, `collections.schema`, `.views`, `records.data`, `record_history.before`, `.after`, `.evidence`, `sheet_links.rel_path`, `.file_id`, `.place`, `.columns`, `sheet_base.key`, `.data`, `.was` |
 | Documents | `doc_files.place`, `.name`, `doc_edits.path`, `.diff`, `.earlier`, `.online`, `file_jobs.args`, `.checks`, `.outputs`, `.fault`, `find_picks.request`, `.words`, `.candidates`, `.picked` |
 | Errands | `errands.address`, `.purpose`, `.for_id`, `.origin`, `.proposed_by`, `.plan`, `.record`, `.outcome`, `.reference`, `.proof`, `errand_lines.label`, `.value`, `.source` |
 | Pictures | `blob_notes.text`, `.taken_at`, `picture_refs.name`, `.description` |
