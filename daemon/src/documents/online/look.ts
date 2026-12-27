@@ -245,24 +245,32 @@ function rowsOut(now: Book, pages: Pages, page: Page, w: Rows): Back | null {
     cellsOf(page, [{ row, count: 1 }]).filter(
       ({ column: c }) => within === undefined || (c >= within.left && c <= within.right),
     );
-  const isOurs = (row: number): boolean => {
+  const kindOf = (row: number): number => {
     const cells = cellsIn(row);
     const [typed, own] = [true, false].map((is) => cells.filter((c) => c.holds.startsWith('f:') !== is));
-    if (typed === undefined || own === undefined) return false;
+    if (typed === undefined || own === undefined) return -1;
     // A formula or a note that somebody has put there since would go with the row.
-    if (within === undefined && hasMarks(page, row)) return false;
+    if (within === undefined && hasMarks(page, row)) return -1;
     const isCarried = ({ column, holds }: KeptCell): boolean =>
       formulas === undefined || formulas.some((f) => f.column === column && f.reads === fromRow(holds, row));
-    if (!own.every(isCarried)) return false;
-    return w.rows.some(
+    if (!own.every(isCarried)) return -1;
+    return w.rows.findIndex(
       (r) =>
         r.length === typed.length &&
         r.every((c, i) => typed[i]?.column === c.column && typed[i]?.holds === c.holds),
     );
   };
-  const starts = [w.top, ...firstRows(page, w)].filter((row) =>
-    Array.from({ length: count }, (_, i) => row + i).every(isOurs),
-  );
+  const starts = [w.top, ...firstRows(page, w)].filter((top) => {
+    // Each block must account for every requested copy on its own.
+    const left = [...w.wanted];
+    for (let row = top; row < top + count; row++) {
+      const kind = kindOf(row);
+      const remaining = left[kind] ?? 0;
+      if (remaining === 0) return false;
+      left[kind] = remaining - 1;
+    }
+    return true;
+  });
   const [row] = starts;
   // Where the same rows stand twice, only their old place says which are ours.
   if (row === undefined || (row !== w.top && new Set(starts).size > 1)) return null;

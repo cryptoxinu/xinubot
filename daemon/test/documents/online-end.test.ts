@@ -173,6 +173,23 @@ test('online.end: a balance alone cannot justify undo, even after partial recove
   }
 });
 
+test('online.end: undo needs the right count of each item in the rows it removes', async (t) => {
+  const x = await lab(t, { rows: balances });
+  const { editId, actionId } = await lostBefore(x, groceries);
+  for (const row of [4, 5]) {
+    x.s.type(`A${row}`, 'Bread');
+    x.s.type(`B${row}`, 7);
+  }
+  x.s.type('A7', 'Jam');
+  x.s.type('B7', 8);
+  // The sheet as a whole has gained both items, but rows 4 and 5 hold Bread twice.
+  assert.equal(await lookedUp(x, actionId), 'applied');
+  await nextRun(x);
+  refusedWith(await x.undo(x.w, { editId }), 'conflict', /changed these rows since/);
+  assert.deepEqual([x.sent(), x.s.batches.length, x.s.at('C6')], [1, 0, '=C5+B6']);
+  assert.deepEqual([x.s.at('A4'), x.s.at('A5'), x.s.at('A7')], ['Bread', 'Bread', 'Jam']);
+});
+
 test('online.end: a balance stays while a note keeps the added rows from going', async (t) => {
   const x = await lab(t, { rows: balances });
   const more = done(await x.edit(x.w, x.source, groceries));
