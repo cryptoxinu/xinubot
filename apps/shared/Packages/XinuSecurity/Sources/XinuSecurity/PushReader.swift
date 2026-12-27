@@ -60,6 +60,7 @@ public struct PushReader: Sendable {
 public struct PushNotice: Sendable, Equatable {
   /// Nil while the words are switched off: the generic ones stay.
   public let words: (title: String, body: String)?
+  public let picture: Data?
   public let badge: Int?
   /// The row of the table of categories, which has the actions.
   public let category: String?
@@ -71,7 +72,7 @@ public struct PushNotice: Sendable, Equatable {
   public static func == (left: Self, right: Self) -> Bool {
     left.words?.title == right.words?.title && left.words?.body == right.words?.body
       && left.badge == right.badge && left.category == right.category && left.group == right.group
-      && left.once == right.once
+      && left.once == right.once && left.picture == right.picture
   }
 }
 
@@ -86,14 +87,26 @@ extension PushBody {
 extension PushReader {
   /// Nil for a push that this pairing cannot open, and for one that shows nothing. Then all stays as it came.
   public func notice(_ userInfo: [AnyHashable: Any]) -> PushNotice? {
-    guard let body = try? open(userInfo), body.kind != Self.withdraw else { return nil }
-    return PushNotice(
-      words: showsWords ? (body.title, body.body) : nil, badge: body.badge, category: body.kind,
-      group: body.talk, once: body.once == true)
+    guard let identity = try? identities.identity(),
+      let body = try? open(userInfo), body.kind != Self.withdraw
+    else { return nil }
+    return identities.preview(body, for: identity.keys)
   }
 
   /// The kind of a push that takes notices away and shows none.
   public static let withdraw = "withdraw"
+}
+
+extension IdentityStore {
+  /// The same decision for a box opened here and a notice from the Mac's verified line.
+  public func preview(_ body: PushBody, for keys: KeyRef, pictures: Bool = true) -> PushNotice {
+    let current = try? identity()
+    let allowed = current?.keys == keys && current?.isBound == true && current?.previews == true
+    return PushNotice(
+      words: allowed ? (body.title, body.body) : nil,
+      picture: allowed && pictures ? noticePictures?.picture(body, for: keys) : nil,
+      badge: body.badge, category: body.kind, group: body.talk, once: body.once == true)
+  }
 }
 
 extension PushKey {

@@ -46,10 +46,11 @@ private final class ClosedForGood: Transport {
 
   /// Without the five minutes for a touch, which the clock of these tests would let pass at once.
   private func mac(
-    _ clock: any Clock<Duration> = QuickClock(), notices: NoticeWay = .line
+    _ clock: any Clock<Duration> = QuickClock(), notices: NoticeWay = .line,
+    persistent: Bool = false
   ) async throws -> Device {
     try await Device(
-      daemon, id: "dev_1", clock: clock,
+      daemon, id: "dev_1", mirror: MemoryVault(persistent: persistent), clock: clock,
       ways: { [daemon] _, _ in ClosedForGood(daemon.transport) },
       locks: LockRules(idle: nil, onSleep: true, trustsDevice: true), notices: notices)
   }
@@ -93,6 +94,43 @@ private final class ClosedForGood: Transport {
       device.notifier.delivered().isEmpty && device.notifier.state.withLock { $0.badge } == 0
     }
     await device.client.quit()
+  }
+
+  @Test func onlyTheCurrentPictureGoesWithAVisiblePreview() async throws {
+    let device = try await mac(persistent: true)
+    let workspace = try await device.open()
+    let cache = try #require(device.identities.noticePictures)
+    let first = String(repeating: "a", count: 64)
+    let second = String(repeating: "b", count: 64)
+    var message = show("one")
+    message.body.bot = "sage"
+    message.body.picture = first
+    try cache.keep(needs: Data([1]), done: Data([2]), bot: "sage", digest: first, for: device.keys)
+    #expect(try await tell(message, on: device).picture == nil)
+    try workspace.show(previews: true)
+    message.id = "two"
+    #expect(try await tell(message, on: device).picture == Data([1]))
+
+    try cache.keepOnly(["sage": second], for: device.keys)
+    message.id = "old"
+    #expect(try await tell(message, on: device).picture == nil)
+    message.id = "replacement"
+    message.body.picture = second
+    try cache.keep(needs: Data([3]), done: Data([4]), bot: "sage", digest: second, for: device.keys)
+    #expect(try await tell(message, on: device).picture == Data([3]))
+    try workspace.show(previews: false)
+    try workspace.show(previews: true)
+    message.id = "cleared"
+    #expect(try await tell(message, on: device).picture == nil)
+    try cache.keep(needs: Data([3]), done: Data([4]), bot: "sage", digest: second, for: device.keys)
+    await device.client.take(.locked)
+    message.id = "locked"
+    #expect(try await tell(message, on: device).picture == nil)
+    let paired = try #require(device.identities.load())
+    await device.client.wipe()
+    #expect(device.identities.load() == nil)
+    device.identities.save(paired)
+    #expect(device.identities.preview(message.body, for: device.keys).picture == nil)
   }
 
   /// A reminder that this Mac holds was moved on the phone. The Mac says that it has taken the old one away.

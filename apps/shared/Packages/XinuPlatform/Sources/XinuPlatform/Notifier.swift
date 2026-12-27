@@ -24,6 +24,8 @@ public struct Notice: Sendable, Equatable {
   public let id: String
   public let title: String
   public let body: String
+  /// A local still image, only for an immediate notice with previews.
+  public let picture: Data?
   /// The row of the table of categories, which has its actions.
   public let category: String?
   public let level: Level
@@ -43,11 +45,12 @@ public struct Notice: Sendable, Equatable {
   public init(
     id: String, title: String, body: String, category: String? = nil, level: Level = .active,
     rings: Bool = false, url: URL? = nil, group: String? = nil, actionId: String? = nil,
-    comesOverApp: Bool = false, version: Int? = nil
+    comesOverApp: Bool = false, version: Int? = nil, picture: Data? = nil
   ) {
     self.id = id
     self.title = title
     self.body = body
+    self.picture = picture
     self.category = category
     self.level = level
     self.rings = rings

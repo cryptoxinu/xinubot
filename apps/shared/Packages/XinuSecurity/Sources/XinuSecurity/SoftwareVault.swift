@@ -191,6 +191,7 @@
   }
 
   public final class MemoryIdentityStore: IdentityStore {
+    public let noticePictures: NoticePictures? = NoticePictures()
     private let value: Mutex<PairingRecord?>
     public init(_ identity: Identity? = nil) { value = Mutex(identity.map(PairingRecord.paired)) }
     public func load() -> PairingRecord? { value.withLock { $0 } }

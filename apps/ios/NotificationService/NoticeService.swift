@@ -1,4 +1,5 @@
 import UserNotifications
+import XinuPlatform
 import XinuSecurity
 
 /// Puts the words of a push in the place of the generic line, on this phone and only where the owner wants them. On any
@@ -23,11 +24,26 @@ final class NoticeService: UNNotificationServiceExtension {
     if let badge = notice.badge { content.badge = NSNumber(value: badge) }
     content.categoryIdentifier = notice.category ?? ""
     content.threadIdentifier = notice.group ?? ""
-    guard notice.once else { return deliver(content) }
+    guard let picture = notice.picture, notice.words != nil else {
+      return Self.finish(content, once: notice.once, id: id, deliver: deliver)
+    }
+    nonisolated(unsafe) let said = content
+    nonisolated(unsafe) let hand = deliver
+    center.getNotificationSettings { settings in
+      LocalNotices.attachAvatar(picture, to: said, previews: settings.showPreviewsSetting)
+      Self.finish(said, once: notice.once, id: id, deliver: hand)
+    }
+  }
+
+  private static func finish(
+    _ content: UNMutableNotificationContent, once: Bool, id: String,
+    deliver: @escaping (UNNotificationContent) -> Void
+  ) {
+    guard once else { return deliver(content) }
     // Both are handed on once, and nothing here touches them after that.
     nonisolated(unsafe) let said = content
     nonisolated(unsafe) let hand = deliver
-    center.getDeliveredNotifications { shown in
+    UNUserNotificationCenter.current().getDeliveredNotifications { shown in
       if shown.contains(where: { $0.request.identifier == id }) {
         said.sound = nil
         said.interruptionLevel = .passive

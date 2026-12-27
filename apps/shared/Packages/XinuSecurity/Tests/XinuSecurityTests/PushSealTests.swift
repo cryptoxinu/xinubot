@@ -70,6 +70,45 @@ private struct Vectors: Decodable {
     #expect(reader.notice(push)?.group == "thr_01JZ0000000000000000000001")
   }
 
+  @Test func aPictureBelongsToOneBotAndOnePairing() throws {
+    let pictures = try #require(identities.noticePictures)
+    let digest = String(repeating: "a", count: 64)
+    var body = vectors.cases[0].body
+    body.bot = "mara"
+    body.picture = digest
+    let needs = Data([1])
+    let done = Data([2])
+    try pictures.keep(needs: needs, done: done, bot: "mara", digest: digest, for: keys)
+    #expect(identities.preview(body, for: keys).picture == nil)
+    pair(vectors.phone.deviceId, previews: true)
+    #expect(identities.preview(body, for: keys).picture == needs)
+    #expect(identities.preview(body, for: KeyRef(with: "another")).picture == nil)
+    body.kind = "answer"
+    #expect(identities.preview(body, for: keys).picture == done)
+    for kind in ["private", "notice", "device", "reminder", "withdraw"] {
+      body.kind = kind
+      #expect(identities.preview(body, for: keys).picture == nil)
+    }
+    body.kind = "answer"
+    body.bot = "another"
+    #expect(identities.preview(body, for: keys).picture == nil)
+    body.bot = "mara"
+    body.picture = nil
+    #expect(identities.preview(body, for: keys).picture == nil)
+    body.picture = String(repeating: "b", count: 64)
+    #expect(identities.preview(body, for: keys).picture == nil)
+    body.picture = digest
+    body.body = Notice.plainBody
+    #expect(identities.preview(body, for: keys).picture == nil)
+
+    // A real box without an avatar never borrows the fields next to it.
+    var payload = try pushed(vectors.cases[0].sealed)
+    payload["bot"] = "mara"
+    payload["picture"] = digest
+    let opened = try #require(reader.notice(payload))
+    #expect(opened.words != nil && opened.picture == nil)
+  }
+
   /// CHANGES 85 (f): nothing changes then, not even the number on the icon.
   @Test func whatIsNotForThisPairingStaysAsItCame() throws {
     let sealed = vectors.cases[0].sealed

@@ -1,4 +1,6 @@
+import CoreGraphics
 import Foundation
+import ImageIO
 import Testing
 import UserNotifications
 
@@ -58,4 +60,46 @@ import UserNotifications
     LocalNotices.own(
       UNNotificationRequest(identifier: "rem_1", content: content, trigger: nil), hasRung: true)
       == nil)
+}
+
+/// The system can keep an attachment beyond the moment the phone or Mac locks.
+@Test func aPictureNeedsBothPreviewChoices() throws {
+  let picture = try noticePNG()
+  let content = LocalNotices.content(
+    of: Notice(id: "one", title: "Mara", body: "Finished", group: "thr_1"))
+  for setting in [UNShowPreviewsSetting.never, .whenAuthenticated] {
+    LocalNotices.attachAvatar(picture, to: content, previews: setting)
+    #expect(content.attachments.isEmpty)
+  }
+  let plain = LocalNotices.content(
+    of: Notice(id: "two", title: Notice.plainTitle, body: Notice.plainBody, group: "thr_1"))
+  LocalNotices.attachAvatar(picture, to: plain, previews: .always)
+  #expect(plain.attachments.isEmpty)
+  LocalNotices.attachAvatar(picture, to: content, previews: .always)
+  let attachment = try #require(content.attachments.first)
+  defer { try? FileManager.default.removeItem(at: attachment.url) }
+  #expect(try Data(contentsOf: attachment.url) == picture)
+  #expect(content.userInfo.isEmpty && content.threadIdentifier == "thr_1")
+}
+
+@Test func aMissingOrBrokenPictureLeavesTheNoticeAlone() {
+  let content = LocalNotices.content(of: Notice(id: "one", title: "Mara", body: "Finished"))
+  for picture in [nil, Data(), Data("broken".utf8)] {
+    LocalNotices.attachAvatar(picture, to: content, previews: .always)
+    #expect(content.attachments.isEmpty)
+    #expect(content.title == "Mara" && content.body == "Finished")
+  }
+}
+
+private func noticePNG() throws -> Data {
+  let context = try #require(
+    CGContext(
+      data: nil, width: 76, height: 76, bitsPerComponent: 8, bytesPerRow: 0,
+      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+  )
+  let data = NSMutableData()
+  let file = try #require(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
+  CGImageDestinationAddImage(file, try #require(context.makeImage()), nil)
+  try #require(CGImageDestinationFinalize(file))
+  return data as Data
 }

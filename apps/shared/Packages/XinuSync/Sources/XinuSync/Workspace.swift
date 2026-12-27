@@ -556,6 +556,22 @@ public final class Workspace {
   public func show(previews: Bool) throws {
     try change { $0.previews = previews }
     showsPreviews = previews
+    if !previews { try? identities.noticePictures?.clear() }
+  }
+
+  public static let noticePictureLimit = NoticePictures.limit
+
+  public func keepOnlyNoticePictures(_ pictures: [Slug: Sha256]) throws {
+    guard !isClosed, (try identities.identity())?.keys == keys else { return }
+    try identities.noticePictures?.keepOnly(showsPreviews && keepsData ? pictures : [:], for: keys)
+  }
+
+  public func keepNoticePicture(bot: Slug, digest: Sha256, needs: Data, done: Data) throws {
+    guard !isClosed, keepsData, showsPreviews, let identity = try identities.identity(),
+      identity.keys == keys, identity.previews == true
+    else { return }
+    try identities.noticePictures?.keep(
+      needs: needs, done: done, bot: bot, digest: digest, for: keys)
   }
 
   private func change(_ edit: (inout Identity) -> Void) throws {

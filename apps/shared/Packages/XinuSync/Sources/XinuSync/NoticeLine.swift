@@ -12,8 +12,8 @@ actor NoticeLine {
   private let isItsOwn: Bool
   private let notifier: any Notifier
   private let clock: any Clock<Duration>
-  /// Whether the owner wants words on this device (S2).
-  private let showsWords: @Sendable () -> Bool
+  /// What the owner lets this device show (S2).
+  private let preview: @Sendable (PushBody) -> PushNotice
   private let isAttended: @Sendable () async -> Bool
   /// Called when the daemon's own signature says that this device was revoked.
   private let onRevoked: @Sendable () async -> Void
@@ -27,7 +27,7 @@ actor NoticeLine {
 
   init(
     daemon: Daemon, isItsOwn: Bool, notifier: any Notifier, clock: any Clock<Duration>,
-    showsWords: @escaping @Sendable () -> Bool,
+    preview: @escaping @Sendable (PushBody) -> PushNotice,
     isAttended: @escaping @Sendable () async -> Bool,
     onRevoked: @escaping @Sendable () async -> Void
   ) {
@@ -35,7 +35,7 @@ actor NoticeLine {
     self.isItsOwn = isItsOwn
     self.notifier = notifier
     self.clock = clock
-    self.showsWords = showsWords
+    self.preview = preview
     self.isAttended = isAttended
     self.onRevoked = onRevoked
   }
@@ -189,12 +189,14 @@ actor NoticeLine {
   }
 
   private func notice(_ show: NoticeShow) async -> Notice {
-    let (body, hasWords) = (show.body, showsWords())
+    let body = show.body
+    let offered = preview(body)
     return Notice(
-      id: show.notice, title: hasWords ? body.title : Notice.plainTitle,
-      body: hasWords ? body.body : Notice.plainBody, category: body.kind,
+      id: show.notice, title: offered.words?.title ?? Notice.plainTitle,
+      body: offered.words?.body ?? Notice.plainBody, category: body.kind,
       level: Notice.Level(show.level), rings: show.level != .passive, url: URL(string: body.url),
-      group: body.talk, actionId: body.actionId, comesOverApp: await !isAttended())
+      group: body.talk, actionId: body.actionId, comesOverApp: await !isAttended(),
+      picture: offered.picture)
   }
 }
 

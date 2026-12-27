@@ -151,6 +151,7 @@ struct WorkspaceView: View {
   private let scanner: CodeScanner
   @State private var stage: Stage
   @State private var roster: RosterModel
+  @State private var noticeFaces = NoticeFaces()
   @State private var rooms: RoomsModel
   @State private var kept: KeptViewsModel
   private let desk: Desk
@@ -183,6 +184,7 @@ struct WorkspaceView: View {
       }
     }
     .task { await roster.follow() }
+    .task(id: NoticeFaces.selection(roster)) { await noticeFaces.update(roster) }
     .task { await rooms.follow() }
     .task { await kept.follow() }
     .modifier(HoldsReminders(workspace))
@@ -199,8 +201,10 @@ struct WorkspaceView: View {
     .environment(\.codeScanner, scanner)
     .environment(
       \.avatarPictures,
-      AvatarPictures(isLive: workspace.link.isLive) { [workspace] digest in
-        try? await BotPicture.image(digest, in: workspace)
+      AvatarPictures(isLive: workspace.link.isLive) { [workspace, noticeFaces, roster] digest in
+        guard let image = try? await BotPicture.image(digest, in: workspace) else { return nil }
+        await noticeFaces.loaded(image, digest: digest, in: roster)
+        return image
       }
     )
     .environment(\.avatarsHoldStill, holdsStill || Self.isAtRest(workspace, roster))

@@ -182,12 +182,15 @@ public enum PairingRecord: Codable, Sendable, Equatable {
 }
 
 public protocol IdentityStore: Sendable {
+  var noticePictures: NoticePictures? { get }
   func load() throws -> PairingRecord?
   func save(_ record: PairingRecord) throws
   func clear() throws
 }
 
 extension IdentityStore {
+  public var noticePictures: NoticePictures? { nil }
+
   /// The present pairing, or nil.
   public func identity() throws -> Identity? {
     try load()?.identity
@@ -258,6 +261,9 @@ struct KeychainItem: Sendable {
 
 public struct KeychainIdentityStore: IdentityStore {
   private let item: KeychainItem
+  public var noticePictures: NoticePictures? {
+    NoticePictures(service: item.service, group: item.group)
+  }
 
   public init(service: String, group: String? = nil) {
     item = KeychainItem(service: service, account: "identity", group: group)

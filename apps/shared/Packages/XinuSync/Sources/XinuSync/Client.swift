@@ -454,7 +454,9 @@ public final class Client {
         deviceId: identity.deviceId, daemonPub: identity.daemonPub, epoch: identity.epoch, now: now
       ),
       isItsOwn: workspace == nil, notifier: platform.notifier, clock: clock,
-      showsWords: { [identities] in (try? identities.identity())??.previews == true },
+      preview: { [identities, pictures = workspace?.keepsData == true] in
+        identities.preview($0, for: identity.keys, pictures: pictures)
+      },
       isAttended: { [weak self] in await self?.isAttended ?? false },
       onRevoked: { [weak self] in await self?.revoked(identity.keys) })
     listening = line
@@ -889,6 +891,7 @@ public final class Client {
     phase = .removing
     let steps: [() throws -> Void] = [
       { try self.platform.keys.destroy(allBut: []) }, { try self.platform.mirror.destroy() },
+      { try self.identities.noticePictures?.clear() },
     ]
     let failed = steps.count { (try? $0()) == nil }
     await carrier.drop()

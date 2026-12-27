@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import UserNotifications
 
 /// What both apps do with the notices of the system in the same way. Each has its own part around it: the phone the push
@@ -44,6 +45,23 @@ public final class LocalNotices: Sendable {
   }
 
   public func add(_ notice: Notice, _ trigger: UNNotificationTrigger?) async throws {
+    // A scheduled notice could ring long after the picture or the owner's choice changed.
+    if trigger == nil, let picture = notice.picture {
+      let previews = await center.notificationSettings().showPreviewsSetting
+      let content = Self.content(of: notice)
+      Self.attachAvatar(picture, to: content, previews: previews)
+      if let copy = content.attachments.first?.url {
+        defer { try? FileManager.default.removeItem(at: copy) }
+        do {
+          try await center.add(
+            UNNotificationRequest(identifier: notice.id, content: content, trigger: nil))
+          return
+        } catch {
+          // If the system refused the attachment, the notice must still arrive.
+          try Task.checkCancellation()
+        }
+      }
+    }
     try await center.add(
       UNNotificationRequest(
         identifier: notice.id, content: Self.content(of: notice), trigger: trigger))
@@ -67,6 +85,31 @@ public final class LocalNotices: Sendable {
       case .timeSensitive: .timeSensitive
       }
     return content
+  }
+
+  /// The system takes the file. Give it a fresh copy of the still thumbnail, never the cached original.
+  /// An attachment can outlive the current unlock, so require unrestricted system previews too.
+  public static func attachAvatar(
+    _ picture: Data?, to content: UNMutableNotificationContent, previews: UNShowPreviewsSetting
+  ) {
+    guard previews == .always, content.title != Notice.plainTitle, !content.title.isEmpty,
+      content.body != Notice.plainBody,
+      let picture, picture.count <= 64 * 1024,
+      let source = CGImageSourceCreateWithData(picture as CFData, nil),
+      CGImageSourceGetType(source) as String? == "public.png",
+      CGImageSourceGetCount(source) == 1,
+      let info = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+      info[kCGImagePropertyPixelWidth] as? Int == 76,
+      info[kCGImagePropertyPixelHeight] as? Int == 76,
+      CGImageSourceCreateImageAtIndex(source, 0, nil) != nil
+    else { return }
+    let copy = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).png")
+    do {
+      try picture.write(to: copy, options: [.withoutOverwriting, .completeFileProtection])
+      content.attachments = [try UNNotificationAttachment(identifier: "avatar", url: copy)]
+    } catch {
+      try? FileManager.default.removeItem(at: copy)
+    }
   }
 
   public func withdraw(_ ids: [String]) async {
