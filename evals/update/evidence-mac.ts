@@ -95,11 +95,16 @@ const wordsIn = (content: Buffer): string[] =>
     ? (content.toString('latin1').match(/[\x20-\x7e]{6,}/g) ?? [])
     : content.toString('utf8').split(/\r\n|\n|\r/);
 
+/** Bytes that the compiler writes into a program can read like an account: a letter, one pair of digits four times, a letter. */
+const isOfTheCompiler = (content: Buffer, rule: string, value: string): boolean =>
+  rule === 'account-id' && isBinary(content) && /^[A-Z](\d\d)\1{3}[A-Z]$/.test(value);
+
 /** Every value that the rules hit, with its rule. */
 function hitsIn(content: Buffer): Map<string, string> {
   const hits = new Map<string, string>();
   for (const words of new Set(wordsIn(content)))
-    for (const [rule, values] of textMatches(words)) for (const value of values) hits.set(value, rule);
+    for (const [rule, values] of textMatches(words))
+      for (const value of values) if (!isOfTheCompiler(content, rule, value)) hits.set(value, rule);
   return hits;
 }
 

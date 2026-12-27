@@ -193,6 +193,17 @@ test('evidence_mac: every file is searched, and what is only for tests or privat
     { rule: 'private-host', file: 'Contents/MacOS/xinu-vm' },
     { rule: 'private-host', file: 'Contents/Resources/daemon/xinud.mjs' },
   ]);
+  // Bytes of the compiler that read like an account are none, but they are one in a text, and so is any other in a program.
+  const [bytes, account] = ['04040404', '04040405'].map((digits) => `D${digits}H`);
+  writeFileSync(program, Buffer.concat([MACHO, Buffer.from(`\0${bytes ?? ''}\0`)]));
+  put(bundle, '');
+  assert.deepEqual(more(), []);
+  writeFileSync(program, Buffer.concat([MACHO, Buffer.from(`\0${account ?? ''}\0`)]));
+  put(bundle, bytes ?? '');
+  assert.deepEqual(more(), [
+    { rule: 'account-id', file: 'Contents/MacOS/xinu-vm' },
+    { rule: 'account-id', file: 'Contents/Resources/daemon/xinud.mjs' },
+  ]);
   writeFileSync(program, Buffer.concat([MACHO, Buffer.from(`\0${address ?? ''}\0`)]));
   rmSync(bundle);
   // What its maker published is no secret of ours, and the name of the builder stands in every signature.
