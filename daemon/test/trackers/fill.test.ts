@@ -218,6 +218,73 @@ test('fill.owner_values: what the owner wrote stays, and all that would change i
   );
 });
 
+test('fill.by_row: an answer on one row is for that row, and the others go on waiting', async (t) => {
+  const d = await trackerDay(t, [fills(), fine, fills(), fine]);
+  d.tracker('pipeline');
+  for (const n of [1, 2, 3])
+    await d.phone.change('POST', '/trackers/personal/pipeline/records', {
+      op: { type: 'upsert', values: { firm: `Firm ${n}`, contact: `Person ${n}`, stage: 'passed' } },
+    });
+  const thread = await d.thread();
+  await d.gives(thread, 'Take my list over.', 'investors.xlsx', LIST);
+  const row = (n: number): Row =>
+    rowsOf(d).find((r) => r.data['firm'] === `Firm ${n}`) ?? assert.fail(`Firm ${n}`);
+  const stages = (): unknown[] => [1, 2, 3].map((n) => row(n).data['stage']);
+  type Asked = { records: string[]; rows?: { record: string; from: number; lines: number }[] };
+  const open = () =>
+    d
+      .rows("SELECT id, diff, source, created_at FROM proposals WHERE state = 'open' ORDER BY id")
+      .map((p) => ({
+        ...{ id: String(p['id']), at: Number(p['created_at']), lines: String(p['diff']).split('\n') },
+        source: JSON.parse(String(p['source'])) as Asked,
+      }));
+  const about = (diff: unknown): string[] => String(diff).match(/Firm \d, Person \d: stage/g) ?? [];
+  const answers = (id: string, body: JsonObject): Promise<JsonObject> =>
+    d.phone.change('POST', `/proposals/${id}/resolve`, body);
+
+  const [whole, ...others] = open();
+  assert.ok(whole);
+  assert.deepEqual(others, []);
+  // It says which lines are about which row.
+  assert.deepEqual(
+    whole.source.rows?.map((r) => [r.record, ...whole.lines.slice(r.from, r.from + r.lines).slice(0, 3)]),
+    ['lead', 'contacted', 'meeting'].map((stage, i) => [
+      ...[row(i + 1).id, `Firm ${i + 1}, Person ${i + 1}: stage`],
+      ...['- passed', `+ ${stage}`],
+    ]),
+  );
+  await assert.rejects(answers(whole.id, { decision: 'accept', records: [row(9).id] }));
+  assert.deepEqual([stages(), open().map((p) => p.id)], [['passed', 'passed', 'passed'], [whole.id]]);
+
+  await answers(whole.id, { decision: 'accept', records: [row(2).id] });
+  assert.deepEqual(stages(), ['passed', 'contacted', 'passed']);
+  const [left, ...more] = open();
+  assert.ok(left);
+  assert.deepEqual([more, left.at, left.source.records], [[], whole.at, [row(1).id, row(3).id]]);
+  assert.notEqual(left.id, whole.id);
+  // The card in the chat says what was answered, and one below it what still waits.
+  const cards = d
+    .rows("SELECT state, body FROM cards WHERE kind = 'proposal' ORDER BY id")
+    .map((c) => [c['state'], about((JSON.parse(String(c['body'])) as { diff: string }).diff)]);
+  assert.deepEqual(cards, [
+    ['resolved', ['Firm 2, Person 2: stage']],
+    ['open', ['Firm 1, Person 1: stage', 'Firm 3, Person 3: stage']],
+  ]);
+
+  // A no is for one row as well, and the same list does not ask again about that one.
+  await answers(left.id, { decision: 'reject', records: [row(1).id] });
+  const [last] = open();
+  assert.ok(last);
+  assert.deepEqual([stages()[0], last.source.records, last.source.rows], ['passed', [row(3).id], undefined]);
+  await d.gives(thread, 'Once more, please.', 'investors.xlsx', LIST);
+  assert.deepEqual(
+    open().map((p) => p.id),
+    [last.id],
+  );
+  await answers(last.id, { decision: 'accept', records: [row(3).id] });
+  assert.deepEqual([stages(), open()], [['passed', 'contacted', 'meeting'], []]);
+});
+
 test('fill.owner_values: a file that the owner did not give with the message fills no protected field', async (t) => {
   // The chat has read something from outside, and the file came in an earlier message.
   const d = await trackerDay(t, [
