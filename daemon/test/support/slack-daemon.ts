@@ -18,7 +18,7 @@ import { type FixtureWeb, startFixtureWeb } from './fixture-web.ts';
 import { textOf } from './loop-lab.ts';
 import { askedOnceRead, mayConnect, tapSend } from './mail-daemon.ts';
 import { until } from './model-lab.ts';
-import type { Seen, Turn } from './scripted-provider/script.ts';
+import { type Seen, type Turn, nothingToKeep } from './scripted-provider/script.ts';
 import { systemClock } from '../../src/clock.ts';
 import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
 
@@ -57,6 +57,10 @@ export interface SlackDaemon {
   notices(code: string): string[];
 }
 
+/** What a daemon that is a program of its own asks beside its chats, as its memory works too. It takes nothing of `next`. */
+const besideIt = (seen: Seen): Turn | undefined =>
+  seen.tools.length === 0 ? (nothingToKeep(seen) ?? says('Done.')) : undefined;
+
 /** The daemon as it ships, with a made-up person whose workspace lies at a stand-in for Slack. */
 export async function slackDaemon(
   t: TestContext,
@@ -77,7 +81,7 @@ export async function slackDaemon(
   const answers = (seen: Seen): Turn =>
     /^BRIEF /m.test(textOf(seen))
       ? says(JSON.stringify({ text: o.writes?.() ?? WROTE, missing: [] }))
-      : (o.answers?.(seen) ?? next.shift() ?? says('Done.'));
+      : (o.answers?.(seen) ?? besideIt(seen) ?? next.shift() ?? says('Done.'));
   const d = await wholeDaemon(t, answers, { web, rules: mayConnect, spaces: ['personal', 'work'] });
   const there = new FakeSlack(web, auth, () => d.host.clock.now());
   acorn(there, sam);

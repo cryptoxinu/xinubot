@@ -62,9 +62,7 @@ async function killed({ x, drafts, start }: Desk, kills: readonly Kill[]): Promi
   for (const [n, [point, went, then]] of kills.entries()) {
     const s = drafts[n] ?? assert.fail('there is a draft for each');
     const first = await start(point);
-    // It may be gone before it has answered.
-    await x.tap(s, textAt(point)).catch(() => undefined);
-    await diesAt(first, point);
+    await diesAt(first, point, x.tap(s, textAt(point)));
     assert.equal(wentAt(point), went, point);
 
     const next = await start();

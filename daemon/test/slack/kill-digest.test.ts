@@ -81,8 +81,7 @@ async function killed({ x, points, start }: Gathers): Promise<void> {
     const { ts } = x.there.say('C0TEAM', DANA, `Is it done (${point.replaceAll('_', ' ')})?`);
     said.push({ point, ts });
     const first = await start(point);
-    await app.run(SLUG).catch(() => undefined);
-    await diesAt(first, point);
+    await diesAt(first, point, app.run(SLUG));
 
     const next = await start();
     // What had fired before is made up for later, or as soon as the owner asks for it.

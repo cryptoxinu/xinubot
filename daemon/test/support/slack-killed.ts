@@ -29,11 +29,25 @@ export async function ends(p: DaemonProcess): Promise<void> {
   assert.equal((await p.ended).code, 0, p.lines().slice(-5).join('\n'));
 }
 
-/** Waits until it was killed at its point. Where it never comes by, this fails and says what the daemon did instead. */
-export async function diesAt(p: DaemonProcess, point: string): Promise<void> {
+/**
+ * Waits until it was killed at its point while it did what it was asked, whose answer may be lost with it. Where it never
+ * comes by, this fails and says what it answered.
+ */
+export async function diesAt(p: DaemonProcess, point: string, asked: Promise<unknown>): Promise<void> {
+  let answer = 'nothing yet';
+  asked.then(
+    (said) => (answer = `yes: ${JSON.stringify(said)}`),
+    (e: unknown) => (answer = `no: ${String(e)}`),
+  );
   const over = new AbortController();
+  const lines = (): string =>
+    p
+      .lines()
+      .filter((l) => !l.includes('"module.ready"'))
+      .slice(-12)
+      .join('\n');
   const never = wait(60_000, undefined, { signal: over.signal }).then(
-    () => assert.fail(`it never came to ${point}: ${p.lines().slice(-12).join('\n')}`),
+    () => assert.fail(`it never came to ${point}. It answered ${answer}\n${lines()}`),
     () => undefined,
   );
   try {

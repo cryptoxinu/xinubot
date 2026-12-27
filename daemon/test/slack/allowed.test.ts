@@ -6,7 +6,7 @@ import { mandateApp } from '../support/mandate-app.ts';
 import { ownTexts } from '../support/own-texts.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { type Shown, type SlackDaemon, WROTE, call, says, slackDaemon } from '../support/slack-daemon.ts';
-import { cardOnPhone, ends, programsOf } from '../support/slack-killed.ts';
+import { cardOnPhone, diesAt, ends, programsOf } from '../support/slack-killed.ts';
 
 interface Desk {
   x: SlackDaemon;
@@ -73,6 +73,13 @@ async function deskOf(t: TestContext): Promise<Desk> {
   };
 }
 const whyKept = (c: DraftCard): string => JSON.stringify([c.noGrant, c.flags, c.notes, c.lint]);
+/** What became of each draft, and the last that the model was told. */
+const whyHere = (x: SlackDaemon): string =>
+  JSON.stringify([
+    x.cards().map((c) => [c.text, c.state, whyKept(c)]),
+    x.d.rows('SELECT state, state_reason, authorised_by FROM actions ORDER BY rowid'),
+    x.given().slice(-2500),
+  ]);
 
 test('daemon.slack: a post that the owner has allowed goes without a question, and never to everybody, elsewhere, to others or twice', async (t) => {
   const { x, chat, writes, asked, allow, open } = await deskOf(t);
@@ -109,7 +116,7 @@ test('daemon.slack: a post that the owner has allowed goes without a question, a
   there.thenSays.push({ stall: 'cut' });
   x.next.push(sends(car), sends(car), says('I cannot tell whether it went.'));
   await d.ask(chat, 'Answer that too.');
-  assert.deepEqual(texts(), [WROTE, 'The car stands behind the house.']);
+  assert.deepEqual(texts(), [WROTE, 'The car stands behind the house.'], whyHere(x));
 
   // -- A call of everybody is asked about each time.
   writes('@channel The door is open now.');
@@ -152,9 +159,7 @@ test('slack.post_once: killed when a post that was allowed has just gone, the ne
   const start = await programsOf(x);
   const running = await start('after_effect_call');
   const { runId } = (await d.phone.send(chat, 'Now you may.')) as { runId: string };
-  // A run that comes to rest has posted nothing, and then no kill comes either.
-  const rests = d.settled(runId).catch(() => running.ended);
-  assert.deepEqual(await Promise.race([running.ended, rests]), { code: null, signal: 'SIGKILL' });
+  await diesAt(running, 'after_effect_call', d.settled(runId));
   assert.equal(there.posted.length, 2);
 
   const next = await start();
