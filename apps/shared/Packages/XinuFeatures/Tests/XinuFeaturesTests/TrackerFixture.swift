@@ -1,0 +1,207 @@
+import Foundation
+import XinuProtocol
+import XinuStore
+import XinuSync
+
+@testable import XinuFeatures
+
+/// A Mac with one tracker, which keeps the rule of the daemon for a change: only the revision that it has itself may be
+/// written over (`daemon/test/trackers/table-and-trips.test.ts` proves the same answers through the real one).
+@MainActor final class TrackerFixture: TrackerHost {
+  var link = LinkState.live
+  var trackerPurges = 0
+  var page: TrackerPage
+  var views: [String: TrackerCopy.Seen] = [:]
+  var people: [String: String] = [:]
+  /// Other trackers of the list, by space and slug.
+  var others: [(space: Slug, slug: Slug)] = []
+  var rowsPerPage = 200
+  /// Runs before the next change is looked at: what somebody else does in the meantime.
+  var before: (@MainActor () -> Void)?
+  /// The next change does not get through.
+  var isCutOff = false
+  private(set) var asked: [String] = []
+  private(set) var sent: [Mutation] = []
+
+  init(_ page: TrackerPage) { self.page = page }
+
+  func read(_ path: String) async throws -> Data {
+    asked.append(path)
+    guard let parts = URLComponents(string: path) else { throw DaemonError.unreadable }
+    let query = Dictionary(
+      (parts.queryItems ?? []).map { ($0.name, $0.value ?? "") }
+    ) { first, _ in first }
+    switch parts.path {
+    case "/trackers":
+      let all = [(space: page.space, slug: page.slug)] + others
+      return try JSONEncoder().encode(
+        TrackersAnswer(
+          trackers: all.map {
+            TrackerListed(
+              space: $0.space, slug: $0.slug, rows: page.rows.count, private: false, updatedAt: 1)
+          }))
+    case "/entities":
+      let all = people.sorted { $0.key < $1.key }
+        .map { ["entityId": $0.key, "name": $0.value] }
+      return try JSONEncoder().encode(["people": all])
+    default: return try JSONEncoder().encode(try rows(query))
+    }
+  }
+
+  private func rows(_ query: [String: String]) throws -> TrackerPage {
+    var answer = page
+    if let view = query["view"].flatMap({ views[$0] }) {
+      answer.columns = view.columns
+      answer.rows = view.ids.compactMap { id in page.rows.first { $0.id == id } }
+      answer.total = answer.rows.count
+    }
+    if let after = query["after"] {
+      guard let place = answer.rows.firstIndex(where: { $0.id == after }) else {
+        throw DaemonError.refused(
+          ErrorBody(code: .invalidArgument, message: "no such row", retryable: false))
+      }
+      answer.rows.removeFirst(place + 1)
+    }
+    if answer.rows.count > rowsPerPage {
+      answer.rows = Array(answer.rows.prefix(rowsPerPage))
+      answer.next = answer.rows.last?.id
+    }
+    return answer
+  }
+
+  func now(_ mutation: Mutation) async throws -> JSONValue {
+    sent.append(mutation)
+    if isCutOff { throw DaemonError.down }
+    before?()
+    before = nil
+    guard case .object(let op)? = mutation.body["op"], case .string(let id)? = op["recordId"],
+      case .integer(let rev)? = op["rev"], case .object(let values)? = op["values"],
+      let place = page.rows.firstIndex(where: { $0.id == id })
+    else { throw DaemonError.unreadable }
+    let row = page.rows[place]
+    guard row.rev == Int(rev) else {
+      throw DaemonError.refused(
+        ErrorBody(
+          code: .conflict, message: "changed since", retryable: false,
+          details: [
+            "reason": .string("changed_since"), "id": .string(id), "rev": .integer(Int64(row.rev)),
+            "data": .object(row.data), "removed": .bool(false),
+          ]))
+    }
+    change(id, values)
+    return .object([
+      "id": .string(id), "rev": .integer(rev + 1), "change": .string("changed"),
+    ])
+  }
+
+  /// A change that is made on the Mac.
+  func change(_ id: RecordId, _ values: JSONObject) {
+    guard let place = page.rows.firstIndex(where: { $0.id == id }) else { return }
+    for (field, value) in values { page.rows[place].data[field] = value == .null ? nil : value }
+    page.rows[place].rev += 1
+  }
+
+  func history(of record: RecordId, after: Int?) async throws -> RecordHistoryAnswer {
+    RecordHistoryAnswer(
+      id: record, space: page.space, tracker: page.slug, title: "", rev: 1, removed: false,
+      revisions: [])
+  }
+}
+
+/// Invented rows for the tests and the pictures.
+enum TrackerRows {
+  static func id(_ number: Int) -> RecordId {
+    "rec_01JZ" + String(repeating: "0", count: 20) + (number < 10 ? "0" : "") + "\(number)"
+  }
+
+  static func row(_ number: Int, _ data: JSONObject, origin: Origin = .owner) -> TrackerRow {
+    TrackerRow(id: id(number), rev: 1, data: data, shown: [:], origin: origin, updatedAt: 1)
+  }
+
+  static func page(
+    _ slug: Slug, _ fields: [TrackerField], key: [String], views: [String] = [],
+    _ rows: [TrackerRow]
+  ) -> TrackerPage {
+    TrackerPage(
+      space: "work", slug: slug, fields: fields, key: key, protected: [], ownerOnly: [],
+      writers: [], private: false, views: views, columns: fields.map(\.name), rows: rows,
+      total: rows.count)
+  }
+
+  static func money(_ minor: Int64, _ currency: String) -> JSONValue {
+    TrackerMoney(minor: minor, currency: currency).value
+  }
+
+  static let dealFields = [
+    TrackerField(name: "firm", type: .text),
+    TrackerField(
+      name: "stage", type: .select, options: ["lead", "contacted", "meeting", "passed"]),
+    TrackerField(name: "amount", type: .money),
+    TrackerField(name: "next_step_due", type: .date),
+    TrackerField(name: "contact", type: .person),
+  ]
+
+  static let deals = page(
+    "pipeline", dealFields, key: ["firm"], views: ["overdue"],
+    [
+      row(
+        1,
+        [
+          "firm": .string("Alder Partners"), "stage": .string("meeting"),
+          "amount": money(25_000_000, "EUR"), "next_step_due": .string("2027-03-12"),
+          "contact": .string("ent_ada"),
+        ]),
+      row(
+        2,
+        [
+          "firm": .string("Lantern Fund"), "stage": .string("lead"),
+          "amount": money(9_600_000, "EUR"),
+        ], origin: .untrusted),
+      row(
+        3,
+        [
+          "firm": .string("Old Mill"), "stage": .string("contacted"),
+          "amount": money(9_500_000, "USD"), "next_step_due": .string("2027-01-08"),
+        ], origin: .imported),
+      row(4, ["firm": .string("Émile & Co"), "stage": .string("lead")]),
+    ])
+
+  @MainActor static func dealsHost() -> TrackerFixture {
+    let host = TrackerFixture(deals)
+    host.people = ["ent_ada": "Ada Example"]
+    host.views = ["overdue": .init(columns: ["firm", "next_step_due"], ids: [id(3), id(1)])]
+    return host
+  }
+
+  // MARK: Trips
+
+  static func time(_ local: String, _ zone: String) -> JSONValue {
+    .object(["local": .string(local), "timeZone": .string(zone)])
+  }
+
+  static func part(
+    _ number: Int, _ kind: String, _ provider: String, service: String = "",
+    _ start: JSONValue?, _ end: JSONValue?, from: String = "", to: String = "",
+    status: String = "booked", trip: String = "Two cities", origin: Origin = .agent
+  ) -> TrackerRow {
+    var data: JSONObject = [
+      "trip": .string(trip), "kind": .string(kind), "provider": .string(provider),
+      "service": .string(service), "start_place": .string(from), "end_place": .string(to),
+      "status": .string(status),
+    ]
+    data["start"] = start
+    data["end"] = end
+    return row(number, data, origin: origin)
+  }
+
+  static let tripFields =
+    ["trip", "kind", "provider", "service", "start_place", "end_place", "status"]
+    .map { TrackerField(name: $0, type: .text) }
+    + [
+      TrackerField(name: "start", type: .datetime), TrackerField(name: "end", type: .datetime),
+    ]
+
+  static func trips(_ rows: [TrackerRow]) -> TrackerPage {
+    page("trips", tripFields, key: ["trip", "service"], rows)
+  }
+}
