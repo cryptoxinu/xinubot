@@ -181,7 +181,12 @@ test('outbound.earlier_copy: one that the owner says did not go is named no more
   await rest();
   assert.deepEqual(x.states(d, p.actionId).slice(0, 2), ['open', 'failed']);
   assert.deepEqual(x.card(second).body.earlier, []);
-  x.sign(q);
+  // The failed copy is an open draft again. The old sheet did not show that warning.
+  assert.throws(() => x.sign(q), { code: 'superseded' });
+  const fresh = await x.prepare(second);
+  assert.deepEqual(fresh.earlier, []);
+  assert.ok(fresh.flags.includes('other_draft'));
+  x.sign(fresh);
   await x.wait(UNDO_MS);
   assert.deepEqual([x.states(second)[0], x.service.done.length], ['sent', 1]);
 });

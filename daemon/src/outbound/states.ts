@@ -36,7 +36,7 @@ interface Went {
   at: number;
   actionId?: string;
 }
-const REASONS: Record<Change, string> = { edit: 'edited', discard: 'discarded', expire: 'expired' };
+const REASONS = { edit: 'edited', discard: 'discarded', expire: 'expired' } as const;
 
 /** Keeps each draft in step with the action behind it, in the transaction of every move (rule 29). */
 export class DraftStates {
@@ -135,8 +135,13 @@ export class DraftStates {
     this.#o.signals().reviewEnded(t, end);
   }
 
-  /** Before the owner's change of a draft: a send that has not begun is taken back, and one that has forbids it. */
+  /** A new warning invalidates only an outstanding question. An owner's edit also takes back an approved send. */
   changing(t: Tx, d: Draft, change: Change): void {
+    if (change === 'other_draft') {
+      if (d.actionId !== null && readAction(t, d.actionId).state === 'proposed')
+        this.#o.states().supersede(t, d.actionId, change);
+      return;
+    }
     if (d.actionId !== null) {
       const { state } = readAction(t, d.actionId);
       if (state === 'proposed' || state === 'approved')

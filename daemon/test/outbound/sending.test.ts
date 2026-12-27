@@ -7,6 +7,7 @@ import { onSent } from '../../src/outbound/senders.ts';
 import { MIRA, NORA, UNDO_MS, codeOf, outboundStart } from '../support/outbound-start.ts';
 import { fakeModule } from '../support/fake-start.ts';
 import { rest } from '../support/engine-start.ts';
+import { newNonce } from '../support/signer.ts';
 import { DEVICE } from '../support/temp-store.ts';
 
 test('outbound.once: what is on the card goes out, once, with its signature block, and only after the undo time', async (t) => {
@@ -81,6 +82,96 @@ test('outbound.other_drafts: another draft for the same person says that this on
     notes?.find((n) => n.flag === 'you_replied')?.text ?? '',
     /^You answered this, \w+ \d\d:\d\d\.$/,
   );
+});
+
+test('outbound.other_drafts: a signature queued before a competing draft needs a fresh review', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.mail();
+  const p = await x.prepare(d, { op: 'old-send' });
+  assert.ok(!p.flags.includes('other_draft'));
+  // The device signs before receiving any more cards. Its outbox retries the very same bytes.
+  const { actionId, digest, expiresAt, epoch, policyVersion } = p;
+  const authority = x.signer.authority('approval', {
+    ...{ v: 1, kind: 'approval', actionId, digest, decision: 'once' },
+    ...{ expiresAt, epoch, policyVersion, deviceId: DEVICE, nonce: newNonce() },
+  });
+  const deliver = () =>
+    x.tx((tx) => x.port('decision').decide(tx, { deviceId: DEVICE, actionId, decision: 'once', authority }));
+
+  await x.mail({ brief: 'another plan' });
+  assert.throws(deliver, { code: 'superseded' });
+  assert.deepEqual(x.states(d, actionId), ['open', 'superseded', 'open']);
+  assert.equal(x.card(d).body.actionId, undefined);
+  assert.equal(x.now(d).rev, d.rev);
+  await x.crash();
+  assert.throws(deliver, { code: 'superseded' });
+  assert.equal(x.count('SELECT count(*) FROM approvals WHERE action_id = ?', actionId), 0);
+  assert.equal(await codeOf(x.prepare(d, { op: 'old-send' })), 'superseded');
+  const fresh = await x.prepare(d);
+  assert.notEqual(fresh.actionId, actionId);
+  assert.equal(fresh.digest, digest);
+  assert.deepEqual(fresh.content, p.content);
+  assert.ok(fresh.flags.includes('other_draft'));
+  assert.ok(fresh.notes?.some((n) => n.flag === 'other_draft'));
+  x.sign(fresh);
+  await x.wait(UNDO_MS);
+  assert.deepEqual(x.service.done, [{ key: fresh.actionId, text: p.text }]);
+});
+
+test('outbound.other_drafts: another writer in the same warning also needs review', async (t) => {
+  const x = await outboundStart(t);
+  const [d, peer] = [await x.text(), await x.text()];
+  const p = await x.prepare(d);
+  assert.ok(p.flags.includes('other_draft'));
+  // Give the fixture's second writer a distinct name before the next update of the group.
+  x.tx((tx) => tx.prepare("UPDATE drafts SET bot = 'another-writer' WHERE id = ?").run([peer.id]));
+  await x.prepare(peer);
+  const { flags, notes } = x.card(d).body;
+  assert.deepEqual(flags, p.flags);
+  assert.notDeepEqual(notes, p.notes);
+  assert.throws(() => x.sign(p), { code: 'superseded' });
+  const fresh = await x.prepare(d);
+  assert.deepEqual(fresh.notes, notes);
+  x.sign(fresh);
+  await x.wait(UNDO_MS);
+  assert.deepEqual(x.service.done, [{ key: fresh.actionId, text: fresh.text }]);
+});
+
+test('outbound.other_drafts: a repeat in progress can show the new warning on its replacement', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.text();
+  const first = await x.prepare(d);
+  x.channel.during = async (what) => {
+    if (what !== 'writers') return;
+    x.channel.during = null;
+    await x.text();
+  };
+  const next = await x.prepare(d);
+  assert.ok(next.flags.includes('other_draft'));
+  assert.throws(() => x.sign(first), { code: 'superseded' });
+  assert.deepEqual(x.states(d), ['prepared', 'proposed', 'open']);
+  x.sign(next);
+  await x.wait(UNDO_MS);
+  assert.deepEqual(x.service.done, [{ key: next.actionId, text: next.text }]);
+});
+
+test('outbound.other_drafts: a later warning leaves an approved send and its Undo intact', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.text();
+  const p = await x.prepare(d);
+  x.sign(p);
+  const until = x.card(d).body.undoUntil;
+  const other = await x.text();
+  assert.ok(x.card(d).body.flags.includes('other_draft'));
+  assert.equal(x.card(d).body.undoUntil, until);
+  await x.tap(d, { action: 'undo', actionId: p.actionId });
+  assert.deepEqual(x.states(d, p.actionId), ['open', 'superseded', 'open']);
+  await x.tap(other, { action: 'discard', rev: other.rev });
+  const again = await x.prepare(d);
+  x.sign(again);
+  await x.text();
+  await x.wait(UNDO_MS);
+  assert.deepEqual(x.service.done, [{ key: again.actionId, text: again.text }]);
 });
 
 test('outbound.repeat: a "Send" whose answer was lost is answered again, and prepares nothing new', async (t) => {

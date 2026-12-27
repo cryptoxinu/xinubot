@@ -112,8 +112,21 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
     o.drafts().mustBeAt(r, d, rev);
     return { d, account: accountRow(r, d.accountId), epoch: epochOf(r) };
   }
-  const hasMoved = (a: Noted, b: Noted): boolean =>
-    a.d.rev !== b.d.rev || a.d.actionId !== b.d.actionId || a.d.state !== b.d.state;
+  function hasMoved(r: Reader, before: Draft, now: Draft): boolean {
+    if (before.rev !== now.rev) return true;
+    if (before.actionId === now.actionId && before.state === now.state) return false;
+    // A competing draft can withdraw the previous question during this Send. The new
+    // question will show the warning, provided no other action has taken its place.
+    if (
+      before.state !== 'prepared' ||
+      before.actionId === null ||
+      now.state !== 'open' ||
+      now.actionId !== null
+    )
+      return true;
+    const previous = readAction(r, before.actionId);
+    return previous.state !== 'superseded' || previous.stateReason !== 'other_draft';
+  }
   /**
    * The owner has tapped "Send" for whose the account was then, and every question outside was answered to that very sign-in.
    * The same person who signs in again can have another right and another address, so it is asked anew.
@@ -134,9 +147,7 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
       // What the card says of the thread stays as it was.
       o.log.error('outbound.look', e, { draft: id });
     }
-    const noted = o.store().readTx((r) => note(r, id, body.rev));
-    mustBeSameAccount(first, noted);
-    if (hasMoved(first, noted)) throw moved(id);
+    const noted = o.store().readTx((r) => stillThere(r, id, first, body.rev));
     const { d, account } = noted;
     const target = retarget(d.target as JsonObject, body.target as unknown as Json, body.subject?.trim());
     try {
@@ -197,15 +208,14 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
   }
 
   /** All that was noted against what stands now. It throws what the owner has to hear, and then nothing is kept. */
-  function stillThere(t: Tx, id: string, { d, account, epoch }: Noted, rev: number): Draft {
+  function stillThere(t: Reader, id: string, { d, account, epoch }: Noted, rev: number): Noted {
     const row = t.prepare('SELECT text_blob FROM drafts WHERE id = ?').get([id]);
     if (row === undefined || String(row['text_blob']).startsWith('purged:'))
       throw new XinuError('conflict', 'the draft was deleted meanwhile', { state: 'discarded' });
     const now = note(t, id, rev);
     mustBeSameAccount({ account, epoch }, now);
-    if (hasMoved({ d, account, epoch }, now))
-      throw new XinuError('conflict', MOVED.message, stored(t, now.d));
-    return now.d;
+    if (hasMoved(t, d, now.d)) throw new XinuError('conflict', MOVED.message, stored(t, now.d));
+    return now;
   }
   const stored = (r: Reader, d: Draft): JsonObject => o.drafts().stored(r, d);
   const moved = (id: string): XinuError =>
@@ -216,7 +226,7 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
 
   function keep(t: Tx, { params, body }: RouteInput<PrepareRequest>, p: Prepared): Kept {
     const draftId = params['id'] ?? '';
-    const there = stillThere(t, draftId, p.noted, body.rev);
+    const { d: there } = stillThere(t, draftId, p.noted, body.rev);
     const { rev, text, subject } = body;
     // As an edit by rule 13. It takes back an earlier proposal that still awaits approval.
     const mine = {
@@ -288,6 +298,9 @@ function stepOf(r: Reader, d: Draft): string {
 
 function answerOf(r: Reader, d: Draft, text: string, actionId: string): PrepareAnswer {
   const a = readAction(r, actionId);
+  // A lost response must not pair a superseded action with the new warning.
+  if (a.state === 'superseded' && a.stateReason === 'other_draft')
+    throw new XinuError('superseded', 'another draft changed the warning on this send');
   const offer = offerOf(r, a);
   if (isBlanked(a) || offer === null) throw new XinuError('not_found', 'this send is gone');
   const { choices, covers, earlier, grant } = offer;

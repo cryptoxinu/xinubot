@@ -16,7 +16,7 @@ import { without } from './without.ts';
 export const KEEPS_FOR = 7 * 86_400_000;
 export const isAlive = (s: DraftState): boolean => s === 'open' || s === 'prepared' || s === 'handed_off';
 
-export type Change = 'edit' | 'discard' | 'expire';
+export type Change = 'edit' | 'discard' | 'expire' | 'other_draft';
 /** A stored file with the name that it goes out under. */
 export type StoredFile = Required<Attachment>;
 export interface Drafts {
@@ -321,7 +321,9 @@ export class StoredDrafts implements Drafts {
     else if (o.card !== 'later')
       t.updateCard(d.cardId, { body, ...(o.labels === undefined ? {} : { labels: o.labels }) });
     this.#tell(t, d);
-    return { d: d.state === before.state ? d : this.#relate(t, d), body };
+    // Taking back a proposal leaves the same peers. Do not re-enter #relate as it takes one back.
+    const reopened = before.state === 'prepared' && d.state === 'open';
+    return { d: d.state === before.state || reopened ? d : this.#relate(t, d), body };
   }
   mayGoAgain(t: Tx, accountId: string): void {
     for (const d of this.alive(t))
@@ -353,7 +355,11 @@ export class StoredDrafts implements Drafts {
           : `${this.#o.nameOf(t, other.bot)} has written another draft for this`;
       const context = flagged(one.context, 'other_draft', other !== undefined, text);
       if (JSON.stringify(context) === JSON.stringify(one.context)) continue;
-      const next = { ...one, context };
+      // The proposal being prepared gets its own warning in the answer. An older sheet has
+      // never shown this warning (or this bot's name), even if its device is still offline.
+      const stale = one.id !== d.id && other !== undefined && one.actionId !== null;
+      const current = stale ? this.changes(t, one, 'other_draft') : one;
+      const next = { ...current, context };
       if (one.id === d.id) mine = next;
       this.save(t, next);
     }
