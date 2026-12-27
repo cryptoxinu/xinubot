@@ -60,13 +60,15 @@ export function readView(r: Reader, id: string): StoredView | null {
 export function readRevision(r: Reader, id: string, rev: number): Revision | null {
   const row = r.prepare('SELECT * FROM view_revs WHERE view_id = ? AND rev = ?').get([id, rev]);
   if (row === undefined) return null;
+  // The row names the latest redraw. The stored body remembers where this version began.
+  const whole = { ...(json(row, 'body') as View), rev };
   return {
-    ...{ rev, whole: json(row, 'body') as View, by: row['by'] as By },
+    ...{ rev, whole, by: row['by'] as By },
     ...{ change: String(row['change']), at: Number(row['created_at']) },
   };
 }
 
-/** The revision of the version before the one that stands, or 0: every later one is this version, with newer rows (R-620). */
+/** The preceding version for Undo, or 0 if none remains. */
 export function versionBefore(r: Reader, view: Pick<StoredView, 'id' | 'rev'>): number {
   const row = r
     .prepare('SELECT max(rev) AS rev FROM view_revs WHERE view_id = ? AND rev < ?')
@@ -74,9 +76,21 @@ export function versionBefore(r: Reader, view: Pick<StoredView, 'id' | 'rev'>): 
   return Number(row?.['rev'] ?? 0);
 }
 
-/** Whether what was said of this revision is meant for the version that stands. */
-export const isOfVersion = (r: Reader, view: Pick<StoredView, 'id' | 'rev'>, rev: unknown): boolean =>
-  typeof rev === 'number' && rev <= view.rev && rev > versionBefore(r, view);
+/** Older stores overwrote the first revision on redraw. Recover it from the preceding version if possible. */
+function firstOfVersion(r: Reader, view: Pick<StoredView, 'id' | 'rev'>): number {
+  const previous = versionBefore(r, view);
+  if (previous > 0) return previous + 1;
+  const row = r
+    .prepare("SELECT json_extract(body, '$.rev') AS first FROM view_revs WHERE view_id = ? AND rev = ?")
+    .get([view.id, view.rev]);
+  return Number(row?.['first'] ?? view.rev);
+}
+
+/** A redraw is the same version (R-620), even after the preceding version expires. */
+export function isOfVersion(r: Reader, view: Pick<StoredView, 'id' | 'rev'>, rev: unknown): boolean {
+  if (typeof rev !== 'number' || !Number.isSafeInteger(rev) || rev < 1 || rev > view.rev) return false;
+  return rev === view.rev || rev >= firstOfVersion(r, view);
+}
 
 /** The newest view that this bot made in a conversation, to name it to a bot that has named none. */
 export function newestOf(r: Reader, o: { bot: string; threadId: string }): string | null {
@@ -96,9 +110,13 @@ export function cardOf(whole: View, asPage: boolean): { body: ViewCard; fallback
   };
 }
 
-/** Whether the bot has asked for a page, and not only had more to show than a card takes. */
-export const askedAsPage = (card: Pick<ViewCard, 'page'>, whole: View): boolean =>
-  card.page === true && cardOf(whole, false).body.page !== true;
+/** Whether the bot asked for a page, or null when a kept view has outlived its card. */
+export function askedAsPage(r: Reader, view: StoredView): boolean | null {
+  const row = r.prepare('SELECT body FROM cards WHERE id = ?').get([view.cardId]);
+  if (row === undefined) return null;
+  const card = json(row, 'body') as ViewCard;
+  return card.page === true && cardOf(view.whole, false).body.page !== true;
+}
 
 export class ViewRows {
   readonly #clock: Clock;
@@ -162,8 +180,9 @@ export class ViewRows {
     // The new references first, so that a file in both is never without one.
     for (const sha of filesOf(whole)) this.#blobs().addRef(t, sha);
     for (const sha of filesOf(before.whole)) this.#blobs().dropRef(t, sha);
+    const version = { ...whole, rev: firstOfVersion(t, before) };
     t.prepare('UPDATE view_revs SET rev = ?, body = ? WHERE view_id = ? AND rev = ?').run([
-      ...[whole.rev, JSON.stringify(whole), whole.id, before.rev],
+      ...[whole.rev, JSON.stringify(version), whole.id, before.rev],
     ]);
   }
 
