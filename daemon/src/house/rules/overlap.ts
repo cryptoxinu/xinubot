@@ -1,0 +1,65 @@
+import type { HousePart } from '@xinu/proto';
+import type { Target } from '../acts.ts';
+import { stateOf } from '../model.ts';
+import { listed, together, wouldDo } from '../words.ts';
+import { allTargets, partIn } from './reach.ts';
+import { whenWordsOf } from './sentence.ts';
+import type { HouseRule, RuleHouse } from './types.ts';
+import { isSo } from './when.ts';
+
+/** A rule that is on, as the owner knows it. `starts`: in the words of L19, where that starts it. */
+export interface OtherRule {
+  id: string;
+  name: string;
+  rule: HouseRule;
+  starts?: string;
+}
+export interface Overlap {
+  id: string;
+  name: string;
+  parts: string[];
+  /** "This also sets Hall light, which Evening sets at sunset." */
+  words: string;
+}
+
+const valuesOf = (rule: HouseRule, h: RuleHouse): Target[] => {
+  const except = rule.except ?? [];
+  return [...allTargets(rule.do, except, h), ...allTargets(rule.then?.do ?? [], except, h)];
+};
+const startOf = ({ rule, starts }: OtherRule, h: RuleHouse): string => {
+  if (rule.when === null) return starts ?? 'at its times';
+  const words = whenWordsOf(rule.when, h);
+  return !('sun' in rule.when) ? `when ${words}` : rule.when.offset === 0 ? `at ${words}` : words;
+};
+
+/** Every other rule that sets something that this one sets (R-482, point 1). */
+export function overlaps(rule: HouseRule, others: readonly OtherRule[], h: RuleHouse): Overlap[] {
+  const own = new Set(valuesOf(rule, h).map((t) => `${t.part}|${t.ability}`));
+  return others.flatMap((other) => {
+    const both = valuesOf(other.rule, h).filter((t) => own.has(`${t.part}|${t.ability}`));
+    const parts = [...new Set(both.map((t) => t.part))];
+    if (parts.length === 0) return [];
+    const rows = parts.flatMap((id) => partIn(h, id) ?? []);
+    const words = `This also sets ${together(rows)}, which ${other.name} sets ${startOf(other, h)}.`;
+    return [{ id: other.id, name: other.name, parts, words }];
+  });
+}
+
+/** What one run would change now: "It would turn off 5 things." */
+export function touchWords(rule: HouseRule, h: RuleHouse): string {
+  const all = allTargets(rule.do, rule.except ?? [], h).flatMap((t): { t: Target; p: HousePart }[] => {
+    const p = partIn(h, t.part);
+    const isIt =
+      p !== undefined && isSo({ ability: t.ability, is: t.value }, stateOf(p.state, t.ability)?.value);
+    return p === undefined || isIt ? [] : [{ t, p }];
+  });
+  if (all.length === 0) return 'Now it would change nothing: all of it is so already.';
+  const alike = Map.groupBy(all, ({ t }) => JSON.stringify([t.ability, t.value]));
+  const deeds = [...alike.values()].flatMap((group) => {
+    const [first] = group;
+    if (first === undefined) return [];
+    const words = wouldDo(together(group.map((x) => x.p)), first.t.ability, first.t.value);
+    return [`${words[0]?.toLowerCase() ?? ''}${words.slice(1)}`];
+  });
+  return `It would ${listed(deeds)}.`;
+}
