@@ -232,16 +232,17 @@ import XinuSync
 
   /// What the daemon says of messages and of the mode of a bot, as both sides read it from one file
   /// (`daemon/test/policy/access.test.ts`).
-  private func shared() throws -> (noneSends: String, onlyReads: String) {
+  private func shared() throws -> (noneSends: String, onlyReads: String, grantSends: String) {
     struct Said: Decodable {
       let noneSends: String
       let onlyReads: String
+      let grantSends: String
     }
     var root = URL(filePath: #filePath)
     for _ in 0..<7 { root.deleteLastPathComponent() }
     let file = root.appending(path: "proto/fixtures/access-words.json")
     let said = try JSONDecoder().decode(Said.self, from: Data(contentsOf: file))
-    return (said.noneSends, said.onlyReads)
+    return (said.noneSends, said.onlyReads, said.grantSends)
   }
 
   @Test func whatElseLetsABotReachOthersIsSaidFirstAndInTheWordsOfTheDaemon() throws {
@@ -250,8 +251,10 @@ import XinuSync
     #expect(page.consequences.first == said)
     #expect(try #require(FullAccessWords(Samples.newAccess)).consequences.first == said)
     #expect(RuleWords.noneSends == said, "the page of full access says the same")
+    #expect(GrantWords.sends == (try shared().grantSends), "and so does the sheet of a permission")
     for part in [
-      "waits for your Send", "own mode is to work without asking", "while you are there",
+      "A permission that you signed", "waits for your Send", "own mode is to work without asking",
+      "while you are there",
     ] {
       #expect(said.contains(part), "\(part)")
     }
