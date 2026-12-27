@@ -6,7 +6,7 @@ import { primaryOf, spacesOf } from '../../policy/settings.ts';
 import type { Tx } from '../../store/index.ts';
 import type { Tool } from '../../tools/types.ts';
 import { openable } from '../../web/fetch/pipeline.ts';
-import type { Automation, AutomationId } from '../automation.ts';
+import { type Automation, type AutomationId, fileOf } from '../automation.ts';
 import { inForce } from '../holds.ts';
 import type { Parts } from '../parts.ts';
 import type { Reminders } from '../reminders.ts';
@@ -74,11 +74,16 @@ export class Ready {
     );
   }
 
-  /** The starter owns week-ahead. Keep the original name only for an existing template. */
+  /** Reserve both starter paths even on older homes where the morning file could not be indexed. */
   #slug(r: Reader, bot: string, id: string): string {
-    if (id !== 'week-ahead') return id;
+    if (id !== 'week-ahead' && id !== 'morning-brief') return id;
     const old = findAutomation(r, { bot, slug: id });
-    return old?.provenance === 'template' ? id : 'ready-week-ahead';
+    if (old?.provenance === 'template') {
+      // A pending template owns its row, but an unreadable starter may still own the file.
+      if (inForce(this.#o.p, r, old)?.provenance === 'template') return id;
+      if (this.#o.p.home().view(r)?.read(fileOf(old)) === null) return id;
+    }
+    return `ready-${id}`;
   }
 
   /** `shows`: whether the device that asks may hear of this automation. */

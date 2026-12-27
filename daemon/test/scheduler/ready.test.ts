@@ -10,10 +10,17 @@ import type {
   UpcomingAnswer,
 } from '@xinu/proto';
 import { XinuError } from '../../src/errors.ts';
-import { automationText, fileOf, readAutomation } from '../../src/scheduler/automation.ts';
+import {
+  automationText,
+  fileOf,
+  nameOf,
+  parseAutomation,
+  readAutomation,
+} from '../../src/scheduler/automation.ts';
 import type { Room } from '../../src/scheduler/ready/free-disk.ts';
 import { IDEAS } from '../../src/scheduler/ready/ideas.ts';
 import type { Filled } from '../../src/scheduler/ready/made.ts';
+import { automationsWhere } from '../../src/scheduler/rows.ts';
 import { cronWords } from '../../src/scheduler/words.ts';
 import { automation } from '../support/automations.ts';
 import { rest } from '../support/engine-start.ts';
@@ -22,13 +29,14 @@ import { fakeModule } from '../support/fake-start.ts';
 import { accountId } from '../support/policy-start.ts';
 import { DAY, HOUR, MINUTE, NINE, id, schedulerLab } from '../support/scheduler-lab.ts';
 import type { Signer } from '../support/signer.ts';
-import { codeIs } from '../support/temp-store.ts';
+import { NO_LABELS, codeIs } from '../support/temp-store.ts';
 import { fakeTool } from '../support/tool-start.ts';
 import { triggersLab } from '../support/triggers-lab.ts';
 
 const GB = 1_000_000_000;
 const WEB = ['price-fell', 'page-changed'];
 const MAIL = ['subscription-dearer', 'receipts', 'unanswered-mails'];
+const STARTERS = ['morning-brief', 'week-ahead'];
 
 async function start(t: TestContext, o: { tools?: string[] } = {}) {
   const room: Room = { free: 200 * GB, total: 500 * GB };
@@ -50,9 +58,12 @@ async function start(t: TestContext, o: { tools?: string[] } = {}) {
     ],
   });
   const { b } = lab;
+  const kept = () => b.read((r) => automationsWhere(r, '1'));
+  const seeded = kept();
+  const names = new Set(seeded.map(nameOf));
   let n = 0;
   const x = {
-    ...{ lab, b, room },
+    ...{ lab, b, room, kept },
     list: async (bot?: string, by: Signer = b.phone): Promise<ReadyAnswer['ready']> => {
       const query: JsonObject = bot === undefined ? {} : { bot };
       return (await b.route<ReadyAnswer>('GET /automations/ready', { query }, b.context(by))).ready;
@@ -83,7 +94,15 @@ async function start(t: TestContext, o: { tools?: string[] } = {}) {
     automations: async () => (await b.route<AutomationsAnswer>('GET /automations')).automations,
     reminders: async () =>
       (await b.route<UpcomingAnswer>('GET /reminders/upcoming', { query: { days: 60, limit: 50 } })).firings,
-    kept: () => b.read((r) => r.prepare('SELECT count(*) AS n FROM automations').get([])?.['n']),
+    added() {
+      const rows = kept();
+      assert.deepEqual(
+        rows.filter((s) => names.has(nameOf(s))),
+        seeded,
+        'the starters are unchanged',
+      );
+      return rows.filter((s) => !names.has(nameOf(s)));
+    },
     connect(space: string) {
       b.tx((t) => t.prepare('UPDATE accounts SET space = ? WHERE id = ?').run([space, accountId('mail')]));
     },
@@ -137,7 +156,7 @@ test('ready.offered: only what can work now is there, and what is not built is n
   );
   // Each says what it costs as it stands there.
   for (const i of await x.list()) assert.match(i.cost, /No cost|At most \d+\.\d\d USD/, i.id);
-  assert.equal(x.kept(), 0, 'to look at the list makes nothing');
+  assert.deepEqual(x.added(), [], 'to look at the list makes nothing');
 
   // Another bot has neither these tools nor the morning card.
   await x.b.made('ada', { spaces: ['personal'] });
@@ -155,7 +174,7 @@ test('ready.scope: a changed space or paused connection cannot start work from a
   x.b.tx((tx) => tx.prepare("UPDATE accounts SET paused = 1 WHERE kind = 'mail'").run([]));
   for (const act of ['try', 'on'] as const)
     await assert.rejects(x.act('receipts', act, { at: '20:00' }), codeIs('not_found'));
-  assert.equal(x.kept(), 0);
+  assert.deepEqual(x.added(), []);
 });
 
 test('ready.receipts: only a writer in this space can try or start it, even from an older list', async (t) => {
@@ -167,7 +186,7 @@ test('ready.receipts: only a writer in this space can try or start it, even from
     assert.ok(ids.includes('unanswered-mails'));
     for (const act of ['try', 'on'] as const)
       await assert.rejects(x.act('receipts', act, { at: '20:00' }), codeIs('not_found'));
-    assert.equal(x.kept(), 0);
+    assert.deepEqual(x.added(), []);
     assert.deepEqual(x.b.proposals('automation'), []);
   };
   assert.ok((await x.ids()).includes('receipts'), 'the first write can create the tracker');
@@ -202,7 +221,7 @@ test('ready.meetings: only an active calendar here is read, without permission t
   assert.ok((await x.ids()).includes('next-meeting'));
   const { sheet } = await x.act('next-meeting', 'on', { at: '07:00' });
   assert.deepEqual(sheet?.automation['tools'], ['calendar.list', 'memory.search', 'tracker.query']);
-  assert.equal((await x.automations())[0]?.enabled, false);
+  assert.equal((await x.automations()).find((a) => a.slug === 'next-meeting')?.enabled, false);
 });
 
 test('ready.web: a page needs a reader and a signed address before the first check', async (t) => {
@@ -251,7 +270,7 @@ test('ready.blanks: a blank that says nothing useful is refused by its name, and
           e instanceof XinuError && e.code === 'invalid_argument' && e.details?.['field'] === field,
         `${id} ${JSON.stringify(blanks)} ${act}`,
       );
-  assert.equal(x.kept(), 0);
+  assert.deepEqual(x.added(), []);
 });
 
 test('ready.try: it shows what would come, or what the owner would ask, and keeps nothing', async (t) => {
@@ -271,7 +290,7 @@ test('ready.try: it shows what would come, or what the owner would ask, and keep
   x.connect('personal');
   const receipts = await x.act('receipts', 'try', { at: '20:00', about: 'the shop' });
   assert.match(receipts.message ?? '', /the shop.*Don’t save any rows/);
-  assert.deepEqual([x.kept(), x.lab.runs(), x.b.proposals()], [0, [], []]);
+  assert.deepEqual([x.added(), x.lab.runs(), x.b.proposals()], [[], [], []]);
 });
 
 test('ready.on_model: work for a model waits for one signature on its sheet, runs then, and is shown as on', async (t) => {
@@ -284,8 +303,7 @@ test('ready.on_model: work for a model waits for one signature on its sheet, run
   assert.equal((await x.list()).find((i) => i.id === 'week-ahead')?.on, undefined, 'not before it is signed');
 
   await x.sign(sheet.ref);
-  const [a] = await x.automations();
-  assert.deepEqual([a?.slug, a?.enabled], ['ready-week-ahead', true]);
+  assert.equal((await x.automations()).find((a) => a.slug === 'ready-week-ahead')?.enabled, true);
   assert.deepEqual((await x.list()).find((i) => i.id === 'week-ahead')?.on, {
     ...{ slug: 'ready-week-ahead', when: 'every Friday at 17:00, where you are' },
   });
@@ -296,47 +314,83 @@ test('ready.on_model: work for a model waits for one signature on its sheet, run
   // Filled in anew it is the same one, and waits again.
   const again = await x.act('week-ahead', 'on', { at: '18:00', day: 5 });
   assert.equal(again.sheet?.ref.slug, 'ready-week-ahead');
-  assert.equal(x.kept(), 1);
+  assert.deepEqual(x.added().map(nameOf), ['primary/ready-week-ahead']);
   assert.match((await x.list()).find((i) => i.id === 'week-ahead')?.on?.when ?? '', /17:00/);
 });
 
-test('ready.starter: the Personal week leaves the imported Work week untouched', async (t) => {
+test('ready.starter: signing and editing both Personal templates preserves both seeded Work routines', async (t) => {
   const x = await start(t);
-  const slug = 'week-ahead';
+  const files = () => STARTERS.map((slug) => x.b.text(fileOf(id(slug))) ?? assert.fail(slug));
+  const before = files();
+  const morning = parseAutomation(before[0] ?? assert.fail('missing morning starter'));
+  assert.deepEqual([morning.brief, morning.delivery.notify], [true, 'push']);
+  for (const slug of STARTERS) {
+    const starter = x.lab.stored(slug);
+    assert.deepEqual([starter.provenance, starter.space, starter.enabled], ['imported', 'work', false]);
+    const { sheet } = await x.act(slug, 'on', { at: '07:30' });
+    const ref = sheet?.ref ?? assert.fail('it needs a signature');
+    assert.equal(ref.slug, `ready-${slug}`);
+    const pending = x.lab.stored(ref.slug);
+    assert.deepEqual([pending.provenance, pending.space, pending.enabled], ['template', 'personal', false]);
+    await x.sign(ref);
+    assert.equal((await x.list()).find((i) => i.id === slug)?.on?.slug, ref.slug);
+    await x.disable(ref.slug);
+    const edit = (await x.act(slug, 'on', { at: '08:00' })).sheet ?? assert.fail(slug);
+    assert.equal(edit.ref.slug, ref.slug);
+    assert.equal(x.lab.stored(ref.slug).enabled, false, 'a new signature is needed');
+    await x.sign(edit.ref);
+    assert.equal(x.lab.stored(ref.slug).enabled, true);
+  }
+  assert.deepEqual(x.added().map(nameOf), ['primary/ready-morning-brief', 'primary/ready-week-ahead']);
+  assert.deepEqual(files(), before);
+});
+
+test('ready.unindexed: an older morning starter that the scheduler could not read keeps its file', async (t) => {
+  const x = await start(t);
+  const slug = 'morning-brief';
   const path = fileOf(id(slug));
-  const text = automationText(
-    automation({ slug, provenance: 'imported', delivery: { space: 'work', notify: 'inbox' } }),
-  );
-  x.b.tx((tx) =>
+  const starter = parseAutomation(x.b.text(path) ?? assert.fail(slug));
+  const text = automationText({ ...starter, delivery: { space: 'work', notify: 'brief' } });
+  x.b.tx((tx) => {
+    x.lab.versions.remove(tx, id(slug), { bot: 'primary', by: 'owner', labels: NO_LABELS });
     x.b.port('homeRepo').commitIn(tx, {
-      verb: 'edit',
+      verb: 'create',
       files: [{ path, text }],
       origin: 'imported',
       actor: { kind: 'system', job: 'seed' },
-    }),
+    });
+  });
+  assert.ok(!x.kept().some((s) => s.slug === slug));
+  const request = async () => (await x.act(slug, 'on', { at: '07:30' })).sheet?.ref ?? assert.fail(slug);
+  assert.equal((await request()).slug, 'ready-morning-brief');
+  // An older build could leave a pending template row over that same unreadable starter.
+  x.lab.propose(
+    { ...starter, tools: [], delivery: { space: 'personal', notify: 'push' } },
+    { provenance: 'template' },
   );
-  const starter = x.lab.stored(slug);
-  assert.deepEqual([starter.provenance, starter.space, starter.enabled], ['imported', 'work', false]);
-  const { sheet } = await x.act(slug, 'on', { at: '17:00' });
-  const ref = sheet?.ref ?? assert.fail('it needs a signature');
-  assert.equal(ref.slug, 'ready-week-ahead');
-  assert.equal(x.lab.stored(ref.slug).enabled, false);
+  assert.equal(x.lab.stored(slug).provenance, 'template');
+  const ref = await request();
+  assert.equal(ref.slug, 'ready-morning-brief');
   await x.sign(ref);
-  assert.equal((await x.list()).find((i) => i.id === slug)?.on?.slug, ref.slug);
-  await x.disable(ref.slug);
-  assert.ok((await x.act(slug, 'on', { at: '18:00' })).sheet);
-  assert.equal(x.lab.stored(ref.slug).enabled, false, 'a new signature is needed');
-  assert.deepEqual(x.lab.stored(slug), starter);
   assert.equal(x.b.text(path), text);
 });
 
-test('ready.existing_week: an earlier template is still the one to show and edit', async (t) => {
+test('ready.existing_week: earlier week and morning templates keep their names through signed edits', async (t) => {
   const x = await start(t);
-  const slug = 'week-ahead';
-  await x.lab.make(automation({ slug }), { provenance: 'template' });
-  assert.equal((await x.list()).find((i) => i.id === slug)?.on?.slug, slug);
-  assert.equal((await x.act(slug, 'on', { at: '18:00' })).sheet?.ref.slug, slug);
-  assert.equal(x.kept(), 1);
+  for (const slug of STARTERS) {
+    const idea = IDEAS.find((i) => i.id === slug) ?? assert.fail(slug);
+    const made = idea.make(filled({ slug, at: '07:30', usable: () => [] }));
+    if ('reminders' in made) assert.fail(slug);
+    x.b.tx((tx) => x.lab.versions.remove(tx, id(slug), { bot: 'primary', by: 'owner', labels: NO_LABELS }));
+    await x.lab.make(made.automation, { provenance: 'template' });
+    const before = x.kept().map(nameOf);
+    assert.equal((await x.list()).find((i) => i.id === slug)?.on?.slug, slug);
+    const edit = (await x.act(slug, 'on', { at: '08:00' })).sheet ?? assert.fail(slug);
+    assert.equal(edit.ref.slug, slug);
+    await x.sign(edit.ref);
+    assert.equal(x.lab.stored(slug).approvedVersion, edit.ref.version);
+    assert.deepEqual(x.kept().map(nameOf), before);
+  }
 });
 
 test('ready.own_kept: what the owner made themself under that name is not written over', async (t) => {
@@ -344,7 +398,7 @@ test('ready.own_kept: what the owner made themself under that name is not writte
   await x.lab.make(automation({ slug: 'disk-full', name: 'My own' }));
   assert.equal((await x.list()).find((i) => i.id === 'disk-full')?.on, undefined);
   await assert.rejects(x.act('disk-full', 'on', { at: '50' }), codeIs('conflict'));
-  assert.equal((await x.automations())[0]?.name, 'My own');
+  assert.equal((await x.automations()).find((a) => a.slug === 'disk-full')?.name, 'My own');
   x.b.tx((tx) => x.lab.versions.disable(tx, { bot: 'primary', slug: 'disk-full' }));
   await assert.rejects(x.act('disk-full', 'on', { at: '50' }), codeIs('conflict'));
 });
@@ -354,11 +408,20 @@ test('ready.birthday: each year a week before, and this year too when that week 
   await x.act('birthday', 'on', { at: '1990-03-07', about: 'my sister' });
   const texts = async () => (await x.reminders()).map((f) => [f.text, new Date(f.at).toISOString()]);
   assert.deepEqual((await texts())[0], ['Birthday on 7 March: my sister.', '2027-02-28T08:00:00.000Z']);
-  assert.equal(x.kept(), 1);
+  const due = () =>
+    x
+      .added()
+      .map((s) => new Date(s.nextDueAt ?? assert.fail(s.slug)).toISOString())
+      .sort();
+  assert.deepEqual(due(), ['2027-02-28T08:00:00.000Z']);
   // It is the 18th of January: a week before the 20th is over, and three days before too.
   const soon = await x.act('birthday', 'on', { at: '2001-01-20', about: 'Ben' });
   assert.match(soon.line ?? '', /19 January 2027 at 09:00/);
-  assert.equal(x.kept(), 3);
+  assert.deepEqual(due(), [
+    '2027-01-19T08:00:00.000Z',
+    '2027-02-28T08:00:00.000Z',
+    '2028-01-13T08:00:00.000Z',
+  ]);
   assert.match(soon.line ?? '', /every year on 13 January at 09:00.*13 January 2028/);
   assert.ok((await x.ids()).includes('birthday'), 'for the next person too');
 });
