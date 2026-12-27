@@ -21,6 +21,8 @@ const TEST_NOW = Date.UTC(2026, 0, 1);
 export interface Page {
   url: string;
   text: string;
+  /** Where it was read, when its site has sent on. */
+  readAt?: string;
 }
 /** What a step has given, and the digests that say of what it was made. */
 export interface StepRan {

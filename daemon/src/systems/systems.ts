@@ -1,12 +1,15 @@
 import type { Labels } from '@xinu/proto';
 import type { HomeChange } from '../bots/home-repo.ts';
 import { putNotice } from '../engine/health.ts';
+import { type Audience, audienceOfThreads } from '../engine/automation-visibility.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { AutomationId } from '../scheduler/automation.ts';
 import { FREE_A_DAY, countFree, freeMade } from '../scheduler/free-count.ts';
 import { automationsWhere } from '../scheduler/rows.ts';
 import type { Tx } from '../store/index.ts';
+import { audienceOf, isHeard, isShared, isVersionHeard, privateTalkOf } from './audience.ts';
+import type { MovedAway } from './failed.ts';
 import { healthOf } from './health.ts';
 import { systemOf } from './history.ts';
 import { SYSTEM_JOB, paramsOf } from './job.ts';
@@ -23,7 +26,9 @@ import {
   findVersion,
   putSystem,
   systemsWhere,
+  versionsOf,
 } from './rows.ts';
+import { plain } from './words.ts';
 
 /** A removed system can be brought back for so long. */
 const KEPT_MS = 30 * 24 * 3_600_000;
@@ -36,6 +41,8 @@ export interface By {
   by: 'owner' | 'bot' | 'code';
   deviceId?: string;
   runId?: string;
+  /** The owner has read that a device had a part in it that was never theirs, and wants it all the same. */
+  evenSo?: boolean;
 }
 
 /** What is in force, and everything that hangs on it: its files, its steps and its rows, always in one transaction. */
@@ -52,6 +59,7 @@ export class Systems {
    * to its chat unchanged. Covered: each stood on the sheet of an earlier version that they signed.
    */
   rightOf(r: Reader, v: Version): Right | null {
+    if (v.disowned === true) return null;
     const now = findSystem(r, v);
     const { inputs } = v.draft.system;
     if (now !== null && now.state !== 'removed' && now.authority.by === 'signed') {
@@ -62,12 +70,20 @@ export class Systems {
     const isNew = now === null || now.state === 'removed';
     return isNew && freeMade(r, v.bot, this.p.clock.now()) >= FREE_A_DAY ? null : { by: 'free' };
   }
-  /** Throws for a name that is taken, in words for the bot. */
-  requireName(r: Reader, id: SystemId, space: string): void {
+  /**
+   * Throws for a name that cannot be used, in words for the bot. `there`: who reads along. What is not for them is not
+   * named, and neither is why: one of another space, and one of a private talk, sound the same.
+   */
+  requireName(r: Reader, id: SystemId, space: string, there?: Audience): void {
     const now = findSystem(r, id);
+    const isStrange =
+      (now !== null && (now.space !== space || (there !== undefined && !isHeard(r, there, now)))) ||
+      (there !== undefined && versionsOf(r, id).some((v) => !isVersionHeard(r, there, v)));
+    if (isStrange)
+      throw new XinuError('conflict', 'this short name cannot be used. Use another', {
+        field: 'manifest.slug',
+      });
     if (now === null) return;
-    if (now.space !== space)
-      throw new XinuError('conflict', 'this short name is taken. Use another', { field: 'manifest.slug' });
     if (now.state === 'removed')
       throw new XinuError(
         'conflict',
@@ -91,22 +107,35 @@ export class Systems {
         .get([v.bot, v.slug])?.['n'],
     );
     const version = v.version ?? next;
-    t.prepare('UPDATE system_versions SET version = ? WHERE bot = ? AND slug = ? AND digest = ?').run([
-      ...[version, v.bot, v.slug, v.digest],
+    // Whoever puts it in force now answers for it, so what was said of another device is over.
+    t.prepare(
+      `UPDATE system_versions SET version = ?, key_id = ?, device_id = ?, disowned = 0
+       WHERE bot = ? AND slug = ? AND digest = ?`,
+    ).run([
+      ...[version, right.by === 'signed' ? (right.keyId ?? null) : null, by.deviceId ?? null],
+      ...[v.bot, v.slug, v.digest],
     ]);
     const state: State = was === null || isOn ? 'on' : was.state;
     const s: Stored = {
       ...{ bot: v.bot, slug: v.slug, space: v.space, version, digest: v.digest, authority: right },
       previousDigest: isSame ? was.previousDigest : (was?.digest ?? null),
       ...{ state, reason: state === 'held' ? (was?.reason ?? null) : null, labels: v.labels },
-      ...{ threadId: was?.threadId ?? v.threadId, since: was?.state === state ? was.since : now },
+      ...{ threadId: this.#talk(t, was, v), since: was?.state === state ? was.since : now },
       ...{ removedAt: null, createdAt: was?.createdAt ?? now },
     };
+    // The other devices look again, and it is not there.
+    if (was !== null && isShared(t, was) && s.threadId !== was.threadId) this.announce(t, was);
     this.#files(t, v, by);
     putSystem(t, s);
     this.#steps(t, s, v, isOn);
     this.announce(t, s);
     return s;
+  }
+  /** A shared one that a private talk has changed is of that talk from now on: it holds what was said there. */
+  #talk(r: Reader, was: Stored | null, v: Version): string {
+    if (was === null || was.threadId === null) return v.threadId;
+    const isMoved = isShared(r, was) && audienceOfThreads(r, [v.threadId]) !== 'space';
+    return isMoved ? v.threadId : was.threadId;
   }
   #files(t: Tx, v: Version, by: By): void {
     const folder = folderOf(v);
@@ -144,10 +173,14 @@ export class Systems {
       (x) => /^[a-z0-9]+$/.test(x.slug.slice(`sys-${slug}-`.length)),
     );
   }
+  /** One that is private is told of in its talk, so no other device hears its name. */
   announce(t: Tx, s: Stored): void {
+    const threadId = privateTalkOf(t, s);
+    if (threadId === null && !isShared(t, s)) return;
     const { health } = healthOf(this.p, t, s);
     t.append({
       type: 'system.changed',
+      ...(threadId === null ? {} : { threadId }),
       payload: { bot: s.bot, slug: s.slug, version: s.version, digest: s.digest, state: s.state, health },
     });
   }
@@ -190,10 +223,21 @@ export class Systems {
       throw new XinuError('conflict', 'this version is not there any more', { reason: 'changed_since' });
     return v;
   }
+  /** The same, to be put in force again. One that a stranger had a part in waits for the hand of the owner. */
+  #ownVersion(r: Reader, id: SystemId, digest: string | null, by: By): Version {
+    const v = this.#version(r, id, digest);
+    if (v.disowned === true && !(by.by === 'owner' && by.evenSo === true))
+      throw new XinuError(
+        'conflict',
+        'a device that was never the owner’s had a part in that version. Only the owner can put it in force again, on the page of the system',
+        { reason: 'device' },
+      );
+    return v;
+  }
   /** Back to the version before. The same again takes that back. */
   rollBack(t: Tx, id: SystemId, by: By): Stored {
     const s = this.read(t, id);
-    const v = this.#version(t, s, s.previousDigest);
+    const v = this.#ownVersion(t, s, s.previousDigest, by);
     const { inputs } = v.draft.system;
     const right =
       s.authority.by === 'signed' &&
@@ -226,7 +270,7 @@ export class Systems {
   restore(t: Tx, id: SystemId, by: By): Stored {
     const s = this.read(t, id);
     if (s.state !== 'removed') return s;
-    const v = this.#version(t, s, s.digest);
+    const v = this.#ownVersion(t, s, s.digest, by);
     this.#move(t, s, 'stopped');
     return this.install(t, v, s.authority, by, { isOn: true });
   }
@@ -242,13 +286,36 @@ export class Systems {
       'stands still: its files were changed and are not the ones that were checked. Say first whether that change stays, then let it go on: it runs as it was checked.',
     );
   }
-  #tell(t: Tx, s: Stored, what: string): void {
+  /** Of a page that is somewhere else now, once for each place that it is sent on to. */
+  movedAway(t: Tx, id: SystemId, { from, to }: MovedAway): void {
+    const s = this.read(t, id);
+    const log = `${from} sends on to ${to}`;
+    const isTold = t
+      .prepare('SELECT 1 AS n FROM system_runs WHERE bot = ? AND slug = ? AND digest = ? AND log = ? LIMIT 1')
+      .get([s.bot, s.slug, s.digest, log]);
+    if (isTold !== undefined) return;
+    this.#tell(
+      t,
+      s,
+      `got no page: ${plain(from)} sends on to ${plain(to)}. That is another site, and you have not signed it, so nothing was read there. Ask your bot to read that address from now on, and you get it to sign.`,
+      { ...s.labels, untrusted: true },
+    );
+  }
+  #tell(t: Tx, s: Stored, what: string, labels: Labels = s.labels): void {
     const name = findVersion(t, s, s.digest)?.draft.system.name ?? s.slug;
-    const labels: Labels = s.labels;
+    const own = s.threadId !== null && isOpen(t, s.threadId) ? s.threadId : null;
+    // The notices that everybody sees are no place for one that is private.
+    const threadId = own ?? (isShared(t, s) ? null : this.#talkOfStep(t, s));
+    if (threadId === null && !isShared(t, s)) return;
     putNotice(t, {
       ...{ code: CHANGED, text: `“${name}” ${what}`, actions: ['open', 'ack'], labels },
-      ...(s.threadId === null || !isOpen(t, s.threadId) ? {} : { threadId: s.threadId }),
+      ...(threadId === null ? {} : { threadId }),
     });
+  }
+  /** Where a step of it reports. */
+  #talkOfStep(t: Tx, s: Stored): string | null {
+    const [step] = this.#automations(t, s);
+    return step === undefined ? null : this.p.jobs().talkOf(t, step);
   }
 
   /**
@@ -280,6 +347,8 @@ export class Systems {
       });
       if (s === null) continue;
       if (v === null) each((t) => this.#end(t, s));
+      else if (store.readTx((r) => s.threadId !== null && !isThere(r, s.threadId)))
+        each((t) => this.#rehouse(t, s, v));
       else if (s.state === 'on' && this.#lacks(s, v)) each((t) => this.#steps(t, s, v, false));
     }
   }
@@ -295,7 +364,39 @@ export class Systems {
     if (findSystem(t, id) !== null) return;
     this.onRemoved(t, id);
     this.#clear(t, id, { by: 'code' });
-    dropRows(t, id);
+    this.#leave(t, id);
+  }
+  /**
+   * The version in force went with its talk. One before it, of another talk, is not taken with it: it counts as removed, and
+   * the owner can bring it back.
+   */
+  #leave(t: Tx, id: SystemId): void {
+    const [v] = versionsOf(t, id)
+      .filter((x) => x.version !== null)
+      .sort((a, b) => Number(b.version) - Number(a.version));
+    if (v === undefined) return dropRows(t, id);
+    const now = this.p.clock.now();
+    const isGiven = v.draft.system.inputs.every((x) => v.given.some((g) => g.url === x));
+    const s: Stored = {
+      ...{ bot: v.bot, slug: v.slug, space: v.space, version: Number(v.version), digest: v.digest },
+      // It ran under a signature, and the sheet of that signature is gone.
+      authority: isGiven ? { by: 'free' } : { by: 'signed', inputs: [] },
+      ...{ previousDigest: null, state: 'removed', reason: null, labels: v.labels, threadId: v.threadId },
+      ...{ since: now, removedAt: now, createdAt: v.createdAt },
+    };
+    putSystem(t, s);
+    this.announce(t, s);
+  }
+  /** The talk that made it is gone, and the version in force is of another one: it goes on there. */
+  #rehouse(t: Tx, was: Stored, v: Version): void {
+    const s: Stored = { ...was, threadId: v.threadId };
+    putSystem(t, s);
+    const stood = this.#automations(t, s).filter((id) => this.p.jobs().isStopped(t, id));
+    for (const a of this.#automations(t, s)) this.p.jobs().drop(t, a);
+    this.#steps(t, s, v, true);
+    // What the owner had stopped by itself still stands.
+    if (s.state === 'on') for (const a of stood) this.p.jobs().halt(t, a);
+    this.announce(t, s);
   }
   #lacks(s: Stored, v: Version): boolean {
     return this.p.store().readTx((r) => {
@@ -306,7 +407,10 @@ export class Systems {
   #end(t: Tx, s: Stored): void {
     if (s.state !== 'removed') this.onRemoved(t, s);
     this.#clear(t, s, { by: 'code' });
-    dropRows(t, s);
+    if (findVersion(t, s, s.digest) === null && s.state !== 'removed') {
+      t.prepare('DELETE FROM systems WHERE bot = ? AND slug = ?').run([s.bot, s.slug]);
+      this.#leave(t, s);
+    } else dropRows(t, s);
   }
   /** What is kept for a time only: a removed system, a draft that nobody kept, and very old runs. */
   upkeep(): void {
@@ -314,12 +418,24 @@ export class Systems {
     this.p.store().tx((t) => {
       for (const s of systemsWhere(t, "state = 'removed' AND removed_at < ?", [now - KEPT_MS]))
         this.#end(t, s);
-      t.prepare('DELETE FROM system_versions WHERE version IS NULL AND created_at < ?').run([now - KEPT_MS]);
+      t.prepare(
+        `DELETE FROM system_versions WHERE created_at < ? AND (version IS NULL OR NOT EXISTS (
+           SELECT 1 FROM systems s WHERE s.bot = system_versions.bot AND s.slug = system_versions.slug))`,
+      ).run([now - KEPT_MS]);
       t.prepare('DELETE FROM system_runs WHERE created_at < ?').run([now - RUNS_KEPT_MS]);
+      // What a button or a talk remembers of a draft that is gone.
+      t.prepare(
+        `DELETE FROM cursors WHERE account_id GLOB 'sys:*' AND NOT EXISTS (
+           SELECT 1 FROM system_versions v WHERE cursors.account_id = 'sys:' || v.bot || '/' || v.slug)`,
+      ).run();
     });
   }
 
-  /** What a device that was never the owner's had to do with it stands still. The names of those systems. */
+  /**
+   * What a device that was never the owner's had to do with it stands still: each version that it asked for, signed or
+   * kept, also one before the one in force and one of a system that was removed, so that no way back leads there. The names
+   * of the systems that stood in force by it. One of a private talk is told of there alone.
+   */
   takeBack(t: Tx, d: { devices: readonly string[]; runs: readonly string[] }): string[] {
     const keys = new Set(
       t
@@ -327,14 +443,23 @@ export class Systems {
         .all([JSON.stringify(d.devices)])
         .map((x) => String(x['key_id'])),
     );
-    return systemsWhere(t, "state <> 'removed'").flatMap((s) => {
+    const listed = [d.runs, [...keys], d.devices].map((x) => JSON.stringify(x));
+    t.prepare(
+      `UPDATE system_versions SET disowned = 1 WHERE run_id IN (SELECT value FROM json_each(?1))
+         OR key_id IN (SELECT value FROM json_each(?2)) OR device_id IN (SELECT value FROM json_each(?3))`,
+    ).run(listed);
+    return systemsWhere(t).flatMap((x) => {
+      const isSigned =
+        x.authority.by === 'signed' && x.authority.keyId !== undefined && keys.has(x.authority.keyId);
+      // Its sheet covers no address any more, for this version or a later one.
+      const s: Stored = isSigned ? { ...x, authority: { by: 'signed', inputs: [] } } : x;
+      if (isSigned) putSystem(t, s);
       const v = findVersion(t, s, s.digest);
-      const isTheirs =
-        (v !== null && d.runs.includes(v.runId)) ||
-        (s.authority.by === 'signed' && s.authority.keyId !== undefined && keys.has(s.authority.keyId));
-      if (!isTheirs) return [];
+      if (s.state === 'removed' || v === null || (v.disowned !== true && !isSigned)) return [];
       this.halt(t, s, 'held', 'device');
-      return [`“${v?.draft.system.name ?? s.slug}” of ${s.bot}`];
+      if (isShared(t, s)) return [`“${v.draft.system.name}” of ${s.bot}`];
+      this.#tell(t, s, 'stands still: a device that was never yours had a part in it.');
+      return [];
     });
   }
 }
@@ -344,5 +469,7 @@ const actorOf = (bot: string, { by, deviceId, runId }: By): HomeChange['actor'] 
     : by === 'bot' && runId !== undefined
       ? { kind: 'bot', bot, runId }
       : { kind: 'system', job: 'systems' };
+const isThere = (r: Reader, id: string): boolean =>
+  r.prepare('SELECT 1 AS n FROM threads WHERE id = ?').get([id]) !== undefined;
 const isOpen = (t: Tx, id: string): boolean =>
   t.prepare('SELECT 1 AS n FROM threads WHERE id = ? AND archived_at IS NULL').get([id]) !== undefined;

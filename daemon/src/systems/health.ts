@@ -1,18 +1,29 @@
-import type { SystemRun, SystemStep, SystemView } from '@xinu/proto';
+import type { DigestItem, SystemRun, SystemStep, SystemView } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { nextTimes } from '../scheduler/missed.ts';
 import { findAutomation } from '../scheduler/rows.ts';
-import { bookView } from './book.ts';
+import { isShared } from './audience.ts';
+import { bookOf, bookView } from './book.ts';
 import { type Step, automationSlug } from './manifest.ts';
 import type { SystemParts } from './parts.ts';
-import { type StepRun, type Stored, findVersion, ledgerOf, runsWhere } from './rows.ts';
+import {
+  type StepRun,
+  type Stored,
+  booksOf,
+  findVersion,
+  ledgerOf,
+  runsWhere,
+  systemsWhere,
+} from './rows.ts';
 import { lastLine, stepWhen } from './words.ts';
 
 export type Health = SystemView['health'];
 type HealthParts = Pick<SystemParts, 'clock' | 'jobs'>;
 /** So many failures in a row, and the system counts as one that fails. */
 const FAILING = 3;
+/** Of the books that began with other money and are closed. */
+const MOST_BOOKS = 20;
 
 export interface StepHealth {
   view: SystemStep;
@@ -94,12 +105,20 @@ export function viewOf(p: HealthParts, r: Reader, s: Stored): SystemView | null 
   if (v === null) return null;
   const { system } = v.draft;
   const { health, words, steps } = healthOf(p, r, s);
+  const now = system.book === undefined ? null : bookOf(system.book);
+  const closed = booksOf(r, s)
+    .filter(({ plan }) => bookOf(plan) !== now)
+    .slice(0, MOST_BOOKS)
+    .map(({ plan, digest }) => bookView(plan, ledgerOf(r, s, plan), digest));
   return {
     ...{ bot: s.bot, slug: s.slug, name: system.name, purpose: system.purpose, space: s.space },
     ...{ version: s.version, digest: s.digest, state: s.state, health, since: s.since, why: s.authority.by },
     ...(words === undefined ? {} : { healthWords: words }),
     ...{ inputs: system.inputs, steps: steps.map((x) => x.view) },
-    ...(system.book === undefined ? {} : { book: bookView(system.book, ledgerOf(r, s), s.digest) }),
+    ...(system.book === undefined
+      ? {}
+      : { book: bookView(system.book, ledgerOf(r, s, system.book), s.digest) }),
+    ...(closed.length === 0 ? {} : { closedBooks: closed }),
     canRollBack:
       s.state !== 'removed' && s.previousDigest !== null && findVersion(r, s, s.previousDigest) !== null,
     ...(s.threadId === null ? {} : { threadId: s.threadId }),
@@ -114,3 +133,24 @@ export const runView = (x: StepRun): SystemRun => ({
     ? {}
     : { because: x.because.map(({ field, value }) => ({ field, value: String(value) })) }),
 });
+/**
+ * What the morning card says of the systems of a space. It names a step of its own that failed already; of the others it
+ * hears from here. Every device sees that card, so one of a private talk is not on it.
+ */
+export const inMorningCard = (p: HealthParts, r: Reader, space: string): DigestItem[] =>
+  systemsWhere(r, "space = ? AND state IN ('on', 'held')", [space]).flatMap((s) => {
+    if (!isShared(r, s)) return [];
+    const { health, words, steps } = healthOf(p, r, s);
+    if (health === 'ok' || words === undefined) return [];
+    const isTold = steps
+      .filter((x) => x.isFailing || x.isLate || x.view.held !== undefined)
+      .some((x) => x.view.delivery !== 'brief');
+    if (health !== 'held' && !isTold) return [];
+    const name = findVersion(r, s, s.digest)?.draft.system.name ?? s.slug;
+    return [
+      {
+        ...{ id: `system/${s.bot}/${s.slug}`, title: name, summary: words, asksOwner: false },
+        ...{ source: { kind: 'xinu' as const, ref: `system:${s.bot}/${s.slug}` }, actions: [] },
+      },
+    ];
+  });

@@ -1,0 +1,183 @@
+import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import { inMorningCard } from '../../src/systems/health.ts';
+import { digestOf, readDraft } from '../../src/systems/manifest.ts';
+import { says } from '../support/loop-lab.ts';
+import { until } from '../support/model-lab.ts';
+import type { ScriptedDevice } from '../support/scripted-client.ts';
+import type { WholeDaemon } from '../support/whole-daemon.ts';
+import { answers, counter, logOf, privateThread, purgeTalk, refused, system, tries } from './day.ts';
+import { COUNTS, type Sample, byHand } from './samples.ts';
+
+const another = (d: WholeDaemon): Promise<ScriptedDevice> =>
+  d.clients.device('phone').pair(d.host.port('pairing').begin().qr);
+const digestFor = ({ manifest, files }: Sample): string =>
+  digestOf(readDraft({ space: 'personal', runtime: { language: 'js' }, inputs: [], ...manifest }, files));
+/** What a bot is told of a call that was refused. */
+const wordsIn = (answer = ''): string => /(?:not_found|conflict): [^"\\\n]+/.exec(answer)?.[0] ?? answer;
+const slugsFor = async (x: ScriptedDevice): Promise<unknown[]> =>
+  ((await x.call('GET', '/systems'))['systems'] as JsonObject[]).map((s) => s['slug']);
+const inCard = ({ host, store }: WholeDaemon): string[] =>
+  store
+    .readTx((r) => inMorningCard({ clock: host.clock, jobs: () => host.port('ownJobs') }, r, 'personal'))
+    .map((x) => x.title);
+const spoil = (d: WholeDaemon): void =>
+  writeFileSync(join(d.root, 'home/bots/primary/systems/counter/src/count.mjs'), 'other();');
+
+test('system.private: for another talk and another device a system of a private talk does not exist', async (t) => {
+  const digest = digestFor(byHand(COUNTS));
+  const ops: [string, JsonObject][] = [
+    ...['status', 'logs', 'checkout', 'pause', 'rollback', 'remove', 'propose'].map(
+      (op): [string, JsonObject] => [op, {}],
+    ),
+    ...[['run_step', { step: 'count' }] as [string, JsonObject], ['propose', { digest }]],
+    ['checkout', { digest }],
+  ] as [string, JsonObject][];
+  const parts = [ops.slice(0, 5), ops.slice(5)];
+  // One that nobody has made stands beside it: both have to sound the same.
+  const turns = parts.flatMap((part) => [
+    ...part.flatMap(([op, args]) => [
+      ...['counter', 'nothing'].map((slug) => system(op, { slug, ...args })),
+      system('list'),
+    ]),
+    says('There is none.'),
+  ]);
+  const y = await counter(t, [...turns, tries(byHand(COUNTS)), says('Another name, then.')], undefined, {
+    isPrivate: true,
+  });
+  const { d } = y;
+  assert.equal(y.stored('counter')?.['digest'], digest);
+  const other = await another(d);
+  const shared = await d.thread();
+  for (const part of parts) {
+    const from = d.script.seen.length + 1;
+    assert.equal(await d.ask(shared, 'What about the counter?'), 'succeeded', logOf(d));
+    const back = answers(y, from);
+    for (const [i, [op]] of part.entries()) {
+      const [ours, nobodys, list] = back.slice(i * 3, i * 3 + 3);
+      assert.match(wordsIn(ours), /^not_found: /, `${op}: ${ours}`);
+      assert.equal(wordsIn(ours), wordsIn(nobodys), op);
+      assert.doesNotMatch(list ?? '', /counter/, op);
+    }
+  }
+  assert.equal(await d.ask(shared, 'Count for me too.'), 'succeeded', logOf(d));
+  assert.match(y.back(), /conflict: this short name cannot be used\. Use another/);
+  assert.equal(y.stored('counter')?.['state'], 'on');
+
+  assert.deepEqual([await slugsFor(d.phone), await slugsFor(other)], [['counter'], []]);
+  const at = '/systems/primary/counter';
+  const none = await refused(other.call('GET', '/systems/primary/nothing'));
+  assert.equal(await refused(other.call('GET', at)), none);
+  assert.match(await refused(other.change('POST', `${at}/state`, { state: 'remove' })), /not_found/);
+  assert.match(await refused(other.change('POST', `${at}/steps/count/run`)), /not_found/);
+
+  await y.state('counter', 'pause');
+  await y.state('counter', 'resume');
+  await Promise.all([d.phone.sync(), other.sync()]);
+  const heard = (x: ScriptedDevice): number =>
+    x.applied().filter((e) => JSON.stringify(e.payload ?? {}).includes('counter')).length;
+  assert.ok(heard(d.phone) > 0);
+  assert.equal(heard(other), 0, 'no event names it on another device');
+
+  spoil(d);
+  await y.start('counter', 'count');
+  await until('it stands still', () => y.stored('counter')?.['state'] === 'held', 60_000);
+  assert.deepEqual(inCard(d), [], 'every device sees the morning card');
+  const [told] = d.rows(
+    "SELECT thread_id FROM cards WHERE kind = 'notice' AND json_extract(body, '$.code') = 'system_changed'",
+  );
+  assert.equal(told?.['thread_id'], y.thread, 'and the notice is in its own talk');
+  d.script.check();
+});
+
+test('system.private: a shared one that a private talk changes is of that talk from then on', async (t) => {
+  const later = byHand(`${COUNTS} // for me alone`);
+  const y = await counter(t, [
+    ...[tries(later), system('propose', { slug: 'counter' }), says('It is as you want it.')],
+    ...[system('status', { slug: 'counter' }), says('There is none.')],
+  ]);
+  const { d } = y;
+  const other = await another(d);
+  assert.deepEqual(await slugsFor(other), ['counter']);
+  const mine = await privateThread(d);
+  assert.equal(await d.ask(mine, 'Change the counter for me.'), 'succeeded', logOf(d));
+  assert.match(y.back(), /version\W+2\W/, y.back());
+  assert.deepEqual([await slugsFor(d.phone), await slugsFor(other)], [['counter'], []]);
+  assert.equal(await d.ask(y.thread, 'How is the counter?'), 'succeeded', logOf(d));
+  assert.match(y.back(), /not_found: you have no such system in this space/);
+  await y.start('counter', 'count');
+  await y.kept(1);
+  const [card] = d.rows("SELECT thread_id FROM cards WHERE kind = 'text' ORDER BY rowid DESC LIMIT 1");
+  const [talk] = d.rows('SELECT private_to FROM threads WHERE id = ?', String(card?.['thread_id']));
+  assert.equal(talk?.['private_to'], d.phone.id, 'what it reports is told there');
+  // The way back gives nobody else what this talk has kept in it.
+  await y.state('counter', 'rollback');
+  assert.deepEqual(await slugsFor(other), []);
+  d.script.check();
+});
+
+test('system.shared: in the morning card a shared one that stands still is named', async (t) => {
+  const y = await counter(t);
+  assert.deepEqual(
+    y.d
+      .rows("SELECT json_extract(payload, '$.health') AS health FROM events WHERE type = 'system.changed'")
+      .map((e) => e['health']),
+    ['ok'],
+    'the event that says that it runs says what the page says',
+  );
+  assert.equal((await y.one('counter')).system.health, 'ok');
+  spoil(y.d);
+  await y.start('counter', 'count');
+  await until('it stands still', () => y.stored('counter')?.['state'] === 'held', 60_000);
+  assert.deepEqual(inCard(y.d), ['Counter']);
+});
+
+test('system.origin: another talk that tries the same draft changes nothing of it, and its purge takes nothing', async (t) => {
+  const y = await counter(t, [tries(byHand(COUNTS)), says('It runs already.')]);
+  const { d } = y;
+  const version = () => d.rows('SELECT * FROM system_versions').map((x) => ({ ...x }));
+  const before = version();
+  const second = await d.thread();
+  assert.equal(await d.ask(second, 'Count for me here.'), 'succeeded', logOf(d));
+  assert.match(y.back(), /this version runs already/);
+  assert.deepEqual(version(), before, 'it stays that of the talk that made it');
+  await purgeTalk(d, second);
+  assert.equal(y.stored('counter')?.['state'], 'on');
+  await y.start('counter', 'count');
+  await y.kept(1);
+  await purgeTalk(d, y.thread);
+  assert.deepEqual([y.stored('counter'), version()], [undefined, []]);
+});
+
+test('system.origin: with the talk that changed it goes that version, and the one before can be brought back', async (t) => {
+  const later = byHand(`${COUNTS} // better`);
+  const y = await counter(t, [
+    ...[tries(later), system('propose', { slug: 'counter' }), says('It is better.')],
+  ]);
+  const { d } = y;
+  await y.start('counter', 'count');
+  await y.kept(1);
+  const first = y.stored('counter')?.['digest'];
+  const second = await d.thread();
+  assert.equal(await d.ask(second, 'Make the counter better.'), 'succeeded', logOf(d));
+  assert.notEqual(y.stored('counter')?.['digest'], first);
+  await y.start('counter', 'count');
+  await y.kept(2);
+  await purgeTalk(d, second);
+  await until('it was taken out of force', () => y.stored('counter')?.['state'] === 'removed', 60_000);
+  assert.deepEqual(
+    [y.stored('counter')?.['digest'], d.rows('SELECT digest FROM system_versions').map((x) => x['digest'])],
+    [first, [first]],
+  );
+  assert.deepEqual(
+    y.runs().map((r) => r['digest']),
+    [first],
+    'what the first version kept is still there',
+  );
+  assert.equal((await y.state('counter', 'restore')).state, 'on');
+  await y.start('counter', 'count');
+  await y.kept(2);
+});
