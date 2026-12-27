@@ -5339,6 +5339,7 @@ export interface EntityPart {
   audienceConfirmed: boolean;
   voicePin: Slug | null;
   handles: EntityHandle[];
+  isUnsure?: boolean;
 }
 
 /** What a split of these addresses would make, word for word. Nothing is changed. */

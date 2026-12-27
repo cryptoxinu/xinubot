@@ -2771,7 +2771,11 @@
         "audience": { "$ref": "common.json#/$defs/Slug", "x-nullable": true },
         "audienceConfirmed": { "type": "boolean" },
         "voicePin": { "$ref": "common.json#/$defs/Slug", "x-nullable": true },
-        "handles": { "type": "array", "items": { "$ref": "#/$defs/EntityHandle" } }
+        "handles": { "type": "array", "items": { "$ref": "#/$defs/EntityHandle" } },
+        "isUnsure": {
+          "description": "What one of them was before a join of long ago is written down nowhere, so this is what holds of all of them now. Nobody can give back more.",
+          "type": "boolean"
+        }
       }
     },
     "EntityParts": {

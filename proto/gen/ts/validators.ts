@@ -110251,7 +110251,7 @@ return errors === 0;
 }
 
 const checkEntityPart = validate2670;
-const schema903 = {"type":"object","additionalProperties":false,"required":["name","audience","audienceConfirmed","voicePin","handles"],"properties":{"entityId":{"$ref":"#/$defs/EntityId"},"name":{"type":"string"},"audience":{"anyOf":[{"$ref":"#/$defs/Slug"},{"type":"null"}]},"audienceConfirmed":{"type":"boolean"},"voicePin":{"anyOf":[{"$ref":"#/$defs/Slug"},{"type":"null"}]},"handles":{"type":"array","items":{"$ref":"#/$defs/EntityHandle"}}}};
+const schema903 = {"type":"object","additionalProperties":false,"required":["name","audience","audienceConfirmed","voicePin","handles"],"properties":{"entityId":{"$ref":"#/$defs/EntityId"},"name":{"type":"string"},"audience":{"anyOf":[{"$ref":"#/$defs/Slug"},{"type":"null"}]},"audienceConfirmed":{"type":"boolean"},"voicePin":{"anyOf":[{"$ref":"#/$defs/Slug"},{"type":"null"}]},"handles":{"type":"array","items":{"$ref":"#/$defs/EntityHandle"}},"isUnsure":{"type":"boolean"}}};
 
 function validate2670(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -110266,7 +110266,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!((((((key0 === "entityId") || (key0 === "name")) || (key0 === "audience")) || (key0 === "audienceConfirmed")) || (key0 === "voicePin")) || (key0 === "handles"))){
+if(!(((((((key0 === "entityId") || (key0 === "name")) || (key0 === "audience")) || (key0 === "audienceConfirmed")) || (key0 === "voicePin")) || (key0 === "handles")) || (key0 === "isUnsure"))){
 validate2670.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -110449,6 +110449,19 @@ var valid0 = _errs17 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.isUnsure !== undefined){
+const _errs20 = errors;
+if(typeof data.isUnsure !== "boolean"){
+validate2670.errors = [{instancePath:instancePath+"/isUnsure",schemaPath:"#/properties/isUnsure/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs20 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

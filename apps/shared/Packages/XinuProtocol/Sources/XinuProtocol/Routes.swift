@@ -5029,14 +5029,16 @@ public struct EntityPart: Codable, Sendable, Equatable {
   public var audienceConfirmed: Bool
   public var voicePin: Nullable<Slug>
   public var handles: [EntityHandle]
+  public var isUnsure: Bool?
 
-  public init(entityId: EntityId? = nil, name: String, audience: Nullable<Slug>, audienceConfirmed: Bool, voicePin: Nullable<Slug>, handles: [EntityHandle]) {
+  public init(entityId: EntityId? = nil, name: String, audience: Nullable<Slug>, audienceConfirmed: Bool, voicePin: Nullable<Slug>, handles: [EntityHandle], isUnsure: Bool? = nil) {
     self.entityId = entityId
     self.name = name
     self.audience = audience
     self.audienceConfirmed = audienceConfirmed
     self.voicePin = voicePin
     self.handles = handles
+    self.isUnsure = isUnsure
   }
 }
 
