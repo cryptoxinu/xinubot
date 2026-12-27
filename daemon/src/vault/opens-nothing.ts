@@ -74,7 +74,13 @@ const THINGS: readonly Thing[] = [
   {
     // "Type in 1987" is none.
     before:
-      /(?<!\p{L})(?:(?<!(?:type|punch|key|put|tap|dial|enter|go|get|let)\p{L}*\s+)in|since|from|year|seit|jahr|en|desde|año|depuis|année|nel|dal)\s+$/iu,
+      /(?<!\p{L})(?:(?<!(?:type|punch|key|put|tap|dial|enter|go|get|let)\p{L}*\s+)in|since|from|seit|en|desde|depuis|nel|dal)\s+$/iu,
+    value: /^(?:1[89]|20)\d\d$/,
+  },
+  {
+    // "Juniper and then the year 1987": it goes on with the value.
+    before:
+      /(?<!\p{L})(?<!(?:then|plus|with|followed by|dann|danach|mit|luego|después|más|con|puis|avec|poi)\s+(?:(?:the|das|dem|el|la|il)\s+|l['’])?)(?:year|jahr|año|année|anno)\s+$/iu,
     value: /^(?:1[89]|20)\d\d$/,
   },
   {
@@ -92,7 +98,9 @@ const THINGS: readonly Thing[] = [
     before:
       /(?<!\p{L})(?:ring|call|phone|dial|reach|anruf\p{L}*|ruf\p{L}*|telefon\p{L}*|llam\p{L}*|teléfono|appel\p{L}*|téléphon\p{L}*|chiam\p{L}*)(?!\p{L})[^.,;!?\n]{0,50}$/iu,
     // "To unlock the phone use 4829104": a number to ring has its area before it.
-    value: /^(?:\+|\(|0|1[ .-])[\d\s()/.-]{6,}$|^\d{3}[ .-]\d{3}[ .-]\d{4}$/,
+    // Figures said one by one are a code.
+    value:
+      /^(?!\d(?:[ .-]\d)+$)(?:\+|\(|0)(?:[\s()/.-]*\d){8,}$|^(?:1[ .-])?\(?\d{3}\)?[ .-]\d{3}[ .-]\d{4}$/,
   },
 ];
 

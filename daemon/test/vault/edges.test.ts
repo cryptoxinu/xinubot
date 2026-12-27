@@ -107,6 +107,14 @@ test('edges.reader: a part of a date or of a longer number, and what stands befo
   assert.deepEqual(marked('permit renewed, expires August 2033', '2033'), []);
   assert.deepEqual(marked('Pass erneuert, läuft am 3. März 2033 ab', '2033'), []);
   assert.deepEqual(marked('meeting id 731 5520 9046, starts at nine', '5520 9046'), []);
+  assert.deepEqual(marked('its walnut and then the year 1974', 'walnut', '1974'), ['walnut', '1974']);
+  assert.deepEqual(marked('the shed was built in the year 1974', '1974'), []);
+  const spoken = (figures: string): string =>
+    `she could not open her phone so i set it to ${figures} for now`;
+  for (const figures of ['1 3 5 7 9 2', '0 3 5 7 9 2 4 6 8', '0357924'])
+    assert.deepEqual(marked(spoken(figures), figures), [figures]);
+  for (const number of ['020 7946 0958', '+44 20 7946 0958', '1 202 555 0143', '(202) 555-0143'])
+    assert.deepEqual(marked(`for the plumber call ${number}`, number), []);
   assert.deepEqual(marked('Meeting-ID 731 5520 9046, Beginn um neun', 'Meeting-ID 731 5520 9046'), []);
   assert.deepEqual(marked('signing in to Etsy: Tern8Willow', 'Etsy', 'Tern8Willow'), ['Tern8Willow']);
   assert.deepEqual(marked('bei Etsy: Tern8Willow', 'Etsy', 'Tern8Willow'), ['Tern8Willow']);
