@@ -72,6 +72,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
     ['chunks', 'vectors', 'cache', 'telegram_messages', 'wiki_sources', 'doc_files', 'outside_files'],
     out('working_copies', 'a copy of what lies elsewhere, or made from it'),
   ),
+  health_days: out('working_copies', 'numbers from Apple Health, which has them still'),
   ...all(['kept_files', 'doc_edits'], out('working_copies', 'earlier versions of files')),
   import_items: out('working_copies', 'marks of what an import has already brought over'),
   ...all(
@@ -96,6 +97,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
     ['file_refs', 'file_records', 'memory_due', 'told_facts', 'held_firings', 'picture_refs', 'run_accounts'],
     out(null, 'marks about other rows'),
   ),
+  health_runs: out(null, 'marks about other rows'),
   ...all(['leases', 'handoffs', 'outward_text', 'reservations', 'house_doing'], out(null, 'work under way')),
   ...all(['shipped_updates', 'invited_starts', 'skill_loads'], out(null, 'records of this installation')),
   ...all(
