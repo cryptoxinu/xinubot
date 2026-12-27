@@ -26,8 +26,10 @@ async function start(t: TestContext, turns: Turn[]) {
   x.tracker('pipeline');
   const edit = (op: JsonObject): Promise<JsonObject> =>
     x.phone.change('POST', '/trackers/personal/pipeline/records', { op });
-  const add = async (firm: string): Promise<string> =>
-    String((await edit({ type: 'upsert', values: { firm, stage: 'lead' } }))['id']);
+  const add = async (firm: string): Promise<string> => {
+    const { id } = await edit({ type: 'upsert', values: { firm, stage: 'lead' } });
+    return typeof id === 'string' ? id : assert.fail('nothing was written');
+  };
   const moves = (recordId: string, stage: string, rev = 1): Promise<JsonObject> =>
     edit({ type: 'upsert', recordId, rev, values: { stage } });
   return { x, app: automationApp(x.phone), add, moves };
