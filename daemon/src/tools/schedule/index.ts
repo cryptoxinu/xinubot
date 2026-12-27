@@ -18,7 +18,7 @@ import {
   automationText,
   readAutomation,
 } from '../../scheduler/automation.ts';
-import { digestFor, isOurs } from '../../scheduler/right.ts';
+import { digestFor, isOurs, takesTap } from '../../scheduler/right.ts';
 import { inForce } from '../../scheduler/holds.ts';
 import { type FirstCost, LEARN_LOOP, offeredBudget } from '../../scheduler/offer.ts';
 import { fire } from '../../scheduler/occurrences.ts';
@@ -34,7 +34,14 @@ import type { ReminderWords } from '../../scheduler/reminder-job.ts';
 import type { WorkParts } from '../../scheduler/works.ts';
 import { CONDITION, type Condition, NAG } from '../../scheduler/reminder-form.ts';
 import type { Reminders } from '../../scheduler/reminders.ts';
-import { type Authority, type Given, type Stored, audienceOf, findAutomation } from '../../scheduler/rows.ts';
+import {
+  type Authority,
+  type Given,
+  type Stored,
+  audienceOf,
+  findAutomation,
+  placeFor,
+} from '../../scheduler/rows.ts';
 import { prepared } from '../../scheduler/triggers/prepare.ts';
 import type { Asked, Versions } from '../../scheduler/versions.ts';
 import { viewOf, viewsOf, whyNotNow } from '../../scheduler/view.ts';
@@ -218,6 +225,12 @@ export function scheduleTool(p: ScheduleParts): Tool {
       ...{ ...w, provenance: 'bot' },
     };
   }
+  /** One that is new does not take the short name of another talk's. */
+  function placed(r: Reader, op: string, a: Automation, ctx: ToolContext): Automation {
+    if (op !== 'create') return a;
+    const { slug } = placeFor(r, { bot: ctx.bot, slug: a.slug }, (s) => isHeard(r, s, ctx));
+    return { ...a, slug };
+  }
   /** The slug follows from the step, so that a call that is made again after a crash makes nothing twice. */
   const reminderSlug = (ctx: ToolContext): string =>
     `r-${(ctx.stepId.split('_').at(-1) ?? '').toLowerCase()}`;
@@ -312,6 +325,8 @@ export function scheduleTool(p: ScheduleParts): Tool {
     return { s, sheet, isWaiting: waiting !== null };
   }
 
+  /** The owner turned this one on with a tap, so they hear of it whenever a bot stops it or starts it again. */
+  const tapped = (a: Automation | null, bot: string): boolean => a !== null && takesTap(a, bot);
   /** Only what its bot stopped is started again without a question: what holds it, or put it off, had a reason. */
   const startsFree = ({ s, sheet, isWaiting }: ReturnType<typeof again>): boolean =>
     !isWaiting &&
@@ -329,7 +344,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
         return isUnsure === true || p.versions.free(r, a, asked);
       }
       if (op === 'enable') return startsFree(again(r, args as { slug: string; version?: number }, ctx));
-      const w = wanted(op, args, ctx);
+      const w = placed(r, op, wanted(op, args, ctx), ctx);
       // It asks a model, so it is never free. Its budget is offered once there is a price.
       if (w.prompt !== undefined) return false;
       const a = readAutomation(w);
@@ -391,7 +406,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
       const source = await sourceOf(p.store(), p.blobs(), sources);
       return read((r) => remindPlan(r, args as RemindArgs, ctx, source));
     }
-    const w = wanted(op, args, ctx);
+    const w = read((r) => placed(r, op, wanted(op, args, ctx), ctx));
     const asks = w.prompt !== undefined && w.budget.perRunMicro === 0;
     const budget = asks ? await offeredBudget(p.firstCost(), w, ctx) : w.budget;
     const { a, recheck } = await prepared(p.clock, readAutomation({ ...w, budget }), ctx.signal);
@@ -472,7 +487,8 @@ export function scheduleTool(p: ScheduleParts): Tool {
         if (!startsFree(found)) throw asksNow();
         const { labels } = p.labels().read(ctx.threadId);
         const name = inForce(p, t, s)?.name ?? s.slug;
-        if (!s.enabled && labels.untrusted) tellStarted(t, p.clock, { s, name, ctx, labels });
+        const isTapped = tapped(inForce(p, t, s), s.bot);
+        if (!s.enabled && (labels.untrusted || isTapped)) tellStarted(t, p.clock, { s, name, ctx, labels });
         p.versions.enableAgain(t, s, s.approvedDigest ?? '');
         return { status: 'on', ...shownOf(t, sheet.ref, ctx) };
       });
@@ -637,7 +653,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
       const name = a?.name ?? slug;
       if (slug.startsWith('r-')) p.reminders.remove(t, s, null);
       else p.versions.disable(t, s, 'disabled', true);
-      if (labels.untrusted) tellStopped(t, p.clock, { s, name, ctx, labels });
+      if (labels.untrusted || tapped(a, s.bot)) tellStopped(t, p.clock, { s, name, ctx, labels });
       return { status: 'off', slug };
     });
   }

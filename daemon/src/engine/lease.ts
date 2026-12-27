@@ -25,9 +25,9 @@ import {
 import { closeLeg, letGo, mayStepAside, openLeg, presentLeg } from './legs.ts';
 import { STEPS, legOf, stepLimit } from './limits.ts';
 import { ANSWER_NOW, DEADLINE, hearsOwner, isBelow, timeUp } from './links.ts';
-import { automationGate, linkHooks } from './registry.ts';
+import { automationGate, isTakenBack, linkHooks } from './registry.ts';
 import { tryLater } from './retry.ts';
-import { PARKED, actionsWhere, isPaused, readRun } from './rows.ts';
+import { PARKED, PARKING, actionsWhere, isPaused, readRun } from './rows.ts';
 import { type End, endRun } from './run-end.ts';
 import { forWorker, moveRun, storedInputs, writeInputs } from './run-states.ts';
 import {
@@ -133,15 +133,20 @@ export class Workers {
         return null;
       }
       if (queued.link === 'handoff') {
-        const refused = linkHooks()?.starts(t, queued) ?? null;
+        const board = linkHooks();
+        // The part that hands work on is not there: the task waits for it.
+        if (board === undefined) return null;
+        const refused = board.starts(t, queued);
         if (refused !== null) {
           endRun(e, t, queued, { state: 'cancelled', reason: refused });
           return null;
         }
       }
       if (queued.automation !== undefined) {
-        const held = this.#gateSays(t, queued);
-        if (held !== null) {
+        const gate = automationGate();
+        // Without anybody to ask it may not start, and it is not lost either.
+        if (gate === undefined) return null;
+        if (gate(t, queued) !== null) {
           endRun(e, t, queued, { state: 'cancelled', reason: 'held' });
           return null;
         }
@@ -173,12 +178,6 @@ export class Workers {
     if (run === null) return false;
     this.#start(run, lowDisk);
     return true;
-  }
-
-  /** Null when a run of this automation may start now. Without anybody to ask, it may not. */
-  #gateSays(t: Tx, run: Run): string | null {
-    const gate = automationGate();
-    return gate === undefined ? 'no_gate' : gate(t, run);
   }
 
   #lease(generation: number): { generation: number; lease_owner: string; lease_until: number } {
@@ -273,14 +272,17 @@ export class Workers {
   /** After a restart: recovery has given these a new generation of this process. One may have waited for its place since. */
   startRecovered(found: Run, lowDisk: boolean): void {
     const e = this.#e;
-    const run = e.store.tx((t) => {
+    const next = e.store.tx((t) => {
       const now = readRun(t, found.id);
       if (now.state !== 'running' || now.generation !== found.generation) return null;
-      if (now.deadlineAt === undefined || now.deadlineAt > e.clock.now()) return now;
+      if (isTakenBack(t, now)) return { stopped: cancelTree(e, t, now, 'held') };
+      if (now.deadlineAt === undefined || now.deadlineAt > e.clock.now()) return { run: now };
       endRun(e, t, now, timeUp(now));
       return null;
     });
-    if (run !== null) this.#start(run, lowDisk, { ref: '', by: 'crash' });
+    if (next === null) return;
+    if ('stopped' in next) return void finishStops(e, next.stopped);
+    this.#start(next.run, lowDisk, { ref: '', by: 'crash' });
   }
 
   #limitName(t: Pick<Tx, 'prepare'>, run: Run): string {
@@ -324,9 +326,9 @@ export class Workers {
         const { changes } = this.#e.store.tx((t) =>
           t
             .prepare(
-              `UPDATE runs SET lease_until = ? WHERE id = ? AND state = 'running' AND generation = ? AND lease_owner = ?`,
+              `UPDATE runs SET lease_until = ? WHERE id = ? AND state = 'running' AND generation = ? AND lease_owner IN (?, ?)`,
             )
-            .run([this.#e.clock.now() + LEASE_MS, h.run.id, h.run.generation, this.#e.self]),
+            .run([this.#e.clock.now() + LEASE_MS, h.run.id, h.run.generation, this.#e.self, PARKING]),
         );
         if (changes === 0) return this.#lost(h);
       } catch (e) {
@@ -508,6 +510,13 @@ export class Workers {
   /** Whether what it has on its way may take the longer time. */
   isParked(runId: string): boolean {
     return this.#held.get(runId)?.isParked === true;
+  }
+  /** With the pause itself: from its commit on none of them counts as crashed, whether it can be put down or not. */
+  noteParking(t: Tx): void {
+    t.prepare("UPDATE runs SET lease_owner = ? WHERE state = 'running' AND lease_owner = ?").run([
+      PARKING,
+      this.#e.self,
+    ]);
   }
   /** Tells every run at work to put down what it does. Resolves when all have. */
   parkAll(): Promise<unknown> {

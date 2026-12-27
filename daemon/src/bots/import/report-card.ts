@@ -24,6 +24,7 @@ const WHY: Readonly<Record<SkipReason, string>> = {
   previously_rejected: 'You did not want it before',
   forgotten: 'You had it forgotten',
   not_converted: 'Nothing here takes this over',
+  changed: 'It is not what was counted, or came after it',
   not_reached: 'The import ended before it',
 };
 const AS: Readonly<Record<NonNullable<ReportItem['as']>, string>> = {
@@ -52,14 +53,29 @@ const plain = (text: string): string =>
     .trim()
     .replace(/[\\`*_[\]<>#|!]/g, String.raw`\$&`);
 
+const SPACES: Readonly<Record<string, string>> = { ' ': '␣', '\t': '⇥', '\n': '⏎', '\r': '␍', '\u00a0': '⍽' };
+/**
+ * The name of a file in one line, in which two names never look the same because Markdown shows no difference between
+ * their spaces: every space that is more than one between two words has a sign.
+ */
+const plainName = (name: string): string =>
+  plain(
+    name.replace(
+      /^ | $| (?= )|[^\S ]/g,
+      (s) => SPACES[s] ?? `U+${s.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}`,
+    ),
+  );
+
 /** The report as the owner reads it: every file, with what became of it. */
 export function reportText(r: ImportReport): string {
   const lineOf = (i: ReportItem): string => {
     const what =
       i.outcome === 'skipped' ? WHY[i.reason ?? 'invalid'] : i.as === undefined ? '' : `As ${AS[i.as]}`;
     const again = i.outcome === 'unchanged' ? 'asked for before' : '';
-    const said = [what, again, ...i.notes].filter((x) => x !== '').map(plain);
-    return `- **${plain(i.source)}**${i.part === undefined ? '' : `, ${plain(i.part)}`}: ${said.join('; ')}`;
+    // One line for many files has their names as its notes.
+    const notes = i.files === undefined ? i.notes.map(plain) : i.notes.map(plainName);
+    const said = [...[what, again].filter((x) => x !== '').map(plain), ...notes.filter((x) => x !== '')];
+    return `- **${plainName(i.source)}**${i.part === undefined ? '' : `, ${plain(i.part)}`}: ${said.join('; ')}`;
   };
   const part = (title: string, items: readonly ReportItem[]): string[] =>
     items.length === 0 ? [] : [`## ${title}`, '', ...items.map(lineOf), ''];

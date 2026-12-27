@@ -224,10 +224,7 @@ struct NewAllowancePage: View {
         }
         .font(Letters.message).foregroundStyle(Tint.ink)
       }
-      if !roster.access.reaches {
-        Text("No bot can send mail or messages by itself yet. This counts once it can.")
-          .font(Letters.small).foregroundStyle(Tint.text2)
-      }
+      Text(verbatim: GrantWords.sends).font(Letters.small).foregroundStyle(Tint.text2)
     }
   }
 

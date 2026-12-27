@@ -3,6 +3,7 @@ import { registerSystemJob } from '../engine/module.ts';
 import { XinuError } from '../errors.ts';
 import { onNoticeAction } from '../gateway/mount.ts';
 import type { DaemonModule } from '../host.ts';
+import type { AutomationId } from '../scheduler/automation.ts';
 import { registerBriefSection } from '../scheduler/brief.ts';
 import { registerJob } from '../scheduler/registries.ts';
 import { findAutomation } from '../scheduler/rows.ts';
@@ -54,11 +55,13 @@ export function systemsModule(o: {
   return {
     name: 'systems',
     core: false,
-    requires: ['ownJobs', 'homeRepo', 'triggerHost', 'fire', 'toolRegistry'],
+    requires: ['homeRepo', 'toolRegistry'],
+    wants: ['ownJobs', 'triggerHost', 'fire'],
     wire(h) {
       const p = {
         ...{ store: () => h.store, clock: h.clock, log: () => h.log, home: () => h.port('homeRepo') },
         ...{ root: join(o.dir.root, 'home'), jobs: () => h.port('ownJobs') },
+        halts: (t: Tx, id: AutomationId): void => h.optional('ownJobs')?.halt(t, id),
       };
       const systems = new Systems(p);
       const runner = new StepRunner({

@@ -5,7 +5,7 @@ import type { Calls } from './calls.ts';
 import { family, settleCards } from './cards.ts';
 import { reasonOf } from './oauth.ts';
 import type { Parts } from './parts.ts';
-import { endWithOthers } from './programs.ts';
+import { endWithOthers, programWith } from './programs.ts';
 import { descriptorOf, suiteOf } from './registry.ts';
 import { type Access, draftOf, serviceOf } from './renewal.ts';
 import {
@@ -20,6 +20,7 @@ import {
   rowOf,
   stateOf,
 } from './rows.ts';
+import { Sharing } from './sharing.ts';
 import type { Account, Tokens } from './types.ts';
 import { forgotten, nameOf, removeByOf } from './words.ts';
 
@@ -44,6 +45,8 @@ export class Removals {
   readonly #p: Parts;
   readonly #access: Access;
   readonly #calls: Calls;
+  /** Who signs in now, and could lose the access that they have just got. */
+  readonly sharing = new Sharing();
   readonly #running = new Map<string, Promise<void>>();
   readonly #waits = new Set<() => void>();
   #stopped = false;
@@ -210,9 +213,10 @@ export class Removals {
     // Looked up each time: another row may hold the same identity by now, and works with the same access.
     const now = p.store().readTx((r) => {
       const row = rowOf(r, a.id);
-      const { held, localOnly, inForce } = stateOf(row);
+      const { held, localOnly, inForce, staged, ending = 0 } = stateOf(row);
       const isHeld = held !== undefined && holderOf(r, held) !== null;
-      return { isHeld, localOnly, inForce };
+      const isWaiting = staged !== undefined && staged.ended !== true;
+      return { isHeld, localOnly, inForce, isWaiting, isEnding: ending > 0 };
     });
     // Another row still holds this access (a shared credential): leave both the service and the stored secret alone, or
     // the holder loses what it still works with (the service hears nothing either way, R-141).
@@ -222,14 +226,24 @@ export class Removals {
     // up by the descriptor's `forget`, or a plan login's folder, its holds and its `meta` would stay on disk after the
     // owner took it away (audit, remove.ts). `forget` is local only; the service call is `revoke`, below, never reached
     // here.
-    if (now.localOnly === true || now.inForce === 0) return 'local';
+    if (now.localOnly === true) return 'local';
     const suite = suiteOf(stateOf(a).service);
     const d = suite === undefined ? await descriptorOf(a) : null;
+    // What waited for a signature is given back by whoever has it in memory. Nobody has it any more after a start, so
+    // the owner reads how to end it, in the transaction in which the last note of it goes.
+    if (now.inForce === 0) {
+      const isLeft = (now.isWaiting && d?.signIn === 'oauth') || now.isEnding;
+      return isLeft && !(await this.sharing.hasGivenUp(a.id)) ? 'none' : 'local';
+    }
     if (suite === undefined ? d?.revoke === undefined : suite.revoke === undefined) return 'none';
     try {
+      const bundle = await p.bundles.read(a.id);
+      const program = await programWith(a, bundle.registration);
+      // Somebody signs in as the same program, and it is not known yet whether a connection comes of it.
+      const waits = (): boolean => program !== null && this.sharing.isShared(program, a.id);
+      if (waits()) return 'again';
       // Another connection would go with it, so this one stays at the service, and the owner reads how to end it there.
       if ((await endWithOthers(p.bundles, p.store().readTx(allRows), a.id)).size > 0) return 'none';
-      const bundle = await p.bundles.read(a.id);
       // The helper may have been away when the removal began.
       let last = tokens ?? bundle.slots[now.inForce]?.tokens;
       const isOver = last?.lasts !== undefined && last.at + last.lasts <= p.clock.now();
@@ -238,13 +252,16 @@ export class Removals {
         last = await p.tokens.renew(await this.#access.clientOf(q, bundle.registration), q, last);
         renewed(last);
       }
+      if (waits()) return 'again';
       const { entries } = bundle.slots[now.inForce] ?? {};
       const slot = {
         ...(last === undefined ? {} : { tokens: last }),
         ...(entries === undefined ? {} : { entries }),
       };
       const c = draftOf(slot);
-      await (suite === undefined ? d?.revoke?.(a, c, bundle.registration) : suite.revoke?.(a, c));
+      await this.sharing.ending(program, async () => {
+        await (suite === undefined ? d?.revoke?.(a, c, bundle.registration) : suite.revoke?.(a, c));
+      });
       return 'ended';
     } catch (e) {
       const reason = reasonOf(e);

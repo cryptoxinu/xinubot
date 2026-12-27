@@ -9,7 +9,7 @@ import type {
   Json,
 } from '@xinu/proto';
 import { forwardDiff, MOST_PREVIEW } from '../../bots/ends.ts';
-import { type LoggedChange, changesOf } from '../../bots/home-log.ts';
+import { type LoggedChange, changesOf, findChange } from '../../bots/home-log.ts';
 import { frontOf } from '../../bots/front-matter.ts';
 import { capOf, kindOf } from '../../bots/home-paths.ts';
 import type { Reader } from '../../engine/rows.ts';
@@ -17,6 +17,7 @@ import { XinuError } from '../../errors.ts';
 import { NotPlain, plainDocument } from '../../plain-yaml.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { SealedFile } from '../../bots/file-words.ts';
+import { Visibility, hidden } from '../private.ts';
 import { MOST_CARD, shippedVoices } from '../../voices/load.ts';
 import { type BotRoutes, editFile, sealed } from './bots.ts';
 
@@ -29,7 +30,9 @@ export function mountHome(o: Pick<BotRoutes, 'home' | 'edits' | 'ends' | 'words'
   let read: ReadonlyMap<string, string> | null = null;
   const shipped = (): ReadonlyMap<string, string> => (read ??= shippedVoices());
   mount<RouteInput<unknown, HomeFileQuery>, HomeFile>('GET /home/file', {
-    handle(t, { query: { path } }) {
+    handle(t, { query: { path } }, { deviceId }) {
+      const seen = new Visibility(t, deviceId);
+      if (!seen.file(path)) return hidden('file');
       const view = o.home().view(t);
       const commit = (p: string): string => o.home().lastChange(t, p)?.commit ?? '';
       if (kindOf(path) !== null) {
@@ -39,7 +42,9 @@ export function mountHome(o: Pick<BotRoutes, 'home' | 'edits' | 'ends' | 'words'
       }
       const folder = `${path.replace(/\/$/, '')}/`;
       const below = [...(view?.list(folder.slice(0, -1)) ?? []), ...shipped().keys()];
-      const files = [...new Set(below)].filter((p) => p.startsWith(folder) && kindOf(p) !== null).sort();
+      const files = [...new Set(below)]
+        .filter((p) => p.startsWith(folder) && kindOf(p) !== null && seen.file(p))
+        .sort();
       if (files.length === 0) throw new XinuError('not_found', 'no such file');
       return ok({ path, text: '', commit: '', files: files.map((p) => ({ path: p, commit: commit(p) })) });
     },
@@ -52,9 +57,11 @@ export function mountHome(o: Pick<BotRoutes, 'home' | 'edits' | 'ends' | 'words'
   });
 
   mount<RouteInput<unknown, HomeHistoryQuery>, HomeHistory>('GET /home/history', {
-    handle(t, { query: { path, limit = DEFAULT_LIMIT } }) {
+    handle(t, { query: { path, limit = DEFAULT_LIMIT } }, { deviceId }) {
       let room = MOST_SHOWN;
-      const commits = changesOf(t, path, Number(limit)).map((change) => {
+      const commits = shownChanges(t, path, Number(limit), new Visibility(t, deviceId)).map((c) => {
+        const { change, isWhole } = c;
+        if (!isWhole) return { ...change, stays: 'unavailable' as const };
         const shown = lookAt(o, t, change, path.replace(/\/$/, ''), Math.min(room, MOST_PREVIEW));
         room -= (shown.diff?.length ?? 0) + (shown.back?.length ?? 0);
         return { ...change, ...shown };
@@ -64,8 +71,34 @@ export function mountHome(o: Pick<BotRoutes, 'home' | 'edits' | 'ends' | 'words'
   });
 
   mount<RouteInput<HomeRevertRequest>, FileEditAnswer>('POST /home/revert', {
-    handle: (t, { body }, c) => ok(o.ends.revert(t, body.commit, { kind: 'owner', deviceId: c.deviceId })),
+    handle(t, { body }, { deviceId }) {
+      const seen = new Visibility(t, deviceId);
+      const change = findChange(t, body.commit);
+      if (change?.paths.every((p) => seen.file(p, { before: true })) === false) return hidden('change');
+      return ok(o.ends.revert(t, body.commit, { kind: 'owner', deviceId }));
+    },
   });
+}
+
+/**
+ * The changes that this device may hear of, the newest first. One that also touched private work of another device names
+ * the other files alone, and is not whole: its text is not shown.
+ */
+function shownChanges(
+  r: Reader,
+  path: string,
+  limit: number,
+  seen: Visibility,
+): { change: LoggedChange; isWhole: boolean }[] {
+  for (let asked = limit; ; asked *= 2) {
+    const all = changesOf(r, path, asked);
+    const shown = all.flatMap((change) => {
+      const paths = change.paths.filter((p) => seen.file(p, { before: true }));
+      if (paths.length === 0 && change.paths.length > 0) return [];
+      return [{ change: { ...change, paths }, isWhole: paths.length === change.paths.length }];
+    });
+    if (shown.length >= limit || all.length < asked) return shown.slice(0, limit);
+  }
 }
 
 /** What an app needs for a form over the file: its values, and how long the text may be. */

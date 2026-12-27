@@ -348,7 +348,8 @@ const carried: Rule = (c) => {
   return [...figures, ...found.map((m) => at(m.index, m[0], FROM_EARLIER))];
 };
 const bare = (word: string): string => plain(word).replace(/'s$/, '');
-const NO_NAME = new Set(
+/** Words with a capital that name nobody. */
+export const NO_NAME: ReadonlySet<string> = new Set(
   "i i'm i'll i've i'd ok pm am tv pdf usa uk eu english german french monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december".split(
     ' ',
   ),

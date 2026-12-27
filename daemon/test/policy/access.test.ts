@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { type TestContext, test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import { digestOf } from '../../src/access/manifest.ts';
 import { PRESENT } from '../../src/access/rows.ts';
 import { wordsOfNever } from '../../src/access/words.ts';
+import { ONLY_READS, noneSends } from '../../src/policy/access.ts';
 import { registerAudience } from '../../src/policy/index.ts';
+import { ofBot } from '../../src/policy/signed-words.ts';
 import type { Audience } from '../../src/policy/types.ts';
 import { type Call, mail, post, send } from '../fakes/fixture-tools.ts';
 import type { AtWork } from '../support/engine-start.ts';
@@ -120,9 +123,10 @@ test('access.words: a choice to send says what it does in this version, and what
   const none = await said(t, PRESENT, 'send');
   // The apps know by the beginning of this line that nothing goes out by full access.
   assert.match(none, /^In this version full access lets no bot send by itself/m);
-  assert.match(none, /unless a permission that you signed covers it/);
-  assert.match(none, /tool of an outside service can also send one .*own mode is to work without asking/);
-  assert.match(none, /without asking, unless that tool is "Off" or set to "Ask each time"\./);
+  assert.match(none, /each message that a bot writes waits for your Send/);
+  // What a bot whose mode is to work without asking does get done outside: `BY_MODE` in access/words.ts.
+  assert.match(none, /at home or through a tool of an outside service, .* can send something too/);
+  assert.match(none, /own mode is to work without asking: then only .* while you are there, and until/);
   const sends = await said(t, FIXTURES, 'send');
   assert.doesNotMatch(sends, /lets no bot send/);
   assert.match(sends, /After a bot has read .* its message still asks you first/);
@@ -147,6 +151,31 @@ test('access.words: the sheet says whether a message can go, whatever was chosen
     p.item('thing_setting', 'full_access', 'ask_first');
     // The choice for messages stands already, so only full access is signed.
     assert.equal(await said(on), once, 'alone');
+    // "Ask first" beside the choice for messages says nothing of it, so the choice does.
+    const first = setting('ask_first', 'full_access');
+    assert.equal(await said(first, setting('send', 'send.known')), once, 'beside "Ask first"');
+  }
+});
+
+test('access.words: the apps have the same sentences, word for word', () => {
+  // The tests of the apps read this file too, so neither side can change its sentence alone. What it says of messages is
+  // held against what goes out in `test/outbound/said-of-sending.test.ts`.
+  const file = new URL('../../../proto/fixtures/access-words.json', import.meta.url);
+  const { onlyReads, noneSends: built } = JSON.parse(readFileSync(file, 'utf8')) as Record<string, string>;
+  assert.equal(onlyReads, ONLY_READS);
+  assert.notEqual(noneSends(), built, 'here is no part that sends without a tap, and the sheet says so');
+});
+
+test('access.words: a bot that only looks things up tells a server what it looks for, and the words say so', async (t) => {
+  const p = await start(t);
+  p.item('bot_permission', 'primary.mode', 'read_only');
+  const { diff } = await stage(p, setting(ON, 'full_access'));
+  assert.ok(diff.includes(ONLY_READS));
+  assert.doesNotMatch(diff, /sends nothing/);
+  for (const mode of ['read_only', 'run_everything']) {
+    const words = ofBot('primary.mode', mode)?.join(' ') ?? '';
+    assert.doesNotMatch(words, /sends nothing/, mode);
+    assert.match(words, /tools? of (an )?outside services?/, mode);
   }
 });
 

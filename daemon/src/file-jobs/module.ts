@@ -52,7 +52,8 @@ export function fileJobsModule(o: FileJobsOptions): DaemonModule {
   return {
     name: 'file-jobs',
     core: false,
-    requires: ['toolRegistry', 'fileParts', 'documentWork', 'helper'],
+    requires: ['toolRegistry', 'helper'],
+    wants: ['fileParts', 'documentWork'],
     wire(h) {
       let files: FileParts | null = null;
       h.extend('fileParts', (p) => (files = p));

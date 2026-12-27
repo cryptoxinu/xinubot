@@ -4,6 +4,7 @@ import type { Tx } from '../../store/index.ts';
 import { sameJson } from '../case.ts';
 import { type Draft, closeDraft, draftsWhere, openDraft, putDraft, settleCard } from './drafts.ts';
 import { type Want, type Why, drawOffer } from './draw.ts';
+import { forRun } from './audience.ts';
 import type { MandateParts } from './parts.ts';
 import { noteDrawn, withGroups } from './groups.ts';
 import { type Mandate, everydayOf, findMandate } from './rows.ts';
@@ -21,11 +22,16 @@ export interface StagedFrom {
   deviceId?: string;
 }
 
-/** What the draft starts from: the mandate that it names, or the everyday one of the bot here. */
-function baseOf(t: Tx, want: Want): Mandate | null {
+/** What the draft starts from: the mandate that it names, or the everyday one of the bot here. `runId`: whose wish it is. */
+function baseOf(t: Tx, want: Want, runId?: string): Mandate | null {
+  const whose = runId === undefined ? undefined : forRun(t, runId);
   const named = want.mandateId === undefined ? null : findMandate(t, want.mandateId);
-  const base = named ?? (want.everyday === true ? everydayOf(t, want.bot, want.space) : null);
-  if (want.mandateId !== undefined && named === null) throw new XinuError('not_found', 'no such mandate');
+  const base = named ?? (want.everyday === true ? everydayOf(t, want.bot, want.space, whose) : null);
+  // Of one that is private no other talk is told, not even that there is one. The everyday one of others is not changed.
+  const isOthers = whose !== undefined && named !== null && whose !== (named.privateTo ?? null);
+  const isHidden = isOthers && (named.privateTo !== undefined || named.everyday);
+  if (want.mandateId !== undefined && (named === null || isHidden))
+    throw new XinuError('not_found', 'no such mandate');
   if (base === null) return null;
   if (base.bot !== want.bot || base.space !== want.space)
     throw new XinuError('invalid_argument', 'a mandate stays with its bot and its space');
@@ -87,7 +93,7 @@ type ToDraw = Omit<Draft, 'offer' | 'state' | 'mandateId' | 'baseRevision'> & { 
 export function draw(p: MandateParts, t: Tx, d: ToDraw): Omit<Draft, 'state'> {
   const now = p.clock.now();
   p.bots.require(t, d.bot, d.space);
-  const base = baseOf(t, d.want);
+  const base = baseOf(t, d.want, d.runId);
   // The id that was shown stays, unless a mandate had it that has ended since.
   const shown = d.offer?.sheet.mandateId;
   const isFree = shown !== undefined && findMandate(t, shown) === null;

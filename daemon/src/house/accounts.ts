@@ -9,6 +9,7 @@ import type {
   ConnectionDescriptor,
   ConnectionReason,
   Credentials,
+  Questions,
   ServiceAsk,
   ServiceSaid,
 } from '../connections/types.ts';
@@ -32,7 +33,9 @@ import {
 } from './describe/own.ts';
 import { nearOf } from './describe/near.ts';
 import { type Done, KEY, type Thing, doneAt, thingsOf } from './describe/run.ts';
-import { MAKERS, makerNamed } from './makers/index.ts';
+import { MAKERS, SPOKEN, isSpoken, makerNamed } from './makers/index.ts';
+import { HEARD_AS, type Known, Sonos, type SonosDone } from './makers/sonos/index.ts';
+import type { AskPlayer } from './makers/sonos/player.ts';
 import { forgetPlace } from './near-places.ts';
 import type { Home } from './nears.ts';
 import type { PartRow } from './rows.ts';
@@ -77,10 +80,28 @@ export interface AccountsOptions {
   other: () => void;
   /** The way to one thing at home. Without it none of these is asked for anything. */
   near?: NearWay;
+  /** The speakers of the house that code of ours speaks to, and the keys of all that are heard now. */
+  speakers: (r: Reader) => { known: Known[]; heard: string[] };
 }
 
 /** Whether a request changes something. Its method does not say it: some things are switched with a GET. */
 export type NearAsk = 'question' | 'act';
+/** What a maker of ours asks beside what a description can: nothing of it comes from a bot, and no key goes with it. */
+export interface NearQuestion extends ServiceAsk {
+  soap?: {
+    /** As it stands in the header, with its quotation marks. */
+    action: string;
+    body: string;
+    /** The longest that one answer may take. */
+    ms?: number;
+    /** What the owner calls the thing, for a line that names it. */
+    called?: string;
+  };
+}
+/** `most`: of a volume, what it may not go above. */
+export type MakerAct = Requests['act']['params'] & { most?: number };
+/** `words`: why it could not be done, where that is known. */
+export type MakerDone = Done & { at: number; words?: string };
 export interface NearWay {
   /** The network in which the server stands now. Throws away from home. */
   home: () => Home;
@@ -88,7 +109,7 @@ export interface NearWay {
    * As `Connections.ask`, for the thing with this key. The address and the port are found out by who does it. Nothing goes
    * out from `until` on, by `elapsed`, or in another network than `home`: that of the moment when somebody wanted this.
    */
-  ask: (thing: string, q: ServiceAsk, what: NearAsk, until: number, home: Home) => Promise<ServiceSaid>;
+  ask: (thing: string, q: NearQuestion, what: NearAsk, until: number, home: Home) => Promise<ServiceSaid>;
   /** It is on hold: what waits for this thing does not go out, and no program has its key any more. */
   stop: (thing: string) => Promise<void>;
   /** Nothing that ran for this thing goes on. */
@@ -108,16 +129,19 @@ export class Accounts {
   readonly #looked = new Map<string, number>();
   /** How many questions for all things of an account were begun, of whatever account. */
   #questions = 0;
-  /** By account: the number of the question by whose end the house stands now. */
-  readonly #standing = new Map<string, number>();
+  /** By account: the newest question that has ended, and what it met. Null: all is well. */
+  readonly #standing = new Map<string, { n: number; met: ConnectionReason | null }>();
+
+  readonly #sonos: Sonos;
 
   constructor(o: AccountsOptions) {
     this.#o = o;
+    this.#sonos = new Sonos(o.clock);
   }
 
   /** In `wire`. A maker appears in Connections with the others, and has no screen of its own (R-098). */
   register(): void {
-    const ours = MAKERS.map((d) => this.#descriptor(d));
+    const ours = [...MAKERS, ...SPOKEN.filter((d) => this.#isOpen(d))].map((d) => this.#descriptor(d));
     registerConnectionSource(HOUSE_MAKER, {
       list: () => [
         ...ours,
@@ -133,7 +157,8 @@ export class Accounts {
           return ours.find((x) => x.id === serviceOf(d)) ?? this.#ofBot(d);
         const slug = slugOf(a);
         const row = this.#o.store().readTx((r) => keptAs(r, slug));
-        return row === null ? null : this.#notInForce(slug, row);
+        const called = row ?? (d === undefined ? null : { called: d.name, removeBy: removeByOf(d) });
+        return called === null ? null : this.#notInForce(slug, called);
       },
     });
     registerConnectGuard(HOUSE_MAKER, (space, { id }) =>
@@ -152,7 +177,7 @@ export class Accounts {
     };
   }
   /** The check of this version refuses it, or it is not open here. It does nothing any more, and can be taken away like every other. */
-  #notInForce(slug: string, { called, removeBy }: Kept): ConnectionDescriptor {
+  #notInForce(slug: string, { called, removeBy }: Pick<Kept, 'called' | 'removeBy'>): ConnectionDescriptor {
     return {
       ...{ id: `${HOUSE_MAKER}.${slug}`, name: called, group: 'other', accountKind: HOUSE_MAKER },
       ...{ route: 'built_in', signIn: 'key', can: { reads: [], asks: [] }, removeBy, isUntried: true },
@@ -165,14 +190,16 @@ export class Accounts {
     return {
       stop: async (a) => {
         this.#o.other();
-        const { origin } = this.#o.store().readTx((r) => keptAs(r, slugOf(a))) ?? { origin: '' };
-        const thing = nearOf({ origin });
-        if (thing !== null) await this.#o.near?.stop(thing);
+        const all = this.#o.store().readTx((r) => this.#thingsAt(r, slugOf(a)));
+        const { near } = this.#o;
+        if (near !== undefined) await Promise.all(all.map((thing) => near.stop(thing)));
       },
       forget: (a) => {
         this.#looked.delete(a.id);
         this.#standing.delete(a.id);
         this.#o.store().tx((t) => {
+          if (isSpoken({ slug: slugOf(a) }))
+            for (const thing of this.#thingsAt(t, slugOf(a))) this.#leave(t, thing);
           this.#o.gone(t, a.id);
           const { inForce, since } = stateOf(a);
           // Nobody has worked with it yet, so what the owner signed waits for the next try.
@@ -187,11 +214,24 @@ export class Accounts {
   }
   #descriptor(d: Description): ConnectionDescriptor {
     // Why a thing at home was not asked says nothing of its key, which stays for the next try.
-    const list = (c: Credentials): Promise<Thing[]> =>
-      this.#list(d, c).catch((e: unknown) => {
+    const list = (c: Credentials, home: () => Home | null): Promise<Thing[]> =>
+      this.#list(d, c, { home }).catch((e: unknown) => {
         const isSilent = nearOf(d) !== null && e instanceof XinuError && reasonOf(e) === null;
         throw isSilent ? new ConnectionError('server_unreachable') : e;
       });
+    const begins = (a: Account): Questions => {
+      const [began, home] = [this.#begins(), this.#homeNow(d)];
+      return {
+        async proof(_a, c) {
+          const things = await list(c, home);
+          const [first] = things;
+          const more = things.length - 1;
+          const item = first === undefined ? 'Nothing in it yet' : first.name;
+          return { account: d.name, item: more > 0 ? `${item} and ${more} more` : item };
+        },
+        health: (_a, c) => this.#health(a, d, began, () => list(c, home)),
+      };
+    };
     return {
       ...{ id: serviceOf(d), name: d.name, group: 'other', accountKind: HOUSE_MAKER },
       ...{ route: 'built_in', can: d.can, removeBy: removeByOf(d) },
@@ -201,26 +241,9 @@ export class Accounts {
       ...(d.key?.page === undefined ? {} : { keyPage: d.key.page }),
       // A maker's interface seldom says whose account it is. What it has says enough to who looks at it.
       identity: () => Promise.resolve(null),
-      async proof(_a, c) {
-        const things = await list(c);
-        const [first] = things;
-        const more = things.length - 1;
-        const item = first === undefined ? 'Nothing in it yet' : first.name;
-        return { account: d.name, item: more > 0 ? `${item} and ${more} more` : item };
-      },
-      health: async (a, c): Promise<ConnectionReason | null> => {
-        const began = this.#begins();
-        try {
-          const things = await list(c);
-          // After an hour without power this may be the first word of it, and no screen is open.
-          if (stateOf(a).inForce > 0) this.#took(a.id, d, things, began);
-          return null;
-        } catch (e) {
-          const reason = this.#reasonOf(d, e);
-          if (reason === null) throw e;
-          return reason;
-        }
-      },
+      begins,
+      proof: (a, c) => begins(a).proof(a, c),
+      health: (a, c) => begins(a).health(a, c),
       catchUp: (a) => this.look(a.id),
       ...this.#ends(),
       ...(nearOf(d) === null ? { note: goesThrough(d.name) } : { note: AT_HOME, isOftenOff: true }),
@@ -236,23 +259,73 @@ export class Accounts {
     if (isUsed || keptAs(t, slug) === null) return;
     const { origin } = keptAs(t, slug) ?? { origin: '' };
     const thing = nearOf({ origin });
-    if (thing !== null) this.#o.near?.leave(t, thing);
-    // Also where no way to such things is open now: it was in the version that has asked there.
-    if (thing !== null && this.#o.near === undefined) forgetPlace(t, thing);
+    if (thing !== null) this.#leave(t, thing);
     dropOwn(t, slug);
     this.#o.connections().endOffersOf(t, service);
     this.#o.dropped(t, slug);
+  }
+  #leave(t: Tx, thing: string): void {
+    this.#o.near?.leave(t, thing);
+    // Also where no way to such things is open now: it was in the version that has asked there.
+    if (this.#o.near === undefined) forgetPlace(t, thing);
+  }
+  /** The keys of what an account speaks to at home. */
+  #thingsAt(r: Reader, slug: string): string[] {
+    if (isSpoken({ slug })) return this.#o.speakers(r).known.map((k) => `${HEARD_AS}${k.ref}`);
+    const thing = nearOf(keptAs(r, slug) ?? { origin: '' });
+    return thing === null ? [] : [thing];
   }
   /** The connectors that were signed before `at` and that nobody has connected. */
   dropUnused(t: Tx, at: number): void {
     for (const slug of slugs(t, at)) this.#drop(t, slug);
   }
 
-  async #list(d: Description, c: Credentials, signal = c.signal, home = this.#homeFor(d)): Promise<Thing[]> {
+  /** How the account is. What a question met that began before the newest one that has ended says nothing of now. */
+  async #health(
+    a: Account,
+    d: Description,
+    began: Began,
+    ask: () => Promise<Thing[]>,
+  ): Promise<ConnectionReason | null> {
+    const isInForce = stateOf(a).inForce > 0;
+    const newer = (): { met: ConnectionReason | null } | undefined =>
+      this.#isNewest(a.id, began) ? undefined : this.#standing.get(a.id);
+    try {
+      const things = await ask();
+      const stands = newer();
+      if (stands !== undefined) return stands.met;
+      // After an hour without power this may be the first word of it, and no screen is open.
+      if (isInForce) this.#took(a.id, d, things, began);
+      return null;
+    } catch (e) {
+      const stands = newer();
+      if (stands !== undefined) return stands.met;
+      if (isInForce) this.#failed(a.id, d, e, began);
+      const reason = this.#reasonOf(d, e);
+      if (reason === null) throw e;
+      return reason;
+    }
+  }
+
+  async #list(
+    d: Description,
+    c: Credentials,
+    { signal = c.signal, home }: { signal?: AbortSignal | undefined; home: () => Home | null },
+  ): Promise<Thing[]> {
     const ms = nearOf(d) === null ? LIST_MS : NEAR_LIST_MS;
     const until = this.#o.clock.elapsed() + ms;
+    if (isSpoken(d)) {
+      const { known, heard } = this.#o.store().readTx((r) => this.#o.speakers(r));
+      const from = home();
+      const things = await within(this.#o.clock, ms, signal, (s) =>
+        this.#sonos.list(this.#wayToSpeakers(until, from, s, known), known, heard),
+      );
+      // Whoever has left home meanwhile has heard silence, and that says nothing of the speakers.
+      if (this.#homeFor(d)?.turn !== from?.turn) throw new ConnectionError('server_unreachable');
+      return things;
+    }
     return within(this.#o.clock, ms, signal, (s) =>
-      thingsOf(d, { ask: this.#wayTo(d, 'question', until, home), c, signal: s }),
+      thingsOf(d, { ask: this.#wayTo(d, 'question', until, home()), c, signal: s }),
     );
   }
 
@@ -261,6 +334,27 @@ export class Accounts {
    * number. Null: what is asked is not at home.
    */
   #homeFor = (d: Description): Home | null => (nearOf(d) === null ? null : (this.#o.near?.home() ?? null));
+  /** The same for a question that is only prepared here. Away from home it fails when it is asked. */
+  #homeNow(d: Description): () => Home | null {
+    try {
+      const home = this.#homeFor(d);
+      return () => home;
+    } catch {
+      return () => {
+        throw new XinuError('house_not_home', 'the server was not at home when this was wanted');
+      };
+    }
+  }
+  /** Each speaker is a thing of its own, with its own address and its own program. */
+  #wayToSpeakers(until: number, home: Home | null, signal: AbortSignal, known: readonly Known[]): AskPlayer {
+    const { near } = this.#o;
+    if (near === undefined || home === null) throw new ConnectionError('not_supported');
+    return (ref, q, what) => {
+      const called = known.find((k) => k.ref === ref)?.name ?? 'Sonos speaker';
+      const soap = q.soap === undefined ? {} : { soap: { ...q.soap, called } };
+      return near.ask(`${HEARD_AS}${ref}`, { ...q, ...soap, signal }, what, until, home);
+    };
+  }
   #wayTo(d: Description, what: NearAsk, until: number, home: Home | null): AskService {
     const thing = nearOf(d);
     if (thing === null) return (q) => this.#o.connections().ask(q);
@@ -271,7 +365,8 @@ export class Accounts {
 
   /**
    * Asks an account once for all of its things, and sets the rows of the house by its answer. Whoever asks meanwhile gets
-   * the same answer. Throws when the account does not work; who called says so to Connections.
+   * the same answer. Throws when the account does not work; who called says so to Connections. It says nothing of what a
+   * question met that began before one that has ended since.
    */
   look(id: string): Promise<void> {
     const under = this.#looking.get(id);
@@ -288,29 +383,35 @@ export class Accounts {
     await this.look(id);
   }
   async #look(id: string): Promise<void> {
-    const { clock, connections, store } = this.#o;
+    const { clock, connections } = this.#o;
     const d = this.#needed(id);
     const began = this.#begins();
     this.#looked.set(id, clock.elapsed());
     try {
       const home = this.#homeFor(d);
-      const things = await connections().use(id, HOME_SPACE, (c, signal) => this.#list(d, c, signal, home));
-      this.#took(id, d, things, began);
-      connections().noteSync(id);
+      const things = await connections().use(id, HOME_SPACE, (c, signal) =>
+        this.#list(d, c, { signal, home: () => home }),
+      );
+      // An answer that a newer one has overtaken, or of an account that was paused meanwhile, was no sync.
+      if (this.#took(id, d, things, began)) connections().noteSync(id);
     } catch (e) {
-      const isSilent = reasonOf(e) !== null || nearOf(d) !== null;
-      if (isSilent && this.#isNewest(id, began)) {
-        store().tx((t) => this.#o.silent(t, id));
-        this.#standing.set(id, began.n);
-      }
+      if (!this.#isNewest(id, began)) return;
+      this.#failed(id, d, e, began);
       throw e;
     }
   }
+  #failed(id: string, d: Description, e: unknown, began: Began): void {
+    const met = this.#reasonOf(d, e) ?? (nearOf(d) === null ? null : 'server_unreachable');
+    if (met === null) return;
+    this.#o.store().tx((t) => this.#o.silent(t, id));
+    this.#standing.set(id, { n: began.n, met });
+  }
   #begins = (): Began => ({ n: ++this.#questions, at: this.#o.clock.now() });
-  /** Answers may overtake each other. Of what an account has, only a question counts that began after the one before. */
-  #isNewest = (id: string, { n }: Began): boolean => n > (this.#standing.get(id) ?? 0);
-  #took(id: string, d: Description, things: readonly Thing[], began: Began): void {
-    if (!this.#isNewest(id, began)) return;
+  /** Answers may overtake each other. Only a question counts that began after the newest one that has ended. */
+  #isNewest = (id: string, { n }: Began): boolean => n > (this.#standing.get(id)?.n ?? 0);
+  /** Whether it counted. */
+  #took(id: string, d: Description, things: readonly Thing[], began: Began): boolean {
+    if (!this.#isNewest(id, began)) return false;
     const counts = this.#o.store().tx((t) => {
       const a = findRow(t, id);
       // It was paused or taken away while the maker answered. Then nobody wants to know.
@@ -318,7 +419,8 @@ export class Accounts {
       this.#o.took(t, a, d, things, began.at);
       return true;
     });
-    if (counts) this.#standing.set(id, began.n);
+    if (counts) this.#standing.set(id, { n: began.n, met: null });
+    return counts;
   }
   #descriptionOf(a: Pick<Account, 'connection'>): Description | undefined {
     const slug = slugOf(a);
@@ -360,17 +462,22 @@ export class Accounts {
     await this.#met(account, () => this.look(account));
   }
 
-  async act(
-    { account, ref }: NonNullable<PartRow['via']>,
-    m: Requests['act']['params'],
-  ): Promise<{ at: number } & Done> {
+  async act({ account, ref }: NonNullable<PartRow['via']>, m: MakerAct): Promise<MakerDone> {
     const { clock, connections } = this.#o;
     const d = this.#needed(account);
     const { ability, value, quiet = false } = m;
     // One time for all of it, from the tap on. Fetching the key is a part of it.
     const until = clock.elapsed() + m.deadlineMs;
-    const done = await this.#met(account, () => {
+    const act = (): Promise<SonosDone> => {
       const home = this.#homeFor(d);
+      if (isSpoken(d)) {
+        const { known } = this.#o.store().readTx((r) => this.#o.speakers(r));
+        return connections().use(account, HOME_SPACE, (_c, signal) =>
+          within(clock, until - clock.elapsed(), signal, (s) =>
+            this.#sonos.act(this.#wayToSpeakers(until, home, s, known), { ref, value, most: m.most ?? 100 }),
+          ),
+        );
+      }
       return connections().use(account, HOME_SPACE, (c, signal) =>
         within(clock, until - clock.elapsed(), signal, (s) =>
           doneAt(
@@ -380,18 +487,21 @@ export class Accounts {
           ),
         ),
       );
-    });
+    };
+    const done = await this.#met(account, act, this.#begins());
     const at = clock.now();
-    // It has taken it and has not said what the thing is now, so it is asked once.
-    if (done.result === 'sent') this.#met(account, () => this.#lookAnew(account)).catch(() => undefined);
-    return { ...done, at };
+    // It has taken it and has not said what the thing is now, or others are something else with it: all are asked once.
+    const { others, ...said } = done;
+    const isUnsaid = done.result === 'sent' || others === true;
+    if (isUnsaid) this.#met(account, () => this.#lookAnew(account)).catch(() => undefined);
+    return { ...said, at };
   }
 
   /**
    * What an account met goes to Connections, which alone says what becomes of it (rule 19 of L36), and to who asked in the
-   * words of the house.
+   * words of the house. `began`: when what `fn` asks began, where that is not looked at in there.
    */
-  async #met<T>(id: string, fn: () => Promise<T>): Promise<T> {
+  async #met<T>(id: string, fn: () => Promise<T>, began?: Began): Promise<T> {
     const a = this.#o.store().readTx((r) => findRow(r, id));
     const slot = a === null ? undefined : stateOf(a).inForce;
     try {
@@ -403,7 +513,8 @@ export class Accounts {
         throw e;
       }
       const isEnded = e instanceof XinuError && e.code === 'paused';
-      if (!isEnded) this.#o.connections().reportFailure(id, reason, 'house', slot);
+      const isOld = began !== undefined && !this.#isNewest(id, began);
+      if (!isEnded && !isOld) this.#o.connections().reportFailure(id, reason, 'house', slot);
       const isKey = reason === 'expired';
       throw new XinuError(isEnded || isKey ? 'house_refused' : 'house_no_answer', `the maker: ${reason}`);
     }

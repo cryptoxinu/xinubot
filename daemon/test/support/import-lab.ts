@@ -9,9 +9,10 @@ import type { ImportReport } from '../../src/bots/import/types.ts';
 import { dataDir } from '../../src/store/datadir.ts';
 import type { OldEntry } from '../../src/memory/imported.ts';
 import { until } from './model-lab.ts';
-import type { Row } from './old-assistant.ts';
+import { CHAT_KEY, type Row } from './old-assistant.ts';
 import { Refused } from './scripted-client.ts';
 import type { Seen, Turn } from './scripted-provider/script.ts';
+import { type FakeTool, factsOf, fakeTool, words } from './tool-start.ts';
 import { type WholeDaemon, wholeDaemon } from './whole-daemon.ts';
 
 export interface ImportLab {
@@ -209,17 +210,23 @@ export function breaksAt(t: TestContext, x: ImportLab, position: number): void {
   });
 }
 /**
- * Does something as soon as the first messages of a conversation are written, while the others still come. It is given
- * the conversation, as the owner names it.
+ * Does something as soon as the first messages of a conversation are written, or the one at this place, while the others
+ * still come. It is given the conversation, as the owner names it.
  */
-export function midway<T>(t: TestContext, x: ImportLab, what: (chat: string) => Promise<T>): Promise<T> {
+export function midway<T>(
+  t: TestContext,
+  x: ImportLab,
+  what: (chat: string) => Promise<T>,
+  position?: number,
+): Promise<T> {
   const indexer = x.d.host.port('indexer');
   const put = indexer.put.bind(indexer);
   const { promise, resolve, reject } = Promise.withResolvers<T>();
   let hasBegun = false;
   t.mock.method(indexer, 'put', (...[tx, all]: Parameters<typeof put>) => {
     put(tx, all);
-    if (hasBegun) return;
+    const isThere = position === undefined || all.some((e) => e.source.id.endsWith(`.${position}`));
+    if (hasBegun || !isThere) return;
     hasBegun = true;
     const chat = String(all[0]?.source.id).replace(/\.\d+$/, '');
     // After this transaction.
@@ -227,6 +234,56 @@ export function midway<T>(t: TestContext, x: ImportLab, what: (chat: string) => 
   });
   return promise;
 }
+/** So many messages, with a key in one that is written with the second step. */
+export const WITH_KEY = talkOf(900).replace('Line 600 of', `Line 600 with ${CHAT_KEY} of`);
+/**
+ * The vault takes the key only when this is through, so the import stands still for as long: its first messages are
+ * written and the others are not. It is given the import and the conversation.
+ */
+export function atTheKey(
+  t: TestContext,
+  x: ImportLab,
+  what: (by: string, chat: string) => Promise<void>,
+): Promise<void> {
+  const vault = x.d.host.port('fileWords');
+  const take = vault.take.bind(vault);
+  const { promise, resolve, reject } = Promise.withResolvers<void>();
+  let hasBegun = false;
+  t.mock.method(vault, 'take', async (...all: Parameters<typeof take>) => {
+    if (!hasBegun) {
+      hasBegun = true;
+      await Promise.try(async () => {
+        assert.equal(linesOf(x), 400);
+        const [row] = x.d.rows('SELECT DISTINCT import_id, chat FROM imported_chats');
+        await what(String(row?.['import_id']), `och:${String(row?.['chat'])}`);
+      }).then(resolve, reject);
+    }
+    return await take(...all);
+  });
+  return promise;
+}
+/** The import that keeps the conversations of this folder now. */
+export async function begun(x: ImportLab, input: JsonObject): Promise<{ id: string; list: string }> {
+  const { id: list } = await x.bring(input);
+  const { importId } = await x.d.phone.change('POST', `/imports/${list}/keep`, {
+    ...{ proposalIds: [], conversations: true },
+  });
+  return { id: importId as string, list };
+}
+/** A tool that writes to somebody else, which nobody lets a bot do because of something that it has read. */
+export const postTool = (): FakeTool =>
+  fakeTool(
+    'post',
+    { send: { effect: 'external_effect', does: () => Promise.resolve(words('It is sent.')) } },
+    {
+      facts: () => {
+        const target = { app: 'com.example.chat', recipients: ['sam'] };
+        return Promise.resolve(
+          factsOf({ risks: ['desktop_commit'], target, payload: Buffer.from('a payload') }),
+        );
+      },
+    },
+  );
 /** An answer of the daemon that says no, for this reason. */
 export const conflict = (reason: string) => (e: unknown) =>
   e instanceof Refused && e.code === 'conflict' && JSON.stringify(e.answer.body).includes(`"${reason}"`);

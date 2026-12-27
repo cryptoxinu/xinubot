@@ -49,6 +49,7 @@ const FAULTS: { letter: Letter | 'a'; part: string; does: string | ((w: World) =
     part: 'rules',
     does: `UPDATE policy_items SET value = '"allow"' WHERE key = '*/*/post.shout'`,
   },
+  { letter: 'b', part: 'rivals', does: 'DELETE FROM fact_rivals' },
   // The row lives beside the message, so no answer of the vault shows that it is gone.
   { letter: 'b', part: 'vault', does: 'DELETE FROM vault_kept' },
   { letter: 'b', part: 'exports', does: 'DELETE FROM exports' },

@@ -9,7 +9,10 @@ export function mountExtensions(o: { plugIns: PlugIns; proposals: () => Proposal
   mount<RouteInput, ExtensionsAnswer>('GET /extensions', {
     // One whose files were changed a moment ago is not shown as one that works.
     prepare: () => o.plugIns.look(),
-    handle: (t) => ({ status: 200, response: { extensions: shownPlugIns(t, o.proposals()) } }),
+    handle: (t) => ({
+      status: 200,
+      response: { extensions: shownPlugIns(t, o.proposals(), (r, p) => o.plugIns.foundOf(r, p)) },
+    }),
   });
   mount<RouteInput<Operation>, { id: string }>('DELETE /extensions/{id}', {
     handle(t, { params }, c) {

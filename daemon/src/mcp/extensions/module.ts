@@ -16,6 +16,7 @@ import type { Folders } from '../../tools/paths/folders.ts';
 import { Http } from '../../web/http.ts';
 import { ServerIds } from '../begin.ts';
 import { PinnedCopies } from '../pinned-copy.ts';
+import { requireNoKey } from './git/address.ts';
 import { GitFetcher } from './git/fetch.ts';
 import { PlugIns } from './plug-ins.ts';
 import { currentOf, reportOf, versionsOf } from './rows.ts';
@@ -94,18 +95,20 @@ export function extensionsModule(o: {
         folder: join(o.folder, 'extensions'),
         room: () => h.port('quotas').assertRoom('files'),
       });
+      const clean = (text: string): string => h.port('redactor').redact(text, 'store', { thread: null }).text;
       const made = new PlugIns({
         ...{ store, clock: h.clock, log: () => h.log, copies },
         ids: new ServerIds(store, (id) => copies.isOfOther(id, 'plugIn')),
         ...{ blobs: () => h.port('blobs'), folders },
         ...{ proposals: () => h.optional('proposals'), audit: () => h.port('audit') },
-        clean: (text) => h.port('redactor').redact(text, 'store', { thread: null }).text,
+        clean,
         scratch: join(o.folder, 'workspaces', '.plug-ins'),
         git: new GitFetcher(
           new Http({
             ...{ dialer: () => h.optional('guardedDialer') ?? notNow('guardedDialer'), clock: h.clock },
             ...(o.ca === undefined ? {} : { ca: o.ca }),
           }),
+          h.clock,
         ),
       });
       plugIns = made;
@@ -116,6 +119,7 @@ export function extensionsModule(o: {
         archiveOf: (body) => blobOf(body),
         check(r, body, deviceId) {
           const { source, space } = inputOf(body);
+          if (source.kind === 'git') requireNoKey(source, clean);
           const files = filesOfSource(source);
           if (files?.kind === 'archive') {
             const seen = new Files({ store: h.store, r, deviceId, now: h.clock.now() });

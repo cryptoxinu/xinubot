@@ -132,6 +132,11 @@ export class FakeSwitch implements PauseSwitch {
     t.append({ type: on ? 'system.paused' : 'system.resumed', payload: { by } });
   }
 
+  /** It knows of one pause alone, which its resume ends. */
+  stillHeld(): null {
+    return null;
+  }
+
   after(): Promise<void> {
     const row = this.#h().store.readTx((r) => r.prepare("SELECT value FROM meta WHERE key = 'paused'").get());
     this.barrier = row?.['value'] === '1';

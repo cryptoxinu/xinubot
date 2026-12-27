@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, ThreadRecord } from '@xinu/proto';
 import { ownerZone } from '../../src/engine/zone.ts';
+import { isSeenFirst, openedFor, repliesTo } from '../../src/voices/reply-to.ts';
 import { until } from '../support/model-lab.ts';
 import { Refused, type ScriptedDevice } from '../support/scripted-client.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
@@ -72,6 +73,25 @@ test('shelf.away: a talk is put away and brought back, on every device', async (
   assert.equal((await put(d, thread, { place: 'list' })).archivedAt, undefined);
   assert.equal(await d.ask(thread, 'And how many?'), 'succeeded');
   assert.equal((await inList(d, other))?.archivedAt, undefined);
+});
+
+test('shelf.away: a talk that was opened to answer a conversation knows it no more once it is put away', async (t) => {
+  const { d, thread } = await talk(t);
+  const other = await d.thread();
+  const ref = { channel: 'mail', account: 'acc_1', threadId: 't-1', messageId: 'm-1' } as const;
+  d.store.tx((tx) => {
+    for (const id of [thread, other]) openedFor(tx, id, ref, d.host.clock.now());
+  });
+  await put(d, thread, { place: 'away' });
+  await put(d, thread, { place: 'list' });
+  const now = (id: string): unknown => d.store.readTx((r) => [repliesTo(r, id), isSeenFirst(r, id)]);
+  assert.deepEqual(
+    [now(thread), now(other)],
+    [
+      [null, true],
+      [ref, true],
+    ],
+  );
 });
 
 test('shelf.away: a talk in which something is being done, or waits for the owner, stays where it is', async (t) => {

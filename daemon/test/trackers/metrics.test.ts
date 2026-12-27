@@ -6,7 +6,7 @@ import { rest } from '../support/engine-start.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import { DEVICE, codeIs } from '../support/temp-store.ts';
 import { fakeTool } from '../support/tool-start.ts';
-import { byHand, shippedTracker, trackerLab } from './support/lab.ts';
+import { type TrackerLab, byHand, shippedTracker, trackerLab } from './support/lab.ts';
 
 const collection = 'company-metrics';
 const path = 'work/company-metrics';
@@ -280,4 +280,69 @@ test('metrics.question: answering a missing-period question does not approve a f
   await x.settled(run);
   assert.equal(x.run(run).state, 'succeeded');
   assert.deepEqual(x.records(collection), []);
+});
+
+/** The bot looks for this figure so many times in one run, and then says something. */
+function looks(x: TrackerLab, times: number, period = 'December 2026', metric = 'revenue'): void {
+  const args = {
+    collection,
+    where: [
+      { field: 'metric', op: 'eq', value: metric },
+      { field: 'period', op: 'eq', value: period },
+    ],
+  };
+  const call = { name: 'tool_call', args: { op: 'call', name: 'tracker', operation: 'query', args } };
+  for (let i = 0; i < times; i++) x.script.add(calls(call));
+}
+async function answers(x: TrackerLab, run: string, answer: string): Promise<void> {
+  const [card, ...more] = x.openCards('question');
+  assert.ok(card !== undefined && more.length === 0);
+  x.tx((tx) =>
+    tx.updateCard(card.id, {
+      body: { ...card.body, answer } as QuestionCard,
+      state: 'resolved',
+      resolvedBy: DEVICE,
+    }),
+  );
+  await rest();
+  await x.settled(run);
+}
+const asked = (x: TrackerLab): number => x.count("SELECT count(*) FROM cards WHERE kind = 'question'");
+
+for (const answer of ['Leave it out', 'Check again'])
+  test(`metrics.question: "${answer}" holds for the run, however the same period is written`, async (t) => {
+    const x = await trackerLab(t);
+    x.clock.set(Date.parse('2027-01-15T12:00:00Z') - x.clock.now());
+    looks(x, 2);
+    looks(x, 1, 'last month');
+    looks(x, 1, 'Dec 2026', 'Revenue');
+    x.script.add(says('No figure is approved.'));
+    const run = await x.ask(x.chat(), 'What was our revenue in December?');
+    await answers(x, run, answer);
+    assert.equal(x.run(run).state, 'succeeded');
+    assert.equal(asked(x), 1);
+  });
+
+test('metrics.question: another figure is another question, and another run asks for itself', async (t) => {
+  const x = await trackerLab(t);
+  looks(x, 1);
+  looks(x, 1, 'November 2026');
+  x.script.add(says('No figure is approved.'));
+  const run = await x.ask(x.chat(), 'What was our revenue in December and in November?');
+  await answers(x, run, 'Leave it out');
+  assert.equal(x.run(run).needs, 'question');
+  await answers(x, run, 'Leave it out');
+  assert.equal(asked(x), 2);
+
+  looks(x, 1);
+  const next = await x.ask(x.chat(), 'What was our revenue in December?');
+  assert.equal(x.run(next).needs, 'question');
+  assert.equal(asked(x), 3);
+  // While that one waits for its word, nobody asks the owner the same in another conversation.
+  looks(x, 1);
+  x.script.add(says('You have a question about it.'));
+  const third = await x.ask(x.chat(), 'And what was our revenue in December?');
+  await x.settled(third);
+  assert.equal(x.run(third).state, 'succeeded');
+  assert.equal(asked(x), 3);
 });

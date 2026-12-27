@@ -73,9 +73,9 @@ export function mountHouse(o: {
   const pairing = new Set<string>();
 
   mount<RouteInput, HouseView>('GET /house', {
-    handle(t) {
+    handle(t, _, c) {
       house().refresh(t);
-      return ok(house().view(t));
+      return ok(house().view(t, c.deviceId));
     },
   });
 
@@ -88,6 +88,7 @@ export function mountHouse(o: {
       const targets =
         part === undefined ? house().targetsOf(t, group ?? '', ability, value) : [{ part, ability, value }];
       const { outcomes, rows } = house().start(t, targets, `you:${c.deviceId}`, tTap);
+      if (group !== undefined) house().sceneRan(t, group, `you:${c.deviceId}`);
       return ok({ outcomes, rows });
     },
     // The answer comes when the device has confirmed, or when its time is over (rule 17). For a lock or a blind, which
@@ -132,7 +133,10 @@ export function mountHouse(o: {
         let status: Parameters<typeof note>[0] = 'failed';
         try {
           const given = proof.code === undefined ? {} : { code: proof.code };
-          const { why, ...answer } = await house().pair(given, candidate);
+          const { why, ...answer } = await house().pair(given, candidate, {
+            deviceId: c.deviceId,
+            clientOpId,
+          });
           status = why === undefined ? answer.state : `${FAILED}${why}`;
           return answer;
         } finally {

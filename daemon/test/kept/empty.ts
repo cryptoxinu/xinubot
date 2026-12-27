@@ -10,6 +10,7 @@ export const EMPTY: Readonly<Record<string, string>> = {
   ...{ leases: PASSING, breakers: PASSING, cache: PASSING, vectors: PASSING },
   usage_months: 'made of what was used once its month has passed',
   house_days: 'made of the log of the house once it is old',
+  house_presence: 'only once a phone of the owner says whether it is at home',
   house_doing: 'only until it is known how an adding or a removal ended',
   run_accounts: 'made of the steps of a run once a night has taken them',
   device_deeds: 'only until the owner has said whose a new device is',
@@ -20,8 +21,7 @@ export const EMPTY: Readonly<Record<string, string>> = {
   invited_starts: 'only once an event that somebody else called has started work, and for two days',
   open_invitations: 'only once an automation looks at a calendar with an invitation that waits for an answer',
   import_parts: 'only until the report of an import is written',
-  imported_chats_gone:
-    'only once the owner has something removed of what an earlier assistant and they had said',
+  imported_chats_gone: 'only once the owner has removed an old conversation, and that import is off',
   extensions: 'only once the owner has imported a plug-in, which the tests of the plug-ins do',
   skill_loads: 'which skill a run has loaded, and only the look back of the week reads it',
   plan_leaves: 'only once the owner signs a leave for a plan, which no kept installation has',

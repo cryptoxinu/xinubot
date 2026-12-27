@@ -1,5 +1,9 @@
 import { Unlogged, XinuError } from '../errors.ts';
 import type { Reader } from '../engine/rows.ts';
+import { ownerZone } from '../engine/zone.ts';
+import { dayIn } from '../memory/dates.ts';
+import { standingOf } from '../memory/now.ts';
+import type { Fact } from '../memory/types.ts';
 import { areTwo, narrowed, retiredAmong, writtenLately } from '../memory/people.ts';
 import { isKnown, writtenLast } from '../policy/correspondents.ts';
 import { isAmong } from './addresses.ts';
@@ -253,15 +257,17 @@ function oneHandle(
   );
 }
 
-/** How the owner signs: by their profile, else by what they once said of themself. */
-export function ownerName(r: Reader, profile: string | null): string | null {
+/**
+ * How the owner signs at this moment: by their profile, else by what they said of themself last. Two names that nobody
+ * has settled are no reason to ask before each text, so the newest one signs.
+ */
+export function ownerName(r: Reader, profile: string | null, now: number): string | null {
   const said = /\b(?:my name is|name\s*:|call me|i am|i'm)\s+(\p{Lu}[\p{L}'’-]+)/iu.exec(profile ?? '')?.[1];
   if (said !== undefined && /^\p{Lu}/u.test(said)) return said;
-  const row = r
-    .prepare(
-      `SELECT value FROM facts WHERE lower(subject) = 'owner' AND predicate IN ('name', 'first_name') AND valid_to IS NULL
-         AND origin = 'owner' AND scope = 'owner' ORDER BY predicate, created_at DESC LIMIT 1`,
-    )
-    .get();
-  return /^\p{Lu}[\p{L}'’-]+/u.exec(String(row?.['value'] ?? ''))?.[0] ?? null;
+  const today = dayIn(now, ownerZone(r));
+  const fits = (f: Fact): boolean => f.origin === 'owner' && f.scope === 'owner';
+  const [name] = ['first_name', 'name'].flatMap((key) =>
+    standingOf(r, { subject: 'owner', key, today, fits }).slice(0, 1),
+  );
+  return /^\p{Lu}[\p{L}'’-]+/u.exec(name?.f.value ?? '')?.[0] ?? null;
 }

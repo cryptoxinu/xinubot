@@ -18,6 +18,8 @@ type Entries = ReturnType<typeof shipped>;
  */
 export async function asMain(p: {
   web?: Parameters<typeof shipped>[0]['web'];
+  /** The services that the build knows, in the place of its own list. */
+  directory?: unknown;
   entries: (all: Entries, root: string) => Entries;
 }): Promise<void> {
   const { values } = parseArgs({ options: { data: { type: 'string' }, port: { type: 'string' } } });
@@ -35,6 +37,7 @@ export async function asMain(p: {
     redactor,
     address: { port: Number(port) },
     ...(p.web === undefined ? {} : { web: p.web }),
+    ...(p.directory === undefined ? {} : { connections: { directory: p.directory } }),
   };
   daemon = await start({
     ...{ clock: systemClock, log },

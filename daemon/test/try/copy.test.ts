@@ -143,7 +143,12 @@ test('try.copy: what the real bots are doing is not done a second time, and a pa
   await d.ask(thread, 'How do I get to Lisbon?');
   d.store.tx((tx) => {
     tx.prepare("UPDATE runs SET state = 'needs_owner', ended_at = NULL WHERE thread_id = ?").run([thread]);
-    for (const [key, value] of Object.entries({ paused: '1', paused_by: d.phone.id, expected_back_at: '5' }))
+    for (const [key, value] of Object.entries({
+      paused: '1',
+      'paused_by.owner': d.phone.id,
+      'paused_by.restart': 'restart',
+      expected_back_at: '5',
+    }))
       putMeta(tx, key, value, 1);
   });
   const folder = await copied(t, d);
@@ -152,9 +157,7 @@ test('try.copy: what the real bots are doing is not done a second time, and a pa
     'SELECT state, state_reason, ended_at IS NULL AS goes_on FROM runs WHERE thread_id = ?',
   );
   assert.deepEqual({ ...runs.get(thread) }, { state: 'cancelled', state_reason: 'try_out', goes_on: 0 });
-  const meta = db.prepare(
-    "SELECT key, value FROM meta WHERE key IN ('paused', 'paused_by', 'expected_back_at')",
-  );
+  const meta = db.prepare("SELECT key, value FROM meta WHERE key = 'expected_back_at' OR key GLOB 'paused*'");
   assert.deepEqual(
     meta.all().map((row) => ({ ...row })),
     [{ key: 'paused', value: '0' }],

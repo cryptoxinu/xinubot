@@ -12,11 +12,14 @@ const {
   places,
   ca,
   real = false,
+  directory,
 } = JSON.parse(process.env['XINU_WEB'] ?? '{}') as {
   names: [string, string[]][];
   places: [string, number][];
   ca: string;
   real?: boolean;
+  /** The services of the list, in the place of those that ship. */
+  directory?: unknown;
 };
 const net = new FakeNetwork();
 for (const [name, at] of names) net.names.set(name, at);
@@ -25,6 +28,7 @@ const none = (): Promise<void> => Promise.resolve();
 
 await asMain({
   web: { net, ca },
+  ...(directory === undefined ? {} : { directory }),
   entries: (all) => [
     // The made-up services bring both suites, and a mail of their own.
     ...all.filter(

@@ -1,18 +1,29 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import type { Trigger } from '../../src/scheduler/automation.ts';
-import type { Look, Watch } from '../../src/scheduler/triggers/port.ts';
+import type { Look, SourceName, TriggerSource, Watch } from '../../src/scheduler/triggers/port.ts';
 import { rest } from '../support/engine-start.ts';
 import { DAY, HOUR, MINUTE, id, tells } from '../support/scheduler-lab.ts';
+import { untilStopped } from '../support/scripted-worker.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
-import { ACCOUNTS, Feed, byMail, bySlack, triggersLab, watches } from '../support/triggers-lab.ts';
+import {
+  ACCOUNTS,
+  Feed,
+  byMail,
+  bySlack,
+  dieAt,
+  speaks,
+  triggersLab,
+  watches,
+} from '../support/triggers-lab.ts';
 
 const calendar = { kind: 'calendar', account: ACCOUNTS.calendar, before: true, offset: 10 } as const;
-const placesWith = (params: JsonObject): Trigger => ({
+const registered = (name: string, params: JsonObject): Trigger => ({
   ...{ kind: 'event_source', extract: { type: 'text' }, state: 'changed', cooldown: 0 },
-  source: { type: 'registered', name: 'places', params },
+  source: { type: 'registered', name, params },
 });
+const placesWith = (params: JsonObject): Trigger => registered('places', params);
 const places = placesWith({});
 
 test('source.fixtures: without its source it is not switched on, and the lane that brings it is named', async (t) => {
@@ -311,6 +322,283 @@ test('source.registered: what a run wrote about something that has changed since
   car.add('rental:2');
   await lab.tell('registered:places');
   assert.deepEqual([lab.states('car'), lab.pushes.sent.length], [['gated_out', 'done'], 1]);
+});
+
+test('source.confirm: the day in which it is asked again outlasts a restart, and its end is told once, alone too', async (t) => {
+  const feed = new Feed();
+  feed.names = (_r, _w, keys) => keys.map((k) => `the place ${k}`);
+  const lab = await triggersLab(t, { 'registered:places': feed });
+  await lab.make(watches('checks', places));
+  feed.confirm = () => Promise.reject(new Error('it is out of order'));
+  const last = () => [lab.all('checks').at(-1)?.state, lab.all('checks').at(-1)?.reason];
+  for (const [i, key] of ['one', 'two', 'three', 'four'].entries()) {
+    feed.add(key);
+    await lab.tell('registered:places');
+    for (let restarts = 0; restarts < 2; restarts++) {
+      await lab.pass(10 * HOUR, 30 * MINUTE);
+      assert.deepEqual([last()[0], lab.notices('automation_failed').length], ['due', i]);
+      await lab.b.crash();
+    }
+    await lab.pass(6 * HOUR, 30 * MINUTE);
+    assert.deepEqual([last(), lab.notices('automation_failed').length], [['failed', 'not_known'], i + 1]);
+    assert.match(
+      lab.notices('automation_failed').at(-1) ?? '',
+      new RegExp(`did not start: .*the place ${key}$`),
+    );
+  }
+  assert.deepEqual([lab.stored('checks').failures, lab.scripts.seen], [4, []]);
+});
+
+test('source.confirm: one that is never known does not live on beside those that are, and is told of after its day', async (t) => {
+  const feed = new Feed();
+  feed.names = (_r, _w, keys) => [...keys];
+  const lab = await triggersLab(t, { 'registered:places': feed });
+  await lab.make(watches('checks', places));
+  feed.confirm = (_, keys) =>
+    Promise.resolve({ keys: keys.filter((k) => k !== 'stuck'), later: keys.filter((k) => k === 'stuck') });
+  feed.add('stuck');
+  for (let n = 1; n <= 27; n++) {
+    feed.add(`fine:${n}`);
+    await lab.tell('registered:places');
+    await lab.pass(HOUR, 10 * MINUTE);
+    if (n < 23) assert.deepEqual(lab.notices('automation_failed'), [], `after ${n} hours`);
+  }
+  const of = (key: string) => lab.all('checks').find((o) => o.key === key);
+  assert.deepEqual([of('stuck')?.state, of('stuck')?.reason], ['failed', 'not_known']);
+  assert.equal(lab.notices('automation_failed').length, 1);
+  assert.match(lab.notices('automation_failed').join(), /: stuck$/);
+  for (let n = 1; n <= 27; n++)
+    assert.ok(['nothing_to_do', 'coalesced'].includes(of(`fine:${n}`)?.state ?? ''), String(n));
+});
+
+test('source.learned: what a confirmation found out stands in the state of the watch, and a look at work begins again', async (t) => {
+  const feed = new Feed();
+  const given: Json[] = [];
+  const poll = feed.poll.bind(feed);
+  feed.poll = async (w, state) => {
+    given.push(state);
+    const look = await poll(w, state);
+    return { ...look, state: { ...(state as JsonObject), ...(look.state as JsonObject) } };
+  };
+  const lab = await triggersLab(t, { 'registered:places': feed });
+  await lab.make(watches('checks', places));
+  const asked = Promise.withResolvers<undefined>();
+  feed.confirm = async () => {
+    await asked.promise;
+    return { keys: [], learned: (state) => ({ ...(state as JsonObject), gone: 'one' }) };
+  };
+  feed.add('one');
+  await lab.tell('registered:places');
+  const gate = Promise.withResolvers<undefined>();
+  feed.gate = gate.promise;
+  feed.add('two');
+  await lab.tell('registered:places');
+  asked.resolve(undefined);
+  await rest();
+  assert.deepEqual(given.at(-1), { seen: 1 }, 'the look began before that');
+  feed.gate = null;
+  gate.resolve(undefined);
+  await rest();
+  assert.deepEqual(given.at(-1), { seen: 1, gone: 'one' });
+  assert.deepEqual(
+    lab.all('checks').map((o) => o.key),
+    ['one', 'two'],
+  );
+});
+
+/** Sources that can be taken away between two starts of the daemon, as one behind a switch. */
+async function switched(t: TestContext, name: SourceName = 'registered:places') {
+  const feed = new Feed();
+  const sources: Partial<Record<SourceName, TriggerSource>> = { [name]: feed, 'message:mail': new Feed() };
+  const lab = await triggersLab(t, sources);
+  return {
+    ...{ lab, feed },
+    turns: async (on: boolean): Promise<void> => {
+      if (on) sources[name] = feed;
+      else delete sources[name];
+      await lab.b.crash();
+      await lab.pass(3 * MINUTE, MINUTE);
+    },
+  };
+}
+
+test('source.away: while its source is not there a firing does not run, costs nothing and says nothing, and then goes on', async (t) => {
+  const { lab, feed, turns } = await switched(t);
+  await lab.make(watches('car', places, { prompt: 'Say when to bring it back.' }));
+  let asked = 0;
+  feed.confirm = () => {
+    asked++;
+    return Promise.reject(new Error('it is out of order'));
+  };
+  feed.add('rental');
+  await lab.tell('registered:places');
+  assert.deepEqual([asked, lab.states('car')], [1, ['due']]);
+
+  await turns(false);
+  await lab.pass(3 * DAY, HOUR);
+  assert.deepEqual([asked, feed.looks.length, lab.runs().length, lab.states('car')], [1, 1, 0, ['due']]);
+  assert.deepEqual([lab.notices(), lab.stored('car').failures, lab.stored('car').holds], [[], 0, []]);
+  const answer = await lab.b.route<{ state: string; why?: string }>('POST /automations/{bot}/{slug}/run', {
+    params: { bot: 'primary', slug: 'car' },
+    body: { clientOpId: 'op-hand-1' },
+  });
+  assert.equal(answer.state, 'waits');
+  assert.match(answer.why ?? '', /switched off here/);
+  assert.equal(lab.runs().length, 0);
+
+  await turns(true);
+  assert.ok(asked > 1);
+  assert.deepEqual([lab.states('car').at(0), lab.notices()], ['due', []], 'its day begins anew');
+  feed.confirm = (_, keys) => Promise.resolve({ keys });
+  lab.b.worker.usual = tells('Bring it back by six.');
+  await lab.pass(5 * MINUTE, MINUTE);
+  assert.deepEqual([lab.states('car'), lab.runs().length], [['done', 'coalesced'], 1]);
+  feed.add('rental:2');
+  await lab.tell('registered:places');
+  assert.equal(lab.all('car').at(-1)?.key, 'rental:2', 'and its looks go on as well');
+});
+
+test('source.away: a run that had not ended is taken back, and begins again once its source is there', async (t) => {
+  const { lab, feed, turns } = await switched(t);
+  await lab.make(watches('car', places, { prompt: 'Say when to bring it back.' }));
+  lab.b.worker.next.push(untilStopped);
+  feed.add('rental');
+  await lab.tell('registered:places');
+  assert.deepEqual(lab.states('car'), ['running']);
+  await turns(false);
+  await lab.pass(DAY, HOUR);
+  assert.deepEqual([lab.states('car'), lab.b.worker.seen.length, lab.notices()], [['due'], 1, []]);
+  lab.b.worker.usual = tells('Bring it back by six.');
+  await turns(true);
+  assert.deepEqual([lab.states('car'), lab.runs().length], [['done'], 2]);
+  assert.deepEqual(lab.told('text'), ['Bring it back by six.']);
+});
+
+test('source.away: a run that has shown something already goes on, as it would show that twice', async (t) => {
+  const { lab, feed, turns } = await switched(t);
+  await lab.make(watches('car', places, { prompt: 'Say when to bring it back.' }));
+  lab.b.worker.next.push((ctx) => {
+    void tells('Bring it back by six.')(ctx);
+    return untilStopped(ctx);
+  });
+  feed.add('rental');
+  await lab.tell('registered:places');
+  await turns(false);
+  assert.deepEqual([lab.states('car'), lab.b.worker.seen.length], [['running'], 2]);
+  await turns(true);
+  assert.deepEqual([lab.states('car'), lab.runs().length], [['done'], 1]);
+  assert.deepEqual(lab.told('text'), ['Bring it back by six.']);
+});
+
+test('source.away: one member of a group that is not there keeps no other waiting', async (t) => {
+  const { lab, turns } = await switched(t);
+  await lab.make(watches('both', { kind: 'group', any: [places, byMail] }));
+  await turns(false);
+  const fires = (...keys: string[]) =>
+    lab.b.tx((x) => {
+      for (const key of keys) lab.b.port('fire')(x, id('both'), { key, event: { key }, labels: NO_LABELS });
+    });
+  // Twenty are one firing. What comes then stands behind it.
+  fires(...Array.from({ length: 20 }, (_, i) => `m0:car:${i}`));
+  await lab.pass(5 * MINUTE, MINUTE);
+  fires('m1:mail');
+  await lab.pass(5 * MINUTE, MINUTE);
+  assert.equal(lab.all('both').find((o) => o.key === 'm1:mail')?.state, 'nothing_to_do');
+  // One that is folded in with them goes on without them.
+  await turns(true);
+  assert.equal(lab.scripts.seen.length, 2);
+  await turns(false);
+  fires('m0:late', 'm1:later');
+  await lab.pass(5 * MINUTE, MINUTE);
+  assert.deepEqual(
+    lab
+      .all('both')
+      .slice(-2)
+      .map((o) => [o.key, o.state])
+      .sort(),
+    [
+      ['m0:late', 'due'],
+      ['m1:later', 'nothing_to_do'],
+    ],
+  );
+  assert.deepEqual(lab.notices(), []);
+});
+
+/** Such as brings text of strangers, whose runs have no tools. */
+const strangers = registered('github', {});
+
+test('source.answer: the words of a run without tools are one card in the chat of its bot, once, with what they came from', async (t) => {
+  const feed = new Feed();
+  const lab = await triggersLab(t, { 'registered:github': feed });
+  await lab.make(watches('checks', strangers, { prompt: 'Say what failed.' }));
+  lab.b.worker.usual = speaks(lab, 'The build of main', 'failed in its second step.');
+  const labels = { ...NO_LABELS, private: true, spaces: ['personal'], privateSources: ['somewhere'] };
+  feed.add('one', {}, labels);
+  const death = dieAt(lab, 1, (point) => point === 'after_occ_settle');
+  await lab.tell('registered:github');
+  assert.equal(death.where(), 'after_occ_settle');
+  await lab.b.crash();
+  await lab.pass(5 * MINUTE, MINUTE);
+  assert.deepEqual(lab.told('text'), ['The build of main\n\nfailed in its second step.']);
+  assert.deepEqual([lab.states('checks'), lab.pushes.sent.length], [['done'], 1]);
+  assert.deepEqual([lab.stored('checks').results, lab.stored('checks').unread], [1, 1]);
+  const [card] = lab.b.read((r) =>
+    r.prepare("SELECT thread_id, created_by, labels FROM cards WHERE kind = 'text'").all([]),
+  );
+  assert.deepEqual([card?.['thread_id'], card?.['created_by']], [lab.stored('checks').threadId, 'engine']);
+  const own = JSON.parse(String(card?.['labels'])) as { privateSources: string[]; untrusted: boolean };
+  assert.deepEqual([own.privateSources, own.untrusted], [['somewhere'], true]);
+});
+
+test('source.away: an answer that was not out yet waits until its source is back', async (t) => {
+  const { lab, feed, turns } = await switched(t, 'registered:github');
+  await lab.make(watches('checks', strangers, { prompt: 'Say what failed.' }));
+  lab.b.worker.usual = speaks(lab, 'The build failed.');
+  const death = dieAt(lab, 1, (point) => point === 'before_occ_settle');
+  feed.add('one');
+  await lab.tell('registered:github');
+  assert.equal(death.where(), 'before_occ_settle');
+
+  // The run is over and paid for. Nobody can say yet whether it still holds.
+  await turns(false);
+  await lab.pass(DAY, HOUR);
+  assert.deepEqual([lab.states('checks'), lab.told('text')], [['running'], []]);
+  assert.deepEqual([lab.pushes.sent, lab.notices()], [[], []]);
+  await turns(true);
+  assert.deepEqual([lab.states('checks'), lab.runs().length], [['done'], 1]);
+  assert.deepEqual([lab.told('text'), lab.pushes.sent.length], [['The build failed.'], 1]);
+});
+
+test('source.answer: without an answer the card says what it was, and what has changed since needs none', async (t) => {
+  const feed = new Feed();
+  feed.names = (_r, _w, keys) => keys.map((k) => `the check ${k}`);
+  const lab = await triggersLab(t, { 'registered:github': feed });
+  await lab.make(watches('checks', strangers, { prompt: 'Say what failed.' }));
+  const last = () => [lab.all('checks').at(-1)?.state, lab.all('checks').at(-1)?.reason];
+  const comes = async (key: string) => {
+    feed.add(key);
+    await lab.tell('registered:github');
+    await lab.pass(MINUTE);
+  };
+  await comes('empty');
+  assert.deepEqual(last(), ['failed', 'no_answer']);
+  lab.b.worker.next.push(speaks(lab, '  \n'));
+  await comes('blank');
+  lab.b.worker.next.push(() => ({ state: 'failed', reason: 'provider_error' }));
+  await comes('broken');
+  assert.deepEqual(last(), ['failed', 'provider_error']);
+  const says = lab.told('text');
+  assert.equal(says.length, 3);
+  assert.match(says[0] ?? '', /gave no answer\.\n\nLook for yourself: the check empty$/);
+  assert.match(says[1] ?? '', /gave no answer\.\n\nLook for yourself: the check blank$/);
+  assert.match(says[2] ?? '', /could not finish\.\n\nLook for yourself: the check broken$/);
+  // Each has its card, so the third in a row needs no line besides.
+  assert.deepEqual(lab.notices('automation_failed'), []);
+
+  feed.holds = (keys, when) => ({ keys: when === 'start' ? keys : [] });
+  lab.b.worker.next.push(speaks(lab, 'It failed.'));
+  await comes('green');
+  assert.deepEqual([last(), lab.told('text').length], [['gated_out', 'changed'], 3]);
 });
 
 /** The source can say at the start that it holds, and not any more when the work is over. */

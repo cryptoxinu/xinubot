@@ -17,8 +17,9 @@ enum HouseWords {
   // MARK: What a thing is
 
   /// One line, the shortest that is true: "On · 62%", "Locked", "21.5° · set to 21°".
-  static func state(_ part: HousePart) -> String {
-    var words = facts(part)
+  /// `with`: what the speakers are called that play the same.
+  static func state(_ part: HousePart, with others: [String] = []) -> String {
+    var words = facts(part, with: others)
     if part.leaveAlone { words = [words.first, "leave alone"].compactMap(\.self) }
     if part.untried == true { words = [words.first, "try it"].compactMap(\.self) }
     if part.limits.unsaid == true {
@@ -34,7 +35,8 @@ enum HouseWords {
     return words.isEmpty ? nil : "Was \(state.prefix(1).lowercased())\(state.dropFirst())"
   }
 
-  private static func facts(_ part: HousePart) -> [String] {
+  /// Without `others` only what a speaker does is said, and not what plays.
+  private static func facts(_ part: HousePart, with others: [String]? = nil) -> [String] {
     if part.isBlank { return [] }
     if let lock = part.told(.lock)?.word { return [capital(lock)] }
     if let position = part.position { return [part.isMoving ? "Moving" : open(position)] }
@@ -43,9 +45,23 @@ enum HouseWords {
       return [isPowered ? "On" : "Off"] + (isPowered ? more(part) : [])
     }
     if let mode = part.told(.mode)?.word { return [capital(mode)] }
-    if let play = part.told(.media)?.fields["play"]?.word { return [capital(play)] }
+    if let play = part.sound["play"]?.word {
+      return others.map { music(part, play, $0) } ?? [capital(play)]
+    }
     if let vacuum = part.told(.vacuum)?.word { return [capital(vacuum)] }
     return readings(part)
+  }
+
+  /// "“Blue in Green” · with Bedroom". A title comes from outside, so it stands in quotation marks.
+  private static func music(_ part: HousePart, _ play: String, _ others: [String]) -> [String] {
+    let what = play == "playing" ? title(of: part) ?? (part.isRadio ? "Radio" : nil) : nil
+    return [what ?? capital(play)] + (part.sound["muted"]?.isTrue == true ? ["muted"] : [])
+      + (others.isEmpty
+        ? [] : ["with \(others.count > 2 ? "\(others.count) others" : list(others))"])
+  }
+
+  static func title(of part: HousePart) -> String? {
+    part.sound["title"]?.word.flatMap { $0.isEmpty ? nil : "“\($0)”" }
   }
 
   private static func heating(_ part: HousePart, _ target: Int) -> [String] {
@@ -59,7 +75,7 @@ enum HouseWords {
   /// What is said beside "On", at most one thing.
   private static func more(_ part: HousePart) -> [String] {
     if let level = part.level { return [Percent.words(level)] }
-    if let volume = part.told(.media)?.fields["volume"]?.whole { return [Percent.words(volume)] }
+    if let volume = part.volume { return [Percent.words(volume)] }
     if let watts = part.told(.energy)?.fields["watts"]?.whole { return ["\(watts) W"] }
     return []
   }
@@ -109,17 +125,27 @@ enum HouseWords {
       case 100: return "Opening"
       case let position?: return "To \(Percent.words(position)) open"
       }
-    case .media:
-      switch value.word ?? fields["play"]?.word {
-      case "playing": return "Starting"
-      case "paused": return "Pausing"
-      default: return "Volume to \(Percent.words(fields["volume"]?.whole ?? 0))"
-      }
+    case .media: return sounding(value.word ?? fields["play"]?.word, fields)
     case .vacuum:
       return value.word == "cleaning"
         ? "Starting" : value.word == "docked" ? "Going back" : "Pausing"
     default: return "Asked"
     }
+  }
+
+  private static func sounding(_ word: String?, _ fields: JSONObject) -> String {
+    switch word {
+    case "playing": return "Starting"
+    case "paused": return "Pausing"
+    case "next": return "Next title"
+    case "radio": return "Starting the radio"
+    case "alone": return "Leaving the others"
+    default: break
+    }
+    if let step = fields["step"]?.whole { return step > 0 ? "Louder" : "Quieter" }
+    if let volume = fields["volume"]?.whole { return "Volume to \(Percent.words(volume))" }
+    guard let with = fields["with"] else { return "On its way" }
+    return with.words?.isEmpty == true ? "Leaving the others" : "Joining"
   }
 
   /// The words of a button that does it: "Turn on", "Pause".
@@ -129,6 +155,8 @@ enum HouseWords {
     case (.power, "off"): "Turn off"
     case (.media, "playing"): "Play"
     case (.media, "paused"): "Pause"
+    case (.media, "next"): "Next"
+    case (.media, "radio"): "Radio"
     case (.vacuum, "cleaning"): "Start"
     case (.vacuum, "docked"): "Send it back"
     default: nil
@@ -147,7 +175,10 @@ enum HouseWords {
       case .cover:
         // Nobody calls a door closed whose position is not known.
         return part.isMoving ? nil : part.position.map { "\(open($0)) since \(words)" }
-      case .media: return state.value.fields["play"]?.word.map { "\(capital($0)) since \(words)" }
+      case .media:
+        // Its word is a new one with every title, so that moment says nothing of how long it plays.
+        let play = state.value.fields["play"]?.word.map(capital)
+        return part.isSpeaker ? play : play.map { "\($0) since \(words)" }
       default: return state.value.word.map { "\(capital($0)) since \(words)" }
       }
     }
@@ -226,11 +257,20 @@ extension HouseWords {
       if value.fields["moving"]?.isTrue == true { return "Moving" }
       return value.fields["position"]?.whole.map(open) ?? "Stopped"
     case .colour, .white: return "New colour"
-    case .media:
-      return value.fields["play"]?.word.map(capital)
-        ?? "Volume \(Percent.words(value.fields["volume"]?.whole ?? 0))"
+    case .media: return sounded(setting.value.word, value.fields)
     default: return value.word.map(capital) ?? ""
     }
+  }
+}
+
+extension HouseWords {
+  private static func sounded(_ word: String?, _ fields: JSONObject) -> String {
+    if word == "next" { return "Next title" }
+    if word == "radio" { return "Radio" }
+    if let play = fields["play"]?.word { return capital(play) }
+    if let volume = fields["volume"]?.whole { return "Volume \(Percent.words(volume))" }
+    guard let with = fields["with"]?.words else { return "New volume" }
+    return with.isEmpty ? "On its own" : "With others"
   }
 }
 
@@ -299,6 +339,19 @@ extension HouseWords {
     let how = thing.sign.hasPrefix("matter") ? "speaks Matter" : nil
     if thing.shown.isEmpty { return how.map { "It \($0)." } ?? "It has not said what it is." }
     return "It calls itself “\(thing.shown)”" + (how.map { " and \($0)." } ?? ".")
+  }
+
+  /// Of several that are added with one yes, by their own names.
+  static func ownWords(_ things: [HouseCandidate]) -> String {
+    if things.count == 1 { return ownWords(things[0]) }
+    let names = things.map(\.shown).filter { !$0.isEmpty }.map { "“\($0)”" }
+    return names.isEmpty ? "They have not said where they are." : "\(list(names))."
+  }
+
+  static func isHere(_ things: [HouseCandidate]) -> String {
+    let what = things.first?.kind.map(kind)
+    if things.count > 1 { return "\(things.count) new \(what ?? "thing")s are here. Add them?" }
+    return what.map { "A new \($0) is here. Add it?" } ?? "Something new is here. Add it?"
   }
 
   static func title(_ thing: HouseCandidate) -> String {

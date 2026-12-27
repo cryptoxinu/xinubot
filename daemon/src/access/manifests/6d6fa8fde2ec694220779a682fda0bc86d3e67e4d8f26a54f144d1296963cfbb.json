@@ -416,6 +416,15 @@
       "lane": "L51a"
     },
     {
+      "rowId": "compose.propose_template",
+      "kind": "operation",
+      "tool": "document",
+      "operation": "propose_template",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L51a"
+    },
+    {
       "rowId": "files.write",
       "kind": "operation",
       "tool": "files_write",

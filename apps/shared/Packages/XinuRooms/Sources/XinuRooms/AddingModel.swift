@@ -43,7 +43,11 @@ final class AddingModel {
   // MARK: What is heard
 
   /// What the owner may add with a yes: it waits for somebody to add it.
-  var new: [HouseCandidate] { candidates.filter { canAdd($0) && !Self.isShared($0) } }
+  var new: [HouseCandidate] {
+    candidates.filter { canAdd($0) && !Self.isShared($0) && !speakers.dropFirst().contains($0) }
+  }
+  /// Speakers that name each other: one yes adds them all, so they are one question.
+  var speakers: [HouseCandidate] { candidates.filter { $0.sign == "sonos" && canAdd($0) } }
   /// What lives in another home app already and is shared from there.
   var shared: [HouseCandidate] { candidates.filter { canAdd($0) && Self.isShared($0) } }
   /// It can be heard, and there is no way to it yet.
@@ -81,10 +85,17 @@ final class AddingModel {
     isListening = false
   }
 
+  /// All that one question is about.
+  func together(_ thing: HouseCandidate) -> [HouseCandidate] {
+    speakers.contains(thing) ? speakers : [thing]
+  }
+
   func putAway(_ thing: HouseCandidate) {
     problem = nil
     Task {
-      do { try await host.putAway(candidate: thing.key) } catch { problem = Self.words(error) }
+      do {
+        for one in together(thing) { try await host.putAway(candidate: one.key) }
+      } catch { problem = Self.words(error) }
     }
   }
 
