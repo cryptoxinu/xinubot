@@ -115,7 +115,8 @@ public struct GuestFolder: Sendable {
   /// what the copies may hold and what always stays free, in whole GiB. It is a sparse file and takes only what is written.
   public static func newDiskBytes(onVolumeOf bytes: Int?) -> Int {
     guard let bytes else { return leastDisk }
-    return max(leastDisk, (bytes - besideDisk) >> 30 << 30)
+    let whole = 1 << 30
+    return max(leastDisk, (bytes - besideDisk) / whole * whole)
   }
   static let leastDisk = 53_687_091_200
   /// 8 GB for the copies and 2 that stay free, as the daemon reckons.
