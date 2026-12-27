@@ -45,7 +45,7 @@ export function namesDay(text: string, day: Day, from: Day): boolean {
   const { year, month, day: n } = Temporal.PlainDate.from(day);
   if (all.includes(day)) return true;
   const [d, m, y] = [`0?${n}`, `0?${month}`, `(?:${year}|${String(year).slice(2)})`];
-  const numbers = `(?<!\\d)(?:${d}([./-])${m}\\1${y}|${m}(/)${d}\\2${y}|${year}([./])${m}\\3${d})(?!\\d)`;
+  const numbers = `(?<!\\d)(?:${d}([./-])${m}\\1${y}|${m}(/)${d}\\2${y}|${year}([./])${m}\\3(?:${d}))(?!\\d)`;
   if (new RegExp(numbers, 'u').test(all)) return true;
   const name = MONTHS[month - 1] ?? '';
   const ahead = Temporal.PlainDate.from(from).until(Temporal.PlainDate.from(day), {

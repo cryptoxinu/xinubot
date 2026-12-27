@@ -47,7 +47,7 @@ export interface Found {
 }
 
 type Test = (data: Values) => boolean;
-function testOf(f: FieldDef, { op, value = null, orEmpty = false }: Condition): Test {
+function testOf(f: FieldDef, { op, value = null, orEmpty }: Condition): Test {
   const is = (v: Json): Test => {
     const want = f.type === 'text' ? folded(textOf(v)) : v;
     return (d) => {
@@ -60,7 +60,7 @@ function testOf(f: FieldDef, { op, value = null, orEmpty = false }: Condition): 
     (fits: (order: number) => boolean): Test =>
     (d) => {
       const has = d[f.name];
-      if (isEmpty(has)) return orEmpty;
+      if (isEmpty(has)) return orEmpty === true;
       const order = orderOf(f, has, value);
       return order !== null && fits(order);
     };

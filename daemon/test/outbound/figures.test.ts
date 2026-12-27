@@ -109,7 +109,9 @@ test('metrics.changed: what the owner signed as open still goes when the figure 
   const d = await x.figure();
   assert.match(x.open(d) ?? '', /revenue €3\.9m has no approved figure behind it/);
   const [question, ...more] = x.openCards('question');
-  assert.match(String(question?.body['prompt']), /revenue.*30 November 2026/);
+  const prompt = question?.body['prompt'];
+  assert.ok(typeof prompt === 'string');
+  assert.match(prompt, /revenue.*30 November 2026/);
   assert.deepEqual(more, []);
   assert.equal(x.card(d).body.grantMaySend, false);
   assert.equal(x.service.done.length, 0);

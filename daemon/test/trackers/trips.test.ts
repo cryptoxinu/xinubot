@@ -39,8 +39,8 @@ test('trips.assemble: a flight, a stay and a car are one trip, in whatever order
   assert.equal(orders.length, 6);
   for (const order of orders) {
     const x = await tripsLab(t);
-    for (const [p, domain] of order as [Booked, string][]) x.mail([p], domain);
-    const said = order.map(([p]) => (p as Booked).kind).join();
+    for (const [p, domain] of order) x.mail([p], domain);
+    const said = order.map(([p]) => p.kind).join();
     assert.deepEqual(
       x.segments().map((s) => s.trip),
       ['Lisbon, May 2027', 'Lisbon, May 2027', 'Lisbon, May 2027'],

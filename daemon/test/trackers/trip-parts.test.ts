@@ -182,6 +182,8 @@ test('trips.days: a day and an hour count when the text names them, in the forms
   const FROM = '2026-12-26';
   for (const text of [
     '2027-05-07',
+    '2027/05/07',
+    '2027.5.7',
     '07/05/2027',
     '05/07/2027',
     '7.5.2027',
@@ -196,6 +198,8 @@ test('trips.days: a day and an hour count when the text names them, in the forms
     '7 May 2026',
     '7 June 2027',
     '2027-05-08',
+    '2027/05.07',
+    '2027.5/7',
     '7 Mayor Street',
     'seven days in May',
   ])
