@@ -26,6 +26,55 @@ import XinuProtocol
   }
 
   #if os(macOS)
+    @Test func aTreeInLargeLettersStillOffersSwapsAndTheWayBack() {
+      let tree = TreeBlock(
+        id: "t", kind: .chain,
+        nodes: [TreeNode(id: "a", title: "Oak", to: "b"), TreeNode(id: "b", title: "Elm")])
+      let model = KitModel(KitView(id: "v", rev: 1, title: "Walk", blocks: [.tree(tree)]))
+      func read() -> [Seen.Part] {
+        Seen(
+          KitPage(model, bot: .app) { _ in }.drawnStill(at: .now).dynamicTypeSize(.accessibility2),
+          width: 520
+        ).parts
+      }
+      let before = read()
+      let swap = KitWords.swap(with: "Elm")
+      #expect(before.contains { $0.words.contains("Oak") && $0.actions.contains(swap) })
+      let reset = String(localized: QuietAction.Act.putBack.words)
+      #expect(!before.contains { $0.words.contains(reset) })
+      model.arrange("t", as: ["b", "a"])
+      #expect(read().contains { $0.words.contains(reset) })
+    }
+
+    @Test(arguments: [KitForm.card, .page])
+    func aStopWithoutAPinIsReadOnceInItsPlace(form: KitForm) throws {
+      let map = MapBlock(
+        id: "m",
+        stops: [
+          Stop(title: "Pier", lat: 1, lon: 1),
+          Stop(title: "Lunch", place: "By the bridge", at: "12:30", state: .now),
+          Stop(title: "Park", lat: 1.01, lon: 1.01),
+        ], route: true)
+      let view = KitView(
+        id: "v", rev: 1, title: "Walk", blocks: [.map(map)],
+        fixed: [FixedNote(kind: .untrusted, text: "Not checked")])
+      let model = KitModel(view)
+      let block = try #require(model.view.block("m"))
+      let words = Seen(
+        BlockView(block: block).environment(model).environment(\.kitForm, form)
+          .environment(\.locale, Drawn.clock.locale).drawnStill(at: .now), width: 334
+      ).parts.map(\.words)
+      let stops = words.filter { line in map.stops.contains { line.contains($0.title) } }
+      try #require(stops.count == map.stops.count)
+      for (place, stop) in map.stops.enumerated() {
+        #expect(stops[place].contains(stop.title))
+        #expect(stops[place].contains(KitWords.place(place + 1, of: map.stops.count)))
+      }
+      #expect(stops[1].contains(KitWords.state(.now)) && stops[1].contains("By the bridge"))
+      #expect(stops[1].contains("12:30"))
+      #expect(words.contains { $0.contains(KitWords.showMap) })
+    }
+
     /// The thumb comes to where the pointer is, also where a line runs from right to left.
     @Test(arguments: [LayoutDirection.leftToRight, .rightToLeft])
     func aSliderFollowsThePointer(way: LayoutDirection) throws {

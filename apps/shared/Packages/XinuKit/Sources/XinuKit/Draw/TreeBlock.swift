@@ -12,7 +12,10 @@ struct TreeView: View {
 
   var body: some View {
     if size.isAccessibilitySize || !TreePlan.fits(block) {
-      ListView(block: block.plain)
+      VStack(alignment: .leading, spacing: KitSpace.stats) {
+        ListView(block: block.plain, tree: block)
+        PutBack(block: block.id)
+      }
     } else {
       WithClock { clock in
         KitGroup(title: block.title, aside: block.aside?.amount(clock, in: model.view)) {
@@ -49,15 +52,74 @@ struct TreeView: View {
   }
 }
 
+/// Both boxes and rows offer swaps in reading order. A card may show only part of the tree.
+struct TreeSwaps {
+  private let block: TreeBlock
+  private let shown: [Int]
+
+  init(_ block: TreeBlock, boxes: [TreePlan.Box]) {
+    self.block = block
+    shown = boxes.map(\.node)
+  }
+
+  init(_ block: TreeBlock, rows: [[ListRowWords]]) {
+    self.block = block
+    let places = Dictionary(block.nodes.enumerated().map { ($1.id, $0) }) { first, _ in first }
+    shown = rows.joined().compactMap { $0.id.flatMap { places[$0] } }
+  }
+
+  /// Who has won a match is a fact, and no finger changes it.
+  var canMove: Bool { block.kind != .cup && shown.count > 1 }
+
+  func place(of row: ListRowWords) -> Int? {
+    guard canMove else { return nil }
+    return shown.firstIndex { block.nodes[$0].id == row.id }
+  }
+
+  private static let most = 7
+
+  func others(_ place: Int) -> [Int] {
+    guard canMove else { return [] }
+    return Array(
+      shown.indices.filter { $0 != place }.sorted { abs($0 - place) < abs($1 - place) }
+        .prefix(Self.most))
+  }
+
+  @MainActor func swap(_ one: Int, _ other: Int, in model: KitModel, reduceMotion: Bool) {
+    let order = Rules.swapped(block.nodes.map(\.id), shown[one], shown[other])
+    withAnimation(Motion.unless(reduceMotion, Motion.settle)) {
+      model.arrange(block.id, as: order)
+    }
+  }
+
+  @MainActor func buttons(_ place: Int, in model: KitModel, reduceMotion: Bool) -> some View {
+    ForEach(others(place), id: \.self) { other in
+      Button(KitWords.swap(with: block.nodes[shown[other]].treeName)) {
+        swap(place, other, in: model, reduceMotion: reduceMotion)
+      }
+    }
+  }
+}
+
+extension TreeNode {
+  fileprivate var treeName: String {
+    title ?? (sides ?? []).map(\.title).joined(separator: " \u{2013} ")
+  }
+}
+
 private struct Boxes: View {
   let block: TreeBlock
   let plan: TreePlan
+  let swaps: TreeSwaps
   @Environment(KitModel.self) private var model
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @GestureState private var flight: Flight?
 
-  /// Who has won a match is a fact, and no finger changes it.
-  private var canMove: Bool { block.kind != .cup && plan.boxes.count > 1 }
+  init(block: TreeBlock, plan: TreePlan) {
+    self.block = block
+    self.plan = plan
+    swaps = TreeSwaps(block, boxes: plan.boxes)
+  }
 
   var body: some View {
     let target = flight.flatMap { plan.landing(of: $0.thing, moved: $0.way) }
@@ -100,20 +162,12 @@ private struct Boxes: View {
     .frame(width: box.frame.width, height: box.frame.height)
     .contentShape(.rect)
     Group {
-      if canMove { whole.carried(place, $flight) { land(place, $0) } } else { whole }
+      if swaps.canMove { whole.carried(place, $flight) { land(place, $0) } } else { whole }
     }
     .accessibilityElement(children: .ignore)
-    .accessibilityLabel(Text(verbatim: name(node)))
+    .accessibilityLabel(Text(verbatim: node.treeName))
     .accessibilityValue(Text(verbatim: said(node)))
-    .accessibilityActions {
-      if canMove {
-        ForEach(others(place), id: \.self) { other in
-          Button(KitWords.swap(with: name(block.nodes[plan.boxes[other].node]))) {
-            swap(place, other)
-          }
-        }
-      }
-    }
+    .accessibilityActions { swaps.buttons(place, in: model, reduceMotion: reduceMotion) }
     .accessibilitySortPriority(Double(plan.boxes.count - place))
     .position(x: box.frame.midX, y: box.frame.midY)
     .zIndex(way == nil ? 0 : 1)
@@ -127,10 +181,6 @@ private struct Boxes: View {
       .frame(width: plan.boxes.first?.frame.width)
   }
 
-  private func name(_ node: TreeNode) -> String {
-    node.title ?? (node.sides ?? []).map(\.title).joined(separator: " \u{2013} ")
-  }
-
   /// The round, the score, when it is, and where it leads.
   private func said(_ node: TreeNode) -> String {
     let sides = node.sides ?? []
@@ -138,31 +188,16 @@ private struct Boxes: View {
       side.score.flatMap { Value($0)?.plainWords }.map { "\(side.title) \($0)" }
     }
     let won = sides.first { $0.won == true }.map { KitWords.won($0.title) }
-    let next = block.nodes.first { $0.id == node.to }.map(name).flatMap { $0.isEmpty ? nil : $0 }
+    let next = block.nodes.first { $0.id == node.to }?.treeName
     let pick = node.pick == true ? block.means ?? KitWords.pick : nil
-    let way = block.kind == .cup ? nil : next.map { "\u{2192} \($0)" }
+    let way = block.kind == .cup ? nil : next.flatMap { $0.isEmpty ? nil : "\u{2192} \($0)" }
     let rest = [won, node.detail, pick, way].compactMap(\.self)
     return ([node.round].compactMap(\.self) + scores + rest).joined(separator: ", ")
   }
 
-  private static let others = 7
-
-  /// The boxes that stand next in the order in which they are read.
-  private func others(_ place: Int) -> [Int] {
-    Array(
-      plan.boxes.indices.filter { $0 != place }.sorted { abs($0 - place) < abs($1 - place) }
-        .prefix(Self.others))
-  }
-
   private func land(_ place: Int, _ way: CGSize) {
-    if let other = plan.landing(of: place, moved: way) { swap(place, other) }
-  }
-
-  private func swap(_ one: Int, _ other: Int) {
-    let order = Rules.swapped(
-      block.nodes.map(\.id), plan.boxes[one].node, plan.boxes[other].node)
-    withAnimation(Motion.unless(reduceMotion, Motion.settle)) {
-      model.arrange(block.id, as: order)
+    if let other = plan.landing(of: place, moved: way) {
+      swaps.swap(place, other, in: model, reduceMotion: reduceMotion)
     }
   }
 }

@@ -96,6 +96,26 @@ import XinuProtocol
     TreePlan(block, width: width, letter: 1, isShort: isShort)
   }
 
+  @Test func treeRowsSwapOnlyWhatIsShownAndKeepTheOtherNodes() throws {
+    var block = tree(.family, [("a", nil), ("b", "a"), ("c", "a"), ("d", "b")])
+    let model = KitModel(KitView(id: "v", rev: 1, title: "Family", blocks: [.tree(block)]))
+    let list = block.plain
+    let rows = [3, 1].map { ListRowWords(list.rows[$0], in: list, number: $0 + 1, Drawn.clock) }
+    let swaps = TreeSwaps(block, rows: [rows])
+    let from = try #require(swaps.place(of: rows[0]))
+    let to = try #require(swaps.others(from).first)
+    #expect(swaps.others(from) == [1])
+    swaps.swap(from, to, in: model, reduceMotion: true)
+    guard case .tree(let moved)? = model.view.block("t") else { throw CancellationError() }
+    #expect(moved.nodes.map(\.id) == ["a", "d", "c", "b"])
+    #expect(moved.nodes[3].to == "d" && model.canPutBack("t"))
+    model.putBack("t")
+    #expect(model.view.block("t") == .tree(block) && !model.canPutBack("t"))
+    #expect(!TreeSwaps(block, rows: [[rows[0]]]).canMove)
+    block.kind = .cup
+    #expect(TreeSwaps(block, rows: [rows]).others(0).isEmpty)
+  }
+
   @Test func aCupRunsToItsFinal() throws {
     let cup = Drawn.all.lazy.compactMap { $0.view.block("cup") }.first
     guard case .tree(let block)? = cup else { return #expect(Bool(false)) }
