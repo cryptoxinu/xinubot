@@ -35,10 +35,16 @@ const fields = (v: Json): JsonObject => (typeof v === 'object' && v !== null && 
  * What an item does when the owner signs it, in sentences of code (R-535). The line letter by letter stands beside them and
  * is never the only thing that says it, so an item without a sentence is refused.
  */
-export function wordsOfItem(r: Reader, kind: string, key: string, value: Json): string[] {
+export function wordsOfItem(
+  r: Reader,
+  kind: string,
+  key: string,
+  value: Json,
+  all: readonly string[] = [key],
+): string[] {
   const words =
     kind === 'thing_setting'
-      ? ofThing(r, key, value)
+      ? ofThing(r, key, value, all)
       : kind === 'bot_permission'
         ? ofBot(key, value)
         : kind === 'provider_entry'
@@ -48,8 +54,8 @@ export function wordsOfItem(r: Reader, kind: string, key: string, value: Json): 
   return words;
 }
 
-function ofThing(r: Reader, key: string, value: Json): string[] | null {
-  if (isAccessKey(key) || SEND_KEY.test(key)) return accessText(r, key, value);
+function ofThing(r: Reader, key: string, value: Json, all: readonly string[]): string[] | null {
+  if (isAccessKey(key) || SEND_KEY.test(key)) return accessText(r, key, value, all);
   if (key === HOST_APPROVAL)
     return value === 'allow'
       ? ['Touch ID on the Mac that runs Xinu Host can approve too.', HOST_RISK]
