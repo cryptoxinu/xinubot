@@ -292,6 +292,32 @@ for (const [silent, others] of [
     );
   });
 
+test('trigger.calendar: a reminder due between the first two pages starts work once', async (t) => {
+  const { diary, lab, from } = await start(t);
+  const { clock } = lab.b;
+  const store = () => lab.b.f.host?.store ?? assert.fail();
+  const source = calendarSource({ clock, store, calendar: diary });
+  const trigger = before(30);
+  const w: Watch<Of> = {
+    ...{ bot: 'primary', slug: 'soon', member: 0, space: 'personal', trigger },
+    a: watches('soon', trigger),
+  };
+  diary.page = 2;
+  diary.put('earlier', from + 10 * MINUTE);
+  diary.put('old', from + 20 * MINUTE);
+  diary.put('atStart', from + 30 * MINUTE);
+  diary.put('new', from + 31 * MINUTE);
+  const { signal } = new AbortController();
+  const first = await source.poll(w, null, signal);
+  assert.equal(first.more, true);
+  assert.deepEqual(first.firings, []);
+  await clock.advance(2 * MINUTE);
+  const second = await source.poll(w, first.state, signal);
+  assert.deepEqual(second.firings.map((f) => f.dueAt), [from + MINUTE]);
+  diary.page = Infinity;
+  assert.deepEqual((await source.poll(w, second.state, signal)).firings, []);
+});
+
 test('trigger.calendar: a calendar with more in it than one look reads is read on at once, to its end', async (t) => {
   const { diary, lab, from } = await start(t);
   diary.page = 5;

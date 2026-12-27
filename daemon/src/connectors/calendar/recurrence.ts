@@ -381,8 +381,11 @@ export function movedRule(rule: Rule, from: EventTime, to: EventTime): Rule | nu
   const isWeek = rule.every === 'WEEKLY' && rule.byMonth.length === 0;
   if (days !== 0 && ((!isPlain && !isWeek) || rule.bySetPos.length > 0)) return null;
   const shifted = (d: Day): Day => DAYS[((((NUMBER.get(d) ?? 1) - 1 + days) % 7) + 7) % 7] ?? d;
+  // Move the boundary too, or a day can fall into a week the series skips.
+  const moveWeek = isWeek && rule.interval > 1 && rule.byDay.length > 0;
   return {
     ...rule,
+    weekStart: moveWeek ? shifted(rule.weekStart) : rule.weekStart,
     byDay: days === 0 ? rule.byDay : rule.byDay.map((d) => ({ ...d, day: shifted(d.day) })),
     ...(rule.until === undefined ? {} : { until: lastOf(rule.until, days, from, to) }),
   };

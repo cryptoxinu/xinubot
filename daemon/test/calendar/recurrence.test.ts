@@ -287,6 +287,21 @@ test('time.recurrence: Microsoft gets the last day by the clock of the series, h
   );
 });
 
+test('time.recurrence_moved: moving Monday and Sunday together keeps them in the same fortnight', () => {
+  const original = parseRule('FREQ=WEEKLY;INTERVAL=2;COUNT=4;BYDAY=MO,SU');
+  const start = day('2027-03-02');
+  const moved = movedRule(original, day('2027-03-01'), start);
+  assert.ok(moved);
+  const range = { start: Date.parse('2027-03-01T00:00Z'), end: Date.parse('2027-04-01T00:00Z') };
+  const rule = parseRule(ruleText(moved));
+  const series = { start, end: day('2027-03-03'), rule, except: new Set<string>(), also: [] };
+  assert.deepEqual(
+    instancesOf(series, range, 'UTC').map((i) => i.key),
+    ['2027-03-02', '2027-03-08', '2027-03-16', '2027-03-22'],
+  );
+  assert.deepEqual(ruleOfGraph(graphRule(rule, start)), rule);
+});
+
 test('time.recurrence_moved: a series that moves keeps its days and its last event', () => {
   const nine = timed('2027-03-04T09:00', 'Europe/Vienna');
   const moved = (rule: string, to: EventTime): string | null => {

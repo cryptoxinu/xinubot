@@ -239,8 +239,8 @@ export function calendarSource(p: {
       const come = due.filter((d) => d.at <= now).sort((x, y) => x.at - y.at);
       const told = new Set(before?.known);
       const zone = calendar.zone();
-      const firings = (round.isFirst ? [] : come)
-        .filter((d) => !told.has(d.key))
+      const firings = come
+        .filter((d) => (!round.isFirst || d.at > round.at) && !told.has(d.key))
         .map((d): FoundFiring => ({
           ...firingOf(w, d, zone),
           ...(inTime(w, d, now) ? {} : { over: 'missed' }),
