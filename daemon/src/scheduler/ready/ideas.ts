@@ -63,6 +63,22 @@ export const IDEAS: readonly Idea[] = [
       }),
   },
   {
+    id: 'slack-digest',
+    needs: ['slack.history', 'slack.thread'],
+    ...{ title: 'What is new in Slack', line: 'Questions and decisions, in the morning card' },
+    when: { kind: 'time', ask: 'On weekdays at', usual: '07:25' },
+    make: (f) =>
+      work(f, {
+        // The morning card names the part after it.
+        ...{ name: 'Slack', trigger: each(f.at, WEEKDAYS), notify: 'brief' },
+        gate: { builtin: 'slack.unread', params: {} },
+        prompt:
+          'Make one digest of what the check before this run has found in Slack: first what waits for an answer of the owner, then what was decided, then what is good to know. Post nothing and answer nobody.',
+        why: 'Whether a message asks for an answer or decides something can only be read from its words.',
+        tools: ['slack.history', 'slack.thread'],
+      }),
+  },
+  {
     id: 'trial-ends',
     many: true,
     ...{ title: 'A free trial ends', line: 'A reminder up to two days before you pay' },
