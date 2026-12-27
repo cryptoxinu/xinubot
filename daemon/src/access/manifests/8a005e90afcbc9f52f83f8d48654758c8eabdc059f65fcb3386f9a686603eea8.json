@@ -785,6 +785,15 @@
       "lane": "L11"
     },
     {
+      "rowId": "bots.design",
+      "kind": "operation",
+      "tool": "bot_admin",
+      "operation": "design",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L27b"
+    },
+    {
       "rowId": "memory.search",
       "kind": "operation",
       "tool": "memory",
