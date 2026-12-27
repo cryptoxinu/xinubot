@@ -69,17 +69,7 @@ export function extensionsModule(o: { /** The data folder. */ folder: string }):
   return {
     name: 'extensions',
     core: false,
-    requires: [
-      'importers',
-      'proposals',
-      'skills',
-      'folders',
-      'policy',
-      'audit',
-      'quotas',
-      'redactor',
-      'blobs',
-    ],
+    requires: ['importers', 'proposals', 'folders', 'policy', 'audit', 'quotas', 'redactor', 'blobs'],
     wire(h) {
       const store = (): Store => h.store;
       const made = new PlugIns({
