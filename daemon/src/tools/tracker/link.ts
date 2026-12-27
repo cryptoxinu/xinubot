@@ -7,6 +7,7 @@ import { findCollection } from '../../trackers/rows.ts';
 import { askedBy } from '../../trackers/said.ts';
 import { requireRight, requireSight } from '../../trackers/store.ts';
 import type { ToolContext } from '../types.ts';
+import { directionIn } from './directions.ts';
 
 /** How somebody says that a list is to stay as their sheet is, in the languages that the apps are used in most. */
 const IN_STEP =
@@ -18,12 +19,6 @@ const wordsFor = (r: Reader, runId: string): string =>
     .flatMap((m) => (m.isTheirs ? [m.words] : []))
     .join('\n');
 
-/** That what is changed in the tracker is to be written into the sheet, too (rule 12). */
-const BOTH_WAYS =
-  /\b(?:(?:both|either) (?:ways?|directions?|sides)|two[- ]way|back into the (?:sheet|file|list)|in beide richtungen|beidseitig|en (?:ambas|las dos) direcciones|en ambos sentidos|dans les deux sens|in entrambe le direzioni|nos dois sentidos)(?!\p{L})/iu;
-/** And that it is not any more. */
-const BACK_TO_ONE =
-  /\b(?:one[- ]way|(?:only|just) (?:from the sheet|one way)|not (?:both|two)[- ]ways?|nur (?:aus|von) der (?:tabelle|liste)|in eine richtung)(?!\p{L})/iu;
 const isWorkbook = (file: string): boolean => /\.xls[a-z]?$/i.test(file);
 
 /** For the bot, so that it can answer what goes where. */
@@ -49,8 +44,11 @@ export function follow(
 ): { says: string; goes: string } {
   requireWriter(t, slug, ctx);
   const words = wordsFor(t, ctx.runId);
-  const isBoth = BOTH_WAYS.test(words) && !BACK_TO_ONE.test(words);
-  if (!isBoth && !IN_STEP.test(words))
+  const wish = directionIn(words);
+  const isBoth = wish === 'both';
+  // A no to both ways changes what is there and begins nothing.
+  const isAbout = isBoth || IN_STEP.test(words) || (wish === 'in' && links.of(t, ctx.space, slug) !== null);
+  if (!isAbout)
     throw new XinuError(
       'policy_blocked',
       'only the owner says that a tracker follows a sheet. Ask them, and they can answer "keep it in step"',
@@ -63,7 +61,7 @@ export function follow(
   }
   const file = links.sheetOf(t, ctx.space, slug);
   const isUnable = file !== null && !file.isOnline && isWorkbook(file.name);
-  const goes = isBoth && !isUnable ? 'both' : BACK_TO_ONE.test(words) || isUnable ? 'in' : undefined;
+  const goes = isBoth && !isUnable ? 'both' : wish === 'in' || isUnable ? 'in' : undefined;
   const { says } = links.follow(t, { ...at, ...(goes === undefined ? {} : { goes }) });
   const now = links.of(t, ctx.space, slug)?.goes ?? 'in';
   return { says, goes: isBoth && isUnable ? GOES.workbook : GOES[now] };
