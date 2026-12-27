@@ -174,10 +174,10 @@ export function calendarSource(p: {
     return { due, open: events.filter(isOpen), rest, isClean };
   }
   /** Written down in pieces, for a long calendar can be full of them. */
-  async function noteAll(open: readonly CalendarEvent[], now: number): Promise<void> {
+  async function noteAll(open: readonly CalendarEvent[], now: number, binding: number): Promise<void> {
     for (let at = 0; at < open.length; at += NOTED_AT_ONCE) {
       if (at > 0) await othersFirst();
-      p.store().tx((t) => noteOpen(t, open.slice(at, at + NOTED_AT_ONCE), now));
+      p.store().tx((t) => noteOpen(t, open.slice(at, at + NOTED_AT_ONCE), now, binding));
     }
   }
   /** Whether it may still start something, or came too late (rule 16). */
@@ -234,7 +234,7 @@ export function calendarSource(p: {
         if (found === null) continue;
         due.push(...found.due);
         if (found.rest.size > 0) rest[side] = Object.fromEntries(found.rest);
-        await noteAll(found.open, now);
+        await noteAll(found.open, now, binding);
       }
       const come = due.filter((d) => d.at <= now).sort((x, y) => x.at - y.at);
       const told = new Set(before?.known);
