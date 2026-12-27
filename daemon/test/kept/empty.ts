@@ -20,5 +20,7 @@ export const EMPTY: Readonly<Record<string, string>> = {
   invited_starts: 'only once an event that somebody else called has started work, and for two days',
   open_invitations: 'only once an automation looks at a calendar with an invitation that waits for an answer',
   skill_loads: 'which skill a run has loaded, and only the look back of the week reads it',
+  vault_keys: 'only once a device of the owner has set up the vault, which is switched off',
+  vault_asks: 'only until that device is let into the vault',
 };
 export const isLater = (table: string): boolean => EMPTY[table] === LATER;

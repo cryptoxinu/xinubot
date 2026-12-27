@@ -178,9 +178,10 @@
 
     func record(_ id: DeviceId) -> DeviceRecord {
       DeviceRecord(
-        id: id, name: names[id] ?? "Phone", kind: offered[id] == nil ? .phone : .mac,
-        state: .enrolled,
+        id: id, name: names[id] ?? "Phone",
+        kind: kinds[id] ?? (offered[id] == nil ? .phone : .mac), state: .enrolled,
         lastSeenAt: now().millis, canApprove: !settings.cannotApprove.contains(id),
+        opensVault: room.wraps[id] == nil ? nil : true,
         approvalKeyId: approvalKey(of: id), hostInstalled: besideHost.contains(id),
         presence: .offline)
     }
@@ -212,7 +213,7 @@
       case ["devices"]:
         return try json(
           DevicesAnswer(
-            devices: devices.keys.sorted().map(record), sayFirst: settings.sayFirst,
+            devices: devices.keys.sorted().map(record) + gone, sayFirst: settings.sayFirst,
             notByYou: settings.notByYou.isEmpty ? nil : settings.notByYou))
       case _ where words.first == "devices" && words.last == "work":
         return try json(DeviceWorkAnswer(work: settings.work[words[1]] ?? []))

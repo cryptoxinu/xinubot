@@ -15,7 +15,7 @@ import type { CallContext } from '../../ports.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { SqlDriver, Tx } from '../../store/index.ts';
 import { type KeptWords } from '../../redact/kept.ts';
-import { type TextRange, without } from '../../vault/chip.ts';
+import { type TextRange, placesOf, without } from '../../vault/chip.ts';
 import type { Taken } from '../../vault/intake.ts';
 import { tellOwnAgain, tellReplaced } from '../../vault/replaced.ts';
 import {
@@ -29,7 +29,9 @@ import {
   noteKept,
   putBack,
   readTake,
+  sinceOf,
   sourceId,
+  sourceOf,
   takeValueBack,
   useOffered,
 } from '../../vault/items.ts';
@@ -68,7 +70,7 @@ export function ownMessage(r: Reader, id: string, deviceId: string): OwnMessage 
     blocks: JSON.parse(String(row['blocks'])) as MessageBlock[],
   };
 }
-const threadIn = (r: Reader, s: Source, deviceId: string): string =>
+export const threadIn = (r: Reader, s: Source, deviceId: string): string =>
   'messageId' in s
     ? ownMessage(r, s.messageId, deviceId).threadId
     : visibleCard(r, s.cardId, deviceId).threadId;
@@ -83,6 +85,19 @@ function answerWith(
   const { answer = '', answerRanges = [] } = card.body;
   const { text, ranges } = without(answer, answerRanges, item, (n) => words[n] ?? '');
   return { body: { ...card.body, answer: text, answerRanges: ranges }, answer: text, answerRanges: ranges };
+}
+/** Whether a device brings words for each place where the item stands. A file has its own way to count them. */
+function fits(r: Reader, words: readonly string[], source: Source, item: string, deviceId: string): boolean {
+  if (inFile(r, sourceId(source), item) !== undefined) return words.length > 0;
+  const ranges = (): TextRange[] => {
+    if ('messageId' in source)
+      return ownMessage(r, source.messageId, deviceId).blocks.flatMap((b) =>
+        b.type === 'text' ? (b.ranges ?? []) : [],
+      );
+    const card = visibleCard(r, source.cardId, deviceId);
+    return card.kind === 'question' ? (card.body.answerRanges ?? []) : [];
+  };
+  return words.length > 0 && words.length === placesOf(ranges(), item).length;
 }
 /** The words that are put back, in the sentences they come to stand in. */
 function backIn(
@@ -115,7 +130,12 @@ export function mountVault(p: Parts): void {
         .onDisk(there.path, (text) => wordsBack(text, there.standIn, said)?.text ?? null);
   }
 
-  type PutBack = { runId?: string; threadId: string; file?: { source: string; item: string } };
+  type PutBack = {
+    runId?: string;
+    threadId: string;
+    file?: { source: string; item: string };
+    item: string;
+  };
   /** The owner's words, and what takes back that the redactor leaves them alone. */
   type Words = { said: string[]; unkeep: (() => void)[] };
   /** Only the newer value goes: no word comes back, so nobody has to open anything. */
@@ -125,11 +145,14 @@ export function mountVault(p: Parts): void {
       const item = params['id'] ?? '';
       const source = sourceOf(body);
       if (body.valueOnly === true) return NO_WORDS;
+      const { words } = body;
       const take = h().store.readTx((r) => {
         threadIn(r, source, c.deviceId);
-        return readTake(r, item, source, h().clock.now());
+        if (words !== undefined && !fits(r, words, source, item, c.deviceId))
+          throw new XinuError('invalid_argument', 'There must be words for each place where it stands.');
+        return readTake(r, item, source, words === undefined ? h().clock.now() : null);
       });
-      const said = await intake.putBack(body.clientOpId, take);
+      const said = words ?? (await intake.putBack(body.clientOpId, take));
       const back = h().store.readTx((r) => {
         const there = inFile(r, sourceId(source), item);
         return there === undefined
@@ -150,7 +173,7 @@ export function mountVault(p: Parts): void {
         const isOffered = takeValueBack(t, item, source, { audit: h().port('audit'), clock: h().clock });
         if (isOffered) tellOwnAgain(t, { source, threadId, item });
         p.devices.ownerActed(t, c.deviceId);
-        return { status: 200, response: { threadId } };
+        return { status: 200, response: { threadId, item } };
       }
       let runId: string | null = null;
       const there = inFile(t, sourceId(source), item);
@@ -164,7 +187,7 @@ export function mountVault(p: Parts): void {
         putBack(t, item, source, { audit: h().port('audit'), clock: h().clock });
         withoutChip(t, visibleCard(t, there.source, c.deviceId), item, c.deviceId);
         p.devices.ownerActed(t, c.deviceId);
-        return { status: 200, response: { threadId, file: { source: there.source, item } } };
+        return { status: 200, response: { threadId, item, file: { source: there.source, item } } };
       }
       if ('messageId' in source) {
         const { blocks } = ownMessage(t, source.messageId, c.deviceId);
@@ -177,12 +200,13 @@ export function mountVault(p: Parts): void {
       noteKept(t, source, h().clock);
       putBack(t, item, source, { audit: h().port('audit'), clock: h().clock });
       p.devices.ownerActed(t, c.deviceId);
-      return { status: 200, response: { threadId, ...(runId === null ? {} : { runId }) } };
+      return { status: 200, response: { threadId, item, ...(runId === null ? {} : { runId }) } };
     },
-    after(r) {
+    async after(r) {
       if (r.runId !== undefined) h().port('engine').notify(r.threadId);
       const { file } = r;
       if (file !== undefined) onDisk(file);
+      await h().port('vault').removed(r.item);
     },
     present: (_, { runId }): VaultPutBackAnswer & Record<string, string> =>
       runId === undefined ? {} : { runId },
@@ -212,16 +236,23 @@ export function mountVault(p: Parts): void {
           .reword(t, path, c.deviceId, (text) =>
             text.includes(standIn) ? withoutItem(text, standIn) : null,
           );
+      const backups = h().optional('backupService')?.holding(sinceOf(t, item)) ?? undefined;
       const tombstoneId = forget(t, item, {
         ...{ audit: h().port('audit'), clock: h().clock },
         // Before the ledger of L34 there is no line, and the event names line 0.
         line: (id, refs) => h().optional('ledgerPort')?.purged(t, id, refs) ?? { n: 0 },
       });
       p.devices.ownerActed(t, c.deviceId);
-      return { status: 200, response: { tombstoneId, item } };
+      return { status: 200, response: { tombstoneId, item, ...(backups === undefined ? {} : { backups }) } };
     },
-    after: ({ item }) => intake.forget(item),
-    present: (_, { tombstoneId }) => ({ tombstoneId }),
+    after({ item }) {
+      intake.countForgotten();
+      return h().port('vault').removed(item);
+    },
+    present: (_, { tombstoneId, backups }) => ({
+      tombstoneId,
+      ...(backups === undefined ? {} : { backups: { ...backups } }),
+    }),
   });
 
   type Saved = VaultSaveAnswer & { threadId: string };
@@ -268,7 +299,7 @@ export function mountVault(p: Parts): void {
         return { status: 200, response: { messageId, item, runId, threadId }, blind: isBlind(taken) };
       }
       const { messageId } = body;
-      words.write(t, spaceIn(t, threadId), taken);
+      words.write(t, c, spaceIn(t, threadId), taken);
       eraseWords(t, messageId, taken.blocks);
       t.rewriteMessage(messageId, taken.blocks);
       h().optional('signals')?.reworded(t, messageId);
@@ -294,8 +325,6 @@ function withoutChip(t: Tx, card: CardRecord, item: string, deviceId: string): v
   t.updateCard(card.id, chips.length > 0 ? { body } : { body, state: 'resolved', resolvedBy: deviceId });
 }
 
-const sourceOf = ({ messageId, cardId }: VaultPutBackRequest | VaultUseRequest): Source =>
-  messageId === undefined ? { cardId: cardId ?? '' } : { messageId };
 const spaceIn = (r: Reader, threadId: string): string =>
   String(r.prepare('SELECT space FROM threads WHERE id = ?').get([threadId])?.['space']);
 

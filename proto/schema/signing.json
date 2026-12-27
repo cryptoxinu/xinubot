@@ -777,6 +777,239 @@
         "hostInstalled": { "type": "boolean" }
       }
     },
+    "SitePlace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "origin"],
+      "properties": {
+        "kind": { "const": "site" },
+        "origin": { "type": "string", "maxLength": 2048 },
+        "loginUrl": { "type": "string", "maxLength": 2048 }
+      }
+    },
+    "PersonPlace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "account", "handle"],
+      "properties": {
+        "kind": { "const": "person" },
+        "account": { "type": "string", "maxLength": 128 },
+        "handle": { "type": "string", "maxLength": 320 }
+      }
+    },
+    "ServicePlace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "origin", "field"],
+      "properties": {
+        "kind": { "const": "service" },
+        "origin": { "type": "string", "maxLength": 2048 },
+        "field": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "CommandPlace": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "prefix"],
+      "properties": {
+        "kind": { "const": "command" },
+        "prefix": { "type": "array", "items": { "type": "string", "maxLength": 4096 }, "maxItems": 64 }
+      }
+    },
+    "VaultPlace": {
+      "description": "Where an item of the vault may go (R-317).",
+      "oneOf": [
+        { "$ref": "#/$defs/SitePlace" },
+        { "$ref": "#/$defs/PersonPlace" },
+        { "$ref": "#/$defs/ServicePlace" },
+        { "$ref": "#/$defs/CommandPlace" }
+      ]
+    },
+    "CardLimit": {
+      "description": "Up to how much \"Always\" covers for a card. The sums are in the smallest unit of the currency. What is missing has no limit.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["currency"],
+      "properties": {
+        "perPurchase": { "type": "integer", "minimum": 0 },
+        "perMonth": { "type": "integer", "minimum": 0 },
+        "currency": { "type": "string", "maxLength": 3 },
+        "shops": { "type": "array", "items": { "type": "string", "maxLength": 2048 }, "maxItems": 100 }
+      }
+    },
+    "OwnerKeyWrap": {
+      "description": "The private half of the owner's key for the vault key of one device, or of the paper key when `deviceId` is `recovery`: `<encapsulated>.<sealed>`, both base64url. `proof`: HMAC-SHA-256 over both names under a key that follows from the owner's key, so that whoever holds that key later knows whom its holder let in.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceId", "vaultPub", "wrap", "proof"],
+      "properties": {
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "vaultPub": { "type": "string", "maxLength": 128 },
+        "wrap": { "type": "string", "maxLength": 512 },
+        "proof": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "OwnerVaultSetup": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "ownerPub", "wraps"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "vault_setup" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "ownerPub": { "type": "string", "maxLength": 128 },
+        "wraps": { "type": "array", "items": { "$ref": "#/$defs/OwnerKeyWrap" }, "maxItems": 50 }
+      }
+    },
+    "OwnerVaultChoice": {
+      "description": "`count`: one more than the choice of this item in force had, so that an older one never wins. `everyBot`: every bot of the item's space, and `bots` is empty. `hostWrap` only with `always`: the key of this version for the key of the Mac.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "expiresAt",
+        "epoch",
+        "deviceId",
+        "nonce",
+        "item",
+        "version",
+        "count",
+        "choice",
+        "places",
+        "everyBot",
+        "bots"
+      ],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "vault_choice" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "item": { "type": "string", "maxLength": 128 },
+        "version": { "type": "integer", "minimum": 1 },
+        "count": { "type": "integer", "minimum": 1 },
+        "choice": { "type": "string", "enum": ["always", "ask", "never"] },
+        "places": { "type": "array", "items": { "$ref": "#/$defs/VaultPlace" }, "maxItems": 100 },
+        "everyBot": { "type": "boolean" },
+        "bots": { "type": "array", "items": { "type": "string", "maxLength": 64 }, "maxItems": 100 },
+        "limit": { "$ref": "#/$defs/CardLimit" },
+        "hostWrap": { "type": "string", "maxLength": 512 }
+      }
+    },
+    "OwnerVaultDevice": {
+      "description": "A further device that may open the vault, or `recovery` for the paper key. `forDevice` is that one; `deviceId` is the one that signs.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "expiresAt",
+        "epoch",
+        "deviceId",
+        "nonce",
+        "ownerPub",
+        "forDevice",
+        "vaultPub",
+        "wrap",
+        "proof"
+      ],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "vault_device" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "ownerPub": { "type": "string", "maxLength": 128 },
+        "forDevice": { "type": "string", "maxLength": 128 },
+        "vaultPub": { "type": "string", "maxLength": 128 },
+        "wrap": { "type": "string", "maxLength": 512 },
+        "proof": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "OwnerVaultRekey": {
+      "description": "Another key of the owner takes the place of `former`. `items`: how many versions are locked anew, and `digest` is the SHA-256 over their new locks in order, as `locksText` writes them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "v",
+        "kind",
+        "expiresAt",
+        "epoch",
+        "deviceId",
+        "nonce",
+        "former",
+        "ownerPub",
+        "wraps",
+        "items",
+        "digest"
+      ],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "vault_rekey" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "ownerPub": { "type": "string", "maxLength": 128 },
+        "wraps": { "type": "array", "items": { "$ref": "#/$defs/OwnerKeyWrap" }, "maxItems": 50 },
+        "items": { "type": "integer", "minimum": 0 },
+        "former": { "type": "string", "maxLength": 128 },
+        "digest": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "VaultAsk": {
+      "description": "A device asks to be let into the vault. Signed by its device key, which Xinu Host knows from the pairing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "deviceId", "vaultPub", "epoch"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "vault_ask" },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "vaultPub": { "type": "string", "maxLength": 128 },
+        "epoch": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "VaultSaid": {
+      "description": "The public halves of the vault as Xinu Host has them: its own key, the owner's, that of the paper key, and those of the devices that ask, each checked by the device's own signature. Signed with the key of Xinu Host that stood in the QR code. `nonce` is of the device that wants to know.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "nonce", "hostPub", "devices"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "vault_said" },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "hostPub": { "type": "string", "maxLength": 128 },
+        "ownerPub": { "type": "string", "maxLength": 128 },
+        "recoveryPub": { "type": "string", "maxLength": 128 },
+        "devices": { "type": "array", "items": { "$ref": "#/$defs/VaultAsker" }, "maxItems": 50 }
+      }
+    },
+    "VaultAsker": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deviceId", "vaultPub"],
+      "properties": {
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "vaultPub": { "type": "string", "maxLength": 128 }
+      }
+    },
+    "VaultWord": {
+      "description": "A `VaultAsk` or a `VaultSaid` as it was signed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["body", "signature"],
+      "properties": {
+        "body": { "type": "string", "maxLength": 16384 },
+        "signature": { "type": "string", "maxLength": 128 }
+      }
+    },
     "UseOperation": {
       "type": "object",
       "additionalProperties": false,
@@ -899,7 +1132,11 @@
         { "$ref": "#/$defs/OwnerLinkRelay" },
         { "$ref": "#/$defs/OwnerSiteFill" },
         { "$ref": "#/$defs/OwnerTakeover" },
-        { "$ref": "#/$defs/OwnerExport" }
+        { "$ref": "#/$defs/OwnerExport" },
+        { "$ref": "#/$defs/OwnerVaultSetup" },
+        { "$ref": "#/$defs/OwnerVaultChoice" },
+        { "$ref": "#/$defs/OwnerVaultDevice" },
+        { "$ref": "#/$defs/OwnerVaultRekey" }
       ]
     },
     "OfferedRelay": {

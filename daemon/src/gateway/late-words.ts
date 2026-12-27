@@ -12,6 +12,7 @@ import {
   type SealedItem,
   type Source,
   allHeld,
+  asTold,
   askedSince,
   isMoved,
   moved,
@@ -19,6 +20,7 @@ import {
   noteTakes,
   putBack,
   sourceId,
+  throwAway,
   writeItems,
 } from '../vault/items.ts';
 import type { Pending, Settled } from '../vault/late.ts';
@@ -35,7 +37,7 @@ export interface Caught {
   left: number;
 }
 /** Whose words they are, where they stand, and who may have read them there. */
-export type Whose = Omit<Words, 'swaps' | 'others'>;
+export type Whose = Omit<Words, 'swaps' | 'others' | 'isInQuestion'>;
 /** How a value was found, for the log of the audit. */
 type By = 'reader' | 'model' | 'intake' | 'owner';
 const REASONS: Readonly<Record<By, string>> = {
@@ -197,17 +199,21 @@ export class LateWords {
     const { source, values } = s;
     const said = store.readTx((r) => readSaid(r, source));
     if (said === null) return this.#dropped(s);
-    const { threadId, space, at } = said;
+    const { threadId, space, at, stranger } = said;
     const since = store.readTx((r) => repeatedSince(r, said));
     const first = (t: Tx): { runId: string | null } | null => {
       if (JSON.stringify(readSaid(t, source)?.blocks) !== s.stored) return null;
       if (!s.isStill(t)) moved();
-      writeItems(t, { space, items: s.items, stamp: s.stamp, clock, audit });
+      // Whose device it is can have been answered since the message came.
+      const now = readSaid(t, source)?.stranger;
+      const heldBy = now?.deviceId;
+      writeItems(t, { space, items: s.items, stamp: s.stamp, heldBy, clock, audit });
       for (const item of s.gone) putBack(t, item, source, { audit, clock, by: 'reader' });
       writeSaid(t, source, s.blocks);
       this.#reworded(t, source);
       noteTakes(t, { source, threadId, items: s.items, clock });
-      tellReplaced(t, { source, threadId, items: s.items });
+      if (now?.isOut === true) throwAway(t, [now.deviceId], { audit, clock });
+      else tellReplaced(t, { source, threadId, items: asTold(t, s.items) });
       if (s.isOpen) t.forgetBody(sourceId(source));
       this.#write(t, s.others);
       return { runId: s.isMore && 'messageId' in source ? this.#again(t, source.messageId, at) : null };
@@ -224,6 +230,7 @@ export class LateWords {
       const words: Words = {
         ...{ threadId, space, source, since: s.isOpen ? since : Infinity },
         ...{ swaps: values, was: s.isOpen ? s.was : [], others: s.others.map((o) => o.source) },
+        isInQuestion: stranger !== undefined,
       };
       done = values.length === 0 ? store.tx(first) : await this.#withdrawals.run(words, first, last);
     } catch (e) {
@@ -232,7 +239,7 @@ export class LateWords {
     }
     FAULT: fault('catch.after_commit');
     if (done === null) return this.#dropped(s);
-    await this.#intake.late.forget(s.gone);
+    for (const item of s.gone) await this.#h().port('vault').removed(item);
     if (done.runId !== null) this.#h().port('engine').notify(threadId);
     return { left };
   }

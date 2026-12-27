@@ -89,7 +89,7 @@ public struct AppView: View {
     case .locked: LockScreen { Task { await client.unlock() } }
     case .open(let workspace):
       WorkspaceView(workspace: workspace, scanner: scanner, desk: desk)
-        .environment(client)
+        .environment(client).environment(workspace.secrets)
         .id(ObjectIdentifier(workspace))
     case .broken:
       Steps {
@@ -195,6 +195,7 @@ struct WorkspaceView: View {
     .modifier(KeptViewNaming(model: kept))
     .environment(rooms)
     .environment(kept)
+    .modifier(ShowLayer(workspace: workspace))
     .environment(\.codeScanner, scanner)
     .environment(
       \.avatarPictures,
@@ -294,7 +295,7 @@ struct StageLayer: ViewModifier {
         .sheetLook()
       }
       .sheet(item: surface) { route in
-        stage.catalog.screen(route, stage).sheetLook()
+        stage.catalog.screen(route, stage).environment(\.botFaces, roster.faces).sheetLook()
       }
       .sheet(item: $stage.link) { prompt in
         LinkQuestion(url: prompt.url) {

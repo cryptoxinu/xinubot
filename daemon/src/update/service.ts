@@ -94,6 +94,10 @@ const HOLDS_COPY =
   'What you removed is gone from everything that Xinu Bot works with. The copy of your data from before the update still has it, because the way back needs that copy. It goes when the update is over, and if your data comes back from it, the same things are removed again.';
 const HOLDS_ASIDE =
   'What you removed is gone from everything that Xinu Bot works with. The data that was put aside when you went back to an earlier version may still have it. Nothing deletes that but you: open "Update" to do it.';
+const NEW_KEY =
+  'Your vault has a new key, which the data from before the update does not know. So you can no longer go back to the version before.';
+const OLD_KEY =
+  'Your vault has its former key again, as your data is from before the update. Change the key once more.';
 
 export interface UpdateParts {
   host: () => Host;
@@ -189,6 +193,7 @@ export class Updates {
             },
           }),
       ...(previous === null ? {} : { previous: this.#counted(r, previous) }),
+      ...(this.#hasOldCopy(this.files.journal()) ? { noPrevious: 'vault_key' as const } : {}),
       ...(again === null ? {} : { again }),
       ...(state === null ? {} : { state }),
       ...(at === null ? {} : { checkedAt: at }),
@@ -259,6 +264,7 @@ export class Updates {
       return null;
     const { version, until, newSchema } = kept;
     if (!newSchema) return { version, until };
+    if (this.files.hasNewKey()) return null;
     const note = snapshotNote(this.#p.root);
     return note?.version === version ? { version, until, dataFrom: note.at } : null;
   }
@@ -716,6 +722,7 @@ export class Updates {
       this.#goOn(t);
     });
     await this.#h.port('pauseSwitch').after();
+    if (this.#hasOldCopy(j)) this.#tell('update_new_key', NEW_KEY);
     this.#trial = { worked: 0, verdict: 'open' };
     this.#h.log.info('update.trial', { version: j.to });
     FAULT: await faultAt('after_update_tried');
@@ -745,7 +752,7 @@ export class Updates {
   }
   /** The bots work again already, so a purge may have come in the last moment: nothing may lie between the two. */
   #over(how?: 'and goes on'): void {
-    if (this.files.owesPurge()) {
+    if (this.#owesCopy()) {
       dropSnapshot(this.#p.root);
       this.#wayGone();
     }
@@ -772,8 +779,9 @@ export class Updates {
 
   async #isGood(j: UpdateJournal, seen: UpdateSeen): Promise<void> {
     const newSchema = isNewSchema(j);
-    // What was purged meanwhile is still in the copy. It goes now, and a way back that needs it goes too.
-    const owes = this.files.owesPurge();
+    // What was purged meanwhile is still in the copy, or the vault has a key that the copy does not know. It goes now, and
+    // a way back that needs it goes too.
+    const owes = this.#owesCopy();
     const hasWay = seen.previous === j.from && !(owes && newSchema);
     const allowed = this.#h.port('hostStatus').health()?.namespaces ?? [];
     const lost = j.allowed.filter((name) => allowed.some((n) => n.name === name && n.permission !== 'ok'));
@@ -1036,6 +1044,11 @@ export class Updates {
           this.#h.log.error('update.hand_work', e);
         }
         if (holds) putNotice(t, { code: 'update_holds_aside', text: HOLDS_ASIDE });
+        if (this.files.hasNewKey())
+          putNotice(t, {
+            ...{ code: 'update_old_key', text: OLD_KEY, actions: ['open', 'ack'] },
+            opens: { place: 'lost_device' },
+          });
       }
       // It always starts paused, and only the owner ends that.
       this.#h.port('pauseSwitch').write(t, true, WAY_BACK);
@@ -1107,6 +1120,45 @@ export class Updates {
     if (files.owesPurge()) return;
     files.owePurge();
     this.#tell('update_holds_copy', HOLDS_COPY);
+  }
+  /** Whether the copy goes when the update is over, as it holds what it should not or lacks what it needs. */
+  #owesCopy(): boolean {
+    return this.files.owesPurge() || this.files.hasNewKey();
+  }
+  /** In this build, whose way back would need the copy. */
+  #hasOldCopy(j: UpdateJournal | null): boolean {
+    return j !== null && isNewSchema(j) && this.#p.waits === null && this.files.hasNewKey();
+  }
+
+  /**
+   * Whether the vault may get another key now. The data from before an update does not know a later one, so while an
+   * update is under way the change waits until that has settled. `isUrgent`: somebody has the key who may no longer open
+   * the vault. That waits for nothing but a way back that the owner has signed, or has still to choose.
+   */
+  keyMayChange(r: Reader, isUrgent: boolean): boolean {
+    const { files } = this;
+    if (this.#p.waits !== null || this.#leaves || files.back() !== null) return false;
+    return isUrgent || (this.#work === null && files.journal() === null && !rows.isUnderWay(rows.stateIn(r)));
+  }
+  /** In the step that keeps the new key, before Xinu Host takes it: from here on nothing leads back to older data. */
+  keyChanges(r: Reader, isUrgent: boolean): void {
+    const { files } = this;
+    if (!this.keyMayChange(r, isUrgent))
+      throw new XinuError('conflict', 'This can be changed once the update has settled.', {
+        reason: 'update_unsettled',
+      });
+    const j = files.journal();
+    if (j !== null) {
+      const isKnown = files.hasNewKey();
+      files.noteNewKey();
+      if (!isKnown && j.step === 'trial' && this.#hasOldCopy(j)) this.#tell('update_new_key', NEW_KEY);
+      return;
+    }
+    const kept = files.kept();
+    if (kept === null || !isNewSchema(kept)) return;
+    dropSnapshot(files.root);
+    this.#wayGone();
+    this.#tell('update_new_key', NEW_KEY);
   }
   /** The caller may be in the middle of its own transaction. */
   #tell(code: string, text: string): void {

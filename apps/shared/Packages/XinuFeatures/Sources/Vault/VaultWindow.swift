@@ -69,7 +69,7 @@ public struct VaultShelf: Sendable, Equatable {
 }
 
 /// The vault in the window of the Mac: the list, and beside it the picked item.
-public struct VaultPlace: View {
+public struct VaultWindow: View {
   @State private var shelf: VaultShelf
   @State private var picked: String?
   private let act: ((Act) -> Void)?
@@ -109,7 +109,9 @@ public struct VaultPlace: View {
         ForEach(group.items) { row($0) }
       }
     } item: {
-      if let item { VaultItemPage(shelf: shelf, item: item, change: change, act: act).id(item.id) }
+      if let item {
+        VaultWindowItem(shelf: shelf, item: item, change: change, act: act).id(item.id)
+      }
     }
     .accessibilityIdentifier("vault")
   }
@@ -137,7 +139,7 @@ public struct VaultPlace: View {
       picked = item.id
       desk.openItem()
     } picture: {
-      VaultFace(item.face, isSmall: true)
+      VaultFace(item.face, .small)
     } end: {
       Text(item.rule.words).font(item.rule == .always ? Letters.second.medium : Letters.second)
         .foregroundStyle(item.rule == .always ? Tint.ink : Tint.text2)
@@ -165,11 +167,11 @@ extension VaultShelf.Rule {
 }
 
 /// One item: its face, what bots may do with it as a sentence, and where it was used.
-struct VaultItemPage: View {
+struct VaultWindowItem: View {
   let shelf: VaultShelf
   let item: VaultShelf.Item
   let change: (VaultShelf.Rule) -> Void
-  let act: ((VaultPlace.Act) -> Void)?
+  let act: ((VaultWindow.Act) -> Void)?
 
   var body: some View {
     ScrollView {

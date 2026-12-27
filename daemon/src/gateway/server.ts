@@ -90,7 +90,7 @@ const PAIRING: ReadonlySet<string> = new Set([
 ]);
 
 /** Of these only the name is kept, not even a digest that could be tried against guesses (rule 24). */
-const TAKES_A_SECRET: ReadonlySet<string> = new Set(['POST /secrets/{name}']);
+const TAKES_A_SECRET: ReadonlySet<string> = new Set(['POST /secrets/{name}', 'POST /secrets/vault']);
 
 /** A request whose signature was checked. */
 export interface Caller {
@@ -802,6 +802,8 @@ function mayLackKey({ id, route }: Match, body: JsonObject): boolean {
   if (route.approvalKey === null || body['authority'] !== undefined || body['owner'] !== undefined)
     return true;
   if (id === 'POST /actions/{id}/decision') return body['decision'] === 'deny';
+  // The handler and Xinu Host refuse what lets a bot do more.
+  if (id === 'POST /vault/items/{id}/choice') return true;
   // When a proposal needs a key depends on what it holds, and only its lane knows.
   if (id === 'POST /proposals/{id}/resolve') return true;
   return ['grants', 'selections'].some((k) => Array.isArray(body[k]) && body[k].length > 0);

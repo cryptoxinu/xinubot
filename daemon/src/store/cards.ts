@@ -93,6 +93,7 @@ const BODIES: Readonly<Record<CardKind, Check>> = {
   reminder: valid.validateReminderCard,
   errand: valid.validateErrandCard,
   house: valid.validateHouseCard,
+  secret_form: valid.validateSecretFormCard,
   view: valid.validateViewCard,
   files: valid.validateFilesCard,
   screen_help: valid.validateScreenHelpCard,

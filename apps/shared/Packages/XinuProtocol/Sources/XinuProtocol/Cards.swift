@@ -19,6 +19,7 @@ public enum CardKind: OpenEnum {
   case modelPicker
   case mandate
   case house
+  case secretForm
   case view
   case reminder
   case errand
@@ -26,7 +27,7 @@ public enum CardKind: OpenEnum {
   case screenHelp
   case unknown(String)
 
-  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .mandate, .house, .view, .reminder, .errand, .files, .screenHelp]
+  public static let known: [Self] = [.text, .question, .draft, .approval, .file, .progress, .table, .trip, .digest, .challenge, .signIn, .proposal, .grantRenewal, .notice, .modelPicker, .mandate, .house, .secretForm, .view, .reminder, .errand, .files, .screenHelp]
 
   public init(rawValue: String) {
     switch rawValue {
@@ -47,6 +48,7 @@ public enum CardKind: OpenEnum {
     case "model_picker": self = .modelPicker
     case "mandate": self = .mandate
     case "house": self = .house
+    case "secret_form": self = .secretForm
     case "view": self = .view
     case "reminder": self = .reminder
     case "errand": self = .errand
@@ -75,6 +77,7 @@ public enum CardKind: OpenEnum {
     case .modelPicker: "model_picker"
     case .mandate: "mandate"
     case .house: "house"
+    case .secretForm: "secret_form"
     case .view: "view"
     case .reminder: "reminder"
     case .errand: "errand"
@@ -1276,6 +1279,25 @@ public struct NoticeCard: Codable, Sendable, Equatable {
   }
 }
 
+/// Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did.
+public struct SecretFormCard: Codable, Sendable, Equatable {
+  public var itemKind: VaultKind
+  public var fields: [VaultFieldShown]
+  public var why: String
+  public var bot: String?
+  public var outside: Bool?
+  public var saved: VaultChip?
+
+  public init(itemKind: VaultKind, fields: [VaultFieldShown], why: String, bot: String? = nil, outside: Bool? = nil, saved: VaultChip? = nil) {
+    self.itemKind = itemKind
+    self.fields = fields
+    self.why = why
+    self.bot = bot
+    self.outside = outside
+    self.saved = saved
+  }
+}
+
 /// The button `other`: what may have been meant instead. The tap does it at once, and Undo takes it back.
 public struct NoticeOther: Codable, Sendable, Equatable {
   public var label: String
@@ -1325,7 +1347,7 @@ public struct NoticeRaise: Codable, Sendable, Equatable {
   }
 }
 
-/// Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). Opening it changes nothing.
+/// Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b).
 public struct NoticePlace: Codable, Sendable, Equatable {
   public var place: Place
   public var id: String?
@@ -1342,9 +1364,11 @@ public struct NoticePlace: Codable, Sendable, Equatable {
     case importFolder
     case importList
     case editorAt
+    case lostDevice
+    case vaultTurnOn
     case unknown(String)
 
-    public static let known: [Self] = [.connectionSheet, .importFolder, .importList, .editorAt]
+    public static let known: [Self] = [.connectionSheet, .importFolder, .importList, .editorAt, .lostDevice, .vaultTurnOn]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -1352,6 +1376,8 @@ public struct NoticePlace: Codable, Sendable, Equatable {
       case "import_folder": self = .importFolder
       case "import_list": self = .importList
       case "editor_at": self = .editorAt
+      case "lost_device": self = .lostDevice
+      case "vault_turn_on": self = .vaultTurnOn
       default: self = .unknown(rawValue)
       }
     }
@@ -1362,6 +1388,8 @@ public struct NoticePlace: Codable, Sendable, Equatable {
       case .importFolder: "import_folder"
       case .importList: "import_list"
       case .editorAt: "editor_at"
+      case .lostDevice: "lost_device"
+      case .vaultTurnOn: "vault_turn_on"
       case .unknown(let value): value
       }
     }
@@ -3308,6 +3336,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case modelPicker(ModelPickerCard)
     case mandate(MandateCard)
     case house(HouseCard)
+    case secretForm(SecretFormCard)
     case view(ViewCard)
     case reminder(ReminderCard)
     case errand(ErrandCard)
@@ -3334,6 +3363,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
       case .modelPicker: "model_picker"
       case .mandate: "mandate"
       case .house: "house"
+      case .secretForm: "secret_form"
       case .view: "view"
       case .reminder: "reminder"
       case .errand: "errand"
@@ -3389,6 +3419,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case "model_picker": self.body = .modelPicker(try values.decode(ModelPickerCard.self, forKey: .body))
     case "mandate": self.body = .mandate(try values.decode(MandateCard.self, forKey: .body))
     case "house": self.body = .house(try values.decode(HouseCard.self, forKey: .body))
+    case "secret_form": self.body = .secretForm(try values.decode(SecretFormCard.self, forKey: .body))
     case "view": self.body = .view(try values.decode(ViewCard.self, forKey: .body))
     case "reminder": self.body = .reminder(try values.decode(ReminderCard.self, forKey: .body))
     case "errand": self.body = .errand(try values.decode(ErrandCard.self, forKey: .body))
@@ -3427,6 +3458,7 @@ public struct CardRecord: Codable, Sendable, Equatable {
     case .modelPicker(let value): try values.encode(value, forKey: .body)
     case .mandate(let value): try values.encode(value, forKey: .body)
     case .house(let value): try values.encode(value, forKey: .body)
+    case .secretForm(let value): try values.encode(value, forKey: .body)
     case .view(let value): try values.encode(value, forKey: .body)
     case .reminder(let value): try values.encode(value, forKey: .body)
     case .errand(let value): try values.encode(value, forKey: .body)

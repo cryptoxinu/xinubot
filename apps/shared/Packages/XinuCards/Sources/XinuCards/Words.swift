@@ -32,6 +32,7 @@ public enum Words {
     case .errand: "Form"
     case .screenHelp: "Help at the computer"
     case .view: "Overview"
+    case .secretForm: "For the vault"
     case .unknown:
       kind.hasPrefix("unreadable:") ? Self.kind(String(kind.dropFirst(11))) : "New kind of card"
     }
@@ -129,6 +130,7 @@ public enum Words {
     case WorkspaceError.notSigned: "You did not sign. Nothing was done."
     case WorkspaceError.askedNoLonger:
       "This was answered or changed in the meantime. Nothing was done."
+    case let problem as VaultProblem: vault(problem)
     case WorkspaceError.wrongBytes, is VerifyError:
       "What came back is not what was asked for. Nothing was done."
     // The Mac says here how to go on, and only it knows.
@@ -143,6 +145,7 @@ public enum Words {
     case DaemonError.refused(let body) where body.restsFirst:
       "What you had switched off is being switched off again. Try again in a minute."
     case DaemonError.refused(let body) where body.countsLater: countsLater
+    case DaemonError.refused(let body) where body.waitsForUpdate: vault(.updateFirst)
     case DaemonError.refused(let body) where body.asksToReadRestore:
       "Your Mac came back from a backup. First read what that changed."
     case DaemonError.refused(let body) where body.waitsForDevices:
@@ -176,6 +179,29 @@ public enum Words {
     case .notReady:
       "Something was deleted for good in the meantime, and the file you saved may still have it. Delete that file. A new one is being made."
     case .otherFile: "The file was not saved whole. Save it once more."
+    }
+  }
+
+  private static func vault(_ problem: VaultProblem) -> String {
+    switch problem {
+    case .notYet:
+      "You can open this here once your recovery key works for the vault too. Until then your Mac keeps it."
+    case .cannotOpen:
+      "This \(Compat.deviceWord) cannot open the vault yet. Let it in on another device that can."
+    case .notReady: "The vault on your Mac does not answer right now. Try again in a moment."
+    case .needsLink: "This needs a connection to your Mac. Nothing was done."
+    case .changed: "This changed since you opened it. Look at it again."
+    case .updateFirst: "This can be changed once the update has settled."
+    case .broken: "This does not open. Nothing was shown."
+    case .another:
+      "Your Mac keeps something else under this name, so nothing was allowed. Remove it and add it again."
+    case .unproven:
+      "This \(Compat.deviceWord) was paired before your Mac could prove which devices are yours. Pair it again, then try once more."
+    case .notTheMac: "This does not come from your Mac. Nothing was done."
+    case .renamed(let name):
+      name.isEmpty
+        ? "This had no name when it was kept. Look at it, and allow it if it is the right one."
+        : "This was kept as “\(name)”. Allow it if that is the right one."
     }
   }
 

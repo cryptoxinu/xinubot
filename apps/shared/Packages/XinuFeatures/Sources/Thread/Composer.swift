@@ -23,6 +23,7 @@ struct Composer: View {
   @State private var sent = 0
   @State private var isUnderDrop = false
   @State private var isLongRun = false
+  @State private var isLocked = false
   @Environment(\.dynamicTypeSize) private var textSize
   @Environment(Desk.self) private var desk: Desk?
 
@@ -59,8 +60,19 @@ struct Composer: View {
       }
       GlassEffectContainer(spacing: Space.s) {
         HStack(alignment: .bottom, spacing: Space.s) {
-          AddMenu(composer: composer)
-          field
+          AddMenu(composer: composer) { isLocked = true }
+          VStack(alignment: .leading, spacing: Space.s) {
+            if isLocked {
+              LockedEntry { secret in
+                try await composer.say(secret: secret)
+                sent += 1
+                didSend()
+              } close: {
+                isLocked = false
+              }
+            }
+            field
+          }
         }
       }
     }
@@ -221,7 +233,8 @@ struct Composer: View {
         }
         .keyboardShortcut(".", modifiers: .command).help(word)
       }
-      if model.offersSend {
+      // Under the lock the words go together with what is secret, by the button up there.
+      if model.offersSend, !isLocked {
         button(.send, "Send", id: "composer.send", isReady: composer.canSend, act: send)
       }
     }

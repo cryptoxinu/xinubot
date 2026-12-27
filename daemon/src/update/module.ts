@@ -53,13 +53,15 @@ export function updateModule(o: UpdateOptions): DaemonModule {
   const followDevices = (): void => {
     if (o.waits !== null) return;
     unfollow ??= host.store.onCommit((events) => {
-      if (!events.some((e) => e.type === 'device.changed' || e.type === 'device.enrolled')) return;
-      try {
-        host.store.readTx((r) => writeDoor(o.dir.root, r));
-      } catch (e) {
-        host.log.error('update.door', e);
-      }
+      if (events.some((e) => e.type === 'device.changed' || e.type === 'device.enrolled')) tryDoor();
     });
+  };
+  const tryDoor = (): void => {
+    try {
+      host.store.readTx((r) => writeDoor(o.dir.root, r));
+    } catch (e) {
+      host.log.error('update.door', e);
+    }
   };
   return {
     name: 'update',
@@ -130,6 +132,8 @@ export function updateModule(o: UpdateOptions): DaemonModule {
       await updates.night();
     },
     async stop() {
+      // The gateway answers before this has its turn to work, so a device may have come or gone that nobody followed.
+      if (unfollow === null && o.waits === null) tryDoor();
       unfollow?.();
       await updates.stop();
     },

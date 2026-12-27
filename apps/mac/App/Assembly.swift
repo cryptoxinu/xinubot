@@ -82,6 +82,8 @@ struct Assembly {
       clock: clock, version: config.version, port: config.port,
       enteredName: { HostConfig.enteredName },
       profile: { try? Data(contentsOf: profile) })
+    // One key, so that what the vault says and what the code of a pairing names come from the same.
+    let signer = EnclaveHostSigner(vault: outside.vault)
     let (secrets, run) = (Secrets(vault: outside.vault), RunFolder(data: data))
     let log = DaemonLog(folder: data.appending(path: "logs"))
     let isOurs = { @Sendable in
@@ -105,7 +107,8 @@ struct Assembly {
         plan: { _ in nil }, isOurs: isOurs, run: run, table: SystemProcesses(), clock: clock,
         network: { network.now() }, log: { log.write($0) }))
     let vault = VaultSealer(
-      host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, clock: clock)
+      host: EnclaveHostKey(vault: outside.vault), vault: outside.vault, state: state, clock: clock,
+      signer: signer)
     let kit = GuestKit(
       program: bundle.bundleURL.appending(path: "Contents/MacOS/xinu-guest"),
       scripts: bundle.resourceURL!.appending(path: "GuestKit"),
@@ -146,8 +149,7 @@ struct Assembly {
         appVersion: config.version, posture: { monitor.postureRows() },
         dates: { monitor.dateRows() }, wantsEnclave: true, handlers: handlers,
         updates: desk, admit: { await link.admit($0) }, place: { try link.place() },
-        dial: { try await link.dial($0) },
-        signer: EnclaveHostSigner(vault: outside.vault), network: { network.seen() }))
+        dial: { try await link.dial($0) }, signer: signer, network: { network.seen() }))
     let plan = { @Sendable rescues in
       LaunchPlan(
         files: files, data: data,

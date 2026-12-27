@@ -73,13 +73,21 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   'view_examples',
   ...['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
   ...['house_seen', 'house_state', 'house_log', 'house_days'],
+  // The envelopes go as they are, and so does the owner's key, sealed for each device: neither a set nor its test can open one.
+  ...[
+    'vault_items',
+    'vault_versions',
+    'vault_takes',
+    'vault_kept',
+    'vault_files',
+    'vault_keys',
+    'vault_asks',
+  ],
   // The entries for the search among `chunks` carry the id of their file, so the two stay together.
   'doc_files',
   'find_picks',
   // What was read of a picture, which code judges again for secrets after a restore, and how often a run has sent it.
   ...['blob_notes', 'picture_refs', 'picture_reads'],
-  // The envelopes go as they are: neither a set nor its test can open one.
-  ...['vault_items', 'vault_versions', 'vault_takes', 'vault_kept', 'vault_files'],
 ]);
 
 /** Their rows are deleted in the copy. `blob`: the column with a file that the row holds a reference to. */

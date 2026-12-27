@@ -180,6 +180,23 @@ public final class Store: Sendable {
       // The newest number of a thread is asked for with every change. Without this each message is read for it.
       try db.execute(sql: "CREATE INDEX messages_seq ON messages (thread_id, seq, role)")
     }
+    migrator.registerMigration("vault") { db in
+      // No value is here. `vault_kept` holds the sealed items that the owner wants without a connection; only the face
+      // opens one.
+      try db.execute(
+        sql: """
+          CREATE TABLE vault_items (id TEXT PRIMARY KEY, position INTEGER NOT NULL, json TEXT NOT NULL);
+          CREATE TABLE vault_kept (id TEXT PRIMARY KEY, version INTEGER NOT NULL, json TEXT NOT NULL);
+          CREATE TABLE vault_state (
+            id INTEGER PRIMARY KEY CHECK (id = 1), is_read INTEGER NOT NULL DEFAULT 0, set_up INTEGER NOT NULL DEFAULT 0,
+            opens INTEGER NOT NULL DEFAULT 0, changes INTEGER NOT NULL DEFAULT 0);
+          INSERT INTO vault_state (id) VALUES (1);
+          """)
+    }
+    migrator.registerMigration("vault_said") { db in
+      // What the list said beside the items: who asks, and what the Mac holds.
+      try db.execute(sql: "ALTER TABLE vault_state ADD COLUMN said TEXT")
+    }
     migrator.registerMigration("whole") { db in
       // The daemon said that nothing of the talk is older than what was read.
       try db.execute(

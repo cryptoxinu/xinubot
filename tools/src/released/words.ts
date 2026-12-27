@@ -23,6 +23,11 @@ const PIECE_OF_ID = /(?<!\w)[0-9A-Z]{8,26}(?!\w)/g;
 const TIME = /(?<!\d)1\d{12}(?!\d)/g;
 const END_OF_TIME = /^[A-Z](\d{8,10})$/;
 const HOUR_MS = 60 * 60_000;
+/**
+ * The name of a public key that a lock of the vault is made for: a digest that everybody may read. The scanner takes any
+ * value called "key" that looks like chance for one of a service, so here it is called by what it says.
+ */
+const LOCKED_FOR = /"key":(?="[\w-]{43}","encapsulated":")/g;
 /** One packed thing lies in another at most, as a pack of git in a set. */
 const DEEP = 2;
 /** What a data folder holds beside texts, by how it begins: the database with its logs, and the lists and packs of git. */
@@ -59,7 +64,10 @@ const isBareJournal = (b: Buffer): boolean =>
 function runsIn(b: Buffer): string {
   const runs = b.toString('latin1').split(NOT_WORDS);
   const words = runs.filter((r) => r.length >= RUN).join('\n');
-  return words.replace(ID_BEFORE_MORE, '$&\n').replace(EXAMPLE_BEFORE_MORE, '$&\n');
+  return words
+    .replace(ID_BEFORE_MORE, '$&\n')
+    .replace(EXAMPLE_BEFORE_MORE, '$&\n')
+    .replace(LOCKED_FOR, '"for":');
 }
 
 /** The text of what git and gzip have made small, wherever it begins in the file. */

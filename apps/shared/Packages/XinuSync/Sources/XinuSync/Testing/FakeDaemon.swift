@@ -26,6 +26,8 @@
     public nonisolated let host: String
     public nonisolated let code: String
     public nonisolated let publicKey: String
+    /// The public half that Xinu Host signs with. It stands in the QR code.
+    public nonisolated let hostSignPub: String
     private let pair: P256.Signing.PrivateKey
     let now: @Sendable () -> Date
 
@@ -142,9 +144,10 @@
     public var newBots = FakeBots()
     /// An earlier assistant that comes over.
     public var imports = FakeImports()
-    var vault: [ItemId: FakeItem] = [:]
+    var chipped: [ItemId: FakeItem] = [:]
     var devices: [String: String] = [:]
     var names: [DeviceId: String] = [:]
+    var kinds: [DeviceId: DeviceKind] = [:]
     /// What a device will know it by after a restore.
     public private(set) var secrets: [DeviceId: String] = [:]
     /// The devices that a restore cut off, until they have paired again and called.
@@ -156,6 +159,7 @@
     public var falseProof: FalseProof?
     public private(set) var rePairs: [RePair] = []
     private var policy = FakePolicy()
+    var room = FakeVault()
     /// The changes of the choice "Full access" that wait for a signature.
     var accessWaiting: [FakeAccess] = []
     /// Whether what full access turns on reaches other people.
@@ -256,6 +260,7 @@
       self.host = host
       pair = P256.Signing.PrivateKey()
       publicKey = base64url(pair.publicKey.x963Representation)
+      hostSignPub = base64url(room.signer.publicKey.x963Representation)
       code = Wire.nonce()
       self.now = now
     }
@@ -266,8 +271,12 @@
 
     /// What the QR code of the Mac holds.
     public nonisolated var qr: String {
+      let key = bytes(ofBase64url: hostSignPub).flatMap {
+        try? P256.Signing.PublicKey(x963Representation: $0)
+      }
+      let hostSign = key.map { base64url($0.compressedRepresentation) }
       let code = PairingCode(
-        .name(host), daemonKeyHash: Wire.keyHash(publicKey) ?? "", code: code)
+        .name(host), daemonKeyHash: Wire.keyHash(publicKey) ?? "", code: code, hostSign: hostSign)
       return (try? canonicalJson(code)) ?? ""
     }
 
@@ -819,9 +828,8 @@
       if let answer = try beside?(method, path, fields) { return answer }
       let parts = path.split(separator: "?", maxSplits: 1).map(String.init)
       let query = URLComponents(string: "x://x?" + (parts.count > 1 ? parts[1] : ""))
-      let number = { (name: String) in
-        query?.queryItems?.first { $0.name == name }?.value.flatMap(Int.init)
-      }
+      let asked = { (name: String) in query?.queryItems?.first { $0.name == name }?.value }
+      let number = { (name: String) in asked(name).flatMap(Int.init) }
       let words = parts[0].split(separator: "/").map(String.init)
       switch (method, words.first ?? "", words.count) {
       case (_, "house", _): return try await answerHouse(method, words, body, device)
@@ -953,6 +961,7 @@
         blobs[sha] = body
         taken.append(sha)
         return try json(BlobAnswer(sha256: sha, size: body.count))
+      case ("GET", "vault", _): return try json(vault(words, asked, device))
       case ("GET", _, _):
         guard
           let page = try page(
@@ -1219,6 +1228,55 @@
         if words[1] == device { try leave(request.about ?? []) }
         try drop(words[1])
         if request.stop == true { settings.work[words[1]] = nil }
+      case ("vault", "setup"):
+        guard case .vaultSetup(let signed) = try owner(fields, [.vaultSetup], device) else {
+          throw refusal(.approvalMismatch)
+        }
+        try room.setUp(signed)
+      case ("vault", "ask"):
+        return try json(room.ask(read(VaultAskRequest.self, body).ask, device))
+      case ("vault", "device"):
+        guard case .vaultDevice(let signed) = try owner(fields, [.vaultDevice], device) else {
+          throw refusal(.approvalMismatch)
+        }
+        try room.letIn(signed, by: device)
+      case ("vault", "locks"): try room.stage(read(VaultLocksRequest.self, body).locks)
+      case ("vault", "rekey"):
+        guard case .vaultRekey(let signed) = try owner(fields, [.vaultRekey], device) else {
+          throw refusal(.approvalMismatch)
+        }
+        try room.rekey(signed)
+      case ("vault", "put-back") where chipped[words[2]] == nil:
+        try room.putBack(words[2], read(VaultPutBackRequest.self, body).words)
+        append(.vaultRemoved(VaultRemoved(item: words[2], why: .forgotten)), in: nil)
+      case ("vault", "choice"):
+        if fields["authority"] == nil {
+          try room.choose(words[2], read(VaultChoiceRequest.self, body))
+        } else if case .vaultChoice(let signed) = try owner(fields, [.vaultChoice], device) {
+          try room.choose(words[2], signed)
+        }
+        return try json(vault(["vault", "items", words[2]], { _ in nil }, device))
+      case ("vault", "forget") where chipped[words[2]] == nil:
+        room.kept.remove(at: try room.index(words[2]))
+        room.ways[words[2]] = nil
+        append(.vaultRemoved(VaultRemoved(item: words[2], why: .forgotten)), in: nil)
+        return try json(VaultForgetAnswer(tombstoneId: id("tmb"), backups: room.backups))
+      case ("secrets", "vault"):
+        let request = try read(VaultAddRequest.self, body)
+        let answer = try add(request)
+        let chip = answer.chip
+        if let id = request.item?.cardId, let card = cards.first(where: { $0.id == id }) {
+          try requireOpen(card)
+          update(id) {
+            if case .secretForm(var form) = $0.body {
+              form.saved = chip
+              $0.body = .secretForm(form)
+            }
+          }
+          resolve(id, by: device)
+        }
+        if let words = request.words { say(words, chip, device, request.clientOpId) }
+        return try json(answer)
       case ("devices", "drop-approval"):
         let request = try read(DropApprovalRequest.self, body)
         guard words[1] == device, policy.keyId(of: device) == request.keyId else {
@@ -1477,6 +1535,8 @@
     /// Trust in a device ends: its keys, its streams, and a signed line of the ledger that every device keeps.
     public func drop(_ id: DeviceId) throws {
       guard devices.removeValue(forKey: id) != nil else { throw refusal(.notFound) }
+      if room.wraps.removeValue(forKey: id) != nil { room.gone[id] = room.ownerPub }
+      room.asks[id] = nil
       let refs = policy.drop(id)
       var entry = ClientEntry(kind: .device, id: id, refs: refs, proof: Proof(keyId: "", sig: ""))
       entry.proof = Proof(

@@ -106,6 +106,9 @@ private final class Hurry: HostClock {
   private let isFast = Mutex(false)
   private let passed = Mutex(0.0)
   func now() -> Date { Date().addingTimeInterval(passed.withLock { $0 }) }
+  func sinceStart() -> SinceStart {
+    SinceStart(start: "test", seconds: Int(now().timeIntervalSinceReferenceDate))
+  }
   func sleep(seconds: Double) async throws {
     let isFast = isFast.withLock { $0 }
     try await Task.sleep(for: .seconds(isFast ? 0.01 : seconds))
@@ -233,7 +236,8 @@ private actor JoinedMac: Starting {
         state: state, secrets: Secrets(vault: memory), mac: quiet, sleep: quiet, notices: quiet,
         prompts: quiet, permissions: quiet, clock: clock, appVersion: version,
         posture: { monitor.postureRows() }, dates: { monitor.dateRows() }, wantsEnclave: false,
-        handlers: ["vault": VaultSealer(host: vault, vault: memory, clock: clock)], updates: desk))
+        handlers: ["vault": VaultSealer(host: vault, vault: memory, state: state, clock: clock)],
+        updates: desk))
     let arguments =
       LaunchPlan.runtimeOptions + [file("daemon/test/support/update-child.ts")]
       + ["--data", data.path, "--port", String(port), "--trial", "1000"] + (faults[version] ?? [])

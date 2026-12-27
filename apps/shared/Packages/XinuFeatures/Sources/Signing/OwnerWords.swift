@@ -39,6 +39,10 @@ enum OwnerWords {
     case .rollback(let rollback): "Go back to version \(rollback.version)"
     case .takeover(let take):
       take.scope == .full ? "Take over your bot's computer" : "Solve the check on this page"
+    case .vaultSetup: "Set up your vault"
+    case .vaultChoice: "Choose what bots may use"
+    case .vaultDevice: "Let a device open your vault"
+    case .vaultRekey: "Change the key of your vault"
     case .mandate(let sheet): "Let \(sheet.bot) work without asking"
     }
   }
@@ -67,6 +71,10 @@ enum OwnerWords {
     case .release(let release): release.tonight == true ? "Install tonight" : "Install"
     case .rollback: "Go back"
     case .takeover(let take): take.scope == .full ? "Take over" : "Solve it"
+    case .vaultSetup: "Set up"
+    case .vaultChoice: "Allow"
+    case .vaultDevice: "Let it open"
+    case .vaultRekey: "Change the key"
     case .mandate: "Let it do this"
     }
   }
@@ -166,6 +174,14 @@ enum OwnerWords {
           ("Your steps", take.record ? "Are written down for your bot" : nil),
           ("The phone or Mac that has it now", take.force ? "Loses it" : nil),
         ]
+      case .vaultSetup: []
+      case .vaultChoice(let choice):
+        [
+          ("Item", choice.item),
+          ("Bots may use", VaultWords.word(.init(rawValue: choice.choice.rawValue))),
+        ]
+      case .vaultDevice(let device): [("Device", device.forDevice)]
+      case .vaultRekey(let rekey): [("Items", rekey.items.formatted())]
       }
     return pairs.compactMap { name, value in
       value.map { ActionWords.Field(id: name, name: name, value: $0) }

@@ -103,19 +103,19 @@ public struct SiteIcon: View {
 
   private static var side: CGFloat { Compat.grown(18) }
 
-  static func letter(_ host: String) -> String {
+  nonisolated static func letter(_ host: String) -> String {
     let name = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     return name.first.map { String($0).uppercased() } ?? "?"
   }
 
   /// White has 4.5 to 1 on each of them.
-  private static let grounds: [Color] = [
-    Color(red: 0.2, green: 0.45, blue: 0.33), Color(red: 0.54, green: 0.3, blue: 0.17),
-    Color(red: 0.17, green: 0.4, blue: 0.62), Color(red: 0.62, green: 0.18, blue: 0.3),
-    Color(red: 0.33, green: 0.36, blue: 0.42), Color(red: 0.45, green: 0.36, blue: 0.1),
+  nonisolated private static let grounds: [UInt32] = [
+    0x337354, 0x8A4D2B, 0x2B669E, 0x9E2E4D, 0x545C6B, 0x735C1A,
   ]
 
-  static func ground(_ host: String) -> Color {
+  static func ground(_ host: String) -> Color { Color(rgb: rgb(host)) }
+
+  nonisolated static func rgb(_ host: String) -> UInt32 {
     let sum = host.unicodeScalars.reduce(UInt32(7)) { ($0 &* 31) &+ $1.value }
     return grounds[Int(sum) % grounds.count]
   }

@@ -1,0 +1,118 @@
+import assert from 'node:assert/strict';
+import type { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { shippedMigrations } from '../../src/store/migrate.ts';
+import { tempStore } from '../support/temp-store.ts';
+
+/** The kinds of cards that came after the number 26, and before the vault's form. */
+const LATER = ['mandate', 'reminder', 'files', 'errand', 'screen_help'];
+const [VAULT, FORM] = ['0026_vault_restore.sql', '0092_vault_form.sql'];
+
+const all = (db: DatabaseSync, sql: string): Record<string, unknown>[] =>
+  db
+    .prepare(sql)
+    .all()
+    .map((r) => ({ ...r }));
+
+/** Every table as it is now: its columns in the order of their names, for a late one stands behind the others. */
+const shapeOf = (db: DatabaseSync): unknown =>
+  all(db, "SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table' ORDER BY name").map(
+    ({ name }) => [
+      name,
+      all(
+        db,
+        `SELECT name, type, "notnull", dflt_value, pk FROM pragma_table_xinfo('${String(name)}') ORDER BY name`,
+      ),
+      all(
+        db,
+        `SELECT type, name, sql FROM sqlite_schema WHERE tbl_name = '${String(name)}' AND type <> 'table' ORDER BY type, name`,
+      ),
+    ],
+  );
+const cardsOf = (db: DatabaseSync): unknown => all(db, 'SELECT rowid, * FROM cards ORDER BY rowid');
+
+const putCard = (db: DatabaseSync, n: number, thread: string, kind: string): void =>
+  void db
+    .prepare(
+      `INSERT INTO cards (id, thread_id, run_id, kind, state, body, created_by, action_id, labels, fallback, resolved_by,
+         resolved_at, created_at) VALUES (?, ?, ?, ?, ?, ?, 'bot', ?, '{"private":false}', ?, ?, ?, ?)`,
+    )
+    .run(
+      // Not in the order of the ids, so that the order of the rows is seen to be kept for itself.
+      ...[`crd_${String((n * 37) % 101).padStart(26, '0')}`, thread, n % 2 === 0 ? null : `run_${n}`, kind],
+      ...[n % 2 === 0 ? 'open' : 'resolved', JSON.stringify({ n, text: `It's "${n}" – ü 🙂` })],
+      ...[n % 3 === 0 ? `act_${n}` : null, n % 4 === 0 ? 'In words' : null],
+      ...[n % 2 === 0 ? null : `dev_${n}`, n % 2 === 0 ? null : 1_700_000_000_000 + n, 1_600_000_000_000 - n],
+    );
+
+test('migration.vault_late: a home of before takes the vault late, and keeps every card of the kinds that came since', (t) => {
+  const shipped = shippedMigrations();
+  const old = tempStore(t, { migrations: shipped.filter((m) => m.version <= 79 && m.name !== VAULT) });
+  const thread = old.thread();
+  const before = old.raw((db) => {
+    assert.deepEqual(all(db, "SELECT 1 FROM sqlite_schema WHERE name = 'vault_keys'"), []);
+    for (const [n, kind] of [...LATER, ...LATER].entries()) putCard(db, n, thread, kind);
+    // With gaps, as a purge leaves them.
+    db.exec('DELETE FROM cards WHERE rowid = 4');
+    db.prepare(
+      `INSERT INTO vault_items (id, space, kind, title, places, bots, hint, plain, version, choice, state, origin,
+         created_at, updated_at)
+       VALUES (?, 'personal', 'wifi', 'The cabin', '[]', '[]', '{}', '{}', 1, 'ask', 'provisional', 'owner', 5, 5)`,
+    ).run(`itm_${'0'.repeat(26)}`);
+    return cardsOf(db);
+  });
+  old.close();
+
+  const now = tempStore(t, { dir: old.dir });
+  const late = now.raw((db) => {
+    assert.deepEqual(cardsOf(db), before);
+    assert.deepEqual(
+      all(db, 'SELECT title, choice, choice_count, choice_state, choice_asked, held_names FROM vault_items'),
+      [
+        {
+          ...{ title: 'The cabin', choice: 'ask', choice_count: 0, choice_state: 'held', choice_asked: 0 },
+          held_names: null,
+        },
+      ],
+    );
+    for (const [i, kind] of [...LATER, 'secret_form'].entries()) putCard(db, 50 + i, thread, kind);
+    assert.throws(() => putCard(db, 60, thread, 'something'), /CHECK/);
+    assert.deepEqual(all(db, 'PRAGMA foreign_key_check'), []);
+    assert.deepEqual(all(db, 'PRAGMA integrity_check'), [{ integrity_check: 'ok' }]);
+    return shapeOf(db);
+  });
+  now.reopen();
+  // A new home, where 26 runs in its turn, is the same but for the order of the columns.
+  assert.deepEqual(
+    late,
+    tempStore(t).raw((db) => shapeOf(db)),
+  );
+});
+
+test('migration.vault_new: in a new home every kind of card is taken, that of the form too', (t) => {
+  const s = tempStore(t);
+  const thread = s.thread();
+  s.raw((db) => {
+    for (const [n, kind] of [...LATER, 'secret_form'].entries()) putCard(db, n, thread, kind);
+    assert.equal(all(db, 'SELECT 1 FROM cards').length, LATER.length + 1);
+    assert.deepEqual(all(db, 'SELECT 1 FROM vault_keys UNION ALL SELECT 1 FROM vault_asks'), []);
+  });
+});
+
+test('migration.vault_form: the table of the cards is as it was, with every index and trigger, but for the one kind', (t) => {
+  const shipped = shippedMigrations();
+  const rulesOf = (db: DatabaseSync): unknown =>
+    all(db, "SELECT type, name, sql FROM sqlite_schema WHERE tbl_name = 'cards' ORDER BY type, name").map(
+      ({ type, name, sql }) => [
+        ...[type, name],
+        String(sql).replace('"cards"', 'cards').replace(", 'secret_form'", '').replace(/\s+/g, ' '),
+      ],
+    );
+  const old = tempStore(t, { migrations: shipped.filter((m) => m.name !== FORM && m.version < 92) });
+  const before = old.raw(rulesOf);
+  old.close();
+  tempStore(t, { dir: old.dir, migrations: shipped.filter((m) => m.version <= 92) }).raw((db) => {
+    assert.deepEqual(rulesOf(db), before);
+    assert.deepEqual(all(db, "SELECT name FROM sqlite_schema WHERE sql LIKE '%cards_next%'"), []);
+  });
+});

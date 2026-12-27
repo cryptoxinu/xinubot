@@ -15,7 +15,9 @@ import { type TestContext, test } from 'node:test';
 import type { FeaturesAnswer, JsonObject } from '@xinu/proto';
 import { newKey } from '@xinu/proto/keys';
 import { until } from '../support/scripted-client.ts';
+import { tempRoot } from '../support/temp-store.ts';
 import { ENCLAVE, Shelf, UpdateMac } from '../support/update-lab.ts';
+import { wholeDaemon } from '../support/whole-daemon.ts';
 
 /** What lies in the data folder, by name and content, without what a start writes for itself. */
 function dataOf(mac: UpdateMac): Record<string, string> {
@@ -140,6 +142,28 @@ test('R-542: the list follows each pairing and each removal at once', async (t) 
   await mac.inRescue();
   await assert.rejects(mac.status(), 'it was removed a moment ago');
   await mac.down();
+});
+
+test('R-542: a device that is removed before the update has its turn to work is not on the list either', async (t) => {
+  const root = tempRoot(t);
+  // The modules begin one after another, and the vault stands before the update.
+  const never = Promise.withResolvers<void>().promise;
+  const d = await wholeDaemon(t, [], {
+    ...{ root, isNew: true },
+    swap: (m) => (m.name === 'vault' ? { ...m, work: () => never } : m),
+  });
+  await d.mac.call('daemon.device_revoke', { deviceId: d.phone.id });
+  await d.stop();
+  assert.ok(!d.lines.some((l) => l.includes('"module":"vault"')), 'the update had its turn');
+  const door = JSON.parse(readFileSync(join(root, 'run', 'door.json'), 'utf8')) as {
+    devices: { id: string }[];
+  };
+  const trusted = d.rows("SELECT id FROM devices WHERE state = 'enrolled' ORDER BY id").map((r) => r['id']);
+  assert.ok(trusted.length > 0 && !trusted.includes(d.phone.id));
+  assert.deepEqual(
+    door.devices.map((x) => x.id),
+    trusted,
+  );
 });
 
 test('R-542: a device that took the place of another is on the list at once, and the other is not', async (t) => {

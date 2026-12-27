@@ -56,6 +56,9 @@ struct YouPage: View {
             go(.models)
           }
           PageCard(
+            "lock", "Vault", line: VaultWords.summary(workspace.secrets.content), id: "you.vault"
+          ) { go(.vault) }
+          PageCard(
             "hand.raised", "What bots may do", line: access, id: "you.access"
           ) { go(.access(nil)) }
           PageCard(
