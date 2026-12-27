@@ -1,21 +1,24 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { pause, systemClock } from '../../../daemon/src/clock.ts';
+import { WRITER_MS } from '../../../daemon/src/tasks/teach/writer.ts';
 import { textOf } from '../../../daemon/test/support/loop-lab.ts';
 import { says } from '../../../daemon/test/support/teach-day.ts';
 import {
   FIRST,
-  PLACES,
   SECOND,
   SKIPS,
+  WHOLE,
   filesOf,
   neededNothing,
   tell,
   tripDay,
 } from '../journey-s26/trip-search.ts';
+import { ownSeconds } from './own-time.ts';
 
-/** Within this time the owner has the answer. A Mac or a runner that does much else at once gets more. */
+/** Within this time the owner has the answer (R-371, point 5), also when the writer of the task takes all that it may. */
 const SECONDS = 5;
-const SLOW = 3;
+const OURS = SECONDS - WRITER_MS / 1000;
 const REQUEST = 'Trip search to Lisbon, 12 to 19 March.';
 const RULE = `Rule: ${SKIPS}`;
 
@@ -28,21 +31,21 @@ test('OJ31: taught by talking, changed for the next request, and one tap gives b
   const thread = await d.thread();
   const times: number[] = [];
   const timed = async (words: string): ReturnType<typeof tell> => {
-    const at = performance.now();
-    const said = await tell(d, thread, words);
-    times.push((performance.now() - at) / 1000);
-    return said;
+    const { done, seconds } = await ownSeconds(() => tell(d, thread, words));
+    times.push(seconds);
+    return done;
   };
 
   await timed(FIRST);
   const learnt = await timed(SECOND);
-  for (const name of PLACES) assert.ok(learnt.text.includes(name), learnt.text);
-  assert.match(learnt.text, /Give me a place and dates\.$/);
+  assert.equal(learnt.text, WHOLE);
   const before = filesOf(d);
 
   const changed = await timed(SKIPS);
   assert.equal(changed.text, 'Done. No basic economy from now on.');
-  assert.ok(Math.max(...times) <= SECONDS * SLOW, `the answers took ${times.join(', ')} s`);
+  // The scripted model answers at once, so all of this is time that the product adds.
+  t.diagnostic(`its own seconds: ${times.map((x) => x.toFixed(2)).join(', ')}`);
+  assert.ok(Math.max(...times) <= OURS, `the product took ${times.join(', ')} s of ${OURS}`);
 
   /** The one request that the model got for the task, in a talk that knows nothing of the teaching. */
   const asked = async (): Promise<string> => {
@@ -64,4 +67,21 @@ test('OJ31: taught by talking, changed for the next request, and one tap gives b
   assert.ok(!(await asked()).includes(RULE), 'and it holds no more');
 
   neededNothing(d);
+});
+
+test('own-time: what waits and what works counts, and what a busy computer gives to others does not', async () => {
+  const waits = await ownSeconds(() => pause(systemClock, 300));
+  assert.ok(waits.seconds >= 0.29, `${waits.seconds} s of waiting`);
+  const works = await ownSeconds(() => {
+    const from = process.cpuUsage();
+    while (process.cpuUsage(from).user < 200_000);
+    return Promise.resolve();
+  });
+  assert.ok(works.seconds >= 0.2, `${works.seconds} s of work`);
+  // Not on the processor and not in a wait of its own, as when others have their turn.
+  const starved = await ownSeconds(() => {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 800);
+    return Promise.resolve();
+  });
+  assert.ok(starved.seconds < 0.4, `${starved.seconds} s of others`);
 });
