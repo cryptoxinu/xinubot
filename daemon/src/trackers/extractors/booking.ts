@@ -99,6 +99,8 @@ function whenIn(
 const RETURN_LABEL =
   /\b(?:return|drop[ -]?off|rückgabe|devolución|restitution|riconsegna|devolução|inleveren)\b/u;
 const AT_PLACE = /^(?: (?:location|place|desk))?(?: (?:is|changed to|moved to|now at|at|to))? ?[:,-]?\s?$/u;
+const RETURN_INSTRUCTION =
+  /(?:^|\n)(?:return|drop[ -]?off) (?:your|the) (?:rental )?(?:car|vehicle) (?:at|to) $/u;
 const SAME_DESK =
   /(?:^|[.!?;] )(?:return|drop[ -]?off)(?: location)?:? (?:to |at |same (?:location )?as )(?:the )?pick[ -]?up\b/mu;
 
@@ -110,6 +112,7 @@ function namesReturn(text: string, place: string, end: When | null): boolean {
   // An unlabelled timetable can give the return hour between the two mentions of the place.
   return parts.slice(0, -1).some((before, i) => {
     const clause = before.split(/[.!?;] /u).at(-1) ?? '';
+    if (RETURN_INSTRUCTION.test(clause)) return true;
     const label = RETURN_LABEL.exec(clause);
     if (label && AT_PLACE.test(clause.slice(label.index + label[0].length))) return true;
     return i > 0 && end !== null && namesTime(clause, hourOfWhen(end));
