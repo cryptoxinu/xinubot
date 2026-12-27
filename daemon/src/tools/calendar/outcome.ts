@@ -61,7 +61,9 @@ export async function outcomeOf(
   const went = action.dispatchedAt ?? action.createdAt;
   if (a === null) return open(p, aim, went, ' The calendar account is not signed in as it was then.');
   try {
-    const found = await (aim.act === 'create' ? made(p, aim, a, action, went) : changed(p, aim, a));
+    const found = await (aim.act === 'create'
+      ? made(p, aim, a, action, went)
+      : changed(p, aim, a, action.binding));
     if (found.is === 'done') return found.applied;
     const { unsearched } = found;
     return open(p, aim, went, unsearched.length === 0 ? '' : ` I could not look in ${named(unsearched)}.`);
@@ -81,7 +83,9 @@ const done = (a: Account, ref: JsonObject, keep?: Applied['keep']): Seen => ({
 async function made(p: OutcomeParts, aim: Aim, a: Account, action: Action, went: number): Promise<Seen> {
   const { key, since, isSpent } = p.read((r) => numberOf(r, a, aim, { id: action.id, at: went }));
   if (isSpent) return done(a, { gone: true });
-  const found = await p.calendar.made(a, aim.calendarId, wholeOf(aim), key, since);
+  const found = await p.calendar.made(a, aim.calendarId, wholeOf(aim), key, since, {
+    binding: action.binding,
+  });
   if (found.is === 'there') return done(a, { event: eventId(found.calendar.id, found.event.id) });
   const { is, unsearched } = found;
   if (is !== 'gone') return { is: 'open', unsearched };
@@ -90,12 +94,10 @@ async function made(p: OutcomeParts, aim: Aim, a: Account, action: Action, went:
   return done(a, unsearched.length === 0 ? { gone: true } : {});
 }
 
-async function changed(p: OutcomeParts, aim: Aim, a: Account): Promise<Seen> {
+async function changed(p: OutcomeParts, aim: Aim, a: Account, binding: number): Promise<Seen> {
   const id = aim.eventId ?? '';
-  const now = await p.calendar.now(a, aim.calendarId, {
-    id,
-    ...(aim.ref === undefined ? {} : { ref: aim.ref }),
-  });
+  const at = { id, ...(aim.ref === undefined ? {} : { ref: aim.ref }) };
+  const now = await p.calendar.now(a, aim.calendarId, at, { binding });
   if (now.is !== 'there') {
     const { is, unsearched } = now;
     // It is not where it was. Only once nobody has put it anywhere else is it deleted.

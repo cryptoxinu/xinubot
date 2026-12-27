@@ -362,7 +362,8 @@ export class CalendarConnector {
   ): Promise<Wrote & { calendar: CalendarInfo }> {
     const at = await lookAfter('event', () => this.#madeIn(a, b, c, x));
     if (at.is === 'there') return { event: at.event, isOurs: false, calendar: at.calendar };
-    if (at.is === 'unreadable' || at.unsearched.length > 0) throw new NotShown('event');
+    // A conflicting creation may not be visible yet, even after a complete search.
+    if (at.is !== 'gone' || at.unsearched.length > 0) throw new NotShown('event');
     throw new SpentNumber();
   }
   update(
@@ -446,12 +447,18 @@ export class CalendarConnector {
     return this.at(
       a,
       async (b, c) => {
-        const look = (cal: CalendarInfo, isHome: boolean) =>
-          shownBy(() =>
-            isHome || ref === undefined || b.byRef === undefined
-              ? b.get(c, cal, id, zone)
-              : b.byRef(c, cal, ref, zone),
-          );
+        const look = async (cal: CalendarInfo, isHome: boolean): Promise<Shown> => {
+          const byId = () => shownBy(() => b.get(c, cal, id, zone));
+          const byRef = b.byRef?.bind(b);
+          if (ref === undefined || byRef === undefined) return byId();
+          if (isHome) {
+            const here = await byId();
+            // A missing file can have a new name in this same calendar. A missing occurrence in a
+            // file that is still there already has a definite answer from the series.
+            if (here.is !== 'absent') return here;
+          }
+          return shownBy(() => byRef(c, cal, ref, zone));
+        };
         return this.#everywhere(a, b, c, await this.#seen(a, b, c, calendarId), look);
       },
       o,

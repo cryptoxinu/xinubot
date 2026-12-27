@@ -275,19 +275,44 @@ each(
   },
 );
 
-each('calendar.one_event, one that was made and deleted is made once more in the same call', async (s) => {
+each('calendar.one_event, recreation needs a known deletion or a reusable number', async (s, p) => {
   const { x } = s;
-  for (const how of ['remove', 'purge'] as const) {
-    const w = await x.atWork();
-    assert.equal(factsOf(await x.tool(w, 'create', gym))['done'], 'create');
-    s[how]('Gym');
-    const again = await x.tool(w, 'create', gym);
+  const w = await x.atWork();
+  assert.equal(factsOf(await x.tool(w, 'create', gym))['done'], 'create');
+  s.remove('Gym');
+  const again = await done(x, w, 'create', gym);
+  // Microsoft keeps the transaction id but gives no evidence of deletion.
+  if (p === 'microsoft') {
+    assert.equal(x.actionOf(again).state, 'unconfirmed');
+    assert.equal(s.count('Gym'), 0);
+  } else {
     assert.equal(factsOf(again)['done'], 'create', textOf(again));
     assert.equal(s.count('Gym'), 1);
-    s.remove('Gym');
-    await w.end();
   }
+  await w.end();
 });
+
+for (const p of ['google', 'microsoft'] as const)
+  test(`calendar.one_event, a conflict before the first creation is visible: ${p}`, async (t) => {
+    const s = await sideOf(t, p);
+    const { x } = s;
+    const w = await x.atWork();
+    assert.equal(factsOf(await x.tool(w, 'create', gym))['done'], 'create');
+    const book = x.book(sam);
+    const first = book.entries[0] ?? assert.fail('missing creation');
+    // The number is reserved, but even a complete search cannot see the event yet.
+    s.purge('Gym');
+    const again = await done(x, w, 'create', gym);
+    const writes = s.writes();
+    assert.equal(writes.length, 2);
+    assert.equal(writes[1]?.status, 409);
+    assert.equal(x.actionOf(again).state, 'unconfirmed');
+    book.entries.push(first);
+    await tooLate(x);
+    assert.equal(x.actionOf(again).state, 'confirmed');
+    assert.equal(s.count('Gym'), 1);
+    await w.end();
+  });
 
 // -- What is written into something that nobody knows, and what somebody else has written
 

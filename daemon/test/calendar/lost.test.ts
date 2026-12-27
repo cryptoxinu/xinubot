@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { done } from '../support/calendar-became.ts';
 import { type CalendarTest, calendarStart, eventsOf, factsOf, textOf } from '../support/calendar-start.ts';
 import {
   ACTS,
@@ -260,6 +261,35 @@ both('calendar.lost_answer, an event that was put into another calendar meanwhil
   await w.end();
 });
 
+for (const op of ['create', 'delete'] as const)
+  test(`calendar.lost_answer, a new binding during credential renewal cannot confirm a ${op}`, async (t) => {
+    const x = await calendarStart(t);
+    await x.link('google', sam);
+    const w = await x.atWork();
+    x.book(sam).put({ title: 'Dentist', start: at('08:00') });
+    const args = op === 'create' ? gym : await named(x, w, 'Dentist');
+    const { calendars } = x;
+    calendars.losesNext = true;
+    let reads = 0;
+    let refused = false;
+    calendars.after = (one) => {
+      if (one.method !== 'GET') {
+        calendars.refuse({ status: 401, body: '{}' }, { when: /\/events\// });
+      } else if (one.status === 401) {
+        refused = true;
+        x.tx((tx) => tx.prepare('UPDATE accounts SET binding = binding + 1').run([]));
+      } else if (refused && one.path.includes('/events/')) {
+        reads += 1;
+      }
+      return Promise.resolve();
+    };
+    const c = await done(x, w, op, args);
+    await tooLate(x);
+    assert.ok(refused);
+    assert.deepEqual([reads, x.actionOf(c).state, x.changes().length], [0, 'unconfirmed', 0]);
+    await w.end();
+  });
+
 // -- At a server of CalDAV
 
 test('calendar.late_change, a file that comes late is known then, and the same is never put twice: dav', async (t) => {
@@ -277,6 +307,28 @@ test('calendar.late_change, a file that comes late is known then, and the same i
   assert.equal(home.files.size, 1);
   await tooLate(x);
   assert.deepEqual([x.actionOf(c).state, home.files.size], ['confirmed', 1]);
+  await w.end();
+});
+
+test('calendar.lost_answer, a renamed file in the same calendar is still there: dav', async (t) => {
+  const { x, dav, home, connect } = await davStart(t);
+  await connect();
+  dav.put(home, 'old.ics', [`${VIENNA}${DAY.replaceAll('-', '')}T120000`, 'DURATION:PT1H', 'SUMMARY:Gym']);
+  const w = await x.atWork();
+  const target = await named(x, w, 'Gym');
+  dav.holdsNext = true;
+  dav.before = (one) => {
+    if (one.method === 'DELETE') {
+      const file = home.files.get('old.ics') ?? assert.fail('missing original file');
+      home.files.delete('old.ics');
+      dav.keep(home, 'renamed.ics', file.body);
+    }
+    return Promise.resolve();
+  };
+  const c = await done(x, w, 'delete', target);
+  await tooLate(x);
+  assert.ok(home.files.has('renamed.ics'));
+  assert.deepEqual([x.actionOf(c).state, x.changes().length], ['unconfirmed', 0]);
   await w.end();
 });
 
