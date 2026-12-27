@@ -65,6 +65,15 @@
       "lane": "L07"
     },
     {
+      "rowId": "talk.card_trip",
+      "kind": "operation",
+      "tool": "send_card",
+      "operation": "trip",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L93"
+    },
+    {
       "rowId": "talk.card_digest",
       "kind": "operation",
       "tool": "send_card",
