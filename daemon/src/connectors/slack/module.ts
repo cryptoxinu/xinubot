@@ -97,7 +97,7 @@ export function slackModule(o: {
       registerSlackSettings({ clock, waited });
 
       const unread = new SlackUnread({ clock, store, slack, log: () => h.log });
-      registerGate(UNREAD_GATE, unread.gate);
+      registerGate(UNREAD_GATE, unread.gate, { isTold: unread.isTold });
       registerDigestCheck('slack', unread.checked);
       registerDigestThread('slack', threadOfRef);
       registerDigestGaps(unread.gaps);
