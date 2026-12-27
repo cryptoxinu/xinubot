@@ -10,7 +10,7 @@ import { amountsIn, secondOf, spoken, withAmount } from '../predicates.ts';
 import { holds, plain } from '../tombstones.ts';
 import type { Audience, Fact, Key, NewFact } from '../types.ts';
 import type { Decision, Statement } from './decide.ts';
-import { isCared, isOtherThing } from './matter.ts';
+import { isCared, isNameIn, isOtherThing } from './matter.ts';
 import type { Place } from './phrases.ts';
 import { unanswered } from '../retrieve/unsettled.ts';
 
@@ -51,8 +51,18 @@ export type Pending =
   | { do: 'forget'; options: Record<string, string>; messageId: string }
   /** Which of these is over. */
   | { do: 'over'; options: Record<string, string[]>; messageId: string }
-  /** A new value, of one of these or of something new. `beside`: the row that holds it until the owner has said. */
-  | { do: 'amend'; options: Record<string, string>; fact: NewFact; beside: string; messageId: string }
+  /**
+   * A new value, of one of these or of something new. `beside`: the row that holds it until the owner has said. `over`: the
+   * option by which the first thing is over and this one is another.
+   */
+  | {
+      do: 'amend';
+      options: Record<string, string>;
+      fact: NewFact;
+      beside: string;
+      over?: string;
+      messageId: string;
+    }
   /** A preference that several bots needed: the pages it goes to, by what the owner taps. */
   | { do: 'sheet'; options: Record<string, string[]>; ref: string };
 
@@ -303,13 +313,23 @@ function isChangeOf(
   const isOne = rows.length === 1;
   // A button says what it does, and not only what it is about.
   const says = thingsOf(rows, g.bot).map(({ thing, row, isKnown }): [string, string] => {
-    const isDose = isNewAmount(row, beside);
+    const isDose = isNewAmount(row, fact);
     const doses = `${amountOf(fact) ?? ''} instead of ${amountOf(row) ?? ''}`;
     if (isDose && isKnown) return [isOne ? `Yes, ${doses}` : `${thing}: ${doses}`, row.id];
     return [isDose ? `It changes ${thing}` : overOf(thing, isOne), row.id];
   });
-  question(t, ledger, g, prompt, [...says.map(([text]) => text), isOne ? KEEP_BOTH : KEEP_ALL], {
-    ...{ do: 'amend', options: Object.fromEntries(says), fact, beside: beside.id, messageId },
+  // "With breakfast I take 10 mg" can be a new dose of the one that is known, or another medicine.
+  const [only] = isOne ? thingsOf(rows, g.bot) : [];
+  const isEither =
+    only !== undefined &&
+    isNewAmount(only.row, fact) &&
+    isOtherThing(beside, only.row) &&
+    !isNameIn(only.row, beside);
+  const over = isEither ? overOf(only.thing, isOne) : undefined;
+  const all = [...says, ...(over === undefined ? [] : [[over, only?.row.id ?? ''] as [string, string]])];
+  question(t, ledger, g, prompt, [...all.map(([text]) => text), isOne ? KEEP_BOTH : KEEP_ALL], {
+    ...{ do: 'amend', options: Object.fromEntries(all), fact, beside: beside.id, messageId },
+    ...(over === undefined ? {} : { over }),
   });
 }
 const overOf = (thing: string, isOne: boolean): string => `${isOne ? 'Yes, ' : ''}${thing} is over`;
@@ -317,16 +337,16 @@ type Valued = Pick<Fact, 'predicate' | 'value'>;
 const amountOf = (f: Valued): string | undefined => amountsIn(f.value)[0];
 const isNewAmount = (row: Valued, now: Valued): boolean =>
   amountOf(row) !== undefined && amountOf(now) !== undefined && !isOtherThing(now, row);
-/** Whether what stands beside the first takes its place as it is, and is no bare amount that the first gets. */
-export const isInstead = (row: Fact, beside: Fact, fact: NewFact): boolean =>
-  withAmount(row.value, fact.value) === null || isOtherThing(beside, row);
+/** Whether what is new takes the place of the first as it is, and is no bare amount that the first gets. */
+export const isInstead = (row: Fact, fact: NewFact): boolean =>
+  withAmount(row.value, fact.value) === null || isOtherThing(fact, row);
 /**
  * One side of what the owner was asked, said once more: no second row of it. Of such a thing only a tap decides, so the
  * question comes to the talk in which they speak of it, unless it stands there already.
  */
 function saidAgain(t: Tx, ledger: Ledger, g: Group, d: Which, m: Said): Fact | null {
   const says = (f: Fact): boolean =>
-    !isOtherThing(d.statement, f) &&
+    (!isOtherThing(d.statement, f) || isNameIn(f, d.statement)) &&
     (ledger.same(t, f.value, d.statement.value) ||
       ledger.same(t, f.value, withAmount(f.value, d.value) ?? ''));
   for (const q of unanswered(t, d.refs)) {

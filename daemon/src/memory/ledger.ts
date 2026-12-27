@@ -16,6 +16,7 @@ import {
   besideKey,
   isOneKey,
   isTimed,
+  nameOf,
   predicateKey,
   predicateOf,
   secondOf,
@@ -164,7 +165,7 @@ export class Ledger {
     const rivals = owner && clean.validTo === undefined ? this.#rivals(t, clean) : [];
     let there = this.inForce(t, clean) ?? this.#ending(t, clean);
     // One name can be that of the dentist and of the therapist.
-    const isTwin = (x: Fact): boolean =>
+    const isTwin = (x: Key): boolean =>
       isOneKey(x.predicate, clean.predicate) || [x, clean].some((f) => secondOf(f.predicate) === '');
     const twin = rivals.find((x) => this.same(t, x.value, clean.value) && isOneMatter(x, clean) && isTwin(x));
     if (twin !== undefined && (there === null || !this.same(t, there.value, clean.value))) {
@@ -182,7 +183,8 @@ export class Ledger {
       (clean.knownTo === null || !isApart(there, clean))
     )
       clean = { ...clean, knownTo: there.knownTo, knownBy: 'owner' };
-    if (there !== null && clean.validTo === undefined && this.same(t, there.value, clean.value)) {
+    const isSaidAgain = there !== null && this.same(t, there.value, clean.value) && isTwin(there);
+    if (there !== null && clean.validTo === undefined && isSaidAgain) {
       // Said again by the owner, a forgotten thing is back, as a row that no tombstone names.
       if (owner && this.isHidden(t, there.id)) return this.#replace(t, there, clean);
       if (!owner && there.origin === 'owner') return { status: 'duplicate', id: there.id };
@@ -251,8 +253,9 @@ export class Ledger {
     const named = (f.beside ?? []).flatMap((id) => this.read(r, id) ?? []);
     const [head, kind] = [f.predicate.split('/')[0] ?? '', predicateOf(f.predicate)];
     const key = shownKey(f.predicate).toLowerCase();
-    if (head === 'said' || key === SAID_OF || (kind?.many === true && (!kind.each || secondOf(key) === '')))
-      return named;
+    if (head === 'said' || key === SAID_OF || (kind?.many === true && !kind.each)) return named;
+    // Where the key does not say what it is the amount of, the value does.
+    const isUnnamed = kind?.many === true && secondOf(key) === '';
     const own = r
       .prepare(
         `SELECT * FROM facts WHERE scope = ? AND subject = ? COLLATE NOCASE AND predicate >= ? COLLATE NOCASE
@@ -265,6 +268,7 @@ export class Ledger {
         (x) =>
           shownKey(x.predicate).toLowerCase() === key &&
           x.id !== f.instead &&
+          (!isUnnamed || plain(nameOf(x.value)) === plain(nameOf(f.value))) &&
           // Of two doses in one breath each may have its own time of day.
           !(kind?.many === true && x.source === f.source && isTimed(x.value) && isTimed(f.value)),
       );

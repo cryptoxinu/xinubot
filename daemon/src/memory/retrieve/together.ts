@@ -117,13 +117,6 @@ function asOne(
   // What was over is told with what holds now, and not when that was forgotten.
   if (all.length === 0) return asOf === undefined && first.validTo !== undefined ? [] : [first];
   const mine = all.filter(knows);
-  const past = rows
-    .filter((x) => asOf === undefined && !holds(x.f) && knows(x))
-    .filter((x) => x.ref !== first.ref && g.ties.some((t) => t.older === x.ref || t.newer === x.ref))
-    .sort(newest)
-    .filter((x, n, of) => isFirst(x, n, of) && !mine.some((y) => says(y) === says(x)))
-    .slice(0, MOST_EARLIER);
-
   const fromOf = (ref: string): string | undefined =>
     g.ties.find((t) => t.newer === ref && t.from !== null && t.from > today)?.from ?? undefined;
   const isRow = (x: Saying): x is Saying & { f: Fact } => 'id' in x.f;
@@ -134,6 +127,13 @@ function asOne(
     told === undefined
       ? first
       : (hits.find((i) => i.ref === told.ref) ?? { ...itemOf(told.f), score: first.score });
+  // Also when the search found just this one.
+  const past = rows
+    .filter((x) => asOf === undefined && !holds(x.f) && knows(x))
+    .filter((x) => x.ref !== item.ref && g.ties.some((t) => t.older === x.ref || t.newer === x.ref))
+    .sort(newest)
+    .filter((x, n, of) => isFirst(x, n, of) && !mine.some((y) => says(y) === says(x)))
+    .slice(0, MOST_EARLIER);
   const sideOf = (x: Saying): Side => {
     const [words, from] = [heard(r, q, x.f), fromOf(x.ref)];
     const isOther = spoken(x.f.predicate) !== spoken(item.predicate ?? '');

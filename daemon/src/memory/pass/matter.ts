@@ -28,6 +28,9 @@ function namesOf({ predicate, value }: Named): string[] {
 const isWithin = (a: readonly string[], b: readonly string[]): boolean => a.every((w) => b.includes(w));
 /** Whether a row names something that the other does not: "metformin instead of ramipril" is no new dose of ramipril. */
 export const isOtherThing = (now: Named, row: Named): boolean => !isWithin(namesOf(now), namesOf(row));
+/** Whether something said has the name of what a row is about, whatever else it says. */
+export const isNameIn = (row: Named, said: Named): boolean =>
+  namesOf(row).length > 0 && isWithin(namesOf(row), namesOf(said));
 
 /**
  * Whether two sayings may be about one matter, so that they are told together. Whom somebody owes is part of a debt, and

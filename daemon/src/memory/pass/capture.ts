@@ -611,7 +611,7 @@ export class Capture {
         if (ref === undefined) for (const id of Object.values(p.options)) ledger.untie(t, id, p.beside);
         if (row === null || beside === null) return [];
         // Another thing in the place of the first: it has a row already, and the first is over.
-        if (isInstead(row, beside, p.fact)) {
+        if (answer === p.over || isInstead(row, p.fact)) {
           ledger.end(t, row.id, beside.id);
           ledger.tie(t, row.id, beside.id);
           if (ledger.read(t, row.id)?.supersededBy === beside.id)
