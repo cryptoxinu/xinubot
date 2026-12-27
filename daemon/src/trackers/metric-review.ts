@@ -228,20 +228,23 @@ export function decideFigure(
   )
     throw conflict;
   const metric = snapshot(row, asks);
-  if (!same(p.source['metric'], metric)) throw conflict;
+  const marker = p.change['correction'];
+  if (marker !== undefined && typeof marker !== 'boolean') throw conflict;
+  if (!same(p.source['metric'], marker === undefined ? metric : { ...metric, correction: marker }))
+    throw conflict;
   const proposed = metric.values;
   const edits = op.values ?? {};
   if (decision !== 'change' && op.values !== undefined) refuse('values', 'are only for Change');
   const by = { recordId, rev, deviceId, origin: 'owner' } as const;
   // Older cards have no marker. A first mail draft already held its source, but neither amount nor date.
   const correction =
-    p.change['correction'] ??
+    marker ??
     (asks.length > 0 &&
       (row.origin === 'owner' ||
         row.data['value'] !== undefined ||
         row.data['as_of'] !== undefined ||
         !same(row.data['source'], proposed['source'])));
-  if (decision === 'reject' && (isApproved(row.data) || correction === true)) {
+  if (decision === 'reject' && (isApproved(row.data) || correction)) {
     queue.rejected(t, proposalId, deviceId);
     return { id: recordId, rev, change: 'unchanged' };
   }

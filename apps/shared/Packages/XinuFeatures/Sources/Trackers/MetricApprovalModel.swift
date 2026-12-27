@@ -185,7 +185,7 @@ final class MetricApprovalModel {
             previous: previous, proposal: offer.id,
             rejection: .init(
               current: current, offered: offer.fields, owner: row.origin == .owner,
-              approved: approved)))
+              approved: approved, correction: offer.correction)))
       }
     }
     guard pending.isEmpty else { throw Changed() }

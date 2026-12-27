@@ -42,6 +42,7 @@ struct MetricProposal: Equatable {
   let record: RecordId
   let rev: Int
   let fields: MetricFields
+  let correction: Bool?
   let diff: String
 
   init(_ proposal: ProposalRecord) throws {
@@ -56,6 +57,12 @@ struct MetricProposal: Equatable {
       case .object(let values) = metric["values"],
       Set(values.keys) == ["metric", "period", "value", "unit", "source", "as_of"]
     else { throw DaemonError.unreadable }
+    if let marker = metric["correction"] {
+      guard case .bool(let correction) = marker else { throw DaemonError.unreadable }
+      self.correction = correction
+    } else {
+      self.correction = nil
+    }
     self.space = space
     self.id = proposal.id
     self.record = record

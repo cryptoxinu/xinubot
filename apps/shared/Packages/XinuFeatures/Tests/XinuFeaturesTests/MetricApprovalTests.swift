@@ -298,6 +298,44 @@ import XinuSync
     #expect(host.row.rev == draft.rev)
   }
 
+  @Test func rejectingACorrectionFromTheSameMailKeepsTheUndatedDraft() async throws {
+    let host = FigureHost()
+    host.row.origin = .untrusted
+    host.row.data["source"] = .string("October mail")
+    host.row.data["as_of"] = nil
+    let original = host.offer(marker: .bool(false))
+    let correction = host.offer(correction: true, marker: .bool(true))
+    host.proposals = [original, correction]
+    host.row.data["value"] = nil
+    host.row.data["unit"] = nil
+    let model = MetricApprovalModel(host: host)
+    await model.load()
+    let first = try #require(model.drafts.first { $0.proposal == original.id })
+    let replacement = try #require(model.drafts.first { $0.proposal == correction.id })
+    #expect(first.fields.source == replacement.fields.source)
+    #expect(first.fields.value != replacement.fields.value)
+    #expect(first.rejection.warning == "Rejecting removes this draft from the tracker.")
+    #expect(replacement.rejection.warning == "Rejecting this change keeps your draft.")
+    let focused = MetricApprovalModel(host: host, focus: .suggestion(correction))
+    await focused.load()
+    #expect(focused.drafts == [replacement])
+    await model.decide(.reject, on: replacement)
+    #expect(model.notice == "Your draft was kept.")
+    #expect(model.problem == nil)
+    #expect(model.drafts == [first])
+    #expect(host.row.rev == first.rev)
+    #expect(host.row.data["value"] == nil)
+  }
+
+  @Test func aMalformedCorrectionFlagCannotOfferARejection() async {
+    let host = FigureHost()
+    host.proposals = [host.offer(marker: .string("false"))]
+    let model = MetricApprovalModel(host: host)
+    await model.load()
+    #expect(model.problem != nil)
+    #expect(model.drafts.isEmpty)
+  }
+
   @Test func theFirstMailOfferWithProtectedFieldsStillRemovesItsDraft() async throws {
     let host = FigureHost()
     host.row.origin = .untrusted
@@ -446,7 +484,7 @@ import XinuSync
   var proposals: [ProposalRecord] = []
   private let correctionID = "prp_01JZ0000000000000000000002"
 
-  func offer(correction: Bool = false) -> ProposalRecord {
+  func offer(correction: Bool = false, marker: JSONValue? = nil) -> ProposalRecord {
     var values = row.data
     values["status"] = nil
     values["as_of"] = values["as_of"] ?? .null
@@ -454,15 +492,15 @@ import XinuSync
       values["value"] = .number(4.1)
       values["source"] = .string("October mail")
     }
+    var metric: JSONObject = [
+      "recordId": .string(row.id), "rev": .integer(Int64(row.rev)), "values": .object(values),
+    ]
+    metric["correction"] = marker
     return ProposalRecord(
       id: correction ? correctionID : "prp_01JZ0000000000000000000001",
       kind: .trackerField, target: "work/company-metrics", diff: "Review this figure.",
       origin: correction ? .untrusted : row.origin,
-      source: .object([
-        "metric": .object([
-          "recordId": .string(row.id), "rev": .integer(Int64(row.rev)), "values": .object(values),
-        ])
-      ]), tainted: correction, state: .open, createdAt: 1)
+      source: .object(["metric": .object(metric)]), tainted: correction, state: .open, createdAt: 1)
   }
 
   func openProposals() async throws -> [ProposalRecord] { proposals }

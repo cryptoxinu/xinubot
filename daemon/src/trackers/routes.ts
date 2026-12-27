@@ -99,8 +99,9 @@ export function mountTrackers(o: {
       if (op.type === 'metric') return ok(decideFigure(t, o.proposals(), o.store(), c, op, device, owner));
       const evidence: Evidence[] = [owner];
       const by = { origin: 'owner', labels: NONE, evidence, deviceId } as const;
+      const direct = { directEdit: true };
       if (op.type === 'remove')
-        return ok(o.store().remove(t, c, { ...by, recordId: op.recordId, rev: op.rev }));
+        return ok(o.store().remove(t, c, { ...by, recordId: op.recordId, rev: op.rev }, direct));
       if (op.recordId !== undefined && op.rev === undefined)
         throw new XinuError('invalid_argument', 'a change says which row it has seen', { field: 'rev' });
       const { record } = o.store().write(
@@ -111,7 +112,7 @@ export function mountTrackers(o: {
           ...(op.recordId === undefined ? {} : { recordId: op.recordId }),
           ...(op.rev === undefined ? {} : { rev: op.rev }),
         },
-        { directEdit: true },
+        direct,
       );
       return ok(record);
     },

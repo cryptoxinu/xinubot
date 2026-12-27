@@ -97,11 +97,14 @@ struct MetricDraft: Identifiable, Equatable {
   enum Rejection {
     case removeDraft, keepDraft, keepApproval
 
-    // The public proposal has the snapshot, not the daemon's private correction flag.
-    // A first mail holds back its amount and unit, but the row already has its source.
-    init(current: MetricFields, offered: MetricFields, owner: Bool, approved: Bool) {
+    // Two statements can share a source. Infer the outcome only for older, unmarked proposals.
+    init(
+      current: MetricFields, offered: MetricFields, owner: Bool, approved: Bool, correction: Bool?
+    ) {
       if approved {
         self = .keepApproval
+      } else if let correction {
+        self = correction ? .keepDraft : .removeDraft
       } else if offered != current,
         owner || !current.value.isEmpty || !current.asOf.isEmpty || current.source != offered.source
       {

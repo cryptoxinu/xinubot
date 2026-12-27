@@ -163,7 +163,7 @@ interface Way {
   reviewThread?: string;
 }
 
-/** A card that just repeats the row can retire on a direct approval. A correction or fields held
+/** A card that just repeats the row can retire on a direct edit. A correction or fields held
  * only on a card need an explicit decision, even when the row revision has not advanced. */
 function requireNoPendingFigure(t: Tx, row: RowOf): void {
   const pending = t
@@ -174,7 +174,7 @@ function requireNoPendingFigure(t: Tx, row: RowOf): void {
     )
     .get([row.id, row.rev]);
   if (pending !== undefined)
-    throw new XinuError('conflict', 'review the proposed figure before approving it', {
+    throw new XinuError('conflict', 'review the proposed figure before changing it', {
       reason: 'changed_since',
     });
 }
@@ -359,8 +359,10 @@ export class RecordStore {
     if (evidence.length === 0 && Object.keys(take).length > 0)
       throw new XinuError('invalid_argument', 'a value needs a place that it is from', { field: 'evidence' });
 
-    const approving = way.directEdit === true && isApproved(wanted) && Object.keys(take).length > 0;
-    if (figure && row !== null && approving) requireNoPendingFigure(t, row);
+    // A legacy draft can gain a correction between the device's last read and any direct decision.
+    const directChange = way.directEdit === true && Object.keys(take).length > 0;
+    if (figure && row !== null && directChange && (!isApproved(was) || isApproved(wanted)))
+      requireNoPendingFigure(t, row);
     const record = this.#put(t, c, { ...w, take, evidence, row }, way);
     const waiting = asks.map((a) => ({ ...a, recordId: record.id }));
     const from = w.runId === undefined ? {} : { runId: w.runId };
@@ -485,9 +487,11 @@ export class RecordStore {
       evidence: Evidence[];
       changeId?: string;
     } & By,
+    way: Pick<Way, 'directEdit'> = {},
   ): Written {
     const row = this.#byId(t, c, w.recordId);
     if (w.rev !== undefined && row.rev !== w.rev) throw inTheWay(row, 'changed_since');
+    if (way.directEdit === true && c.slug === FIGURES && keepsDrafts(c)) requireNoPendingFigure(t, row);
     const fromOutside = w.origin === 'untrusted' || w.labels.untrusted;
     const isTheirs = (): boolean =>
       [...deciders(revisionsOf(t, row.id)).values()].some((x) => x.origin === 'owner');

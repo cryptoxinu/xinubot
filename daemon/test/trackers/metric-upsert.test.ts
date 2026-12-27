@@ -10,7 +10,7 @@ const path = `work/${collection}`;
 const key = { metric: 'revenue', period: 'December 2026' };
 const draft = { ...key, value: 3.9, unit: 'EUR m', source: 'Books', as_of: '2026-12-31', status: 'draft' };
 const source = 'msg-471';
-const mail = () =>
+const mail = (body = 'Revenue in December 2026 was 4.1 EUR m.') =>
   fakeTool('mail', {
     thread: {
       labels: { readsPrivate: true, returnsUntrusted: true },
@@ -25,7 +25,7 @@ const mail = () =>
               },
             ],
           },
-          [bounded(`text of ${source}`, 'a mail', 'Revenue in December 2026 was 4.1 EUR m.')],
+          [bounded(`text of ${source}`, 'a mail', body)],
           readLabels('work', ['work-mail/books']),
         ),
     },
@@ -63,6 +63,79 @@ test('metrics.upsert: a missed review cannot approve a draft over a same-revisio
   await x.edit({ type: 'metric', ...at, proposalId: correction, decision: 'reject' }, path);
   await x.edit({ type: 'upsert', ...at, values: { status: 'approved' } }, path);
   assert.equal(x.port('metricClaims').approved('work')[0]?.value, draft.value);
+});
+
+test('metrics.upsert: mail arriving after the last empty review read blocks direct Change and Reject', async (t) => {
+  const x = await trackerLab(t, { tools: [mail()] });
+  x.put(shippedTracker('work', collection));
+  const thread = x.chat();
+  await x.edit(byHand(draft), path);
+  const [original] = x.proposals();
+  const [row] = x.records(collection);
+  assert.ok(original && row);
+  x.tx((tx) => x.port('proposals').lapse(tx, original.id));
+  const at = { recordId: row.id, rev: row.rev };
+  const change = { ...at, type: 'upsert', values: { as_of: '2027-01-02' } };
+  const reject = { ...at, type: 'remove' };
+  const page = await x.route('GET /proposals', {}, {}, { query: { state: 'open' } });
+  assert.deepEqual(page['proposals'], []);
+  const correction = await importFigure(x, thread);
+  const cards = x.openCards('proposal');
+  const history = x.revisions(row.id);
+  for (const op of [change, reject, { ...at, type: 'upsert', values: { status: 'approved' } }]) {
+    await assert.rejects(x.edit(op, path), { code: 'conflict', details: { reason: 'changed_since' } });
+    assert.deepEqual(x.row(row.id), row);
+    assert.deepEqual(x.revisions(row.id), history);
+    assert.deepEqual(
+      x.proposals().map((p) => p.id),
+      [correction],
+    );
+    assert.deepEqual(x.openCards('proposal'), cards);
+    assert.deepEqual(x.port('metricClaims').approved('work'), []);
+  }
+  await x.edit({ type: 'metric', ...at, proposalId: correction, decision: 'reject' }, path);
+  assert.deepEqual(await x.edit(change, path), { id: row.id, rev: row.rev + 1, change: 'changed' });
+  assert.deepEqual(await x.edit({ ...reject, rev: row.rev + 1 }, path), {
+    id: row.id,
+    rev: row.rev + 2,
+    change: 'removed',
+  });
+});
+
+test('metrics.upsert: two statements in one mail distinguish the first draft from its correction', async (t) => {
+  const body = 'Revenue in December 2026 was 4.1 EUR m.\nRevenue in December 2026 was 4.2 EUR m.';
+  const x = await trackerLab(t, { tools: [mail(body)] });
+  const thread = x.chat();
+  const original = await importFigure(x, thread);
+  const [row] = x.records(collection);
+  assert.ok(row);
+  assert.deepEqual(row.data, { ...key, source });
+  const values = { value: 4.2, unit: draft.unit };
+  const { value } = await x.use(thread, 'upsert', { collection, key, source, values });
+  const correction = value.proposals?.[0] ?? assert.fail('missing correction');
+  const at = { recordId: row.id, rev: row.rev };
+  const page = await x.route('GET /proposals', {}, {}, { query: { state: 'open' } });
+  assert.partialDeepStrictEqual(page['proposals'], [
+    { id: original, source: { metric: { ...at, correction: false, values: { source, value: 4.1 } } } },
+    { id: correction, source: { metric: { ...at, correction: true, values: { source, value: 4.2 } } } },
+  ]);
+  const reject = { ...at, type: 'metric', decision: 'reject' };
+  await assert.rejects(x.edit({ ...reject, proposalId: original }, path), codeIs('conflict'));
+  assert.deepEqual(await x.edit({ ...reject, proposalId: correction }, path), {
+    id: row.id,
+    rev: row.rev,
+    change: 'unchanged',
+  });
+  assert.deepEqual(x.row(row.id), row);
+  assert.deepEqual(
+    x.proposals().map((p) => p.id),
+    [original],
+  );
+  assert.deepEqual(await x.edit({ ...reject, proposalId: original }, path), {
+    id: row.id,
+    rev: row.rev + 1,
+    change: 'removed',
+  });
 });
 
 test('metrics.upsert: a single mail review still owns the fields missing from the row', async (t) => {

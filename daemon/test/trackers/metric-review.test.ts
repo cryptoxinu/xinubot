@@ -17,7 +17,13 @@ function idOf(value: JsonObject, field = 'id'): string {
   return id;
 }
 
-async function review(x: TrackerLab, id: string, rev: number, values: JsonObject): Promise<string> {
+async function review(
+  x: TrackerLab,
+  id: string,
+  rev: number,
+  values: JsonObject,
+  correction = false,
+): Promise<string> {
   const [card, ...others] = x.openCards('proposal').filter((c) => c.body['recordId'] === id);
   assert.ok(card);
   assert.deepEqual(others, []);
@@ -27,7 +33,7 @@ async function review(x: TrackerLab, id: string, rev: number, values: JsonObject
   const page = await x.route('GET /proposals', {}, {}, { query: { state: 'open' } });
   const proposal = (page['proposals'] as JsonObject[]).find((p) => p['id'] === proposalId);
   assert.equal(proposal?.['target'], path);
-  assert.deepEqual((proposal?.['source'] as JsonObject)['metric'], { recordId: id, rev, values });
+  assert.deepEqual((proposal?.['source'] as JsonObject)['metric'], { recordId: id, rev, values, correction });
   return proposalId;
 }
 
@@ -77,7 +83,7 @@ test('metrics.review: one replacement card merges the proposed fields and leaves
   const id = idOf(await x.edit(byHand(approved), path));
   const values = { value: 4.1, source: 'Revised books' };
   const { value } = await x.use(thread, 'upsert', { collection, key, values });
-  const proposalId = await review(x, id, 1, { ...fields, ...values, as_of: null });
+  const proposalId = await review(x, id, 1, { ...fields, ...values, as_of: null }, true);
   assert.deepEqual(value.proposals, [proposalId]);
   const op = { type: 'metric', recordId: id, rev: 1, proposalId, decision: 'reject' };
   assert.deepEqual(await x.edit(op, path), { id, rev: 1, change: 'unchanged' });

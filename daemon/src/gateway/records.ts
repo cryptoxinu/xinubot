@@ -3,6 +3,7 @@ import { PROVIDER } from '../engine/types.ts';
 import type { Row, SqlDriver } from '../store/index.ts';
 import { guestOf } from '../store/guests.ts';
 import { type AnsweredBy, shownAnsweredBy } from '../store/messages.ts';
+import { isObject } from '../store/tx.ts';
 import { chipsIn } from '../vault/chip.ts';
 
 export { threadRecord } from '../store/thread-record.ts';
@@ -46,10 +47,19 @@ export const snapshotRun = (r: Row): SnapshotRun => ({
   },
 });
 
+/** Project the decision's flag even for existing cards, without exposing the private field changes. */
+function proposalSource(r: Row): Json {
+  const source = parsed(r['source']) as Json;
+  if (r['kind'] !== 'tracker_field' || !isObject(source) || !isObject(source['metric'])) return source;
+  const change = parsed(r['change'] ?? 'null');
+  if (!isObject(change) || typeof change['correction'] !== 'boolean') return source;
+  return { ...source, metric: { ...source['metric'], correction: change['correction'] } };
+}
+
 export const proposalRecord = (r: Row): ProposalRecord => ({
   ...{ id: String(r['id']), kind: r['kind'] as ProposalRecord['kind'], target: String(r['target']) },
   ...{ diff: String(r['diff']), origin: r['origin'] as ProposalRecord['origin'] },
-  ...{ source: parsed(r['source']) as Json, tainted: r['tainted'] === 1 },
+  ...{ source: proposalSource(r), tainted: r['tainted'] === 1 },
   ...{ state: r['state'] as ProposalRecord['state'], createdAt: Number(r['created_at']) },
   ...maybe('diffBlob', r['diff_blob']),
   ...maybe('contradicts', r['contradicts']),
