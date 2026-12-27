@@ -71,9 +71,9 @@ export interface JobParts {
    */
   check?(params: JsonObject, at?: { r: Reader; bot: string; space: string; a?: Automation }): void;
   /**
-   * `free`: it calls no model, reads and writes nothing of the owner's, tells only them and needs no network (rule 60).
-   * Whoever says nothing is not free. `tap`: it changes something of the owner's that needs no signature, so a tap of theirs
-   * turns it on.
+   * `free`: it calls no model, reads and writes nothing of the owner's, tells only them, and opens no address but those in
+   * `params.reads`, each of which is asked about like one of a script (rule 60). Whoever says nothing is not free. `tap`: it
+   * changes something of the owner's that needs no signature, so a tap of theirs turns it on.
    */
   effectOf?(params: JsonObject): 'free' | 'tap' | 'asks';
   /** What it does, for the sheet that the owner signs. */
