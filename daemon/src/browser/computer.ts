@@ -101,7 +101,7 @@ export function browserComputers(p: {
     const work = tab?.runId == null ? undefined : { bot: browser.whoIs(tab.runId).bot, runId: tab.runId };
     return {
       ...{
-        id: `${PREFIX}${space}`,
+        id: computerOf(space),
         source: 'browser',
         space,
         name: `Browser (${name})`,
