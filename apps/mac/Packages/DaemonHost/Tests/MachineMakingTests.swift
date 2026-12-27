@@ -24,8 +24,13 @@ extension MachineBench {
     !FileManager.default.fileExists(atPath: Disk.path(guest.root))
       && around.logins.withLock { $0.isEmpty }
   }
+  /// Its program runs, and its record stands. One that has gone before that counts as a start that failed.
   fileprivate func begun(_ count: Int = 1) async {
-    await until { [launcher] in launcher.count == count }
+    await until { [launcher, run] in
+      guard launcher.count == count else { return false }
+      let pid = launcher.last.pid
+      return run.records().all.contains { $0.pid == pid }
+    }
   }
 }
 
