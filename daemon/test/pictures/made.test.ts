@@ -216,7 +216,7 @@ test('made.secret: a key among the words stays here, and is not kept with them e
   const { d, p } = await studio(t, [make({ prompt: `A sign that says ${key}` }), DONE], ['openai']);
   await d.shows(await d.thread(), 'Make me a picture of the sign.');
   assert.equal(p.orders.length, 1);
-  assert.match(String(p.orders[0]?.body['prompt']), /^A sign that says /);
+  assert.match(JSON.stringify(p.orders[0]?.body['prompt']), /^"A sign that says /);
   for (const kept of [p.orders[0]?.body, made(d), cards(d)]) assert.ok(!JSON.stringify(kept).includes(key));
 });
 
