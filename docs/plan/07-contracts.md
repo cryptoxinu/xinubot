@@ -677,7 +677,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `messages` | deferred | read: `search`, `history` | private, untrusted | L23 |
 | `telegram` | deferred | read: `chats`, `history`, `search`. internal_write: `save_attachment` | private, untrusted | L37a |
 | `reminders` | deferred | read: `list`. external_effect: `create`, `update` | per_result; private | L23 |
-| `notes` | deferred | read: `list`. external_effect: `create`. Through the owner's own Mac (R-640) | private, untrusted | L23, L91b |
+| `notes` | deferred | read: `list`. external_effect: `create`, `append`. L23's first commit takes `append` out; from then on through the owner's own Mac (R-640) | per_result; private | L23, L91b |
 | `bot_admin` | deferred | internal_write: `propose_edit`, `export` (to the workspace). external_effect, floor: `create` | none | L11, L27 |
 | `skill_admin` | deferred | read: `list`, `show`. internal_write: `propose` | none | L27 |
 | `wish` | deferred | read: `list`: what the bot's own conversations in this space asked for and no tool can do yet | none | L87 |
@@ -1254,12 +1254,12 @@ Every operation has a typed request and result in `proto/`. No operation takes s
 | `vault` | `seal`, `seal_more`, `put_back`, `forget`, `settle`. No switch: it is on from the first start. Section 13.16 |
 | `apple.messages` | `search`, `history`, `new_since(cursor)`, `send(content, payload, authority)` |
 | `apple.reminders` | `list`, `get`, `create`, `update`, `changes_since` |
-| `apple.notes` | none: taken out with L23 (section 13.25); the owner's own Mac answers instead (R-640) |
+| `apple.notes` | `list`, `get`, `create`, `append`: no code behind them. L23's first commit takes them out (section 13.25), and the owner's own Mac answers instead (R-640) |
 | `files` | `stat`, `list`, `read`, `write`, `move`, `trash`. Each place is `{folderId, relPath}`; the helper resolves it inside the folder the owner chose and refuses a path that leaves it. The model never supplies an absolute path here (R-066). The daemon holds no privacy grants, so protected folders such as Documents and Downloads are reached this way. Built in lane L23; until then the file tools answer `permission_missing` for such folders. |
 | `desktop` | `observe`, `act`, `apps`, `windows`, `cursor`, `takeover_state`, `stop` |
 | `media` | `convert(blob)` (a JPEG of the picture, long side at most 1,568 pixels, upright, without the place and the notes of the camera), `page(blob, page)` (the same of one page of a PDF), `text(blob, page?)` (the words that the system recognises, with how sure it is, how much of the picture they take, and whether the careful reader has read it). Blobs in and out, never paths; no network and no switch. What comes from outside is opened in a sandbox by the tool `xinu-media`, never by Xinu Host itself; the recogniser of the system works in no such sandbox and gets only the JPEG that was drawn there. A result lies in the store as `.up-media-<digest>` until the daemon takes it over. Built in lane L48b |
 | `backup` | `stat`, `list`, `put(name)`, `get(name)`, `remove(name)`: sealed files between `backup/outbox/` or an inbox and the one folder the owner chose in the host app; names are relative and checked. Built in lane L34 |
-| `vm` | `precheck(space)`, `start(space, attempt, size, proxy)`, `stop(attempt, force)`, `pause(attempt)`, `rest(attempt)`, `wake(attempt, proxy?)`, `status`: the bot's own Mac. Section 13.15 |
+| `vm` | `precheck(space)`, `start(space, attempt, size, proxy)`, `stop(attempt, force)`, `pause(attempt)`, `rest(attempt)`, `wake(attempt, proxy?)`, `status`; for the view `subscribe(attempt, look, …)`, `want`, `keyframe`, `close(attempt, look)`, `freeze(attempt, gen, frozen)`, `input(attempt, event)`, `release_all`, `look_check`, `close_owner_items`, `note`; for its one folder `file_list`, `file_get(attempt, name, hand)`, `file_put(attempt, name, hand, bytes, sha256)`: the bot's own Mac. Section 13.15 |
 | `node` | `hello`, `capabilities` (the same namespaces, offered by a paired device of role `node` over `WS /node`) |
 
 **Signed operations** (R-016). `content` is the `ActionContent`, `payload` the bytes it hashes and `authority` a
@@ -1312,8 +1312,8 @@ of the damaged files that nobody has a good copy of; `files` is the count that w
 `daemon.shutdown`. `daemon.network_moved(mark?, unknown?)` says within 5 seconds that this Mac stands in another network, and to each
 daemon that begins in which one. `daemon.link_seen` says how it stands with each relay and what ours has sent this month, and
 `daemon.link_choose` is the switch in the menu (section 13.18). For the page of the bot's own Mac there are
-`daemon.mac_look(space, op, memoryMb?)`, `daemon.mac_ask(space, memoryMb?)`, `daemon.mac_make(space, memoryMb?)`, `daemon.mac_start(space)`, `daemon.mac_stop(force)` and
-`daemon.mac_changed` (section 13.15), and `daemon.secret_typed(name)` after a key of a model was typed at the Mac: it carries
+`daemon.mac_look(space, op, memoryMb?)`, `daemon.mac_ask(space, memoryMb?)`, `daemon.mac_make(space, memoryMb?)`, `daemon.mac_start(space)`, `daemon.mac_stop(force)`,
+`daemon.mac_changed` and `daemon.mac_frame(attempt, look, data, …)`, one picture of its view (section 13.15), and `daemon.secret_typed(name)` after a key of a model was typed at the Mac: it carries
 the name alone, and the daemon makes the sign-in of that company or tries the new key of the one that has this name. `daemon.secret_labels` says what the owner
 calls the sign-in or connection that each stored key belongs to, never a value. A call may take 10 seconds; `backup.stat`, `backup.list` and `backup.remove` 60 seconds, `backup.put` and `backup.get` 2 hours. At pairing the helper receives the phone's whole
 signed pairing body, shows the six-digit check, and stores the approval key itself after local authentication and the
