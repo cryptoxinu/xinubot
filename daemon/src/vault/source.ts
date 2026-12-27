@@ -93,6 +93,18 @@ export function saidIn(r: Reader, space: string, threadId: string, after = 0): S
     .map((x) => (x['card'] === 1 ? { cardId: String(x['id']) } : { messageId: String(x['id']) }));
 }
 
+/** What is stored of these messages and cards, by their ids: enough to tell whether one of them has changed. */
+export const storedOf = (r: Reader, ids: readonly string[]): Map<string, string> =>
+  new Map(
+    r
+      .prepare(
+        `SELECT id, blocks AS said FROM messages WHERE id IN (SELECT value FROM json_each(?1))
+         UNION ALL SELECT id, body FROM cards WHERE id IN (SELECT value FROM json_each(?1))`,
+      )
+      .all([JSON.stringify(ids)])
+      .map((x) => [String(x['id']), String(x['said'])]),
+  );
+
 export function writeSaid(t: Tx, source: Source, blocks: readonly MessageBlock[]): void {
   if ('messageId' in source) return t.rewriteMessage(source.messageId, blocks);
   const row = t.prepare('SELECT body FROM cards WHERE id = ?').get([source.cardId]);

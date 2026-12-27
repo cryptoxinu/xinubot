@@ -203,7 +203,7 @@ export class Late {
     const written = sealing.rewrite(m.blocks, texts, groups, sealed);
     return {
       ...{ source, stored: JSON.stringify(said.blocks), ...written, stamp, gone: [], isMore: false },
-      others: rewritten(sealing, others, groups, sealed),
+      others: await rewritten(sealing, others, groups, sealed),
       isStill,
       values: swapsOf(open, groups, sealed, written),
       isOpen: openIn(groups, texts, m.isOpen).length > 0,

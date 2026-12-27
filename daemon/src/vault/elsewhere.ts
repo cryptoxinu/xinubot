@@ -8,7 +8,7 @@ import { namedAs } from './named.ts';
 import type { Sealed, Sealing } from './sealing.ts';
 import { isInWords, isValueLike } from './suspect.ts';
 import { tokens, trim } from './text.ts';
-import { type Said, newest, readSaid, saidIn, standsIn, textsOf } from './source.ts';
+import { type Said, newest, readSaid, saidIn, standsIn, storedOf, textsOf } from './source.ts';
 
 /*
  * The other messages and answers of the owner in which a value stands that is taken now (R-545). Each of them gets the
@@ -55,8 +55,8 @@ const valuesIn = (words: string): string[] => {
   return list.flatMap((t, i) => (isValueLike(list, i) && !isInWords(t) ? [trim(t.text)] : []));
 };
 
-/** So many are read before everything else has its turn. */
-const PAGE = 100;
+/** So many are read, and so many written anew, before everything else has its turn. */
+const [PAGE, AT_ONCE] = [100, 25];
 /** What somebody is asked about each place: whether the owner has said there that these words are no secret. */
 export type IsKept = (text: string, at: Place, thread: string) => boolean;
 
@@ -115,18 +115,36 @@ export async function elsewhere(
   };
   const [all, until] = store.readTx((r) => [saidIn(r, of.space, of.threadId), newest(r)] as const);
   const others: Elsewhere[] = [];
+  /** What the others say, as it is stored. When it is another text by now, all of it is worked out again. */
+  const known = new Map<string, string>();
   for (let i = 0; i < all.length; i += PAGE) {
-    others.push(...store.readTx((r) => all.slice(i, i + PAGE).flatMap((source) => lookAt(r, source) ?? [])));
+    store.readTx((r) => {
+      const found = all.slice(i, i + PAGE).flatMap((source) => lookAt(r, source) ?? []);
+      others.push(...found);
+      for (const [id, stored] of storedOf(
+        r,
+        found.map((o) => sourceId(o.source)),
+      ))
+        known.set(id, stored);
+    });
     await othersFirst();
   }
-  const known = new Set(others.map((o) => sourceId(o.source)));
+  const isOpen = ({ blocks, places, threadId }: Elsewhere): boolean => {
+    const texts = textsOf(blocks);
+    return places.every((p) => !isKept(texts[p.block] ?? '', p, threadId));
+  };
   return {
     others,
-    isStill: (r) =>
-      keysOf(others) === keysOf(others.flatMap((o) => lookAt(r, o.source) ?? [])) &&
-      saidIn(r, of.space, of.threadId, until).every(
-        (source) => known.has(sourceId(source)) || lookAt(r, source) === null,
-      ),
+    isStill: (r) => {
+      const now = storedOf(r, [...known.keys()]);
+      return (
+        [...known].every(([id, stored]) => now.get(id) === stored) &&
+        others.every(isOpen) &&
+        saidIn(r, of.space, of.threadId, until).every(
+          (source) => known.has(sourceId(source)) || lookAt(r, source) === null,
+        )
+      );
+    },
   };
 }
 
@@ -142,19 +160,16 @@ export const wordsOf = (others: readonly Elsewhere[], groups: readonly Gathered[
       return words.length === 0 ? [] : [words];
     }),
   );
-/** What the others say. When it is another text by now, all of it is worked out again. */
-const keysOf = (list: readonly Elsewhere[]): string =>
-  JSON.stringify(list.map((o) => [sourceId(o.source), o.blocks]));
 
 /** The others as they stand from here on. `sealed` has their words in the order of `wordsOf`. */
-export function rewritten(
+export async function rewritten(
   sealing: Pick<Sealing, 'rewrite'>,
   others: readonly Elsewhere[],
   groups: readonly Gathered[],
   sealed: readonly Sealed[],
-): Other[] {
+): Promise<Other[]> {
   const next = groups.map(() => 0);
-  return others.map((o) => {
+  const one = (o: Elsewhere): Other => {
     const own = groups.flatMap((g, group) => {
       const places = o.places.filter((p) => p.group === group);
       const s = sealed[group];
@@ -172,7 +187,13 @@ export function rewritten(
       items: items.map((s, i): SealedItem => ({ ...s, how: 'same', said: own[i]?.said ?? '' })),
       counts: new Map(own.map((x) => [x.s.item, x.g.places.length])),
     };
-  });
+  };
+  const all: Other[] = [];
+  for (let i = 0; i < others.length; i += AT_ONCE) {
+    if (i > 0) await othersFirst();
+    all.push(...others.slice(i, i + AT_ONCE).map(one));
+  }
+  return all;
 }
 
 /** What goes out of all that was made of a value, and its stand-in. `title`: how the thing is called. */

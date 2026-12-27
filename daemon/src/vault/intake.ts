@@ -256,7 +256,7 @@ export class Intake {
     const taken = {
       ...{ ...written, codes: gone.length, renamed, net, stamp, ...again },
       values: swapsOf(open, groups, sealed, written),
-      others: rewritten(this.#sealing, others, groups, sealed),
+      others: await rewritten(this.#sealing, others, groups, sealed),
       isStill: (r: Pick<SqlDriver, 'prepare'>) => repeats.isAll() && isStill(r),
       ...(back === undefined ? {} : heldIn(back, texts, input.space)),
       ...(repeats.places.length === 0 ? {} : { repeats: repeats.over }),

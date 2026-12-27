@@ -68,7 +68,7 @@ const TEXTS: readonly Texts[] = [
     ...{ at: LATEST, thread: 'x.thread_id' },
   },
 ];
-const PAGE = 500;
+const PAGE = 200;
 /** So many files are read at once, which is ten times as fast as one after another. */
 const AT_ONCE = 16;
 
