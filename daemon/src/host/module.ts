@@ -11,6 +11,7 @@ import type { Tx } from '../store/index.ts';
 import { HostCare } from './care.ts';
 import { TITLES, readinessHealth, setUpHost } from './readiness.ts';
 import { HostRestart } from './restart.ts';
+import { HostSpace } from './room.ts';
 import { HostTalk } from './talk.ts';
 import { lastUp } from './up.ts';
 
@@ -20,6 +21,8 @@ declare module '../host.ts' {
     hostPower: { allowsBackground(): boolean };
     /** L85b: ends the pause before a restart of the Mac, in the transaction of the recovery. */
     hostReturn: { letGo(t: Tx): void };
+    /** L85b: on a disk that is nearly full, takes away what nobody misses, and names what takes the most of it. */
+    makesRoom: { clear(): Promise<void>; largest(): Promise<string[]> };
   }
 }
 
@@ -42,7 +45,7 @@ export function hostModule(o: { link: () => HelperLink; dir: DataDir }): DaemonM
     name: 'host',
     // It speaks before anything goes on after a restart of the Mac.
     core: true,
-    requires: ['healthParts', 'pauseSwitch'],
+    requires: ['healthParts', 'pauseSwitch', 'blobs'],
     wire(h) {
       const { client } = o.link();
       restart = new HostRestart(h);
@@ -50,6 +53,13 @@ export function hostModule(o: { link: () => HelperLink; dir: DataDir }): DaemonM
       const failed = (e: unknown): void => h.log.error('host.power', e);
       h.provide('hostPower', care);
       h.provide('hostReturn', restart);
+      h.provide(
+        'makesRoom',
+        new HostSpace({
+          ...{ dir: o.dir, clock: h.clock, log: h.log },
+          ...{ store: () => h.store, blobs: () => h.port('blobs') },
+        }),
+      );
       client.handle('daemon.power_changed', (said) => {
         care.powerChanged(said).catch(failed);
         return { ok: true };

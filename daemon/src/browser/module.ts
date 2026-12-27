@@ -1,5 +1,4 @@
 import { existsSync } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
 import { availableParallelism, loadavg, userInfo } from 'node:os';
 import { join } from 'node:path';
 import type { CardRecord, Json } from '@xinu/proto';
@@ -18,6 +17,7 @@ import {
 } from '../policy/index.ts';
 import { Registry } from '../registry.ts';
 import type { Tx } from '../store/index.ts';
+import { sizeOf } from '../store/size.ts';
 import { BROWSER_TOOL, browserTool, outlineLinks } from '../tools/browser/browser-tool.ts';
 import { SIGN_IN_TOOL, type SignInTier, signInTool } from '../tools/sign-in/sign-in-tool.ts';
 import { outcomeFor } from '../credentials/rows.ts';
@@ -211,16 +211,3 @@ const spacesIn = (h: Host): { id: string; name: string }[] =>
     .map((row) => String(row['space']))
     .toSorted()
     .map((id) => ({ id, name: id.charAt(0).toUpperCase() + id.slice(1) }));
-
-async function sizeOf(folder: string): Promise<number> {
-  const all = await readdir(folder, { recursive: true, withFileTypes: true }).catch(() => []);
-  const sizes = all
-    .filter((f) => f.isFile())
-    .map((f) =>
-      stat(join(f.parentPath, f.name)).then(
-        (s) => s.blocks * 512,
-        () => 0,
-      ),
-    );
-  return (await Promise.all(sizes)).reduce((a, b) => a + b, 0);
-}
