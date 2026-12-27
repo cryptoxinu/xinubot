@@ -9,7 +9,12 @@ import type {
   AlarmView,
   UpcomingFiring,
 } from '@xinu/proto';
-import { audienceOfRun, audienceOfThreads, isSameAudience, mayHear } from '../engine/automation-visibility.ts';
+import {
+  audienceOfRun,
+  audienceOfThreads,
+  isSameAudience,
+  mayHear,
+} from '../engine/automation-visibility.ts';
 import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -109,7 +114,8 @@ const stemsOf = (text: string): string[] =>
       .toLowerCase()
       .match(/[\p{L}\p{N}]+/gu) ?? []
   ).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w));
-const isSameKind = (one: string, other: string): boolean => stemsOf(one).join(' ') === stemsOf(other).join(' ');
+const isSameKind = (one: string, other: string): boolean =>
+  stemsOf(one).join(' ') === stemsOf(other).join(' ');
 /** "Flights" is the kind of "Flight to Rome". */
 function isOfKind(text: string, kind: string): boolean {
   const [whole, part] = [stemsOf(text), stemsOf(kind)];
@@ -250,7 +256,8 @@ export class AlarmDesk implements Alarms {
     if (!isOne) this.change(t, { kinds: others }, deviceId);
     else if (isPrivate) {
       const own = this.#ownKinds(t, deviceId).find((o) => o.threadId === threadId)?.kinds ?? [];
-      if (others.length === all.length) this.#keepOwn(t, { threadId, kinds: [...own, kind.trim()] }, deviceId);
+      if (others.length === all.length)
+        this.#keepOwn(t, { threadId, kinds: [...own, kind.trim()] }, deviceId);
       this.change(t, { kinds: this.settings(t, deviceId).kinds }, deviceId);
     } else {
       // Now it is said to all, so it is private no more.
@@ -555,7 +562,12 @@ export class AlarmDesk implements Alarms {
    */
   #tellRefused(
     t: Tx,
-    { deviceId, can, firingIds, before }: { deviceId: string; can: Can; firingIds: string[]; before: Said | null },
+    {
+      deviceId,
+      can,
+      firingIds,
+      before,
+    }: { deviceId: string; can: Can; firingIds: string[]; before: Said | null },
   ): Pick<Said, 'isTold' | 'isToldAlone'> {
     const isStill = can !== 'allowed';
     const told = {

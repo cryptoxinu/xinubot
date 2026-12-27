@@ -303,7 +303,11 @@ export function mountScheduler(o: RouteParts): void {
 
   mount<RouteInput, AlarmsAnswer>('GET /alarms', {
     handle: (t, _, c) =>
-      ok({ ...alarms.settings(t, c.deviceId), phones: alarms.phones(t), alarms: alarms.views(t, c.deviceId) }),
+      ok({
+        ...alarms.settings(t, c.deviceId),
+        phones: alarms.phones(t),
+        alarms: alarms.views(t, c.deviceId),
+      }),
   });
 
   mount<RouteInput<AlarmSettingsRequest>, AlarmSettings>('POST /alarms', {
