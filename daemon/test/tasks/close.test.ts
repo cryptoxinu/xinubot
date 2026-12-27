@@ -143,6 +143,20 @@ test('close: a model that breaks off, says nothing or is stopped leaves no run w
   assert.match(lines(stopped), /You stopped this before it was done\.\nNo sign that step 2/);
 });
 
+test('close: a long run that came to no place of its task says so, and does not pass for done', async (t) => {
+  const { d, trip, lines, row } = await day(t, 2);
+  const writes = (n: number): Turn =>
+    calls('files_write', { op: 'write', path: `notes-${n}.md`, content: 'Notes.\n' });
+  const run = await trip(...[1, 2, 3, 4, 5].map(writes), says('All of it is done.'));
+  const [is] = d.rows('SELECT leg, state FROM runs WHERE id = ?', run);
+  assert.equal(is?.['state'], 'succeeded');
+  assert.ok(Number(is['leg']) > 1, `it was in ${String(is['leg'])} legs`);
+  assert.equal(row(run).end, 'partly');
+  assert.match(lines(run), /^Not all of this was done\.$/m);
+  assert.match(lines(run), /No sign that step 1 \("check fares at example\.org"\) was done\./);
+  assert.match(lines(run), /Not checked by code: "Never above 900 euros"/);
+});
+
 test('close: what one leg has checked is in the row, and the end in a later leg still says it', async (t) => {
   const { d, trip, lines, row } = await day(t, 4);
   // The table comes with a call in the first leg, and the last answer has none.
