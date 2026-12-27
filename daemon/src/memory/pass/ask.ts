@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Json, JsonObject, Labels } from '@xinu/proto';
 import type { Budget } from '../../engine/types.ts';
-import type { AllowedChain, ModelClient, ModelRef, ModelRequest } from '../../models/types.ts';
+import type { AllowedChain, ModelClient, ModelRef, ModelRequest, SystemBlock } from '../../models/types.ts';
 import type { Clock, Redactor } from '../../ports.ts';
 import { BudgetGate } from '../../runtime/budget-gate.ts';
 import { checked, contextPolicy } from '../../runtime/provider-check.ts';
@@ -136,7 +136,7 @@ export async function readTurn(p: AskParts, q: Asked, signal: AbortSignal): Prom
     `Today is ${weekday(q.today)}, ${q.today}.`,
     marked('owner_said', q.words),
   ].join('\n\n');
-  const system = [{ text: SYSTEM, cacheMark: true }, ...(q.isEnd ? [{ text: AT_END }] : [])];
+  const system: SystemBlock[] = [{ text: SYSTEM, cacheMark: true }, ...(q.isEnd ? [{ text: AT_END }] : [])];
   const read = await request(p, q, { system, body, output: OUTPUT }, signal);
   if ('why' in read) return { items: null, why: read.why };
   const items = itemsIn(read.said);
@@ -209,7 +209,8 @@ export function parsed(s: string): Json {
     return null;
   }
 }
-export const isRecord = (v: unknown): v is JsonObject => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isRecord = (v: unknown): v is JsonObject =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
 const KINDS = ['fact', 'decision', 'promise', 'preference', 'rule', 'procedure'];
 const STANCES = ['affirmed', 'guessed', 'asked', 'past', 'denied', 'done', 'forget'];
 const WHO = ['only_you', 'everyone', 'every_space'];

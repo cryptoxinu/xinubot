@@ -4,7 +4,17 @@ import type { JsonObject } from '@xinu/proto';
 import type { Day } from '../dates.ts';
 import { spoken } from '../predicates.ts';
 import type { Fact } from '../types.ts';
-import { type AskParts, type Asked, MOST_WORDS, asSent, isRecord, marked, parsed, request, weekday } from './ask.ts';
+import {
+  type AskParts,
+  type Asked,
+  MOST_WORDS,
+  asSent,
+  isRecord,
+  marked,
+  parsed,
+  request,
+  weekday,
+} from './ask.ts';
 import type { Decision, Statement, Turn } from './decide.ts';
 import { placeIn } from './evidence.ts';
 import { isCared, isMoney } from './matter.ts';
@@ -77,7 +87,12 @@ export async function askWhatEnds(
     `Today is ${weekday(q.today)}, ${q.today}.`,
     marked('new_words', asSent(q.words).slice(0, MOST_WORDS)),
   ].join('\n\n');
-  const read = await request(p, q, { system: [{ text: SYSTEM, cacheMark: true }], body, output: OUTPUT }, signal);
+  const read = await request(
+    p,
+    q,
+    { system: [{ text: SYSTEM, cacheMark: true }], body, output: OUTPUT },
+    signal,
+  );
   if ('why' in read) return null;
   const whole = parsed(read.said.slice(read.said.indexOf('{'), read.said.lastIndexOf('}') + 1));
   if (!isRecord(whole) || !Array.isArray(whole['rows'])) return null;
@@ -85,7 +100,7 @@ export async function askWhatEnds(
     const row = q.notes[Number(x['n']) - 1]?.row;
     const answer = ANSWERS.find((a) => a === x['answer']);
     if (row === undefined || answer === undefined) return [];
-    return [[row.id, { answer, from: String(x['from'] ?? ''), quote: String(x['quote'] ?? '').trim() }]];
+    return [[row.id, { answer, from: written(x['from']), quote: written(x['quote']).trim() }]];
   });
   // Two answers for one row are none.
   return new Map(found.filter(([id]) => found.filter(([x]) => x === id).length === 1));
@@ -112,7 +127,9 @@ export function settledBy(
       const verdict = verdicts.get(row.id);
       return verdict === undefined || !stands(verdict.quote, d.from?.message) ? [] : [{ row, ...verdict }];
     });
-    const settled = said.filter((x) => x.answer === 'settled' && !isMoney(x.row.predicate) && !isCared(x.row.predicate));
+    const settled = said.filter(
+      (x) => x.answer === 'settled' && !isMoney(x.row.predicate) && !isCared(x.row.predicate),
+    );
     const starts = said.find((x) => x.answer === 'later' && isDay(x.from) && x.from > today)?.from;
     return {
       ...d,
@@ -121,4 +138,5 @@ export function settledBy(
     };
   });
 }
+const written = (v: unknown): string => (typeof v === 'string' ? v : '');
 const isDay = (text: string): boolean => /^\d{4}-\d{2}-\d{2}$/.test(text) && !Number.isNaN(Date.parse(text));

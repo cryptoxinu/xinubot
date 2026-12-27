@@ -213,7 +213,8 @@ function one(i: PassItem, t: Turn, { own, said, where, at, others }: Seen): Deci
   const predicate = again?.predicate ?? key;
   const kind = predicateOf(predicate);
   const isOfKind = old?.predicate.split('/')[0] === predicate.split('/')[0];
-  const sensitive = isSensitive(i, subject, kind?.slug, kind?.sensitive ?? null) || (isOfKind && old?.sensitive === true);
+  const sensitive =
+    isSensitive(i, subject, kind?.slug, kind?.sensitive ?? null) || (isOfKind && old?.sensitive === true);
   const place = placeOf({
     ...{ ctx: t.ctx, about: i.about, subject, predicate: kind, sensitive, shared: t.shared(predicate) },
     word: byBot ? undefined : (wordOf(i, t, valueAt) ?? wordOf(i, t, at)),
@@ -270,9 +271,13 @@ function ending(
       : [row];
   const [first] = rows;
   if (first === undefined && (i.stance === 'done' || isDebt(now.predicate))) return null;
-  const words = (sentence.length > MOST_AROUND ? clauseAt(t.words, spot) || i.span : sentence).slice(0, MOST_AROUND);
+  const words = (sentence.length > MOST_AROUND ? clauseAt(t.words, spot) || i.span : sentence).slice(
+    0,
+    MOST_AROUND,
+  );
   const kind = predicateOf(now.predicate);
-  const sensitive = rows.some((f) => f.sensitive) || isSensitive(i, now.subject, kind?.slug, kind?.sensitive ?? null);
+  const sensitive =
+    rows.some((f) => f.sensitive) || isSensitive(i, now.subject, kind?.slug, kind?.sensitive ?? null);
   const word = wordOf(i, t, spot);
   const place = placeOf({
     ...{ ctx: t.ctx, about: i.about, subject: now.subject, predicate: kind, sensitive, word },

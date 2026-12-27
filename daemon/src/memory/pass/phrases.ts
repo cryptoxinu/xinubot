@@ -5,14 +5,7 @@ import { UNSPACED } from '../tombstones.ts';
 import { type Sentence, clausesOf, sentencesOf } from './own-words.ts';
 
 export type PhraseClass =
-  | 'fact'
-  | 'correction'
-  | 'standing'
-  | 'task'
-  | 'forget'
-  | 'only_you'
-  | 'everyone'
-  | 'both_spaces';
+  'fact' | 'correction' | 'standing' | 'task' | 'forget' | 'only_you' | 'everyone' | 'both_spaces';
 export interface Phrase {
   class: PhraseClass;
   /** The sentence in which it stands. */

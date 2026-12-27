@@ -83,7 +83,7 @@ export function apply(
     dated.find((x) => holds(x.words, plain(withIsoDays(quote, x.day))))?.m ??
     last;
 
-  const write = (d: Decision, m: Said, go: () => Result | null): void => {
+  const write = (d: Decision, go: () => Result | null): void => {
     try {
       const r = t.savepoint(go);
       if (r === null) dropped++;
@@ -106,10 +106,10 @@ export function apply(
     if (first === undefined) continue;
     const { d, m } = first;
     const refs = [...new Set(all.flatMap((x) => x.d.refs))];
-    if (g.threadId === '') for (const x of all) write(x.d, m, () => keep(t, ledger, g, x.d.statement, m));
+    if (g.threadId === '') for (const x of all) write(x.d, () => keep(t, ledger, g, x.d.statement, m));
     else {
       asked.add(m.id);
-      write(d, m, () => whichIsOver(t, ledger, g, refs, m));
+      write(d, () => whichIsOver(t, ledger, g, refs, m));
     }
   }
   for (const d of decisions) {
@@ -117,10 +117,10 @@ export function apply(
     const statement = d.do === 'which' ? d.statement : d;
     const m = sourceOf(d, statement.quote);
     if (d.do === 'keep' || asked.has(m.id) || g.threadId === '')
-      write(d, m, () => keep(t, ledger, g, statement, m));
+      write(d, () => keep(t, ledger, g, statement, m));
     else {
       asked.add(m.id);
-      write(d, m, () => which(t, ledger, g, d, m));
+      write(d, () => which(t, ledger, g, d, m));
     }
   }
   return { results, dropped, placed };
@@ -237,7 +237,14 @@ function keep(t: Tx, ledger: Ledger, g: Group, s: Statement, m: Said): Result | 
     ...(isStale ? { validTo: m.at } : {}),
   };
   if (g.labels.untrusted && other && there.origin === 'owner' && !s.past && !s.byBot)
-    return doubted(t, ledger, g, there, s.isEnd === true ? isOver(there, m) : { ...fact, instead: there.id }, m);
+    return doubted(
+      t,
+      ledger,
+      g,
+      there,
+      s.isEnd === true ? isOver(there, m) : { ...fact, instead: there.id },
+      m,
+    );
   // What was said after these words stands.
   const over = of.filter((f) => s.settled?.includes(f.id) === true && ledger.saidAt(t, f) <= m.at);
   const instead = s.isEnd === true ? undefined : over[0];

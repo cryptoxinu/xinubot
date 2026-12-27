@@ -97,7 +97,9 @@ function asOne(
   const knows = ({ f, ref }: Saying): boolean =>
     hits.some((i) => i.ref === ref) ||
     ((!f.sensitive || isSensitive) &&
-      scopes.some((s) => s.scope === f.scope && (q.onBehalfOf === undefined || !s.scope.startsWith('bot:'))) &&
+      scopes.some(
+        (s) => s.scope === f.scope && (q.onBehalfOf === undefined || !s.scope.startsWith('bot:')),
+      ) &&
       [q.ctx.bot, q.onBehalfOf].every((b) => b === undefined || f.knownTo === null || f.knownTo.includes(b)));
 
   const rows = r
@@ -158,7 +160,10 @@ function asOne(
           unsettled: {
             ...(last === undefined
               ? {}
-              : { cardId: last.cardId, asks: last.isOpen ? ('card' as const) : mayAsk ? ('talk' as const) : ('no' as const) }),
+              : {
+                  cardId: last.cardId,
+                  asks: last.isOpen ? ('card' as const) : mayAsk ? ('talk' as const) : ('no' as const),
+                }),
             sides: mine.slice(0, MOST_SIDES).map(sideOf),
             ...(mine.length > MOST_SIDES ? { more: mine.length - MOST_SIDES } : {}),
           },
@@ -176,7 +181,11 @@ const isFirst = (x: Saying, n: number, all: readonly Saying[]): boolean =>
  * The sentence in which the owner said it: only what they said to this very bot in this space, and nothing of a message
  * of which something was forgotten or, for a plain fact, something sensitive is known.
  */
-export function heard(r: Reader, q: { ctx: Where; onBehalfOf?: string }, f: Fact | NewFact): string | undefined {
+export function heard(
+  r: Reader,
+  q: { ctx: Where; onBehalfOf?: string },
+  f: Fact | NewFact,
+): string | undefined {
   if (q.onBehalfOf !== undefined || f.source === null) return undefined;
   const m = r
     .prepare(

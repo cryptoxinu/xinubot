@@ -174,9 +174,7 @@ export class Ledger {
       if (owner && this.isHidden(t, there.id)) return this.#replace(t, there, clean);
       if (!owner && there.origin === 'owner') return { status: 'duplicate', id: there.id };
       const isNews = !older && (hasNews(there, clean) || (owner && this.#isBehind(t, there)));
-      const kept = isNews
-        ? this.#replace(t, there, renewed(there, clean))
-        : this.#again(t, there, clean);
+      const kept = isNews ? this.#replace(t, there, renewed(there, clean)) : this.#again(t, there, clean);
       if (owner && clean.instead !== undefined) this.end(t, clean.instead, kept.id, clean.runId);
       this.#tieAll(t, rivals, kept.id, clean);
       return kept;
@@ -193,7 +191,12 @@ export class Ledger {
         clean = { ...clean, predicate: this.#freeKey(t, clean) };
       }
       const [named] = rivals.filter((x) => clean.beside?.includes(x.id) === true && isOneMatter(x, clean));
-      if (there === null && named !== undefined && clean.knownBy !== 'owner' && named.scope.startsWith('space:'))
+      if (
+        there === null &&
+        named !== undefined &&
+        clean.knownBy !== 'owner' &&
+        named.scope.startsWith('space:')
+      )
         clean = { ...clean, ...knowingOf(named, clean) };
       const kept = this.#replace(t, there, clean);
       if (clean.instead !== undefined && clean.validTo === undefined)

@@ -68,12 +68,17 @@ export function changedBy(said: Valued, named: Fact | undefined, rows: readonly 
 }
 /** "I take the ramipril with breakfast" says nothing that is not known. */
 export function isKnownOf(said: Valued, rows: readonly Fact[]): boolean {
-  const [all, own] = [said.value, ''].map((value) => namesOf({ predicate: said.predicate, value })) as [string[], string[]];
+  const [all, own] = [said.value, ''].map((value) => namesOf({ predicate: said.predicate, value })) as [
+    string[],
+    string[],
+  ];
   const isOne = (f: Fact): boolean =>
     [all, ...(predicateOf(f.predicate)?.each === true ? [own] : [])].some(
       (names) => names.length > 0 && isWithin(names, namesOf(f)),
     );
-  return amountsIn(said.value).length === 0 && rows.some((f) => isOneSubject(f.subject, said.subject) && isOne(f));
+  return (
+    amountsIn(said.value).length === 0 && rows.some((f) => isOneSubject(f.subject, said.subject) && isOne(f))
+  );
 }
 
 // -- The words around a thing
@@ -115,6 +120,7 @@ const PERIOD = new RegExp(
 export function withPeriod(words: string, at: Place | null, value: string): string {
   if (at === null || amountsIn(value).length === 0) return value;
   let end = at.end;
-  for (let m = PERIOD.exec(words.slice(end)); m !== null; m = PERIOD.exec(words.slice(end))) end += m[0].length;
+  for (let m = PERIOD.exec(words.slice(end)); m !== null; m = PERIOD.exec(words.slice(end)))
+    end += m[0].length;
   return end === at.end ? value : `${value}${words.slice(at.end, end)}`;
 }

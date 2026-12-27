@@ -45,7 +45,11 @@ const factIs = (q: Reach): string =>
         `(f.valid_to IS NULL OR (f.value <> '(none)' AND ${isTied('f')}))`
       : 'f.valid_from <= $asOf AND (f.valid_to IS NULL OR f.valid_to > $asOf)',
     ...(q.kinds === undefined ? [] : [`f.kind IN ${IN('kinds')}`]),
-    ...(q.auto ? [`(f.open IS NOT 0 OR ${isTied('f')}) AND (f.sensitivity = 'normal' OR f.predicate IN ${IN('named')})`] : []),
+    ...(q.auto
+      ? [
+          `(f.open IS NOT 0 OR ${isTied('f')}) AND (f.sensitivity = 'normal' OR f.predicate IN ${IN('named')})`,
+        ]
+      : []),
     ...(q.within === undefined
       ? []
       : ['(f.valid_from BETWEEN $from AND $to OR f.value GLOB $month OR f.due GLOB $month)']),

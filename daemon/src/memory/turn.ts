@@ -223,7 +223,9 @@ export class TurnRecall {
   }
 
   #logged(t: Tx, o: { runId: string; text: string; items: readonly RecallItem[]; gated: boolean }): void {
-    const items = o.items.flatMap((i) => refsOf(i).map((ref): JsonObject => ({ ref, kind: i.kind, score: i.score })));
+    const items = o.items.flatMap((i) =>
+      refsOf(i).map((ref): JsonObject => ({ ref, kind: i.kind, score: i.score })),
+    );
     const labels = o.items.map((i) => i.labels).reduce(unionLabels, NONE);
     const threadId = t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([o.runId])?.['thread_id'];
     // Of a chat that is private to a device not even the question is written down here (R-140).

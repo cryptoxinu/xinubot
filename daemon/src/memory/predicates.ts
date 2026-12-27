@@ -126,7 +126,11 @@ export function withAmount(old: string, now: string): string | null {
   if (/\p{L}{3}/u.test(besideAmounts(now))) return null;
   const often = now.replace(ONLY_NOW, ' ').replace(/\s+/g, ' ').trim();
   if (often.search(HOW_OFTEN) < 0) return old.replace(was, () => is);
-  return old.replace(HOW_OFTEN, ' ').replace(/\s+/g, ' ').trim().replace(was, () => often);
+  return old
+    .replace(HOW_OFTEN, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(was, () => often);
 }
 export const slug = (text: string): string =>
   text
