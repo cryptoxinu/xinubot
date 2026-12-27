@@ -399,6 +399,8 @@ final class TestWindow {
       try await app.settle()
       let before = app.all(NSScrollView.self)
       app.desk.show(layer: Desk.computer)
+      // The computer says over a line of its own what it does, and until then there are no steps.
+      try await app.wait("at \(size) it says its step") { app.place(of: "computer.step") != nil }
       try await app.settle(.milliseconds(900))
       let panel = try #require(app.all(NSScrollView.self).first { !before.contains($0) })
       let parts = try #require(panel.documentView).frame
