@@ -28,19 +28,62 @@ const AWAKE = 3 * MINUTE;
 /** What tells the owner something. */
 const PARTS = ['scheduler', 'push', 'attention'];
 /**
- * Minutes pass at one stroke here, so whatever asks Xinu Host or starts in that moment has no answer in its time. That is
- * no fault of the month, unless it is said of one of the three parts. Any other error is one.
+ * Minutes pass at one stroke here, so whatever asks Xinu Host or starts in that moment has no answer in its time. These are
+ * the errors that this causes, each by what it says of its cause. Any other is a fault, also of the same part.
  */
+const NO_ANSWER = /^(?:[a-z_]+(?:\.[a-z_]+)+|the host) got no answer$/;
+const OF_THE_CLOCK: Readonly<Record<string, (e: LoggedError) => boolean>> = {
+  // The three that tell the owner something have to be there all the same.
+  'module.off': (e) =>
+    isLate(e, /^it did not start within 10 seconds$/) && !PARTS.includes(e.module ?? 'unknown'),
+  ...Object.fromEntries(
+    ['helper.health', 'desk.look', 'engine.host_probe', 'scheduler.host_probe'].map((event) => [
+      event,
+      (e: LoggedError) => isLate(e, NO_ANSWER),
+    ]),
+  ),
+  // The dates of Xinu Host are read from its last answer about itself, and there was none.
+  'dates.source': ({ source, error, message }) =>
+    source === 'host' && error === 'tool_failed' && message === 'Xinu Host did not answer',
+};
+interface LoggedError {
+  event: string;
+  module?: string;
+  source?: string;
+  error?: string;
+  message?: string;
+}
+const isLate = ({ error, message }: LoggedError, says: RegExp): boolean =>
+  error === 'timeout' && says.test(message ?? '');
 const isOfTheClock = (line: string): boolean => {
+  const e = JSON.parse(line) as LoggedError;
   // Nobody has signed in to it here.
-  if (line.includes('claude-plan')) return true;
-  const { event, module, error } = JSON.parse(line) as { event: string; module?: string; error?: string };
-  // These say in their own words that Xinu Host did not answer. The scheduler asks it how busy the Mac is, and goes on.
-  if (event.endsWith('.host_probe') || event === 'dates.source') return true;
-  return error === 'timeout' && !PARTS.some((part) => module === part || event.startsWith(`${part}.`));
+  return e.module === 'claude-plan' || OF_THE_CLOCK[e.event]?.(e) === true;
 };
 /** Each thing is a run of the scheduler, a card and perhaps a push, and the other tests share the machine. */
 const PATIENCE = 60_000;
+
+test('attention.clock_errors: the errors that a clock which jumps causes are known by their cause, and any other is a fault', () => {
+  const at = (event: string, error: string, message?: string, more: Record<string, string> = {}): boolean =>
+    isOfTheClock(JSON.stringify({ level: 'error', event, ...more, error, message }));
+  const START = 'it did not start within 10 seconds';
+  const host = { source: 'host' };
+  assert.ok(at('module.off', 'timeout', START, { module: 'skills' }));
+  assert.ok(at('helper.health', 'timeout', 'system.health got no answer'));
+  assert.ok(at('engine.host_probe', 'timeout', 'the host got no answer'));
+  assert.ok(at('dates.source', 'tool_failed', 'Xinu Host did not answer', host));
+  for (const is of [
+    at('module.off', 'timeout', START, { module: 'push' }),
+    at('module.off', 'tool_failed', 'its file is broken', { module: 'skills' }),
+    at('engine.host_probe', 'TypeError'),
+    at('scheduler.host_probe', 'tool_failed', 'the disk could not be read or written'),
+    at('dates.source', 'TypeError', undefined, host),
+    at('dates.source', 'tool_failed', 'Xinu Host did not answer', { source: 'relay' }),
+    at('mail.send', 'timeout', 'mail.send got no answer'),
+    at('views.show', 'timeout', START),
+  ])
+    assert.equal(is, false);
+});
 
 test('attention.budget_month: a month at four times the normal day never rings more than 8 times a day, never twice, and lists what it held', async (t) => {
   const apple = await new FakePush().open(t);

@@ -138,11 +138,11 @@ const allFiles = (): string[] => [
     ...JOURNEYS.flatMap((j) => filesOfJourney(ROOT, j)),
   ]),
 ];
-/** Whether a test of this name, up to the colon, stands in the file. */
-const holdsCase = (file: string, name: string): boolean => {
-  const text = readFileSync(join(ROOT, file), 'utf8');
-  return [`'`, '"', '`'].some((q) => text.includes(`test(${q}${name}:`));
-};
+/** Whether a test of this name, up to the colon, stands in the file. A long name stands on a line of its own. */
+const holdsCase = (file: string, name: string): boolean =>
+  new RegExp(`(?<![\\w$])test\\(\\s*['"\`]${RegExp.escape(name)}:`).test(
+    readFileSync(join(ROOT, file), 'utf8'),
+  );
 /** What `--only` names, with commas between: budgets by their id, and tests by their name up to the colon. */
 export function onlyAsked(only: string | undefined): { budgets: string[]; cases: string[] } {
   const names = (only ?? '').split(',').filter((n) => n !== '');

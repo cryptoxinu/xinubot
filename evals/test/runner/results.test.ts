@@ -342,6 +342,8 @@ test('stub.rules: a stub and a part never pass, and one is forgotten once its to
 test('runner.names: a test, a journey of the owner and the long plan are found by the names that the plan gives them', () => {
   const [taught, plan] = ['evals/test/journey-s26/taught.test.ts', 'evals/test/plan-300/plan.test.ts'];
   assert.deepEqual(select({ only: 'journey-s26-taught' }), [taught]);
+  // This name stands on the line below its `test(`.
+  assert.deepEqual(select({ only: 'journey.S6' }), ['evals/test/journey-s6/journey.chrome.test.ts']);
   assert.deepEqual(select({ journey: 'plan-300' }), [plan]);
   assert.deepEqual(select({ journey: 'OJ31' }), ['evals/test/journey-oj31/taught-by-talking.test.ts']);
   assert.deepEqual(select({ only: 'journey-s26-taught,plan-300' }).toSorted(), [taught, plan]);
