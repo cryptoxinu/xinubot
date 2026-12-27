@@ -195,6 +195,7 @@ export function githubSource(parts: GitHubSourceParts): GitHubSource {
     everyMinutes: () => 5,
     async prepare({ source }, space, signal) {
       if (parts.select === undefined) throw new XinuError('unsupported', 'GitHub notices are switched off');
+      if (source.type !== 'registered') refuse('', 'choose GitHub notices');
       const { selection: before, maxRunsPerDay, everyonesChecks, ...params } = source.params;
       // Of what was looked up before only the owner's choices count. Which repositories there are is read again.
       const kept = typeof before === 'object' && !Array.isArray(before) ? before : null;
@@ -208,7 +209,7 @@ export function githubSource(parts: GitHubSourceParts): GitHubSource {
         ...(runs === undefined ? {} : { maxRunsPerDay: runs }),
         ...(everyones === true ? { everyonesChecks: true } : {}),
       });
-      return { params: { ...params, selection: selection as unknown as JsonObject }, recheck };
+      return { params: { ...params, selection }, recheck };
     },
     describe(_, trigger) {
       const signed = readable(trigger);

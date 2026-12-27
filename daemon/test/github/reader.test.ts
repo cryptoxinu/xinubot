@@ -19,7 +19,7 @@ const c: Credentials = {
   claims: () => null,
 };
 const check = (id = 8) => `github:connection:7:11:run:${id}:2`;
-const review = 'github:connection:7:11:review:31:4:2';
+const review = 'github:connection:7:11:review:31:4:2:1800000000000';
 const silent = () => Promise.reject(new XinuError('timeout', 'GitHub did not answer in time'));
 const change: GitHubChange = {
   ...{ title: 'Add a page', description: 'It was missing.', more: false },
@@ -172,9 +172,16 @@ test('github.reader: twenty long firings stay within the room of a run, and the 
   const all = [...Object.values(found), ...named].map((e) => JSON.stringify(e)).join('\n');
   assert.ok(all.length <= 8000, String(all.length));
   for (const event of Object.values(found)) {
-    assert.equal(event['moreJobs'], 1);
+    assert.equal(event['moreJobs'], 2);
     const logs = event['failed'] as { log: string }[];
-    assert.ok(logs.length === 2 && logs.every(({ log }) => log.endsWith('##[error]the reason')));
+    assert.ok(logs.length === 1 && logs.every(({ log }) => log.endsWith('##[error]the reason')));
     assert.match(JSON.stringify(event['change']), /added f0/);
   }
+
+  // One alone has all of the room, and two of its jobs.
+  const [one] = Object.values(await x.read(check()));
+  assert.ok(one && JSON.stringify(one).length <= 7600);
+  assert.equal(one['moreJobs'], 1);
+  const logs = one['failed'] as { log: string }[];
+  assert.ok(logs.length === 2 && logs.every(({ log }) => log.length > 500));
 });

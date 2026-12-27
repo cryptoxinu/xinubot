@@ -272,11 +272,11 @@ test('github.poll: a whole list keeps its validator beside one that needs every 
 
 test('github.poll: fifteen lists of three pages are all whole after three looks, and a later rerun is found', async () => {
   const repos = names(15);
-  let again: number | undefined;
+  const rerun: { id?: number } = {};
   const { look, whole } = setup(repos, both, (name, kind, page) => {
     if (kind !== 'failure') return undefined;
     const place = repos.indexOf(name);
-    return pastRuns(place, page, place === 14 ? again : undefined);
+    return pastRuns(place, page, place === 14 ? rerun.id : undefined);
   });
   for (const count of [7, 14, 15]) {
     const { asked, firings } = await look();
@@ -286,7 +286,7 @@ test('github.poll: fifteen lists of three pages are all whole after three looks,
     assert.equal(whole('failure').length, count);
   }
   // It stands on the third page, which has its turn again within three looks.
-  again = 240;
+  rerun.id = 240;
   const found: unknown[] = [];
   for (let n = 0; n < 3; n++) {
     const { firings } = await look();

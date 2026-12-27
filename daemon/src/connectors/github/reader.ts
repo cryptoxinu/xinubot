@@ -12,14 +12,16 @@ export type GitHubDetails = Record<string, JsonObject>;
 
 /** Of all firings of one run together, as text. The scheduler shortens anything longer from its end. */
 const ROOM = 7600;
-/** What the names and numbers of one event take. */
-const FRAME = 400;
-/** A name or a title, as text. */
-const LINE = 160;
+/** What the names of the fields take that come to an event after it was measured. */
+const FIELDS = 60;
+/** A title, and the name of a workflow, a job or its steps, as text. */
+const TITLE = 100;
+const NAME = 60;
 const MOST_JOBS = 2;
 /** Of more firings the others are named as they came. One push can break twenty checks for one reason. */
 const MOST_READ = 4;
-const NAMED = 130;
+/** Such an event beside the name of its repository. */
+const NAMED = 100;
 /** After the line with the error a runner only tidies up. */
 const AFTER_ERROR = 5;
 const NOT_READ = 'could not be read';
@@ -33,7 +35,7 @@ function fitted(text: string, room: number, keep: 'start' | 'end' = 'start'): st
   }
   return part;
 }
-const sizeOf = (text: string): number => JSON.stringify(text).length;
+const sizeOf = (value: string | JsonObject): number => JSON.stringify(value).length;
 
 /** The lines up to the last error, without colours and the time before each line. */
 function whyFailed(log: string): string {
@@ -48,13 +50,13 @@ function whyFailed(log: string): string {
 function changeOf(change: GitHubChange, room: number, mask: (text: string) => string): JsonObject {
   const { files, more } = change;
   const [title, description] = [mask(change.title), mask(change.description)];
-  const head = { title: fitted(title, LINE), description: fitted(description, Math.floor(room / 5)) };
+  const head = { title: fitted(title, TITLE), description: fitted(description, Math.floor(room / 5)) };
   const names = files.map((f) => `${f.status} ${f.name}`);
   const all = [
     [...names, ...(more ? ['and more files'] : [])].join('\n'),
     ...files.map((f) => (f.patch === '' ? '' : `--- ${f.name}\n${f.patch}`)).filter((x) => x !== ''),
   ].join('\n\n');
-  return { ...head, files: fitted(mask(all), Math.max(0, room - JSON.stringify(head).length)) };
+  return { ...head, files: fitted(mask(all), Math.max(0, room - sizeOf(head) - FIELDS)) };
 }
 
 /**
@@ -74,7 +76,9 @@ export async function githubRead(
 ): Promise<GitHubDetails> {
   const details: GitHubDetails = {};
   const read = keys.slice(0, MOST_READ);
-  const share = Math.floor((ROOM - NAMED * (keys.length - read.length)) / Math.max(1, read.length)) - FRAME;
+  const named = NAMED + Math.max(0, ...Object.keys(watch.repos).map((name) => name.length));
+  const share = Math.floor((ROOM - named * (keys.length - read.length)) / Math.max(1, read.length));
+  const mostJobs = read.length > 1 ? 1 : MOST_JOBS;
   await client.within(ms, async (limit) => {
     const lent = { ...c, signal: c.signal ? AbortSignal.any([c.signal, limit.signal]) : limit.signal };
     /** Undefined: it could not be read, and the run begins without it. */
@@ -99,34 +103,41 @@ export async function githubRead(
       };
       if (firing.kind === 'review') {
         const { number, request } = firing;
-        const change = await changed(number, share);
-        details[key] = { what: 'review_asked', repo: name, id, number, request, change };
+        const base = { what: 'review_asked', repo: name, id, number, request };
+        details[key] = { ...base, change: await changed(number, share - sizeOf(base) - FIELDS) };
         continue;
       }
       const { attempt } = firing;
       const about = await tried(() => client.runAbout(lent, name, id));
       const jobs = await tried(() => client.failedJobs(lent, name, id, attempt));
       const pull = about?.pullNumber ?? null;
-      // The log says more about a failure than the change does.
-      const forLogs = Math.floor(pull === null ? share : share * 0.6);
-      const first = jobs?.slice(0, MOST_JOBS) ?? [];
-      const logs: JsonObject[] = [];
-      for (const job of first) {
-        const log = await tried(() => client.logEnd(lent, name, job.id));
-        logs.push({
-          ...{ job: fitted(mask(job.name), LINE), steps: fitted(mask(job.steps.join(', ')), LINE) },
-          log:
-            log === undefined ? NOT_READ : fitted(mask(whyFailed(log)), forLogs / first.length - LINE, 'end'),
-        });
-      }
-      details[key] = {
+      const more = (jobs?.length ?? 0) - mostJobs;
+      const base = {
         ...{ what: 'check_failed', repo: name, id, attempt },
         ...(about === undefined
           ? {}
-          : { workflow: fitted(mask(about.workflow), LINE), title: fitted(mask(about.title), LINE) }),
-        failed: jobs === undefined ? NOT_READ : logs,
-        ...((jobs?.length ?? 0) > MOST_JOBS ? { moreJobs: (jobs?.length ?? 0) - MOST_JOBS } : {}),
-        ...(pull === null ? {} : { pullRequest: pull, change: await changed(pull, share - forLogs) }),
+          : { workflow: fitted(mask(about.workflow), NAME), title: fitted(mask(about.title), TITLE) }),
+        ...(more > 0 ? { moreJobs: more } : {}),
+        ...(pull === null ? {} : { pullRequest: pull }),
+      };
+      const left = share - sizeOf(base) - FIELDS;
+      const first = jobs?.slice(0, mostJobs) ?? [];
+      // The log says more about a failure than the change does.
+      const forJob = Math.floor((pull === null ? left : left * 0.6) / Math.max(1, first.length));
+      const logs: JsonObject[] = [];
+      for (const job of first) {
+        const log = await tried(() => client.logEnd(lent, name, job.id));
+        const names = { job: fitted(mask(job.name), NAME), steps: fitted(mask(job.steps.join(', ')), NAME) };
+        const room = Math.max(0, forJob - sizeOf(names) - '"log":,'.length);
+        logs.push({
+          ...names,
+          log: log === undefined ? NOT_READ : fitted(mask(whyFailed(log)), room, 'end'),
+        });
+      }
+      const failed = jobs === undefined ? NOT_READ : logs;
+      details[key] = {
+        ...{ ...base, failed },
+        ...(pull === null ? {} : { change: await changed(pull, left - JSON.stringify(failed).length) }),
       };
     }
   });
