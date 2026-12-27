@@ -26,6 +26,7 @@ struct Composer: View {
   @Environment(\.dynamicTypeSize) private var textSize
   @Environment(Desk.self) private var desk: Desk?
   @Environment(\.saidHere) private var saidHere
+  @Environment(\.voice) private var voice
 
   var body: some View {
     VStack(alignment: .leading, spacing: Space.s) {
@@ -58,6 +59,7 @@ struct Composer: View {
       if let late = composer.readings.first(where: { $0.state == .late }) {
         note(Self.late(isPhoto: late.isPhoto), id: "composer.late_note")
       }
+      if let voice { TalkLine(voice: voice) }
       GlassEffectContainer(spacing: Space.s) {
         HStack(alignment: .bottom, spacing: Space.s) {
           AddMenu(composer: composer)
@@ -76,6 +78,13 @@ struct Composer: View {
       return !files.isEmpty
     }
     .sensoryFeedback(.impact(weight: .light), trigger: sent)
+    .onChange(of: voice?.sends) { old, _ in
+      guard old != nil else { return }
+      sent += 1
+      didSend()
+    }
+    // The words were sent or taken away by hand.
+    .onChange(of: composer.holdsSend) { _, holds in if !holds { voice?.talk.reviewed() } }
     .modifier(
       PhotoWarningLayer(model: model) { warning in
         submit(newThread: warning.newThread, confirming: warning)
@@ -184,7 +193,7 @@ struct Composer: View {
         EntryView(
           text: $composer.text, label: asks,
           maxLines: Size.fieldLines, focus: desk?.writes, calls: model.calls,
-          onChange: composer.edited, onSubmit: send, onFiles: take
+          onChange: edited, onSubmit: send, onFiles: take
         )
         .overlay(alignment: .topLeading) {
           if composer.text.isEmpty {
@@ -215,19 +224,25 @@ struct Composer: View {
   private var actions: some View {
     // The circles are smaller than what a finger hits, and that must not touch either.
     HStack(spacing: Space.m + 2 * rim) {
-      if model.offersStop {
+      // While it listens there is one button, which stays where the finger is.
+      if model.offersStop, !isHearing {
         let word: LocalizedStringKey = model.endsJob ? "End the job" : "Stop"
         button(.stop, word, id: "composer.stop", isReady: !model.isStopping) {
           Task { await model.stop() }
         }
         .keyboardShortcut(".", modifiers: .command).help(word)
       }
-      if model.offersSend {
+      if let voice, isHearing || composer.isSpoken || !composer.holdsSend {
+        TalkButton(talk: voice.talk)
+      }
+      if voice == nil ? model.offersSend : composer.holdsSend && !isHearing {
         button(.send, "Send", id: "composer.send", isReady: composer.canSend, act: send)
       }
     }
     .padding(.bottom, rim)
   }
+
+  private var isHearing: Bool { voice?.talk.state.isHearing == true }
 
   private func button(
     _ kind: ComposerButton.Act, _ name: LocalizedStringKey, id: String, isReady: Bool = true,
@@ -283,8 +298,14 @@ struct Composer: View {
 
   // MARK: Acting
 
+  private func edited(_ change: TextChange) {
+    composer.edited(change)
+    // Whoever changes the words by hand also sends them by hand.
+    voice?.talk.reviewed()
+  }
+
   private func send() {
-    guard composer.canSend else { return }
+    guard composer.canSend, voice?.take(typed: composer) != true else { return }
     submit(newThread: false)
   }
 

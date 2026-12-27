@@ -25,6 +25,8 @@ final class ComposerState {
   var isBeside = false {
     didSet { if isBeside != oldValue, !isTakingOver, !typed.isEmpty { changed() } }
   }
+  /// Some of the words were spoken on this device. The bot takes them like typed ones, and its answer may be read aloud.
+  private(set) var isSpoken = false
   /// The task that is being changed. Its name goes in front of what is sent.
   private(set) var about: String?
   /// Files that are being read and copied, in the order they were picked.
@@ -172,14 +174,22 @@ final class ComposerState {
     isTakingOver = false
     ranges = unsent.ranges
     attachments = unsent.attachments
+    if text.isEmpty { isSpoken = false }
   }
 
   // MARK: Typing
 
   func edited(_ change: TextChange) { ranges = Composition.apply(change, to: ranges) }
 
+  /// The words of a turn by voice, with what stood in the field before them.
+  func dictate(_ words: String) {
+    isSpoken = !words.isEmpty
+    text = words
+  }
+
   private func changed() {
     problem = nil
+    if text.isEmpty { isSpoken = false }
     guard isHydrated else { return }
     let unsent = typed
     save { [id, isBeside] in await $0.ownerState.type(unsent, in: id, beside: isBeside) }
@@ -258,7 +268,10 @@ final class ComposerState {
     var blocks: [MessageBlock] = attachments.map(MessageBlock.attachment)
     if !words.isEmpty {
       blocks.append(
-        .text(TextBlock(text: words, inputKind: .typed, ranges: spans.isEmpty ? nil : spans)))
+        .text(
+          TextBlock(
+            text: words, inputKind: isSpoken ? .spoken : .typed,
+            ranges: spans.isEmpty ? nil : spans)))
     }
     return blocks
   }
@@ -273,7 +286,7 @@ final class ComposerState {
     guard kept == seen, about == task, isBeside == beside, let blocks = blocks() else {
       return false
     }
-    let note = leftOut
+    let (note, spoken) = (leftOut, isSpoken)
     let aside = beside && thread == nil
     about = nil
     show(UnsentText(text: "", ranges: [], attachments: []))
@@ -288,6 +301,7 @@ final class ComposerState {
     } catch {
       (leftOut, about) = (note, task)
       showFirst(kept, beside: beside)
+      isSpoken = isSpoken || spoken
       problem = Words.problem(error)
       return false
     }

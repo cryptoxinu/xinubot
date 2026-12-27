@@ -1,0 +1,130 @@
+import Look
+import SwiftUI
+import XinuCards
+import XinuCompat
+import XinuSpeech
+
+/// What stands over the field about talking. There is one at a time, and what the owner has to answer comes first.
+enum TalkPrompt: Equatable {
+  case microphone
+  case download(bytes: Int64?)
+  case downloading(Double?)
+  case hearing(String)
+  case leaving
+  case reading
+  case failed(TalkFailure)
+  case note(TalkNote)
+  case told(Voice.Told)
+  case readAloud
+  case language(String)
+  case inCall
+
+  @MainActor static func now(_ voice: Voice) -> TalkPrompt? {
+    let talk = voice.talk
+    if talk.state.isHearing { return .hearing(talk.heard.tentative) }
+    if talk.isLeaving { return .leaving }
+    switch talk.question {
+    case .microphone: return .microphone
+    case .download(let bytes): return .download(bytes: bytes)
+    case .downloading(let part): return .downloading(part)
+    case nil: break
+    }
+    if case .failed(let failure) = talk.state { return .failed(failure) }
+    if let note = talk.note { return .note(note) }
+    if let told = voice.told { return .told(told) }
+    if talk.state.isSpeaking { return .reading }
+    if voice.asksToRead { return .readAloud }
+    if let language = voice.otherLanguage { return .language(language) }
+    return talk.isInCall ? .inCall : nil
+  }
+}
+
+struct TalkLine: View {
+  let voice: Voice
+
+  var body: some View {
+    if let prompt = TalkPrompt.now(voice) {
+      VStack(alignment: .leading, spacing: Space.s) {
+        words(prompt).font(Letters.small).foregroundStyle(Tint.text2)
+          .fixedSize(horizontal: false, vertical: true)
+          .accessibilityIdentifier("composer.talk.line")
+        HStack(spacing: Space.s) { buttons(prompt) }
+      }
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .accessibilityElement(children: .contain)
+      .task(id: told) {
+        guard let told else { return }
+        try? await Task.sleep(for: Self.stays)
+        if !Task.isCancelled { voice.forget(told) }
+      }
+    }
+  }
+
+  private static let stays: Duration = .seconds(8)
+  private var told: Voice.Told? { voice.told }
+  private var talk: Talk { voice.talk }
+
+  private func words(_ prompt: TalkPrompt) -> Text {
+    switch prompt {
+    case .microphone: Text(TalkWords.whyMicrophone)
+    case .download(let bytes):
+      Text(
+        TalkWords.download(
+          TalkWords.language(voice.settings.locale.identifier), bytes: bytes))
+    case .downloading(let part): Text(TalkWords.downloading(part))
+    // What may still change stands here, and what is certain in the field.
+    case .hearing(let tentative):
+      Text(
+        verbatim: tentative.isEmpty ? TalkWords.listening : "\(TalkWords.listening): \(tentative)")
+    case .leaving: Text(TalkWords.leaving)
+    case .reading: Text(TalkWords.reading)
+    case .failed(let failure): Text(TalkWords.failure(failure))
+    case .note(let note): Text(TalkWords.note(note))
+    case .told(let told): Text(verbatim: told.words)
+    case .readAloud: Text(TalkWords.readAloud)
+    case .language(let language): Text(TalkWords.offer(TalkWords.language(language)))
+    case .inCall: Text(TalkWords.inCall)
+    }
+  }
+
+  @ViewBuilder private func buttons(_ prompt: TalkPrompt) -> some View {
+    switch prompt {
+    case .microphone:
+      word("Allow the microphone", "allow") { Task { await talk.allowMicrophone() } }
+      later
+    case .download:
+      word("Download", "download") { talk.startDownload() }
+      later
+    case .downloading(let part):
+      // What the system does by itself goes on whatever is tapped here.
+      if part != nil { word("Cancel", "cancel") { talk.dropQuestion() } }
+    case .hearing, .leaving:
+      WordButton(prompt == .leaving ? "Undo" : "Cancel", .ink, id: "composer.talk.cancel") {
+        talk.cancel()
+      }
+      .keyboardShortcut(.cancelAction)
+    case .reading: word("Stop speaking", "quiet") { talk.stopSpeaking() }
+    case .failed(.microphoneDenied):
+      word("Open Settings", "settings", act: { voice.gear.openSettings() })
+    case .failed, .note, .inCall: EmptyView()
+    case .told: word("Undo", "undo") { voice.undo() }
+    case .readAloud:
+      word("With headphones", "headphones") { voice.reads(.headphones) }
+      word("Always", "always") { voice.reads(.always) }
+      word("No", "never") { voice.reads(.off) }
+    case .language(let language):
+      word("Yes", "language.yes") { voice.answer(language: language, listens: true) }
+      word("No", "language.no") { voice.answer(language: language, listens: false) }
+    }
+  }
+
+  private var later: some View {
+    WordButton("Not now", id: "composer.talk.later") { talk.dropQuestion() }
+  }
+
+  private func word(
+    _ title: LocalizedStringKey, _ id: String, act: @escaping () -> Void
+  ) -> some View {
+    WordButton(title, .ink, id: "composer.talk.\(id)", action: act)
+  }
+}

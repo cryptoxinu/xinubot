@@ -185,6 +185,7 @@ struct WorkspaceView: View {
     .task { await rooms.follow() }
     .task { await kept.follow() }
     .modifier(HoldsReminders(workspace))
+    .modifier(OpensToTalk(workspace: workspace, stage: stage, roster: roster, jump: $jump))
     .task(id: workspace.link.isLive) { await PutBackSurface.openIfUnread(stage) }
     .rereads(workspace, stage, on: workspace.news.health) {
       await roster.setUp.read(from: workspace)

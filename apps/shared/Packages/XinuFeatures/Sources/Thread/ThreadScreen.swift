@@ -35,6 +35,7 @@ public struct ThreadScreen: View {
   @State private var wanted: ReadingPlace?
   @State private var inView = RowsInView()
   @Environment(\.scenePhase) private var scenePhase
+  @Environment(\.talkGear) private var talkGear
   @Environment(\.dismiss) private var dismiss
   /// The window of the Mac.
   @Environment(Desk.self) private var desk: Desk?
@@ -135,6 +136,7 @@ public struct ThreadScreen: View {
         if !Task.isCancelled { model.hasSecondOpinion = supported }
       }
       .staysOpen(workspace, while: model.isAnswering)
+      .talks(model, stage)
       .task(id: model.lacksEarlier) { await model.bringEarlier() }
       .onChange(of: stage.pendingWish(for: model.id, bot: bot.slug), initial: true) { _, wish in
         guard let wish, stage.wish == wish else { return }
@@ -500,6 +502,10 @@ public struct ThreadScreen: View {
         .accessibilityIdentifier("thread.can_do")
         Button("Memory", systemImage: "brain") { go(.memory(bot.slug)) }
           .accessibilityIdentifier("thread.memory")
+        if talkGear != nil {
+          Button("Talking", systemImage: "mic") { stage.surface = TalkingSurface.route(bot) }
+            .accessibilityIdentifier("thread.talking")
+        }
         if let talk = model.content.thread {
           Section { TalkMenu(thread: talk, stage: stage) { saving = talk.id } }
         }

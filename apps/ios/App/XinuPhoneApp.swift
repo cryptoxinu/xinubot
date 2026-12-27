@@ -37,6 +37,7 @@ struct XinuPhoneApp: App {
   private var root: some View {
     AppView(client: phone.client, scanner: scanner)
       .environment(\.attachmentSources, .phone)
+      .environment(\.talkGear, .phone)
   }
 
   private var scanner: CodeScanner {

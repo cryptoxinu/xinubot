@@ -78,6 +78,7 @@ private struct MacRoot: View {
       .environment(\.openKeptWindow, { [presence] in presence.kept.open($0) })
       .environment(\.macOptions, presence.around.options)
       .environment(\.saidHere, { [presence] in presence.said($0) })
+      .environment(\.talkGear, .mac)
       .onAppear {
         presence.mainWindow { [openWindow] in openWindow(id: "main") }
         presence.kept.start(client: client, desk: desk) { [presence] in presence.showMain() }
