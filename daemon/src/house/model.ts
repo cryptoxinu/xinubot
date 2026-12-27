@@ -234,6 +234,12 @@ export const stateOf = (states: readonly HouseState[], ability: Ability): HouseS
 /** What a thing says of itself, or said a moment ago: a sensor with a battery sleeps between two words. */
 export const isOfNow = (reach: HousePart['reach']): boolean => reach === 'ok' || reach === 'sleeping';
 
+/** What a sensor warns of that goes on until somebody ends it. */
+export const DANGERS = ['smoke', 'gas', 'leak'] as const;
+export type Danger = (typeof DANGERS)[number];
+/** What of it a sensor finds now. */
+export const dangersIn = (told: Value): Danger[] =>
+  isObject(told) ? DANGERS.filter((d) => told[d] === true) : [];
 /** What somebody goes to bed on: a way into the house, an alarm, and what warns of an open window, of smoke or of gas. */
 export const isWatched = ({ kind, state }: Pick<HousePart, 'kind' | 'state'>): boolean =>
   wayOf(kind) !== undefined || kind === 'alarm' || contactOf(state) !== undefined || isFireAlarm(state);

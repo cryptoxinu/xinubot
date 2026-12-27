@@ -18,7 +18,7 @@ import {
   automationText,
   readAutomation,
 } from '../../scheduler/automation.ts';
-import { digestFor, isOurs, takesTap } from '../../scheduler/right.ts';
+import { digestFor, isOurs, isOwnersJob } from '../../scheduler/right.ts';
 import { inForce } from '../../scheduler/holds.ts';
 import { type FirstCost, LEARN_LOOP, offeredBudget } from '../../scheduler/offer.ts';
 import { fire } from '../../scheduler/occurrences.ts';
@@ -326,7 +326,7 @@ export function scheduleTool(p: ScheduleParts): Tool {
   }
 
   /** The owner turned this one on with a tap, so they hear of it whenever a bot stops it or starts it again. */
-  const tapped = (a: Automation | null, bot: string): boolean => a !== null && takesTap(a, bot);
+  const tapped = (a: Automation | null, bot: string): boolean => a !== null && isOwnersJob(a, bot);
   /** Only what its bot stopped is started again without a question: what holds it, or put it off, had a reason. */
   const startsFree = ({ s, sheet, isWaiting }: ReturnType<typeof again>): boolean =>
     !isWaiting &&

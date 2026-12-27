@@ -356,8 +356,13 @@ test('house.matter.conformance: what a bridge cannot reach is not asked with suc
   const [door, lamp] = [of('lock'), of('light')];
   assert.equal((await act(r, door.part, 'lock', 'locked')).result, 'confirmed', 'the bridge says yes');
   for (const [child, { device }] of [['doorChild', door] as const, ['child1', lamp] as const]) {
+    const at = Date.now();
     await bridge.set('bridgedDeviceBasicInformation', { reachable: false }, child);
-    await r.event('reach', (e) => e.reach.device === device && e.reach.state === 'no_answer');
+    const { reach } = await r.event(
+      'reach',
+      (e) => e.reach.device === device && e.reach.state === 'no_answer',
+    );
+    assert.ok(reach.since >= at, 'it is silent since then, and not since the bridge was added');
   }
   const from = r.events.length;
   // The bridge takes both, and what it stores is as they were asked to be.

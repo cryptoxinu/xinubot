@@ -43,7 +43,7 @@ export function endDrafts(t: Tx): number {
       isBlank || context.recipients === undefined
         ? context
         : {
-            ...without(context, 'notSent', 'canSend'),
+            ...without(context, 'notSent', 'canSend', 'copies'),
             ...{ mayHaveGone: true, was: withThis(context.was ?? [], wasOf(key, d, context)) },
           };
     set.run([JSON.stringify(next), rev, String(d['id'])]);

@@ -251,7 +251,7 @@ function checked(
   const { times, rest } = timed(text);
   const open: ReturnType<MetricClaims['check']>['open'] = [];
   const stated = new Set<Claim>();
-  let needsFigure: string | undefined;
+  const needs = new Set<string>();
   let last: string | null = null;
   // "Revenue a year ago:" dates what stands under it.
   let heading: Time[] = [];
@@ -312,9 +312,7 @@ function checked(
       for (const { claim } of right) stated.add(claim);
       if (right.length > 0) continue;
       const [way] = ways;
-      if (way?.missing === true) {
-        needsFigure ??= wanted(way.metric, text, near.get(f) ?? []);
-      }
+      if (way?.missing === true) needs.add(wanted(way.metric, text, near.get(f) ?? []));
       const was = claims.find((c) => {
         const k = known(c);
         return metrics.includes(c.metric) && k !== null && isSame(f, k, words) && !stands(book, c);
@@ -342,10 +340,10 @@ function checked(
             times.every((time) => isOf(time, claim)),
         )
       )
-        needsFigure ??= wanted(metric, item, times);
+        needs.add(wanted(metric, item, times));
     }
   }
-  return { open, stated: [...stated], ...(needsFigure === undefined ? {} : { needsFigure }) };
+  return { open, stated: [...stated], needs: [...needs] };
 }
 /** Whether the row of a claim is still the one that was approved. */
 const stands = (book: Book, c: Claim): boolean =>

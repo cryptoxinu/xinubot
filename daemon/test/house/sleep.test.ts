@@ -125,6 +125,9 @@ test('house.matter.conformance: a sensor that sleeps through a restart is waited
   // Twice its hour is over.
   const end = await r.event('reach', (e) => e.reach.device === asleep && e.reach.state === 'no_answer');
   assert.equal(end.reach.isAwaited, undefined);
+  // That it is gone is noticed late, and the house hears when it was last heard.
+  assert.ok((end.reach.heardAt ?? Infinity) < end.reach.since);
   sensor.manners.isOff = false;
-  await r.event('reach', (e) => e.reach.device === asleep && e.reach.state === 'ok');
+  const back = await r.event('reach', (e) => e.reach.device === asleep && e.reach.state === 'ok');
+  assert.equal(back.reach.heardAt, undefined);
 });

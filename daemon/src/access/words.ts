@@ -40,6 +40,10 @@ const TRACKERS =
 const FORMS = 'Read a web form that you name, and put one sheet with every line of it before you';
 const SENDS_FORM = 'Filling in and sending a web form. You sign one sheet for each form';
 const HOME = 'See how things are at home, and keep the names, rooms and scenes you say';
+const HOME_RULE =
+  'Write a routine for your home and put it before you. It stays off until you turn it on yourself';
+const HOME_PLACE =
+  'Keep the town you name as the place of your home, for sunrise and sunset. A routine you turned on that goes by the sun follows it at once';
 /**
  * Full access leaves these to the mode of the bot, which can let them go. A press on a site is none of them: whatever a
  * tab shows is text from outside, and after that no mode answers.
@@ -196,6 +200,8 @@ const ROWS: Readonly<Record<string, string>> = {
   'house.group': HOME,
   'house.runs': HOME,
   'house.save': HOME,
+  'house.rule': HOME_RULE,
+  'house.place': HOME_PLACE,
   'schedule.list': PLANS,
   'schedule.guide': PLANS,
   'schedule.try': PLANS,

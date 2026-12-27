@@ -13,11 +13,3 @@ struct StartTalking: AppIntent {
     return .result()
   }
 }
-
-struct TalkShortcuts: AppShortcutsProvider {
-  static var appShortcuts: [AppShortcut] {
-    AppShortcut(
-      intent: StartTalking(), phrases: ["Start talking in \(.applicationName)"],
-      shortTitle: "Start Talking", systemImageName: "mic")
-  }
-}

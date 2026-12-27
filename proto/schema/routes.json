@@ -3164,13 +3164,14 @@
       "properties": { "after": { "type": "integer", "minimum": 0 } }
     },
     "AutomationPutRequest": {
-      "description": "automation is the automation.json of lane L19. baseVersion: the version that the change began from, and 0 for a new one. When the daemon has another one, nothing is written, and the details of the conflict have reason changed and the version that is there now. Without the field it is not compared.",
+      "description": "automation is the automation.json of lane L19. baseVersion: the version that the change began from, and 0 for a new one. baseTag: the tag of what it began from, and absent for a new one. When the daemon has another one, nothing is written, and the details of the conflict have reason changed and the version that is there now. Without the field it is not compared.",
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "automation"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "baseVersion": { "type": "integer", "minimum": 0 },
+        "baseTag": { "$ref": "#/$defs/AutomationTag" },
         "automation": { "$ref": "common.json#/$defs/JsonObject", "x-maxSize": 200000 }
       }
     },
@@ -3352,14 +3353,21 @@
         "seen": { "$ref": "#/$defs/AutomationSeen" }
       }
     },
+    "AutomationTag": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{32}$",
+      "maxLength": 32,
+      "examples": ["00000000000000000000000000000001"]
+    },
     "AutomationSeen": {
-      "description": "The versions that the owner had on the screen when they acted. When one of them is another by now, nothing is done, and the details of the conflict have reason changed and those that are there now. Without the field it is not compared.",
+      "description": "The versions that the owner had on the screen when they acted, and the tag of the view, if it had one. When one of them is another by now, nothing is done, and the details of the conflict have reason changed and those that are there now. Without the field it is not compared.",
       "type": "object",
       "additionalProperties": false,
       "required": ["version"],
       "properties": {
         "version": { "type": "integer", "minimum": 0 },
-        "approvedVersion": { "type": "integer", "minimum": 0 }
+        "approvedVersion": { "type": "integer", "minimum": 0 },
+        "tag": { "$ref": "#/$defs/AutomationTag" }
       }
     },
     "AutomationRunRequest": {
@@ -3372,13 +3380,13 @@
       }
     },
     "AutomationRunAnswer": {
-      "description": "What became of it at once. started: it begins now. next: it is its turn, as soon as this Mac has room for it. waits: something keeps it, and it begins when that ends. not: it is over without having begun.",
+      "description": "What became of it at once. started: somebody has taken it up, so this was asked before. soon: it begins in a moment. next: it is its turn, as soon as this Mac has room for it. waits: something keeps it, and it begins when that ends. not: it is over without having begun.",
       "type": "object",
       "additionalProperties": false,
       "required": ["fired", "state"],
       "properties": {
         "fired": { "type": "string", "enum": ["created", "folded", "repeat", "skipped"] },
-        "state": { "type": "string", "enum": ["started", "next", "waits", "not"] },
+        "state": { "type": "string", "enum": ["started", "soon", "next", "waits", "not"] },
         "joined": {
           "description": "One waited for its turn already, and this one is done together with it.",
           "type": "boolean"
@@ -3410,13 +3418,14 @@
       }
     },
     "TaskSeen": {
-      "description": "Who had the task, and how it stood, on the screen of the owner. When either is another by now, nothing is stopped, and the details of the conflict have reason changed and what is there now. Without the field it is not compared.",
+      "description": "Who had the task, how it stood, and the run that had claimed it, on the screen of the owner. When one of them is another by now, nothing is stopped, and the details of the conflict have reason changed and what is there now. Without the field it is not compared.",
       "type": "object",
       "additionalProperties": false,
       "required": ["state"],
       "properties": {
         "toBot": { "$ref": "common.json#/$defs/Slug" },
-        "state": { "$ref": "entities.json#/$defs/TaskState" }
+        "state": { "$ref": "entities.json#/$defs/TaskState" },
+        "claimedBy": { "type": "string", "maxLength": 64 }
       }
     },
     "CostLine": {
@@ -3501,6 +3510,10 @@
         "name": { "type": "string" },
         "space": { "$ref": "common.json#/$defs/Slug" },
         "version": { "type": "integer", "minimum": 0 },
+        "tag": {
+          "description": "Which routine this is and how it stands. It says nothing by itself: an act sends back the one that was on the screen, and does nothing when it is another by now, as after an edit by hand or when the routine was made anew under its name.",
+          "$ref": "#/$defs/AutomationTag"
+        },
         "approvedVersion": { "type": "integer", "minimum": 0 },
         "enabled": { "type": "boolean" },
         "holds": { "type": "array", "items": { "$ref": "entities.json#/$defs/AutomationHold" } },
@@ -3590,14 +3603,15 @@
       }
     },
     "AutomationPutAnswer": {
-      "description": "free: it runs. Without it a version waits, and ref is what to sign.",
+      "description": "free: it runs. Without it a version waits, and ref is what to sign. tag: how it stands now, for the next change.",
       "type": "object",
       "additionalProperties": false,
       "required": ["free", "ref"],
       "properties": {
         "free": { "type": "boolean" },
         "ref": { "$ref": "signing.json#/$defs/AutomationRef" },
-        "proposalId": { "type": "string" }
+        "proposalId": { "type": "string" },
+        "tag": { "$ref": "#/$defs/AutomationTag" }
       }
     },
     "RowCondition": {

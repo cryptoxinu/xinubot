@@ -1,6 +1,6 @@
 import type { HouseKind } from '@xinu/proto';
 import type { Candidate, HouseFault } from '@xinu/proto/house';
-import type { Ability, Value } from './model.ts';
+import type { Ability, Danger, Value } from './model.ts';
 import type { End } from './results.ts';
 
 // Every sentence that the house says (R-474, R-488). A name in one of them can come from a device: it is quoted text.
@@ -383,6 +383,13 @@ export function says(c: Candidate): string {
     return `${MAKERS[c.sign] ?? 'Something at home'}${own}. It needs no code, and brings the others along.`;
   return `${MAKERS[c.sign] ?? 'Something at home'}${own}. I can hear it and cannot add it yet.`;
 }
+
+const FOUND: Readonly<Record<Danger, string>> = { smoke: 'smoke', gas: 'gas', leak: 'water' };
+/** `ms`: for so long nobody had heard the sensor. Null: nobody knows for how long. */
+export const stillInDanger = (name: string, found: readonly Danger[], ms: number | null): string => {
+  const silence = ms === null ? 'for a while' : `for ${ago(ms)}`;
+  return `${name} finds ${listed(found.map((d) => FOUND[d]))} now. I could not hear it ${silence}, so it may have begun in that time.`;
+};
 
 /** A file of the house was damaged when it started. */
 export const DAMAGED = {

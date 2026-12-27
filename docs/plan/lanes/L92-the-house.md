@@ -401,7 +401,10 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
     `Attention.offer`.
 45. **A restart.** Firings are L19's occurrences. The runner skips an occurrence older than `window` (300
     seconds by default) with the result `missed` and the line of R-482. `then.after` is a `once` occurrence made
-    in the transaction of the first run.
+    in the transaction of the first run. As built (CHANGES 1422): the watch of a rule for what goes on (`for`, or
+    smoke, gas, water) keeps the key of the start that it has had, `begun`. The first word after a silence starts it
+    from now when there is none, or when that one was left out; so does the end of a hold of the house. The program
+    tells `heardAt` with each device that it does not listen to.
 46. **No answer.** An act is tried for 10 seconds and twice more. The run goes on. Nothing is queued. A failed
     `safer` act offers an item with a clock of now and the words "[Name] did not lock."
 47. **His hand.** A state row with a cause other than the rule, for a part the rule set less than `then.after`
@@ -412,6 +415,10 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
     Rooms and Routines say how many are held and why, once.
 49. **Presence.** The phone watches one region itself and posts `home` or `away` with its time. The daemon
     stores the word and the time. "Last leaves" fires when the last paired phone of the installation is away.
+    **For the app (CHANGES 1422):** it says the same word again at each connection, and at least once a week while it
+    is in the background, with the time of now in `at` and not the time since when it is so. The server keeps one
+    such row a day, and none starts a rule. A phone that is silent for 30 days counts as unknown, and then "the last
+    of us leaves" starts nothing.
 50. **The sun.** Rise and set are worked out by code from two numbers rounded to a tenth of a degree and the
     house's zone. No request leaves for it.
 51. **Why.** The handler `house_why`, of order 21, reads "why did/is [part] [state]" by the grammar, finds the

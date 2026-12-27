@@ -2,7 +2,7 @@ import type { AutomationRunAnswer } from '@xinu/proto';
 import { fault } from '../engine/fault.ts';
 import { waitsFor } from '../engine/budget.ts';
 import { isClosedSpace } from '../engine/registry.ts';
-import { type Reader, isPaused } from '../engine/rows.ts';
+import { type Reader, findRun, isPaused } from '../engine/rows.ts';
 import type { HostProbe, LimitName } from '../engine/types.ts';
 import { Wakes } from '../engine/wakes.ts';
 import { noteWrongClock } from '../engine/wrong-clock.ts';
@@ -17,7 +17,18 @@ import { opened, openedIn } from './delivery.ts';
 import { formOf } from './forms.ts';
 import { type StoredHolds, inForce } from './holds.ts';
 import { moved, tooLate } from './missed.ts';
-import { advance, begin, foldedIn, markKnown, move, setNext, takeBack, triggerKeys } from './occurrences.ts';
+import {
+  advance,
+  begin,
+  foldedIn,
+  markKnown,
+  move,
+  setNext,
+  splitOff,
+  staleIn,
+  takeBack,
+  triggerKeys,
+} from './occurrences.ts';
 import { type FirstCost, offeredBudget } from './offer.ts';
 import type { Asked, Fired, Outcomes } from './outcomes.ts';
 import { awayOf, isByHand, isImmediate, isKept, isOnTime } from './registries.ts';
@@ -240,6 +251,8 @@ export class Scheduler {
       ...[id.bot, id.slug, key],
     ]);
     if (own === undefined) return { state: 'not' };
+    // The same tap once more, after its work has begun.
+    if (hasBegun(t, readOccurrence(t, own.foldedInto ?? own.id))) return { state: 'started' };
     const joined = own.foldedInto === undefined ? {} : { joined: true };
     if (isPaused(t))
       return { state: 'waits', ...joined, why: 'You have paused everything. It waits for that.' };
@@ -247,7 +260,8 @@ export class Scheduler {
       return { state: 'waits', ...joined, why: 'It is at work already. This comes after that.' };
     const head = own.foldedInto ?? own.id;
     const v = this.#look(t, head);
-    if (v.go) return { state: mayWaitForRoom(v.f.a) ? 'next' : 'started', ...joined };
+    // Nobody has taken it yet, and until somebody has it can still be stopped or changed.
+    if (v.go) return { state: mayWaitForRoom(v.f.a) ? 'next' : 'soon', ...joined };
     const why = v.why === undefined ? {} : { why: v.why };
     return { state: readOccurrence(t, head).state === 'due' ? 'waits' : 'not', ...joined, ...why };
   }
@@ -423,6 +437,11 @@ export class Scheduler {
       return { go: false, ...(why === undefined ? {} : { why }) };
     };
     if (s === null) return skip('removed');
+    const stale = staleIn(all, s);
+    if (stale.length > 0) {
+      this.#dropStale(t, s, all, stale);
+      return stale.length < all.length ? this.#look(t, occurrence) : { go: false, why: CHANGED_SINCE };
+    }
     const j = judge(this.#p, t, s, { isExtra: all.some((x) => isExtra(x.key)) });
     if (!j.ok) return this.#mayNot(t, s, o, j.why, j.digest);
     const { a } = j;
@@ -477,6 +496,19 @@ export class Scheduler {
       if (limit !== null) return { go: false, again: now + LOOK_AGAIN_MS, why: limitWords(limit) };
     }
     return { go: true, f: { s, a, all } };
+  }
+  /**
+   * Another version is in force than the one that somebody started by hand, so nothing of that starts: they had not seen
+   * this one. Whatever else waits with it goes on (CHANGES 1362).
+   */
+  #dropStale(t: Tx, s: Stored, all: readonly Occurrence[], stale: readonly Occurrence[]): void {
+    const keys = stale.map((o) => o.key);
+    splitOff(t, all, keys);
+    // They wait as one now, and it is any of them that stands for the others.
+    const due = occurrencesWhere(t, "bot = ? AND automation = ? AND state = 'due'", [s.bot, s.slug]);
+    for (const head of due.filter((o) => keys.includes(o.key)))
+      move(this.#p, t, head.id, 'skipped', { reason: 'changed_since' });
+    this.#outcomes.changedSince(t, s, keys);
   }
   #isCatchingUp(t: Tx): boolean {
     return (
@@ -634,6 +666,14 @@ const isAtWork = (r: Reader, { bot, slug }: AutomationId): boolean =>
   ).length > 0;
 const limitWords = (limit: LimitName | 'clock'): string =>
   `It waits for ${limit === 'clock' ? '' : 'room under '}${LIMITS[limit]}.`;
+
+/** Somebody has it: its code is at work, or its run was taken up. What only waits in a line has not begun. */
+function hasBegun(r: Reader, o: Occurrence): boolean {
+  const run = o.runId === undefined ? null : findRun(r, o.runId);
+  if (run !== null) return run.generation > 0;
+  return o.startedAt !== undefined && o.state !== 'skipped';
+}
+const CHANGED_SINCE = 'It has changed since you tapped, so it did not start.';
 
 /** Work for one time. A reminder of one time comes late, and says so itself (rule 51). */
 const isOneTime = (a: Automation): boolean => a.trigger.kind === 'once' && !isOnTime(a);

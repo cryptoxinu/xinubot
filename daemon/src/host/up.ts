@@ -56,9 +56,15 @@ export class UpRecord {
     this.#level = o.level;
   }
 
-  /** Since when there are lines, and when the daemon was last away in that time. Null before the first line. */
+  /**
+   * Since when there are lines, and when the daemon was last away in that time. Null before the first line. Right after the
+   * Mac has slept the next line is still to come, and whoever asks hears of that time all the same.
+   */
   get known(): { since: number; away: Away | null } | null {
-    return this.#first === null ? null : { since: this.#first, away: this.#lastAway };
+    if (this.#first === null) return null;
+    const now = this.#clock.now();
+    const isBack = this.#timer !== null && this.#last !== null && now - this.#last > AWAY_MS;
+    return { since: this.#first, away: isBack ? { from: this.#last ?? now, until: now } : this.#lastAway };
   }
 
   begin(): void {

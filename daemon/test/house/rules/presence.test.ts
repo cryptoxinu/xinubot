@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   forgetPresence,
+  isSomebodyHome,
   keepPresenceSmall,
   readPhones,
   writePresence,
@@ -41,13 +42,31 @@ test('ST-313: forty days of coming and going leave thirty, and never a place', (
   assert.ok(rows.every((x) => Number(x['at']) >= now - 30 * DAY));
   assert.deepEqual(Object.keys(rows[0] ?? {}).sort(), ['at', 'created_at', 'device_id', 'id', 'state']);
 
-  // R-485 says "30 days, then nothing", and that is the last word of a phone too.
+  // R-485 says "30 days, then nothing", and that is the last word of a phone too. That it said such things is left.
   store.tx((x) => keepPresenceSmall(x, now + 90 * DAY));
   assert.deepEqual(
-    store.readTx((r) => r.prepare('SELECT * FROM house_presence').all([])),
-    [],
+    store.readTx((r) => r.prepare('SELECT state, at FROM house_presence').all([])).map((x) => ({ ...x })),
+    [{ state: 'unknown', at: now + 60 * DAY }],
   );
-  assert.equal(store.readTx(readPhones).get(PHONE), undefined);
+  assert.equal(store.readTx(readPhones).get(PHONE), 'unknown');
+  assert.equal(isSomebodyHome(store.readTx(readPhones)), null);
+});
+
+test('house.presence: a phone that says the same again stays known, with one row a day and no start', (t) => {
+  const { store, clock } = tempStore(t);
+  store.tx(phone);
+  const began = clock.now();
+  const says = (at: number) => store.tx((x) => writePresence(x, { device: PHONE, state: 'home', at }, at));
+  assert.equal(says(began)?.state, 'home');
+  for (let day = 0; day < 50; day += 7)
+    for (const hour of [1, 2, 3]) {
+      const at = began + day * DAY + hour * HOUR;
+      assert.equal(says(at), null);
+      store.tx((x) => keepPresenceSmall(x, at));
+    }
+  assert.equal(store.readTx(readPhones).get(PHONE), 'home');
+  const rows = store.readTx((r) => r.prepare('SELECT * FROM house_presence').all([]));
+  assert.equal(rows.length, 5, 'one a week, and nothing older than 30 days');
 });
 
 test('ST-313: what a phone has said goes when it is the owner’s no more', (t) => {

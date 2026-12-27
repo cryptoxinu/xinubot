@@ -332,6 +332,17 @@ thing only: whether the owner ordered exactly this.
   there or later in the run. No answer, a late one or any doubt is one card. Files, groups, whatever a source holds
   ("my list") and anything else that the owner did not type always ask. An order covers this question alone: what asks
   for another reason still asks.
+- **What code holds an order against (CHANGES 1404).** Only a closed list of verbs that add or send counts as the act, as an
+  order or a wish says them, and the tool of a server must say by its own name that it adds or sends and does nothing
+  else. Of two different values each goes to the argument that the words name; one may go unnamed, to the argument for the
+  thing itself. An argument that the schema of the tool does not name asks, and so does one that is empty, unless it holds
+  what the server takes by itself. Text typed into a page always asks. The words that may be left over are a closed
+  list too; conditions are looked for outside what is to be written down. **An order is used once:** when something has
+  gone out by a message, or an act of the same kind in its work, the next one asks. An order that names several things,
+  each one word or in quotation marks, covers each of them once. Any refusal on a card of this work ends the order, and so
+  does an answer to a question there. No clock says which came first, as it can be put back: what happened in the work
+  before a newer message counts too. The model has 8 seconds for everything, the search for it included. What went out by an order says "You ordered
+  this" and names the message (`action.state.ordered`).
 - **Who else can read it.** An entry of a calendar goes outward when anybody but the owner can read it: with guests from
   outside in the owner's own calendar, and in a calendar that others see also without guests.
 - **The log.** Each disclosure, also one that is allowed because the context is only `private`, has a line of its own in
@@ -2960,25 +2971,38 @@ Leeds" ended where Lena lives), and kept both sides as certain where they failed
 2. **Told as one.** Recall, a search, "what do you know about me", the sheet and an export give rivals together: the
    newest first, each with the day on which it was said, with the hour when both are of one day, and marked "not settled".
    They are one item, so no order and no limit parts them. A talk
-   that already holds one side is given both at its next turn. Where such an item has no room the block says that there is
-   more.
+   that already holds one side is given both at its next turn. Of a side that the bot may not know it is told only that
+   there is a doubt. Where such an item has no room the block says that there is more. The row that a search found, and a
+   value that the question names, are always among the sides that are shown.
 3. **Settled by meaning.** Only where a reading names a stored row, one narrow question goes to the model of the pass:
    do the new words themselves say that this row, all of it, no longer holds, now? It answers settled, later (from which
-   day), a part or a condition, another subject, or not said, with the words on which that rests. Code believes "settled"
-   only when those words stand in that very message of the owner and the row is still open; then the older one is told
-   as earlier, and still found. "Later" keeps both, with the day from which the new one holds. Everything else, no
-   answer and an error leave them rivals.
-4. **Money and health** are never settled that way. Of health the one card of before asks, once for a message and about
-   every row that it speaks of; of money nothing asks, and both sides are told until the owner corrects one by hand or
+   day), a part or a condition, another subject, or not said, with the words on which that rests. Code believes an
+   answer only when those words are at least a whole clause of three words or more in that very message of the owner, and
+   that clause is the one that was read or holds the new value; a word or two that stand there by chance never. Then
+   "settled" makes the older one earlier, still found, if the row is still open. "Later" keeps both, with the day from
+   which the new one holds, and counts only with a day that the message itself names. Everything else, no answer and an
+   error leave them rivals.
+4. **Money and health** are never settled that way, and nor is anything protected whose kind code does not know. Health
+   is every kind that `predicates.yaml` marks so, a doctor and a therapy with it. Of health the one card of before asks,
+   once for a message and about every row that it speaks of; of money nothing asks, and both sides are told until the owner corrects one by hand or
    has it forgotten. An allergy, a medicine, a salary or a debt that is denied is marked, whatever the words.
 5. **An amount is kept with the unit and the period that were said**, and no sum is worked out from others.
 6. **Cost and privacy.** All rows that a reading names go into one question, to a model that may read that talk already,
    under the budget of the pass; a reading that names none asks nothing.
+7. **Whoever reads a value outside recall asks one function** (`standingOf` in `memory/now.ts`), never a key by itself: it
+   gives the newest side and says whether it is settled. A task takes the newest for its input and says so in its note.
+   An act of that run that reaches outside waits for one yes, on a card that names the doubt; what only looks goes on. The
+   owner's name under a text is the newest one.
+8. **Taken back.** When the owner has the new value forgotten, or purged, what only an answer of a model had ended for it
+   holds again, unless they have said something else since. Taking that forget back leaves both, not settled. With a
+   value go the sentences that say it is over. After the undo of a card, the value that stood beside comes back about
+   what it was said of.
 
 The price is a second line where one would do; the gain is that a mistake costs a moment and not a fact. It replaces
 "a newer statement replaces the row" in R-116, R-293, R-295 and R-305, and the rule of CHANGES 1313. Tests:
 `settled.table` (every sentence of the audits, English and German, with a right and a wrong reading and each answer),
-`settled.quote`, `settled.health`, `settled.together`, `rivals.*`, `daemon.changed`, `daemon.unsettled`; for a real model
+`settled.quote`, `settled.clause`, `settled.day`, `settled.theirs`, `settled.health`, `settled.together`, `now.*`,
+`tasks.unsettled`, `rivals.*`, `daemon.changed`, `daemon.unsettled`; for a real model
 the suite `ends` of `evals/live/memory`.
 
 ## 22. The bot's own computer
@@ -6210,7 +6234,13 @@ a device tells, so nothing polls.
    unless the rule says otherwise) is not run; the log says "Missed: the server was down from 02:10 to 02:31."
    The first word of a thing that nobody has heard for longer than that window says how it is and not when it
    became so: it is written, starts nothing, and the log of the rule holds `unseen`. After a shorter silence it
-   starts the rule.
+   starts the rule. A silence begins when the thing was last heard, and not when somebody noticed it, and a sleep of
+   the Mac counts as one. What goes on is another matter, for it is so now, whenever it began:
+   - "For ten minutes": the wait begins with that first word, also when the thing was so before the silence and the
+     rule has not had its start for it.
+   - Smoke, gas and water that a sensor finds when it is heard again start their rules, however long the silence was,
+     and he is told at once with a notice that rings: "Cellar sensor finds water now. I could not hear it for 3 hours,
+     so it may have begun in that time." That the danger is over is again of one moment, and starts nothing late.
    A step "after 5 minutes" is an occurrence of its own and survives the restart.
 4. **A device does not answer.** The act is tried for 10 seconds, twice more. Then the rule goes on with its other
    parts and the log holds "Hall light did not answer". Nothing is kept for later: a lamp does not come on at
@@ -6246,7 +6276,7 @@ the log for patterns, and nothing else about the house speaks unasked beyond R-4
 |---|---|---|---|
 | A camera's picture or sound | Nowhere. It passes the host sealed, to the owner's screen, during a look (R-639, slice L92k). Until that slice a camera is a tile with its sensors | Not kept | Nothing, but a still that the owner sends into a chat |
 | A camera's motion and doorbell events | `house_log` | 30 days | As any row of the log: on his own question |
-| "Home" and "away", with times | `house_presence` | 30 days, then nothing | In a run his own message started: whether somebody is home now. Never the times, never in an unattended run |
+| "Home" and "away", with times | `house_presence` | 30 days, then only that this phone is `unknown`, until it speaks again or is sent away. A phone that says the same again stays known. In doubt nobody has left: "the last of us leaves" starts nothing while one is unknown, and the log of the rule holds `unseen` | In a run his own message started: whether somebody is home now. Never the times, never in an unattended run |
 | Where home is | On the phone only, as its region. The host holds a label and two numbers rounded to a tenth of a degree for the sun | Until the house is removed | Nothing |
 | The state log | `house_log` | 30 days, then counts | On his own question about the house, the rows that answer it |
 | Keys of devices and the fabric | The helper's Keychain | Until removed | Never |
@@ -7549,7 +7579,8 @@ a person taps without reading. Settled:
 3. What a server has said stays outside text for everything else, and for acts at the same server, because somebody
    else may have written it there. With "Always" on a tool that reads nothing asks. With "Always" on one that acts, it
    goes without a question while the chat has read nothing from outside and holds nothing private from elsewhere, or
-   the page that was signed covers private information too, or the owner ordered exactly this (R-023, CHANGES 1356).
+   the page that was signed covers private information too, or the owner ordered exactly this (R-023, CHANGES 1356
+   and 1404).
    After text from outside it asks once for the task: "for this task" stands first on the card, and the page that is
    signed says what it lets in.
 4. "Always" ends with the digest of the tool: another description or shape is another tool, and the grant is revoked in

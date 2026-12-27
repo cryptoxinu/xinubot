@@ -9,15 +9,18 @@ import type { Automation, AutomationId } from './automation.ts';
 import { followsOwner, isTimed } from './automation.ts';
 import { type Firing as DueTime, decide } from './missed.ts';
 import type { Parts } from './parts.ts';
+import { isByHand } from './registries.ts';
 import {
   OVER,
   type Occurrence,
   type OccurrenceState,
   type Stored,
+  findAutomation,
   occurrencesWhere,
   patchStored,
   readOccurrence,
 } from './rows.ts';
+import { tappedOf } from './tag.ts';
 
 FAULT: defineFaultPoints(
   'scheduler',
@@ -173,13 +176,15 @@ function insert(p: Parts, t: Tx, id: AutomationId, e: Entry): string {
   const now = p.clock.now();
   const own = p.newId('occ');
   const { event, labels } = e.firing ?? {};
+  // Whoever starts it by hand wants the version that is in force now, and no other one in its place.
+  const s = isByHand(e.key) ? findAutomation(t, id) : null;
   const blob =
     event === undefined ? null : jsonBlob(p.blobs(), event, { origin: 'untrusted', labels: labels ?? NONE });
   blob?.put(t);
   t.prepare(
     `INSERT INTO occurrences (id, bot, automation, trigger_key, due_at, state, folded_into, event_blob, reason, labels,
-       ended_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       ended_at, created_at, tapped)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run([
     ...[
       own,
@@ -193,6 +198,7 @@ function insert(p: Parts, t: Tx, id: AutomationId, e: Entry): string {
       e.reason ?? null,
     ],
     ...[labels === undefined ? null : JSON.stringify(labels), OVER.includes(e.state) ? now : null, now],
+    s === null ? null : tappedOf(s),
   ]);
   return own;
 }
@@ -326,12 +332,13 @@ export function splitOff(t: Tx, all: readonly Occurrence[], later: readonly stri
   if (first === undefined || stays === undefined || !all.some(waits)) return [...all];
   if (waits(first)) {
     const put = t.prepare(
-      'UPDATE occurrences SET trigger_key = ?, due_at = ?, event_blob = ?, labels = ?, unknown_since = ? WHERE id = ?',
+      `UPDATE occurrences SET trigger_key = ?, due_at = ?, event_blob = ?, labels = ?, unknown_since = ?, tapped = ?
+       WHERE id = ?`,
     );
-    const lay = (id: string, { key, dueAt, eventBlob, labels, unknownSince }: Occurrence): void =>
+    const lay = (id: string, o: Occurrence): void =>
       void put.run([
-        ...[key, dueAt, eventBlob ?? null, labels === undefined ? null : JSON.stringify(labels)],
-        ...[unknownSince ?? null, id],
+        ...[o.key, o.dueAt, o.eventBlob ?? null, o.labels === undefined ? null : JSON.stringify(o.labels)],
+        ...[o.unknownSince ?? null, o.tapped ?? null, id],
       ]);
     // A confirmed move may have updated the event while the group was being checked.
     const [current, waiting] = [readOccurrence(t, stays.id), readOccurrence(t, first.id)];
@@ -362,6 +369,9 @@ export function markKnown(t: Tx, all: readonly Occurrence[]): void {
   const put = t.prepare('UPDATE occurrences SET unknown_since = NULL WHERE id = ?');
   for (const o of all) if (o.unknownSince !== undefined) put.run([o.id]);
 }
+/** Those that somebody started by hand when another version was in force. One from before this was written counts. */
+export const staleIn = (all: readonly Occurrence[], s: Stored): Occurrence[] =>
+  all.filter((o) => o.tapped !== undefined && o.tapped !== tappedOf(s));
 export const labelsOfAll = (all: readonly Occurrence[], base: Labels): Labels =>
   all.flatMap((o) => o.labels ?? []).reduce(unionLabels, base);
 
