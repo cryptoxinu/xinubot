@@ -56,13 +56,13 @@ enum Fixture {
   }
 
   /// Taken with the phone on its side, with the place and the names that a camera writes.
-  static func photo() -> Data {
+  static func photo(width: Int = 3000, height: Int = 2000) -> Data {
     // Red on the left of the sensor, which is the top of the upright picture.
-    let image = bitmap(3000, 2000) {
+    let image = bitmap(width, height) {
       NSColor.blue.set()
-      NSRect(x: 0, y: 0, width: 3000, height: 2000).fill()
+      NSRect(x: 0, y: 0, width: width, height: height).fill()
       NSColor.red.set()
-      NSRect(x: 0, y: 0, width: 600, height: 2000).fill()
+      NSRect(x: 0, y: 0, width: width / 5, height: height).fill()
     }
     return encoded(
       [image], as: "public.heic",
@@ -132,6 +132,11 @@ private final class Lab: Sendable {
   }
   func convert(_ blob: String) async throws -> (facts: MediaCopy, bytes: Data) {
     let params = JSONValue.object(["blob": .string(blob)])
+    return try taken(try await desk.handle(.mediaConvert, params))
+  }
+  func photo(_ blob: String) async throws -> (facts: MediaCopy, bytes: Data) {
+    let params = JSONValue.object(["blob": .string(blob), "photo": .bool(true)])
+    try HelperSchema.shared.check(.mediaConvert, from: "daemon", params: params)
     return try taken(try await desk.handle(.mediaConvert, params))
   }
   func page(_ blob: String, _ n: Int64) async throws -> (facts: MediaCopy, bytes: Data) {
@@ -216,6 +221,34 @@ private func colour(_ data: Data, _ x: Int, _ y: Int) -> (red: CGFloat, blue: CG
     let (top, bottom) = (colour(bytes, 500, 40), colour(bytes, 500, 1500))
     #expect(top.red > 0.8 && top.blue < 0.3, "upright: \(top)")
     #expect(bottom.blue > 0.8 && bottom.red < 0.3, "upright: \(bottom)")
+  }
+
+  @Test("a tall bot photo stays in one upright frame without the camera notes or date")
+  func botPhoto() async throws {
+    let lab = try Lab()
+    // A 400 by 2000 portrait once the orientation of the sensor is applied.
+    let photo = Fixture.photo(width: 2000, height: 400)
+    #expect(facts(photo)[kCGImagePropertyGPSDictionary] != nil)
+    let blob = try lab.put(photo)
+    let (copy, bytes) = try await lab.photo(blob)
+    #expect(copy.takenAt == nil && copy.pages == nil)
+    #expect(bytes.starts(with: [0xff, 0xd8, 0xff]))
+    let now = facts(bytes)
+    #expect(now[kCGImagePropertyGPSDictionary] == nil)
+    #expect((now[kCGImagePropertyOrientation] as? Int ?? 1) == 1)
+    for word in ["Camera Nine", "a note of the camera", "2026:05:04"] {
+      #expect(bytes.range(of: Data(word.utf8)) == nil)
+    }
+    try #require(abs(copy.width - 314) <= 1 && copy.height == 1568)
+    for x in [20, 290] {
+      let top = colour(bytes, x, 40)
+      let bottom = colour(bytes, x, 1500)
+      #expect(top.red > 0.8 && top.blue < 0.3)
+      #expect(bottom.blue > 0.8 && bottom.red < 0.3)
+    }
+    let model = try await lab.convert(blob)
+    #expect(model.facts.width > copy.width)
+    #expect(model.facts.takenAt == "2026-05-04T09:30:00")
   }
 
   @Test(
@@ -367,6 +400,7 @@ private func colour(_ data: Data, _ x: Int, _ y: Int) -> (red: CGFloat, blue: CG
     let drawn = try await copy.facts
     #expect(drawn.width == 1176 && drawn.height == 1568 && drawn.pages == 2)
     #expect(await lab.code { _ = try await lab.page(scan, 3) } == .invalidFile)
+    #expect(await lab.code { _ = try await lab.photo(scan) } == .invalidFile)
   }
 
   @Test("60 megapixels are refused by the head of the file")

@@ -47,13 +47,14 @@ public struct Drawn {
 
 /// What a picture is opened for.
 public enum Purpose: Sendable {
-  case model, words
-  var side: Int { self == .model ? MediaLimits.modelSide : MediaLimits.readingSide }
+  case model, words, photo
+  var side: Int { self == .words ? MediaLimits.readingSide : MediaLimits.modelSide }
 }
 
 /// Opens the first frame of a picture, or one page of a PDF, no larger than its purpose needs.
 public func open(_ data: Data, page: Int?, for purpose: Purpose) throws -> Drawn {
   if data.prefix(1024).range(of: Data("%PDF-".utf8)) != nil {
+    guard purpose != .photo else { throw MediaFault(.invalidFile, "choose a picture") }
     return try pageOf(data, page ?? 1, side: purpose.side)
   }
   guard page == nil || page == 1 else {
@@ -89,7 +90,7 @@ private func pictureOf(
   // From the fifth on an orientation lies on its side.
   let isTurned = (facts[kCGImagePropertyOrientation] as? Int ?? 1) > 4
   let (across, down) = isTurned ? (height, width) : (width, height)
-  let isLong = down > MediaLimits.longShape * across
+  let isLong = purpose != .photo && down > MediaLimits.longShape * across
   let how =
     [
       kCGImageSourceCreateThumbnailFromImageAlways: true,
@@ -99,6 +100,7 @@ private func pictureOf(
       kCGImageSourceShouldCacheImmediately: true,
     ] as CFDictionary
   guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, how) else { throw isBroken }
+  if purpose == .photo { return Drawn(image: try flat(image)) }
   let camera = facts[kCGImagePropertyExifDictionary] as? [CFString: Any]
   return Drawn(
     image: try isLong && purpose == .model ? columns(image) : flat(image),

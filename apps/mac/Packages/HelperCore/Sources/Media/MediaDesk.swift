@@ -27,10 +27,11 @@ public struct MediaDesk: NamespaceHandling {
   public func handle(_ method: HelperMethod, _ params: JSONValue) async throws -> JSONValue {
     switch method {
     case .mediaConvert:
-      return try await copy(try fromJSON(MediaConvertParams.self, params).blob, page: nil)
+      let p = try fromJSON(MediaConvertParams.self, params)
+      return try await copy(p.blob, page: nil, step: p.photo == true ? .photo : .copy)
     case .mediaPage:
       let p = try fromJSON(MediaPageParams.self, params)
-      return try await copy(p.blob, page: p.page)
+      return try await copy(p.blob, page: p.page, step: .copy)
     case .mediaText:
       let p = try fromJSON(MediaTextParams.self, params)
       let drawn = try await step(.draw, p.blob, page: p.page)
@@ -51,8 +52,8 @@ public struct MediaDesk: NamespaceHandling {
     return (await steps.run(.skim, page: nil, input: .data(picture)), false)
   }
 
-  private func copy(_ blob: String, page: Int?) async throws -> JSONValue {
-    let made = try await step(.copy, blob, page: page)
+  private func copy(_ blob: String, page: Int?, step kind: MediaStep) async throws -> JSONValue {
+    let made = try await step(kind, blob, page: page)
     guard let width = made.facts.width, let height = made.facts.height, !made.bytes.isEmpty else {
       throw HelperFailure(.toolFailed, "the copy of the picture has another form")
     }
@@ -127,7 +128,7 @@ struct MediaAnswer: Sendable {
   let bytes: Data
 }
 
-public enum MediaStep: String, Sendable { case copy, draw, read, skim }
+public enum MediaStep: String, Sendable { case copy, photo, draw, read, skim }
 public enum MediaInput: Sendable {
   case file(FileHandle)
   case data(Data)
@@ -145,7 +146,7 @@ struct MediaTool: MediaSteps {
 
   func run(_ step: MediaStep, page: Int?, input: MediaInput) async -> Data? {
     let arguments = [step.rawValue] + (page.map { [String($0)] } ?? [])
-    let isOutside = step == .copy || step == .draw
+    let isOutside = step == .copy || step == .photo || step == .draw
     let command = RunningCommand(
       isOutside ? "/usr/bin/sandbox-exec" : path,
       isOutside ? ["-p", Self.sandbox, "-D", "TOOL=\(path)", path] + arguments : arguments,

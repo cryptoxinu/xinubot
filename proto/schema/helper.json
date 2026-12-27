@@ -248,10 +248,14 @@
       "properties": { "ended": { "type": "boolean" } }
     },
     "MediaConvertParams": {
+      "description": "photo: keep a bot photo in one frame and omit takenAt. By default a long screenshot is laid out in columns for a model.",
       "type": "object",
       "additionalProperties": false,
       "required": ["blob"],
-      "properties": { "blob": { "$ref": "common.json#/$defs/Sha256" } }
+      "properties": {
+        "blob": { "$ref": "common.json#/$defs/Sha256" },
+        "photo": { "type": "boolean" }
+      }
     },
     "MediaPageParams": {
       "type": "object",
@@ -273,7 +277,7 @@
       }
     },
     "MediaCopy": {
-      "description": "A JPEG for a model: at most 1,568 pixels long, upright, without the place it was taken and without the notes of the camera. It lies in the folder of the blobs as .up-media-<blob>, where the daemon takes it over. takenAt has no zone, as the camera noted none. pages: of a PDF.",
+      "description": "A JPEG for a model or a bot photo, at most 1,568 pixels long, upright, without the place it was taken and without the notes of the camera. It lies in the folder of the blobs as .up-media-<blob>, where the daemon takes it over. takenAt has no zone, as the camera noted none. pages: of a PDF.",
       "type": "object",
       "additionalProperties": false,
       "required": ["blob", "size", "width", "height"],

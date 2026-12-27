@@ -4,7 +4,7 @@ import MediaWork
 
 // xinu-media: one step with one picture or PDF, from its input to its output: a line of JSON, then the bytes of a JPEG.
 // A file can be made to break whoever opens it, and Xinu Host holds the keys, so Xinu Host never opens one itself.
-// `copy` and `draw` open what came from outside, in a sandbox that has nothing but the two ends. `read` and
+// `copy`, `photo` and `draw` open what came from outside, in a sandbox that has nothing but the two ends. `read` and
 // `skim` find the words, with care or quickly; the reader of the system works in no such sandbox, so it is only ever
 // given what `draw` has made, and takes a JPEG alone.
 
@@ -35,16 +35,20 @@ do {
   setrlimit(RLIMIT_CPU, &room)
   let data = try FileHandle.standardInput.readToEnd() ?? Data()
   switch arguments.first {
-  case "copy", "draw":
-    let forWords = arguments.first == "draw"
-    let drawn = try MediaWork.open(
-      data, page: page, for: forWords ? .words : .model)
+  case "copy", "draw", "photo":
+    let purpose: Purpose =
+      switch arguments.first {
+      case "draw": .words
+      case "photo": .photo
+      default: .model
+      }
+    let drawn = try MediaWork.open(data, page: page, for: purpose)
     try say(
       Said(
         width: drawn.image.width, height: drawn.image.height, takenAt: drawn.takenAt,
         pages: drawn.pages),
       jpeg(
-        drawn.image, quality: forWords ? MediaLimits.readingQuality : MediaLimits.quality))
+        drawn.image, quality: purpose == .words ? MediaLimits.readingQuality : MediaLimits.quality))
   case "read", "skim":
     let found = try words(in: openOwn(data), quick: arguments.first == "skim")
     try say(

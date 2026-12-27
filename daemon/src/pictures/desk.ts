@@ -1,14 +1,17 @@
 import { constants } from 'node:fs';
 import { open, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { HelperMethod, HelperParams, HelperResults, Labels, MediaCopy, Origin } from '@xinu/proto';
+import type { BlobAnswer, Labels, MediaCopy, Origin } from '@xinu/proto';
 import { MAX_LOAD } from '../engine/disk.ts';
 import type { HostProbe } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
+import type { Helper } from '../helper/client.ts';
+import type { Host } from '../host.ts';
+import { idMaker } from '../ids.ts';
 import type { Logger } from '../log.ts';
 import type { Clock, Redactor } from '../ports.ts';
 import type { BlobStore, Store } from '../store/index.ts';
-import type { PictureRows } from './rows.ts';
+import { PictureRows } from './rows.ts';
 import { judge } from './secrets.ts';
 import type { ModelCopy, PictureNote } from './types.ts';
 
@@ -29,7 +32,7 @@ export interface DeskParts {
   store: () => Store;
   blobs: () => BlobStore;
   redactor: () => Redactor;
-  helper: () => { call<M extends HelperMethod>(m: M, p: HelperParams[M]): Promise<HelperResults[M]> };
+  helper: () => Helper;
   probe: () => HostProbe | null;
   rows: PictureRows;
   /** The folder of the blobs, where Xinu Host leaves what it has made. */
@@ -47,12 +50,39 @@ const isDone = (n: PictureNote, want: Want): boolean =>
   n.careful && (want === 'words' || n.copy !== undefined || n.fault !== undefined || n.hides.length > 0);
 
 /**
+ * The helper names temporary files by output digest. All users of a host take turns through cleanup,
+ * even when two different originals draw the same JPEG. Bot photos also work without the model module.
+ */
+const desks = new WeakMap<Host, { desk: PictureDesk; rows: PictureRows }>();
+export function pictureDesk(h: Host, folder: string): { desk: PictureDesk; rows: PictureRows } {
+  const there = desks.get(h);
+  if (there !== undefined) return there;
+  const { clock } = h;
+  const store = () => h.store;
+  const blobs = () => h.port('blobs');
+  const redactor = () => h.port('redactor');
+  const rows = new PictureRows({
+    ...{ clock, store, blobs, newId: idMaker(clock) },
+    judge: (text) => judge(text, redactor()),
+  });
+  const desk = new PictureDesk({
+    ...{ clock, store, blobs, redactor, rows, folder },
+    log: () => h.log,
+    helper: () => h.port('helper'),
+    probe: () => h.optional('hostProbe'),
+  });
+  desks.set(h, { desk, rows });
+  return { desk, rows };
+}
+
+/**
  * Has pictures drawn and read by Xinu Host, one at a time and never while the Mac has more to do than it can (rule 26).
  * Whoever wants the same picture gets the same reading.
  */
 export class PictureDesk {
   readonly #p: DeskParts;
   readonly #jobs = new Map<string, Promise<PictureNote>>();
+  readonly #photos = new Map<string, Promise<BlobAnswer>>();
   /** Those for which the Mac had room. */
   readonly #begun = new Set<string>();
   readonly #waiting: Waiting[] = [];
@@ -67,7 +97,26 @@ export class PictureDesk {
   async stop(): Promise<void> {
     this.#stop.abort();
     for (const w of this.#waiting.splice(0)) w.go();
-    await Promise.allSettled(this.#jobs.values());
+    await Promise.allSettled([...this.#jobs.values(), ...this.#photos.values()]);
+  }
+
+  /** A preview shares the queue, but never reads words or makes a model note. */
+  photo(blob: string): Promise<BlobAnswer> {
+    const running = this.#photos.get(blob);
+    if (running !== undefined) return running;
+    const job = this.#turn(true)
+      .then(async () => {
+        await this.#room();
+        const made = await this.#p.helper().call('media.convert', { blob, photo: true });
+        await takeMediaCopy(this.#p, made, blob, 'bot');
+        return { sha256: made.blob, size: made.size };
+      })
+      .finally(() => {
+        this.#photos.delete(blob);
+        this.#next();
+      });
+    this.#photos.set(blob, job);
+    return job;
   }
 
   /**
@@ -220,15 +269,17 @@ export class PictureDesk {
 }
 
 /** What Xinu Host has made lies beside the blobs under a name of its own, until it is one of them. */
-export async function takeMediaCopy(
+async function takeMediaCopy(
   { blobs, folder, store }: Pick<DeskParts, 'blobs' | 'folder' | 'store'>,
   made: MediaCopy,
   of: string,
   purpose: 'model' | 'bot' = 'model',
 ): Promise<void> {
   const at = join(folder, `.up-media-${made.blob}`);
-  const row = store().readTx((r) => r.prepare('SELECT origin, labels FROM blobs WHERE sha256 = ?').get([of]));
   try {
+    const row = store().readTx((r) =>
+      r.prepare('SELECT origin, labels FROM blobs WHERE sha256 = ?').get([of]),
+    );
     if (row === undefined) throw new XinuError('not_found', 'the file is gone');
     if (purpose === 'bot') {
       if (made.pages !== undefined) throw new XinuError('invalid_file', 'choose a picture, not a document');

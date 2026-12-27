@@ -2,17 +2,14 @@ import type { Labels } from '@xinu/proto';
 import type { EntryIndex } from '../documents/index.ts';
 import { registerSystemJob } from '../engine/module.ts';
 import type { DaemonModule, Host } from '../host.ts';
-import { idMaker } from '../ids.ts';
 import { registerFacts } from '../policy/index.ts';
 import { dataDir } from '../store/datadir.ts';
 import type { FileParts } from '../tools/files/parts.ts';
 import { registerLinks } from '../web/address-record.ts';
 import { lookLinks, lookTool } from '../tools/look/look.ts';
 import type {} from '../runtime/module.ts';
-import { PictureDesk } from './desk.ts';
+import { type PictureDesk, pictureDesk } from './desk.ts';
 import { PictureIndex, type PicturePlace } from './index.ts';
-import { PictureRows } from './rows.ts';
-import { judge } from './secrets.ts';
 import { PictureService } from './service.ts';
 import type {} from './types.ts';
 
@@ -42,17 +39,9 @@ export function picturesModule(o: PicturesOptions): DaemonModule {
       const blobs = () => h.port('blobs');
       const redactor = () => h.port('redactor');
       const folder = dataDir(o.folder).blobs;
-      const rows = new PictureRows({
-        ...{ clock, store, blobs, newId: idMaker(clock) },
-        judge: (text) => judge(text, redactor()),
-      });
+      const { desk: made, rows } = pictureDesk(h, folder);
       const labels = (threadId: string): Labels => h.port('labels').read(threadId).labels;
       const index = new PictureIndex({ clock, store, rows, search: () => o.search?.(h) ?? null });
-      const made = new PictureDesk({
-        ...{ clock, log, store, blobs, redactor, rows, folder },
-        helper: () => h.port('helper'),
-        probe: () => h.optional('hostProbe'),
-      });
       desk = made;
       const client = () => h.port('modelClient');
       const pictures = new PictureService({
