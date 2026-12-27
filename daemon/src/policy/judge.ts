@@ -14,6 +14,7 @@ import { canCover } from './mandates/terms.ts';
 import type { Outward } from './composed.ts';
 import { type Errand, errandOf } from './errand.ts';
 import { type AccessAnswer, accessOf, isMet, leavesOwner, movesRows, startsByItself } from './kinds.ts';
+import { isOrdered } from './ordered-share.ts';
 import { mcpServer } from './settings.ts';
 import { type Fired, blockOf, carriesOn, doubtOf, startOf } from './steps.ts';
 import { type Tight, tightenersOf } from './tighteners.ts';
@@ -77,10 +78,16 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
   const onFloor = asks.some((a) => a.list === 'signature');
   const conditions = asks.flatMap((a) => (a.list === 'term' ? [a.condition] : []));
   // What a server may be told is covered by a grant of its own, which covers nothing else.
-  const told = tight.disclosure === 'ask' && !onFloor && doubt === null && coversDisclosureTo(c);
+  const mayBeTold = tight.disclosure === 'ask' || tight.carries;
+  const told = mayBeTold && !onFloor && doubt === null && coversDisclosureTo(c);
+  const isHeldBack = (): boolean =>
+    tight.carries &&
+    !onFloor &&
+    isPromised(c, { ...start, tainted: tight.untrusted, conditions }) &&
+    !isOrdered(c);
   const need: Need = {
     tainted: tight.untrusted,
-    disclosure: tight.disclosure === 'ask' && !told,
+    disclosure: !told && (tight.disclosure === 'ask' || isHeldBack()),
     conditions,
   };
   // What runs by itself, reaches others through a file, takes rows out online, or cannot be undone with full access, is
@@ -144,6 +151,21 @@ export function judge(c: Case, o: { dataRoot: string; grant: Which }): Judged {
     limited: match.limited,
     outward: tight.outward,
   };
+}
+
+/**
+ * Whether something private asks here although nobody untrusted had a word (R-023). It does where a permission stands for
+ * this act that does not cover it, in every mode, for that is what its line says. Where the act asks anyway the card
+ * offers to cover it, as "Always" would not hold in such a chat otherwise.
+ */
+function isPromised(
+  c: Case,
+  o: { answer: 'allow' | 'ask'; tainted: boolean; conditions: readonly Condition[] },
+): boolean {
+  if (o.answer === 'ask' && mayBeGranted(c)) return true;
+  const { grant, limited } = matchGrant(c, { ...o, disclosure: true }, undefined);
+  const found = grant ?? limited?.grant;
+  return found !== undefined && !found.body.coversDisclosure;
 }
 
 interface Asked {
