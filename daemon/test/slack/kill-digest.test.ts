@@ -6,7 +6,7 @@ import { automation, every } from '../support/automations.ts';
 import { DANA } from '../support/fake-slack/index.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { type SlackDaemon, call, says, slackCall, slackDaemon } from '../support/slack-daemon.ts';
-import { cardOnPhone, diesAt, ends, programsOf } from '../support/slack-killed.ts';
+import { allOf, cardOnPhone, diesAt, ends, programsOf } from '../support/slack-killed.ts';
 
 /** From the firing to the end of its run: each point that a digest comes by. */
 const LANES = [
@@ -101,5 +101,5 @@ async function killed({ x, points, start }: Gathers): Promise<void> {
 test('digest.crash: killed at each point of a digest, each message stands on one card, and none is passed over', async (t) => {
   const all: Gathers[] = [];
   for (const points of LANES) all.push(await gathers(t, points));
-  await Promise.all(all.map(killed));
+  await allOf(all.map(killed));
 });

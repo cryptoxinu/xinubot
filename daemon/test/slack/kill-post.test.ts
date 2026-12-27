@@ -4,7 +4,7 @@ import type { DraftCard } from '@xinu/proto';
 import { DANA, OWNER } from '../support/fake-slack/index.ts';
 import { askedOnceRead } from '../support/mail-daemon.ts';
 import { type Shown, type SlackDaemon, WROTE, slackDaemon } from '../support/slack-daemon.ts';
-import { cardOnPhone, diesAt, ends, programsOf } from '../support/slack-killed.ts';
+import { allOf, cardOnPhone, diesAt, ends, programsOf } from '../support/slack-killed.ts';
 
 /**
  * Where the daemon is killed on the way of one post, whether Slack had it by then, and what the next daemon finds:
@@ -98,5 +98,5 @@ async function killed({ x, drafts, start }: Desk, kills: readonly Kill[]): Promi
 test('slack.post_once: killed at each point of a post, the next daemon posts nothing by itself and nothing twice', async (t) => {
   const desks: Desk[] = [];
   for (const kills of LANES) desks.push(await deskOf(t, kills));
-  await Promise.all(desks.map((desk, n) => killed(desk, LANES[n] ?? [])));
+  await allOf(desks.map((desk, n) => killed(desk, LANES[n] ?? [])));
 });

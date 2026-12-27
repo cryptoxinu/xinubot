@@ -58,6 +58,17 @@ export async function diesAt(p: DaemonProcess, point: string, asked: Promise<unk
   assert.equal((await p.ended).signal, 'SIGKILL', point);
 }
 
+/**
+ * Lets every one of these come to its end before it fails for any of them. A test that is over while one still works would
+ * leave the daemons that this one starts afterwards.
+ */
+export async function allOf(work: Promise<void>[]): Promise<void> {
+  const failed = (await Promise.allSettled(work)).flatMap((w) =>
+    w.status === 'rejected' ? [w.reason as unknown] : [],
+  );
+  if (failed.length > 0) throw new AggregateError(failed, failed.map(String).join('\n\n'));
+}
+
 /** The cards of this kind as the phone has them, each in its last state. */
 export function cardsOnPhone<K extends CardRecord['kind']>(
   { d: { phone } }: Pick<SlackDaemon, 'd'>,
