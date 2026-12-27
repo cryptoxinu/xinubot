@@ -31,6 +31,7 @@ import { READ_SCOPES, WRITE_SCOPES, slackDescriptor } from './descriptor.ts';
 import { SlackUnread, UNREAD_GATE, threadOfRef } from './digest.ts';
 import { SlackConnector, slackRow } from './index.ts';
 import { linksIn } from './links.ts';
+import { readingHealth } from './oldest.ts';
 import { SlackSender } from './send.ts';
 import { SlackSource } from './source.ts';
 import { slackStated } from './stated.ts';
@@ -103,6 +104,9 @@ export function slackModule(o: {
       registerDigestThread('slack', threadOfRef);
       registerDigestGaps(unread.gaps);
       registerTriggerSource('message:slack', new SlackSource({ clock, store, slack }));
+      h.extend('healthParts', (parts) =>
+        parts.also(() => store().readTx((r) => readingHealth(r, clock.now())), ['reading']),
+      );
 
       const tool = slackTool({ store, slack, unread, refused: () => h.port('refusedSearches') });
       h.extend('toolRegistry', (r) => r.register(tool));

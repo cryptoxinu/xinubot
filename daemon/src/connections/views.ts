@@ -158,6 +158,9 @@ export class Views {
       ...(words === 'removing' || stays === null
         ? {}
         : { stays: staysAtService(nameOf(a), stays, removeByOf(a)) }),
+      ...(d?.hasConversations === true && c.inForce > 0 && words !== 'removing'
+        ? { hasConversations: true }
+        : {}),
       ...(suite === undefined
         ? {}
         : {

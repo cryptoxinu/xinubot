@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
 import { setAccess } from '../../src/connectors/slack/access.ts';
+import { oldestLook } from '../../src/connectors/slack/source.ts';
 import type { Automation, Trigger } from '../../src/scheduler/automation.ts';
 import { type FoundFiring, type Watch, findSource } from '../../src/scheduler/triggers/port.ts';
 import { DANA, KIM, OWNER } from '../support/fake-slack/index.ts';
@@ -178,6 +179,39 @@ test('slack.poll_fallback: in a workspace of 90 conversations each one is looked
   for (let n = 0; n < 90; n += 1) x.there.say(`C1${n}`, DANA, `In ${n}`);
   for (let n = 0; n < 6 && w.got.length < 90; n += 1) await w.look();
   assert.equal(new Set(w.got.map((f) => f.key)).size, 90);
+});
+
+test('slack.oldest_read: with more conversations than one look reads, the time of the one read longest ago is known', async (t) => {
+  const x = await slackStart(t);
+  for (let n = 0; n < 90; n += 1) x.there.room(`C1${n}`, `room-${n}`, [OWNER, DANA]);
+  const account = await x.link();
+  x.may(account, 'starts_work', true);
+  const w = new SlackWatch(x, account, ANY);
+  const oldest = (): number =>
+    oldestLook(JSON.stringify(w.state)) ?? assert.fail('nobody can say when anything was read');
+  assert.equal(oldestLook(JSON.stringify(w.state)), null, 'nothing was looked at yet');
+  const began = x.clock.now();
+  await w.look();
+  assert.ok(oldest() <= began, 'most of them wait for their turn');
+  for (let n = 0; n < 2; n += 1) await w.look();
+  const [first, now] = [oldest(), x.clock.now()];
+  assert.ok(first > began && now - first <= 3 * MINUTE, `${now - first} ms after three looks`);
+
+  // Quiet ones count as read too, and while Slack does not answer the time stands still.
+  await w.look();
+  const before = oldest();
+  assert.ok(before > first);
+  // The first line that breaks stays broken for as long as a reading is tried again.
+  x.there.breaks((below) => (below === 3 ? 2 : 0));
+  await assert.rejects(w.look());
+  assert.equal(oldest(), before);
+  x.there.mends();
+  // One that is new here was not missed before today.
+  await x.clock.advance(DAY);
+  for (let n = 0; n < 3; n += 1) await w.look();
+  x.there.room('C2NEW', 'new', [OWNER, DANA]);
+  await w.look();
+  assert.ok(x.clock.now() - oldest() <= 5 * MINUTE);
 });
 
 test('slack.trigger_table: switched off, closed or deleted before the work, a message starts nothing', async (t) => {

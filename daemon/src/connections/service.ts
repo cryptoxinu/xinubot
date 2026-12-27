@@ -64,7 +64,8 @@ import { forgotten, nameOf, removeByOf } from './words.ts';
 const MINUTE = 60_000;
 /** A row that never worked goes after this time. */
 const UNFINISHED_MS = 7 * 24 * 60 * MINUTE;
-const MOST_CHOICES = 200;
+/** As many as the largest workspace of Slack has here: one that is left out could never be closed to bots. */
+const MOST_CHOICES = 2000;
 const CHOICE_TEXT = 200;
 
 /** Why `use` refuses a binding that is not in force any more. */
@@ -250,7 +251,7 @@ export class Connections {
     const all = (await known.descriptors.get(a.id)?.choices?.(a)) ?? [];
     const choices = all
       .slice(0, MOST_CHOICES)
-      .map(({ id, title, kind }) => ({ id, title: title.slice(0, CHOICE_TEXT), kind }));
+      .map((choice) => ({ ...choice, title: choice.title.slice(0, CHOICE_TEXT) }));
     return { ...read, choices };
   }
 
