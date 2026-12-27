@@ -138,7 +138,7 @@ test('R-542: a part on trial and an automation that were switched off after the 
   const d = await wholeDaemon(t, []);
   assert.equal(await d.host.need('scheduler'), 'ready', d.lines.slice(-8).join(''));
   const app = automationApp(d.phone);
-  for (const slug of ['shop', 'tide', 'moon']) await app.put(automation({ slug }));
+  for (const slug of ['shop', 'tide', 'moon']) await app.on(automation({ slug }));
   const uses = (bot: string): boolean => d.store.readTx((r) => isOn(r, 'trackers', bot));
   const again = async (taken: TakenAway): Promise<void> => {
     d.store.tx((tx) => putAgain(tx, taken, 1));
@@ -174,7 +174,7 @@ test('R-542: what works by itself is off before a house is asked that does not a
   const d = await wholeDaemon(t, []);
   assert.equal(await d.host.need('scheduler'), 'ready', d.lines.slice(-8).join(''));
   const app = automationApp(d.phone);
-  await app.put(automation({ slug: 'shop' }));
+  await app.on(automation({ slug: 'shop' }));
   const updates = d.host.port('updates');
   const again = (): string =>
     d

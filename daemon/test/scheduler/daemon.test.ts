@@ -48,9 +48,11 @@ test('daemon.scheduler: made, signed and paused in the app, it fires once at its
   assert.deepEqual({ ...run }, { attended: 0, automation: 'shop' });
   x.script.check();
 
-  // A free one needs no signature, and pausing or stopping needs none either.
+  // One that asks no model is saved without a question, and is off until the owner turns it on. Less needs no signature.
   const free = await app.put(automation({ slug: 'tide' }));
-  assert.deepEqual([free.free, (await app.one('tide')).enabled], [true, true]);
+  assert.deepEqual([free.free, (await app.one('tide')).enabled], [true, false]);
+  await app.on(automation({ slug: 'tide' }));
+  assert.equal((await app.one('tide')).enabled, true);
   await app.state('tide', 'pause');
   const paused = await app.one('tide');
   assert.deepEqual([paused.holds.map((h) => h.cause), paused.next], [['owner'], []]);

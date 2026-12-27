@@ -59,7 +59,7 @@ export const automations: Part = {
     const [boat] = d.rows("SELECT id FROM cards WHERE kind = 'text' AND body LIKE '%new boat%'");
     await d.phone.change('POST', '/attention/less', { itemId: String(boat?.['id']), word: 'never' });
     assert.ok(await isHushed(w), 'it is not kept that the owner wants no notification for it');
-    await app.put(automation({ slug: PAUSED }));
+    await app.on(automation({ slug: PAUSED }));
     await app.state(PAUSED, 'pause');
 
     await app.remind({ text: TEXT, at: '20m' });

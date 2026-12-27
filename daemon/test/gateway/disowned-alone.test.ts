@@ -90,7 +90,7 @@ test('disowned.automations: what a stranger made, changed or switched on stands 
   assert.equal(await d.host.need('scheduler'), 'ready');
   const [mine, theirs] = [automationApp(d.phone), automationApp(other)];
   const causes = async (slug: string): Promise<string[]> => (await mine.one(slug)).holds.map((h) => h.cause);
-  await mine.put(automation({ slug: 'tide', name: 'The tide' }));
+  await mine.on(automation({ slug: 'tide', name: 'The tide' }));
   await mine.enable((await mine.put(daily('shop', 'The shop'))).ref);
   await mine.state('shop', 'pause');
   const plants = await mine.remind({ text: 'Water the plants', at: '20m' });

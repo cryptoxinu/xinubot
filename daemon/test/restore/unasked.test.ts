@@ -22,8 +22,8 @@ async function made(d: WholeDaemon): Promise<void> {
   for (const purpose of PURPOSES)
     await mandates.confirm(mandates.sign(await mandates.stage({ purpose, balance, add: [{ ...term }] })));
   const app = automationApp(d.phone);
-  await app.put(automation());
-  await app.put(automation({ slug: 'off', name: 'Off' }));
+  await app.on(automation());
+  await app.on(automation({ slug: 'off', name: 'Off' }));
   await app.state('off', 'disable');
   await app.remind({ text: 'Water the plants', at: '2h' });
   await app.remind({ text: 'Take out the bins', every: 'day', at: '08:00' });
