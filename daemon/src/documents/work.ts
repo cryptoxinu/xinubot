@@ -80,7 +80,10 @@ export interface Take {
 export type Work =
   | { is: 'write'; change: Change }
   | { is: 'check'; change: Change }
-  /** The text of each page as this reader has it. Every job on a file begins with it, so it takes no encrypted file. */
+  /**
+   * The text of each page as this reader has it, or of each piece and each sheet of another file. Every job on a file
+   * begins with it, so it takes no encrypted one.
+   */
   | { is: 'texts' }
   /** Of a sheet that exists at a service alone. No file comes of it (L45c). */
   | { is: 'online'; ask: OnlineAsk }
@@ -120,8 +123,10 @@ export async function carryOut(
   };
   if (work.is === 'texts') {
     const input = read('input');
-    await requirePlain(input.bytes);
-    return { kind: 'pdf', answer: json(await textsOf(docOf(await opened(input)))) };
+    if (isPdf(input.bytes)) await requirePlain(input.bytes);
+    const file = await opened(input);
+    if ('book' in file) return { kind: file.book.kind, answer: json(await cellTexts(file.book)) };
+    return { kind: file.doc.kind, answer: json(await textsOf(file.doc)) };
   }
   if (work.is === 'online') {
     const now = await sheetIn(read('input'));
@@ -365,6 +370,23 @@ const sourceAt = (input: number): InputName => {
 async function textsOf(doc: Doc): Promise<{ pages: string[] }> {
   const pages: string[] = [];
   for (let i = 0; i < doc.count; i++) pages.push((await doc.unit(i)).text);
+  return { pages };
+}
+const isPdf = (bytes: Buffer): boolean => bytes.subarray(0, 1024).includes('%PDF-');
+/** Each sheet as it is shown: a line for each row, and a tab between its cells. */
+async function cellTexts(book: Book): Promise<{ pages: string[] }> {
+  const pages: string[] = [];
+  for (const { name } of book.entries) {
+    const grid = (await book.sheet(name))?.grid;
+    const lines: string[] = [];
+    for (let row = 0; grid !== undefined && row < grid.rows; row++) {
+      const [from, to] = grid.bounds(row);
+      const cells: string[] = [];
+      for (let cell = from; cell < to; cell++) cells.push(grid.shown(cell));
+      lines.push(cells.join('\t'));
+    }
+    pages.push(lines.join('\n'));
+  }
   return { pages };
 }
 /** The old bytes stand, a page with text reads as before, and each page that got words has them. */

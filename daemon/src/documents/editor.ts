@@ -82,7 +82,7 @@ export type EditAsk =
       op: 'given';
       to: string;
       tag: string;
-      kind: 'pdf' | 'png';
+      kind: 'pdf' | 'png' | 'docx' | 'xlsx';
       labels: Labels;
       origin: Origin;
       isAltered: boolean;
