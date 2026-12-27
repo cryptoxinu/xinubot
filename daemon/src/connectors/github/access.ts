@@ -105,7 +105,7 @@ export function githubAccess(p: Parts): GitHubSourceParts['account'] {
     const { account } = params;
     const { space } = w;
     const { owner, repos, signIn } = lent(params, w);
-    const client = new GitHubClient({ http: p.http, clock: p.clock, repos: Object.keys(repos) });
+    const client = new GitHubClient({ http: p.http, clock: p.clock, repos });
     return p.connections().use(
       account,
       space,

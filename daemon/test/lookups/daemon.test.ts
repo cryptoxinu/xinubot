@@ -145,6 +145,26 @@ test('lookups.town: without a place the owner is asked once, on the card of the 
   assert.deepEqual([x.questions().length, x.web.hits(TOWNS)], [1, 1]);
 });
 
+test('lookups.private: the answer and the town of a private talk stay there, and a shared one asks for itself', async (t) => {
+  const x = await lab(t, [
+    ...[weather({ place: 'Lisbon', usual: true }), says('Dry.')],
+    ...[weather({ place: 'Lisbon' }), says('Dry.')],
+    ...[weather({}), says('Dry.'), weather({}), says('Dry still.')],
+  ]);
+  await turnOn(x.d);
+  const mine = await x.d.thread();
+  x.d.store.tx((t) => t.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([x.d.phone.id, mine]));
+  const hits = (): number[] => [x.web.hits(TOWNS), x.web.hits(FORECAST)];
+  assert.equal(await x.d.ask(mine, 'I live in Lisbon. Rain?'), 'succeeded', x.d.lines.slice(-8).join(''));
+  assert.equal(await x.d.ask(mine, 'And now?'), 'succeeded');
+  assert.deepEqual(hits(), [1, 1], 'its own copy is taken');
+  assert.equal(await x.ask('Do I need a coat?'), 'needs_owner', 'nobody has named a town here');
+  assert.equal(await x.answer({ text: 'Lisbon' }), 'succeeded');
+  assert.deepEqual(hits(), [2, 2]);
+  assert.equal(await x.ask('And now?'), 'succeeded');
+  assert.deepEqual([hits(), x.questions().length], [[2, 2], 1]);
+});
+
 test('lookups.pharmacy: the nearest that is open, by its own hours, with what is not known said so', async (t) => {
   const x = await lab(
     t,

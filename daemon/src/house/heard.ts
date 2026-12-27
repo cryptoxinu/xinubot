@@ -5,6 +5,7 @@ import type { Reader } from '../engine/rows.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { KINDS } from './describe/check.ts';
+import { HEARD_AS } from './makers/sonos/index.ts';
 import { readHouse } from './rows.ts';
 import { says } from './words.ts';
 
@@ -16,19 +17,24 @@ const MOST_SEEN = 2_000;
 /** They pass on what they are told to other things, and a connector of a bot is for one thing alone (R-631). */
 const HUBS: ReadonlySet<string> = new Set(['hue', 'home_assistant', 'lutron']);
 
+const isSpeaker = (c: Candidate): boolean => c.key.startsWith(HEARD_AS);
+
 /** What is at home and not ours: held in memory, as it was heard. Only what must outlast a start has a row. */
 export class HeardThings {
   readonly #clock: Clock;
   readonly #things = new Map<string, Candidate>();
   readonly #waiting = new Map<string, () => void>();
+  /** Whether anything here can speak to one thing at home. Else a speaker that is heard is only counted. */
+  readonly #isNearOpen: boolean;
   counted: Heard = { hubs: 0, speakers: 0, borderRouters: 0 };
 
-  constructor(clock: Clock) {
-    this.#clock = clock;
+  constructor(clock: Clock, isNearOpen = false) {
+    [this.#clock, this.#isNearOpen] = [clock, isNearOpen];
   }
 
   /** Returns whether a list on a screen is another now. */
   took(t: Tx, c: Candidate, isGone: boolean): boolean {
+    if (isSpeaker(c) && !this.#isNearOpen) return false;
     const before = this.#things.get(c.key);
     if (isGone || c.known) return this.#things.delete(c.key);
     this.#things.set(c.key, c);
@@ -83,7 +89,13 @@ export class HeardThings {
     return had;
   }
 
-  list(r: Reader): HouseCandidate[] {
+  /** The ids of the speakers that are heard now. */
+  get speakers(): string[] {
+    return [...this.#things.values()].filter(isSpeaker).map((c) => c.key.slice(HEARD_AS.length));
+  }
+
+  /** `hasSpeakers`: the speakers of the home came by themselves with the first of them. */
+  list(r: Reader, hasSpeakers = false): HouseCandidate[] {
     const rows = new Map(
       r
         .prepare('SELECT key, is_new, not_mine FROM house_seen')
@@ -91,7 +103,7 @@ export class HeardThings {
         .map((row) => [String(row['key']), row]),
     );
     return [...this.#things.values()]
-      .filter((c) => rows.get(c.key)?.['not_mine'] !== 1)
+      .filter((c) => rows.get(c.key)?.['not_mine'] !== 1 && !(hasSpeakers && isSpeaker(c)))
       .map((c) => ({
         ...{ key: c.key, driver: c.driver, sign: c.sign, shown: c.shown, way: c.way, says: says(c) },
         isNew: rows.get(c.key)?.['is_new'] === 1,

@@ -4,6 +4,7 @@ import { type Reader, findRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
+import { sendIfAllowed } from '../voices/ports.ts';
 import {
   ASK_FIRST,
   type AccessValue,
@@ -168,13 +169,19 @@ const PEOPLE: Record<RecipientKind, string> = {
   site: 'Sites and services',
 };
 
+/** The apps know the line by this beginning and show it as it is. */
+const NOT_BY_ACCESS = 'In this version full access lets no bot send by itself';
+const STAYS_SO = 'What you set to ask each time, or turned off, stays so.';
 /**
- * What "send" comes to beside its own line, and full access itself, whatever was chosen for messages before. A message that
- * a bot writes has no way out but the owner's own Send. What else reaches others does so by a signed permission or by the
- * mode of the bot (`startOf` in steps.ts). The apps know it by its beginning and show it as it is.
+ * What "send" comes to beside its own line, and full access itself, whatever was chosen for messages before. There are three
+ * cases, and no sentence may mix them: by full access no message goes; by a signed permission each goes that it covers; and
+ * a bot whose mode is to work without asking sends with no permission (`startOf` in steps.ts). The last two need the part
+ * that sends without a tap (rule 31 of L13b), so what is said hangs on whether this build has it.
  */
-export const NONE_SENDS =
-  'In this version full access lets no bot send by itself: each message that a bot writes waits for your Send. A bot can still act outside unasked, for example at home or through a tool of an outside service, which can send something too. That takes a permission that you signed for it, or a bot whose own mode is to work without asking: then only in work that you began, while you are there, and until it has read something from outside. What you set to ask each time, or turned off, stays so.';
+export const noneSends = (): string =>
+  sendIfAllowed() === null
+    ? `${NOT_BY_ACCESS}: each message that a bot writes waits for your Send. A bot can still act outside unasked, for example at home or through a tool of an outside service, which can send something too. That takes a permission that you signed for it, or a bot whose own mode is to work without asking: then only in work that you began, while you are there, and until it has read something from outside. ${STAYS_SO}`
+    : `${NOT_BY_ACCESS}. Two other things do. A permission that you signed lets each message go that it covers, without your Send. And a bot whose own mode is to work without asking needs no permission: it sends to people you have written to, and does other things outside, for example at home or through a tool of an outside service, which can send something too. It does so only in work that you began, while you are there, and until it has read something from outside. Every other message that a bot writes waits for your Send, and so does each draft that Xinu Bot is unsure of. ${STAYS_SO}`;
 const COUNTS_LATER = 'This choice counts once you have signed for a version that can send.';
 const SENDS =
   'This counts for bots with full access. After a bot has read a web page, a mail or a file, its message still asks you first, unless a permission that you signed covers text from outside.';
@@ -215,7 +222,7 @@ export function accessText(
     return value === 'send'
       ? [
           `${PEOPLE[kind]}: send without showing you first.`,
-          ...(reachesOthers() ? [SENDS] : [...(isSaidOf(all) ? [] : [NONE_SENDS]), COUNTS_LATER]),
+          ...(reachesOthers() ? [SENDS] : [...(isSaidOf(all) ? [] : [noneSends()]), COUNTS_LATER]),
         ]
       : [`${PEOPLE[kind]}: show me first.`];
   const bot = botOfAccess(key);
@@ -227,7 +234,7 @@ export function accessText(
   const reading = onlyReading(r, bot);
   const beside = [
     ...(reading.length === 0 ? [] : [waitsForMode(reading)]),
-    ...(reachesOthers() ? [] : [NONE_SENDS]),
+    ...(reachesOthers() ? [] : [noneSends()]),
   ];
   const before = findItem(r, 'thing_setting', key);
   const had = before === null ? null : (countingAccess(key, before.value, before.trust) as AccessValue);

@@ -32,6 +32,8 @@ export interface AutomationParts {
   accounts?: (run: Run) => string[];
   /** Null when there is no such automation any more: its runs then have nothing. */
   work?: (r: Reader, run: AutomationRun) => AutomationWork | null;
+  /** Whether a run that the last process left at work ends as held, to begin anew later, instead of going on. */
+  takesBack?: (t: Tx, run: Run) => boolean;
 }
 /** Why the system may not go on yet, as a reason and a sentence; null: it may. */
 export type ResumeGuard = (r: Pick<Tx, 'prepare'>) => { reason: string; text: string } | null;
@@ -187,6 +189,8 @@ export function setAutomationGate(fn: AutomationGate, parts: AutomationParts = {
 }
 export const automationGate = (): AutomationGate | undefined => gates.get('automation')?.fn;
 export const automationAccounts = (): AutomationParts['accounts'] => gates.get('automation')?.accounts;
+export const isTakenBack = (t: Tx, run: Run): boolean =>
+  run.automation !== undefined && gates.get('automation')?.takesBack?.(t, run) === true;
 const NO_WORK: AutomationWork = {
   ...{ tools: [], perRunMicro: 0, model: 'background', models: [] },
   labels: { spaces: [], private: false, untrusted: false, privateSources: [] },
