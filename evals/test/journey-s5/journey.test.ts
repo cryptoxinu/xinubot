@@ -69,12 +69,7 @@ test('S5: thirty messages give one digest with questions, decisions and the rest
     call('send_card', {
       ...{ op: 'digest', title: 'Everything from Slack', range: { from: 1, to: 2 }, leftOut: 0 },
       items: [
-        item(
-          'Dana wants the offer signed today',
-          refOf('C0TEAM', asks[0]?.ts ?? ''),
-          'In one line.',
-          true,
-        ),
+        item('Dana wants the offer signed today', refOf('C0TEAM', asks[0]?.ts ?? ''), 'In one line.', true),
         item('Kim asks which room', refOf('C0PLAN', asks[1]?.ts ?? ''), 'In one line.', true),
         item('Dana asks for the key', refOf('D0DANA', asks[2]?.ts ?? ''), 'In one line.', true),
         item('The launch is on Monday', refOf('C0PLAN', decided[0]?.ts ?? ''), 'Decided: in one line.'),

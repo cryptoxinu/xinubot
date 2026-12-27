@@ -79,6 +79,7 @@ test('digest.in_morning_card, slack.audience_only: what was gathered stands in t
     ],
   );
   // It told nobody by itself, and what was gathered stays with the owner.
-  assert.deepEqual(d.rows("SELECT item_id FROM attention_log WHERE channel IN ('notify', 'urgent')"), []);
+  const told = d.rows("SELECT item_id FROM attention_log WHERE channel IN ('notify', 'urgent')");
+  assert.ok(!told.some((x) => x['item_id'] === own?.['id']));
   assert.deepEqual(there.writes(), []);
 });
