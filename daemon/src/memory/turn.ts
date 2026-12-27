@@ -115,7 +115,7 @@ export class TurnRecall {
     const { store, retriever, ledger, clock } = this.#p;
     const { gated } = o;
     const about = store().readTx((r) => aboutRun(r, runId));
-    if (gated && !about.closed) {
+    if (gated && !about.changed) {
       if (o.text.trim() !== '') store().tx((t) => this.#logged(t, { runId, text: o.text, items: [], gated }));
       return { block: '', labels: NONE };
     }
@@ -188,9 +188,9 @@ export class TurnRecall {
 
   // -- What was corrected since the conversation read it (rule 11)
 
-  /** The texts that this session began with, when a fact that they could hold has been replaced since. */
+  /** The texts that this session began with, when something else has been said since of a fact that they could hold. */
   async #prefixWithOld(about: AboutRun): Promise<string> {
-    if (about.session === null || !about.closed) return '';
+    if (about.session === null || !about.changed) return '';
     try {
       const { system } = await this.#p.prefixOf(about.session.prefix);
       return plain(system.map((s) => s.text).join('\n'));
@@ -200,7 +200,7 @@ export class TurnRecall {
     }
   }
   #corrected(t: Reader, about: AboutRun, q: RecallQuery, prefix: string): RecallItem[] {
-    if (about.session === null || !about.closed) return [];
+    if (about.session === null || !about.changed) return [];
     const { ledger, retriever } = this.#p;
     const { startedAt } = about.session;
     const read = new Set(
@@ -212,11 +212,11 @@ export class TurnRecall {
         .all([q.ctx.threadId, startedAt])
         .map((x) => String(x['ref'])),
     );
-    const next = closedSince(t, startedAt, q.ctx.space).flatMap((f) => {
+    const next = changedSince(t, startedAt, q.ctx.space).flatMap((f) => {
       const old = plain(f.value);
       const kept = f.kind !== 'fact' && f.thread === q.ctx.threadId && f.validFrom < startedAt;
       const seen = read.has(f.id) || kept || (old.length >= 3 && holds(prefix, old));
-      const now = seen ? ledger.current(t, f.id) : null;
+      const now = seen ? ledger.current(t, f.beside ?? f.id) : null;
       return now === null || read.has(now.id) ? [] : [now.id];
     });
     return retriever.factsOf(t, q, [...new Set(next)]).slice(0, LIMITS.items);
@@ -254,8 +254,8 @@ interface AboutRun {
   /** It began with words of the owner, who waits for the answer. */
   byOwner: boolean;
   session: { id: string; startedAt: number; prefix: string } | null;
-  /** Something was replaced since the session began. */
-  closed: boolean;
+  /** Something was replaced since the session began, or something else was said of it. */
+  changed: boolean;
 }
 function aboutRun(r: Reader, runId: string): AboutRun {
   const run = r
@@ -278,12 +278,14 @@ function aboutRun(r: Reader, runId: string): AboutRun {
     previous: (lastOfBot(r, threadId, null)?.text ?? '').slice(-PREVIOUS),
     byOwner: run?.['source'] === 'owner' && run['attended'] === 1 && run['parent_id'] === null,
     session,
-    closed: session !== null && closedSince(r, session.startedAt, String(run?.['space'])).length > 0,
+    changed: session !== null && changedSince(r, session.startedAt, String(run?.['space'])).length > 0,
   };
 }
 
-interface Closed {
+interface Changed {
   id: string;
+  /** What stands beside it now and may not hold with it. Null: it ended. */
+  beside: string | null;
   kind: string;
   scope: string;
   subject: string;
@@ -292,17 +294,20 @@ interface Closed {
   validFrom: number;
   thread: string | null;
 }
-/** Rows that another has replaced since then. */
-const closedSince = (r: Reader, since: number, space: string): Closed[] =>
+/** Rows that another has replaced since then, and those of which something else was said that is not settled. */
+const changedSince = (r: Reader, since: number, space: string): Changed[] =>
   r
     .prepare(
-      `SELECT f.id, f.kind, f.scope, f.subject, f.predicate, f.value, f.valid_from, m.thread_id FROM memory_audit a
-         JOIN facts f ON f.id = a.target LEFT JOIN messages m ON m.id = f.source_msg
-       WHERE a.op = 'replace' AND a.created_at >= ? AND (f.space IS NULL OR f.space = ?) ORDER BY a.rowid DESC LIMIT 200`,
+      `SELECT f.id, c.beside, f.kind, f.scope, f.subject, f.predicate, f.value, f.valid_from, m.thread_id FROM (
+         SELECT target AS id, NULL AS beside, created_at FROM memory_audit WHERE op = 'replace' AND created_at >= $since
+         UNION ALL SELECT older, newer, created_at FROM fact_rivals WHERE created_at >= $since) c
+         JOIN facts f ON f.id = c.id LEFT JOIN messages m ON m.id = f.source_msg
+       WHERE f.space IS NULL OR f.space = $space ORDER BY c.created_at DESC, f.n DESC LIMIT 200`,
     )
-    .all([since, space])
+    .all({ since, space })
     .map((f) => ({
-      ...{ id: String(f['id']), kind: String(f['kind']), scope: String(f['scope']) },
+      ...{ id: String(f['id']), beside: f['beside'] as string | null },
+      ...{ kind: String(f['kind']), scope: String(f['scope']) },
       ...{ subject: String(f['subject']), predicate: String(f['predicate']), value: String(f['value']) },
       ...{ validFrom: Number(f['valid_from']), thread: f['thread_id'] as string | null },
     }));
