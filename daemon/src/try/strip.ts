@@ -11,6 +11,7 @@ import { TRY_WANTED, forgottenIn } from './wanted.ts';
 export const GOES: Readonly<Record<string, { why: string; blob?: string }>> = {
   push_tokens: { why: 'the addresses to which notices go' },
   pushes: { why: 'notices that are on their way' },
+  alarms: { why: 'alarms the real daemon has set on a phone, for which the usual reminder is left out' },
   approvals: { why: 'what the owner has signed for the real bots' },
   leases: { why: 'what the real daemon holds' },
   vault_files: { why: 'what is in the vault' },

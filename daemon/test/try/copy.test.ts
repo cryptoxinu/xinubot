@@ -78,6 +78,10 @@ test('try.copy: a try-out has what the owner has said, and nothing by which it c
       `INSERT INTO push_tokens (device_id, kind, token, environment, topic, push_key, created_at)
        VALUES (?, 'alert', ?, 'production', 'org.example.app', 'push-key-of-the-phone', 1)`,
     ).run([d.phone.id, TOKEN]);
+    tx.prepare(
+      `INSERT INTO alarms (firing_id, command, device_id, state, at, rev, due_at, is_wanted, sent, tries, created_at)
+       VALUES ('one', 1, ?, 'set', 1, 'rev', 2, 1, 1, 0, 1)`,
+    ).run([d.phone.id]);
   });
   const folder = await copied(t, d);
   const data = folder.data(ID);
