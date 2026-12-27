@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { findRun } from '../../src/engine/rows.ts';
+import { toldBeside } from '../../src/second-opinion/told.ts';
 import { HOLD_MS } from '../../src/second-opinion/opinions.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { until } from '../support/model-lab.ts';
@@ -102,6 +104,12 @@ test('second.back_steered: a withdrawal beside other steering supersedes the ori
   await until('the first request', () => d.script.seen.length === 1);
   const steering = 'Include the fees. Cancel the second opinion. She wrote “Ask another model.”';
   assert.equal((await d.phone.send(id, steering))['runId'], runId);
+  assert.equal(typeof runId, 'string');
+  d.store.readTx((r) => {
+    const run = findRun(r, String(runId));
+    assert.ok(run);
+    assert.deepEqual(toldBeside(r, run), []);
+  });
   await d.waited(10_000);
   assert.equal(await d.settled(runId as string), 'succeeded');
   await d.waited(HOLD_MS);

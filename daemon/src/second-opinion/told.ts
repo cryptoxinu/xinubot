@@ -6,7 +6,7 @@ import { saidTo, workedFrom } from '../runtime/input.ts';
 import { NONE } from '../tools/labels.ts';
 import { TITLE } from './card.ts';
 import { beginsAt } from './subject.ts';
-import { wantsSecond } from './words.ts';
+import { lastWish } from './words.ts';
 
 const ASKED =
   ': the owner also asks for a second opinion. When you have answered, code of Xinu Bot asks a model of another company the same question and shows both answers. Answer the question for yourself. Ask nobody else for that opinion, and do not guess at what another model would say.';
@@ -22,7 +22,10 @@ const OPINIONS = `SELECT c.fallback, c.labels FROM cards c JOIN views v ON v.car
 /** What a bot is told of second opinions at the beginning of a run. */
 export function toldBeside(r: Reader, run: Run): Part[] {
   if (!isOwnersTurn(run)) return [];
-  const wish = saidTo(r, run.threadId, run.id).own.some((text) => wantsSecond(text) !== null);
+  const last = saidTo(r, run.threadId, run.id)
+    .own.map(lastWish)
+    .findLast((wish) => wish !== null);
+  const wish = last === 'inside' || last === 'alone';
   const shown = sinceLastTurn(r, run.threadId, run.id);
   return [...shown, ...(wish ? [noted('told', ASKED, NONE)] : [])];
 }
