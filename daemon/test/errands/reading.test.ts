@@ -359,7 +359,7 @@ test('release.step: a page is the next one only when the one before it is known 
 
 test('sheet.button: a sheet has the one button that is pressed, with what it adds and where it sends the page', () => {
   const at = (path: string): string => `POST ${SITE}${path}`;
-  const adds = (value: string): SiteControl['sends'] => ({
+  const adds = (value: string): NonNullable<SiteControl['sends']> => ({
     ...{ name: 'role', text: value, digest: sha256Hex(value) },
   });
   const map = (controls: SiteControl[], chosen: string[] = []): PageMap =>
