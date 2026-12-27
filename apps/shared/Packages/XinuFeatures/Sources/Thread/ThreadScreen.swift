@@ -103,6 +103,12 @@ public struct ThreadScreen: View {
         for: .thread(model.id), workspace, stage, news: model.modelNews, into: $models
       )
       .task { await model.follow() }
+      .task(id: !isBlocked && workspace.link == .live) {
+        model.hasSecondOpinion = false
+        guard !isBlocked, workspace.link == .live else { return }
+        let supported = await workspace.has(SecondOpinion.route)
+        if !Task.isCancelled { model.hasSecondOpinion = supported }
+      }
       .staysOpen(workspace, while: model.isAnswering)
       .task(id: model.lacksEarlier) { await model.bringEarlier() }
       .onChange(of: stage.wish, initial: true) { _, wish in
@@ -449,7 +455,7 @@ private struct TimelineRowView: View {
         MessageView(
           message: message, bot: bot, stage: stage, quote: model.composer.quote,
           goOn: model.workspace.link.isLive ? { goOn(message.id) } : nil,
-          isEarlier: model.isEarlier(message))
+          isEarlier: model.isEarlier(message), secondOpinion: askAbout(message))
       }
     case .line(_, _, let line): QuietLine(line: line, isOwners: item.isOwners, stage: stage)
     case .answered(_, let answered):
@@ -474,6 +480,13 @@ private struct TimelineRowView: View {
       ) { Task { await model.composer.takeBack(item) } }
     case .ended(let run): EventLine(Text(WorkingLine.ending(run)))
     }
+  }
+
+  private func askAbout(_ message: MessageRecord) -> (() -> Void)? {
+    guard model.hasSecondOpinion, !model.askingOpinion, model.workspace.link == .live,
+      SecondOpinion.available(in: model.content, for: message, on: model.workspace.deviceId)
+    else { return nil }
+    return { Task { await model.askForOpinion(message.id, stage: stage) } }
   }
 
   private static func file(_ card: CardRecord) -> ShownFile? {

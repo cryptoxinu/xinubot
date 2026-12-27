@@ -24,6 +24,8 @@ public final class ThreadModel {
   /// The last word of the Mac in this talk about its model. What was typed can change the model as well as a tap can.
   private(set) var modelNews: CardId?
   private(set) var isLoaded = false
+  var hasSecondOpinion = false
+  private(set) var askingOpinion = false
   private(set) var isLoadingOlder = false
   private var limit = ThreadModel.page {
     didSet { if limit != oldValue { limitChanged?.finish() } }
@@ -196,6 +198,20 @@ public final class ThreadModel {
 
   /// Whether it was said in a thread that this one goes on from.
   func isEarlier(_ message: MessageRecord) -> Bool { message.threadId != id }
+
+  func askForOpinion(_ message: MessageId, stage: Stage) async {
+    guard !askingOpinion, hasSecondOpinion,
+      let answer = content.messages.first(where: { $0.id == message }),
+      MessageOffer.on(answer, isEarlier: isEarlier(answer)).contains(.secondOpinion),
+      SecondOpinion.available(in: content, for: answer, on: workspace.deviceId)
+    else { return }
+    askingOpinion = true
+    defer { askingOpinion = false }
+    do {
+      let asked = try await SecondOpinion.ask(answer, on: stage.host)
+      stage.open(asked.cardId, in: id)
+    } catch is CancellationError {} catch { stage.problem = Words.problem(error) }
+  }
 
   /// A new thread that begins with what was said up to this message. Nil when there is none.
   func goOn(from message: MessageId) async -> ThreadId? {

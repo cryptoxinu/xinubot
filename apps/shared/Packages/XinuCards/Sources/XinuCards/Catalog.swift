@@ -194,6 +194,7 @@ public final class Catalog {
 
   /// The actions that are drawn now: none that the state forbids.
   public func actions(_ card: CardRecord, _ status: CardStatus) -> [CardAction] {
+    if card.isSecondOpinion, !status.link.isLive || card.state != .open { return [] }
     if status.outbox == .held, status.state == .open, let held = status.held {
       return [
         CardAction(id: "send_again", title: "Send again", style: .main, effect: .sendAgain(held)),

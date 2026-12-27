@@ -94,6 +94,7 @@ struct MessageView: View {
   var goOn: (() -> Void)?
   /// It was said in the thread that this one goes on from.
   var isEarlier = false
+  var secondOpinion: (() -> Void)?
 
   var body: some View {
     Group {
@@ -109,6 +110,10 @@ struct MessageView: View {
       Button("Copy", systemImage: "doc.on.doc") { Compat.copy(message.words) }
       if offers.contains(.quote) {
         Button("Quote", systemImage: "text.quote") { quote(message.words) }
+      }
+      if offers.contains(.secondOpinion), let secondOpinion {
+        Button("Ask for a second opinion", systemImage: "text.bubble", action: secondOpinion)
+          .accessibilityIdentifier("message.secondOpinion")
       }
       if offers.contains(.goOn) {
         Button {
