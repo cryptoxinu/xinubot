@@ -28,6 +28,21 @@ struct LibraryPage: View {
     _space = State(initialValue: roster.spaces(of: nil)[0])
   }
 
+  #if DEBUG
+    // A window picture needs the loaded page before its first layout, without a second read.
+    private var isPicture = false
+
+    init(pictureOf model: LibraryModel, roster: RosterModel, stage: Stage) {
+      self.init(workspace: roster.workspace, roster: roster, stage: stage, bot: model.search?.bot) {
+        _ in
+      }
+      _model = State(initialValue: model)
+      if let space = model.search?.space { _space = State(initialValue: space) }
+      _words = State(initialValue: model.search?.words ?? "")
+      isPicture = true
+    }
+  #endif
+
   private struct Request: Equatable {
     let search: LibrarySearch
     let live: Bool
@@ -72,6 +87,9 @@ struct LibraryPage: View {
       .padding(.top, Space.l)
     }
     .task(id: request) {
+      #if DEBUG
+        if isPicture { return }
+      #endif
       guard !Task.isCancelled else { return }
       model.clear()
       guard request.live, request.search.words.unicodeScalars.count <= Self.limit else { return }

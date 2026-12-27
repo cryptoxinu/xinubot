@@ -2,6 +2,7 @@ import Foundation
 import Look
 import Testing
 import XinuCards
+import XinuCardsTesting
 import XinuProtocol
 import XinuSync
 
@@ -110,6 +111,25 @@ import XinuSync
     #expect(parameters["task"] == "route")
   }
 
+  @Test func aBotSearchOpensTheTaughtTaskInTheRegisteredSheet() async throws {
+    let host = LibraryFixture()
+    host.taught["fern"] = [
+      TaskRow(
+        name: "fares", title: "Watch ticket prices", when: "Each morning",
+        line: "Tell me when a fare drops", used: 3, madeBy: .owner, space: "work")
+    ]
+    let model = LibraryModel(host: host)
+    await model.read(LibrarySearch(.bot("fern"), words: "ticket"))
+    let ability = try #require(model.abilities.first)
+    let stage = Stage(host: HarnessHost(), catalog: Catalog(registrations))
+    let face = BotFace(slug: ability.bot, name: "Fern")
+    await stage.perform(ability.open(face), card: nil)
+    let route = try #require(stage.surface)
+    #expect(route.surface == CanDoSurface.id)
+    #expect(route.parameters["bot"] == "fern")
+    #expect(route.parameters["task"] == "fares")
+  }
+
   @Test func aLateFilePageCannotEnterASecondSearchEvenAfterReturningToTheSameBot() async throws {
     let host = LibraryFixture()
     let model = LibraryModel(host: host)
@@ -185,7 +205,7 @@ import XinuSync
   }
 }
 
-@MainActor private final class LibraryFixture: LibraryHost {
+@MainActor final class LibraryFixture: LibraryHost {
   var loaded: [String] = []
   var beforeReturning: [String: @MainActor () async throws -> Void] = [:]
   var home: [String] = []
