@@ -228,11 +228,13 @@ export class OnlineEditor {
     const at = await cloud.locate(ctx.space, 'given' in ask ? ask.given : (back?.named ?? NOWHERE), signal);
     if (!cloud.mayWrite(at.account)) throw notSwitched();
     const file = await contentOf(cloud, at.account, at.file, ctx);
-    const context =
-      (ask.op === 'online' ? ask.byCode?.labels : undefined) ?? this.#p.files().labels(threadId);
+    const byCode = ask.op === 'online' ? ask.byCode : undefined;
+    const context = byCode?.labels ?? this.#p.files().labels(threadId);
     const known = await file.knownOf(file.tag);
-    // An answer names what stands in the file, so the conversation must have it already.
-    if (!context.private || !context.untrusted || (isFromOutside(known.labels) && !isFromOutside(context)))
+    // An answer names what stands in the file, so the conversation must have it already. Code gives it to none.
+    const isKnown =
+      context.private && context.untrusted && (!isFromOutside(known.labels) || isFromOutside(context));
+    if (byCode === undefined && !isKnown)
       throw new XinuError('conflict', 'read the file first in this conversation. Nothing was changed');
     const got =
       ask.op === 'undo'

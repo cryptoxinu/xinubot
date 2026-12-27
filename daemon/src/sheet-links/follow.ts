@@ -442,7 +442,7 @@ export class Follower implements SheetLinks {
     const link = linkOf(r, space, collection);
     if (!isFollowed(link)) return null;
     const stands = this.#p.starts().why(r, link);
-    if (stands !== null) return { file: fileOf(link), state: 'held', why: stands };
+    if (stands !== null) return { file: fileOf(link), state: 'held', why: stands, ...writingOf(link) };
     return {
       ...{ file: fileOf(link), state: link.state, ...writingOf(link) },
       ...(link.why !== null ? { why: whyOf(link, link.why) } : isWaiting(link) ? { why: STILL_HAS } : {}),

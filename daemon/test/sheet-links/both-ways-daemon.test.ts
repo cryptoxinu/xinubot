@@ -85,7 +85,7 @@ async function inFolder(t: TestContext) {
   assert.equal(await d.ask(thread, 'Put my list into the pipeline.'), 'succeeded');
   assert.equal(d.told()['written'], 6, JSON.stringify(d.told()));
   assert.equal(await d.ask(thread, 'Keep it in step with the sheet, both ways.'), 'succeeded');
-  assert.match(String(d.told()['goes']), /^Both ways\./);
+  assert.match(d.told()['goes'] as string, /^Both ways\./);
   await until('the first look', () => d.rows('SELECT 1 FROM sheet_base').length === 6, SOON_MS);
   return { d, folder, writes, read: () => readFileSync(file, 'utf8') };
 }

@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import type { ErrorCode, Labels } from '@xinu/proto';
+import type { ErrorCode, JsonObject, Labels } from '@xinu/proto';
 import { sourceRef } from '../connections/registry.ts';
 import type { OneCell, SetCells } from '../documents/edits.ts';
 import type { DocumentWork } from '../documents/module.ts';
@@ -106,7 +106,7 @@ export class SheetWrites {
         throw new XinuError('unsupported', 'this file cannot be changed where it is');
       const approved = await this.#allowed(facts, ctx, labels);
       const { answer, isPart } = await online.run(ask, { ...ctx, approved });
-      return { is: 'done', editId: String(answer['editId']), isPart: isPart === true };
+      return { is: 'done', editId: editIn(answer), isPart: isPart === true };
     }
     const folder = this.#p
       .files()
@@ -119,7 +119,7 @@ export class SheetWrites {
     const facts = await writeFacts({ files: this.#p.files(), editor }, ask, ctx);
     const approved = await this.#allowed(facts, ctx, labels);
     const { answer } = await editor.run(ask, { ...ctx, approved });
-    return { is: 'done', editId: String(answer['editId']), isPart: false };
+    return { is: 'done', editId: editIn(answer), isPart: false };
   }
 
   /** Nobody is there to be asked, so only what is free is done. */
@@ -168,6 +168,10 @@ export class SheetWrites {
   }
 }
 
+function editIn({ editId }: JsonObject): string {
+  if (typeof editId !== 'string') throw new Error('an edit that was made has no id');
+  return editId;
+}
 const labelsOf = (space: string, source: string): Labels => ({
   ...{ ...NONE, private: true, untrusted: true, ownFiles: true, spaces: [space] },
   privateSources: [source],

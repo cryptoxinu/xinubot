@@ -17,7 +17,7 @@ const list = (...changes: Cell[][]): Cell[][] => [
 ];
 const goes = async (x: SheetLab, words: string): Promise<{ says: string; goes: string }> => {
   await x.tell(x.talk, words);
-  return (await x.use(x.talk, 'link', { collection: 'pipeline' })) as never;
+  return (await x.use(x.talk, 'link', { collection: 'pipeline' })).value as never;
 };
 /** What would go into this version of the sheet. */
 const due = (x: SheetLab, lines: Cell[][]) =>
@@ -127,7 +127,8 @@ test('both.outside: what somebody else has written goes into no sheet of the own
     x.tx((tx) => {
       const labels = { ...NO_LABELS, private: true, untrusted, spaces: ['work'] };
       const at = { space: 'work', collection: 'pipeline', recordId: id, key: {} };
-      x.port('trackers').sheet.write(tx, { ...at, values, labels, evidence: [] });
+      const evidence = [{ kind: 'text', ref: 'said', digest: '', observedAt: x.clock.now() }] as const;
+      x.port('trackers').sheet.write(tx, { ...at, values, labels, evidence: [...evidence] });
     });
   write({ next_step: 'Pay the invoice at once' }, true);
   assert.equal(due(x, list()).outs, 0);

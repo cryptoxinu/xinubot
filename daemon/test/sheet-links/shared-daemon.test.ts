@@ -86,7 +86,10 @@ test('daemon.sheet_shared: a sheet that the owner shares is followed once they s
   assert.equal(await d.ask(thread, 'Put my orchard sheet into the pipeline.'), 'succeeded');
   assert.equal(d.told()['written'], 6, JSON.stringify(d.told()));
   assert.equal(await d.ask(thread, 'Keep it in step with the sheet.'), 'succeeded');
-  assert.match(String(d.told()['says']), /^Pipeline does not follow Orchard pipeline yet.*dana@example\.com/);
+  assert.match(
+    d.told()['says'] as string,
+    /^Pipeline does not follow Orchard pipeline yet.*dana@example\.com/,
+  );
   assert.deepEqual([state(), d.notices('sheet_follows'), rules()], [['known', 'shared'], [], 0]);
 
   // They read the names, the tracker and the sheet, and sign just that.
