@@ -203,8 +203,9 @@ in the vault with Undo, or the reader stays silent about that message. What code
 
 The gate of L80 is therefore a set that its auditor writes and its builder never sees.
 
-The fourth hidden set, of 2026-12-27, by somebody who had built none of it and had not read the rules or the sets here
-before it was frozen. Read once with the reader, at 33dd77a21, on Linux; no message was left unread:
+The fourth hidden set, of 2026-12-27, by somebody who had built none of it. Before it was frozen they had read the rulings
+and the brief of the lane, the kinds of LC-38 among them, and neither the code nor the sets here. The code read it twice, as
+the first run ended without the reader, and the reader once, at 33dd77a21, on Linux; no message was left unread:
 
 | Hidden set, the fourth                                 | Missed           | In the vault with more than the value | False            |
 | ------------------------------------------------------ | ---------------- | ------------------------------------- | ---------------- |
