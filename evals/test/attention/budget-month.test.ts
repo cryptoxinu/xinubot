@@ -128,12 +128,14 @@ test('attention.budget_month: a month at four times the normal day never rings m
           count("SELECT count(*) AS n FROM pushes WHERE state IN ('waiting', 'sending')") === 0,
         PATIENCE,
       );
-      for (const p of apple.alerts.slice(opened)) {
+      // The line about the night can come while these are opened. Then it is one of the next.
+      const came = apple.alerts.slice(opened);
+      opened += came.length;
+      for (const p of came) {
         const body = await box.open(d.phone.id, p.payload);
         rang.push(body.cardId ?? body.url);
         perDay[day] = (perDay[day] ?? 0) + 1;
       }
-      opened = apple.alerts.length;
     }
     if ((day + 1) % 7 === 0) await checkHeld();
   }
