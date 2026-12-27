@@ -205,9 +205,9 @@ export function tasksModule(): DaemonModule {
             const inputs = taskRunsOf(r, runId).flatMap((x) => x.inputs);
             const note = taskNote(r, home(), { ...run, runId }, { messageIds, ...read });
             // Here and not in its order, so that they stand in each of its requests and no notes shorten them.
-            const isPart = run.link === 'spawn' && run.parentId !== undefined;
+            const giver = run.link === 'spawn' ? run.parentId : undefined;
             return {
-              task: isPart ? noteOfPart(blockForPart(r, run.parentId), note) : note,
+              task: giver === undefined ? note : noteOfPart(blockForPart(r, giver), note),
               labels: labelsOfInputs(inputs, run.space),
             };
           });
