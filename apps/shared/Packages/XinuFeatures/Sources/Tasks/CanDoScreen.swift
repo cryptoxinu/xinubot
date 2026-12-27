@@ -14,6 +14,7 @@ enum CanDoSurface: Surface {
       "colour": bot.colour.rawValue,
     ]
     parameters["picture"] = bot.picture
+    parameters["small"] = bot.small
     parameters["task"] = task
     return .open(surface: id, parameters)
   }
@@ -24,7 +25,7 @@ enum CanDoSurface: Surface {
       model: CanDoModel(bot: bot, stage: context.stage),
       bot: BotFace(
         slug: bot, name: parameters["name"] ?? Words.space(bot), shape: parameters["shape"],
-        colour: parameters["colour"], picture: parameters["picture"]),
+        colour: parameters["colour"], picture: parameters["picture"], small: parameters["small"]),
       task: parameters["task"], stage: context.stage)
   }
 }

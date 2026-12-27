@@ -8,6 +8,7 @@ import XinuSigning
 import XinuStore
 import XinuSync
 
+/// The Mac names the small copy in a notice, so that is the one they are kept under.
 /// The app draws two still poses from the accepted roster, never from the editor or signing sheet.
 @MainActor
 final class NoticeFaces {
@@ -30,12 +31,12 @@ final class NoticeFaces {
     let current = Dictionary(uniqueKeysWithValues: faces.map { ($0.slug, $0) })
     drawn = drawn.filter { current[$0.key] == $0.value }
     let workspace = roster.workspace
-    do { try workspace.keepOnlyNoticePictures(current.compactMapValues(\.picture)) } catch {
+    do { try workspace.keepOnlyNoticePictures(current.compactMapValues(\.smallest)) } catch {
       return
     }
     for face in faces where drawn[face.slug] != face {
       guard !Task.isCancelled else { return }
-      guard let digest = face.picture, let image = await Self.cached(digest, in: workspace) else {
+      guard let digest = face.smallest, let image = await Self.cached(digest, in: workspace) else {
         continue
       }
       loaded(image, digest: digest, in: roster)
@@ -45,7 +46,7 @@ final class NoticeFaces {
   /// The ordinary avatar loader can also finish after the roster changed. Check again at the write.
   func loaded(_ image: Image, digest: Sha256, in roster: RosterModel) {
     guard !Task.isCancelled, let faces = Self.selection(roster) else { return }
-    for face in faces where face.picture == digest && drawn[face.slug] != face {
+    for face in faces where face.smallest == digest && drawn[face.slug] != face {
       guard let needs = Self.png(face, image, .needs), let done = Self.png(face, image, .done)
       else { continue }
       do {

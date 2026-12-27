@@ -40,13 +40,15 @@ import XinuStore
     let roster = RosterModel(workspace: workspace)
     let cache = NoticeFaces()
     let bytes = DemoPictures.photo(2, width: 64, height: 64)
+    // The Mac names the small copy in its notices, so the large one alone is not enough.
     let digest = sha256Hex(bytes)
+    let large = sha256Hex("the large one")
     try workspace.store.keepOwnFile(bytes, as: digest)
     var content = RosterContent()
     content.bots = [
       BotRecord(
         slug: "mara", name: "Mara", state: .active, primary: true, spaces: ["personal"],
-        look: BotLook(shape: "egg", colour: "tomato", picture: digest))
+        look: BotLook(shape: "egg", colour: "tomato", picture: large, small: digest))
     ]
     content.roster.pinned = ["mara", "mara"]
     roster.take(content)
@@ -55,7 +57,7 @@ import XinuStore
     #expect(NoticeFaces.selection(roster) == [])
     try workspace.show(previews: true)
     #expect(NoticeFaces.selection(roster)?.map(\.slug) == ["mara"])
-    #expect(NoticeFaces.selection(roster)?.first?.picture == digest)
+    #expect(NoticeFaces.selection(roster)?.first?.smallest == digest)
     let keys = try #require(try demo.identities.identity()?.keys)
     var body = PushBody(kind: "question", title: "Mara", body: "Ready?", url: "xinubot://thread/t")
     body.bot = "mara"

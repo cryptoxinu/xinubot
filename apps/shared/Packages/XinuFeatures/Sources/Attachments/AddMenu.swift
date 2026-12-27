@@ -13,17 +13,12 @@ struct AddMenu: View {
   @State private var picksPhotos = false
   @State private var picksFiles = false
   @State private var photos: [PhotosPickerItem] = []
-  @State private var page: OpenPage?
-
-  private struct OpenPage: Identifiable {
-    let id: String
-    let page: AttachmentSources.Page
-  }
+  @State private var page: AttachmentSources.OpenPage?
 
   var body: some View {
     Menu {
       if let camera = sources.camera {
-        Button("Camera", systemImage: "camera") { page = OpenPage(id: "camera", page: camera) }
+        Button("Camera", systemImage: "camera") { page = .init(id: "camera", page: camera) }
       }
       Button("Photos", systemImage: "photo") {
         guard let stand = sources.photos else {
@@ -34,7 +29,7 @@ struct AddMenu: View {
       }
       if let scanner = sources.scanner {
         Button("Scan a paper", systemImage: "doc.viewfinder") {
-          page = OpenPage(id: "scanner", page: scanner)
+          page = .init(id: "scanner", page: scanner)
         }
       }
       Button("Files", systemImage: "paperclip") { picksFiles = true }
