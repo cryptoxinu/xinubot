@@ -1975,6 +1975,11 @@ such a job; the bots that ship keep the lists that were signed for them.
 | 11 | A device under question | It cannot start a step from a page, as it cannot start one by hand (R-530). |
 | 12 | Pictures | A step writes a PNG and names it by its file. Code knows it by its bytes: whole, at most 2 MB, 4 million points and 4,096 on a side, only the parts that draw, and no address in its words. `node:zlib` is open to steps for it; it says nothing of the host. |
 | 13 | A forecast on a page | With a book each word of a page is read as the words of a card are, and a forecast refuses it. |
+| 14 | Who may see a page of a private talk? | Those who may hear of its system (1394, point 1): the page, its picture, its place beside the bot and an entry on it. For any other talk or device it does not exist. |
+| 15 | What does the app do with an entry? | It names the version that drew the page. Once the Mac has taken it the fields are free again, except for what was typed in the meantime. Without the Mac it waits in the outbox and the words stay. When the page is of an earlier version the new one is shown, the words stay, and nothing was done. |
+| 16 | `confirm` | The app asks "“Add”: do this now?" before the tap goes, for every view and not only for those of systems (rule 40). The words around the label are ours. |
+| 17 | Where is the screen "Systems"? | In You, on the page of each bot, in the search over all bots, and in "Go to" on the Mac. Not at the foot of the sidebar: with one more mark the words there give way to bare symbols. It is closed in a try-out, as its routes are. |
+| 18 | A version in which a strange device had a part (1394, point 9) | The app says so and offers "I know it, use it", which is the second yes. Books that ended stand under the one that runs, as "Earlier books". |
 
 **Still open.** Trying a version again that was in force once shows, in the card of the trial, the page that is in force until that
 version is kept.

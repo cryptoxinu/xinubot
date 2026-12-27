@@ -18,6 +18,9 @@ enum SystemWords {
   static let bringBack = "Bring it back"
   static let sayIt = "Change it in words"
   static let runNow = "Run now"
+  static let notNow = "It cannot start now."
+  static let evenSo = "I know it, use it"
+  static let earlierBooks = "Earlier books"
 
   static func state(_ system: SystemView) -> String {
     switch system.state {
@@ -81,6 +84,11 @@ enum SystemWords {
     book.days == 1 ? "1 day on paper" : "\(book.days) days on paper"
   }
 
+  /// A book that ended when another start or currency began a new one.
+  static func closed(_ book: SystemBook) -> String {
+    "It began with \(book.start) and ended after \(days(book))."
+  }
+
   /// All runs that a strip of marks shows, for one who cannot see it.
   static func runs(_ runs: [SystemRun]) -> String {
     func count(_ result: SystemRun.Result) -> Int { runs.count { $0.result == result } }
@@ -109,12 +117,20 @@ enum SystemWords {
     "the system “\(MarkedText.legible(system.name))” (\(system.slug))"
   }
 
+  static func isOfStranger(_ error: any Error) -> Bool {
+    guard case DaemonError.refused(let body) = error else { return false }
+    return body.code == .conflict && body.details?["reason"] == .string("device")
+  }
+
   static func problem(_ error: any Error) -> String {
     guard case DaemonError.refused(let body) = error else { return Words.problem(error) }
     switch (body.code, body.details?["reason"]) {
     case (.conflict, .string("needs_signature")?):
       return "The version before reads other addresses. Ask its bot for it, and sign there."
-    case (.conflict, .string("not_now")?): return "It cannot start now."
+    case (.conflict, .string("not_now")?): return notNow
+    case (.conflict, .string("device")?):
+      return
+        "A device that was never yours had a part in that version. Look at it before you use it."
     case (.notFound, _): return "This is no longer there."
     default: return Words.problem(error)
     }

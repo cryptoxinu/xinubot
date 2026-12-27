@@ -35,6 +35,8 @@ final class SystemsModel {
   private(set) var busy: String?
   /// What was not done, by the system.
   private(set) var refused: [String: String] = [:]
+  /// What a second yes would do, by the system: a device that was never the owner's had a part in that version.
+  private(set) var secondYes: [String: SystemStateRequest.State] = [:]
   /// The last runs of one of them, once they were asked for.
   private(set) var runs: [String: [SystemRun]] = [:]
 
@@ -124,8 +126,10 @@ final class SystemsModel {
 
   /// True when it was done. Each act that has a way back offers it.
   @discardableResult
-  func set(_ system: SystemView, _ state: SystemStateRequest.State) async -> Bool {
-    let isDone = await send(system, Self.mutation(system, state)) != nil
+  func set(
+    _ system: SystemView, _ state: SystemStateRequest.State, evenSo: Bool = false
+  ) async -> Bool {
+    let isDone = await send(system, Self.mutation(system, state, evenSo: evenSo), state) != nil
     if isDone {
       let back: SystemStateRequest.State? =
         switch state {
@@ -159,21 +163,24 @@ final class SystemsModel {
   }
 
   private static func mutation(
-    _ system: SystemView, _ state: SystemStateRequest.State
+    _ system: SystemView, _ state: SystemStateRequest.State, evenSo: Bool = false
   ) -> Mutation {
-    Mutation(
-      kind: .other, route: "POST /systems/\(system.place)/state",
-      body: ["state": .string(state.rawValue)])
+    var body: JSONObject = ["state": .string(state.rawValue)]
+    if evenSo { body["evenSo"] = .bool(true) }
+    return Mutation(kind: .other, route: "POST /systems/\(system.place)/state", body: body)
   }
 
-  private func send(_ system: SystemView, _ mutation: Mutation) async -> JSONValue? {
+  private func send(
+    _ system: SystemView, _ mutation: Mutation, _ state: SystemStateRequest.State? = nil
+  ) async -> JSONValue? {
     guard busy == nil, canAct else { return nil }
     busy = system.place
     defer { busy = nil }
-    refused[system.place] = nil
+    (refused[system.place], secondYes[system.place]) = (nil, nil)
     var answer: JSONValue?
     do { answer = try await stage.host.now(mutation) } catch is CancellationError {} catch {
       refused[system.place] = SystemWords.problem(error)
+      if SystemWords.isOfStranger(error) { secondYes[system.place] = state }
     }
     // Also after a refusal: something has changed that this page does not show yet.
     await load()
@@ -185,7 +192,7 @@ final class SystemsModel {
     guard busy == nil else { return }
     busy = system.place
     defer { busy = nil }
-    refused[system.place] = nil
+    (refused[system.place], secondYes[system.place]) = (nil, nil)
     do {
       let thread = try await talk(system)
       stage.wish = Wish(

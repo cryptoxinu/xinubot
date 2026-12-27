@@ -25,6 +25,7 @@ public final class Desk {
   public nonisolated static let comparison = "comparison"
   public nonisolated static let vault = "vault"
   public nonisolated static let routines = "routines"
+  public nonisolated static let systems = SystemsSurface.id
   public nonisolated static let canDo = "can-do"
 
   public internal(set) var spot: Spot?

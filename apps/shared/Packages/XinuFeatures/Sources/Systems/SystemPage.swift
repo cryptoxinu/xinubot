@@ -54,6 +54,7 @@ struct SystemPageView: View {
           if let book = system.book { SystemBookCard(book: book) }
         }
         .padding(.horizontal, Space.page).padding(.top, Space.l)
+        if let closed = system.closedBooks, !closed.isEmpty { earlier(closed) }
         if let pages = system.pages, !pages.isEmpty { shown(pages, system) }
         steps(system)
         Text(verbatim: SystemWords.reach(system)).font(Letters.small).foregroundStyle(Tint.text2)
@@ -118,6 +119,24 @@ struct SystemPageView: View {
       .accessibilityIdentifier("system.health")
     }
     SystemRefused(system: system, model: model)
+  }
+
+  private func earlier(_ books: [SystemBook]) -> some View {
+    VStack(alignment: .leading, spacing: 0) {
+      GroupLabel("\(SystemWords.earlierBooks)").padding(.top, Space.m)
+      ForEach(Array(books.enumerated()), id: \.offset) { _, book in
+        ListRow(
+          Text(verbatim: "\(book.value) \(book.currency)"),
+          line: Text(verbatim: SystemWords.closed(book)), isWhole: true
+        ) {
+          EmptyView()
+        } end: {
+          EmptyView()
+        }
+        .accessibilityElement(children: .combine)
+      }
+    }
+    .accessibilityIdentifier("system.earlierBooks")
   }
 
   // MARK: Its pages

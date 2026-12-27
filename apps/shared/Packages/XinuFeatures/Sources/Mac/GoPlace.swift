@@ -55,6 +55,7 @@ struct GoPlace: Identifiable {
     for (title, symbol, surface) in [
       (String(localized: "Vault"), "lock", Desk.vault),
       (String(localized: "Routines"), "repeat", Desk.routines),
+      (SystemWords.title, SystemWords.symbol, Desk.systems),
     ] where hasScreen(surface) {
       all.append(
         GoPlace(

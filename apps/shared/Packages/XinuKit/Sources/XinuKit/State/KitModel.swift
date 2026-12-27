@@ -99,6 +99,19 @@ public final class KitModel {
       to: Rules.tapped(sent, state: state, op: local, seed: shuffles + sent.rev * 1000))
   }
 
+  /// The entry of a form has gone out, so its fields are free for the next one. One that was typed in since then stays.
+  public func entered(_ act: KitAct) {
+    let now = standing
+    let sent = view.blocks.flatMap { block -> [BlockId] in
+      guard case .section(let form) = block else { return [] }
+      let isIts = blocks(form.blocks).contains { part in
+        if case .button(let button) = part { button.action == act.action } else { false }
+      }
+      return isIts ? form.blocks : []
+    }
+    move(to: state.filter { !sent.contains($0.key) || now[$0.key] != act.values[$0.key] })
+  }
+
   /// Opens the fields of an entry that is there already.
   func edit(_ form: BlockId) { openForms.insert(form) }
 

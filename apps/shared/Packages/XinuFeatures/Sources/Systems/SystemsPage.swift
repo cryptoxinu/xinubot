@@ -202,6 +202,12 @@ struct SystemRefused: View {
     if let refused = model.refused[system.place] {
       Text(address: refused).font(Letters.second).foregroundStyle(Tint.danger)
         .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("systems.refused")
+      if let state = model.secondYes[system.place] {
+        WordButton("\(SystemWords.evenSo)", .danger, id: "systems.evenSo") {
+          Task { await model.set(system, state, evenSo: true) }
+        }
+        .frame(minHeight: Size.touch).disabled(!model.canAct || model.busy != nil)
+      }
     }
   }
 }

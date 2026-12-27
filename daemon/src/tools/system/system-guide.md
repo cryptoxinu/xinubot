@@ -93,7 +93,7 @@ writeFileSync('out/pages/log.json', JSON.stringify(view));
 writeFileSync('out/result.json', JSON.stringify({ v: 1, result: 'nothing', state: { runs: all } }));
 ```
 
-- A form is a `section` with controls and a `button`. Its action does `{"step": "log"}`, and that step has the trigger `form` with the page and the id of the action. The step gets `input.form` `{id, values, row, at}`: `values` by the ids of the controls. Check them: it is what the owner typed. A button for a `manual` step needs no form.
+- A form is a `section` with controls and a `button`. Its action does `{"step": "log"}`, and that step has the trigger `form` with the page and the id of the action. The step gets `input.form` `{id, values, row, at}`: `values` by the ids of the controls. Check them: it is what the owner typed. A button for a `manual` step needs no form. `confirm: true` on an action makes the app ask first: set it where a tap clears or replaces something.
 - The step also runs without `input.form`: when it is tried, and with `input.redraw` when a new version draws the page from what is kept. Then it adds nothing and writes the page all the same.
 - The step of a form writes the page, so that the entry is seen at once. Any step of the system may write any of its pages, from `input.state` and `input.steps`.
 - Keep every entry in `state`. A later version goes on from it, so read an older form of it too.
