@@ -18,7 +18,7 @@ needed=(XINU_TEAM XINU_PREFIX XINU_PHONE_PROFILE XINU_NOTICES_PROFILE)
 more=''
 if grep -qs 'XinuShare\.appex' apps/ios/XinuPhone.xcodeproj/project.pbxproj; then
   more=yes
-  needed+=(XINU_SHARE_PROFILE)
+  needed+=(XINU_SHARE_PROFILE XINU_WIDGETS_PROFILE)
 fi
 for name in "${needed[@]}"; do
   if [ -z "$(value "$name")" ]; then
@@ -32,8 +32,11 @@ prefix="$(value XINU_PREFIX)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-share=''
-[ -z "$more" ] || share="<key>$prefix.phone.share</key><string>$(value XINU_SHARE_PROFILE)</string>"
+outside=''
+if [ -n "$more" ]; then
+  outside="<key>$prefix.phone.share</key><string>$(value XINU_SHARE_PROFILE)</string>"
+  outside+="<key>$prefix.phone.widgets</key><string>$(value XINU_WIDGETS_PROFILE)</string>"
+fi
 cat >"$work/export.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -45,7 +48,7 @@ cat >"$work/export.plist" <<PLIST
   <key>provisioningProfiles</key><dict>
     <key>$prefix.phone</key><string>$(value XINU_PHONE_PROFILE)</string>
     <key>$prefix.phone.notices</key><string>$(value XINU_NOTICES_PROFILE)</string>
-    $share
+    $outside
   </dict>
 </dict></plist>
 PLIST

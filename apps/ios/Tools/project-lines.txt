@@ -23,6 +23,7 @@ remoteGlobalIDString = ID;
 remoteInfo = XinuPhone;
 remoteInfo = XinuNotices;
 remoteInfo = XinuShare;
+remoteInfo = XinuWidgets;
 /* End PBXContainerItemProxy section */
 /* Begin PBXCopyFilesBuildPhase section */
 isa = PBXCopyFilesBuildPhase;
@@ -47,6 +48,7 @@ ID = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cf
 ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuSecurity; path = ../shared/Packages/XinuSecurity; sourceTree = SOURCE_ROOT; };
 ID = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = XinuNotices.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 ID = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = XinuShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+ID = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = XinuWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuShared; path = Packages/XinuShared; sourceTree = SOURCE_ROOT; };
 ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuLink; path = ../shared/Packages/XinuLink; sourceTree = SOURCE_ROOT; };
 ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuSync; path = ../shared/Packages/XinuSync; sourceTree = SOURCE_ROOT; };
@@ -83,6 +85,8 @@ name = XinuNotices;
 productName = XinuNotices;
 name = XinuShare;
 productName = XinuShare;
+name = XinuWidgets;
+productName = XinuWidgets;
 productType = "com.apple.product-type.app-extension";
 name = XinuPhoneTests;
 productName = XinuPhoneTests;
@@ -145,6 +149,11 @@ CODE_SIGN_ENTITLEMENTS = Config/XinuShare.entitlements;
 INFOPLIST_FILE = "Config/XinuShare-Info.plist";
 PRODUCT_BUNDLE_IDENTIFIER = "$(XINU_SHARE_ID)";
 PRODUCT_NAME = XinuShare;
+CODE_SIGN_ENTITLEMENTS = Config/XinuWidgets.entitlements;
+INFOPLIST_FILE = "Config/XinuWidgets-Info.plist";
+PRODUCT_BUNDLE_IDENTIFIER = "$(XINU_WIDGETS_ID)";
+PRODUCT_NAME = XinuWidgets;
+"PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]" = "$(XINU_WIDGETS_PROFILE)";
 "PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]" = "$(XINU_SHARE_PROFILE)";
 "PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]" = "$(XINU_NOTICES_PROFILE)";
 SKIP_INSTALL = YES;
@@ -419,6 +428,10 @@ revealArchiveInOrganizer = "YES">
 <integer>5</integer>
 <key>NSExtensionActivationSupportsFileWithMaxCount</key>
 <integer>10</integer>
+
+# Config/XinuWidgets-Info.plist
+<string>com.apple.widgetkit-extension</string>
+<key>NSSupportsLiveActivities</key>
 
 # Config/*.entitlements
 <key>aps-environment</key>

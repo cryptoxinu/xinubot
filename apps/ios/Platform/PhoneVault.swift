@@ -36,6 +36,8 @@ struct PhoneVault: MirrorVault {
   func lock() {}
 
   func destroy() throws {
+    // At the end, whatever happens here: the widgets are drawn anew without the files, and nothing is followed.
+    defer { OutsideApp.clear() }
     try shared?.clear()
     guard FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) else { return }
     try FileManager.default.removeItem(at: folder)

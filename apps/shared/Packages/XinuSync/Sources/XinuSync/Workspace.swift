@@ -91,6 +91,8 @@ public final class Workspace {
   @ObservationIgnored private var registersAgain = false
   /// It never opens again. What was on its way to it may still arrive.
   @ObservationIgnored private var isClosed = false
+  /// Its pairing has ended, or another workspace has taken its place. Nothing of it may be written anywhere any more.
+  public var isOver: Bool { isClosed }
   /// Whether the system lets the app show notices.
   public private(set) var noticePermission: NoticePermission = .notAsked
   /// Whether notices on this device have the bot's name and words. Off at the start (S2).
@@ -550,6 +552,21 @@ public final class Workspace {
     } catch {
       // The next opening tries again. Until then the list in the app is right without a push.
     }
+  }
+
+  /// Gives the Mac the address of one activity on the lock screen, which follows this run. Only codes and numbers go there.
+  public func follow(
+    _ run: RunId, token: String, environment: String, topic: String
+  ) async throws {
+    let key = try vault.pushKey(keys) ?? vault.makePushKey(keys)
+    try await now(
+      Mutation(
+        kind: .other, route: "POST /push/register",
+        body: [
+          "kind": .string("live_activity"), "token": .string(token), "runId": .string(run),
+          "environment": .string(environment), "topic": .string(topic),
+          "pushKey": .string(key.publicKey),
+        ]))
   }
 
   /// The tap on "Turn them on". The system asks once; after a no only its own settings help.

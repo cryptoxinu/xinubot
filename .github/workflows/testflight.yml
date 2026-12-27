@@ -72,7 +72,7 @@ jobs:
   # Installs no package, so nothing but this repository, its pinned Swift packages and Apple's tools sees a secret:
   # XINU_DISTRIBUTION (the certificate "Apple Distribution" with its key, as base64 of a .p12 file) and its password,
   # XINU_PHONE_PROFILE and XINU_NOTICES_PROFILE (the two provisioning profiles, base64), XINU_TEAM and XINU_PREFIX, with
-  # XINU_SURFACES also XINU_SHARE_PROFILE, and
+  # XINU_SURFACES also XINU_SHARE_PROFILE and XINU_WIDGETS_PROFILE, and
   # the App Store Connect key: XINU_STORE_KEY (the text of the .p8 file), XINU_STORE_KEY_ID, XINU_STORE_ISSUER.
   upload:
     if: github.ref == 'refs/heads/main'
@@ -108,6 +108,7 @@ jobs:
           PHONE_PROFILE: ${{ secrets.XINU_PHONE_PROFILE }}
           NOTICES_PROFILE: ${{ secrets.XINU_NOTICES_PROFILE }}
           SHARE_PROFILE: ${{ secrets.XINU_SHARE_PROFILE }}
+          WIDGETS_PROFILE: ${{ secrets.XINU_WIDGETS_PROFILE }}
           TEAM: ${{ secrets.XINU_TEAM }}
           PREFIX: ${{ secrets.XINU_PREFIX }}
         run: |
@@ -141,6 +142,7 @@ jobs:
             printf 'XINU_PHONE_PROFILE = %s\n' "$(named phone "$PHONE_PROFILE")"
             printf 'XINU_NOTICES_PROFILE = %s\n' "$(named notices "$NOTICES_PROFILE")"
             [ -z "$SHARE_PROFILE" ] || printf 'XINU_SHARE_PROFILE = %s\n' "$(named share "$SHARE_PROFILE")"
+            [ -z "$WIDGETS_PROFILE" ] || printf 'XINU_WIDGETS_PROFILE = %s\n' "$(named widgets "$WIDGETS_PROFILE")"
           } > apps/ios/Config/Identity.local.xcconfig
       - name: Archive and sign
         env:

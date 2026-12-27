@@ -216,6 +216,9 @@ public struct ThreadScreen: View {
           WorkingLine(bot: bot, run: run).padding(.top, Space.turn).id("working")
             .transition(.opacity)
         }
+        if let run = model.content.run, run.isActive {
+          FollowLine(run: run, thread: model.content.thread).id("follow")
+        }
         ForEach(model.content.asides) { aside in
           AsideLine(
             bot: aside.guest.map(face) ?? bot, isOwn: aside.guest ?? bot.slug == bot.slug,

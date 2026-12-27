@@ -7,6 +7,21 @@ extension Store {
   /// The one that was changed last stands first. Nil: this device was never given the list.
   public func observeKeptViews() -> AsyncStream<[KeptView]?> { stream { try Self.keptViews($0) } }
 
+  /// Every trip as its newest card has it.
+  public func trips() async throws -> [TripCard] {
+    try await db.read { db in
+      var trips: [String: TripCard] = [:]
+      let rows = try String.fetchAll(
+        db, sql: "SELECT opened(json) FROM cards WHERE kind = 'trip' ORDER BY position")
+      for row in rows {
+        if let card = try? decoded(CardRecord.self, row), case .trip(let trip) = card.body {
+          trips[trip.trip] = trip
+        }
+      }
+      return Array(trips.values)
+    }
+  }
+
   public func keptViews() async throws -> [KeptView]? {
     try await db.read { try Self.keptViews($0) }
   }

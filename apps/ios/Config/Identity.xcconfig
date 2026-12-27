@@ -5,13 +5,16 @@ XINU_TEAM =
 XINU_PREFIX = dev.example.xinubot
 XINU_PHONE_PROFILE =
 XINU_NOTICES_PROFILE =
-// With this one the app also has its page in the share menu (`surfaces.yml`). It needs the app group below at Apple.
+// With these two the app also has its page in the share menu and its widgets (`surfaces.yml`). They need the app group below
+// at Apple.
 XINU_SHARE_PROFILE =
+XINU_WIDGETS_PROFILE =
 #include? "Identity.local.xcconfig"
 
 XINU_PHONE_ID = $(XINU_PREFIX).phone
 XINU_NOTICES_ID = $(XINU_PREFIX).phone.notices
 XINU_SHARE_ID = $(XINU_PREFIX).phone.share
+XINU_WIDGETS_ID = $(XINU_PREFIX).phone.widgets
 XINU_APP_GROUP = group.$(XINU_PREFIX)
 // The app and its notification extension find the pairing and the key of the pushes here.
 XINU_SHARED_GROUP = $(XINU_TEAM).$(XINU_PREFIX).shared

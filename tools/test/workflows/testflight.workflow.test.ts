@@ -132,7 +132,7 @@ test('what the job before made comes in as the project and nothing else', (t) =>
     );
   const well = takes((_, put) => {
     put(project, `${FIRST}\n${known.join('\n')}\n`);
-    for (const name of ['XinuPhone', 'XinuNotices', 'XinuShare']) {
+    for (const name of ['XinuPhone', 'XinuNotices', 'XinuShare', 'XinuWidgets']) {
       put(`apps/ios/Config/${name}-Info.plist`, `${XML}<dict>\n</dict>\n`);
       put(`apps/ios/Config/${name}.entitlements`, `${XML}<dict>\n</dict>\n`);
     }
@@ -420,12 +420,15 @@ test('the parts outside the app are built only where their profile is, and then 
   assert.match(without.done.stdout, /^surfaces NO$/m);
   assert.doesNotMatch(without.read('export.plist'), /phone\.share/);
 
-  const withIt = build(`${LOCAL}XINU_SHARE_PROFILE = Share paper\n`, true);
+  const withIt = build(
+    `${LOCAL}XINU_SHARE_PROFILE = Share paper\nXINU_WIDGETS_PROFILE = Widgets paper\n`,
+    true,
+  );
   assert.equal(withIt.done.status, 0, withIt.done.stderr);
   assert.match(withIt.done.stdout, /^surfaces YES$/m);
   assert.match(
     withIt.read('export.plist'),
-    /<key>org\.owner\.bot\.phone\.share<\/key><string>Share paper<\/string>/,
+    /phone\.share<\/key><string>Share paper<\/string><key>org\.owner\.bot\.phone\.widgets<\/key><string>Widgets paper</,
   );
 
   const missing = build(LOCAL, true);

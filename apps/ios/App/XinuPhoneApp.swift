@@ -31,8 +31,9 @@ struct XinuPhoneApp: App {
       #endif
     }
     .onChange(of: scene) {
-      if scene == .active { Task { await phone.shares.look() } }
+      if scene == .active { phone.cameToFront() }
       guard scene == .background else { return }
+      phone.surfaces.rest()
       PhoneDelegate.askForRefresh()
       // Siri knows the bots by the names that they have now, and none after this phone was unpaired.
       BotShortcuts.updateAppShortcutParameters()
@@ -45,6 +46,8 @@ struct XinuPhoneApp: App {
   private var root: some View {
     AppView(client: phone.client, scanner: scanner)
       .modifier(ShareLayer(desk: phone.shares, client: phone.client))
+      .onChange(of: phone.isOpen, initial: true) { phone.cameToFront() }
+      .environment(\.runFollower, phone.follows.follower)
       .environment(\.attachmentSources, .phone)
       .environment(\.talkGear, .phone)
   }
@@ -65,6 +68,8 @@ struct XinuPhoneApp: App {
 final class PhoneDelegate: NSObject, UIApplicationDelegate {
   let client: Client
   let shares: ShareDesk
+  let surfaces: SurfaceDesk
+  let follows: FollowDesk
   private let notifier: PhoneNotifier
   private let reader: PushReader
   private let catalog = Catalog(registrations)
@@ -92,6 +97,8 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
     desk = NoticeDesk(client: client, catalog: catalog)
     shares = ShareDesk(
       client: client, folder: SharedFolder.standard, identities: identities, keys: keys)
+    surfaces = SurfaceDesk(client: client, folder: SharedFolder.standard)
+    follows = FollowDesk(client: client)
     super.init()
     // The system can start the app for an intent alone, and looks for this before any screen is there.
     let intents = IntentDesk(client: client, shares: shares)
@@ -136,7 +143,20 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
   }
 
   private func wake() async {
-    await client.wake { [catalog] in await catalog.wake($0) }
+    await client.wake { [catalog, surfaces] in
+      await catalog.wake($0)
+      await surfaces.write(from: $0)
+    }
+  }
+
+  var isOpen: Bool { if case .open = client.phase { true } else { false } }
+
+  /// Everything outside the app is looked at again: what was shared, the widgets and what is followed.
+  func cameToFront() {
+    guard isOpen else { return surfaces.rest() }
+    surfaces.follow()
+    follows.look()
+    Task { await shares.look() }
   }
 
   /// A push without words: notices that were answered elsewhere go.
