@@ -388,6 +388,7 @@ export class Worker implements RunWorker {
         const activity = { any: false };
         const end = await this.#show(turn, screen, o.progress, {
           activity,
+          isOver: () => o.way !== null && this.#hasNumber(run) && !this.#mayRead(o.way.ref, run),
           answered: (e) => this.#answered(ctx, e, { talk: o.talk, vision: o.vision }),
           by: (e) => this.#by(ctx, e, o.talk),
         });
@@ -450,17 +451,20 @@ export class Worker implements RunWorker {
     progress: Progress,
     tell: {
       activity: { any: boolean };
+      /** The model asked for a number from Apple Health and may not have it, so another one says the answer (R-642). */
+      isOver: () => boolean;
       answered: (e: Extract<RuntimeEvent, { type: 'answered' }>) => Promise<void>;
       by: (e: Extract<RuntimeEvent, { type: 'answer' }>) => AnsweredBy | undefined;
     },
   ): Promise<Extract<RuntimeEvent, { type: 'done' | 'waiting' }>> {
     const working = new Map<string, { tool: string; summary: string }>();
+    let isOver = false;
     for await (const e of turn) {
       switch (e.type) {
         case 'text':
           // Any word reaching the turn means it did visible work, so a later limit cannot be silently restarted (LN-6).
           if (e.text !== '') tell.activity.any = true;
-          if (screen === null) break;
+          if (screen === null || isOver) break;
           progress.heard();
           screen.text(e.index, e.text, e.done, e.held);
           break;
@@ -468,7 +472,7 @@ export class Worker implements RunWorker {
           screen?.restart();
           break;
         case 'answer':
-          screen?.end(tell.by(e));
+          if (!isOver) screen?.end(tell.by(e));
           break;
         case 'answered':
           await tell.answered(e);
@@ -480,6 +484,7 @@ export class Worker implements RunWorker {
             progress.tell({ tool: e.name, summary: e.summary });
           } else {
             working.delete(e.callId);
+            isOver ||= tell.isOver();
             progress.now([...working.values()].at(-1) ?? { tool: '', summary: WAITING_FOR_MODEL });
           }
           break;
@@ -538,8 +543,12 @@ export class Worker implements RunWorker {
     return code === 'provider_not_allowed' && this.#holdsHealth(run);
   }
   /** The model that was at it with such a number is out of reach, and no other may take its place. */
-  #isLeftAlone({ id }: Run, { code }: ErrorBody): boolean {
-    return OUT_OF_REACH.has(code) && this.#p.store().readTx((r) => holdsHealth(ofHealthRun(r, id)));
+  #isLeftAlone(run: Run, { code }: ErrorBody): boolean {
+    return OUT_OF_REACH.has(code) && this.#hasNumber(run);
+  }
+  /** Whether this run itself had such a number before it. */
+  #hasNumber({ id }: Run): boolean {
+    return this.#p.store().readTx((r) => holdsHealth(ofHealthRun(r, id)));
   }
   /** Code answers in the place of a model: with the numbers as they are, and why nobody says more (R-642). */
   #plainNumbers(ctx: RunContext, screen: Screen | null): RunOutcome {
