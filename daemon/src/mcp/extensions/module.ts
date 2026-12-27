@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
-import type { Importer } from '../../bots/import/registry.ts';
+import type { Importer, Importers } from '../../bots/import/registry.ts';
 import { XinuError } from '../../errors.ts';
 import { Files } from '../../gateway/files.ts';
 import { mountExtensions } from '../../gateway/routes/extensions.ts';
@@ -13,8 +13,10 @@ import { SKILL_KEY, settingIn } from '../../skills/settings.ts';
 import { InstalledSkills } from '../../skills/sources/installed.ts';
 import type { Store } from '../../store/index.ts';
 import type { Folders } from '../../tools/paths/folders.ts';
+import { Http } from '../../web/http.ts';
 import { ServerIds } from '../begin.ts';
 import { PinnedCopies } from '../pinned-copy.ts';
+import { GitFetcher } from './git/fetch.ts';
 import { PlugIns } from './plug-ins.ts';
 import { currentOf, reportOf, versionsOf } from './rows.ts';
 import { filesOfSource, inputOf } from './source.ts';
@@ -71,8 +73,14 @@ function blobOf(body: JsonObject): string | null {
 }
 
 /** Plug-ins of somebody else (L28b): imported as data, installed and turned on by two signatures, and never run. */
-export function extensionsModule(o: { /** The data folder. */ folder: string }): DaemonModule {
+export function extensionsModule(o: {
+  /** The data folder. */
+  folder: string;
+  /** For tests, whose repositories have certificates that nobody else knows. */
+  ca?: string;
+}): DaemonModule {
   let plugIns: PlugIns | null = null;
+  let imports: Importers | null = null;
   let unhook: (() => void) | null = null;
   return {
     name: 'extensions',
@@ -93,10 +101,18 @@ export function extensionsModule(o: { /** The data folder. */ folder: string }):
         ...{ proposals: () => h.optional('proposals'), audit: () => h.port('audit') },
         clean: (text) => h.port('redactor').redact(text, 'store', { thread: null }).text,
         scratch: join(o.folder, 'workspaces', '.plug-ins'),
+        git: new GitFetcher(
+          new Http({
+            ...{ dialer: () => h.optional('guardedDialer') ?? notNow('guardedDialer'), clock: h.clock },
+            ...(o.ca === undefined ? {} : { ca: o.ca }),
+          }),
+        ),
       });
       plugIns = made;
       const importer: Importer = {
         kind: 'extension',
+        // It can wait for a server on the web.
+        isLong: true,
         archiveOf: (body) => blobOf(body),
         check(r, body, deviceId) {
           const { source, space } = inputOf(body);
@@ -122,7 +138,10 @@ export function extensionsModule(o: { /** The data folder. */ folder: string }):
         },
         start: (body, job) => made.import(body, job),
       };
-      h.extend('importers', (i) => i.register(importer));
+      h.extend('importers', (i) => {
+        i.register(importer);
+        imports = i;
+      });
       h.extend('proposals', (p) =>
         p.addApplier({
           kind: 'extension',
@@ -151,10 +170,13 @@ export function extensionsModule(o: { /** The data folder. */ folder: string }):
       // The wishes and the imports are theirs. Without them the plug-ins that are here still work and can be removed.
       if (h.optional('proposals') !== null) await h.need('bots');
       await plugIns?.begin();
+      // What a stop has cut off goes on, and nobody waits for it.
+      void imports?.again('extension');
     },
     async stop() {
       unhook?.();
       unhook = null;
+      await imports?.close();
       await plugIns?.close();
     },
   };

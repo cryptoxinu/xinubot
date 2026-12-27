@@ -124,7 +124,7 @@ test('import.attacks: through the daemon, a hostile folder, archive or catalogue
       plugins: [
         { name: 'near', source: './near', description: 'Here.' },
         { name: 'up', source: '../real' },
-        { name: 'far', source: { source: 'github', repo: 'a/b', sha: 'a'.repeat(40) } },
+        { name: 'far', source: { source: 'url', url: 'ssh://git@code.example/b', sha: 'a'.repeat(40) } },
         { name: 'moving', source: { source: 'github', repo: 'a/b', ref: 'main' } },
         { name: 'short', source: { source: 'github', repo: 'a/b', sha: 'abc1234' } },
         { name: 'over', source: './over' },
@@ -172,7 +172,7 @@ test('import.attacks: through the daemon, a hostile folder, archive or catalogue
   const post = (source: JsonObject): Promise<JsonObject> =>
     refusal(d.phone.change('POST', '/imports', { kind: 'extension', input: { source } }));
   const git = await post({ kind: 'git', url: 'https://code.example/a.git', commit: 'main' });
-  assert.deepEqual([git['code'], (git['details'] as JsonObject)['kind']], ['unsupported', 'not_built']);
+  assert.deepEqual([git['code'], (git['details'] as JsonObject)['field']], ['invalid_argument', 'commit']);
   assert.equal((await post({ kind: 'archive', blob: 'a'.repeat(64) }))['code'], 'not_found');
   assert.equal(
     (await post({ kind: 'folder', place: { folderId: 'fld_none', relPath: '' } }))['code'],

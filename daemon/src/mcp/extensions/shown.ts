@@ -35,9 +35,9 @@ export function shownPlugIns(r: Reader, proposals: Proposals | null): JsonObject
 function wordsOf(r: Reader, p: PlugIn, isOn: (key: string, digest: string) => boolean): JsonObject {
   const report = reportOf(r, p.importId);
   if (report === null) return { name: p.id, items: [], unsupported: [], skipped: [] };
-  const { name, files, items, unsupported, skipped } = report;
+  const { name, files, items, unsupported, skipped, git } = report;
   const { version, description, author, homepage, license, variables } = report;
-  const some = { version, description, author, homepage, license, variables };
+  const some = { version, description, author, homepage, license, variables, git: git as Json | undefined };
   return {
     ...{ name, files },
     ...Object.fromEntries(Object.entries(some).filter(([, v]) => v !== undefined)),

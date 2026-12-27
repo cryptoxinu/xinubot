@@ -3,6 +3,7 @@ import { diffOf } from '../../bots/git/lines.ts';
 import { visible } from '../../policy/odd-characters.ts';
 import type { PinnedFile } from '../pinned-copy.ts';
 import { bytesIn, plainText } from './files.ts';
+import type { GitAt } from './git/address.ts';
 import { type Clean, type ImportSource, type TrustReport, pathLine } from './types.ts';
 
 const [MOST_OF_ONE, MOST_OF_ALL] = [100_000, 400_000];
@@ -62,6 +63,7 @@ const FROM: Readonly<Record<ImportSource['kind'], string>> = {
   folder: 'From a folder of yours.',
   archive: 'From an archive that you chose.',
   catalogue: 'From a catalogue that you chose.',
+  git: 'From a repository on the web.',
   previous: 'The version that was installed before; its copy is still here.',
 };
 
@@ -69,6 +71,13 @@ const FROM: Readonly<Record<ImportSource['kind'], string>> = {
 const quoted = (x: string): string => (/^[\w@%+=:./*~$<>-]+$/.test(x) ? x : JSON.stringify(x));
 const said = (v: Json | undefined): string => (typeof v === 'string' ? v : '');
 
+/** Where it was fetched from. The commit pins every byte; the name that it was asked for by can mean another one tomorrow. */
+const placeOf = ({ url, commit, version, subdir }: GitAt): string =>
+  [
+    `${url}, commit ${commit}`,
+    ...(version === undefined ? [] : [`which was called ${version} when it was fetched`]),
+    ...(subdir === undefined ? [] : [`the folder ${quoted(subdir)}`]),
+  ].join(', ');
 /** What the owner signs to have a plug-in installed. All words of its author stand behind a mark of ours. */
 export function installText(
   r: TrustReport,
@@ -113,6 +122,12 @@ export function installText(
     ...(r.version === undefined ? [] : [`Its version, as it says: ${r.version}`]),
     ...(r.author === undefined ? [] : [`Its author, as it says: ${r.author}`]),
     FROM[r.source.kind],
+    ...(r.git === undefined ? [] : [`Its repository: ${placeOf(r.git)}`]),
+    ...(r.previous === undefined || (r.git === undefined && r.previous.git === undefined)
+      ? []
+      : [
+          `The version that is installed came from: ${r.previous.git === undefined ? 'no repository' : placeOf(r.previous.git)}`,
+        ]),
     `${r.files} files. Nothing in it has run, and this turns nothing on.`,
     ...(why === 'update' || why === 'back'
       ? ['Skills that are the same as before stay as they are. New and changed ones are off.']

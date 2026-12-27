@@ -4,12 +4,15 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
+import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
 import { until } from '../support/model-lab.ts';
 import { newMac } from '../support/new-mac.ts';
 import { onOneDisk, openFolder } from '../support/open-folder.ts';
+import { gitIn } from '../support/real-git.ts';
 import { tempRoot } from '../support/temp-store.ts';
 import { pairAgain, rested, resume } from '../support/used-daemon.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
+import { serveGit } from './git-web.ts';
 import {
   type Lab,
   type Tree,
@@ -19,8 +22,10 @@ import {
   importFolder,
   installed,
   lab,
+  newFolder,
   openNotices,
   purge,
+  put,
   readImport,
   rights,
   shown,
@@ -38,11 +43,12 @@ const named = (name: string, more: Tree = {}): Tree => ({
 });
 
 /** Does something with plug-ins, makes a real set of it, and starts the daemon of a new Mac from that set. */
-async function onNewMac(t: TestContext, uses: (x: Lab) => Promise<void>): Promise<Lab> {
+async function onNewMac(t: TestContext, uses: (x: Lab) => Promise<void>, web?: FixtureWeb): Promise<Lab> {
   const disk = join(dirname(tempRoot(t)), 'disk');
   mkdirSync(disk);
   const key = await deriveBundle(randomBytes(32));
-  const options = { backup: { root: disk, key: JSON.stringify(key) }, appVersion: '1.2.0' };
+  const net = web === undefined ? {} : { web };
+  const options = { backup: { root: disk, key: JSON.stringify(key) }, appVersion: '1.2.0', ...net };
   const old = await lab(t, [], options);
   await uses(old);
   await old.d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
@@ -53,6 +59,7 @@ async function onNewMac(t: TestContext, uses: (x: Lab) => Promise<void>): Promis
   const next = await wholeDaemon(t, [], {
     ...{ backup: { root: mac.backup.root, key: mac.secrets['backup.key'] ?? '' }, swap: onOneDisk },
     again: { root: mac.root, secrets: mac.secrets },
+    ...net,
   });
   assert.equal(await next.host.need('extensions'), 'ready', next.lines.slice(-8).join(''));
   const phone = await pairAgain(next, old.d.phone);
@@ -178,4 +185,43 @@ test('restore.offered_again: a no is the last word, and leaves no copy', async (
   // The owner can still have it by asking for it.
   const { state } = await readImport(next, fromFolder(x, 'one'));
   assert.equal(state, 'ready');
+});
+
+test('restore.offered_again: one from a repository is fetched at the commit that was signed, once Xinu Bot goes on', async (t) => {
+  const web = await startFixtureWeb(t);
+  const at = 'github.com/someone/garden';
+  const dir = newFolder(t);
+  gitIn(dir, 'init', '-q', '-b', 'main');
+  serveGit(web, at, dir);
+  const save = (): string => {
+    gitIn(dir, 'add', '-A');
+    gitIn(dir, 'commit', '-qm', 'change');
+    return gitIn(dir, 'rev-parse', 'HEAD');
+  };
+  let digest = '';
+  let first = '';
+  const { d } = await onNewMac(
+    t,
+    async (x) => {
+      put(dir, named('beds'));
+      first = save();
+      const { report } = await readImport(x.d, { kind: 'git', url: `https://${at}`, version: 'main' });
+      await accept(x.d, report.proposalId);
+      digest = report.digest;
+      // The branch goes on, and what was signed does not go with it.
+      put(dir, named('beds', { 'more.md': 'More.' }));
+      save();
+      web.asked.length = 0;
+    },
+    web,
+  );
+  assert.deepEqual([await states(d), copies(d)], [['beds files_changed'], []]);
+  assert.equal(web.asked.length, 0, 'while it is paused nobody is asked');
+  await resume(d.phone);
+  await until('it is offered', () => targets(d).length === 1);
+  assert.deepEqual(copies(d), [`beds/${digest}`]);
+  assert.ok(web.asked.some((a) => a.body.includes(`want ${first}`)));
+  assert.ok(!web.asked.some((a) => a.body.includes('ls-refs')), 'the name is not looked up again');
+  for (const p of await waiting(d)) if (p.kind === 'extension') await accept(d, p.id);
+  assert.deepEqual([await states(d), openNotices(d)], [['beds installed'], []]);
 });

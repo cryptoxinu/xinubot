@@ -16,6 +16,8 @@ import type { ServerIds } from '../begin.ts';
 import { slugOf } from '../config.ts';
 import type { PinnedCopies, PinnedFile } from '../pinned-copy.ts';
 import { CATALOGUES, readCatalogue } from './catalogue.ts';
+import type { GitAt, GitWish } from './git/address.ts';
+import type { Fetched, GitFetcher } from './git/fetch.ts';
 import { layoutOf, readManifest } from './manifest.ts';
 import {
   type PlugIn,
@@ -43,6 +45,7 @@ import {
   sourceNow,
   stage,
   stageEntry,
+  stageFetched,
 } from './source.ts';
 import { type Version, changesOf, installText } from './text.ts';
 import { inspect, nameIn } from './trust.ts';
@@ -70,6 +73,7 @@ export interface PlugInParts extends SourceParts {
   audit: () => AuditSink;
   ids: Pick<ServerIds, 'isTaken' | 'isBegun' | 'hold'>;
   clean: Clean;
+  git: Pick<GitFetcher, 'fetch'>;
 }
 const LABELS: Labels = { spaces: [], private: false, untrusted: true, privateSources: [] };
 const changeOf = (p: Pick<Proposal, 'change'>): Change => p.change as unknown as Change;
@@ -83,7 +87,9 @@ export class PlugIns {
   readonly #p: PlugInParts;
   /** What writes files does so one after another. */
   #last: Promise<unknown> = Promise.resolve();
-  #isClosed = false;
+  readonly #closing = new AbortController();
+  /** What is fetched again for a plug-in that is off, by `keyOf`. */
+  readonly #fetching = new Map<string, Promise<void>>();
   /** What the disk said of each copy when its bytes were last those that the owner signed. */
   readonly #whole = new Map<string, string>();
   /** Plug-ins that are off and whose source was looked at since: it holds other files now, or the owner said no. */
@@ -105,8 +111,12 @@ export class PlugIns {
     });
   }
   async close(): Promise<void> {
-    this.#isClosed = true;
+    this.#closing.abort();
+    await Promise.all(this.#fetching.values());
     await this.#last;
+  }
+  get #isClosed(): boolean {
+    return this.#closing.signal.aborted;
   }
   #read<T>(fn: (r: Reader) => T): T {
     return this.#p.store().readTx(fn);
@@ -177,30 +187,60 @@ export class PlugIns {
   }
 
   /** Copies, hashes and reads what the owner handed over, and asks for the signature. It installs nothing. */
-  import(body: JsonObject, job: ImportJob): Promise<void> {
+  async import(body: JsonObject, job: ImportJob): Promise<void> {
+    const input = inputOf(body);
+    const { source } = input;
+    if (source.kind === 'previous') return await this.#turn(() => this.#goBack(source.id, job));
+    const wish = source.kind === 'git' ? source : await this.#importFiles(input, job);
+    if (wish === null) return;
+    // It has no turn while it is fetched, so a slow server keeps nobody else waiting.
+    const got = await this.#p.git.fetch(wish, job.signal);
+    await this.#turn(async () => {
+      requireGoing(job);
+      const staged = await stageFetched(this.#p, got);
+      try {
+        await this.#offerStaged(staged, source, job, got);
+      } finally {
+        await staged.done();
+      }
+    });
+  }
+  /** What lies on this Mac. Gives the repository when that is where the entry of a catalogue lies. */
+  #importFiles(input: PlugInInput, job: ImportJob): Promise<GitWish | null> {
     return this.#turn(async () => {
-      const input = inputOf(body);
+      requireGoing(job);
       const { source } = input;
-      if (source.kind === 'previous') return await this.#goBack(source.id, job);
-      const { clean } = this.#p;
       const staged = await this.#stage(input);
+      if (!('root' in staged)) return staged;
       try {
         FAULT: await faultAt('plug_in_unpacked');
         requireGoing(job);
         const has = hasIn(staged.root);
         if (source.kind === 'catalogue' && source.entry === undefined) {
-          job.report((await readCatalogue(staged.root, has, clean)) as unknown as JsonObject, 'ready');
-          return;
+          job.report(
+            (await readCatalogue(staged.root, has, this.#p.clean)) as unknown as JsonObject,
+            'ready',
+          );
+          return null;
         }
-        if (source.kind !== 'catalogue' && CATALOGUES.some(has) && !(await this.#holdsParts(staged.root)))
-          throw new XinuError('invalid_argument', 'this is a catalogue: choose one of its entries', {
-            field: 'source',
-          });
-        await this.#offerNew(staged, source, job);
+        await this.#offerStaged(staged, source, job);
+        return null;
       } finally {
         await staged.done();
       }
     });
+  }
+  async #offerStaged(staged: Staged, source: ImportSource, job: ImportJob, got?: Fetched): Promise<void> {
+    const isCatalogue = CATALOGUES.some(hasIn(staged.root)) && !(await this.#holdsParts(staged.root));
+    if (source.kind !== 'catalogue' && isCatalogue)
+      throw new XinuError(
+        'invalid_argument',
+        got === undefined
+          ? 'this is a catalogue: choose one of its entries'
+          : 'this is a catalogue: name the folder of one of its plug-ins, or the repository of one',
+        { field: got === undefined ? 'source' : 'subdir' },
+      );
+    await this.#offerNew(staged, source, job, got);
   }
   async #holdsParts(root: string): Promise<boolean> {
     return (
@@ -208,20 +248,21 @@ export class PlugIns {
       (await readManifest(root, hasIn(root))).path !== null
     );
   }
-  async #stage({ source, space }: PlugInInput): Promise<Staged> {
+  async #stage({ source, space }: PlugInInput): Promise<Staged | GitWish> {
     const files = filesOfSource(source);
     if (files === null) throw new XinuError('invalid_argument', 'this source has no files of its own');
     const all = await stage(this.#p, files, space);
     if (source.kind !== 'catalogue' || source.entry === undefined) return all;
+    let entry: Staged | GitWish | null = null;
     try {
-      return await stageEntry(all, source.entry, this.#p.clean);
-    } catch (e) {
-      await all.done();
-      throw e;
+      entry = await stageEntry(all, source.entry, this.#p.clean);
+      return entry;
+    } finally {
+      if (entry === null || !('root' in entry)) await all.done();
     }
   }
 
-  async #offerNew(staged: Staged, source: ImportSource, job: ImportJob): Promise<void> {
+  async #offerNew(staged: Staged, source: ImportSource, job: ImportJob, got?: Fetched): Promise<void> {
     const { copies, clean, ids } = this.#p;
     const name = await nameIn(staged.root, hasIn(staged.root), { folder: staged.name, clean });
     const id = this.#read((r) => this.#idFor(r, name));
@@ -247,8 +288,10 @@ export class PlugIns {
         digest,
         files,
         source,
+        git: got?.at ?? null,
         name,
         left: [...left],
+        notes: got?.notes ?? [],
         clean,
       });
       const whole = await this.#against(current, { root, files, hooks }, report);
@@ -274,9 +317,11 @@ export class PlugIns {
     if (current === null || current.digest === report.digest) return '';
     const { copies, clean } = this.#p;
     const files = await copies.files(current.id, current.digest, null);
+    const git = this.#read((r) => reportOf(r, current.importId))?.git;
+    const from = git === undefined ? {} : { git };
     if (files === null) {
       report.previous = {
-        digest: current.digest,
+        ...{ digest: current.digest, ...from },
         diff: 'The files of the version before are no longer here.',
       };
       return '  The files of the version before are no longer here, so nothing can be compared.';
@@ -287,7 +332,7 @@ export class PlugIns {
       files.map((f) => f.path),
     );
     const { short, whole } = await changesOf({ root, files, hooks }, next, clean);
-    report.previous = { digest: current.digest, diff: short };
+    report.previous = { digest: current.digest, diff: short, ...from };
     return whole;
   }
   /** The plug-in of this name that is here already, or an id that nothing else has. `held`: by whoever asks. */
@@ -379,10 +424,11 @@ export class PlugIns {
   /**
    * After a restore, or when somebody changed the files: takes them anew from where they came from. Only when they are, byte
    * by byte, those that the owner signed before, is the plug-in offered again. A source that cannot be reached yet, such as
-   * a folder that is not open, is tried again.
+   * a folder that is not open, is tried again. `got`: of one from a repository, what was fetched at the commit it was signed
+   * with.
    */
-  async #offerAgain(p: PlugIn): Promise<void> {
-    const { copies, blobs, store, log } = this.#p;
+  async #offerAgain(p: PlugIn, got?: Fetched): Promise<void> {
+    const { copies, store, log } = this.#p;
     const isAsked = this.#read((r) => this.#isAsked(r, p));
     if (this.#tried.has(nameOfTry(p))) return;
     if (isAsked && (await copies.check(p.id, p.digest, null))) {
@@ -396,14 +442,8 @@ export class PlugIns {
     let isOffered = false;
     try {
       if (report === null || typeof blob !== 'string') return;
-      const { input } = JSON.parse(await textOf(blobs(), blob)) as { input: JsonObject };
-      const { source, space } = inputOf(input);
-      const pathOf = (id: string): string | null => {
-        const row = this.#read((r) => r.prepare('SELECT path FROM folders WHERE id = ?').get([id]));
-        return row === undefined ? null : String(row['path']);
-      };
-      const now = sourceNow(source, () => this.#p.folders().list(space), pathOf);
-      const staged = await this.#stage({ source: now, space });
+      if (report.git !== undefined && got === undefined) return this.#fetchAgain(p, report.git);
+      const staged = got === undefined ? await this.#stageAgain(blob) : await stageFetched(this.#p, got);
       try {
         // Marked first, as every copy is: whoever cleans up knows it by that, and no other reader takes it for its own.
         await copies.claim(p.id, 'plugIn');
@@ -431,6 +471,49 @@ export class PlugIns {
       if (isAsked && !isOffered) store().tx((t) => this.#lapse(t, p.id));
       await this.#sweep(p.id);
     }
+  }
+
+  async #stageAgain(blob: string): Promise<Staged> {
+    const { input } = JSON.parse(await textOf(this.#p.blobs(), blob)) as { input: JsonObject };
+    const { source, space } = inputOf(input);
+    const pathOf = (id: string): string | null => {
+      const row = this.#read((r) => r.prepare('SELECT path FROM folders WHERE id = ?').get([id]));
+      return row === undefined ? null : String(row['path']);
+    };
+    const now = sourceNow(source, () => this.#p.folders().list(space), pathOf);
+    const staged = await this.#stage({ source: now, space });
+    // The catalogue names a repository now, where it held the files themselves when the owner signed.
+    if (!('root' in staged)) throw new XinuError('not_found', 'its files are no longer in the catalogue');
+    return staged;
+  }
+  /** Fetches the commit that the owner has signed once more, behind everything else. */
+  #fetchAgain(p: PlugIn, at: GitAt): void {
+    const key = keyOf(p);
+    if (this.#fetching.has(key) || this.#isClosed) return;
+    const { git, log } = this.#p;
+    const work = async (): Promise<void> => {
+      let got: Fetched;
+      try {
+        got = await git.fetch(at, this.#closing.signal);
+      } catch (e) {
+        if (this.#isClosed) return;
+        const code = e instanceof XinuError ? e.code : 'internal';
+        log().info('plug_ins.not_fetched', { id: p.id, code });
+        // Xinu Bot is paused after a restore, and a server can be away for a while.
+        if (!['paused', 'timeout', 'tool_failed'].includes(code)) this.#tried.add(nameOfTry(p));
+        return;
+      }
+      await this.#turn(async () => {
+        const now = this.#read((r) => currentOf(r, p.id));
+        // The owner can have removed or replaced it meanwhile.
+        if (now === null || now.state !== 'files_changed' || nameOfTry(now) !== nameOfTry(p)) return;
+        if (!this.#isClosed) await this.#offerAgain(now, got);
+      });
+    };
+    const done = work()
+      .catch((e: unknown) => log().error('plug_ins.not_fetched', e, { id: p.id }))
+      .finally(() => this.#fetching.delete(key));
+    this.#fetching.set(key, done);
   }
 
   /** In the transaction of the owner's signature. */

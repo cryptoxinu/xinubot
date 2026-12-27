@@ -4,6 +4,7 @@ import { XinuError } from '../../errors.ts';
 import { SKILL_FILE, readSkill } from '../../skills/folder.ts';
 import type { PinnedFile } from '../pinned-copy.ts';
 import { bytesIn, jsonIn, textIn } from './files.ts';
+import type { GitAt } from './git/address.ts';
 import { type Layout, type Manifest, isNamedHook, layoutOf, readManifest } from './manifest.ts';
 import { type FoundSkill, skillsIn } from './skills.ts';
 import {
@@ -46,10 +47,13 @@ export async function inspect(o: {
   digest: string;
   files: readonly PinnedFile[];
   source: ImportSource;
+  git: GitAt | null;
   /** What `nameIn` gave. */
   name: string;
   /** What was not copied. */
   left: readonly string[];
+  /** What its repository only names. */
+  notes: readonly Skipped[];
   clean: Clean;
 }): Promise<{ report: TrustReport; found: FoundSkill[]; hooks: ReadonlySet<string> }> {
   const { root, id, digest, files, clean } = o;
@@ -78,6 +82,7 @@ export async function inspect(o: {
       ...{ id, name: o.name },
       ...Object.fromEntries(Object.entries(texts).filter(([, text]) => text !== '')),
       ...{ source: o.source, digest, files: files.length },
+      ...(o.git === null ? {} : { git: o.git }),
       items: [
         ...found.map((f) => skillItem(f, clean)),
         ...found.flatMap((f) => scriptItems(f, files, clean)),
@@ -89,7 +94,7 @@ export async function inspect(o: {
       ),
       skipped: cut(
         [
-          ...[...servers.skipped, ...layout.skipped, ...skipped].map(shown),
+          ...[...o.notes, ...servers.skipped, ...layout.skipped, ...skipped].map(shown),
           ...o.left.map((path) => shown({ path, reason: 'left out: no plug-in needs it' })),
           ...paths
             .filter((p) => ARCHIVE.test(p))

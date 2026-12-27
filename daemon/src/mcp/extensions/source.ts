@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, realpathSync } from 'node:fs';
-import { mkdir, readdir, rm } from 'node:fs/promises';
-import { basename, join, relative } from 'node:path';
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, relative } from 'node:path';
 import type { Json, JsonObject } from '@xinu/proto';
 import { MAX_ARCHIVE } from '../../bots/import/archive.ts';
 import { XinuError } from '../../errors.ts';
@@ -12,6 +12,8 @@ import { pathOf } from '../begin.ts';
 import { checkPlace } from '../config.ts';
 import { leftOut, unpackInto } from './archive.ts';
 import { MOST_OF_NAME, entryIn } from './catalogue.ts';
+import { type GitWish, nameOfRepository, wishOf } from './git/address.ts';
+import type { Fetched } from './git/fetch.ts';
 import { type Clean, type FileSource, type ImportSource, isObject } from './types.ts';
 
 const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
@@ -42,10 +44,10 @@ function sourceOf(v: Json | undefined): ImportSource {
     only(v, 'kind', 'id');
     return typeof id === 'string' && ID.test(id) ? { kind, id } : wrong('id', 'this names no plug-in');
   }
-  if (kind === 'git')
-    throw new XinuError('unsupported', 'plug-ins are not fetched from the web yet: import a folder', {
-      ...{ kind: 'not_built', lane: 'L28b' },
-    });
+  if (kind === 'git') {
+    only(v, 'kind', 'url', 'commit', 'version', 'subdir');
+    return { kind, ...wishOf(v) };
+  }
   if (kind !== 'catalogue') return fileSourceOf(v);
   only(v, 'kind', 'in', 'entry');
   const inside = isObject(v['in']) ? fileSourceOf(v['in']) : wrong('in', 'in says where the catalogue is');
@@ -67,9 +69,9 @@ function fileSourceOf(v: JsonObject): FileSource {
     ? { kind: 'archive', blob }
     : wrong('blob', 'this names no file');
 }
-/** The file or the folder behind a source, or null for one that is here already. */
+/** The file or the folder behind a source, or null for one that is here already or is on the web. */
 export const filesOfSource = (s: ImportSource): FileSource | null =>
-  s.kind === 'previous' ? null : s.kind === 'catalogue' ? s.in : s;
+  s.kind === 'previous' || s.kind === 'git' ? null : s.kind === 'catalogue' ? s.in : s;
 
 /**
  * The same source once the owner has opened its folder anew, as after a restore: that folder has another id now, or lies in
@@ -129,9 +131,28 @@ export async function stage(p: SourceParts, source: FileSource, space: string): 
     throw e;
   }
 }
-/** The folder of one entry of a catalogue, in the place of the whole. */
-export async function stageEntry(all: Staged, entry: string, clean: Clean): Promise<Staged> {
-  const { path, name } = await entryIn(all.root, hasIn(all.root), entry, clean);
+/** Lays what was fetched into a folder of ours. Every path of it was judged when it was read. */
+export async function stageFetched(p: Pick<SourceParts, 'scratch'>, got: Fetched): Promise<Staged> {
+  const root = join(p.scratch, randomUUID());
+  const done = (): Promise<void> => rm(root, { recursive: true, force: true });
+  try {
+    await mkdir(root, { recursive: true, mode: 0o700 });
+    for (const { path, data, runs } of got.files) {
+      const at = join(root, path);
+      await mkdir(dirname(at), { recursive: true, mode: 0o700 });
+      await writeFile(at, data, { flag: 'wx', mode: runs ? 0o700 : 0o600 });
+    }
+    return { root, name: nameOfRepository(got.at), left: got.left, done };
+  } catch (e) {
+    await done();
+    throw e;
+  }
+}
+/** The folder of one entry of a catalogue in the place of the whole, or the repository where it is to be fetched. */
+export async function stageEntry(all: Staged, entry: string, clean: Clean): Promise<Staged | GitWish> {
+  const { at, name } = await entryIn(all.root, hasIn(all.root), entry, clean);
+  if ('git' in at) return at.git;
+  const { path } = at;
   const left = all.left.flatMap((p) =>
     path === '' ? [p] : p.startsWith(`${path}/`) ? [p.slice(path.length + 1)] : [],
   );

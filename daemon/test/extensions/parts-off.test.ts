@@ -12,6 +12,7 @@ import {
   importFolder,
   installed,
   lab,
+  readImport,
   refusal,
   rights,
   settingOf,
@@ -106,6 +107,11 @@ for (const part of ['skills', 'core-tools', 'web', 'bots'])
     if (part === 'core-tools') {
       const input = { source: fromFolder(x, 'two') };
       isOff(await post('/imports', { kind: 'extension', input }), 'folders');
+    }
+    if (part === 'web') {
+      const source = { kind: 'git', url: 'https://github.com/someone/garden', version: 'v1' };
+      const { report } = await readImport(d, source);
+      isOff({ ...report, code: report.error } as unknown as JsonObject, 'guardedDialer');
     }
     await d.stop();
 

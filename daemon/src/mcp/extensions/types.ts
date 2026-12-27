@@ -2,15 +2,19 @@ import type { JsonObject } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
 import { visible } from '../../policy/odd-characters.ts';
 import type { Place } from '../config.ts';
+import type { GitAt, GitWish } from './git/address.ts';
 
 /** Where files of a plug-in come from. */
 export type FileSource = { kind: 'folder'; place: Place } | { kind: 'archive'; blob: string };
 /**
- * What the owner hands over. A catalogue without `entry` is only read out. `previous`: the version before the one that is
- * installed, whose copy is still here.
+ * What the owner hands over. A catalogue without `entry` is only read out. `git`: a repository on the web, at a commit or at
+ * a version that is looked up once. `previous`: the version before the one that is installed, whose copy is still here.
  */
 export type ImportSource =
-  FileSource | { kind: 'catalogue'; in: FileSource; entry?: string } | { kind: 'previous'; id: string };
+  | FileSource
+  | { kind: 'catalogue'; in: FileSource; entry?: string }
+  | ({ kind: 'git' } & GitWish)
+  | { kind: 'previous'; id: string };
 
 interface Item {
   id: string;
@@ -82,6 +86,8 @@ export interface TrustReport {
   homepage?: string;
   license?: string;
   source: ImportSource;
+  /** The one commit that it was fetched from, also for an entry of a catalogue that names one. */
+  git?: GitAt;
   digest: string;
   files: number;
   items: TrustItem[];
@@ -90,7 +96,7 @@ export interface TrustReport {
   skipped: Skipped[];
   variables?: JsonObject;
   /** Against the version that is installed: a line for each file. The whole change is what the owner signs. */
-  previous?: { digest: string; diff: string };
+  previous?: { digest: string; diff: string; git?: GitAt };
   proposalId?: string;
 }
 export interface CatalogueReport {
@@ -100,7 +106,7 @@ export interface CatalogueEntry {
   name: string;
   description: string;
   version?: string;
-  /** `later`: from the web, pinned to a commit, which this version does not fetch. `not_pinned`: nobody could say what comes. */
+  /** `later`: from a place that this version does not fetch from. `not_pinned`: nobody could say what would come. */
   state: 'can_import' | 'later' | 'not_pinned';
   text: string;
 }
