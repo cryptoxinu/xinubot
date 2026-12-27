@@ -9,7 +9,7 @@ import { openOf } from '../store/index.ts';
 import { HelperDestination } from './helper-destination.ts';
 import { trouble } from './destination.ts';
 import { Backups, type LightTest } from './jobs.ts';
-import { drillDueAt, placeOf } from './known.ts';
+import { drillDueAt, noteExportPub, placeOf } from './known.ts';
 import { LossList, ownLosses } from './loss-list.ts';
 import { type KeyBundle, parseBundle } from './recovery-key.ts';
 import { BackupRunner } from './service.ts';
@@ -96,7 +96,7 @@ export function backupModule(o: { dir: DataDir; version: () => string }): Daemon
           { component: 'restore_test', state: backups.testState() },
         ]),
       );
-      h.extend('hostAnswers', (host) => answerHost(host, backups, lossList));
+      h.extend('hostAnswers', (host) => answerHost(host, backups, lossList, h));
       mountBackup(backups);
       // Each job only begins its work: the jobs of the daemon run one after the other, and none waits for a disk.
       registerSystemJob('backup-nightly', 'daily@03:30', () => Promise.try(() => backups.nightly()));
@@ -119,13 +119,21 @@ export function backupModule(o: { dir: DataDir; version: () => string }): Daemon
 }
 
 /** What Xinu Host asks after the owner has confirmed it there (rules 21, 37 and 40). */
-function answerHost(client: HostAnswers, b: Backups, losses: LossList): void {
+function answerHost(client: HostAnswers, b: Backups, losses: LossList, h: Host): void {
   client.handle('daemon.backup_configure', (p) => {
     b.configure(p);
     return { ok: true };
   });
-  // The owner has turned the backups on or off there, and hears of it at once.
-  client.handle('daemon.backup_look', () => {
+  // A successful drill can add the export recipient without starting a backup.
+  client.handle('daemon.backup_look', async () => {
+    if (h.store.readTx(placeOf) !== null) {
+      const key = await backupKey(h);
+      h.store.tx((t) => {
+        if (placeOf(t)?.fingerprint !== key.fingerprint)
+          throw new XinuError('conflict', 'the recovery key has changed');
+        noteExportPub(t, key.exportPub ?? null, h.clock.now());
+      });
+    }
     b.beginHousekeeping();
     return { ok: true };
   });

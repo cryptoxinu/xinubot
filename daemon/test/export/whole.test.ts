@@ -17,6 +17,30 @@ import { wholeDaemon } from '../support/whole-daemon.ts';
 /** What the whole daemon has for its provider. */
 const KEY_OF_THE_TEST = 'a-key-of-the-test';
 
+test('export.drill: an upgraded recovery key is available without another backup', async (t) => {
+  const disk = join(dirname(tempRoot(t)), 'disk');
+  mkdirSync(disk);
+  const key = await deriveBundle(randomBytes(32));
+  const legacy = JSON.stringify({ ...key, exportPub: undefined });
+  const d = await wholeDaemon(t, [], { spaces: ['personal'], backup: { root: disk, key: legacy } });
+  const preview = async () =>
+    (await d.phone.call('GET', '/exports/preview?space=personal')) as unknown as ExportPreview;
+  await d.mac.call('daemon.backup_configure', { label: 'Disk', fingerprint: key.fingerprint });
+  await d.host.port('backupService').idle();
+  assert.equal((await preview()).recovery, undefined);
+
+  // Xinu Host has checked the recovery key against the vault and saved the upgraded bundle.
+  d.mac.secrets.set('backup.key', JSON.stringify(key));
+  await d.mac.call('daemon.backup_look', {});
+  assert.ok(key.exportPub);
+  assert.equal((await preview()).recovery, key.exportPub);
+
+  // The owner chose a different key in the meantime. It cannot stand for the configured one.
+  d.mac.secrets.set('backup.key', JSON.stringify(await deriveBundle(randomBytes(32))));
+  await assert.rejects(d.mac.call('daemon.backup_look', {}));
+  assert.equal((await preview()).recovery, key.exportPub);
+});
+
 test('export.contents: the owner takes one space along, through the routes, and opens it without a daemon', async (t) => {
   const outside = dirname(tempRoot(t));
   const disk = join(outside, 'disk');
