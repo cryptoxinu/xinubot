@@ -151,8 +151,14 @@ test('OJ29: a limit signed for every run stands as it was signed, and the phone 
   near(Number(/ of \$([\d.]+)\. /.exec(text)?.[1]) * DOLLAR, 1.5);
   assert.equal(raise?.limit, 'day', 'the limit of the run is not what holds it');
 
+  // One that begins now, with half a dollar left of the day, has the whole limit as well.
+  const late = (await d.phone.send(await d.thread(), 'What is new?'))['runId'] as string;
+  const row = (): Row | undefined => d.rows('SELECT state, budget_micro FROM runs WHERE id = ?', late)[0];
+  await soon(d, 'the late one has begun', () => !['queued', undefined].includes(row()?.['state'] as string));
+  assert.equal(row()?.['budget_micro'], 3 * DOLLAR, 'begun beside the others, and with the limit as signed');
+
   letGo();
-  for (const run of runs)
+  for (const run of [...runs, late])
     assert.equal(await d.settled(run, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
   // The dollar that was kept is free again, and nobody has signed anything for that.
   await soon(d, 'its last line is here', () => limitOf(waits?.['id']) > 2 * DOLLAR);
