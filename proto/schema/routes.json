@@ -5328,6 +5328,12 @@
           "type": "string",
           "maxLength": 40
         },
+        "loudest": {
+          "description": "Of a speaker: the volume above which nothing here sets it.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
         "leaveAlone": { "type": "boolean" },
         "order": { "type": "integer", "minimum": 0 }
       }

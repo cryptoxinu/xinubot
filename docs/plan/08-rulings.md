@@ -5904,7 +5904,7 @@ device, or read a file. Its digest is what he signed, and a change asks again.
 | `lock` | locked, unlocked, jammed | lock, unlock |
 | `cover` | 0 (closed) to 100 (open); moving | set, stop |
 | `sensor` | motion, contact, temperature, humidity, light, leak, smoke, gas, battery, a button's press | none |
-| `media` | playing, paused, volume 0 to 100, a title | play, pause, volume |
+| `media` | playing, paused, volume 0 to 100, a title; of a speaker that says so also who it is by, whether it is the radio, and which parts play along | play, pause, volume; where `limits.plays` names them also the next title, the radio, a step louder or quieter, and playing along or alone (CHANGES 1380) |
 | `vacuum` | docked, cleaning, paused, returning, stuck | start, pause, dock |
 | `energy` | watts now, kilowatt-hours counted | none |
 | `camera` | present | none for a bot, a rule or a view; the owner's own look (R-639) |
