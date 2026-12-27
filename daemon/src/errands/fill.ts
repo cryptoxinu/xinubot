@@ -1,17 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import type { ActResult, BrowserAct } from '../browser/types.ts';
+import type { BrowserAct, Sent } from '../browser/types.ts';
 import { EffectNotApplied } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import { requireGoing } from '../tools/limits.ts';
 import type { ToolContext } from '../tools/types.ts';
 import { isEmptyValue } from './canonical.ts';
 import { type ErrandParts, keyOf } from './parts.ts';
-import type { ErrandTabs, Look } from './tab.ts';
+import type { ErrandTabs, FileGiven, Look } from './tab.ts';
 import { click, refOf } from './tab.ts';
 import { type LineRow, endRelease, markLines, planRelease, releasesOf } from './store.ts';
 import { signedLines } from './typed.ts';
 import type { Errand, ErrandRecord, Field } from './types.ts';
-import { type FieldNow, requireSamePlace, stateOf } from './verify.ts';
+import { isOpenStatus } from './outcome.ts';
+import { type FieldNow, type Given, requireSamePlace, stateOf } from './verify.ts';
 
 /** A choice can bring further fields, so the page is read again after each round. */
 const ROUNDS = 4;
@@ -24,6 +25,8 @@ export interface Filled {
   stopped?: string;
   /** The page wants to send what stands in it before anybody has said so: the rest is the owner's. */
   sendsItself?: true;
+  /** The site has said no to a file. Nothing more goes out under this signature. */
+  refused?: string;
 }
 
 /** What was typed was to be sent at once, and was not let. */
@@ -78,7 +81,8 @@ export async function fillPage(
   let touched = false;
   let stopped: string | undefined;
   let sendsItself = false;
-  const given = (field: string): string | undefined => tabs.file(e, field)?.digest;
+  let refused: string | undefined;
+  const given: Given = (field) => tabs.file(e, field);
   let look = await tabs.look(e);
   const { record } = e;
   if (record === undefined) throw new XinuError('approval_mismatch', 'there is no sheet');
@@ -98,6 +102,8 @@ export async function fillPage(
       const l = lines.find((x) => x.field === f.id);
       if (l === undefined) continue;
       done.add(f.id);
+      // A file can bring the page another shape, which the next round sees.
+      if (!look.map.fields.some((x) => x.id === f.id)) continue;
       if (!record.receives.includes(f.origin)) {
         problems.set(f.id, 'it stands in a document of a site that is not on the sheet');
         continue;
@@ -112,8 +118,20 @@ export async function fillPage(
         continue;
       }
       try {
-        await put(p, tabs, { ...o, look, act, f, l });
+        const sent = await put(p, tabs, { ...o, look, act, f, l });
         touched = true;
+        if (f.kind === 'file') {
+          look = await tabs.look(e);
+          const { file, why } = afterFile(sent, look, l.value);
+          tabs.gave(e, f.id, file);
+          if (why !== undefined) problems.set(f.id, why);
+          if (file.is === 'refused') {
+            refused = `the site refused the file for “${f.label.slice(0, 100)}”`;
+            break;
+          }
+          stopped = otherPlace(e, record, look) ?? undefined;
+          if (stopped !== undefined) break;
+        }
       } catch (error) {
         if (!(error instanceof XinuError) || ctx.signal.aborted || ctx.stopping.aborted) throw error;
         if (isSentByItself(error)) {
@@ -133,7 +151,7 @@ export async function fillPage(
       }
     }
     look = await tabs.look(e);
-    if (stopped !== undefined) break;
+    if (stopped !== undefined || refused !== undefined) break;
   }
   const fields = stateOf(look.map, lines, given);
   const [typed, read] = [fields.map((x) => x.field), fields.filter((x) => x.now === 'matches')];
@@ -145,6 +163,7 @@ export async function fillPage(
     ...{ look, fields, touched, problems: [...problems].map(([field, why]) => ({ field, why })) },
     ...(stopped === undefined ? {} : { stopped }),
     ...(sendsItself ? { sendsItself } : {}),
+    ...(refused === undefined ? {} : { refused }),
   };
 }
 
@@ -159,19 +178,44 @@ function otherPlace(e: Errand, record: ErrandRecord, look: Look): string | null 
   }
 }
 /**
- * The file went out from this very field, or nobody knows whether it did, for whichever sheet that was. Many a page sends
- * one at once and empties its field. One that only stood there went with the form, and goes in anew after a refusal.
+ * The file went out from this very field before, or nobody knows whether it did, for whichever sheet that was and whatever
+ * the field was given since. Many a page sends one at once and empties its field. One that only stood there went with the
+ * form, and goes in anew after a refusal.
  */
 function isGone(p: ErrandParts, tabs: ErrandTabs, { e, f, l }: Pick<Put, 'e' | 'f' | 'l'>): boolean {
-  const last = tabs.file(e, f.id);
-  if (last?.digest === l.value) return last.isOut;
+  const is = tabs.fateOf(e, f.id, l.value);
+  if (is !== undefined) return is === 'up' || is === 'unknown';
+  // Of what an earlier look at this form has given it only the ledger knows, and not what became of it.
   return p
     .store()
-    .readTx((r) =>
-      releasesOf(r, e.id).some(
-        (x) => x.kind === 'file' && x.fields[f.id] === l.value && (last === undefined || x.state !== 'done'),
-      ),
-    );
+    .readTx((r) => releasesOf(r, e.id).some((x) => x.kind === 'file' && x.fields[f.id] === l.value));
+}
+/** What an upload has come to, by the answer of the site to it (rule 18). */
+function fileAfter(sent: Sent | undefined): FileGiven['is'] {
+  switch (sent?.is) {
+    case 'taken':
+      return 'up';
+    case 'refused':
+      return isOpenStatus(sent.status ?? 0) ? 'unknown' : 'refused';
+    // Whoever is not on the sheet gets no file, so what went to another site was something else.
+    case 'nothing':
+    case 'asked':
+    case 'unseen':
+      return 'stands';
+    case 'waiting':
+    case 'lost':
+    case undefined:
+      return 'unknown';
+  }
+}
+/** The same, once it is seen whether the page wanted to give the file to somebody who is not on the sheet. */
+function afterFile(sent: Sent | undefined, look: Look, digest: string): { file: FileGiven; why?: string } {
+  const is = fileAfter(sent);
+  if (look.facts.strayed === undefined || is === 'refused') return { file: { digest, is } };
+  return {
+    file: { digest, is: 'held' },
+    why: 'the page wanted to give the file to somebody who is not on the sheet, and was not let',
+  };
 }
 
 interface Put {
@@ -183,7 +227,7 @@ interface Put {
   l: LineRow;
   started: () => void;
 }
-async function put(p: ErrandParts, tabs: ErrandTabs, o: Put): Promise<void> {
+async function put(p: ErrandParts, tabs: ErrandTabs, o: Put): Promise<Sent | undefined> {
   const { e, ctx, look, act, f, l } = o;
   const isFile = act.kind === 'upload';
   const files = isFile ? [await bytesOf(ctx, l)] : undefined;
@@ -200,7 +244,7 @@ async function put(p: ErrandParts, tabs: ErrandTabs, o: Put): Promise<void> {
   const end = (as: 'done' | 'unknown' | 'gone'): void => {
     if (n !== null) p.store().tx((t) => endRelease(t, e.id, n, as));
   };
-  let sent: ActResult['sent'];
+  let sent: Sent | undefined;
   try {
     ({ sent } = await p.browser().press(tabs.lease(e), look.map.snapshotId, act, {
       ...(files === undefined ? {} : { files }),
@@ -220,6 +264,13 @@ async function put(p: ErrandParts, tabs: ErrandTabs, o: Put): Promise<void> {
     end(isProvedUndone(error) ? 'gone' : 'unknown');
     throw error;
   }
-  if (isFile) tabs.gave(e, f.id, { digest: l.value, isOut: sent !== undefined && sent.is !== 'nothing' });
-  end('done');
+  if (!isFile || fileAfter(sent) !== 'unknown') {
+    end('done');
+    return sent;
+  }
+  // No answer, or one that says nothing for good: the site may have it, and only the owner can find out.
+  tabs.gave(e, f.id, { digest: l.value, is: 'unknown' });
+  end('unknown');
+  const why = 'nobody knows whether the site has taken the file';
+  throw new XinuError('tool_failed', why, { applied: 'unknown', because: why });
 }

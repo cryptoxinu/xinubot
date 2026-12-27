@@ -35,6 +35,7 @@ export function errandsModule({ isOpen = FORMS.open }: { isOpen?: boolean } = {}
         ...{ mandates: () => h.port('mandates'), grants: () => h.port('grants') },
         ...{ answers: () => h.port('answers'), trackers: () => h.port('trackers') },
         signals: () => h.port('signals'),
+        hasTab: (id) => errands.tabs.has({ id }),
         forget: (id) => {
           errands.tabs.forget(id);
         },

@@ -15,9 +15,19 @@ export interface Look {
   map: PageMap;
 }
 
-interface FileGiven {
+/**
+ * What became of a file that a field was given. `up`: the site has answered its upload with success. `stands`: it lies in
+ * its field and nothing of it has left. `held`: the page wanted to give it to somebody who is not on the sheet, and was not
+ * let. `refused`: the site said no to it. `unknown`: it may have it.
+ */
+export interface FileGiven {
   digest: string;
-  isOut: boolean;
+  is: 'up' | 'stands' | 'held' | 'refused' | 'unknown';
+}
+/** Of one field: every file that it was ever given in this errand, by its digest, and the one that it was given last. */
+interface FilesOf {
+  last: string;
+  all: ReadonlyMap<string, FileGiven>;
 }
 interface Open {
   lease: TabLease;
@@ -28,8 +38,7 @@ interface Open {
   choices: ReadonlySet<string>;
   /** What stood there before the last press that sent something. */
   before: string[];
-  /** The file that each field was given last. `isOut`: the page sent it at once. */
-  files: Map<string, FileGiven>;
+  files: ReadonlyMap<string, FilesOf>;
 }
 
 const MOST_PIECES = 6;
@@ -42,7 +51,7 @@ export class ErrandTabs {
   constructor(p: ErrandParts) {
     this.#p = p;
   }
-  has(e: Errand): boolean {
+  has(e: Pick<Errand, 'id'>): boolean {
     return this.#open.has(e.id);
   }
   lease(e: Errand): TabLease {
@@ -69,11 +78,20 @@ export class ErrandTabs {
     const there = this.#open.get(e.id);
     if (there !== undefined) there.before = saidOn(look.facts, e.record?.receives ?? []);
   }
+  /** The file that this field was given last. */
   file(e: Errand, field: string): FileGiven | undefined {
-    return this.#open.get(e.id)?.files.get(field);
+    const of = this.#open.get(e.id)?.files.get(field);
+    return of?.all.get(of.last);
+  }
+  /** What became of this very file in this very field, however many others came after it. */
+  fateOf(e: Errand, field: string, digest: string): FileGiven['is'] | undefined {
+    return this.#open.get(e.id)?.files.get(field)?.all.get(digest)?.is;
   }
   gave(e: Errand, field: string, file: FileGiven): void {
-    this.#open.get(e.id)?.files.set(field, file);
+    const there = this.#open.get(e.id);
+    if (there === undefined) return;
+    const all = new Map(there.files.get(field)?.all).set(file.digest, file);
+    there.files = new Map(there.files).set(field, { last: file.digest, all });
   }
   /** Nothing more is asked of its page, so nothing that stood on it is kept. */
   forget(id: string): void {
@@ -136,7 +154,7 @@ export class ErrandTabs {
     // A part that was busy may tell what it is the second time.
     if (facts.unread > 0) facts = await this.#p.browser().form(lease);
     const look = { facts, map: this.#mapOf(e, facts, page) };
-    const { before = [], files = new Map<string, FileGiven>() } = this.#open.get(e.id) ?? {};
+    const { before = [], files = new Map<string, FilesOf>() } = this.#open.get(e.id) ?? {};
     this.#open.set(e.id, { lease, look, choices: new Set(), before, files });
     return look;
   }

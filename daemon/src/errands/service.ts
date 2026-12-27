@@ -1,12 +1,13 @@
 import type { JsonObject } from '@xinu/proto';
 import type { BrowserAct } from '../browser/types.ts';
 import { XinuError, withMore } from '../errors.ts';
+import { LOOKS } from '../engine/reconcile.ts';
 import type { Action } from '../engine/types.ts';
 import type { ActionFacts, ToolContext } from '../tools/types.ts';
 import { requireGoing } from '../tools/limits.ts';
 import { nameOfFile } from './files.ts';
 import { type Filled, fillPage } from './fill.ts';
-import { end, expire, idOf, isLapsed, layOut, requireSigned, set, sourcesIn } from './flow.ts';
+import { end, expire, idOf, isLapsed, layOut, letGo, requireSigned, set, sourcesIn } from './flow.ts';
 import { type Said, outcomeOf } from './outcome.ts';
 import { untold } from './map.ts';
 import { readPages, withNew } from './pages.ts';
@@ -69,6 +70,8 @@ function theirs(map: PageMap): string | null {
 export class Errands {
   readonly #p: ErrandParts;
   readonly tabs: ErrandTabs;
+  /** Of each press in doubt, how often its page was looked at since. */
+  readonly #looks = new Map<string, number>();
 
   constructor(p: ErrandParts) {
     this.#p = p;
@@ -310,6 +313,11 @@ export class Errands {
     for (let round = 1; ; round++) {
       const lines = p.store().readTx((r) => linesNow(p, r, this.mine(id, ctx)));
       const done = await fillPage(p, this.tabs, { e, lines, ctx, started });
+      const { refused } = done;
+      if (refused !== undefined)
+        p.store().tx((t) => {
+          keepOutcome(p, t, readErrand(t, id), { state: 'refused_by_site', said: refused }, keyOf(ctx));
+        });
       const more = p.store().tx((t) => {
         const now = readErrand(t, id);
         if (now.state !== 'running') return null;
@@ -422,7 +430,23 @@ export class Errands {
     // The site had answered before the daemon ended.
     if (e.pressId === a.id && e.state === 'accepted') return 'applied';
     if (e.pressId === a.id && e.state === 'refused_by_site') return 'not_applied';
-    if (op !== 'submit' || !this.tabs.has(e)) return 'unknown';
+    if (op !== 'submit') return 'unknown';
+    // The page went with an earlier process, whose hold on it is given back.
+    if (!this.tabs.has(e)) {
+      letGo(p, e);
+      return 'unknown';
+    }
+    const looks = (this.#looks.get(a.id) ?? 0) + 1;
+    this.#looks.set(a.id, looks);
+    const found = await this.#lookLate(e);
+    if (found === 'unknown' && looks < LOOKS) return found;
+    this.#looks.delete(a.id);
+    // Nobody looks there any more. An answer that was found lets it go with the end that it brings.
+    if (found === 'unknown') letGo(p, e);
+    return found;
+  }
+  async #lookLate(e: Errand): Promise<'applied' | 'unknown'> {
+    const p = this.#p;
     try {
       const look = await this.tabs.look(e);
       const said = outcomeOf(look, {

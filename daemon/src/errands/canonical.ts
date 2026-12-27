@@ -50,9 +50,19 @@ function isSamePhone(planned: string, now: string): boolean {
   return [...a].some((x) => b.has(x));
 }
 
-/** A field for a number holds it as code reads it, however the browser shows it. */
-const isSameNumber = (planned: string, now: string): boolean =>
-  planned.trim() !== '' && now.trim() !== '' && Number(planned) === Number(now);
+/**
+ * One spelling of a number, digit by digit: `5`, `05.0` and `50e-1` are the same one. No arithmetic of a machine is in it,
+ * for that takes two long numbers for one. Null: it is written in no such way.
+ */
+export function decimalOf(text: string): string | null {
+  const m = /^([+-]?)(\d*)(?:\.(\d*))?(?:e([+-]?\d{1,6}))?$/i.exec(text.trim());
+  const [, sign = '', whole = '', part = '', power = '0'] = m ?? [];
+  if (whole + part === '') return null;
+  const digits = `${whole}${part}`.replace(/^0+/, '');
+  const short = digits.replace(/0+$/, '');
+  if (short === '') return '0';
+  return `${sign === '-' ? '-' : ''}${short}e${Number(power) - part.length + digits.length - short.length}`;
+}
 
 function isSamePlace(planned: string, now: string): boolean {
   const of = (s: string): string | null => {
@@ -66,8 +76,9 @@ function isSame(kind: ErrandFieldKind, planned: string, now: string): boolean {
   switch (kind) {
     case 'phone':
       return isSamePhone(planned, now);
+    // A field for a number holds the very text that was typed. Whatever else stands there was put there by somebody else.
     case 'number':
-      return isSameNumber(planned, now);
+      return planned.trim() === now.trim();
     case 'date':
       return flat(planned) === flat(now);
     case 'url':

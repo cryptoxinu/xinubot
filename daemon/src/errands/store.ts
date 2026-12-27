@@ -190,9 +190,16 @@ export function addToRelease(t: Tx, id: string, actionId: string, fields: Record
      WHERE errand_id = ? AND action_id = ? AND state = 'dispatched'`,
   ).run([JSON.stringify(fields), id, actionId]);
 }
-/** How many times the form was sent on already. */
-export const stepsGone = (all: readonly Release[]): number =>
-  all.filter((x) => x.kind === 'step' && x.state !== 'planned').length;
+/**
+ * How many times the form was sent on already, before `page` goes on: each time under this revision, and once for each page
+ * that lies behind it by an earlier one. A page that was refused and signed for anew is not counted twice.
+ */
+export function stepsGone(all: readonly Release[], { rev, page }: Pick<Release, 'rev' | 'page'>): number {
+  const steps = all.filter((x) => x.kind === 'step' && x.state !== 'planned');
+  const now = steps.filter((x) => x.rev === rev);
+  const before = steps.filter((x) => x.rev !== rev && x.page !== page && !now.some((n) => n.page === x.page));
+  return now.length + new Set(before.map((x) => x.page)).size;
+}
 export const shownRelease = (x: Release): ErrandRelease => ({
   ...{ n: x.n, kind: x.kind, page: x.page, fields: Object.keys(x.fields).length, state: x.state, at: x.at },
 });

@@ -46,6 +46,7 @@ const LINE = object(
 const PRESS = object({ errandId: id, snapshotId: id, ref: text(20) }, ['errandId', 'snapshotId', 'ref']);
 const ONE = object({ errandId: id }, ['errandId']);
 
+const AGAIN = 'the site did not take it: change the plan and `ask` the owner to sign once more';
 const OUTSIDE = { effect: 'external_effect', reach: 'others', labels: 'per_result' } as const;
 
 /** Web forms for the owner: the bot plans, the owner signs one sheet, and code types and sends what stands on it (L46a). */
@@ -106,6 +107,8 @@ export function errandTool(o: ErrandToolParts): Tool {
 
   const fill = async ({ errandId }: IdArgs, ctx: ToolContext): Promise<ToolResult> => {
     const { e, done, asks } = await errands.fill(errandId, ctx);
+    // What was typed stands there, and the site has answered to a file: this is no act of which nothing is left.
+    if (done.refused !== undefined) return { ...status(e, ctx, { note: AGAIN }), ...receipt(ctx, e) };
     const why = done.sendsItself === true ? (done.stopped ?? '') : errands.ownersPart(done.look, e.plan);
     const isFull = done.sendsItself === true || done.fields.every((x) => x.now === 'matches');
     const facts = {
@@ -141,7 +144,7 @@ export function errandTool(o: ErrandToolParts): Tool {
     known: 'the next page is open: use `fill`',
     covered: 'the next page asks for nothing that is not signed for: use `fill`',
     new: 'this page asks for something new: `plan` it, then `ask` the owner once',
-    stays: 'the site did not take the page: see its errors',
+    stays: 'the page did not let it go, and nothing was sent: see its errors',
   };
   const step = async (a: PressArgs, ctx: ToolContext): Promise<ToolResult> => {
     const { look, is, said } = await errands.step(a, ctx);
@@ -150,6 +153,7 @@ export function errandTool(o: ErrandToolParts): Tool {
       throw new XinuError('tool_failed', 'nobody knows what the site made of it', {
         ...{ applied: 'unknown', because: 'the page after it does not say whether it was taken' },
       });
+    if (is === 'refused') return refused(e, ctx);
     if (is === 'sent' && said !== undefined) return sent(e, said, ctx);
     const why = look === null ? null : errands.ownersPart(look, e.plan);
     const map = look === null ? {} : { map: shownMap(look.map) };
@@ -157,8 +161,13 @@ export function errandTool(o: ErrandToolParts): Tool {
       const over = errands.handOver(e.id, why);
       return { ...say(ctx, { errandId: e.id, state: over.state, note: why, ...map }), ...receipt(ctx, e) };
     }
+    if (is === 'stays')
+      return { ...say(ctx, { errandId: e.id, ...map, note: NEXT[is] ?? '' }), isError: true, applied: false };
     const plan = is === 'new' ? p.store().readTx((r) => shownPlan(p, r, e)) : {};
     return { ...say(ctx, { errandId: e.id, ...map, ...plan, note: NEXT[is] ?? '' }), ...receipt(ctx, e) };
+  };
+  const refused = (e: Errand, ctx: ToolContext): ToolResult => {
+    return { ...status(e, ctx, { note: AGAIN }), isError: true, applied: false };
   };
   const sent = (e: Errand, said: Said, ctx: ToolContext): ToolResult => {
     errands.keep(e.id, said, keyOf(ctx));
@@ -177,8 +186,7 @@ export function errandTool(o: ErrandToolParts): Tool {
       const failed = new XinuError('tool_failed', words, { applied: 'unknown', because: because ?? words });
       throw because === undefined ? failed : new Quoted(failed, labels(ctx.space));
     }
-    const note = 'the site did not take it: change the plan and `ask` the owner to sign once more';
-    return { ...status(e, ctx, { note }), isError: true, applied: false };
+    return refused(e, ctx);
   };
 
   return {

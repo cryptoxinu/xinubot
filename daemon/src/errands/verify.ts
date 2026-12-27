@@ -3,6 +3,7 @@ import { isSeenAlong } from './along.ts';
 import { compare, isEmptyValue, type Now } from './canonical.ts';
 import { untold } from './map.ts';
 import type { LineRow } from './store.ts';
+import type { FileGiven } from './tab.ts';
 import type { ErrandRecord, Errand, Field, KeptField, KeptPage, PageMap, Plan } from './types.ts';
 
 export const RANK = { none: 0, unknown: 1, payment: 2 } as const;
@@ -20,15 +21,16 @@ const stopNaming = (why: string): never => {
 };
 const shownIn = (f: Field, l: LineRow): string => (f.kind === 'check' && l.value === '' ? 'false' : l.value);
 
-/** The file that a field was given last in this page, by its digest. */
-export type Given = (field: string) => string | undefined;
+/** The file that a field was given last in this page, by its digest, and what became of it. */
+export type Given = (field: string) => FileGiven | undefined;
 /** Each field of the page beside its line. One that has no line has to be empty (rule 10). */
 export const stateOf = (map: PageMap, lines: readonly LineRow[], given: Given): FieldNow[] =>
   map.fields.map((f) => {
     const l = lines.find((x) => x.field === f.id);
     if (f.kind === 'file' && l?.source.kind === 'file') {
       // Two files can have one name.
-      const isIt = given(f.id) === l.value && isAttached(map, f, l.source.name);
+      const last = given(f.id);
+      const isIt = last?.digest === l.value && isAttached(map, f, l.source.name, last.is);
       return { field: f.id, now: isIt ? 'matches' : isEmptyValue(f.kind, f.value) ? 'empty' : 'differs' };
     }
     if (l !== undefined) return { field: f.id, now: compare(f.kind, shownIn(f, l), baseName(f)) };
@@ -37,10 +39,15 @@ export const stateOf = (map: PageMap, lines: readonly LineRow[], given: Given): 
 /** A browser puts a folder that is none before the name of a file. */
 const baseName = (f: Field): string => (f.kind === 'file' ? (f.value.split(/[\\/]/).at(-1) ?? '') : f.value);
 
-/** It stands in its field, or the page has taken it already and says its name. */
-const isAttached = (map: PageMap, f: Field, name: string): boolean =>
-  compare('file', name, baseName(f)) === 'matches' ||
-  (isEmptyValue(f.kind, f.value) && map.text.includes(name));
+/**
+ * It stands in its field and goes with the form, or the site has it already and the page says its name. The name alone
+ * proves nothing: many a page shows it before anything was sent, and still does when the site has refused the file.
+ */
+const isAttached = (map: PageMap, f: Field, name: string, is: FileGiven['is']): boolean =>
+  is === 'up'
+    ? compare('file', name, baseName(f)) === 'matches' ||
+      (isEmptyValue(f.kind, f.value) && map.text.includes(name))
+    : is === 'stands' && compare('file', name, baseName(f)) === 'matches';
 
 /** The page asks for nothing beyond what was signed: whom it sends to, and what it binds the owner to. */
 export function requireSamePlace(e: Errand, record: ErrandRecord, map: PageMap): void {
@@ -115,7 +122,7 @@ export function requireAsSigned(
     if (states.get(f.id) !== 'matches')
       stopNaming(`the field ${quoted(f.label)} does not hold what is on the sheet`);
     // A page that has taken a file at once empties its field, and says the name beside it.
-    const isTaken = f.kind === 'file' && o.given(f.id) !== undefined;
+    const isTaken = f.kind === 'file' && o.given(f.id)?.is === 'up';
     if (f.required && isEmptyValue(f.kind, f.value) && !isTaken)
       stopNaming(`the page wants something in ${quoted(f.label)}`);
     if (f.invalid !== undefined && !isEmptyValue(f.kind, f.value))

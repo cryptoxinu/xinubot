@@ -8,6 +8,8 @@ import type { Action, Applied, LookedUp } from './types.ts';
 
 /** When the engine asks by itself what became of an effect: at once, and this long after that. */
 const TRIES_MS = [0, 5000, 30_000];
+/** So many looks, after which nobody but the owner says it. */
+export const LOOKS = TRIES_MS.length;
 /** What is older than this is left to the owner, whose card is there. */
 const LATEST_MS = 7 * 24 * 60 * 60_000;
 /** The pause before the next look is as long as the effect is old, within these. So it grows, also over a stop. */

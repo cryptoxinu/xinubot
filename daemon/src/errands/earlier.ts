@@ -1,6 +1,6 @@
 import type { Reader } from '../engine/rows.ts';
 import { canonicalAddress, requestKeyOf } from './app-key.ts';
-import { compare, isEmptyValue } from './canonical.ts';
+import { compare, decimalOf, isEmptyValue } from './canonical.ts';
 import { plainLabel } from './map.ts';
 import { errandsWhere, linesOf } from './store.ts';
 import type { Earlier, Errand, KeptField, KeptPage } from './types.ts';
@@ -43,12 +43,17 @@ function answersOf(r: Reader, e: Errand): Map<string, { kind: KeptField['kind'];
     }),
   );
 }
+/** Two answers say the same, however a number is written: the second request is not another one by a nought behind it. */
+function isOther(kind: KeptField['kind'], value: string, other: string): boolean {
+  if (kind === 'file') return value !== other;
+  const [a, b] = kind === 'number' ? [decimalOf(value), decimalOf(other)] : [null, null];
+  return a === null || b === null ? compare(kind, value, other) === 'differs' : a !== b;
+}
 function saysOtherwise(r: Reader, a: Errand, b: Errand): boolean {
   const there = answersOf(r, b);
   return [...answersOf(r, a)].some(([q, { kind, value }]) => {
     const other = there.get(q);
-    if (other === undefined) return false;
-    return kind === 'file' ? value !== other.value : compare(kind, value, other.value) === 'differs';
+    return other !== undefined && isOther(kind, value, other.value);
   });
 }
 
