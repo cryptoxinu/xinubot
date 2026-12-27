@@ -31,7 +31,7 @@ export const requests = (d: WholeDaemon, from: number): string =>
   );
 /** Puts messages into the database as if they had been there for long: no run answers them, and nobody reads them. */
 export function older(
-  d: WholeDaemon,
+  d: { store: Pick<WholeDaemon['store'], 'tx'> },
   all: readonly { id: string; threadId: string; by: 'owner' | 'bot'; text: string }[],
 ): void {
   d.store.tx((t) => {

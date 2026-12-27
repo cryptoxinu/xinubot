@@ -5,6 +5,7 @@ import { watchFaults } from '../../src/engine/fault.ts';
 import { idMaker } from '../../src/ids.ts';
 import { until } from '../support/model-lab.ts';
 import { filesIn, finds, withTables } from '../support/spellings.ts';
+import { vaultLab } from '../support/vault-lab.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 import { catches, everywhere, items, older, requests, says, textsOf } from './catch-lab.ts';
 
@@ -111,6 +112,50 @@ test('vault.slices: "that is no secret" while the history is cleaned ends it, an
   assert.match(blocksOf(d, String(messageId)), new RegExp(`my netflix password is ${VALUE}`));
   for (const id of old)
     assert.match(blocksOf(d, id), /they call it (?:Copper#Kettle9|\[vault: [^\]]+\]) there/);
+});
+
+test('vault.slices: the vault is set up while older messages wait, and the owner still opens what stood in them', async (t) => {
+  const x = await vaultLab(t);
+  const [thread, newId] = [x.g.thread(), idMaker(systemClock)];
+  const all = Array.from({ length: MESSAGES }, (_, i) => ({
+    ...{ id: newId('msg'), threadId: thread, by: i % 2 === 0 ? ('owner' as const) : ('bot' as const) },
+    text: i < 20 ? `the door said ${VALUE} and Velvet#Anchor3 on day ${i}` : `the ferry of ${i} was late`,
+  }));
+  older(x.g.host, all);
+  const waits = (): number =>
+    Number(
+      x.g.rows(
+        "SELECT count(*) AS n FROM meta WHERE key GLOB 'vault_withdrawal:*:*' AND value LIKE '%said%'",
+      )[0]?.['n'],
+    );
+  // The clock stands still, so the first one stays in its first pause, and all of the second one waits behind it.
+  await x.say(thread, 'my spotify password is Velvet#Anchor3');
+  await x.say(thread, `my netflix password is ${VALUE}`);
+  assert.equal(waits(), 10);
+  await x.setUp();
+  assert.deepEqual(
+    x.g.rows('SELECT DISTINCT host_wrap FROM vault_versions'),
+    [{ host_wrap: null }],
+    'the Mac still opens something',
+  );
+  const isLeft = (): boolean =>
+    x.g.rows("SELECT key FROM meta WHERE key GLOB 'vault_withdrawal:*'").length > 0;
+  for (let n = 0; n < 5_000 && isLeft(); n++) {
+    await x.g.clock.advance(10);
+    await new Promise<void>((resolve) => systemClock.setTimer(1, resolve));
+  }
+  assert.equal(isLeft(), false, x.log());
+
+  const [first] = all;
+  assert.ok(first !== undefined);
+  assert.match(
+    x.text(first.id),
+    /^the door said \[vault: Netflix[^\]]*\] and \[vault: Spotify[^\]]*\] on day 0$/,
+  );
+  const netflix = x.items().find((i) => i.title === 'Netflix');
+  await x.g.clock.advance(11 * 60_000);
+  await x.putBackLate(String(netflix?.id), { messageId: first.id });
+  assert.match(x.text(first.id), /^the door said Copper#Kettle9 and \[vault: Spotify[^\]]*\] on day 0$/);
 });
 
 describe('a history that is cleaned while the process is killed', { concurrency: 2 }, () => {
