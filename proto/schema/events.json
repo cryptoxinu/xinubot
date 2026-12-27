@@ -401,6 +401,17 @@
         }
       }
     },
+    "DocumentChanged": {
+      "description": "A document that a bot composes (L51) has a new version or another state.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["docId", "version", "state"],
+      "properties": {
+        "docId": { "$ref": "common.json#/$defs/DocId" },
+        "version": { "type": "integer", "minimum": 0 },
+        "state": { "type": "string", "enum": ["draft", "finished", "delivered"] }
+      }
+    },
     "RecordChanged": {
       "type": "object",
       "additionalProperties": false,
@@ -595,6 +606,7 @@
     "connection.changed": { "payload": { "$ref": "#/$defs/ConnectionChanged" } },
     "automation.changed": { "payload": { "$ref": "#/$defs/AutomationChanged" } },
     "filejob.changed": { "payload": { "$ref": "#/$defs/FileJobChanged" } },
+    "document.changed": { "payload": { "$ref": "#/$defs/DocumentChanged" } },
     "record.changed": { "payload": { "$ref": "#/$defs/RecordChanged" } },
     "view.changed": { "payload": { "$ref": "#/$defs/ViewChanged" } },
     "view.kept": { "payload": { "$ref": "#/$defs/ViewKept" } },

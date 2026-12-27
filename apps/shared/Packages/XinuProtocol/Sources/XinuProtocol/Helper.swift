@@ -277,7 +277,7 @@ public struct FilePublishParams: Codable, Sendable, Equatable {
   }
 }
 
-/// One step of a job on files, in a worker without a network. files: names in the folder of the job. step: the name of the new folder in there that gets what the step makes. pages: which pages of which file are drawn, in this order, from 1; turn: clockwise, on top of the turn that a page has. dpi or edge: how large; without either 72 dots an inch. form: raw is three bytes for each dot, packed as plain deflate. ocr reads pictures alone.
+/// One step of a job on files, in a worker without a network. files: names in the folder of the job. step: the name of the new folder in there that gets what the step makes. pages: which pages of which file are drawn, in this order, from 1; turn: clockwise, on top of the turn that a page has. dpi or edge: how large; without either 72 dots an inch. form: raw is three bytes for each dot, packed as plain deflate. ocr reads pictures alone. places: read also says where each word stands. rebuild paints the areas of its pages in black in their pictures and makes a new PDF of those pictures alone.
 public struct DocsStartParams: Codable, Sendable, Equatable {
   public var jobId: FileJobId
   public var step: String
@@ -287,9 +287,10 @@ public struct DocsStartParams: Codable, Sendable, Equatable {
   public var dpi: Int?
   public var edge: Int?
   public var form: Form?
+  public var places: Bool?
   public var languages: [String]?
 
-  public init(jobId: FileJobId, step: String, op: Op, files: [String], pages: [DocsPage]? = nil, dpi: Int? = nil, edge: Int? = nil, form: Form? = nil, languages: [String]? = nil) {
+  public init(jobId: FileJobId, step: String, op: Op, files: [String], pages: [DocsPage]? = nil, dpi: Int? = nil, edge: Int? = nil, form: Form? = nil, places: Bool? = nil, languages: [String]? = nil) {
     self.jobId = jobId
     self.step = step
     self.op = op
@@ -298,6 +299,7 @@ public struct DocsStartParams: Codable, Sendable, Equatable {
     self.dpi = dpi
     self.edge = edge
     self.form = form
+    self.places = places
     self.languages = languages
   }
 
@@ -306,9 +308,10 @@ public struct DocsStartParams: Codable, Sendable, Equatable {
     case read
     case ocr
     case print
+    case rebuild
     case unknown(String)
 
-    public static let known: [Self] = [.render, .read, .ocr, .print]
+    public static let known: [Self] = [.render, .read, .ocr, .print, .rebuild]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -316,6 +319,7 @@ public struct DocsStartParams: Codable, Sendable, Equatable {
       case "read": self = .read
       case "ocr": self = .ocr
       case "print": self = .print
+      case "rebuild": self = .rebuild
       default: self = .unknown(rawValue)
       }
     }
@@ -326,6 +330,7 @@ public struct DocsStartParams: Codable, Sendable, Equatable {
       case .read: "read"
       case .ocr: "ocr"
       case .print: "print"
+      case .rebuild: "rebuild"
       case .unknown(let value): value
       }
     }
@@ -360,11 +365,13 @@ public struct DocsPage: Codable, Sendable, Equatable {
   public var file: Int
   public var page: Int
   public var turn: Int?
+  public var areas: [PageArea]?
 
-  public init(file: Int, page: Int, turn: Int? = nil) {
+  public init(file: Int, page: Int, turn: Int? = nil, areas: [PageArea]? = nil) {
     self.file = file
     self.page = page
     self.turn = turn
+    self.areas = areas
   }
 }
 

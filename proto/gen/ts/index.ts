@@ -113,6 +113,16 @@ export type DocEditId = string;
 
 export type FileJobId = string;
 
+export type DocId = string;
+
+/** A place on a page as it is seen, each side from 0 to 1 with 0 at the upper left. */
+export interface PageArea {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
 export type FindId = string;
 
 export type RoomId = string;
@@ -2384,6 +2394,13 @@ export interface FileJobChanged {
   state: "queued" | "running" | "review" | "stopping" | "done" | "declined" | "failed" | "cancelled" | "unknown";
 }
 
+/** A document that a bot composes (L51) has a new version or another state. */
+export interface DocumentChanged {
+  docId: DocId;
+  version: number;
+  state: "draft" | "finished" | "delivered";
+}
+
 export interface RecordChanged {
   space: Slug;
   collection: Slug;
@@ -2477,7 +2494,7 @@ export interface HouseChanged {
   candidates?: string[];
 }
 
-export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "view" | "reminder" | "errand" | "files" | "screen_help";
+export type CardKind = "text" | "question" | "draft" | "approval" | "file" | "progress" | "table" | "trip" | "digest" | "challenge" | "sign_in" | "proposal" | "grant_renewal" | "notice" | "model_picker" | "mandate" | "house" | "view" | "reminder" | "errand" | "files" | "screen_help" | "redact_review" | "file_handoff" | "document";
 
 export type CardState = "open" | "resolved" | "expired" | "superseded" | "dismissed" | "lost";
 
@@ -2625,6 +2642,7 @@ export interface FileCard {
   blob: Sha256;
   name: string;
   preview?: string;
+  note?: string;
   lost?: boolean;
 }
 
@@ -2978,6 +2996,73 @@ export interface ScreenHelpCard {
   computer: ComputerId;
   question: string;
   at?: LeaseId;
+}
+
+export interface RedactPage {
+  page: number;
+  picture: Sha256;
+}
+
+/** by: what has found it. text: the words of the file. picture: a program that read the words off the page. owner: marked on this card, or asked for with its place. */
+export interface RedactPlace {
+  page: number;
+  area: PageArea;
+  by: "text" | "picture" | "owner";
+}
+
+/** Every place that would be blacked out, before anything is made (L50b). The owner's answers: `{ action: 'all', digest }`, which holds for exactly this list, and `{ action: 'missing', digest, page, area }`, after which the card shows the new list. look: pages on which something was found whose place nobody can tell, so the owner has to mark it. */
+export interface RedactReviewCard {
+  jobId: FileJobId;
+  name: string;
+  digest: Sha256;
+  pages: RedactPage[];
+  places: RedactPlace[];
+  look?: number[];
+  answer?: "all";
+}
+
+/** A file that the owner works on in a program of their own, as Xinu Bot steers none (L50b). why: one sentence of code. opens: whether the app may offer to open it; never for a file from outside. The owner's answer: `{ action: 'give_back', blob, name }` with a file that this device has uploaded. checked: what the checks said of it. */
+export interface FileHandoffCard {
+  jobId: FileJobId;
+  blob: Sha256;
+  name: string;
+  wanted: string;
+  why?: string;
+  app?: "acrobat" | "office";
+  opens: boolean;
+  returned?: ReturnedFile;
+  checked?: "passed" | "failed" | "none";
+  failed?: string[];
+}
+
+export interface ReturnedFile {
+  blob: Sha256;
+  name: string;
+}
+
+export interface DocumentFinding {
+  check: string;
+  page?: number;
+  detail: string;
+}
+
+/** A value that code took from its source. from: the source in words. */
+export interface DocumentField {
+  name: string;
+  value: string;
+  from: string;
+}
+
+/** One version of a document that a bot composed (L51a). digest and pages: of the file that was built; without them nothing was. finished: every check has passed. */
+export interface DocumentCard {
+  docId: DocId;
+  version: number;
+  title: string;
+  finished: boolean;
+  digest?: Sha256;
+  pages: Sha256[];
+  findings: DocumentFinding[];
+  fields: DocumentField[];
 }
 
 /** A view that a bot made (R-401). The view itself is read with GET /views/{id}. */
@@ -6323,16 +6408,17 @@ export interface FilePublishParams {
   replaces: boolean;
 }
 
-/** One step of a job on files, in a worker without a network. files: names in the folder of the job. step: the name of the new folder in there that gets what the step makes. pages: which pages of which file are drawn, in this order, from 1; turn: clockwise, on top of the turn that a page has. dpi or edge: how large; without either 72 dots an inch. form: raw is three bytes for each dot, packed as plain deflate. ocr reads pictures alone. */
+/** One step of a job on files, in a worker without a network. files: names in the folder of the job. step: the name of the new folder in there that gets what the step makes. pages: which pages of which file are drawn, in this order, from 1; turn: clockwise, on top of the turn that a page has. dpi or edge: how large; without either 72 dots an inch. form: raw is three bytes for each dot, packed as plain deflate. ocr reads pictures alone. places: read also says where each word stands. rebuild paints the areas of its pages in black in their pictures and makes a new PDF of those pictures alone. */
 export interface DocsStartParams {
   jobId: FileJobId;
   step: string;
-  op: "render" | "read" | "ocr" | "print";
+  op: "render" | "read" | "ocr" | "print" | "rebuild";
   files: string[];
   pages?: DocsPage[];
   dpi?: number;
   edge?: number;
   form?: "raw" | "png";
+  places?: boolean;
   languages?: string[];
 }
 
@@ -6340,6 +6426,7 @@ export interface DocsPage {
   file: number;
   page: number;
   turn?: number;
+  areas?: PageArea[];
 }
 
 export interface DocsJobParams {
@@ -7603,6 +7690,7 @@ export type EventFrame =
   | (EventFields & { type: "connection.changed"; payload: ConnectionChanged })
   | (EventFields & { type: "automation.changed"; payload: AutomationChanged })
   | (EventFields & { type: "filejob.changed"; payload: FileJobChanged })
+  | (EventFields & { type: "document.changed"; payload: DocumentChanged })
   | (EventFields & { type: "record.changed"; payload: RecordChanged })
   | (EventFields & { type: "view.changed"; payload: ViewChanged })
   | (EventFields & { type: "view.kept"; payload: ViewKept })
@@ -7645,7 +7733,10 @@ export type CardRecord =
   | (CardFields & { kind: "reminder"; body: ReminderCard })
   | (CardFields & { kind: "errand"; body: ErrandCard })
   | (CardFields & { kind: "files"; body: FilesCard })
-  | (CardFields & { kind: "screen_help"; body: ScreenHelpCard });
+  | (CardFields & { kind: "screen_help"; body: ScreenHelpCard })
+  | (CardFields & { kind: "redact_review"; body: RedactReviewCard })
+  | (CardFields & { kind: "file_handoff"; body: FileHandoffCard })
+  | (CardFields & { kind: "document"; body: DocumentCard });
 
 /** The events that are stored in `events`. */
 export type EventType = keyof EventPayloads;
@@ -7686,6 +7777,7 @@ export interface EventPayloads {
   "connection.changed": ConnectionChanged;
   "automation.changed": AutomationChanged;
   "filejob.changed": FileJobChanged;
+  "document.changed": DocumentChanged;
   "record.changed": RecordChanged;
   "view.changed": ViewChanged;
   "view.kept": ViewKept;
@@ -7710,7 +7802,7 @@ export interface LiveEventPayloads {
   "house.now": HouseNow;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","filejob.changed","document.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","route_unavailable","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device","owner_in_control","stale_control"] as const satisfies ErrorCode[];
 

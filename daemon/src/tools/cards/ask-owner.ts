@@ -144,7 +144,7 @@ export function closeQuestions(t: Tx): void {
   const left = t
     .prepare(
       `SELECT c.id FROM cards c JOIN runs r ON r.id = c.run_id
-       WHERE (c.kind IN ('question', 'screen_help') OR c.kind = 'files' AND c.body ->> 'waits' = 1)
+       WHERE (c.kind IN ('question', 'screen_help', 'redact_review', 'file_handoff') OR c.kind = 'files' AND c.body ->> 'waits' = 1)
          AND c.state = 'open' AND r.ended_at IS NOT NULL
          AND NOT EXISTS (SELECT 1 FROM task_runs x WHERE x.plan ->> '$.card' = c.id)`,
     )

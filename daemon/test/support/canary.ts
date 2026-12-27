@@ -31,6 +31,7 @@ const VIEW = ulid('vw', 1);
 const ITEM = ulid('itm', 1);
 const HOUSE_PART = ulid('prt', 1);
 const ERRAND = ulid('ern', 1);
+const DOCUMENT = ulid('doc', 1);
 const HOUSE_DEVICE = ulid('dev', 1);
 const VIEW_BODY = JSON.stringify({ title: CANARY, blocks: [] });
 /** The columns that say something themselves, where a made-up word will not do. */
@@ -102,6 +103,10 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   picture_reads: { kind: 'turn' },
   doc_edits: { kind: 'new', state: 'settled' },
   file_jobs: { kind: 'pdf.pages', route: 'library', state: 'done', draft: 0, is_giving: 0 },
+  documents: {
+    ...{ id: DOCUMENT, kind: 'contract', state: 'draft', template: 'lease', template_digest: 'as-it-was' },
+  },
+  doc_versions: { doc_id: DOCUMENT, n: 1, made_by: 'owner', finished: 0 },
   kept_files: { state: 'undone', not_after: 8e15, card_id: ulid('crd', 9) },
   // A place on the map and the count of a meter are numbers.
   house: { id: 1, lat_tenths: 1, lon_tenths: 1 },

@@ -621,6 +621,46 @@ public struct FileJobChanged: Codable, Sendable, Equatable {
   }
 }
 
+/// A document that a bot composes (L51) has a new version or another state.
+public struct DocumentChanged: Codable, Sendable, Equatable {
+  public var docId: DocId
+  public var version: Int
+  public var state: State
+
+  public init(docId: DocId, version: Int, state: State) {
+    self.docId = docId
+    self.version = version
+    self.state = state
+  }
+
+  public enum State: OpenEnum {
+    case draft
+    case finished
+    case delivered
+    case unknown(String)
+
+    public static let known: [Self] = [.draft, .finished, .delivered]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "draft": self = .draft
+      case "finished": self = .finished
+      case "delivered": self = .delivered
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .draft: "draft"
+      case .finished: "finished"
+      case .delivered: "delivered"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
 public struct RecordChanged: Codable, Sendable, Equatable {
   public var space: Slug
   public var collection: Slug
@@ -906,6 +946,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case connectionChanged(ConnectionChanged)
     case automationChanged(AutomationChanged)
     case filejobChanged(FileJobChanged)
+    case documentChanged(DocumentChanged)
     case recordChanged(RecordChanged)
     case viewChanged(ViewChanged)
     case viewKept(ViewKept)
@@ -960,6 +1001,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .connectionChanged: "connection.changed"
       case .automationChanged: "automation.changed"
       case .filejobChanged: "filejob.changed"
+      case .documentChanged: "document.changed"
       case .recordChanged: "record.changed"
       case .viewChanged: "view.changed"
       case .viewKept: "view.kept"
@@ -1035,6 +1077,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "connection.changed": self.payload = .connectionChanged(try values.decode(ConnectionChanged.self, forKey: .payload))
     case "automation.changed": self.payload = .automationChanged(try values.decode(AutomationChanged.self, forKey: .payload))
     case "filejob.changed": self.payload = .filejobChanged(try values.decode(FileJobChanged.self, forKey: .payload))
+    case "document.changed": self.payload = .documentChanged(try values.decode(DocumentChanged.self, forKey: .payload))
     case "record.changed": self.payload = .recordChanged(try values.decode(RecordChanged.self, forKey: .payload))
     case "view.changed": self.payload = .viewChanged(try values.decode(ViewChanged.self, forKey: .payload))
     case "view.kept": self.payload = .viewKept(try values.decode(ViewKept.self, forKey: .payload))
@@ -1097,6 +1140,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .connectionChanged(let value): try values.encode(value, forKey: .payload)
     case .automationChanged(let value): try values.encode(value, forKey: .payload)
     case .filejobChanged(let value): try values.encode(value, forKey: .payload)
+    case .documentChanged(let value): try values.encode(value, forKey: .payload)
     case .recordChanged(let value): try values.encode(value, forKey: .payload)
     case .viewChanged(let value): try values.encode(value, forKey: .payload)
     case .viewKept(let value): try values.encode(value, forKey: .payload)

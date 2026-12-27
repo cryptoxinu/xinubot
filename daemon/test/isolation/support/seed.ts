@@ -42,6 +42,9 @@ const SETTLED: Record<string, Record<string, string | number | null>> = {
   doc_edits: { state: 'undone', not_after: 8e15 },
   // One that is still open would be ended at the start.
   file_jobs: { state: 'done', ended_at: 8e15 },
+  // The confirmed template that it was made of goes with its name and its digest.
+  documents: { template: 'lease', template_digest: 'as-it-was' },
+  doc_versions: { n: 1, finished: 0 },
   // A file that was handed over long ago.
   find_picks: { used_at: 1, is_no: 0 },
   // One online: a link has a folder or an account with a file there, and never both.

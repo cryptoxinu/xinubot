@@ -5,6 +5,7 @@ import { IS_CHECKPOINT, letGoIn, purgeOwn } from '../../store/purge.ts';
 import type { OwnTable, Row, Tx } from '../../store/index.ts';
 import type { View } from '@xinu/proto';
 import { filesOf } from '../../views/pictures.ts';
+import { composeRows } from '../../compose/purge.ts';
 import { documentRows } from '../../documents/purge.ts';
 import { errandRows } from '../../errands/purge.ts';
 import { fileJobRows } from '../../file-jobs/purge.ts';
@@ -422,6 +423,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   ...documentRows,
   ...errandRows,
   ...fileJobRows,
+  ...composeRows,
   ...foundRows,
   ...pictureRows,
   // Pages about people and matters (L38 brings a place of its own).

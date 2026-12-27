@@ -1,5 +1,6 @@
-import type { MessageBlock } from '@xinu/proto';
+import type { CardKind, MessageBlock } from '@xinu/proto';
 import { dropRef } from './blob-rows.ts';
+import { filesOf } from './cards.ts';
 import { mirrorMessage } from './fts.ts';
 import type { Store, Tx } from './index.ts';
 import { openOf } from './index.ts';
@@ -54,8 +55,7 @@ const OWN = {
       .prepare(`SELECT kind, body FROM cards WHERE id = ? AND ${NOT_YET.replace('%', 'body')}`)
       .get([card]);
     if (row === undefined) return;
-    const body = json(row, 'body') as { blob?: unknown };
-    if (row['kind'] === 'file' && typeof body.blob === 'string') letGo(o, body.blob);
+    for (const file of filesOf(row['kind'] as CardKind, json(row, 'body'))) letGo(o, file);
     db.prepare(
       "UPDATE cards SET body = ?, fallback = NULL, state = iif(state = 'open', 'superseded', state) WHERE id = ?",
     ).run([marker(id), card]);
