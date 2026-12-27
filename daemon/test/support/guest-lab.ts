@@ -80,7 +80,12 @@ export async function guestLab(t: TestContext): Promise<GuestLab> {
       let downloads: Downloads | null = null;
       const files = new GuestFiles({
         ...{ node, life: () => life, computers: () => (x.hasView ? h.optional('computers') : null) },
-        ...{ store: () => h.store, clock, log: () => h.log, allowance: () => (downloads ??= new Downloads(join(guest.root, 'quarantine'))) },
+        ...{
+          store: () => h.store,
+          clock,
+          log: () => h.log,
+          allowance: () => (downloads ??= new Downloads(join(guest.root, 'quarantine'))),
+        },
         // Known once the daemon stands.
         get folder() {
           return guest.root;

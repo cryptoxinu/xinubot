@@ -89,12 +89,9 @@ test("daemon.own_mac_view: from the phone the owner wakes the bot's Mac, sees it
   });
   await until(() => guest.got.length === 3, `the input ${tail()}`);
   await shows('what the owner does');
-  await assert.rejects(
-    d.host.port('ownMacFiles').list(d.store.tx((x) => macRun(x))),
-    {
-      code: 'owner_in_control',
-    },
-  );
+  await assert.rejects(d.host.port('ownMacFiles').list(d.store.tx((x) => macRun(x))), {
+    code: 'owner_in_control',
+  });
   // Something was typed, so the first word of the owner is not enough.
   line.say({ kind: 'hand_back' });
   await until(() => line.last('control')?.check !== undefined, 'the question');
@@ -126,7 +123,11 @@ test("daemon.own_mac_files: a file of the bot's Mac reaches a workspace as untru
   const got = await files.get(order, 'notes.txt');
   assert.equal(got.sha256, wholeOf(data).sha256);
   const workspace = d.host.port('workspace');
-  const relPath = await workspace.place(order.runId, { quarantine: basename(got.path), labels: got.labels }, got.name);
+  const relPath = await workspace.place(
+    order.runId,
+    { quarantine: basename(got.path), labels: got.labels },
+    got.name,
+  );
   const known = workspace.labelsOf(order.runId, relPath);
   const labels = { spaces: ['work'], private: true, untrusted: true, privateSources: [`computer:${MAC}`] };
   assert.deepEqual([known.origin, known.labels], ['untrusted', labels]);
@@ -160,7 +161,10 @@ test('daemon.unfinished: half a file that a daemon left behind is gone when the 
   await d.stop();
   const folder = join(d.root, 'quarantine');
   mkdirSync(folder, { recursive: true });
-  writeFileSync(join(folder, 'run_01JZ0000000000000000000000-mac-00000000-0000-4000-8000-000000000001.part'), 'half');
+  writeFileSync(
+    join(folder, 'run_01JZ0000000000000000000000-mac-00000000-0000-4000-8000-000000000001.part'),
+    'half',
+  );
   await wholeDaemon(t, () => says('Here I am.'), { root: d.root });
   await until(() => readdirSync(folder).length === 0, 'it is cleared away');
 });

@@ -165,8 +165,11 @@ test('files.most: a run takes 500 MB, whatever it took them from', async (t) => 
   truncateSync(full, 500 * 1024 ** 2);
   await assert.rejects(x.files.get(ORDER, 'a.txt'), { code: 'unsupported' });
   assert.ok(!x.guest.orders.includes('get a.txt'));
+  // What another one makes itself still comes out.
   const other = x.lab.x.tx((tx) => macRun(tx, { n: 1 }));
-  assert.equal((await x.files.get(other, 'a.txt')).size, TEXT.byteLength);
+  await x.files.list(other);
+  x.guest.folder.set('b.txt', TEXT);
+  assert.equal((await x.files.get(other, 'b.txt')).size, TEXT.byteLength);
 });
 
 test('files.cut: the owner comes: what is on its way is thrown away, and nothing begins', async (t) => {
@@ -225,7 +228,10 @@ test('files.whose: the store says whether a run may, whatever the caller says of
   };
   const run = (o: Parameters<typeof macRun>[1]) => x.lab.x.tx((tx) => macRun(tx, { holds: false, ...o }));
   await refused({ ...ORDER, runId: 'run_01JZ0000000000000000000009' }, 'not_found');
-  await refused({ ...run({ n: 2, space: 'personal' }), space: 'work' } as { runId: string }, 'policy_blocked');
+  await refused(
+    { ...run({ n: 2, space: 'personal' }), space: 'work' } as { runId: string },
+    'policy_blocked',
+  );
   await refused(run({ n: 3, state: 'succeeded' }), 'conflict');
   await refused(run({ n: 4 }), 'conflict');
   assert.equal((await x.files.list(ORDER)).files.length, 1, 'the one that holds it goes on');
@@ -240,20 +246,20 @@ test('files.whose: the store says whether a run may, whatever the caller says of
 test('files.private: what a run left whose thread is for one device alone is not there for another', async (t) => {
   const x = await guestLab(t);
   await x.wake();
-  const { tx } = x.lab.x;
+  const daemon = x.lab.x;
   x.guest.folder.set('from-before.txt', TEXT);
   const shown = async (order: { runId: string }): Promise<string[]> =>
     (await x.files.list(order)).files.map((f) => f.name);
   const { sha256 } = wholeOf(TEXT);
 
-  const closed = tx((d) => macRun(d, { n: 1, privateTo: 'dev_1' }));
+  const closed = daemon.tx((d) => macRun(d, { n: 1, privateTo: 'dev_1' }));
   const { gen, files } = await x.files.list(closed);
   assert.deepEqual(files, [], 'nobody knows whose that one is');
   await x.files.put(closed, gen, { name: 'of the private one.txt', data: TEXT, sha256 });
   x.guest.folder.set('made inside.txt', TEXT);
   assert.deepEqual(await shown(closed), ['of the private one.txt', 'made inside.txt']);
 
-  const open = tx((d) => macRun(d, { n: 2 }));
+  const open = daemon.tx((d) => macRun(d, { n: 2 }));
   assert.deepEqual(await shown(open), []);
   await assert.rejects(x.files.get(open, 'made inside.txt'), { code: 'not_found' });
   assert.ok(!x.guest.orders.includes('get made inside.txt'));
@@ -261,10 +267,10 @@ test('files.private: what a run left whose thread is for one device alone is not
   assert.deepEqual(await shown(open), ['open.txt']);
 
   // Another thread for the same device sees both, one for another device what is open.
-  assert.deepEqual(await shown(tx((d) => macRun(d, { n: 3, privateTo: 'dev_1' }))), [
+  assert.deepEqual(await shown(daemon.tx((d) => macRun(d, { n: 3, privateTo: 'dev_1' }))), [
     ...['of the private one.txt', 'made inside.txt', 'open.txt'],
   ]);
-  assert.deepEqual(await shown(tx((d) => macRun(d, { n: 4, privateTo: 'dev_2' }))), ['open.txt']);
+  assert.deepEqual(await shown(daemon.tx((d) => macRun(d, { n: 4, privateTo: 'dev_2' }))), ['open.txt']);
 });
 
 test('files.labels: names and files of the Mac carry its space, both marks and where they come from', async (t) => {
@@ -335,6 +341,7 @@ test('files.limit_below: Xinu Host is told how much may come', async (t) => {
   const other = x.lab.x.tx((tx) => macRun(tx, { n: 1 }));
   const folder = join(x.lab.x.dir.root, 'quarantine');
   hole(join(folder, `${other.runId}-00000000-0000-4000-8000-000000000001`), 480 * MB);
+  await x.files.list(other);
   guest.folder.set('b.txt', TEXT);
   await x.files.get(other, 'b.txt');
   assert.deepEqual(guest.most, [100 * MB, 20 * MB]);
@@ -345,7 +352,9 @@ test('files.taken: a name that is there already is a conflict, also in other cap
   x.guest.folder.set('Plan.txt', Buffer.from('the first'));
   const { gen } = await x.files.list(x.ORDER);
   const { sha256 } = wholeOf(TEXT);
-  await assert.rejects(x.files.put(x.ORDER, gen, { name: 'plan.txt', data: TEXT, sha256 }), { code: 'conflict' });
+  await assert.rejects(x.files.put(x.ORDER, gen, { name: 'plan.txt', data: TEXT, sha256 }), {
+    code: 'conflict',
+  });
   assert.deepEqual([...x.guest.folder.keys()], ['Plan.txt']);
 });
 
@@ -432,7 +441,9 @@ test('alone.no_room: with a full disk no file is carried in either direction', a
   x.isFull = true;
   const { sha256 } = wholeOf(TEXT);
   await assert.rejects(x.files.get(x.ORDER, 'a.txt'), { code: 'disk_low' });
-  await assert.rejects(x.files.put(x.ORDER, gen, { name: 'b.txt', data: TEXT, sha256 }), { code: 'disk_low' });
+  await assert.rejects(x.files.put(x.ORDER, gen, { name: 'b.txt', data: TEXT, sha256 }), {
+    code: 'disk_low',
+  });
   assert.equal(x.guest.orders.filter((o) => /^(get|put)/.test(o)).length, 0);
 });
 
@@ -442,8 +453,11 @@ test('alone.grows: a file that somebody makes longer while it is copied is cut a
   let pieces = 0;
   // Each look finds one more piece. It ends some time, so that a copy without a limit ends too.
   const file = {
-    read: (piece: Buffer) => Promise.resolve({ bytesRead: (pieces += 1) > 20 ? 0 : piece.length, buffer: piece }),
+    read: (piece: Buffer) =>
+      Promise.resolve({ bytesRead: (pieces += 1) > 20 ? 0 : piece.length, buffer: piece }),
   };
-  await assert.rejects(copyOf(file as unknown as Parameters<typeof copyOf>[0], to, 3 * MB), { code: 'unsupported' });
+  await assert.rejects(copyOf(file, to, 3 * MB), {
+    code: 'unsupported',
+  });
   assert.ok(pieces <= 4 && statSync(to).size <= 3 * MB);
 });

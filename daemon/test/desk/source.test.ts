@@ -345,7 +345,11 @@ test('first_picture: one that does not come is asked for once more, then the own
   assert.equal(await x.paint('the desktop'), 1);
   const before = captures(x);
   await clock.advance(30 * 60_000);
-  assert.deepEqual([seen(x), captures(x)], [['awake', undefined], before], 'nothing moves, and nothing is wrong');
+  assert.deepEqual(
+    [seen(x), captures(x)],
+    [['awake', undefined], before],
+    'nothing moves, and nothing is wrong',
+  );
   assert.equal(await x.paint('it moves again'), 1);
   assert.equal(eye.pictures.length, 2);
 });
@@ -436,6 +440,8 @@ for (const how of ['a rest', 'a silence', 'a lost helper'] as const)
       await phone.input(...press(1, 1));
       await passes(x, phone, 10_000);
       guest.isSilent = false;
+      // The keys were let go of while it was silent, and that call has its ten seconds too.
+      await passes(x, phone, 10_000);
     } else {
       x.mac.reach('started');
       await passes(x, phone, 10_000);

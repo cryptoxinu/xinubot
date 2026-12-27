@@ -156,7 +156,8 @@ export class MacSource implements ComputerSource {
     if (there === null || gen === null) return;
     const isFrozen = this.#frozen !== null;
     // Given back, or taken once more: another call answers for that.
-    const isLast = (): boolean => (this.#frozen?.gen ?? this.#owed) === gen && isFrozen === (this.#frozen !== null);
+    const isLast = (): boolean =>
+      (this.#frozen?.gen ?? this.#owed) === gen && isFrozen === (this.#frozen !== null);
     this.#p.node.freeze(there.id, gen, isFrozen).then(
       () => {
         if (isLast()) this.#owed = null;
@@ -359,7 +360,7 @@ export class MacSource implements ComputerSource {
    * It rests, or nobody inside answers: its screen stands there still, and nobody can say what is on it. So the owner is
    * asked, whatever was typed. With the guest its screen has gone.
    */
-  left(): LookCheck {
+  leftOver(): LookCheck {
     return this.#p.life().attempt === null ? { ok: true, why: [] } : { ok: false, why: ['filled_field'] };
   }
   async closeOwnerItems(id: ComputerId): Promise<void> {

@@ -209,7 +209,9 @@ export class GuestFiles {
       if (run.space !== there) throw new XinuError('policy_blocked', 'this Mac was made for another space');
       if (!isActive(run.state)) throw new XinuError('conflict', 'this run has ended');
       const leases = r
-        .prepare("SELECT id, run_id FROM leases WHERE kind = 'vm' AND resource = ? AND expires_at > ? ORDER BY rowid")
+        .prepare(
+          "SELECT id, run_id FROM leases WHERE kind = 'vm' AND resource = ? AND expires_at > ? ORDER BY rowid",
+        )
         .all([`vm:${there}`, this.#p.clock.now()]);
       const [lease] = leases;
       if (lease === undefined || leases.some((l) => l['run_id'] !== runId))

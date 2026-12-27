@@ -59,7 +59,10 @@ test('downloads.at_once: files on their way keep their share, and one that would
   await Promise.all([first, second]);
   assert.deepEqual(got, [100, 70]);
   // One that fails gives all of its share back.
-  await assert.rejects(d.take(RUN, () => Promise.reject(new Error('cut'))), /cut/);
+  await assert.rejects(
+    d.take(RUN, () => Promise.reject(new Error('cut'))),
+    /cut/,
+  );
   assert.equal((await brings(d, 30)).most, 30 * MB);
 });
 

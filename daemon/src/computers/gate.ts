@@ -372,7 +372,7 @@ export class Gate {
   }
   async #look(): Promise<LookCheck> {
     const { id, source, info, log } = this.#p;
-    if (info()?.state !== 'awake') return source.left?.(id) ?? { ok: true, why: [] };
+    if (info()?.state !== 'awake') return source.leftOver?.(id) ?? { ok: true, why: [] };
     try {
       return await source.lookCheck(id);
     } catch (e) {
