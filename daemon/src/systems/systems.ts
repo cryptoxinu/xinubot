@@ -1,14 +1,14 @@
 import type { Labels } from '@xinu/proto';
 import type { HomeChange } from '../bots/home-repo.ts';
 import { putNotice } from '../engine/health.ts';
-import { type Audience, audienceOfThreads } from '../engine/automation-visibility.ts';
+import { type Audience, audienceOfThreads, keepSystemAudience } from '../engine/automation-visibility.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { AutomationId } from '../scheduler/automation.ts';
 import { FREE_A_DAY, countFree, freeMade } from '../scheduler/free-count.ts';
 import { automationsWhere } from '../scheduler/rows.ts';
 import type { Tx } from '../store/index.ts';
-import { isHeard, isShared, isVersionHeard, privateTalkOf } from './audience.ts';
+import { audienceOf, isHeard, isShared, isVersionHeard, privateTalkOf } from './audience.ts';
 import type { MovedAway } from './failed.ts';
 import { healthOf } from './health.ts';
 import { systemOf } from './history.ts';
@@ -127,6 +127,7 @@ export class Systems {
     if (was !== null && isShared(t, was) && s.threadId !== was.threadId) this.announce(t, was);
     this.#files(t, v, by);
     putSystem(t, s);
+    keepSystemAudience(t, s, now);
     this.#steps(t, s, v, isOn);
     this.announce(t, s);
     return s;
@@ -349,7 +350,12 @@ export class Systems {
       if (v === null) each((t) => this.#end(t, s));
       else if (store.readTx((r) => s.threadId !== null && !isThere(r, s.threadId)))
         each((t) => this.#rehouse(t, s, v));
-      else if (s.state === 'on' && this.#lacks(s, v)) each((t) => this.#steps(t, s, v, false));
+      else if (s.state === 'on' && this.#lacks(s, v))
+        each((t) => {
+          // From another device the owner has ended all the private work of one that is theirs no more.
+          if (isLeft(t, s)) this.remove(t, s, { by: 'code' });
+          else this.#steps(t, s, v, false);
+        });
     }
   }
   /** Those that a purge has left: it takes the rows and knows nothing of the folder. */
@@ -469,6 +475,13 @@ const actorOf = (bot: string, { by, deviceId, runId }: By): HomeChange['actor'] 
     : by === 'bot' && runId !== undefined
       ? { kind: 'bot', bot, runId }
       : { kind: 'system', job: 'systems' };
+/** It was for a device alone, and that one was removed. */
+function isLeft(r: Reader, s: Stored): boolean {
+  const its = audienceOf(r, s);
+  if (typeof its !== 'object') return false;
+  const was = r.prepare("SELECT 1 AS n FROM devices WHERE id = ? AND state <> 'enrolled'");
+  return was.get([its.device]) !== undefined;
+}
 const isThere = (r: Reader, id: string): boolean =>
   r.prepare('SELECT 1 AS n FROM threads WHERE id = ?').get([id]) !== undefined;
 const isOpen = (t: Tx, id: string): boolean =>

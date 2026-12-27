@@ -76,6 +76,19 @@ test('system.private: for another talk and another device a system of a private 
   assert.match(await refused(other.change('POST', `${at}/state`, { state: 'remove' })), /not_found/);
   assert.match(await refused(other.change('POST', `${at}/steps/count/run`)), /not_found/);
 
+  // Neither do the files of the home, what they have been, and the change that made them.
+  const folder = 'bots/primary';
+  const history = async (x: ScriptedDevice): Promise<string> =>
+    JSON.stringify(await x.call('GET', `/home/history?path=${encodeURIComponent(folder)}`));
+  assert.match(await history(d.phone), /systems\/counter/);
+  assert.doesNotMatch(await history(other), /counter/i);
+  const [change] = d.rows(
+    `SELECT c.commit_id FROM home_changes c JOIN home_paths p ON p.n = c.n
+     WHERE p.path LIKE '%/systems/counter/%' LIMIT 1`,
+  );
+  const commit = String(change?.['commit_id']);
+  assert.match(await refused(other.change('POST', '/home/revert', { commit })), /no such change/);
+
   await y.state('counter', 'pause');
   await y.state('counter', 'resume');
   await Promise.all([d.phone.sync(), other.sync()]);
@@ -122,7 +135,26 @@ test('system.private: a shared one that a private talk changes is of that talk f
   // The way back gives nobody else what this talk has kept in it.
   await y.state('counter', 'rollback');
   assert.deepEqual(await slugsFor(other), []);
+  const history = async (x: ScriptedDevice): Promise<string> =>
+    JSON.stringify(await x.call('GET', '/home/history?path=bots%2Fprimary%2Fsystems'));
+  assert.match(await history(d.phone), /for me alone/);
+  assert.doesNotMatch(await history(other), /counter|for me alone/i);
   d.script.check();
+});
+
+test('system.private: with the phone that it was for it stands still, and another one ends it unseen', async (t) => {
+  const y = await counter(t, [], undefined, { isPrivate: true });
+  const { d } = y;
+  const other = await another(d);
+  await other.change('POST', `/devices/${d.phone.id}/revoke`);
+  const [told] = d.rows("SELECT id FROM cards WHERE body LIKE '%private_work_paused%'");
+  await other.change('POST', `/cards/${String(told?.['id'])}/answer`, { answer: { action: 'other' } });
+  await until('it is over', () => y.stored('counter')?.['state'] === 'removed', 60_000);
+  assert.deepEqual(d.rows("SELECT slug FROM automations WHERE slug GLOB 'sys-*'"), []);
+  await other.sync();
+  assert.doesNotMatch(JSON.stringify([other.applied(), await other.snapshot()]), /counter/i);
+  const history = await other.call('GET', '/home/history?path=bots%2Fprimary');
+  assert.doesNotMatch(JSON.stringify(history), /counter/i);
 });
 
 test('system.shared: in the morning card a shared one that stands still is named', async (t) => {

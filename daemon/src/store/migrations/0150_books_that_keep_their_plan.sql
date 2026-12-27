@@ -69,3 +69,9 @@ UPDATE system_versions SET key_id = (SELECT json_extract(s.authority, '$.keyId')
 -- One that was held for that reason already.
 UPDATE system_versions SET disowned = 1 WHERE EXISTS (SELECT 1 FROM systems s WHERE s.bot = system_versions.bot
   AND s.slug = system_versions.slug AND s.digest = system_versions.digest AND s.state = 'held' AND s.reason = 'device');
+
+-- For whom each system has been, for the history of its files. Null is everybody, and 0 a talk that is gone.
+INSERT INTO meta (key, value, created_at)
+SELECT 'system_audience:' || v.bot || '/' || v.slug,
+  json_group_array(DISTINCT CASE WHEN h.id IS NULL THEN 0 ELSE h.private_to END), max(v.created_at)
+FROM system_versions v LEFT JOIN threads h ON h.id = v.thread_id WHERE v.version IS NOT NULL GROUP BY v.bot, v.slug;
