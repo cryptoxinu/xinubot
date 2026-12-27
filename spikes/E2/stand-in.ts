@@ -79,10 +79,11 @@ export class StandIn {
     if (path.includes('countTokens')) return this.#json(a, { totalTokens: 10 });
     if (!path.includes('enerateContent')) return this.#json(a, { models: [] });
     const isTalk = words.includes(this.mark) && !path.includes(TITLES);
-    if (isTalk && this.instead === 'silence') return;
-    if (isTalk && this.instead !== null) {
-      a.writeHead(this.instead.status, { 'content-type': 'application/json' });
-      a.end(JSON.stringify(this.instead.body));
+    const { instead } = this;
+    if (isTalk && instead === 'silence') return;
+    if (isTalk && instead !== null) {
+      a.writeHead(instead.status, { 'content-type': 'application/json' });
+      a.end(JSON.stringify(instead.body));
       return;
     }
     const call = isTalk ? this.next : null;
