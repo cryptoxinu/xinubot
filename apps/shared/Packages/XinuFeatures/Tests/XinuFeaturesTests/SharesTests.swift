@@ -268,7 +268,7 @@ import XinuSync
       let folder = try #require(access.folders.first)
       let before = access.grants(of: nil)
       let paused = try #require(before.first { $0.folder?.now != nil })
-      var places: [Place] = []
+      var places: [XinuFeatures.Place] = []
       var asks: [@MainActor () async throws -> SigningRequest?] = []
       let shown = Shown(
         SharesView(
