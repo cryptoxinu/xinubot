@@ -279,9 +279,16 @@ export async function tripsDaemon(
       return { local, timeZone: zone };
     },
     byHand(values) {
+      const evidence = {
+        kind: 'owner',
+        ref: d.phone.id,
+        digest: '',
+        observedAt: d.host.clock.now(),
+      } as const;
       d.store.tx((tx) =>
         d.host.port('trackers').writeRecord(tx, {
-          ...{ space: 'personal', collection: 'trips', key: {}, values, origin: 'owner', evidence: [] },
+          ...{ space: 'personal', collection: 'trips', key: {}, values, origin: 'owner' },
+          evidence: [evidence],
           labels: { spaces: ['personal'], private: false, untrusted: false, privateSources: [] },
           deviceId: d.phone.id,
         }),
