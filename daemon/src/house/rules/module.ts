@@ -47,7 +47,7 @@ export function houseRulesModule(): DaemonModule {
           changed: () => h.port('sourceChanged'),
         });
         const habits = new Habits({ house, clock, log, maker, automations: () => h.port('automations') });
-        const holds = new Still({ house, clock, log, store, host });
+        const holds = new Still({ house, clock, log, store, host, freed: (t, s) => starts.freed(t, s) });
         still = holds;
 
         registerTrigger('house', {
@@ -65,6 +65,9 @@ export function houseRulesModule(): DaemonModule {
           if (!areKept()) return;
           starts.heard(t, n);
           habits.heard(t, n);
+        });
+        house.acts.onAsBefore((t, a) => {
+          if (areKept()) starts.asBefore(t, a);
         });
         house.onScene((t, group, cause) => {
           if (areKept()) starts.sceneRan(t, group, cause);

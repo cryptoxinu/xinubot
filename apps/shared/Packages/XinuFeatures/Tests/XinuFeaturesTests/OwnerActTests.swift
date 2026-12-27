@@ -69,6 +69,45 @@ import XinuSync
     #expect(host.sentNow.map { $0.body["seen"] } == [seen, seen, seen])
   }
 
+  /// One that was made anew has the same numbers, and one that was changed by hand can have them too.
+  @Test func theTagGoesAlongWhereTheMacGaveOne() async throws {
+    let (host, _, model) = try await opened()
+    #expect(model.view?.seen == .object(["version": .integer(1), "approvedVersion": .integer(1)]))
+    var anew = Samples.routineView("plants", name: "Water the plants")
+    anew.tag = String(repeating: "1", count: 32)
+    try show([anew], on: host)
+    try write(Samples.routine("plants", name: "Water every plant"), on: host)
+    await model.load()
+    #expect(
+      model.draft?["name"] == .string("Water every plant"), "it is another one, so it is read")
+    await model.list.startNow(try #require(model.view))
+    #expect(
+      host.sentNow.last?.body["seen"]
+        == .object([
+          "version": .integer(1), "approvedVersion": .integer(1),
+          "tag": .string(String(repeating: "1", count: 32)),
+        ]))
+
+    model.draft?.set(stopsAfter: 5)
+    await model.save()
+    #expect(host.sentNow.last?.body["baseTag"] == .string(String(repeating: "1", count: 32)))
+    #expect(host.sentNow.last?.body["baseVersion"] == .integer(1))
+  }
+
+  /// Changed here while it was made anew there, under the same number.
+  @Test func aChangeIsNotLaidOverOneThatWasMadeAnew() async throws {
+    let (host, _, model) = try await opened()
+    model.draft?.set(stopsAfter: 5)
+    var anew = Samples.routineView("plants", name: "Water the plants")
+    anew.tag = String(repeating: "2", count: 32)
+    try show([anew], on: host)
+    try write(Samples.routine("plants", name: "Water every plant"), on: host)
+    await model.save()
+    #expect(host.tries == 0 && model.theirs?["name"] == .string("Water every plant"))
+    await model.keepMine()
+    #expect(host.sentNow.last?.body["baseTag"] == .string(String(repeating: "2", count: 32)))
+  }
+
   @Test func anotherVersionStartsNothingAndIsShown() async throws {
     let (host, stage, model) = try await opened()
     let before = try #require(model.view)
@@ -95,9 +134,11 @@ import XinuSync
     let model = TaskBoardModel(bot: nil, stage: Stage(host: host, catalog: Catalog(registrations)))
     await model.load()
     let task = try #require(model.groups.first?.tasks.first)
-    host.refusal = changed(["toBot": .string("sage"), "state": .string("claimed")])
+    host.refusal = changed([
+      "toBot": .string("sage"), "state": .string("claimed"), "claimedBy": .string("run_2"),
+    ])
     var after = Samples.board()
-    after[0].toBot = "sage"
+    (after[0].toBot, after[0].claimedBy) = ("sage", "run_2")
     try show(after, on: host)
     await model.stop(task)
     #expect(host.tries == 1 && host.sentNow.isEmpty)
@@ -109,7 +150,9 @@ import XinuSync
     await model.stop(now)
     #expect(
       host.sentNow.first?.body["seen"]
-        == .object(["toBot": .string("sage"), "state": .string("claimed")]))
+        == .object([
+          "toBot": .string("sage"), "state": .string("claimed"), "claimedBy": .string("run_2"),
+        ]))
   }
 
   @Test func oneThatIsForAnyBotSaysSoByItsSilence() {
@@ -195,6 +238,9 @@ import XinuSync
   private static let became = [
     Became(answer: ["fired": .string("created"), "state": .string("started")], words: "Started."),
     Became(
+      answer: ["fired": .string("created"), "state": .string("soon")],
+      words: "It starts in a moment."),
+    Became(
       answer: ["fired": .string("created"), "state": .string("next")],
       words: "It is next, as soon as your Mac has room for it."),
     Became(
@@ -221,7 +267,15 @@ import XinuSync
     Became(answer: [:], words: "Your Mac was asked to start it."),
   ]
 
-  @Test(arguments: 0..<7) func runNowSaysWhatBecameOfIt(index: Int) async throws {
+  @Test func oneThatChangedSinceTheTapSaysWhyItDidNotStart() {
+    var last = AutomationLast(at: Date.now.millis, state: "skipped")
+    #expect(RoutineWords.last(last, now: .now).hasPrefix("Left out"))
+    last.reason = "changed_since"
+    let words = RoutineWords.last(last, now: .now)
+    #expect(words.hasPrefix("Not started") && words.hasSuffix("since you tapped Run now"))
+  }
+
+  @Test(arguments: 0..<8) func runNowSaysWhatBecameOfIt(index: Int) async throws {
     let one = Self.became[index]
     let (host, _, model) = try await opened()
     host.answer = .object(one.answer)

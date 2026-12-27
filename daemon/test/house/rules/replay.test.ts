@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Ability, Value } from '../../../src/house/model.ts';
-import { isSomebodyHome, meansOf } from '../../../src/house/rules/presence.ts';
+import { type Known, isSomebodyHome, meansOf } from '../../../src/house/rules/presence.ts';
 import { type Change, type Past, replay, replayWords } from '../../../src/house/rules/replay.ts';
 import type { HouseRule } from '../../../src/house/rules/types.ts';
 import { ID, PLACE } from './support.ts';
@@ -110,6 +110,14 @@ test('house.presence: the first word starts nothing, and the last leaves only wh
   ] as const);
   assert.deepEqual(meansOf(nobody, 'a', 'home'), ['i_arrive', 'first_arrives']);
   assert.deepEqual(meansOf(nobody, 'a', 'away'), []);
+  // In doubt nobody has left.
+  const doubt = new Map([
+    ['a', 'unknown'],
+    ['b', 'home'],
+  ] as const);
+  assert.deepEqual(meansOf(doubt, 'b', 'away'), ['i_leave']);
+  assert.deepEqual(meansOf(doubt, 'a', 'away'), [], 'nobody saw it go');
+  assert.equal(isSomebodyHome(new Map<string, Known>([...doubt, ['b', 'away']])), null);
   const presence = [
     { id: 1, device: 'a', state: 'away' as const, at: at(1, '09:00') },
     { id: 2, device: 'a', state: 'home' as const, at: at(1, '18:00') },

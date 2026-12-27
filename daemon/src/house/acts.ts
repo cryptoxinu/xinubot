@@ -138,6 +138,14 @@ const waitOf = ({ kind, via }: Pick<PartRow, 'kind' | 'via'>, ability: Ability):
   return via?.isNear === true ? NEAR_MS : CONFIRM_MS;
 };
 
+/** `since`: when it had last been heard. 0: nobody knows. */
+export interface HeardAgain {
+  part: string;
+  ability: Ability;
+  value: Value;
+  at: number;
+  since: number;
+}
 export interface ActsOptions {
   clock: Clock;
   log: () => Logger;
@@ -146,6 +154,8 @@ export interface ActsOptions {
   send: (m: MakerAct) => Promise<Answer & { also?: readonly Setting[] }>;
   /** Something of a part is another than it was. For who looks at it now; what is stored is an event. */
   moved: (part: string) => void;
+  /** The first word of a thing after a silence, in the transaction that writes it. */
+  again?: (t: Tx, a: HeardAgain) => void;
   /** When the server was last away. */
   up: () => Pick<UpRecord, 'known'> | null;
 }
@@ -174,6 +184,7 @@ export class Acts {
   #counted: { part: string; at: number }[] = [];
   #onLate: (t: Tx, row: number) => void = () => undefined;
   #onNews: (t: Tx, n: News) => void = () => undefined;
+  #onAsBefore: (t: Tx, a: HeardAgain) => void = () => undefined;
 
   constructor(o: ActsOptions) {
     this.#o = o;
@@ -190,6 +201,11 @@ export class Acts {
   /** Called in the transaction that writes it when a part has become something else, whoever made it so, or was pressed. */
   onNews(fn: (t: Tx, n: News) => void): void {
     this.#onNews = fn;
+  }
+
+  /** The same of a part whose first word after a silence is that it is as it was. */
+  onAsBefore(fn: (t: Tx, a: HeardAgain) => void): void {
+    this.#onAsBefore = fn;
   }
 
   /**
@@ -611,7 +627,13 @@ export class Acts {
       return;
     }
     const news = isPress(s) ? 'turn' : newsOf(part.kind, ability, before, value, at);
-    if (news === null) return;
+    const again = since === undefined ? null : { part: s.part, ability, value, at, since };
+    if (news === null) {
+      if (again === null) return;
+      this.#onAsBefore(t, again);
+      this.#o.again?.(t, again);
+      return;
+    }
     const cause = pending !== undefined && ability === 'cover' ? pending.cause : this.#causeOf(s, value, by);
     this.#write(t, s.part, { ability, value, at, source: s.source });
     this.#o.moved(s.part);
@@ -622,6 +644,7 @@ export class Acts {
       ...pressOf(s),
       ...(since === undefined ? {} : { since }),
     });
+    if (again !== null) this.#o.again?.(t, again);
     const row = { part: s.part, ability, from: before?.value ?? null, to: value, cause, at };
     if (news === 'turn')
       this.#turns.add(

@@ -1,6 +1,6 @@
 import type { TestContext } from 'node:test';
 import type { HouseCard, HouseView, ProposedRule } from '@xinu/proto';
-import type { DaemonModule } from '../../../src/host.ts';
+import type { DaemonModule, Host } from '../../../src/host.ts';
 import type { UpRecord } from '../../../src/host/up.ts';
 import { HouseProgram } from '../../../src/house/local/program.ts';
 import type { Ability, Value } from '../../../src/house/model.ts';
@@ -11,6 +11,7 @@ import { whyHandler } from '../../../src/house/rules/why.ts';
 import type { Automation } from '../../../src/scheduler/automation.ts';
 import type { FakeClock } from '../../support/fake-clock.ts';
 import { rest } from '../../support/engine-start.ts';
+import { MINUTE } from '../../support/scheduler-lab.ts';
 import { enrol, newSigner } from '../../support/signer.ts';
 import { NO_LABELS } from '../../support/temp-store.ts';
 import { triggersLab } from '../../support/triggers-lab.ts';
@@ -26,6 +27,8 @@ export async function rulesLab(
   has: (d: FakeDriver) => void,
   /** What the record of being up says. Without it nobody knows how long the server was away. */
   up?: Pick<UpRecord, 'known'>,
+  /** What a test registers beside. */
+  wire?: (h: Host) => void,
 ) {
   let driver = null as FakeDriver | null;
   let host = null as FakeHost | null;
@@ -58,6 +61,7 @@ export async function rulesLab(
       wire(h) {
         h.provide('connections', { inSpace: () => [] } as never);
         if (up !== undefined) h.provide('upRecord', up);
+        wire?.(h);
       },
     },
   );
@@ -187,3 +191,24 @@ export async function rulesLab(
   };
 }
 export type RulesLab = Awaited<ReturnType<typeof rulesLab>>;
+
+/** The same with a record of being up. `away`: nobody knows it before a test says it. */
+export async function awayLab(t: TestContext, has: (d: FakeDriver) => void) {
+  const up: { known: NonNullable<UpRecord['known']> } = { known: { since: 0, away: null } };
+  const l = await rulesLab(t, has, up);
+  return {
+    ...{ l, up },
+    /** Somebody does it while nobody listens. */
+    turns: (n: number, ability: Ability, value: Value): void => {
+      const part = l.driver.parts.get(prt(n));
+      if (part !== undefined) part.told[ability] = value;
+    },
+    isDown: async (ms: number): Promise<void> => {
+      const from = l.b.clock.now();
+      up.known = { since: 0, away: { from, until: from + ms } };
+      await l.dies(ms);
+      await l.passes(MINUTE / 2, 1_000);
+    },
+    left: (slug: string) => l.lab.all(slug).map((o) => [o.state, o.reason]),
+  };
+}

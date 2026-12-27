@@ -1,53 +1,25 @@
 import assert from 'node:assert/strict';
-import { type TestContext, test } from 'node:test';
+import { test } from 'node:test';
 import type { AutomationModel, JsonObject, TaskRecord } from '@xinu/proto';
 import * as fits from '@xinu/proto/validators';
-import { type Automation, automationText } from '../../src/scheduler/automation.ts';
+import { automationText } from '../../src/scheduler/automation.ts';
 import { automationApp } from '../support/automation-app.ts';
-import { WHY, automation, every } from '../support/automations.ts';
+import { automation } from '../support/automations.ts';
 import { calls, says } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
 import { putBot } from '../support/put-bot.ts';
-import { Refused, type ScriptedDevice } from '../support/scripted-client.ts';
+import { act, begun, isNow, routines, run } from '../support/routines.ts';
+import { Refused } from '../support/scripted-client.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { pairAtHost } from '../support/strangers.ts';
 import { SECOND, main, second } from '../support/two-models.ts';
-import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
+import { wholeDaemon } from '../support/whole-daemon.ts';
 
 // What the owner does with a routine or a task counts for the one that they saw, and the answer says what became of it
 // (L25b). Each through the whole daemon, by the routes that the app calls.
 
 const HOUR = 60 * 60_000;
 const NEVER: Turn = { events: [{ stall_ms: 10 * HOUR }, { stop: 'end' }] };
-
-async function routines(
-  t: TestContext,
-  ...how: Parameters<typeof wholeDaemon> extends [unknown, ...infer R] ? R : never
-) {
-  const d = await wholeDaemon(t, ...how);
-  assert.equal(await d.host.need('scheduler'), 'ready', d.lines.slice(-8).join(''));
-  // Twelve hours from now, so that no clock starts one while the test runs.
-  const trigger = every(`0 ${new Date(d.host.clock.now() + 12 * HOUR).getUTCHours()} * * *`, 'UTC');
-  const daily = (slug: string, prompt = 'Look at the shop.', o: Partial<Automation> = {}): Automation =>
-    automation({ slug, prompt, why: WHY, trigger, ...o });
-  /** A script that asks no model and reads nothing: it needs nobody's yes. */
-  const free = (slug: string, o: Partial<Automation> = {}): Automation => automation({ slug, trigger, ...o });
-  return { d, app: automationApp(d.phone), daily, free };
-}
-const act = async (by: ScriptedDevice, slug: string, what: 'run' | 'state', body: JsonObject = {}) =>
-  by.change('POST', `/automations/primary/${slug}/${what}`, body);
-const run = async (by: ScriptedDevice, slug = 'shop', body: JsonObject = {}) => {
-  const answer: unknown = await act(by, slug, 'run', body);
-  assert.ok(fits.validateAutomationRunAnswer(answer), JSON.stringify(answer));
-  return answer;
-};
-/** Refused because it is another one by now, with the one that is there. */
-const isNow = (there: JsonObject) => (e: unknown) => {
-  assert.ok(e instanceof Refused && e.code === 'conflict', String(e));
-  assert.deepEqual(e.answer.body['details'], { reason: 'changed', ...there });
-  return true;
-};
-const begun = (d: WholeDaemon): number => d.rows('SELECT id FROM occurrences').length;
 
 test('daemon.work_acts: saving switches nothing on, whatever it costs and whoever wrote it', async (t) => {
   const { d, app, free } = await routines(t, []);
@@ -117,7 +89,7 @@ test('daemon.work_acts: what is started, paused or turned off is the version on 
 
   // Who has seen the one that is there now, and an older app that says nothing of what it showed, are served.
   const now = { version: 2, approvedVersion: 2 };
-  assert.equal((await run(d.phone, 'shop', { seen: now })).state, 'started');
+  assert.equal((await run(d.phone, 'shop', { seen: now })).state, 'soon');
   await act(d.phone, 'shop', 'state', { state: 'pause', seen: now });
   assert.equal((await app.one('shop')).holds[0]?.cause, 'owner');
   await app.state('shop', 'disable');
@@ -178,14 +150,14 @@ test('daemon.work_acts: "Stop" ends the task as it stood on the screen, and not 
   assert.equal((await board()).state, 'cancelled');
 });
 
-test('daemon.work_acts: "Run now" says what became of it: it began, it joined another, it waits for something, or it did not', async (t) => {
+test('daemon.work_acts: "Run now" says what became of it: it begins in a moment, it joined another, it waits for something, or it did not', async (t) => {
   let isLong = true;
   const { d, app, daily, free } = await routines(t, () => (isLong ? NEVER : says('Nothing new.')));
   for (const slug of ['shop', 'mail', 'news']) await app.enable((await app.put(daily(slug))).ref);
   const state = (slug: string): unknown[] =>
     d.rows('SELECT state FROM occurrences WHERE automation = ? ORDER BY id', slug).map((r) => r['state']);
 
-  assert.deepEqual(await run(d.phone), { fired: 'created', state: 'started' });
+  assert.deepEqual(await run(d.phone), { fired: 'created', state: 'soon' });
   await until('it is at work', () => state('shop').join() === 'running');
   const after = { state: 'waits', why: 'It is at work already. This comes after that.' };
   assert.deepEqual(await run(d.phone), { fired: 'created', ...after });
@@ -194,7 +166,7 @@ test('daemon.work_acts: "Run now" says what became of it: it began, it joined an
 
   // Once a day is enough for one that only asks a model.
   isLong = false;
-  assert.equal((await run(d.phone, 'mail')).state, 'started');
+  assert.equal((await run(d.phone, 'mail')).state, 'soon');
   await until('it is over', () => state('mail').join() === 'nothing_to_do');
   assert.deepEqual(await run(d.phone, 'mail'), {
     ...{ fired: 'created', state: 'not' },

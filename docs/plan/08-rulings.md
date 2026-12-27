@@ -338,9 +338,10 @@ thing only: whether the owner ordered exactly this.
   thing itself. An argument that the schema of the tool does not name asks, and so does one that is empty, unless it holds
   what the server takes by itself. Text typed into a page always asks. The words that may be left over are a closed
   list too; conditions are looked for outside what is to be written down. **An order is used once:** when something has
-  gone out by a message, or an act of the same kind since it, the next one asks. An order that names several things, each
-  one word or in quotation marks, covers each of them once. Any refusal on a card of this work since the message ends the
-  order. The model has 8 seconds for everything, the search for it included. What went out by an order says "You ordered
+  gone out by a message, or an act of the same kind in its work, the next one asks. An order that names several things,
+  each one word or in quotation marks, covers each of them once. Any refusal on a card of this work ends the order, and so
+  does an answer to a question there. No clock says which came first, as it can be put back: what happened in the work
+  before a newer message counts too. The model has 8 seconds for everything, the search for it included. What went out by an order says "You ordered
   this" and names the message (`action.state.ordered`).
 - **Who else can read it.** An entry of a calendar goes outward when anybody but the owner can read it: with guests from
   outside in the owner's own calendar, and in a calendar that others see also without guests.
@@ -6233,7 +6234,13 @@ a device tells, so nothing polls.
    unless the rule says otherwise) is not run; the log says "Missed: the server was down from 02:10 to 02:31."
    The first word of a thing that nobody has heard for longer than that window says how it is and not when it
    became so: it is written, starts nothing, and the log of the rule holds `unseen`. After a shorter silence it
-   starts the rule.
+   starts the rule. A silence begins when the thing was last heard, and not when somebody noticed it, and a sleep of
+   the Mac counts as one. What goes on is another matter, for it is so now, whenever it began:
+   - "For ten minutes": the wait begins with that first word, also when the thing was so before the silence and the
+     rule has not had its start for it.
+   - Smoke, gas and water that a sensor finds when it is heard again start their rules, however long the silence was,
+     and he is told at once with a notice that rings: "Cellar sensor finds water now. I could not hear it for 3 hours,
+     so it may have begun in that time." That the danger is over is again of one moment, and starts nothing late.
    A step "after 5 minutes" is an occurrence of its own and survives the restart.
 4. **A device does not answer.** The act is tried for 10 seconds, twice more. Then the rule goes on with its other
    parts and the log holds "Hall light did not answer". Nothing is kept for later: a lamp does not come on at
@@ -6269,7 +6276,7 @@ the log for patterns, and nothing else about the house speaks unasked beyond R-4
 |---|---|---|---|
 | A camera's picture or sound | Nowhere. It passes the host sealed, to the owner's screen, during a look (R-639, slice L92k). Until that slice a camera is a tile with its sensors | Not kept | Nothing, but a still that the owner sends into a chat |
 | A camera's motion and doorbell events | `house_log` | 30 days | As any row of the log: on his own question |
-| "Home" and "away", with times | `house_presence` | 30 days, then nothing | In a run his own message started: whether somebody is home now. Never the times, never in an unattended run |
+| "Home" and "away", with times | `house_presence` | 30 days, then only that this phone is `unknown`, until it speaks again or is sent away. A phone that says the same again stays known. In doubt nobody has left: "the last of us leaves" starts nothing while one is unknown, and the log of the rule holds `unseen` | In a run his own message started: whether somebody is home now. Never the times, never in an unattended run |
 | Where home is | On the phone only, as its region. The host holds a label and two numbers rounded to a tenth of a degree for the sun | Until the house is removed | Nothing |
 | The state log | `house_log` | 30 days, then counts | On his own question about the house, the rows that answer it |
 | Keys of devices and the fabric | The helper's Keychain | Until removed | Never |
