@@ -3,9 +3,19 @@ import { holds, plain } from '../tombstones.ts';
 import type { Fact } from '../types.ts';
 import { bareIn, isOneSum, sumsIn, type Sum } from './sums.ts';
 import { isAtTimes, isIn, namesIn, namesOf, wordsIn } from './names.ts';
-import { type Over, isLeftOver, isOfSpeaker, isSo, oversIn, whoOwes, whoPaid } from './over.ts';
+import {
+  type Over,
+  isCalledOffBy,
+  isLeftOver,
+  isOfSpeaker,
+  isSo,
+  oversIn,
+  whoOwes,
+  whoPaid,
+} from './over.ts';
 import { clausesOf, sentencesOf } from './own-words.ts';
 import { type Phrase, type Place, isSaidOf, phrasesIn, saysShare } from './phrases.ts';
+import { beside, besideMeasure, isOfShare } from './shares.ts';
 
 /** One thing that the reading found, with the owner's words in which it stands. */
 export interface Said {
@@ -129,13 +139,16 @@ function replaces(s: Said, row: Fact): 'same' | 'other' | null {
   const kind = predicateOf(s.key);
   if (!isOneSubject(row.subject, s.subject) || !isOneKind(row.predicate, s.key) || isAdded(s)) return null;
   const clause = clauseAt(s.words, s.at, kind);
-  if (isMoney(s.key)) return isSame(s, row, kind) && isNewSum(s) && !saysShare(clause) ? 'same' : null;
+  if (isMoney(s.key)) return isSame(s, row, kind) && isNewSum(s) && !isShare(s, clause, kind) ? 'same' : null;
   if (row.unsure && !isSame(s, row, kind))
     return CHOICES.has(kind?.slug ?? '') && s.isSameOccasion(row) ? 'other' : null;
   if (isPart(s, kind)) return null;
   if (isSame(s, row, kind)) return 'same';
   return isInPlaceOf(s, row, kind) ? 'other' : null;
 }
+/** Whether a sum is a part of the one that is known, or moves, and is no new one. */
+const isShare = (s: Said, clause: string, kind: Predicate | undefined): boolean =>
+  isOfShare(clause, s.value) || saysShare(isDebt(s.key) ? clause : besideMeasure(clause, s.value, kind));
 /** Where one choice rules out the next. */
 const CHOICES = new Set(['trip', 'appointment', 'decision']);
 
@@ -201,9 +214,9 @@ function isPart(s: Said, kind: Predicate | undefined): boolean {
   const clause = clauseAt(s.words, s.at, kind);
   // "Half price" is a price of its own, unless only some pay it.
   const around = saysPart(s.value) ? sentenceAt(s.words, s.at) : clause;
-  if (saysPart(around.replace(s.value, ' '))) return true;
+  if (saysPart(beside(around, s.value)) || isOfShare(around, s.value)) return true;
   // The day can be the value itself, or that of a change that is over.
-  const rest = kind?.many === true ? clause : clause.replace(s.value, ' ');
+  const rest = kind?.many === true ? clause : beside(clause, s.value);
   return isAtTimes(rest) && !(isChange(s) || MOVED.test(rest));
 }
 const saysPart = (text: string): boolean =>
@@ -226,7 +239,11 @@ function endsPlainly(s: Said, row: Fact, known: (key: string) => Fact[]): 'over'
     const isOther = (f: Fact): boolean => f.id !== row.id && !saysPaid(f.value, null) && settles(f);
     return isDebt(row.predicate) && settles(row) && !known(row.predicate).some(isOther) ? 'over' : null;
   }
+  const kind = predicateOf(row.predicate);
+  // A visit or a promise of somebody is over when they call it off, and their birthday is not.
+  const isPlan = row.kind === 'promise' || kind === undefined || CHOICES.has(kind.slug);
   const fits = (o: Over): boolean => {
+    if (!isPlan && isCalledOffBy(o, row.subject)) return false;
     // "Paid" and "packed" are said of a trip that takes place.
     if ((o.class === 'paid' && row.kind !== 'promise') || !speaksOf(s, row, o.sentence)) return false;
     if (s.over !== null && namesIn(o.rest).length === 0) return true;
@@ -278,7 +295,7 @@ function namesIt(text: string, row: Fact): boolean {
 function isOfSubject(o: Over, row: Fact): boolean {
   const subject = row.subject === 'owner' ? [] : namesIn(row.subject);
   const said = namesIn(o.rest);
-  if ((o.class === 'gone' || o.class === 'off') && said.length > 0 && said.every((w) => subject.includes(w)))
+  if ((o.class === 'gone' || o.class === 'off') && said.length > 0 && said.every((w) => isIn(subject, w)))
     return !NOT_OURS.test(o.rest);
   const all = namesIn(o.sentence);
   const value = namesOf(row.predicate, row.value, predicateOf(row.predicate)).filter(

@@ -69,6 +69,9 @@ const DEPOSIT: Told = [
 /** What is said beside the end of a thing: of somebody or something else. */
 const does = (subject: string, predicate: string, value: string): JsonObject =>
   fact(predicate, value, { subject });
+const MEMBERS: Told = ['Members pay full price', does('Members', 'price', 'full price')];
+const PARTY: Told = ['The budget of the party is €900', does('the party', 'budget', '€900')];
+const LENA_BORN: Told = ["Lena's birthday is on 5 May", does('Lena', 'birthday', '5 May')];
 const SHOE: Told = ['Idris has shoe size 44', fact('size/shoe', '44', { subject: 'Idris' })];
 
 const CASES: Record<string, Case[]> = {
@@ -399,7 +402,7 @@ const CASES: Record<string, Case[]> = {
       ...{ right: "two months' rent", ends: true },
     },
     {
-      known: [['Members pay full price', does('Members', 'price', 'full price')]],
+      known: [MEMBERS],
       said: 'Members pay half price from May',
       found: does('Members', 'price', 'half price'),
       ...{ right: 'full price', ends: true },
@@ -417,7 +420,7 @@ const CASES: Record<string, Case[]> = {
       ...{ right: "two months' rent", ends: false },
     },
     {
-      known: [['Members pay full price', does('Members', 'price', 'full price')]],
+      known: [MEMBERS],
       said: 'Some of the members, more than ten, pay half price',
       found: does('Members', 'price', 'half price'),
       ...{ right: 'full price', ends: false },
@@ -428,6 +431,61 @@ const CASES: Record<string, Case[]> = {
       found: grave('medication/ramipril', 'half a tablet'),
       ...{ right: '5 mg', ends: false, cards: [1, 1] },
     },
+    // It opens the sentence, and the reading writes it small.
+    {
+      known: [MEMBERS],
+      said: 'Half price is what members pay now',
+      found: does('Members', 'price', 'half price'),
+      ...{ right: 'full price', ends: true },
+    },
+    // Of money too, when it is said of the sum itself.
+    ...['half of the old one', 'a third of the old one', '80 percent of the old one'].map((value) => ({
+      ...{ known: [SALARY], said: `My salary is now ${value}`, found: grave('salary', value) },
+      ...{ right: '€3000', ends: true },
+    })),
+    {
+      known: [SALARY],
+      said: 'My salary is now half of my old one at €1500',
+      found: grave('salary', '€1500'),
+      ...{ right: '€3000', ends: true },
+    },
+    // With several of a kind the owner says.
+    {
+      known: [SAVINGS],
+      said: 'My Numbat savings are now half of the old sum',
+      found: grave('savings/numbat', 'half of the old sum'),
+      ...{ right: '€5000', ends: false, cards: [1, 0] },
+    },
+  ],
+  'a value of a share only': [
+    ...(
+      [
+        [SALARY, 'Half of my salary is €1500', grave('salary', '€1500')],
+        [SALARY, 'Half my salary is now €1500', grave('salary', '€1500')],
+        [SALARY, 'I think a third of my salary is €1000 now', grave('salary', '€1000')],
+        [SALARY, 'Die Hälfte meines Gehalts ist jetzt €1500', grave('salary', '€1500')],
+        [SALARY, 'La mitad de mi salario es ahora €1500', grave('salary', '€1500')],
+        [SAVINGS, 'Part of my Numbat savings is now €700', grave('savings/numbat', '€700')],
+        [
+          DEPOSIT,
+          "A third of the deposit is one month's rent",
+          does('deposit', 'amount', "one month's rent"),
+        ],
+        [MEMBERS, 'A quarter of the members pay half price', does('Members', 'price', 'half price')],
+        [MEMBERS, '30 percent of the members now pay half price', does('Members', 'price', 'half price')],
+        [HOME, 'I live in Lisbon two thirds of the year', fact('lives_in', 'Lisbon')],
+        // The share is of the sum, and is said of something else, moves, or adds to it.
+        [SALARY, 'The rent is now half of the salary', grave('salary', 'half of the salary')],
+        [SALARY, 'My salary is now a third more', grave('salary', 'a third more')],
+        [
+          SAVINGS,
+          'I now put half of the salary into my Numbat savings',
+          grave('savings/numbat', 'half of the salary'),
+        ],
+      ] as [Told, string, JsonObject][]
+    ).map(([told, said, found]) => ({
+      ...{ known: [told], said, found, right: textOf(told[1]?.['value']), ends: false },
+    })),
   ],
   // The end is said in plain words, and what is new is of somebody or something else.
   'an end in plain words': [
@@ -491,6 +549,20 @@ const CASES: Record<string, Case[]> = {
       found: does('Platz', 'status', 'frei'),
       ...{ right: 'Halden', ends: true, other: BOAT },
     },
+    // It is the thing that does not take place.
+    ...['The party is off', 'The party was cancelled', "The party's cancelled", 'We cancelled the party'].map(
+      (said) => ({
+        ...{ known: [PARTY], said: `${said}, Omar gives a concert` },
+        found: does('Omar', 'plan', 'gives a concert'),
+        ...{ right: '€900', ends: true, other: CARAVAN },
+      }),
+    ),
+    {
+      known: [['Lena is coming for coffee', does('Lena', 'visit', 'coming for coffee')]],
+      said: 'Lena cancelled, Omar helps us now',
+      found: does('Omar', 'status', 'helps us now'),
+      ...{ right: 'coming for coffee', ends: true, other: CARAVAN },
+    },
     // Of a medicine the owner is asked.
     {
       known: [RAMIPRIL],
@@ -521,6 +593,17 @@ const CASES: Record<string, Case[]> = {
           ["My sister's birthday is on 9 June", does('my sister', 'birthday', '9 June')],
           'My sister is gone',
           does('my sister', 'status', 'gone'),
+        ],
+        // Who called something off, or has the day off, is not over.
+        [LENA_BORN, 'Lena cancelled, Omar helps us now', does('Omar', 'status', 'helps us now')],
+        [LENA_BORN, "Lena's cancelled, Omar helps us now", does('Omar', 'status', 'helps us now')],
+        [LENA_BORN, 'Lena hat abgesagt, Omar hilft uns jetzt', does('Omar', 'status', 'hilft uns jetzt')],
+        [LENA_BORN, 'Lena cancelled', does('Lena', 'status', 'cancelled')],
+        [LENA, 'Lena is off, Omar has the under-tens', does('Omar', 'status', 'has the under-tens')],
+        [
+          ["My sister's birthday is on 9 June", does('my sister', 'birthday', '9 June')],
+          'My sister is off, Omar helps us now',
+          does('Omar', 'status', 'helps us now'),
         ],
         // It is somebody or something else that is gone.
         [LENA, "Lena's sister quit the under-tens", does("Lena's sister", 'status', 'quit the under-tens')],

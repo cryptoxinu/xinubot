@@ -1,6 +1,6 @@
 import { plain } from '../tombstones.ts';
-import { amountsIn } from '../predicates.ts';
-import { endsAtTimes } from './names.ts';
+import { PREDICATES, amountsIn } from '../predicates.ts';
+import { endsAtTimes, isIn, namesIn } from './names.ts';
 import { clausesOf, sentencesOf } from './own-words.ts';
 import { type EndClass, type Place, endingsIn, plainQuotes } from './phrases.ts';
 
@@ -54,7 +54,7 @@ export const oversIn = (words: string, at: Place | null): Over[] =>
 /** Whether nothing here says that it is still to come, or a question. */
 export const isSo = (clause: string): boolean => !NOT_YET.test(clause);
 
-// -- Who owes, and who paid
+// -- Who speaks, owes and paid
 
 const SPEAKER = /(?<!\p{L})(?:i|we|ich|wir|yo|je|j|nous|io|noi|eu|nós|ik|wij)(?!\p{L})/iu;
 const TO_SPEAKER = /(?<!\p{L})(?:me|us|mir|uns|my money|mein geld|nos|moi|mi)(?!\p{L})/iu;
@@ -77,4 +77,48 @@ export function whoPaid(text: string): 'me' | 'them' | null {
   if (TO_SPEAKER.test(text)) return 'them';
   if (/(?<!\p{L})(?:even|square|quits|quitt|en paz|pari)(?!\p{L})/iu.test(text)) return null;
   return SPEAKER.test(text) || /^(?:gave|paid|sent)(?!\p{L})/iu.test(plain(text)) ? 'me' : null;
+}
+
+// -- Who called it off
+
+const CALLED_OFF =
+  '(?:cancell?ed|called\\s(?:it\\s)?off|abgesagt|storniert|cancelad[oa]|annulée?|annullat[oa]|geannuleerd|afgezegd)(?!\\p{L})';
+const CALLS_OFF = new RegExp(`(?<!\\p{L})${CALLED_OFF}`, 'iu');
+/** "The dinner was cancelled": it is the thing that does not take place. */
+const IS_CALLED_OFF = new RegExp(
+  `(?<!\\p{L})(?:is|are|was|were|be|been|being|gets?|got|ist|sind|wurden?|está|fue|sido|se ha|est|été|è|stat[oa]|werd)(?:\\s\\p{L}+)?\\s${CALLED_OFF}`,
+  'iu',
+);
+/** "The dinner's cancelled" is said of a thing. "Lena's cancelled" says what Lena did. */
+const IS_SHORT = new RegExp(`'(?:s|re)(?:\\s\\p{L}+)?\\s${CALLED_OFF}`, 'iu');
+
+/** Words for people: family, colleagues and what somebody works as. */
+const PEOPLE = PREDICATES.flatMap((p) => {
+  if (p.slug === 'role') return [...p.meant];
+  const isOne = ['spouse', 'child', 'parent', 'sibling', 'reports_to', 'works_with', 'doctor'].includes(
+    p.slug,
+  );
+  return isOne ? [p.slug, ...p.words].filter((w) => !/[ _]/.test(w)) : [];
+});
+const WITH_ARTICLE =
+  /^(?:the|an?|der|die|das|el|la|los|las|le|les|il|lo|het|de|my|our|his|her|their|mein\p{L}*|unser\p{L}*)\s/iu;
+const isPerson = (subject: string): boolean =>
+  (!WITH_ARTICLE.test(subject) && /^\p{Lu}/u.test(subject)) || namesIn(subject).some((w) => isIn(PEOPLE, w));
+
+/**
+ * Whether the words say of the subject of a row that they called something off, or have the day off: "Lena cancelled",
+ * "Lena is off". That ends nothing else that is known of Lena. "The dinner is off" does, and so does "we cancelled it".
+ */
+export function isCalledOffBy(o: Over, subject: string): boolean {
+  if (o.class !== 'off') return false;
+  const own = namesIn(subject);
+  const isOwn = (text: string): boolean => {
+    const said = namesIn(text);
+    return said.length > 0 && said.every((w) => isIn(own, w));
+  };
+  const at = CALLS_OFF.exec(o.clause)?.index;
+  if (at === undefined) return isPerson(subject) && isOwn(o.rest);
+  const before = o.clause.slice(0, at);
+  if (SPEAKER.test(before) || !isOwn(before)) return false;
+  return !IS_CALLED_OFF.test(o.clause) && (isPerson(subject) || !IS_SHORT.test(o.clause));
 }
