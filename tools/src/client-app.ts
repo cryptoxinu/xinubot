@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { parseArgs } from 'node:util';
 import { type Identity, filled, names, putKeys, readIdentity, releaseEntry, run } from './host-app.ts';
+import { SIGNED_FILES } from './host-contents.ts';
 import { ROOT, isMain } from './lib.ts';
 
 /**
@@ -26,6 +27,12 @@ import { ROOT, isMain } from './lib.ts';
  */
 
 export const PROGRAM = 'Contents/MacOS/Xinu Bot';
+/** Every file of the signed app. */
+export const CLIENT_FILES = [
+  ...['Contents/Info.plist', PROGRAM, 'Contents/PkgInfo'],
+  ...['Contents/Resources/AppIcon.icns', 'Contents/Resources/Assets.car'],
+  ...SIGNED_FILES,
+];
 const KNOWN = ['Info.plist', 'MacOS', 'PkgInfo', 'Resources'];
 /**
  * What only a debug build has: keys in software, the daemon and the platform of the tests, the invented talks. Swift
@@ -35,7 +42,7 @@ export const STAND_INS = ['SoftwareVault', 'FakeDaemon', 'TestSession', 'DemoCon
 /** How a program or a library of macOS begins: for one kind of processor, and for several. */
 const PROGRAMS = ['cffaedfe', 'cafebabe', 'cafebabf'];
 
-function isProgram(file: string): boolean {
+export function isProgram(file: string): boolean {
   const start = Buffer.alloc(4);
   const open = openSync(file, 'r');
   try {
