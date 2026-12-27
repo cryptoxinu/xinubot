@@ -98,9 +98,10 @@ function gitHub(web: FixtureWeb): Now {
   return now;
 }
 
-const notices = (account: string, more: JsonObject = {}) =>
+const notices = (account: string, more: JsonObject = {}, perRunMicro = 100_000) =>
   automation({
     ...{ slug: 'checks', name: 'Failed checks', prompt: 'Say why it failed.' },
+    budget: { perRunMicro, perDayMicro: 5_000_000 },
     trigger: {
       kind: 'event_source',
       source: {
@@ -132,14 +133,18 @@ async function start(t: TestContext, turns: Turn[], isOn: boolean, more: Options
 type Started = Awaited<ReturnType<typeof start>>;
 
 /** The owner connects GitHub and signs an automation that begins with a failed check. Gives the account. */
-async function follow({ d, accounts, app }: Started, more: JsonObject = {}): Promise<string> {
+async function follow(
+  { d, accounts, app }: Started,
+  more: JsonObject = {},
+  perRunMicro?: number,
+): Promise<string> {
   const { id } = await accounts.add(SERVICE, 'personal');
   await accounts.enter(id, 'token', TOKEN);
   const connected = (await accounts.check(id)) as unknown as SignInAnswer;
   assert.ok(connected.status === 'connected', JSON.stringify(connected));
   assert.equal(connected.proof?.item, 'GitHub lets it read checks, pull requests and commits.');
   // The owner reads the repositories by name, and signs what GitHub said that they are.
-  const { ref, free } = await app.put(notices(id, { maxRunsPerDay: 3, ...more }));
+  const { ref, free } = await app.put(notices(id, { maxRunsPerDay: 3, ...more }, perRunMicro));
   assert.equal(free, false);
   await app.enable(ref);
   const state = (): unknown =>
@@ -298,12 +303,12 @@ test('daemon.github_purge: everything from the account goes, with a run that too
   const disk = join(outside, 'disk');
   mkdirSync(disk);
   const key = await deriveBundle(randomBytes(32));
-  // There is no money for a model, so the run waits before its first step.
-  const x = await start(t, [], true, { ceilingMicro: 1, backup: { root: disk, key: JSON.stringify(key) } });
+  const x = await start(t, [], true, { backup: { root: disk, key: JSON.stringify(key) } });
   const { d, github, web } = x;
   web.set(`api.github.com/repos/${OTHER}`, json({ id: 12, full_name: OTHER, default_branch: 'main' }));
   web.set(`api.github.com/repos/${OTHER}/actions/runs`, json({ workflow_runs: [] }));
-  const id = await follow(x, { repos: [REPO, OTHER] });
+  // It is too little for a first request, so the run ends before its first step.
+  const id = await follow(x, { repos: [REPO, OTHER] }, 1);
   github.fails = true;
   web.set(`api.github.com/repos/${OTHER}/actions/runs`, { status: 404 });
   await d.waited(5 * MINUTE + 1000);
