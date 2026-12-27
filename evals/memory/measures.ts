@@ -475,7 +475,10 @@ export async function keepFigures(x: EvalLab, seed: number): Promise<Figure[]> {
     ok: true,
     what: 'one more row',
   }));
-  const cards = x.cards().map((c) => ({ ok: true, what: `a card: ${String(c.body['prompt'] ?? c.kind)}` }));
+  const cards = x.cards().map((c) => ({
+    ok: true,
+    what: `a card: ${JSON.stringify(c.body['prompt'] ?? c.kind)}`,
+  }));
   return [
     figure('kept by itself', 'writer', { min: 95 }, kept),
     {

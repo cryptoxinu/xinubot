@@ -180,7 +180,11 @@ test('beside.asked: in doubt both stay and one card asks, for medicine and aller
   const plain = await two(t, nuts, ['I am allergic to eggs', eggs]);
   assert.deepEqual([plain.values, plain.cards], [['nuts', 'eggs'], 0], 'no word of the first');
   const { items } = await plain.s.find('What am I allergic to?');
-  assert.equal(items[0]?.unsettled?.sides.length, 2, 'the reading points at it, so the two are told together');
+  assert.equal(
+    items[0]?.unsettled?.sides.length,
+    2,
+    'the reading points at it, so the two are told together',
+  );
   for (const [answer, left] of [
     ['Keep both', ['nuts', 'eggs']],
     ['Yes, the allergy to nuts is over', ['eggs']],

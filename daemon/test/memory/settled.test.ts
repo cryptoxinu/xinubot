@@ -373,9 +373,10 @@ test('settled.health: every medicine and allergy that a message speaks of is on 
       a.settles = (_, quote) => ({ answer: 'settled', quote });
       await a.say(a.chat(), words);
       const [allergy] = a.facts();
-      assert.equal(allergy?.validTo, null, words);
+      assert.ok(allergy !== undefined);
+      assert.equal(allergy.validTo, null, words);
       assert.equal(a.cards().length, 1, words);
-      assert.match((await toldOf(a, allergy as Fact)).block, /not settled: /, words);
+      assert.match((await toldOf(a, allergy)).block, /not settled: /, words);
     }
 });
 
@@ -426,7 +427,10 @@ test('settled.audience: a wrong reading opens nothing protected to those who may
       const [now] = s.facts(`source_msg = '${messageId}'`);
       assert.equal(now?.knownTo?.length, 1, `${second[0]} (${answer}): ${JSON.stringify(now)}`);
       // The words by which it is said to be over are as protected.
-      s.writer = () => [over(second, second[0]), { ...over(second, 'over'), updates: row(textOf(first[1]['value'])) }];
+      s.writer = () => [
+        over(second, second[0]),
+        { ...over(second, 'over'), updates: row(textOf(first[1]['value'])) },
+      ];
       await s.say(s.chat(), `${second[0]}, and that is over`);
       for (const f of s.facts("predicate LIKE 'status/said%'")) assert.equal(f.knownTo?.length, 1, f.value);
     }
