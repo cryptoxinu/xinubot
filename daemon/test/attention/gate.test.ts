@@ -35,6 +35,8 @@ test('notify.cap: eight of a day speak, the last is known as such, and the ninth
   const safety = { kind: 'notice', class: 'audit_broken' };
   assert.equal(lab.pushes.ask(safety, 'time_sensitive', now)?.as, 'send');
   assert.equal(lab.pushes.ask({ kind: 'notice', class: 'credit_low' }, 'active', now)?.as, 'card');
+  const late = { kind: 'notice', class: 'outcome_not_done', id: 'late', asked: true };
+  assert.equal(lab.pushes.ask(late, 'active', now)?.as, 'card');
   // The next day begins anew.
   assert.equal(lab.pushes.ask({ kind: 'result', id: 'later' }, 'active', NINE + DAY)?.as, 'send');
 });
@@ -71,6 +73,17 @@ test('notify.quiet: what comes at night is told in one line in the morning, and 
     log(lab).every((x) => !JSON.stringify(x).includes('It is there')),
     'no word of any of them',
   );
+});
+
+test('notify.quiet: that something was not done after all waits for the morning, whoever began the work', async (t) => {
+  const lab = await schedulerLab(t);
+  const ask = (code: string, id: string, at: number) =>
+    lab.pushes.ask({ kind: 'notice', class: code, id, asked: true }, 'active', at)?.as;
+  const night = NINE + 14 * HOUR;
+  assert.equal(ask('outcome_not_done', 'by day', NINE), 'send');
+  assert.equal(ask('outcome_not_done', 'at night', night), 'hold');
+  assert.equal(ask('budget_reached', 'their work stands still', night), 'send');
+  await lab.pass(MINUTE);
 });
 
 test('remind.quiet: at night and with the cap full the owner’s own reminder rings, and one of a bot waits', async (t) => {

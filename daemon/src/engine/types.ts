@@ -226,6 +226,8 @@ export interface EffectSpec {
    * again with growing pauses for a week, also after a start and after a pause of everything.
    */
   comesLate?: true;
+  /** What the outcome card calls the subject of the change, e.g. `your mail`. */
+  about?: string;
   costMicro?(a: Action): number;
 }
 

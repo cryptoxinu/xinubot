@@ -4,7 +4,7 @@ import { type MailRef, type Whole, mailRow } from '../../connectors/mail/index.t
 import { LEAVE_BODY } from '../../connectors/mail/leave.ts';
 import type { Leaving } from '../../connectors/mail/types.ts';
 import { shownHandle } from '../../connectors/shared/handles.ts';
-import { XinuError } from '../../errors.ts';
+import { Unlogged, XinuError } from '../../errors.ts';
 import { ours, readLabels as labelsOf, underOf, whyNot as whyOf } from '../account-answers.ts';
 import { requireGoing } from '../limits.ts';
 import { CannotDo } from '../outcome.ts';
@@ -46,7 +46,7 @@ async function look(p: MailToolParts, ref: MailRef, ctx: ToolContext): Promise<F
   } catch (e) {
     if (ctx.signal.aborted || (e instanceof XinuError && e.code === 'not_found')) throw e;
     const code = e instanceof XinuError ? e.code : 'tool_failed';
-    throw new XinuError(code, `${whyOf(p, account, e)}. Go on without it, and say so`);
+    throw new Unlogged(code, `${whyOf(p, account, e)}. Go on without it, and say so`);
   }
   const { list, from } = w;
   if (list === undefined || list.leave === null || from === null) return null;

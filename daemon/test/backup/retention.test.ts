@@ -412,3 +412,40 @@ test('sets.stale: a set made while a purge is under way does not claim to know i
   assert.deepEqual((await lab.open(after)).manifest.purges, [ONE, TWO]);
   assert.deepEqual(lab.runner.stale(), []);
 });
+
+test('sets.stale: both vault purges finish immediately and only the older set expires', async (t) => {
+  const lab = await backupLab(t);
+  await lab.say('the words are still in the message');
+  const { set: before } = await lab.runner.run('nightly');
+  const ids = ['vault_value', 'vault_item'].map((kind, n) => {
+    const id = `tmb_${String(n + 1).padStart(26, '0')}`;
+    lab.purge(id);
+    lab.store.tx((tx) =>
+      tx
+        .prepare(
+          `INSERT INTO tombstones (id, kind, match, reason, mode, created_at) VALUES (?, ?, '{}', '', 'purge', 0)`,
+        )
+        .run([id, kind]),
+    );
+    return id;
+  });
+  assert.deepEqual(
+    lab.runner.stale().map((s) => s.name),
+    [before],
+  );
+  await lab.clock.advance(DAY);
+  const { set: after } = await lab.runner.run('nightly');
+  assert.deepEqual((await lab.open(after)).manifest.purges, ids);
+  // The latest set already covers both purges.
+  const { count, waitsForNewSet } = lab.runner.olderSets();
+  assert.deepEqual([count, waitsForNewSet], [1, false]);
+  // Removing the pin must leave the fresh set in place.
+  await lab.runner.keep(after, true);
+  await lab.runner.keep(after, false);
+  assert.deepEqual(lab.sets(), [before, after]);
+  lab.restart();
+  await lab.clock.advance(STALE_MS);
+  await lab.runner.run('nightly');
+  assert.ok(!lab.sets().includes(before), 'the set that still had the words');
+  assert.deepEqual(lab.runner.stale(), []);
+});

@@ -1,0 +1,96 @@
+import type { Tx } from '../store/index.ts';
+import type { Reader } from './rows.ts';
+
+// Null means shared. A missing referenced thread (0) must match no device.
+const audience = `json_array(
+  CASE WHEN a.origin_thread IS NOT NULL AND request.id IS NULL THEN 0 ELSE request.private_to END,
+  CASE WHEN a.thread_id IS NOT NULL AND delivery.id IS NULL THEN 0 ELSE delivery.private_to END)`;
+const threads = `LEFT JOIN threads request ON request.id = a.origin_thread
+  LEFT JOIN threads delivery ON delivery.id = a.thread_id`;
+const saved = "'automation_run_audience:' || o.id";
+
+// A single known private owner can still see a removed automation from before per-run snapshots.
+const legacy = `(SELECT m.value FROM meta m
+  WHERE m.key = 'automation_audience:' || o.bot || '/' || o.automation
+    AND (SELECT count(DISTINCT value) FROM json_each(m.value)) = 1)`;
+// After creation has marked every prior run, membership no longer depends on wall-clock order.
+const current = `(a.created_at <= o.created_at OR EXISTS (
+  SELECT 1 FROM meta WHERE key = 'automation_boundary:' || a.bot || '/' || a.slug
+  AND created_at = a.created_at))`;
+
+export function markPriorRuns(t: Tx, a: { bot: string; slug: string; createdAt: number }): void {
+  t.prepare(
+    `INSERT INTO meta (key, value, created_at)
+     SELECT ${saved}, coalesce(${legacy}, '[0]'), o.created_at FROM runs o
+     WHERE o.bot = ? AND o.automation = ?
+     ON CONFLICT(key) DO NOTHING`,
+  ).run([a.bot, a.slug]);
+  t.prepare(
+    `INSERT INTO meta (key, value, created_at) VALUES (?, '1', ?)
+     ON CONFLICT(key) DO UPDATE SET created_at = excluded.created_at`,
+  ).run([`automation_boundary:${a.bot}/${a.slug}`, a.createdAt]);
+}
+
+/** Pin the audience to each originating run before its slug can be reused, even in the same
+ * millisecond. A later hand-off can still spend against that run. Limits span all lifetimes. */
+export function keepAutomationAudience(t: Tx, bot: string, slug?: string): void {
+  const params = [bot, slug ?? null, slug ?? null];
+  t.prepare(
+    `INSERT INTO meta (key, value, created_at)
+     SELECT ${saved}, ${audience}, a.created_at
+     FROM automations a ${threads} JOIN runs o ON o.bot = a.bot AND o.automation = a.slug
+     WHERE a.bot = ? AND (? IS NULL OR a.slug = ?) AND ${current}
+     ON CONFLICT(key) DO NOTHING`,
+  ).run(params);
+  t.prepare(
+    `INSERT INTO meta (key, value, created_at)
+     SELECT 'automation_audience:' || a.bot || '/' || a.slug, ${audience}, a.created_at
+     FROM automations a ${threads}
+     WHERE a.bot = ? AND (? IS NULL OR a.slug = ?)
+     ON CONFLICT(key) DO UPDATE SET value = (
+       SELECT json_group_array(value) FROM (
+         SELECT value FROM json_each(meta.value) UNION SELECT value FROM json_each(excluded.value)
+       )
+     )`,
+  ).run(params);
+}
+
+// o is the originating run, never the time or thread of a later charge. Before snapshots,
+// a private run alone can identify its owner only in the absence of other ownership records.
+const runAudience = `coalesce(
+  (SELECT value FROM meta WHERE key = ${saved}),
+  (SELECT ${audience} FROM automations a ${threads}
+   WHERE a.bot = o.bot AND a.slug = o.automation AND ${current}),
+  (SELECT ${legacy} WHERE NOT EXISTS (SELECT 1 FROM automations WHERE bot = o.bot AND slug = o.automation)),
+  (SELECT json_array(h.private_to) FROM threads h WHERE h.id = o.thread_id AND h.private_to IS NOT NULL
+   AND NOT EXISTS (SELECT 1 FROM automations WHERE bot = o.bot AND slug = o.automation)
+   AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'automation_audience:' || o.bot || '/' || o.automation)),
+  '[0]')`;
+
+/** Also check the run's own thread, which may since have been replaced for delivery. */
+export const visibleOrigin = `o.thread_id IN (SELECT id FROM threads WHERE private_to IS NULL OR private_to = ?)
+  AND NOT EXISTS (SELECT 1 FROM json_each(${runAudience}) WHERE value IS NOT NULL AND value IS NOT ?)`;
+
+/** Only a current run carries current labels. Only shared work may use a name. */
+export const awayAudience = `CASE WHEN o.automation IS NULL THEN 'other'
+  WHEN NOT (${visibleOrigin}) THEN CASE
+    WHEN NOT EXISTS (SELECT 1 FROM meta WHERE key = ${saved})
+      AND EXISTS (SELECT 1 FROM automations a WHERE a.bot = o.bot AND a.slug = o.automation AND ${current})
+    THEN 'current_private' ELSE 'private' END
+  WHEN EXISTS (SELECT 1 FROM meta WHERE key = ${saved}) THEN 'removed'
+  ELSE 'current' END`;
+
+/** A signed limit reports the whole slug's spend, holds and pace. Never present a partial balance. */
+export function showsAutomationLimit(r: Reader, bot: string, slug: string, deviceId: string): boolean {
+  const owners = r
+    .prepare(
+      `SELECT j.value AS owner FROM automations a ${threads}, json_each(${audience}) j
+       WHERE a.bot = ? AND a.slug = ?
+       UNION SELECT j.value FROM meta m, json_each(m.value) j WHERE m.key = ?
+       UNION SELECT h.private_to FROM threads h JOIN runs o ON o.thread_id = h.id
+       WHERE h.private_to IS NOT NULL AND o.bot = ? AND o.automation = ?
+       UNION SELECT j.value FROM runs o, json_each(${runAudience}) j WHERE o.bot = ? AND o.automation = ?`,
+    )
+    .all([bot, slug, `automation_audience:${bot}/${slug}`, bot, slug, bot, slug]);
+  return owners.length > 0 && owners.every((x) => x['owner'] === null || x['owner'] === deviceId);
+}

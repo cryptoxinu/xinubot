@@ -5,6 +5,7 @@ import type { LookedUp } from '../../src/engine/types.ts';
 import type { SheetMade } from '../fixtures/workbooks/book.ts';
 import { refusedWith, words } from '../support/core-tools.ts';
 import type { Typed } from '../support/fake-sheets.ts';
+import type { Called } from '../../src/tools/types.ts';
 import type { OnlineLab } from './support/online.ts';
 import { type Lab, ORDERS, PIECES, allowed, done, lab } from './support/orders.ts';
 import { type ExcelLab, STOCK, excelLab } from './support/workbooks-online.ts';
@@ -66,6 +67,140 @@ test('online.end: rows that were added last are taken back only when they are go
   answers(x);
   assert.equal(done(await x.undo(x.w, more))['state'], 'done');
   assert.deepEqual(orders(x), ALL);
+});
+
+test('online.end: above a total, rows that never came are told so, and nothing goes out twice', async (t) => {
+  const x = await lab(t, { rows: [...ORDERS, ['Total', null, '=SUM(C2:C4)']] });
+  x.waits = () => undefined;
+  const total = (row: number): unknown[] => [x.s.at(`A${row}`), x.s.at(`C${row}`)];
+  /** It goes out once and never arrives, and asked for again it is done. */
+  const twice = async (what: string, act: () => Promise<Called>): Promise<JsonObject> => {
+    const [sent, before, edits] = [x.sent(), x.s.column('C'), x.edits().length];
+    refuses(x);
+    refusedWith(await act(), 'tool_failed', /nothing was changed/);
+    assert.deepEqual([x.sent() - sent, x.s.column('C'), x.edits().length], [1, before, edits], what);
+    answers(x);
+    const answer = done(await act());
+    assert.equal(answer['state'], 'done', `${what} ${JSON.stringify(answer)}`);
+    return answer;
+  };
+  const more = await twice('an added row', () => x.edit(x.w, x.source, append));
+  assert.deepEqual(total(6), ['Total', '=SUM(C2:C5)']);
+  await twice('its undo', () => x.undo(x.w, more));
+  assert.deepEqual(total(5), ['Total', '=SUM(C2:C4)']);
+  const less = await allowed(x, await x.edit(x.w, x.source, gone('4')));
+  assert.deepEqual(total(4), ['Total', '=SUM(C2:C3)'], JSON.stringify(less));
+  await twice('the undo of a deletion', () => x.undo(x.w, less));
+  assert.deepEqual([...total(5), x.s.at('A4')], ['Total', '=SUM(C2:C4)', 'A-3']);
+});
+
+test('online.end: a balance below a row that never came is no sign that it did, also among rows that look alike', async (t) => {
+  for (const last of ['Milk', 'Rice']) {
+    const rows: Typed[][] = [
+      ['Item', 'Paid', 'Balance'],
+      ['Tea', 3, 3],
+      ['Salt', 5, '=C2+B3'],
+      ['Rice', 2, '=C3+B4'],
+      [last, 2, '=C4+B5'],
+    ];
+    const x = await lab(t, { rows });
+    x.waits = () => undefined;
+    const change = {
+      ...{ op: 'append', table: { sheet: 'Data', range: 'A1:C5', headerRows: 1 }, after: 3 },
+      rows: [{ Item: 'Bread', Paid: { n: '7' } }],
+    };
+    refuses(x);
+    refusedWith(await x.edit(x.w, x.source, change), 'tool_failed', /nothing was changed/);
+    answers(x);
+    const more = done(await x.edit(x.w, x.source, change));
+    assert.equal(more['state'], 'done', JSON.stringify(more));
+    refuses(x);
+    refusedWith(await x.undo(x.w, more), 'tool_failed', /nothing was changed/);
+    answers(x);
+    assert.equal(done(await x.undo(x.w, more))['state'], 'done', last);
+    assert.deepEqual([x.s.column('C').slice(3), x.sent()], [['=C3+B4', '=C4+B5'], 4]);
+  }
+});
+
+/** The batch never reaches the sheet, and nobody can read it again until the run stops. */
+async function lostBefore(x: Lab, change: JsonObject): Promise<{ editId: string; actionId: string }> {
+  x.waits = () => undefined;
+  x.sheets.instead = (r, when) => {
+    if (r.method !== 'POST' || when !== 'before') return null;
+    x.runner.isOpen = false;
+    return { status: 500, body: '' };
+  };
+  await x.unsure(x.edit(x.w, x.source, change));
+  x.runner.isOpen = true;
+  answers(x);
+  const [edit] = x.edits();
+  assert.ok(edit);
+  assert.equal(edit['state'], 'staged');
+  return { editId: String(edit['id']), actionId: String(edit['action_id']) };
+}
+
+const balances: Typed[][] = [
+  ['Item', 'Paid', 'Balance'],
+  ['Tea', 3, 3],
+  ['Salt', 5, '=C2+B3'],
+  ['Rice', 2, '=C3+B4'],
+  ['Rice', 2, '=C4+B5'],
+  ['Rice', 2, '=C5+B6'],
+];
+const groceries = {
+  ...{ op: 'append', table: { sheet: 'Data', range: 'A1:C6', headerRows: 1 }, after: 3 },
+  rows: [
+    { Item: 'Bread', Paid: { n: '7' } },
+    { Item: 'Jam', Paid: { n: '8' } },
+  ],
+};
+
+test('online.end: a balance alone cannot justify undo, even after partial recovery', async (t) => {
+  for (const [row, outcome, state] of [
+    [7, 'unknown', 'staged'],
+    [4, 'in_part', 'settled'],
+  ] as const) {
+    const x = await lab(t, { rows: balances });
+    const { editId, actionId } = await lostBefore(x, groceries);
+    // At A7 both balances fit. Replacing Rice at A4 leaves only C6 looking like the new balance.
+    x.s.type(`A${row}`, 'Bread');
+    x.s.type(`B${row}`, 7);
+    assert.equal(await lookedUp(x, actionId), outcome);
+    assert.equal(await lookedUp(x, actionId), outcome);
+    await nextRun(x);
+    refusedWith(await x.undo(x.w, { editId }), 'conflict', /cannot tell which rows were added/);
+    assert.deepEqual([x.sent(), x.s.at('C6'), x.edits()[0]?.['state']], [1, '=C5+B6', state]);
+  }
+});
+
+test('online.end: a balance stays while a note keeps the added rows from going', async (t) => {
+  const x = await lab(t, { rows: balances });
+  const more = done(await x.edit(x.w, x.source, groceries));
+  x.s.gives('A5', { note: 'keep this' });
+  refusedWith(await x.undo(x.w, more), 'conflict', /changed these rows since/);
+  assert.deepEqual([x.sent(), x.s.at('A5'), x.s.at('C6')], [1, 'Jam', '=C5+B6']);
+});
+
+const insertBlank = { op: 'structure', kind: 'insert_rows', sheet: 'Data', at: '5' };
+
+test('online.end: undo after a stop leaves blank rows alone when an insertion never arrived', async (t) => {
+  const x = await lab(t);
+  const { editId, actionId } = await lostBefore(x, insertBlank);
+  assert.equal(await lookedUp(x, actionId), 'unknown');
+  await nextRun(x);
+  refusedWith(await x.undo(x.w, { editId }), 'conflict', /cannot tell whether these rows were inserted/);
+  assert.deepEqual([x.sent(), x.s.batches.length, x.edits()[0]?.['state']], [1, 0, 'staged']);
+});
+
+test('online.end: undo can remove a blank row when the service confirmed the insertion', async (t) => {
+  const x = await lab(t);
+  const [page] = x.s.pages;
+  assert.ok(page);
+  const before = page.size.rows;
+  const more = done(await x.edit(x.w, x.source, insertBlank));
+  assert.equal(page.size.rows, before + 1);
+  assert.equal(done(await x.undo(x.w, more))['state'], 'done');
+  assert.deepEqual([page.size.rows, x.sent()], [before, 2]);
 });
 
 test('online.end: a deletion of the last row that never came puts no row in twice when it is taken back', async (t) => {

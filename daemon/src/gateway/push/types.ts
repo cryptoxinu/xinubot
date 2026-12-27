@@ -33,6 +33,8 @@ export interface AttentionItem {
   subject: string;
   /** Whether the owner waits for it: what they began cannot go on, or is done. */
   asked: boolean;
+  /** Of a notice: the owner has stopped the work that it tells of. */
+  isStopped?: true;
 }
 export type AttentionChannel = 'row' | 'card' | 'notify' | 'urgent';
 export interface AttentionDecision {

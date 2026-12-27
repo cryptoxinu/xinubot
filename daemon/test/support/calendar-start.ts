@@ -100,8 +100,8 @@ export async function calendarStart(
   const x: CalendarTest = Object.assign(c, {
     proposed,
     calendars: new FakeCalendars(c.web, c.clock, auth),
-    async restart() {
-      await again();
+    async restart(...args: Parameters<ConnectionsTest['restart']>) {
+      await again(...args);
       await c.f.host?.need('calendar-contacts');
     },
     async link(

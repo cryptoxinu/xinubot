@@ -9,6 +9,8 @@ export interface Scope {
   where: string;
   params: readonly (string | number)[];
   period?: Period;
+  /** Then `o` stands there too: the run that began all of it, across every step of handing on. */
+  byOrigin?: true;
 }
 
 export const ALL: Scope = { where: '1', params: [] };
@@ -19,9 +21,11 @@ export const UNATTENDED: Scope = {
   params: [],
 };
 export const ofBot = (bot: string): Scope => ({ where: 'r.bot = ?', params: [bot] });
+/** With what it handed on to other bots, through every step and whenever that spends it (R-597). */
 export const ofAutomation = (bot: string, slug: string): Scope => ({
-  where: `u.step_id NOT GLOB '${QUIET}*' AND a.bot = ? AND a.automation = ?`,
+  where: `u.step_id NOT GLOB '${QUIET}*' AND o.bot = ? AND o.automation = ?`,
   params: [bot, slug],
+  byOrigin: true,
 });
 /** What work bound to this mandate spends, by whichever run of it. */
 export const ofMandate = (id: string): Scope => ({
@@ -33,7 +37,7 @@ export const shownTo = (deviceId: string): Scope => ({
   where: 'r.thread_id IN (SELECT id FROM threads WHERE private_to IS NULL OR private_to = ?)',
   params: [deviceId],
 });
-/** A run with everything below it, without the work that was handed on: that has a root of its own. */
+/** A run with everything below it, without the work that was handed on: that has a root and a limit of its own. */
 export const ofTree = (runId: string): Scope => ({
   where: `u.step_id NOT GLOB '${QUIET}*' AND r.id IN (WITH RECURSIVE below (id) AS (
       VALUES (?) UNION SELECT runs.id FROM runs JOIN below ON runs.parent_id = below.id
@@ -42,13 +46,23 @@ export const ofTree = (runId: string): Scope => ({
 });
 
 const FROM = 'JOIN runs r ON r.id = u.run_id JOIN runs a ON a.id = r.root_id';
+/**
+ * `o`: the run that began the work of `a`, across every step of handing on. The same way up as `beganAll`. The order of the
+ * tables is fixed: turned round, it would go through every run of an automation for each request.
+ */
+export const ORIGIN = `CROSS JOIN runs o ON o.id = (WITH RECURSIVE up (id, parent) AS (
+    SELECT a.id, CASE WHEN a.link = 'handoff' THEN a.parent_id END
+    UNION SELECT w.id, CASE WHEN w.link = 'handoff' THEN w.parent_id END
+    FROM up JOIN runs p ON p.id = up.parent JOIN runs w ON w.id = p.root_id)
+  SELECT id FROM up WHERE parent IS NULL)`;
+const from = (s: Scope): string => (s.byOrigin === true ? `${FROM} ${ORIGIN}` : FROM);
 const during = (p?: Period): string => (p === undefined ? '' : ' AND u.created_at >= ? AND u.created_at < ?');
 const times = (p?: Period): number[] => (p === undefined ? [] : [p.from, p.to]);
 
 export function settled(r: Reader, s: Scope): number {
   const row = r
     .prepare(
-      `SELECT ifnull(sum(u.cost_micro), 0) AS n FROM usage u ${FROM} WHERE ${s.where}${during(s.period)}`,
+      `SELECT ifnull(sum(u.cost_micro), 0) AS n FROM usage u ${from(s)} WHERE ${s.where}${during(s.period)}`,
     )
     .get([...s.params, ...times(s.period)]);
   return Number(row?.['n']);
@@ -56,7 +70,7 @@ export function settled(r: Reader, s: Scope): number {
 export function held(r: Reader, s: Scope): number {
   const row = r
     .prepare(
-      `SELECT ifnull(sum(u.amount_micro), 0) AS n FROM reservations u ${FROM}
+      `SELECT ifnull(sum(u.amount_micro), 0) AS n FROM reservations u ${from(s)}
        WHERE u.state = 'held' AND ${s.where}${during(s.period)}`,
     )
     .get([...s.params, ...times(s.period)]);
@@ -74,11 +88,11 @@ export interface Stretch {
 export function stretch(r: Reader, kind: Stretch['kind'], s: Scope): Stretch[] {
   const sql =
     kind === 'usage'
-      ? `SELECT u.attended AS attended, u.mandate AS mandate, sum(u.cost_micro) AS cost FROM usage u ${FROM}
+      ? `SELECT u.attended AS attended, u.mandate AS mandate, sum(u.cost_micro) AS cost FROM usage u ${from(s)}
          WHERE ${s.where}${during(s.period)} GROUP BY 1, 2`
       : `SELECT iif(r.attended = 1 AND u.step_id NOT GLOB '${QUIET}*', 'yes', 'no') AS attended,
            iif(u.step_id GLOB '${QUIET}*', NULL, r.mandate) AS mandate, sum(u.amount_micro) AS cost
-         FROM reservations u ${FROM} WHERE u.state = 'held' AND ${s.where}${during(s.period)} GROUP BY 1, 2`;
+         FROM reservations u ${from(s)} WHERE u.state = 'held' AND ${s.where}${during(s.period)} GROUP BY 1, 2`;
   return r
     .prepare(sql)
     .all([...s.params, ...times(s.period)])
@@ -92,7 +106,7 @@ export function stretch(r: Reader, kind: Stretch['kind'], s: Scope): Stretch[] {
 export function assumedFree(r: Reader, s: Scope): { count: number; wouldCostMicro: number } {
   const row = r
     .prepare(
-      `SELECT count(*) AS n, ifnull(sum(u.assumed_free_micro), 0) AS cost FROM usage u ${FROM}
+      `SELECT count(*) AS n, ifnull(sum(u.assumed_free_micro), 0) AS cost FROM usage u ${from(s)}
        WHERE u.assumed_free_micro IS NOT NULL AND ${s.where}${during(s.period)}`,
     )
     .get([...s.params, ...times(s.period)]);
@@ -103,7 +117,7 @@ export function assumedFree(r: Reader, s: Scope): { count: number; wouldCostMicr
 export function costBy(r: Reader, columns: string, s: Scope): Record<string, string | number>[] {
   return r
     .prepare(
-      `SELECT ${columns}, sum(u.cost_micro) AS cost FROM usage u ${FROM}
+      `SELECT ${columns}, sum(u.cost_micro) AS cost FROM usage u ${from(s)}
        WHERE ${s.where}${during(s.period)} GROUP BY ${columns.replaceAll(/ AS \w+/g, '')} ORDER BY cost DESC`,
     )
     .all([...s.params, ...times(s.period)]) as Record<string, string | number>[];
@@ -119,7 +133,7 @@ export function countBy(
     .prepare(
       `SELECT ${column} AS key, count(*) AS requests, sum(u.cost_micro) AS cost,
          sum(u.input + u.cached_read + u.cache_write + u.output) AS tokens
-       FROM usage u ${FROM} WHERE ${s.where}${during(s.period)} GROUP BY ${column} ORDER BY cost DESC, key`,
+       FROM usage u ${from(s)} WHERE ${s.where}${during(s.period)} GROUP BY ${column} ORDER BY cost DESC, key`,
     )
     .all([...s.params, ...times(s.period)])
     .map((x) => ({

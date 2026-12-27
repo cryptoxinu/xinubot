@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { keepAutomationAudience, markPriorRuns } from '../../src/engine/automation-visibility.ts';
 import {
   type LimitName,
   type NewUsage,
@@ -425,6 +426,258 @@ test('budget.cases', async (t) => {
     assert.ok(x.cards('notice').some((c) => c.body['code'] === 'credit_low'));
     await w.end();
   });
+});
+
+test('budget.report: both threads protect the name and its limit, even after removal', async (t) => {
+  const x = await limited(t, { 'automation:primary/digest': 100 }, () => setAutomationGate(() => null));
+  automation(x, 'digest', 'normal');
+  const own = x.thread();
+  const work = await automated(x, 'digest');
+  spend(work.ctx, 30);
+  await work.end();
+  const names = (device: string) => {
+    const report = x.e.budget.report(device);
+    return [
+      report.byAutomation.map((a) => a.automation),
+      report.limits.filter((l) => l.limit === 'automation').map((l) => l.scope),
+    ];
+  };
+  const visible = [['digest'], ['primary/digest']];
+  assert.deepEqual(names('dev_mac'), visible);
+  x.tx((tx) => tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run(['dev_phone', own]));
+  for (const [origin, delivery] of [
+    [work.run.threadId, own],
+    [own, work.run.threadId],
+  ] as const) {
+    x.tx((tx) =>
+      tx
+        .prepare("UPDATE automations SET origin_thread = ?, thread_id = ? WHERE slug = 'digest'")
+        .run([origin, delivery]),
+    );
+    assert.deepEqual(names('dev_mac'), [[], []]);
+    assert.deepEqual(names('dev_phone'), visible);
+  }
+  x.tx((tx) => {
+    keepAutomationAudience(tx, 'primary', 'digest');
+    tx.prepare("DELETE FROM automations WHERE slug = 'digest'").run([]);
+  });
+  assert.deepEqual(names('dev_mac'), [[], []]);
+  assert.deepEqual(names('dev_phone'), visible);
+});
+
+test('budget.report: the sole owner of a legacy removal can still read its costs', async (t) => {
+  const x = await limited(t, { 'automation:primary/digest': 100 }, () => setAutomationGate(() => null));
+  const work = await automated(x, 'digest');
+  spend(work.ctx, 30);
+  await work.end();
+  x.tx((tx) =>
+    tx
+      .prepare('INSERT INTO meta (key,value,created_at) VALUES (?,?,?)')
+      .run(['automation_audience:primary/digest', JSON.stringify(['dev_phone', null]), x.clock.now()]),
+  );
+  const phone = x.e.budget.report('dev_phone');
+  assert.deepEqual(
+    phone.byAutomation.map((a) => a.costMicro),
+    [30],
+  );
+  assert.ok(phone.limits.some((l) => l.scope === 'primary/digest'));
+  assert.deepEqual(x.e.budget.report('dev_mac').byAutomation, []);
+  x.tx((tx) =>
+    tx
+      .prepare('UPDATE meta SET value = ? WHERE key = ?')
+      .run([JSON.stringify(['dev_phone', 'dev_mac']), 'automation_audience:primary/digest']),
+  );
+  assert.deepEqual(x.e.budget.report('dev_phone').byAutomation, []);
+});
+
+test('budget.report: a rollback after creation keeps new costs visible through removal', async (t) => {
+  const x = await limited(t, { 'automation:primary/digest': 100 }, () => setAutomationGate(() => null));
+  const createdAt = x.clock.now() + 60000;
+  x.tx((tx) => markPriorRuns(tx, { bot: 'primary', slug: 'digest', createdAt }));
+  automation(x, 'digest', 'normal');
+  x.tx((tx) => tx.prepare("UPDATE automations SET created_at = ? WHERE slug = 'digest'").run([createdAt]));
+  const work = await automated(x, 'digest');
+  spend(work.ctx, 30);
+  await work.end();
+  const costs = () => x.e.budget.report('dev_mac').byAutomation.map((a) => a.costMicro);
+  assert.deepEqual(costs(), [30]);
+  x.tx((tx) => {
+    keepAutomationAudience(tx, 'primary', 'digest');
+    tx.prepare("DELETE FROM automations WHERE slug = 'digest'").run([]);
+  });
+  assert.deepEqual(costs(), [30]);
+});
+
+test('budget.report: only visible runs count by slug, but its signed balance spans owners', async (t) => {
+  const x = await limited(t, { 'automation:primary/digest': 100 }, () => setAutomationGate(() => null));
+  const bill = async (owner: string | null, cost: number): Promise<void> => {
+    automation(x, 'digest', 'normal');
+    const thread = x.thread();
+    x.tx((tx) => {
+      tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([owner, thread]);
+      tx.prepare("UPDATE automations SET origin_thread = ?, created_at = ? WHERE slug = 'digest'").run([
+        thread,
+        x.clock.now(),
+      ]);
+    });
+    const work = await automated(x, 'digest');
+    spend(work.ctx, cost);
+    await work.end();
+  };
+  const remove = (): void =>
+    x.tx((tx) => {
+      keepAutomationAudience(tx, 'primary', 'digest');
+      tx.prepare("DELETE FROM automations WHERE slug = 'digest'").run([]);
+    });
+  const costs = (device: string): number[] => {
+    const report = x.e.budget.report(device);
+    assert.equal(
+      report.limits.some((l) => l.scope === 'primary/digest'),
+      false,
+    );
+    return report.byAutomation.map((a) => a.costMicro);
+  };
+  await bill('dev_phone', 10);
+  remove();
+  await bill('dev_mac', 20);
+  assert.deepEqual(costs('dev_phone'), [10]);
+  assert.deepEqual(costs('dev_mac'), [20]);
+  assert.deepEqual(costs('dev_other'), []);
+  remove();
+  await bill(null, 30);
+  assert.deepEqual(costs('dev_phone'), [40]);
+  assert.deepEqual(costs('dev_mac'), [50]);
+  assert.deepEqual(costs('dev_other'), [30]);
+  assert.equal(x.e.budget.report().limits.find((l) => l.scope === 'primary/digest')?.spentMicro, 60);
+});
+
+test('budget.report: an old shared run with unknown creation thread stays hidden on reuse', async (t) => {
+  const x = await limited(t, { 'automation:primary/digest': 100 }, () => setAutomationGate(() => null));
+  const old = await automated(x, 'digest');
+  spend(old.ctx, 10);
+  await old.end();
+  await x.clock.advance(1);
+  automation(x, 'digest', 'normal');
+  x.tx((tx) => {
+    tx.prepare("UPDATE automations SET created_at = ? WHERE slug = 'digest'").run([x.clock.now()]);
+  });
+  const work = await automated(x, 'digest');
+  spend(work.ctx, 20);
+  await work.end();
+  const report = x.e.budget.report('dev_mac');
+  assert.deepEqual(report.byAutomation, [{ bot: 'primary', automation: 'digest', costMicro: 20 }]);
+  assert.equal(
+    report.limits.some((l) => l.scope === 'primary/digest'),
+    false,
+  );
+});
+
+test('budget.handed_on: what an automation hands on counts under its day, through every step and once', async (t) => {
+  const x = await limited(t, { day: 100_000, month: 1_000_000, 'automation:primary/digest': 100 }, () =>
+    setAutomationGate(() => null),
+  );
+  /** Another bot goes on with the work of this run, in a run that has a root of its own. */
+  const handed = (from: AtWork): Promise<AtWork> => {
+    const threadId = x.thread();
+    return atWork(x, () =>
+      x.tx((tx) =>
+        x.e.linked.begin(tx, {
+          ...{ link: 'handoff', from: from.run.id, stepId: `stp_${from.run.id}`, threadId },
+          ...{ bot: 'primary', space: 'work', mode: 'ask', attended: false, budgetMicro: 0 },
+        }),
+      ),
+    );
+  };
+  const its = () => {
+    const l = x.e.budget.report().limits.find((q) => q.limit === 'automation');
+    return [l?.spentMicro, l?.heldMicro];
+  };
+  phone(x, 'UTC');
+  await x.clock.jump(DAY - 60_000 - (x.clock.now() % DAY)); // A minute before the day turns.
+  const first = await automated(x, 'digest');
+  spend(first.ctx, 40);
+  const second = await handed(first);
+  assert.equal(x.run(second.run.id).rootId, second.run.id);
+  spend(second.ctx, 30);
+  const third = await handed(second);
+  hold(third.ctx, 20);
+  assert.deepEqual(its(), [70, 20], 'each once');
+  for (const w of [first, second, third]) assert.equal(refused(w.ctx, 11).limit, 'automation');
+  assert.deepEqual(x.e.budget.report().byAutomation, [
+    { bot: 'primary', automation: 'digest', costMicro: 70 },
+  ]);
+
+  x.tx((tx) =>
+    tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run(['dev_phone', first.run.threadId]),
+  );
+  const other = x.e.budget.report('dev_mac');
+  assert.deepEqual(other.byAutomation, []);
+  assert.equal(
+    other.limits.some((l) => l.scope === 'primary/digest'),
+    false,
+  );
+  const owner = x.e.budget.report('dev_phone');
+  assert.equal(
+    owner.limits.some((l) => l.scope === 'primary/digest'),
+    true,
+  );
+  assert.deepEqual(owner.byAutomation, x.e.budget.report().byAutomation);
+
+  // Few runs work at once. What these have spent counts on when they are over.
+  for (const w of [first, second]) await w.end();
+
+  // What the owner asked for and handed on is of no automation.
+  const own = await atWork(x);
+  const given = await handed(own);
+  spend(given.ctx, 500);
+  assert.deepEqual(its(), [70, 20]);
+
+  // It is still at work as the day turns: what it asks for from now on counts in the new one, under the same limit.
+  await x.clock.advance(2 * 60_000);
+  assert.deepEqual(its(), [0, 0]);
+  spend(third.ctx, 95);
+  assert.deepEqual(its(), [95, 0]);
+  assert.equal(refused(third.ctx, 6).limit, 'automation');
+  for (const w of [third, own, given]) await w.end();
+  const next = await automated(x, 'digest');
+  assert.equal(refused(next.ctx, 6).limit, 'automation', 'the work of the new day has what is left of it');
+  await next.end();
+});
+
+test('budget.handed_on: a question the owner asks beside the work has its own money', async (t) => {
+  const x = await limited(t, { 'automation:primary/digest': 100 }, () => setAutomationGate(() => null));
+  const first = await automated(x, 'digest');
+  const threadId = x.thread();
+  const question = await atWork(x, () =>
+    x.tx((tx) =>
+      x.e.linked.begin(tx, {
+        ...{ link: 'consult', beside: true, from: first.run.id, stepId: 'stp_1', threadId },
+        ...{ bot: 'primary', space: 'work', mode: 'ask', attended: true, budgetMicro: 0 },
+      }),
+    ),
+  );
+  spend(question.ctx, 101);
+  assert.deepEqual(x.e.budget.report().byAutomation, []);
+  spend(first.ctx, 100);
+  for (const w of [question, first]) await w.end();
+});
+
+test('budget.handed_on: it stops at the mark of the automation that began it', async (t) => {
+  const x = await limited(t, { day: 1000 }, () => setAutomationGate(() => null));
+  automation(x, 'digest', 'low');
+  const first = await automated(x, 'digest');
+  const threadId = x.thread();
+  const second = await atWork(x, () =>
+    x.tx((tx) =>
+      x.e.linked.begin(tx, {
+        ...{ link: 'handoff', from: first.run.id, stepId: 'stp_1', threadId, bot: 'primary' },
+        ...{ space: 'work', mode: 'ask', attended: false, budgetMicro: 0 },
+      }),
+    ),
+  );
+  spend(second.ctx, 800);
+  assert.equal(refused(second.ctx, 1).mark, 80);
+  for (const w of [first, second]) await w.end();
 });
 
 test('budget.ratio', async (t) => {

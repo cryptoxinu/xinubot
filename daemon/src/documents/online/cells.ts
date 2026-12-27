@@ -170,7 +170,10 @@ export async function cellsBack(
     steps.push({ step: 'put', sheetId, row, column, holds: before });
     // The rows that go after it take it along, and it reads what it did.
     const ends = back === undefined ? row : row - spot.row + back.row;
-    watched.push({ is: 'cell', name, spot: { ...spot, row: ends }, before: after, after: old });
+    watched.push({
+      ...{ is: 'cell', name, spot: { ...spot, row: ends }, before: after, after: old },
+      ...(ends === row ? {} : { was: row }),
+    });
     guard.push(guardOf(spot, after, before));
     found.push({ page, row, column, before });
   }

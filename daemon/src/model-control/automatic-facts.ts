@@ -153,7 +153,7 @@ const sees = (known: readonly KnownKind[], ref: ModelRef): boolean =>
   known.find((k) => sameRef(k.ref, ref))?.info.capabilities.includes('images') === true;
 
 /** What Automatic may take here, the preferred of each strength first, each with what stands in its way now. */
-function candidatesOf(
+export function candidatesOf(
   r: Reader,
   o: {
     control: ModelControl;

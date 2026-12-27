@@ -93,6 +93,9 @@ export function fill(db: DatabaseSync, mark: Mark, inv: Inventory): void {
   const there = new Set(tablesIn(db));
   const first = new Map<string, Record<string, Cell>>();
   let n = 0;
+  // The reader distinguishes an absent file from a malformed name. Keep the mark in hex in the name.
+  const blobName = (index: number): string =>
+    Buffer.from(mark.text).toString('hex') + index.toString(16).padStart(16, '0');
   /** What a column holds that points to a row: the cell of the first row there, so a key of two columns fits too. */
   const pointedAt = ({ table, to, seq }: Reference): Cell => {
     const row = first.get(table) ?? add(table);
@@ -122,9 +125,7 @@ export function fill(db: DatabaseSync, mark: Mark, inv: Inventory): void {
           const size = new RegExp(`length ?\\(${name}\\) = (\\d+)`).exec(sql)?.[1];
           return [[name, Buffer.from(size === undefined ? text : text.padEnd(Number(size), '\0'))]];
         }
-        // The reader distinguishes an absent file from a malformed name. Keep the mark in hex in the name.
-        if (c.mark === 'content' && c.type === 'text' && name.endsWith('_blob'))
-          return [[name, Buffer.from(mark.text).toString('hex') + n.toString(16).padStart(16, '0')]];
+        if (c.mark === 'content' && c.type === 'text' && name.endsWith('_blob')) return [[name, blobName(n)]];
         if (c.mark === 'content')
           return [[name, c.type === 'json' ? JSON.stringify({ first: text, then: halves(mark) }) : text]];
         if (c.optional === true) return [];
@@ -153,7 +154,7 @@ export function fill(db: DatabaseSync, mark: Mark, inv: Inventory): void {
     const holds = Object.values(columns).some((c) => c.mark === 'content');
     if (holds && there.has(table) && !BY_PRODUCT.includes(table) && !first.has(table)) add(table);
   }
-  add('wiki_sources', { kind: 'added', text: null, blob: formOf(mark, 0) });
+  add('wiki_sources', { kind: 'added', text: null, blob: blobName(0) });
   // The mirror of the messages is written by code, one of several tables by their triggers. No code writes the rest yet.
   for (const [mirror, { source, columns }] of Object.entries(inv.mirrors)) {
     if (mirror === 'messages_fts' || typeof source !== 'string' || !there.has(mirror)) continue;

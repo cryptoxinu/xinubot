@@ -356,6 +356,7 @@ export function calendarTool(p: CalendarParts): Tool {
         );
     },
     comesLate: true,
+    about: 'your calendar',
     /** Only looks, and says what the calendar shows (rule 12). */
     lookup(_op, action) {
       const aim = action.target as unknown as Aim;
@@ -376,6 +377,7 @@ export function calendarTool(p: CalendarParts): Tool {
     const threadId = findRun(t, action.runId)?.threadId;
     p.undo.offer(t, aim, left, {
       ...{ binding: action.binding, action: action.id, runId: action.runId, labels: labelsOf(aim, a) },
+      isLate: true,
       ...(threadId === undefined ? {} : { threadId }),
     });
   }

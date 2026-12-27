@@ -75,12 +75,12 @@ export class CalendarUndo {
     this.#p = p;
   }
 
-  /** In the transaction that keeps the receipt of the change. Whether the owner has a button for it now. */
+  /** The card can commit before the receipt. Its action also identifies it when the change is looked up. */
   offer(
     t: Tx,
     aim: Aim,
     { eventId, version }: Made,
-    o: { action: string; binding: number; threadId?: string; runId: string; labels: Labels },
+    o: { action: string; binding: number; threadId?: string; runId: string; labels: Labels; isLate?: true },
   ): boolean {
     if (!aim.canUndo || aim.act === 'respond') return false;
     // Without the version of what was there, or of what stands there now, nobody could say whose work is taken back.
@@ -88,7 +88,7 @@ export class CalendarUndo {
     if (isOffered(t, o.action)) return true;
     const text = t.clean(doneText(aim, this.#p.calendar.zone()), o.threadId ?? null);
     const card = putNotice(t, {
-      ...{ code: CALENDAR_CHANGED, text },
+      ...{ code: CALENDAR_CHANGED, text, actionId: o.action },
       ...{ actions: ['undo', 'ack'], runId: o.runId, labels: o.labels },
       ...(o.threadId === undefined ? {} : { threadId: o.threadId }),
     });

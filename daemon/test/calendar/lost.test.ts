@@ -210,6 +210,57 @@ both('calendar.lost_answer, an answer that is looked up says for which time it w
   await w.end();
 });
 
+for (const op of ['create', 'delete'] as const)
+  for (const legacy of [false, true])
+    test(`calendar.write_once, Undo before receipt: ${op}, ${legacy ? 'legacy' : 'new'}`, async (t) => {
+      const { x, of } = await stopsAt(t, 'google');
+      // At this restart the run ends before the engine looks up the action.
+      const w = await x.atWork({ recoveries: 3 });
+      if (op === 'delete') x.book(sam).put({ title: 'Gym', start: at('18:00') });
+      const args = op === 'delete' ? await named(x, w, 'Gym') : gym;
+      const stopped = Promise.withResolvers<void>();
+      of.meet((step) => {
+        if (step !== 'before_receipt_commit') return Promise.resolve();
+        stopped.resolve();
+        return new Promise(() => undefined);
+      });
+      try {
+        const call = x.begin(w, op, args).then((c) => assert.fail(textOf(c)));
+        await soon(x, Promise.race([stopped.promise, call]));
+      } finally {
+        of.meet(null);
+      }
+      const card = x.changes()[0] ?? assert.fail('Undo was not offered before the receipt');
+      const action = x.read((r) =>
+        r.prepare("SELECT id FROM actions WHERE run_id = ? AND state = 'dispatched'").get([w.run.id]),
+      );
+      const id = action?.['id'];
+      assert.ok(typeof id === 'string');
+      if (legacy) {
+        await x.restart((db) => {
+          const cleared = db.prepare('UPDATE cards SET action_id = NULL WHERE id = ?').run(card.id);
+          assert.equal(cleared.changes, 1);
+        });
+      } else {
+        const saved = x.read((r) => r.prepare('SELECT action_id FROM cards WHERE id = ?').get([card.id]));
+        assert.equal(saved?.['action_id'], id);
+        await x.restart();
+      }
+      await pass(x, 20_000);
+      assert.equal(x.run(w.run.id).state, 'outcome_unknown');
+      assert.equal(x.action(id).state, 'confirmed');
+      assert.equal(x.calendars.writes().length, 1);
+      const told = x.cards('notice').filter((c) => {
+        const code = c.body['code'];
+        return code === 'calendar_changed' || code === 'outcome_done' || code === 'outcome_not_done';
+      });
+      assert.deepEqual(told, [card]);
+      assert.equal(card.state, 'open');
+      assert.deepEqual(card.body['actions'], ['undo', 'ack']);
+      await x.undo(card.id);
+      assert.equal(live(x).length, op === 'delete' ? 1 : 0);
+    });
+
 both(
   'calendar.lost_answer, a deletion that the next daemon looks up has its Undo where the service proves it',
   async (x, _, p) => {

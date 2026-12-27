@@ -23,16 +23,24 @@ private func file(_ path: String) -> String {
 private actor Phone {
   struct Fault: Error { let text: String }
   private let process = Process()
+  private let exit: AsyncStream<Int32>
   private let (input, output) = (Pipe(), Pipe())
   private var lines: AsyncLineSequence<FileHandle.AsyncBytes>.AsyncIterator
   /// How the daemon finds the releases.
   private(set) var args: [String] = []
 
   init(_ node: String, port: Int) throws {
+    // Observe before launch. Even a phone that exits before we start waiting leaves its status.
+    let (exit, sink) = AsyncStream.makeStream(of: Int32.self)
+    self.exit = exit
     process.executableURL = URL(filePath: node)
     process.arguments = [file("daemon/test/support/phone-by-lines.ts"), String(port)]
     (process.standardInput, process.standardOutput) = (input, output)
     lines = output.fileHandleForReading.bytes.lines.makeAsyncIterator()
+    process.terminationHandler = { child in
+      sink.yield(child.terminationReason == .exit ? child.terminationStatus : -1)
+      sink.finish()
+    }
     try process.run()
   }
   func opens() async throws { args = try await next()["args"]?.strings ?? [] }
@@ -51,9 +59,19 @@ private actor Phone {
     guard let line = try await own.next(isolation: self) else { throw Fault(text: "it has ended") }
     return try JSONDecoder().decode(JSONValue.self, from: Data(line.utf8)).fields
   }
-  func end() {
-    try? input.fileHandleForWriting.close()
-    process.waitUntilExit()
+  func end() async throws -> Int32 {
+    // EOF lets the phone close its connections and the release server. Waiting for the
+    // termination handler leaves the Swift worker free and responds to cancellation.
+    do {
+      try input.fileHandleForWriting.close()
+      return try await within(seconds: 10, SystemClock()) { [exit] in
+        for await code in exit { return code }
+        throw CancellationError()
+      }
+    } catch {
+      if process.isRunning { process.terminate() }
+      throw Fault(text: "phone shutdown: \(error)")
+    }
   }
 }
 extension JSONValue {
@@ -260,9 +278,11 @@ private actor JoinedMac: Starting {
       .filter { $0.hasSuffix(".app") }
       .compactMap { text("CFBundleShortVersionString", of: work.appending(path: $0)) }
   }
-  func end() async {
+  func end() async throws {
+    print("joined: ending host")
     await close()
-    await phone.end()
+    print("joined: waiting for phone exit")
+    #expect(try await phone.end() == 0)
   }
 }
 
@@ -275,7 +295,14 @@ struct JoinedTests {
     do { try await work() } catch {
       Issue.record("\(error)\n\(mac.log.text.suffix(3000))")
     }
-    await mac.end()
+    try await mac.end()
+  }
+
+  @Test func aPhoneThatAlreadyFailedDoesNotCountAsACleanExit() async throws {
+    let phone = try Phone("/usr/bin/false", port: 0)
+    // Wait for EOF before asking for the exit status.
+    await #expect(throws: Phone.Fault.self) { try await phone.opens() }
+    #expect(try await phone.end() == 1)
   }
 
   @Test func oneSignatureOnThePhonePutsTheNewBuildInPlace() async throws {

@@ -493,7 +493,8 @@ export class GatewayServer {
       end();
       throw new CutOff();
     }
-    const late = this.#h.clock.setTimer(TAKE_MS, () => res.destroy());
+    // Behind an unfinished answer only the request has the connection that must be closed.
+    const late = this.#h.clock.setTimer(TAKE_MS, () => res.req.socket.destroy());
     res.once('close', () => {
       late.cancel();
       end();

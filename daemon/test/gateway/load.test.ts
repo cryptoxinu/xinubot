@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type ClientRequest, request } from 'node:http';
 import { connect } from 'node:net';
 import { type TestContext, test } from 'node:test';
+import { sha256Hex } from '@xinu/proto/signing';
 import { Turns } from '../../src/gateway/heavy.ts';
 import { fakeModule } from '../support/fake-start.ts';
 import { paired } from '../support/paired.ts';
@@ -134,4 +135,41 @@ test('load.gone: a read that waits behind the answer before it is made', async (
     socket.on('close', () => resolve(text));
   });
   assert.equal(got.match(/HTTP\/1\.1 200 /g)?.length, 2, got);
+});
+
+test('load.behind: a read behind a file gives up its place on disconnect or timeout', async (t) => {
+  const { g, phone } = await paired(t);
+  const words = Buffer.from('a file of the owner');
+  assert.ok((await phone.raw('POST', '/blobs', words)).status < 300);
+  const blobs = g.host.port('blobs');
+  const open = blobs.open.bind(blobs);
+  const held = Promise.withResolvers<void>();
+  // The phone knows the length and can reuse the connection before the daemon finishes closing the file.
+  t.mock.method(blobs, 'open', async function* (sha: string) {
+    yield* open(sha);
+    await held.promise;
+  });
+  const made = (): number =>
+    g.f.lines.filter((l) => l.includes('gateway.request') && l.includes('GET /state')).length;
+  const read = (): Promise<unknown> => phone.call('GET', '/state?after=0');
+  try {
+    // More than the two places a device has. No file ends until the last read has succeeded.
+    for (const cause of ['drop', 'drop', 'timeout', 'timeout']) {
+      const file = await phone.raw('GET', `/blobs/${sha256Hex(words)}`);
+      assert.ok(file.bytes.equals(words));
+      const before = made();
+      const answer = read();
+      await Promise.race([answer, until(() => made() > before, 'the state answer behind the file')]);
+      const lost = assert.rejects(answer, { code: 'ECONNRESET' });
+      if (cause === 'drop') {
+        phone.drop();
+        await lost;
+      } else {
+        await Promise.all([lost, g.clock.advance(120_000)]);
+      }
+    }
+    await read();
+  } finally {
+    held.resolve();
+  }
 });

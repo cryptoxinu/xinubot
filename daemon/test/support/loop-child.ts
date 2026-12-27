@@ -292,6 +292,7 @@ const desk = fakeTool(
         }),
       );
     },
+    about: 'the outbox',
     lookup: (_, a) => service.look(a.id),
     resume: (_op, _args, _ctx, { by }) => Promise.resolve(words(`it was sent and went on after ${by}`)),
   },

@@ -149,6 +149,7 @@ export async function planAppend(now: Book, base: Book, change: AppendRows): Pro
     ...longer.map(({ page: at, from, row, column, own: old, next, back }): Watched => ({
       ...{ is: 'cell', name: nameOf(at, row, column), before: `f:=${old}`, after: `f:=${next}` },
       spot: { ...lonelySpot(at, from, column), row },
+      ...(row === from ? {} : { was: from }),
       // Where no row goes again, none of these gets shorter by itself.
       ...(back === undefined && (isMoved || own !== null)
         ? { follows: true }

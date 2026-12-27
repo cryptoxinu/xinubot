@@ -73,6 +73,50 @@ for (const p of ['google', 'microsoft'] as const) {
   });
 }
 
+for (const op of ['create', 'delete'] as const)
+  test(`calendar.write_once, one card for a late ${op} and Undo only for a deletion`, async (t) => {
+    const x = await calendarStart(t);
+    const account = await x.link('google', sam);
+    const w = await x.atWork();
+    const args = async () => {
+      if (op === 'create') return gym;
+      x.book(sam).put({ title: 'Gym', start: { ...gym.start, zone: 'Europe/Vienna' } });
+      const facts = factsOf(await x.tool(w, 'list', { from: DAY, to: DAY }));
+      const [one] = facts['events'] as { id: string; version: string }[];
+      assert.ok(one);
+      return { account, eventId: one.id, version: one.version };
+    };
+    const target = await args();
+    x.calendars.holdsNext = true;
+    const c = await soon(x, x.begin(w, op, target));
+    const { id, state } = x.actionOf(c);
+    assert.equal(state, 'unconfirmed', textOf(c));
+    await w.end();
+    x.calendars.release();
+    await tooLate(x);
+    assert.equal(x.action(id).state, 'confirmed');
+    await inTime(x, x.port('effects').reconcile(id));
+    assert.equal(x.calendars.writes().length, 1);
+    const told = x.cards('notice').filter((card) => {
+      const code = card.body['code'];
+      return typeof code === 'string' && /^(calendar|outcome)_/.test(code) && card.state === 'open';
+    });
+    assert.deepEqual(
+      told.map((card) => card.body['code']),
+      [op === 'delete' ? 'calendar_changed' : 'outcome_done'],
+    );
+    const notice = told[0]?.body['text'];
+    assert.ok(typeof notice === 'string');
+    if (op === 'create') {
+      assert.match(notice, /^A change to your calendar was done after all\./);
+      assert.equal(x.changes().length, 0);
+    } else {
+      assert.match(notice, /Gym/);
+      await x.undo();
+    }
+    assert.equal(x.book(sam).entries.filter((e) => e.title === 'Gym' && !e.gone).length, 1);
+  });
+
 /** More events are made here in a day than go without a yes, so the owner has allowed them. */
 const mayMake = (x: CalendarTest, account: string): void => {
   x.grant({
