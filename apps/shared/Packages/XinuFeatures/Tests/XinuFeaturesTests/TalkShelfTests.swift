@@ -234,11 +234,11 @@ import XinuSync
     #expect(offered("mail to me@a").isEmpty && offered("no call here").isEmpty)
   }
 
-  @Test func aTapWritesTheWholeName() throws {
+  @Test func aTapWritesTheChosenSlug() throws {
     let atlas = try #require(Self.bots.first { $0.slug == "atlas" })
-    #expect(Mentions.completed("Ask @at", with: atlas, among: Self.bots) == "Ask @Atlas ")
+    #expect(Mentions.completed("Ask @at", with: atlas, among: Self.bots) == "Ask @[atlas] ")
     let twin = Self.bot("atlas-2", "Atlas")
-    #expect(Mentions.completed("@", with: twin, among: Self.bots + [twin]) == "@atlas-2 ")
+    #expect(Mentions.completed("@", with: twin, among: Self.bots + [twin]) == "@[atlas-2] ")
   }
 }
 

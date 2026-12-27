@@ -26,12 +26,31 @@ test('mentions: a name counts where the owner calls somebody, whole and in any c
   assert.deepEqual(called('@doc-1 or @Frau Müller'), [['doc-1'], ['doc-1', 'doc-2']]);
 });
 
-test('mentions: completion can end a shorter name with a comma before the next words', () => {
+test('mentions: a queued choice keeps its slug when a longer name appears before delivery', () => {
   const maps = { slug: 'maps', name: 'Maps' };
+  const queued = '@[maps] help me';
+  assert.deepEqual(calledIn(queued, [maps]), [[maps]]);
   const helper = { slug: 'helper', name: 'Maps Help' };
   const bots = [maps, helper];
+  assert.deepEqual(calledIn(queued, bots), [[maps]]);
   assert.deepEqual(calledIn('@Maps, help me', bots), [[maps]]);
   assert.deepEqual(calledIn('@Maps help me', bots), [[helper]]);
+});
+
+test('mentions: only the chosen slug can answer, even if a display name copies the brackets', () => {
+  const maps = { slug: 'maps', name: 'City Guide' };
+  const others = [
+    { slug: 'atlas', name: 'Maps' },
+    { slug: 'copy', name: '[maps]' },
+    { slug: 'longer', name: '[maps] Help' },
+  ];
+  assert.deepEqual(calledIn('@[maps] help me', [...others, maps]), [[maps]]);
+  assert.deepEqual(calledIn('@[maps] help me', others), []);
+});
+
+test('mentions: choices and typed names share boundaries, order and deduplication', () => {
+  assert.deepEqual(called('Ask @[doc-2], @Chef and @[chef].'), [['doc-2'], ['chef']]);
+  assert.deepEqual(called('me@[chef] /@[chef] @[chef].example @[chef]s @[chef'), []);
 });
 
 test('mentions: an address, a path, a longer word and an unknown name call nobody', () => {

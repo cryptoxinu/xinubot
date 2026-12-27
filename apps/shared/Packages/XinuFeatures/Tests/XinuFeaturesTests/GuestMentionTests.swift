@@ -21,49 +21,63 @@ import XinuProtocol
   @Test func aNameSharedWithTheCurrentSlugCanStillBeCompleted() {
     #expect(help("Ask @Atlas", []) == .choices([Self.maps]))
     #expect(Mentions.label(for: Self.maps, among: Self.bots) == "Atlas @maps")
-    #expect(Mentions.completed("Ask @At", with: Self.maps, among: Self.bots) == "Ask @maps ")
+    #expect(Mentions.completed("Ask @At", with: Self.maps, among: Self.bots) == "Ask @[maps] ")
     #expect(help("Ask @maps", []) == .none)
   }
 
   @Test func aLongerNameCannotTakeOverACompletedCall() {
     let maps = Self.bot("maps", "Maps")
+    let queued = Mentions.completed("@Ma", with: maps, among: [Self.home, maps]) + "help me"
+    #expect(queued == "@[maps] help me")
     let helper = Self.bot("helper", "Maps Help")
     let bots = [Self.home, maps, helper]
     let choices = Mentions.offered(for: "@Maps", among: bots, besides: "atlas", in: "personal")
     #expect(choices.contains(maps) && choices.contains(helper))
     #expect(Mentions.label(for: maps, among: bots) == "Maps")
-    #expect(Mentions.completed("@Ma", with: maps, among: bots) + "help me" == "@Maps, help me")
-    #expect(Mentions.completed("@Ma", with: helper, among: bots) == "@Maps Help ")
+    #expect(Mentions.completed("@Ma", with: maps, among: bots) + "help me" == queued)
+    #expect(Mentions.completed("@Ma", with: helper, among: bots) == "@[helper] ")
   }
 
   @Test func aPrefixOfTheCurrentBotsNameUsesTheGuestsSlug() {
     let maps = Self.bot("guide", "Maps")
     let bots = [Self.bot("atlas", "MAPS Help"), maps]
     #expect(Mentions.label(for: maps, among: bots) == "Maps @guide")
-    #expect(Mentions.completed("Ask @Ma", with: maps, among: bots) == "Ask @guide ")
+    #expect(Mentions.completed("Ask @Ma", with: maps, among: bots) == "Ask @[guide] ")
   }
 
-  @Test(arguments: ["Maps,", "Maps, Help"])
-  func aCommaInAnotherNameCanRuleOutTheLastSafeCompletion(_ name: String) {
+  @Test(arguments: ["Maps,", "Maps, Help", "[maps] Help"])
+  func punctuationInAnotherNameCannotTakeOverAChoice(_ name: String) {
     let maps = Self.bot("maps", "Maps")
     let bots = [Self.home, maps, Self.bot("helper", "Maps Help"), Self.bot("more", name)]
     let choices = Mentions.offered(for: "@Ma", among: bots, besides: "atlas", in: "personal")
-    #expect(!choices.contains(maps))
-    #expect(Mentions.completed("@Ma", with: maps, among: bots) == "@Ma")
+    #expect(choices.contains(maps))
+    let completed = Mentions.completed("@Ma", with: maps, among: bots)
+    #expect(completed == "@[maps] ")
+    #expect(Mentions.offered(for: completed, among: bots, besides: "atlas", in: "personal").isEmpty)
   }
 
   @Test func aDisplayNameCannotIntroduceASecondCall() {
     let guest = Self.bot("guide", "Guide @maps")
-    #expect(Mentions.completed("@gu", with: guest, among: Self.bots + [guest]) == "@guide ")
+    #expect(Mentions.completed("@gu", with: guest, among: Self.bots + [guest]) == "@[guide] ")
+  }
+
+  @Test func aNameThatLooksLikeAChoiceIsOfferedWithItsOwnSlug() {
+    let guest = Self.bot("guide", "[maps]")
+    let bots = Self.bots + [guest]
+    let choices = Mentions.offered(for: "@[ma", among: bots, besides: "atlas", in: "personal")
+    #expect(choices == [guest])
+    #expect(Mentions.label(for: guest, among: bots) == "[maps] @guide")
+    #expect(Mentions.completed("@[ma", with: guest, among: bots) == "@[guide] ")
   }
 
   @Test func anotherGuestsSlugAlsoCounts() {
     let guide = Self.bot("guide", "MAPS")
     let bots = Self.bots + [guide]
-    #expect(Mentions.completed("@ma", with: guide, among: bots) == "@guide ")
-    // Neither @Atlas nor @maps can address the maps bot alone.
-    #expect(Mentions.offered(for: "@at", among: bots, besides: "atlas", in: "personal").isEmpty)
-    #expect(Mentions.completed("@at", with: Self.maps, among: bots) == "@at")
+    #expect(Mentions.completed("@ma", with: guide, among: bots) == "@[guide] ")
+    // Neither @Atlas nor @maps can address the maps bot alone, but a tap still can.
+    let choices = Mentions.offered(for: "@at", among: bots, besides: "atlas", in: "personal")
+    #expect(choices == [Self.maps])
+    #expect(Mentions.completed("@at", with: Self.maps, among: bots) == "@[maps] ")
   }
 
   @Test func copiedMentionsDoNotAskForACompletionOrAWarning() {
@@ -83,10 +97,10 @@ import XinuProtocol
   }
 
   @Test func pastingAfterCompletionChangesTheRouteOnlyIfThePasteWillBeSent() {
-    let start = "@maps ".utf16.count
+    let start = "@[maps] ".utf16.count
     let pasted = TextSpan(start: start, end: start + 2, kind: .pasted)
-    #expect(help("@maps go", [pasted]) == .copied)
-    #expect(help("@maps   ", [pasted]) == .none)
+    #expect(help("@[maps] go", [pasted]) == .copied)
+    #expect(help("@[maps]   ", [pasted]) == .none)
     #expect(help("  @ma", [TextSpan(start: 0, end: 2, kind: .pasted)]) == .choices([Self.maps]))
   }
 

@@ -11,7 +11,7 @@ const NO_CALL_AFTER = /[\p{L}\p{N}_.%+\-/@=&#]$/u;
 const goesOn = (rest: string): boolean =>
   PART_OF_A_WORD.test([...rest][0] ?? '') || /^[.@][\p{L}\p{N}]/u.test(rest);
 
-/** Those that a message calls with @name or @slug, each once and in their order. The longest name counts. */
+/** Each call once, in order. A tap writes @[slug]. For a typed @name or @slug the longest name counts. */
 export function calledIn<T extends Callable>(words: string, bots: readonly T[]): T[][] {
   const names = bots
     .flatMap((bot) =>
@@ -23,6 +23,13 @@ export function calledIn<T extends Callable>(words: string, bots: readonly T[]):
   for (const { index } of words.matchAll(/@/gu)) {
     if (NO_CALL_AFTER.test(words.slice(0, index))) continue;
     const rest = words.slice(index + 1);
+    // A queued choice cannot be taken over by a new display name, even if the chosen bot is gone.
+    const choice = /^\[([a-z0-9-]+)\]/u.exec(rest);
+    if (choice !== null) {
+      const chosen = bots.find((bot) => bot.slug === choice[1]);
+      if (chosen !== undefined && !goesOn(rest.slice(choice[0].length))) found.set(chosen.slug, [chosen]);
+      continue;
+    }
     const first = names.find(
       ({ name }) => rest.slice(0, name.length).toLowerCase() === name && !goesOn(rest.slice(name.length)),
     );

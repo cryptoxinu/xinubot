@@ -1,8 +1,8 @@
 import Foundation
 import XinuProtocol
 
-/// Another bot is called into a talk with @ and its name. The Mac finds the name in what was sent
-/// (`daemon/src/bots/delegation/mentions.ts`); this only helps to write one.
+/// The Mac reads @name and @[slug] in what was sent (`daemon/src/bots/delegation/mentions.ts`).
+/// A tap writes the slug so the words after it cannot become part of a longer name.
 enum Mentions {
   static let most = 4
   private static let longest = 40
@@ -62,52 +62,41 @@ enum Mentions {
             != nil
         }
     }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-    return Array(found.lazy.filter { address(for: $0, among: bots) != nil }.prefix(most))
+    return Array(found.prefix(most))
   }
 
-  /// The Mac looks up names and slugs together, including those of the bot already in the talk.
+  /// For a hand-written @name the Mac looks up names and slugs together, longest first.
   private static func unique(
-    _ name: String, punctuation: String = "", for bot: BotRecord, among bots: [BotRecord]
+    _ name: String, for bot: BotRecord, among bots: [BotRecord]
   ) -> Bool {
     let key = name.lowercased()
     // A second @ can start another call. The Mac slices by the UTF-16 length of the lowercased key.
-    guard !key.isEmpty, !name.contains("@"), key.utf16.count == name.utf16.count else {
+    guard !key.isEmpty, !name.hasPrefix("["), !name.contains("@"),
+      key.utf16.count == name.utf16.count
+    else {
       return false
     }
-    // The longest match wins. Neither the punctuation nor the words after the space
-    // may turn this address into another bot's name.
-    let end = key + punctuation
-    let prefix = end + " "
+    let prefix = key + " "
     return !bots.contains { other in
       other.slug != bot.slug
         && [other.name, other.slug].contains {
           let candidate = $0.lowercased()
-          return candidate == key || candidate == end || candidate.utf16.starts(with: prefix.utf16)
+          return candidate == key || candidate.utf16.starts(with: prefix.utf16)
         }
     }
   }
 
-  private static func address(
-    for bot: BotRecord, among bots: [BotRecord]
-  ) -> (name: String, punctuation: String)? {
-    for punctuation in ["", ","] {
-      for name in [bot.name, bot.slug]
-      where unique(name, punctuation: punctuation, for: bot, among: bots) {
-        return (name, punctuation)
-      }
-    }
-    return nil
-  }
-
   static func label(for bot: BotRecord, among bots: [BotRecord]) -> String {
-    address(for: bot, among: bots)?.name == bot.name ? bot.name : "\(bot.name) @\(bot.slug)"
+    if bot.name.lowercased() == bot.slug || unique(bot.name, for: bot, among: bots) {
+      return bot.name
+    }
+    return "\(bot.name) @\(bot.slug)"
   }
 
+  /// A choice must still address the same bot if the roster changes while the message waits.
   static func completed(_ text: String, with bot: BotRecord, among bots: [BotRecord]) -> String {
-    guard let begun = begun(in: text), let address = address(for: bot, among: bots) else {
-      return text
-    }
-    return String(text[...begun]) + address.name + address.punctuation + " "
+    guard let begun = begun(in: text), bots.contains(bot) else { return text }
+    return String(text[...begun]) + "[\(bot.slug)] "
   }
 
   /// The @ with which a name begins at the end of the text.
@@ -115,6 +104,7 @@ enum Mentions {
     guard let at = text.lastIndex(of: "@"), text.distance(from: at, to: text.endIndex) <= longest,
       !text[at...].contains(where: \.isNewline)
     else { return nil }
+    if text[at...].hasPrefix("@["), text[at...].contains("]") { return nil }
     return canBegin(at, in: text) ? at : nil
   }
 
