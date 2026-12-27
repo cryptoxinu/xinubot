@@ -58,10 +58,15 @@ enum Disk {
   }
 
   /// What the volume holds itself: `statfs` counts the volumes beside it too.
-  static func used(at url: URL) -> Int? {
+  static func used(at url: URL) -> Int? { fact(ATTR_VOL_SPACEUSED, of: url) }
+
+  /// What macOS keeps for the volume, also of what it holds. `statfs` of the volumes beside it does not count it as free.
+  static func reserved(at url: URL) -> Int? { fact(ATTR_VOL_RESERVED_SIZE, of: url) }
+
+  private static func fact(_ one: some BinaryInteger, of url: URL) -> Int? {
     var wanted = attrlist()
     wanted.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
-    wanted.volattr = attrgroup_t(ATTR_VOL_INFO) | attrgroup_t(ATTR_VOL_SPACEUSED)
+    wanted.volattr = attrgroup_t(ATTR_VOL_INFO) | attrgroup_t(one)
     // The length of the answer, and the number behind it.
     var answer = [UInt8](repeating: 0, count: 12)
     guard getattrlist(path(url), &wanted, &answer, answer.count, 0) == 0 else { return nil }

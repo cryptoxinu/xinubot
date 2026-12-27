@@ -589,7 +589,8 @@ export class MacLife {
       return refuse('disk_low', 'its copies hold too much of the disk');
     const { volume } = facts.disk;
     const need = {
-      ...{ memoryBytes: mostMemory(size), diskBytes: room.growth, besideBytes: room.beside },
+      ...{ memoryBytes: mostMemory(size), diskBytes: room.growth },
+      ...{ keptBytes: room.kept, besideBytes: room.beside },
       isKept: op === 'start' && this.#keeper !== null,
       ...(volume === null ? {} : { volumeFreeBytes: volume.free }),
     };

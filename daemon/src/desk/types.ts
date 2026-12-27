@@ -49,8 +49,11 @@ export type MacPlace = 'data' | 'open' | 'closed' | 'not_made';
 export interface MacDisk {
   /** What is free on the whole start disk, whoever uses it. */
   startDiskFree: number;
-  /** The guest's own volume. Null where its files lie in the data folder. */
-  volume: { used: number; free: number } | null;
+  /**
+   * The guest's own volume. Null where its files lie in the data folder. `reserved`: what macOS keeps for it, with what it
+   * holds already. `startDiskFree` is without it.
+   */
+  volume: { used: number; free: number; reserved?: number } | null;
   /** What the disk the guest works on holds now, with the blocks it shares with a copy. */
   liveHeld: number;
   copies: readonly CopyName[];

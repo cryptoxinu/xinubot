@@ -101,7 +101,8 @@ test('home-setup: an account, a locked volume, the app, and a second run changes
   assert.ok(volume !== undefined && second !== undefined && more.length === 0);
   const options = ['-stdinpassphrase', '-reserve', '20g', '-quota', '40g', '-nomount'];
   assert.deepEqual(volume.options, options);
-  assert.deepEqual(second.options, ['-stdinpassphrase', '-quota', '64g', '-nomount']);
+  // All of it is kept free: a write that finds no room would harm the disk of that Mac.
+  assert.deepEqual(second.options, ['-stdinpassphrase', '-reserve', '64g', '-quota', '64g', '-nomount']);
   assert.equal(second.key, volume.key);
   assert.deepEqual(now.open, { [l.at(PLACE)]: volume.uuid, [l.at(MAC)]: second.uuid });
   assert.doesNotMatch(r.text, /a Mac of its own later/);
@@ -162,7 +163,7 @@ test('home-setup: the data gets its whole share, and the own Mac of the bot wait
   assert.equal(later.status, 0, later.text);
   assert.doesNotMatch(later.text, /a Mac of its own later/);
   const [same, own] = l.mac.volumes;
-  assert.deepEqual([same, own?.options[2]], [data, '64g']);
+  assert.deepEqual([same, own?.options.slice(1, 5)], [data, ['-reserve', '64g', '-quota', '64g']]);
   assert.deepEqual(l.mac.open, { [l.at(PLACE)]: data.uuid, [l.at(MAC)]: own?.uuid });
   assert.doesNotMatch(l.steps(), /unmount/);
   assert.equal(l.restart(LABEL), 0);

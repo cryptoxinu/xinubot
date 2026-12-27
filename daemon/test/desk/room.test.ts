@@ -16,12 +16,17 @@ const with64 = (live: number, held: number, o: Partial<MacDisk> = {}): Partial<M
 
 test('room.first_start: a new guest starts on its volume of 64 GB, though its copy looks as large as its disk', () => {
   // The disk may still grow by 26.7 GB, and the copies may keep 8.
-  assert.deepEqual(start(), { kind: 'fits', growth: size.diskBytes - 27 * GB + COPIES_MOST, beside: 0 });
+  assert.deepEqual(start(), {
+    kind: 'fits',
+    growth: size.diskBytes - 27 * GB + COPIES_MOST,
+    kept: 0,
+    beside: 0,
+  });
 });
 
 test('room.full_disk: a full disk and full copies still leave the volume 2 GB', () => {
   const full = start(with64(size.diskBytes, COPIES_MOST));
-  assert.deepEqual(full, { kind: 'fits', growth: 0, beside: 0 });
+  assert.deepEqual(full, { kind: 'fits', growth: 0, kept: 0, beside: 0 });
   assert.ok(64 * GB - size.diskBytes - COPIES_MOST > 2 * GB);
 });
 
@@ -45,9 +50,40 @@ test('room.start_disk: 110 GB stay free for others after all that the guest may 
   assert.equal(start({ startDiskFree: NaN }).kind, 'full');
 });
 
+test('room.reserved: what macOS keeps for the volume is not asked of the start disk once more', () => {
+  const growth = size.diskBytes - 27 * GB + COPIES_MOST;
+  const volume = { used: 27 * GB, free: 37 * GB, reserved: 64 * GB };
+  // What is free on the start disk is without the reserve already, so 110 GB there are enough.
+  assert.deepEqual(start({ volume, startDiskFree: 110 * GB }), {
+    kind: 'fits',
+    growth,
+    kept: growth,
+    beside: 0,
+  });
+  const short = start({ volume, startDiskFree: 110 * GB - 1 });
+  assert.ok(short.kind === 'full' && short.where === 'start_disk' && short.need === 110 * GB);
+  // Of a smaller reserve only what is not used yet.
+  const part = start({ volume: { ...volume, reserved: 30 * GB }, startDiskFree: 110 * GB + growth - 3 * GB });
+  assert.deepEqual(part, { kind: 'fits', growth, kept: 3 * GB, beside: 0 });
+  // One that is used up keeps nothing more, and gives nothing back.
+  const used = start({ volume: { ...volume, reserved: 20 * GB }, startDiskFree: 110 * GB + growth - 1 });
+  assert.equal(used.kind, 'full');
+});
+
+test('room.reserved: right after a setup with just enough room the Mac can be made', () => {
+  // 204 GB were free. 20 are kept for the data and 64 for the Mac.
+  const disk = newGuest({
+    ...{ liveHeld: 0, copies: [], startDiskFree: (204 - 20 - 64) * GB },
+    volume: { used: 0, free: 64 * GB, reserved: 64 * GB },
+  });
+  assert.deepEqual(roomFor('create', disk, size), {
+    ...{ kind: 'fits', growth: 54 * GB, kept: 54 * GB, beside: 9 * GB },
+  });
+});
+
 test('room.data_folder: with no volume of its own nobody knows what the copies hold, so all of it counts as to come', () => {
   const growth = size.diskBytes - 27 * GB + COPIES_MOST;
-  assert.deepEqual(start({ volume: null }), { kind: 'fits', growth, beside: 0 });
+  assert.deepEqual(start({ volume: null }), { kind: 'fits', growth, kept: 0, beside: 0 });
   assert.equal(start({ volume: null, startDiskFree: 110 * GB + growth - 1 }).kind, 'full');
 });
 
@@ -60,7 +96,7 @@ test('room.create: the image of Apple and the guest fit the volume, and what is 
   const empty = { liveHeld: 0, copies: [] };
   const create = (startDiskFree: number, free = 64 * GB) =>
     roomFor('create', newGuest({ ...empty, startDiskFree, volume: { used: 0, free } }), size);
-  assert.deepEqual(create(173 * GB), { kind: 'fits', growth: 54 * GB, beside: 9 * GB });
+  assert.deepEqual(create(173 * GB), { kind: 'fits', growth: 54 * GB, kept: 0, beside: 9 * GB });
   assert.deepEqual(create(173 * GB - 1), {
     ...{ kind: 'full', where: 'start_disk', have: 173 * GB - 1, need: 173 * GB },
   });

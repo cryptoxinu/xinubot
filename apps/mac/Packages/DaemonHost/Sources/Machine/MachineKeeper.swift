@@ -545,7 +545,7 @@ public actor MachineKeeper: NamespaceHandling {
       guard let used = Disk.used(at: disk), let free = Disk.free(at: disk) else {
         throw HelperFailure(.toolFailed, "the volume of this Mac does not say how full it is")
       }
-      volume = VmVolume(used: used, free: free)
+      volume = VmVolume(used: used, free: free, reserved: Disk.reserved(at: disk))
     }
     guard let startFree = Disk.free(at: Disk.start) else {
       throw HelperFailure(.toolFailed, "the start disk does not say how full it is")

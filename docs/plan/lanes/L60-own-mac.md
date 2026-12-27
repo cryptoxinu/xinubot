@@ -170,7 +170,7 @@ host or for this installation), `policy_blocked` (another space), `not_found`, `
 | `memory` | the host has 24 GB or more | same |
 | `room` | `bigPieces.take('machine', ...)` said yes. It is given back when the process of the guest has ended, not when it was asked to. No second installation on the host is in use (R-246) | same |
 | `volume` | where the setup made a folder `mac`, the volume with its key is open on it. Otherwise nothing is made, started, changed or deleted, and no other folder is used. The same holds for going back and deleting | same |
-| `disk` | 54 GB free on the guest's volume and 119 GB on the start disk beside it: 9 for what the installer unpacks, and the 110 that a start leaves free (R-560, point 6); 173 GB where both are one | what the disk may still grow by, and what the copies may still keep of their 8 GB, fits the volume and leaves 110 GB of the start disk free |
+| `disk` | 54 GB free on the guest's volume and 119 GB on the start disk beside it: 9 for what the installer unpacks, and the 110 that a start leaves free (R-560, point 6); 173 GB where both are one | what the disk may still grow by, and what the copies may still keep of their 8 GB, fits the volume and leaves 110 GB of the start disk free. What the volume keeps free for it already (`VmVolume.reserved`) is not asked of the start disk once more; the same when one is made (CHANGES 1387) |
 | `os` | the host's macOS is supported for guests and not older than the restore image | the guest's macOS is not newer than the host's |
 | `link` | the link of E11 can be built on this host | the proxy has issued a credential for this start |
 | `home` | not checked | the home's outer address is known, or was within the last day (R-604) |
@@ -400,6 +400,7 @@ L60a:
 |---|---|---|
 | `precheck_table` | unit | Each failing check alone refuses create and start, with its message and no file left |
 | `size_by_host` | unit | 16 GB give no guest; 24, 32, 48 and 64 GB give 4 GB and 2 cores; 8 GB and 4 cores are there from 32 GB, for a guest that is always ready |
+| `room.reserved` | unit | Right after a setup with just the room that it asks for, a guest can be made; a reserve that is used up gives nothing |
 | `room.first_start`, `room.copies_over` | unit | A new guest starts on its volume of 64 GB; copies over 8 GB lose `before_run` first, and still over is `disk_low` |
 | `start.lost_answer`, `start.no_desktop`, `start.disabled`, `create.reserves` | integration, simulated guest and clock | One process for one attempt; a hello is no desktop; three attempts without `ready` are `failed`; a setting that is off starts nothing; making a guest takes the reservation too |
 | `pause.no_lease`, `pause.slow_cancel`, `pause.while_starting` | integration, simulated | The guest stands still within 2 seconds whoever started it, also when a run holds on for all of them, and one that starts is ended |

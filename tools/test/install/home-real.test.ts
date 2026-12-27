@@ -491,7 +491,7 @@ test(
     assert.equal(as(l, `ls '${l.place}/kept'`).status, 0);
     const [own] = macs(l);
     assert.ok(own !== undefined);
-    assert.deepEqual([gb(own.CapacityReserve), gb(own.CapacityQuota), own.Encryption], [0, 2, true]);
+    assert.deepEqual([gb(own.CapacityReserve), gb(own.CapacityQuota), own.Encryption], [2, 2, true]);
     assert.notEqual(own.APFSVolumeUUID, volume.APFSVolumeUUID);
     assert.match(mounted(l, l.second), /nosuid/);
     assert.equal(facts(l.second), 'xinutrial 700');

@@ -39,8 +39,9 @@ VAR=/private/var
 # The owner of the folders that root works in.
 ROOT=0
 # What the data may use, and how much of it is kept free for it even when others fill the disk. What the volume of the bot's
-# own Mac may use. What the others have left when the bot uses all of that. The data comes first: macOS cannot change the limit
-# of a volume later, so the bot's own Mac has a volume of its own, and that is made whole or not yet.
+# own Mac may use: all of it is kept free, because a write that finds no room harms the disk of that Mac. What the others have
+# left when the bot uses all of that. The data comes first: macOS cannot change the limit or the reserve of a volume later, so
+# the bot's own Mac has a volume of its own, and that is made whole or not yet.
 DATA_GB=40
 RESERVE_GB=20
 MAC_GB=64
@@ -887,7 +888,8 @@ volume_of "" "$volume" "Make the encrypted volume $volume for the data: $RESERVE
 uuid=$made
 mac_uuid=
 if [ -n "$mac_at" ] || [ -z "$later" ]; then
-  volume_of mac- "$mac_volume" "Make the encrypted volume $mac_volume for the bot's own Mac: it takes $MAC_GB GB at most" -quota "${MAC_GB}g"
+  volume_of mac- "$mac_volume" "Make the encrypted volume $mac_volume for the bot's own Mac: $MAC_GB GB are kept free for it, and it takes no more" \
+    -reserve "${MAC_GB}g" -quota "${MAC_GB}g"
   mac_uuid=$made
 fi
 

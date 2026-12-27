@@ -8,6 +8,8 @@ import type { MacSize } from './types.ts';
 export interface MacNeed {
   memoryBytes: number;
   diskBytes: number;
+  /** What of that its volume keeps for it already. */
+  keptBytes: number;
   /** What it takes from the start disk beside its own volume. */
   besideBytes: number;
   volumeFreeBytes?: number;

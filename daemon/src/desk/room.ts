@@ -19,12 +19,13 @@ const UNPACKED = 9 * GB;
 export const MAKING_LEAST = 1 * GB;
 
 /**
- * `growth`: what the files may still take, which is reserved with the start. `beside`: what goes to the start disk whatever
+ * `growth`: what the files may still take, which is reserved with the start. `kept`: how much of it macOS keeps for their
+ * volume already, so that the start disk does not lose it once more. `beside`: what goes to the start disk whatever
  * volume the files have. `drop`: this copy goes first, and then it is
  * measured again. `where`: which place is too small. `copies` means that they hold more than they may.
  */
 export type Room =
-  | { kind: 'fits'; growth: number; beside: number }
+  | { kind: 'fits'; growth: number; kept: number; beside: number }
   | { kind: 'drop'; copy: 'before_run' }
   | { kind: 'full'; where: 'volume' | 'start_disk' | 'copies'; have: number; need: number };
 
@@ -45,11 +46,15 @@ export function roomFor(op: MacOp, d: MacDisk, size: MacSize): Room {
   return fits(d, Math.max(0, size.diskBytes - d.liveHeld) + COPIES_MOST - held, 0);
 }
 
-/** `beside` is taken from the start disk alone. A volume takes what it holds from the start disk too. A size that nobody knows is not enough. */
+/**
+ * `beside` is taken from the start disk alone. A volume takes from the start disk too what it holds beyond its reserve. A size
+ * that nobody knows is not enough.
+ */
 function fits(d: MacDisk, growth: number, beside: number): Room {
   if (d.volume !== null && !(d.volume.free >= growth))
     return { kind: 'full', where: 'volume', have: d.volume.free, need: growth };
-  const need = START_DISK_KEEPS + growth + beside;
+  const kept = Math.min(growth, Math.max(0, (d.volume?.reserved ?? 0) - (d.volume?.used ?? 0)));
+  const need = START_DISK_KEEPS + growth - kept + beside;
   if (!(d.startDiskFree >= need)) return { kind: 'full', where: 'start_disk', have: d.startDiskFree, need };
-  return { kind: 'fits', growth, beside };
+  return { kind: 'fits', growth, kept, beside };
 }

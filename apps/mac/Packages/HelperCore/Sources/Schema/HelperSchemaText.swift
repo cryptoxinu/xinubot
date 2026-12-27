@@ -427,7 +427,7 @@ let helperSchemaText = #"""
   "VmStartParams":{"type":"object","additionalProperties":false,"required":["space","attempt","size","proxy"],"properties":{"space":{"type":"string","maxLength":64},"attempt":{"type":"integer","minimum":0,"maximum":9007199254740991},"size":{"$ref":"#/$defs/VmSize"},"proxy":{"$ref":"#/$defs/VmProxy"}}},
   "VmStatus":{"type":"object","additionalProperties":false,"required":["stage"],"properties":{"attempt":{"type":"integer","minimum":0,"maximum":9007199254740991},"stage":{"type":"string","enum":["making","started","hello","desktop","ready","off","failed"]},"volumeFree":{"type":"integer","minimum":0,"maximum":9007199254740991},"resting":{"type":"boolean"},"inside":{"$ref":"#/$defs/VmInside"}}},
   "VmStopParams":{"type":"object","additionalProperties":false,"required":["attempt","force"],"properties":{"attempt":{"type":"integer","minimum":0,"maximum":9007199254740991},"force":{"type":"boolean"}}},
-  "VmVolume":{"type":"object","additionalProperties":false,"required":["used","free"],"properties":{"used":{"type":"integer","minimum":0,"maximum":9007199254740991},"free":{"type":"integer","minimum":0,"maximum":9007199254740991}}},
+  "VmVolume":{"type":"object","additionalProperties":false,"required":["used","free"],"properties":{"used":{"type":"integer","minimum":0,"maximum":9007199254740991},"free":{"type":"integer","minimum":0,"maximum":9007199254740991},"reserved":{"type":"integer","minimum":0,"maximum":9007199254740991}}},
   "VmWakeParams":{"type":"object","additionalProperties":false,"required":["attempt"],"properties":{"attempt":{"type":"integer","minimum":0,"maximum":9007199254740991},"proxy":{"$ref":"#/$defs/VmProxy"}}}
   }}
   """#

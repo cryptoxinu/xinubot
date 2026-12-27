@@ -8036,9 +8036,11 @@ export interface VmSpaceParams {
   space: string;
 }
 
+/** The volume of a bot's Mac. reserved: what macOS keeps for it even when others fill the disk, with what it holds already. What is free on the start disk does not count it. Absent: nobody could say. */
 export interface VmVolume {
   used: number;
   free: number;
+  reserved?: number;
 }
 
 /** What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. liveHeld: with the blocks that a copy shares. imageOs, guestOs: absent, nobody could say. */

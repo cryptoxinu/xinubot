@@ -612,6 +612,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
     b.around.place.withLock { $0 = MachinePlace(kind: .open, disk: b.scratch.url) }
     let volume = try #require(try await b.facts().volume)
     #expect(volume.used > 0 && volume.free > 0)
+    #expect(volume.reserved == 0, "macOS says of each volume what it keeps for it")
   }
 
   @Test("a damaged guest keeps its space")

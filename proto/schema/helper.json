@@ -1923,12 +1923,14 @@
       "properties": { "space": { "type": "string", "maxLength": 64 } }
     },
     "VmVolume": {
+      "description": "The volume of a bot's Mac. reserved: what macOS keeps for it even when others fill the disk, with what it holds already. What is free on the start disk does not count it. Absent: nobody could say.",
       "type": "object",
       "additionalProperties": false,
       "required": ["used", "free"],
       "properties": {
         "used": { "type": "integer", "minimum": 0 },
-        "free": { "type": "integer", "minimum": 0 }
+        "free": { "type": "integer", "minimum": 0 },
+        "reserved": { "type": "integer", "minimum": 0 }
       }
     },
     "VmHost": {

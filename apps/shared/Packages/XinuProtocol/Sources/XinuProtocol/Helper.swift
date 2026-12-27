@@ -3074,13 +3074,16 @@ public struct VmSpaceParams: Codable, Sendable, Equatable {
   }
 }
 
+/// The volume of a bot's Mac. reserved: what macOS keeps for it even when others fill the disk, with what it holds already. What is free on the start disk does not count it. Absent: nobody could say.
 public struct VmVolume: Codable, Sendable, Equatable {
   public var used: Int
   public var free: Int
+  public var reserved: Int?
 
-  public init(used: Int, free: Int) {
+  public init(used: Int, free: Int, reserved: Int? = nil) {
     self.used = used
     self.free = free
+    self.reserved = reserved
   }
 }
 
