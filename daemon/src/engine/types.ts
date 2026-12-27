@@ -649,12 +649,15 @@ export interface PauseSwitch {
   /** Before the transaction of a pause: from here on nothing goes out. A resume has no need of it. */
   begin(): void;
   /**
-   * In the caller's transaction: the switch, what a pause holds back, the audit row and the event. It does nothing when
-   * the switch stands so already. The barrier falls after the commit of a resume, or when a pause is rolled back.
+   * In the caller's transaction: the switch, what a pause holds back, the audit row and the event. The owner, an update, a
+   * restart of the Mac and an empty battery each have a hold of their own. `by` says whose this is, and a resume lets go
+   * of that one alone: the barrier falls after the commit that ends the last, or when a pause is rolled back.
    * `expectedBackAt`, of a pause before a planned stop, goes to every device as `nextExpectedAt`. It also counts when it
    * comes or changes while the pause stands, and goes with the resume. One that is not ahead is left out.
    */
   write(t: Tx, on: boolean, by: string, expectedBackAt?: number): void;
+  /** What still holds everything back, a sentence for each, for the owner. Null: nothing does. */
+  stillHeld(r: Pick<Tx, 'prepare'>): string | null;
   /**
    * After the commit, after each repeat and after a transaction that failed. It reads the switch as it is committed: when
    * it is on, what runs has ended within two seconds of `begin`.

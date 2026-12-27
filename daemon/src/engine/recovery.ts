@@ -10,7 +10,7 @@ import { LEASE_MS } from './lease.ts';
 import { RESTORE, begunAt, isBelow, timeUp } from './links.ts';
 import { holdAll } from './owner-dispatch.ts';
 import { sentByEngine } from './registry.ts';
-import { PARKED, actionsWhere, isActive, isParking, isPaused, readRun, runsWhere } from './rows.ts';
+import { PARKED, PARKING, actionsWhere, isActive, isParking, isPaused, readRun, runsWhere } from './rows.ts';
 import { ALL_READ, endRun, endWork, orAside, queueNext } from './run-end.ts';
 import { moveRun } from './run-states.ts';
 import type { Action, Run } from './types.ts';
@@ -125,7 +125,7 @@ function* stillActive(e: Engine, t: Tx): Generator<Run> {
 function takeOver(e: Engine, t: Tx, run: Run): Run | null {
   const now = e.clock.now();
   const row = t.prepare('SELECT lease_until, lease_owner FROM runs WHERE id = ?').get([run.id]);
-  const crashes = row?.['lease_owner'] === PARKED ? 0 : 1;
+  const crashes = [PARKED, PARKING].includes(String(row?.['lease_owner'])) ? 0 : 1;
   if (crashes > 0 && run.recoveries >= MAX_RECOVERIES) {
     endRun(e, t, run, { state: 'failed', reason: 'crash_loop' });
     return null;

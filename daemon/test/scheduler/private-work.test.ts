@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { AutomationsAnswer, DigestCard, UpcomingAnswer } from '@xinu/proto';
+import type { AutomationPutAnswer, AutomationsAnswer, DigestCard, UpcomingAnswer } from '@xinu/proto';
 import { audienceOfAutomation } from '../../src/engine/automation-visibility.ts';
 import { Visibility } from '../../src/gateway/private.ts';
 import { meant } from '../../src/reminders/which.ts';
@@ -43,7 +43,7 @@ async function start(t: Parameters<typeof schedulerLab>[0]) {
       'private_to'
     ];
   return {
-    ...{ lab, b, mac, open, own, from },
+    ...{ lab, b, mac, open, own, from, talk },
     audience: (slug: string) => b.read((r) => audienceOfAutomation(r, id(slug))),
     /** The devices that a card with these words is for, the oldest first. Null: all. */
     cards: (kind: string, words: string): unknown[] =>
@@ -169,6 +169,26 @@ test('private.waiting: a version that waits in a private talk is on the list of 
   assert.deepEqual(await listed(mac), []);
 });
 
+test('private.counts: what removing a bot would leave alone counts for a device what that device sees', async (t) => {
+  const { lab, b, mac, open, own, from } = await start(t);
+  const counts = async (by = b.phone): Promise<{ automations: number; threads: number }> =>
+    (
+      await b.route<{ counts: { automations: number; threads: number } }>(
+        'GET /bots/{slug}',
+        { params: { slug: 'primary' } },
+        b.context(by),
+      )
+    ).counts;
+  const [mine, theirs] = [await counts(), await counts(mac)];
+  assert.equal(mine.automations, theirs.automations);
+  assert.equal(mine.threads, theirs.threads + 1);
+  await lab.make(automation({ ...GIFT, script: LOOKS }), from(own));
+  assert.equal((await counts()).automations, mine.automations + 1);
+  assert.equal((await counts(mac)).automations, theirs.automations);
+  await lab.make(automation({ slug: 'tide', name: 'The tide', script: LOOKS }), from(open));
+  assert.equal((await counts(mac)).automations, theirs.automations + 1);
+});
+
 test('private.notice: that it stands still is told on its device alone, wherever its talk has gone', async (t) => {
   const { lab, b, mac, own, from, cards, heard, head } = await start(t);
   await lab.make(automation({ ...GIFT, script: LOOKS }), from(own));
@@ -288,6 +308,65 @@ test('private.link: what goes wrong with a sheet that a private talk follows is 
   b.tx((x) => x.prepare('UPDATE threads SET archived_at = NULL').run());
   say(open, 'The list of shops is gone.');
   assert.deepEqual(cards('notice', 'list of shops'), [null]);
+});
+
+test('private.name: a short name of private work is no news to another device, whose own work gets another one', async (t) => {
+  const { lab, b, mac, own, from, listed } = await start(t);
+  await lab.make(automation({ ...GIFT, script: LOOKS }), from(own));
+  const put = (
+    by: typeof mac,
+    name: string,
+    more: { baseVersion?: number } = {},
+  ): Promise<AutomationPutAnswer> =>
+    b.route<AutomationPutAnswer>(
+      'PUT /automations/{bot}/{slug}',
+      {
+        params: { bot: 'primary', slug: 'gift' },
+        body: { clientOpId: `op-${name}`, automation: automation({ ...GIFT, name, script: OTHER }), ...more },
+      },
+      b.context(by),
+    );
+  const made = await put(mac, 'The boat', { baseVersion: 0 });
+  await rest();
+  assert.match(made.ref.slug, /^gift-[0-9a-f]{6}$/);
+  assert.deepEqual(
+    (await listed(mac)).map((a) => [a.slug, a.name]),
+    [[made.ref.slug, 'The boat']],
+  );
+  assert.equal((await put(mac, 'The ship')).ref.slug, made.ref.slug, 'and the same one again');
+  assert.equal((await listed()).find((a) => a.slug === 'gift')?.name, 'The gift');
+  await assert.rejects(put(mac, 'The raft', { baseVersion: 1 }), codeIs('not_found'));
+});
+
+test('private.left: work of a device that was removed pauses, and one card says so without its name', async (t) => {
+  const { lab, b, mac, own, from, talk, cards, heard, head } = await start(t);
+  said(lab);
+  const third = b.device('Another Mac');
+  await lab.make(automation({ ...GIFT, script: LOOKS }), from(talk(mac.deviceId)));
+  await lab.make(automation({ slug: 'boat', name: 'The boat', script: LOOKS }), from(talk(third.deviceId)));
+  await lab.make(automation({ slug: 'ring', name: 'The ring', script: LOOKS }), from(own));
+  await lab.make(automation({ slug: 'tide', name: 'The tide', script: LOOKS }));
+  const remove = async (deviceId: string): Promise<void> => {
+    b.tx((x) => void x.prepare("UPDATE devices SET state = 'revoked' WHERE id = ?").run([deviceId]));
+    await b.crash();
+  };
+  const causes = (slug: string): string[] => lab.stored(slug).holds.map((h) => h.cause);
+  const since = head();
+  await remove(mac.deviceId);
+  assert.deepEqual(['gift', 'boat', 'ring', 'tide'].map(causes), [['device_removed'], [], [], []]);
+  assert.deepEqual(cards('notice', 'removed device'), [null]);
+  assert.doesNotMatch(lab.notices('private_work_paused').join(), /gift|A Mac/i);
+  assert.doesNotMatch(heard(b.phone.deviceId, since), /"gift"|The gift/);
+
+  await b.crash();
+  await remove(third.deviceId);
+  assert.deepEqual(causes('boat'), ['device_removed']);
+  assert.equal(lab.notices('private_work_paused').length, 1, 'one card says it for all of them');
+
+  const before = lab.scripts.seen.length;
+  await lab.pass(DAY, HOUR);
+  const ran = lab.scripts.seen.slice(before).map((j) => j.input.automation);
+  assert.deepEqual(ran.toSorted(), ['ring', 'tide']);
 });
 
 test('private.nobody: where the talk that asked is gone, what it finds is shown to no device', async (t) => {

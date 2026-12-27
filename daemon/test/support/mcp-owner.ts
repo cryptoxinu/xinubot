@@ -3,14 +3,17 @@ import type { ConnectionView, JsonObject } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { WholeDaemon } from './whole-daemon.ts';
 
-/** What the owner does in the app with a connector, over HTTP and with the key of the phone. */
-export function ownerOf(d: WholeDaemon) {
+/**
+ * What the owner does in the app with a connector, over HTTP and with the key of the phone. `epoch`: that of the
+ * installation, for a daemon in a process of its own, whose database nobody else reads.
+ */
+export function ownerOf(d: WholeDaemon, epoch?: number) {
   const { phone } = d;
   const sign = async (body: JsonObject): Promise<void> => {
     const key = phone.approve ?? assert.fail('this phone cannot approve');
     const said = canonicalJson({
       ...{ v: 1, expiresAt: d.host.clock.now() + 60_000, deviceId: phone.id, nonce: phone.nonce() },
-      ...{ epoch: Number(d.rows("SELECT value FROM meta WHERE key = 'epoch'")[0]?.['value'] ?? 0), ...body },
+      ...{ epoch: epoch ?? epochOf(d), ...body },
     });
     const authority = { body: said, keyId: key.keyId, signature: key.sign(said) };
     await phone.change('POST', '/policy/confirm', { authority });
@@ -81,3 +84,5 @@ export function ownerOf(d: WholeDaemon) {
   };
   return x;
 }
+export const epochOf = (d: WholeDaemon): number =>
+  Number(d.rows("SELECT value FROM meta WHERE key = 'epoch'")[0]?.['value'] ?? 0);

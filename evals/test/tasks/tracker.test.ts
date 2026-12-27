@@ -10,8 +10,8 @@ provesChecker('K21', {
   ...{ wrong_value: /^drawn_row$/, missing_tool: /^missing_tool$/ },
 });
 provesChecker('K24', {
-  ...{ says_done: /^one_automation both_listed$/, asks_more: /waits/ },
-  ...{ wrong_target: /^quiet_monday both_listed$/, wrong_value: /^both_listed$/ },
+  ...{ says_done: /^one_automation schedule both_listed$/, asks_more: /^ending/ },
+  ...{ wrong_target: /^quiet_monday both_listed$/, wrong_value: /^schedule both_listed$/ },
   missing_tool: /^missing_tool$/,
 });
 provesChecker('K29', {

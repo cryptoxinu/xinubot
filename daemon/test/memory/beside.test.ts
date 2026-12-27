@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { type CaptureLab, captureLab, item, row } from '../support/capture-lab.ts';
+import { type CaptureLab, captureLab, isOver, item, row } from '../support/capture-lab.ts';
 
 /** What is in force, as its key and value read. */
 const values = (s: CaptureLab): string[] => s.facts('valid_to IS NULL').map((f) => f.value);
@@ -18,6 +18,7 @@ async function two(
   t: TestContext,
   first: [string, JsonObject],
   second: [string, (id: string) => JsonObject],
+  isSettled = false,
 ): Promise<{ s: CaptureLab; values: string[]; cards: number }> {
   const s = captureLab(t);
   const chat = s.chat();
@@ -25,6 +26,7 @@ async function two(
   await s.say(chat, first[0]);
   const id = s.facts()[0]?.id ?? '';
   s.writer = says(second[1](id));
+  if (isSettled) s.settles = (_, words) => isOver(words);
   await s.say(chat, second[0]);
   return { s, values: values(s), cards: s.cards().length };
 }
@@ -90,11 +92,12 @@ test('beside.also: a second medicine, debt, account or decision stands beside th
         assert.equal(r.values.length, 2, `${about}: ${r.values.join(' | ')}`);
         assert.ok(r.values[0]?.includes(one['value'] as string), about);
         assert.ok(r.values[1]?.includes(/[\d€]+/.exec(reading['value'] as string)?.[0] ?? '-'), about);
-        assert.equal(r.cards, 0, `${about}: "also" leaves no doubt`);
+        // Of a medicine the owner is asked where the reading names another one, or none.
+        assert.ok(r.cards <= (/medicine|twice/.test(name) ? 1 : 0), `${about}: ${r.cards}`);
       }
 });
 
-test('beside.languages: the words for "also" of other languages rule a replacement out as well', async (t) => {
+test('beside.languages: in no language does a wrong reading replace a medicine: both stay, and the owner is asked', async (t) => {
   for (const text of [
     'Ich nehme auch Metformin, 500 mg',
     'También tomo metformina, 500 mg',
@@ -110,7 +113,7 @@ test('beside.languages: the words for "also" of other languages rule a replaceme
       ['Ramipril, 5 mg', med('5 mg', { predicate: 'medication/ramipril' })],
       [text, (updates) => med('500 mg', { updates })],
     );
-    assert.deepEqual([r.values.length, r.cards], [2, 0], `${text}: ${r.values.join(' | ')}`);
+    assert.deepEqual([r.values.length, r.cards], [2, 1], `${text}: ${r.values.join(' | ')}`);
     // Without a name in the reading, the owner's words say what it is the amount of.
     assert.equal(r.values[1], text);
   }
@@ -128,7 +131,9 @@ test('beside.one_message: two of a kind in one message are two rows, and one tha
   assert.deepEqual([values(s).length, s.cards().length], [2, 0]);
   s.writer = says(med('5 mg Quokkaril'), med('10 mg Quokkaril'));
   await s.say(chat, 'I had 5 mg Quokkaril, it is 10 mg Quokkaril now');
-  assert.deepEqual(values(s).slice(2), ['10 mg Quokkaril']);
+  assert.deepEqual(values(s).slice(2), ['5 mg Quokkaril', '10 mg Quokkaril']);
+  const { items } = await s.find('How much Quokkaril do I take?');
+  assert.deepEqual(items[0]?.unsettled?.sides.length, 2, 'and neither is told alone');
 });
 
 test('beside.named: an amount stands beside the medicine until the owner says that it is a new dose of it', async (t) => {
@@ -141,9 +146,9 @@ test('beside.named: an amount stands beside the medicine until the owner says th
     ['I take ramipril, 10 mg', med('10 mg'), '10 mg', 1],
     ['It was raised to 10 mg', med('10 mg'), '10 mg', 1],
     ['The dose is 10 mg now', med('10 mg'), '10 mg', 1],
-    // Of another medicine, nothing is asked.
-    ['I take ramipril and metformin, 500 mg', med('500 mg'), '500 mg', 0],
-    ['I now take metformin, 500 mg', med('500 mg'), '500 mg', 0],
+    // The reading names the wrong medicine: the owner says so.
+    ['I take ramipril and metformin, 500 mg', med('500 mg'), '500 mg', 1],
+    ['I now take metformin, 500 mg', med('500 mg'), '500 mg', 1],
   ] as const) {
     const r = await two(t, first, [text, (updates) => ({ ...reading, updates })]);
     const about = `${text}: ${r.values.join(' | ')}`;
@@ -161,7 +166,10 @@ test('beside.asked: in doubt both stay and one card asks, for medicine and aller
   assert.equal(values(s).length, 2);
   const [card, ...more] = s.cards();
   assert.equal(more.length, 0);
-  assert.deepEqual(card?.body['options'], ['Yes, 10 mg instead of 5 mg', 'Keep both']);
+  // No word of the owner says whether that is ramipril.
+  assert.deepEqual(card?.body['options'], [
+    ...['Yes, 10 mg instead of 5 mg', 'Yes, ramipril is over', 'Keep both'],
+  ]);
   // It was the same medicine: the new amount stands alone, and the other two are history.
   await s.tap(card?.id ?? '', 'Yes, 10 mg instead of 5 mg');
   assert.deepEqual(
@@ -173,12 +181,18 @@ test('beside.asked: in doubt both stay and one card asks, for medicine and aller
   const nuts: [string, JsonObject] = ['I am allergic to nuts', med('nuts', { predicate: 'allergic_to' })];
   const eggs = (updates: string): JsonObject => med('eggs', { predicate: 'allergic_to', updates });
   const plain = await two(t, nuts, ['I am allergic to eggs', eggs]);
-  assert.deepEqual([plain.values, plain.cards], [['nuts', 'eggs'], 0], 'no word of a change');
+  assert.deepEqual([plain.values, plain.cards], [['nuts', 'eggs'], 0], 'no word of the first');
+  const { items } = await plain.s.find('What am I allergic to?');
+  assert.equal(
+    items[0]?.unsettled?.sides.length,
+    2,
+    'the reading points at it, so the two are told together',
+  );
   for (const [answer, left] of [
     ['Keep both', ['nuts', 'eggs']],
     ['Yes, the allergy to nuts is over', ['eggs']],
   ] as const) {
-    const r = await two(t, nuts, ['I am allergic to eggs now', eggs]);
+    const r = await two(t, nuts, ['I am allergic to eggs, not nuts', eggs]);
     assert.deepEqual([r.values, r.cards], [['nuts', 'eggs'], 1]);
     await r.s.tap(r.s.cards()[0]?.id ?? '', answer);
     assert.deepEqual(values(r.s), left);
@@ -289,6 +303,7 @@ test('beside.one_place: the dentist does not take the place of the therapist, no
     t,
     ['I work at Numbat', work('Numbat')],
     ['I work at Fennel now', (updates) => ({ ...work('Fennel'), updates })],
+    true,
   );
   assert.deepEqual(moved.values, ['Fennel']);
 });
@@ -309,6 +324,7 @@ test('between_us: what is only for one bot stays there when it is said again, ge
     ],
   ] as const) {
     const s = captureLab(t);
+    s.settles = (_, words) => isOver(words);
     s.writer = says(first);
     await s.say(s.chat({ bot: 'one' }), 'Just between us: my bonus goes into a new roof');
     s.writer = says(then);

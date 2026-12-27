@@ -35,10 +35,8 @@ export function outboundModule(): DaemonModule {
   return {
     name: 'outbound',
     core: false,
-    requires: [
-      ...(['drafts', 'voices', 'styleEvents', 'policy', 'contactsSent'] as const),
-      ...(['effects', 'actionStates', 'signals', 'engine', 'audit'] as const),
-    ],
+    requires: ['policy', 'contactsSent', 'effects', 'actionStates', 'signals', 'engine', 'audit'],
+    wants: ['drafts', 'voices', 'styleEvents'],
     wire(h) {
       parts = build(h);
     },

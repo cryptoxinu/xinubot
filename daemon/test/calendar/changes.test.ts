@@ -296,13 +296,17 @@ test('calendar.floors, a floor that throws asks, too', async (t) => {
 });
 
 both('calendar.standing, a permission for exactly these people covers the next invitation', async (x) => {
-  const w = await x.atWork();
+  let w = await x.atWork();
   const invite = (title: string, ...attendees: string[]) =>
     x.tool(w, 'create', { title, start: { at: `${DAY}T17:00` }, attendees });
   const first = await invite('One', DANA);
   assert.ok(asks(first));
   assert.ok(x.actionOf(first).decision.choices.includes('always'), 'the card offers "From now on"');
   await x.answer(w, first, 'always');
+  // In this chat the answer of the calendar is something private, and "From now on" does not cover that (R-023).
+  assert.ok(asks(await invite('Too soon', DANA)));
+  await w.end();
+  w = await x.atWork();
   assert.equal(factsOf(await invite('Two', DANA))['done'], 'create');
   assert.ok(asks(await invite('Three', DANA, 'lee@firm.example')));
   await w.end();

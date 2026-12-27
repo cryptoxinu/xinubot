@@ -19,6 +19,13 @@ const KEPT_MS = 14 * DAY;
 /** Lines that a full disk did not take wait here, so that it does not look as if the daemon had been away. */
 const MOST_WAITING = DAY / EVERY_MS;
 
+declare module '../host.ts' {
+  interface PortMap {
+    /** When the daemon was last away. */
+    upRecord: Pick<UpRecord, 'known'>;
+  }
+}
+
 /** From the last line before to the first one after. */
 export interface Away {
   from: number;
@@ -166,6 +173,7 @@ export function upModule(o: { dir: DataDir }): DaemonModule {
         level: () => h.optional('bigPieces')?.level ?? 'calm',
       });
       record = own;
+      h.provide('upRecord', own);
       h.extend('healthParts', (health) =>
         health.also(() => {
           const detail = upWords(own.known, h.clock.now(), h.store.readTx(ownerZone));

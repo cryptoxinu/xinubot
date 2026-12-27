@@ -3392,8 +3392,10 @@ public struct ImportedChats: Codable, Sendable, Equatable {
   public var importId: String?
   public var kept: Int?
   public var leftOut: Int?
+  public var pickAgain: Bool?
+  public var since: Int?
 
-  public init(count: Int, from: Millis? = nil, to: Millis? = nil, state: State, importId: String? = nil, kept: Int? = nil, leftOut: Int? = nil) {
+  public init(count: Int, from: Millis? = nil, to: Millis? = nil, state: State, importId: String? = nil, kept: Int? = nil, leftOut: Int? = nil, pickAgain: Bool? = nil, since: Int? = nil) {
     self.count = count
     self.from = from
     self.to = to
@@ -3401,6 +3403,8 @@ public struct ImportedChats: Codable, Sendable, Equatable {
     self.importId = importId
     self.kept = kept
     self.leftOut = leftOut
+    self.pickAgain = pickAgain
+    self.since = since
   }
 
   public enum State: OpenEnum {
@@ -9337,7 +9341,7 @@ public struct ModelAutomaticRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then.
+/// Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. trainsNotIn: the same where it holds for some of the spaces and not for all: these have that word, and in the others of spaces it is taken back; not with trainsNot, and not for a plan. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then.
 public struct ModelAllowRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var profile: AccountId
@@ -9347,9 +9351,10 @@ public struct ModelAllowRequest: Codable, Sendable, Equatable {
   public var models: [String]?
   public var automatic: Bool?
   public var trainsNot: Bool?
+  public var trainsNotIn: [Slug]?
   public var noExtraUse: Bool?
 
-  public init(clientOpId: ClientOpId, profile: AccountId, spaces: [Slug], without: [Slug]? = nil, every: Bool? = nil, models: [String]? = nil, automatic: Bool? = nil, trainsNot: Bool? = nil, noExtraUse: Bool? = nil) {
+  public init(clientOpId: ClientOpId, profile: AccountId, spaces: [Slug], without: [Slug]? = nil, every: Bool? = nil, models: [String]? = nil, automatic: Bool? = nil, trainsNot: Bool? = nil, trainsNotIn: [Slug]? = nil, noExtraUse: Bool? = nil) {
     self.clientOpId = clientOpId
     self.profile = profile
     self.spaces = spaces
@@ -9358,6 +9363,7 @@ public struct ModelAllowRequest: Codable, Sendable, Equatable {
     self.models = models
     self.automatic = automatic
     self.trainsNot = trainsNot
+    self.trainsNotIn = trainsNotIn
     self.noExtraUse = noExtraUse
   }
 }
@@ -11419,10 +11425,11 @@ public struct HousePartPatch: Codable, Sendable, Equatable {
   public var runs: String?
   public var heats: Bool?
   public var notCalled: String?
+  public var loudest: Int?
   public var leaveAlone: Bool?
   public var order: Int?
 
-  public init(clientOpId: ClientOpId, name: String? = nil, room: Nullable<RoomId>? = nil, newRoom: String? = nil, runs: String? = nil, heats: Bool? = nil, notCalled: String? = nil, leaveAlone: Bool? = nil, order: Int? = nil) {
+  public init(clientOpId: ClientOpId, name: String? = nil, room: Nullable<RoomId>? = nil, newRoom: String? = nil, runs: String? = nil, heats: Bool? = nil, notCalled: String? = nil, loudest: Int? = nil, leaveAlone: Bool? = nil, order: Int? = nil) {
     self.clientOpId = clientOpId
     self.name = name
     self.room = room
@@ -11430,6 +11437,7 @@ public struct HousePartPatch: Codable, Sendable, Equatable {
     self.runs = runs
     self.heats = heats
     self.notCalled = notCalled
+    self.loudest = loudest
     self.leaveAlone = leaveAlone
     self.order = order
   }
@@ -11456,6 +11464,56 @@ public struct HouseGroupPatch: Codable, Sendable, Equatable {
     self.clientOpId = clientOpId
     self.name = name
     self.members = members
+  }
+}
+
+/// The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone.
+public struct HousePresenceRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var state: State
+  public var at: Millis
+
+  public init(clientOpId: ClientOpId, state: State, at: Millis) {
+    self.clientOpId = clientOpId
+    self.state = state
+    self.at = at
+  }
+
+  public enum State: OpenEnum {
+    case home
+    case away
+    case unknown(String)
+
+    public static let known: [Self] = [.home, .away]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "home": self = .home
+      case "away": self = .away
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .home: "home"
+      case .away: "away"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// One pill of the sentence of a rule: its field, and the value of the choice.
+public struct HouseRulePatch: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var field: String
+  public var value: JSONValue
+
+  public init(clientOpId: ClientOpId, field: String, value: JSONValue) {
+    self.clientOpId = clientOpId
+    self.field = field
+    self.value = value
   }
 }
 
@@ -11757,6 +11815,9 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/house/pair", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "DELETE", path: "/house/devices/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/house/scenes", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/house/presence", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "PATCH", path: "/house/rules/{bot}/{slug}", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/house/rules/{bot}/{slug}/try", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/house/remove", auth: .device, approvalKey: ["house_remove"], mutation: true, transient: false),
     Route(method: "POST", path: "/house/parts/{id}/no-heat", auth: .device, approvalKey: ["house_no_heat"], mutation: true, transient: false),
     Route(method: "PATCH", path: "/house/parts/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),

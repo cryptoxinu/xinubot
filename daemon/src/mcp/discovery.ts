@@ -16,6 +16,8 @@ export interface SignInFacts {
   registration: 'metadata_document' | 'dynamic' | 'own_app' | 'own_app_secret';
   /** Of `metadata_document`: the address of our own document, under which it knows this program (L36 rule 37). */
   document?: string;
+  /** Our list records the document, and this build has none, so this program registers in its place (L36 rule 37). */
+  insteadOfDocument?: true;
   /** Where an access is ended, when the issuer has such an address. */
   revocation?: string;
 }
@@ -33,6 +35,8 @@ export interface DiscoveryParts {
   signal: AbortSignal;
   /** The address of our own document, when there is one. */
   document?: string | null;
+  /** The way that our own list records for this service. It stays, whatever else the service offers by now. */
+  recorded?: 'metadata_document' | 'dynamic' | 'own_app';
 }
 /** The facts, and which ways it offers for a program to become known there. */
 export interface Published {
@@ -72,23 +76,26 @@ export async function published(
   const canEnd = typeof revocation === 'string' && URL.parse(revocation)?.protocol === 'https:';
   const takesDocument = as['client_id_metadata_document_supported'] === true;
   const registers = typeof as['registration_endpoint'] === 'string';
-  const hasClient = d.oauth?.clientId !== undefined;
-  const document = hasClient || !takesDocument ? undefined : (p.document ?? undefined);
+  const ownApp = wantsSecret(as) ? 'own_app_secret' : 'own_app';
+  const document = takesDocument ? (p.document ?? undefined) : undefined;
+  const registration =
+    d.oauth?.clientId !== undefined || p.recorded === 'own_app'
+      ? ownApp
+      : document !== undefined && p.recorded !== 'dynamic'
+        ? 'metadata_document'
+        : registers
+          ? 'dynamic'
+          : ownApp;
+  const isInstead = p.recorded === 'metadata_document' && takesDocument && registration === 'dynamic';
   return {
     ...{ takesDocument, registers },
     facts: {
       ...(canEnd ? { revocation } : {}),
       ...{ issuer, resource, scopes: d.oauth?.scopes ?? scopes },
       issAdvertised: as['authorization_response_iss_parameter_supported'] === true,
-      ...(document === undefined ? {} : { document }),
-      registration:
-        document !== undefined
-          ? 'metadata_document'
-          : registers && !hasClient
-            ? 'dynamic'
-            : wantsSecret(as)
-              ? 'own_app_secret'
-              : 'own_app',
+      registration,
+      ...(document === undefined || registration !== 'metadata_document' ? {} : { document }),
+      ...(isInstead ? { insteadOfDocument: true } : {}),
     },
   };
 }

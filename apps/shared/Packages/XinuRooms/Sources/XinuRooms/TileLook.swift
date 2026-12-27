@@ -33,7 +33,8 @@ public struct TileLook: Identifiable, Equatable, Sendable {
 
 extension TileLook {
   init(
-    _ part: HousePart, room: String?, doing: HouseSetting?, note: RoomsModel.Note?, time: HouseTime
+    _ part: HousePart, room: String?, with others: [String] = [], doing: HouseSetting?,
+    note: RoomsModel.Note?, time: HouseTime
   ) {
     // What is asked of a lamp that has no word on how it is, is on its way like any other wish.
     let isAsked = doing != nil && part.isBlank && !part.isWatched
@@ -54,7 +55,7 @@ extension TileLook {
         case .noAnswer: "No answer since \(time.words(part.since))"
         case .away: "Out of reach"
         case .unconfirmed: "Not known since \(time.words(part.since))"
-        case .ok, .sleeping: HouseWords.state(part)
+        case .ok, .sleeping: HouseWords.state(part, with: others)
         // Something on the way to it is gone, or was a moment ago. Of a word that this app does not know yet, less is said.
         case .lost, .unknown:
           HouseWords.was(part).map { "\($0) \(time.at(part.since))" } ?? "Not known yet"
