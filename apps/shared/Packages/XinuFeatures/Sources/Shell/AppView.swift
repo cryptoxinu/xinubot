@@ -332,6 +332,23 @@ struct StageLayer: ViewModifier {
   }
 }
 
+/// The question goes away with the composer that asked it. Closing the sheet sends nothing.
+struct PhotoWarningLayer: ViewModifier {
+  @Bindable var model: ThreadModel
+  let send: (PhotoWarning) -> Void
+
+  func body(content: Content) -> some View {
+    content.sheet(item: $model.photoWarning) { warning in
+      PhotoWarningSheet(newThread: warning.newThread) {
+        send(warning)
+      } cancel: {
+        model.photoWarning = nil
+      }
+      .sheetLook()
+    }
+  }
+}
+
 /// The question before a link opens, and before that the warning when its address can pass for another one.
 struct LinkQuestion: View {
   let url: URL
