@@ -238,8 +238,8 @@ async function wrongAfter(
     if (now?.validTo === null) need(/not settled: /.test(block), `unmarked: ${block}`);
     else if (tied.some((f) => f.validTo === null && !f.predicate.startsWith('status/said')))
       need(one?.value !== old.value && block.includes(`earlier: "${old.value}"`), `not earlier: ${block}`);
-    if (answer === 'later')
-      need(one?.value === old.value && block.includes(`from ${LATER} on`), `no day: ${block}`);
+    // No one of these sentences names that day, so it is none.
+    if (answer === 'later') need(!block.includes(LATER), `a day that was not said: ${block}`);
   }
   for (const f of fresh.filter((x) => x.predicate.startsWith('status/said') && tied.includes(x))) {
     need(f.value.length > 0 && said.includes(f.value.replace(/[.?]$/, '')), `other words: ${f.value}`);
@@ -276,12 +276,13 @@ for (const [language, cases] of Object.entries({ english: ENGLISH, german: GERMA
     assert.deepEqual(unasked, [], 'each was put to the model at least once');
   });
 
-test('settled.quote: code believes an answer only with the words of this very message, a day to come and one answer for a row', async (t) => {
+test('settled.quote: code believes an answer only with a clause of this very message, a day in it that is to come and one answer for a row', async (t) => {
   const said = 'I moved to York';
   const base = { answer: 'settled', quote: said };
   for (const [answer, holds] of [
     [base, false],
-    [{ ...base, quote: 'moved to York' }, false],
+    [{ ...base, quote: 'I moved to York.' }, false],
+    [{ ...base, quote: 'moved to York' }, true],
     [{ ...base, quote: 'I live in Porto' }, true],
     [{ ...base, quote: '' }, true],
     [{ ...base, quote: '…' }, true],

@@ -155,10 +155,12 @@ function saysIt(words: string, message: Place, quote: string, d: Statement & Dec
     .map((c) => bareOf(words, c))
     .filter((c) => isEnough(words.slice(c.start, c.end)));
   const own = d.from?.place ?? null;
+  // A full stop that the model has put at the end is none of the owner's.
+  const part = quote.replace(/[^\p{L}\p{N}]+$/u, '');
   const isIn = (text: string): boolean =>
     d.isEnd !== true &&
     (bears(text, d.value) || bears(withIsoDays(text, today), withIsoDays(d.value, today)));
-  for (let at = placeIn(words, quote, message.start); at !== null; at = placeIn(words, quote, at.start + 1)) {
+  for (let at = placeIn(words, part, message.start); at !== null; at = placeIn(words, part, at.start + 1)) {
     const { start, end } = at;
     if (end > message.end) return false;
     const whole = clauses.filter((c) => start <= c.start && c.end <= end);
