@@ -8,8 +8,8 @@ and R-276 in `docs/plan/`.
 ## For now: trial data only
 
 Until you have chosen a place for the backup and restored from it once (list 4), **what is on the Mac is there once**: when
-the Mac is lost, so is everything in Xinu Bot. The backup is new and there is no export yet, so put nothing into Xinu Bot
-that you could not do without. Where this page says "not yet", it describes how the thing will work.
+the Mac is lost, so is everything in Xinu Bot. The backup and the export are new, so put nothing into Xinu Bot that you
+could not do without.
 
 ## Before anything happens
 
@@ -85,21 +85,25 @@ Then:
 6. If the list of deletions is missing, Xinu Bot stays paused and uses no outside service until your other devices
    have connected. It tells you which deletions it cannot be sure of.
 
-## 5. Export (not yet)
+## 5. Export
 
-**This is not there yet.** It is being built, and this note goes when it works. Until then Xinu Bot cannot make such a
-copy.
+An export is one sealed file with all of one space: chats, files, notes and what your bots know. You can read it without
+Xinu Bot. It is no backup: nothing can be restored from it.
 
-1. Choose what to export, one space at a time, and where to. The export is encrypted and comes with a list of what is
-   in it.
-2. It holds no keys, no web sign-ins and nothing from other spaces.
-3. Open it once to see that it can be read, before you delete anything.
-4. From then on that copy is yours to protect. Xinu Bot cannot delete it later.
+1. In the app on your phone or Mac: "You", "Export". Choose the space. The page says what comes along and what does not.
+   Keys, sign-ins, what the vault holds and other spaces are never in it.
+2. The app shows a key, once. Copy it into your password manager. The recovery key that you have on paper that day opens
+   the file too. A recovery key that you make later does not, so keep the old paper or this key.
+3. Export, with your face or finger. When the file is ready, the same page saves it where you say. This Mac keeps it for
+   a day at most.
+4. Open it once, before you delete anything: in Xinu Host choose "Open an Export…", or type
+   `xinu export open <file> <folder>` on any computer that has the command line of Xinu Bot. The folder then holds plain
+   files. Begin with `Start Here.html`.
+5. From then on the file and the folder are yours to protect. Xinu Bot cannot delete anything in them later.
 
 ## 6. Retire Xinu Bot for good
 
-1. Export what you want to keep (list 5) and check that it opens. Until there is an export, copy out by hand what you
-   want to keep.
+1. Export each space that you want to keep (list 5), and check that it opens.
 2. Stop all scheduled work.
 3. End every session and key on the printed list (list 2, steps 3 to 8).
 4. Unpair and wipe the apps on your phone and Macs, and every Mac that worked for it.

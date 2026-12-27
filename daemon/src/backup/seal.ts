@@ -43,7 +43,7 @@ function counted(told: Written): TransformStream<Uint8Array, Uint8Array> {
   });
 }
 
-const reading = (file: FileHandle): ReadableStream<Uint8Array> => {
+export const reading = (file: FileHandle): ReadableStream<Uint8Array> => {
   let at = 0;
   return new ReadableStream<Uint8Array>(
     {
@@ -71,11 +71,22 @@ async function writeAll(to: string, from: ReadableStream<Uint8Array>): Promise<v
 
 const nothing = (): Written => ({ sha256: '', size: 0 });
 
-async function sealStream(from: ReadableStream<Uint8Array>, to: string, key: KeyBundle): Promise<SealedFile> {
+const sealStream = async (
+  from: ReadableStream<Uint8Array>,
+  to: string,
+  key: KeyBundle,
+): Promise<SealedFile> => sealFor(from, to, [await identityToRecipient(key.ageIdentity)]);
+
+/** Seals a stream into a new file that each of these recipients alone can open. */
+export async function sealFor(
+  from: ReadableStream<Uint8Array>,
+  to: string,
+  recipients: readonly string[],
+): Promise<SealedFile> {
   const plain = nothing();
   const sealed = nothing();
   const age = new Encrypter();
-  age.addRecipient(await identityToRecipient(key.ageIdentity));
+  for (const one of recipients) age.addRecipient(one);
   const out = await age.encrypt(from.pipeThrough(counted(plain)));
   await writeAll(to, out.pipeThrough(counted(sealed)));
   return { ...sealed, plainSha256: plain.sha256, plainSize: plain.size };

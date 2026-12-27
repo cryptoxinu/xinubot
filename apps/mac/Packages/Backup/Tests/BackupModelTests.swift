@@ -2,6 +2,7 @@ import Foundation
 import HelperTestSupport
 import Testing
 import XinuProtocol
+import XinuSigning
 
 @testable import Backup
 @testable import HelperCore
@@ -267,6 +268,7 @@ import XinuProtocol
     #expect(model.line.contains("Tried with your key"))
     #expect(bench.opening.held.withLock { $0 } == [point, nil, point, nil])
     #expect(bench.opening.tries.withLock { $0 } == 1)
+    #expect(bench.control.params(.daemonBackupLook).isEmpty)
     // The backup opens and the vault in it does not.
     model.askForKey()
     model.drill.typed = key.text
@@ -283,6 +285,98 @@ import XinuProtocol
     model.drill.typed = key.text
     model.forget()
     #expect(model.drill.typed.isEmpty && model.stage == .kept)
+  }
+
+  private func legacyBundle(_ key: RecoveryKey) throws -> KeyBundle {
+    let derived = try key.derive()
+    return KeyBundle(
+      ageIdentity: derived.ageIdentity, macKey: derived.macKey,
+      fingerprint: derived.fingerprint, vaultPoint: derived.vaultPoint)
+  }
+
+  private func beginLegacyDrill(_ key: RecoveryKey) async throws -> KeyBundle {
+    let legacy = try legacyBundle(key)
+    try bench.service.secrets.keepBackupKey(legacy)
+    bench.place.save(try BackupPlace(bench.disk))
+    try bench.control.says(.daemonRestoreDrill, #"{"ok":true}"#)
+    try bench.control.says(.daemonBackupLook, #"{"ok":true}"#)
+    let set = #"{"name":"20261224T033000Z-e7-s1","at":1798083000000,"kept":false,"stale":false}"#
+    try status("ok", set)
+    await model.look()
+    model.askForKey()
+    model.drill.typed = key.text
+    try status("running", set)
+    await model.tryKey()
+    #expect(model.drillSince == 0 && model.drill.typed.isEmpty)
+    #expect(try bench.service.secrets.backupKey() == legacy)
+    #expect(bench.control.params(.daemonBackupLook).isEmpty)
+    try bench.control.says(
+      .daemonBackupStatus,
+      #"{"state":"ok","lastDrillAt":1798083000000,"sets":[\#(set)],"destination":"ok","ledger":"ok"}"#
+    )
+    return legacy
+  }
+
+  @Test func aGoodDrillGivesTheNextExportBothLocks() async throws {
+    let key = RecoveryKey.make()
+    _ = try await beginLegacyDrill(key)
+    let recovery = try #require(try key.derive().exportPub)
+    let secrets = bench.service.secrets
+    // Read the same item the daemon sees, at the moment it is asked to refresh.
+    bench.control.onBackupLook.withLock { look in
+      look = {
+        let bytes = Data(try secrets.get("backup.key").utf8)
+        let bundle = try JSONDecoder().decode(KeyBundle.self, from: bytes)
+        let locks = ExportLocks(key: try ExportKey().recipient, recovery: bundle.exportPub)
+        #expect(locks.recovery == recovery && locks.key != recovery)
+      }
+    }
+    model.forget()
+    await model.follow(isPaused: false)
+    #expect(model.fault == nil && model.drillSince == nil)
+    #expect(bench.opening.tries.withLock { $0 } == 1)
+    let later = try bench.restarted()
+    #expect(try later.service.secrets.backupKey() == key.derive())
+    await model.look()
+    #expect(bench.control.params(.daemonBackupLook) == [[:]])
+    #expect(bench.control.params(.daemonBackupConfigure).isEmpty)
+  }
+
+  @Test func aFailedDrillLeavesTheLegacyKeyAlone() async throws {
+    let legacy = try await beginLegacyDrill(.make())
+    try status("ok")
+    await model.look()
+    #expect(model.fault != nil && model.drillSince == nil)
+    #expect(try bench.service.secrets.backupKey() == legacy)
+    #expect(bench.control.params(.daemonBackupLook).isEmpty)
+  }
+
+  @Test func aVaultThatDoesNotOpenLeavesTheLegacyKeyAlone() async throws {
+    let legacy = try await beginLegacyDrill(.make())
+    bench.opening.fault.withLock { $0 = HelperFailure(.toolFailed, "the vault does not open") }
+    await model.look()
+    #expect(model.fault == "The vault does not open.")
+    #expect(try bench.service.secrets.backupKey() == legacy)
+    #expect(bench.control.params(.daemonBackupLook).isEmpty)
+  }
+
+  @Test func aDrillCannotUpgradeAnotherKey() async throws {
+    _ = try await beginLegacyDrill(.make())
+    let other = try legacyBundle(.make())
+    try bench.service.secrets.keepBackupKey(other)
+    await model.look()
+    #expect(try bench.service.secrets.backupKey() == other)
+    #expect(bench.control.params(.daemonBackupLook).isEmpty)
+  }
+
+  @Test func aFailedWriteDoesNotAnnounceAnUpgrade() async throws {
+    let legacy = try await beginLegacyDrill(.make())
+    bench.killer.after(1)
+    await model.look()
+    #expect(bench.killer.hasKilled && model.fault != nil)
+    #expect(try bench.service.secrets.backupKey() == legacy)
+    #expect(bench.control.params(.daemonBackupLook).isEmpty)
+    #expect(bench.opening.held.withLock { $0.last } == .some(nil))
   }
 
   @Test func theBackupsOfSomebodyElseAreLeftAlone() async throws {

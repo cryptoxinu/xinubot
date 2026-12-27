@@ -183,8 +183,12 @@ struct Assembly {
       .init(
         service: service, memory: outside.place, control: CoreControl(core: core), clock: clock,
         data: data))
+    let exports = ExportFlow(
+      opener: ExportOpener(
+        runtime: files.runtime, program: files.opener, isWhole: { files.areIntact() }),
+      clock: clock)
     let model = HostModel(
-      core: core, watch: watch, backup: backup,
+      core: core, watch: watch, backup: backup, exports: exports,
       mac: OwnMacModel(.init(core: core, service: service, machine: machine)))
     self.model = model
     var installed = Set(handlers.keys)

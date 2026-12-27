@@ -158,11 +158,16 @@ final class Files: Sendable {
   }
 
   func viewerCopy(_ data: Data, named name: String) throws -> URL {
-    let place = viewer.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-    try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
-    let url = place.appending(path: Self.short(name))
+    let url = try viewerPlace(named: name)
     try data.write(to: url)
     return url
+  }
+
+  /// In a folder of its own, where nothing lies yet.
+  func viewerPlace(named name: String) throws -> URL {
+    let place = viewer.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+    return place.appending(path: Self.short(name))
   }
 
   /// The disk takes names of 255 bytes, and some letters take many. The ending stays, as it says what it is.
@@ -246,6 +251,8 @@ extension Store {
   public func viewerCopy(_ data: Data, named name: String) throws -> URL {
     try files.viewerCopy(data, named: name)
   }
+  /// For what comes under a lock of its own and leaves this device as it came: the store puts none of its own on it.
+  public func viewerPlace(named name: String) throws -> URL { try files.viewerPlace(named: name) }
 
   /// Takes waiting items out, and with them the files that nothing else unsent names. A file goes only after the rows
   /// are gone for good. What was sent stays to be shown.

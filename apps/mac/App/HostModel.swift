@@ -33,6 +33,8 @@ final class HostModel {
   @ObservationIgnored private let watch: DaemonWatch
   /// The backups, and a restore.
   @ObservationIgnored let backup: BackupModel
+  /// An export of the owner that is opened here. It needs nothing of the daemon.
+  @ObservationIgnored let exports: ExportFlow
   /// The bot's own Mac.
   @ObservationIgnored let mac: OwnMacModel
   @ObservationIgnored var tell: (String) -> Void = { _ in }
@@ -40,10 +42,11 @@ final class HostModel {
   @ObservationIgnored var leaveForNewStart: @MainActor () async -> Void = {}
   @ObservationIgnored private let looks = OneAtATime()
 
-  init(core: HostCore, watch: DaemonWatch, backup: BackupModel, mac: OwnMacModel) {
+  init(core: HostCore, watch: DaemonWatch, backup: BackupModel, exports: ExportFlow, mac: OwnMacModel) {
     self.core = core
     self.watch = watch
     self.backup = backup
+    self.exports = exports
     self.mac = mac
     state =
       core.stopMark == .none ? .starting : core.stopMark == .stopped ? .stopped : .stopIncomplete

@@ -13,6 +13,7 @@ struct YouPage: View {
   @State private var restore: RestoreView?
   @State private var hasComputers = false
   @State private var update: UpdateStatus?
+  @State private var export: ExportState?
 
   var body: some View {
     ScrollView {
@@ -73,6 +74,9 @@ struct YouPage: View {
             ) { go(.surface(SurfaceRoute(surface: ComputersSurface.id))) }
           }
           PageCard(
+            "shippingbox", "Export", line: ExportWords.card(export), id: "you.export"
+          ) { go(.export) }
+          PageCard(
             "hand.raised", "Without asking", line: "What your bots may do alone", id: "you.mandates"
           ) { go(.mandates) }
           PageCard(
@@ -98,8 +102,16 @@ struct YouPage: View {
       if let now = try? await workspace.restore() { restore = now }
       if let now = try? await workspace.updateStatus() { update = now }
     }
+    .task(id: Exports(isLive: workspace.link.isLive, news: workspace.news.exports)) {
+      if let all = try? await workspace.exports() { export = all.first(where: \.isOpen) }
+    }
     .accessibilityIdentifier("you")
     .task(id: workspace.link.isLive) { await roster.access.load() }
+  }
+
+  private struct Exports: Equatable {
+    let isLive: Bool
+    let news: Int
   }
 
   private var access: String {

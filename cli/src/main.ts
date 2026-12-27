@@ -4,6 +4,7 @@ import { Client } from './client.ts';
 import { backupRun, backupStatus, backupVerify } from './commands/backup.ts';
 import { answer, deny } from './commands/cards.ts';
 import { chat } from './commands/chat.ts';
+import { exportKey, exportOpen } from './commands/export.ts';
 import { closeFolder, folders } from './commands/folders.ts';
 import { model } from './commands/model.ts';
 import { pair } from './commands/pair.ts';
@@ -113,8 +114,24 @@ const COMMANDS: Record<string, Command> = {
   diagnose: { args: [], does: 'health, devices, link and audit log', run: (c, out) => diagnose(c, out) },
 };
 
+/** What needs no daemon, and none that ever ran here. */
+const LOCAL: Record<string, Pick<Command, 'args' | 'does'> & { run(out: Output, a: string[]): unknown }> = {
+  'restore inspect': {
+    ...{ args: ['folder'], does: 'what lies in a folder of backups. It needs no key' },
+    run: (out, [folder = '']) => inspect(out, folder),
+  },
+  'export open': {
+    ...{ args: ['file', 'folder'], does: 'open an export into a new folder. It asks for the key' },
+    run: (out, [file = '', folder = '']) => exportOpen(out, file, folder),
+  },
+  'export key': {
+    ...{ args: [], does: 'print the key of an export in the form of the program age' },
+    run: (out) => exportKey(out),
+  },
+};
+
 /** The command as it is typed. */
-const form = (name: string, { args, optional }: Command): string =>
+const form = (name: string, { args, optional }: Pick<Command, 'args' | 'optional'>): string =>
   [name, ...args.map((a) => `<${a}>`), ...(optional === undefined ? [] : [`[${optional}]`])].join(' ');
 
 /** What needs the approval key, which a command line never has. */
@@ -124,7 +141,7 @@ function help(): string {
   const rows = [
     ['pair', 'pair this command line. The text of the code comes on stdin'],
     ...Object.entries(COMMANDS).map(([name, c]) => [form(name, c), c.does]),
-    ['restore inspect <folder>', 'what lies in a folder of backups. It needs no key'],
+    ...Object.entries(LOCAL).map(([name, c]) => [form(name, c), c.does]),
     ['stop', 'end Xinu Bot on this Mac, also when it does not answer'],
   ];
   return [
@@ -156,7 +173,7 @@ async function main(argv: string[], out: (json: boolean) => Output): Promise<voi
   const { values, positionals } = parsed;
   const [first, second, ...others] = positionals;
   const twoWords = `${first} ${second}`;
-  const isTwo = Object.hasOwn(COMMANDS, twoWords) || twoWords === 'restore inspect';
+  const isTwo = Object.hasOwn(COMMANDS, twoWords) || Object.hasOwn(LOCAL, twoWords);
   const name = isTwo ? twoWords : first;
   const args = isTwo ? others : positionals.slice(1);
   const o = out(values.json === true);
@@ -165,9 +182,12 @@ async function main(argv: string[], out: (json: boolean) => Output): Promise<voi
   if (name === undefined) throw usage('give a command. See xinu --help');
   if (APP_ONLY.includes(name)) throw failed('use the app');
 
-  if (name === 'restore inspect') {
-    if (args.length !== 1 || values.op !== undefined) throw usage('xinu restore inspect <folder>');
-    return inspect(o, args[0] ?? '');
+  const local = Object.hasOwn(LOCAL, name) ? LOCAL[name] : undefined;
+  if (local !== undefined) {
+    if (args.length !== local.args.length || values.op !== undefined)
+      throw usage(`xinu ${form(name, local)}`);
+    await local.run(o, args);
+    return;
   }
   const file = new KeyFile();
   const plainCommand = name === 'pair' ? () => pair(o, file) : name === 'stop' ? () => stop(o) : null;

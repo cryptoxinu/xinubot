@@ -913,6 +913,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case systemResumed(PausedOrResumed)
     case updateState(UpdateState)
     case featuresChanged(FeaturesChanged)
+    case exportState(ExportState)
     case withheld(Withheld)
     case computerChanged(ComputerChanged)
     case houseChanged(HouseChanged)
@@ -966,6 +967,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
       case .systemResumed: "system.resumed"
       case .updateState: "update.state"
       case .featuresChanged: "features.changed"
+      case .exportState: "export.state"
       case .withheld: "withheld"
       case .computerChanged: "computer.changed"
       case .houseChanged: "house.changed"
@@ -1040,6 +1042,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case "system.resumed": self.payload = .systemResumed(try values.decode(PausedOrResumed.self, forKey: .payload))
     case "update.state": self.payload = .updateState(try values.decode(UpdateState.self, forKey: .payload))
     case "features.changed": self.payload = .featuresChanged(try values.decode(FeaturesChanged.self, forKey: .payload))
+    case "export.state": self.payload = .exportState(try values.decode(ExportState.self, forKey: .payload))
     case "withheld": self.payload = .withheld(try values.decode(Withheld.self, forKey: .payload))
     case "computer.changed": self.payload = .computerChanged(try values.decode(ComputerChanged.self, forKey: .payload))
     case "house.changed": self.payload = .houseChanged(try values.decode(HouseChanged.self, forKey: .payload))
@@ -1101,6 +1104,7 @@ public struct EventFrame: Codable, Sendable, Equatable {
     case .systemResumed(let value): try values.encode(value, forKey: .payload)
     case .updateState(let value): try values.encode(value, forKey: .payload)
     case .featuresChanged(let value): try values.encode(value, forKey: .payload)
+    case .exportState(let value): try values.encode(value, forKey: .payload)
     case .withheld(let value): try values.encode(value, forKey: .payload)
     case .computerChanged(let value): try values.encode(value, forKey: .payload)
     case .houseChanged(let value): try values.encode(value, forKey: .payload)

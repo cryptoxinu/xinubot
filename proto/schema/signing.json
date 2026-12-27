@@ -621,6 +621,32 @@
         "record": { "type": "boolean" }
       }
     },
+    "OwnerExport": {
+      "description": "One export of this space, sealed for these locks and no others.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "space", "recipients"],
+      "properties": {
+        "v": { "const": 1 },
+        "kind": { "const": "export" },
+        "expiresAt": { "type": "integer", "minimum": 0 },
+        "epoch": { "type": "integer", "minimum": 0 },
+        "deviceId": { "type": "string", "maxLength": 128 },
+        "nonce": { "type": "string", "maxLength": 128 },
+        "space": { "type": "string", "maxLength": 64 },
+        "recipients": { "$ref": "#/$defs/SignedExportLocks" }
+      }
+    },
+    "SignedExportLocks": {
+      "description": "ExportLocks inside a signed body.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key"],
+      "properties": {
+        "key": { "type": "string", "maxLength": 128 },
+        "recovery": { "type": "string", "maxLength": 128 }
+      }
+    },
     "OwnerResume": {
       "type": "object",
       "additionalProperties": false,
@@ -872,7 +898,8 @@
         { "$ref": "#/$defs/OwnerHouseNoHeat" },
         { "$ref": "#/$defs/OwnerLinkRelay" },
         { "$ref": "#/$defs/OwnerSiteFill" },
-        { "$ref": "#/$defs/OwnerTakeover" }
+        { "$ref": "#/$defs/OwnerTakeover" },
+        { "$ref": "#/$defs/OwnerExport" }
       ]
     },
     "OfferedRelay": {

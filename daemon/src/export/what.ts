@@ -1,0 +1,141 @@
+import type { HomeKind } from '../bots/home-paths.ts';
+
+/** What an export says that it does not hold. A count, and never a name or a word of it. */
+export type LeftOutKind =
+  | 'vault_values'
+  | 'other_spaces'
+  | 'not_known_of_which'
+  | 'private_chats'
+  | 'forgotten'
+  | 'lost_files'
+  | 'sign_ins'
+  | 'permissions'
+  | 'log'
+  | 'working_copies';
+export interface LeftOut {
+  what: LeftOutKind;
+  n?: number;
+}
+
+/** `in`: how the space of a row is found. `out`: under what the owner reads that it is missing; null: it says nothing. */
+export type Use = { in: string } | { out: LeftOutKind | null; why: string };
+const out = (kind: LeftOutKind | null, why: string): Use => ({ out: kind, why });
+const all = (names: readonly string[], use: Use): Record<string, Use> =>
+  Object.fromEntries(names.map((n) => [n, use]));
+
+/**
+ * Every table and every path of the inventory stands here, and the test `export.tables` fails for one that does not: who
+ * adds a table decides whether the owner gets it when they leave (E2).
+ */
+export const TABLES: Readonly<Record<string, Use>> = {
+  threads: { in: 'its own space, and its labels' },
+  messages: { in: 'the space of its chat' },
+  imported_chats: { in: 'its own space, apart from chats with the bots here' },
+  cards: { in: 'the space of its chat, and its own labels' },
+  blobs: { in: 'the messages and cards that name it, and its own labels' },
+  facts: { in: 'its own space, or the chat of its message or proposal, and its labels' },
+  entities: { in: 'its own space, and its labels' },
+  collections: { in: 'its own space' },
+  records: { in: 'its own space, and its labels' },
+  wiki_pages: { in: 'its own space, and its labels' },
+  wiki_lines: { in: 'the space of its page' },
+  ...all(['vault_items', 'vault_versions', 'vault_files'], out('vault_values', 'never leaves the vault')),
+  ...all(['vault_takes', 'vault_kept'], out(null, 'marks of the vault about other rows')),
+  accounts: out('sign_ins', 'an account is connected anew'),
+  sign_ins: out('sign_ins', 'a sign-in belongs to a device and a tab'),
+  ...all(
+    [
+      ...['grants', 'denials', 'approvals', 'policy_items', 'rule_changes', 'model_choices', 'model_changes'],
+      ...['model_bounds', 'attention_rates'],
+      ...['mandates', 'mandate_drafts'],
+      ...['feature_switches', 'watches', 'sheet_links'],
+    ],
+    out('permissions', 'what the owner allowed or set here'),
+  ),
+  ...all(
+    ['devices', 'approval_keys', 'device_deeds', 'push_tokens', 'folders', 'owner_state', 'kept_back'],
+    out('permissions', 'about the devices and folders of this installation'),
+  ),
+  ...all(
+    ['house', 'house_rooms', 'house_links', 'house_devices', 'house_parts', 'house_groups', 'house_names'],
+    out('permissions', 'how the things of the house are set up here'),
+  ),
+  ...all(
+    ['audit_log', 'policy_log', 'events', 'memory_audit', 'home_changes', 'house_log', 'house_days'],
+    out('log', 'what happened, one line after another'),
+  ),
+  ...all(
+    ['usage', 'usage_months', 'record_history', 'recall_log', 'attention_log'],
+    out('log', 'what happened before'),
+  ),
+  ...all(
+    ['chunks', 'vectors', 'cache', 'telegram_messages', 'wiki_sources', 'doc_files', 'outside_files'],
+    out('working_copies', 'a copy of what lies elsewhere, or made from it'),
+  ),
+  ...all(['kept_files', 'doc_edits'], out('working_copies', 'earlier versions of files')),
+  import_items: out('working_copies', 'marks of what an import has already brought over'),
+  ...all(
+    ['file_jobs', 'find_picks', 'blob_notes', 'picture_reads', 'sheet_base'],
+    out('working_copies', 'work on a file, a picture or a sheet'),
+  ),
+  ...all(
+    ['errands', 'errand_lines', 'errand_releases', 'run_legs', 'learn_findings', 'wishes'],
+    out('working_copies', 'the work behind a chat, without the words on its cards'),
+  ),
+  ...all(
+    ['sessions', 'runs', 'steps', 'actions', 'tasks', 'task_runs', 'drafts', 'proposals', 'imports'],
+    out('working_copies', 'what a bot worked with; its result stands in the chat'),
+  ),
+  ...all(['views', 'view_revs', 'view_state'], out('working_copies', 'its words stand on its card')),
+  ...all(['style_events', 'taught'], out('working_copies', 'what a bot learnt from')),
+  ...all(
+    ['meta', 'client_ops', 'tombstones', 'commit_map', 'home_paths', 'shipped_parts', 'exports'],
+    out(null, 'bookkeeping of this installation'),
+  ),
+  ...all(
+    ['file_refs', 'file_records', 'memory_due', 'told_facts', 'held_firings', 'picture_refs', 'run_accounts'],
+    out(null, 'marks about other rows'),
+  ),
+  ...all(['leases', 'handoffs', 'outward_text', 'reservations', 'house_doing'], out(null, 'work under way')),
+  ...all(['shipped_updates', 'invited_starts', 'skill_loads'], out(null, 'records of this installation')),
+  ...all(
+    ['prices', 'credits', 'breakers', 'cursors', 'system_jobs', 'periods'],
+    out(null, 'about the services'),
+  ),
+  ...all(
+    ['contacts_sent', 'house_seen', 'house_state', 'pushes'],
+    out(null, 'the state of this installation'),
+  ),
+  ...all(['automations', 'occurrences', 'deliveries'], out(null, 'when a routine ran; its file is in Notes')),
+  wiki_links: out(null, 'what is still to be read'),
+  wiki_nights: out(null, 'what a night cost'),
+};
+
+const OTHERS = out('working_copies', 'copies, programs and what is under way');
+export const PATHS: Readonly<Record<string, Use>> = {
+  'xinu.db': { in: 'the tables above' },
+  'blobs/': { in: 'the messages and cards that name them' },
+  'home/': { in: 'the folder, the first lines or the marks of each file' },
+  'logs/': out('log', 'about this Mac'),
+  'ledger/revocations.jsonl': out('log', 'what was purged, without its words'),
+  'desktop/act-journal.jsonl': out('log', 'about this Mac'),
+  'profiles/<space>/': out('sign_ins', 'live sessions'),
+  'claude/logins/<account>/': out('sign_ins', 'sign-ins of a plan'),
+  'house/': out('sign_ins', 'the keys of the things of the house'),
+  'work/file-jobs/<job>/': OTHERS,
+  ...all(
+    ['workspaces/<run>/', 'quarantine/', 'kept/<row>/', 'extensions/<id>/<digest>/', 'runtimes/', 'vm/'],
+    OTHERS,
+  ),
+  ...all(['run/', 'previous/', 'update/', 'backup/', 'backup-index.json', 'restore/', 'tmp/'], OTHERS),
+  'exports/': out(null, 'where an export itself is made'),
+};
+
+/** The files of `home/` that are settings: what a bot may use, and by which model and account. */
+export const SETTINGS: ReadonlySet<HomeKind> = new Set([
+  'accounts',
+  'providers',
+  'sharing',
+  'audiences',
+  'bot',
+]);

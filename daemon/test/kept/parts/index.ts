@@ -6,6 +6,7 @@ import { connection } from './connection.ts';
 import { drafts } from './drafts.ts';
 import { earlier } from './earlier.ts';
 import { errands } from './errands.ts';
+import { savedExport } from './exports.ts';
 import { fileJobs } from './file-jobs.ts';
 import { files } from './files.ts';
 import { followedOnline } from './followed-online.ts';
@@ -54,6 +55,6 @@ export const PARTS: readonly Part[] = [
     connection,
   ],
   ...[imports, earlier, house, trackers, followed, followedOnline, switches, drafts, automations],
-  ...[reminders, limits, longWork, schedule, mail, errands],
+  ...[reminders, limits, longWork, schedule, mail, errands, savedExport],
   ...MIDDLE,
 ];

@@ -188,6 +188,7 @@ const SIGNED: Record<Own, JsonObject> = {
     ...{ computer: 'cmp_browser_personal', takeId: 'take-1', gen: 0, resumeHash: 'ab', force: false },
     ...{ scope: 'full', record: false },
   },
+  export: { space: 'work', recipients: { key: `age1${'q'.repeat(58)}` } },
   release: { version: '1.0.0', commit: 'ab', digest: 'ab' },
   rollback: { version: '1.0.0' },
   resolve: { actionId: 'act_1', outcome: 'confirmed' },

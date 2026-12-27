@@ -208,6 +208,77 @@
       "maxLength": 30,
       "examples": ["pic_01JZ0000000000000000000000"]
     },
+    "ExportId": {
+      "type": "string",
+      "pattern": "^exp_[0-9A-HJKMNP-TV-Z]{26}$",
+      "maxLength": 30,
+      "examples": ["exp_01JZ0000000000000000000000"]
+    },
+    "AgeRecipient": {
+      "description": "A lock of the kind X25519 of the format age: the public half of a key. It opens nothing.",
+      "type": "string",
+      "pattern": "^age1[02-9ac-hj-np-z]{58}$",
+      "maxLength": 62,
+      "examples": ["age1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq"]
+    },
+    "ExportLocks": {
+      "description": "What an export of the owner is sealed for (R-532): key belongs to the key that the device has made for this one, recovery follows from the recovery key and is missing only where there is none.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key"],
+      "properties": {
+        "key": { "$ref": "#/$defs/AgeRecipient" },
+        "recovery": { "$ref": "#/$defs/AgeRecipient" }
+      }
+    },
+    "LeftOut": {
+      "description": "What an export says that it does not hold, by its kind. n: how many, where that can be counted. Never a name or a word of it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["what"],
+      "properties": {
+        "what": {
+          "type": "string",
+          "enum": [
+            "vault_values",
+            "other_spaces",
+            "not_known_of_which",
+            "private_chats",
+            "forgotten",
+            "lost_files",
+            "sign_ins",
+            "permissions",
+            "log",
+            "working_copies"
+          ]
+        },
+        "n": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "ExportState": {
+      "description": "An export of the owner. at: when it was asked for. done: of a hundred. size and sha256: of the sealed file, once it is ready. why: for stopped and failed. short: with disk_full, how many bytes are missing.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "space", "at", "state", "leftOut"],
+      "properties": {
+        "id": { "$ref": "#/$defs/ExportId" },
+        "space": { "$ref": "#/$defs/Slug" },
+        "at": { "$ref": "#/$defs/Millis" },
+        "state": {
+          "type": "string",
+          "enum": ["waiting", "making", "ready", "saved", "stopped", "failed"]
+        },
+        "done": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "size": { "type": "integer", "minimum": 0 },
+        "sha256": { "$ref": "#/$defs/Sha256" },
+        "why": {
+          "type": "string",
+          "enum": ["disk_full", "purged", "expired", "owner", "damaged", "restored", "error"]
+        },
+        "short": { "type": "integer", "minimum": 0 },
+        "leftOut": { "type": "array", "items": { "$ref": "#/$defs/LeftOut" }, "maxItems": 16 }
+      }
+    },
     "DocEditId": {
       "type": "string",
       "pattern": "^dce_[0-9A-HJKMNP-TV-Z]{26}$",

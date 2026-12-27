@@ -48,6 +48,7 @@ export const COPIED: Readonly<Record<string, CopyUse>> = {
   'update/': { out: 'the update itself' },
   'backup/': { out: 'plain copies while a backup is under way' },
   'restore/': { out: 'plain copies while a restore is under way' },
+  'exports/': { out: 'made again within the day that the owner has signed for' },
   'backup-index.json': { out: 'what lies at the destination, which a way back does not change' },
   'desktop/act-journal.jsonl': { out: 'what was done on this Mac, which a way back does not undo' },
   'logs/': { out: 'what happened, which a way back does not undo' },

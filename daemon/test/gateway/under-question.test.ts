@@ -62,6 +62,8 @@ test('under_question.table: each route that changes something has its way while 
   assert.equal(wayOf('GET /inbox'), null);
   // But for what a set held, of which an unknown device is told nothing (R-564).
   assert.equal(wayOf('GET /restore'), 'refused');
+  for (const { id } of ALL.filter(({ id }) => id.includes(' /exports')))
+    assert.equal(wayOf(id), 'refused', id);
 });
 
 test('under_question.refused: what waits for the word of the owner is refused through the gateway, and nothing else is', async (t) => {

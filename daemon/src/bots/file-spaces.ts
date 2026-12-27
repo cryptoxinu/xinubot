@@ -2,9 +2,14 @@ import type { Reader } from '../engine/rows.ts';
 import { frontOf } from './front-matter.ts';
 import { diffOf } from './git/lines.ts';
 import { botOf, kindOf, spaceOf } from './home-paths.ts';
-import type { HomeFile, HomeRepo } from './home-repo.ts';
-import type { Roster } from './roster.ts';
+import type { HomeFile } from './home-repo.ts';
 import { mainFileOf, shownIn, spacesOfSkillText } from './skill-front.ts';
+
+/** Where this is read: the parts of the bots, or a copy of the database with the history beside it. */
+export interface Where {
+  home: { view(r: Reader): { read(path: string): string | null } | null };
+  roster: { find(r: Reader, bot: string): { rights: { spaces: string[] } } | null };
+}
 
 /** The space that a line of `corrections.md` or of a journal names: `- 09:30 [work] ...`. */
 export const spaceOfLine = (line: string): string | null =>
@@ -28,7 +33,7 @@ function said(text: string | null, read: (text: string) => unknown): string[] {
  */
 export function spacesOfFiles(
   r: Reader,
-  o: { home: HomeRepo; roster: Roster },
+  o: Where,
   files: readonly HomeFile[],
   /** Of a bot that is not there yet. */
   ofNew?: readonly string[],
@@ -45,17 +50,14 @@ export function spacesOfFiles(
 
 type Both = (path: string) => [string | null, string | null];
 /** The text of a file in force, and the one that it would have. */
-function textsOf(r: Reader, o: { home: HomeRepo }, files: readonly HomeFile[]): Both {
+function textsOf(r: Reader, o: Pick<Where, 'home'>, files: readonly HomeFile[]): Both {
   const view = o.home.view(r);
   return (path) => [view?.read(path) ?? null, files.find((f) => f.path === path)?.text ?? null];
 }
 
 /** The spaces whose chats may show the name of a file, of which nothing else is known than what is in force. */
-export const spacesOfName = (
-  r: Reader,
-  o: { home: HomeRepo; roster: Roster },
-  path: string,
-): readonly string[] | null => spacesOfPath(r, o, path, textsOf(r, o, []));
+export const spacesOfName = (r: Reader, o: Where, path: string): readonly string[] | null =>
+  spacesOfPath(r, o, path, textsOf(r, o, []));
 
 /** A skill belongs to the spaces that its first lines name, before the change and after it, and so does each file of it. */
 function spacesOfSkill(path: string, both: Both, works: readonly string[] | null): readonly string[] | null {
@@ -70,7 +72,7 @@ function spacesOfSkill(path: string, both: Both, works: readonly string[] | null
 /** What could be of either space, and says of neither that it is, is of none: no chat shows it. */
 function spacesOfPath(
   r: Reader,
-  o: { roster: Roster },
+  o: Pick<Where, 'roster'>,
   path: string,
   both: Both,
   ofNew?: readonly string[],

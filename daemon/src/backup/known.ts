@@ -110,6 +110,7 @@ export function noteRepair(t: Tx, files: readonly string[], now: number): boolea
 export function choosePlace(t: Tx, p: Omit<Place, 'at'>, now: number): void {
   const before = placeOf(t);
   if (before?.fingerprint !== p.fingerprint) {
+    noteExportPub(t, null, now);
     for (const key of ['backup_last_good_at', 'restore_last_tested_at', 'restore_last_drill_at'])
       putMeta(t, key, null, now);
     if (drillDueAt(t) !== null) putMeta(t, 'restore_drill_due_at', now + FIRST_DRILL_MS, now);

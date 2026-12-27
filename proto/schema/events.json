@@ -602,6 +602,7 @@
     "system.resumed": { "payload": { "$ref": "#/$defs/PausedOrResumed" } },
     "update.state": { "payload": { "$ref": "#/$defs/UpdateState" } },
     "features.changed": { "payload": { "$ref": "#/$defs/FeaturesChanged" } },
+    "export.state": { "payload": { "$ref": "common.json#/$defs/ExportState" } },
     "withheld": { "payload": { "$ref": "#/$defs/Withheld" } },
     "computer.changed": { "payload": { "$ref": "#/$defs/ComputerChanged" } },
     "house.changed": { "payload": { "$ref": "#/$defs/HouseChanged" } },

@@ -7,7 +7,7 @@ import type { JsonObject } from '@xinu/proto';
 import { FIRST_DRILL_MS, exportPubOf, noteDrill } from '../../src/backup/known.ts';
 import { LossList, STEP, ownLosses } from '../../src/backup/loss-list.ts';
 import { deriveBundle } from '../../src/backup/recovery-key.ts';
-import { trouble } from '../../src/backup/destination.ts';
+import { reasonOf, trouble } from '../../src/backup/destination.ts';
 import { STALE_MS } from '../../src/backup/retention.ts';
 import { metaOf, putMeta } from '../../src/backup/claim.ts';
 import { watchFaults } from '../../src/engine/fault.ts';
@@ -304,6 +304,62 @@ test('a stop: what is on its way from the disk arrives before the folder is left
     await b.idle();
     assert.deepEqual(plainFiles(lab.dir.root), []);
   }
+});
+
+test('a stop at each call of the disk leaves no file, also of a copy of the ledger, and nothing begins after it', async (t) => {
+  for (const kind of ['copy', 'nightly'] as const)
+    for (const when of ['before', 'after'] as const)
+      for (let at = 1, isOver = false; !isOver; at += 1) {
+        const about = `${kind}, ${when} call ${at}`;
+        const lab = await backupLab(t);
+        const { b } = jobsOf(lab);
+        lab.configured();
+        await lab.say('one');
+        const [reached, held] = [Promise.withResolvers<boolean>(), Promise.withResolvers<void>()];
+        let calls = 0;
+        let isClosed = false;
+        const left: string[] = [];
+        const slow = async <T>(call: () => Promise<T>): Promise<T> => {
+          const isIt = (calls += 1) === at;
+          const wait = (): Promise<void> => {
+            reached.resolve(true);
+            return held.promise;
+          };
+          try {
+            if (isIt && when === 'before') await wait();
+            const told = await call();
+            if (isIt && when === 'after') await wait();
+            return told;
+          } finally {
+            if (isClosed) left.push(...plainFiles(lab.dir.root));
+          }
+        };
+        const { to } = lab;
+        const [get, put] = [to.get.bind(to), to.put.bind(to)];
+        to.get = (name, path) => slow(() => get(name, path));
+        to.put = (name, path) => slow(() => put(name, path));
+        const work = (kind === 'copy' ? b.copyLedger() : b.run('nightly')).then(
+          () => 'done',
+          (e: unknown) => reasonOf(e),
+        );
+        void work.then(() => reached.resolve(false));
+        isOver = !(await reached.promise);
+        if (isOver) {
+          assert.equal(await work, 'done', about);
+          assert.ok(at > 4, about);
+          continue;
+        }
+        const closed = b.close().then(() => (isClosed = true));
+        while (!isClosed) await lab.clock.advance(500);
+        await closed;
+        assert.deepEqual(plainFiles(lab.dir.root), [], about);
+        held.resolve();
+        // After the last call there is nothing left to stop.
+        assert.match(String(await work), when === 'after' ? /^(stopped|done)$/ : /^stopped$/, about);
+        await b.idle();
+        assert.deepEqual(left, [], about);
+        await assert.rejects(b.copyLedger(), { details: { reason: 'stopped' } }, about);
+      }
 });
 
 test('space.floors: a full disk on either side fails without harm, and a disk shared with the data is told once', async (t) => {

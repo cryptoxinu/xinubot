@@ -133,6 +133,7 @@
     public internal(set) var settings = FakeSettings()
     /// What the bots know.
     public var memory = FakeMemory()
+    public var exports = FakeExports()
     /// The bots that ship, and the one that the owner has wished for.
     public var newBots = FakeBots()
     /// An earlier assistant that comes over.
@@ -839,6 +840,7 @@
         let asked = cards.filter { $0.state == .open }.flatMap { offers(on: $0) }
         return try json(MandatesAnswer(mandates: mandates, waiting: drafts + asked))
       case ("GET", "restore", 1): return try json(RestoreAnswer(restore: restored))
+      case ("GET", "exports", _): return try exported(words)
       case ("GET", "tasks", 2):
         let line = { (note: TaskNote) in
           note.lines.filter { $0.part == .where }.map(\.text).joined(separator: ", ") + "."
@@ -912,12 +914,14 @@
             words, { name in query?.queryItems?.first { $0.name == name }?.value })
         else { return try once(words, body, device) }
         return page
-      default: return try once(words, body, device)
+      default: return try once(words, body, device, method)
       }
     }
 
     /// A repeat of a `clientOpId` gets the stored answer and does nothing.
-    private func once(_ words: [String], _ body: Data, _ device: String) throws -> Data {
+    private func once(
+      _ words: [String], _ body: Data, _ device: String, _ method: String = "POST"
+    ) throws -> Data {
       let fields = try read(JSONObject.self, body)
       guard case .string(let op)? = fields["clientOpId"] else { throw refusal(.invalidArgument) }
       let digest = sha256Hex(Data(words.joined(separator: "/").utf8) + body)
@@ -925,7 +929,9 @@
         guard stored.digest == digest else { throw refusal(.conflict) }
         return stored.data
       }
-      let answer = try act(words, fields, body, device, op)
+      let answer =
+        words[0] == "exports"
+        ? try export(method, words, fields, device) : try act(words, fields, body, device, op)
       answers["\(device) \(op)"] = (digest, answer)
       return answer
     }

@@ -78,6 +78,37 @@ export type DocFileId = string;
 
 export type PictureId = string;
 
+export type ExportId = string;
+
+/** A lock of the kind X25519 of the format age: the public half of a key. It opens nothing. */
+export type AgeRecipient = string;
+
+/** What an export of the owner is sealed for (R-532): key belongs to the key that the device has made for this one, recovery follows from the recovery key and is missing only where there is none. */
+export interface ExportLocks {
+  key: AgeRecipient;
+  recovery?: AgeRecipient;
+}
+
+/** What an export says that it does not hold, by its kind. n: how many, where that can be counted. Never a name or a word of it. */
+export interface LeftOut {
+  what: "vault_values" | "other_spaces" | "not_known_of_which" | "private_chats" | "forgotten" | "lost_files" | "sign_ins" | "permissions" | "log" | "working_copies";
+  n?: number;
+}
+
+/** An export of the owner. at: when it was asked for. done: of a hundred. size and sha256: of the sealed file, once it is ready. why: for stopped and failed. short: with disk_full, how many bytes are missing. */
+export interface ExportState {
+  id: ExportId;
+  space: Slug;
+  at: Millis;
+  state: "waiting" | "making" | "ready" | "saved" | "stopped" | "failed";
+  done?: number;
+  size?: number;
+  sha256?: Sha256;
+  why?: "disk_full" | "purged" | "expired" | "owner" | "damaged" | "restored" | "error";
+  short?: number;
+  leftOut: LeftOut[];
+}
+
 export type DocEditId = string;
 
 export type FileJobId = string;
@@ -553,6 +584,24 @@ export interface OwnerTakeover {
   record: boolean;
 }
 
+/** One export of this space, sealed for these locks and no others. */
+export interface OwnerExport {
+  v: 1;
+  kind: "export";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  space: string;
+  recipients: SignedExportLocks;
+}
+
+/** ExportLocks inside a signed body. */
+export interface SignedExportLocks {
+  key: string;
+  recovery?: string;
+}
+
 export interface OwnerResume {
   v: 1;
   kind: "resume";
@@ -694,7 +743,7 @@ export interface MandateBody {
   notAfter: number;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay | OwnerSiteFill | OwnerTakeover;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay | OwnerSiteFill | OwnerTakeover | OwnerExport;
 
 /** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
 export interface OfferedRelay {
@@ -4107,6 +4156,45 @@ export interface RestoreAnswer {
   restore?: RestoreView;
 }
 
+export interface ExportQuery {
+  space: Slug;
+}
+
+/** What an export of the space would hold now. size: in bytes, and rather more than less. short: how many bytes are missing on this Mac for it. recovery: the lock of the recovery key, which goes along with the request. */
+export interface ExportPreview {
+  threads: number;
+  messages: number;
+  files: number;
+  facts: number;
+  notes: number;
+  size: number;
+  short?: number;
+  leftOut: LeftOut[];
+  recovery?: AgeRecipient;
+}
+
+export interface ExportRequest {
+  clientOpId: ClientOpId;
+  space: Slug;
+  recipients: ExportLocks;
+  authority: OwnerSigned;
+}
+
+export interface ExportAnswer {
+  exportId: ExportId;
+}
+
+/** The exports that this device has asked for, the newest first and a few of them. */
+export interface ExportList {
+  exports: ExportState[];
+}
+
+/** sha256: of the file as the device has read it back. */
+export interface ExportSavedRequest {
+  clientOpId: ClientOpId;
+  sha256: Sha256;
+}
+
 /** restore: the id of the one that was read. Another one that came after it stays unread. */
 export interface RestoreSeenRequest {
   clientOpId: ClientOpId;
@@ -7389,6 +7477,7 @@ export type EventFrame =
   | (EventFields & { type: "system.resumed"; payload: PausedOrResumed })
   | (EventFields & { type: "update.state"; payload: UpdateState })
   | (EventFields & { type: "features.changed"; payload: FeaturesChanged })
+  | (EventFields & { type: "export.state"; payload: ExportState })
   | (EventFields & { type: "withheld"; payload: Withheld })
   | (EventFields & { type: "computer.changed"; payload: ComputerChanged })
   | (EventFields & { type: "house.changed"; payload: HouseChanged })
@@ -7471,6 +7560,7 @@ export interface EventPayloads {
   "system.resumed": PausedOrResumed;
   "update.state": UpdateState;
   "features.changed": FeaturesChanged;
+  "export.state": ExportState;
   "withheld": Withheld;
   "computer.changed": ComputerChanged;
   "house.changed": HouseChanged;
@@ -7487,7 +7577,7 @@ export interface LiveEventPayloads {
   "house.now": HouseNow;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","update.state","features.changed","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","route_unavailable","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device","owner_in_control","stale_control"] as const satisfies ErrorCode[];
 
@@ -7666,6 +7756,13 @@ export const ROUTES = {
   "POST /resume": {"method":"POST","path":"/resume","auth":"device","approvalKey":["resume"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "GET /restore": {"method":"GET","path":"/restore","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /restore/seen": {"method":"POST","path":"/restore/seen","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "GET /exports/preview": {"method":"GET","path":"/exports/preview","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /exports": {"method":"GET","path":"/exports","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /exports": {"method":"POST","path":"/exports","auth":"device","approvalKey":["export"],"approvalKeyWhen":"always","mutation":true,"transient":false},
+  "GET /exports/{id}": {"method":"GET","path":"/exports/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /exports/{id}/file": {"method":"GET","path":"/exports/{id}/file","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /exports/{id}/saved": {"method":"POST","path":"/exports/{id}/saved","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "DELETE /exports/{id}": {"method":"DELETE","path":"/exports/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /update": {"method":"GET","path":"/update","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /update/start": {"method":"POST","path":"/update/start","auth":"device","approvalKey":["release"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /update/back": {"method":"POST","path":"/update/back","auth":"device","approvalKey":["rollback"],"approvalKeyWhen":"always","mutation":true,"transient":false},

@@ -376,14 +376,14 @@ Decided on 2026-12-24 (CHANGES 620 to 624, R-532 and R-533). Built after part 4,
 
 ### In the owner's hands
 
-1. Settings, the space, "Export…". One sentence says what comes along and how large it is, one says what does not. There
+1. "You", "Export", and the space. One sentence says what comes along and how large it is, one says what does not. There
    is nothing to choose: all of the space goes, and only that space.
 2. The device makes an **export key** and shows it once, with "Copy" for a password manager. It has the form of the
    recovery key, 14 groups of four with a check. Below it stands "Your recovery key opens it too." So the paper that the
    owner has already is enough, and nothing need be written down. Without a recovery key the line is "Write this down.
    Without it nobody can open the export, not even Xinu Bot."
 3. Face ID or Touch ID signs. The host packs; the owner may go on chatting or close the app.
-4. When it is ready, a card says so, and the system's own sheet asks where to keep the file.
+4. When it is ready, the card on "You" and the page say so, and the system's own sheet asks where to keep the file.
 5. "Open an Export…" in Xinu Host, or `xinu export open`, asks for the file, the key and an empty folder, and leaves
    plain files there, with `Start Here.html` on top.
 
@@ -400,10 +400,11 @@ page that makes a new recovery key both say so.
 
 | Route | Body and answer |
 |---|---|
-| `GET /exports/preview?space=` | `{ threads, messages, files, facts, notes, size, leftOut: LeftOut[], recovery?: Recipient }`, `size` in bytes and rounded up, `recovery` when a recovery key exists |
+| `GET /exports/preview?space=` | `{ threads, messages, files, facts, notes, size, leftOut: LeftOut[], recovery?: Recipient }`, `size` in bytes and rounded up, `recovery` when a recovery key exists, `short` the bytes that are missing on the host. It works on a copy of the database, as the export does, and leaves none |
 | `POST /exports` | `{ space, recipients: { key: Recipient, recovery?: Recipient }, authority }` to `{ exportId }`. `authority` is an own approval of the kind `export` over `{ space, recipients }`: it holds for this space and these locks alone. `conflict` when `recovery` is not the one that the host has now, or is missing while it has one |
+| `GET /exports` | `{ exports: ExportState[] }`: what this device asked for, the newest first, so that an app that was closed finds it again |
 | `GET /exports/{id}` | `ExportState` |
-| `GET /exports/{id}/file` | The sealed bytes, by range, for the device that signed |
+| `GET /exports/{id}/file` | The sealed bytes, for the device that signed; `Range: bytes=<n>-` goes on where a line broke. The answer is signed for by the SHA-256 of the whole file, which `ExportState` has too |
 | `POST /exports/{id}/saved` | `{ sha256 }` once the device has written the file and read it back. Ends the export; the host deletes its copy |
 | `DELETE /exports/{id}` | Stops it or deletes its copy |
 
@@ -412,16 +413,18 @@ interface ExportState {
   id: string; space: string; at: number;
   state: 'waiting' | 'making' | 'ready' | 'saved' | 'stopped' | 'failed';
   done?: number; size?: number; sha256?: string;       // of the sealed file
-  why?: 'disk_full' | 'purged' | 'expired' | 'owner' | 'damaged' | 'error';
+  why?: 'disk_full' | 'purged' | 'expired' | 'owner' | 'damaged' | 'restored' | 'error';
+  short?: number;                                      // with disk_full: the bytes that are missing
   leftOut: LeftOut[];
 }
 interface LeftOut { what: LeftOutKind; n?: number }     // counts, and never a name or a word of it
-type LeftOutKind = 'vault_values' | 'other_spaces' | 'not_known_of_which' | 'forgotten' | 'lost_files'
-  | 'sign_ins' | 'permissions' | 'log' | 'working_copies';
+type LeftOutKind = 'vault_values' | 'other_spaces' | 'not_known_of_which' | 'private_chats' | 'forgotten'
+  | 'lost_files' | 'sign_ins' | 'permissions' | 'log' | 'working_copies';
 ```
 
-- Event `export.state` with an `ExportState`. A table `exports` (id, space, device, fingerprints of the recipients, state, times,
-  size, digest) takes the next free migration; it holds no content and is in every set. The folder `exports/` is in none.
+- Event `export.state` with an `ExportState`. The table `exports` (migration 0049) has
+  the public locks, since an export is made again without the device; it holds no content and is in every set. An export that
+  was open when its set was made ends as `restored` in a restore. The folder `exports/` is in none.
 - Export key: 32 random bytes, written by `writeKey`; the age identity follows from it with HKDF under the label
   `xinu-export/age/v1`. The check has a label of its own too, so that the program knows which
   of the two keys was typed. TypeScript and Swift share `proto/vectors/export-v1.json`. `Letters`, `KeyForm` and the derivation
@@ -462,7 +465,8 @@ plain archive ever lies on a disk.
 | E1 | **Only the owner.** The route asks for a device that may approve and for its signature. No tool, no routine and no bot has a way to it, and `exports/` lies in no folder that a tool reaches. |
 | E2 | **A list decides.** Every table and folder is "in", with the way its space is found, or "out", with the reason. A new one that is in neither turns `export.tables` red, as with the sets. |
 | E3 | **One space.** A row goes along when its own space is the chosen one **and** its labels name no other. What names another space is left out and counted. A fact about the owner that belongs to all spaces goes along when it was learnt in this space or typed by the owner there; any other is counted as `not_known_of_which`. A fact whose origin is not known goes into the export of Personal and is counted so in every other, so that the exports of all spaces together hold every fact (R-533). |
-| E4 | **Never in it:** a vault value or envelope, a key, a cookie, a sign-in, a grant, a setting, the log, vectors, caches, earlier versions of files, what a model was sent, and what is forgotten or purged. Where a message has a stand-in for a vault item, the export has the words of the stand-in. |
+| E3a | **A chat that is private to one device** goes along only when that device signs; for any other it is counted as `private_chats`. |
+| E4 | **Never in it:** a vault value or envelope, a key, a cookie, a sign-in, a grant, a setting, the log, vectors, caches, earlier versions of files, what a model was sent, and what is forgotten or purged. Where a message has a stand-in for a vault item, the export has the words of the stand-in. What was forgotten is looked for by its words too, in names of files, cards, subjects of facts, handles, titles and paths, and a message that stays out leaves none of its files behind. The bytes of a file are not opened for that. |
 | E5 | **It says what is missing.** The preview, `Start Here.html` and `inventory.json` carry the same `leftOut`, with counts. A file that is lost or damaged is named in its message as lost, and does not stop the export. |
 | E6 | **One moment.** It is made from the same cleaned copy of the database as a set, by the same worker, with the same limits on pauses. One export at a time; a backup and an export wait for each other. |
 | E7 | **A purge during it.** Each purge and each forget of anything while an export is `making` throws away what is written and starts it again from a new copy, three times at most; then it is `failed / purged` and says so. One that is `ready` and not yet saved is deleted and made again in the same way. The signature covers that, for 24 hours. |
@@ -471,7 +475,7 @@ plain archive ever lies on a disk.
 | E10 | **A full disk.** Before it starts it needs the size of the preview, half as much again and the floor that a backup keeps free, else `disk_full` with the number that is missing. When the disk fills up on the way, the part is deleted and nothing else has suffered. The device looks at its own space before it fetches, and deletes a part that it could not finish. |
 | E11 | **It goes away.** The host deletes its copy when the device has said `saved`, after 24 hours, on `DELETE`, or when the device that signed is revoked. |
 | E12 | **After a restore** nothing is exported before the owner has resumed, and with a missing ledger not before rule S2 is met. The answer is `conflict` with the reason. |
-| E13 | **Opening.** The export key and the recovery key both open it. The key is checked by its own check first: "One character is wrong". Then against the file: "This key belongs to another export", or for a recovery key "This export was made with an earlier recovery key". Each part is checked as it is read, and the inventory at the end. It writes into a new folder beside the chosen one and gives it its name only when all is right, so a wrong key, a changed byte, a file cut short or a full disk leaves nothing behind. It refuses a path that leads out, a link and anything but plain files and folders, and marks files as downloaded, so that macOS asks before it opens a program. |
+| E13 | **Opening.** The export key and the recovery key both open it. The key is checked by its own check first: "One character is wrong". Then against the file: "This key belongs to another export", or for a recovery key "This export was made with an earlier recovery key". Each part is checked as it is read, and the inventory at the end. It writes into a new folder beside the chosen one and gives it its name only when all is right, so a wrong key, a changed byte, a file cut short, a full disk or Ctrl-C leaves nothing behind. What a killed process had to leave is deleted by the next opening beside it. It refuses a path that leads out, a link and anything but plain files and folders, and marks files as downloaded, so that macOS asks before it opens a program. |
 
 ### Tests to write first
 
@@ -502,4 +506,5 @@ owner's own act with the file and the key.
 
 | Lane | What this lane saw |
 |---|---|
+| L36, L37, L38 | Rows of trackers, people and wiki pages go into `data.json` of an export and have no page of their own there yet |
 | L11 | `bots` held the main thread for 470 ms in one go at the start of a daemon with 200,000 messages and 2,000 files (2026-12-24, on a loaded Mac). It is not the backup's work, and nothing answers meanwhile |

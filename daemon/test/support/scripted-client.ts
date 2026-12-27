@@ -165,7 +165,9 @@ export class ScriptedDevice {
           res.on('end', () => {
             const whole = Buffer.concat(parts);
             const isJson = res.headers['content-type'] === 'application/json';
-            const digest = isJson ? sha256Hex(whole) : path.slice('/blobs/'.length);
+            // A file is signed for by its own digest, and one of `blobs/` has it in its name.
+            const isNamed = !isJson && path.startsWith('/blobs/');
+            const digest = isNamed ? path.slice('/blobs/'.length) : sha256Hex(whole);
             const text = answerText({
               ...{ nonce: headers[HEADERS.nonce] ?? '', status: res.statusCode ?? 0, body: digest },
             });

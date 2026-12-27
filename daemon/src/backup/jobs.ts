@@ -179,11 +179,11 @@ export class Backups {
     return this.#p.runner.stop();
   }
   /**
-   * Of a stop: no plain copy is left. What is on its way from the destination then has a moment to arrive, so that the
-   * emptied folder stays empty; a disk that hangs holds nobody up.
+   * Of a stop: nothing is left in `backup/`, and nothing gets there any more. What is on its way to the destination then has
+   * a moment to arrive; a disk that hangs holds nobody up.
    */
   async close(): Promise<void> {
-    await this.halt();
+    await this.#p.runner.close();
     const late = Promise.withResolvers<void>();
     const timer = this.#p.clock.setTimer(LAST_CALL_MS, late.resolve);
     await Promise.race([this.idle(), late.promise]);

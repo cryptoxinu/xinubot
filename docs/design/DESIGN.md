@@ -249,6 +249,7 @@ beside text. The page draws its own strokes in their place; these are the names 
 | Scan the code | `qrcode.viewfinder` | Home | `house` |
 | Offline | `wifi.slash` | Warning | `exclamationmark.triangle` |
 | Done | `checkmark` | Make | `wand.and.stars` |
+| Export | `shippingbox` | Update | `arrow.down.circle` |
 
 **The app's mark** is not an SF Symbol: a rosette of eight lobes (on a 24 grid, a circle of radius 8.7 joined with
 eight circles of radius 3.5 on a ring of radius 8.1, turned 22.5°) in `seal`, with a check of stroke 2 in `onSeal`.

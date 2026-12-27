@@ -2,6 +2,7 @@ import { type Recipe, runs } from '../recipe.ts';
 
 const [STORE, CONTRACTS] = ['proto/schema/store.json', 'docs/plan/07-contracts.md'];
 const [SET, GOES] = ['daemon/src/backup/set.ts', 'daemon/test/ledger/content-tables.test.ts'];
+const EXPORT = 'daemon/src/export/what.ts';
 const [PURGE, EMPTY] = ['daemon/src/memory/purge/rows.ts', 'daemon/test/kept/empty.ts'];
 const TABLE = `-- What the owner counts the days to.
 CREATE TABLE day_counts (
@@ -60,6 +61,12 @@ export const migration: Recipe = {
       says: SET,
       does: (tree) => tree.behind(SET, /export const TABLES_IN: [^\n]*\[\n/, "  'day_counts',\n"),
       ...{ check: 'set.allowlist', red: /day_counts/ },
+    },
+    {
+      says: EXPORT,
+      does: (tree) =>
+        tree.behind(EXPORT, /export const TABLES: [^\n]*\{\n/, "  day_counts: out(null, 'an example'),\n"),
+      ...{ check: 'export.tables', red: /day_counts/ },
     },
     {
       says: GOES,

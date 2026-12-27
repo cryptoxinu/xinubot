@@ -56,6 +56,10 @@
         await quiet()
         await daemon.cameBack(Samples(now: now).restored())
       case "import": await earlierAssistant()
+      // The Mac packs a space at once.
+      case "export":
+        await quiet()
+        await daemon.turn { $0.exports.pace = .milliseconds(400) }
       case "names": await names()
       // The window of the Mac shows more bots at once.
       case _ where scene.hasPrefix("mac."):

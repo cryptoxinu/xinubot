@@ -2,12 +2,15 @@ import { lstatSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
+import { dayInWords } from '../../backup/whereabouts.ts';
 import type { HomeRepo } from '../../bots/home-repo.ts';
 import { defineFaultPoints, fault, faultAt } from '../../engine/fault.ts';
 import { HealthReports, putNotice } from '../../engine/health.ts';
 import { readAction } from '../../engine/rows.ts';
 import type { ActionPurge, ActionStates } from '../../engine/types.ts';
+import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
+import { exportsWith } from '../../export/rows.ts';
 import type { IdPrefix } from '../../ids.ts';
 import type { Logger } from '../../log.ts';
 import type {
@@ -152,6 +155,8 @@ interface PurgeMatch extends Match {
   /** The changes that are undone in files with fields, by their ids. */
   undo?: string[];
   keepOldSets?: true;
+  /** The moments of the saved exports of the owner that can hold it. */
+  exports?: number[];
   /** What could not be opened or changed, by its path, or by its place alone when its own name may hold the words. */
   closed?: string[];
   /** Files that were found and have more than one name, by a path without the words. */
@@ -639,6 +644,7 @@ export class DataPurger implements Purger {
       others: both(g.match.others, old?.others),
       ...{ left: g.match.left, mayHold: g.match.mayHold ?? [], undo: g.match.undo ?? [] },
       ...{ closed: g.match.closed ?? [], links: g.match.links ?? [] },
+      exports: exportsWith(t, both(g.match.refs, o.as?.from.refs)),
       ...(o.keepOldSets === true || o.as?.from.keepOldSets === true ? { keepOldSets: true } : {}),
     };
     putTombstone(t, {
@@ -773,9 +779,16 @@ export class DataPurger implements Purger {
     const closed = (match.closed ?? []).filter((path) => this.#isThere(path));
     store().tx((t) => {
       this.#setMatch(t, id, { closed });
+      const zone = ownerZone(t);
       putNotice(t, {
         code: 'purge_done',
-        text: said({ ...match, closed }, { left: left ?? [], few: few ?? [], unresolved }),
+        text: said(
+          { ...match, closed },
+          {
+            ...{ left: left ?? [], few: few ?? [], unresolved },
+            exports: (match.exports ?? []).map((at) => dayInWords(at, zone)),
+          },
+        ),
       });
       this.#note(t, 'purge_done', id);
     });
@@ -1098,9 +1111,14 @@ function partsOf(
 /** The card at the end. It says what a purge cannot reach, and never that all is gone (S2). */
 function said(
   match: PurgeMatch,
-  o: { left: readonly string[]; few: readonly string[]; unresolved: readonly string[] },
+  o: {
+    left: readonly string[];
+    few: readonly string[];
+    unresolved: readonly string[];
+    exports: readonly string[];
+  },
 ): string {
-  const { left, few, unresolved } = o;
+  const { left, few, unresolved, exports } = o;
   const { closed = [], outside = [] } = match;
   const rest = [
     ...(left.length === 0 ? [] : ['The same words still stand in the places that you left as they are.']),
@@ -1131,7 +1149,9 @@ function said(
           `Nobody knows whether ${count(unresolved.length, 'message')} went out: ${unresolved.slice(0, SHOWN).join(', ')}. With the text gone, only you can say.`,
         ];
   const copies = 'Copies that were sent, and what providers keep, stay where they are.';
-  return [first, ...rest, ...maybe, ...open, copies].join(' ');
+  // Nobody here has a hold on a file that the owner has taken along (E8).
+  const taken = exports.map((day) => `An export of ${day} may still have this.`);
+  return [first, ...rest, ...maybe, ...open, ...taken, copies].join(' ');
 }
 const some = (paths: readonly string[]): string =>
   paths.slice(0, SHOWN).map(visible).join(', ') +

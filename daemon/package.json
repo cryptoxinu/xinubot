@@ -6,7 +6,10 @@
   "license": "MIT",
   "exports": {
     "./build-info": "./src/build-info.ts",
-    "./backup-set": "./src/backup/set.ts"
+    "./backup-set": "./src/backup/set.ts",
+    "./errors": "./src/errors.ts",
+    "./export-key": "./src/export/key.ts",
+    "./export-open": "./src/export/open.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

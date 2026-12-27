@@ -118,6 +118,7 @@ final class FakeControl: DaemonControl, DaemonCalling {
   let now = Mutex(Now())
   /// What was there when it was started.
   let onStart = Mutex<@Sendable () -> Void>({})
+  let onBackupLook = Mutex<@Sendable () throws -> Void>({})
 
   func whileStopped(_ work: @escaping @Sendable () throws -> Void) async throws -> Bool {
     let ends = now.withLock { now in
@@ -150,6 +151,7 @@ final class FakeControl: DaemonControl, DaemonCalling {
       return now.answers[method]
     }
     guard let answer else { throw HelperFailure(.unsupported, "no answer") }
+    if method == .daemonBackupLook { try onBackupLook.withLock { $0 }() }
     try HelperSchema.shared.check(method, result: answer)
     return answer
   }

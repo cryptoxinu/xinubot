@@ -37,6 +37,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['entities', 'facts', 'chunks', 'wiki_pages', 'wiki_sources', 'wiki_links', 'wiki_lines', 'wiki_nights'],
   // Without it no bot could get a new version of the starter that it came from.
   ...['shipped_parts', 'shipped_updates', 'feature_switches'],
+  // Of which day the owner has an export, for the word of a purge that came later.
+  'exports',
   ...['proposals', 'home_changes', 'home_paths', 'imports', 'commit_map', 'memory_audit', 'style_events'],
   // What an import has asked for, or an old folder would ask again, and what was said to an earlier assistant.
   ...['import_items', 'imported_chats'],
@@ -135,6 +137,7 @@ export const PATHS: Readonly<Record<string, PathUse>> = {
   'update/': { out: 'an update under way: its journal, the image and the copy that waits for the owner' },
   'backup/': { out: 'plain copies while a run is under way' },
   'restore/': { out: 'plain copies while a restore is under way, and what one has put aside' },
+  'exports/': { out: 'sealed for the device that asked, for a day at most' },
   'backup-index.json': { out: 'made again from the manifests' },
   'desktop/act-journal.jsonl': { out: 'about this Mac alone' },
   // Its key is in the Keychain of this Mac. A restore on this Mac leaves both where they are, so the devices go on

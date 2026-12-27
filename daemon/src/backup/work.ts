@@ -4,6 +4,14 @@ import { join } from 'node:path';
 import { type Checked, checkChain } from '../audit/chain.ts';
 import { importInto } from '../bots/transfer.ts';
 import { XinuError, diskError } from '../errors.ts';
+import {
+  type Look,
+  type LookOrder,
+  type MadeExport,
+  type MakeOrder,
+  lookAt,
+  makeExport,
+} from '../export/make.ts';
 import { openDatabase } from '../store/driver-node-sqlite.ts';
 import { reasonOf, trouble } from './destination.ts';
 import type { KeyBundle } from './recovery-key.ts';
@@ -30,6 +38,10 @@ export interface Work {
   whereabouts(p: { path: string; files: string[] }): Whereabouts[];
   /** Reads a whole database that nobody has open, and every row of its audit log. It changes nothing. */
   examine(p: { path: string }): { facts: CopyFacts; audit: Checked };
+  /** What an export of a space would hold, from a copy of the database. */
+  lookAtExport(p: LookOrder): Promise<Look>;
+  /** The export of the owner, from a cleaned copy. */
+  makeExport(p: MakeOrder): Promise<MadeExport>;
   /** Makes `home/` out of its history, with every object read. */
   unpack(p: { pack: string; to: string; commit: string }): Promise<void>;
 }
@@ -93,6 +105,8 @@ export const work: Work = {
       db.close();
     }
   },
+  lookAtExport: (p) => lookAt(p),
+  makeExport: (p) => makeExport(p),
   unpack: ({ pack, to, commit }) => importInto(to, readFileSync(pack), commit),
 };
 
