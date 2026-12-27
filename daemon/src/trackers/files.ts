@@ -9,6 +9,7 @@ import { plainDocument } from '../plain-yaml.ts';
 import { primaryOf } from '../policy/settings.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
+import { deleteAimsOf } from './aims/rows.ts';
 import { MAX_FIELDS, readSchema, writeSchema } from './schema.ts';
 import type { Collection, FieldDef, Schema, Template } from './types.ts';
 
@@ -79,6 +80,7 @@ export class TrackerFiles {
   }
   #forget(t: Tx, space: string, slug: string): void {
     t.prepare('DELETE FROM collections WHERE space = ? AND slug = ?').run([space, slug]);
+    deleteAimsOf(t, space, slug);
   }
 
   /** Puts a tracker in force, or takes its file away. `madeBy`: the change of rows that needed it. */

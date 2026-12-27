@@ -34,6 +34,8 @@ const WORTH_KNOWING = new Set([
   'long_work_waits',
   // An order of the owner's has no answer, and one tap sends it again.
   'connection_broke',
+  // A number that the owner wants to reach, once when it falls behind and once when it is there (R-653).
+  ...['aim_behind', 'aim_reached'],
   // Every bot stands still after a way back, and only the owner can help.
   'update_rest_waits',
   ...['sandbox_off', 'held_summary', 'away_report'],
