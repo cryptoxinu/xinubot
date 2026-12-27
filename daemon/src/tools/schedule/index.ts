@@ -675,8 +675,9 @@ export function scheduleTool(p: ScheduleParts): Tool {
           'only the owner says which kinds are alarms: copy their word for it from their message',
           'kind',
         );
-      const { kinds } = p.alarms.kind(t, kind, on, { runId: ctx.runId });
-      return { status: 'kept', kinds };
+      const kinds = p.alarms.kind(t, kind, on, { runId: ctx.runId });
+      const isAlone = on && audienceOfRun(t, ctx.runId) !== 'space';
+      return { status: 'kept', kinds, ...(isAlone ? { only: ALONE } : {}) };
     });
   }
   function runNow({ slug }: { slug: string }, ctx: ToolContext): JsonObject {
@@ -874,6 +875,8 @@ const SUMMARY: Partial<Record<string, string>> = {
 
 const NO_ALARM =
   'It was set as a usual reminder: only the owner asks for an alarm, with that word in their own message or with a button that the app shows. You may suggest it once, and a “yes” to you does not set it.';
+const ALONE =
+  'A kind that is said in this private chat counts for the reminders that are private to this device. For all reminders the owner says it in a chat that every device sees.';
 const USE_ALARM: ReminderOther = { label: 'Use a real alarm', change: { alarm: true } };
 /** Its version with the alarm that was asked for, or with a no that counts more than its kind. */
 const withAlarm = (a: Automation, alarm: boolean): Automation =>

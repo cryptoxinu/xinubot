@@ -81,6 +81,49 @@ test('alarm.named_only: a model makes one when the owner asked for an alarm, and
   assert.deepEqual(await kinds(), []);
 });
 
+test('alarm.private: a kind that is said in a private talk counts there, and no other device or talk reads of it', async (t) => {
+  const kind = (word: string, on = true): Turn[] => [schedule('alarm_kind', { kind: word, on }), says('Yes.')];
+  const usual = (text: string): Turn[] => [schedule('remind', { text, at: '20m' }), says('It is set.')];
+  const { x, ask, back, alarms } = await lab(t, [
+    ...[...kind('flights'), ...usual('Check the flight to Rome'), ...usual('Check the flight to Paris')],
+    ...[...kind('trains'), ...kind('flights'), ...kind('flights', false)],
+  ]);
+  const other = await x.clients.device('phone').pair(x.host.port('pairing').begin().qr);
+  const own = await x.thread();
+  x.store.tx((tx) => tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([x.phone.id, own]));
+  const kinds = async (by = x.phone): Promise<string[]> =>
+    ((await by.call('GET', '/alarms')) as unknown as AlarmsAnswer).kinds.toSorted();
+  const reads = async (by = x.phone): Promise<string> => JSON.stringify(await by.call('GET', '/state?after=0'));
+
+  await ask('I miss too much. Flights always with an alarm, from now on.', own);
+  assert.match(back(), /private to this device/);
+  assert.deepEqual([await kinds(), await kinds(other)], [['flights'], []]);
+  assert.match(await reads(), /flights/);
+  assert.doesNotMatch(await reads(other), /flights/);
+  await ask('Good morning! Remind me in 20 minutes to check the flight to Rome.', own);
+  await ask('Good morning! Remind me in 20 minutes to check the flight to Paris.');
+  assert.deepEqual(await alarms(), ['Check the flight to Rome'], 'a shared one does not show that there is a rule');
+
+  await ask('I miss too much. Trains always with an alarm, from now on.');
+  assert.match(back(), /trains/);
+  assert.doesNotMatch(back(), /flights/, 'every device reads that talk');
+  assert.deepEqual([await kinds(), await kinds(other)], [['flights', 'trains'], ['trains']]);
+  // The app sends back all that it shows, with one more.
+  await x.phone.change('POST', '/alarms', { kinds: ['trains', 'flights', 'pills'] });
+  assert.deepEqual([(await kinds()).length, await kinds(other)], [3, ['pills', 'trains']]);
+  assert.doesNotMatch(await reads(other), /flights/);
+
+  await ask('I miss too much. Flights always with an alarm, from now on.');
+  assert.deepEqual(await kinds(other), ['flights', 'pills', 'trains'], 'now it is said to all');
+  assert.deepEqual((await alarms()).toSorted(), ['Check the flight to Paris', 'Check the flight to Rome']);
+  await ask('It was too much. Flights without an alarm, from now on.', own);
+  assert.deepEqual([await kinds(), await kinds(other)], [
+    ['pills', 'trains'],
+    ['pills', 'trains'],
+  ]);
+  assert.deepEqual(await alarms(), []);
+});
+
 test('alarm.named_only: a yes to what a bot proposed sets none, and the button under the reminder does', async (t) => {
   const { x, ask, back, alarms } = await lab(
     t,

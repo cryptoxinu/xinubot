@@ -245,6 +245,51 @@ test('alarm.refused: without the permission, or when the system says no, that is
   assert.equal(state(id), 'set');
 });
 
+/** From now on this reminder is of a talk that only this device sees. */
+async function isPrivate(x: Awaited<ReturnType<typeof start>>['x'], slug: string, deviceId: string) {
+  const own = await x.thread();
+  x.store.tx((tx) => {
+    tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([deviceId, own]);
+    tx.prepare('UPDATE automations SET origin_thread = ? WHERE slug = ?').run([own, slug]);
+  });
+  return own;
+}
+
+test('alarm.private: that a phone refuses alarms is said in the private talk when only private ones are meant', async (t) => {
+  const { x, a, alarm, state } = await start(t);
+  await x.thread();
+  const told = (): string[] =>
+    x
+      .rows("SELECT thread_id FROM cards WHERE json_extract(body, '$.code') = 'alarm_refused' ORDER BY id")
+      .map((c) => String(c['thread_id']));
+  const alone = await alarm('See the doctor');
+  const own = await isPrivate(x, alone.slug, x.phone.id);
+  a.can = 'denied';
+  await a.wakes();
+  assert.equal(state(alone.id), 'refused');
+  assert.deepEqual(told(), [own], 'no other device hears that there is one');
+
+  await alarm('Catch the flight');
+  await a.wakes();
+  assert.equal(told().length, 2, 'the first that all devices see is said to all of them');
+  assert.notEqual(told()[1], own);
+  await alarm('Take the pills');
+  await a.wakes();
+  assert.equal(told().length, 2);
+});
+
+test('alarm.private: one that is private to another device than the phone with the alarms is said to be a usual one', async (t) => {
+  const { x, a, b, alarm, view } = await start(t);
+  const { slug } = await alarm('See the doctor');
+  await isPrivate(x, slug, b.it.id);
+  await a.wakes();
+  assert.equal(a.system.size, 0, 'the phone with the alarms does not see it');
+  const { line } = await automationApp(b.it).reminder(slug, { state: 'edit', change: { shiftMinutes: 5 } });
+  assert.doesNotMatch(line, /not yet/);
+  assert.match(line, /this one is private to another device, so it comes as a usual reminder/);
+  assert.deepEqual((await view(b.it)).alarms, []);
+});
+
 test('alarm.never_silent: killed after any step, something rings on that phone alone, and one alarm is set at the end', async (t) => {
   const { x, a, b, m, alarm, comes, state } = await start(t);
   for (const step of STEPS) {
