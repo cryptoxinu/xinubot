@@ -49,7 +49,7 @@ test(
       [LARKWING]: 'Needs you: sign in',
       Farefinch: 'Done · 3 flights',
       Rondo: 'Done · 2 cars without your code',
-      Kestrel: 'Done · 1 cars without your code',
+      Kestrel: 'Done · 1 car without your code',
       Wayline: 'Done · 2 cars without your code',
     });
     assert.equal(d.rows("SELECT id FROM cards WHERE kind = 'sign_in'").length, 1);

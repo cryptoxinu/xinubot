@@ -18,6 +18,10 @@ interface At {
 const nth = (n: number): string =>
   `${n}${n % 100 > 10 && n % 100 < 14 ? 'th' : (['th', 'st', 'nd', 'rd'][n % 10] ?? 'th')}`;
 
+/** "2 cars", "1 car". A kind in another form than the plain English one stays as it is. */
+const counted = ({ n, kind }: { n: number; kind: string }): string =>
+  `${n} ${n === 1 ? kind.toLowerCase().replace(/(?<![sxz]e|[cs]he|s)s$/, '') : kind.toLowerCase()}`;
+
 function ofDoing(d: Doing): Omit<ProgressStep, 'label'> {
   switch (d.is) {
     case 'looking':
@@ -55,7 +59,7 @@ export function runCard(task: TaskJson, row: TaskRun, { doing, rows, links }: At
       ...(now !== undefined
         ? ofDoing(now)
         : read !== undefined && read.n > 0
-          ? { state: 'done', note: `Done · ${read.n} ${read.kind.toLowerCase()}${code}`.slice(0, 80) }
+          ? { state: 'done', note: `Done · ${counted(read)}${code}`.slice(0, 80) }
           : why !== undefined
             ? ofEnd(why, links.get(s.id))
             : { state: 'todo', note: 'Next' }),
