@@ -23,7 +23,7 @@ import type { CallContext, Clock } from '../ports.ts';
 import type { RouteHandler, RouteInput } from '../routes.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { flagsOf, restoredWords, warned } from '../voices/card.ts';
-import type { Drafts } from '../voices/drafts.ts';
+import { type Drafts, isReviewWarning } from '../voices/drafts.ts';
 import { type VoicesPort, targetBuilder } from '../voices/ports.ts';
 import { retarget } from '../voices/retarget.ts';
 import type { Draft } from '../voices/types.ts';
@@ -115,7 +115,7 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
   function hasMoved(r: Reader, before: Draft, now: Draft): boolean {
     if (before.rev !== now.rev) return true;
     if (before.actionId === now.actionId && before.state === now.state) return false;
-    // A competing draft can withdraw the previous question during this Send. The new
+    // A new warning can withdraw the previous question during this Send. The new
     // question will show the warning, provided no other action has taken its place.
     if (
       before.state !== 'prepared' ||
@@ -125,7 +125,7 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
     )
       return true;
     const previous = readAction(r, before.actionId);
-    return previous.state !== 'superseded' || previous.stateReason !== 'other_draft';
+    return previous.state !== 'superseded' || !isReviewWarning(previous.stateReason);
   }
   /**
    * The owner has tapped "Send" for whose the account was then, and every question outside was answered to that very sign-in.
@@ -299,8 +299,8 @@ function stepOf(r: Reader, d: Draft): string {
 function answerOf(r: Reader, d: Draft, text: string, actionId: string): PrepareAnswer {
   const a = readAction(r, actionId);
   // A lost response must not pair a superseded action with the new warning.
-  if (a.state === 'superseded' && a.stateReason === 'other_draft')
-    throw new XinuError('superseded', 'another draft changed the warning on this send');
+  if (a.state === 'superseded' && isReviewWarning(a.stateReason))
+    throw new XinuError('superseded', 'the warnings on this send have changed');
   const offer = offerOf(r, a);
   if (isBlanked(a) || offer === null) throw new XinuError('not_found', 'this send is gone');
   const { choices, covers, earlier, grant } = offer;

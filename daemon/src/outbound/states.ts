@@ -9,7 +9,7 @@ import type { Clock } from '../ports.ts';
 import { recipientsOf } from '../policy/case.ts';
 import type { ContactsSent } from '../policy/types.ts';
 import type { Tx } from '../store/index.ts';
-import { type Change, type Drafts, flagged } from '../voices/drafts.ts';
+import { type Change, type Drafts, flagged, isReviewWarning } from '../voices/drafts.ts';
 import { settleNameless } from '../voices/nameless.ts';
 import type { StyleEvents } from '../voices/style-events.ts';
 import { momentIn } from '../voices/thread-flags.ts';
@@ -137,7 +137,7 @@ export class DraftStates {
 
   /** A new warning invalidates only an outstanding question. An owner's edit also takes back an approved send. */
   changing(t: Tx, d: Draft, change: Change): void {
-    if (change === 'other_draft') {
+    if (isReviewWarning(change)) {
       if (d.actionId !== null && readAction(t, d.actionId).state === 'proposed')
         this.#o.states().supersede(t, d.actionId, change);
       return;

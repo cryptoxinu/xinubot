@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { globSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import type { JsonObject, PrepareAnswer } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { onSent } from '../../src/outbound/senders.ts';
-import { MIRA, NORA, UNDO_MS, codeOf, outboundStart } from '../support/outbound-start.ts';
+import { MIRA, NORA, type OutboundTest, UNDO_MS, codeOf, outboundStart } from '../support/outbound-start.ts';
 import { fakeModule } from '../support/fake-start.ts';
 import { rest } from '../support/engine-start.ts';
 import { newNonce } from '../support/signer.ts';
@@ -84,19 +85,24 @@ test('outbound.other_drafts: another draft for the same person says that this on
   );
 });
 
-test('outbound.other_drafts: a signature queued before a competing draft needs a fresh review', async (t) => {
-  const x = await outboundStart(t);
-  const d = await x.mail();
-  const p = await x.prepare(d, { op: 'old-send' });
-  assert.ok(!p.flags.includes('other_draft'));
-  // The device signs before receiving any more cards. Its outbox retries the very same bytes.
+/** The device signs before receiving any more cards. Its outbox retries the very same bytes. */
+function queuedApproval(x: OutboundTest, p: PrepareAnswer): () => void {
   const { actionId, digest, expiresAt, epoch, policyVersion } = p;
   const authority = x.signer.authority('approval', {
     ...{ v: 1, kind: 'approval', actionId, digest, decision: 'once' },
     ...{ expiresAt, epoch, policyVersion, deviceId: DEVICE, nonce: newNonce() },
   });
-  const deliver = () =>
+  return () =>
     x.tx((tx) => x.port('decision').decide(tx, { deviceId: DEVICE, actionId, decision: 'once', authority }));
+}
+
+test('outbound.other_drafts: a signature queued before a competing draft needs a fresh review', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.mail();
+  const p = await x.prepare(d, { op: 'old-send' });
+  assert.ok(!p.flags.includes('other_draft'));
+  const { actionId, digest } = p;
+  const deliver = queuedApproval(x, p);
 
   await x.mail({ brief: 'another plan' });
   assert.throws(deliver, { code: 'superseded' });
@@ -116,6 +122,99 @@ test('outbound.other_drafts: a signature queued before a competing draft needs a
   x.sign(fresh);
   await x.wait(UNDO_MS);
   assert.deepEqual(x.service.done, [{ key: fresh.actionId, text: p.text }]);
+});
+
+test('outbound.other_drafts: sending the only competitor invalidates a queued signature', async (t) => {
+  const x = await outboundStart(t);
+  const [one, two] = [await x.text(), await x.text({ brief: 'meeting place' })];
+  assert.notEqual(one.intentId, two.intentId);
+  const p = await x.prepare(one, { op: 'before-reply' });
+  assert.ok(p.flags.includes('other_draft') && !p.flags.includes('you_replied'));
+  const deliver = queuedApproval(x, p);
+  const sent = await x.prepare(two, { text: 'Meet me at the side entrance.' });
+  assert.deepEqual(x.states(one), ['prepared', 'proposed', 'open']);
+  x.sign(sent);
+  await x.wait(UNDO_MS);
+
+  assert.throws(deliver, { code: 'superseded' });
+  assert.deepEqual(x.states(one, p.actionId), ['open', 'superseded', 'open']);
+  assert.deepEqual(x.service.texts(), [sent.text]);
+  await x.crash();
+  assert.throws(deliver, { code: 'superseded' });
+  assert.equal(await codeOf(x.prepare(one, { op: 'before-reply' })), 'superseded');
+  const fresh = await x.prepare(one);
+  assert.deepEqual(fresh.earlier, [], 'the two messages are not duplicates');
+  assert.ok(fresh.flags.includes('you_replied') && !fresh.flags.includes('other_draft'));
+  assert.ok(fresh.notes?.some((n) => n.flag === 'you_replied'));
+  x.sign(fresh);
+  await x.wait(UNDO_MS);
+  assert.deepEqual(x.service.texts(), [sent.text, fresh.text]);
+});
+
+test('outbound.other_drafts: editing a recipient changes both groups before the next sync', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.mail();
+  const p = await x.prepare(d, { op: 'before-move' });
+  const deliver = queuedApproval(x, p);
+  const toKim = { recipients: [{ handle: 'kim@other.example' }] };
+  const [moving, left] = [await x.mail(toKim), await x.mail(toKim)];
+  const previous = await x.prepare(left);
+  assert.ok(previous.flags.includes('other_draft'));
+  assert.deepEqual(x.states(d), ['prepared', 'proposed', 'open']);
+
+  const target = { ...(moving.target as JsonObject), to: [MIRA] };
+  const text = x.shown(moving);
+  const edited = await x.tap(moving, { action: 'edit', rev: moving.rev, text, target });
+  assert.throws(deliver, { code: 'superseded' });
+  assert.deepEqual(x.states(d, p.actionId), ['open', 'superseded', 'open']);
+  assert.equal(await codeOf(x.prepare(d, { op: 'before-move' })), 'superseded');
+  assert.deepEqual([edited.state, edited.rev, x.card(edited).body.text], ['open', moving.rev + 1, text]);
+  assert.ok(edited.context.flags.includes('other_draft'));
+  assert.ok(!x.card(left).body.flags.includes('other_draft'));
+  assert.equal(x.now(left).actionId, previous.actionId, 'losing a warning asks nothing new');
+  const fresh = await x.prepare(d);
+  assert.ok(fresh.flags.includes('other_draft'));
+  assert.throws(deliver, { code: 'superseded' });
+  x.sign(fresh);
+  await x.wait(UNDO_MS);
+  assert.deepEqual(x.service.done, [{ key: fresh.actionId, text: fresh.text }]);
+});
+
+test('outbound.other_drafts: refreshed thread warnings withdraw only proposals that missed them', async (t) => {
+  const x = await outboundStart(t);
+  const at = x.clock.now();
+  const thread = x.channel.thread('mail', 'work', {
+    conversation: 'plans',
+    subject: 'The plan',
+    people: [MIRA],
+    messages: [{ id: 'm1', from: MIRA, at, text: 'When does the plan come?' }],
+  });
+  const d = await x.mail({ thread });
+  const first = await x.prepare(d, { op: 'before-refresh' });
+  const messages = x.channel.threads.get('plans')?.messages ?? assert.fail('missing thread');
+  messages.push({ id: 'm2', from: MIRA, at: at + 1, text: 'And the keys?' });
+  // A repeated Send discovers the message while refreshing the previous proposal.
+  const next = await x.prepare(d);
+  assert.ok(next.flags.includes('thread_moved'));
+  assert.throws(() => x.sign(first), { code: 'superseded' });
+  assert.equal(await codeOf(x.prepare(d, { op: 'before-refresh' })), 'superseded');
+  const deliver = queuedApproval(x, next);
+  await x.port('voices').look(d.id);
+  assert.equal(x.now(d).actionId, next.actionId);
+  messages.push({ id: 'm3', from: null, at: at + 2, text: 'I have the keys.' });
+  await x.port('voices').look(d.id);
+  assert.throws(deliver, { code: 'superseded' });
+  const fresh = await x.prepare(d);
+  assert.ok(fresh.flags.includes('you_replied'));
+  x.sign(fresh);
+  const until = x.card(d).body.undoUntil;
+  messages.push({ id: 'm4', from: null, at: at + 60_002, text: 'See you tomorrow.' });
+  await x.port('voices').look(d.id);
+  assert.notDeepEqual(x.card(d).body.notes, fresh.notes);
+  assert.equal(x.card(d).body.undoUntil, until);
+  await x.tap(d, { action: 'undo', actionId: fresh.actionId });
+  await x.wait(UNDO_MS);
+  assert.deepEqual(x.service.texts(), []);
 });
 
 test('outbound.other_drafts: another writer in the same warning also needs review', async (t) => {

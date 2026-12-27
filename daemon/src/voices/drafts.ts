@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import type { ActionState, Json, JsonObject, Labels } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
@@ -16,7 +17,11 @@ import { without } from './without.ts';
 export const KEEPS_FOR = 7 * 86_400_000;
 export const isAlive = (s: DraftState): boolean => s === 'open' || s === 'prepared' || s === 'handed_off';
 
-export type Change = 'edit' | 'discard' | 'expire' | 'other_draft';
+const REVIEW_WARNINGS = ['other_draft', 'you_replied', 'thread_moved'] as const;
+type ReviewWarning = (typeof REVIEW_WARNINGS)[number];
+export const isReviewWarning = (reason: string | undefined): reason is ReviewWarning =>
+  REVIEW_WARNINGS.some((flag) => flag === reason);
+export type Change = 'edit' | 'discard' | 'expire' | ReviewWarning;
 /** A stored file with the name that it goes out under. */
 export type StoredFile = Required<Attachment>;
 export interface Drafts {
@@ -108,6 +113,23 @@ function filesOf(d: Draft): Attachment[] {
 /** Its words were purged, so nothing can be read from it or done with it. */
 const isBlank = (d: Draft): boolean => d.textBlob.startsWith('purged:');
 
+/** Within an account, only drafts without a conversation can meet by their sole recipient. */
+function groupOf({ accountId, context: { conversation, recipients } }: Draft) {
+  const handle = conversation === undefined && recipients.length === 1 ? recipients[0]?.handle : undefined;
+  return { accountId, conversation: conversation ?? null, handle: handle ?? null };
+}
+
+/** What the signing sheet would ask the owner to review if its device had already caught up. */
+function newWarning(before: DraftContext, next: DraftContext): ReviewWarning | undefined {
+  return REVIEW_WARNINGS.find(
+    (flag) =>
+      (next.flags.includes(flag) && !before.flags.includes(flag)) ||
+      next.notes.some(
+        (n) => n.flag === flag && !before.notes.some((old) => old.flag === flag && old.text === n.text),
+      ),
+  );
+}
+
 export interface DraftParts {
   clock: Clock;
   newId: ReturnType<typeof idMaker>;
@@ -172,8 +194,7 @@ export class StoredDrafts implements Drafts {
   }
   /** Those of one conversation, or to one person where there is none. */
   others(r: Reader, d: Draft): Draft[] {
-    const { conversation, recipients } = d.context;
-    const [only, ...more] = recipients;
+    const { accountId, conversation, handle } = groupOf(d);
     const rows = r
       .prepare(
         `SELECT * FROM drafts WHERE account_id = ?1 AND id <> ?2 AND state IN ('open', 'prepared', 'handed_off')
@@ -182,7 +203,7 @@ export class StoredDrafts implements Drafts {
                AND json_array_length(context, '$.recipients') = 1 AND context ->> '$.recipients[0].handle' = ?4)
          ORDER BY id`,
       )
-      .all([d.accountId, d.id, conversation ?? null, more.length === 0 ? (only?.handle ?? null) : null]);
+      .all([accountId, d.id, conversation, handle]);
     return rows.map(draftOf).filter((o) => !isBlank(o));
   }
   /** The text as it stands on its card. */
@@ -237,7 +258,7 @@ export class StoredDrafts implements Drafts {
     const now = this.#o.clock.now();
     const [id, cardId] = [this.#o.newId('drf'), this.#o.newId('crd')];
     const textBlob = this.keep(t, text, labels);
-    const d: Draft = {
+    const d = this.#relate(t, {
       ...{
         ...rest,
         id,
@@ -249,7 +270,7 @@ export class StoredDrafts implements Drafts {
         editedAt: now,
         createdAt: now,
       },
-    };
+    });
     t.prepare(
       `INSERT INTO drafts (id, card_id, thread_id, run_id, intent_id, bot, space, channel, account_id, target, text_blob,
          with_signature, language, newest_message_id, claims, voice, voice_version, voice_reason, thread_audience,
@@ -264,7 +285,7 @@ export class StoredDrafts implements Drafts {
     ]);
     this.#putCard(t, d, text, labels);
     this.#tell(t, d);
-    return this.#relate(t, d);
+    return d;
   }
   #putCard(t: Tx, d: Draft, text: string, labels: Labels): void {
     const body = cardBody(d, text, this.#o.choices(d.space), sendingOf(t, d));
@@ -295,7 +316,8 @@ export class StoredDrafts implements Drafts {
     const labels = o.labels ?? this.labelsOf(t, before);
     const old = this.textOf(t, before);
     const isNew = o.text !== undefined && o.text !== old;
-    const d = isNew ? { ...next, textBlob: this.keep(t, o.text ?? '', labels) } : next;
+    const related = this.#updateGroup(t, before, next);
+    const d = isNew ? { ...related, textBlob: this.keep(t, o.text ?? '', labels) } : related;
     t.prepare(
       `UPDATE drafts SET card_id = ?, target = ?, text_blob = ?, with_signature = ?, language = ?, newest_message_id = ?,
          claims = ?, voice = ?, voice_version = ?, voice_reason = ?, thread_audience = ?, exemplar_ids = ?, model = ?,
@@ -321,9 +343,21 @@ export class StoredDrafts implements Drafts {
     else if (o.card !== 'later')
       t.updateCard(d.cardId, { body, ...(o.labels === undefined ? {} : { labels: o.labels }) });
     this.#tell(t, d);
-    // Taking back a proposal leaves the same peers. Do not re-enter #relate as it takes one back.
-    const reopened = before.state === 'prepared' && d.state === 'open';
-    return { d: d.state === before.state || reopened ? d : this.#relate(t, d), body };
+    return { d, body };
+  }
+  #updateGroup(t: Tx, before: Draft, next: Draft): Draft {
+    const moved = !isDeepStrictEqual(groupOf(before), groupOf(next));
+    // Both queries exclude this draft. Its old peers lose it and its new peers see it in this transaction.
+    if (moved && isAlive(before.state)) this.#relate(t, before, false);
+    // Superseding a proposal reopens its draft without changing the group. Do not recurse on that save.
+    const reopened = before.state === 'prepared' && next.state === 'open';
+    const d = moved || (before.state !== next.state && !reopened) ? this.#relate(t, next) : next;
+    // A new proposal shows these warnings in its answer. Only an existing one could have missed them.
+    if (d.state !== 'prepared' || d.actionId === null || d.actionId !== before.actionId) return d;
+    const warning = newWarning(before.context, d.context);
+    if (warning === undefined) return d;
+    const { state, actionId } = this.changes(t, before, warning);
+    return actionId === before.actionId ? d : { ...d, state, actionId };
   }
   mayGoAgain(t: Tx, accountId: string): void {
     for (const d of this.alive(t))
@@ -343,25 +377,21 @@ export class StoredDrafts implements Drafts {
     });
   }
   /** Two drafts for one conversation know of each other, and one alone knows of none. */
-  #relate(t: Tx, d: Draft): Draft {
-    const group = this.others(t, d);
+  #relate(t: Tx, d: Draft, include = isAlive(d.state)): Draft {
+    const peers = this.others(t, d);
+    const group = include ? [d, ...peers] : peers;
     let mine = d;
-    for (const one of isAlive(d.state) ? [d, ...group] : group) {
-      const rest = [...(isAlive(d.state) ? [d] : []), ...group].filter((o) => o.id !== one.id);
-      const [other] = rest;
+    for (const one of group) {
+      const other = group.find((o) => o.id !== one.id);
       const text =
         other === undefined
           ? undefined
           : `${this.#o.nameOf(t, other.bot)} has written another draft for this`;
       const context = flagged(one.context, 'other_draft', other !== undefined, text);
       if (JSON.stringify(context) === JSON.stringify(one.context)) continue;
-      // The proposal being prepared gets its own warning in the answer. An older sheet has
-      // never shown this warning (or this bot's name), even if its device is still offline.
-      const stale = one.id !== d.id && other !== undefined && one.actionId !== null;
-      const current = stale ? this.changes(t, one, 'other_draft') : one;
-      const next = { ...current, context };
+      const next = { ...one, context };
       if (one.id === d.id) mine = next;
-      this.save(t, next);
+      else this.save(t, next);
     }
     return mine;
   }

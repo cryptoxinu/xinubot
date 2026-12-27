@@ -147,13 +147,18 @@ test('outbound.earlier_copy: a second draft for them shows the copy that may hav
   await x.tap(second, { action: 'check_again' });
   await rest();
   assert.equal(x.states(d)[0], 'sent');
-  const { earlier } = x.card(second).body;
+  assert.throws(() => x.sign(q, { despite: [p.actionId] }), { code: 'superseded' });
+  assert.deepEqual(x.states(second, q.actionId), ['open', 'superseded', 'open']);
+  x.service.mode = 'ok';
+  const fresh = await x.prepare(second);
+  assert.ok(fresh.flags.includes('you_replied'));
+  const { earlier } = fresh;
+  assert.deepEqual(x.card(second).body.earlier, earlier);
   assert.deepEqual(
     earlier.map((e) => [e.id, e.state]),
     [[p.actionId, 'confirmed']],
   );
-  x.service.mode = 'ok';
-  x.sign(q, { despite: earlier.map((e) => e.id) });
+  x.sign(fresh, { despite: earlier.map((e) => e.id) });
   await x.wait(UNDO_MS);
   assert.equal(x.states(second)[0], 'sent');
   assert.equal(x.service.done.length, 2);
