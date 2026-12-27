@@ -99,3 +99,62 @@ describe('unsourced_figure', () => {
     assert.deepEqual(found([withOwn(own)], { more: [para(own)], said: 'and give them 15% off' }), []);
   });
 });
+
+describe('unsourced_figure.each_block', () => {
+  const row = (...cells: string[]): string[][] => cells.map((c) => [c]);
+  const table = (head: string[], ...rows: string[][]): FreeBlock => ({
+    ...{ id: 'own', t: 'table', head: row(...head), rows: rows.map((r) => row(...r)) },
+  });
+  const heading = (text: string): FreeBlock => ({ id: 'own', t: 'heading', level: 2, text: [text] });
+  const list = (...items: string[]): FreeBlock => ({
+    id: 'own',
+    t: 'list',
+    ordered: false,
+    items: row(...items),
+  });
+  const sign = (who: string): FreeBlock => ({ id: 'own', t: 'sign_here', who });
+  const missing = (block: FreeBlock, said = ''): string[] =>
+    findingsOf(
+      { bytes: Buffer.from(FONTS), pages: [], leadsOut: [] },
+      { kind: 'letter', printed: [{ block, isFixed: false }], values, said },
+    ).flatMap((f) => (f.check === 'unsourced_figure' ? [f.detail.split('"')[1] ?? ''] : []));
+
+  for (const [what, block, figure] of [
+    ['a heading', heading('For CHF 90 a month'), 'CHF 90'],
+    ['a paragraph', para('It costs Fr. 90.'), 'Fr. 90'],
+    ['a paragraph with a small code', para('It costs eur 90.'), 'eur 90'],
+    ['a day in another language', para('Bis am 3. März.'), '3. März'],
+    ['an item', list('for the work', 'EUR 90 for the rest'), 'EUR 90'],
+    ['a cell under its currency', table(['What', 'EUR'], ['Work', '90']), '90'],
+    ['a cell beside its currency', table(['What', 'Sum', ''], ['Work', '1390.50', 'net']), '1390.50'],
+    ['a head', table(['What', 'Up to 90 EUR'], ['Work', 'yes']), '90 EUR'],
+    ['the label of a place to sign', sign('For 90 EUR'), '90 EUR'],
+  ] as const)
+    it(`${what} is looked at by itself`, () => {
+      assert.deepEqual(missing(block), [figure]);
+      assert.deepEqual(missing(block, `yes, ${figure}, please`), []);
+    });
+  it('two cells or two items never read as one figure', () => {
+    assert.deepEqual(missing(table(['No.', 'What'], ['1', 'USD account'], ['2', 'EUR account'])), []);
+    assert.deepEqual(missing(list('the plan for room 14', 'days off')), []);
+  });
+  it('a whole figure of the owner counts, and a part of one does not', () => {
+    assert.deepEqual(missing(para('It costs 390 EUR.'), 'the fee is 1390 EUR'), ['390 EUR']);
+    assert.deepEqual(missing(para('It costs 390 EUR.'), 'the fee is 1,390 EUR'), ['390 EUR']);
+    assert.deepEqual(missing(para('It costs 390 EUR.'), 'the fee is 1 390 EUR'), ['390 EUR']);
+    assert.deepEqual(missing(para('It costs 390 EUR.'), 'the fee is 390 EUR.'), []);
+    assert.deepEqual(missing(para('It costs 1500EUR.'), 'the fee is 1500 EUR'), []);
+  });
+  it('a digit that touches a value makes another value, also one that the owner has written somewhere', () => {
+    const block: FreeBlock = { id: 'own', t: 'para', text: ['It costs 1', { field: 'sum' }, '.'] };
+    assert.deepEqual(missing(block, 'take 1 of them'), ['1…']);
+  });
+  it('words that are no figures are left alone', () => {
+    for (const text of ['Three out of 4 agree.', 'A set of 2.', 'The top 5 are listed.', 'See clause 7.'])
+      assert.deepEqual(missing(para(text)), [], text);
+  });
+  it('a label that stands for something is found in a place to sign too', () => {
+    const more = [sign('TBD')];
+    assert.ok(found([PAGE], { more }).includes('placeholder_left'));
+  });
+});

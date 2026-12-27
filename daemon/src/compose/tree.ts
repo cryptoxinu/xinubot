@@ -101,22 +101,25 @@ export function treeOf(given: readonly unknown[]): Block[] {
 const isEmpty = (b: Block): boolean =>
   piecesIn(b).every((p) => (typeof p === 'string' ? p.trim() === '' : 'text' in p && p.text.trim() === ''));
 
-/** Every piece of text in a block. */
-export function piecesIn(b: Block): Inline[] {
+/** Each run of text that stands by itself on the page: a heading, an item, a cell, a label. Two of them never read as one. */
+export function runsIn(b: Block): Inline[][] {
   switch (b.t) {
     case 'heading':
     case 'para':
-      return b.text;
+      return [b.text];
     case 'list':
-      return b.items.flat();
+      return b.items;
     case 'table':
-      return [...b.head, ...b.rows.flat()].flat();
+      return [...b.head, ...b.rows.flat()];
+    case 'sign_here':
+      return [[b.who]];
     case 'page_break':
     case 'fixed':
-    case 'sign_here':
       return [];
   }
 }
+/** Every piece of text in a block. */
+export const piecesIn = (b: Block): Inline[] => runsIn(b).flat();
 export const fieldsIn = (b: Block): string[] => [
   ...new Set(piecesIn(b).flatMap((p) => (typeof p === 'object' && 'field' in p ? [p.field] : []))),
 ];

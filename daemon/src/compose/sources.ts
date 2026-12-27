@@ -198,7 +198,11 @@ export const ownMessages = (r: Reader, threadId: string, space: string): { id: s
     .filter((id) => saidOn(r, id, space) !== null)
     .map((id) => ({ id, words: wordsOf(r, id) }));
 
-const squeezed = (text: string): string => withoutUnseen(text).replaceAll(/\s+/g, ' ').trim();
+export const squeezed = (text: string): string => withoutUnseen(text).replaceAll(/\s+/g, ' ').trim();
+/** Whether what stands around a quote belongs to its first or last word or number. */
+export const isCut = (before: string, one: string, after: string): boolean =>
+  (/^[\p{L}\p{N}]/u.test(one) && /(?:[\p{L}\p{N}]|\d[.,'’/-]|(?:^|\s)[-−])$/u.test(before)) ||
+  (/[\p{L}\p{N}]$/u.test(one) && /^(?:[\p{L}\p{N}]|[.,'’/-]\d)/u.test(after));
 /** The places of a quote that are no part of a longer word or number: "3 March" is not in "13 March". */
 function placesOf(text: string, quote: string): number[] {
   const [all, one] = [squeezed(text), squeezed(quote)];
@@ -206,10 +210,7 @@ function placesOf(text: string, quote: string): number[] {
   if (one === '') return out;
   for (let at = all.indexOf(one); at >= 0; at = all.indexOf(one, at + 1)) {
     const [before, after] = [all.slice(0, at), all.slice(at + one.length)];
-    const isCut =
-      (/^[\p{L}\p{N}]/u.test(one) && /(?:[\p{L}\p{N}]|\d[.,'’/-]|(?:^|\s)[-−])$/u.test(before)) ||
-      (/[\p{L}\p{N}]$/u.test(one) && /^(?:[\p{L}\p{N}]|[.,'’/-]\d)/u.test(after));
-    if (!isCut) out.push(at);
+    if (!isCut(before, one, after)) out.push(at);
   }
   return out;
 }

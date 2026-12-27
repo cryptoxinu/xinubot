@@ -1,6 +1,7 @@
 import type { Printed } from './template.ts';
 import { type Part, type Values, dense, partsOf } from './print.ts';
-import { type DocKind, type Inline, fieldsIn, piecesIn } from './tree.ts';
+import { figuresIn, isSaid } from './figures.ts';
+import { type DocKind, type Inline, fieldsIn, runsIn } from './tree.ts';
 
 export const CHECKS = [
   ...([
@@ -68,7 +69,11 @@ function placeholders({ printed, values }: Wanted): Finding[] {
   return printed.flatMap(({ block, isFixed }): Finding[] => {
     const open = fieldsIn(block).filter((f) => values[f] === undefined);
     // A form of the owner may have brackets of its own. What it left open are its fields.
-    const left = isFixed ? undefined : literals(piecesIn(block)).find((text) => PLACEHOLDER.test(text));
+    const left = isFixed
+      ? undefined
+      : runsIn(block)
+          .flatMap(literals)
+          .find((text) => PLACEHOLDER.test(text));
     return [
       ...open.map((f): Finding => ({
         ...{ check: 'placeholder_left', block: block.id },
@@ -86,7 +91,7 @@ function placeholders({ printed, values }: Wanted): Finding[] {
   });
 }
 /** The words that the model wrote itself, with neighbours joined as they stand on the page. */
-function literals(pieces: readonly Inline[]): string[] {
+export function literals(pieces: readonly Inline[]): string[] {
   const all: string[] = [''];
   for (const p of pieces) {
     if (typeof p === 'object' && 'field' in p) all.push('');
@@ -174,29 +179,11 @@ function length(kind: DocKind, count: number): Finding[] {
   return [{ check: 'page_limit', detail: `it has ${count} pages, and ${pages} at most are wanted` }];
 }
 
-const MONTH =
-  '(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
-const NUMBER = String.raw`\d(?:[\d.,'\u2019\u00a0 ]*\d)?`;
-const UNIT =
-  '(?:percent|days?|weeks?|months?|years?|hours?|minutes?|km|cm|mm|m²|m2|sqm|kg|gb|mb|kwh|euros?|dollars?|pounds?|francs?|[A-Z]{3})';
-/** A date, an amount, a percentage or a number with its unit. */
-const FIGURES = [
-  /\b\d{1,4}[./-]\d{1,2}[./-]\d{1,4}\b/g,
-  new RegExp(String.raw`\b\d{1,2}(?:st|nd|rd|th)?\.? (?:of )?${MONTH}\b(?:,? \d{4})?`, 'gi'),
-  new RegExp(String.raw`\b${MONTH} \d{1,4}\b(?:,? \d{4})?`, 'gi'),
-  new RegExp(String.raw`\p{Sc}\s?${NUMBER}`, 'gu'),
-  new RegExp(String.raw`${NUMBER}\s?(?:%|\p{Sc})`, 'gu'),
-  new RegExp(String.raw`\b${NUMBER}[ \u00a0-]?${UNIT}\b`, 'g'),
-];
 /** A figure that a model wrote itself needs a source: a field, or the owner's own words (rule 8). */
 function figures({ printed, said }: Wanted): Finding[] {
-  const own = dense(said).toLowerCase();
   return printed.flatMap(({ block, isFixed }): Finding[] => {
     if (isFixed) return [];
-    const found = literals(piecesIn(block)).flatMap((text) =>
-      FIGURES.flatMap((form) => [...text.matchAll(form)].map((m) => m[0].trim())),
-    );
-    const without = found.find((figure) => !own.includes(dense(figure).toLowerCase()));
+    const without = figuresIn(block).find((figure) => !isSaid(said, figure));
     return without === undefined
       ? []
       : [
