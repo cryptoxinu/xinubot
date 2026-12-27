@@ -225,6 +225,9 @@
     public func endSpeaking() async { state.withLock { $0.isSpeaking = false } }
 
     public var permission: MicrophonePermission { state.withLock { $0.permission } }
+    public func permits(_ permission: MicrophonePermission) {
+      state.withLock { $0.permission = permission }
+    }
     /// The question of the system stays open until `answers`.
     public func holdsAnswer() { state.withLock { $0.holdsAnswer = true } }
     public var isAsking: Bool { state.withLock { $0.asking != nil } }

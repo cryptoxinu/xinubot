@@ -22,9 +22,10 @@ final class TalkAccessibilityTests: DemoCase {
     use("Talk")
     seeText("Listening")
     XCTAssertEqual(see("composer.talk").label, "Stop talking")
+    // Of the rest of the page `AccessibilityUITests` takes care.
     try app.performAccessibilityAudit(for: [
-      .dynamicType, .hitRegion, .sufficientElementDescription,
-    ])
+      .dynamicType, .hitRegion, .sufficientElementDescription, .textClipped,
+    ]) { issue in issue.element?.identifier.hasPrefix("composer.talk") != true }
     use("Cancel")
     isGone("composer.talk.cancel")
     use("Talk")
