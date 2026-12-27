@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { parse } from 'yaml';
 import { ROOT } from '../../src/lib.ts';
-import { LIMITS, PACKAGES, runTests, selectTests } from '../../src/run-tests.ts';
+import { LIMITS, PACKAGES, limitsOf, runTests, selectTests } from '../../src/run-tests.ts';
 import { byCommand } from '../../src/skips.ts';
 import { outdated, partOf } from '../../src/test-parts.ts';
 import { NO_LANE_FILE, scratchDir } from '../helpers.ts';
@@ -326,6 +326,17 @@ test('runner: a file ends well before the job does, and a test before its file',
     // A file can begin when half of the time is over.
     assert.ok(fileMs <= jobs[system] * 0.4, system);
     assert.ok(limitMs <= jobs[system] - 3 * minute && limitMs > fileMs, system);
+  }
+});
+
+test('runner: a long area has the time that its slowest test needs, and only by itself', () => {
+  const [long, short] = ['daemon/test/house-long/rest.test.ts', 'daemon/test/house/acts.test.ts'];
+  for (const system of ['linux', 'darwin'] as const) {
+    const { fileMs, limitMs } = limitsOf([long], system, true);
+    // Ten minutes at rest and one before them, with the start of the whole program and forty devices.
+    assert.ok(fileMs * 0.8 >= 14 * 60_000 && limitMs > fileMs, system);
+    for (const files of [[], [short], [long, short]])
+      assert.deepEqual(limitsOf(files, system, true), LIMITS(system, true));
   }
 });
 
