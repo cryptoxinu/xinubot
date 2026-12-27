@@ -192,7 +192,10 @@ and stops. Run it again to go on. It builds nothing on your computer.
 | Only look where it stands | `pnpm release state` |
 | Repair what is out, with commits that are on `main` already | `pnpm release repair <commit>...` |
 | Offer the version before again. A Mac that has the bad one goes back in the app, on the page "Update" | `pnpm release withdraw <version>` |
-| Begin with a new number, when a build with a tag cannot be saved or `main` was faster | `pnpm release anew` |
+| Let go of a version that nobody was offered, and go on with a new number: a build cannot be saved, the trials by hand found a fault, or `main` was faster | `pnpm release anew` |
+
+"Published, not proven" means that the version is public and nobody has seen that a Mac gets it. Start the failed job again as
+the command says, or take the version back. Nothing else begins before that.
 
 A repair cannot hold a table, a change between the parts, a right, or a bot. Make a usual release for those.
 `docs/operations/set-up-once.md` says how a Mac gets its first one.
