@@ -14,9 +14,9 @@ const CARD = calls({ name: 'send_card', args: { op: 'text', markdown: 'Bring the
 const schedule = (operation: string, args: JsonObject = {}): Turn =>
   calls({ name: 'tool_call', args: { op: 'call', name: 'schedule', operation, args } });
 const TRIGGER = {
-  ...{ kind: 'tracker', space: 'personal', collection: 'pipeline' },
-  when: { op: 'updated', field: 'stage', equals: 'meeting' },
-} as const;
+  ...{ kind: 'tracker' as const, space: 'personal', collection: 'pipeline' },
+  when: { op: 'updated' as const, field: 'stage', equals: 'meeting' },
+};
 const PREPARE = 'Say what to bring to the firms that are at a meeting now.';
 
 async function start(t: TestContext, turns: Turn[]) {
