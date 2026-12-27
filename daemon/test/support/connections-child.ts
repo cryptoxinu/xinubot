@@ -27,7 +27,7 @@ await asMain({
   web: { net, ca },
   entries: (all) => [
     // The made-up services bring both suites, and a mail of their own.
-    ...all.filter((e) => real || !['cloud-files', 'mail', 'calendar-contacts'].includes(e.module.name)),
+    ...all.filter((e) => real || !['cloud-files', 'mail', 'calendar-contacts', 'slack'].includes(e.module.name)),
     {
       module: fakeModule('fake-connectors', {
         core: true,

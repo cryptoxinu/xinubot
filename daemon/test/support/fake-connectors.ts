@@ -65,7 +65,7 @@ const slackScopes = (use: Use): string[] => [
  * Services that nobody has, in every way in which one can be connected: both suites, one with a guide of its own, two of
  * a directory, and three that take a key. Each brings one descriptor and nothing else. `without`: those that this build
  * does not have. `mail: 'ships'`: the module that reads mail is there, and brings both suites and its own part of each.
- * `files: 'ships'` and `calendar: 'ships'`: the same for the files and for the calendars at both.
+ * `files: 'ships'` and `calendar: 'ships'`: the same for the files and for the calendars at both, and `slack: 'ships'` for Slack.
  */
 export function registerFakes(
   ask: AskService,
@@ -76,8 +76,9 @@ export function registerFakes(
     mail = 'made_up',
     files = 'made_up',
     calendar = 'made_up',
+    slack = 'made_up',
   }: { told: Told[]; waits: Waits; without?: readonly string[] } & Partial<
-    Record<'mail' | 'files' | 'calendar', 'made_up' | 'ships'>
+    Record<'mail' | 'files' | 'calendar' | 'slack', 'made_up' | 'ships'>
   >,
 ): void {
   const { registerGuide } = registry;
@@ -203,7 +204,7 @@ export function registerFakes(
     registerGuide(googleGuide);
     registerGuide(microsoftGuide);
   }
-  registerGuide(slackGuide(['channels:history']));
+  if (slack === 'made_up') registerGuide(slackGuide(['channels:history']));
   registerGuide({
     ...{ id: 'own_app', name: 'Own notes', ownedBy: 'organisation', serves: 'one_account' },
     ...{ minutes: 3, place: 'its settings' },
@@ -219,26 +220,27 @@ export function registerFakes(
     for (const name of names)
       if ({ Mail: mail, Files: files, Calendar: calendar }[name] === 'made_up')
         registerConnection(part(suite, name, name === 'Mail' ? 'mail' : 'calendar', ask));
-  registerConnection({
-    ...common('slack', 'slack', ask),
-    ...{ id: 'slack', name: 'Slack', group: 'chat', accountKind: 'slack', signIn: 'oauth' },
-    ...{ redirect: 'loopback', registration: 'slack', removeBy: 'open your apps in Slack.' },
-    signInLasts: { days: SLACK_LASTS_DAYS, counted: 'from_last_renewal' },
-    can: { reads: ['your channels'], asks: ['posts a message'] },
-    oauth: (_a, use) => slackRequest(slackScopes(use)),
-    granted: (_a, _c, scopes, use) =>
-      Promise.resolve(slackScopes(use).every((s) => scopes?.includes(s) === true) ? 'yes' : 'no'),
-    async identity(_a, c) {
-      const { id, email } = await reading(ask, c, 'slack');
-      return { service: 'slack', principal: id, shown: email };
-    },
-    async revoke(_a, c) {
-      await ask({
-        ...{ url: 'https://slack.com/api/auth.revoke', method: 'POST' },
-        headers: { authorization: `Bearer ${await c.token()}` },
-      });
-    },
-  });
+  if (slack === 'made_up')
+    registerConnection({
+      ...common('slack', 'slack', ask),
+      ...{ id: 'slack', name: 'Slack', group: 'chat', accountKind: 'slack', signIn: 'oauth' },
+      ...{ redirect: 'loopback', registration: 'slack', removeBy: 'open your apps in Slack.' },
+      signInLasts: { days: SLACK_LASTS_DAYS, counted: 'from_last_renewal' },
+      can: { reads: ['your channels'], asks: ['posts a message'] },
+      oauth: (_a, use) => slackRequest(slackScopes(use)),
+      granted: (_a, _c, scopes, use) =>
+        Promise.resolve(slackScopes(use).every((s) => scopes?.includes(s) === true) ? 'yes' : 'no'),
+      async identity(_a, c) {
+        const { id, email } = await reading(ask, c, 'slack');
+        return { service: 'slack', principal: id, shown: email };
+      },
+      async revoke(_a, c) {
+        await ask({
+          ...{ url: 'https://slack.com/api/auth.revoke', method: 'POST' },
+          headers: { authorization: `Bearer ${await c.token()}` },
+        });
+      },
+    });
   registerConnection(ofMcp('mcp-open', 'Notes', false, ask));
   registerConnection(ofMcp('mcp-own-app', 'Own notes', true, ask));
   registerConnection(byKey(ask, { id: 'lists', name: 'Lists' }));
