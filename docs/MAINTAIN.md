@@ -222,6 +222,8 @@ For the two long daemon checks, use a quiet Mac and run one at a time. The Linux
 - Never change a released migration, a released route, or the text of something that the owner signs. Add a new one.
 - Never change how a try-out is started or what goes through its door (`try.newer` and `try.door` hold both). The version on the
   owner's Mac starts the next one that way, before it is installed. A new version may leave something out.
+- Never open the try-out (`daemon/src/try/open.ts`) before `sh daemon/test/try/packets-mac.sh` has counted 0 packets on a Mac.
+  It asks for the password of the Mac, as only an administrator may listen to its network.
 - Never edit what `pnpm codegen` has made. Change `proto/schema/` and run it.
 - Never give a bot more rights through an update. The owner signs each one.
 - Never sign, tag or publish by hand, and never go around a red check. If a check is wrong, repair the check, in a commit of
