@@ -8,13 +8,18 @@ const DAY_MS = 24 * 60 * 60_000;
 /** As long as an edit can be taken back. A file that was read before that is read again. */
 const KEPT_DAYS = 30;
 
+interface ReadsParts {
+  clock: Pick<Clock, 'now'>;
+  store: () => Store;
+}
+
 /**
  * Which files at a service a conversation has read, and as what (rule 28). The labels of a conversation say only that it
  * has read something private. It outlives a restart, as the yes of the owner may come after one.
  */
 export class OnlineReads {
-  readonly #p: { clock: Clock; store: () => Store };
-  constructor(p: { clock: Clock; store: () => Store }) {
+  readonly #p: ReadsParts;
+  constructor(p: ReadsParts) {
     this.#p = p;
   }
   note(threadId: string, { account, fileId }: OnlinePlace, tag: string): void {
