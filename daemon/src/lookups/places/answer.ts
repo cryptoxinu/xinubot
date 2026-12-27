@@ -10,6 +10,16 @@ export interface Shown extends Found {
   open: OpenNow;
 }
 
+/** From a place that is known to a kilometre nothing is 350 m away. */
+const awayText = ({ km, isRough }: Found, u: Units): string | null =>
+  km === undefined
+    ? null
+    : isRough !== true
+      ? distance(km, u)
+      : km < 1
+        ? `within about ${distance(1, u)}`
+        : `about ${distance(Math.round(km), u)}`;
+
 const WHY: Readonly<Record<NonNullable<OpenNow['why']>, string>> = {
   holiday: 'That day is a holiday in many places, and these are the usual hours',
   not_understood: 'The hours are shown as they are written there',
@@ -63,7 +73,7 @@ const STATE = { open: 'Open', closed: 'Closed', unknown: 'Not known' } as const;
 export function placeFacts(s: Shown, u: Units): JsonObject {
   const { open } = s;
   return given({
-    ...{ name: s.name, address: s.address, away: s.km === undefined ? null : distance(s.km, u) },
+    ...{ name: s.name, address: s.address, away: awayText(s, u) },
     ...{ open: open.state, next: nextText(open, u), why: open.why === undefined ? null : WHY[open.why] },
     today: open.today.length === 0 ? null : open.today.map((x) => spanText(x, u)).join(', '),
     ...{ hours: s.hours, phone: s.phone, website: s.website, country: s.country },
@@ -102,9 +112,7 @@ export function placesView(o: {
           const next = nextText(s.open, u);
           return {
             ...{ id: `p${i + 1}`, emoji: emojiOf(s.tag), title: s.name.slice(0, 200) },
-            detail: [s.address, s.km === undefined ? '' : distance(s.km, u)]
-              .filter((x) => x !== '')
-              .join(' · '),
+            detail: [s.address, awayText(s, u) ?? ''].filter((x) => x !== '').join(' · '),
             end: s.open.state === 'unknown' ? 'Hours not known' : STATE[s.open.state],
             ...(next === null ? {} : { endNote: next }),
           };
@@ -117,13 +125,14 @@ export function placesView(o: {
 function oneView(s: Shown, u: Units, label: string, foot: JsonObject): JsonObject {
   const { open } = s;
   const today = open.today.map((x) => spanText(x, u)).join(', ');
+  const away = awayText(s, u);
   const rows = [
     ...(today === '' ? [] : [{ id: 'today', title: 'Usual hours that day', end: today }]),
     ...(s.hours === undefined || open.why !== 'not_understood'
       ? []
       : [{ id: 'hours', title: 'Hours', detail: s.hours }]),
     ...(s.address === '' ? [] : [{ id: 'address', title: 'Address', detail: s.address }]),
-    ...(s.km === undefined ? [] : [{ id: 'away', title: 'Away', end: distance(s.km, u) }]),
+    ...(away === null ? [] : [{ id: 'away', title: 'Away', end: away }]),
     ...(s.phone === undefined ? [] : [{ id: 'phone', title: 'Phone', end: s.phone }]),
   ];
   const note = nextText(open, u) ?? (open.why === undefined ? null : WHY[open.why]);

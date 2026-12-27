@@ -21,6 +21,8 @@ export interface Question<T extends Json> {
   freshMs: number;
   /** So old it may be when the service does not answer. Whoever shows it says how old it is. */
   keepMs: number;
+  /** Asked at the place of the owner's phone: false, and neither the question nor its answer is kept (R-589). */
+  isKept?: boolean;
   /** Takes out of the answer what is needed, and throws at one that is not what it should be. */
   read(answer: unknown): T;
   signal: AbortSignal;
@@ -57,6 +59,7 @@ export class LookupDesk {
     this.#requireOn(q.service);
     const values = Object.fromEntries(Object.entries(q.values).map(([k, v]) => [k, String(v)]));
     const key: CacheKey = { kind: 'fetch', space: q.space, row: q.row, values };
+    if (q.isKept === false) return this.#fetch(q, key, q.signal);
     const cache = this.#p.cache();
     const kept = async (maxAge: number): Promise<Answered<T> | null> => {
       const found = await cache.get<T>(key, maxAge);
@@ -103,7 +106,7 @@ export class LookupDesk {
       throw new XinuError('tool_failed', `the answer of ${asks} cannot be read`);
     }
     breaker.report(name, 'ok');
-    this.#p.cache().put(key, { value, labels: FROM_WEB, ttl: q.keepMs });
+    if (q.isKept !== false) this.#p.cache().put(key, { value, labels: FROM_WEB, ttl: q.keepMs });
     return { value, readAt: this.#p.clock.now() };
   }
 

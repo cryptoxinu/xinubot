@@ -56,9 +56,12 @@ export interface ForecastPort {
   /**
    * The next ten days there. The place is rounded to a tenth of a degree before anything leaves. `maxAgeMs`: how old an
    * answer may be before the service is asked again; when it is silent the last one is given as long as it is no older
-   * than `KEPT_MS`, so whoever acts on it looks at `readAt`.
+   * than `KEPT_MS`, so whoever acts on it looks at `readAt`. `isKept` is false for the place of the owner's phone.
    */
-  at(place: Point, o: { space: string; signal: AbortSignal; maxAgeMs?: number }): Promise<Forecast>;
+  at(
+    place: Point,
+    o: { space: string; signal: AbortSignal; maxAgeMs?: number; isKept?: boolean },
+  ): Promise<Forecast>;
   /** The towns of this name, or with this postcode, the best known first. */
   towns(name: string, o: { space: string; signal: AbortSignal }): Promise<Town[]>;
 }
@@ -176,9 +179,10 @@ const tenth = (n: number): number => Number(n.toFixed(1)) + 0;
 export function forecastPort(desk: LookupDesk, isOn: () => boolean): ForecastPort {
   return {
     isOn,
-    async at({ lat, lon }, { space, signal, maxAgeMs = FRESH_MS }) {
+    async at({ lat, lon }, { space, signal, maxAgeMs = FRESH_MS, isKept = true }) {
       const { value, readAt } = await desk.ask({
         ...{ service: 'weather', row: 'forecast', space, signal, freshMs: maxAgeMs, keepMs: KEPT_MS },
+        isKept,
         values: { latitude: tenth(lat), longitude: tenth(lon) },
         read: (answer) => readForecast(answer) as unknown as JsonObject,
       });

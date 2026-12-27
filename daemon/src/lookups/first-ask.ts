@@ -3,6 +3,7 @@ import type { OpenServices } from '../connections/open-services.ts';
 import { readRun } from '../engine/rows.ts';
 import { isCoveredByAccess } from '../policy/access.ts';
 import type { Store, Tx } from '../store/index.ts';
+import { NONE } from '../tools/labels.ts';
 import type { ToolContext, ToolResult, Unsupported, WaitEnd } from '../tools/types.ts';
 import { SERVICES, type Service } from './services.ts';
 
@@ -41,7 +42,9 @@ export const CANNOT: Readonly<Record<string, Unsupported>> = Object.fromEntries(
     ];
   }),
 );
-const cannot = (notYet: string): ToolResult => ({ content: [], origin: 'system', notYet });
+/** Every result of this file is in words of ours. */
+const OURS = { origin: 'system', labels: NONE } as const;
+const cannot = (notYet: string): ToolResult => ({ content: [], ...OURS, notYet });
 
 /** Null: go on. Else the result of the call: it waits for the owner, or says why it cannot be done. */
 export function askFirst(p: AskParts, w: Wanted, ctx: ToolContext): ToolResult | null {
@@ -68,10 +71,28 @@ export function askFirst(p: AskParts, w: Wanted, ctx: ToolContext): ToolResult |
     ...(state === 'on' ? {} : { options: place === undefined ? [YES, NOT_NOW] : [NOT_NOW] }),
   });
   return {
-    ...{ origin: 'system', content: [{ type: 'text', text: JSON.stringify({ cardId, status: 'waiting' }) }] },
+    ...OURS,
+    content: [{ type: 'text', text: JSON.stringify({ cardId, status: 'waiting' }) }],
     wait: { needs: 'question', expiresAt: ctx.clock.now() + ANSWER_MS },
   };
 }
+
+/**
+ * After a yes in the same call: the engine would take that yes for the answer to a second card, so the bot asks in its own
+ * words.
+ */
+export const askInWords = (place: string): ToolResult => ({
+  ...OURS,
+  content: [
+    {
+      type: 'text',
+      text: JSON.stringify({
+        found: false,
+        note: `Nobody knows the place, and nobody was asked about it yet. Ask the owner now: "${place}" Then call again with the name of it.`,
+      }),
+    },
+  ],
+});
 
 /** What the owner has said to it. `go`: the call goes on, with the place that he named. */
 export function answered(
@@ -97,7 +118,7 @@ export function answered(
 }
 
 const noAnswer = (by: WaitEnd['by']): ToolResult => ({
-  origin: 'system',
+  ...OURS,
   content: [
     {
       type: 'text',
