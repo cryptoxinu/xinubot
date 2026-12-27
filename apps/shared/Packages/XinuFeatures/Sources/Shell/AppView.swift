@@ -406,7 +406,7 @@ struct OpenedCard: View {
   /// Each look for the card, the first one too.
   @State private var looks = 0
 
-  private enum Search { case on, gone, notYet }
+  private enum Search { case on, waiting, gone, notYet }
 
   var body: some View {
     Group {
@@ -422,6 +422,8 @@ struct OpenedCard: View {
         } foot: {
           if case .view(let shown)? = card?.body {
             KeptViewFoot(id: shown.viewId, bot: bot, stage: stage)
+          } else if let card, let model {
+            CompareAnswers(notice: card, model: model, stage: stage)
           }
         }
       } else if let card, let whole {
@@ -430,6 +432,11 @@ struct OpenedCard: View {
         }
         .modifier(Seen(cards: [card], model: model, stage: stage, isWhole: true))
         .saysDone(stage)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+          if let model, let button = CompareAnswers(notice: card, model: model, stage: stage) {
+            button.padding(.bottom, Space.m)
+          }
+        }
       } else {
         noCard
       }
@@ -443,15 +450,34 @@ struct OpenedCard: View {
       }
     )
     .task(id: looks) {
+      // A successful POST can beat its event. Reading older history cannot find that event.
+      if let thread, stage.takeOpinion(id, in: thread) {
+        search = .waiting
+        model = ThreadModel(thread, workspace: workspace, card: id)
+        return
+      }
+      if model != nil {
+        guard search == .notYet else { return }
+        // A retry may bring back missed events. Keep listening even if history has none.
+        search = .waiting
+        _ = await workspace.find(id, in: thread)
+        if !Task.isCancelled, card == nil { search = .notYet }
+        return
+      }
       search = .on
       switch await workspace.find(id, in: thread) {
       case .here(let card):
-        let model = ThreadModel(card.threadId, workspace: workspace, card: id)
-        self.model = model
-        await model.follow()
+        model = ThreadModel(card.threadId, workspace: workspace, card: id)
       case .gone: search = .gone
       case .notYet: search = .notYet
       }
+    }
+    .task(id: model?.id) { [model] in
+      guard let model else { return }
+      if search == .waiting { await model.followContent() } else { await model.follow() }
+    }
+    .onChange(of: card?.id) { _, found in
+      if found == id { search = .on }
     }
     .onChange(of: workspace.link.isLive) { _, isLive in
       if isLive, search == .notYet { looks += 1 }
@@ -459,7 +485,8 @@ struct OpenedCard: View {
   }
 
   private var card: CardRecord? {
-    model?.content.cards.first { $0.id == id } ?? known?.card
+    guard let model else { return known?.card }
+    return model.content.cards.first { $0.id == id && $0.threadId == model.id } ?? known?.card
   }
 
   private var bot: BotFace {
@@ -484,8 +511,25 @@ struct OpenedCard: View {
     }
   }
 
+  private var missingReason: Text {
+    if model != nil {
+      return Text("The request may still go ahead. The notice will appear here when it arrives.")
+    }
+    return workspace.link.isLive
+      ? Text("It may be further back in its talk.")
+      : Text("Your Mac cannot be reached. This item shows up when it is back.")
+  }
+
   @ViewBuilder private var noCard: some View {
-    if search == .gone || model?.isLoaded == true {
+    if search == .waiting {
+      Text("Waiting for the second opinion notice…")
+        .font(Letters.message).foregroundStyle(Tint.text2)
+        .accessibilityIdentifier("secondOpinion.waiting")
+        .task {
+          try? await Task.sleep(for: Workspace.findLimit)
+          if !Task.isCancelled, search == .waiting, card == nil { search = .notYet }
+        }
+    } else if search == .gone || (search == .on && model?.isLoaded == true) {
       VStack {
         Hero(
           .app, state: .idle, title: Text("This item is no longer here"),
@@ -496,9 +540,7 @@ struct OpenedCard: View {
       VStack(spacing: Space.l) {
         Hero(
           .app, state: .idle, title: Text("Not found yet"),
-          line: workspace.link.isLive
-            ? Text("It may be further back in its talk.")
-            : Text("Your Mac cannot be reached. This item shows up when it is back."))
+          line: missingReason)
         Pill("Look again", id: "card.look_again") { looks += 1 }
       }
       .frame(maxHeight: .infinity)

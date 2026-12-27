@@ -607,12 +607,15 @@ private struct ThreadCard: View {
   var body: some View {
     // Observe the latest card here. A reused row can still hold the open question when its answer arrives.
     let card = model.content.cards.last { $0.id == given.id } ?? given
-    TimelineView(.periodic(from: .now, by: 30)) { _ in
-      CardFrame(
-        card: card, status: model.status(of: card, now: model.workspace.now()), bot: bot,
-        stage: stage, labels: model.content.thread?.labels, thisDevice: model.workspace.deviceId)
+    VStack(alignment: .leading, spacing: Space.s) {
+      TimelineView(.periodic(from: .now, by: 30)) { _ in
+        CardFrame(
+          card: card, status: model.status(of: card, now: model.workspace.now()), bot: bot,
+          stage: stage, labels: model.content.thread?.labels, thisDevice: model.workspace.deviceId)
+      }
+      .modifier(Seen(cards: [card], model: model, stage: stage))
+      CompareAnswers(notice: card, model: model, stage: stage)
     }
-    .modifier(Seen(cards: [card], model: model, stage: stage))
   }
 }
 

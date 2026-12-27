@@ -66,6 +66,40 @@ import XinuSync
     await #expect(throws: (any Error).self) { try await SecondOpinion.ask(answer, on: host) }
   }
 
+  @Test func aComparisonBelongsToOneCompletedRequest() {
+    var done = Samples().card(
+      Samples.notice("Finished.", code: "second_opinion_over", []), id: "crd_02", state: .resolved)
+    done.runId = answer.runId
+    var result = Samples().card(
+      .view(ViewCard(viewId: "vw_both", rev: 1)), id: "crd_03", by: .engine)
+    result.runId = answer.runId
+    var earlier = result
+    earlier.id = "crd_01"
+    var later = done
+    later.id = "crd_04"
+    var another = result
+    another.id = "crd_05"
+    let cards = [earlier, done, result, later, another]
+    #expect(SecondOpinion.comparison(for: done, in: cards) == result)
+    #expect(SecondOpinion.comparison(for: later, in: cards) == another)
+    #expect(SecondOpinion.comparison(for: done, in: [earlier, done, later, another]) == nil)
+
+    var wrong = result
+    wrong.createdBy = .bot
+    #expect(SecondOpinion.comparison(for: done, in: [done, wrong]) == nil)
+    wrong = result
+    wrong.threadId = "thr_elsewhere"
+    #expect(SecondOpinion.comparison(for: done, in: [done, wrong]) == nil)
+    wrong = result
+    wrong.runId = "run_other"
+    #expect(SecondOpinion.comparison(for: done, in: [done, wrong]) == nil)
+    done.resolvedBy = "dev_one"
+    #expect(SecondOpinion.comparison(for: done, in: [done, result]) == nil)
+    done.resolvedBy = nil
+    done.body = Samples.notice("Nobody was asked.", code: "second_opinion_over", [.ack])
+    #expect(SecondOpinion.comparison(for: done, in: [done, result]) == nil)
+  }
+
   @Test func cannotStartWhileOfflineOrPaused() async {
     let host = HarnessHost()
     for link in [LinkState.noInternet, .paused, .connecting, .notVerified] {

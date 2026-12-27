@@ -1,6 +1,7 @@
 #if os(macOS)
   import Foundation
   import Testing
+  import XinuCardsTesting
   import XinuDemo
   import XinuProtocol
   import XinuStore
@@ -11,6 +12,70 @@
 
   /// A card on a page of its own, as a notice opens it.
   @MainActor @Suite struct OpenedCardTests {
+    @Test func secondOpinionFollowsTheReturnedNoticeBeforeItArrives() async throws {
+      let (demo, workspace) = try await open()
+      let thread = try #require(
+        await demo.daemon.threads.first { $0.bot == "poppy" && $0.archivedAt == nil }?.id)
+      let run = await demo.daemon.id("run")
+      let message = await demo.daemon.id("msg")
+      await demo.daemon.add(
+        message: MessageRecord(
+          id: message, threadId: thread, role: .bot, source: .bot,
+          blocks: [.text(TextBlock(text: "Four days."))], runId: run, origin: .agent, createdAt: 1))
+      let model = ThreadModel(thread, workspace: workspace)
+      let follow = Task { await model.follow() }
+      defer { follow.cancel() }
+      try await eventually("the answer is here") { model.stored.contains(message) }
+      model.hasSecondOpinion = true
+      let id = await demo.daemon.id("crd")
+      let host = HarnessHost()
+      host.answer = .object(["cardId": .string(id)])
+      let stage = Stage(host: host, catalog: Catalog(registrations))
+      await model.askForOpinion(message, stage: stage)
+      #expect(stage.opened == id && stage.openedThread == thread)
+      let heard = Heard(
+        OpenedCard(
+          id: id, thread: thread, stage: stage, workspace: workspace,
+          roster: RosterModel(workspace: workspace)
+        ) {})
+      try await eventually("the notice is on its way") {
+        heard.words.contains { $0.contains("Waiting for the second opinion notice") }
+      }
+      #expect(!heard.words.contains { $0.contains("no longer here") })
+      await demo.daemon.add(
+        card: CardRecord(
+          id: id, threadId: thread, runId: run, state: .open, createdBy: .engine,
+          body: Samples.notice("Asking another model.", code: "second_opinion", [.undo])))
+      try await eventually("Undo is available without reopening") {
+        heard.words.contains { $0.contains("Undo") }
+      }
+      await demo.daemon.update(id) {
+        $0.state = .resolved
+        $0.body = Samples.notice("Finished.", code: "second_opinion_over", [])
+      }
+      try await eventually("the notice changed") {
+        heard.words.contains { $0.contains("Finished.") }
+      }
+      #expect(!heard.words.contains { $0.contains("Compare answers") })
+      let result = await demo.daemon.id("crd")
+      let view = await demo.daemon.id("vw")
+      await demo.daemon.add(
+        card: CardRecord(
+          id: result, threadId: thread, runId: run, state: .open, createdBy: .engine,
+          body: .view(ViewCard(viewId: view, rev: 1))))
+      try await eventually("the comparison can be opened") {
+        heard.words.contains { $0.contains("Compare answers") }
+      }
+      try await eventually("the talk has the comparison too") {
+        model.content.cards.contains { $0.id == result }
+      }
+      let notice = try #require(model.content.cards.first { $0.id == id })
+      let compare = try #require(CompareAnswers(notice: notice, model: model, stage: stage))
+      compare.open()
+      #expect(stage.opened == nil && stage.page == result)
+      #expect(host.tries == 1 && host.queued.isEmpty)
+    }
+
     /// A question that waits, and more said after it than a page of the talk holds.
     /// The Mac hears that it was looked at, once.
     @Test func anOlderCardOpensAndSaysWhenItGoes() async throws {

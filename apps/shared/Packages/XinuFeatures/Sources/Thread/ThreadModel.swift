@@ -78,7 +78,8 @@ public final class ThreadModel {
     }
   }
 
-  private func followContent() async {
+  /// A newly requested card can start watching immediately, without waiting for the composer.
+  func followContent() async {
     while !Task.isCancelled {
       let limit = limit
       let (sameLimit, limitChanged) = AsyncStream<Void>.makeStream()
@@ -228,7 +229,7 @@ public final class ThreadModel {
     defer { askingOpinion = false }
     do {
       let asked = try await SecondOpinion.ask(answer, on: stage.host)
-      stage.open(asked.cardId, in: id)
+      stage.openOpinion(asked.cardId, in: id)
     } catch is CancellationError {} catch { stage.problem = Words.problem(error) }
   }
 
