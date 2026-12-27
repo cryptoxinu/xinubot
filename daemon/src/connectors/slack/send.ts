@@ -177,6 +177,8 @@ export class SlackSender implements Sender {
     if (text !== undefined && new TextDecoder().decode(text).length > MOST_CHARS) return 'too_large';
     try {
       const of = await this.#p.slack.at(row, (c) => this.#p.slack.conversation(c, row, target.conversation));
+      // Nothing is looked at after this refusal, so the owner is told here that it was archived since the draft.
+      if (of.isArchived) await this.liveTarget(target);
       return of.isMember && !of.isArchived ? 'ok' : 'no_right';
     } catch (e) {
       if (e instanceof XinuError && e.code === 'not_found') return 'no_right';
