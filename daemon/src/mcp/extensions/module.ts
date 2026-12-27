@@ -134,14 +134,8 @@ export function extensionsModule(o: { /** The data folder. */ folder: string }):
         }),
       );
       h.extend('skills', (s) => s.addSource(new InstalledSkills(made)));
-      const check = (r: Reader, item: ChangedItem): void => {
-        // Without the skills nobody would hold the setting against the files, and no bot could use it.
-        const isOn =
-          item.value !== null && skillOf(r, item.key) !== null && settingIn(item.value)?.enabled !== false;
-        if (isOn && h.optional('skills') === null) return notNow('skills');
-        checkSkill(r, item);
-      };
-      onPolicyChange('thing_setting', { check, words: wordsOf }, SKILL_KEY);
+      // While the skills are off, the policy itself refuses such a key: nobody would carry it out.
+      onPolicyChange('thing_setting', { check: checkSkill, words: wordsOf }, SKILL_KEY);
       // Nothing with such a key is ever in force: whoever asks for it hears why.
       onPolicyChange('thing_setting', { check: notBuilt }, PARTS);
       onPolicyConfirm('thing_setting', PARTS, notBuilt);
@@ -154,7 +148,8 @@ export function extensionsModule(o: { /** The data folder. */ folder: string }):
         if (events.some((e) => e.type === 'system.resumed' || e.type === 'proposal.resolved'))
           plugIns?.offerSoon();
       });
-      await h.need('bots');
+      // The wishes and the imports are theirs. Without them the plug-ins that are here still work and can be removed.
+      if (h.optional('proposals') !== null) await h.need('bots');
       await plugIns?.begin();
     },
     async stop() {

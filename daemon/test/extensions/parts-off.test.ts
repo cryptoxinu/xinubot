@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import type { DaemonModule } from '../../src/host.ts';
+import type { DaemonModule, Host } from '../../src/host.ts';
 import { onOneDisk } from '../support/open-folder.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 import {
@@ -42,6 +42,18 @@ test('parts.off: what must be there for plug-ins is only what Xinu Bot never sta
   }
 });
 
+/** What a module sees of the host when it cannot give out this port. */
+const withoutPort = (h: Host, port: string): Host =>
+  new Proxy(h, {
+    get(target, key) {
+      if (key === 'provide')
+        return (...[k, v]: Parameters<Host['provide']>): void => {
+          if (k !== port) target.provide(k, v);
+        };
+      const value: unknown = Reflect.get(target, key, target);
+      return typeof value === 'function' ? (value.bind(target) as unknown) : value;
+    },
+  });
 /** One plug-in with one skill turned on, and a changed version of it that waits for the owner. */
 async function used(x: Lab): Promise<{ digest: string; key: string; skill: string }> {
   const report = await installed(x, 'two', TWO);
@@ -52,6 +64,9 @@ async function used(x: Lab): Promise<{ digest: string; key: string; skill: strin
   return { digest: report.digest, key: other.key, skill: other.digest };
 }
 
+const withoutFolders = (m: DaemonModule, part: string): DaemonModule =>
+  m.name === part && part === 'core-tools' ? { ...m, wire: (h) => m.wire(withoutPort(h, 'folders')) } : m;
+
 for (const part of ['skills', 'core-tools', 'web', 'bots'])
   test(`parts.off: without ${part} the daemon starts, answers, and says what is not available now`, async (t) => {
     const x = await lab(t);
@@ -60,10 +75,11 @@ for (const part of ['skills', 'core-tools', 'web', 'bots'])
     await x.d.stop();
 
     const d = await wholeDaemon(t, [], {
-      ...{ root: x.d.root, without: [part] },
+      // Others take more than the folders from the file tools when they are wired, so there only that port is missing.
+      ...{ root: x.d.root, without: part === 'core-tools' ? [] : [part] },
       // Others cannot be without some of these parts yet. This is about plug-ins, so only they keep what they ask for.
       swap: (m, root) => ({
-        ...onOneDisk(m, root),
+        ...withoutFolders(onOneDisk(m, root), part),
         ...(part === 'skills' || m.name === 'extensions' ? {} : { requires: [] }),
       }),
     });
@@ -83,9 +99,9 @@ for (const part of ['skills', 'core-tools', 'web', 'bots'])
       refusal(d.phone.change('POST', path, body));
     const turn = (value: JsonObject): JsonObject => ({ items: [{ kind: 'thing_setting', key, value }] });
     if (part === 'skills') {
-      isOff(await post('/policy/pending', turn(settingOf(skill))), 'skills');
-      // To turn one off needs nobody.
-      await d.phone.change('POST', '/policy/pending', turn(settingOf(skill, { enabled: false })));
+      const no = await post('/policy/pending', turn(settingOf(skill)));
+      assert.equal(no['code'], 'unsupported');
+      assert.equal(rights(d).length, 1);
     }
     if (part === 'core-tools') {
       const input = { source: fromFolder(x, 'two') };
