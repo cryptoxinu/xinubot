@@ -12,7 +12,6 @@ const MOST_BYTES = 16 * 1024 * 1024;
 const PER_PAGE = 100;
 const MOST_REPOS = 20;
 const MOST_PAGES = 10;
-const LISTS_PER_REPO = 3;
 
 export type GitHubFailure = 'failure' | 'timed_out';
 export interface GitHubRun {
@@ -24,6 +23,8 @@ export interface GitHubRun {
   headRepoId: number | null;
   /** Private outside text. May only filter successes in this same workflow. */
   branch: string | null;
+  /** When the run was first created. Further attempts keep it. Absent when GitHub gave no readable time. */
+  createdAt?: string;
 }
 export interface GitHubFailedRun extends GitHubRun {
   runNumber: number;
@@ -33,6 +34,8 @@ export interface GitHubReview {
   id: number;
   number: number;
   insider: boolean;
+  /** When the pull request was opened, not when the review was asked for. Absent as for a run. */
+  createdAt?: string;
 }
 export interface GitHubPage<T> {
   etag: string | null;
@@ -49,15 +52,12 @@ export class GitHubClient {
   readonly #http: Pick<Http, 'ask'>;
   readonly #clock: Clock;
   readonly #repos: ReadonlySet<string>;
-  #extraPages: number;
 
   /** At sign-in the owner alone can be read, before any repositories have been chosen. */
   constructor(o: { http: Pick<Http, 'ask'>; clock: Clock; repos: readonly string[] }) {
     if (o.repos.length > MOST_REPOS || !o.repos.every(validRepo))
       throw new XinuError('invalid_argument', 'give GitHub repository names as owner/repository');
     this.#repos = new Set(o.repos);
-    // One client per look. Reserve every first page before spending any of the 60 reads on continuations.
-    this.#extraPages = (MOST_REPOS - this.#repos.size) * LISTS_PER_REPO;
     this.#http = o.http;
     this.#clock = o.clock;
   }
@@ -74,62 +74,42 @@ export class GitHubClient {
     return { id: id(row['id']), defaultBranch: branch(row['default_branch']) };
   }
 
+  /** Reads the first page only. The caller decides which lists go on. */
   async runs(
     c: Credentials,
     repo: string,
     status: GitHubFailure,
     etag?: string | null,
-  ): Promise<GitHubPage<GitHubRun>> {
+  ): Promise<GitHubList<GitHubRun>> {
     if (status !== 'failure' && status !== 'timed_out')
       throw new XinuError('invalid_argument', 'only failed or timed out runs can be read');
     const path = `${this.#path(repo)}/actions/runs?status=${status}&per_page=${PER_PAGE}`;
-    return this.#list(c, path, etag, 'runs', (row) => (conclusion(row) === status ? runOf(row) : null));
+    const list = new GitHubList(
+      (n, last) => this.#get(c, numbered(path, n), last),
+      'runs',
+      (row) => (conclusion(row) === status ? runOf(row) : null),
+    );
+    await list.start(etag);
+    return list;
   }
 
+  /** Reads the first page only. The caller decides which lists go on. */
   async reviews(
     c: Credentials,
     repo: string,
     ownerId: number,
     etag?: string | null,
-  ): Promise<GitHubPage<GitHubReview>> {
+  ): Promise<GitHubList<GitHubReview>> {
     if (!Number.isSafeInteger(ownerId) || ownerId <= 0)
       throw new XinuError('invalid_argument', 'give the id of the GitHub owner');
     const path = `${this.#path(repo)}/pulls?state=open&sort=updated&direction=desc&per_page=${PER_PAGE}`;
-    const notRequested = new Set<number>();
-    const result = await this.#list(c, path, etag, 'pulls', (row) => {
-      const review = reviewOf(row, ownerId);
-      if (!review) notRequested.add(id(row['id']));
-      return review;
-    });
-    if (!result.items || !notRequested.size) return result;
-    for (const item of result.items) notRequested.delete(item.id);
-    return notRequested.size ? { ...result, notRequested: [...notRequested] } : result;
-  }
-
-  async #list<T>(
-    c: Credentials,
-    path: string,
-    etag: string | null | undefined,
-    kind: 'pulls' | 'runs',
-    select: (row: JsonObject) => T | null,
-  ): Promise<GitHubPage<T>> {
-    const items: T[] = [];
-    const pages = new Pages();
-    for (let n = 1; ; n++) {
-      const got = await this.#get(c, numbered(path, n), n === 1 ? etag : null);
-      if (got.status === 304) return unchanged(got, etag);
-      const { rows, state } = pages.read(got, kind);
-      for (const row of rows) {
-        const item = select(row);
-        if (item !== null) items.push(item);
-      }
-      if (state !== 'next' || n === MOST_PAGES || this.#extraPages === 0) {
-        // A full first page can stay byte-for-byte unchanged as a second page appears.
-        const cacheable = n === 1 && state === 'complete' && rows.length < PER_PAGE;
-        return { items, etag: cacheable ? tag(got.headers.etag) : null, more: state !== 'complete' };
-      }
-      this.#extraPages--;
-    }
+    const list = new GitHubList(
+      (n, last) => this.#get(c, numbered(path, n), last),
+      'pulls',
+      (row) => reviewOf(row, ownerId),
+    );
+    await list.start(etag);
+    return list;
   }
 
   async review(
@@ -240,6 +220,10 @@ function conclusion(row: JsonObject): string | null {
   if (!result) throw unreadable();
   return result;
 }
+function createdOf(row: JsonObject): { createdAt?: string } {
+  const createdAt = textIn(row, 'created_at');
+  return validTime(createdAt) ? { createdAt } : {};
+}
 function runOf(row: JsonObject): GitHubRun {
   return {
     id: id(row['id']),
@@ -248,6 +232,7 @@ function runOf(row: JsonObject): GitHubRun {
     actorId: idOf(row['actor']),
     headRepoId: idOf(row['head_repository']),
     branch: row['head_branch'] === null ? null : branch(row['head_branch']),
+    ...createdOf(row),
   };
 }
 function recovered(row: JsonObject, run: GitHubFailedRun): boolean {
@@ -268,6 +253,7 @@ function reviewOf(row: JsonObject, ownerId: number): GitHubReview | null {
     id: id(row['id']),
     number: id(row['number']),
     insider: ['OWNER', 'MEMBER', 'COLLABORATOR'].includes(textIn(row, 'author_association')),
+    ...createdOf(row),
   };
 }
 
@@ -286,6 +272,109 @@ function numbered(path: string, n: number): string {
   return n === 1 ? path : `${path}&page=${n}`;
 }
 
+type Kind = 'pulls' | 'runs' | 'success';
+type PageState = 'next' | 'gap' | 'complete';
+
+/**
+ * One list, read a page at a time, so that whoever holds the reads of a look can share them out. It is
+ * whole only once nothing can have slipped across a page boundary unseen while it was read.
+ */
+export class GitHubList<T extends { id: number }> {
+  readonly #ask: (n: number, etag?: string | null) => Promise<Got>;
+  readonly #kind: 'pulls' | 'runs';
+  readonly #select: (row: JsonObject) => T | null;
+  readonly #pages = new Pages();
+  readonly #looks: { etag: string | null; order: string }[] = [];
+  readonly #items: T[] = [];
+  readonly #passed = new Set<number>();
+  #same: GitHubPage<never> | undefined;
+  #etag: string | null = null;
+  #next = false;
+  #whole = false;
+
+  constructor(
+    ask: (n: number, etag?: string | null) => Promise<Got>,
+    kind: 'pulls' | 'runs',
+    select: (row: JsonObject) => T | null,
+  ) {
+    this.#ask = ask;
+    this.#kind = kind;
+    this.#select = select;
+  }
+
+  async start(etag?: string | null): Promise<void> {
+    const got = await this.#ask(1, etag);
+    if (got.status === 304) this.#same = unchanged(got, etag);
+    else this.#add(got);
+  }
+
+  /** What has been read so far. */
+  get page(): GitHubPage<T> {
+    if (this.#same) return this.#same;
+    const notRequested = new Set(this.#passed);
+    // If copies of a pull request disagree, the one with the direct request wins.
+    for (const item of this.#items) notRequested.delete(item.id);
+    return {
+      items: this.#items,
+      etag: this.#etag,
+      more: !this.#whole,
+      ...(this.#kind === 'pulls' && notRequested.size ? { notRequested: [...notRequested] } : {}),
+    };
+  }
+
+  /** Whether another page can be asked for. */
+  get next(): boolean {
+    return this.#next && this.#looks.length < MOST_PAGES;
+  }
+
+  /**
+   * Read the next page, and after the last one see whether the earlier pages stayed as they were. Every
+   * request is taken off the reads that are left, also one that fails. False when too few were left to
+   * see that: the list then stays partial and should come first in the next look.
+   */
+  async goOn(reads: { left: number }): Promise<boolean> {
+    reads.left--;
+    const state = this.#add(await this.#ask(this.#looks.length + 1));
+    if (state !== 'complete' || this.#whole) return true;
+    // A list without a count can lose a row on an earlier page and pull an unread one over the boundary.
+    // Nothing repeats then. Only an unchanged earlier page shows that it did not happen.
+    const earlier = this.#looks.slice(0, -1);
+    if (earlier.length > reads.left) return false;
+    for (const [i, look] of earlier.entries()) {
+      reads.left--;
+      const got = await this.#ask(i + 1, look.etag);
+      if (got.status === 304) continue;
+      const { rows } = rowsOf(got, this.#kind);
+      if (orderOf(rows) === look.order) continue;
+      this.#take(rows);
+      return true;
+    }
+    this.#whole = true;
+    return true;
+  }
+
+  #add(got: Got): PageState {
+    const { rows, state } = this.#pages.read(got, this.#kind);
+    this.#take(rows);
+    const etag = tag(got.headers.etag);
+    this.#looks.push({ etag, order: orderOf(rows) });
+    const only = this.#looks.length === 1;
+    this.#next = state === 'next';
+    this.#whole = state === 'complete' && (only || this.#pages.counted);
+    // A full first page can stay byte-for-byte unchanged as a second page appears.
+    this.#etag = only && this.#whole && rows.length < PER_PAGE ? etag : null;
+    return state;
+  }
+
+  #take(rows: readonly JsonObject[]): void {
+    for (const row of rows) {
+      const item = this.#select(row);
+      if (item === null) this.#passed.add(id(row['id']));
+      else this.#items.push(item);
+    }
+  }
+}
+
 /** Count raw rows before filtering. A moving boundary can repeat a row and hide another. */
 class Pages {
   readonly #seen = new Set<number>();
@@ -293,16 +382,12 @@ class Pages {
   #read = 0;
   #unstable = false;
 
-  read(
-    got: Got,
-    kind: 'pulls' | 'runs' | 'success',
-  ): { rows: JsonObject[]; state: 'next' | 'gap' | 'complete' } {
-    const body = jsonOf(got.body);
-    const runs = kind === 'pulls' ? undefined : record(body);
-    const rows = page(runs ? runs['workflow_runs'] : body);
-    const count = runs?.['total_count'];
-    if (count !== undefined && (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0))
-      throw unreadable();
+  get counted(): boolean {
+    return this.#total !== undefined;
+  }
+
+  read(got: Got, kind: Kind): { rows: JsonObject[]; state: PageState } {
+    const { rows, count } = rowsOf(got, kind);
     const ids = rows.map((row) => id(row['id']));
     if (this.#read && (this.#total !== count || ids.some((value) => this.#seen.has(value))))
       this.#unstable = true;
@@ -318,6 +403,20 @@ class Pages {
     const complete = count === undefined ? kind !== 'success' : count === this.#read;
     return { rows, state: complete && !this.#unstable ? 'complete' : 'gap' };
   }
+}
+
+function rowsOf(got: Got, kind: Kind): { rows: JsonObject[]; count: number | undefined } {
+  const body = jsonOf(got.body);
+  const runs = kind === 'pulls' ? undefined : record(body);
+  const rows = page(runs ? runs['workflow_runs'] : body);
+  const count = runs?.['total_count'];
+  if (count !== undefined && (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0))
+    throw unreadable();
+  return { rows, count };
+}
+/** Which rows a page held, in order. The time tells a row that left and came back from one that stayed. */
+function orderOf(rows: readonly JsonObject[]): string {
+  return JSON.stringify(rows.map((row) => [id(row['id']), row['updated_at'] ?? null]));
 }
 
 const unreadable = (): XinuError => new XinuError('provider_error', 'GitHub gave an unreadable answer');

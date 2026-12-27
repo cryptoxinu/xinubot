@@ -65,11 +65,13 @@ test('github.read_only: only the signed repositories, GitHub API and fixed GETs'
   assert.deepEqual(await client.owner(account), { id: 7 });
   assert.deepEqual(await client.repository(account, repo), { id: 10, defaultBranch: 'main' });
   const item = { id: 30, attempt: 2, workflowId: 20, actorId: 7, headRepoId: 10, branch: 'main' };
-  assert.deepEqual((await client.runs(account, repo, 'failure')).items, [item]);
-  assert.deepEqual((await client.runs(account, repo, 'timed_out')).items, [
+  assert.deepEqual((await client.runs(account, repo, 'failure')).page.items, [item]);
+  assert.deepEqual((await client.runs(account, repo, 'timed_out')).page.items, [
     { ...item, headRepoId: null, actorId: null },
   ]);
-  assert.deepEqual((await client.reviews(account, repo, 7)).items, [{ id: 41, number: 3, insider: true }]);
+  assert.deepEqual((await client.reviews(account, repo, 7)).page.items, [
+    { id: 41, number: 3, insider: true },
+  ]);
   assert.deepEqual(
     sent.map((q) => q.url.href),
     [
@@ -138,19 +140,20 @@ test('github.quiet: keep conditional reads distinct from an empty page', async (
     reply([], { etag: 'bad\r\nheader' }),
     reply(null, {}, 304),
   );
-  const first = await client.runs(c, repo, 'failure');
+  const { page: first } = await client.runs(c, repo, 'failure');
   assert.equal(first.more, false);
   assert.equal(first.etag, etag);
   const same = await client.runs(c, repo, 'failure', first.etag);
-  assert.deepEqual(same, { items: null, etag, more: false });
-  const empty = await client.reviews(c, repo, 7);
+  assert.equal(same.next, false);
+  assert.deepEqual(same.page, { items: null, etag, more: false });
+  const { page: empty } = await client.reviews(c, repo, 7);
   assert.deepEqual(empty, { items: [], etag: '"two"', more: false });
-  assert.deepEqual(await client.reviews(c, repo, 7, empty.etag), {
+  assert.deepEqual((await client.reviews(c, repo, 7, empty.etag)).page, {
     items: null,
     etag: '"three"',
     more: false,
   });
-  assert.equal((await client.reviews(c, repo, 7, '*')).etag, null);
+  assert.equal((await client.reviews(c, repo, 7, '*')).page.etag, null);
   await assert.rejects(client.reviews(c, repo, 7), { code: 'provider_error' });
   assert.deepEqual(
     sent.map((q) => q.headers?.['if-none-match']),
@@ -175,15 +178,15 @@ test('github.outside: distinguish outside requests and forks, count only a direc
     }),
     reply(Array.from({ length: 100 }, (_, id) => ({ ...pull, id: id + 1, requested_reviewers: [] }))),
   );
-  assert.deepEqual((await client.reviews(c, repo, 7)).items, [
+  assert.deepEqual((await client.reviews(c, repo, 7)).page.items, [
     { id: 41, number: 3, insider: true },
     { id: 42, number: 4, insider: false },
   ]);
   assert.deepEqual(
-    (await client.runs(c, repo, 'failure')).items?.map((r) => r.headRepoId),
+    (await client.runs(c, repo, 'failure')).page.items?.map((r) => r.headRepoId),
     [11],
   );
-  assert.deepEqual(await client.reviews(c, repo, 7), {
+  assert.deepEqual((await client.reviews(c, repo, 7)).page, {
     items: [],
     etag: null,
     more: false,
@@ -194,35 +197,42 @@ test('github.outside: distinguish outside requests and forks, count only a direc
 const next = { link: '<https://example.com/other?per_page=1&page=77>; rel="next"', etag: '"first"' };
 const full = Array.from({ length: 100 }, (_, i) => ({ ...run, id: 1000 + i }));
 
+const plenty = () => ({ left: 60 });
+
 test('github.read_only: page numbers come from the client and the first validator cannot hide later pulls', async () => {
   const first = reply(
     full.map(({ id }) => ({ ...pull, id, requested_reviewers: [] })),
     next,
   );
-  const { client, sent } = start(first, reply([pull]), first, reply([{ ...pull, requested_reviewers: [] }]));
-  const baseline = await client.reviews(c, repo, 7, '"old"');
+  const same = reply(null, {}, 304);
+  const { client, sent } = start(
+    ...[first, reply([pull]), same],
+    ...[first, reply([{ ...pull, requested_reviewers: [] }]), same],
+  );
   const others = full.map(({ id }) => id);
-  assert.deepEqual(baseline, {
+  const baseline = await client.reviews(c, repo, 7, '"old"');
+  assert.equal(baseline.next, true);
+  assert.deepEqual(baseline.page, { items: [], more: true, etag: null, notRequested: others });
+  assert.equal(await baseline.goOn(plenty()), true);
+  assert.equal(baseline.next, false);
+  assert.deepEqual(baseline.page, {
     items: [{ id: 41, number: 3, insider: true }],
     more: false,
     etag: null,
     notRequested: others,
   });
-  assert.deepEqual(await client.reviews(c, repo, 7, baseline.etag), {
-    items: [],
-    more: false,
-    etag: null,
-    notRequested: [...others, 41],
-  });
+  const later = await client.reviews(c, repo, 7, baseline.page.etag);
+  await later.goOn(plenty());
+  assert.deepEqual(later.page, { items: [], more: false, etag: null, notRequested: [...others, 41] });
   const path =
     'https://api.github.com/repos/sample/project/pulls?state=open&sort=updated&direction=desc&per_page=100';
   assert.deepEqual(
     sent.map((q) => q.url.href),
-    [path, path + '&page=2', path, path + '&page=2'],
+    [path, path + '&page=2', path, path, path + '&page=2', path],
   );
   assert.deepEqual(
     sent.map((q) => q.headers?.['if-none-match']),
-    ['"old"', undefined, undefined, undefined],
+    ['"old"', undefined, '"first"', undefined, undefined, '"first"'],
   );
 });
 
@@ -233,33 +243,35 @@ test('github.client: total_count covers exactly 100 failures or takes us to an o
     reply({ workflow_runs: [run], total_count: 101 }, { etag: '"last"' }),
   );
   const exact = await client.runs(c, repo, 'failure');
-  assert.equal(exact.more, false);
-  assert.equal(exact.etag, null);
-  const all = await client.runs(c, repo, 'failure', exact.etag);
-  assert.equal(all.items?.length, 101);
-  assert.equal(all.items?.at(-1)?.attempt, 2);
-  assert.equal(all.more, false);
-  assert.equal(all.etag, null);
+  assert.equal(exact.next, false);
+  assert.equal(exact.page.more, false);
+  assert.equal(exact.page.etag, null);
+  const all = await client.runs(c, repo, 'failure', exact.page.etag);
+  const reads = plenty();
+  await all.goOn(reads);
+  assert.equal(reads.left, 59, 'the count already shows whether the list moved');
+  assert.equal(all.page.items?.length, 101);
+  assert.equal(all.page.items?.at(-1)?.attempt, 2);
+  assert.equal(all.page.more, false);
+  assert.equal(all.page.etag, null);
   assert.equal(
     sent[2]?.url.href,
     'https://api.github.com/repos/sample/project/actions/runs?status=failure&per_page=100&page=2',
   );
 });
 
-test('github.client: keep room for every repository and report only observed withdrawals at the limit', async () => {
-  const { http, clock, sent } = start(
+test('github.client: a list reads one page by itself and reports only observed withdrawals', async () => {
+  const { client, sent } = start(
     reply([pull, { ...pull, id: 42, requested_reviewers: [] }, { ...pull, id: 43, state: 'closed' }], next),
     reply({ workflow_runs: full, total_count: 101 }, next),
   );
-  const repos = [repo, ...Array.from({ length: 19 }, (_, i) => `other/p${i}`)];
-  const client = new GitHubClient({ http, clock, repos });
-  assert.deepEqual(await client.reviews(c, repo, 7), {
+  assert.deepEqual((await client.reviews(c, repo, 7)).page, {
     items: [{ id: 41, number: 3, insider: true }],
     more: true,
     etag: null,
     notRequested: [42, 43],
   });
-  assert.equal((await client.runs(c, repo, 'failure')).more, true);
+  assert.equal((await client.runs(c, repo, 'failure')).page.more, true);
   assert.equal(sent.length, 2);
 });
 
@@ -269,7 +281,11 @@ test('github.client: an overlap stays incomplete through the last page and direc
     reply([{ ...pull, requested_reviewers: [] }], next),
     reply([{ ...pull, id: 42, requested_reviewers: [] }]),
   );
-  assert.deepEqual(await client.reviews(c, repo, 7), {
+  const list = await client.reviews(c, repo, 7);
+  await list.goOn(plenty());
+  await list.goOn(plenty());
+  assert.equal(list.next, false);
+  assert.deepEqual(list.page, {
     items: [{ id: 41, number: 3, insider: true }],
     more: true,
     etag: null,
@@ -277,25 +293,66 @@ test('github.client: an overlap stays incomplete through the last page and direc
   });
 });
 
-test('github.client: nineteen repositories share three extra reads across all lists', async () => {
-  const repos = Array.from({ length: 19 }, (_, i) => `other/p${i}`);
-  const answers = repos.flatMap((_, i) => [
-    ...Array.from({ length: i === 0 ? 4 : 1 }, (_, j) =>
-      reply({ workflow_runs: [{ ...run, id: j + 1 }] }, next),
-    ),
-    reply({ workflow_runs: [] }),
-    reply([pull], next),
-  ]);
-  const { http, clock, sent } = start(...answers);
-  const client = new GitHubClient({ http, clock, repos });
-  for (const name of repos) {
-    const failures = await client.runs(c, name, 'failure');
-    assert.equal(failures.items?.length, name === repos[0] ? 4 : 1);
-    assert.equal(failures.more, true);
-    assert.equal((await client.runs(c, name, 'timed_out')).more, false);
-    assert.equal((await client.reviews(c, name, 7)).more, true);
+test('github.client: a pull that closes between two pages leaves the list partial, and the one that slipped is found', async () => {
+  const rows = [1, 2, 3, 4].map((n) => ({ ...pull, id: n, number: n }));
+  const [one, two, three, four] = rows;
+  // Pull 1 closes after page one was read, so pull 3 moves there from page two. Nothing is seen twice.
+  const { client } = start(reply([one, two], next), reply([four]), reply([two, three], next));
+  const list = await client.reviews(c, repo, 7);
+  assert.equal(await list.goOn(plenty()), true);
+  assert.equal(list.page.more, true);
+  assert.equal(list.page.etag, null);
+  assert.deepEqual([...new Set(list.page.items?.map((item) => item.id))].sort(), [1, 2, 3, 4]);
+});
+
+test('github.client: every page before the last must have stayed as it was', async () => {
+  const at = (id: number, updated_at: string) => ({ ...pull, id, updated_at });
+  const early = '2026-12-24T09:00:00Z';
+  const late = '2026-12-24T09:00:05Z';
+  const pages = () => [reply([at(1, early)], next), reply([at(2, early)], next), reply([at(3, early)])];
+  const same = () => reply([at(1, early)], next);
+  const { client, sent } = start(
+    ...[...pages(), same(), reply([at(2, early)], next)],
+    ...[...pages(), same(), reply([at(9, early)], next)],
+    // The same pull request on top again, but it left and came back in between.
+    ...[...pages(), reply([at(1, late)], next)],
+  );
+  for (const more of [false, true, true]) {
+    const list = await client.reviews(c, repo, 7);
+    await list.goOn(plenty());
+    await list.goOn(plenty());
+    assert.equal(list.page.more, more);
   }
-  assert.equal(sent.length, 60);
+  assert.equal(sent.length, 14);
+});
+
+test('github.client: too few reads to look again leave the list partial without spending them', async () => {
+  const { client, sent } = start(reply([pull], next), reply([{ ...pull, id: 42 }]));
+  const list = await client.reviews(c, repo, 7);
+  const reads = { left: 1 };
+  assert.equal(await list.goOn(reads), false);
+  assert.equal(reads.left, 0);
+  assert.equal(list.next, false);
+  assert.equal(list.page.more, true);
+  assert.equal(sent.length, 2);
+});
+
+test('github.client: a later page that fails is counted and keeps the pages before it', async () => {
+  const { client } = start(
+    reply([pull], next),
+    reply({}, {}, 503),
+    reply([pull], next),
+    reply([{ ...pull, id: 42 }]),
+    reply({}, {}, 503),
+  );
+  for (const left of [59, 58]) {
+    const list = await client.reviews(c, repo, 7);
+    const reads = plenty();
+    await assert.rejects(list.goOn(reads), { code: 'timeout' });
+    assert.equal(reads.left, left);
+    assert.equal(list.page.items?.[0]?.id, 41);
+    assert.equal(list.page.more, true);
+  }
 });
 
 test('github.client: cap even endless next links and propagate throttling on a continuation', async () => {
@@ -305,12 +362,32 @@ test('github.client: cap even endless next links and propagate throttling on a c
     reply({}, { 'retry-after': '60' }, 429),
   );
   const limited = await client.reviews(c, repo, 7);
-  assert.equal(limited.items?.length, 10);
-  assert.equal(limited.more, true);
-  assert.equal(limited.etag, null);
-  await assert.rejects(client.runs(c, repo, 'failure'), { code: 'provider_capacity' });
+  while (limited.next) await limited.goOn(plenty());
+  assert.equal(limited.page.items?.length, 10);
+  assert.equal(limited.page.more, true);
+  assert.equal(limited.page.etag, null);
+  const throttled = await client.runs(c, repo, 'failure');
+  await assert.rejects(throttled.goOn(plenty()), { code: 'provider_capacity' });
   assert.equal(sent.length, 12);
   assert.ok(sent.every((q) => q.url.origin === 'https://api.github.com'));
+});
+
+test('github.client: lists carry a readable creation time and leave out any other', async () => {
+  const created_at = '2026-12-24T09:00:00Z';
+  const times = [created_at, undefined, null, 'yesterday', '2026-13-45T09:00:00Z'];
+  const { client } = start(
+    reply({ workflow_runs: times.map((time, i) => ({ ...run, id: i + 1, created_at: time })) }),
+    reply(times.map((time, i) => ({ ...pull, id: i + 1, created_at: time }))),
+  );
+  const { items: runs } = (await client.runs(c, repo, 'failure')).page;
+  const { items: reviews } = (await client.reviews(c, repo, 7)).page;
+  const lists: (readonly { createdAt?: string }[] | null)[] = [runs, reviews];
+  for (const items of lists) {
+    assert.ok(items);
+    assert.equal(items.length, times.length);
+    assert.equal(items[0]?.createdAt, created_at);
+    assert.ok(items.slice(1).every((item) => !('createdAt' in item)));
+  }
 });
 
 const failed = {
