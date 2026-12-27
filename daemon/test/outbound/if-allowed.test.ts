@@ -21,6 +21,8 @@ const IF_ALLOWED = {
   ...{ channel: 'mail', brief: 'the plan comes tomorrow', subject: 'plan', intent: 'send_if_allowed' },
   recipients: [{ handle: MIRA, kind: 'to' }],
 };
+/** The key of the owner's setting for every send of every bot. */
+const SEND = '*/*/draft_message.send';
 const COVERS = { coversTainted: true, coversDisclosure: true };
 
 const uses = (x: OutboundTest): number => x.count('SELECT ifnull(sum(uses), 0) AS n FROM grants');
@@ -50,7 +52,7 @@ const signed = (x: OutboundTest, kind: string, key: string, value: Json): void =
   });
 const everything = (x: OutboundTest): void => signed(x, 'bot_permission', 'primary.mode', 'run_everything');
 const account = (x: OutboundTest, set: string): void =>
-  x.tx((tx) => tx.prepare(`UPDATE accounts SET ${set} WHERE kind = 'mail'`).run());
+  void x.tx((tx) => tx.prepare(`UPDATE accounts SET ${set} WHERE kind = 'mail'`).run());
 
 test('grant.drafts: a clean draft in a voice that knows the owner goes by the grant, once, and is counted', async (t) => {
   const x = await outboundStart(t);
@@ -122,7 +124,7 @@ const KEPT: [what: string, before: (x: OutboundTest) => void, code: string][] = 
     'a rule of the owner that blocks it',
     (x) => {
       x.grants(toMira);
-      signed(x, 'thing_setting', '*/*/draft_message.send', 'block');
+      signed(x, 'thing_setting', SEND, 'block');
     },
     'policy_blocked',
   ],
@@ -158,7 +160,7 @@ for (const [what, before, code] of KEPT)
     await waitsForOwner(x, code, () => {
       x.channel.can = 'ok';
       account(x, "state = 'ok', paused = 0");
-      x.tx((tx) => tx.prepare('DELETE FROM policy_items').run());
+      x.tx((tx) => tx.prepare('DELETE FROM policy_items WHERE key = ?').run([SEND]));
     });
   });
 test('sia.table: with a voice with four texts it waits on its card, and nothing is asked or counted', async (t) => {
@@ -312,12 +314,12 @@ test('sia.stricter: a permission taken back at the last moment keeps it at home,
   x.hasVoice();
   const grant = x.grants(toMira);
   let asks = 0;
-  // The last question before the send.
+  // When it is judged, when it is kept, and right before it leaves.
   x.channel.during = (what) => {
-    if (what === 'liveTarget' && ++asks === 2) x.tx((tx) => x.port('grants').revoke(tx, grant, 'owner'));
+    if (what === 'liveTarget' && ++asks === 3) x.tx((tx) => x.port('grants').revoke(tx, grant, 'owner'));
   };
   const d = await x.mail(IF_ALLOWED);
-  assert.equal(asks, 2);
+  assert.equal(asks, 3);
   assert.deepEqual([x.service.texts(), ...x.states(d), uses(x)], [[], 'open', null, 'open', 0]);
   assert.ok(x.card(d).body.notSent);
   assert.equal(waiting(x, d)[0], 'needs_owner');
@@ -339,13 +341,16 @@ test('sia.claims: a figure whose approval ends at the last moment waits for the 
   x.hasVoice();
   x.grants(toMira);
   x.writes('Revenue in November was 3.9 million, and the plan stands.');
+  let asks = 0;
   x.channel.during = (what) => {
-    if (what === 'liveTarget') isApproved = false;
+    if (what === 'liveTarget' && ++asks === 3) isApproved = false;
   };
   const d = await x.mail({ ...IF_ALLOWED, brief: 'the revenue of November, and that the plan stands' });
-  assert.equal(d.context.flags.includes('claim_open'), false);
   assert.deepEqual([...x.states(d), x.service.done.length, uses(x)], ['open', null, 'open', 0, 0]);
-  assert.match(x.card(d).body.notSent ?? '', /It was not sent\./);
+  assert.equal(actions(x), 1, 'it had been allowed');
+  const { notSent, flags } = x.card(d).body;
+  assert.match(notSent ?? '', /It was not sent\./);
+  assert.ok(flags.includes('claim_open'));
   await x.send(d);
   assert.deepEqual([x.states(d)[0], x.service.done.length], ['sent', 1]);
 });

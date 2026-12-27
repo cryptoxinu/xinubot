@@ -23,7 +23,11 @@ const rowOf = (x: OutboundTest, threadId: string): Record<string, unknown> =>
   x.store.readTx((r) => r.prepare('SELECT * FROM threads WHERE id = ?').get([threadId])) ?? {};
 
 /** The tap on the item of a digest that stands in `from`, and all that the bot does then. */
-async function tapped(x: OutboundTest, item: ThreadRef, from: string): Promise<[thread: string, run: string]> {
+async function tapped(
+  x: OutboundTest,
+  item: ThreadRef,
+  from: string,
+): Promise<[thread: string, run: string]> {
   x.script.add(
     calls({ name: 'draft_message', args: { op: 'conversation' } }),
     calls({
