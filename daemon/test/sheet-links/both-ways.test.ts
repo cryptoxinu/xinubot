@@ -25,7 +25,8 @@ const due = (x: SheetLab, lines: Cell[][]) =>
     const [c, link] = [findCollection(t, 'work', 'pipeline'), x.link()];
     if (c === null || link === null) return assert.fail('nothing is followed');
     const outs = outsOf(t, c, link);
-    return { outs: outs.length, ...cellsFor(t, c, link, { table: tableOf(lines), outs }) };
+    const { cells, stays, left } = cellsFor(t, c, link, { table: tableOf(lines), outs });
+    return { outs: outs.length, cells, stays: stays.map((s) => [s.ref, s.why]), left };
   });
 
 test('both.value: a cell is given only what is read out of it again as the same value', () => {
@@ -102,7 +103,7 @@ test('both.cells: each value goes into its own cell, and whatever is not surely 
   await x.hand('Fir', { notes: 'They are kind.' });
   await x.edit({ type: 'upsert', values: { firm: 'Gorse', contact: 'Someone at Gorse', stage: 'lead' } });
   assert.deepEqual(due(x, list(formula)), {
-    ...{ outs: 4, left: 1 },
+    ...{ outs: 4, left: 1, stays: [['D6', 'formula']] },
     cells: [
       { sheet: 'Sheet1', ref: 'C3', value: 'meeting' },
       { sheet: 'Sheet1', ref: 'D3', value: 'Send the deck' },
