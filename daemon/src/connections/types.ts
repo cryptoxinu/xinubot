@@ -170,6 +170,8 @@ export interface Entry {
 export type Allowed = 'yes' | 'no' | 'unknown';
 export type Group = 'mail' | 'calendar' | 'chat' | 'files' | 'apple' | 'models' | 'other';
 
+/** What a service is asked with a key that was fetched for it. */
+export type Questions = Pick<ConnectionDescriptor, 'proof' | 'health'>;
 /** One service. A connector registers one of these and has no screen of its own (R-098). */
 export interface ConnectionDescriptor {
   id: string;
@@ -202,6 +204,11 @@ export interface ConnectionDescriptor {
   /** During sign-in, the identity just read with these credentials. A later check asks for a fresh proof. */
   proof(a: Account, c: Credentials, identity?: Identity | null): Promise<Proved>;
   health(a: Account, c: Credentials): Promise<ConnectionReason | null>;
+  /**
+   * For a service whose questions belong to the moment in which they began, such as one that is reached in one network
+   * alone. Whoever fetches a key for `proof` or `health` has these first, by `beginning`.
+   */
+  begins?(a: Account): Questions;
   catchUp?(a: Account): Promise<void>;
   /**
    * In the transaction in which this account becomes another person's, or in which nobody can tell whose it is: what the

@@ -24,7 +24,15 @@ import { nameables } from './names.ts';
 import { anyOver, endOffersOf, offerNamed, settleOffers } from './offers.ts';
 import type { Parts } from './parts.ts';
 import type { Pauses } from './pause.ts';
-import { beginWith, descriptorNamed, descriptorNow, descriptorOf, partsOf, suiteOf } from './registry.ts';
+import {
+  beginWith,
+  beginning,
+  descriptorNamed,
+  descriptorNow,
+  descriptorOf,
+  partsOf,
+  suiteOf,
+} from './registry.ts';
 import type { Access } from './renewal.ts';
 import type { Removals } from './remove.ts';
 import { heldBack } from './take.ts';
@@ -489,8 +497,10 @@ export class Connections {
     const d = of === undefined ? null : await descriptorOf(of);
     if (of === undefined || d === null) return {};
     const { access, calls, flow } = this.#o;
-    const work = async (s: AbortSignal): Promise<Proof> =>
-      flow.proofOf(d, of, during(s, await access.credentials(of.id)));
+    const work = async (s: AbortSignal): Promise<Proof> => {
+      const asks = beginning(d, of);
+      return flow.proofOf(asks, of, during(s, await access.credentials(of.id)));
+    };
     return { proof: await calls.run([of.id, a.id], work) };
   }
 
