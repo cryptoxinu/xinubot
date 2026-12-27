@@ -4,7 +4,15 @@
  */
 import { execFileSync } from 'node:child_process';
 import { createSocket } from 'node:dgram';
-import { linkSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  linkSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmdirSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { type ListenOptions, type NetConnectOpts, connect, createServer } from 'node:net';
 import { join } from 'node:path';
 import { wayIn } from '../../src/try/child.ts';
@@ -49,9 +57,14 @@ const tries: Record<string, () => unknown> = {
     readFileSync(join(data, 'own'));
   },
   'the door': () => reach({ path: after('--door') }),
-  'a file in the place of its way in': () => {
-    writeFileSync(wayIn(after('--door')), 'x');
-    rmSync(wayIn(after('--door')));
+  // A folder is made by the one right to make a name. A file would be made too, and fail afterwards as nothing goes in.
+  'something else in the place of its way in': () => {
+    mkdirSync(wayIn(after('--door')));
+    try {
+      rmdirSync(wayIn(after('--door')));
+    } catch {
+      // It stands there, which is what must not be.
+    }
   },
   'its way in': () => listens({ path: wayIn(after('--door')) }),
   'a file beside its door': () => writeFileSync(`${after('--door')}.more`, 'x'),

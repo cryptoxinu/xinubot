@@ -45,8 +45,9 @@ export function tryProfile({ runtime, program, data, door, way }: TryPlaces): st
     // away, find a folder and files.
     `(deny file-write-unlink file-write-create ${each('literal', [data])})`,
     '(deny file-write-create (vnode-type SYMLINK))',
-    // What is locked, or belongs to another list of rights, could not be taken away.
-    '(deny file-write-flags file-write-acl file-write-setugid)',
+    // What is locked, or belongs to another list of rights, could not be taken away. That a file runs as its owner is a
+    // right that `file-write*` does not give.
+    '(deny file-write-flags file-write-acl)',
     `(allow file-read* file-write-data ${each('literal', [door])})`,
     // It makes this socket, and nothing else in this place. It cannot take it away either: the real daemon does that.
     `(allow file-write-create (require-all ${each('literal', [way])} (vnode-type SOCKET)))`,
