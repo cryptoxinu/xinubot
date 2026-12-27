@@ -127,6 +127,21 @@ private let makers: [String: [String]] = {
     #expect(ids(Samples.draft(state: .sending)) == [])
   }
 
+  /// Only a file that was wholly looked into is called checked. Otherwise the card names what the owner has to look at.
+  @Test func aFileThatCameBackSaysWhatNobodyCouldCheck() {
+    func line(_ checked: FileHandoffCard.Checked, _ failed: [String]? = nil) -> String? {
+      let body = Samples.fileHandoff(returned: "Scan.pdf", checked: checked, failed: failed)
+      guard case .fileHandoff(let model) = body else { return nil }
+      return FileHandoffModule.checked(model)?.line
+    }
+    #expect(line(.passed) == "The file was checked and is as it should be.")
+    #expect(line(.none) == "This file was not checked, so please look at it.")
+    #expect(
+      line(.none, ["nothing under something else"])
+        == "This could not be checked, so please look at it: nothing under something else.")
+    #expect(line(.failed, ["page count"]) == "The file did not pass: page count.")
+  }
+
   /// "These are all" and "Give back" come with what they are about, so neither is a button that the talk draws alone.
   @Test func whatIsBlackedOutIsAgreedToBelowItsPages() throws {
     #expect(ids(Samples.redactReview()) == [] && ids(Samples.fileHandoff()) == [])

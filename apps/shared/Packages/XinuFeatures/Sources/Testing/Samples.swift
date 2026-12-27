@@ -1266,6 +1266,9 @@
           Self.fileHandoff(returned: "Scan.docx", checked: .passed),
           Self.fileHandoff(returned: trick, checked: .failed, failed: ["the page count", trick]),
           Self.fileHandoff(returned: "Scan.docx", checked: FileHandoffCard.Checked.none),
+          Self.fileHandoff(
+            returned: "Scan.pdf", checked: FileHandoffCard.Checked.none,
+            failed: ["nothing under something else", trick]),
         ]
       case .document:
         return [
