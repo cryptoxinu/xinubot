@@ -246,7 +246,12 @@ export const remindJob: JobRunner = (i) => {
     cardAtDelivery(r, live, now) {
       const space = findAutomation(r, { bot: i.bot, slug: i.automation })?.space ?? '';
       const remaining = new Set(live.map(bareKey));
-      const words = keys.filter((k) => remaining.has(k)).flatMap((k) => said(r, space, i.bot, k, now) ?? []);
+      const words = keys
+        .filter((k) => remaining.has(k))
+        .flatMap((key) => {
+          const word = said(r, space, i.bot, key, now);
+          return word === null ? [] : [{ ...word, key }];
+        });
       const [first] = words;
       if (first === undefined) return null;
       const items = words.map((w, n): DigestItem => ({
@@ -262,6 +267,7 @@ export const remindJob: JobRunner = (i) => {
       const range = { from: now - 1, to: now, gaps: [] };
       return {
         card: { kind: 'digest', body: { title, range, leftOut: 0, items } },
+        keys: live.filter((k) => words.some((w) => w.key === bareKey(k))),
         labels: words.map((w) => w.labels).reduce(unionLabels, NONE),
       };
     },

@@ -154,6 +154,26 @@ function insert(p: Parts, t: Tx, id: AutomationId, e: Entry): string {
   return own;
 }
 
+/** A rental can come back at the same hour. Keep the old attempt, but let a fresh look claim its
+ * key if the whole firing it belonged to was turned away before delivery. */
+function releaseChangedRental(t: Tx, id: AutomationId, f: Firing): boolean {
+  const key = f.key.replace(/^m\d+:/, '');
+  if (f.over !== undefined || !key.startsWith('car:') || f.event?.['key'] !== key) return false;
+  return (
+    t
+      .prepare(
+        `UPDATE occurrences AS o SET trigger_key = 'changed:' || id
+       WHERE bot = ? AND automation = ? AND trigger_key = ?
+         AND (state = 'gated_out' OR (state = 'coalesced' AND reason = 'folded'))
+         AND EXISTS (
+           SELECT 1 FROM occurrences head WHERE head.id = ifnull(o.folded_into, o.id)
+             AND head.state = 'gated_out' AND head.reason = 'changed' AND head.run_id IS NULL
+             AND NOT EXISTS (SELECT 1 FROM deliveries WHERE occurrence_id IN (o.id, head.id)))`,
+      )
+      .run([id.bot, id.slug, f.key]).changes === 1
+  );
+}
+
 /**
  * Rules 9 and 11, in the transaction of whoever noticed it. `alone`: it stands for itself, whatever waits. `inGroup`: what
  * follows the first within its window waits for the end of that.
@@ -165,7 +185,7 @@ export function fire(
   f: Firing,
   { alone = false, inGroup = false } = {},
 ): Fired {
-  if (isThere(t, id, f.key)) return 'repeat';
+  if (isThere(t, id, f.key) && !releaseChangedRental(t, id, f)) return 'repeat';
   const now = p.clock.now();
   if (f.over !== undefined) {
     insert(p, t, id, { key: f.key, dueAt: f.dueAt ?? now, state: 'skipped', reason: f.over, firing: f });

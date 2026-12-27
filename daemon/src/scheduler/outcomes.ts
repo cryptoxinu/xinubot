@@ -129,14 +129,26 @@ export class Outcomes {
         return null;
       }
       if (made !== undefined) {
+        // A folded card can omit even the first booking. Keep its delivery on a key it actually showed.
+        const missing = f.all.filter((x) => !made.keys.includes(x.key)).map((x) => x.key);
+        if (missing.length > 0) {
+          const shown = splitOff(t, f.all, missing);
+          const omitted = f.all.find((x) => !shown.some((y) => y.id === x.id));
+          if (omitted !== undefined) move(this.#p, t, omitted.id, 'gated_out', { reason: CHANGED });
+          f.all = shown;
+        }
         cards.push(made.card);
-        o.labels = unionLabels(labels, made.labels);
-        t.prepare('UPDATE occurrences SET labels = ? WHERE id = ?').run([JSON.stringify(o.labels), o.id]);
+        const head = f.all[0] ?? o;
+        head.labels = unionLabels(unionLabels(head.labels ?? NONE, found.labels ?? NONE), made.labels);
+        t.prepare('UPDATE occurrences SET labels = ? WHERE id = ?').run([
+          JSON.stringify(head.labels),
+          head.id,
+        ]);
       }
     }
     const ids = deliver(this.#p, t, f, cards);
     this.#well(t, f, ids.length === 0 ? 'nothing_to_do' : 'done', ids.length, found.state);
-    job?.ended?.(t, o, f.a.job?.params ?? {}, ids[0] ?? null);
+    job?.ended?.(t, f.all[0] ?? o, f.a.job?.params ?? {}, ids[0] ?? null);
     return null;
   }
 
