@@ -32,6 +32,7 @@
     struct Part {
       let role: String
       let words: String
+      let actions: [String]
       /// In the window.
       let frame: CGRect
     }
@@ -52,9 +53,11 @@
         .compactMap { $0 as? String }.filter { !$0.isEmpty }.joined(separator: " | ")
         if !words.isEmpty {
           let place = (element as? NSObject)?.value(forKey: "accessibilityFrame") as? NSValue
+          let actions = get("accessibilityCustomActions") as? [NSAccessibilityCustomAction] ?? []
           found.append(
             Part(
               role: get("accessibilityRole") as? String ?? "", words: words,
+              actions: actions.map(\.name),
               frame: window.convertFromScreen(place?.rectValue ?? .zero)))
         }
         for child in get("accessibilityChildren") as? [AnyObject] ?? [] { walk(child) }

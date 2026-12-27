@@ -95,12 +95,18 @@ private struct MapGround: View {
         }
       }
       .accessibilityHidden(true)
-      ForEach(Array(plan.marks.enumerated()), id: \.offset) { place, mark in
-        StopDisc(stop: block.stops[mark.stop]).position(mark.point)
-          .accessibilityElement(children: .ignore)
-          .accessibilityLabel(Text(verbatim: block.stops[mark.stop].title))
-          .accessibilityValue(Text(verbatim: said(mark, place)))
-          .accessibilitySortPriority(Double(plan.marks.count - place))
+      if plan.marks.count == block.stops.count {
+        pins
+      } else {
+        // A card may have no list below the map. Read the whole trip here, including stops without a pin.
+        pins.accessibilityRepresentation {
+          VStack {
+            ForEach(block.stops.indices, id: \.self) { place in
+              Text(verbatim: block.stops[place].title)
+                .accessibilityValue(Text(verbatim: said(place)))
+            }
+          }
+        }
       }
     }
     .frame(width: size.width, height: size.height)
@@ -119,6 +125,18 @@ private struct MapGround: View {
     .accessibilityLabel(Text(verbatim: block.title ?? KitWords.map))
   }
 
+  private var pins: some View {
+    ZStack {
+      ForEach(plan.marks, id: \.stop) { mark in
+        StopDisc(stop: block.stops[mark.stop]).position(mark.point)
+          .accessibilityElement(children: .ignore)
+          .accessibilityLabel(Text(verbatim: block.stops[mark.stop].title))
+          .accessibilityValue(Text(verbatim: said(mark.stop)))
+          .accessibilitySortPriority(Double(block.stops.count - mark.stop))
+      }
+    }
+  }
+
   private var way: some View {
     let line = Path { $0.addLines(plan.route) }
     return ZStack {
@@ -131,10 +149,10 @@ private struct MapGround: View {
     StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round)
   }
 
-  private func said(_ mark: MapPlan.Mark, _ place: Int) -> String {
-    let stop = block.stops[mark.stop]
+  private func said(_ place: Int) -> String {
+    let stop = block.stops[place]
     return [
-      block.route == true ? KitWords.place(place + 1, of: plan.marks.count) : nil,
+      block.route == true ? KitWords.place(place + 1, of: block.stops.count) : nil,
       stop.state.map(KitWords.state), stop.at.map { clock.long(clock.stamp($0)) }, stop.place,
     ].compactMap(\.self).joined(separator: ", ")
   }

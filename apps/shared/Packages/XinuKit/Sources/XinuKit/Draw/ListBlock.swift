@@ -5,9 +5,10 @@ import XinuProtocol
 /// Things in rows, in groups where the rows name one.
 struct ListView: View {
   let block: ListBlock
+  var tree: TreeBlock?
   @Environment(KitModel.self) private var model
   @Environment(\.kitForm) private var form
-
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
   @Environment(\.kitLeads) private var leads
   @Environment(\.dynamicTypeSize) private var size
 
@@ -21,6 +22,7 @@ struct ListView: View {
       let canSay =
         drawn == nil ? title != nil && block.action == nil : !size.isAccessibilitySize
       let (rows, word) = canSay ? ListRowWords.saidOnce(all) : (all, nil)
+      let swaps = tree.map { TreeSwaps($0, rows: rows) }
       VStack(alignment: .leading, spacing: KitSpace.stats) {
         if let drawn { DrawnFirst(label: block.title, name: drawn, note: word) }
         KitGroup(
@@ -45,19 +47,39 @@ struct ListView: View {
                 rows[place].contains { $0.spark != nil } ? ListRowWords.Ends(rows[place]) : nil
               let above = rows[place].count - part.rowsBelowMore
               ForEach(Array(rows[place].prefix(above).enumerated()), id: \.offset) {
-                RowView(row: $1, ends: ends)
+                line($1, ends: ends, swaps: swaps, clock: clock)
               }
               if let more = part.more ?? (place == parts.count - 1 ? block.more : nil) {
                 MoreLine(words: more, indent: moreIndent)
               }
               ForEach(Array(rows[place].dropFirst(above).enumerated()), id: \.offset) {
-                RowView(row: $1, ends: ends)
+                line($1, ends: ends, swaps: swaps, clock: clock)
               }
             }
             if let unshown { NothingLine(unshown).padding(.top, Space.xs) }
           }
         }
       }
+    }
+  }
+
+  @ViewBuilder private func line(
+    _ row: ListRowWords, ends: ListRowWords.Ends?, swaps: TreeSwaps?, clock: Clock
+  ) -> some View {
+    let line = RowView(row: row, ends: ends)
+    if let swaps, let place = swaps.place(of: row) {
+      WordMenu(id: "kit.swap.\(block.id).\(place)") {
+        swaps.buttons(place, in: model, reduceMotion: reduceMotion)
+      } words: {
+        HStack(spacing: KitSpace.row) {
+          line.multilineTextAlignment(.leading)
+          Image(systemName: "chevron.down").font(KitSymbol.chevron).accessibilityHidden(true)
+        }
+      }
+      .accessibilityLabel(Text(verbatim: row.spoken(clock)))
+      .accessibilityActions { swaps.buttons(place, in: model, reduceMotion: reduceMotion) }
+    } else {
+      line
     }
   }
 
