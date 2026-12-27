@@ -82,7 +82,11 @@ export const trackers: Part = {
     return { id, data, history: await historyOf(w, id), wroteAt: writes(w) };
   },
   async tries(w, { id, data, history, wroteAt }) {
-    knowsMails(w, wroteAt as number);
+    // Before migration 76 the installation kept the row and its history alone.
+    if (wroteAt !== undefined) {
+      assert.ok(typeof wroteAt === 'number');
+      knowsMails(w, wroteAt);
+    }
     const { trackers: all } = await w.d.phone.call('GET', '/trackers');
     assert.deepEqual(
       (all as { space: string; slug: string; rows: number }[])
