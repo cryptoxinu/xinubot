@@ -18,15 +18,20 @@ export class Stems {
   #db: SqlDriver | null = null;
   #spoken: { slug: string; phrases: string[][] }[] | null = null;
 
-  of(texts: readonly string[]): string[][] {
+  #load(texts: readonly string[]): SqlDriver {
     this.#db ??= open();
     const db = this.#db;
-    const out: string[][] = texts.map(() => []);
     db.transaction(() => {
       db.exec('DELETE FROM t');
       const add = db.prepare('INSERT INTO t (rowid, x) VALUES (?, ?)');
       for (const [n, text] of texts.entries()) add.run([n + 1, text]);
     });
+    return db;
+  }
+
+  of(texts: readonly string[]): string[][] {
+    const db = this.#load(texts);
+    const out: string[][] = texts.map(() => []);
     for (const r of db.prepare('SELECT term, doc FROM v ORDER BY doc, "offset"').all())
       out[Number(r['doc']) - 1]?.push(String(r['term']));
     return out;
@@ -36,7 +41,9 @@ export class Stems {
   predicates(text: string, more: readonly string[] = []): string[] {
     this.#spoken ??= this.#phrases(PREDICATES.map((p) => [p.slug, [spoken(p.slug), ...p.words]]));
     const known = more.length === 0 ? [] : this.#phrases(more.map((slug) => [slug, [spoken(slug)]]));
-    const have = new Set(this.of([text])[0]);
+    // A predicate only needs membership. Ask the same index for one row per stem, without positions.
+    const terms = this.#load([text]).prepare('SELECT term FROM terms').all();
+    const have = new Set(terms.map((row) => String(row['term'])));
     return [...this.#spoken, ...known]
       .filter((p) =>
         p.phrases.some(
@@ -64,6 +71,7 @@ export class Stems {
 function open(): SqlDriver {
   const db = openDatabase(':memory:', { waitMs: 0 });
   db.exec(`CREATE VIRTUAL TABLE t USING fts5 (x, tokenize = 'porter unicode61 remove_diacritics 2');
+    CREATE VIRTUAL TABLE terms USING fts5vocab (t, row);
     CREATE VIRTUAL TABLE v USING fts5vocab (t, instance)`);
   return db;
 }
