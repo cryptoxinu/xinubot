@@ -31,7 +31,9 @@ const SEARCH_PAGE = 100;
 const refOf = (thread: ThreadRef): SlackRef => {
   const { channel, account, conversation = '', threadTs = '', ts = threadTs } = thread;
   if (channel !== 'slack' || !isConversation(conversation) || !isTs(threadTs) || !isTs(ts))
-    throw new XinuError('invalid_argument', 'a thread of Slack is named by its whole ref', { field: 'thread' });
+    throw new XinuError('invalid_argument', 'a thread of Slack is named by its whole ref', {
+      field: 'thread',
+    });
   return { channel, account, conversation, threadTs, ts };
 };
 const rowOf = (p: Pick<VoiceParts, 'store'>, id: string): Account => p.store().readTx((r) => slackRow(r, id));
@@ -59,7 +61,8 @@ export const slackThreads = (p: VoiceParts): ThreadSource => ({
     const a = rowOf(p, ref.account);
     const { all } = await p.slack.at(a, (c) => talkOf(p, c, a, ref));
     const newest = all.at(-1);
-    if (newest === undefined) throw new XinuError('not_found', 'there is no such thread in this conversation');
+    if (newest === undefined)
+      throw new XinuError('not_found', 'there is no such thread in this conversation');
     return {
       text: within(
         all.map((m) => `${headLine(m)}\n${m.text}`),
@@ -85,7 +88,8 @@ export const slackThreads = (p: VoiceParts): ThreadSource => ({
     try {
       return await p.slack.at(a, async (c) => {
         const of = await p.slack.open(c, a, id);
-        const own = (all: readonly Read[]): Read[] => all.filter((m) => m.isOwn && m.text !== '').toReversed();
+        const own = (all: readonly Read[]): Read[] =>
+          all.filter((m) => m.isOwn && m.text !== '').toReversed();
         const found = ref === null ? [] : own(await p.slack.threadOf(c, a, of, ref.threadTs));
         if (found.length < MOST_OWN) {
           const page = await p.slack.api.read(c, a.id, 'conversations.history', {
@@ -121,7 +125,8 @@ function within(texts: readonly string[], most: number): string {
   return [...(older > 0 ? [`[${older} older messages are left out]`] : []), ...out].join('\n\n');
 }
 /** Nobody writes the id of a person beside their name, so a voice does not learn it. */
-const withoutIds = (text: string): string => text.replaceAll(/([@#][^\n()@#]{1,80}) \([A-Z][A-Z0-9]{2,30}\)/g, '$1');
+const withoutIds = (text: string): string =>
+  text.replaceAll(/([@#][^\n()@#]{1,80}) \([A-Z][A-Z0-9]{2,30}\)/g, '$1');
 
 /** `team <C0TEAM>` */
 const idIn = (handle: string): string => /<([^<>\s]+)>\s*$/.exec(handle)?.[1] ?? handle.trim();
@@ -141,7 +146,10 @@ export const slackTargets = (p: VoiceParts): TargetBuilder => ({
     attachments = [],
   ): Promise<SendTarget> {
     if (attachments.length > 0)
-      throw new XinuError('unsupported', 'a file cannot be posted in Slack yet; say in the message where it is');
+      throw new XinuError(
+        'unsupported',
+        'a file cannot be posted in Slack yet; say in the message where it is',
+      );
     const a = rowOf(p, account.id);
     const ref = thread === undefined ? null : refOf(thread);
     if (ref !== null && ref.account !== a.id)

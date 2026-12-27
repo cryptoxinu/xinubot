@@ -41,7 +41,8 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   'exports',
   ...['proposals', 'home_changes', 'home_paths', 'imports', 'commit_map', 'memory_audit', 'style_events'],
   // What an import has asked for, or an old folder would ask again, and what was said to an earlier assistant.
-  ...['import_items', 'import_parts', 'imported_chats'],
+  // Without what was removed of that, the next import would bring it back.
+  ...['import_items', 'import_parts', 'imported_chats', 'imported_chats_gone'],
   // Its files are in no set: after a restore each plug-in is off, and is offered again where its source is still there.
   'extensions',
   // Which messages are still to be read: nothing works that out again after a restore.

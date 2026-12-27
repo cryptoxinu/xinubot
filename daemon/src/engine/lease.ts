@@ -9,14 +9,17 @@ import { cancelledBy } from './fence.ts';
 import { tellUnheard } from './found.ts';
 import {
   LEG_DEADLINE_MS,
+  LIMIT_WAIT_MS,
   endOfHold,
   hasAsked,
+  hold,
   isOverdue,
+  keepsAgain,
   limitReason,
-  showHold,
   takeOrder,
   takeSaid,
   tellLeg,
+  waitFor,
   whyNot,
 } from './go-on.ts';
 import { closeLeg, mayStepAside, openLeg, presentLeg } from './legs.ts';
@@ -49,7 +52,6 @@ const RENEW_MS = 10_000;
 const DEADLINE_MS = { owner: 30 * 60_000, others: 15 * 60_000 };
 /** A step of long work that is still at it so long after the deadline hangs. */
 const HUNG_MS = 15 * 60_000;
-const LIMIT_WAIT_MS = 24 * 60 * 60_000;
 /** How long a run that was stopped, and an effect under way in it, may take to end. */
 export const GRACE_MS = 2000;
 /** The same before the Mac is restarted or runs out of power, as nobody waits for it there (L85b, rules 12 and 13). */
@@ -220,7 +222,10 @@ export class Workers {
         t.prepare('UPDATE runs SET input_seq = ? WHERE id = ?').run([headOf(t), runId]);
         return { stopped: cancelTree(e, t, readRun(t, runId), 'owner') };
       }
-      return { run: this.#goOn(t, waiting, by, lane), resumed: { ref: wait.ref, by } };
+      const run = this.#goOn(t, waiting, by, lane);
+      // While the owner had its computer it kept no money, so others may have taken it.
+      if (wait.needs === 'owner_takeover' && !keepsAgain(e, t, run)) return null;
+      return { run, resumed: { ref: wait.ref, by } };
     });
     FAULT: fault('after_lease_commit');
     if (next === null) return false;
@@ -468,34 +473,19 @@ export class Workers {
       );
       // They were not its own failures, and it shall not end for them.
       t.prepare(`UPDATE steps SET status = 'interrupted' WHERE ${UNANSWERED}`).run([run.id, run.id]);
-      this.#wait(t, run, { ref: PROVIDER, until, tells: true });
+      waitFor(e, t, run, { ref: PROVIDER, until, tells: true });
       return null;
     }
     if (w.ref === PROVIDER) closeLeg(t, run, 'deadline', now);
     const why = whyNot(e, t, run, hasAsked(t, run.id));
     if (why !== null) {
-      this.#wait(t, run, { ref: why, until: now + LIMIT_WAIT_MS });
-      showHold(e, t, readRun(t, run.id), why);
+      hold(e, t, run, why);
       return null;
     }
     if (h.idleWaits < MAX_IDLE_WAITS)
       return { run: this.#goOn(t, run, 'limit'), resumed: { ref: w.ref, by: 'limit' } };
     endRun(e, t, run, { state: 'failed', reason: 'inputs_unread' });
     return null;
-  }
-
-  #wait(t: Tx, run: Run, w: { ref: string; until: number; tells?: true }): void {
-    this.#e.budget.settleLeft(t, run.id);
-    // The row waits for the limit all the same; only what the owner reads tells little from nothing.
-    const reason = w.ref === 'budget' ? limitReason(this.#e, t, run) : w.ref;
-    moveRun(t, run, 'needs_owner', {
-      ...{ needs: 'limit', reason, ...(w.tells === undefined ? {} : { until: w.until }) },
-      set: {
-        ...{ lease_owner: null, lease_until: null, wait_ref: w.ref, wait_until: w.until },
-        waiting_since: this.#e.clock.now(),
-      },
-    });
-    tellUnheard(t, run);
   }
 
   /**
@@ -766,6 +756,8 @@ export class Workers {
           const run = fenced(t);
           if (presentLeg(t, run)?.endedBy === undefined)
             throw new XinuError('conflict', 'the present leg is not over');
+          // Those at work since yesterday come before the next leg of another one.
+          e.budget.keepAll(t);
           const why = whyNot(e, t, run, hasAsked(t, run.id));
           if (why !== null) return why;
           fn(t, e.signals.nextLeg(t, run.id));

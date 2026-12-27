@@ -58,6 +58,22 @@ test('policy.words: every kind of rule has a sentence, and an odd one still says
       'Your bots may never use add_task of tasks',
     ],
     ['thing_setting', 'connection.acc_1.paused', false, 'A connection goes on'],
+    [
+      ...(['thing_setting', 'slack:acc_01JZ0000000000000000000000:starts_work', true] as const),
+      'New messages in one of your Slack accounts may start work',
+    ],
+    [
+      ...(['thing_setting', 'slack:acc_01JZ0000000000000000000000:conversation:C0TEAM', 'none'] as const),
+      'A Slack conversation is closed to your bots',
+    ],
+    [
+      ...(['thing_setting', 'slack:acc_01JZ0000000000000000000000:conversation:C0TEAM', 'write'] as const),
+      'Your bots may write in a Slack conversation',
+    ],
+    [
+      ...(['thing_setting', 'slack:acc_01JZ0000000000000000000000:conversation:C0TEAM', null] as const),
+      'Your bots only read in a Slack conversation',
+    ],
     ['thing_setting', 'full_access', { choice: 'on', manifest: 'a'.repeat(64) }, 'Every bot has full access'],
     ['thing_setting', 'full_access', 'ask_first', 'Every bot asks you first'],
     ['thing_setting', 'full_access', null, 'Nothing is chosen for every bot'],

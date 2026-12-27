@@ -357,6 +357,10 @@
         "columns": { "type": "array", "items": { "type": "string" } },
         "rows": { "type": "array", "items": { "type": "array", "items": { "type": "string" } } },
         "tracker": { "$ref": "common.json#/$defs/Slug" },
+        "space": {
+          "description": "The space of the tracker, as another space can have one of the same name.",
+          "$ref": "common.json#/$defs/Slug"
+        },
         "records": {
           "description": "The row of the tracker behind each row here, so that what was changed in it can be opened.",
           "type": "array",
@@ -405,6 +409,10 @@
       "required": ["trip", "segments", "gaps"],
       "properties": {
         "trip": { "type": "string" },
+        "space": {
+          "description": "The space of the tracker that the segments are rows of.",
+          "$ref": "common.json#/$defs/Slug"
+        },
         "segments": { "type": "array", "items": { "$ref": "#/$defs/TripSegment" } },
         "gaps": { "type": "array", "items": { "$ref": "#/$defs/TripGap" } }
       }

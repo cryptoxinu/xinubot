@@ -67,9 +67,7 @@ export interface SearchArgs {
 }
 
 const accountsFor = (p: SlackToolParts, id: string | undefined, ctx: ToolContext): Account[] =>
-  id === undefined
-    ? p.slack.accounts(ctx.space)
-    : [p.store().readTx((r) => slackRow(r, id, ctx.space))];
+  id === undefined ? p.slack.accounts(ctx.space) : [p.store().readTx((r) => slackRow(r, id, ctx.space))];
 /** A conversation is one of one workspace. With several of them the bot says which. */
 export function oneAccount(
   p: SlackToolParts,
@@ -157,8 +155,7 @@ export async function search(p: SlackToolParts, a: SearchArgs, ctx: ToolContext)
   const { got, unread } = await askEach(accounts, ctx, (x) =>
     p.slack.search(x, a.query, limit, underOf(p, x, ctx)),
   );
-  for (const u of unread)
-    p.refused().refuse(ctx.runId, u.account.id, a.query, whyOf(p, u.account, u.error));
+  for (const u of unread) p.refused().refuse(ctx.runId, u.account.id, a.query, whyOf(p, u.account, u.error));
   const [first] = unread;
   if (first !== undefined && got.length === 0) return notGiven(p, first, ctx);
   const found = got

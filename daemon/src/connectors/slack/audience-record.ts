@@ -40,7 +40,13 @@ function keptOf(r: Reader, account: string, conversation: string): Kept[] {
     .get([account, streamOf(conversation)]);
   return row === undefined ? [] : (JSON.parse(String(row['position'])) as Kept[]);
 }
-function keep(t: Tx, { clock }: RecordParts, account: string, conversation: string, all: readonly Kept[]): void {
+function keep(
+  t: Tx,
+  { clock }: RecordParts,
+  account: string,
+  conversation: string,
+  all: readonly Kept[],
+): void {
   t.prepare(
     `INSERT INTO cursors (account_id, stream, position, created_at) VALUES (?, ?, ?, ?)
      ON CONFLICT (account_id, stream) DO UPDATE SET position = excluded.position`,
@@ -67,7 +73,9 @@ export function noteAudience(
     const last = all.at(-1);
     const nameOf = (id: string): string => people.get(id)?.name ?? id;
     const than = (before: Kept | undefined): Change | null =>
-      before?.audience == null || before.digest === digest ? null : changesIn(before.audience, audience, nameOf);
+      before?.audience == null || before.digest === digest
+        ? null
+        : changesIn(before.audience, audience, nameOf);
     if (last?.digest !== digest) {
       const change = than(last);
       const isNews =
@@ -84,7 +92,10 @@ export function noteAudience(
     if (written === undefined || written.audienceDigest === digest || now === undefined) return;
     const { told = [] } = now;
     if (told.includes(written.audienceDigest)) return;
-    keep(t, p, a.id, of.id, [...all.slice(0, -1), { ...now, told: [...told, written.audienceDigest].slice(-20) }]);
+    keep(t, p, a.id, of.id, [
+      ...all.slice(0, -1),
+      { ...now, told: [...told, written.audienceDigest].slice(-20) },
+    ]);
     const change = than(all.find((x) => x.digest === written.audienceDigest));
     tell(t, a, of.id, of.name, change?.lines ?? []);
   });

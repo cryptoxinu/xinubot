@@ -18,6 +18,8 @@ export const GOES: Readonly<Record<string, { why: string; blob?: string }>> = {
   vault_takes: { why: 'what is in the vault' },
   vault_versions: { why: 'what is in the vault, sealed', blob: 'blob' },
   vault_items: { why: 'what is in the vault' },
+  vault_keys: { why: 'what opens the vault, sealed for each device' },
+  vault_asks: { why: 'who waits to be let into the vault' },
   cache: { why: 'fetched again, and here nothing is', blob: 'blob' },
   sign_ins: { why: 'sign-ins under way at the real daemon' },
   // A leave would let the try-out draw on the real plan the owner signed for, spending its turns; its day-count is that

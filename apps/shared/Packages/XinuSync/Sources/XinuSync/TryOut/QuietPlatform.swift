@@ -46,6 +46,10 @@ struct RequestKeysOnly: KeyVault {
   func makeLinkKey(_ ref: KeyRef) throws -> String { throw KeyVaultError.noKeys }
   func makePushKey(_ ref: KeyRef) throws -> any PushKey { throw KeyVaultError.noKeys }
   func continuitySecret(_ ref: KeyRef) throws -> Data { throw KeyVaultError.noKeys }
+  func vaultKey(_ ref: KeyRef) throws -> String { throw KeyVaultError.noKeys }
+  func ask(_ ref: KeyRef, for use: GestureUse, reason: String) async throws -> any OwnerGesture {
+    throw KeyVaultError.noKeys
+  }
   func carry(from: KeyRef, to: KeyRef) throws { throw KeyVaultError.noKeys }
   func give(_ from: KeyRef, to: KeyRef) throws { throw KeyVaultError.noKeys }
   func destroyApproval(_ ref: KeyRef) {}

@@ -48,6 +48,7 @@ async function stores(t: TestContext, o: { reader?: false } = {}): Promise<Store
       setUnattendedGate(() => silent.mayAct);
     },
   });
+  s.takeOver(x.tools.all());
   account = x.p.mail;
   return Object.assign(x, { s, silent });
 }

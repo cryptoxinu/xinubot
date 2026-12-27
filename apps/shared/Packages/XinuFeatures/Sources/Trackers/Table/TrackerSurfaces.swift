@@ -4,21 +4,25 @@ import XinuCards
 import XinuKit
 import XinuProtocol
 
-/// Every tracker with a row in it.
+/// Every tracker with a row in it, or those that one bot keeps.
 enum TrackersSurface: Surface {
   static let id = "trackers"
   static let opensAsPage = true
+
+  static func route(_ bot: Slug? = nil) -> SurfaceRoute {
+    SurfaceRoute(surface: id, parameters: bot.map { ["bot": $0] } ?? [:])
+  }
 
   @ViewBuilder static func screen(_ parameters: [String: String], _ context: SurfaceContext)
     -> some View
   {
     if let model = TrackersModel.on(context.stage) {
-      TrackersPage(model: model, stage: context.stage)
+      TrackersPage(model: model, stage: context.stage, bot: parameters["bot"])
     }
   }
 }
 
-/// One tracker as a table. A card knows its name and one of its rows, and the page finds the space by them.
+/// One tracker as a table. A card names its space. For an older one the page finds that by one of its rows.
 enum TrackerSurface: Surface {
   static let id = "tracker"
   static let opensAsPage = true
@@ -66,7 +70,8 @@ enum TrackerRowSurface: Surface {
   }
 }
 
-/// Finds the tracker that is meant, and asks which one where two spaces have one of this name.
+/// Finds the tracker that is meant. Where only its name is known the owner says in which space it is, also with a single one
+/// of that name: the one that is meant can be another that is gone.
 struct TrackerFinder<Content: View>: View {
   let slug: Slug
   let asked: Slug?
@@ -84,7 +89,7 @@ struct TrackerFinder<Content: View>: View {
       SidePage("\(Words.space(slug))", id: "tracker.find", isList: true) {
         if let trackers { looking(trackers) } else { TrackerAway() }
       }
-      .task(id: trackers?.host.link.isLive) {
+      .task(id: trackers.map { TrackerAsk($0.host) }) {
         hasLooked = false
         found = await trackers?.space(of: slug, record: record)
         if !Task.isCancelled { hasLooked = true }
@@ -96,7 +101,7 @@ struct TrackerFinder<Content: View>: View {
     let spaces = trackers.spaces(of: slug)
     if !hasLooked {
       ComingRows("Looking for it")
-    } else if spaces.count > 1 {
+    } else if !spaces.isEmpty {
       VStack(alignment: .leading, spacing: 0) {
         Text("In which space?").titleLetters().foregroundStyle(Tint.ink)
           .accessibilityAddTraits(.isHeader)
@@ -173,27 +178,68 @@ struct TrackerStanding: View {
   }
 }
 
+/// What makes a page read anew at once. Changes that went by without a word count as news of the model.
+struct TrackerAsk: Equatable {
+  let isLive: Bool
+  let purges: Int
+  let isUnsure: Bool
+
+  @MainActor init(_ host: any TrackerHost) {
+    (isLive, purges, isUnsure) = (host.link.isLive, host.purges, host.isUnsure)
+  }
+}
+
 /// Reads a tracker when its page opens, when the Mac is back and after something was deleted for good, and once more
-/// when a sheet over it closes: a change may have been undone there.
+/// when a sheet over it closes: a change may have been undone there. A change that somebody makes elsewhere is read too.
+/// What the owner is asked and what they have typed is no part of the model that is read, so it stays.
 struct ReadsTracker: ViewModifier {
   let model: TrackerModel
   let stage: Stage
   @Environment(\.trackerIsPicture) private var isPicture
 
-  private struct Ask: Equatable {
-    let isLive: Bool
-    let purges: Int
-  }
-
   func body(content: Content) -> some View {
     content
-      .task(id: Ask(isLive: model.host.link.isLive, purges: model.host.trackerPurges)) {
-        if !isPicture { await model.load() }
+      .task(id: TrackerAsk(model.host)) {
+        // Another page of the same tracker may wait for this reading, so it goes on when this page is left.
+        if !isPicture { await Task { await model.load() }.value }
       }
+      // Not a part of the task above, which would begin anew with each of many changes.
+      .onChange(of: model.news) { if !isPicture { Task { await model.follow() } } }
       .onChange(of: stage.surface) { before, now in
         if before != nil, now == nil { Task { await model.load() } }
       }
       .refreshable { await model.load() }
+  }
+}
+
+/// The same for the list of all of them.
+struct ReadsTrackers: ViewModifier {
+  let model: TrackersModel
+  @Environment(\.trackerIsPicture) private var isPicture
+
+  func body(content: Content) -> some View {
+    content
+      .task(id: TrackerAsk(model.host)) {
+        if !isPicture { await model.load() }
+      }
+      .onChange(of: model.news) { if !isPicture { Task { await model.follow() } } }
+  }
+}
+
+/// What waits for the owner's yes in a row, for as long as its page is open.
+struct ReadsProposals: ViewModifier {
+  let model: TrackerModel
+  @Environment(\.trackerIsPicture) private var isPicture
+
+  private struct Ask: Equatable {
+    let base: TrackerAsk
+    let news: Int
+  }
+
+  func body(content: Content) -> some View {
+    content.task(id: Ask(base: TrackerAsk(model.host), news: model.host.proposalNews)) {
+      if !isPicture { await model.readProposals() }
+    }
   }
 }
 
@@ -226,11 +272,14 @@ struct KitRows: View {
 struct TrackersPage: View {
   let model: TrackersModel
   let stage: Stage
-  @Environment(\.trackerIsPicture) private var isPicture
+  var bot: Slug?
+  @Environment(\.botFaces) private var faces
+
+  private var face: BotFace? { faces.first { $0.slug == bot } }
 
   var body: some View {
     SidePage("Trackers", id: TrackersSurface.id, isList: true) {
-      if let all = model.all, !all.isEmpty {
+      if let all = model.all(of: bot), !all.isEmpty {
         LazyVStack(alignment: .leading, spacing: 0) {
           if !model.host.link.isLive {
             NoteLine(symbol: "wifi.slash", text: Text("Your Mac cannot be reached."))
@@ -239,13 +288,14 @@ struct TrackersPage: View {
           ForEach(all, id: \.name) { tracker in
             Button {
               Task {
-                await stage.perform(
-                  TrackerSurface.open(tracker.slug, space: tracker.space), card: nil)
+                let route = TrackerPlaces.route(tracker)
+                await stage.perform(.open(surface: route.surface, route.parameters), card: nil)
               }
             } label: {
-              ListRow(Text(verbatim: Words.space(tracker.slug)), line: line(tracker)) {
-                Tile(tracker.slug == TripsSurface.tracker ? "airplane" : "tablecells")
-              }
+              ListRow(
+                Text(verbatim: Words.space(tracker.slug)),
+                line: Text(verbatim: TrackerPlaces.line(tracker))
+              ) { Tile(TrackerPlaces.symbol(tracker)) }
               .multilineTextAlignment(.leading)
             }
             .buttonStyle(RowStyle()).accessibilityElement(children: .combine)
@@ -260,20 +310,15 @@ struct TrackersPage: View {
         ComingRows("Looking for your trackers")
       } else {
         Hero(
-          .app, title: Text("Nothing here yet"),
-          line: Text("What your bots keep track of for you shows up here.")
+          face ?? .app, title: Text("Nothing here yet"),
+          line: face.map { Text("What \($0.name) keeps track of for you shows up here.") }
+            ?? Text("What your bots keep track of for you shows up here.")
         )
         .padding(.top, Space.xl).accessibilityIdentifier("trackers.empty")
       }
     }
-    .task(id: model.host.link.isLive) { if !isPicture { await model.load() } }
+    .modifier(ReadsTrackers(model: model))
     .refreshable { await model.load() }
-  }
-
-  private func line(_ tracker: TrackerListed) -> Text {
-    let space = Words.space(tracker.space)
-    return tracker.rows == 1
-      ? Text("\(space) \u{B7} 1 row") : Text("\(space) \u{B7} \(tracker.rows) rows")
   }
 }
 

@@ -43,6 +43,8 @@ const MOST_CONVERSATIONS = 2000;
 const MOST_REPLIES = 1000;
 const AT_ONCE = 5;
 const NAME_LASTS_MS = 10 * 60_000;
+/** Whether somebody is a guest is known for so long, or a draft, its yes and its post would ask of each three times. */
+const KIND_LASTS_MS = 60_000;
 const MOST_NAMES = 5000;
 const OPEN = { types: 'public_channel,private_channel,mpim,im', exclude_archived: 'true' } as const;
 /** Slack writes these for what somebody said. Everything else with a `subtype` is a notice, such as that somebody joined. */
@@ -274,11 +276,12 @@ export class SlackConnector {
   ): Promise<Map<string, Person>> {
     const now = this.#p.clock.now();
     const key = (id: string): string => `${a.id}/${id}`;
+    const lasts = o.fresh === true ? KIND_LASTS_MS : NAME_LASTS_MS;
     const known = new Map<string, Person>();
     const asked: string[] = [];
     for (const id of new Set(ids)) {
       const kept = this.#people.get(key(id));
-      if (o.fresh !== true && kept !== undefined && kept.at > now - NAME_LASTS_MS) known.set(id, kept.person);
+      if (kept !== undefined && kept.at > now - lasts) known.set(id, kept.person);
       else asked.push(id);
     }
     const own = configOf(a).workspaceId ?? '';

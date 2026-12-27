@@ -93,6 +93,7 @@ most 320 tokens, for a bot that pins it).
 | Operation | Parameters | Result |
 |---|---|---|
 | `draft` (internal_write) | `channel`; `account?`; `recipients[]`, 1 to 20 of `{ entity?, handle?, kind: to, cc, bcc }`; `brief`, what the message must achieve, at most 500 characters; `points[]`, at most 12 facts to include; `verbatim[]`, at most 5 strings to keep word for word; `subject?`; `thread?`, the `ThreadRef` a connector read returned; `attachments[]?`; `replaces?`: `{ draftId, rev }`; `intent`: `review` (default) or `send_if_allowed` | `{ draftId, cardId, rev, voice, voiceReason, flags[], lint, text, missing[], sent?: { receiptLevel }, notSent?: { code } }` |
+| `conversation` (read, L13b) | none: it reads the `ThreadRef` for which `startReplyDraft` opened this chat, and no other | the excerpt with the origin and the labels of its connector, `thread`, `subject?` |
 | `send` (external_effect, `engineOnly`, L13b) | none: the action carries the `SendTarget` and the payload | a `Receipt` |
 
 ```ts
@@ -132,7 +133,8 @@ interface Sender { send(a: Action, key: string, authority: SignedAuthority | nul
   liveTarget?(target: SendTarget): Promise<SendTarget> }                   // read again; another digest refuses
 function registerSender(kind: AccountKind, s: Sender): void;               // L20b, L22, L23, L37a
 function registerSendFacts(kind: AccountKind, fn: (target: SendTarget, text: string) => Promise<SendFacts>): void;  // the same lanes; without it a reply counts as going to others than its thread has
-function startReplyDraft(t: Tx, i: { bot: string; space: string; item: ThreadRef; deviceId: string }): { threadId: string; runId: string };  // rule 38
+// Port `replyDrafts`: `start` of rule 38. `from`: the chat with the digest, whose `private_to` the new one takes over.
+function startReplyDraft(t: Tx, i: { bot: string; space: string; item: ThreadRef; deviceId: string; from: string }): { threadId: string; runId: string };  // rule 38
 function replyIntent(ref: ThreadRef, e: { conversation: string; newestIncomingId: string | null; newest: { id: string } }): string;  // rule 45, alone
 function onSent(fn: (t: Tx, d: Draft, how: 'confirmed' | 'owner_resolved' | 'owner_reported' | 'seen_in_store') => void): void;  // L24
 interface Handoffs { open(account: string): { id: string; chat: string; text: string; at: number }[];   // for L23's watch

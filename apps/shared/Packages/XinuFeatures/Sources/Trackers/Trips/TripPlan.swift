@@ -61,27 +61,24 @@ struct TripPart: Equatable, Sendable, Identifiable {
   }
 }
 
-/// What does not fit together in a journey. Every day is that of the place.
-struct TripHole: Equatable, Sendable, Identifiable {
-  let day: String?
-  let problem: String
-  var id: String { "\(day ?? "") \(problem)" }
-}
-
 struct Trip: Equatable, Sendable, Identifiable {
   let name: String
   /// In the order in which they begin, and what was cancelled at the end.
   let parts: [TripPart]
-  let holes: [TripHole]
+  /// What does not fit together, in the words of the Mac: only there it is known whether a desk is still open when a flight
+  /// lands.
+  let gaps: [TripGap]
   var id: String { TrackerOrder.folded(name) }
 
   var begins: Date? { parts.lazy.filter { !$0.isCancelled }.compactMap(\.begins).min() }
   var ends: Date? { parts.lazy.filter { !$0.isCancelled }.compactMap(\.ends).max() }
 
-  /// Nothing of it lies ahead. One without a time, or that was cancelled as a whole, is told by its parts.
+  /// Nothing of it lies ahead. As long as nobody has said when a part ends, it can still go on. A trip that was cancelled
+  /// as a whole is told by the times that it had.
   func isOver(at now: Date) -> Bool {
-    guard let end = ends ?? parts.compactMap(\.ends).max() else { return false }
-    return end < now
+    let live = parts.filter { !$0.isCancelled }
+    if live.isEmpty { return parts.compactMap(\.ends).max().map { $0 < now } ?? false }
+    return live.allSatisfy { part in part.end != nil && part.ends.map { $0 < now } == true }
   }
 
   /// "7 May to 11 May", by the first and the last day of its places.
@@ -98,9 +95,12 @@ struct Trip: Equatable, Sendable, Identifiable {
   }
 
   /// What lies ahead, the next one first, and then what is over, the latest first.
-  static func all(_ rows: [TrackerRow], now: Date) -> (ahead: [Trip], over: [Trip]) {
-    let parts = rows.map(TripPart.init)
-    let trips = Dictionary(grouping: parts) { TrackerOrder.folded($0.trip) }.values.map(of)
+  static func all(
+    _ rows: [TrackerRow], gaps: [TripGaps] = [], now: Date
+  ) -> (ahead: [Trip], over: [Trip]) {
+    let gaps = Dictionary(gaps.map { (TrackerOrder.folded($0.trip), $0.gaps) }) { $0 + $1 }
+    let parts = Dictionary(grouping: rows.map(TripPart.init)) { TrackerOrder.folded($0.trip) }
+    let trips = parts.map { name, parts in of(parts, gaps: gaps[name] ?? []) }
     func order(_ a: Trip, _ b: Trip) -> Bool {
       let (x, y) = (a.begins ?? .distantFuture, b.begins ?? .distantFuture)
       return x == y ? a.id < b.id : x < y
@@ -111,7 +111,7 @@ struct Trip: Equatable, Sendable, Identifiable {
     )
   }
 
-  static func of(_ parts: [TripPart]) -> Trip {
+  static func of(_ parts: [TripPart], gaps: [TripGap] = []) -> Trip {
     let ordered = parts.sorted { a, b in
       if a.isCancelled != b.isCancelled { return b.isCancelled }
       let (x, y) = (a.begins ?? .distantFuture, b.begins ?? .distantFuture)
@@ -120,6 +120,6 @@ struct Trip: Equatable, Sendable, Identifiable {
     let named = parts.min { $0.id < $1.id }?.trip ?? ""
     return Trip(
       name: named.allSatisfy(\.isWhitespace) ? String(localized: "Without a trip") : named,
-      parts: ordered, holes: TripHoles.of(ordered.filter { !$0.isCancelled }))
+      parts: ordered, gaps: gaps)
   }
 }

@@ -68,12 +68,40 @@ function doubtOf(r: Reader, kind: PeriodKind, at: number, unsure: number): Doubt
   return kind === 'month' && doubt === 'clock' && periodAt(r, 'day', at).unsure === null ? null : doubt;
 }
 
+export interface Periods {
+  at: number;
+  day: StoredPeriod;
+  month: StoredPeriod;
+}
+/**
+ * The day and the month in which money counts now. Whoever lets a request out, says what is left or shows it asks here:
+ * the calendar can be in another day already, after a change of the time zone.
+ */
+export function periodsNow(r: Reader, now: number, isAttended = true): Periods {
+  const at = timeFor(r, now, isAttended);
+  return { at, day: periodAt(r, 'day', at), month: periodAt(r, 'month', at) };
+}
+/** Since when both of them run. */
+export const beganBoth = ({ day, month }: Omit<Periods, 'at'>): number => Math.max(day.from, month.from);
+
+/** So many days up to the present one, the oldest first. Each ends where the next one begins, and no name comes twice. */
+export function daysUpTo(r: Reader, now: number, count: number): Period[] {
+  const days: Period[] = [];
+  for (let at = periodsNow(r, now).at; days.length < count;) {
+    const { name, from, to } = periodAt(r, 'day', at);
+    const next = days[0];
+    if (next === undefined) days.unshift({ name, from, to });
+    else {
+      const before = Temporal.PlainDate.from(next.name).subtract({ days: 1 }).toString();
+      days.unshift({ name: name < next.name ? name : before, from, to: next.from });
+    }
+    at = from - 1;
+  }
+  return days;
+}
+
 /** Writes the time down, and the periods in which it lies. In every transaction that spends or counts something. */
-export function openPeriods(
-  t: Tx,
-  now: number,
-  isAttended = false,
-): { at: number; day: StoredPeriod; month: StoredPeriod } {
+export function openPeriods(t: Tx, now: number, isAttended = false): Periods {
   const at = timeFor(t, now, isAttended);
   if (at > trustedTime(t)) trust(t, at);
   const open = (kind: PeriodKind): StoredPeriod => {

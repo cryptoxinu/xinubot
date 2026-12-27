@@ -1,7 +1,7 @@
 import type { CanSend, JsonObject, Labels, SendTarget } from '@xinu/proto';
 import type { Tx } from '../../src/store/index.ts';
 import { sourceRef } from '../../src/connections/registry.ts';
-import { registerRepliedTo } from '../../src/policy/registries.ts';
+import { registerRepliedTo, registerSubjectRule } from '../../src/policy/registries.ts';
 import type { DaemonModule } from '../../src/host.ts';
 import { cutTo } from '../../src/voices/exemplars.ts';
 import { type Sender, bytesOf, registerSender } from '../../src/outbound/senders.ts';
@@ -9,6 +9,7 @@ import { registerPeopleSource, registerTargetBuilder, registerThreadSource } fro
 import type { Account, Attachment, Excerpt, Recipient, ThreadRef } from '../../src/voices/types.ts';
 import { Counting } from '../support/counting.ts';
 import { fakeModule } from '../support/fake-start.ts';
+import { subjectOfSend } from './fixture-tools.ts';
 
 export interface FixtureMessage {
   id: string;
@@ -52,6 +53,8 @@ export class FixtureChannel {
   service: Pick<Counting, 'effect' | 'look'> = new Counting();
   /** Whether the channel can send now. */
   can: CanSend = 'ok';
+  /** Whether it says whom a permission would be for, as a connector does that a grant can send by. */
+  hasSubjects = false;
   /** The authority that came with each send. */
   readonly given: (string | null)[] = [];
 
@@ -155,6 +158,9 @@ export class FixtureChannel {
               kind === 'mail' ? h.includes('@') : kind === 'slack' ? h.startsWith('U') : h.startsWith('+'),
           });
           registerSender(kind, this.#sender());
+          registerSubjectRule('draft_message', 'send', kind, (target) =>
+            this.hasSubjects ? subjectOfSend(target) : [],
+          );
           registerRepliedTo(kind, (target) => this.#writers(target as unknown as JsonObject));
         }
         if (!kinds.includes('mail')) return;

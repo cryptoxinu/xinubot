@@ -21,7 +21,9 @@ export interface Outcome {
 
 /** Up to where a conversation was looked at, read or not. */
 const lastOf = ({ covered, gaps }: Coverage): string | null =>
-  [...covered, ...gaps].map((r) => r.untilTs).reduce<string | null>((a, b) => (a === null ? b : newestOf(a, b)), null);
+  [...covered, ...gaps]
+    .map((r) => r.untilTs)
+    .reduce<string | null>((a, b) => (a === null ? b : newestOf(a, b)), null);
 
 /** What a digest has to read: the holes that can still be closed, and everything after the last look. */
 export function windowsOf(known: Coverage | undefined, first: string, now: number): Window[] {

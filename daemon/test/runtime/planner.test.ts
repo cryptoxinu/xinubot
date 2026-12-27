@@ -16,10 +16,9 @@ const OTHER: ModelRef = { provider: 'openai', model: 'gpt', profile: 'acct-key' 
 
 /** A planner whose primary model and lane map are fixed; `laneModel` left at the default (attended-root bot primary). */
 function planner(t: Parameters<typeof tempStore>[0], primary: ModelRef | null) {
-  const { store, clock } = tempStore(t);
+  const { store } = tempStore(t);
   return new Planner({
     store: () => store,
-    clock,
     models: () => ({ of: () => (primary === null ? null : { primary, fallback: [] }) }),
     // Only the plan sign-in asks for the subscription lane; any other model is native.
     lane: (m) => (m.profile === PLAN.profile ? 'runtime' : null),
@@ -51,10 +50,9 @@ test('LN-5: a child (sub-agent) turn of a plan bot stays native', (t) => {
 });
 
 test('LN-5/6: when the resolved model is not the plan sign-in, the lane is native', (t) => {
-  const { store, clock } = tempStore(t);
+  const { store } = tempStore(t);
   const p = new Planner({
     store: () => store,
-    clock,
     lane: (m) => (m.profile === PLAN.profile ? 'runtime' : null),
     // Stands in for a talk steered to another model, or a plan held by a limit/lapse: the model that would answer now
     // is not the plan sign-in, so the run falls to the native lane with its next model (LN-6).
@@ -64,10 +62,9 @@ test('LN-5/6: when the resolved model is not the plan sign-in, the lane is nativ
 });
 
 test('LN-6: a plan sign-in passed over (no model resolves) stays native', (t) => {
-  const { store, clock } = tempStore(t);
+  const { store } = tempStore(t);
   const p = new Planner({
     store: () => store,
-    clock,
     lane: (m) => (m.profile === PLAN.profile ? 'runtime' : null),
     laneModel: () => null,
   });

@@ -10,7 +10,7 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { UpdateAdded } from '@xinu/proto';
-import { type CopyFacts, readFacts } from '../backup/snapshot.ts';
+import { type CopyFacts, dropHandedOver, readFacts } from '../backup/snapshot.ts';
 import { flushFolder } from '../bots/git/objects.ts';
 import { appliedOf, headOf } from '../bots/home-log.ts';
 import { XinuError, diskError } from '../errors.ts';
@@ -168,11 +168,13 @@ async function copyRules(from: string, to: string): Promise<void> {
   flushFolder(to);
 }
 
+/** Makes the fresh copy one file, without what no copy has, and says what is in it. */
 function factsOf(database: string): CopyFacts {
   const db = openDatabase(database, { waitMs: 0 });
   try {
     // One file, without a log beside it that would have to be copied along.
     db.exec('PRAGMA journal_mode = DELETE');
+    db.transaction(() => dropHandedOver(db));
     return readFacts(db);
   } finally {
     db.close();

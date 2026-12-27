@@ -23,7 +23,16 @@ import { SlackBusy } from './api.ts';
 import { timesOf } from './coverage.ts';
 import { type SlackConnector, isSlack, reasonIn } from './index.ts';
 import { newsOf } from './reading.ts';
-import { type Conversation, type Range, type Read, atOf, compareTs, isConversation, isTs, tsAt } from './types.ts';
+import {
+  type Conversation,
+  type Range,
+  type Read,
+  atOf,
+  compareTs,
+  isConversation,
+  isTs,
+  tsAt,
+} from './types.ts';
 
 // A new Slack message as something that starts work (rules 5 to 8). Without a socket it is looked for once a minute, direct
 // messages first. The place of a conversation moves only when its messages and the replies in its threads were read.
@@ -295,7 +304,9 @@ const isNamed = ({ op, value }: MessageFilter[number], of: Conversation): boolea
   value.trim() === of.id ||
   (op === 'equals' ? plain(of.name) === plain(value) : plain(of.name).includes(plain(value)));
 const inFilter = (filter: MessageFilter, of: Conversation): MessageFilter =>
-  filter.map((e) => (e.field === 'channel' && isNamed(e, of) ? { field: 'channel', op: 'equals', value: of.id } : e));
+  filter.map((e) =>
+    e.field === 'channel' && isNamed(e, of) ? { field: 'channel', op: 'equals', value: of.id } : e,
+  );
 
 function firingOf(a: Account, m: Read, item: NewItem): FoundFiring {
   const labels: Labels = {

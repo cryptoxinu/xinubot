@@ -76,7 +76,7 @@ export function weekOf(
       rows: lines.map(({ row, why, what }) => [
         ...[why, textOf(row.data['firm']), textOf(row.data['contact']), what],
       ]),
-      ...{ tracker: PIPELINE, records: lines.map(({ row }) => row.id) },
+      ...{ tracker: PIPELINE, space: o.space, records: lines.map(({ row }) => row.id) },
     },
     labels: labelsOfRows(r, c, [...new Set(lines.map(({ row }) => row))]),
   };

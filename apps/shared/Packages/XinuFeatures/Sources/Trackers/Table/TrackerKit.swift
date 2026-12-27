@@ -36,14 +36,14 @@ enum TrackerKit {
       ])
   }
 
-  /// Numbers, amounts and days stay what they are, so that the kit writes them alike and puts them under each other.
+  /// Days stay what they are, so that the kit writes them as everywhere. Numbers and amounts come in words: the kit rounds
+  /// and shortens a number for a card, and in the owner's own table every digit counts.
   private static func cell(_ field: TrackerField, _ row: TrackerRow, _ copy: TrackerCopy)
     -> JSONValue?
   {
     let value = row.data[field.name]
     switch field.type {
-    case .number: if TrackerOrder.figure(value) != nil { return value }
-    case .money: if let money = TrackerMoney(value) { return .string(money.plain) }
+    case .money: if let money = TrackerMoney(value) { return .string(money.written()) }
     case .date:
       if case .string(let day)? = value, PlaceTime.date("\(day)T00:00") != nil { return value }
     default: break

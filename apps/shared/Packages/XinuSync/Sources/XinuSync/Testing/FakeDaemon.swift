@@ -253,6 +253,8 @@
     public var wishes: [WishRecord] = []
     var records = FakeRecords()
     var figure: TrackerRow?
+    /// By space and name.
+    var trackers: [String: TrackerPage] = [:]
     /// Changes of rules that were taken back.
     public private(set) var rulesUndone: [String] = []
     private var runs: [RunId: ThreadId] = [:]
@@ -335,7 +337,9 @@
     private func asked(_ method: String, _ path: String, _ body: Data, _ device: String)
       async throws -> Data
     {
-      seen.append(Seen(method: method, path: path, nonce: "", body: body, device: device))
+      seen.append(
+        Seen(
+          method: method, path: path, nonce: "", body: body, device: device, greeting: greetings))
       guard devices[device] != nil else {
         throw refusal(.conflict, ["reason": .string("not_in_try")])
       }
@@ -974,6 +978,7 @@
         guard let ideas else { throw refusal(.notFound) }
         return try json(ideas.answer)
       case ("GET", "trackers", 1), ("GET", "trackers", 3):
+        if let page = tracker(words) { return try json(page) }
         return try figures(words)
       case ("GET", "records", 3):
         guard let page = records.page(words[1], after: number("after")) else {
@@ -1094,11 +1099,14 @@
       where words == ["trackers", "work", "company-metrics", "records"]:
         let request = try read(TrackerEditRequest.self, body)
         return try decideFigure(request.op, by: device)
+      case ("trackers", "records") where words.count == 4:
+        return try editTracker(words, read(TrackerEditRequest.self, body).op)
       case ("records", "undo"):
         let request = try read(RecordUndoRequest.self, body)
         let written = records.undo(
           words[1], rev: request.rev, by: "You, on this device", at: now().millis)
         guard let written else { throw refusal(.conflict) }
+        undoRow(written)
         return try json(written)
       case ("pause", _):
         if !settings.isPaused { pauses += 1 }

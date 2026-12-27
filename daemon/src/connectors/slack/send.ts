@@ -183,11 +183,9 @@ export class SlackSender implements Sender {
   async liveTarget(target: SendTarget): Promise<SendTarget> {
     if (target.channel !== 'slack') return target;
     const row = this.#p.store().readTx((r) => slackRow(r, target.account));
-    const now = await this.#p.slack.at(
-      row,
-      (c) => readersOf(this.#p.slack, c, row, target.conversation),
-      { signal: this.#stop.signal },
-    );
+    const now = await this.#p.slack.at(row, (c) => readersOf(this.#p.slack, c, row, target.conversation), {
+      signal: this.#stop.signal,
+    });
     return { ...target, audienceDigest: noteAudience(this.#p, row, now, target) };
   }
 

@@ -8,6 +8,8 @@ export const mailModule = (): DaemonModule => ({
   ...{ name: 'mail', core: false, requires: [] },
   ...{ wire: () => undefined, work: () => Promise.resolve(), stop: () => Promise.resolve() },
 });
+/** The same of the Slack that ships. */
+export const slackModule = (): DaemonModule => ({ ...mailModule(), name: 'slack' });
 
 /** The module of the voices with made-up mail, Slack and texts beside it, as later lanes bring them. */
 export function withChannels(m: DaemonModule, channel = new FixtureChannel()): DaemonModule {

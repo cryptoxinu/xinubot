@@ -713,6 +713,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "TrackerQuery": TrackerQuery.self,
   "TrackersQuery": TrackersQuery.self,
   "TrackerListed": TrackerListed.self,
+  "TripGaps": TripGaps.self,
   "TrackersAnswer": TrackersAnswer.self,
   "TrackerField": TrackerField.self,
   "TrackerRow": TrackerRow.self,
