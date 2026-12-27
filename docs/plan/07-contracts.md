@@ -730,6 +730,7 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `doc` | deferred | read: `read`. by zone: `edit`, `create`, `pdf` (always a new file) | per_result: those of the file, as with `files` | L45a, L45b |
 | `file_job` | deferred | read: `status`. internal_write: `start`, `cancel`. by zone: `save` | per_result: `private`, and those of every input | L50a |
 | `look` | deferred | read: `at` | per_result: those of the file, always `untrusted` | L48b |
+| `picture` | deferred | internal_write, or external_effect that asks each time when neither the owner's own words nor their own job ask for it and something from outside was read: `make`, `change` | per_result: none; its card has those of what the chat has read and of the picture that is changed | L48c |
 | `calendar` | deferred | read: `list`, `free_busy`. external_effect: `create`, `update`, `delete`, `respond` | private, untrusted | L21 |
 | `earlier_assistant` | deferred | internal_write: `offer`, which only puts the card before the owner that opens the picker of the system, and only in a run that they began | none | L15 |
 | `connections` | deferred | read: `state`. internal_write: `offer`, which only puts a card before the owner and only for a service that the owner's own words name (R-575) | per_result: those of the run; `state` tells no address of an account | L36d |

@@ -29,11 +29,11 @@ export interface PictureToolParts extends Pick<LookParts, 'files' | 'folder'> {
 /** Some models take two minutes and more, and a second one may be asked after a first that cost nothing. */
 const CALL_MS = 11 * 60_000;
 const PROMPT_CHARS = 8_000;
-const COMMON = {
+const COMMON: JsonObject = {
   prompt: { type: 'string', minLength: 1, maxLength: PROMPT_CHARS },
   shape: { type: 'string', enum: ['square', 'wide', 'tall'] },
   by: { type: 'string', enum: ['openai', 'google'] },
-} as const;
+};
 
 /** Has a model make a picture or change one, with a key of the owner's own (X57). */
 export function pictureTool(p: PictureToolParts): Tool {
