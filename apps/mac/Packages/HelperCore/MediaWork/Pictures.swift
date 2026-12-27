@@ -196,7 +196,7 @@ private func flat(_ image: CGImage) throws -> CGImage {
   context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
   return try made(context)
 }
-private func canvas(_ width: Int, _ height: Int) throws -> CGContext {
+func canvas(_ width: Int, _ height: Int) throws -> CGContext {
   guard let space = CGColorSpace(name: CGColorSpace.sRGB),
     let context = CGContext(
       data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: space,
@@ -206,7 +206,7 @@ private func canvas(_ width: Int, _ height: Int) throws -> CGContext {
   context.fill(CGRect(x: 0, y: 0, width: width, height: height))
   return context
 }
-private func made(_ context: CGContext) throws -> CGImage {
+func made(_ context: CGContext) throws -> CGImage {
   guard let image = context.makeImage() else {
     throw MediaFault(.notNow, "there is no room to draw it now")
   }

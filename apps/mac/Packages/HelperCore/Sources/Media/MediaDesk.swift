@@ -28,10 +28,10 @@ public struct MediaDesk: NamespaceHandling {
     switch method {
     case .mediaConvert:
       let p = try fromJSON(MediaConvertParams.self, params)
-      return try await copy(p.blob, page: nil, step: p.photo == true ? .photo : .copy)
+      return try await p.photo == true ? photo(p.blob) : copy(p.blob, page: nil)
     case .mediaPage:
       let p = try fromJSON(MediaPageParams.self, params)
-      return try await copy(p.blob, page: p.page, step: .copy)
+      return try await copy(p.blob, page: p.page)
     case .mediaText:
       let p = try fromJSON(MediaTextParams.self, params)
       let drawn = try await step(.draw, p.blob, page: p.page)
@@ -52,13 +52,35 @@ public struct MediaDesk: NamespaceHandling {
     return (await steps.run(.skim, page: nil, input: .data(picture)), false)
   }
 
-  private func copy(_ blob: String, page: Int?, step kind: MediaStep) async throws -> JSONValue {
-    let made = try await step(kind, blob, page: page)
+  /// The photo of a bot, cut to the square around what matters, in the two sizes that are shown.
+  private func photo(_ blob: String) async throws -> JSONValue {
+    let drawn = try await step(.photo, blob, page: nil)
+    // One that breaks whoever looks for a face, or that waits too long for its turn, still has a middle.
+    let framed = await steps.run(.frame, page: nil, input: .data(drawn.bytes))
+    let made =
+      if let framed { try said(framed) } else {
+        try said(await steps.run(.middle, page: nil, input: .data(drawn.bytes)))
+      }
+    guard let width = made.facts.width, let height = made.facts.height,
+      let split = made.facts.split, 0 < split, split <= made.bytes.count
+    else { throw otherForm }
+    let (large, small) = (Data(made.bytes.prefix(split)), Data(made.bytes.dropFirst(split)))
+    return try jsonValue(
+      MediaCopy(
+        blob: try keep(large), size: large.count, width: width, height: height,
+        small: small.isEmpty ? nil : MediaSmall(blob: try keep(small), size: small.count)))
+  }
+
+  private var otherForm: HelperFailure {
+    HelperFailure(.toolFailed, "the copy of the picture has another form")
+  }
+
+  private func copy(_ blob: String, page: Int?) async throws -> JSONValue {
+    let made = try await step(.copy, blob, page: page)
     guard let width = made.facts.width, let height = made.facts.height, !made.bytes.isEmpty else {
-      throw HelperFailure(.toolFailed, "the copy of the picture has another form")
+      throw otherForm
     }
-    let digest = SHA256.hash(data: made.bytes).map { String(format: "%02x", $0) }.joined()
-    try keep(made.bytes, as: digest)
+    let digest = try keep(made.bytes)
     return try jsonValue(
       MediaCopy(
         blob: digest, size: made.bytes.count, width: width, height: height,
@@ -66,7 +88,8 @@ public struct MediaDesk: NamespaceHandling {
   }
 
   /// An upload of the daemon, which takes it over under its own name. What it does not take goes at its next start.
-  private func keep(_ bytes: Data, as digest: String) throws {
+  private func keep(_ bytes: Data) throws -> String {
+    let digest = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
     let path = blobs.appending(path: ".up-media-\(digest)").path(percentEncoded: false)
     unlink(path)
     let file = Darwin.open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
@@ -77,6 +100,7 @@ public struct MediaDesk: NamespaceHandling {
       unlink(path)
       throw stored(why)
     }
+    return digest
   }
   private func stored(_ why: Int32) -> HelperFailure {
     HelperFailure(
@@ -122,13 +146,14 @@ struct MediaFacts: Decodable, Sendable {
   var text: String?
   var confidence: Int?
   var coverage: Int?
+  var split: Int?
 }
 struct MediaAnswer: Sendable {
   let facts: MediaFacts
   let bytes: Data
 }
 
-public enum MediaStep: String, Sendable { case copy, photo, draw, read, skim }
+public enum MediaStep: String, Sendable { case copy, photo, draw, read, skim, frame, middle }
 public enum MediaInput: Sendable {
   case file(FileHandle)
   case data(Data)
