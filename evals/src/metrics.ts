@@ -60,6 +60,8 @@ export const BUDGETS: readonly Budget[] = [
     row('cost.day', 'dollars', atMost(3.25), 'ci', 3),
     'L13a, L16, L19a and L12 bring their parts of the day',
   ),
+  // The trackers of that day: half of the 0.06 dollars that all its automations may cost.
+  row('cost.day.trackers', 'dollars', atMost(0.03), 'ci', 3),
   // What one more piece of work adds to that day, by the scripts of section 4.13.
   row('cost.day_plus.edit', 'dollars', atMost(0.05), 'ci', 3),
   // The same edit in a session so long that it is compacted first.
@@ -70,6 +72,7 @@ export const BUDGETS: readonly Budget[] = [
   owed(row('cost.day_plus.twelve_pictures', 'dollars', atMost(0.1), 'ci', 4), 'L48b'),
   owed(row('cost.day_plus', 'dollars', atMost(3.75), 'ci', 4), 'the whole day and its five additions'),
   row('idle.model_calls', 'count', none, 'ci'),
+  row('idle.tracker_calls', 'count', none, 'ci', 3),
   row('idle.children', 'count', none, 'ci'),
   row('idle.quiet_writes', 'count', none, 'ci'),
   row('idle.hour_writes', 'count', null, 'ci'),
