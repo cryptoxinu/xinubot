@@ -71,6 +71,44 @@ final class SetupUITests: DemoCase {
     XCTAssertEqual(fact("faces"), 2)
   }
 
+  /// A key without the statement about training answers nobody. The page asks for the statement and opens that key.
+  func testTheStatementThatWasLeftOpenIsAskedFor() {
+    start("fresh")
+    tap("setup.next")
+    tap("limits.sign")
+    see("signing.sheet")
+    sign()
+    tap("limits.done")
+    step("setup.model_key", says: "Sign in to a model")
+    tap("setup.next")
+    tap("door.claude-key")
+    tap("sign_in.secret")
+    element("sign_in.secret").typeText("good-key\n")
+    tap("sign_in.allow")
+    see("signing.sheet")
+    sign()
+    tap("header.back")
+
+    step("setup.model_key", says: "Confirm that Claude does not train")
+    picture("setup-statement")
+    tap("setup.next")
+    tap("sign_in.change")
+    tap("sign_in.trains")
+    tap("sign_in.allow")
+    see("signing.sheet")
+    sign()
+    step("setup.ask", says: "Ask your first question")
+  }
+
+  private func step(_ id: String, says words: String, _ line: UInt = #line) {
+    let row = see(id, line)
+    let isSaid = expectation(
+      for: NSPredicate(format: "label CONTAINS %@", words), evaluatedWith: row)
+    XCTAssertEqual(
+      XCTWaiter.wait(for: [isSaid], timeout: Self.patience), .completed,
+      "\(id) says “\(row.label)”", line: line)
+  }
+
   func testAChangeOfTheRulesIsDropped() {
     start("talks")
     touch("roster.you")

@@ -6,10 +6,34 @@ import XinuSync
 @MainActor @Observable
 final class SetUpModel {
   private(set) var rows: [SetupRow] = []
+  /// The sign-in that waits for the owner's word on training, while the step about models is the next one.
+  private(set) var unconfirmed: ModelSignIn?
 
   func read(from workspace: Workspace) async {
     guard let answer: SetupAnswer = try? await workspace.load("/setup") else { return }
+    var found: ModelSignIn?
+    if answer.rows.first(where: { $0.state == .next })?.name == .modelKey {
+      // Without the sign-ins the step says what the daemon says, and leads to the list of them.
+      found = (try? await workspace.modelDoors()).flatMap { Self.unconfirmed(in: $0.signIns) }
+    }
     if rows != answer.rows { rows = answer.rows }
+    if unconfirmed != found { unconfirmed = found }
+  }
+
+  /// A key may be allowed without the statement that its company does not train, and then gets only what is public. It
+  /// is the reason that no bot answers in a space where nothing else has the statement either. A plan is not allowed
+  /// without it, and the list of the sign-ins says so.
+  static func unconfirmed(in signIns: [ModelSignIn]) -> ModelSignIn? {
+    let confirmed = Set(signIns.filter { $0.trainsNot == true }.flatMap { $0.spaces ?? [] })
+    return signIns.first {
+      $0.paid == .use && ($0.state == .works || $0.state == .limit) && $0.trainsNot != true
+        && !confirmed.isSuperset(of: $0.spaces ?? [])
+    }
+  }
+
+  /// What the step about models asks for then. The words in quotation marks are those of the button on its sheet.
+  static func ask(_ signIn: ModelSignIn) -> String {
+    "Confirm that \(signIn.address ?? signIn.vendorName) does not train on what you send, under “Change what may use it”. Until then it gets only what is public."
   }
 
   /// What the owner does now. Nil when nothing is left, or nothing that can be done yet.

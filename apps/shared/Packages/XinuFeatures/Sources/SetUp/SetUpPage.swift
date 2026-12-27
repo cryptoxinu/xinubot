@@ -21,7 +21,11 @@ struct SetUpPage: View {
         Hero(face, state: model.next == nil ? .done : .needs, title: Text(title), line: Text(line))
         VStack(alignment: .leading, spacing: Space.l) {
           ForEach(Array(model.rows.enumerated()), id: \.offset) { _, row in
-            if row.name == model.next?.name { NextStep(row: row) } else { other(row) }
+            if row.name == model.next?.name {
+              NextStep(row: row, unconfirmed: model.unconfirmed)
+            } else {
+              other(row)
+            }
           }
         }
         .padding(.horizontal, Space.l)
@@ -40,7 +44,7 @@ struct SetUpPage: View {
         Pill(size: .large, id: "setup.next") {
           act(next.name)
         } words: {
-          Text(Self.act(next.name))
+          Text(Self.act(next.name, model.unconfirmed))
         }
         .disabled(!workspace.link.isLive)
       }
@@ -74,9 +78,12 @@ struct SetUpPage: View {
     .accessibilityIdentifier("setup.\(row.name.rawValue)")
   }
 
-  private static func act(_ name: SetupRow.Name) -> LocalizedStringKey {
+  private static func act(_ name: SetupRow.Name, _ unconfirmed: ModelSignIn?)
+    -> LocalizedStringKey
+  {
     switch name {
     case .limits: "Choose the amounts"
+    case .modelKey where unconfirmed != nil: "Open the sign-in"
     case .modelKey: "Open the sign-ins"
     case .ask: "Ask something"
     case .access: "Choose"
@@ -88,7 +95,10 @@ struct SetUpPage: View {
   private func act(_ name: SetupRow.Name) {
     switch name {
     case .limits: go(.limits)
-    case .modelKey: go(.surface(SignInsSurface.list))
+    case .modelKey:
+      guard let signIn = model.unconfirmed else { return go(.surface(SignInsSurface.list)) }
+      let route = SignInsSurface.route(to: signIn.id)
+      Task { await stage.perform(.open(surface: route.surface, route.parameters), card: nil) }
     case .ask: ask()
     case .access: go(.access(nil))
     case .secondDevice: go(.device)
@@ -109,13 +119,17 @@ struct SetUpPage: View {
 /// The one row that can be done now, as a card.
 private struct NextStep: View {
   let row: SetupRow
+  let unconfirmed: ModelSignIn?
 
   var body: some View {
     let words = SetUpWords(row)
-    TileRow(
-      words.symbol, title: Text(verbatim: words.title), line: row.reason.map { Text(verbatim: $0) }
-    )
-    .padding(Space.l).ground(.card)
-    .accessibilityIdentifier("setup.\(row.name.rawValue)")
+    TileRow(words.symbol, title: Text(verbatim: words.title), line: line)
+      .padding(Space.l).ground(.card)
+      .accessibilityIdentifier("setup.\(row.name.rawValue)")
+  }
+
+  private var line: Text? {
+    if row.name == .modelKey, let unconfirmed { return Text(address: SetUpModel.ask(unconfirmed)) }
+    return row.reason.map { Text(verbatim: $0) }
   }
 }

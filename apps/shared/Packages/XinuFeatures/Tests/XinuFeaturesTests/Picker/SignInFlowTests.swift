@@ -102,6 +102,75 @@ import XinuSync
     #expect(PickerWords.short(answer) == "Automatic")
   }
 
+  /// A key that was allowed without the statement about training answers nobody, so "Set up" asks for the statement.
+  @Test func setUpAsksForTheStatementAboutTrainingThatWasLeftOpen() async throws {
+    let (demo, workspace) = try await open(.fresh)
+    await demo.daemon.set { $0.limits = ["day": .init(10), "month": .init(100)] }
+    let setUp = SetUpModel()
+    await setUp.read(from: workspace)
+    #expect(setUp.next?.name == .modelKey && setUp.unconfirmed == nil)
+
+    func sign(_ flow: SignInFlow, on stage: Stage) async throws {
+      await flow.allow()
+      flow.closed()
+      try await eventually("the sheet of the signature") { stage.signing != nil }
+      guard case .owner(.policy(let policy))? = stage.signing?.request else {
+        Issue.record("not a change of the rules")
+        return
+      }
+      try await workspace.submit(.policy(policy), reason: "Confirm")
+      await setUp.read(from: workspace)
+    }
+    let first = Stage(host: workspace, catalog: Catalog(registrations))
+    let flow = SignInFlow(
+      door: "claude-key", model: SignInsModel(host: workspace), stage: first)
+    await flow.model.load()
+    flow.key = "good-key"
+    await flow.open()
+    try await sign(flow, on: first)
+    #expect(setUp.next?.name == .modelKey)
+    let asked = try #require(setUp.unconfirmed)
+    #expect(asked.id == flow.id)
+    #expect(
+      SetUpModel.ask(asked)
+        == "Confirm that Claude does not train on what you send, under “Change what may use it”. Until then it gets only what is public."
+    )
+
+    // The page opens this one sign-in, and the statement alone was missing.
+    let second = Stage(host: workspace, catalog: Catalog(registrations))
+    let again = SignInFlow(asked.id, model: SignInsModel(host: workspace), stage: second)
+    await again.model.load()
+    again.show(.allow)
+    #expect(again.spaces == ["personal"] && !again.doesNotTrain)
+    again.doesNotTrain = true
+    try await sign(again, on: second)
+    #expect(setUp.isDone(.modelKey) && setUp.unconfirmed == nil)
+  }
+
+  /// The statement is named only where it is what keeps the bots from answering.
+  @Test func setUpAsksForNoStatementThatWouldNotHelp() async throws {
+    let scene = try await PickerScene()
+    let all = try await scene.workspace.modelDoors().signIns
+    var claude = try #require(all.first { $0.id == "acc_claude" })
+    var plan = try #require(all.first { $0.id == "acc_openai" })
+    var other = try #require(all.first { $0.id == "acc_ambient" })
+    let asks = { SetUpModel.unconfirmed(in: [claude, plan, other])?.id }
+    #expect(asks() == nil, "nobody has allowed it yet, and the list of the sign-ins says so")
+    other.spaces = ["personal"]
+    #expect(asks() == nil, "another one has the statement there")
+    other.spaces = ["personal", "work"]
+    #expect(asks() == "acc_ambient", "nothing has it for work")
+    other.state = .lost
+    #expect(asks() == nil, "it needs another key first")
+    other.spaces = []
+    (claude.spaces, plan.trainsNot) = ([], nil)
+    #expect(asks() == nil, "a plan asks for both of its statements itself")
+    other = claude
+    (other.spaces, other.trainsNot, other.address) = (["work"], nil, "models.example.com")
+    #expect(asks() == other.id)
+    #expect(SetUpModel.ask(other).hasPrefix("Confirm that models.example.com does not train"))
+  }
+
   @Test func aKeyThatIsKeptAsideSaysSo() async throws {
     let scene = try await PickerScene("models_none")
     scene.demo.models.turn { $0.keepsAside = true }
