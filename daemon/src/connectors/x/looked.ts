@@ -21,6 +21,8 @@ export const MUST_LOOK = 'x_must_look';
 export const MUST_LOOK_THERE = 'x_must_look_browser';
 const NEWEST = 10;
 const MOST_DRAFTS = 200;
+/** What the owner can change so that the posts are read. After a restore their limits wait for them, too. */
+const OWNERS: ReadonlySet<string> = new Set(['price_unknown', 'out_of_budget', 'paused']);
 
 const isLookedBy = (r: Reader, who: string): boolean => {
   const epoch = epochOf(r);
@@ -138,8 +140,7 @@ export function lookedRoute(p: LookParts): TransientHandler<Asked> {
       };
     } catch (e) {
       p.log().error('x.look', e, { account });
-      const why =
-        e instanceof XinuError && (e.code === 'price_unknown' || e.code === 'paused') ? `${e.message}. ` : '';
+      const why = e instanceof XinuError && OWNERS.has(e.code) ? `${e.message}. ` : '';
       return { why: `${why}Your posts could not be read. Open X and look at them there.` };
     }
   }

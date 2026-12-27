@@ -68,7 +68,9 @@ test('x.public: a post and an answer ask although messages to known people go un
   assert.deepEqual(await judged('A first word.'), shown);
   for (const kind of ['known', 'wrote_first', 'new', 'group', 'site']) await setKind(kind);
   assert.deepEqual(await judged('A second word.'), shown);
-  assert.deepEqual(await judged('There is cake.', question.id), shown);
+  // An answer was written with somebody else's words in view, and that asks by itself.
+  const under = { ...shown, rules: [...shown.rules, 'tight.untrusted', 'tight.disclosure'] };
+  assert.deepEqual(await judged('There is cake.', question.id), under);
   await setKind('public');
   assert.deepEqual(await judged('A third word.'), { answer: 'allow', rules: ['full_access.send.public'] });
   assert.equal(postings(x.x), 0);

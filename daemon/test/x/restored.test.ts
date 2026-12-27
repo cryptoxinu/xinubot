@@ -31,10 +31,16 @@ test('x.restored: after a new beginning of the data nothing goes out on X by any
   // As an update that was taken back leaves it: older data, and an epoch of its own.
   x.d.store.bumpEpoch('restore', 2, () => undefined);
   await x.d.phone.snapshot().catch(() => undefined);
-  const paused = await looked(x);
-  assert.deepEqual([paused.looked, paused.posts], [false, undefined]);
-  assert.match(paused.why ?? '', /Xinu Bot is paused.*Open X and look at them there/);
-  // It goes on again, so that nothing but the missing look holds a post back.
+  const unread = async (why: RegExp): Promise<void> => {
+    const page = await looked(x);
+    assert.deepEqual([page.looked, page.posts], [false, undefined]);
+    assert.match(page.why ?? '', why);
+    assert.match(page.why ?? '', /Open X and look at them there/);
+  };
+  await unread(/more than your limit leaves/);
+  x.d.signIn();
+  await unread(/Xinu Bot is paused/);
+  // The limits are signed and it goes on again, so that nothing but the missing look holds a post back.
   await resumeUnread(x.d.phone);
   const writes = x.x.writes().length;
   for (const s of [plain, correction]) {
