@@ -154,6 +154,24 @@ test('check.unclear: a figure that can be two numbers comes back with both', asy
   assert.match(r.notProved[0]?.why ?? '', /^Not clear: 1,250 kg can be 1250 or 1\.25/);
 });
 
+test('check.unit: a figure of another unit or currency proves nothing', async (t) => {
+  const { x, w } = await lab(t);
+  x.web.set('/tablet', { body: page('The tablet', LONG, 'One tablet holds 45 mg and costs 37 euros.') });
+  await open(x, w, 'https://example.com/tablet');
+  const quote = 'One tablet holds 45 mg and costs 37 euros';
+  const r = await check(
+    ...([x, w] as const),
+    { claim: 'One tablet holds 45 g.', source: 's1', quote },
+    { claim: 'One tablet costs $37.', source: 's1', quote },
+    { claim: 'One tablet holds 45 g.', source: 's1', number: '45 g' },
+    { claim: 'One tablet holds 45 mg and costs 37 euros.', source: 's1', quote },
+  );
+  assert.deepEqual(r.found, [{ n: 4, source: 's1' }]);
+  const why = r.notProved.map((one) => one.why.split(/[.:]/)[0]);
+  assert.equal(why[0], 'The claim says 45 g, and its proof does not');
+  assert.equal(why[1], 'The claim says $37, and its proof does not');
+});
+
 test('check.wanted: only the results that have the sources of the claims are opened', async (t) => {
   const { x, w } = await lab(t);
   await open(x, w, FJELL);
