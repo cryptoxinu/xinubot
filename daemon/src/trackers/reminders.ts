@@ -3,8 +3,9 @@ import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { Trigger } from '../scheduler/automation.ts';
-import type { JobParts, JobRunner } from '../scheduler/registries.ts';
+import type { JobOutput, JobParts, JobRunner } from '../scheduler/registries.ts';
 import { findAutomation } from '../scheduler/rows.ts';
+import { bareKey } from '../scheduler/triggers/kinds.ts';
 import type { FoundFiring, Look, TriggerSource } from '../scheduler/triggers/port.ts';
 import type { Store } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
@@ -236,37 +237,36 @@ function said(r: Reader, space: string, bot: string, key: string, now: number): 
   );
 }
 
-/** Says it, by code alone. */
-export const remindJob =
-  (store: () => Store): JobRunner =>
-  (i) =>
-    Promise.resolve(
-      store().readTx((r) => {
-        const space = findAutomation(r, { bot: i.bot, slug: i.automation })?.space ?? '';
-        const keys = [...new Set(i.events.flatMap((e) => (typeof e['key'] === 'string' ? [e['key']] : [])))];
-        const words = keys.flatMap((k) => said(r, space, i.bot, k, i.now) ?? []);
-        const [first] = words;
-        if (first === undefined) return { result: 'nothing' as const };
-        const items = words.map((w, n): DigestItem => ({
-          ...{
-            id: `${w.record}/${n}`,
-            title: w.title,
-            summary: w.summary,
-            source: { kind: 'tracker', ref: w.record },
-          },
-          ...{ asksOwner: false, actions: ['dismiss'] },
-        }));
-        const title = words.length === 1 ? first.title : `${words.length} things about what you have booked`;
-        const range = { from: i.now - 1, to: i.now, gaps: [] };
-        return {
-          ...{
-            result: 'report' as const,
-            card: { kind: 'digest' as const, body: { title, range, leftOut: 0, items } },
-          },
-          labels: words.map((w) => w.labels).reduce(unionLabels, NONE),
-        };
-      }),
-    );
+/** A folded firing can lose just one booking before it goes out. Read only the surviving events. */
+export const remindJob: JobRunner = (i) => {
+  const keys = [...new Set(i.events.flatMap((e) => (typeof e['key'] === 'string' ? [e['key']] : [])))];
+  if (keys.length === 0) return Promise.resolve({ result: 'nothing' });
+  return Promise.resolve<JobOutput>({
+    result: 'report',
+    cardAtDelivery(r, live, now) {
+      const space = findAutomation(r, { bot: i.bot, slug: i.automation })?.space ?? '';
+      const remaining = new Set(live.map(bareKey));
+      const words = keys.filter((k) => remaining.has(k)).flatMap((k) => said(r, space, i.bot, k, now) ?? []);
+      const [first] = words;
+      if (first === undefined) return null;
+      const items = words.map((w, n): DigestItem => ({
+        ...{
+          id: `${w.record}/${n}`,
+          title: w.title,
+          summary: w.summary,
+          source: { kind: 'tracker', ref: w.record },
+        },
+        ...{ asksOwner: false, actions: ['dismiss'] },
+      }));
+      const title = words.length === 1 ? first.title : `${words.length} things about what you have booked`;
+      const range = { from: now - 1, to: now, gaps: [] };
+      return {
+        card: { kind: 'digest', body: { title, range, leftOut: 0, items } },
+        labels: words.map((w) => w.labels).reduce(unionLabels, NONE),
+      };
+    },
+  });
+};
 export const remindParts: JobParts = {
   check(params: JsonObject) {
     if (Object.keys(params).length > 0)

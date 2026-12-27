@@ -42,6 +42,12 @@ export interface JobOutput {
   result: 'nothing' | 'report';
   text?: string;
   card?: EngineContent;
+  /** For a combined card, read its items in the delivery transaction from the keys that still hold. */
+  cardAtDelivery?(
+    r: Reader,
+    keys: readonly string[],
+    now: number,
+  ): { card: EngineContent; labels: Labels } | null;
   /** Several, for a job with more than one result. */
   cards?: EngineContent[];
   state?: Json;

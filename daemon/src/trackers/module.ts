@@ -245,11 +245,7 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
   registerGate(BOOKING_GATE, bookingGate(gates));
   onWhichTrip(() => store, clock);
   registerTriggerSource(`registered:${REMINDERS}`, reminderSource({ clock, store: () => h.store }));
-  registerJob(
-    REMIND_JOB,
-    remindJob(() => h.store),
-    remindParts,
-  );
+  registerJob(REMIND_JOB, remindJob, remindParts);
   registerBriefSection(DEADLINES, (space, now, since) =>
     Promise.try(() => h.store.readTx((r) => deadlinesOf(r, space, now, since))),
   );

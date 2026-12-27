@@ -112,9 +112,18 @@ export class Outcomes {
       return null;
     }
     const cards = found.result === 'nothing' ? [] : cardsOf(found);
-    if (cards.length > 0 && isGone(t, f)) {
-      move(this.#p, t, o.id, 'gated_out', { reason: CHANGED });
-      return null;
+    if (found.result === 'report' && (cards.length > 0 || found.cardAtDelivery !== undefined)) {
+      const still = atDelivery(t, f);
+      const made = still.isGone ? null : found.cardAtDelivery?.(t, still.keys, this.#p.clock.now());
+      if (made === null) {
+        move(this.#p, t, o.id, 'gated_out', { reason: CHANGED });
+        return null;
+      }
+      if (made !== undefined) {
+        cards.push(made.card);
+        o.labels = unionLabels(labels, made.labels);
+        t.prepare('UPDATE occurrences SET labels = ? WHERE id = ?').run([JSON.stringify(o.labels), o.id]);
+      }
     }
     const ids = deliver(this.#p, t, f, cards);
     this.#well(t, f, ids.length === 0 ? 'nothing_to_do' : 'done', ids.length, found.state);
@@ -276,7 +285,7 @@ export class Outcomes {
       return move(this.#p, t, o.id, e.state === 'succeeded' ? 'done' : 'skipped', { reason: 'gone' });
     }
     const f = { s, a, all: foldedIn(t, o) };
-    if (e.state === 'succeeded' && isGone(t, f)) {
+    if (e.state === 'succeeded' && atDelivery(t, f).isGone) {
       // What it wrote speaks of something that has changed since.
       for (const id of openResults(t, e.runId)) t.updateCard(id, { state: 'superseded' });
       return move(this.#p, t, o.id, 'gated_out', { reason: CHANGED });
@@ -355,14 +364,14 @@ export class Outcomes {
 
 /** What fired it does not hold any more. */
 const CHANGED = 'changed';
-const isGone = (t: Tx, { s, a, all }: Fired): boolean =>
+const atDelivery = (t: Tx, { s, a, all }: Fired) =>
   recheck(
     t,
     s,
     a,
     all.map((o) => o.key),
     'delivery',
-  ).isGone;
+  );
 const JUDGE = 'Code has done its part and needs a judgement. Look at what it found, and do what it asks for.';
 const cardsOf = (found: Extract<Found, { is: 'job' }>) => [
   ...(found.card === undefined ? [] : [found.card]),
