@@ -3,15 +3,15 @@ import type { FoundFiring, Look } from '../../scheduler/triggers/port.ts';
 import type { GitHubFailure, GitHubPage, GitHubReview, GitHubRun } from './client.ts';
 import {
   ageless,
-  LONG_BEHIND,
   begun,
   bound,
-  countBehind,
   expire,
   forgotten,
   marks,
+  mostOpen,
   restore,
   save,
+  wasLongBehind,
   type List,
   type Mark,
   type Open,
@@ -48,6 +48,8 @@ export type GitHubPages = Partial<Record<GitHubFailure, GitHubPage<GitHubRun>>> 
 export interface GitHubLook extends Look {
   /** Repository names for code to report, never firings. */
   outside: string[];
+  /** Repositories with requests that found no room. They wait on the list at GitHub, so it has to be read again. */
+  deferred: string[];
   /** Repositories of which this look did not see everything, or that forgot something. */
   gaps: string[];
   /** Of these, what does not pass by itself in one of the next looks. */
@@ -147,6 +149,9 @@ interface Here {
   firings: FoundFiring[];
   /** The requests that are open, with those that this look fires. */
   open: Set<number>;
+  mostOpen: number;
+  /** Those for which there is no room now. */
+  deferred: Set<number>;
 }
 
 function checks(h: Here, pages: GitHubPages): boolean {
@@ -207,7 +212,8 @@ function reviews(h: Here, page: ReviewPage, outside: string[]): void {
     const last = seen.get(id)?.[1] ?? 0;
     seen.set(id, [id, last > 0 ? -last : last, now, null]);
   }
-  for (const [id, item] of asked) {
+  // The older ones first, so that none waits for ever behind those that come after it.
+  for (const [id, item] of [...asked].sort(([a], [b]) => a - b)) {
     const { number, insider } = item;
     const prior = seen.get(id);
     const last = prior?.[1] ?? 0;
@@ -227,6 +233,12 @@ function reviews(h: Here, page: ReviewPage, outside: string[]): void {
     }
     // A withdrawal that outlived a new arming was seen, though this list was not read since: this request is new.
     const since = previous ?? prior?.[2];
+    if (since !== undefined && !quiet && insider && h.open.size >= h.mostOpen) {
+      // As if it had not been asked for yet: a later look finds it on the list, as new as it is now.
+      seen.set(id, [id, last, now, null]);
+      h.deferred.add(id);
+      continue;
+    }
     seen.set(id, [id, n, now, quiet ? null : (since ?? null)]);
     if (since === undefined || quiet) continue;
     if (!insider) {
@@ -313,6 +325,8 @@ export function githubLook(
   if (what.includes('check_failed')) due.push('failure', 'timed_out');
   if (what.includes('review_asked')) due.push('reviews');
   const open = new Map<number, Set<number>>();
+  const deferred = new Map<number, Set<number>>();
+  const behind: string[] = [];
   for (const [name, repo] of Object.entries(repos)) {
     if (state.places[repo.id]) continue;
     const pages: GitHubPages = answers[name] ?? {};
@@ -332,6 +346,8 @@ export function githubLook(
       place,
       firings,
       open: pulls,
+      mostOpen: mostOpen(Object.keys(repos).length),
+      deferred: new Set<number>(),
     };
     if (what.includes('check_failed') && checks(here, pages)) gaps.add(name);
     const requests = pages.reviews;
@@ -340,11 +356,12 @@ export function githubLook(
       reviews(here, requests.page, outside);
     }
     const read = { ...pages, reviews: requests?.ownerId === owner.id ? requests.page : undefined };
-    countBehind(place, due, new Set(due.filter((list) => read[list]?.more === false)));
+    const whole = new Set(due.filter((list) => read[list]?.more === false));
+    if (wasLongBehind(place, due, whole, now)) behind.push(name);
+    if (here.deferred.size > 0) deferred.set(repo.id, here.deferred);
     state.places[repo.id] = save(place);
   }
-  bound(state, reservedBytes, open);
-  const behind: string[] = [];
+  bound(state, reservedBytes, open, deferred);
   const unsure: string[] = [];
   const lost: string[] = [];
   for (const [name, repo] of Object.entries(repos)) {
@@ -352,8 +369,8 @@ export function githubLook(
     if (!place) continue;
     if (place.lost.runs || place.lost.asks) lost.push(name);
     if (place.unsure !== undefined) unsure.push(name);
-    if (Object.values(place.behind ?? {}).some((looks) => looks >= LONG_BEHIND)) behind.push(name);
     if (Object.keys(place.began).length || lost.includes(name) || unsure.includes(name)) gaps.add(name);
   }
-  return { state, firings, outside, gaps: [...gaps], behind, unsure, lost };
+  const waiting = Object.keys(repos).filter((name) => deferred.has(repos[name]?.id ?? 0));
+  return { state, firings, outside, deferred: waiting, gaps: [...gaps], behind, unsure, lost };
 }
