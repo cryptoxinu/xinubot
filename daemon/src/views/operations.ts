@@ -166,10 +166,10 @@ class BotViews {
   async change(given: Json, ctx: ToolContext): Promise<ToolResult> {
     const asked = await this.#clean(given, ctx);
     const { store } = this.#p.host();
-    const before = this.#mine(asked, ctx);
-    if ('faults' in before) return said(before, '', true);
     const change = isObject(asked) ? asked : {};
     const ops = opsOf(change);
+    const before = this.#mine(change, ctx, ops !== undefined);
+    if ('faults' in before) return said(before, '', true);
     if (ops === undefined) return this.#read(before, change);
     const elsewhere = before.threadId !== ctx.threadId;
     if (elsewhere && !store.readTx((r) => reach(r, before, ctx)).mayChange)
@@ -211,7 +211,12 @@ class BotViews {
       // A kept view can outlive its card. Commit the view and the tool result without making another card.
       return ctx.commit((t) => {
         const current = readView(t, before.id);
-        if (current === null || current.keptAt === null || !reach(t, current, ctx).mayChange)
+        if (
+          current === null ||
+          current.keptAt === null ||
+          !reach(t, current, ctx).mayChange ||
+          isOfCode(t, current.id)
+        )
           return said({ faults: [{ path: 'id', code: 'missing', says: 'the view is gone' }] }, '', true);
         // A purge can change the body without raising the revision.
         if (current.rev !== before.rev || JSON.stringify(current.whole) !== JSON.stringify(before.whole))
@@ -268,8 +273,11 @@ class BotViews {
    * The view that a change names by its id, or by the name under which the owner keeps it, or why it cannot be changed.
    * One that is kept is the bot's in every conversation of the space, any other only where it was made.
    */
-  #mine(asked: Json, ctx: ToolContext): StoredView | { faults: Json; [k: string]: Json } {
-    const { id } = isObject(asked) ? asked : {};
+  #mine(
+    { id }: JsonObject,
+    ctx: ToolContext,
+    editing: boolean,
+  ): StoredView | { faults: Json; [k: string]: Json } {
     const { bot, space, threadId } = ctx;
     const store = this.#p.host().store;
     const fault = (path: string, code: Fault['code'], says: string): { faults: Json } => ({
@@ -278,7 +286,8 @@ class BotViews {
     const view = store.readTx((r) => {
       if (typeof id !== 'string') return null;
       const named = readView(r, id) ?? readView(r, keptAs(r, { bot, space }, id)?.id ?? '');
-      return named !== null && !isOfCode(r, named.id) && reach(r, named, ctx).mayRead ? named : null;
+      if (named === null || !reach(r, named, ctx).mayRead) return null;
+      return editing && isOfCode(r, named.id) ? null : named;
     });
     if (view === null) {
       const newest = store.readTx((r) => newestOf(r, { bot, threadId }));
