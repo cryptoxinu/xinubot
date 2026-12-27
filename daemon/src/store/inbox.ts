@@ -53,9 +53,12 @@ const SHOWN = '(?1 IS NULL OR threads.private_to IS NULL OR threads.private_to =
 export const THREAD_OF_PROPOSAL = `ifnull(json_extract(proposals.source, '$.threadId'),
   (SELECT thread_id FROM runs WHERE id = json_extract(proposals.source, '$.runId')))`;
 /** A change of the rules that the owner began waits on the sheet of the phone that began it. */
-const UNCARDED = `SELECT count(*) AS n FROM proposals LEFT JOIN threads ON threads.id = ${THREAD_OF_PROPOSAL}
-  WHERE proposals.state = 'open' AND NOT (proposals.kind = 'rule' AND proposals.origin = 'owner') AND ${SHOWN}
-    AND proposals.id NOT IN (SELECT json_extract(body, '$.proposalId') FROM cards WHERE state = 'open' AND kind = 'proposal')`;
+const UNCARDED = `WHERE proposals.state = 'open' AND NOT (proposals.kind = 'rule' AND proposals.origin = 'owner')
+  AND proposals.id NOT IN (SELECT json_extract(body, '$.proposalId') FROM cards WHERE state = 'open' AND kind = 'proposal')`;
+// The shared count runs after each proposal. It includes all threads, so it need not decode every source.
+const ALL_PROPOSALS = `SELECT count(*) AS n FROM proposals ${UNCARDED}`;
+const SHOWN_PROPOSALS = `SELECT count(*) AS n FROM proposals LEFT JOIN threads ON threads.id = ${THREAD_OF_PROPOSAL}
+  ${UNCARDED} AND ${SHOWN}`;
 
 /** Open cards that offer the owner an action and proposals that no chat shows, by kind, and the one number that every client shows (rule 30 of L09), or that one device shows. */
 export function countInbox(db: SqlDriver, deviceId: string | null): InboxCounts {
@@ -76,7 +79,9 @@ export function countInbox(db: SqlDriver, deviceId: string | null): InboxCounts 
   const counts = Object.fromEntries(cards.map((r) => [text(r, 'kind'), num(r, 'n')]));
   // As many as the inbox has blocks: an unread answer asks for nothing, and what no chat shows has no block.
   const badge = Object.values(counts).reduce((a, b) => a + b, 0);
-  const uncarded = num(db.prepare(UNCARDED).get([deviceId]) ?? { n: 0 }, 'n');
+  const row =
+    deviceId === null ? db.prepare(ALL_PROPOSALS).get() : db.prepare(SHOWN_PROPOSALS).get([deviceId]);
+  const uncarded = num(row ?? { n: 0 }, 'n');
   if (uncarded > 0) counts['proposal'] = (counts['proposal'] ?? 0) + uncarded;
   return { counts, badge };
 }

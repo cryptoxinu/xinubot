@@ -18,4 +18,5 @@ test('import-load.files: two thousand files of 10 KB within a minute, with a cha
   assert.equal(w.provider.seen.length, 1, 'the import asked a model');
   sayMetric(t, 'import.files_ms', tookMs);
   sayMetric(t, 'import.files_answer_ms', answerMs);
+  assert.ok(tookMs < MOST_MS, `the import took ${Math.round(tookMs)} ms`);
 });

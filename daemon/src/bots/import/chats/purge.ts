@@ -49,12 +49,17 @@ export function chatPlace(o: { store: () => Store; indexer: () => Pick<Indexer, 
     o.store().readTx((r) =>
       r
         .prepare(
-          `SELECT import_id, count(DISTINCT chat) AS n, min(created_at) AS at FROM imported_chats
-           WHERE ${OF_IMPORTS} GROUP BY import_id`,
+          `SELECT 'chats:' || import_id AS ref, count(DISTINCT chat) AS n, min(created_at) AS at FROM imported_chats
+           WHERE ${OF_IMPORTS} GROUP BY import_id
+           UNION ALL
+           SELECT '${OLD_CHAT}' || chat, 1, min(created_at) FROM imported_chats
+           WHERE chat IN (SELECT substr(value, ${OLD_CHAT.length + 1}) FROM json_each(?1)
+             WHERE substr(value, 1, ${OLD_CHAT.length}) = '${OLD_CHAT}')
+           GROUP BY chat`,
         )
         .all([JSON.stringify(refs)])
         .map((x) => ({
-          ...{ ref: `chats:${String(x['import_id'])}`, kind: 'message', at: Number(x['at']) },
+          ...{ ref: String(x['ref']), kind: 'message', at: Number(x['at']) },
           ...{ title: 'Your earlier assistant', preview: `Earlier conversations: ${String(x['n'])}` },
         })),
     );

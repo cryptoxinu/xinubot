@@ -35,6 +35,10 @@ function findAll(text: string): Found[] {
 /** The parts between two stand-ins are short and often the same. */
 const findInShort = remembered(findAll);
 const SHORT = 200;
+// Validation may inspect the same note several times in one synchronous reading.
+// Only raw pattern matches are shared. Each caller still applies its own exceptions.
+const findInNote = remembered(findAll, 4);
+const NOTE = 16_384;
 
 /** How often what is left of a text is searched again. More only happens in text made for it, which goes as a whole. */
 const ROUNDS = 8;
@@ -50,7 +54,8 @@ function search(text: string): Found[] {
   const look = (start: number, end: number, round: number): void => {
     if (start === end) return;
     const part = text.slice(start, end);
-    const here = (part.length <= SHORT ? findInShort : findAll)(part).map((f) => ({
+    const find = part.length <= SHORT ? findInShort : part.length <= NOTE ? findInNote : findAll;
+    const here = find(part).map((f) => ({
       ...f,
       ...{ start: start + f.start, end: start + f.end },
     }));

@@ -86,10 +86,10 @@ export function checkSensitive(r: Reader, stems: Stems, text: string): Checked {
   for (const line of text.split('\n')) {
     if (holdsSecret(line)) return { ok: false, reason: 'a line holds a password, a code or a key' };
     if (line.trim() === '' || line.startsWith('#')) continue;
-    const named = stems
-      .predicates(withoutNames(line))
-      .find((p) => (predicateOf(p)?.sensitive ?? null) !== null);
-    if ((named !== undefined && STATES.test(line)) || known.some((v) => written(v).test(line)))
+    const named =
+      STATES.test(line) &&
+      stems.predicates(withoutNames(line)).some((p) => (predicateOf(p)?.sensitive ?? null) !== null);
+    if (named || known.some((v) => written(v).test(line)))
       return {
         ok: false,
         reason:

@@ -23,11 +23,20 @@ import {
   ownFirst,
   standingOut,
 } from './near.ts';
-import { type Question, Visible, namesIn, numbersIn, ofKinds, questionOf, searches } from './question.ts';
+import {
+  type Question,
+  Visible,
+  namesIn,
+  numbersIn,
+  ofKinds,
+  questionOf,
+  quoted,
+  searches,
+} from './question.ts';
 import { Stems } from './stems.ts';
 import { marked } from './unsettled.ts';
 import { type Hit, type ShortVectors, isVector } from './vectors.ts';
-import { KEPT, type Reach, codeOf, statements, valuesOf } from './where.ts';
+import { KEPT, type Reach, codeOf, earlierMatch, statements, valuesOf } from './where.ts';
 import { SELF, isAskedOfOwner, speaksOfOwner } from './whose.ts';
 
 /**
@@ -274,6 +283,13 @@ export class HybridRetriever implements Retriever {
         .map(codeOf);
       const far = loose && vector !== null ? this.#p.vectors.far(r, vector, found, WORD_FLOOR) : NONE;
       for (const code of found) if (!far.has(code)) words.add(code);
+    }
+    // Only a search about the past may match common words in old chats. Require all the terms together.
+    if (reach.past === true && words.size === 0 && question.terms.length >= 2) {
+      const sql = earlierMatch(reach);
+      const terms = question.terms.map(quoted).join(' AND ');
+      const rows = r.prepare(sql).all(values(sql, { match: terms, limit: BY_WORDS }));
+      for (const row of rows) words.add(codeOf(row));
     }
     const meant = this.#meant(r, question, match, values, vector);
     const byWords = [...words].slice(0, BY_WORDS);

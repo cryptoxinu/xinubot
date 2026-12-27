@@ -37,7 +37,7 @@ const MOST_CHARS = 2_000;
 
 export interface ListParts {
   imports: Pick<Imports, 'read' | 'inputOf' | 'add' | 'note'>;
-  queue: Pick<ProposalQueue, 'find' | 'resolve'>;
+  queue: Pick<ProposalQueue, 'find' | 'resolve' | 'broughtWith'>;
   memory: () => OldMemory;
   home: () => HomeRepo;
 }
@@ -260,14 +260,7 @@ export class ImportLists {
   #bot(r: Reader, { item, p }: Asked): ImportedBot {
     const slug = botOf(p.target) ?? /^bots\/([^/]+)$/.exec(p.target)?.[1] ?? '';
     const of = { proposalId: p.id, state: p.state as ImportedState, slug, notes: item.notes };
-    const row = r
-      .prepare(
-        `SELECT count(*) AS n FROM proposals WHERE state = 'open' AND origin = 'imported'
-           AND kind IN ('skill', 'automation') AND target >= ?1 || '/' AND target < ?1 || '0'
-           AND source ->> '$.importId' = (SELECT source ->> '$.importId' FROM proposals WHERE id = ?2)`,
-      )
-      .get([`bots/${slug}`, p.id]);
-    const brings = Number(row?.['n'] ?? 0);
+    const brings = this.#o.queue.broughtWith(r, p).length;
     if (p.kind !== 'bot') return { ...of, brings, name: this.#nameOf(r, slug), into: true };
     const { text = p.diff } = (p.change ?? {}) as { text?: string };
     const file = newFrom(text).files.find((f) => f.path.endsWith('/BOT.yaml'))?.text ?? '';

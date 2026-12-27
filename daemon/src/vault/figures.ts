@@ -253,6 +253,8 @@ function setUpKeys(text: string, list: readonly Token[]): Found[] {
 
 /** Everything of this sort in a text. */
 export function figures(text: string, list: readonly Token[]): Found[] {
+  // Papers and membership numbers require at least one digit. Dials and setup keys can be words alone.
+  if (!hasDigit(text)) return [...dials(list), ...setUpKeys(text, list)];
   return [
     ...dials(list),
     ...papers(list),
