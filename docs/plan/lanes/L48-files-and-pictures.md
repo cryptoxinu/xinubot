@@ -150,7 +150,7 @@ gives entries to `indexer` (L12) where it is joined. While it is off a picture i
 | # | Rule |
 |---|---|
 | 23 | **Reserved before sending.** A picture's tokens are reserved by the catalogue's rule for that model, and by L04's fixed 5,000 where it has none. |
-| 24 | **What it costs.** With the model copy, one picture is about 2,400 tokens in. The note is that plus about 200 tokens out on the cheapest seeing model. The usage screen shows a picture that a model made on the line of its model. |
+| 24 | **What it costs.** With the model copy, one picture is about 2,400 tokens in. The note is that plus about 200 tokens out on the cheapest seeing model. The usage screen shows pictures as their own line. A picture that a model made has its cost on its card, and counts there with its provider (entry 1397). |
 | 25 | **A day's bound.** At most 40 model reads of pictures in a day for a space by default, each sending counted. Over that a picture keeps its text only, and the answer names what was not read. |
 | 26 | **The host's load.** `media.text` and `media.convert` run one at a time and wait while the host reports load above L03's admission mark, up to 30 seconds. After that the bot says the picture is not read yet and reads it when the host allows. The steps that open a file from outside run in a sandbox; the recogniser cannot, and gets only the JPEG that was drawn there (entry 515). |
 
