@@ -1,0 +1,194 @@
+import { randomUUID } from 'node:crypto';
+import type { XTarget } from '@xinu/proto';
+import { type Reader, meta } from '../../engine/rows.ts';
+import { keysUnder } from '../../engine/send-keys.ts';
+import { XinuError } from '../../errors.ts';
+import type { Clock } from '../../ports.ts';
+import type { Row, Tx } from '../../store/index.ts';
+
+// One row for each post that may go out on X, whichever way it goes (`x_holds`). The interface, the browser and the hand-off
+// all come through `claim`, which looks and writes in one transaction before anything leaves.
+
+export type From = 'action' | 'handoff' | 'browser';
+/** What makes two posts the same one: what they are for, what they say, and what they answer or correct. */
+export interface Like {
+  intentId: string;
+  textDigest: string;
+  answers?: string | undefined;
+  edits?: string | undefined;
+}
+/** Which post it is: the action, the hand-off or the press that it belongs to. */
+export interface Ref {
+  from: From;
+  ref: string;
+}
+export interface Hold extends Ref {
+  id: string;
+  account: string | null;
+  state: 'claimed' | 'unresolved' | 'ended';
+  ended?: 'posted' | 'refused' | 'there' | 'not_there';
+  at: number;
+  answers?: string;
+  postId?: string;
+}
+const maybe = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+function holdOf(r: Row): Hold {
+  const [ended, answers, postId] = [maybe(r['ended']), maybe(r['answers']), maybe(r['post_id'])];
+  return {
+    ...{ id: String(r['id']), from: String(r['from']) as From, ref: String(r['ref']) },
+    ...{ account: maybe(r['account_id']) ?? null, state: String(r['state']) as Hold['state'] },
+    at: Number(r['opened_at']),
+    ...(ended === undefined ? {} : { ended: ended as NonNullable<Hold['ended']> }),
+    ...(answers === undefined ? {} : { answers }),
+    ...(postId === undefined ? {} : { postId }),
+  };
+}
+
+/** The digest by which two posts that a reader takes for the same are found, wherever the text comes from. */
+export const digestOfPost = (r: Reader, text: string): string =>
+  keysUnder(meta(r, 'digest_key') ?? '', { channel: 'x', account: '', attachments: [] }, text).textDigest;
+export const likeOf = (t: XTarget, intentId: string, textDigest: string): Like => ({
+  ...{ intentId, textDigest, answers: t.replyTo?.postId, edits: t.edits },
+});
+
+const WHO: Readonly<Record<From, string>> = {
+  action: 'was sent from here',
+  handoff: 'was opened at X for you to post',
+  browser: 'was posted on X’s website from here',
+};
+/** Nothing of the owner's reaches past it but their word on what became of the other one. */
+function alike(h: Hold): never {
+  throw new XinuError(
+    'duplicate_unresolved',
+    h.state === 'claimed'
+      ? `one like this ${WHO[h.from]} just now, and X has not answered yet`
+      : `one like this ${WHO[h.from]}, and nobody knows whether it stands there. Look at X, and say on its card whether it is there`,
+    { hold: { from: h.from, ref: h.ref, at: h.at } },
+  );
+}
+
+export class Claims {
+  readonly #clock: Clock;
+  constructor(clock: Clock) {
+    this.#clock = clock;
+  }
+
+  of(r: Reader, { from, ref }: Ref): Hold | null {
+    const row = r.prepare('SELECT * FROM x_holds WHERE "from" = ? AND ref = ?').get([from, ref]);
+    return row === undefined ? null : holdOf(row);
+  }
+  /** Throws while one like it is on its way or may stand there, on whatever account and by whatever way. */
+  mustBeFree(r: Reader, like: Like, self: Ref | null): void {
+    const row = r
+      .prepare(
+        `SELECT * FROM x_holds WHERE state <> 'ended' AND NOT ("from" = :from AND ref = :ref)
+           AND (intent_id = :intent OR text_digest = :text OR answers = :answers OR edits = :edits)
+         ORDER BY state = 'unresolved' DESC, opened_at LIMIT 1`,
+      )
+      .get({
+        ...{ from: self?.from ?? '', ref: self?.ref ?? '', intent: like.intentId, text: like.textDigest },
+        ...{ answers: like.answers ?? null, edits: like.edits ?? null },
+      });
+    if (row !== undefined) alike(holdOf(row));
+  }
+  /** Whether a program has answered this post already. X lets it do that once. */
+  hasAnswered(r: Reader, postId: string): boolean {
+    const row = r
+      .prepare(
+        `SELECT 1 AS n FROM x_holds WHERE answers = ? AND "from" = 'action' AND ended IN ('posted', 'there') LIMIT 1`,
+      )
+      .get([postId]);
+    return row !== undefined;
+  }
+  /** What X calls the post that came of an action. */
+  postOf(r: Reader, actionId: string): string | null {
+    return this.of(r, { from: 'action', ref: actionId })?.postId ?? null;
+  }
+  /**
+   * The action of ours that made this post, and since when it stands. A correction gives it another id and makes no new one.
+   * Null: it did not go out from here, or nobody knows what X calls it.
+   */
+  madeHere(
+    r: Reader,
+    account: string,
+    postId: string,
+  ): { actionId: string; at: number; isTakenBack: boolean } | null {
+    const by = r.prepare(
+      `SELECT * FROM x_holds WHERE post_id = ? AND account_id = ? AND "from" = 'action' AND ended = 'posted'`,
+    );
+    const last = by.get([postId, account]);
+    let first = last;
+    // X takes five corrections of one post.
+    for (let n = 0; n < 10 && typeof first?.['edits'] === 'string'; n += 1)
+      first = by.get([first['edits'], account]);
+    if (last === undefined || first === undefined || typeof first['edits'] === 'string') return null;
+    return {
+      ...{ actionId: String(last['ref']), at: Number(first['ended_at']) },
+      isTakenBack: last['taken_back_at'] !== null,
+    };
+  }
+  takenBack(t: Tx, account: string, postId: string, now: number): void {
+    t.prepare('UPDATE x_holds SET taken_back_at = ? WHERE post_id = ? AND account_id = ?').run([
+      ...[now, postId, account],
+    ]);
+  }
+  /** Whether a post of this id came from here. */
+  isOurs(r: Reader, account: string, postId: string): boolean {
+    const row = r
+      .prepare('SELECT 1 AS n FROM x_holds WHERE post_id = ? AND account_id = ? LIMIT 1')
+      .get([postId, account]);
+    return row !== undefined;
+  }
+
+  /**
+   * The one claim before anything leaves: the request, the press, the address. The same one asks again after its sign-in was
+   * renewed, and nothing else ever finds its own claim still standing.
+   */
+  claim(t: Tx, self: Ref, account: string | null, like: Like): void {
+    this.mustBeFree(t, like, self);
+    const own = this.of(t, self);
+    if (own?.state === 'claimed') return;
+    if (own !== null)
+      throw new XinuError('conflict', 'this one has been tried already', { state: own.state });
+    const now = this.#clock.now();
+    t.prepare(
+      `INSERT INTO x_holds (id, account_id, "from", ref, intent_id, text_digest, answers, edits, state, opened_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'claimed', ?, ?)`,
+    ).run([
+      ...[randomUUID(), account, self.from, self.ref, like.intentId, like.textDigest],
+      ...[like.answers ?? null, like.edits ?? null, now, now],
+    ]);
+  }
+  /** The owner has said of something that nobody here has sent that it stands there. */
+  stood(t: Tx, self: Ref, account: string, like: Like): void {
+    const now = this.#clock.now();
+    t.prepare(
+      `INSERT INTO x_holds (id, account_id, "from", ref, intent_id, text_digest, answers, edits, state, opened_at, ended,
+         ended_at, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'ended', ?, 'there', ?, ?)`,
+    ).run([
+      ...[randomUUID(), account, self.from, self.ref, like.intentId, like.textDigest],
+      ...[like.answers ?? null, like.edits ?? null, now, now, now],
+    ]);
+  }
+  /** What became of it is known. Says whether there was one that had not ended. */
+  end(t: Tx, { from, ref }: Ref, how: NonNullable<Hold['ended']>, postId?: string): boolean {
+    const { changes } = t
+      .prepare(
+        `UPDATE x_holds SET state = 'ended', ended = ?, ended_at = ?, post_id = ?
+         WHERE "from" = ? AND ref = ? AND state <> 'ended'`,
+      )
+      .run([how, this.#clock.now(), postId ?? null, from, ref]);
+    return changes === 1;
+  }
+  /** Nobody knows whether it stands there. From now on only the owner says it, or X itself by its id. */
+  doubt(t: Tx, { from, ref }: Ref): void {
+    t.prepare(
+      `UPDATE x_holds SET state = 'unresolved' WHERE "from" = ? AND ref = ? AND state = 'claimed'`,
+    ).run([from, ref]);
+  }
+  /** At a start: whatever was on its way when it all stopped can stand there. */
+  cutOff(t: Tx): void {
+    t.prepare("UPDATE x_holds SET state = 'unresolved' WHERE state = 'claimed'").run();
+  }
+}

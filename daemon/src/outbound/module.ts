@@ -9,7 +9,7 @@ import { registerDraftAnswer, registerSettling } from '../voices/ports.ts';
 import { sendEffect } from './effect.ts';
 import { SEND } from './facts.ts';
 import { floorsOfSend } from './floors.ts';
-import { HandoffBook, type Handoffs } from './handoff.ts';
+import { HandoffBook, type Handoffs, MESSAGES, registerHandoff } from './handoff.ts';
 import { prepareRoute } from './prepare.ts';
 import { repairDrafts } from './repair.ts';
 import { DraftStates } from './states.ts';
@@ -78,7 +78,10 @@ function build(h: Host): { repair: () => void; stop: () => void } {
   );
   mount(
     'POST /drafts/{id}/prepare',
-    prepareRoute({ ...{ store, clock, log, drafts, policy, effects }, voices: () => h.port('voices') }),
+    prepareRoute({
+      ...{ store, clock, log, drafts, policy, effects, newId },
+      voices: () => h.port('voices'),
+    }),
   );
   const taps = sendTaps({
     store,
@@ -91,6 +94,7 @@ function build(h: Host): { repair: () => void; stop: () => void } {
     isStopping: () => isStopping,
   });
   for (const [action, fn] of Object.entries(taps)) registerDraftAnswer(action, fn);
+  registerHandoff('apple_messages', MESSAGES);
   registerDraftAnswer('handoff', handoffs.start);
   registerDraftAnswer('reported_sent', handoffs.end('reported'));
   registerDraftAnswer('not_sent', handoffs.end('not_sent'));

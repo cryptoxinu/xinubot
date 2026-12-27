@@ -23,7 +23,7 @@ const TEXTS = { type: 'array', items: TEXT };
 const SCHEMA = {
   type: 'object',
   properties: {
-    channel: { type: 'string', description: 'mail, slack or text' },
+    channel: { type: 'string', description: 'mail, slack, text, or x for a post' },
     account: TEXT,
     recipients: {
       type: 'array',
@@ -75,6 +75,8 @@ function checkedArgs(args: unknown): DraftArgs {
     if (typeof name !== 'string' || !/^[0-9a-f]{64}$/.test(sha256 ?? ''))
       refuse('attachments', 'have a `name` and the `sha256` of a file card in this chat');
   }
+  // A post is for whoever reads it. Whom it answers is said by the thread alone.
+  if (a.channel === 'x') return { ...a, recipients: [] };
   if (!a.recipients.some((r) => (r.kind ?? 'to') === 'to')) refuse('recipients', 'need one of the kind `to`');
   return a;
 }
@@ -185,7 +187,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
   return {
     name: 'draft_message',
     description:
-      "Write to, tell or answer someone by mail, Slack or text. Give only the goal and facts for a draft in the owner's voice.",
+      "Write to, tell or answer someone by mail, Slack or text, or post on X (no recipients; a line --- parts the posts of a series). Give only the goal and facts for a draft in the owner's voice.",
     load: 'deferred',
     isOffered: hasChannel,
     operations: {

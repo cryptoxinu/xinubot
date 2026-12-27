@@ -107,7 +107,8 @@ export class Pipeline {
     const { thread } = a;
     const source = threadSource(account.kind);
     if (thread !== undefined && source === null) throw new NoWay('thread');
-    const excerpt = thread === undefined ? null : ((await source?.excerpt(thread, THREAD_TOKENS)) ?? null);
+    const excerpt =
+      thread === undefined ? null : ((await source?.excerpt(thread, THREAD_TOKENS, by)) ?? null);
     const conversation = excerpt?.conversation ?? null;
     const place = store().readTx((r) => {
       const old = a.replaces === undefined ? null : this.#replaced(r, a.replaces, by);
@@ -328,6 +329,7 @@ export class Pipeline {
       ...byHandOf(account.kind, q.channel),
       ...(a.thread === undefined ? {} : { thread: a.thread }),
       ...(excerpt === null ? {} : { conversation: excerpt.conversation }),
+      ...(excerpt?.shown === undefined ? {} : { shown: excerpt.shown }),
       ...(q.subject === undefined ? {} : { subject: q.subject }),
       ...(place.same === null ? {} : { samePerson: place.same }),
       ...(q.block === null ? {} : { signature: q.block }),
@@ -479,7 +481,8 @@ export class Pipeline {
     if (!isDue(d)) return;
     const { ask, thread, recipients } = d.context;
     const source = threadSource(account.kind);
-    const excerpt = thread === undefined ? null : ((await source?.excerpt(thread, THREAD_TOKENS)) ?? null);
+    const excerpt =
+      thread === undefined ? null : ((await source?.excerpt(thread, THREAD_TOKENS, forStep(d))) ?? null);
     const ownLast =
       (await source?.ownLast(
         account,
@@ -552,9 +555,9 @@ export class Pipeline {
     const excerpt =
       thread === undefined
         ? undefined
-        : await Promise.resolve(threadSource(account.kind)?.excerpt(thread, THREAD_TOKENS) ?? null).catch(
-            failed('thread'),
-          );
+        : await Promise.resolve(
+            threadSource(account.kind)?.excerpt(thread, THREAD_TOKENS, forStep(d)) ?? null,
+          ).catch(failed('thread'));
     const files = (d.target as { attachments?: Attachment[] }).attachments ?? [];
     const target = whole
       ? await Promise.resolve(
@@ -564,7 +567,8 @@ export class Pipeline {
     store().tx((t) => {
       let there = drafts.read(t, id);
       if (!['open', 'prepared'].includes(drafts.stateOf(t, there))) return;
-      const context = excerpt === undefined ? there.context : readAgain(t, there, excerpt);
+      const again = excerpt === undefined ? there.context : readAgain(t, there, excerpt);
+      const context = excerpt?.shown === undefined ? again : { ...again, shown: excerpt.shown };
       // Who has said yes to it said it to this text for this place, so another place is another revision.
       const place = target === null ? there.target : (JSON.parse(JSON.stringify(target)) as Json);
       const isMoved = there.rev === d.rev && !isDeepStrictEqual(place, there.target);
@@ -578,6 +582,8 @@ export class Pipeline {
   }
 }
 
+/** Under which a reading for a draft counts that its run has not asked for. */
+const forStep = (d: Draft): { runId: string; stepId: string } => ({ runId: d.runId, stepId: d.id });
 const reasonOf = (text: string, learnt: Composed['learnt']): string =>
   learnt === null
     ? text

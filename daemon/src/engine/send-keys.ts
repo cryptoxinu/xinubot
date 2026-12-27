@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { type JsonObject, type SendTarget } from '@xinu/proto';
+import type { JsonObject, SendTarget, XTarget } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
 import { mailAddress } from '../connectors/shared/mail-address.ts';
 import type { Store } from '../store/index.ts';
@@ -28,9 +28,20 @@ function destination(
       return { account: t.account, to: t.conversation };
     case 'text':
       return { account: t.account, to: t.chat };
+    case 'x':
+      return { account: t.account, to: placeOnX(t) };
     case 'desktop':
       return { tag: 'desktop', app: t.app, account: t.account ?? null, to: sorted(t.recipients) };
   }
+}
+
+/** A post goes to everybody, so what it answers, corrects or follows is all that tells two places apart. */
+function placeOnX(t: XTarget): string {
+  if (t.byHand !== undefined)
+    return t.byHand.follow === undefined ? `like:${t.byHand.like ?? ''}` : `follow:${t.byHand.follow}`;
+  if (t.edits !== undefined) return `edit:${t.edits}`;
+  if (t.follows !== undefined) return `follows:${t.follows}`;
+  return t.replyTo === undefined ? 'public' : `post:${t.replyTo.postId}`;
 }
 
 /** Two texts that a reader takes for the same give the same words. */

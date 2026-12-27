@@ -185,10 +185,12 @@ export class XApi {
   async post(
     c: Credentials,
     p: Outgoing,
-    o: { key: string; link: boolean; claim: () => void },
+    /** `mine`: it goes under a post of the account itself, which X bills as any new one. */
+    o: { key: string; link: boolean; mine?: boolean; claim: () => void },
     g: Going,
   ): Promise<string> {
-    const op = p.edits !== undefined ? 'correction' : p.answers !== undefined ? 'answer' : 'post';
+    const op =
+      p.edits !== undefined ? 'correction' : p.answers !== undefined && o.mine !== true ? 'answer' : 'post';
     const q: XRequest = { op, link: o.link };
     const got = await this.#ask(c, g, {
       ...{ method: 'POST', path: '/2/tweets', q },

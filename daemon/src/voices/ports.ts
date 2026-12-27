@@ -1,4 +1,4 @@
-import type { JsonObject, SendTarget } from '@xinu/proto';
+import type { DraftCard, JsonObject, SendTarget } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import type { CardAnswer } from '../gateway/ports.ts';
 import type { AccountKind } from '../policy/types.ts';
@@ -13,7 +13,8 @@ import type { Account, Attachment, Channel, Draft, Excerpt, Recipient, Task, Thr
 
 /** Reads a conversation for a reply. A connector registers one for its kind of account, in `wire`. */
 export interface ThreadSource {
-  excerpt(ref: ThreadRef, maxTokens: number): Promise<Excerpt>;
+  /** `by`: for which step it is read, where a service takes money for that. */
+  excerpt(ref: ThreadRef, maxTokens: number, by?: { runId: string; stepId: string }): Promise<Excerpt>;
   /**
    * At most two of the owner's own newest messages to exactly these people there, from this thread first: without quoted
    * text and signature block, masked.
@@ -68,6 +69,12 @@ export const hasChannel = (): boolean => targets.keys().length > 0;
 export const peopleSource = (kind: string): PeopleSource | null => people.get(kind) ?? null;
 export const sampleSource = (kind: string): SampleSource | null => samples.get(kind) ?? null;
 export const peopleKinds = (): string[] => people.keys();
+
+/** What a card shows of a draft for one channel beside what it shows of every draft. It only reads. */
+export type CardPart = (r: Reader, d: Draft, text: string) => Partial<DraftCard>;
+const parts = new Registry<Channel, CardPart>('part of the card of a draft');
+export const registerCardPart = (channel: Channel, fn: CardPart): void => parts.add(channel, fn);
+export const cardPart = (channel: Channel): CardPart | null => parts.get(channel) ?? null;
 
 /** What a tap on a draft does that another part of the daemon knows (L13b): send now, undo, hand off. */
 export type DraftAnswer = (t: Tx, d: Draft, answer: JsonObject, c: CallContext) => ReturnType<CardAnswer>;

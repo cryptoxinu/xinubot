@@ -1,0 +1,109 @@
+import type { HandoffAnswer, JsonObject, SendTarget, XTarget } from '@xinu/proto';
+import type { Reader } from '../../engine/rows.ts';
+import { XinuError } from '../../errors.ts';
+import type { HandedOver, HandoffWay } from '../../outbound/handoff.ts';
+import { partsOf } from '../../outbound/series.ts';
+import { sameJson } from '../../policy/case.ts';
+import type { Store, Tx } from '../../store/index.ts';
+import type { Drafts } from '../../voices/drafts.ts';
+import type { Draft } from '../../voices/types.ts';
+import type { xCardPart } from './card.ts';
+import { type Claims, type Ref, likeOf } from './claims.ts';
+import { X, xRow } from './index.ts';
+import { mustBeLooked } from './looked.ts';
+import { type SeenPosts, newestOf } from './seen.ts';
+
+export interface HandoffParts {
+  store: () => Store;
+  claims: Claims;
+  seen: SeenPosts;
+  drafts: () => Drafts;
+  card: ReturnType<typeof xCardPart>;
+  /** Runs something once the transaction at hand is over. */
+  later: (work: () => void) => void;
+}
+
+/** X's own pages that open filled in. The owner presses there, and nobody else. */
+const PAGE = 'https://x.com/intent/';
+function pageOf(t: XTarget, text: string): string {
+  const { follow, like } = t.byHand ?? {};
+  const [page, query] =
+    follow !== undefined
+      ? ['follow', { screen_name: follow }]
+      : like !== undefined
+        ? ['like', { tweet_id: like }]
+        : ['post', { text, ...(t.replyTo === undefined ? {} : { in_reply_to: t.replyTo.postId }) }];
+  const url = new URL(page, PAGE);
+  for (const [k, v] of Object.entries(query)) url.searchParams.set(k, v);
+  return url.href;
+}
+const xIn = (t: SendTarget): XTarget => {
+  if (t.channel !== 'x') throw new XinuError('unsupported', 'this is no post on X');
+  return t;
+};
+const refOf = (id: string): Ref => ({ from: 'handoff', ref: id });
+
+/** What the owner sends themself on X's own page (R-108, R-130). It needs no sign-in here and asks X for nothing. */
+export function xHandoff(p: HandoffParts): HandoffWay {
+  /** All that the card says of it, but for how far it has come. */
+  const said = (v: unknown): JsonObject => {
+    const { posts = [], ...rest } = (v ?? {}) as { posts?: { text: string }[] } & JsonObject;
+    return { ...rest, posts: posts.map((x) => x.text) };
+  };
+  const conflict = (d: Draft, why: string): never => {
+    // Whatever is thrown takes back what was written, so the card is drawn anew right after.
+    p.later(() =>
+      p.store().tx((t) => {
+        const now = p.drafts().read(t, d.id);
+        if (now.state === 'open' || now.state === 'prepared') p.drafts().save(t, now);
+      }),
+    );
+    throw new XinuError('conflict', why);
+  };
+  const mustBePost = (target: XTarget, text: string): void => {
+    if (target.edits !== undefined)
+      throw new XinuError('unsupported', 'a correction by hand is made at X, on the post itself');
+    if (target.attachments.length > 0)
+      throw new XinuError(
+        'unsupported',
+        'X’s page takes no picture from here, so take it out or add it there',
+      );
+    if (partsOf(X, target, text).length > 1)
+      throw new XinuError('unsupported', 'X’s page takes one post at a time, so make a draft of each');
+  };
+  const like = (h: HandedOver) => likeOf(xIn(h.target), h.d.intentId, h.textDigest);
+  return {
+    channel: X,
+    asShown(t, d) {
+      const text = p.drafts().textOf(t, d);
+      const card = t.prepare("SELECT body -> 'x' AS x FROM cards WHERE id = ?").get([d.cardId])?.['x'];
+      if (typeof card !== 'string' || !sameJson(said(JSON.parse(card)), said(p.card(t, d, text).x)))
+        conflict(d, 'something about this has changed since you saw it, so read it once more');
+      const { account, replyTo } = xIn(d.target as unknown as SendTarget);
+      const seen = replyTo === undefined ? null : p.seen.get(account, replyTo.postId);
+      if (seen !== null && newestOf(seen.post) !== replyTo?.postId)
+        conflict(d, 'the post that this answers was changed since, so read it once more');
+    },
+    begin(t, h) {
+      const target = xIn(h.target);
+      xRow(t, target.account);
+      mustBeLooked(t, target.account);
+      // Who is followed and what is liked is no post, and doing it twice does nothing.
+      if (target.byHand !== undefined) return;
+      mustBePost(target, h.text);
+      p.claims.claim(t, refOf(h.id), target.account, like(h));
+    },
+    stood(t, h) {
+      const target = xIn(h.target);
+      if (target.byHand === undefined) p.claims.stood(t, refOf(h.id), target.account, like(h));
+    },
+    words: (_: Reader, _d: Draft, target: SendTarget, text: string): Omit<HandoffAnswer, 'id'> => ({
+      ...{ participants: [], text },
+      url: pageOf(xIn(target), text),
+    }),
+    ended(t: Tx, id: string, how) {
+      if (how === 'unknown') p.claims.doubt(t, refOf(id));
+      else p.claims.end(t, refOf(id), how);
+    },
+  };
+}

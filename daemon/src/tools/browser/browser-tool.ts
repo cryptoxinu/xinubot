@@ -5,6 +5,7 @@ import { basename } from 'node:path';
 import type { JsonObject, Labels } from '@xinu/proto';
 import type { BrowserAct } from '../../browser/classify.ts';
 import type { Judged } from '../../browser/page/tab.ts';
+import { type WatchedPress, pressGateFor } from '../../browser/press-gate.ts';
 import type { Browser } from '../../browser/service.ts';
 import type { OpenTab } from '../../browser/tabs.ts';
 import { ELSEWHERE, refusalText } from '../../browser/page/refusals.ts';
@@ -335,11 +336,19 @@ export function browserTool(p: BrowserToolParts): Tool {
         check: (now: Judged, where: { url: string }) => {
           requireGoing(ctx);
           first(now, where);
+          // Last, so that nothing else can still say no to what is written down as on its way.
+          pressGateFor(where.url)?.before(watched(o, a, now, where.url, ctx));
           at.touched = true;
         },
       };
+      const was = o.page?.url ?? o.address;
       if (op === 'download') return downloaded(o, await browser.fetch(o, order, ctx.signal), ctx);
       const { seen, ...done } = await browser.carry(o, order, ctx.signal);
+      const gate = ctx.key === undefined ? null : pressGateFor(was);
+      if (gate?.after(ctx.key ?? '', was, done) === 'unknown') {
+        const why = 'it was pressed, and the page does not show whether the post stands there';
+        throw new XinuError('tool_failed', why, { applied: 'unknown', because: why });
+      }
       const { sent, ...shown } = done;
       // A page that has changed says nothing of a request whose answer nobody saw.
       const isUnseen = ctx.approved !== undefined && (sent?.is === 'unseen' || sent?.is === 'lost');
@@ -537,6 +546,14 @@ const WORDS: Readonly<Record<string, string>> = {
   ...{ scroll: 'Scrolling', upload: 'Uploading a file' },
 };
 const tooMuch = (): XinuError => new XinuError('invalid_argument', 'at most 50 MB are uploaded at once');
+/** One act as a site that is watched has to know it (`PressGate`). */
+const watched = (o: OpenTab, a: BrowserAct, now: Judged, url: string, ctx: ToolContext): WatchedPress => ({
+  ...{ runId: ctx.runId, tab: o.id, actionId: ctx.key, url },
+  ...(a.kind === 'type' ? { typed: { text: a.text, replace: a.replace === true } } : {}),
+  isHarmless: now.class === 'read' || now.class === 'lookup' || a.kind === 'hover' || a.kind === 'scroll',
+  fields: (now.raw?.form?.fields ?? []).flatMap((f) => (f.value === null ? [] : [f.value])),
+});
+
 /** Why an approved press has no page to show for it, although the site answered. */
 const noPage = (seen: Snapshot | undefined): string =>
   seen?.refusal === undefined

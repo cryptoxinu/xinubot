@@ -1,6 +1,6 @@
 import { NO_PRICE, PriceBook } from '../../models/prices.ts';
 import type { Clock } from '../../ports.ts';
-import type { Store } from '../../store/index.ts';
+import type { Store, Tx } from '../../store/index.ts';
 import { type Units, X_PRICE } from './table.ts';
 
 /** When X's price page was read. The price book stops believing it after 180 days. */
@@ -23,4 +23,17 @@ export function noteXPrices(store: Store, clock: Clock): void {
       ...{ validFrom: READ_AT, checkedAt: READ_AT },
     }),
   );
+}
+
+/** What X takes for a deletion at most, as the owner accepts it with their first yes to one (SEC-119). */
+export const DELETION_UP_TO = 10_000;
+/** Beside whatever else the owner has said of X's prices. */
+export function acceptDeletion(t: Tx, store: () => Store, clock: Clock): void {
+  const book = new PriceBook(store, clock);
+  const { units = {}, upTo = [], ...before } = book.from('owner', X_PRICE) ?? {};
+  book.put(t, {
+    ...{ ...NO_PRICE, ...before, ...X_PRICE, source: 'owner', validFrom: clock.now() },
+    units: { ...units, x_delete: DELETION_UP_TO },
+    upTo: [...new Set([...upTo, 'x_delete' as const])],
+  });
 }

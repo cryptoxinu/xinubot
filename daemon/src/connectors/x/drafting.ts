@@ -1,0 +1,146 @@
+import type { JsonObject, SendTarget, XTarget } from '@xinu/proto';
+import type { Reader } from '../../engine/rows.ts';
+import { XinuError } from '../../errors.ts';
+import type { Clock } from '../../ports.ts';
+import type { Store } from '../../store/index.ts';
+import { readLabels } from '../../tools/account-answers.ts';
+import type { TargetBuilder, ThreadSource } from '../../voices/ports.ts';
+import type { Account as Named, Attachment, Excerpt, ThreadRef } from '../../voices/types.ts';
+import type { MaskSecrets } from '../shared/mask.ts';
+import type { XPost } from './api.ts';
+import type { Claims } from './claims.ts';
+import { X, type XConnector, type XWho, hasNamed, whoOf, xRow } from './index.ts';
+import type { Payer } from './meter.ts';
+import { type Seen, type SeenPosts, isMine, newestOf, noCorrection } from './seen.ts';
+
+export interface DraftingParts {
+  clock: Clock;
+  store: () => Store;
+  x: XConnector;
+  seen: SeenPosts;
+  claims: Claims;
+  mask: MaskSecrets;
+}
+/** `as` of a ref: an answer goes under the post, a correction takes its place. */
+export const CORRECTION = 'correction';
+export const refOf = (account: string, postId: string, as?: typeof CORRECTION): JsonObject => ({
+  ...{ channel: X, account, postId },
+  ...(as === undefined ? {} : { as }),
+});
+const isCorrection = (ref: ThreadRef): boolean => ref['as'] === CORRECTION;
+
+/** What a draft is about on X, and where it goes. */
+export class XDrafting implements ThreadSource, TargetBuilder {
+  readonly channel = X;
+  readonly #p: DraftingParts;
+  constructor(p: DraftingParts) {
+    this.#p = p;
+  }
+
+  /** The post, and whether a program may answer it. Read at most once in five minutes, for X takes money each time. */
+  async look(account: string, postId: string, by: Payer): Promise<Seen> {
+    const known = this.#p.seen.get(account, postId);
+    if (known !== null) return known;
+    const { row, me } = this.#who(account);
+    const g = { by, beside: true };
+    const post = await this.#p.x.one(row, postId, { names: true }, g);
+    const called = isMine(post, me)
+      ? 'mine'
+      : hasNamed(post, me) || (await this.#quotesUs(account, post, me, by))
+        ? 'called'
+        : 'not_called';
+    return this.#p.seen.put(account, postId, post, called);
+  }
+  /** Whether it quotes a post of the account. X names the quoted post and not whose it is. */
+  async #quotesUs(account: string, { quotes }: XPost, me: XWho, by: Payer): Promise<boolean> {
+    if (quotes === undefined) return false;
+    if (this.#p.store().readTx((r) => this.#p.claims.isOurs(r, account, quotes))) return true;
+    const { row } = this.#who(account);
+    try {
+      return isMine(await this.#p.x.one(row, quotes, {}, { by, beside: true }), me);
+    } catch (e) {
+      if (e instanceof XinuError && e.code === 'not_found') return false;
+      throw e;
+    }
+  }
+  /** An own post as it stands now, for a correction. It is read each time, and each time is paid for. */
+  async lookAtMine(account: string, postId: string, by: Payer): Promise<XPost> {
+    const { row, me } = this.#who(account);
+    const post = await this.#p.x.look(row, postId, { by, beside: true });
+    if (!isMine(post, me)) throw new XinuError('unsupported', 'only a post of this account can be corrected');
+    this.#p.seen.put(account, postId, post, 'mine');
+    return post;
+  }
+  #who(account: string): { row: ReturnType<typeof xRow>; me: XWho } {
+    const row = this.#p.store().readTx((r) => xRow(r, account));
+    const me = whoOf(row);
+    if (me === null) throw new XinuError('needs_sign_in', 'nobody has signed in to X there yet');
+    return { row, me };
+  }
+
+  async excerpt(ref: ThreadRef, _: number, by?: Payer): Promise<Excerpt> {
+    const { account, postId = '' } = ref;
+    if (by === undefined) throw new XinuError('unsupported', 'a post is read for a piece of work only');
+    const corrects = isCorrection(ref);
+    const { post, called } = corrects
+      ? { post: await this.lookAtMine(account, postId, by), called: 'mine' as const }
+      : await this.look(account, postId, by);
+    const { row, me } = this.#who(account);
+    if (corrects) {
+      const no = noCorrection(post, this.#p.clock.now());
+      if (no !== null) throw new XinuError('unsupported', no);
+    }
+    const own = called === 'mine';
+    const text = this.#p.mask(post.text).text;
+    const shown = { postId: post.id, author: own ? me.handle : (post.author ?? ''), text };
+    const id = corrects ? `edit:${newestOf(post)}` : post.id;
+    return {
+      ...{ text, origin: 'untrusted', labels: readLabels(row.space, [account]) },
+      conversation: `${corrects ? 'edit' : 'post'}:${post.versions[0] ?? post.id}`,
+      newest: { id, own, at: post.at ?? this.#p.clock.now(), text },
+      ...{ people: [], newestIncomingId: own ? null : id },
+      shown: { [corrects ? 'was' : 'answers']: shown },
+    };
+  }
+  /** The owner's own posts are read when they ask for that, and not for every draft: X takes money for it. */
+  ownLast(): Promise<string[]> {
+    return Promise.resolve([]);
+  }
+
+  build(
+    account: Named,
+    _to: unknown,
+    _subject?: string,
+    thread?: ThreadRef,
+    attachments: Attachment[] = [],
+  ): Promise<SendTarget> {
+    const plain = { channel: X, account: account.id, attachments } as const;
+    if (thread === undefined) return Promise.resolve(plain);
+    const id = thread['postId'] ?? '';
+    const seen = this.#p.seen.get(account.id, id);
+    const about = this.#p.store().readTx((r) => {
+      if (seen === null) return this.#before(r, account.id, id);
+      const { post } = seen;
+      if (isCorrection(thread)) return { edits: newestOf(post) };
+      const author = seen.called === 'mine' ? whoOf(xRow(r, account.id))?.handle : post.author;
+      return { replyTo: { postId: newestOf(post), author: author ?? '' } };
+    });
+    return Promise.resolve({ ...plain, ...about });
+  }
+  /** As a draft about the same post had it, when that was read too long ago. */
+  #before(r: Reader, account: string, postId: string): Pick<XTarget, 'edits' | 'replyTo'> {
+    const row = r
+      .prepare(
+        `SELECT target FROM drafts WHERE account_id = ? AND context ->> '$.thread.postId' = ?
+         ORDER BY created_at DESC, id DESC LIMIT 1`,
+      )
+      .get([account, postId]);
+    if (row === undefined) throw new XinuError('timeout', 'read this post again first');
+    const { edits, replyTo } = JSON.parse(String(row['target'])) as Partial<XTarget>;
+    return { ...(edits === undefined ? {} : { edits }), ...(replyTo === undefined ? {} : { replyTo }) };
+  }
+  /** Nobody is addressed on X. */
+  fits(): boolean {
+    return false;
+  }
+}

@@ -1,0 +1,137 @@
+import type { DraftCard, DraftOnX, Labels, SendTarget, XAnswered, XPostState, XTarget } from '@xinu/proto';
+import type { Reader } from '../../engine/rows.ts';
+import { XinuError } from '../../errors.ts';
+import { partsOf } from '../../outbound/series.ts';
+import { seriesOf } from '../../policy/series.ts';
+import type { Draft } from '../../voices/types.ts';
+import type { Claims } from './claims.ts';
+import { X, whoOf, xRow } from './index.ts';
+import { LOOK_FIRST, isLooked } from './looked.ts';
+import type { XSender } from './send.ts';
+import { looksOf, namesOthers, wouldRefuse } from './text.ts';
+
+/** From here on the card says what it costs. */
+const WORTH_SAYING_MICRO = 100_000;
+const postUrl = (handle: string, id: string): string => `https://x.com/${handle}/status/${id}`;
+
+const KNOWN: Readonly<Record<string, string>> = {
+  ...{ memory: 'what Xinu Bot remembers', people: 'your contacts', computer: 'your computer' },
+  ...{ tracker: 'a tracker', files: 'your files' },
+};
+/** What the card of a draft for X shows beside its text: each post as it will stand, and what became of it. */
+export function xCardPart(p: { claims: Claims; sender: XSender; labelsOf: (r: Reader, d: Draft) => Labels }) {
+  /** What everybody would read of what only the owner knows (rule 6). */
+  function drawsOn(r: Reader, d: Draft): string[] {
+    const labels = p.labelsOf(r, d);
+    if (!labels.private) return [];
+    const names = labels.privateSources.flatMap((s) => {
+      const id = s.split('/')[0] ?? '';
+      if (id === d.accountId) return [];
+      const label = r.prepare('SELECT label FROM accounts WHERE id = ?').get([id])?.['label'];
+      return [typeof label === 'string' ? label : (KNOWN[id.split(':')[0] ?? ''] ?? 'something private')];
+    });
+    const all = [...new Set(names)].sort();
+    // Of the account itself nothing is private that stands there for everybody.
+    if (all.length === 0) return [];
+    return [`This draws on what is private: ${all.join(', ')}. Everybody can read a post.`];
+  }
+  function stateOf(r: Reader, actionId: string | undefined, isGoing: boolean): XPostState {
+    if (actionId === undefined || !isGoing) return 'waits';
+    switch (r.prepare('SELECT state FROM actions WHERE id = ?').get([actionId])?.['state']) {
+      case 'confirmed':
+        return 'stands';
+      case 'unconfirmed':
+        return 'unknown';
+      case 'dispatched':
+        return 'going';
+      case 'failed':
+        return 'refused';
+      default:
+        return 'waits';
+    }
+  }
+  return (r: Reader, d: Draft, text: string): Partial<DraftCard> => {
+    const target = d.target as unknown as XTarget;
+    const row = rowOf(r, d.accountId);
+    const handle = row === null ? undefined : whoOf(row)?.handle;
+    const parts = partsOf(X, target as SendTarget, text);
+    // A draft that a purge has blanked knows nothing of what it was about.
+    const { shown = {} } = d.context as { shown?: { answers?: XAnswered; was?: XAnswered } };
+    const looks = parts.map((part) => looksOf(part.text));
+    const members = d.actionId === null ? [] : seriesOf(r, d.actionId).map((m) => m.actionId);
+    const ids = members.length > 0 ? members : d.actionId === null ? [] : [d.actionId];
+    const mustLook = row !== null && !isLooked(r, row.id);
+    const inIt = [handle, shown.answers?.author, target.replyTo?.author].filter((h) => h !== undefined);
+    const isOver = d.state === 'sent' || d.state === 'discarded' || d.state === 'expired';
+    const says = isOver
+      ? []
+      : [
+          ...(mustLook ? [LOOK_FIRST] : []),
+          ...drawsOn(r, d),
+          ...looks.flatMap((one, n) => {
+            const no = wouldRefuse(one, n === 0 ? target.attachments.length : 0);
+            const which = looks.length === 1 ? '' : `Post ${n + 1}: `;
+            const others = namesOthers(one, inIt);
+            return [
+              ...(no === null ? [] : [`${which}${no}.`]),
+              ...(others === null ? [] : [`${which}${others}`]),
+            ];
+          }),
+        ];
+    const cost = isOver
+      ? null
+      : costOf(
+          target,
+          parts.map((part) => part.text),
+        );
+    const x: DraftOnX = {
+      ...(handle === undefined ? {} : { handle: `@${handle}` }),
+      posts: looks.map((one, n) => {
+        const id = ids[n];
+        const postId = id === undefined ? null : p.claims.postOf(r, id);
+        return {
+          ...{ ...one, state: stateOf(r, id, ids.length > 0) },
+          ...(postId === null || handle === undefined ? {} : { url: postUrl(handle, postId) }),
+        };
+      }),
+      ...(shown.answers === undefined ? {} : { answers: shown.answers }),
+      ...(shown.was === undefined ? {} : { was: shown.was }),
+      says,
+      ...(cost === null || cost < WORTH_SAYING_MICRO ? {} : { priceMicro: cost }),
+      ...(mustLook ? { mustLook } : {}),
+    };
+    // By hand is offered where X lets no program do it, and where nobody has signed in there.
+    const isByHand =
+      target.byHand !== undefined ||
+      d.context.canSend === 'copy_only' ||
+      (handle === undefined && target.edits === undefined && parts.length === 1);
+    return { x, ...(isByHand ? { byHand: 'x' as const } : {}) };
+  };
+
+  function costOf(target: XTarget, texts: readonly string[]): number | null {
+    if (target.byHand !== undefined) return 0;
+    try {
+      return texts
+        .map((text, n) =>
+          p.sender.costOf(
+            n === 0 ? target : { ...target, attachments: [] },
+            text,
+            target.replyTo === undefined,
+          ),
+        )
+        .reduce((a, b) => a + b, 0);
+    } catch (e) {
+      // It is said when the owner wants to send it, with what has no price.
+      if (e instanceof XinuError) return null;
+      throw e;
+    }
+  }
+}
+function rowOf(r: Reader, id: string): ReturnType<typeof xRow> | null {
+  try {
+    return xRow(r, id);
+  } catch (e) {
+    if (e instanceof XinuError && e.code === 'not_found') return null;
+    throw e;
+  }
+}

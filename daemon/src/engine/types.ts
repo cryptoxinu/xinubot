@@ -147,6 +147,8 @@ export const saidOf = ({ stateReason }: Pick<Action, 'stateReason'>): string | u
   stateReason?.startsWith(SAID) === true ? stateReason.slice(SAID.length) : undefined;
 
 export interface NewAction {
+  /** Its name, when another one that is made with it has to name it (`XTarget.follows`). Without it the engine gives one. */
+  id?: string;
   runId: string;
   stepId: string;
   tool: string;
@@ -296,6 +298,8 @@ export interface ActionStates {
   unconfirm(t: Tx, id: string, reason: string, gen: Gen): void;
   fail(t: Tx, id: string, reason: string, gen: Gen): void;
   resolve(t: Tx, id: string, to: 'confirmed' | 'failed', by: 'lookup' | 'owner', ref?: JsonObject): void;
+  /** Ends the time in which an approved send can be taken back. */
+  release(t: Tx, id: string): void;
 }
 
 export interface ActionPurge {

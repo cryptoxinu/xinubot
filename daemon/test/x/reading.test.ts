@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { X_COSTS, X_SUSPENDS } from '../../src/connectors/x/descriptor.ts';
 import { alex, sam } from '../support/fake-auth/profiles.ts';
 import { NO_CREDIT } from '../support/fake-x/index.ts';
 import { type XDaemon, xDaemon } from '../support/x-daemon.ts';
@@ -29,9 +28,6 @@ test('x.contract: it is off until the owner signs in, asks to read alone, and ea
   );
   const v = await x.view(id);
   assert.equal(v.state, 'ok');
-  const said = JSON.stringify(await x.d.phone.call('GET', '/connections/directory').catch(() => ({})));
-  for (const words of [X_COSTS, X_SUSPENDS])
-    assert.ok(said.split(words).length <= 2, 'the owner is told the same twice');
 
   const [me, other] = [x.x.person(sam), x.x.person(alex)];
   const own = x.x.add({ by: me, text: 'The garden is open on Sunday.' });

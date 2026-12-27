@@ -9,6 +9,7 @@ import type { Clock } from '../ports.ts';
 import type { BlobStore, Row, Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { cardBody, handoffOf, sendingOf } from './card.ts';
+import { cardPart } from './ports.ts';
 import type { StyleEvents } from './style-events.ts';
 import type { Attachment, Draft, DraftContext, DraftState, LintReport, ThreadRef } from './types.ts';
 import { without } from './without.ts';
@@ -37,6 +38,8 @@ export interface Drafts {
   stored(r: Reader, d: Draft): JsonObject;
   mustBeAt(r: Reader, d: Draft, rev: unknown): void;
   others(r: Reader, d: Draft): Draft[];
+  /** A new one with a card of its own. */
+  add(t: Tx, n: NewDraft): Draft;
   save(
     t: Tx,
     next: Draft,
@@ -288,8 +291,12 @@ export class StoredDrafts implements Drafts {
     this.#tell(t, d);
     return d;
   }
-  #putCard(t: Tx, d: Draft, text: string, labels: Labels): void {
+  #bodyOf(t: Tx, d: Draft, text: string): ReturnType<typeof cardBody> {
     const body = cardBody(d, text, this.#o.choices(d.space), sendingOf(t, d));
+    return { ...body, ...cardPart(d.channel)?.(t, d, text) };
+  }
+  #putCard(t: Tx, d: Draft, text: string, labels: Labels): void {
+    const body = this.#bodyOf(t, d, text);
     t.putCard({
       ...{ id: d.cardId, threadId: d.threadId, runId: d.runId, createdBy: 'engine', labels },
       ...{ kind: 'draft', body },
@@ -339,7 +346,7 @@ export class StoredDrafts implements Drafts {
     ]);
     if (isNew) this.#o.blobs().dropRef(t, before.textBlob);
     this.#o.styles.narrow(t, d);
-    const body = cardBody(d, o.text ?? old, this.#o.choices(d.space), sendingOf(t, d));
+    const body = this.#bodyOf(t, d, o.text ?? old);
     if (d.cardId !== before.cardId) this.#putCard(t, d, o.text ?? old, labels);
     else if (o.card !== 'later')
       t.updateCard(d.cardId, { body, ...(o.labels === undefined ? {} : { labels: o.labels }) });
