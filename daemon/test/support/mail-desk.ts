@@ -45,7 +45,7 @@ export function knowsDana(d: WholeDaemon): void {
 export async function mayAnswerDana(d: WholeDaemon, account: string, conversation: string): Promise<void> {
   const sheets = mandateApp(d, d.phone);
   const subject = { kind: 'conversation', account, conversation, recipients: [DANA] };
-  const covers = { coversTainted: true, coversDisclosure: true };
+  const covers = { coversTainted: true, coversDisclosure: false };
   const offer = await sheets.stage({
     ...{ space: 'work', everyday: true },
     add: [{ tool: 'draft_message', operation: 'send', subject, ...covers }],
