@@ -124,6 +124,16 @@ import XinuStore
     #expect(SurfaceDesk.next(of: [], at: start) == nil)
   }
 
+  @Test(arguments: [true, false])
+  func theWidgetReadsWhatTheAppWrote(_ hasTrip: Bool) throws {
+    defer { clean() }
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    let next = hasTrip ? NextTrip(part("next", local: "2027-01-02T21:40")) : nil
+    let written = Dated(TripAhead(next: next), asOf: start)
+    try folder.write(written, for: .nextTrip)
+    #expect(folder.read(TripAhead.self, of: .nextTrip) == written)
+  }
+
   @Test func ofAStayWithoutAnHourTheWholeDayCounts() throws {
     let stay = try #require(NextTrip(part("inn", local: "2027-01-02")))
     #expect(!stay.hasTime)

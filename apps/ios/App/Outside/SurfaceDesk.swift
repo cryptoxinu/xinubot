@@ -67,7 +67,9 @@ final class SurfaceDesk {
     let views = wanted.contains(.keptViews) ? (try? await workspace.store.keptViews()) : nil
     guard !Task.isCancelled, !workspace.isOver, isPaired else { return }
     if wanted.contains(.needsYou) { put(Self.needs(roster), for: .needsYou, in: folder) }
-    if let trips { put(Self.next(of: trips, at: now()), for: .nextTrip, in: folder) }
+    if let trips {
+      put(TripAhead(next: Self.next(of: trips, at: now())), for: .nextTrip, in: folder)
+    }
     if let views { put(Self.shown(views, by: roster.bots), for: .keptViews, in: folder) }
   }
 
@@ -79,7 +81,7 @@ final class SurfaceDesk {
     }
   }
 
-  private static func first<Value>(_ stream: AsyncStream<Value>) async -> Value? {
+  private static func first<Value: Sendable>(_ stream: AsyncStream<Value>) async -> Value? {
     for await value in stream { return value }
     return nil
   }
@@ -151,16 +153,16 @@ extension NextTrip {
     let there = name.flatMap(TimeZone.init(identifier:)) ?? .current
     let day = Date.ISO8601FormatStyle(timeZone: there).year().month().day()
     let minute = day.time(includingFractionalSeconds: false)
-    let (start, hasTime): (Date, Bool)
+    let found: (start: Date, hasTime: Bool)
     if local.count >= 16, let date = try? Date(String(local.prefix(16)) + ":00", strategy: minute) {
-      (start, hasTime) = (date, true)
+      found = (date, true)
     } else if let date = try? Date(String(local.prefix(10)), strategy: day) {
-      (start, hasTime) = (date, false)
+      found = (date, false)
     } else {
       return nil
     }
     self.init(
-      kind: part.kind.rawValue, start: start, zone: name, hasTime: hasTime,
+      kind: part.kind.rawValue, start: found.start, zone: name, hasTime: found.hasTime,
       place: part.startPlace.isEmpty ? part.endPlace : part.startPlace)
   }
 }

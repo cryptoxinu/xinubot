@@ -64,6 +64,12 @@ public struct NextTrip: Codable, Sendable, Equatable {
   }
 }
 
+/// What the trip widget reads. Without a next part there is no trip ahead, and the widget says so.
+public struct TripAhead: Codable, Sendable, Equatable {
+  public let next: NextTrip?
+  public init(next: NextTrip?) { self.next = next }
+}
+
 /// The views that the owner kept, each by its title and its bot alone (CHANGES 297).
 public struct ShownViews: Codable, Sendable, Equatable {
   public struct Entry: Codable, Sendable, Equatable, Identifiable {

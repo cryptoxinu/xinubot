@@ -7,9 +7,9 @@ import XinuShared
 struct NextTripWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(
-      kind: "trip.next", provider: FileProvider<NextTrip?>(surface: .nextTrip)
+      kind: "trip.next", provider: FileProvider<TripAhead>(surface: .nextTrip)
     ) { shown in
-      WidgetPage(shown: shown) { NextTripPage(trip: $0, now: shown.date) }
+      WidgetPage(shown: shown) { NextTripPage(trip: $0.next, now: shown.date) }
     }
     .configurationDisplayName("Next Trip")
     .description("What comes next on your trip.")
