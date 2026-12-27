@@ -996,7 +996,8 @@ and only that pick moves a file.
 **Files and pictures (R-182, R-183).** Both apps take up to 30 items in one Send from every source the system offers,
 through an outbox that owns the bytes from Send on. The helper makes the copy a model gets and reads the text of a
 picture on the host. A model sees a picture in one request, which also gives the note that stands in the history from
-then on.
+then on. A model makes and changes pictures through the same model client, keys, rules and budgets as text, and what it
+made is a stored file with its card (L48 rules 30 to 37).
 
 ## 11. Proactivity
 
