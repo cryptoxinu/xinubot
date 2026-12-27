@@ -22,6 +22,7 @@ proxyType = 1;
 remoteGlobalIDString = ID;
 remoteInfo = XinuPhone;
 remoteInfo = XinuNotices;
+remoteInfo = XinuShare;
 /* End PBXContainerItemProxy section */
 /* Begin PBXCopyFilesBuildPhase section */
 isa = PBXCopyFilesBuildPhase;
@@ -45,6 +46,8 @@ ID = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cf
 ID = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = XinuPhoneTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuSecurity; path = ../shared/Packages/XinuSecurity; sourceTree = SOURCE_ROOT; };
 ID = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = XinuNotices.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+ID = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = XinuShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuShared; path = Packages/XinuShared; sourceTree = SOURCE_ROOT; };
 ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuLink; path = ../shared/Packages/XinuLink; sourceTree = SOURCE_ROOT; };
 ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuSync; path = ../shared/Packages/XinuSync; sourceTree = SOURCE_ROOT; };
 ID = {isa = PBXFileReference; lastKnownFileType = folder; name = XinuCards; path = ../shared/Packages/XinuCards; sourceTree = SOURCE_ROOT; };
@@ -78,6 +81,8 @@ productName = XinuPhoneUITests;
 productType = "com.apple.product-type.bundle.ui-testing";
 name = XinuNotices;
 productName = XinuNotices;
+name = XinuShare;
+productName = XinuShare;
 productType = "com.apple.product-type.app-extension";
 name = XinuPhoneTests;
 productName = XinuPhoneTests;
@@ -136,6 +141,11 @@ INFOPLIST_FILE = "Config/XinuNotices-Info.plist";
 "@executable_path/../../Frameworks",
 PRODUCT_BUNDLE_IDENTIFIER = "$(XINU_NOTICES_ID)";
 PRODUCT_NAME = XinuNotices;
+CODE_SIGN_ENTITLEMENTS = Config/XinuShare.entitlements;
+INFOPLIST_FILE = "Config/XinuShare-Info.plist";
+PRODUCT_BUNDLE_IDENTIFIER = "$(XINU_SHARE_ID)";
+PRODUCT_NAME = XinuShare;
+"PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]" = "$(XINU_SHARE_PROFILE)";
 "PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]" = "$(XINU_NOTICES_PROFILE)";
 SKIP_INSTALL = YES;
 TARGETED_DEVICE_FAMILY = 1;
@@ -239,6 +249,7 @@ relativePath = ../shared/Packages/Look;
 relativePath = ../shared/Packages/XinuCards;
 relativePath = ../shared/Packages/XinuLink;
 relativePath = ../shared/Packages/XinuSpeech;
+relativePath = Packages/XinuShared;
 /* End XCLocalSwiftPackageReference section */
 /* Begin XCSwiftPackageProductDependency section */
 isa = XCSwiftPackageProductDependency;
@@ -249,6 +260,7 @@ productName = XinuCards;
 productName = Look;
 productName = XinuLink;
 productName = XinuSync;
+productName = XinuShared;
 productName = XinuFeatures;
 productName = XinuSpeech;
 productName = XinuSpeechSystem;
@@ -389,10 +401,30 @@ revealArchiveInOrganizer = "YES">
 <key>NSExtensionPrincipalClass</key>
 <string>$(PRODUCT_MODULE_NAME).NoticeService</string>
 
+# Config/XinuShare-Info.plist
+<key>XinuAppGroup</key>
+<string>$(XINU_APP_GROUP)</string>
+<string>com.apple.share-services</string>
+<string>ShareController</string>
+<key>NSExtensionAttributes</key>
+<key>NSExtensionActivationRule</key>
+<key>NSExtensionActivationDictionaryVersion</key>
+<integer>2</integer>
+<key>NSExtensionActivationSupportsText</key>
+<key>NSExtensionActivationSupportsWebURLWithMaxCount</key>
+<integer>1</integer>
+<key>NSExtensionActivationSupportsImageWithMaxCount</key>
+<integer>20</integer>
+<key>NSExtensionActivationSupportsMovieWithMaxCount</key>
+<integer>5</integer>
+<key>NSExtensionActivationSupportsFileWithMaxCount</key>
+<integer>10</integer>
+
 # Config/*.entitlements
 <key>aps-environment</key>
 <string>$(XINU_PUSH_ENVIRONMENT)</string>
 <key>com.apple.developer.usernotifications.time-sensitive</key>
 <true/>
 <key>keychain-access-groups</key>
+<key>com.apple.security.application-groups</key>
 <string>$(XINU_TEAM).$(XINU_PHONE_ID)</string>

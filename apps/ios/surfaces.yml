@@ -1,0 +1,58 @@
+# What the app shows outside itself: the page in the share menu. Each part needs an app group and a provisioning profile of
+# its own, which only the holder of the Apple account can make. `project.yml` takes this in unless XINU_SURFACES says NO.
+# Then the app is as it is here without them: it finds no app group and offers none of this.
+targets:
+  XinuPhone:
+    dependencies:
+      - target: XinuShare
+    info:
+      properties:
+        XinuAppGroup: $(XINU_APP_GROUP)
+    entitlements:
+      properties:
+        com.apple.security.application-groups: [$(XINU_APP_GROUP)]
+  # Seals what is shared from another app. It has no way to the network, and its Keychain group holds no key that signs.
+  XinuShare:
+    type: app-extension
+    platform: iOS
+    sources: [ShareExtension, Shared]
+    dependencies:
+      - package: XinuShared
+      - package: XinuPlatform
+        product: XinuPlatform
+      - package: XinuSecurity
+        product: XinuSecurity
+      - package: Look
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(XINU_SHARE_ID)
+        PROVISIONING_PROFILE_SPECIFIER[sdk=iphoneos*]: $(XINU_SHARE_PROFILE)
+        PRODUCT_NAME: XinuShare
+        TARGETED_DEVICE_FAMILY: '1'
+        GENERATE_INFOPLIST_FILE: YES
+        SKIP_INSTALL: YES
+    info:
+      path: Config/XinuShare-Info.plist
+      properties:
+        CFBundleDisplayName: Xinu Bot
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        XinuSharedGroup: $(XINU_SHARED_GROUP)
+        XinuAppGroup: $(XINU_APP_GROUP)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: ShareController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationDictionaryVersion: 2
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 20
+              NSExtensionActivationSupportsMovieWithMaxCount: 5
+              NSExtensionActivationSupportsFileWithMaxCount: 10
+    entitlements:
+      path: Config/XinuShare.entitlements
+      properties:
+        com.apple.security.application-groups: [$(XINU_APP_GROUP)]
+        keychain-access-groups:
+          - $(XINU_SHARED_GROUP)

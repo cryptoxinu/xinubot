@@ -44,6 +44,11 @@ extension Asked {
   }
 }
 
+extension BotRecord {
+  /// Where a new talk with it begins when nobody chose a space.
+  public var usualSpace: Slug? { spaces.first { $0 == "personal" } ?? spaces.first }
+}
+
 extension Needs {
   /// The owner has to come for it. The others end by themselves, or a helper ends them.
   fileprivate var isForApp: Bool {
@@ -105,14 +110,16 @@ extension Workspace {
   }
 
   /// The newest talk with a bot, as a tap on it opens. Without one a new talk is begun, which only the Mac can do.
-  private func talk(
-    with bot: BotRecord, within limit: Duration, while isWanted: @MainActor () -> Bool
+  func talk(
+    with bot: BotRecord, in space: Slug? = nil, within limit: Duration,
+    while isWanted: @MainActor () -> Bool
   ) async throws -> ThreadId? {
     let newest = try await roster().threads.first {
-      $0.thread.bot == bot.slug && !$0.isAside && $0.thread.asleepUntil == nil
+      $0.thread.bot == bot.slug && (space == nil || $0.thread.space == space) && !$0.isAside
+        && $0.thread.asleepUntil == nil
     }
     if let newest { return newest.id }
-    guard let space = bot.spaces.first(where: { $0 == "personal" }) ?? bot.spaces.first,
+    guard let space = space ?? bot.usualSpace,
       await isLive(within: limit, while: { isWanted() })
     else { return nil }
     return try? await newThread(bot: bot.slug, space: space).id

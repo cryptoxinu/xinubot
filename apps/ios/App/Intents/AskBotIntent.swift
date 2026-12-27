@@ -44,7 +44,7 @@ struct AskBotIntent: AppIntent {
     guard !words.text.isBlank else {
       return .result(value: String?.none, dialog: "Nothing was sent.")
     }
-    let reply = await desk.ask(.text(words), quoted: quoted, of: bot?.id)
+    let reply = await desk.ask(words, quoted: quoted, of: bot?.id)
     if let link = reply.link {
       do {
         try await continueInForeground("\(reply.words)", alwaysConfirm: false)

@@ -132,7 +132,7 @@ test('what the job before made comes in as the project and nothing else', (t) =>
     );
   const well = takes((_, put) => {
     put(project, `${FIRST}\n${known.join('\n')}\n`);
-    for (const name of ['XinuPhone', 'XinuNotices']) {
+    for (const name of ['XinuPhone', 'XinuNotices', 'XinuShare']) {
       put(`apps/ios/Config/${name}-Info.plist`, `${XML}<dict>\n</dict>\n`);
       put(`apps/ios/Config/${name}.entitlements`, `${XML}<dict>\n</dict>\n`);
     }
@@ -284,18 +284,20 @@ test('what the job before made comes in as the project and nothing else', (t) =>
   }
 });
 
-test('each setting of `project.yml` stands among the known lines, so that a new one is said on the day it comes', () => {
+test('each setting of `project.yml` and `surfaces.yml` stands among the known lines, so that a new one is said on the day it comes', () => {
   interface Target {
     settings?: { base?: Record<string, unknown> };
     info?: { properties?: object };
     entitlements?: { properties?: object };
   }
-  const spec = parse(readFileSync(join(ROOT, 'apps/ios/project.yml'), 'utf8')) as Target & {
-    targets: Record<string, Target>;
-    packages: Record<string, { path: string }>;
-  };
+  const read = (name: string) =>
+    parse(readFileSync(join(ROOT, 'apps/ios', name), 'utf8')) as Target & {
+      targets: Record<string, Target>;
+      packages: Record<string, { path: string }>;
+    };
+  const [spec, surfaces] = [read('project.yml'), read('surfaces.yml')];
   const known = new Set(readFileSync(join(ROOT, 'apps/ios/Tools/project-lines.txt'), 'utf8').split('\n'));
-  const parts: Target[] = [spec, ...Object.values(spec.targets)];
+  const parts: Target[] = [spec, ...Object.values(spec.targets), ...Object.values(surfaces.targets)];
   const missing: string[] = [];
   for (const [name, value] of parts.flatMap((p) => Object.entries(p.settings?.base ?? {}))) {
     const said = [name, `"${name}"`].flatMap((n) => [
@@ -306,6 +308,7 @@ test('each setting of `project.yml` stands among the known lines, so that a new 
   }
   const words = (v: unknown): string[] => {
     if (Array.isArray(v)) return v.flatMap(words);
+    if (typeof v === 'number') return [`<integer>${v}</integer>`];
     if (typeof v !== 'object' || v === null) return typeof v === 'string' ? [`<string>${v}</string>`] : [];
     return Object.entries(v).flatMap(([k, inner]) => [`<key>${k}</key>`, ...words(inner)]);
   };
@@ -398,6 +401,40 @@ test('it signs with the names of the ignored file, and says which one is missing
   assert.match(options, /<key>method<\/key><string>release-testing<\/string>/);
   assert.match(options, /<key>org\.owner\.bot\.phone<\/key><string>Phone paper<\/string>/);
   assert.match(options, /<key>org\.owner\.bot\.phone\.notices<\/key><string>Notices paper<\/string>/);
+});
+
+test('the parts outside the app are built only where their profile is, and then it has to be named', (t) => {
+  const generated = `process.stdout.write('surfaces ' + process.env.XINU_SURFACES + '\\n');`;
+  const build = (names: string, has: boolean) => {
+    const there = place(t, { names });
+    writeFileSync(join(there.dir, 'tools/src/xcode-generate.ts'), generated);
+    mkdirSync(join(there.dir, 'apps/ios/XinuPhone.xcodeproj'));
+    writeFileSync(
+      join(there.dir, 'apps/ios/XinuPhone.xcodeproj/project.pbxproj'),
+      has ? 'path = XinuShare.appex;' : 'path = XinuNotices.appex;',
+    );
+    return { ...there, done: there.run([]) };
+  };
+  const without = build(LOCAL, false);
+  assert.equal(without.done.status, 0, without.done.stderr);
+  assert.match(without.done.stdout, /^surfaces NO$/m);
+  assert.doesNotMatch(without.read('export.plist'), /phone\.share/);
+
+  const withIt = build(`${LOCAL}XINU_SHARE_PROFILE = Share paper\n`, true);
+  assert.equal(withIt.done.status, 0, withIt.done.stderr);
+  assert.match(withIt.done.stdout, /^surfaces YES$/m);
+  assert.match(
+    withIt.read('export.plist'),
+    /<key>org\.owner\.bot\.phone\.share<\/key><string>Share paper<\/string>/,
+  );
+
+  const missing = build(LOCAL, true);
+  assert.equal(missing.done.status, 1);
+  assert.match(missing.done.stderr, /XINU_SHARE_PROFILE is missing/);
+
+  // The workflow for TestFlight leaves them out until the owner says so.
+  const step = flow.jobs['project']?.steps.find((s) => /xcode-generate/.test(s.run ?? ''));
+  assert.equal(step?.env?.['XINU_SURFACES'], "${{ vars.XINU_SURFACES || 'NO' }}");
 });
 
 test('what it prints holds no team, no prefix and no phone, also when Xcode fails', (t) => {

@@ -20,12 +20,7 @@ public struct SharedFolder: Sendable {
 
   /// All of it goes when the pairing ends. What the system keeps in the container itself is not ours.
   public func clear() throws {
-    for folder in [outbox.folder] {
-      guard FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) else {
-        continue
-      }
-      try FileManager.default.removeItem(at: folder)
-    }
+    try outbox.clear()
   }
 }
 

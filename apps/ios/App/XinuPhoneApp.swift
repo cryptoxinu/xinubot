@@ -6,6 +6,7 @@ import XinuFeatures
 import XinuLink
 import XinuPlatform
 import XinuSecurity
+import XinuShared
 import XinuSync
 
 @main
@@ -30,6 +31,7 @@ struct XinuPhoneApp: App {
       #endif
     }
     .onChange(of: scene) {
+      if scene == .active { Task { await phone.shares.look() } }
       guard scene == .background else { return }
       PhoneDelegate.askForRefresh()
       // Siri knows the bots by the names that they have now, and none after this phone was unpaired.
@@ -42,6 +44,7 @@ struct XinuPhoneApp: App {
 
   private var root: some View {
     AppView(client: phone.client, scanner: scanner)
+      .modifier(ShareLayer(desk: phone.shares, client: phone.client))
       .environment(\.attachmentSources, .phone)
       .environment(\.talkGear, .phone)
   }
@@ -61,6 +64,7 @@ struct XinuPhoneApp: App {
 @MainActor
 final class PhoneDelegate: NSObject, UIApplicationDelegate {
   let client: Client
+  let shares: ShareDesk
   private let notifier: PhoneNotifier
   private let reader: PushReader
   private let catalog = Catalog(registrations)
@@ -86,9 +90,11 @@ final class PhoneDelegate: NSObject, UIApplicationDelegate {
         links: PhoneLinks(), session: PhoneSession(), buildEnds: BuildPaper.ends(of: .main)),
       identities: identities, carrier: carrier, transport: AppWays.standard(carrier))
     desk = NoticeDesk(client: client, catalog: catalog)
+    shares = ShareDesk(
+      client: client, folder: SharedFolder.standard, identities: identities, keys: keys)
     super.init()
     // The system can start the app for an intent alone, and looks for this before any screen is there.
-    let intents = IntentDesk(client: client)
+    let intents = IntentDesk(client: client, shares: shares)
     AppDependencyManager.shared.add(dependency: intents)
   }
 

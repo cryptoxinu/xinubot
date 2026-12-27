@@ -16,7 +16,9 @@ if [ ! -f "$names" ]; then
 fi
 
 out=dist/phone
-node tools/src/xcode-generate.ts
+# The parts outside the app need a profile of their own, which this Mac may not have.
+if grep -qE '^XINU_SHARE_PROFILE[[:space:]]*=[[:space:]]*[^[:space:]]' "$names"; then surfaces=YES; else surfaces=NO; fi
+XINU_SURFACES="$surfaces" node tools/src/xcode-generate.ts
 apps/ios/Tools/archive.sh release-testing "$out"
 echo "The app is in $out."
 

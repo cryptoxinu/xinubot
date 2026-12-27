@@ -13,7 +13,14 @@ out="$(cd "$2" && pwd)"
 
 names=apps/ios/Config/Identity.local.xcconfig
 value() { sed -n "s/^$1[[:space:]]*=[[:space:]]*//p" "$names" 2>/dev/null | tail -n 1; }
-for name in XINU_TEAM XINU_PREFIX XINU_PHONE_PROFILE XINU_NOTICES_PROFILE; do
+needed=(XINU_TEAM XINU_PREFIX XINU_PHONE_PROFILE XINU_NOTICES_PROFILE)
+# Whether the project has the parts of `surfaces.yml`.
+more=''
+if grep -qs 'XinuShare\.appex' apps/ios/XinuPhone.xcodeproj/project.pbxproj; then
+  more=yes
+  needed+=(XINU_SHARE_PROFILE)
+fi
+for name in "${needed[@]}"; do
   if [ -z "$(value "$name")" ]; then
     echo "$name is missing in $names" >&2
     exit 1
@@ -25,6 +32,8 @@ prefix="$(value XINU_PREFIX)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
+share=''
+[ -z "$more" ] || share="<key>$prefix.phone.share</key><string>$(value XINU_SHARE_PROFILE)</string>"
 cat >"$work/export.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
@@ -36,20 +45,21 @@ cat >"$work/export.plist" <<PLIST
   <key>provisioningProfiles</key><dict>
     <key>$prefix.phone</key><string>$(value XINU_PHONE_PROFILE)</string>
     <key>$prefix.phone.notices</key><string>$(value XINU_NOTICES_PROFILE)</string>
+    $share
   </dict>
 </dict></plist>
 PLIST
 
 errors() {
-  local said phone notices kind words
+  local said name kind words
   said="$(grep -E 'error:' "$work/log" | sort -u | head -n 40)" || return 0
   if [ -z "${CI:-}${GITHUB_ACTIONS:-}" ]; then
     said="${said//"$team"/<team>}"
     said="${said//"$prefix"/<prefix>}"
-    phone="$(value XINU_PHONE_PROFILE)"
-    notices="$(value XINU_NOTICES_PROFILE)"
-    said="${said//"$phone"/<profile>}"
-    said="${said//"$notices"/<profile>}"
+    for name in "${needed[@]:2}"; do
+      name="$(value "$name")"
+      said="${said//"$name"/<profile>}"
+    done
     printf '%s\n' "$said"
     return 0
   fi

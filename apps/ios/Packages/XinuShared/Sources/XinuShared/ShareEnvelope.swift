@@ -11,10 +11,15 @@ public struct ShareEnvelope: Codable, Sendable, Equatable, Identifiable {
   public let id: UUID
   public let comment: String
   public let items: [SharedItem]
+  /// The one that was named already, as through Siri. The owner can still pick another.
+  public let bot: Slug?
   public let createdAt: Date
 
-  public init(id: UUID, comment: String, items: [SharedItem], createdAt: Date) {
+  public init(
+    id: UUID, comment: String, items: [SharedItem], bot: Slug? = nil, createdAt: Date
+  ) {
     self.id = id
+    self.bot = bot
     self.comment = comment
     self.items = items
     self.createdAt = createdAt

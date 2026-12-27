@@ -97,6 +97,12 @@ public struct ShareOutbox: Sendable {
     do { return try box.open(part: part, sealed) } catch { throw ShareError.unreadable }
   }
 
+  /// Everything that waits, and what is not finished.
+  public func clear() throws {
+    guard FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) else { return }
+    try FileManager.default.removeItem(at: folder)
+  }
+
   public func remove(_ id: UUID) throws {
     let place = place(id)
     guard FileManager.default.fileExists(atPath: place.path(percentEncoded: false)) else { return }
@@ -180,9 +186,9 @@ public final class ShareWriter: Sendable {
 
   /// The letter comes last and the name of the folder after it, in one step. Whenever the extension is ended, there is a
   /// whole envelope or none.
-  public func finish(comment: String, at now: Date = Date()) throws {
+  public func finish(comment: String, bot: Slug? = nil, at now: Date = Date()) throws {
     let envelope = ShareEnvelope(
-      id: id, comment: comment, items: items, createdAt: now)
+      id: id, comment: comment, items: items, bot: bot, createdAt: now)
     guard !envelope.items.isEmpty || !comment.isEmpty else { throw ShareError.nothing }
     let words = Pieces(try JSONEncoder().encode(envelope))
     try write(ShareOutbox.letter) { handle in

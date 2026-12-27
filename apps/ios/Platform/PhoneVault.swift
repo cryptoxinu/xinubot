@@ -1,9 +1,12 @@
 import Foundation
 import XinuPlatform
+import XinuShared
 
 /// The folder that holds the store of the pairing. The phone can read it only while it is unlocked, and no backup holds it.
 struct PhoneVault: MirrorVault {
   let folder: URL
+  /// What the extensions of the app hold. It goes with the store, in the same step of a removal.
+  var shared: SharedFolder? = SharedFolder.standard
 
   static var standard: URL { .applicationSupportDirectory.appending(path: "Store") }
   /// Copies of files that the system carries up while the phone may be locked, each for as long as that takes. Nothing in
@@ -33,6 +36,7 @@ struct PhoneVault: MirrorVault {
   func lock() {}
 
   func destroy() throws {
+    try shared?.clear()
     guard FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) else { return }
     try FileManager.default.removeItem(at: folder)
   }

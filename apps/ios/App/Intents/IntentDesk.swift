@@ -9,27 +9,33 @@ import XinuSync
 @MainActor
 final class IntentDesk {
   private let client: Client
+  private let shares: ShareDesk?
   private let isUnlocked: @MainActor () -> Bool
 
   /// `isUnlocked`: the files of the app can be read, which they cannot from soon after the phone was locked.
+  /// `shares` takes words for which there is no talk yet.
   init(
-    client: Client,
+    client: Client, shares: ShareDesk? = nil,
     isUnlocked: @escaping @MainActor () -> Bool = { UIApplication.shared.isProtectedDataAvailable }
   ) {
     self.client = client
+    self.shares = shares
     self.isUnlocked = isUnlocked
   }
 
   func bots() async -> [BotRecord] { isUnlocked() ? await client.bots() : [] }
 
   /// `quoted`: what a step before handed over, such as a page or a mail. It is no order of the owner.
-  func ask(_ words: MessageBlock, quoted: String?, of bot: Slug?) async -> AskReply {
-    var blocks = [words]
+  func ask(_ words: TextBlock, quoted: String?, of bot: Slug?) async -> AskReply {
+    var blocks: [MessageBlock] = [.text(words)]
     if let quoted, !quoted.isEmpty {
       blocks.append(.text(TextBlock(text: quoted, inputKind: .quoted)))
     }
     do {
       let asked = try await client.ask(blocks, of: bot)
+      if asked == .noTalk, shares?.keep(words.text, quoted: quoted, for: bot) == true {
+        return .kept
+      }
       // The phone may have been locked while the bot was at work.
       return AskReply(asked, isUnlocked: isUnlocked())
     } catch WorkspaceError.messageTooLong {
@@ -39,10 +45,17 @@ final class IntentDesk {
     }
   }
 
-  /// Shows the talk with these words in its field. False: there is no talk that could take them.
+  /// Shows the talk with these words in its field. Without a talk the app keeps them and asks where they go. False:
+  /// neither can be done.
   func write(_ words: String, to bot: Slug?) async -> Bool {
-    guard let link = try? await client.capture(words, for: bot) else { return false }
-    client.destination = link
+    if let link = try? await client.capture(words, for: bot) {
+      client.destination = link
+      return true
+    }
+    guard !words.isEmpty, let shares, shares.keep(words, quoted: nil, for: bot) else {
+      return false
+    }
+    await shares.look()
     return true
   }
 
@@ -62,6 +75,10 @@ struct AskReply: Equatable, Sendable {
 extension AskReply {
   /// More than this nobody listens to. The whole of it is in the talk.
   static let longest = 700
+
+  /// There is no talk for the words yet. They wait where shared things wait.
+  static let kept = AskReply(
+    words: "Your Mac cannot be reached now. Your words are kept. Open Xinu Bot later to send them.")
 
   init(_ asked: Asked, isUnlocked: Bool) {
     switch asked {

@@ -1,6 +1,9 @@
 # Xinu Bot for the iPhone. Who signs it is never written here: that stands in an ignored file beside
 # `Config/Identity.xcconfig`.
 name: XinuPhone
+include:
+  - path: surfaces.yml
+    enable: ${XINU_SURFACES}
 options:
   bundleIdPrefix: dev.example.xinubot
   deploymentTarget:
@@ -30,6 +33,7 @@ targets:
       - package: XinuSecurity
         product: XinuSecurity
       - package: XinuSync
+      - package: XinuShared
       - package: XinuLink
         product: XinuLink
       - package: Look
@@ -138,6 +142,8 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: XinuPhone
 packages:
+  XinuShared:
+    path: Packages/XinuShared
   XinuPlatform:
     path: ../shared/Packages/XinuPlatform
   XinuSecurity:

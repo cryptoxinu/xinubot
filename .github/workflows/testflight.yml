@@ -56,7 +56,11 @@ jobs:
         with:
           node-version-file: .node-version
           package-manager-cache: false
-      - run: node tools/src/fetch-tools.ts && node tools/src/xcode-generate.ts
+      # The parts outside the app, as the page in the share menu, need an app group and profiles that the owner makes once
+      # at Apple. Until the variable XINU_SURFACES of this repository says YES, the app is built without them.
+      - env:
+          XINU_SURFACES: ${{ vars.XINU_SURFACES || 'NO' }}
+        run: node tools/src/fetch-tools.ts && node tools/src/xcode-generate.ts
       - run: tar -cf "$RUNNER_TEMP/project.tar" apps/ios/XinuPhone.xcodeproj apps/ios/Config
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -67,7 +71,8 @@ jobs:
 
   # Installs no package, so nothing but this repository, its pinned Swift packages and Apple's tools sees a secret:
   # XINU_DISTRIBUTION (the certificate "Apple Distribution" with its key, as base64 of a .p12 file) and its password,
-  # XINU_PHONE_PROFILE and XINU_NOTICES_PROFILE (the two provisioning profiles, base64), XINU_TEAM and XINU_PREFIX, and
+  # XINU_PHONE_PROFILE and XINU_NOTICES_PROFILE (the two provisioning profiles, base64), XINU_TEAM and XINU_PREFIX, with
+  # XINU_SURFACES also XINU_SHARE_PROFILE, and
   # the App Store Connect key: XINU_STORE_KEY (the text of the .p8 file), XINU_STORE_KEY_ID, XINU_STORE_ISSUER.
   upload:
     if: github.ref == 'refs/heads/main'
@@ -102,6 +107,7 @@ jobs:
           CERTIFICATE_PASSWORD: ${{ secrets.XINU_DISTRIBUTION_PASSWORD }}
           PHONE_PROFILE: ${{ secrets.XINU_PHONE_PROFILE }}
           NOTICES_PROFILE: ${{ secrets.XINU_NOTICES_PROFILE }}
+          SHARE_PROFILE: ${{ secrets.XINU_SHARE_PROFILE }}
           TEAM: ${{ secrets.XINU_TEAM }}
           PREFIX: ${{ secrets.XINU_PREFIX }}
         run: |
@@ -134,6 +140,7 @@ jobs:
             printf 'XINU_TEAM = %s\nXINU_PREFIX = %s\n' "$TEAM" "$PREFIX"
             printf 'XINU_PHONE_PROFILE = %s\n' "$(named phone "$PHONE_PROFILE")"
             printf 'XINU_NOTICES_PROFILE = %s\n' "$(named notices "$NOTICES_PROFILE")"
+            [ -z "$SHARE_PROFILE" ] || printf 'XINU_SHARE_PROFILE = %s\n' "$(named share "$SHARE_PROFILE")"
           } > apps/ios/Config/Identity.local.xcconfig
       - name: Archive and sign
         env:
