@@ -3,6 +3,7 @@ import type { TestContext } from 'node:test';
 import type { DigestCard, Json, JsonObject, Labels } from '@xinu/proto';
 import { folderOf } from '../../src/bots/recipe.ts';
 import { starter } from '../../src/bots/starters.ts';
+import { NEAR_MS, PRECISION_MS } from '../../src/connectors/mail/news.ts';
 import { systemClock } from '../../src/clock.ts';
 import { signed } from './engine-start.ts';
 import { samAtWork } from './fake-auth/profiles.ts';
@@ -129,7 +130,9 @@ export async function pipelineDaemon(
     });
     return items.length === 0 ? says('Done.') : { events: [...items.map(call), { stop: 'tool_calls' }] };
   };
-  const m = await mailDaemon(t, answers, { spaces: ['personal', 'work'] });
+  // Start the watch before delivery, including for the restarted daemon that uses the real clock.
+  const lead = NEAR_MS + PRECISION_MS;
+  const m = await mailDaemon(t, answers, { spaces: ['personal', 'work'], clockOff: -lead });
   const { d } = m;
   const calendars = new FakeCalendars(m.web, systemClock, m.auth);
   for (const name of ['bots', 'trackers', 'scheduler', 'triggers', 'mail', 'calendar-contacts'])
@@ -188,6 +191,7 @@ export async function pipelineDaemon(
   if (wanted.includes('investor-mail')) await until('it knows its place in the mail', () => mailAt() > 0);
   if (wanted.includes('after-the-meeting'))
     await until('it knows its place in the calendar', () => calendarAt() > 0);
+  await d.waited(lead);
   const underWay = () =>
     d.rows(
       `SELECT o.automation, o.state, o.due_at, r.state AS run, r.state_reason FROM occurrences o
