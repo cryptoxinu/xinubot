@@ -68,7 +68,7 @@ const FINDS: Record<string, JsonObject> = {
     ['ramipril', 'metformin', 'lisinopril'].flatMap((name) => {
       const dose = (value: string, more: JsonObject = {}): JsonObject =>
         item({ predicate: `medication/${name}`, value, sensitive: true, ...more });
-      const now = dose('10 mg', { updates: row(`5 mg ${name}`) });
+      const now = dose('10 mg', { updates: row(`5 mg ${name} every day`) });
       return [
         [`I take 5 mg ${name}`, dose(`5 mg ${name}`)],
         [`changed my ${name} to 10 mg`, now],
@@ -198,7 +198,7 @@ test('daemon.unsettled: a dose that the owner was asked about is told with both 
   };
   const both = (name: string): RegExp =>
     new RegExp(
-      `not settled: "10 mg(?: ${name})?" said on (\\S+)(?: in "[^"]*")? or "5 mg ${name}" said on ([\\d-]+)(?: in "[^"]*")?\\. Tell each`,
+      `not settled: "10 mg(?: ${name})?" said on (\\S+)(?: in "[^"]*")? or medication "5 mg ${name} every day" said on ([\\d-]+)(?: in "[^"]*")?\\. Tell each`,
     );
   /** What a new talk is given of a dose: the lines that name it, and whether each says that it is not settled. */
   const dose = async (name: string): Promise<{ lines: string[]; open: boolean[] }> => {
@@ -224,7 +224,7 @@ test('daemon.unsettled: a dose that the owner was asked about is told with both 
   assert.equal(await say(d, 'What is my ramipril dose?', 'primary', 'work'), '');
   await tap(0);
   const after = await dose('ramipril');
-  assert.deepEqual([after.open, /earlier: "5 mg/.test(after.lines.join())], [[false], true]);
+  assert.deepEqual([after.open, /earlier: medication "5 mg/.test(after.lines.join())], [[false], true]);
 
   await change('metformin');
   await tap(-1);
@@ -244,7 +244,7 @@ test('daemon.unsettled: a dose that the owner was asked about is told with both 
   assert.deepEqual((await dose('lisinopril')).open, [true]);
   await tap(0);
   const settled = await dose('lisinopril');
-  assert.deepEqual([settled.open, /earlier: "5 mg/.test(settled.lines.join())], [[false], true]);
+  assert.deepEqual([settled.open, /earlier: medication "5 mg/.test(settled.lines.join())], [[false], true]);
 
   // The line about it has an undo: both hold again, and the question is back.
   const [line] = d.rows(

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { draftOfFiles } from '../../src/bots/file-proposals.ts';
-import { item, row } from '../support/capture-lab.ts';
+import { isOver, item, row } from '../support/capture-lab.ts';
 import { type Writer, memoryStart } from '../support/memory-start.ts';
 import { codeIs } from '../support/temp-store.ts';
 
@@ -119,6 +119,7 @@ test('memory.correction: the next turn of every conversation has the new value, 
     partner: { ...ROLE, value: 'partner at Fennel Capital' },
     broker: { ...ROLE, value: 'broker at Beta Bank', updates: row('partner at Fennel Capital') },
   });
+  x.settles = (_, words) => isOver(words);
   const [one, other, brief] = [x.chat(), x.chat(), x.chat()];
   await x.tell(one, 'Ilse Brandt is a partner at Fennel Capital.');
   await x.tell(brief, 'Hello, shall we write to her?');
@@ -156,12 +157,32 @@ test('memory.correction: the next turn of every conversation has the new value, 
   assert.equal(x.file(sheet), '- The office opens at nine.\n');
 });
 
+test('memory.beside: a conversation that began with one value is told of the other as soon as that was said', async (t) => {
+  const x = await memoryStart(t);
+  x.put({ 'bots/primary/memory/work/MEMORY.md': '- Ilse Brandt is a partner at Fennel Capital.\n' });
+  x.writer = finds({
+    partner: { ...ROLE, value: 'partner at Fennel Capital' },
+    broker: { ...ROLE, value: 'broker at Beta Bank', updates: row('partner at Fennel Capital') },
+  });
+  const [one, other] = [x.chat(), x.chat()];
+  await x.tell(one, 'Ilse Brandt is a partner at Fennel Capital.');
+  await x.tell(other, 'Hello, shall we plan the week?');
+  // Nobody has said whether the first is over.
+  await x.tell(one, 'Ilse Brandt is a broker at Beta Bank.');
+  await x.tell(other, 'And what about the boiler?');
+  const both = /not settled: "broker at Beta Bank" said on [^|]* or "partner at Fennel Capital" said on /;
+  assert.match(x.recalled(), both);
+  await x.tell(other, 'And what about the garden?');
+  assert.doesNotMatch(x.recalled(), /broker/, 'said once is enough');
+});
+
 test('recall.round: a talk of long ago does not bring back what was corrected since, however short it is', async (t) => {
   const x = await memoryStart(t);
   x.writer = finds({
     'is VP': { ...ROLE, value: 'VP' },
     'is CEO': { ...ROLE, value: 'CEO', updates: row('VP') },
   });
+  x.settles = (_, words) => isOver(words);
   const old = x.chat();
   await x.tell(old, 'Ilse Brandt is VP and looks after the cobalt lighthouse.');
   await x.tell(x.chat(), 'Ilse Brandt is CEO now.');
@@ -174,8 +195,8 @@ test('recall.round: a talk of long ago does not bring back what was corrected si
   );
   await x.away(30 * 60 * MINUTE);
   await x.tell(old, 'Who looks after the cobalt lighthouse?');
-  assert.match(x.recalled(), /"CEO"/);
-  assert.doesNotMatch(x.recalled(), /"VP"/);
+  assert.match(x.recalled(), /\| "CEO" \|.* earlier: "VP" said on /);
+  assert.doesNotMatch(x.recalled(), /\| "VP"/);
 });
 
 test('recall.given_up: a turn waits 150 ms, and what is found later changes nothing', async (t) => {
