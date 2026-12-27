@@ -8957,8 +8957,12 @@ rules 28 and 29 of L89 want the rules of a task held before every action of its 
 8. **Looking something up is no act.** What code knows as a lookup on a site (R-540), and what is filled into a field, is
    none of booking, buying, sending, submitting and deleting, whatever the control is called. A ban on the place itself
    still holds for it.
+9. **The Trash is a deletion to its owner.** "Never delete anything" also forbids moving anything of the owner to the
+   Trash, whatever tool or button does it, though it could be brought back from there. What the bot made for itself in its
+   workspace is not the owner's, and it goes on tidying that. One thing of the owner among several is enough to stop the
+   call.
 
-*Tests:* `rule-before-act` (each kind of check in `run_everything` with a standing permission; through a child, a page that
+*Tests:* `no-trash` (in an opened folder, alone, beside a file of the bot, and in a talk without the task), `rule-before-act` (each kind of check in `run_everything` with a standing permission; through a child, a page that
 leads on, and a kill while the card waits), `in-force`, `bans`, `rules.no_way_round` (a link, a script and a redirect in a real
 browser).
 
