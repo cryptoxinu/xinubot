@@ -349,6 +349,8 @@ public actor SyncEngine {
   }
 
   private func connect(_ connected: () -> Void) async throws {
+    // From an earlier connection or start that ended before the snapshot was in.
+    if try await store.link().needsSnapshot { await news.lostTrack() }
     // What answers at this address now can be another one than before.
     isProven = false
     // What was said last stays on the screen until a try succeeds, so it does not flicker.
@@ -490,6 +492,7 @@ public actor SyncEngine {
         throw DaemonError.refused(.snapshotNeeded)
       }
     }
+    await news.keptTrack()
     try await fillNumbers()
   }
 
@@ -515,6 +518,7 @@ public actor SyncEngine {
 
   /// One cut through everything, in parts. Nothing is stored before the last of them is here.
   private func readSnapshot(_ link: Link, _ tries: inout Int) async throws {
+    await news.lostTrack()
     guard tries < Self.snapshotTries else { throw DaemonError.refused(.snapshotNeeded) }
     tries += 1
     var snapshot = try Lenient.snapshot(
@@ -529,6 +533,9 @@ public actor SyncEngine {
     try await forget(snapshot.missed.flatMap(\.refs))
     await withdraw(snapshot.missed.flatMap { $0.reworded ?? [] })
     try await store.replace(with: snapshot)
+    // The number before the first answer of a Mac is 0, and then nothing was read of it yet.
+    await news.caughtUp(
+      snapshot.missed, isReplaced: link.epoch != 0 && link.epoch != snapshot.epoch)
     numbered = []
     // The events that would have told the number are not read any more.
     await notifier.setBadge(snapshot.inbox.badge)
@@ -587,6 +594,7 @@ public actor SyncEngine {
       // The daemon proved itself in the greeting and at the opening of this stream.
       if let side = error.tooOld { throw DaemonError.tooOld(side) }
       guard error.code == .snapshotRequired else { throw DaemonError.unsigned(error) }
+      await news.lostTrack()
       try await store.askForSnapshot()
       throw DaemonError.refused(.snapshotNeeded)
     }
@@ -838,6 +846,7 @@ public actor SyncEngine {
       return true
     }
     if body.needsSnapshot {
+      await news.lostTrack()
       try? await store.askForSnapshot()
       reconnect()
       return true

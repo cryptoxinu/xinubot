@@ -60,8 +60,25 @@ public final class News {
   public private(set) var automations = 0
   /// How far an update is, and a new version that can be had.
   public private(set) var updates = 0
+  /// The log of the Mac no longer goes back to what this device heard last, so something may have been deleted for good
+  /// that it does not know of. A page that keeps copies shows none of them until this is over.
+  public private(set) var isUnsure = false
+  /// So often the log was jumped over. What changed in between came as no event of its own.
+  public private(set) var jumps = 0
   @ObservationIgnored var onDevices: (() -> Void)?
   @ObservationIgnored var onArrival: ((DeviceId, Millis) -> Void)?
+
+  func lostTrack() { if !isUnsure { isUnsure = true } }
+  /// The log goes back that far after all, and every event of it is in.
+  func keptTrack() { if isUnsure { isUnsure = false } }
+
+  /// A snapshot took the place of the events. `isReplaced`: the Mac came back from a backup, so what was read of it
+  /// before is not what it has now.
+  func caughtUp(_ missed: [MissedEntry], isReplaced: Bool) {
+    jumps += 1
+    if isReplaced || missed.contains(where: { $0.kind == .purge }) { library.purges += 1 }
+    isUnsure = false
+  }
 
   func take(_ events: [EventFrame]) {
     for event in events {
