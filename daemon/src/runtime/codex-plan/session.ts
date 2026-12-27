@@ -21,6 +21,7 @@ import type {
 } from '../claude-plan/transport.ts';
 import { mcpName } from '../claude-plan/tool-server.ts';
 import { failureOf } from './errors.ts';
+import { Frames, failedFrame, result } from './frames.ts';
 import type { Room } from './limits.ts';
 import {
   Program,
@@ -55,41 +56,6 @@ const BUSY_MS = 60_000;
 
 export function openSession(p: ProgramParts, o: SessionOptions): SubscriptionSession {
   return new CodexSession(p, o);
-}
-
-/** What the program has told and nobody has read yet. */
-class Frames {
-  readonly #items: SdkMessage[] = [];
-  #wake: (() => void) | null = null;
-  #end: { why: Error | null } | null = null;
-  push(m: SdkMessage): void {
-    if (this.#end !== null) return;
-    this.#items.push(m);
-    this.#wake?.();
-  }
-  end(why: Error | null): void {
-    this.#end ??= { why };
-    this.#wake?.();
-  }
-  /** This one comes next and nothing after it. What was still waiting to be read is dropped. */
-  last(m: SdkMessage): void {
-    if (this.#end !== null) return;
-    this.#items.splice(0, Infinity, m);
-    this.end(null);
-  }
-  /** Null: nothing more comes. */
-  async next(): Promise<SdkMessage | null> {
-    for (;;) {
-      const m = this.#items.shift();
-      if (m !== undefined) return m;
-      if (this.#end !== null) {
-        if (this.#end.why !== null) throw this.#end.why;
-        return null;
-      }
-      await new Promise<void>((r) => (this.#wake = r));
-      this.#wake = null;
-    }
-  }
 }
 
 /** What one turn has come to so far. */
@@ -549,17 +515,6 @@ class CodexSession implements SubscriptionSession {
 const answer = (text: string, success: boolean): JsonObject => ({
   contentItems: [{ type: 'inputText', text }],
   success,
-});
-const result = (o: Partial<SdkResultMessage>): SdkResultMessage => ({
-  type: 'result',
-  subtype: 'success',
-  ...o,
-});
-const failedFrame = (
-  error: NonNullable<Extract<SdkMessage, { type: 'assistant' }>['error']>,
-): SdkMessage => ({
-  ...{ type: 'assistant', message: { content: [] } },
-  error,
 });
 /** With a time only when the plan is used up. After any other refusal it is asked again in a while. */
 const limitFrame = (room: Room | null): SdkMessage => ({

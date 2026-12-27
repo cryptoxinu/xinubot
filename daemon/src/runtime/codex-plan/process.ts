@@ -153,8 +153,8 @@ async function loginAt(path: string, made: string, isFarewell: boolean): Promise
   return login;
 }
 /** The rules of the sandbox know a file by its real path alone. */
-async function folderAt(path: string): Promise<string> {
+export async function folderAt(path: string): Promise<string> {
   await mkdir(path, { recursive: true, mode: 0o700 });
   return realpath(path);
 }
-const quoted = (word: string): string => `'${word.replaceAll("'", `'\\''`)}'`;
+export const quoted = (word: string): string => `'${word.replaceAll("'", `'\\''`)}'`;

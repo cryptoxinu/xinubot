@@ -54,6 +54,8 @@ export interface Pins {
   digests?: Record<string, string>;
   /** Where the program lies in its platform package, by platform. Without it: `claude`, at the top of the package. */
   programs?: Record<string, string>;
+  /** The packages hold their files at the top. Those of npm have a folder `package/` around everything. */
+  isFlat?: boolean;
 }
 
 export const PINS = bundled as Pins;
@@ -277,6 +279,7 @@ async function layDownTarGz(
   pkgDir: string,
   tally: { bytes: number; files: number },
   fileCap: number,
+  isFlat: boolean,
 ): Promise<string[]> {
   const root = resolve(pkgDir);
   const written: string[] = [];
@@ -347,7 +350,7 @@ async function layDownTarGz(
         paxPath = null;
         if (type !== '0' && type !== '\0' && type !== '5')
           throw new XinuError('tool_failed', `the archive holds a ${describeType(type)}, which is refused`);
-        const inside = stripPackage(name);
+        const inside = isFlat ? name.replace(/^(\.\/)+|\/+$/g, '') || null : stripPackage(name);
         if (inside === null) continue; // the bare `package/` dir, or an entry outside it
         const full = resolve(pkgDir, inside);
         if (full !== root && !full.startsWith(root + sep))
@@ -444,7 +447,7 @@ async function installOne(o: {
       checkIntegrity(pin.name, bytes, pin.integrity);
       const pkgDir = join(staging, 'node_modules', pin.name);
       const cap = pin.platform === undefined ? MAX_FILE_BYTES : MAX_PLATFORM_FILE_BYTES;
-      const written = await layDownTarGz(bytes, pkgDir, tally, cap);
+      const written = await layDownTarGz(bytes, pkgDir, tally, cap, pins.isFlat === true);
       for (const f of written) {
         const rel = relative(staging, f);
         const sha = sha256Hex(await readFile(f));
