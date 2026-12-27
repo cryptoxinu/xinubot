@@ -4303,6 +4303,7 @@ export interface ProposalResolveRequest {
   scope?: string;
   confirmReplace?: boolean;
   drop?: string[];
+  records?: RecordId[];
   authority?: OwnerSigned;
 }
 
@@ -4638,6 +4639,7 @@ export interface RecordWritten {
   id: RecordId;
   rev: number;
   change: "added" | "changed" | "unchanged" | "removed" | "unknown";
+  left?: number;
 }
 
 /** was and now: the two values in words. */
