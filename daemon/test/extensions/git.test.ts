@@ -9,7 +9,9 @@ import { XinuError } from '../../src/errors.ts';
 import { wishOf } from '../../src/mcp/extensions/git/address.ts';
 import { PACK_LIMITS, objectsIn } from '../../src/mcp/extensions/git/pack.ts';
 import { filesOfCommit } from '../../src/mcp/extensions/git/tree.ts';
-import { packIn, refsIn, requireSpeaks } from '../../src/mcp/extensions/git/wire.ts';
+import { MOST_EMPTY, MOST_LINES, packIn, refsIn, requireSpeaks } from '../../src/mcp/extensions/git/wire.ts';
+import { Line } from '../../src/mcp/extensions/line.ts';
+import { COPY_LIMITS } from '../../src/mcp/pinned-copy.ts';
 import { gitIn } from '../support/real-git.ts';
 import { HELLO, blob, commit, delta, headOf, lines, nameOf, packOf, packed, tree } from './git-web.ts';
 import { newFolder, put } from './support.ts';
@@ -105,6 +107,19 @@ test('git.wire: only the second version of the protocol is spoken, and no word o
     );
 });
 
+test('git.wire: a pack in millions of small pieces is refused, and the pieces without a byte that git sends are not', () => {
+  const sent = (...pieces: string[]): Buffer => lines('packfile\n', ...pieces);
+  const many = (n: number, piece: string): string[] => Array.from({ length: n }, () => piece);
+  // Git writes them every few seconds while it makes a pack.
+  assert.equal(packIn(sent(...many(MOST_EMPTY, '\x01'), '\x01ab', '\x01c')).toString(), 'abc');
+  assert.throws(() => packIn(sent('\x01ab', ...many(MOST_EMPTY + 1, '\x01'))), refused(/as git does/));
+  assert.throws(() => packIn(sent('\x01ab', ...many(MOST_EMPTY + 1, '\x02'))), refused(/as git does/));
+  // With the first line and the mark at the end these are as many lines as are read.
+  assert.equal(packIn(sent(...many(MOST_LINES - 2, '\x01x'))).length, MOST_LINES - 2);
+  assert.throws(() => packIn(sent(...many(MOST_LINES - 1, '\x01x'))), refused(/as git does/));
+  assert.throws(() => packIn(Buffer.concat([Buffer.from('0004'), sent('\x01x')])), refused(/as git does/));
+});
+
 test('git.pack: what the real git packs comes out byte by byte, also what it has packed as a difference', async (t) => {
   const dir = newFolder(t);
   gitIn(dir, 'init', '-q', '-b', 'main');
@@ -173,6 +188,7 @@ test('git.pack: a hostile pack is refused before it takes room or time', async (
     ['less than it says', packOf([one, { base: at, body: delta(100, 300, copyAll) }]), /damaged/],
     ['too much from little', packOf([one, { base: at, body: delta(100, 2_000_000, copyAll) }]), /damaged/],
     ['cut in the middle', packOf([one, { base: at, body: delta(100, 100, [0x91]) }]), /damaged/],
+    ['steps of nothing', packOf([one, { base: at, body: delta(100, 100, [0, 0, 0], copyAll) }]), /damaged/],
   ];
   for (const [what, pack, why] of cases)
     await assert.rejects(objectsIn(pack, never, small), refused(why), what);
@@ -180,6 +196,84 @@ test('git.pack: a hostile pack is refused before it takes room or time', async (
   const both = await objectsIn(packOf([{ base: at, body: delta(100, 101, copyAll, [1, 65]) }, one]), never);
   assert.deepEqual([...both.keys()], [at, nameOf(blob(`${'x'.repeat(100)}A`))]);
   await assert.rejects(objectsIn(sound, AbortSignal.abort()), refused(/stopped/));
+
+  // A small difference that would really make a file above the limit, while all together stays below its own.
+  const twice = { base: at, body: delta(100, 200, copyAll, copyAll) };
+  const limits = { objects: 5, objectBytes: 199, allBytes: 1_000_000 };
+  await assert.rejects(objectsIn(packOf([one, twice]), never, limits), refused(/damaged/));
+  assert.equal((await objectsIn(packOf([one, twice]), never, { ...limits, objectBytes: 200 })).size, 2);
+});
+
+test('git.pack: while it is unpacked everything else has its turn, and a stop holds in the middle', async () => {
+  const one = blob(Buffer.alloc(65_536, 'x'));
+  // Each makes 4 MB out of some hundred bytes, so all the work is in putting the differences on.
+  const steps = Array.from({ length: 64 }, () => [0x80]);
+  const large = Array.from({ length: 30 }, () => ({
+    ...{ base: nameOf(one), body: delta(65_536, 64 * 65_536, ...steps) },
+  }));
+  const small = Array.from({ length: 5000 }, (_, n) => blob(`${n}`));
+  for (const [what, pack] of [
+    ['a few large ones', packOf([one, ...large])],
+    ['many small ones', packOf(small)],
+  ] as const) {
+    let turns = 0;
+    let isOver = false;
+    const other = (): void => {
+      turns += 1;
+      if (!isOver) setImmediate(other);
+    };
+    setImmediate(other);
+    await objectsIn(pack, never);
+    isOver = true;
+    assert.ok(turns >= 8, `${what}: others had ${turns} turns`);
+
+    const stop = new AbortController();
+    setImmediate(() => stop.abort());
+    await assert.rejects(objectsIn(pack, stop.signal), refused(/stopped/), what);
+  }
+});
+
+test('git.line: one repository at a time, the owner before what goes on by itself, and a stop takes one out of the line', async () => {
+  const line = new Line();
+  const said: string[] = [];
+  const ended = (): Error => new Error('stopped');
+  const gates = new Map<string, () => void>();
+  const run = (name: string, isQuiet = false, signal: AbortSignal = never): Promise<void> =>
+    line.run(
+      async () => {
+        said.push(name);
+        await new Promise<void>((resolve) => gates.set(name, resolve));
+      },
+      { signal, isQuiet, ended },
+    );
+  const stop = new AbortController();
+  const first = run('first');
+  const quiet = [run('quiet 1', true), run('quiet 2', true)];
+  const gone = run('gone', false, stop.signal);
+  const owner = run('owner');
+  stop.abort();
+  await assert.rejects(gone, /stopped/);
+  await assert.rejects(run('late', false, stop.signal), /stopped/);
+  assert.deepEqual(said, ['first']);
+  for (const [name, work] of [
+    ['first', first],
+    ['owner', owner],
+    ['quiet 1', quiet[0]],
+    ['quiet 2', quiet[1]],
+  ] as const) {
+    assert.equal(said.at(-1), name);
+    gates.get(name)?.();
+    await work;
+    // The next one begins behind that promise.
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.deepEqual(said, ['first', 'owner', 'quiet 1', 'quiet 2']);
+  const fails = line.run(() => Promise.reject(new Error('it broke')), { signal: never, ended });
+  await assert.rejects(fails, /it broke/);
+  const next = run('next');
+  await new Promise((resolve) => setImmediate(resolve));
+  gates.get('next')?.();
+  await next;
 });
 
 test('git.tree: one entry that is no plain file at a plain place refuses all of it', () => {
@@ -246,4 +340,31 @@ test('git.tree: one entry that is no plain file at a plain place refuses all of 
   );
   for (const none of ['nothing', 'run.sh', 'part/SKILL.md'])
     assert.throws(() => filesOfCommit(objects, name, none), refused(/no such folder/));
+});
+
+test('git.tree: two entries of one name, more than 2,000 files and more than 50 MB are refused, each by its own guard', () => {
+  const [one, other] = [blob('one'), blob('other')];
+  const at = (root: GitObject, ...more: GitObject[]): [ReadonlyMap<string, GitObject>, string] => {
+    const top = commit(root);
+    return [new Map([top, root, ...more].map((o) => [nameOf(o), o])), nameOf(top)];
+  };
+  // The folder that is asked for would be the first, and somebody who reads the repository could be shown the other.
+  const [a, b] = [one, other].map((o) => tree(['100644', 'SKILL.md', nameOf(o)])) as [GitObject, GitObject];
+  const twice = at(tree(['40000', 's', nameOf(a)], ['40000', 's', nameOf(b)]), a, b, one, other);
+  for (const subdir of ['', 's'])
+    assert.throws(() => filesOfCommit(...twice, subdir), refused(/there twice/), `in "${subdir}"`);
+
+  const files = (n: number): GitObject =>
+    tree(...Array.from({ length: n }, (_, i): [string, string, string] => ['100644', `f${i}`, nameOf(one)]));
+  assert.equal(filesOfCommit(...at(files(COPY_LIMITS.files), one)).files.length, COPY_LIMITS.files);
+  assert.throws(() => filesOfCommit(...at(files(COPY_LIMITS.files + 1), one)), refused(/more than 2,000/));
+
+  // One file of 10 MB that stands there six times costs its sender next to nothing.
+  const large = blob(Buffer.alloc(COPY_LIMITS.fileBytes));
+  const places = (n: number): GitObject =>
+    tree(
+      ...Array.from({ length: n }, (_, i): [string, string, string] => ['100644', `f${i}`, nameOf(large)]),
+    );
+  assert.equal(filesOfCommit(...at(places(5), large)).files.length, 5);
+  assert.throws(() => filesOfCommit(...at(places(6), large)), refused(/larger than 50 MB/));
 });

@@ -6,6 +6,7 @@ import { type TestContext, test } from 'node:test';
 import { readCommit, writeCommit } from '../../src/bots/git/commits.ts';
 import { Objects } from '../../src/bots/git/objects.ts';
 import { readPack, writePack } from '../../src/bots/git/pack-file.ts';
+import { patched } from '../../src/bots/git/packs.ts';
 import { blobAt, changedTree, filesUnder, treeDiff } from '../../src/bots/git/trees.ts';
 import { gitIn } from '../support/real-git.ts';
 import { codeIs, randomFrom, tempRoot } from '../support/temp-store.ts';
@@ -85,6 +86,45 @@ test('home.pack_is_a_pack', async (t) => {
   broken.writeUInt8(broken.readUInt8(40) ^ 1, 40);
   await assert.rejects(readPack(broken).next(), codeIs('tool_failed'));
   assert.equal(objects.has('0'.repeat(40)), false);
+});
+
+test('home.differences: every step brings something, and none reaches beyond its source or beyond the size', () => {
+  const base = Buffer.from('x'.repeat(100));
+  const [from, to] = [100, 100];
+  const all = [0x90, 100];
+  const made = (...steps: number[][]): Buffer => patched(base, Buffer.from([from, to, ...steps.flat()]));
+  assert.deepEqual(made(all), base);
+  assert.deepEqual(made([0x90, 99], [1, 65]).toString(), `${'x'.repeat(99)}A`);
+  const bad: [string, number[][]][] = [
+    ['a step of nothing', [[0], all]],
+    ['a step of nothing behind the last', [all, [0]]],
+    ['a copy from behind the end', [[0x91, 100, 5], all]],
+    [
+      'one from behind the end that fits the size',
+      [
+        [0x91, 100, 5],
+        [0x90, 95],
+      ],
+    ],
+    [
+      'a copy that goes over the end',
+      [
+        [0x91, 90, 50],
+        [0x90, 90],
+      ],
+    ],
+    [
+      'words that are not there',
+      [
+        [0x90, 98],
+        [2, 65],
+      ],
+    ],
+    ['more than the size', [all, all]],
+    ['one byte more than the size', [all, [1, 65]]],
+    ['less than the size', [[0x90, 99]]],
+  ];
+  for (const [what, steps] of bad) assert.throws(() => made(...steps), codeIs('tool_failed'), what);
 });
 
 test('home.damaged_object_is_an_error', (t) => {

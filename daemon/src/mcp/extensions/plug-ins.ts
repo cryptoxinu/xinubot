@@ -15,8 +15,9 @@ import type { ServerIds } from '../begin.ts';
 import { slugOf } from '../config.ts';
 import type { PinnedCopies, PinnedFile } from '../pinned-copy.ts';
 import { CATALOGUES, readCatalogue } from './catalogue.ts';
-import type { GitAt, GitWish } from './git/address.ts';
+import { type GitAt, type GitWish, requireNoKey } from './git/address.ts';
 import type { Fetched, GitFetcher } from './git/fetch.ts';
+import { Line } from './line.ts';
 import { layoutOf, readManifest } from './manifest.ts';
 import {
   type PlugIn,
@@ -87,12 +88,16 @@ export class PlugIns {
   /** What writes files does so one after another. */
   #last: Promise<unknown> = Promise.resolve();
   readonly #closing = new AbortController();
+  /** One repository at a time, until its files are laid out: each can take a good part of the memory. */
+  readonly #line = new Line();
   /** What is fetched again for a plug-in that is off, by `keyOf`. */
   readonly #fetching = new Map<string, Promise<void>>();
   /** What the disk said of each copy when its bytes were last those that the owner signed. */
   readonly #whole = new Map<string, string>();
   /** Plug-ins that are off and whose source was looked at since: it holds other files now, or the owner said no. */
   readonly #tried = new Set<string>();
+  /** Those whose source was away, by `nameOfTry`: when it is looked at again, and how often that was so. */
+  readonly #later = new Map<string, { timer: { cancel: () => void } | null; times: number }>();
 
   constructor(p: PlugInParts) {
     this.#p = p;
@@ -111,6 +116,8 @@ export class PlugIns {
   }
   async close(): Promise<void> {
     this.#closing.abort();
+    for (const { timer } of this.#later.values()) timer?.cancel();
+    this.#later.clear();
     await Promise.all(this.#fetching.values());
     await this.#last;
   }
@@ -181,8 +188,12 @@ export class PlugIns {
     await this.#p.copies.remove(id, 'plugIn', ...keep.map((v) => v.digest));
   }
   #isAsked(r: Reader, { id, digest }: Pick<PlugIn, 'id' | 'digest'>): boolean {
+    return this.#asksOf(r, id).includes(digest);
+  }
+  /** The digests of this plug-in of which the owner is asked. */
+  #asksOf(r: Reader, id: string): string[] {
     const open = this.#p.proposals()?.open(r, 'extension') ?? [];
-    return open.map(changeOf).some((c) => c.id === id && c.digest === digest);
+    return open.map(changeOf).flatMap((c) => (c.id === id ? [c.digest] : []));
   }
 
   /** Copies, hashes and reads what the owner handed over, and asks for the signature. It installs nothing. */
@@ -192,17 +203,22 @@ export class PlugIns {
     if (source.kind === 'previous') return await this.#turn(() => this.#goBack(source.id, job));
     const wish = source.kind === 'git' ? source : await this.#importFiles(input, job);
     if (wish === null) return;
-    // It has no turn while it is fetched, so a slow server keeps nobody else waiting.
-    const got = await this.#p.git.fetch(wish, job.signal);
-    await this.#turn(async () => {
-      requireGoing(job);
-      const staged = await stageFetched(this.#p, got);
-      try {
-        await this.#offerStaged(staged, source, job, got);
-      } finally {
-        await staged.done();
-      }
-    });
+    // An entry of a catalogue can name one too.
+    requireNoKey(wish, this.#p.clean);
+    const work = async (): Promise<void> => {
+      // It has no turn while it is fetched, so a slow server keeps nobody waiting but other repositories.
+      const got = await this.#p.git.fetch(wish, job.signal);
+      await this.#turn(async () => {
+        requireGoing(job);
+        const staged = await stageFetched(this.#p, got);
+        try {
+          await this.#offerStaged(staged, source, job, got);
+        } finally {
+          await staged.done();
+        }
+      });
+    };
+    await this.#line.run(work, { signal: job.signal, ended: stoppedImport });
   }
   /** What lies on this Mac. Gives the repository when that is where the entry of a catalogue lies. */
   #importFiles(input: PlugInInput, job: ImportJob): Promise<GitWish | null> {
@@ -424,13 +440,14 @@ export class PlugIns {
   /**
    * After a restore, or when somebody changed the files: takes them anew from where they came from. Only when they are, byte
    * by byte, those that the owner signed before, is the plug-in offered again. A source that cannot be reached yet, such as
-   * a folder that is not open, is tried again. `got`: of one from a repository, what was fetched at the commit it was signed
-   * with.
+   * a folder that is not open, is tried again. While the owner is asked for another version of it, which they have imported
+   * themselves, nothing is offered: that would take their question away. `got`: of one from a repository, what was fetched at
+   * the commit it was signed with.
    */
   async #offerAgain(p: PlugIn, got?: Fetched): Promise<void> {
     const { copies, store, log } = this.#p;
     const isAsked = this.#read((r) => this.#isAsked(r, p));
-    if (this.#tried.has(nameOfTry(p))) return;
+    if (this.#tried.has(nameOfTry(p)) || this.#read((r) => this.#isAskedOther(r, p))) return;
     if (isAsked && (await copies.check(p.id, p.digest, null))) {
       this.#tried.add(nameOfTry(p));
       return;
@@ -446,16 +463,23 @@ export class PlugIns {
         // Marked first, as every copy is: whoever cleans up knows it by that, and no other reader takes it for its own.
         await copies.claim(p.id, 'plugIn');
         const { digest } = await copies.copy(staged.root, p.id, null, leaving(new Set()));
-        this.#tried.add(nameOfTry(p));
-        if (digest !== p.digest) return;
-        if (!isAsked)
-          store().tx((t) =>
+        if (digest === p.digest && !isAsked) {
+          const { previous, proposalId, ...own } = report;
+          // They tell of the version that was installed when this one was signed, and of that question.
+          void [previous, proposalId];
+          isOffered = store().tx((t) => {
+            // Asked for while the files were copied. Once that is answered, this one is looked at again.
+            if (this.#isAskedOther(t, p)) return false;
             this.#ask(t, {
-              ...{ report, importId: p.importId, why: 'again', whole: '', base: p },
+              ...{ report: own, importId: p.importId, why: 'again', whole: '', base: p },
               again: p.changedAt ?? 0,
-            }),
-          );
-        isOffered = true;
+            });
+            return true;
+          });
+          if (!isOffered) return;
+        } else isOffered = digest === p.digest;
+        this.#tried.add(nameOfTry(p));
+        this.#notLater(p);
       } finally {
         await staged.done();
       }
@@ -464,11 +488,43 @@ export class PlugIns {
       if (e instanceof XinuError) log().info('plug_ins.not_offered', { id: p.id, code: e.code });
       else log().error('plug_ins.not_offered', e, { id: p.id });
       if (!(e instanceof XinuError) || e.code !== 'not_found') this.#tried.add(nameOfTry(p));
+      else this.#lookLater(p);
     } finally {
       // A question whose files are gone could be signed for nothing.
-      if (isAsked && !isOffered) store().tx((t) => this.#lapse(t, p.id));
+      if (isAsked && !isOffered)
+        store().tx((t) => {
+          if (this.#isAsked(t, p)) this.#lapse(t, p.id);
+        });
       await this.#sweep(p.id);
     }
+  }
+
+  #isAskedOther(r: Reader, { id, digest }: PlugIn): boolean {
+    return this.#asksOf(r, id).some((d) => d !== digest);
+  }
+
+  /** Its source was away. It is looked at again after an hour, then after six, and then once a day, without a word. */
+  #lookLater(p: PlugIn): void {
+    const name = nameOfTry(p);
+    const { timer = null, times = 0 } = this.#later.get(name) ?? {};
+    if (timer !== null || this.#isClosed) return;
+    const wait = LATER_MS[Math.min(times, LATER_MS.length - 1)] ?? 0;
+    const again = this.#p.clock.setTimer(wait, () => {
+      this.#later.set(name, { timer: null, times: times + 1 });
+      this.#soon(async () => {
+        const now = this.#read((r) => currentOf(r, p.id));
+        if (now?.state === 'files_changed' && nameOfTry(now) === name) {
+          this.#tried.delete(name);
+          await this.#offerAgain(now);
+        } else this.#notLater(p);
+      });
+    });
+    this.#later.set(name, { timer: again, times });
+  }
+  #notLater(p: PlugIn): void {
+    const name = nameOfTry(p);
+    this.#later.get(name)?.timer?.cancel();
+    this.#later.delete(name);
   }
 
   /**
@@ -496,6 +552,8 @@ export class PlugIns {
     const key = keyOf(p);
     if (this.#fetching.has(key) || this.#isClosed) return;
     const { git, log } = this.#p;
+    // Another question that is answered, or a start after the pause of a restore, looks at once. The timer does so for each.
+    const isBusy = ['paused', 'timeout', 'tool_failed'];
     const work = async (): Promise<void> => {
       let got: Fetched;
       try {
@@ -504,8 +562,8 @@ export class PlugIns {
         if (this.#isClosed) return;
         const code = e instanceof XinuError ? e.code : 'internal';
         log().info('plug_ins.not_fetched', { id: p.id, code });
-        // Xinu Bot is paused after a restore, and a server can be away for a while.
-        if (!['paused', 'timeout', 'tool_failed'].includes(code)) this.#tried.add(nameOfTry(p));
+        if (!isBusy.includes(code)) this.#tried.add(nameOfTry(p));
+        this.#lookLater(p);
         return;
       }
       await this.#turn(async () => {
@@ -515,8 +573,11 @@ export class PlugIns {
         if (!this.#isClosed) await this.#offerAgain(now, got);
       });
     };
-    const done = work()
-      .catch((e: unknown) => log().error('plug_ins.not_fetched', e, { id: p.id }))
+    const done = this.#line
+      .run(work, { signal: this.#closing.signal, isQuiet: true, ended: stoppedImport })
+      .catch((e: unknown) => {
+        if (!this.#isClosed) log().error('plug_ins.not_fetched', e, { id: p.id });
+      })
       .finally(() => this.#fetching.delete(key));
     this.#fetching.set(key, done);
   }
@@ -679,6 +740,8 @@ function offText(names: readonly string[]): string {
 }
 
 const keyOf = (p: Pick<PlugIn, 'id' | 'digest'>): string => `${p.id}/${p.digest}`;
+const HOUR_MS = 60 * 60_000;
+const LATER_MS = [HOUR_MS, 6 * HOUR_MS, 24 * HOUR_MS];
 /** One that goes off once more is tried once more. */
 const nameOfTry = (p: PlugIn): string => `${keyOf(p)} ${p.changedAt ?? 0}`;
 
@@ -687,6 +750,7 @@ async function hooksIn(root: string, paths: string[]): Promise<ReadonlySet<strin
 }
 const changedMeanwhile = (): XinuError =>
   new XinuError('conflict', 'the plug-in was changed in the meantime: import it again');
+const stoppedImport = (): XinuError => new XinuError('conflict', 'the import was stopped');
 function requireGoing(job: ImportJob): void {
-  if (job.signal.aborted) throw new XinuError('conflict', 'the import was stopped');
+  if (job.signal.aborted) throw stoppedImport();
 }
