@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { CardRecord, DraftCard, JsonObject, PrepareAnswer } from '@xinu/proto';
 import { canonicalJson } from '@xinu/proto/signing';
@@ -10,6 +10,7 @@ import { serviceAt, startService } from '../support/counting-service.ts';
 import { until } from '../support/model-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { withChannels } from '../support/voices-with-channels.ts';
+import { Refused } from '../support/scripted-client.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 const NORA = '+12125550101';
@@ -27,6 +28,7 @@ function answers(seen: Seen): Turn {
   return { events: [{ tool_call: { name: 'draft_message', args } }, { stop: 'tool_calls' }] };
 }
 
+type Service = ReturnType<typeof serviceAt>;
 type Shown = DraftCard & { cardId: string; cardState: string };
 const shown = (d: WholeDaemon, where: string, value: string): Shown => {
   const sql = `SELECT id, state, body FROM cards WHERE kind = 'draft' AND ${where} ORDER BY id DESC LIMIT 1`;
@@ -71,20 +73,24 @@ const send = async (d: WholeDaemon, s: Shown, text: string): Promise<PrepareAnsw
   return p;
 };
 
-test('daemon.outbound: one word changed, one tap, and it goes once; undone it does not; killed on its way it is asked about', async (t) => {
+async function begin(t: TestContext): Promise<{ d: WholeDaemon; service: Service; port: string }> {
   const port = await startService(t);
   const service = serviceAt(port, 'sends');
   const channel = new FixtureChannel();
   channel.service = service;
-  const o = {
+  const d = await wholeDaemon(t, answers, {
     swap: (m: DaemonModule) => (m.name === 'voices' ? withChannels(m, channel) : m),
     spaces: ['personal', 'work'],
     // The channels here are made up, so the mail that ships stays away.
     without: ['mail'],
-  };
-  const d = await wholeDaemon(t, answers, o);
+  });
   d.store.tx((tx) => FixtureChannel.connect(tx, 'work', 'sam@work.example'));
   assert.equal(await d.host.need('outbound'), 'ready', d.lines.slice(-8).join(''));
+  return { d, service, port };
+}
+
+test('daemon.outbound: one word changed, one tap, and it goes once; undone it does not; killed on its way it is asked about', async (t) => {
+  const { d, service, port } = await begin(t);
 
   const first = await draft(d);
   assert.equal(first.text, 'Hi,\nLate tonight, there by eight\nThanks', 'in the voice of the space');
@@ -137,4 +143,28 @@ test('daemon.outbound: one word changed, one tap, and it goes once; undone it do
   const over = await onPhone(d, third.cardId, 'that it is over', (s) => s.cardState !== 'open');
   assert.deepEqual([over.state, over.cardState], ['sent', 'resolved']);
   assert.equal((await service.done()).length, 2);
+});
+
+test('daemon.handoff: the words come once more when the answer was lost, never from what is kept of it, and end with it', async (t) => {
+  const { d, service, port } = await begin(t);
+  const s = await draft(d);
+  const now = (): Shown => shown(d, 'id = ?', s.cardId);
+  const tap = (): Promise<JsonObject> =>
+    d.phone.answer(s.cardId, { action: 'handoff', rev: s.rev }, 'open-in-messages');
+  const given = await tap();
+  assert.deepEqual([given['participants'], given['text']], [[NORA], s.text]);
+  assert.deepEqual([now().state, now().handoff?.state], ['handed_off', 'open']);
+  const [kept] = d.rows("SELECT response FROM client_ops WHERE client_op_id = 'open-in-messages'");
+  assert.ok(kept !== undefined);
+  assert.ok(!String(kept['response']).includes('by eight'), 'the operation keeps only where they are');
+
+  // The answer was lost, and the daemon is another one by now.
+  await d.phone.snapshot();
+  await d.asProcess({ NODE_OPTIONS: CHANNELS, XINU_TEST_SERVICE: port });
+  assert.deepEqual(await tap(), given);
+  await d.phone.answer(s.cardId, { action: 'reported_sent', handoffId: given['id'] as string });
+  const over = await onPhone(d, s.cardId, 'that it is over', (c) => c.cardState !== 'open');
+  assert.deepEqual([over.state, over.cardState], ['sent', 'resolved']);
+  await assert.rejects(tap(), (e) => e instanceof Refused && e.code === 'not_found');
+  assert.deepEqual(await service.done(), [], 'nothing of ours has sent it');
 });

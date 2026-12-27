@@ -228,16 +228,18 @@
       state: DraftState = .open, flags: [DraftFlag] = [.firstContact], canSend: CanSend? = nil,
       earlier: [EarlierCopy] = [], action: ActionId? = nil, undoUntil: Millis? = nil,
       held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, byHand: ByHand? = nil,
-      notSent: String? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil
+      signature: String? = nil, notSent: String? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil
     ) -> CardRecord.Body {
-      .draft(
+      var lint: JSONObject = ["failures": .array([])]
+      if let signature { lint["signature"] = .string(signature) }
+      return .draft(
         DraftCard(
           draftId: "dft_01JZ0000000000000000000001", rev: rev, state: state, actionId: action,
           target: target,
           recipients: [RecipientName(handle: "mara@pension-alder.example", name: "Mara Lind")],
           text: text, withSignature: true, voice: "personal", voiceVersion: 2,
           voiceReason: "as you write to places you book", language: "en", flags: flags,
-          claims: [], lint: .object(["failures": .array([])]), grantMaySend: false,
+          claims: [], lint: .object(lint), grantMaySend: false,
           undoUntil: undoUntil, held: held, handoff: handoff, settles: settles, canSend: canSend,
           notSent: notSent, mayHaveGone: mayHaveGone, warnings: warnings, byHand: byHand,
           earlier: earlier))

@@ -162,7 +162,7 @@ public final class Stage {
   public private(set) var busy: Set<CardId> = []
 
   /// The copies that may have gone and that the owner has read of, by the draft they want to open all the same.
-  @ObservationIgnored var earlier: [CardId: [String]] = [:]
+  @ObservationIgnored var earlier: [CardId: (rev: Int, ids: [String])] = [:]
   /// Messages, while it is open over the app.
   @ObservationIgnored var composing: Task<Void, Never>?
 

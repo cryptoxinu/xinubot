@@ -7,7 +7,7 @@ import type { idMaker } from '../ids.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Row, Store, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
-import { cardBody, sendingOf } from './card.ts';
+import { cardBody, handoffOf, sendingOf } from './card.ts';
 import type { StyleEvents } from './style-events.ts';
 import type { Attachment, Draft, DraftContext, DraftState, LintReport, ThreadRef } from './types.ts';
 import { without } from './without.ts';
@@ -58,6 +58,8 @@ export interface Drafts {
   purge(t: Tx, id: string, tombstoneId: string): void;
   /** In `wire`: runs in the transaction of the change. What it throws refuses the change. */
   onChange(fn: (t: Tx, d: Draft, change: Change) => void): void;
+  /** In `wire`: runs in the transaction of a purge, whether the words went by it or a moment before. */
+  onPurge(fn: (t: Tx, draftId: string) => void): void;
 }
 export type NewDraft = Omit<
   Draft,
@@ -122,6 +124,7 @@ export interface DraftParts {
 export class StoredDrafts implements Drafts {
   readonly #o: DraftParts;
   readonly #listeners: ((t: Tx, d: Draft, change: Change) => void)[] = [];
+  readonly #purged: ((t: Tx, draftId: string) => void)[] = [];
 
   constructor(o: DraftParts) {
     this.#o = o;
@@ -132,6 +135,10 @@ export class StoredDrafts implements Drafts {
   }
   onChange(fn: (t: Tx, d: Draft, change: Change) => void): void {
     this.#listeners.push(fn);
+  }
+
+  onPurge(fn: (t: Tx, draftId: string) => void): void {
+    this.#purged.push(fn);
   }
 
   read(r: Reader, id: string): Draft {
@@ -203,9 +210,10 @@ export class StoredDrafts implements Drafts {
       if (rev === d.rev) return;
       throw new XinuError('conflict', 'the draft has changed since', this.stored(r, d));
     }
+    const handoff = handoffOf(r, d);
     throw new XinuError('conflict', `the draft is ${state.replace('_', ' ')}`, {
-      ...this.stored(r, d),
-      state,
+      ...{ ...this.stored(r, d), state },
+      ...(handoff === undefined ? {} : { handoff: { ...handoff } }),
     });
   }
   shows(r: Reader, d: Draft, text: string): boolean {
@@ -389,18 +397,18 @@ export class StoredDrafts implements Drafts {
     return this.read(t, d.id);
   }
 
-  /** Those that nobody has touched for a week. */
+  /** Those that nobody has touched for a week. Of one that is with the owner nobody knows whether it went (R-130). */
   expire(t: Tx): number {
     const now = this.#o.clock.now();
     const rows = t
-      .prepare("SELECT * FROM drafts WHERE state IN ('open', 'prepared') AND edited_at <= ? ORDER BY id")
+      .prepare(
+        "SELECT * FROM drafts WHERE state IN ('open', 'prepared', 'handed_off') AND edited_at <= ? ORDER BY id",
+      )
       .all([now - KEEPS_FOR]);
-    const due = rows
-      .map(draftOf)
-      .filter((d) => !isBlank(d) && ['open', 'prepared'].includes(this.stateOf(t, d)));
+    const due = rows.map(draftOf).filter((d) => !isBlank(d) && isAlive(this.stateOf(t, d)));
     for (const old of due) {
       const d = this.changes(t, old, 'expire');
-      this.#o.styles.record(t, d, 'discarded');
+      if (d.state !== 'handed_off') this.#o.styles.record(t, d, 'discarded');
       const { d: ended, body } = this.save(t, { ...d, state: 'expired' }, { card: 'later' });
       t.updateCard(ended.cardId, { body, state: 'expired' });
     }
@@ -409,14 +417,16 @@ export class StoredDrafts implements Drafts {
 
   purge(t: Tx, id: string, tombstoneId: string): void {
     const d = this.#one(t, 'id = ?', id);
-    if (d === null) return;
-    this.#o.styles.forget(t, id);
-    if (isBlank(d)) return;
+    if (d !== null) this.#blank(t, d, tombstoneId);
+    for (const fn of this.#purged) fn(t, id);
+  }
+  #blank(t: Tx, d: Draft, tombstoneId: string): void {
+    this.#o.styles.forget(t, d.id);
     this.#o.blobs().dropRef(t, d.textBlob);
     t.prepare("UPDATE drafts SET target = ?, text_blob = ?, claims = '[]', lint = '{}' WHERE id = ?").run([
       JSON.stringify({ purged: tombstoneId }),
       `purged:${tombstoneId}`,
-      id,
+      d.id,
     ]);
   }
 }

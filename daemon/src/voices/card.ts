@@ -1,4 +1,4 @@
-import type { DraftCard, Json, JsonObject, SendTarget } from '@xinu/proto';
+import type { DraftCard, Handoff, Json, JsonObject, SendTarget } from '@xinu/proto';
 import { byOwner } from '../engine/registry.ts';
 import { type Reader, isBlanked, readAction } from '../engine/rows.ts';
 import { offerOf } from '../policy/approvals.ts';
@@ -32,11 +32,32 @@ export function warned(d: Draft, text: string): Pick<DraftCard, 'warnings'> {
 export const restoredWords = ({ context }: Pick<Draft, 'context'>): Pick<DraftCard, 'mayHaveGone'> =>
   context.mayHaveGone === true ? { mayHaveGone: MAY_HAVE_GONE } : {};
 
-type Sending = Pick<DraftCard, 'undoUntil' | 'held' | 'settles' | 'earlier'>;
+/** The hand-off that the draft is with the owner by, or by which it went. */
+export function handoffOf(
+  r: Reader,
+  d: Pick<Draft, 'id' | 'state' | 'actionId' | 'rev'>,
+): Handoff | undefined {
+  if (d.state !== 'handed_off' && (d.state !== 'sent' || d.actionId !== null)) return undefined;
+  const row = r
+    .prepare(
+      `SELECT id, device_id, state, at FROM handoffs WHERE draft_id = ? AND rev = ?
+       AND state IN ('open', 'reported', 'seen')
+       ORDER BY at DESC, rowid DESC LIMIT 1`,
+    )
+    .get([d.id, d.rev]);
+  if (row === undefined) return undefined;
+  return {
+    ...{ id: String(row['id']), deviceId: String(row['device_id']), at: Number(row['at']) },
+    state: String(row['state']) as Handoff['state'],
+  };
+}
+
+type Sending = Pick<DraftCard, 'undoUntil' | 'held' | 'handoff' | 'settles' | 'earlier'>;
 /** What the linked action says of a draft: until when it can be taken back, that it waits, or that nobody knows. */
 export function sendingOf(r: Reader, d: Draft): Sending {
   const a = d.actionId === null ? null : readAction(r, d.actionId);
-  if (a === null || isBlanked(a)) return { earlier: [] };
+  const handoff = handoffOf(r, d);
+  if (a === null || isBlanked(a)) return { ...(handoff === undefined ? {} : { handoff }), earlier: [] };
   const { id: actionId, state, undoUntil } = a;
   const isGoing = state === 'approved' && byOwner(a);
   return {

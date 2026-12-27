@@ -74,8 +74,7 @@ final class CardUITests: DemoCase {
 
   func testDraft() {
     show("draft")
-    // Nothing sends until the lane that sends adds its part.
-    XCTAssertFalse(element("card.draft").buttons["Send"].exists)
+    XCTAssertTrue(element("card.draft").buttons["Send"].exists)
     seeText("You have never written to this address")
     tap("action.edit")
     let text = see("draft.text")

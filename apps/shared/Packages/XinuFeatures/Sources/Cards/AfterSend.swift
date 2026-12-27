@@ -118,12 +118,12 @@ enum AfterSend: Equatable {
   // MARK: Its words
 
   /// `place`: "on this Mac", or on the device that the owner calls so.
-  func title(at now: Date, place: String? = nil) -> String {
+  func title(at now: Date, place: String? = nil, uncertain: Bool = false) -> String {
     switch self {
     case .goes(_, let at):
       let seconds = Int((Double(at - now.millis) / 1000).rounded(.up))
       return seconds > 0 ? "Goes in \(seconds) s" : "Sending"
-    case .held: return "Not sent yet"
+    case .held: return uncertain ? "This send is on hold" : "Not sent yet"
     case .sending: return "Sending"
     case .open: return "Open in Messages \(place ?? "on another device")"
     case .unsure: return "An earlier copy may have gone"
@@ -131,10 +131,12 @@ enum AfterSend: Equatable {
     }
   }
 
-  func line(thisDevice: DeviceId?) -> String? {
+  func line(thisDevice: DeviceId?, uncertain: Bool = false) -> String? {
     switch self {
     case .goes, .sending: nil
     case .held: "Xinu Bot was stopped before it went."
+    case .open(let handoff) where uncertain:
+      handoff.deviceId == thisDevice ? "Did you send this copy?" : "Did you send this copy there?"
     case .open(let handoff):
       handoff.deviceId == thisDevice
         ? "Xinu Bot has not sent it. Did you?" : "Xinu Bot has not sent it. Did you send it there?"
@@ -150,6 +152,7 @@ struct AfterSendLine: View {
   let state: AfterSend
   let stage: Stage
   let now: Date
+  let uncertain: Bool
   /// Where it is open. The names of the devices are the Mac's to give.
   @State private var place: String?
 
@@ -160,9 +163,9 @@ struct AfterSendLine: View {
   var body: some View {
     TimelineView(.periodic(from: .now, by: 1)) { time in
       VStack(alignment: .leading, spacing: Space.hair) {
-        Text(verbatim: state.title(at: max(time.date, now), place: place))
+        Text(verbatim: state.title(at: max(time.date, now), place: place, uncertain: uncertain))
           .font(Letters.message.medium).foregroundStyle(Tint.ink).monospacedDigit()
-        if let line = state.line(thisDevice: stage.host.thisDevice) {
+        if let line = state.line(thisDevice: stage.host.thisDevice, uncertain: uncertain) {
           Text(verbatim: line).font(Letters.second).foregroundStyle(Tint.text2)
         }
       }

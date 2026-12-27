@@ -53,6 +53,8 @@
     public var refusals: [String: ErrorBody] = [:]
     public var refusalsAreSigned = true
     /// The next answers of `/drafts/{id}/prepare` go through this first.
+    public var signsDraftsWith: String?
+    public var alterPrepareAnswer: (@Sendable (inout PrepareAnswer) -> Void)?
     public var alterPrepared: (@Sendable (inout ActionContent) -> Void)?
     /// Lists end after so many entries, as those of a daemon with much to say.
     public var partSize = Int.max
@@ -1469,15 +1471,17 @@
       guard case .object(let target) = try value(request.target) else {
         throw refusal(.invalidArgument)
       }
+      let text = signsDraftsWith.map { "\(request.text)\n\n\($0)" } ?? request.text
       var content = ActionContent(
         tool: "draft_message", operation: "send", bot: "sage", space: "personal", machine: "host",
-        binding: 1, target: target, payloadSha256: sha256Hex(request.text))
+        binding: 1, target: target, payloadSha256: sha256Hex(text))
       alterPrepared?(&content)
-      let answer = PrepareAnswer(
-        actionId: id("act"), content: content, text: request.text,
+      var answer = PrepareAnswer(
+        actionId: id("act"), content: content, text: text,
         digest: try actionDigest(content), expiresAt: now().millis + 3_600_000, epoch: epoch,
         policyVersion: 3, floor: true,
         rules: .array([]), choices: [.once, .deny], covers: [], earlier: [], flags: [])
+      alterPrepareAnswer?(&answer)
       prepared[answer.actionId] = FakePolicy.Offer(answer)
       return try json(answer)
     }

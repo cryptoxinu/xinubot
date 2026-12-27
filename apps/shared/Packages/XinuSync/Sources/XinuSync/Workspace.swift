@@ -1061,7 +1061,10 @@ public final class Workspace {
   }
 
   /// Freezes a draft as the owner sees it and checks what came back (rule 24).
-  public func prepare(draft: DraftId, rev: Int, text: String, target: SendTarget) async throws
+  /// `signature`: the block that goes out below the text, as the owner sees it.
+  public func prepare(
+    draft: DraftId, rev: Int, text: String, signature: String? = nil, target: SendTarget
+  ) async throws
     -> (approval: VerifiedApproval, differences: [DraftDifference])
   {
     let answer = try await now(
@@ -1073,7 +1076,7 @@ public final class Workspace {
     guard let prepared: PrepareAnswer = Lenient.decode(answer) else {
       throw DaemonError.unreadable
     }
-    return try verify(prepared: prepared, text: text, target: target)
+    return try verify(prepared: prepared, text: text, signature: signature, target: target)
   }
 
   public func json(_ value: some Encodable) throws -> JSONValue {

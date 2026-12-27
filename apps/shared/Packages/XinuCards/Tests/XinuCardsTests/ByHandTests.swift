@@ -136,6 +136,21 @@ import XinuSync
         == .object(["action": .string("handoff"), "rev": .integer(4)]))
   }
 
+  @Test func changingTheDraftNeedsANewLookAtEarlierCopies() async {
+    let copy: JSONValue = .object([
+      "id": .string("hnd_0"), "state": .string("unknown"), "at": .integer(1),
+    ])
+    refuses(.duplicateUnresolved, ["earlier": .array([copy])])
+    await tap()
+    host.refusal = nil
+    gives("Revised", to: ["+12125550112"])
+    await tap(rev: 5)
+    #expect(
+      answers(host.sentNow).last
+        == .object(["action": .string("handoff"), "rev": .integer(5)]))
+    #expect(host.composed.count == 1)
+  }
+
   @Test func theCardIsFreeWhileMessagesIsOpen() async {
     gives("x", to: ["+12125550112"])
     await stage.perform(.openInMessages(rev: 4), card: card)

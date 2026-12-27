@@ -182,7 +182,7 @@ final class SigningModel {
     let now = try await workspace.store.card(card.id)
     newest = .some(now)
     guard let now, now.state == .open else { return false }
-    if case .draft(_, let rev, _, _) = item.request { return Self.isDraft(now, rev) }
+    if case .draft = item.request { return isDraft(now) }
     return isShown(now)
   }
 
@@ -190,9 +190,21 @@ final class SigningModel {
     now.body == card?.body && now.runId == card?.runId
   }
 
-  private static func isDraft(_ card: CardRecord, _ rev: Int) -> Bool {
-    guard case .draft(let draft) = card.body else { return false }
-    return draft.rev == rev && (draft.state == .open || draft.state == .prepared)
+  /// Prepare can save an edit. Once we see the new action only that action can still be signed,
+  /// even when another device prepares the very same words at the very same revision.
+  @ObservationIgnored private var sawPrepared = false
+  @ObservationIgnored private var preparing = false
+
+  private func isDraft(_ card: CardRecord) -> Bool {
+    guard case .draft(let id, let rev, _, _, _) = item.request,
+      case .draft(let draft) = card.body, draft.draftId == id,
+      DraftSend.isOffered(draft, CardStatus()), let approval
+    else { return false }
+    if draft.state == .prepared, draft.actionId == approval.actionId {
+      sawPrepared = true
+      return true
+    }
+    return !sawPrepared && draft.rev == rev && card.body == item.card?.body
   }
 
   /// Not while the face is asked: what is signed then is what was shown.
@@ -225,9 +237,9 @@ final class SigningModel {
       do { showMandate(try verify(mandates: now)) } catch { refuse(Words.problem(error)) }
     case .errand:
       do { show(.errand(try verify(errand: now))) } catch { refuse(Words.problem(error)) }
-    case .draft(_, let rev, _, _):
-      // What gets signed was frozen before. Only another text, or the end of the draft, ends this.
-      guard Self.isDraft(now, rev) else {
+    case .draft:
+      guard approval != nil else { return }
+      guard isDraft(now) else {
         return refuse("The draft was changed or sent in the meantime.")
       }
     }
@@ -314,12 +326,19 @@ final class SigningModel {
     case .device(let code): show(.owner(code.asked, change: nil))
     case .mandate(let sheets): showMandate(sheets)
     case .errand(let errand): show(.errand(errand))
-    case .draft(let draft, let rev, let target, let text):
+    case .draft(let draft, let rev, let target, let text, let signature):
+      guard !preparing else { return }
+      preparing = true
+      defer { preparing = false }
       do {
         let (approval, differences) = try await workspace.prepare(
-          draft: draft, rev: rev, text: text, target: target)
-        show(.decision(approval, differences: differences))
-      } catch { refuse(Words.problem(error)) }
+          draft: draft, rev: rev, text: text, signature: signature, target: target)
+        guard differences.allSatisfy({ $0 == .recipients || $0 == .copies }) else {
+          return refuse("This draft changed. Check the sender, subject and files, then tap Send again.")
+        }
+        let same = differences.isEmpty || DraftTyping.sameReaders(target, as: approval.content.target)
+        show(.decision(approval, differences: same ? [] : differences))
+      } catch { refuse(DraftSend.problem(error)) }
     }
   }
 
@@ -450,6 +469,11 @@ final class SigningModel {
     if case .decision(let approval, _) = content { approval } else { nil }
   }
 
+  var draft: DraftCard? {
+    guard case .draft(let draft)? = item.card?.body else { return nil }
+    return draft
+  }
+
   /// How long the answer counts, in the order of the daemon. A floor card offers one only.
   var standingChoices: [ApprovalDecision] {
     (approval?.choices ?? []).filter {
@@ -544,8 +568,8 @@ final class SigningModel {
       workspace.canApprove
     else { return false }
     switch content {
-    case .decision(let approval, _):
-      return approval.payloadText != nil && standingChoices.contains(choice)
+    case .decision(let approval, let differences):
+      return differences.isEmpty && approval.payloadText != nil && standingChoices.contains(choice)
         && approval.expiresAt > workspace.now()
     case .renewal(let grants, _): return !grants.isEmpty
     case .mandate(let sheets, _): return !sheets.isEmpty
@@ -574,6 +598,9 @@ final class SigningModel {
     if let approval, approval.expiresAt <= workspace.now() { return "This request expired." }
     if approval != nil, approval?.payloadText == nil {
       return "This cannot be shown in full, so it cannot be allowed here."
+    }
+    if case .decision(_, let differences) = content, !differences.isEmpty {
+      return "Check the recipients in the draft, then tap Send again."
     }
     if !wasReadToTheEnd { return "Read to the end to go on." }
     return nil

@@ -21,7 +21,7 @@ struct DraftWay: View {
   }
 
   static func words(_ way: Way, _ draft: DraftCard) -> LocalizedStringResource? {
-    guard draft.mayHaveGone == nil else { return nil }
+    guard draft.mayHaveGone == nil, draft.earlier.isEmpty else { return nil }
     return switch way {
     // With a permission of the owner it may go without the tap, and a line of its own says that.
     case .send where draft.grantMaySend: nil

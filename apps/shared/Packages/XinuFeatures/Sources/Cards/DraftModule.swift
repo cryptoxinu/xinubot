@@ -5,7 +5,7 @@ import XinuProtocol
 import XinuStore
 import XinuSync
 
-/// A message to somebody else, before it goes. Lane L13b adds Send as a part.
+/// A message to somebody else, before it goes. DraftSend adds Send as a part.
 public enum DraftModule: CardModule {
   public static let kind = CardKind.draft
 
@@ -116,7 +116,9 @@ private struct DraftView: View {
       }
       .accessibilityElement(children: .combine)
       if let after = AfterSend(model.draft, context.status) {
-        AfterSendLine(state: after, stage: context.stage, now: context.status.now)
+        AfterSendLine(
+          state: after, stage: context.stage, now: context.status.now,
+          uncertain: model.draft.mayHaveGone != nil || !model.draft.earlier.isEmpty)
       }
       VStack(alignment: .leading, spacing: 0) {
         if let subject = target.subject, !subject.isEmpty {
@@ -135,6 +137,12 @@ private struct DraftView: View {
       }
       Paragraphs(text: model.draft.text, limit: context.isInTalk ? Self.inTalk : nil) {
         isCut = $0
+      }
+      if model.draft.withSignature, let block = DraftSend.signature(model.draft.lint) {
+        Text(MarkedText.attributed(block)).exactly().font(Letters.message)
+      }
+      if model.draft.settles != nil, model.draft.text.isEmpty, let fallback = model.card.fallback {
+        Text(MarkedText.attributed(fallback)).exactly()
       }
       if isCut {
         QuietAction(to: Text("Read all of it"), id: "draft.more", action: context.open)
@@ -194,7 +202,9 @@ struct DraftNotes: View {
           symbol: "quote.bubble",
           text: Text("Voice: \(Words.space(draft.voice)), \(draft.voiceReason)"))
       }
-      if draft.grantMaySend {
+      if let why = draft.noGrant {
+        NoteLine(symbol: "person", text: Text(Self.words(why)))
+      } else if draft.grantMaySend {
         NoteLine(symbol: "clock.arrow.circlepath", text: Text("A permission you gave covers this"))
       }
     }
@@ -214,7 +224,7 @@ struct DraftNotes: View {
   /// Whether there is anything to say, so that nothing leaves an empty space.
   static func has(_ draft: DraftCard) -> Bool {
     !saidByMac(draft).isEmpty || !flags(draft).isEmpty || !draft.earlier.isEmpty
-      || !draft.voiceReason.isEmpty
+      || draft.noGrant != nil || !draft.voiceReason.isEmpty
       || draft.grantMaySend || draft.canSend.map { $0 != .ok } ?? false
       || !DraftJSON.lint(draft.lint).isEmpty || !draft.claims.compactMap(DraftJSON.claim).isEmpty
   }
@@ -227,7 +237,7 @@ struct DraftNotes: View {
     draft.notes?.first { $0.flag == flag && !$0.text.isEmpty }?.text
   }
 
-  static func words(_ flag: DraftFlag) -> LocalizedStringKey {
+  static func words(_ flag: DraftFlag) -> LocalizedStringResource {
     switch flag {
     case .firstContact: "You have never written to this address"
     case .tainted: "The bot had read text from outside when it wrote this"
@@ -308,6 +318,7 @@ private struct DraftEditor: View {
   @State private var typing: DraftTyping
   /// What is not saved outlives a lock and an end of the app.
   @State private var half: HalfWritten
+  @State private var hasRead = false
 
   init(model: DraftModule.Model, context: CardContext) {
     self.model = model
@@ -326,24 +337,33 @@ private struct DraftEditor: View {
     if canEdit {
       VStack(alignment: .leading, spacing: Space.l) {
         if let from = model.from { AddressRow("From", MarkedText.attributed(from)) }
-        if mail != nil {
+        if let mail {
           entry("To", $typing.now.to).plainAddress()
           entry("Copy", $typing.now.copies).plainAddress()
           entry("Hidden copy", $typing.now.hidden).plainAddress()
-          entry("Subject", $typing.now.subject)
+          if mail.replyTo == nil {
+            entry("Subject", $typing.now.subject)
+          } else {
+            AddressRow("Subject", MarkedText.attributed(mail.subject))
+          }
         } else {
           DraftHead(draft: model.draft)
         }
         TextField("Text", text: $typing.now.text, axis: .vertical).lineLimit(6...).entryLook()
           .accessibilityIdentifier("draft.text")
-        Toggle("With your signature", isOn: $typing.now.withSignature)
-          .accessibilityIdentifier("draft.signature")
-          .onChange(of: typing.now.withSignature) { _, on in
-            guard on != model.draft.withSignature else { return }
-            context.perform(
-              model.card.answer(
-                "signature", ["rev": .integer(Int64(model.draft.rev)), "on": .bool(on)]))
+        if let block = DraftSend.signature(model.draft.lint) {
+          Toggle("With your signature", isOn: $typing.now.withSignature)
+            .accessibilityIdentifier("draft.signature")
+            .onChange(of: typing.now.withSignature) { _, on in
+              guard on != model.draft.withSignature else { return }
+              context.perform(
+                model.card.answer(
+                  "signature", ["rev": .integer(Int64(model.draft.rev)), "on": .bool(on)]))
+            }
+          if typing.now.withSignature {
+            Text(MarkedText.attributed(block)).exactly().font(Letters.message)
           }
+        }
         files
         DraftNotes(draft: model.draft)
         DraftPeople(model: model, context: context)
@@ -354,13 +374,20 @@ private struct DraftEditor: View {
           )
           .accessibilityIdentifier("draft.behind")
         }
-        Pill("Save changes", size: .large, id: "draft.save") { save() }.disabled(!isChanged)
+        let actions = editorActions
+        Pill(
+          "Save changes", actions.contains { $0.style == .main } ? .pale : .main,
+          size: .large, id: "draft.save"
+        ) { save() }
+        .disabled(!isChanged)
+        context.draftActions(actions).disabled(!hasRead)
       }
       .onChange(of: model.draft) { _, draft in typing.meet(draft) }
       .onChange(of: typing.kept) { _, words in half.keep(words) }
       .task {
         if let before = await half.read() { typing.goOn(from: before) }
         half.keep(typing.kept)
+        hasRead = true
       }
     } else {
       DraftView(model: model, context: context)
@@ -396,6 +423,12 @@ private struct DraftEditor: View {
     }
   }
 
+  private var editorActions: [CardAction] {
+    var status = context.status
+    status.fillsInMessages = context.stage.host.fillsInMessages
+    return typing.actions(model.card, status, catalog: context.stage.catalog)
+  }
+
   private var newTarget: SendTarget { typing.target(of: model.draft) }
 
   private var isChanged: Bool {
@@ -411,7 +444,7 @@ private struct DraftEditor: View {
       let value = try? JSONDecoder().decode(JSONValue.self, from: data)
     {
       fields["target"] = value
-      if mail != nil { fields["subject"] = .string(typing.now.subject) }
+      if let mail, mail.replyTo == nil { fields["subject"] = .string(typing.now.subject) }
     }
     typing.submitting(rev: model.draft.rev)
     context.perform(model.card.answer("edit", fields))

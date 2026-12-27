@@ -73,6 +73,11 @@ export const peopleKinds = (): string[] => people.keys();
 export type DraftAnswer = (t: Tx, d: Draft, answer: JsonObject, c: CallContext) => ReturnType<CardAnswer>;
 const answers = new Registry<string, DraftAnswer>('answer of a draft');
 export const registerDraftAnswer = (action: string, fn: DraftAnswer): void => answers.add(action, fn);
+/** Answers a card that only says what became of a message, whatever its draft is by now (R-144). */
+const settling = new Registry<'settles', CardAnswer>('answer of a card that settles');
+export const registerSettling = (fn: CardAnswer): void => settling.add('settles', fn);
+export const settlingAnswer = (): CardAnswer | null => settling.get('settles') ?? null;
+
 export const draftAnswer = (action: string): DraftAnswer | null => answers.get(action) ?? null;
 
 export interface VoicesPort {

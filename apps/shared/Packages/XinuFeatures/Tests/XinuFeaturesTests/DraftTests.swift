@@ -1,6 +1,7 @@
 import Testing
 import XinuCards
 import XinuProtocol
+import XinuSync
 
 @testable import XinuFeatures
 
@@ -429,5 +430,119 @@ import XinuProtocol
     #expect(said(Samples.draft()).isEmpty)
     let unknown = DraftNotes.words(DraftFlag.unknown("from_outside"))
     #expect(DraftNotes.words(DraftFlag.fromOutside) != unknown)
+  }
+
+  // MARK: Send
+
+  /// What "Send" on this card has the Mac freeze.
+  private func asked(_ body: CardRecord.Body) throws -> (
+    rev: Int, target: SendTarget, text: String, signature: String?
+  ) {
+    let actions = DraftSend.actions(samples.card(body), CardStatus())
+    guard
+      case .sign(.draft(_, let rev, let target, let text, let signature))? = actions.first?.effect
+    else { throw CancellationError() }
+    return (rev, target, text, signature)
+  }
+
+  @Test func sendAsksForWhatTheCardShows() throws {
+    let block = "Robin Vale\nAlder Street 1"
+    var sent = try asked(Samples.draft("Friday works.", rev: 4, signature: block))
+    #expect(sent.rev == 4 && sent.text == "Friday works." && sent.signature == block)
+    #expect(sent.target == .mail(Samples.mail))
+    // The Mac cuts the ends off, so here they are cut before anything is compared.
+    sent = try asked(Samples.draft("\u{FEFF}\n Friday works.\u{A0}\r\n\n"))
+    #expect(sent.text == "Friday works." && sent.signature == nil)
+    #expect(try asked(Samples.draft("\u{200B}Friday")).text == "\u{200B}Friday")
+    guard case .draft(var without) = Samples.draft(signature: block) else { return }
+    without.withSignature = false
+    #expect(try asked(.draft(without)).signature == nil)
+  }
+
+  @Test func aCopyThatMayHaveGoneIsSaidOnTheButton() {
+    let copy = EarlierCopy(id: "act_1", state: "unconfirmed", at: 1)
+    let words = { (body: CardRecord.Body) in
+      DraftSend.actions(samples.card(body), CardStatus()).map { String(localized: $0.title) }
+    }
+    #expect(words(Samples.draft()) == ["Send"])
+    #expect(words(Samples.draft(earlier: [copy])) == ["Send anyway"])
+  }
+
+  @Test func onlyTheCurrentEditorGoesToTheSheet() throws {
+    let file = file("plan.pdf")
+    var body = draft(with: [file])
+    var typing = DraftTyping(body)
+    typing.now.text = "  Friday works.\n"
+    typing.now.to = "to@example.com"
+    typing.now.copies = "copy@example.com"
+    typing.now.hidden = "hidden@example.com"
+    typing.now.subject = "  Friday  "
+    typing.takeOut(file)
+    let card = samples.card(.draft(body))
+    let actions = typing.actions(card, CardStatus(), catalog: Catalog(registrations))
+    guard case .sign(.draft(_, 3, .mail(let mail), let words, _))? = actions.first?.effect else {
+      Issue.record("Missing editor request")
+      return
+    }
+    #expect(words == "Friday works." && mail.subject == "Friday")
+    #expect(mail.to == ["to@example.com"] && mail.cc == ["copy@example.com"])
+    #expect(mail.bcc == ["hidden@example.com"] && mail.attachments.isEmpty)
+    #expect(mail.from == Samples.mail.from)
+    typing.now.text = "  "
+    #expect(typing.actions(card, CardStatus(), catalog: Catalog(registrations)).isEmpty)
+    body.canSend = .switchedOff
+    typing.now.text = "Another try"
+    let off = samples.card(.draft(body))
+    #expect(typing.actions(off, CardStatus(), catalog: Catalog(registrations)).isEmpty)
+  }
+
+  @Test func theNextTapUsesTheNewSenderAndBlockWithMyWords() throws {
+    var typing = DraftTyping(draft())
+    typing.now.text = "My words"
+    var from = Samples.mail
+    from.from = MailFrom(address: "other@example.com")
+    let card = samples.card(
+      Samples.draft(
+        "Updated", target: .mail(from), rev: 4, signature: "New block",
+        warnings: ["Check the address."]))
+    let next = try DraftModule.model(card).draft
+    let catalog = Catalog(registrations)
+    #expect(typing.actions(card, CardStatus(), catalog: catalog).isEmpty)
+    typing.meet(next)
+    let actions = typing.actions(card, CardStatus(), catalog: catalog)
+    guard case .sign(.draft(_, 4, .mail(let mail), let text, let signature))? = actions.first?.effect
+    else {
+      Issue.record("No new prepare request")
+      return
+    }
+    #expect(mail.from == from.from && text == "My words" && signature == "New block")
+    #expect(DraftNotes.saidByMac(next) == ["Check the address."])
+  }
+
+  @Test func aReaderMayBeSpelledDifferentlyButCannotBecomeAHiddenCopy() {
+    var mail = Samples.mail
+    mail.to = ["Robin@EXAMPLE.COM", "robin@example.com"]
+    mail.cc = []
+    mail.bcc = []
+    let robin = JSONValue.array([.string("robin@example.com")])
+    let nobody = JSONValue.array([])
+    let same = ["to": robin, "cc": nobody, "bcc": nobody]
+    let moved = ["to": nobody, "cc": nobody, "bcc": robin]
+    #expect(DraftTyping.sameReaders(.mail(mail), as: same))
+    #expect(!DraftTyping.sameReaders(.mail(mail), as: moved))
+  }
+
+  @Test func noSendForAClosedGateOrAnUnsettledMessage() {
+    for reason in [
+      CanSend.switchedOff, .copyOnly, .unsupported, .tooLarge, .replyWindow, .noRight, .outOfScope,
+      .unknown("future"),
+    ] {
+      #expect(DraftSend.actions(samples.card(Samples.draft(canSend: reason)), CardStatus()).isEmpty)
+    }
+    var mail = draft()
+    mail.mayHaveGone = "It may have gone."
+    #expect(String(localized: DraftSend.title(mail)) == "Send anyway")
+    mail.settles = Settles(handoffId: "hnd_1")
+    #expect(DraftSend.actions(samples.card(.draft(mail)), CardStatus()).isEmpty)
   }
 }
