@@ -3,10 +3,11 @@ import { test } from 'node:test';
 import type { BotRecord } from '@xinu/proto';
 import { validatePushBody, validatePushSealed } from '@xinu/proto/validators';
 import { writeRow } from '../../src/computers/rows.ts';
-import { MAX_PAYLOAD } from '../../src/gateway/push/apns.ts';
+import { Apns, MAX_PAYLOAD } from '../../src/gateway/push/apns.ts';
 import { guestStep } from '../../src/store/guests.ts';
 import { putCard, question } from '../support/cards.ts';
 import { pushLab } from '../support/push-lab.ts';
+import { until } from '../support/scripted-client.ts';
 
 const picture = 'ab'.repeat(32);
 const bot: BotRecord = {
@@ -96,6 +97,55 @@ test('push: a bot waiting for its computer keeps its name without the needs pose
   );
   assert.ok(!('picture' in notice));
 });
+for (const change of ['hidden', 'replaced', 'removed'])
+  test(`push: picture ${change} while the queue and a resend wait for the key`, async (t) => {
+    let current = bot;
+    const x = await pushLab(t, { wire: (h) => h.provide('botList', { list: () => [current] }) });
+    const thread = x.g.thread();
+    const first = putCard(x.g, thread, question());
+    assert.equal((await x.told(1))[0]?.picture, picture);
+
+    const key = Promise.withResolvers<void>();
+    const ready = t.mock.method(Apns.prototype, 'ready', () => key.promise);
+    const queued = putCard(x.g, thread, question('Which day?'));
+    const row = x.g.rows(
+      "SELECT id FROM pushes WHERE subject = ? AND state = 'waiting'",
+      `card:${queued}`,
+    )[0];
+    const notify = x.g.host.port('notify');
+    const again = notify.cardAgain(first, 'resend');
+    const replacement = 'cd'.repeat(32);
+    try {
+      assert.equal(ready.mock.callCount(), 2);
+      if (change === 'hidden')
+        await x.phone.putState('roster', { sections: [], pinned: [], hidden: [bot.slug] });
+      else {
+        const look = { shape: 'egg', colour: 'leaf' };
+        current = { ...bot, look: change === 'removed' ? look : { ...look, picture: replacement } };
+      }
+    } finally {
+      key.resolve();
+    }
+
+    assert.deepEqual(await again, []);
+    assert.deepEqual(await notify.cardAgain(first, 'resend'), []);
+    const [, said] = await x.told(2);
+    assert.ok(validatePushBody(said));
+    assert.deepEqual([said.cardId, said.body], [queued, 'Which day?']);
+    if (change === 'hidden') {
+      assert.equal(said.title, 'Xinu Bot has a question');
+      assert.ok(!('bot' in said) && !('picture' in said));
+    } else {
+      assert.equal(said.bot, bot.slug);
+      assert.equal(said.picture, change === 'removed' ? undefined : replacement);
+    }
+    await until(() => x.g.rows("SELECT 1 FROM pushes WHERE state = 'sent' AND tries = 0").length === 2);
+    assert.deepEqual(
+      x.apple.alerts.map((p) => p.headers['apns-collapse-id']),
+      [first, queued],
+    );
+    assert.equal(x.apple.alerts[1]?.headers['apns-id'], row?.['id']);
+  });
 
 test('push: a guest speaks for itself in the original talk, within the size Apple takes', async (t) => {
   const guest = { ...bot, slug: 'g'.repeat(64), primary: false, name: '🌱'.repeat(80) };

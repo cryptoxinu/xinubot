@@ -713,13 +713,16 @@ export class Sender implements PushSender, NotifyPort {
     const isLate = onLine && level === 'active' && Number(row['due_at']) + LATE_MS < clock.now();
     // A device sets some of these by itself, and one goes out twice when nobody knows whether it arrived.
     const isReminder = found.m.kind === 'reminder';
+    // Only a phone waits for the key. The bot or its picture may have changed in the meantime.
+    const current = (t: Tx): boolean =>
+      onLine || JSON.stringify(this.#message(t, subject, deviceId)) === JSON.stringify(found.m);
     const answer = await this.#out(
       ...[found.to, id, isReminder ? { ...found.m, once: true } : found.m],
       {
         ...{ level: isLate ? 'passive' : level, expiresAt: Number(row['expires_at']) },
         replaces: String(row['notice_id']),
       },
-      () => this.#begins(id),
+      () => this.#begins(id, current),
     );
     // The second try is the last.
     const isFirst = isReminder && row['reason'] !== 'unclear';
@@ -801,13 +804,15 @@ export class Sender implements PushSender, NotifyPort {
    * Written before Apple is asked. False when it was answered or seen since it was read, so that it need not go out, or
    * when a newer one went out while it waited for another try: its words would take the place of the newer ones.
    */
-  #begins(id: string): boolean {
+  #begins(id: string, current?: (t: Tx) => boolean): boolean {
     return this.#h().store.tx((t) => {
       t.prepare(
         `UPDATE pushes AS o SET state = 'ended', reason = 'replaced' WHERE id = ? AND state = 'waiting' AND EXISTS (
            SELECT 1 FROM pushes n WHERE n.device_id = o.device_id AND n.notice_id = o.notice_id
              AND n.rowid > o.rowid AND n.state IN ('sending', 'sent'))`,
       ).run([id]);
+      // Leave a changed message waiting so the pump reads it afresh without counting a delivery attempt.
+      if (current !== undefined && !current(t)) return false;
       const { changes } = t
         .prepare(
           "UPDATE pushes SET state = 'sending', reason = NULL, sent_at = ? WHERE id = ? AND state = 'waiting'",
