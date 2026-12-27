@@ -27,7 +27,7 @@ function lineOf(t: Tx, e: Errand, f: KeptField, v: ErrandValue): PlanLine {
   const given = [v.text, v.options, v.on, v.file, v.blank].filter((x) => x !== undefined).length;
   if (given !== 1) return wrong('give one value for each field');
   if (v.blank !== undefined) return { field: f.id, source: { kind: 'blank', field: f.id } };
-  if (v.on !== undefined) return ownLine(f.id, v.on ? 'true' : 'false');
+  if (v.on !== undefined) return ownLine(t, f.id, v.on ? 'true' : 'false');
   if (v.options !== undefined) {
     const [value, ...more] = v.options;
     if (value === undefined || more.length > 0) return wrong('choose one of them');
@@ -39,7 +39,7 @@ function lineOf(t: Tx, e: Errand, f: KeptField, v: ErrandValue): PlanLine {
     const name = nameOfFile(t, e.threadId, v.file);
     return { field: f.id, source: { kind: 'file', name, sha256: v.file, bytes: file.bytes } };
   }
-  return ownLine(f.id, v.text ?? '');
+  return ownLine(t, f.id, v.text ?? '');
 }
 
 function edit(p: ErrandParts, t: Tx, e: Errand, a: ErrandEdit): void {

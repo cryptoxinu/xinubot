@@ -6,7 +6,7 @@ import type { PaymentFacts } from '../../src/browser/classify.ts';
 import type { FormFacts } from '../../src/browser/types.ts';
 import type { Reader } from '../../src/engine/rows.ts';
 import { Quoted } from '../../src/errors.ts';
-import { isOnSheet, isSeenAlong, keptAlong, namesOn } from '../../src/errands/along.ts';
+import { isOnSheet, isSeenAlong, keptAlong, namesOn, sealed } from '../../src/errands/along.ts';
 import { appKeyOf, canonicalAddress, formDigestOf } from '../../src/errands/app-key.ts';
 import { compare } from '../../src/errands/canonical.ts';
 import { classOf, obligationOf } from '../../src/errands/controls.ts';
@@ -65,7 +65,8 @@ test('again: one form has one key in every spelling of its address, and another 
   assert.equal(at, 'https://www.example.com/apply?a=1&b=2');
   assert.equal(canonicalAddress('https://www.example.com/apply?a=1&b=2&gclid=x'), at);
   assert.equal(canonicalAddress('https://robin:pw@www.example.com/apply'), null);
-  const formDigest = formDigestOf(at);
+  const formDigest = formDigestOf(MAC, at);
+  assert.notEqual(formDigestOf('b3RoZXI', at), formDigest);
   const key = appKeyOf(MAC, { space: 'personal', formDigest });
   assert.equal(appKeyOf(MAC, { space: 'personal', formDigest }), key);
   assert.notEqual(appKeyOf(MAC, { space: 'work', formDigest }), key);
@@ -182,7 +183,7 @@ test('controls.sign_in: a mail address and "Next" are a sign-in, unless the page
         ],
         payment: { fields: 0, frames: 0, amounts: 0, chargeWords: [], freeWords: [], unreadable: 0 },
       } as unknown as FormFacts,
-      { formDigest: 'k', page: 1, classed: [] },
+      { key: MAC, formDigest: 'k', page: 1, classed: [] },
     ).wants;
   assert.equal(wants('Welcome back'), 'sign_in');
   assert.equal(wants('Step 1 of 2'), 'sign_in');
@@ -288,7 +289,10 @@ test('outcome.words: polite words are no receipt, and only a sentence that says 
 });
 
 test('sheet.along: what a page sends along stands on the sheet with its value, and another value is noticed', () => {
-  const along = (name: string, text: string) => ({ name, text, digest: sha256Hex(text) });
+  const along = (name: string, text: string) => {
+    const [a] = sealed(MAC, [{ name, text, digest: sha256Hex(text) }]);
+    return a ?? assert.fail();
+  };
   const long = 'x'.repeat(80);
   const all = [along('plan', 'free'), along('csrf_token', 'k1'), along('state', long), along('copy', '')];
   const page = { page: 1, ...keptAlong(all) } as unknown as KeptPage;
@@ -313,6 +317,14 @@ test('sheet.along: what a page sends along stands on the sheet with its value, a
   // Many a page keeps a second copy of what somebody has typed.
   assert.equal(seen('copy', 'robin lark', ['Robin Lark']), true);
   assert.equal(seen('copy', '447700900123', ['+44 7700 900123']), true);
+
+  // A key is named and not shown. Another one is noticed all the same.
+  const [mailbox, other] = [['q7Rm2xT9', 'vK4pL8wZ'].join(''), ['q7Rm2xT9', 'vK4pL8wY'].join('')];
+  const keyed = { page: 1, ...keptAlong([along('access_key', mailbox)]) } as unknown as KeptPage;
+  assert.deepEqual(keyed.names, ['access_key']);
+  assert.doesNotMatch(JSON.stringify(keyed), new RegExp(`${mailbox}|${sha256Hex(mailbox)}`));
+  assert.equal(isSeenAlong(along('access_key', mailbox), [keyed], []), true);
+  assert.equal(isSeenAlong(along('access_key', other), [keyed], []), false);
 
   // The last word of a page about a name takes the place of the one before.
   const later = { page: 1, ...keptAlong([along('plan', 'gold')]) } as unknown as KeptPage;

@@ -3,7 +3,7 @@ import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { FormFacts, FormField } from '../browser/types.ts';
 import { plainWords } from '../browser/write-words.ts';
 import { type About, classOf, obligationOf } from './controls.ts';
-import { keptAlong } from './along.ts';
+import { keptAlong, sealed } from './along.ts';
 import { isEmptyValue } from './canonical.ts';
 import type { Classed, Control, Field, KeptPage, PageMap } from './types.ts';
 import { MOST_FIELDS } from './types.ts';
@@ -156,7 +156,8 @@ function withoutTwins(fields: readonly Field[]): Field[] {
 /** One page of the form as code reads it (rule 4). Nothing on it is believed, and all of it is shown as the page's word. */
 export function mapOf(
   facts: FormFacts,
-  o: { formDigest: string; page: number; classed: readonly Classed[] },
+  /** `key`: of this Mac. */
+  o: { key: string; formDigest: string; page: number; classed: readonly Classed[] },
 ): PageMap {
   const open = facts.fields.filter((f) => f.isOff !== true);
   // Of a group that somebody sees, the button that is not to be seen is none of its choices.
@@ -189,7 +190,7 @@ export function mapOf(
     ...(step === null ? {} : { pagesKnown: step.of }),
     ...{ url: facts.url, origin: facts.origin, snapshotId: facts.snapshotId },
     receives: [...new Set([facts.origin, ...facts.documents, ...facts.sendsTo])].sort(),
-    ...{ to: [...facts.sendsAt].sort(), along: facts.along, loose: facts.loose, money: facts.money },
+    ...{ to: [...facts.sendsAt].sort(), along: sealed(o.key, facts.along), loose: facts.loose, money: facts.money },
     ...(facts.doubt === undefined ? {} : { doubt: DOUBTS[facts.doubt] }),
     text: facts.text,
     // A page with more questions than a sheet holds is one that was not read to its end.

@@ -1,6 +1,7 @@
 import type { BrowserAct, FormFacts, PageNow, TabLease } from '../browser/types.ts';
 import { XinuError } from '../errors.ts';
 import { parseOutline } from '../browser/page/outline.ts';
+import { keyOfMac } from './app-key.ts';
 import { labelKey } from './controls.ts';
 import { mapOf } from './map.ts';
 import type { ErrandParts } from './parts.ts';
@@ -140,8 +141,8 @@ export class ErrandTabs {
     return this.#mapOf(e, await now.form(), e.plan.at);
   }
   #mapOf(e: Errand, facts: FormFacts, page: number): PageMap {
-    const { classed } = this.#p.store().readTx((r) => readErrand(r, e.id)).plan;
-    return mapOf(facts, { formDigest: e.formDigest, page, classed });
+    const [{ plan }, key] = this.#p.store().readTx((r) => [readErrand(r, e.id), keyOfMac(r)] as const);
+    return mapOf(facts, { key, formDigest: e.formDigest, page, classed: plan.classed });
   }
   async close(e: Errand): Promise<void> {
     const there = this.#open.get(e.id);
