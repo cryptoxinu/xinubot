@@ -1,7 +1,6 @@
 import type { Json, Labels } from '@xinu/proto';
 import type { Account } from '../../connections/types.ts';
 import type { Reader } from '../../engine/rows.ts';
-import { othersFirst } from '../../clock.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import type { Trigger } from '../../scheduler/automation.ts';
@@ -9,6 +8,7 @@ import type { BehindKey, FoundFiring, Look, TriggerSource, Watch } from '../../s
 import type { Store } from '../../store/index.ts';
 import { eventFacts } from '../../tools/calendar/words.ts';
 import { bindingIn, partBehind, reasonIn } from '../shared/account-work.ts';
+import { batchesOf } from './batches.ts';
 import {
   type CalendarConnector,
   type CalendarEvent,
@@ -62,8 +62,6 @@ interface Round {
 /** So long one round may be, about 100,000 events of one calendar. Whatever lies behind that is not looked at. */
 const MOST_LOOKS = 40;
 const LONGEST_ROUND_MS = 30 * MINUTE;
-/** So many open invitations are written down at a time. */
-const NOTED_AT_ONCE = 200;
 
 interface Due {
   key: string;
@@ -163,22 +161,20 @@ export function calendarSource(p: {
     const { events, failed, names, rest, isClean, vouches } = await look(a, range, under, after);
     // One of which only some can be read tells what it can: it would never be whole, and all the others would wait for it.
     if (after === undefined && failed.length > 0 && failed.length >= names.size) throw silent(failed.length);
-    const due = events
-      .filter(isOn)
-      .map((event) => ({
-        ...{ key: keyOf(event, side, w.trigger.offset), side, event, by: vouches },
-        calendar: names.get(event.calendarId) ?? '',
-        at: timeFor(momentOf(event, side), side, w.trigger.offset),
-      }))
-      .filter((d) => d.at >= r.start && d.at < r.end);
-    return { due, open: events.filter(isOpen), rest, isClean };
-  }
-  /** Written down in pieces, for a long calendar can be full of them. */
-  async function noteAll(open: readonly CalendarEvent[], now: number, binding: number): Promise<void> {
-    for (let at = 0; at < open.length; at += NOTED_AT_ONCE) {
-      if (at > 0) await othersFirst();
-      p.store().tx((t) => noteOpen(t, open.slice(at, at + NOTED_AT_ONCE), now, binding));
-    }
+    const due: Due[] = [];
+    const open: CalendarEvent[] = [];
+    for await (const batch of batchesOf(events, under.signal))
+      for (const event of batch) {
+        if (isOpen(event)) open.push(event);
+        if (!isOn(event)) continue;
+        const at = timeFor(momentOf(event, side), side, w.trigger.offset);
+        if (at >= r.start && at < r.end)
+          due.push({
+            ...{ key: keyOf(event, side, w.trigger.offset), at, side, event, by: vouches },
+            calendar: names.get(event.calendarId) ?? '',
+          });
+      }
+    return { due, open, rest, isClean };
   }
   /** Whether it may still start something, or came too late (rule 16). */
   const inTime = (w: Watch<CalendarTrigger>, d: Pick<Due, 'at' | 'side' | 'event'>, now: number): boolean => {
@@ -217,7 +213,8 @@ export function calendarSource(p: {
       const from = going === undefined ? Math.max(before?.from ?? now, now - BACK_MS) : (before?.from ?? now);
       // One that was put in just now for in a few minutes is late already, and still worth a word until it begins.
       const late = w.trigger.offset * MINUTE;
-      const due: Due[] = [];
+      const come: Due[] = [];
+      let next = going === undefined ? Infinity : (before?.next ?? Infinity);
       const rest: Round['rest'] = {};
       let { isClean } = round;
       for (const side of sidesOf(w.trigger)) {
@@ -232,23 +229,30 @@ export function calendarSource(p: {
         });
         isClean &&= found?.isClean === true;
         if (found === null) continue;
-        due.push(...found.due);
+        for (const d of found.due) {
+          if (d.at <= now) come.push(d);
+          else next = Math.min(next, d.at);
+        }
         if (found.rest.size > 0) rest[side] = Object.fromEntries(found.rest);
-        await noteAll(found.open, now, binding);
+        for await (const batch of batchesOf(found.open, signal))
+          p.store().tx((t) => noteOpen(t, batch, now, binding));
       }
-      const come = due.filter((d) => d.at <= now).sort((x, y) => x.at - y.at);
+      come.sort((x, y) => x.at - y.at);
       const told = new Set(before?.known);
       const zone = calendar.zone();
-      const firings = come
-        .filter((d) => (!round.isFirst || d.at > round.at) && !told.has(d.key))
-        .map((d): FoundFiring => ({
-          ...firingOf(w, d, zone),
-          ...(inTime(w, d, now) ? {} : { over: 'missed' }),
-          mayNot: (t) => countStart(t, d.event, { ...w, ...d }, { by: d.by, day: dayIn(now, zone), now }),
-        }));
-      const ahead = due.filter((d) => d.at > now).map((d) => d.at);
-      const next = Math.min(going === undefined ? Infinity : (before?.next ?? Infinity), ...ahead);
-      const all = [...new Set([...told, ...come.map((d) => d.key)])];
+      const firings: FoundFiring[] = [];
+      for await (const batch of batchesOf(come, signal))
+        for (const d of batch) {
+          if (told.has(d.key)) continue;
+          told.add(d.key);
+          if (round.isFirst && d.at <= round.at) continue;
+          firings.push({
+            ...firingOf(w, d, zone),
+            ...(inTime(w, d, now) ? {} : { over: 'missed' }),
+            mayNot: (t) => countStart(t, d.event, { ...w, ...d }, { by: d.by, day: dayIn(now, zone), now }),
+          });
+        }
+      const all = [...told];
       const looks = round.looks + 1;
       const isMore = Object.keys(rest).length > 0;
       const base = { binding, next: next === Infinity ? null : next };

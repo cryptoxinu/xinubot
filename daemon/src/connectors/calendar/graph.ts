@@ -149,7 +149,7 @@ export class GraphCalendar implements CalendarBackend {
     const pages = await (after === undefined
       ? this.#pages(c, calendarPath(cal, '/calendarView'), query)
       : this.#pages(c, after, {}));
-    return readAll(pages, (x) => eventOf(x, zone));
+    return readAll(pages, (x) => eventOf(x, zone), c.signal);
   }
   async get(c: Credentials, cal: CalendarInfo, id: string, zone: string): Promise<FoundEvent> {
     return standing(await this.#raw(c, cal, id), zone);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json } from '@xinu/proto';
+import { readAll } from '../../src/connectors/calendar/google.ts';
 import { calendarSource } from '../../src/connectors/calendar/trigger.ts';
 import type { Trigger } from '../../src/scheduler/automation.ts';
 import type { StillTrue } from '../../src/scheduler/registries.ts';
@@ -46,6 +47,23 @@ function watched({ x, account }: Side) {
   };
 }
 const fromOf = (state: Json): number => (state as { from: number }).from;
+
+test('rounds.long, a stop while reading the events of a page leaves the rest unread', async () => {
+  const stop = new AbortController();
+  const items = Array.from({ length: 500 }, () => ({}));
+  let read = 0;
+  const listed = readAll(
+    { items, all: false, next: 'more', isClean: true },
+    () => {
+      if (read === 0) setImmediate(() => stop.abort());
+      read += 1;
+      return null;
+    },
+    stop.signal,
+  );
+  await assert.rejects(listed, { name: 'AbortError' });
+  assert.ok(read > 0 && read < items.length);
+});
 
 for (const p of SERVICES)
   for (const how of ['clear', ...BROKEN] as const)

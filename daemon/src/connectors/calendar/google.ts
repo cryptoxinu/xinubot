@@ -14,6 +14,7 @@ import {
   textIn,
 } from '../shared/api-reader.ts';
 import { type ApiWriter, ChangedMeanwhile, lookAfter, sameVersion } from '../shared/api-writer.ts';
+import { batchesOf } from './batches.ts';
 import { Gone, KnownNumber, readable } from './became.ts';
 import { finer } from './clock.ts';
 import { NOBODY_SAYS, ofOwner, seenBy, tellsNobody } from './seen.ts';
@@ -152,7 +153,7 @@ export class GoogleCalendar implements CalendarBackend {
       ...{ timeMin: iso(r.start), timeMax: iso(r.end) },
     };
     const pages = await this.#pages(c, pathOf(cal, '/events'), query, { after });
-    return readAll(pages, (x) => eventOf(x, cal, zone));
+    return readAll(pages, (x) => eventOf(x, cal, zone), c.signal);
   }
   async get(c: Credentials, cal: CalendarInfo, id: string, zone: string): Promise<FoundEvent> {
     const x = await this.#client.json(c, eventPath(cal, id));
@@ -359,23 +360,25 @@ export interface Pages {
   isClean: boolean;
 }
 /** `all` is false where one of them is nothing that anybody here can read: it hides no other. */
-export function readAll(
+export async function readAll(
   { items, all, next, isClean }: Pages,
   read: (x: JsonObject) => FoundEvent | null,
-): Listed {
+  signal?: AbortSignal,
+): Promise<Listed> {
   const listed: Listed = { events: [], all, ...(next === '' ? {} : { more: { next, isClean } }) };
-  for (const x of items) {
-    let event: FoundEvent | null = null;
-    try {
-      event = read(x);
-    } catch {
-      // It counts below. What was wrong with it is text of somebody else, and stands in no log.
+  for await (const batch of batchesOf(items, signal))
+    for (const x of batch) {
+      let event: FoundEvent | null = null;
+      try {
+        event = read(x);
+      } catch {
+        // It counts below. What was wrong with it is text of somebody else, and stands in no log.
+      }
+      if (event === null) {
+        listed.all = false;
+        if (listed.more !== undefined) listed.more.isClean = false;
+      } else if (event.status !== 'cancelled') listed.events.push(event);
     }
-    if (event === null) {
-      listed.all = false;
-      if (listed.more !== undefined) listed.more.isClean = false;
-    } else if (event.status !== 'cancelled') listed.events.push(event);
-  }
   return listed;
 }
 /** What came back with a change that was made. Null: it is not to be read, which says nothing against the change. */
@@ -387,21 +390,24 @@ function written(body: JsonObject | null, cal: CalendarInfo, zone: string): Foun
   }
 }
 
-function timeIn(o: JsonObject | undefined, zone: string): EventTime | null {
+function timeIn(o: JsonObject | undefined, zone: string): { time: EventTime; utc: number } | null {
   const [date, dateTime] = [textIn(o, 'date'), textIn(o, 'dateTime')];
-  if (date !== '') return { kind: 'all_day', date };
+  if (date !== '') return { time: { kind: 'all_day', date }, utc: midnightOf(date, zone) };
   if (dateTime === '') return null;
-  const timeZone = zoneNamed(textIn(o, 'timeZone') || zone) ?? zone;
-  return timedAt(instantIn(dateTime, 'dateTime'), timeZone);
+  // The calendar's zone (or the owner's) was checked once for the whole list.
+  const named = textIn(o, 'timeZone');
+  const timeZone = named === '' || named === zone ? zone : (zoneNamed(named) ?? zone);
+  const utc = instantIn(dateTime, 'dateTime');
+  return { time: timedAt(utc, timeZone), utc };
 }
 function eventOf(x: JsonObject, cal: CalendarInfo, owners: string): FoundEvent | null {
   const zone = cal.timeZone ?? owners;
-  const [s, e] = [objectIn(x, 'start'), objectIn(x, 'end')];
-  const [start, end] = [timeIn(s, zone), timeIn(e, zone)];
+  const s = timeIn(objectIn(x, 'start'), zone);
+  const e = timeIn(objectIn(x, 'end'), zone);
   const id = textIn(x, 'id');
-  if (start === null || end === null || id === '') return null;
-  const at = (t: EventTime, o: JsonObject | undefined): number =>
-    t.kind === 'timed' ? instantIn(textIn(o, 'dateTime'), 'dateTime') : midnightOf(t.date, zone);
+  if (s === null || e === null || id === '') return null;
+  const { time: start, utc: startUtc } = s;
+  const { time: end, utc: endUtc } = e;
   const organiser = objectIn(x, 'organizer');
   const caller = organiser === undefined ? null : organiser['self'] === true ? 'owner' : 'other';
   // A room is booked with the event and is nobody.
@@ -420,7 +426,6 @@ function eventOf(x: JsonObject, cal: CalendarInfo, owners: string): FoundEvent |
   const lines = ruleLines(x);
   const rule = lines.find((l) => /^RRULE:/i.test(l));
   const status = textIn(x, 'status');
-  const [startUtc, endUtc] = [at(start, s), at(end, e)];
   const richer = finer(startUtc, endUtc);
   return {
     ...{ id, seriesId: textIn(x, 'recurringEventId') || (lines.length === 0 ? null : id) },

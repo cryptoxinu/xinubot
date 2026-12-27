@@ -322,6 +322,43 @@ test('trigger.calendar: a reminder due between the first two pages starts work o
   assert.deepEqual((await source.poll(w, second.state, signal)).firings, []);
 });
 
+test('trigger.calendar: a stop while preparing a long list of firings leaves a fresh look, each key once', async (t) => {
+  const { diary, lab, from } = await start(t);
+  const store = () => lab.b.f.host?.store ?? assert.fail();
+  const source = calendarSource({ clock: lab.b.clock, store, calendar: diary });
+  const trigger = before(30);
+  const w: Watch<Of> = {
+    ...{ bot: 'primary', slug: 'soon', member: 0, space: 'personal', trigger },
+    a: watches('soon', trigger),
+  };
+  const { signal } = new AbortController();
+  const { state } = await source.poll(w, null, signal);
+  // These are the owner's own. There are no unanswered invitations to write down between looks.
+  const at = from + 20 * MINUTE;
+  const moved = diary.put('moved', at);
+  for (let n = 0; n < 500; n += 1) diary.put(`one${n}`, at);
+  diary.put('one0', at);
+  const stop = new AbortController();
+  const zone = diary.zone.bind(diary);
+  diary.zone = () => {
+    setImmediate(() => stop.abort());
+    return zone();
+  };
+  await assert.rejects(source.poll(w, state, stop.signal), { name: 'AbortError' });
+  diary.zone = zone;
+  diary.move(moved, from + HOUR);
+  const found = await source.poll(w, state, signal);
+  assert.deepEqual(
+    found.firings.map((f) => f.key),
+    Array.from(
+      { length: 500 },
+      (_, n) => `cal:${ACCOUNTS.calendar}:${eventId('c1', `one${n}`)}:${at}:before:30`,
+    ),
+  );
+  assert.equal(source.nextAt?.(w, found.state), from + 30 * MINUTE);
+  assert.deepEqual((await source.poll(w, found.state, signal)).firings, []);
+});
+
 test('trigger.calendar: a calendar with more in it than one look reads is read on at once, to its end', async (t) => {
   const { diary, lab, from } = await start(t);
   diary.page = 5;

@@ -9,6 +9,7 @@ import { AccountWork, type Under, type WorkParts, accountsOf, reasonIn } from '.
 import { eachOf } from '../shared/api-reader.ts';
 import type { MaskSecrets } from '../shared/mask.ts';
 import { NotShown, lookAfter } from '../shared/api-writer.ts';
+import { batchesOf } from './batches.ts';
 import { KnownNumber, type Shown, SpentNumber, type Whereabouts, lookEverywhere, shownBy } from './became.ts';
 import { isLike } from './like.ts';
 import { type TimeRange, daysMeet, joined, midnightOf } from './time.ts';
@@ -196,7 +197,11 @@ export class CalendarConnector {
                 }
                 if (more !== undefined) look.rest.set(tag, more.next);
                 const isIn = o.isExact === true ? isOnTime : touches;
-                look.events.push(...events.filter((e) => isIn(e, r, zone)).map((e) => this.shown(a, cal, e)));
+                // Keep each calendar together even when other calendars finish between batches.
+                const shown: CalendarEvent[] = [];
+                for await (const batch of batchesOf(events, c.signal))
+                  for (const e of batch) if (isIn(e, r, zone)) shown.push(this.shown(a, cal, e));
+                for (const e of shown) look.events.push(e);
               } catch (e) {
                 if (isAccessRefusal(e, c)) denied = e;
                 else if (!isOneCalendars(e, c)) throw e;
