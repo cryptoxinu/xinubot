@@ -62,4 +62,5 @@ public let registrations: [Registration] = [
   .part(TrackerTablePart.self),
   .part(TripCardPart.self),
   .surface(TalkingSurface.self),
+  .surface(HostSurface.self),
 ]
