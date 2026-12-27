@@ -80,10 +80,16 @@ struct LinkBanner: View {
 
   private var look: LinkWords? {
     if workspace.link == .connecting, !isSlow { return nil }
-    return LinkWords.banner(workspace.link, only: workspace.connection.view?.only)
+    return LinkWords.banner(workspace)
+  }
+
+  private var isRestarting: Bool {
+    LinkWords.restarting(
+      workspace.link, backAt: workspace.news.macBackAt, now: workspace.now()) != nil
   }
 
   private var short: String {
+    if isRestarting { return "The Mac is restarting" }
     switch workspace.link {
     case .hostSilent, .unreachable, .daemonDown:
       guard let date = workspace.lastContact else { return "Not connected" }

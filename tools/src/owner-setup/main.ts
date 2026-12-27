@@ -6,6 +6,7 @@
  *   main.ts renew <owner/name>  the sitting once more, where one has ended: all is made anew
  *   main.ts move <owner/name>   puts what it made into another repository
  *   main.ts models <owner/name> puts another key of a model company in the place of one that was handed in
+ *   main.ts finish <owner/name> <tag>  hands in the trials by hand of a release, so that it can be offered
  *
  * It needs no package of this repository. It creates and never changes or removes anything at Apple, shows no key and
  * gives none to another program as an argument.
@@ -14,6 +15,7 @@ import { execFileSync } from 'node:child_process';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout } from 'node:timers/promises';
+import { finish } from './finish.ts';
 import { KEPT_AS, Keychain, Replaceable } from './kept.ts';
 import { models } from './models.ts';
 import type { Outside } from './outside.ts';
@@ -40,11 +42,12 @@ const { stdin, stdout } = process;
 const library = join(homedir(), 'Library');
 const folder = join(library, 'Application Support', 'Xinu Setup');
 const NEWER = `${KEPT_AS}, newer model keys`;
-const [first = '', second = ''] = process.argv.slice(2);
-const other = new Map([
+const [first = '', second = '', third = ''] = process.argv.slice(2);
+const other = new Map<string, (o: Outside) => Promise<void> | void>([
   ['renew', renew],
   ['move', move],
   ['models', models],
+  ['finish', (o) => finish(o, third)],
 ]).get(first);
 try {
   if (process.platform !== 'darwin' || !stdin.isTTY || !stdout.isTTY)

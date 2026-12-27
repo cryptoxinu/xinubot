@@ -158,9 +158,9 @@ Ends with the milestone "Daily". If the E5 condition holds, the designer moves t
 | L47b | Find a document: the owner's Mac | todo | | | | | | | | Built only when E21 says yes |
 | L45c | Workbooks and documents: online sheets | todo | | | | | | | | Last in the phase |
 | L86 | Updates from elsewhere, with a way back | done | | t3/updates | | | Full suite on GitHub's Linux, 2026-12-25 | closed | | Part of the gate "Daily" (R-334). L33 runs its tests again. Open: a first update of an installed Mac |
-| L95a | Keep growing: the act and the proof | open | | | | | | | | L95a-1, what a release leaves behind and the proof on it, before the first release that is offered to the owner's Mac (R-566): it cannot be made later. Then L95a-2, the act and the guide |
-| L95b | Keep growing: the bots get what is new | todo | | | | | | | | After L95a, L13a and L19a. Migration 0067: 0040 went to L95a |
-| L95c | Keep growing: tonight, dates, upkeep | todo | | | | | | | | After L95b and L91a |
+| L95a | Keep growing: the act and the proof | in_audit | | lane/L95a-guide | | | | | | L95a-1, what a release leaves behind and the proof on it, before the first release that is offered to the owner's Mac (R-566): it cannot be made later. Then L95a-2, the act and the guide |
+| L95b | Keep growing: the bots get what is new | in_audit | | lane/L95b-bots-get-new | | | | | | After L95a, L13a and L19a. Migration 0067: 0040 went to L95a |
+| L95c | Keep growing: tonight, dates, upkeep | in_audit | | lane/L95c-quiet-and-ages | | | | | | After L95b and L91a |
 
 ## Phase 4: browser, the view, sign-in and documents
 
@@ -205,7 +205,7 @@ Ends with the milestone "Extended".
 | L35b | Mac app: what a Mac does better | todo | | | | | | | | |
 | L28b | Plug-ins | todo | | | | | | | | Executable parts stay off until L31 turns them on |
 | L25c | Phone app, full: optional surfaces | todo | | | | | | | | Built as every other slice (R-523). L84a waits for its share extension |
-| L25d | Phone app: a real alarm | todo | | | | | | | | R-641; brief in `lanes/W18-plans-to-calls.md`, section 3. Joined after L25e or before it, not beside it: both add to the settings of the app |
+| L25d | Phone app: a real alarm | in_audit | | | | | | | | The Swift part is not compiled yet, and one alarm in silent mode on a phone is still to be tried. R-641; brief in `lanes/W18-plans-to-calls.md`, section 3. Joined after L25e or before it, not beside it: both add to the settings of the app |
 | L25e | Phone app: four health numbers | open | | | | | | | | R-642; brief in `lanes/W18-plans-to-calls.md`, section 4. Gate: no cloud model and no backup holds one |
 | L25f | Phone app: the phone's place for one question | open | | | | | | | | R-589; brief in `lanes/W18-plans-to-calls.md`, section 2 |
 | L51b | Documents: Word templates, decks, forms, the returned signed file | todo | | | | | |  | |  |
@@ -215,7 +215,7 @@ Ends with the milestone "Extended".
 | L90c | Screens that bots compose: the free page | todo | | | | | | | | E23 said yes to the form of R-625; off on the iPhone until ST-270 passed on a real one. Waits for the owner's word on `CHANGES.md`, entry 298 |
 | L92e | The house: outside the app | todo | | | | | | | | After L92i and L25a: widget, Control Centre, Siri and Shortcuts |
 | L92f | The house: the phone pairs | todo | | | | | | | | Needs a yes of E26; otherwise `dropped` |
-| L95d | Keep growing: the try-out on the host | todo | | | | | | | | After L95a and L88a. Last of the lane, for the reasons of R-569, point 4 |
+| L95d | Keep growing: the try-out on the host | in_audit | | lane/L95d-build | | | | | | After L95a and L88a. Last of the lane, for the reasons of R-569, point 4 |
 | L43b | Money: orders | todo | | | | | | | | A provider spike, a second audit of the brief and the owner's go come first |
 | L44 | The owner's X account | todo | | | | | | | | After L13b, L36a and L42c. Posts and replies as sends to the public (R-159). The auditor reads the brief before the first test is written. Whether the account is connected is question 25 of `01-product.md` |
 | L97 | Calls to businesses | todo | | | | | | | | After L26. R-643; brief `lanes/L97-calls-to-businesses.md`. Its first half, on a fake line, can come before L26. A lawyer looks before the first real call |

@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 import XinuDemo
 import XinuProtocol
@@ -133,7 +134,7 @@ import XinuSync
     #expect(asked.id == flow.id)
     #expect(
       SetUpModel.ask(asked)
-        == "Confirm that Claude does not train on what you send, under “Change what may use it”. Until then it gets only what is public."
+        == "Confirm that Claude does not train on what you send, under “Change what may use it”. Until then it gets only what is public from Personal."
     )
 
     // The page opens this one sign-in, and the statement alone was missing.
@@ -169,6 +170,36 @@ import XinuSync
     (other.spaces, other.trainsNot, other.address) = (["work"], nil, "models.example.com")
     #expect(asks() == other.id)
     #expect(SetUpModel.ask(other).hasPrefix("Confirm that models.example.com does not train"))
+  }
+
+  /// One yes can have the statement for one space and not for another. Only the other is named.
+  @Test func setUpNamesTheSpaceThatTheStatementIsMissingFor() async throws {
+    let scene = try await PickerScene()
+    let all = try await scene.workspace.modelDoors().signIns
+    var key = try #require(all.first { $0.id == "acc_ambient" })
+    (key.spaces, key.trainsNot, key.onlyPublic) = (["personal", "work"], nil, ["work"])
+    #expect(SetUpModel.unconfirmed(in: [key])?.id == key.id)
+    #expect(SetUpModel.ask(key).hasSuffix("Until then it gets only what is public from Work."))
+    var other = key
+    (other.id, other.spaces, other.onlyPublic) = ("acc_other", ["work"], nil)
+    other.trainsNot = true
+    #expect(SetUpModel.unconfirmed(in: [key, other]) == nil, "another one has it for Work")
+    (other.spaces, other.trainsNot) = (["personal"], nil)
+    #expect(SetUpModel.unconfirmed(in: [other, key])?.id == key.id, "Personal has it already")
+  }
+
+  /// A sign-in that answers nobody now helps no space, whatever the owner said of it once.
+  @Test(arguments: [ModelSignIn.State.paused, .failed, .lost, .needsKey])
+  func setUpCountsNoSignInThatDoesNotAnswer(state: ModelSignIn.State) async throws {
+    let scene = try await PickerScene()
+    let all = try await scene.workspace.modelDoors().signIns
+    var open = try #require(all.first { $0.id == "acc_ambient" })
+    (open.spaces, open.trainsNot, open.onlyPublic) = (["work"], nil, ["work"])
+    var other = open
+    (other.id, other.trainsNot, other.onlyPublic) = ("acc_other", true, nil)
+    #expect(SetUpModel.unconfirmed(in: [open, other]) == nil)
+    other.state = state
+    #expect(SetUpModel.unconfirmed(in: [open, other])?.id == open.id)
   }
 
   @Test func aKeyThatIsKeptAsideSaysSo() async throws {
@@ -433,6 +464,60 @@ import XinuSync
     #expect(asked.spaces == ["personal", "work"] && asked.without == nil && asked.every == true)
     #expect(asked.trainsNot == false && asked.noExtraUse == nil)
   }
+
+  /// Personal has the word on training and Work has not. The page shows it so, and what is said for Work says nothing else.
+  @Test func eachSpaceShowsTheWordOnTrainingThatIsStoredForIt() async throws {
+    let scene = try await PickerScene()
+    scene.demo.models.turn {
+      $0.signIns[0].spaces = ["personal", "work"]
+      ($0.signIns[0].trainsNot, $0.signIns[0].onlyPublic) = (nil, ["work"])
+    }
+    let flow = await scene.signIn("acc_claude")
+    flow.show(.allow)
+    #expect(flow.picked == ["personal", "work"])
+    #expect(flow.confirmed == ["personal"] && !flow.doesNotTrain)
+    let signIn = try #require(flow.signIn)
+    #expect(
+      SignInParts.trainingAsk(signIn, from: "work")
+        == "Claude does not train on what I send from Work")
+
+    // The one that is there is taken back, and the other one said, with one signature.
+    flow.confirmed = ["work"]
+    await flow.allow()
+    flow.closed()
+    let first = try await asked(scene)
+    #expect(first.trainsNotIn == ["work"] && first.trainsNot == nil)
+    #expect(first.spaces == ["personal", "work"])
+    try await scene.workspace.submit(.policy(scene.policy()), reason: "Confirm")
+
+    let next = await scene.signIn("acc_claude")
+    next.show(.allow)
+    #expect(next.confirmed == ["work"])
+    next.confirmed.insert("personal")
+    await next.allow()
+    next.closed()
+    let second = try await asked(scene)
+    #expect(second.trainsNot == true && second.trainsNotIn == nil)
+  }
+
+  #if os(macOS)
+    @Test func theSheetHasALineForEachSpaceThatIsPicked() async throws {
+      let scene = try await PickerScene()
+      let flow = await scene.signIn("acc_claude")
+      flow.show(.allow)
+      flow.spaces = ["personal"]
+      func heard() -> String {
+        Heard(VStack { SignInParts(flow: flow).words }).words.joined(separator: "\n")
+      }
+      #expect(heard().contains("does not train on what I send"))
+      #expect(!heard().contains("what I send from"))
+      flow.spaces = ["personal", "work"]
+      for space in ["Personal", "Work"] {
+        #expect(heard().contains("does not train on what I send from \(space)"))
+        #expect(heard().contains("your bots in \(space) send it only what is public"))
+      }
+    }
+  #endif
 
   /// What was said of the terms of one company is not said of the next.
   @Test func anotherCompanyIsAskedForItself() async throws {

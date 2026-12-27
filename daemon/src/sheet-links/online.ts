@@ -4,6 +4,7 @@ import {
   type CloudAccount,
   type CloudFile,
   type CloudFiles,
+  type NamedReaders,
   type WhoCanOpen,
   stateIn,
 } from '../connections/files/types.ts';
@@ -26,9 +27,12 @@ const ANSWER_MS = 45_000;
 /** What is known of a sheet online by its facts alone. `later`: nobody can say it now, and nothing is wrong with it. */
 export type Sight =
   { is: 'there'; file: CloudFile; seen: string } | { is: 'gone' } | { is: 'signed_out' } | { is: 'later' };
-/** `whole`: the owner alone could open it, before it was read and after that. */
+/**
+ * `whole`: the owner alone could open it, before it was read and after that. `isShared`: or they and the people whom they
+ * have signed for, so what stands in it is not only theirs.
+ */
 export type Taken =
-  | { is: 'whole'; got: Whole }
+  | { is: 'whole'; got: Whole; isShared: boolean }
   | { is: 'open_to_others'; access: Exclude<WhoCanOpen, 'only_owner'> }
   | { is: 'refused'; says: string }
   | { is: 'later' };
@@ -162,24 +166,49 @@ export class OnlineSheets {
     }
   }
 
+  /** Everybody who can open it beside the owner. No answer is one of nobody. */
+  async named(space: string, at: OnlineSheet, signal: AbortSignal): Promise<NamedReaders> {
+    const cloud = await this.#p.cloud();
+    if (cloud === null) return 'unknown';
+    try {
+      const a = { id: at.account, space };
+      return await this.#soon(signal, (s) => cloud.people(a, at.fileId, s));
+    } catch (e) {
+      if (signal.aborted || !(e instanceof XinuError)) throw e;
+      return 'unknown';
+    }
+  }
+
   /**
-   * Its table, if the owner alone can open it. That is asked before the reading and once more after it, right before
-   * something is written. An answer that does not come then counts as a no (R-629).
+   * Its table, if the owner alone can open it, or nobody but `readers` beside them. That is asked before the reading and once
+   * more after it, right before something is written. An answer that does not come then counts as a no (R-629).
    */
   async take(
     space: string,
     at: OnlineSheet,
-    w: { file: CloudFile; ask: WholeArgs; books: Pick<Workbooks, 'rowsOnline'>; signal: AbortSignal },
+    w: {
+      file: CloudFile;
+      ask: WholeArgs;
+      books: Pick<Workbooks, 'rowsOnline'>;
+      /** Those whom the owner has signed for. Null: there are none. */
+      readers: readonly string[] | null;
+      signal: AbortSignal;
+    },
   ): Promise<Taken> {
-    const { file, ask, books, signal } = w;
+    const { file, ask, books, readers, signal } = w;
     const cloud = await this.#p.cloud();
     if (cloud === null) return { is: 'later' };
     const a = { id: at.account, space };
-    const access = (): Promise<WhoCanOpen> => this.#soon(signal, (s) => cloud.access(a, at.fileId, s));
+    const access = async (): Promise<WhoCanOpen | 'named'> => {
+      if (readers === null) return this.#soon(signal, (s) => cloud.access(a, at.fileId, s));
+      const who = await this.#soon(signal, (s) => cloud.people(a, at.fileId, s));
+      if (typeof who === 'string') return who === 'open' ? 'shared' : who;
+      return who.people.every((x) => readers.includes(x)) ? 'named' : 'shared';
+    };
     let got: Whole;
     try {
       const before = await access();
-      if (before !== 'only_owner') return { is: 'open_to_others', access: before };
+      if (before === 'shared' || before === 'unknown') return { is: 'open_to_others', access: before };
       got = await books.rowsOnline(a, file, ask, signal);
     } catch (e) {
       if (!(e instanceof XinuError)) throw e;
@@ -191,16 +220,21 @@ export class OnlineSheets {
       if (code !== 'conflict') return { is: 'refused', says: message };
       return this.#later(at, new XinuError(code, message), signal);
     }
-    let after: WhoCanOpen = 'unknown';
+    let after: WhoCanOpen | 'named' = 'unknown';
     try {
       after = await access();
     } catch (e) {
       if (!(e instanceof XinuError)) throw e;
       if (signal.aborted || e.code === 'paused') return this.#later(at, e, signal);
     }
-    if (after !== 'only_owner') return { is: 'open_to_others', access: after };
+    if (after === 'shared' || after === 'unknown') return { is: 'open_to_others', access: after };
     // What stands in it is the owner's, as in a file of a folder that they opened.
     const { origin, labels } = got.known;
-    return { is: 'whole', got: { ...got, known: { origin, labels: { ...labels, ownFiles: true } } } };
+    if (readers !== null) return { is: 'whole', got, isShared: true };
+    return {
+      is: 'whole',
+      isShared: false,
+      got: { ...got, known: { origin, labels: { ...labels, ownFiles: true } } },
+    };
   }
 }

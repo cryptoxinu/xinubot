@@ -1,0 +1,462 @@
+import type { JsonObject } from '@xinu/proto';
+import { findRow } from '../../connections/rows.ts';
+import type { Account, Credentials } from '../../connections/types.ts';
+import type { Reader } from '../../engine/rows.ts';
+import { XinuError } from '../../errors.ts';
+import {
+  AccountWork,
+  type Under,
+  type WorkParts,
+  accountsOf,
+  reasonIn as reasonOf,
+} from '../shared/account-work.ts';
+import { eachOf, isObject, listIn, objectIn, textIn } from '../shared/api-reader.ts';
+import type { MaskSecrets } from '../shared/mask.ts';
+import { accessOf, configOf, endLeft } from './access.ts';
+import type { ReadOptions, SlackApi } from './api.ts';
+import { callsMany, idsIn, readable } from './text.ts';
+import {
+  type Conversation,
+  type Person,
+  type RawMessage,
+  type Read,
+  type SlackChannel,
+  type SlackMessage,
+  atOf,
+  compareTs,
+  isConversation,
+  isTs,
+} from './types.ts';
+
+export type * from './types.ts';
+export { isTs, tsAt } from './types.ts';
+export { type Under, WasStopped, needsOwner, reasonIn } from '../shared/account-work.ts';
+export { configOf } from './access.ts';
+
+export interface SlackParts extends WorkParts {
+  api: SlackApi;
+  mask: MaskSecrets;
+}
+
+/** Of one workspace. Whoever is in more has the rest left out, and is told so. */
+const MOST_CONVERSATIONS = 2000;
+const MOST_REPLIES = 1000;
+const AT_ONCE = 5;
+const NAME_LASTS_MS = 10 * 60_000;
+/** Whether somebody is a guest is known for so long, or a draft, its yes and its post would ask of each three times. */
+const KIND_LASTS_MS = 60_000;
+const MOST_NAMES = 5000;
+const OPEN = { types: 'public_channel,private_channel,mpim,im', exclude_archived: 'true' } as const;
+/** Slack writes these for what somebody said. Everything else with a `subtype` is a notice, such as that somebody joined. */
+const SAID: ReadonlySet<string> = new Set([
+  '',
+  'thread_broadcast',
+  'file_share',
+  'bot_message',
+  'me_message',
+]);
+
+export const isSlack = (a: Account): boolean => a.kind === 'slack';
+/** The workspace of this id, in this space. Whether another space has it is not told. */
+export function slackRow(r: Reader, id: string, space?: string): Account {
+  const a = findRow(r, id);
+  if (a === null || !isSlack(a) || (space !== undefined && a.space !== space))
+    throw new XinuError('not_found', 'there is no such Slack account in this space');
+  return a;
+}
+const notThere = (): XinuError => new XinuError('not_found', 'there is no such conversation in this account');
+export const mustBeConversation = (id: string): void => {
+  if (!isConversation(id)) throw notThere();
+};
+export const mustBeTs = (ts: string): void => {
+  if (!isTs(ts)) throw new XinuError('not_found', 'there is no such message in this conversation');
+};
+export const refOfMessage = (account: string, channelId: string, ts: string): string =>
+  `${account}/${channelId}/${ts}`;
+
+/** Reads the Slack workspaces of the owner, as the owner. Nothing here posts, marks as read or shows that somebody types. */
+export class SlackConnector {
+  readonly kind = 'slack';
+  readonly #p: SlackParts;
+  readonly #work: AccountWork;
+  readonly #people = new Map<string, { person: Person; at: number }>();
+
+  constructor(p: SlackParts) {
+    [this.#p, this.#work] = [p, new AccountWork(p)];
+  }
+  get api(): SlackApi {
+    return this.#p.api;
+  }
+
+  accounts(space: string): Account[] {
+    return this.#p.store().readTx((r) => accountsOf(r, 'slack', space));
+  }
+  at<T>(a: Account, work: (c: Credentials) => Promise<T>, o: Under = {}): Promise<T> {
+    return this.#work.at(a, work, o);
+  }
+  /** For a change: whatever fails, it is not asked a second time. */
+  async once<T>(a: Account, work: (c: Credentials) => Promise<T>, o: Under = {}): Promise<T> {
+    try {
+      return await this.#p.connections().use(a.id, a.space, work, o.signal, o.signIn ?? o.binding);
+    } catch (e) {
+      const reason = reasonOf(e);
+      if (reason !== null) this.#p.connections().reportFailure(a.id, reason);
+      throw e;
+    }
+  }
+
+  // -- For the tool
+
+  async channels(a: Account, text = '', limit = 50, o?: Under): Promise<SlackChannel[]> {
+    return this.at(
+      a,
+      async (c) => {
+        const { all } = await this.joined(c, a);
+        const wanted = text.trim().toLowerCase();
+        const named = await this.named(c, a, all);
+        return named
+          .filter((x) => wanted === '' || x.name.toLowerCase().includes(wanted) || x.id === text.trim())
+          .sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0))
+          .slice(0, limit)
+          .map((x) => this.#channelOf(a, x));
+      },
+      o,
+    );
+  }
+  async history(
+    a: Account,
+    channelId: string,
+    q: { afterTs?: string; beforeTs?: string; limit: number },
+    o?: Under,
+  ): Promise<SlackMessage[]> {
+    return this.at(
+      a,
+      async (c) => {
+        const of = await this.open(c, a, channelId);
+        const page = await this.#p.api.read(c, a.id, 'conversations.history', {
+          ...{ channel: channelId, limit: q.limit, latest: q.beforeTs, oldest: q.afterTs },
+        });
+        return (await this.read(c, a, of, saidIn(page))).map(shownOf);
+      },
+      o,
+    );
+  }
+  /** The first message of the thread and the newest of its replies, oldest first. */
+  async thread(
+    a: Account,
+    channelId: string,
+    threadTs: string,
+    limit: number,
+    o?: Under,
+  ): Promise<SlackMessage[]> {
+    const all = await this.at(
+      a,
+      async (c) => this.threadOf(c, a, await this.open(c, a, channelId), threadTs),
+      o,
+    );
+    const [first, ...rest] = all.map(shownOf);
+    if (first === undefined) throw new XinuError('not_found', 'there is no such thread in this conversation');
+    return [first, ...(limit > 1 ? rest.slice(-(limit - 1)) : [])];
+  }
+  async search(a: Account, query: string, limit: number, o?: Under): Promise<SlackMessage[]> {
+    return this.at(
+      a,
+      async (c) => {
+        const { all } = await this.joined(c, a);
+        const mine = new Map(all.map((x) => [x.id, x]));
+        const page = await this.#p.api.read(c, a.id, 'search.messages', {
+          ...{ query, count: 100, sort: 'timestamp', sort_dir: 'desc' },
+        });
+        const hits = listIn(objectIn(page, 'messages'), 'matches').flatMap((m) => {
+          // What the owner has not joined, has left or has switched off is dropped before anything is made of it.
+          const of = mine.get(textIn(objectIn(m, 'channel'), 'id'));
+          if (of === undefined || this.#accessOf(a, of.id) === 'none' || !isTs(textIn(m, 'ts'))) return [];
+          return [{ of, raw: withThread(m) }];
+        });
+        const found: SlackMessage[] = [];
+        for (const { of, raw } of hits.slice(0, limit))
+          found.push(...(await this.read(c, a, of, [raw])).map(shownOf));
+        return found;
+      },
+      o,
+    );
+  }
+
+  // -- For code that holds the credentials already
+
+  /** Every conversation that the owner is in, those that they have switched off among them. */
+  async joined(
+    c: Credentials,
+    a: Account,
+    o: ReadOptions = {},
+  ): Promise<{ all: Conversation[]; isWhole: boolean }> {
+    const { items, isWhole } = await this.#p.api.all(c, a.id, 'users.conversations', 'channels', OPEN, {
+      ...o,
+      most: MOST_CONVERSATIONS,
+    });
+    const own = configOf(a).workspaceId ?? '';
+    const all = items.map((x) => conversationIn(x, own, true)).filter((x) => x.isMember && x.id !== '');
+    if (isWhole) this.#endLeft(a, new Set(all.map((x) => x.id)));
+    return { all, isWhole };
+  }
+  /** One conversation as it is now, whether or not anybody may read it. */
+  async conversation(c: Credentials, a: Account, id: string, o?: ReadOptions): Promise<Conversation> {
+    mustBeConversation(id);
+    const said = await this.#p.api.read(
+      ...([c, a.id, 'conversations.info', { channel: id, include_num_members: 'true' }, o] as const),
+    );
+    const of = conversationIn(objectIn(said, 'channel') ?? {}, configOf(a).workspaceId ?? '', false);
+    if (of.id !== id) throw notThere();
+    const [named = of] = await this.named(c, a, [of]);
+    return named;
+  }
+  /** The same, for whoever wants to read it. */
+  async open(c: Credentials, a: Account, id: string, o?: ReadOptions): Promise<Conversation> {
+    mustBeConversation(id);
+    this.mustBeOn(a, id);
+    const of = await this.conversation(c, a, id, o);
+    if (!of.isMember)
+      throw new XinuError('policy_blocked', 'the owner is not in this conversation, so it is not read');
+    return of;
+  }
+  mustBeOn(a: Account, id: string): void {
+    if (this.#accessOf(a, id) === 'none')
+      throw new XinuError('policy_blocked', 'the owner has closed this conversation to bots');
+  }
+  /** Every message of a thread, the first one with it. */
+  async threadOf(
+    c: Credentials,
+    a: Account,
+    of: Conversation,
+    threadTs: string,
+    q: { after?: string } & ReadOptions = {},
+  ): Promise<Read[]> {
+    mustBeTs(threadTs);
+    const { items } = await this.#p.api.all(
+      ...([c, a.id, 'conversations.replies', 'messages'] as const),
+      { channel: of.id, ts: threadTs, oldest: q.after },
+      { ...q, most: MOST_REPLIES },
+    );
+    return this.read(c, a, of, items.filter(isSaid), q);
+  }
+  /** One message, or null when it is not there. */
+  async message(c: Credentials, a: Account, of: Conversation, ts: string): Promise<Read | null> {
+    mustBeTs(ts);
+    try {
+      // The first one that is not older than itself: in the conversation, or else among the replies of a thread.
+      const page = await this.#p.api.read(c, a.id, 'conversations.replies', {
+        ...{ channel: of.id, ts, oldest: ts, latest: ts, inclusive: 'true', limit: 5 },
+      });
+      const raw = listIn(page, 'messages').filter((m) => textIn(m, 'ts') === ts && isSaid(m));
+      return (await this.read(c, a, of, raw))[0] ?? null;
+    } catch (e) {
+      if (e instanceof XinuError && e.code === 'not_found') return null;
+      throw e;
+    }
+  }
+  /** What stands there, with names for ids and without secrets, oldest first. */
+  async read(
+    c: Credentials,
+    a: Account,
+    of: Conversation,
+    raw: readonly RawMessage[],
+    o: ReadOptions = {},
+  ): Promise<Read[]> {
+    const said = raw.filter((m) => isTs(textIn(m, 'ts')));
+    const ids = said.flatMap((m) => [textIn(m, 'user'), ...idsIn(rawText(m))]).filter((x) => x !== '');
+    const names = await this.people(c, a, ids, o);
+    return said.map((m) => this.#messageOf(a, of, m, names)).sort((x, y) => compareTs(x.ts, y.ts));
+  }
+  /** Who these are. Whoever Slack says nothing of keeps the id as a name. */
+  async people(
+    c: Credentials,
+    a: Account,
+    ids: readonly string[],
+    o: { fresh?: boolean } & ReadOptions = {},
+  ): Promise<Map<string, Person>> {
+    const now = this.#p.clock.now();
+    const key = (id: string): string => `${a.id}/${id}`;
+    const lasts = o.fresh === true ? KIND_LASTS_MS : NAME_LASTS_MS;
+    const known = new Map<string, Person>();
+    const asked: string[] = [];
+    for (const id of new Set(ids)) {
+      const kept = this.#people.get(key(id));
+      if (kept !== undefined && kept.at > now - lasts) known.set(id, kept.person);
+      else asked.push(id);
+    }
+    const own = configOf(a).workspaceId ?? '';
+    for (const person of await eachOf(asked, AT_ONCE, async (id) => {
+      try {
+        const said = await this.#p.api.read(c, a.id, 'users.info', { user: id }, o);
+        return personIn(objectIn(said, 'user') ?? {}, own);
+      } catch (e) {
+        if (e instanceof XinuError && e.code === 'not_found') return null;
+        throw e;
+      }
+    }))
+      if (person !== null && person.id !== '') {
+        known.set(person.id, person);
+        this.keep(a, person);
+      }
+    return known;
+  }
+  keep(a: Account, person: Person): void {
+    if (this.#people.size >= MOST_NAMES) this.#people.clear();
+    this.#people.set(`${a.id}/${person.id}`, { person, at: this.#p.clock.now() });
+  }
+  /** Direct messages have no name of their own: they are called like the other person. */
+  async named(c: Credentials, a: Account, all: readonly Conversation[]): Promise<Conversation[]> {
+    const people = await this.people(
+      c,
+      a,
+      all.flatMap((x) => x.user ?? []),
+    );
+    return all.map((x) => {
+      const other = x.user === null ? undefined : people.get(x.user);
+      const name = other?.name ?? x.name;
+      return {
+        ...x,
+        name: this.#p.mask(name === '' ? x.id : name).text,
+        external: x.external || other?.isOutsider === true,
+        teams: other?.isOutsider === true && other.team !== '' ? [...x.teams, other.team] : x.teams,
+      };
+    });
+  }
+  channel(a: Account, of: Conversation): SlackChannel {
+    return this.#channelOf(a, of);
+  }
+  /** Where the owner opens a message. */
+  linkOf(a: Account, channelId: string, ts: string, threadTs: string | null): string {
+    const { url = '' } = configOf(a);
+    if (url === '') return '';
+    const at = `${url}/archives/${channelId}/p${ts.replace('.', '')}`;
+    return threadTs === null || threadTs === ts ? at : `${at}?thread_ts=${threadTs}&cid=${channelId}`;
+  }
+
+  #accessOf(a: Account, id: string): SlackChannel['access'] {
+    // As the row is now, and not as it was when the work began.
+    return this.#p.store().readTx((r) => accessOf(r, findRow(r, a.id) ?? a, id));
+  }
+  #endLeft(a: Account, there: ReadonlySet<string>): void {
+    const { store, clock } = this.#p;
+    const left = (configOf(a).conversations ?? []).some((x) => x.access === 'write' && !there.has(x.id));
+    if (left) store().tx((t) => endLeft(t, clock, a.id, (id) => there.has(id)));
+  }
+  #channelOf(a: Account, x: Conversation): SlackChannel {
+    return {
+      ...{ id: x.id, name: x.name, kind: x.kind, memberCount: x.memberCount, external: x.external },
+      access: this.#accessOf(a, x.id),
+    };
+  }
+  #messageOf(a: Account, of: Conversation, m: RawMessage, people: ReadonlyMap<string, Person>): Read {
+    const { mask } = this.#p;
+    const owner = configOf(a).ownerUserId ?? '';
+    const raw = rawText(m);
+    const [ts, thread, user] = [textIn(m, 'ts'), textIn(m, 'thread_ts'), textIn(m, 'user')];
+    const { text, mentions } = readable(raw, {
+      user: (id) => people.get(id)?.name,
+      channel: () => undefined,
+    });
+    const threadTs = isTs(thread) && thread !== ts ? thread : null;
+    const author =
+      people.get(user)?.name ??
+      (textIn(m, 'username') || textIn(objectIn(m, 'bot_profile'), 'name') || user || textIn(m, 'bot_id'));
+    const latest = textIn(m, 'latest_reply');
+    return {
+      ref: { channel: 'slack', account: a.id, conversation: of.id, threadTs: threadTs ?? ts, ts },
+      ...{ channelId: of.id, ts, threadTs, authorId: user || textIn(m, 'bot_id') },
+      ...{ authorName: mask(author).text, text: mask(text).text, at: atOf(ts) },
+      replyCount: Number(m['reply_count'] ?? 0) || 0,
+      edited: isObject(m['edited']),
+      mentionsOwner: owner !== '' && mentions.includes(owner),
+      permalink: this.linkOf(a, of.id, ts, threadTs),
+      files: listIn(m, 'files').map((f) => ({
+        name: mask(textIn(f, 'name') || textIn(f, 'title') || 'a file').text,
+        mediaType: textIn(f, 'mimetype') || 'application/octet-stream',
+        size: Number(f['size'] ?? 0) || 0,
+      })),
+      ...{ isOwn: owner !== '' && user === owner, callsMany: callsMany(raw) },
+      latestReply: isTs(latest) ? latest : null,
+    };
+  }
+}
+
+/** Without what only code reads. */
+export function shownOf(m: Read): SlackMessage {
+  const { ref, channelId, ts, threadTs, authorId, authorName, text, at, replyCount, edited } = m;
+  return {
+    ...{ ref, channelId, ts, threadTs, authorId, authorName, text, at, replyCount, edited },
+    ...{ mentionsOwner: m.mentionsOwner, permalink: m.permalink, files: m.files },
+  };
+}
+export const isSaid = (m: RawMessage): boolean => SAID.has(textIn(m, 'subtype'));
+export const saidIn = (page: JsonObject): RawMessage[] => listIn(page, 'messages').filter(isSaid);
+
+/** A program often puts all that it says beside an empty text. */
+function rawText(m: RawMessage): string {
+  const text = textIn(m, 'text');
+  if (text !== '') return text;
+  return listIn(m, 'attachments')
+    .map((x) => textIn(x, 'text') || textIn(x, 'fallback') || textIn(x, 'title'))
+    .filter(Boolean)
+    .join('\n');
+}
+/** A hit of the search says only in its address in which thread it stands. */
+function withThread(m: RawMessage): RawMessage {
+  const thread = URL.parse(textIn(m, 'permalink'))?.searchParams.get('thread_ts') ?? '';
+  return isTs(thread) ? { ...m, thread_ts: thread } : m;
+}
+
+/** `isListed`: from the list of what the owner is in, which says so by naming it. */
+function conversationIn(x: JsonObject, own: string, isListed: boolean): Conversation {
+  const is = (k: string): boolean => x[k] === true;
+  const kind: Conversation['kind'] = is('is_im')
+    ? 'dm'
+    : is('is_mpim')
+      ? 'group_dm'
+      : is('is_private') || is('is_group')
+        ? 'private'
+        : 'public';
+  const teams = ['connected_team_ids', 'shared_team_ids'].flatMap((k) => {
+    const v = x[k];
+    return Array.isArray(v) ? v.filter((t): t is string => typeof t === 'string' && t !== own) : [];
+  });
+  const count = x['num_members'];
+  return {
+    ...{
+      id: textIn(x, 'id'),
+      kind,
+      name: kind === 'group_dm' ? groupName(textIn(x, 'name')) : textIn(x, 'name'),
+    },
+    user: kind === 'dm' ? textIn(x, 'user') || null : null,
+    isMember: isListed || kind === 'dm' || (kind === 'group_dm' ? x['is_member'] !== false : is('is_member')),
+    isArchived: is('is_archived'),
+    external: is('is_ext_shared') || (is('is_shared') && !is('is_org_shared')),
+    memberCount: typeof count === 'number' ? count : null,
+    teams: [...new Set(teams)].sort(),
+  };
+}
+/** `mpdm-dana--kim--sam-1` */
+const groupName = (s: string): string =>
+  s
+    .replace(/^mpdm-/, '')
+    .replace(/-\d+$/, '')
+    .split('--')
+    .join(', ');
+
+export function personIn(u: JsonObject, own: string): Person {
+  const is = (k: string): boolean => u[k] === true;
+  const profile = objectIn(u, 'profile');
+  const [id, team] = [textIn(u, 'id'), textIn(u, 'team_id')];
+  const name =
+    textIn(profile, 'display_name') ||
+    textIn(profile, 'real_name') ||
+    textIn(u, 'real_name') ||
+    textIn(u, 'name');
+  return {
+    ...{ id, name: (name || id).replaceAll(/\s+/g, ' ').trim(), team },
+    isGuest: is('is_restricted') || is('is_ultra_restricted'),
+    // Who does not say whose they are is nobody of ours.
+    isOutsider: is('is_stranger') || (team !== own && !is('is_bot')),
+  };
+}

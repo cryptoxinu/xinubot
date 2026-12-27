@@ -1,6 +1,6 @@
 import { sha256Hex } from '@xinu/proto/signing';
 import type { Reader } from '../engine/rows.ts';
-import { readMeta, writeMeta } from '../gateway/meta.ts';
+import { writeMeta } from '../gateway/meta.ts';
 import type { Tx } from '../store/index.ts';
 
 // At which address a thing at home was reached last, for a connector of a bot (R-631, point 5). Whoever has the name of a
@@ -10,10 +10,12 @@ import type { Tx } from '../store/index.ts';
 
 /** After a no the same address is not asked about for so long. */
 const NO_MS = 24 * 60 * 60_000;
-/** So long after a question about a thing there is no other one about it. Its address may go to and fro. */
+/**
+ * So long after a question about a thing there is no other one about it, in whichever home. Its address may go to and fro,
+ * and so may the server. That also bounds what is kept: a day has room for 25 refusals, and each of them is known for all
+ * of its day.
+ */
 const ASK_MS = 60 * 60_000;
-/** So many refused addresses are known of a thing. The oldest goes first. */
-const MOST_NOES = 16;
 /** As many as the owner can call home, and some more. */
 const MOST_HOMES = 8;
 
@@ -30,7 +32,7 @@ interface Row {
 }
 type StoredRow = { [K in keyof Row]: Row[K] };
 /** By the hash of the network, the one that was used last at the end. */
-type Stored = { homes: { [home: string]: StoredRow } };
+type Homes = { [home: string]: StoredRow };
 export interface Thing {
   thing: string;
   /** The network in which it was heard. */
@@ -38,14 +40,59 @@ export interface Thing {
 }
 const KEY = 'house_near:';
 const keyOf = (thing: string): `house_near:${string}` => `${KEY}${thing}`;
-const allOf = (r: Reader, thing: string): Stored => readMeta<Stored>(r, keyOf(thing), { homes: {} });
 const NONE: Row = { is: null, ask: null, askedAt: null, no: [], isNews: false };
+/** Of a row that nobody can read: no address is this one, so the next one waits for a yes. */
+const SOMEWHERE = sha256Hex('');
+const LOST: Row = { ...NONE, is: SOMEWHERE };
+
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+const isText = (v: unknown): v is string => typeof v === 'string';
+const isNumber = (v: unknown): v is number => typeof v === 'number';
+const isRow = (v: unknown): v is StoredRow =>
+  isObject(v) &&
+  (v['is'] === null || isText(v['is'])) &&
+  (v['ask'] === null || (isObject(v['ask']) && isText(v['ask']['to']) && isText(v['ask']['card']))) &&
+  (v['askedAt'] === null || isNumber(v['askedAt'])) &&
+  Array.isArray(v['no']) &&
+  v['no'].every((x: unknown) => isObject(x) && isText(x['to']) && isNumber(x['at'])) &&
+  typeof v['isNews'] === 'boolean';
+/**
+ * `isLost`: something was kept that nobody can read. That stops nobody, and it stays known for as long as the connector is
+ * there: in each home that has no row since then, nobody can say where the thing was.
+ */
+interface Read {
+  homes: Homes;
+  isLost: boolean;
+}
+function readIn(text: string): Read {
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return { homes: {}, isLost: true };
+  }
+  if (!isObject(v) || !isObject(v['homes'])) return { homes: {}, isLost: true };
+  const all = Object.entries(v['homes']);
+  return {
+    homes: Object.fromEntries(all.map(([home, row]) => [home, isRow(row) ? row : LOST])),
+    isLost: v['isLost'] === true,
+  };
+}
+function allOf(r: Reader, thing: string): Read {
+  const row = r.prepare('SELECT value FROM meta WHERE key = ?').get([keyOf(thing)]);
+  return row === undefined ? { homes: {}, isLost: false } : readIn(String(row['value']));
+}
 const homeOf = (mark: string): string => sha256Hex(mark).slice(0, 16);
-const rowOf = (r: Reader, { thing, mark }: Thing): Row => allOf(r, thing).homes[homeOf(mark)] ?? NONE;
+function rowOf(r: Reader, { thing, mark }: Thing): Row {
+  const { homes, isLost } = allOf(r, thing);
+  return homes[homeOf(mark)] ?? (isLost ? LOST : NONE);
+}
 function writeIn(t: Tx, thing: string, home: string, row: StoredRow, now: number): void {
-  const others = Object.entries(allOf(t, thing).homes).filter(([name]) => name !== home);
+  const { homes: all, isLost } = allOf(t, thing);
+  const others = Object.entries(all).filter(([name]) => name !== home);
   const homes = Object.fromEntries([...others.slice(1 - MOST_HOMES), [home, row]]);
-  writeMeta(t, keyOf(thing), { homes }, now);
+  writeMeta(t, keyOf(thing), { homes, ...(isLost ? { isLost } : {}) }, now);
 }
 const write = (t: Tx, { thing, mark }: Thing, row: StoredRow, now: number): void =>
   writeIn(t, thing, homeOf(mark), row, now);
@@ -65,8 +112,8 @@ export function needsYes(r: Reader, of: Thing, place: string): boolean {
   return is !== null && is !== place;
 }
 /**
- * Puts the question on a card: one an hour for a thing, and none for an address that the owner has refused today. The one
- * that is open stays until then: a yes to it counts for its own address alone.
+ * Puts the question on a card: one an hour for a thing in all homes together, and none for an address that the owner has
+ * refused today. The one that is open stays until then: a yes to it counts for its own address alone.
  */
 export function askOnce(
   t: Tx,
@@ -77,7 +124,8 @@ export function askOnce(
   const no = inForce(row.no, now);
   if (no.some((x) => x.to === place)) return;
   if (row.ask?.to === place && isOpen(t, row.ask.card)) return;
-  if (row.askedAt !== null && now - row.askedAt < ASK_MS) return;
+  const asked = Object.values(allOf(t, of.thing).homes).flatMap((x) => x.askedAt ?? []);
+  if (asked.some((at) => now - at < ASK_MS)) return;
   withdraw(t, row);
   const card = put();
   if (card !== null) write(t, of, { ...row, ask: { to: place, card }, askedAt: now, no }, now);
@@ -105,7 +153,12 @@ export function noteSent(t: Tx, { place, now, ...of }: Thing & { place: string; 
   const row = rowOf(t, of);
   if (row.is === place) return;
   withdraw(t, row);
-  write(t, of, { ...row, is: place, ask: null, isNews: row.isNews || row.is !== null }, now);
+  write(
+    t,
+    of,
+    { ...row, is: place, ask: null, isNews: row.isNews || (row.is !== null && row.is !== SOMEWHERE) },
+    now,
+  );
 }
 /** Says that a thing has moved. What could not be said stays news. */
 export function sayMoved(t: Tx, { now, ...of }: Thing & { now: number }, say: () => boolean): void {
@@ -118,7 +171,7 @@ export function answered(t: Tx, card: string, isYes: boolean, now: number): { th
     .prepare("SELECT key, value FROM meta WHERE key GLOB 'house_near:*'")
     .all([])
     .flatMap((m) =>
-      Object.entries((JSON.parse(String(m['value'])) as Stored).homes).map(([home, row]) => ({
+      Object.entries(readIn(String(m['value'])).homes).map(([home, row]) => ({
         ...{ thing: String(m['key']).slice(KEY.length), home, row },
       })),
     )
@@ -127,7 +180,7 @@ export function answered(t: Tx, card: string, isYes: boolean, now: number): { th
   const { thing, home, row } = found;
   const to = row.ask?.to ?? '';
   const others = inForce(row.no, now).filter((x) => x.to !== to);
-  const no = isYes ? others : [...others, { to, at: now }].slice(-MOST_NOES);
+  const no = isYes ? others : [...others, { to, at: now }];
   writeIn(t, thing, home, { ...row, is: isYes ? to : row.is, ask: null, no }, now);
   return { thing };
 }

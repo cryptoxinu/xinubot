@@ -19,6 +19,13 @@ const KEPT_MS = 14 * DAY;
 /** Lines that a full disk did not take wait here, so that it does not look as if the daemon had been away. */
 const MOST_WAITING = DAY / EVERY_MS;
 
+declare module '../host.ts' {
+  interface PortMap {
+    /** When the daemon was last away. */
+    upRecord: Pick<UpRecord, 'known'>;
+  }
+}
+
 /** From the last line before to the first one after. */
 export interface Away {
   from: number;
@@ -115,6 +122,19 @@ export class UpRecord {
   }
 }
 
+/** When a daemon wrote its last line, or null. A line of a clock that was ahead counts as any other. */
+export function lastUp(dir: DataDir): number | null {
+  try {
+    const at = readFileSync(join(dir.root, 'logs', 'up.jsonl'), 'utf8')
+      .split('\n')
+      .findLast((line) => atOf(line) > 0);
+    return at === undefined ? null : atOf(at);
+  } catch (e) {
+    if (isAway(e)) return null;
+    throw e;
+  }
+}
+
 /** 0 for a line that cannot be read. */
 function atOf(line: string): number {
   try {
@@ -153,6 +173,7 @@ export function upModule(o: { dir: DataDir }): DaemonModule {
         level: () => h.optional('bigPieces')?.level ?? 'calm',
       });
       record = own;
+      h.provide('upRecord', own);
       h.extend('healthParts', (health) =>
         health.also(() => {
           const detail = upWords(own.known, h.clock.now(), h.store.readTx(ownerZone));

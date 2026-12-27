@@ -75,8 +75,19 @@ final class SignInFlow {
   var name = ""
   var hasKey = true
   var spaces: Set<Slug> = ["personal"]
-  var doesNotTrain = false
+  /// The spaces for which the owner says that the company does not train on what it is sent. Of a plan it is said for all.
+  var confirmed: Set<Slug> = []
   var hasNoExtraUse = false
+
+  /// The same of all that is picked, said at once.
+  var doesNotTrain: Bool {
+    get { !confirmed.isEmpty && spaces.isSubset(of: confirmed) }
+    set {
+      // With a key it is said of the picked ones and of no space that is picked later.
+      let all = signIn?.paid == .plan ? Set(allSpaces) : spaces
+      confirmed = newValue ? confirmed.union(all) : confirmed.subtracting(all)
+    }
+  }
 
   /// `pace` is the time between two looks at a sign-in that somebody finishes elsewhere, and `forget` the time that an
   /// untouched key or code stays in the field.
@@ -105,21 +116,27 @@ final class SignInFlow {
   /// What the owner has signed for a sign-in.
   struct Signed: Equatable {
     let spaces: [Slug]
-    let trainsNot: Bool
+    /// Where the word on training stands, space by space as the Mac has it stored.
+    let confirmed: Set<Slug>
     let noExtraUse: Bool
 
-    init(_ signIn: ModelSignIn) {
+    @MainActor init(_ signIn: ModelSignIn) {
       spaces = signIn.spaces ?? []
-      (trainsNot, noExtraUse) = (signIn.trainsNot == true, signIn.noExtraUse == true)
+      noExtraUse = signIn.noExtraUse == true
+      if signIn.paid == .plan {
+        confirmed = signIn.trainsNot == true ? Set(SignInFlow.usualSpaces + spaces) : []
+      } else {
+        confirmed = Set(spaces).subtracting(SetUpModel.onlyPublic(signIn))
+      }
     }
   }
 
   /// The picks begin with what is in force. They stay as the owner left them until that changes.
   private func learn() {
-    guard let now = signIn.map(Signed.init), now != signed else { return }
+    guard let now = signIn.map({ Signed($0) }), now != signed else { return }
     signed = now
     spaces = now.spaces.isEmpty ? ["personal"] : Set(now.spaces)
-    (doesNotTrain, hasNoExtraUse) = (now.trainsNot, now.noExtraUse)
+    (confirmed, hasNoExtraUse) = (now.confirmed, now.noExtraUse)
   }
 
   // MARK: Reading
@@ -279,6 +296,9 @@ final class SignInFlow {
     _ = await host.browse(url)
   }
 
+  /// The picked spaces, in the order of the page.
+  var picked: [Slug] { allSpaces.filter(spaces.contains) }
+
   /// No space is left of those that may use it now.
   var turnsOff: Bool { spaces.isEmpty && signed?.spaces.isEmpty == false }
 
@@ -289,7 +309,7 @@ final class SignInFlow {
   var accessAction: String {
     if turnsOff { return "Turn off access for all bots" }
     if losingAccess != nil { return "Change bot access" }
-    let selected = allSpaces.filter(spaces.contains)
+    let selected = picked
     if selected.isEmpty { return "Allow access" }
     if selected.count > 2 { return "Allow bots in \(selected.count) spaces" }
     return "Allow bots in \(names(selected))"
@@ -323,12 +343,20 @@ final class SignInFlow {
   /// One signature for all of it, those models that come later too.
   func allow() async {
     guard let signIn, canAllow else { return }
-    var allow = ModelAllow(profile: signIn.id, spaces: allSpaces.filter(spaces.contains))
+    var allow = ModelAllow(profile: signIn.id, spaces: picked)
     allow.without = (signed?.spaces ?? []).filter { !spaces.contains($0) }
     if !turnsOff {
       allow.every = true
-      // A yes that was taken back is said too. One that never was is left out.
-      allow.trainsNot = doesNotTrain ? true : signed?.trainsNot == true ? false : nil
+      let yes = picked.filter(confirmed.contains)
+      if yes.count == picked.count {
+        allow.trainsNot = true
+      } else if yes.isEmpty {
+        // A yes that was taken back is said too. One that never was is left out.
+        let had = signed?.confirmed ?? []
+        allow.trainsNot = picked.contains(where: had.contains) ? false : nil
+      } else {
+        allow.trainsNotIn = yes
+      }
       allow.noExtraUse = signIn.paid == .plan && hasNoExtraUse && signed?.noExtraUse != true
     }
     await work {

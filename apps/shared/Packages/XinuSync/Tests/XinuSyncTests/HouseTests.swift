@@ -120,7 +120,8 @@ private struct Story: Decodable {
     let undo = Mutation(
       kind: .answer, route: "POST /house/act",
       body: ["part": .string(lamp), "ability": .string("power"), "value": .string("on")])
-    await daemon.turn { $0.lostRoutes = ["/house/act": 1000] }
+    // Each of them, for as long as it asks: a quick machine asks more than a thousand times.
+    await daemon.turn { $0.lostRoutes = ["/house/act": .max] }
     let start = ContinuousClock.now
     await #expect(throws: HouseError.noWord) { try await workspace.atHome(undo) }
     #expect(ContinuousClock.now - start < .seconds(10))

@@ -363,6 +363,8 @@ struct ModelAllow {
   var automatic = false
   /// What the owner says of training, or that it is so no longer. Without their word nothing is said.
   var trainsNot: Bool?
+  /// The same where it is so for some of the spaces only.
+  var trainsNotIn: [Slug]?
   var noExtraUse = false
 
   private var body: JSONObject {
@@ -374,6 +376,7 @@ struct ModelAllow {
     if !models.isEmpty { body["models"] = .array(models.map(JSONValue.string)) }
     if automatic { body["automatic"] = .bool(true) }
     if let trainsNot { body["trainsNot"] = .bool(trainsNot) }
+    if let trainsNotIn { body["trainsNotIn"] = .array(trainsNotIn.map(JSONValue.string)) }
     if noExtraUse { body["noExtraUse"] = .bool(true) }
     return body
   }
@@ -381,7 +384,10 @@ struct ModelAllow {
   /// Puts it down at the Mac and leads to the sheet that signs it. Nil: all of it is in force already.
   @MainActor
   func staged(at host: any PickerHost) async throws -> ActionEffect? {
-    guard host.canApprove else { throw WorkspaceError.cannotApprove }
+    guard host.canApprove else {
+      throw (host as? Workspace)?.isTryOut == true
+        ? WorkspaceError.onlyTryOut : WorkspaceError.cannotApprove
+    }
     let answer = try await host.now(
       Mutation(kind: .other, route: "POST /models/allow", body: body)
     ).read(ModelAllowAnswer.self)

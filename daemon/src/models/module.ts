@@ -49,6 +49,8 @@ export interface ModelsOptions {
   wires?: readonly Wire[];
   /** An address on this Mac that stands for a vendor. The daemon that ships has none. */
   vendorHere?: (address: string) => boolean;
+  /** Of a try-out (L95), which has no key: every question goes this way, and no list of a vendor is read. */
+  through?: (models: ModelClient['catalogue']) => ModelClient;
 }
 
 /** Every bot's way to a model, on any provider. Tests give a loader, a list and a server of their own. */
@@ -110,7 +112,7 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
             h.store.tx((t) => sink.append(t, { kind: 'redaction', body: { place: 'provider', counts } }));
         },
       });
-      h.provide('modelClient', client);
+      h.provide('modelClient', o.through?.(() => client.catalogue()) ?? client);
       h.provide('prices', prices);
       h.extend('healthParts', (parts) =>
         parts.also(() => modelFaults(health.list(), profiles.read()), ['models']),
@@ -142,6 +144,8 @@ export function modelsModule(o: ModelsOptions = {}): DaemonModule {
       mountRoutes({ clock, profiles, catalogue, prices, audit });
     },
     work(h, t) {
+      // A try-out has no key, and asks no vendor.
+      if (o.through !== undefined) return Promise.resolve();
       catalogue.begin(t.signal);
       void keys.found().catch((e: unknown) => h.log.error('models.typed_key', e));
       return Promise.resolve();

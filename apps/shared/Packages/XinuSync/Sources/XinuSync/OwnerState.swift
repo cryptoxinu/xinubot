@@ -171,6 +171,8 @@ public actor OwnerState: OwnerStateStore {
   /// Puts what the daemon does not have yet. After Send that can be the empty text: a put of the sent one can still be
   /// on its way, or have arrived without an answer.
   func putUnsent(_ thread: ThreadId) async {
+    // A quick question belongs to this device alone until it is sent.
+    guard !QuickQuestion.isOnlyHere(thread) else { return }
     let key = StateKey.unsent(thread: thread)
     guard !sending.contains(key) else {
       late.insert(thread)

@@ -1,17 +1,19 @@
 import type { Json, QuestionCard } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Store } from '../store/index.ts';
+import { NONE } from '../tools/labels.ts';
 import { facts, wordsOnly } from '../tools/files/parts.ts';
 import { requireSizes } from '../tools/memory/index.ts';
 import type { Tool, ToolContext, ToolResult, WaitEnd } from '../tools/types.ts';
 import { flagsOf } from './card.ts';
 import { type DraftArgs, type Made, NoWay, type Pipeline } from './pipeline.ts';
-import { hasChannel } from './ports.ts';
+import { type SentOrNot, hasChannel, sendIfAllowed } from './ports.ts';
 import { Ambiguous } from './who.ts';
 
 const ANSWER_MS = 24 * 60 * 60_000;
-/** Two calls of a model at their longest, and what is read around them. */
-const TIMEOUT_MS = 180_000;
+/** Two calls of a model at their longest, what is read around them, and a send that is let go. */
+const TIMEOUT_MS = 300_000;
+const READ_MS = 30_000;
 /** How long a run that is to send waits for its owner (contracts, section 11). */
 const REVIEW_MS = 24 * 60 * 60_000;
 const MOST_OPTIONS = 6;
@@ -23,7 +25,7 @@ const TEXTS = { type: 'array', items: TEXT };
 const SCHEMA = {
   type: 'object',
   properties: {
-    channel: { type: 'string', description: 'mail, slack, text or x' },
+    channel: { enum: ['mail', 'slack', 'text', 'x'] },
     account: TEXT,
     recipients: {
       type: 'array',
@@ -48,7 +50,7 @@ const SCHEMA = {
       required: ['draftId', 'rev'],
     },
     intent: { enum: ['review', 'send_if_allowed'] },
-    desk: { type: 'string', description: 'Trips tracker value only. Set intent to review.' },
+    desk: { type: 'string', description: 'Trips tracker value; intent: review.' },
   },
   required: ['channel', 'recipients', 'brief'],
   additionalProperties: false,
@@ -81,6 +83,8 @@ function checkedArgs(args: unknown): DraftArgs {
   if (!a.recipients.some((r) => (r.kind ?? 'to') === 'to')) refuse('recipients', 'need one of the kind `to`');
   return a;
 }
+const ON_CARD =
+  'It is on a card that the owner can change, copy from or put away; nothing here sends it. Ask them for what is missing.';
 const questionFor = (name: string): string => `Which "${name}" do you mean?`;
 
 export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): Tool {
@@ -109,7 +113,11 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
       try {
         const { runId, stepId, threadId, bot, space, signal } = ctx;
         const made = await o.pipeline().draft(args, { runId, stepId, threadId, bot, space, signal, tapped });
-        return args.intent === 'send_if_allowed' ? waits(made, ctx) : told(made);
+        if (args.intent !== 'send_if_allowed') return told(made);
+        const came = (await sendIfAllowed()?.(made.draft.id, { runId, stepId, signal })) ?? {
+          notSent: { code: 'needs_approval' },
+        };
+        return afterSend(o.pipeline().asItIs(made), came, ctx);
       } catch (e) {
         if (e instanceof NoWay) return { content: [], origin: 'system', isError: true, notYet: e.row };
         if (!(e instanceof Ambiguous) || e.options.length > MOST_OPTIONS) throw e;
@@ -134,6 +142,21 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
       }
     }
   }
+  /** With the labels of that conversation alone. The ref in it is what `thread` of a draft takes. */
+  async function conversation({ runId, threadId }: ToolContext): Promise<ToolResult> {
+    try {
+      const { ref, excerpt } = await o.pipeline().conversation({ runId, threadId });
+      const { subject, text, origin, labels } = excerpt;
+      return {
+        content: facts({ thread: ref, ...(subject === undefined ? {} : { subject }) }, text),
+        ...{ origin, labels },
+      };
+    } catch (e) {
+      if (e instanceof NoWay)
+        return { content: [], origin: 'system', isError: true, notYet: e.row, labels: NONE };
+      throw e;
+    }
+  }
   function ask(e: Ambiguous, ctx: ToolContext): ToolResult {
     const body: QuestionCard = {
       ...{ prompt: questionFor(e.asked), options: e.options.map((x) => x.label), allowFreeText: false },
@@ -144,12 +167,21 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
       wait: { needs: 'question', expiresAt: ctx.clock.now() + ANSWER_MS },
     };
   }
-  /** One that the run is to send goes when the owner has signed it, and the run waits with its card (R-109). */
-  const waits = (made: Made, ctx: ToolContext): ToolResult => ({
-    ...told(made, { code: 'needs_approval' }),
-    wait: { needs: 'draft_review', draftId: made.draft.id, expiresAt: ctx.clock.now() + REVIEW_MS },
-  });
-  function told({ draft: d, text, labels }: Made, notSent?: { code: string }): ToolResult {
+  /** One that the run was to send. What did not go waits for the owner, and the run waits with its card (R-109). */
+  function afterSend(made: Made, came: SentOrNot, ctx: ToolContext): ToolResult {
+    if ('sent' in came) return told(made, came, 'It has gone out. Do not send it again.');
+    const { id, state } = made.draft;
+    // Of one that nobody knows the outcome of the run ends, and one that is over ends no wait any more.
+    const isOver =
+      came.notSent.code === 'outcome_unknown' || ['sent', 'discarded', 'expired'].includes(state);
+    return {
+      ...told(made, came),
+      ...(isOver
+        ? {}
+        : { wait: { needs: 'draft_review', draftId: id, expiresAt: ctx.clock.now() + REVIEW_MS } }),
+    };
+  }
+  function told({ draft: d, text, labels }: Made, came?: SentOrNot, note = ON_CARD): ToolResult {
     const { passed, failures } = d.lint;
     return {
       content: facts(
@@ -157,8 +189,8 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
           ...{ draftId: d.id, cardId: d.cardId, rev: d.rev, voice: d.voice, voiceReason: d.voiceReason },
           ...{ flags: flagsOf(d).flags, missing: d.context.missing },
           lint: passed ? 'passed' : failures.map(({ rule, found, want }) => ({ rule, found, want })),
-          ...(notSent === undefined ? {} : { notSent }),
-          note: 'It is on a card that the owner can change, copy from or put away; nothing here sends it. Ask them for what is missing.',
+          ...came,
+          note,
         },
         text,
       ),
@@ -188,7 +220,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
   return {
     name: 'draft_message',
     description:
-      "Write to, tell or answer someone by mail, Slack or text, or post on X (--- parts a series). Give only the goal and facts for a draft in the owner's voice.",
+      "Write to, tell or answer someone by mail, Slack or text, or post on X, in the owner's voice. Give only goal and facts. `conversation`: what to answer here.",
     load: 'deferred',
     isOffered: hasChannel,
     operations: {
@@ -196,11 +228,15 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
         ...{ effect: 'internal_write', schema: SCHEMA, timeoutMs: TIMEOUT_MS },
         labels: { readsPrivate: false, returnsUntrusted: false },
       },
+      conversation: {
+        ...{ effect: 'read', labels: 'per_result', timeoutMs: READ_MS },
+        schema: { type: 'object', properties: {}, additionalProperties: false },
+      },
     },
     notYet: {
       channel: {
         ...{ kind: 'not_built', lane: 'L22' },
-        what: 'I cannot write there for you yet: this version drafts mail, and no Slack message or text.',
+        what: 'I cannot write there for you yet: this version drafts mail and Slack messages, and no text.',
         nearest: 'I can give you the text here to copy.',
       },
       account: {
@@ -214,7 +250,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
         nearest: 'I can write a new message.',
       },
     },
-    run: async (_, args, ctx) => draft(checkedArgs(args), ctx),
+    run: async (op, args, ctx) => (op === 'conversation' ? conversation(ctx) : draft(checkedArgs(args), ctx)),
     async resume(_, args, ctx, { by, wait }: WaitEnd) {
       if (wait.needs === 'draft_review') return reviewed(wait.draftId, by);
       if (by === 'answer') return draft(checkedArgs(args), ctx);

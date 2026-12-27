@@ -18,6 +18,8 @@ export type SkipReason =
   | 'previously_rejected'
   | 'forgotten'
   | 'not_converted'
+  /** It is not what the owner has looked at in the list, or came after it. */
+  | 'changed'
   /** The import ended before it: the disk was full, or the owner stopped it. */
   | 'not_reached';
 export type SourceKind =
@@ -46,6 +48,8 @@ export interface ReportItem {
   proposalId?: string;
   reason?: SkipReason;
   notes: string[];
+  /** It stands for so many files of the folder that is its source, all with the same end. */
+  files?: number;
 }
 /** Old conversations (R-518). The first import only counts them, and the second one keeps them. */
 export interface ChatSum {
@@ -60,6 +64,10 @@ export interface ChatSum {
   dropped: number;
   /** The oldest ones, beyond what may come over. */
   leftOut: number;
+  /** So many have changed, gone on or come since they were counted. A new import of the folder brings that. */
+  since?: number;
+  /** Nothing else is missing, so the same tap once more would bring nothing. */
+  needsFolder?: true;
 }
 /** What the card says that was found, one number for each kind. */
 export interface FoundCounts {
@@ -82,6 +90,9 @@ export interface ImportReport {
   bySkip: Partial<Record<SkipReason, number>>;
   found: FoundCounts;
   chats?: ChatSum;
+  /** Why an import that had asked for something could not go on. */
+  error?: string;
+  message?: string;
 }
 export const asJson = (r: ImportReport): JsonObject => r as unknown as JsonObject;
 
@@ -104,6 +115,10 @@ export interface Source {
   /** Throws `Unread`. */
   read(path: string): Promise<Uint8Array>;
 }
+/** Stops the import where it is, with what it has done so far. */
+export class Ended extends Error {}
+export const whyEnded = (e: unknown): string =>
+  e instanceof Ended ? 'you stopped the import' : 'the disk has too little room';
 export class Unread extends Error {
   readonly reason: SkipReason;
   constructor(reason: SkipReason, why: string) {

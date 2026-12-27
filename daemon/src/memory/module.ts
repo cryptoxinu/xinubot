@@ -45,6 +45,7 @@ import { IDLE_MS } from './pass/turns.ts';
 import { predicateOf } from './predicates.ts';
 import { InTime } from './retrieve/in-time.ts';
 import { HybridRetriever, LIMITS } from './retrieve/retriever.ts';
+import { refsOf } from './retrieve/together.ts';
 import { ShortVectors } from './retrieve/vectors.ts';
 import { RealDays, type ReviewParts, note, offerSharing, review } from './review.ts';
 import { keepRound } from './rounds.ts';
@@ -392,7 +393,11 @@ function build(h: Host, o: MemoryOptions) {
       repo.addCheck(file, (_, text) => store().readTx((r) => checkSensitive(r, retriever.stems, text)));
   });
   h.extend('purger', (p) => {
-    p.place(chatPlace({ store, indexer: () => documents }));
+    p.place(
+      chatPlace({
+        ...{ store, blobs: () => h.port('blobs'), indexer: () => documents, now: () => h.clock.now() },
+      }),
+    );
     p.onForget((e) => forgetter.again(e));
     p.onDone((t) => void readFiles(t));
   });
@@ -436,7 +441,7 @@ function build(h: Host, o: MemoryOptions) {
       const id = String(run['id']);
       const about = { ctx: contextOf(id), text, limit: LIMITS.items, maxTokens: LIMITS.tokens };
       const items = await retriever.search({ ...about, purpose: 'tool' });
-      const near = store().readTx((r) => items.flatMap((i) => ledger.read(r, i.ref) ?? []));
+      const near = store().readTx((r) => items.flatMap(refsOf).flatMap((ref) => ledger.read(r, ref) ?? []));
       return capture().byHand({ ...given, near, run: { id, threadId: String(run['thread_id']) } });
     },
   });

@@ -20,7 +20,8 @@ const TOO_LARGE: HookReply = {
 const NOT_HERE: HookReply = { status: 404, body: { code: 'not_found', message: 'nothing is here' } };
 
 interface DoorParts {
-  port: number;
+  /** Null: nobody can call here, and it stays shut. */
+  port: number | null;
   clock: Clock;
   log: () => Logger;
   take: (hook: string, head: HookHead, body: Buffer) => Promise<HookReply>;
@@ -44,7 +45,7 @@ export class HookDoor {
   }
 
   addressOf(hook: string): string {
-    const port = (this.#server?.address() as AddressInfo | null)?.port ?? this.#o.port;
+    const port = (this.#server?.address() as AddressInfo | null)?.port ?? this.#o.port ?? 0;
     return `http://${HERE}:${port}/v1/hooks/${hook}`;
   }
 
@@ -56,7 +57,7 @@ export class HookDoor {
   }
 
   async #open(): Promise<void> {
-    if (this.#server !== null) return;
+    if (this.#server !== null || this.#o.port === null) return;
     this.#again?.cancel();
     this.#again = null;
     const server = createServer(

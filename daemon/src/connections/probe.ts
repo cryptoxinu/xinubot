@@ -35,7 +35,7 @@ export interface Probed {
   /** What the service says of its sign-in today, for one that has one. */
   signIn: SignInFacts | null;
 }
-/** These say only that our list is not exact any more. With the others nobody can connect. */
+/** These say only that our list is not exact any more. A connection that works goes on with them. */
 const IS_SMALL: ReadonlySet<Fault['what']> = new Set(['redirect', 'registration', 'iss']);
 export const isDead = (p: Probed): boolean => p.faults.some((f) => !IS_SMALL.has(f.what));
 
@@ -60,14 +60,15 @@ export async function probe(e: Expected, p: ProbeParts): Promise<Probed> {
     };
   if (small.some((f) => f.what !== 'redirect')) return { faults: small, signIn: null };
   try {
-    const found = await published(e.at, p, 'named' in met ? met.named : null);
+    const asked = { ...p, ...(e.registration === undefined ? {} : { recorded: e.registration }) };
+    const found = await published(e.at, asked, 'named' in met ? met.named : null);
     if (found === null)
       return {
         faults: [...small, fault('no_sign_in', 'it does not publish where one signs in')],
         signIn: null,
       };
     const { facts, takesDocument, registers } = found;
-    // An app of the owner goes on working where programs can register by themselves too.
+    // No service says whether an owner can make an app there. Where our list records one, that stays the way.
     const isAsRecorded = { metadata_document: takesDocument, dynamic: registers, own_app: true };
     return {
       signIn: facts,
@@ -87,13 +88,21 @@ export async function probe(e: Expected, p: ProbeParts): Promise<Probed> {
   }
 }
 
-/** For a connection that begins (rule 38): what the service says of its sign-in, or the one reason why there is none. */
+/**
+ * For a connection that begins (rule 38): what the service says of its sign-in, or the one reason why there is none.
+ * Here nothing is small: one fact that is not as our list says, and nothing begins. One that is connected goes on. The
+ * recorded way to become known there stays. Only our own document has another in its place, as rule 37 says.
+ */
 export async function reachable(e: Expected, p: ProbeParts): Promise<SignInFacts | null> {
   const probed = await probe(e, p);
   // Whoever took the place of the service meanwhile gets nothing, and no other address is tried.
   if (probed.faults.some((f) => f.what === 'issuer')) throw new ConnectionError('issuer_changed');
-  if (isDead(probed)) throw new ConnectionError('not_available');
-  return probed.signIn;
+  if (probed.faults.length > 0) throw new ConnectionError('not_available');
+  const { signIn } = probed;
+  // It takes our document, and there is none and no other way in.
+  if (e.registration === 'metadata_document' && signIn?.registration.startsWith('own_app') === true)
+    throw new ConnectionError('client_not_accepted');
+  return signIn;
 }
 
 function faultOf(e: unknown, p: ProbeParts): Fault {

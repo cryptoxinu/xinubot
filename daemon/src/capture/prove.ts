@@ -20,8 +20,16 @@ export const proved = (
   { sentence, row, how }: { sentence: string; row: Values; how: Reading },
 ): Pattern[] =>
   patterns.filter((p) => {
-    const read = readBy(p, sentence, how);
+    const read = readBy(p, sentence, vouched(how, row));
+    // Whatever stands in a tracker by now, a pattern that would take one of these for an entry is none.
+    const any: Reading = { ...how, isTheirs: () => true };
     return (
-      read !== null && isSameEntry(read, row, how) && !LOOK_ALIKES.some((x) => readings(p, x, how).length > 0)
+      read !== null && isSameEntry(read, row, how) && !LOOK_ALIKES.some((x) => readings(p, x, any).length > 0)
     );
   });
+
+/** Whoever has made this row of the sentence, and is no code, has said with it that its names are the owner's things. */
+export const vouched = (how: Reading, row: Values): Reading => ({
+  ...how,
+  isTheirs: (field, name) => sameKey(row[field], name) || how.isTheirs?.(field, name) !== false,
+});

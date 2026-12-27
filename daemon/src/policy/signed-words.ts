@@ -1,15 +1,18 @@
 import type { Json, JsonObject } from '@xinu/proto';
 import { SEND_KEY, isAccessKey } from './access-items.ts';
-import { accessText } from './access.ts';
+import { type Changed, LOOKS_OUTSIDE, accessText } from './access.ts';
 import { findRow, signInOf } from '../connections/rows.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import { MAC_KEPT_PLACES, MAC_LICENCE, spaceOfMacKey, spaceOfReadyKey } from './mac-items.ts';
 import { type MailSwitch, mailSwitchIn } from './mail-items.ts';
+import { type SlackItem, slackItemIn } from './slack-items.ts';
 import { calledIn } from './registries.ts';
 import { DEFAULT_UNDO_SECONDS, HOST_APPROVAL } from './signed-items.ts';
 import { visible } from './odd-characters.ts';
+import { SHEET_KEYS, readersIn } from './sheet-items.ts';
 import { isLocalOnlyKey, mcpServer } from './settings.ts';
+import { SETUP_WORDS, setupIn } from './telegram-items.ts';
 
 /** Accepted risk 20 in words. The sheet shows them before the owner signs. */
 const HOST_RISK =
@@ -34,10 +37,16 @@ const fields = (v: Json): JsonObject => (typeof v === 'object' && v !== null && 
  * What an item does when the owner signs it, in sentences of code (R-535). The line letter by letter stands beside them and
  * is never the only thing that says it, so an item without a sentence is refused.
  */
-export function wordsOfItem(r: Reader, kind: string, key: string, value: Json): string[] {
+export function wordsOfItem(
+  r: Reader,
+  kind: string,
+  key: string,
+  value: Json,
+  all: readonly Changed[] = [{ key, value }],
+): string[] {
   const words =
     kind === 'thing_setting'
-      ? ofThing(r, key, value)
+      ? ofThing(r, key, value, all)
       : kind === 'bot_permission'
         ? ofBot(key, value)
         : kind === 'provider_entry'
@@ -47,8 +56,8 @@ export function wordsOfItem(r: Reader, kind: string, key: string, value: Json): 
   return words;
 }
 
-function ofThing(r: Reader, key: string, value: Json): string[] | null {
-  if (isAccessKey(key) || SEND_KEY.test(key)) return accessText(r, key, value);
+function ofThing(r: Reader, key: string, value: Json, all: readonly Changed[]): string[] | null {
+  if (isAccessKey(key) || SEND_KEY.test(key)) return accessText(r, key, value, all);
   if (key === HOST_APPROVAL)
     return value === 'allow'
       ? ['Touch ID on the Mac that runs Xinu Host can approve too.', HOST_RISK]
@@ -102,6 +111,21 @@ function ofThing(r: Reader, key: string, value: Json): string[] | null {
   }
   const mail = mailSwitchIn(key);
   if (mail !== null) return ofMail(r, mail, value);
+  const telegram = setupIn(key);
+  if (telegram !== null) return ofTelegram(r, telegram, value);
+  const slack = slackItemIn(key);
+  if (slack !== null) return ofSlack(r, slack, value);
+  if (key.startsWith(SHEET_KEYS)) {
+    if (value === null) return ['A tracker follows this sheet only while nobody else can open it.'];
+    // Its own lane says which sheet, and which tracker.
+    const people = readersIn(value);
+    return people === null
+      ? null
+      : [
+          `A tracker may follow a sheet that these people can open too: ${listed(people)}.`,
+          'It ends by itself when anybody else can open the sheet.',
+        ];
+  }
   // What one is that comes or stays, only its own lane can say.
   if (mcpServer(key) !== null)
     return value === null ? [`Nothing that was signed of ${quote(key)} counts any more.`] : null;
@@ -115,6 +139,30 @@ function ofThing(r: Reader, key: string, value: Json): string[] | null {
   return who === undefined || space === undefined || tool === undefined
     ? null
     : [ofTool(who, space, tool, value)];
+}
+
+/** Whether new messages of a workspace start work, and what bots may do in one of its conversations. */
+function ofSlack(r: Reader, item: SlackItem, value: Json): string[] | null {
+  const row = findRow(r, item.account);
+  if (row === null)
+    return value === null ? ['What was signed for a Slack account that is gone counts no more.'] : null;
+  const name = `${quote(row.label)} in ${capital(row.space)}`;
+  if (item.of === 'starts_work')
+    return value === true
+      ? [
+          `New messages in the Slack account ${name} may start the work of your automations.`,
+          'Whoever can write to you there can bring that about.',
+        ]
+      : [`New messages in the Slack account ${name} start no work any more. Reading and the digest go on.`];
+  // By its id: a name in Slack is one that others can change.
+  const place = `the conversation ${item.conversation} of the Slack account ${name}`;
+  if (value === 'none') return [`Your bots neither read nor write in ${place}.`];
+  if (value === 'write')
+    return [
+      `Your bots may draft and react in ${place}, and post there after your approval.`,
+      'A rule of yours can let a post go without asking you.',
+    ];
+  return value === null ? [`Your bots only read in ${place}.`] : null;
 }
 
 /** Whether mail leaves from an account, and whether new mail in it starts work. */
@@ -148,6 +196,17 @@ function ofMail(
         'Whoever writes to you can bring that about.',
       ]
     : [`New mail in the account ${name} starts no work any more. Reading it and the morning card go on.`];
+}
+
+/** What the bot of a Telegram connection reads and does, for the one connection that is named. */
+function ofTelegram(r: Reader, account: string, value: Json): string[] | null {
+  const row = findRow(r, account);
+  if (row === null)
+    return value === null ? ['What was signed for a Telegram bot that is gone counts no more.'] : null;
+  const name = `${quote(row.label)} in ${capital(row.space)}`;
+  return value === null
+    ? [`Nothing more is read from the Telegram connection ${name}, and nothing goes out from it.`]
+    : [SETUP_WORDS, `This is for the Telegram connection ${name}.`];
 }
 
 /** The end of a pause. A pause itself needs no signature, so nothing else about it is put into words. */
@@ -230,9 +289,10 @@ export function ofBot(key: string, value: Json): string[] | null {
     case 'mode':
       if (value === 'run_everything')
         return [
-          `${name} works without asking first while you are there. What always needs your signature still asks.`,
+          `${name} works without asking first in work that you began, while you are there and until it has read something from outside. It can then use tools of outside services too, which can send something. What always needs your signature, and what you set to ask each time, still asks.`,
         ];
-      if (value === 'read_only') return [`${name} only reads. It changes nothing and sends nothing.`];
+      if (value === 'read_only')
+        return [`${name} only looks things up. It changes nothing and writes to nobody. ${LOOKS_OUTSIDE}`];
       return [`${name} asks first, before anything has an effect outside.`];
     case 'spaces':
       if (value === null) return [`${name} goes back to the spaces that it began with.`];

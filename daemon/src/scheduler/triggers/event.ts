@@ -85,7 +85,7 @@ export function eventSource(p: {
     const fetch = p.fetchPage();
     if (fetch === null) throw new XinuError('unsupported', 'no page can be read now', { reason: 'web_off' });
     const how = { whole: true as const, ...(extract.type === 'css' ? { select: extract.selector } : {}) };
-    const page = await fetch(w.space, source.url, 'owner', signal, READ_AGE_MS, how);
+    const page = await fetch(w.space, source.url, { bot: w.bot, slug: w.slug }, signal, READ_AGE_MS, how);
     if (page.status !== 'ok') {
       if (p.isOffline()) throw new XinuError('tool_failed', 'there is no network', { reason: 'offline' });
       throw unread(page.status === 'error' ? page.error.message : `the page is not read (${page.reason})`);

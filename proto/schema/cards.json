@@ -22,6 +22,7 @@
         "model_picker",
         "mandate",
         "house",
+        "secret_form",
         "view",
         "reminder",
         "errand",
@@ -155,7 +156,8 @@
         "other_draft",
         "answers_elsewhere",
         "from_outside",
-        "may_have_gone"
+        "may_have_gone",
+        "public"
       ]
     },
     "XPostState": {
@@ -411,6 +413,10 @@
         "columns": { "type": "array", "items": { "type": "string" } },
         "rows": { "type": "array", "items": { "type": "array", "items": { "type": "string" } } },
         "tracker": { "$ref": "common.json#/$defs/Slug" },
+        "space": {
+          "description": "The space of the tracker, as another space can have one of the same name.",
+          "$ref": "common.json#/$defs/Slug"
+        },
         "records": {
           "description": "The row of the tracker behind each row here, so that what was changed in it can be opened.",
           "type": "array",
@@ -459,6 +465,10 @@
       "required": ["trip", "segments", "gaps"],
       "properties": {
         "trip": { "type": "string" },
+        "space": {
+          "description": "The space of the tracker that the segments are rows of.",
+          "$ref": "common.json#/$defs/Slug"
+        },
         "segments": { "type": "array", "items": { "$ref": "#/$defs/TripSegment" } },
         "gaps": { "type": "array", "items": { "$ref": "#/$defs/TripGap" } }
       }
@@ -572,7 +582,45 @@
           "description": "Set by the daemon alone, on the card that asks for what is new in full access. No text makes a card one of these.",
           "type": "boolean"
         },
-        "task": { "$ref": "#/$defs/ProposedTask" }
+        "task": { "$ref": "#/$defs/ProposedTask" },
+        "rule": { "$ref": "#/$defs/ProposedRule" }
+      }
+    },
+    "ProposedRule": {
+      "description": "A rule for the house, made by code out of the typed rule and never out of the words of a model. PATCH /house/rules/{bot}/{slug} takes a pill, POST /house/rules/{bot}/{slug}/try tries it once. tested: what it would have done in the last days. changes: what one run would change now. overlaps: a line for each rule that sets the same thing. isTapEnough: a tap turns it on, without a signature.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bot", "slug", "name", "spans", "tested", "changes", "overlaps", "isTapEnough"],
+      "properties": {
+        "bot": { "$ref": "common.json#/$defs/Slug" },
+        "slug": { "$ref": "common.json#/$defs/Slug" },
+        "name": { "type": "string", "maxLength": 80 },
+        "spans": { "type": "array", "items": { "$ref": "#/$defs/RuleSpan" }, "maxItems": 500 },
+        "tested": { "type": "string", "maxLength": 1000 },
+        "changes": { "type": "string", "maxLength": 20000 },
+        "overlaps": { "type": "array", "items": { "type": "string", "maxLength": 20000 }, "maxItems": 100 },
+        "isTapEnough": { "type": "boolean" }
+      }
+    },
+    "RuleSpan": {
+      "description": "A piece of the sentence of a rule. One with field is a pill: value is what the rule says there, and a choice is sent back with the same field. A name in text can come from a device.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 5000 },
+        "field": { "type": "string", "maxLength": 40 },
+        "value": { "x-json": true, "x-maxSize": 8000 },
+        "choices": { "type": "array", "items": { "$ref": "#/$defs/RuleChoice" }, "maxItems": 24 }
+      }
+    },
+    "RuleChoice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "value"],
+      "properties": {
+        "text": { "type": "string", "maxLength": 5000 },
+        "value": { "x-json": true, "x-maxSize": 8000 }
       }
     },
     "ProposedTask": {
@@ -697,6 +745,24 @@
         }
       }
     },
+    "SecretFormCard": {
+      "description": "Masked fields of one kind. It is answered by `POST /secrets/vault` with this card's id, never by a card answer. `outside`: the run that asks holds text of somebody else. `saved`: what the owner gave, once they did.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["itemKind", "fields", "why"],
+      "properties": {
+        "itemKind": { "$ref": "entities.json#/$defs/VaultKind" },
+        "fields": {
+          "type": "array",
+          "items": { "$ref": "entities.json#/$defs/VaultFieldShown" },
+          "maxItems": 40
+        },
+        "why": { "type": "string" },
+        "bot": { "type": "string" },
+        "outside": { "type": "boolean" },
+        "saved": { "$ref": "entities.json#/$defs/VaultChip" }
+      }
+    },
     "NoticeOther": {
       "description": "The button `other`: what may have been meant instead. The tap does it at once, and Undo takes it back.",
       "type": "object",
@@ -716,12 +782,15 @@
       }
     },
     "NoticePlace": {
-      "description": "Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). Opening it changes nothing.",
+      "description": "Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. `lost_device`: who opens the vault, with the device `id` where it is known. `vault_turn_on`: what the item `id` was for, to sign it again (L81b).",
       "type": "object",
       "additionalProperties": false,
       "required": ["place"],
       "properties": {
-        "place": { "type": "string", "enum": ["connection_sheet", "import_folder", "import_list", "editor_at"] },
+        "place": {
+          "type": "string",
+          "enum": ["connection_sheet", "import_folder", "import_list", "editor_at", "host", "host_restart", "lost_device", "vault_turn_on"]
+        },
         "id": { "type": "string" },
         "values": { "$ref": "common.json#/$defs/JsonObject" }
       }
@@ -1669,7 +1738,35 @@
         },
         "found": { "type": "integer", "minimum": 0 },
         "namesOnly": { "description": "It was searched by the names alone.", "type": "boolean" },
-        "cut": { "description": "It had more than it gave.", "type": "boolean" }
+        "cut": { "description": "It had more than it gave.", "type": "boolean" },
+        "limits": {
+          "description": "What could not be found there by what is in it.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/LookedLimit" },
+          "maxItems": 6
+        }
+      }
+    },
+    "LookedLimit": {
+      "description": "`parts_by_name`: folders in it that the index of the system does not know were searched by name. `scans`: pages and pictures without text. `archives`: files inside others. `not_downloaded`: files that only a cloud has whole. `withheld`: a folder that the system does not let us read. `picked_only`: the service shows only the files that the owner picked for us.",
+      "type": "string",
+      "enum": ["parts_by_name", "scans", "archives", "not_downloaded", "withheld", "picked_only"]
+    },
+    "FilesDraft": {
+      "description": "The draft that a chosen file goes into, as it was at the search. Once it is another one, it takes no file from this card.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["channel", "recipients", "more"],
+      "properties": {
+        "channel": { "type": "string", "maxLength": 100 },
+        "subject": { "type": "string", "maxLength": 300 },
+        "accountName": {
+          "description": "The account it goes out from, as the owner calls it.",
+          "type": "string",
+          "maxLength": 300
+        },
+        "recipients": { "type": "array", "items": { "$ref": "#/$defs/RecipientName" }, "maxItems": 10 },
+        "more": { "description": "How many others it goes to.", "type": "integer", "minimum": 0 }
       }
     },
     "FilesCard": {
@@ -1685,6 +1782,7 @@
           "type": "string",
           "enum": ["chat", "work", "draft"]
         },
+        "draft": { "$ref": "#/$defs/FilesDraft" },
         "candidates": {
           "description": "The best first. Empty: nothing was found.",
           "type": "array",
@@ -1724,6 +1822,7 @@
     "model_picker": { "$ref": "#/$defs/ModelPickerCard" },
     "mandate": { "$ref": "#/$defs/MandateCard" },
     "house": { "$ref": "#/$defs/HouseCard" },
+    "secret_form": { "$ref": "#/$defs/SecretFormCard" },
     "view": { "$ref": "#/$defs/ViewCard" },
     "reminder": { "$ref": "#/$defs/ReminderCard" },
     "errand": { "$ref": "#/$defs/ErrandCard" },

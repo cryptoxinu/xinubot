@@ -34,6 +34,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
   cards: { in: 'the space of its chat, and its own labels' },
   blobs: { in: 'the messages and cards that name it, and its own labels' },
   facts: { in: 'its own space or that of its source chat or import, and its labels' },
+  fact_rivals: { in: 'the space of both facts' },
   entities: { in: 'its own space, and its labels' },
   collections: { in: 'its own space' },
   records: { in: 'its own space, and its labels' },
@@ -41,8 +42,13 @@ export const TABLES: Readonly<Record<string, Use>> = {
   wiki_lines: { in: 'the space of its page' },
   ...all(['vault_items', 'vault_versions', 'vault_files'], out('vault_values', 'never leaves the vault')),
   ...all(['vault_takes', 'vault_kept'], out(null, 'marks of the vault about other rows')),
+  ...all(
+    ['vault_keys', 'vault_asks'],
+    out(null, 'keys that only a device paired with this installation opens'),
+  ),
   accounts: out('sign_ins', 'an account is connected anew'),
   sign_ins: out('sign_ins', 'a sign-in belongs to a device and a tab'),
+  plan_leaves: out('sign_ins', 'the owner signs a leave again when they connect the plan anew'),
   ...all(
     [
       ...['grants', 'denials', 'approvals', 'policy_items', 'rule_changes', 'model_choices', 'model_changes'],
@@ -73,7 +79,10 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out('working_copies', 'a copy of what lies elsewhere, or made from it'),
   ),
   ...all(['kept_files', 'doc_edits'], out('working_copies', 'earlier versions of files')),
+  import_parts: out('working_copies', 'what an import has said until its report is written'),
+  extensions: out('permissions', 'which plug-ins are installed here'),
   import_items: out('working_copies', 'marks of what an import has already brought over'),
+  imported_chats_gone: out('working_copies', 'marks of what was removed of earlier conversations'),
   ...all(
     ['file_jobs', 'find_picks', 'blob_notes', 'picture_reads', 'sheet_base'],
     out('working_copies', 'work on a file, a picture or a sheet'),
@@ -93,19 +102,29 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out(null, 'bookkeeping of this installation'),
   ),
   ...all(
-    ['file_refs', 'file_records', 'memory_due', 'told_facts', 'held_firings', 'picture_refs', 'run_accounts'],
+    [
+      ...['file_refs', 'file_records', 'memory_due', 'told_facts', 'held_firings', 'alarms'],
+      ...['picture_refs', 'run_accounts', 'online_reads'],
+    ],
     out(null, 'marks about other rows'),
   ),
   ...all(['leases', 'handoffs', 'outward_text', 'reservations', 'house_doing'], out(null, 'work under way')),
   ...all(['x_holds', 'x_looks', 'send_series'], out(null, 'which posts may stand on X, without their words')),
   ...all(['shipped_updates', 'invited_starts', 'skill_loads'], out(null, 'records of this installation')),
   ...all(
-    ['prices', 'credits', 'breakers', 'cursors', 'system_jobs', 'periods'],
+    ['prices', 'credits', 'breakers', 'cursors', 'system_jobs', 'periods', 'plan_turns'],
     out(null, 'about the services'),
   ),
   ...all(
-    ['contacts_sent', 'house_seen', 'house_state', 'pushes'],
+    ['contacts_sent', 'host_state', 'house_seen', 'house_state', 'house_presence', 'pushes'],
     out(null, 'the state of this installation'),
+  ),
+  ...all(
+    ['systems', 'system_versions', 'system_runs', 'system_orders', 'system_marks'],
+    out(
+      'working_copies',
+      'what a system keeps for its steps; its code is in Notes, and its results stand in the chat',
+    ),
   ),
   ...all(['automations', 'occurrences', 'deliveries'], out(null, 'when a routine ran; its file is in Notes')),
   open_invitations: out(null, 'invitations seen before the owner answered'),
@@ -131,7 +150,20 @@ export const PATHS: Readonly<Record<string, Use>> = {
     ['workspaces/<run>/', 'quarantine/', 'kept/<row>/', 'extensions/<id>/<digest>/', 'runtimes/', 'vm/'],
     OTHERS,
   ),
-  ...all(['run/', 'previous/', 'update/', 'backup/', 'backup-index.json', 'restore/', 'tmp/'], OTHERS),
+  ...all(
+    [
+      'run/',
+      'run/mac-files/',
+      'previous/',
+      'update/',
+      'try/',
+      'backup/',
+      'backup-index.json',
+      'restore/',
+      'tmp/',
+    ],
+    OTHERS,
+  ),
   'exports/': out(null, 'where an export itself is made'),
 };
 

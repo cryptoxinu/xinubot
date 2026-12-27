@@ -5,6 +5,8 @@ export interface Match {
   id: RouteId;
   route: RouteInfo;
   params: Record<string, string>;
+  /** Where the route is one of the try-out: its path there. */
+  inTry?: string;
 }
 
 const TABLE = Object.entries(ROUTES).map(([id, route]) => ({
@@ -14,6 +16,16 @@ const TABLE = Object.entries(ROUTES).map(([id, route]) => ({
 }));
 
 const literals = (parts: readonly string[]): number => parts.filter((p) => !p.startsWith('{')).length;
+
+/** Under this path every route is one of the try-out (L95), and the same rules say who may call it. */
+const IN_TRY = `${BASE}/try/on/`;
+
+/** As `findRoute`, for a path with its query. */
+export function findAnywhere(method: string, url: string): Match | null {
+  const inTry = url.startsWith(IN_TRY) ? `${BASE}/${url.slice(IN_TRY.length)}` : undefined;
+  const match = findRoute(method, (inTry ?? url).split('?')[0] ?? '');
+  return match === null || inTry === undefined ? match : { ...match, inTry };
+}
 
 /** The route of an address, or null. A fixed word wins over a parameter in the same place. */
 export function findRoute(method: string, path: string): Match | null {

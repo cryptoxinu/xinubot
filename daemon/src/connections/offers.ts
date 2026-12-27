@@ -1,5 +1,6 @@
 import type { Labels, MessageBlock } from '@xinu/proto';
 import { SPACE_NAMES } from '../bots/names.ts';
+import { orderRun } from '../engine/again.ts';
 import { putNotice } from '../engine/health.ts';
 import { type Reader, readRun } from '../engine/rows.ts';
 import type { Run } from '../engine/types.ts';
@@ -129,9 +130,10 @@ export type Named =
  * Whether the owner has named the service in words of his own (R-575). What a page, a mail, a tool or the bot itself said
  * counts for nothing here, nor what he pasted, quoted or forwarded, nor a device that is not his.
  *
- * `strict`: something from outside is in this talk. Then only the words count that began this run, and a kind of service
- * ("my mail") names one only when there is no other of that very kind: else whoever wrote the page would choose. That
- * another one has a calendar as well says nothing about mail.
+ * `strict`: something from outside is in this talk. Then only the one message counts that began this run, not what came
+ * to it later, for that may answer what was read. And a kind of service ("my mail") names one only when there is no other
+ * of that very kind: else whoever wrote the page would choose. That another one has a calendar as well says nothing about
+ * mail.
  */
 export function namedByOwner(
   r: Reader,
@@ -151,8 +153,9 @@ const BY_OWNER = "m.role = 'owner' AND m.source = 'owner' AND d.is_owners = 1";
 /** A command line is no place for it: any program of that account could have written there (R-264). */
 const OF_THE_MESSAGE = `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
   WHERE m.id = ? AND m.thread_id = ? AND ${BY_OWNER} AND d.kind <> 'cli'`;
-const OF_THE_RUN = `SELECT m.blocks, d.kind FROM messages m JOIN devices d ON d.id = m.device_id
-  WHERE m.run_id = ? AND ${BY_OWNER} ORDER BY m.n DESC LIMIT ?`;
+/** First which message it is and then whose, so that the next one never takes its place. A repeated order has its own. */
+const BEGAN_THE_RUN = `SELECT m.blocks, d.kind FROM messages m JOIN devices d ON d.id = m.device_id
+  WHERE ${BY_OWNER} AND m.id = (SELECT id FROM messages WHERE run_id = ${orderRun('?')} AND role = 'owner' ORDER BY n LIMIT 1)`;
 /**
  * From the newest event back to the reset, for a chat may be years old. The number of the event tells what came before it:
  * a message and a reset can have one time.
@@ -171,8 +174,8 @@ const SINCE_THE_RESET = `SELECT m.blocks, d.kind FROM events e
  */
 function saidBy(r: Reader, run: Run, strict: boolean): { onScreen: string[]; onCommandLine: string[] } {
   const messages = r
-    .prepare(strict ? OF_THE_RUN : SINCE_THE_RESET)
-    .all([strict ? run.id : run.threadId, MESSAGES_BACK])
+    .prepare(strict ? BEGAN_THE_RUN : SINCE_THE_RESET)
+    .all(strict ? [run.id] : [run.threadId, MESSAGES_BACK])
     .map((m) => ({
       ...{ kind: String(m['kind']), text: ownWords(JSON.parse(String(m['blocks'])) as MessageBlock[]) },
     }));

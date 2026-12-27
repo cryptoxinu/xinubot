@@ -15,6 +15,7 @@ const CHANNELS = [
   'page',
   'peer-bots',
   'skills',
+  'slack',
   'tasks',
   'text',
   'tool-result',

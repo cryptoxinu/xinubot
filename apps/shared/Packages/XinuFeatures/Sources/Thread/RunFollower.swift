@@ -1,0 +1,67 @@
+import Look
+import SwiftUI
+import XinuCards
+import XinuCompat
+import XinuProtocol
+import XinuStore
+
+/// A run that the owner wants to see outside the app.
+public struct FollowedRun: Sendable {
+  public let run: RunId
+  public let thread: ThreadId
+  public let state: RunState
+  public let title: String
+}
+
+/// Shows a run on the lock screen, where the app can do that. Without one there is no button for it.
+public struct RunFollower: Sendable {
+  let isFollowing: @MainActor @Sendable (RunId) -> Bool
+  let follow: @MainActor @Sendable (FollowedRun) async -> Void
+  let stop: @MainActor @Sendable (RunId) async -> Void
+
+  public init(
+    isFollowing: @escaping @MainActor @Sendable (RunId) -> Bool,
+    follow: @escaping @MainActor @Sendable (FollowedRun) async -> Void,
+    stop: @escaping @MainActor @Sendable (RunId) async -> Void
+  ) {
+    self.isFollowing = isFollowing
+    self.follow = follow
+    self.stop = stop
+  }
+}
+
+extension EnvironmentValues {
+  @Entry public var runFollower: RunFollower?
+}
+
+/// "Follow" under work that takes a while. A short answer is there before anybody would tap it.
+struct FollowLine: View {
+  let run: RunStatus
+  let thread: ThreadRecord?
+  @Environment(\.runFollower) private var follower
+  @State private var isLong = false
+  private static let long: TimeInterval = 20
+
+  var body: some View {
+    if let follower, let thread {
+      Group {
+        if follower.isFollowing(run.id) {
+          FootButton("Stop following", id: "run.unfollow") { Task { await follower.stop(run.id) } }
+        } else if isLong {
+          FootButton("Follow on the Lock Screen", id: "run.follow") {
+            let one = FollowedRun(
+              run: run.id, thread: thread.id, state: run.state, title: thread.title)
+            Task { await follower.follow(one) }
+          }
+        }
+      }
+      .padding(.top, Space.s)
+      .task(id: run.id) {
+        let left = Self.long - Date().timeIntervalSince(Date(millis: run.startedAt))
+        isLong = left <= 0
+        guard !isLong, (try? await Task.sleep(for: .seconds(left))) != nil else { return }
+        isLong = true
+      }
+    }
+  }
+}

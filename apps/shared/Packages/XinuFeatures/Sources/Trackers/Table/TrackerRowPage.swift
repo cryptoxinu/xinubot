@@ -8,19 +8,23 @@ struct TrackerRowPage: View {
   let model: TrackerModel
   let record: RecordId
   let stage: Stage
-  @State private var asked: Asked?
+  @State private var asked: TrackerAsked?
 
-  /// The row as it was when the owner began: a change that comes in meanwhile must not slip under their answer.
-  struct Asked: Equatable {
-    let field: TrackerField
-    let row: TrackerRow
-  }
-
-  init(model: TrackerModel, record: RecordId, stage: Stage, asked: Asked? = nil) {
+  init(model: TrackerModel, record: RecordId, stage: Stage, asked: TrackerAsked? = nil) {
     self.model = model
     self.record = record
     self.stage = stage
     _asked = State(initialValue: asked)
+  }
+
+  /// What was deleted for good may stand in the question too.
+  private var question: Binding<TrackerAsked>? {
+    guard let open = asked, open.purges == model.host.purges else { return nil }
+    return Binding {
+      asked ?? open
+    } set: {
+      if asked != nil { asked = $0 }
+    }
   }
 
   var body: some View {
@@ -29,23 +33,38 @@ struct TrackerRowPage: View {
         if let copy = model.copy, let row = copy.row(record) {
           TrackerStanding(model: model)
           head(row, copy)
-          if let conflict = model.conflict, conflict.row.id == record {
-            TrackerConflictView(conflict: conflict, model: model) { finish($0) }
-          } else if let asked {
-            TrackerQuestion(asked: asked, model: model, copy: copy) {
-              model.clearRefusal()
-              self.asked = nil
+          let conflicts = model.conflicts(of: record)
+          // One black button at a time: that of the newest question.
+          ForEach(conflicts) { conflict in
+            TrackerConflictView(
+              conflict: conflict, model: model,
+              isMain: question == nil && conflict.id == conflicts.last?.id
+            ) { finish($0) }
+          }
+          if let question {
+            TrackerQuestion(asked: question, model: model, copy: copy) {
+              model.clearRefusals(of: record)
+              asked = nil
             } done: {
               finish($0)
             }
-            .id(asked.field.name)
+            .id(question.wrappedValue.spot)
           } else {
-            facts(row, copy)
+            let waiting = model.proposals(for: record)
+            ForEach(waiting, id: \.id) { proposal in
+              TrackerWaiting(
+                proposal: proposal, model: model,
+                isMain: conflicts.isEmpty && proposal.id == waiting.first?.id, go: go)
+            }
+            facts(row, copy, Set(conflicts.map(\.field.name)))
           }
-        } else if model.copy != nil {
-          Text(verbatim: model.refusal ?? String(localized: "This row is not there any more."))
-            .font(Letters.message).foregroundStyle(Tint.ink)
-            .accessibilityIdentifier("tracker.gone")
+        } else if model.copy != nil || model.isGone {
+          Text(
+            verbatim: model.refusal(of: record)
+              ?? String(localized: "This row is not there any more.")
+          )
+          .font(Letters.message).foregroundStyle(Tint.ink)
+          .accessibilityIdentifier("tracker.gone")
         } else if !model.host.link.isLive {
           TrackerAway()
         } else if let problem = model.problem {
@@ -58,9 +77,9 @@ struct TrackerRowPage: View {
       .padding(.horizontal, Space.page).padding(.top, Space.s)
     }
     .modifier(ReadsTracker(model: model, stage: stage))
-    // What was deleted for good may stand in the question too.
-    .onChange(of: model.host.trackerPurges) { asked = nil }
-    .onDisappear { model.clearRefusal() }
+    .modifier(ReadsProposals(model: model))
+    .onChange(of: model.host.purges) { asked = nil }
+    .onDisappear { model.clearRefusals(of: record) }
   }
 
   private func finish(_ saved: TrackerModel.Saved) {
@@ -85,16 +104,19 @@ struct TrackerRowPage: View {
     }
   }
 
-  @ViewBuilder private func facts(_ row: TrackerRow, _ copy: TrackerCopy) -> some View {
+  /// `asked`: those about which a question stands above. They are answered there.
+  @ViewBuilder private func facts(_ row: TrackerRow, _ copy: TrackerCopy, _ asked: Set<String>)
+    -> some View
+  {
     Facts {
       ForEach(copy.head.fields, id: \.name) { field in
         let value = copy.value(field, of: row)
-        if model.isFigures || model.whyNot(field) != nil {
+        if model.isFigures || asked.contains(field.name) || model.whyNot(field) != nil {
           fact(field, value)
         } else {
           Button {
-            model.clearRefusal()
-            asked = Asked(field: field, row: row)
+            model.clearRefusals(of: record)
+            self.asked = TrackerAsked(field: field, row: row, purges: model.host.purges)
           } label: {
             fact(field, value).contentShape(.rect)
           }
@@ -103,7 +125,7 @@ struct TrackerRowPage: View {
         }
       }
     }
-    if let refusal = model.refusal {
+    if asked.isEmpty, let refusal = model.refusal(of: record) {
       Text(verbatim: refusal).font(Letters.second).foregroundStyle(Tint.danger)
         .accessibilityIdentifier("tracker.refusal")
     }
@@ -151,10 +173,13 @@ struct TrackerRowPage: View {
 struct TrackerConflictView: View {
   let conflict: TrackerConflict
   let model: TrackerModel
+  /// It has the one black button of the page.
+  let isMain: Bool
   let done: (TrackerModel.Saved) -> Void
 
   var body: some View {
-    let field = TrackerWords.field(conflict.field.name)
+    let name = conflict.field.name
+    let field = TrackerWords.field(name)
     let why = model.whyNot(conflict.field)
     VStack(alignment: .leading, spacing: Space.l) {
       VStack(alignment: .leading, spacing: Space.xs) {
@@ -165,8 +190,12 @@ struct TrackerConflictView: View {
           .fixedSize(horizontal: false, vertical: true)
       }
       Abreast(alignment: .top, spacing: Space.m) {
-        side("Yours", conflict.yours, id: "tracker.conflict.yours")
-        side("There now", conflict.now, id: "tracker.conflict.now")
+        side("Yours", conflict.yours, id: "tracker.conflict.yours.\(name)")
+        side("There now", conflict.now, id: "tracker.conflict.now.\(name)")
+      }
+      if let note = TrackerWords.note(conflict.row.origin) {
+        NoteLine(symbol: "exclamationmark.triangle", text: Text(verbatim: note))
+          .accessibilityIdentifier("tracker.conflict.from_outside.\(name)")
       }
       if !conflict.also.isEmpty {
         VStack(alignment: .leading, spacing: 0) {
@@ -187,9 +216,9 @@ struct TrackerConflictView: View {
           }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("tracker.conflict.also")
+        .accessibilityIdentifier("tracker.conflict.also.\(name)")
       }
-      if let refusal = model.refusal {
+      if let refusal = model.refusal(conflict.id) {
         Text(verbatim: refusal).font(Letters.second).foregroundStyle(Tint.danger)
           .accessibilityIdentifier("tracker.refusal")
       }
@@ -197,18 +226,25 @@ struct TrackerConflictView: View {
         Text(verbatim: why).font(Letters.second).foregroundStyle(Tint.text2)
       }
       Acts(words: {
-        WordButton("Keep what is there", .ink, id: "tracker.conflict.keep") {
-          model.keepTheirs()
+        WordButton("Keep what is there", .ink, id: "tracker.conflict.keep.\(name)") {
+          model.keepTheirs(conflict)
+        }
+        if !isMain {
+          WordButton("Use mine", .ink, id: "tracker.conflict.mine.\(name)", action: takeMine)
+            .disabled(why != nil || model.isSaving)
         }
       }) {
-        Pill("Use mine", id: "tracker.conflict.mine") {
-          Task { done(await model.takeMine()) }
+        if isMain {
+          Pill("Use mine", id: "tracker.conflict.mine.\(name)", action: takeMine)
+            .disabled(why != nil || model.isSaving)
         }
-        .disabled(why != nil || model.isSaving)
       }
     }
-    .accessibilityElement(children: .contain).accessibilityIdentifier("tracker.conflict")
+    .accessibilityElement(children: .contain)
+    .accessibilityIdentifier("tracker.conflict.\(name)")
   }
+
+  private func takeMine() { Task { done(await model.takeMine(conflict)) } }
 
   private func side(_ name: LocalizedStringKey, _ value: JSONValue?, id: String) -> some View {
     VStack(alignment: .leading, spacing: Space.xs) {

@@ -58,8 +58,7 @@ export interface FakeHelperOptions {
 }
 
 const NAMESPACES = [
-  ...['apple.calendar', 'apple.contacts', 'apple.messages', 'apple.notes', 'apple.reminders'],
-  ...['backup', 'desktop', 'files', 'node'],
+  ...['apple.calendar', 'apple.contacts', 'apple.messages', 'backup', 'desktop', 'files', 'node'],
 ];
 const ACCOUNT = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 const str = (v: Json | undefined): string => (typeof v === 'string' ? v : '');
@@ -125,6 +124,15 @@ export class FakeHelper {
   freeOutside: number | undefined;
   /** How the volume of the data is, on a Mac where the setup made one. */
   volume: 'open' | 'locked' | 'missing' | 'wrong' | undefined;
+  /** How the Mac is set. As a rule everything is as it has to be, on a Mac without a battery. */
+  readiness: HelperResults['system.readiness'] = {
+    ...{ sleepAfterMinutes: 0, lidClosed: false, hasDisplay: true },
+    ...{ restartsAfterPowerCut: true, loginDoorOpen: false },
+  };
+  power: HelperResults['system.power'] = { onMains: true, hasBattery: false, percent: null };
+  /** Whether macOS gives the hold that keeps the Mac awake, and which one of the daemon's own stands now. */
+  givesAwake = true;
+  awake: HelperParams['system.keep_awake'] | null = null;
   readonly #o: FakeHelperOptions;
   readonly #stream: Duplex;
   readonly #answers = new Map<number, { resolve(v: Json): void; reject(e: Error): void }>();
@@ -150,6 +158,7 @@ export class FakeHelper {
     ours.setEncoding('utf8');
     ours.on('error', () => undefined);
     ours.on('close', () => {
+      this.awake = null;
       for (const asked of this.#answers.values()) asked.reject(new Gone());
       this.#answers.clear();
     });
@@ -217,6 +226,7 @@ export class FakeHelper {
       if (this.#o.delayMs !== undefined) await new Promise((resolve) => setTimeout(resolve, this.#o.delayMs));
       this.raw(`${JSON.stringify({ jsonrpc: '2.0', id, result: answer })}\n`);
     } catch (e) {
+      if (e instanceof VaultRefusal) return this.#refuse(id, new Refusal(e.code, e.message));
       this.#refuse(id, e instanceof Refusal ? e : new Refusal('tool_failed', 'the fixture failed'));
     }
   }
@@ -289,6 +299,16 @@ export class FakeHelper {
         return this.vault.putBack(p as unknown as HelperParams['vault.put_back']);
       if (method === 'vault.settle')
         return this.vault.settle(p as unknown as HelperParams['vault.settle']) as unknown as Json;
+      if (method === 'vault.keys')
+        return this.vault.keys(p as unknown as HelperParams['vault.keys']) as unknown as Json;
+      if (method === 'vault.let_in')
+        return this.vault.letIn(p as unknown as HelperParams['vault.let_in']) as unknown as Json;
+      if (method === 'vault.setup')
+        return this.vault.setUp((p as unknown as HelperParams['vault.setup']).owner) as unknown as Json;
+      if (method === 'vault.rekey')
+        return this.vault.rekey((p as unknown as HelperParams['vault.rekey']).owner) as unknown as Json;
+      if (method === 'vault.choose')
+        return this.vault.choose(p as unknown as HelperParams['vault.choose']) as unknown as Json;
       if (method === 'vault.forget') return this.vault.forget(str((p as JsonObject)['item']));
     } catch (e) {
       if (e instanceof VaultRefusal) throw new Refusal(e.code, e.message);
@@ -328,7 +348,14 @@ export class FakeHelper {
         }
         return { ok: true };
       case 'system.keep_awake':
-        return { active: p['on'] === true };
+        if (p['reason'] === 'service')
+          this.awake =
+            this.givesAwake && p['on'] === true ? (p as unknown as HelperParams['system.keep_awake']) : null;
+        return { active: this.givesAwake && p['on'] === true };
+      case 'system.readiness':
+        return { ...this.readiness };
+      case 'system.power':
+        return { ...this.power };
       case 'system.notify':
         return { shown: true };
       case 'system.secret_get': {
@@ -472,7 +499,7 @@ export class FakeHelper {
         schemaVersion: PROTOCOL_VERSION,
         appVersion: this.#o.appVersion ?? '0.0.0',
         macosBuild: 'fake',
-        bootTime: 0,
+        bootTime: this.memory.bootTime,
         epoch: this.memory.epoch ?? 0,
       },
       namespaces: NAMESPACES.map((name) => ({

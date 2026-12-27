@@ -8,7 +8,8 @@ import type { Clock } from '../../ports.ts';
 import type { Known } from '../../tools/files/parts.ts';
 import { NONE } from '../../tools/labels.ts';
 import type { ToolContext } from '../../tools/types.ts';
-import type { DocFile } from '../files.ts';
+import { type DocFile, madeFile } from '../files.ts';
+import type { OnlineEdit } from '../journal.ts';
 
 /** What an account holds is private, and others may have written it. */
 export const onlineKnown = (a: CloudAccount, fileId: string): Known => ({
@@ -31,6 +32,15 @@ export interface OnlineFile extends DocFile {
   file: CloudFile;
   tag: string;
   bytes: Buffer;
+}
+
+/** The sheet on which an edit was planned, as it was then. */
+export type Base = Pick<DocFile, 'name' | 'form' | 'copy' | 'knownOf'>;
+/** The same once more after a stop, out of what was written down before the edit went out. */
+export function baseOf(e: OnlineEdit, bytes: Uint8Array): Base | null {
+  if (e.base === undefined) return null;
+  const known = onlineKnown({ id: e.account, space: e.space }, e.fileId);
+  return { ...madeFile(e.base.name, bytes), ...e.base, knownOf: () => Promise.resolve(known) };
 }
 
 const MB = 1024 * 1024;

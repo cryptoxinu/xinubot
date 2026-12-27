@@ -327,14 +327,20 @@ test('online.refuse: what is not changed there is said, and nothing goes out', a
     /only in a sheet online/,
   );
   assert.equal(x.sent(), 0);
-  // Another conversation has read nothing of it.
+  // Another conversation has read nothing of it, whatever else it has read.
   const baseTag = await x.tag(x.w, x.source);
   const other = await x.p.atWork({ mode: 'ask' });
-  refusedWith(
-    await x.sheet(other, { op: 'edit', source: x.source, baseTag, changes: [PIECES] }),
-    'conflict',
-    /read the file first/,
-  );
+  const same = { op: 'edit', source: x.source, baseTag, changes: [PIECES] };
+  refusedWith(await x.sheet(other, same), 'conflict', /read the file first/);
+  x.sheets.add({ id: 'orders-2025', name: 'Orders 2025' }).page('Data', [['Order'], ['Z-1']]);
+  await x.tag(other, { ...x.source, fileId: 'orders-2025' });
+  refusedWith(await x.sheet(other, same), 'conflict', /read the file first/);
+  assert.equal(x.sent(), 0);
+  // It has read this one as it is now, and not as another conversation did before.
+  x.s.type('C4', 6);
+  await x.tag(other, x.source);
+  refusedWith(await x.sheet(other, same), 'conflict', /Read it again/);
+  assert.equal(x.sent(), 0);
 });
 
 test('online.lost_answer: after a stop the engine looks at the sheet, and no batch goes out again', async (t) => {

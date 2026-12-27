@@ -34,9 +34,12 @@ const greens = (
 };
 const buildOf = (there: Lab['there'], version: string): string =>
   `release-mac.yml workflow_dispatch mac-v${version} ${there.git('rev-parse', `mac-v${version}^{commit}`)}`;
-/** What the last job of the build does, once the owner has said yes. */
+const offerOf = (there: Lab['there'], version: string): string =>
+  buildOf(there, version).replace('release-mac.yml', 'release-offer.yml');
+/** What the second workflow does, once the trials are handed in and the owner has said yes. */
 function offers({ remote, there }: Lab, version: string): void {
   remote.ends(buildOf(there, version), 'green');
+  remote.ends(offerOf(there, version), 'green');
   remote.shown.unshift({ version, isDraft: false });
   remote.latest = version;
 }
@@ -131,6 +134,22 @@ test('release.goes_on: from a green commit to the offer, one step each time and 
   remote.shown.unshift({ version: '0.1.0', isDraft: true });
   assert.match((await go(desk)).says[0] ?? '', DRAFT);
   remote.shown.shift();
+
+  // It is signed, and from here on it is the owner's turn. The command starts nothing by itself.
+  remote.ends(buildOf(there, '0.1.0'), 'green');
+  const signed = await go(desk);
+  assert.match(signed.says[0] ?? '', DRAFT);
+  hears(signed, /waits for the trials by hand: docs\/operations\/drills\.md, drill 5/);
+  hears(signed, /owner-setup\.sh mac-v0\.1\.0 finish <owner\/name> mac-v0\.1\.0$/);
+  for (const [state, says] of [
+    ['running', /^GitHub checks it with the trials by hand: https/],
+    ['waits', /^Every check passed\. It waits for your word: https/],
+    ['red', /^It was not offered: release_check\. The log says what is missing: https/],
+  ] as const) {
+    remote.ends(offerOf(there, '0.1.0'), state, state === 'red' ? ['release_check'] : []);
+    hears(await go(desk), says);
+  }
+  assert.equal(remote.did.length, count);
   offers(l, '0.1.0');
   const done = await go(desk);
   hears(done, /^0\.1\.0 is offered\./);
@@ -206,6 +225,7 @@ test('release.refuses: every reason is named, and all of them at once', async (t
     /^- releases\/0\.1\.0\/proto\.json: release-lost$/,
     /^- 0\.0\.9 is still a draft/,
     /^- The switch "lists" was to go by 2026-05-01\./,
+    /^- GitHub has no environment "offer"\./,
     /^- The environment "release" on GitHub has no XINU_DEVELOPER_ID\.$/,
     /^- "ci" failed \(supply\): https/,
   ])

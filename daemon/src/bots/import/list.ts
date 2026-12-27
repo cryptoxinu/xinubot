@@ -28,7 +28,8 @@ import type { HomeRepo } from '../home-repo.ts';
 import { newFrom } from '../new-bot.ts';
 import type { Proposal, ProposalQueue } from '../proposals.ts';
 import { skillFront } from '../skill-front.ts';
-import type { Imports } from './registry.ts';
+import { ORDER_NOTE, readsAsOrder } from './orders.ts';
+import { type Imports, folderGone } from './registry.ts';
 import type { ChatSum, ImportReport, ReportItem } from './types.ts';
 
 /** So many lines on one page, and so much of one note. */
@@ -130,21 +131,33 @@ export class ImportLists {
   }
   /** Begins the import that keeps the conversations, once: a second tap finds it under way or done. */
   keepChats(t: Tx, id: string, folder: Folder): string {
-    const { read, by } = this.#chatsBy(t, id);
+    const { read, by, isGone } = this.#chatsBy(t, id);
     if (read === undefined) throw new XinuError('not_found', 'this import has found no conversations');
+    if (isGone)
+      throw new XinuError('conflict', 'these conversations were removed', {
+        reason: 'conversations_removed',
+      });
     if (by !== null && by.state !== 'failed') return by.id;
-    if (folder === null) throw gone();
+    if (folder === null) throw folderGone();
     const input = Object.fromEntries(Object.entries(folder.input).filter(([k]) => OF_THE_FOLDER.includes(k)));
     let started: string;
     try {
-      started = this.#o.imports.add(t, 'folder', { ...input, conversations: true }, folder.deviceId);
+      started = this.#o.imports.add(t, 'folder', { ...input, conversations: true }, folder.deviceId, {
+        more: folder.more ?? {},
+      });
     } catch (e) {
       // The archive was there for a day.
-      if (e instanceof XinuError && e.code === 'not_found') throw gone();
+      if (e instanceof XinuError && e.code === 'not_found') throw folderGone();
       throw e;
     }
-    this.#o.imports.note(t, id, { chatsBy: started });
+    // What an earlier one has kept came out of the same archive, and a purge of that finds it by this.
+    const were = [...this.#before(t, id), ...(by === null ? [] : [by.id])];
+    this.#o.imports.note(t, id, { chatsBy: started, ...(were.length === 0 ? {} : { chatsWere: were }) });
     return started;
+  }
+  #before(r: Reader, id: string): string[] {
+    const { chatsWere = [] } = this.#o.imports.read(r, id).report as { chatsWere?: string[] };
+    return chatsWere;
   }
   /** The conversations that an import has counted, and the later one that keeps them. */
   #chatsBy(
@@ -153,30 +166,52 @@ export class ImportLists {
   ): {
     read?: ChatSum;
     by: { id: string; state: ImportedChats['state']; report: Partial<ImportReport> } | null;
+    /** The owner has had them purged, also while they were still coming in. */
+    isGone: boolean;
   } {
-    const { chats, chatsBy } = this.#o.imports.read(r, id).report as Partial<ImportReport> & {
+    const {
+      chats,
+      chatsBy,
+      chatsGone: isGone = false,
+    } = this.#o.imports.read(r, id).report as Partial<ImportReport> & {
       chatsBy?: string;
+      chatsGone?: boolean;
     };
-    if (chats === undefined) return { by: null };
-    if (chatsBy === undefined) return { read: chats, by: null };
+    if (chats === undefined) return { by: null, isGone };
+    if (chatsBy === undefined) return { read: chats, by: null, isGone };
     const { state, report } = this.#o.imports.read(r, chatsBy);
     const of = report as unknown as Partial<ImportReport>;
     const became =
       state === 'reading' ? 'reading' : state === 'failed' || of.partial === true ? 'failed' : 'kept';
-    return { read: chats, by: { id: chatsBy, state: became, report: of } };
+    return { read: chats, by: { id: chatsBy, state: became, report: of }, isGone };
   }
   #chats(r: Reader, id: string): ImportedChats | null {
-    const { read, by } = this.#chatsBy(r, id);
-    if (read === undefined) return null;
-    // Of an import that was purged nothing is told.
-    if (by !== null && by.state === 'kept' && by.report.chats === undefined) return null;
+    const { read, by, isGone } = this.#chatsBy(r, id);
+    // Of those that were purged nothing is told, and they are not offered again.
+    if (read === undefined || isGone) return null;
     const { count, from, to } = read;
-    const { kept = 0, leftOut = 0 } = by?.report.chats ?? {};
+    const { kept = 0, leftOut = 0, since = 0, needsFolder = false } = by?.report.chats ?? {};
+    const state = by?.state ?? 'open';
+    const waits = state === 'open' || state === 'failed';
     return {
-      ...{ count, state: by?.state ?? 'open' },
+      ...{ count, state },
+      // Before the tap, as it could only answer that.
+      ...(waits && (needsFolder || !this.#hasFolder(r, id)) ? { pickAgain: true } : {}),
+      ...(since === 0 ? {} : { since }),
       ...(from === undefined || to === undefined ? {} : { from, to }),
       ...(by === null ? {} : { importId: by.id, kept, leftOut }),
     };
+  }
+
+  /** Whether another import can still begin with the same folder, or with the archive that was sent. */
+  #hasFolder(r: Reader, id: string): boolean {
+    const row = r
+      .prepare(
+        `SELECT 1 FROM imports i WHERE id = ? AND source_blob IS NOT NULL
+           AND (archive IS NULL OR EXISTS (SELECT 1 FROM blobs b WHERE b.sha256 = i.archive))`,
+      )
+      .get([id]);
+    return row !== undefined;
   }
 
   /** The items of the report that asked for something, each proposal once. */
@@ -230,16 +265,18 @@ export class ImportLists {
 
   #line(r: Reader, { item, p }: Asked, last: ReadonlyMap<string, { last: string; n: number }>): ImportedLine {
     const bot = /^(?:bots|profiles|agents)\/([^/]+)\//i.exec(item.source)?.[1];
-    const line = {
-      ...{ proposalId: p.id, source: item.source, notes: item.notes },
+    const about = (isOrder: boolean) => ({
+      ...{ proposalId: p.id, source: item.source },
+      notes: isOrder ? [...item.notes, ORDER_NOTE] : item.notes,
       ...(item.part === undefined ? {} : { part: item.part }),
       ...(bot === undefined ? {} : { bot }),
-    };
+    });
     if (p.kind !== 'fact') {
       const sensitive = (p.source as JsonObject | null)?.['sensitive'] === true;
       const text = bodyOf(filesIn(p)[0]?.text ?? '');
+      const isOrder = readsAsOrder(text);
       return {
-        ...{ ...line, kind: 'note', text: cut(text), ticked: !sensitive },
+        ...{ ...about(isOrder), kind: 'note', text: cut(text), ticked: !sensitive && !isOrder },
         ...(text.length > MOST_CHARS ? { isCut: true } : {}),
         ...(sensitive ? { sensitive } : {}),
       };
@@ -248,9 +285,10 @@ export class ImportLists {
     const against = this.#o.memory().against(r, fact);
     const same = last.get(p.target);
     const isOneOfMore = same !== undefined && same.n > 1;
+    const isOrder = [fact.value, said(fact)].some(readsAsOrder);
     return {
-      ...{ ...line, kind: 'fact', text: said(fact) },
-      ticked: !fact.sensitive && against === null && (!isOneOfMore || same.last === p.id),
+      ...{ ...about(isOrder), kind: 'fact', text: said(fact) },
+      ticked: !fact.sensitive && !isOrder && against === null && (!isOneOfMore || same.last === p.id),
       ...(fact.sensitive ? { sensitive: true } : {}),
       ...(isOneOfMore ? { about: same.last } : {}),
       ...(against === null ? {} : { contradicts: { factId: against.id, text: said(against) } }),
@@ -296,10 +334,6 @@ export class ImportLists {
 
 /** What of an import names the folder. The rest of it was for what is on the list. */
 const OF_THE_FOLDER = ['root', 'archive', 'space', 'defaultZone'];
-const gone = (): XinuError =>
-  new XinuError('conflict', 'the folder has to be picked once more for its conversations', {
-    reason: 'folder_gone',
-  });
 
 function personOf({ item, p }: Asked): ImportedWork {
   const { name, handle, audience } = p.change as { name: string; handle: string; audience: string };

@@ -47,6 +47,8 @@ export interface Run {
   deadlineAt?: number;
   /** The hour that the owner named for its end. No wait moves it. */
   untilAt?: number;
+  /** The number of the message that has set `budgetMicro`, and 0 for the plan. A limit signed since counts more. */
+  limitSeq?: number;
   budgetMicro: number;
   spentMicro: number;
   generation: number;
@@ -145,6 +147,19 @@ export function unknownBy(e: unknown): string {
 /** The sentence of the tool that stands in the row, if there is one. */
 export const saidOf = ({ stateReason }: Pick<Action, 'stateReason'>): string | undefined =>
   stateReason?.startsWith(SAID) === true ? stateReason.slice(SAID.length) : undefined;
+
+/**
+ * A receipt that says `unseen` in its `ref`: the thing was taken, and nobody has seen what came of it. That is no end of an
+ * effect. It counts as not known until a look has found out, as after a lost answer.
+ */
+export const isUnseen = (r: Pick<Receipt, 'ref'> | undefined): boolean => r?.ref['unseen'] === true;
+/**
+ * The same of an action that counts as confirmed. A file online whose receipt says only that it was handed in is one from
+ * before a receipt could say `unseen`.
+ */
+export const endedUnseen = ({ receipt, receiptLevel, target }: Action): boolean =>
+  isUnseen(receipt) ||
+  (target['online'] === true && receiptLevel === 'submitted' && receipt?.ref['part'] !== true);
 
 export interface NewAction {
   /** Its name, when another one that is made with it has to name it (`XTarget.follows`). Without it the engine gives one. */

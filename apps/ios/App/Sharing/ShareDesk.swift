@@ -1,0 +1,224 @@
+import Foundation
+import Observation
+import XinuPlatform
+import XinuProtocol
+import XinuSecurity
+import XinuShared
+import XinuSync
+
+/// Shows what waits from other apps as soon as this one is open, and sends each only when the owner taps Send.
+@MainActor @Observable
+final class ShareDesk {
+  /// What the owner is asked about now.
+  private(set) var shown: ShareEnvelope?
+  private(set) var bots: [BotRecord] = []
+  private(set) var isSending = false
+  /// What went without being sent, or why sending did not work.
+  var note: String?
+
+  private let client: Client
+  private let folder: SharedFolder?
+  private let identities: any IdentityStore
+  private let keys: any KeyVault
+  private let now: @MainActor () -> Date
+  @ObservationIgnored private var waiting: [ShareEnvelope] = []
+  @ObservationIgnored private var isLooking = false
+
+  /// An extension does not live this long, so what it has not finished by then stays unfinished.
+  private static let unfinished: TimeInterval = 60 * 60
+
+  /// `folder` is nil in a build that has no app group.
+  init(
+    client: Client, folder: SharedFolder?, identities: any IdentityStore, keys: any KeyVault,
+    now: @escaping @MainActor () -> Date = { Date() }
+  ) {
+    self.client = client
+    self.folder = folder
+    self.identities = identities
+    self.keys = keys
+    self.now = now
+  }
+
+  private var workspace: Workspace? {
+    if case .open(let workspace) = client.phase { workspace } else { nil }
+  }
+
+  /// The key that opens the envelopes. It is made here if the owner never allowed notices, which use it too.
+  private func own() throws -> (key: any PushKey, device: DeviceId) {
+    guard let identity = try identities.identity(), identity.isBound else {
+      throw ShareError.notPaired
+    }
+    return (
+      try keys.pushKey(identity.keys) ?? keys.makePushKey(identity.keys), identity.deviceId
+    )
+  }
+
+  /// Reads what waits. Nothing is read while the app is locked.
+  func look() async {
+    guard let workspace, let outbox = folder?.outbox, !isLooking, !isSending,
+      let own = try? own()
+    else { return }
+    isLooking = true
+    defer { isLooking = false }
+    outbox.dropUnfinished(before: now().addingTimeInterval(-Self.unfinished))
+    var (found, old, lost): ([ShareEnvelope], Int, Int) = ([], 0, 0)
+    for id in outbox.waiting {
+      do {
+        // The app ended after this was given to the outbox of the talks and before it went from here.
+        if try await workspace.knows(message: id) {
+          try outbox.remove(id)
+          continue
+        }
+        let envelope = try outbox.open(id, with: own.key, on: own.device)
+        if envelope.isTooOld(at: now()) {
+          try outbox.remove(id)
+          old += 1
+        } else {
+          found.append(envelope)
+        }
+      } catch ShareError.unreadable {
+        if (try? outbox.remove(id)) != nil { lost += 1 }
+      } catch {
+        // The phone was locked meanwhile. It stays for the next time.
+      }
+    }
+    let known = await client.bots()
+    // It may have been locked during the reading, and then nothing of this is shown.
+    guard self.workspace === workspace else { return }
+    bots = known
+    waiting = found.sorted { $0.createdAt < $1.createdAt }
+    if let gone = Self.gone(old: old, lost: lost) { note = gone }
+    shown = waiting.first
+  }
+
+  static func gone(old: Int, lost: Int) -> String? {
+    var words: [String] = []
+    if old > 0 {
+      words.append(
+        old == 1
+          ? "Something you shared waited for two days and was deleted. It was not sent."
+          : "\(old) things you shared waited for two days and were deleted. They were not sent.")
+    }
+    if lost > 0 {
+      words.append("Something you shared could not be opened any more. Please share it again.")
+    }
+    return words.isEmpty ? nil : words.joined(separator: " ")
+  }
+
+  /// The app was locked or unpaired. Nothing of what was shared stays in sight or in memory.
+  func close() { (shown, waiting, bots, note) = (nil, [], [], nil) }
+
+  /// It comes again the next time the app is opened.
+  func later() {
+    guard !isSending else { return }
+    note = nil
+    next()
+  }
+
+  func delete() {
+    guard let shown, !isSending else { return }
+    note = nil
+    remove(shown.id)
+    next()
+  }
+
+  /// "Forget what was shared": all of it, also what is not finished.
+  func forgetAll() {
+    guard let folder, !isSending else { return }
+    do { try folder.outbox.clear() } catch { note = "Not all of it could be deleted. Try again." }
+    (shown, waiting) = (nil, [])
+  }
+
+  var others: Int { max(0, waiting.count - 1) }
+
+  private func remove(_ id: UUID) {
+    do { try folder?.outbox.remove(id) } catch { note = "It could not be deleted. Try again." }
+  }
+
+  private func next() {
+    waiting.removeAll { $0.id == shown?.id }
+    shown = waiting.first
+  }
+
+  /// The tap. The message is in the outbox of the talks before the envelope goes, and both have the same id, so it
+  /// becomes one message wherever the app ends.
+  func send(to bot: Slug, in space: Slug) async {
+    guard let envelope = shown, let workspace, let folder, !isSending else { return }
+    guard !envelope.isTooOld(at: now()) else {
+      delete()
+      note = note ?? Self.gone(old: 1, lost: 0)
+      return
+    }
+    (isSending, note) = (true, nil)
+    var files: [Sha256] = []
+    do {
+      let own = try own()
+      var blocks = envelope.words
+      for case .file(let name, let type, let path) in envelope.items {
+        let data = try await Self.file(path, of: envelope.id, in: folder.outbox, own)
+        let file = try await workspace.attach(data, name: name, mediaType: type)
+        files.append(file.blob)
+        blocks.append(.attachment(file))
+      }
+      let thread =
+        try await workspace.knows(message: envelope.id)
+        ? nil : workspace.share(blocks, with: bot, in: space, id: envelope.id)
+      let isKept = try await workspace.knows(message: envelope.id)
+      isSending = false
+      guard isKept else {
+        await workspace.forget(files)
+        note = "Your Mac cannot be reached now. This stays here until you send it."
+        return
+      }
+      remove(envelope.id)
+      next()
+      if shown == nil, let thread { client.destination = .thread(thread) }
+    } catch {
+      isSending = false
+      await workspace.forget(files)
+      note =
+        if case WorkspaceError.messageTooLong = error {
+          "This is too long for one message. It was not sent."
+        } else {
+          "This did not work. It stays here until you send it."
+        }
+    }
+  }
+
+  @concurrent private nonisolated static func file(
+    _ path: String, of id: UUID, in outbox: ShareOutbox, _ own: (key: any PushKey, device: DeviceId)
+  ) async throws -> Data {
+    try outbox.file(path, of: id, with: own.key, on: own.device)
+  }
+
+  /// Words for which there is no talk yet, as Siri took them without a connection. False: they could not be kept.
+  func keep(_ words: String, quoted: String?, for bot: Slug?) -> Bool {
+    guard let outbox = folder?.outbox, let own = try? own(),
+      let writer = try? outbox.begin(to: own.key.publicKey, on: own.device)
+    else { return false }
+    do {
+      if let quoted, !quoted.isEmpty { try writer.add(quoted) }
+      try writer.finish(comment: words, bot: bot, at: now())
+      return true
+    } catch {
+      writer.discard()
+      return false
+    }
+  }
+}
+
+extension ShareEnvelope {
+  /// Only the comment is an order of the owner. A shared address goes as one that was pasted and shared words as quoted
+  /// ones: the daemon takes both as text from outside. The files follow these.
+  var words: [MessageBlock] {
+    let own = comment.isEmpty ? [] : [TextBlock(text: comment, inputKind: .typed)]
+    let shared = items.compactMap { item -> TextBlock? in
+      switch item {
+      case .text(let text): TextBlock(text: text, inputKind: .quoted)
+      case .link(let link): TextBlock(text: link.absoluteString, inputKind: .pasted)
+      case .file: nil
+      }
+    }
+    return (own + shared).map(MessageBlock.text)
+  }
+}

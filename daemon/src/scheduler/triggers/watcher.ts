@@ -6,6 +6,7 @@ import { type Reader, isPaused } from '../../engine/rows.ts';
 import { Wakes } from '../../engine/wakes.ts';
 import { XinuError } from '../../errors.ts';
 import type { EventRow, Tx } from '../../store/index.ts';
+import { NONE } from '../../tools/labels.ts';
 import { type Automation, accountOf } from '../automation.ts';
 import type { Fire, TriggerHost } from '../module.ts';
 import { type Refusal, isBotThere, judge } from '../right.ts';
@@ -20,7 +21,14 @@ import {
   requireSource,
   watchOf,
 } from './kinds.ts';
-import type { FoundFiring, Look, SourceName, TriggerSource, Watch } from './port.ts';
+import {
+  type FoundFiring,
+  type Look,
+  type SourceName,
+  type TriggerSource,
+  type Watch,
+  findSource,
+} from './port.ts';
 import { type Watched, findWatched, patchWatched, placeOf, placesOf, watching, withoutTime } from './rows.ts';
 
 FAULT: defineFaultPoints('triggers', ['before_watch_move', 'amid_watch_move', 'after_watch_move']);
@@ -40,6 +48,7 @@ const LONGEST_BACK_MS = 6 * 60 * MINUTE;
 const REFUSED_MS = 15 * MINUTE;
 const TOLD_AT = 3;
 const HELD_AT = 10;
+const SOURCE_SAYS = 'automation_source';
 /** What changes whether, or at what, somebody looks. */
 const WAKES_IT = new Set([
   ...['automation.changed', 'bot.changed', 'mandate.changed', 'device.changed'],
@@ -158,7 +167,8 @@ export class Watcher {
     let next = Infinity;
     for (const w of waiting) {
       const place = placeOf(w);
-      if (this.#work.has(place)) continue;
+      // One whose source is not here waits for it. That is no failure, and it goes on from its state then.
+      if (this.#work.has(place) || findSource(w.source) === null) continue;
       const wanted = this.#told.has(place) ? now : (w.nextAt ?? Infinity);
       const at = Math.max(wanted, this.#rests.get(place) ?? 0);
       if (at > now) next = Math.min(next, at);
@@ -201,8 +211,14 @@ export class Watcher {
     let found: Look;
     try {
       const state = row.state === null ? null : (JSON.parse(row.state) as Json);
-      const late = () => new XinuError('timeout', 'its source took too long', { reason: 'timeout' });
-      found = await withDeadline(p.clock, LOOK_MS, stopped(source.poll(w, state, signal), signal), late);
+      // Nobody waits for it any more, so what it still does with the sign-in that it was lent ends as well.
+      const over = new AbortController();
+      const late = () => {
+        over.abort();
+        return new XinuError('timeout', 'its source took too long', { reason: 'timeout' });
+      };
+      const work = source.poll(w, state, AbortSignal.any([signal, over.signal]));
+      found = await withDeadline(p.clock, LOOK_MS, stopped(work, signal), late);
     } catch (error) {
       if (signal.aborted) return;
       p.log().error('triggers.source', error, { watch: placeOf(row), source: row.source });
@@ -269,9 +285,12 @@ export class Watcher {
   }
 
   /** The state and all that was found, in one transaction (rule 33). */
-  #moved(t: Tx, row: Watched, { firings, state, more }: Look): void {
+  #moved(t: Tx, row: Watched, { firings, state, more, tells = [] }: Look): void {
     const x = this.#started(t, row, firings);
     if (x === null) return;
+    // Such a line names what its source has read.
+    const from = labelsFrom(x.name, x.w, NONE);
+    for (const text of tells) this.#host().holds.tell(t, x.s, SOURCE_SAYS, text, undefined, from);
     FAULT: fault('amid_watch_move');
     const now = this.#host().p.clock.now();
     patchWatched(t, row, {
@@ -285,6 +304,9 @@ export class Watcher {
     // The answer of a look that took so long that it does not count any more is dropped, and found again.
     if (x.is !== 'ready') {
       this.#not(t, row, x);
+      // Only its state is another one: something was learned meanwhile. So it is looked at again, and at once.
+      const there = findWatched(t, row);
+      if (there?.arming === row.arming && there.state !== row.state) this.#told.add(placeOf(row));
       return null;
     }
     const { a, w, name } = x;

@@ -28,7 +28,7 @@ const FOLDERS = [
     'vm',
     'run',
   ],
-  ...['previous', 'backup', 'restore', 'update', 'logs', 'tmp'],
+  ...['previous', 'backup', 'restore', 'update', 'try', 'logs', 'tmp'],
 ] as const;
 
 /**
@@ -148,8 +148,11 @@ function inside(dir: string, deep: boolean): Entry[] {
   });
 }
 
-/** Creates what is missing and checks what is there. A wrong mode, owner, link or access entry stops the start. */
-export function openDataDir(root: string): DataDir {
+/**
+ * Creates what is missing and checks what is there. A wrong mode, owner, link or access entry stops the start. `isCopy`: the
+ * folder of a try-out, which the daemon has just made and which starts no program, so nobody is asked for access entries.
+ */
+export function openDataDir(root: string, { isCopy = false }: { isCopy?: boolean } = {}): DataDir {
   if (!existsSync(root)) mkdirSync(root, { recursive: true, mode: 0o700 });
   check(root, 'folder');
   const folders = FOLDERS.map((f) => join(root, f));
@@ -163,7 +166,7 @@ export function openDataDir(root: string): DataDir {
   }
   const found = [...inside(root, false), ...OWN_FILES.flatMap((f) => inside(join(root, f), true))];
   for (const { path, kind } of found) check(path, kind);
-  const extra = withExtraEntries([root, ...folders, ...found.map((f) => f.path)]);
+  const extra = isCopy ? undefined : withExtraEntries([root, ...folders, ...found.map((f) => f.path)]);
   if (extra !== undefined) refuse(extra, 'has extra access-control entries');
   return dataDir(root);
 }

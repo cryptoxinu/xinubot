@@ -181,7 +181,9 @@ struct TestHost {
     dial: @escaping @Sendable (OfferedLink) async throws -> LinkPlace? = { _ in nil },
     signer: (any HostSigning)? = nil,
     search: FileSearch = FileSearch(ask: { _, _, _, _ in .init(rows: []) }),
-    network: @escaping @Sendable () async -> NetworkSeen = { NetworkSeen() }
+    network: @escaping @Sendable () async -> NetworkSeen = { NetworkSeen() },
+    readiness: @escaping @Sendable () async -> ReadinessResult = { .unread },
+    power: any PowerReading = UnreadPower()
   ) throws {
     state = try StateBox(storage: storage)
     service = HelperService(
@@ -190,7 +192,7 @@ struct TestHost {
         prompts: prompts, permissions: permissions, clock: clock, appVersion: "1.0",
         posture: { posture }, dates: { [] }, wantsEnclave: wantsEnclave, handlers: handlers,
         files: OwnerFiles(accounts: { [] }), search: search, admit: admit, place: place,
-        dial: dial, signer: signer, network: network))
+        dial: dial, signer: signer, network: network, readiness: readiness, power: power))
   }
 
   var secrets: Secrets { service.parts.secrets }

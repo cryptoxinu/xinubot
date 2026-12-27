@@ -172,15 +172,20 @@ export const dayText = (day: number): string => new Date(day * DAY_MS).toISOStri
 /** One number to order moments by, in minutes. */
 export const instant = (m: Moment): number => (m.day ?? 0) * 1440 + (m.minute ?? 0) - (m.offset ?? 0);
 
-/** 1284.3 is "1,284.30" where it is money, "1,284.3" elsewhere. */
+/** What is less is the dust of a sum such as 0.1 + 0.2 - 0.3. */
+const LEAST = 1e-9;
+
+/** 1284.3 is "1,284.30" where it is money, "1,284.3" elsewhere. What is not nothing never reads as 0. */
 export function sayNumber(n: number, unit = '', decimals?: number): string {
   const size = Math.abs(n);
   const money = /^([€$£¥]|[A-Z]{3})/.test(unit);
   const whole = Number.isInteger(tidy(size));
-  const places = decimals ?? (whole ? 0 : 2);
+  const isSmall = decimals === undefined && size >= LEAST && size < 0.005;
+  // Two digits of it, wherever they begin.
+  const places = isSmall ? 1 - Math.floor(Math.log10(size)) : (decimals ?? (whole ? 0 : 2));
   const scale = 10 ** places;
   let text = (Math.floor(tidy(size * scale) + 0.5) / scale).toFixed(places);
-  if (decimals === undefined && !money && text.includes('.')) text = text.replace(/\.?0+$/, '');
+  if (decimals === undefined && (!money || isSmall) && text.includes('.')) text = text.replace(/\.?0+$/, '');
   const [left = '', right] = text.split('.');
   const grouped = left.replace(/\B(?=(\d{3})+$)/g, ',');
   const zero = Number(text) === 0;

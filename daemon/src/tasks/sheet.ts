@@ -7,7 +7,7 @@ import type { TaskJson } from './schema/types.ts';
 import { cut, folderOf, spaceOf, taskAt, taskFile, taskOf, tasksOf } from './teach/files.ts';
 import { ruleIds, stepIds } from './teach/keep-parts.ts';
 import { doesLine, inputWords } from './teach/receipt.ts';
-import { voiced } from './teach/voice.ts';
+import { ownRule, voiced } from './teach/voice.ts';
 
 const EARLIER = 20;
 const line = (s: string): string =>
@@ -45,7 +45,7 @@ export function listOf(r: Reader, home: HomeRepo, bot: string, spaces: readonly 
 }
 
 /** The lines of a note in the order in which a person would tell them. */
-function linesOf(t: TaskJson): TaskNote['lines'] {
+function linesOf(t: TaskJson, ruleText: (words: string) => string = ownRule): TaskNote['lines'] {
   const [ids, rules] = [stepIds(t.steps), ruleIds(t.rules)];
   return [
     ...t.sources.map((s) => ({
@@ -61,7 +61,7 @@ function linesOf(t: TaskJson): TaskNote['lines'] {
     ...t.rules.map((x, i) => ({
       id: `rule:${rules[i] ?? ''}`,
       part: 'rule' as const,
-      text: upper(line(voiced(x.words))),
+      text: upper(line(ruleText(x.words))),
     })),
     ...t.inputs.map((i) => ({
       ...{ id: `asks:${i.name}`, part: 'asks' as const },
@@ -84,7 +84,8 @@ function whatOf({ change, before, after }: Version): string {
   if (before === null && change.verb === 'revert') return 'Brought back';
   if (before === null) return after.madeBy === 'owner' ? 'As you first said it' : 'As it was picked up';
   if (before.title !== after.title) return `Now called ${after.title}`;
-  const [had, has] = [byText(linesOf(before)), byText(linesOf(after))];
+  // "Always skip basic economy added": what came is named as it was said.
+  const [had, has] = [byText(linesOf(before, voiced)), byText(linesOf(after, voiced))];
   const added = [...has].flatMap(([k, text]) => (had.has(k) ? [] : [text]));
   const gone = [...had].flatMap(([k, text]) => (has.has(k) ? [] : [text]));
   const [one = '', ...more] = added.length > 0 ? added : gone;

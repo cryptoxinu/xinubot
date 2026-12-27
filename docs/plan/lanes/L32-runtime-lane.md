@@ -47,6 +47,10 @@ all of these: a person read the vendor's terms, with the page address, the date 
 from another program, attended, on the owner's own login; the tool list can be read or is fixed by configuration; the
 installed copy can be selected; E2's other pass criteria hold. Each vendor stands alone.
 
+**Not for Antigravity** (R-638): no task has to have failed, no person has to read the terms again, and nothing live has
+to pass before it is built. Its gate 2 in `E2-runtime-lane.md` lets it be built, the tests against the stand-in let it
+be merged, switched off, and gate 3, with the owner present, lets it be used.
+
 | What the file says | Do |
 |---|---|
 | All of it, terms read within the last 60 days | Build that vendor's adapter |
@@ -263,7 +267,7 @@ was seen of the real program.
 |---|---|---|
 | `pnpm test:area runtime` and `pnpm test:area mcp` | Local and pull request | All green against the fake agent |
 | Policy and model suites and the injection corpus through the fake agent | Pull request | Same result as in the native lane |
-| Owner-present check per vendor, on a development Mac | Local | E2's bypass and routing tests rerun on the finished code: 0 effects outside the policy engine, 0 unmatched tool events; the task that opened the lane succeeds |
+| Owner-present check per vendor, on a development Mac | Local | E2's bypass and routing tests rerun on the finished code: 0 effects outside the policy engine, 0 unmatched tool events; the task that opened the lane succeeds. For Antigravity there is no such task, and this row and the next are its gate 3: they allow its use and are no condition for merging |
 | Same check | Local | At or under 1.2 GB a session, at most 2 live, resume keeps an earlier fact, the vendor's usage page shows plan use only |
 | Host script, one idle hour after the last turn | Local | No runtime child process |
 

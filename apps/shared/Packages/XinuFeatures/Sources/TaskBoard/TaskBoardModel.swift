@@ -5,13 +5,45 @@ import XinuProtocol
 import XinuStore
 import XinuSync
 
-/// The tasks as the Mac said them last. They stand while the app is open, so that the page is never empty on its way.
+/// The tasks as the Mac said them last. They stand while the app is open and are kept on this device, so that the page is
+/// never empty on its way.
 @MainActor @Observable
 final class TaskShelf {
   /// By state, the newest first.
-  fileprivate(set) var tasks: [TaskState: [TaskRecord]]?
+  fileprivate var tasks: [TaskState: [TaskRecord]]?
   /// Where the older ones of a state begin.
-  fileprivate(set) var next: [TaskState: String] = [:]
+  fileprivate var next: [TaskState: String] = [:]
+  fileprivate var age = ListAge()
+  /// Up to which removal the tasks are clean.
+  fileprivate var purges = 0
+
+  /// How this device keeps them: each state as the Mac names it.
+  struct Copy: Codable, Sendable {
+    struct Group: Codable, Sendable {
+      let tasks: [TaskRecord]
+      let next: String?
+    }
+    let states: [String: Group]
+  }
+
+  fileprivate func show(_ read: ListRead<Copy>, isCopy: Bool) {
+    let copy = read.list
+    let groups = Dictionary(
+      uniqueKeysWithValues: TaskBoardModel.states.compactMap { state in
+        copy.states[state.rawValue].map { (state, $0) }
+      })
+    (tasks, next) = (groups.mapValues(\.tasks), groups.compactMapValues(\.next))
+    age = ListAge(readAt: Date(millis: read.readAt), isCopy: isCopy)
+    purges = read.purges
+  }
+
+  /// Lets go of what may still have words that were removed.
+  fileprivate func forget(before purges: Int) {
+    guard tasks != nil, self.purges != purges else { return }
+    (tasks, next, age) = (nil, [:], ListAge())
+  }
+
+  static func name(_ bot: Slug?) -> String { bot.map { "tasks/\($0)" } ?? "tasks" }
 
   /// The page of one bot and the page of all have each their own.
   static func of(_ stage: Stage, bot: Slug?) -> TaskShelf {
@@ -52,13 +84,18 @@ final class TaskBoardModel {
   }
 
   var now: Date { clock() }
-  var isLoaded: Bool { shelf.tasks != nil }
-  /// "Stop" goes out also to a Mac that is too old for the rest.
-  var canStop: Bool { stage.host.link.takesStop && isStopping == nil }
+  /// What was read. After a removal it is nothing until it has been read again, and also while one may have been missed.
+  private var tasks: [TaskState: [TaskRecord]]? {
+    stage.host.isClean(shelf.purges) ? shelf.tasks : nil
+  }
+  var isLoaded: Bool { tasks != nil }
+  var age: ListAge { isLoaded ? shelf.age : ListAge() }
+  /// Not by what is only a copy: the task may be over, or never have been the one that is meant.
+  var canStop: Bool { stage.host.link.takesStop && !age.isCopy && isStopping == nil }
 
   var groups: [Group] {
     Self.states.compactMap { state in
-      let tasks = shelf.tasks?[state] ?? []
+      let tasks = self.tasks?[state] ?? []
       return tasks.isEmpty
         ? nil : Group(state: state, tasks: tasks, hasEarlier: shelf.next[state] != nil)
     }
@@ -67,26 +104,52 @@ final class TaskBoardModel {
   func load() async {
     generation += 1
     let mine = generation
+    await showCopy()
+    let host = stage.host
+    if !host.link.takesStop { shelf.age.isCopy = true }
+    let asked = now
     do {
-      var tasks: [TaskState: [TaskRecord]] = [:]
-      var next: [TaskState: String] = [:]
-      for state in Self.states {
-        var page = try await read(state, after: nil)
-        var all = page.tasks
-        var pages = 1
-        while Self.whole.contains(state), let after = page.next, pages < Self.mostPages {
-          page = try await read(state, after: after)
-          all += page.tasks
-          pages += 1
-        }
-        (tasks[state], next[state]) = (all, page.next)
-      }
+      let copy = try await host.readList(TaskShelf.name(bot), at: asked.millis) { try await all() }
       // A later look has the newer answer.
       guard mine == generation else { return }
-      (shelf.tasks, shelf.next, problem) = (Self.once(tasks), next, nil)
+      shelf.show(copy, isCopy: false)
+      problem = nil
     } catch is CancellationError {} catch {
-      if mine == generation { problem = Words.problem(error) }
+      guard mine == generation else { return }
+      shelf.age.isCopy = true
+      problem = Words.problem(error)
     }
+  }
+
+  /// What this device kept, for as long as the Mac has not answered.
+  private func showCopy() async {
+    let host = stage.host
+    shelf.forget(before: host.purges)
+    guard shelf.tasks == nil,
+      let copy = await host.copy(of: TaskShelf.name(bot), as: TaskShelf.Copy.self),
+      shelf.tasks == nil
+    else { return }
+    shelf.show(copy, isCopy: true)
+  }
+
+  private func all() async throws -> TaskShelf.Copy {
+    var tasks: [TaskState: [TaskRecord]] = [:]
+    var next: [TaskState: String] = [:]
+    for state in Self.states {
+      var page = try await read(state, after: nil)
+      var all = page.tasks
+      var pages = 1
+      while Self.whole.contains(state), let after = page.next, pages < Self.mostPages {
+        page = try await read(state, after: after)
+        all += page.tasks
+        pages += 1
+      }
+      (tasks[state], next[state]) = (all, page.next)
+    }
+    let groups = Self.once(tasks).map { state, tasks in
+      (state.rawValue, TaskShelf.Copy.Group(tasks: tasks, next: next[state]))
+    }
+    return TaskShelf.Copy(states: Dictionary(uniqueKeysWithValues: groups))
   }
 
   /// One that moved on between two answers is in both of them. It stands where it is further.
@@ -100,14 +163,14 @@ final class TaskBoardModel {
   }
 
   func earlier(_ state: TaskState) async {
-    guard !isReadingEarlier, let after = shelf.next[state] else { return }
+    guard !isReadingEarlier, isLoaded, let after = shelf.next[state] else { return }
     isReadingEarlier = true
     defer { isReadingEarlier = false }
-    let mine = generation
+    let (mine, purges) = (generation, stage.host.purges)
     do {
       let page = try await read(state, after: after)
-      // The list was read anew in the meantime, and this page would leave a gap in it.
-      guard mine == generation else { return }
+      // The list was read anew in the meantime, and this page would leave a gap in it. Or words were removed since.
+      guard mine == generation, stage.host.isClean(purges) else { return }
       let known = Set(shelf.tasks?[state]?.map(\.id) ?? [])
       shelf.tasks?[state, default: []] += page.tasks.filter { !known.contains($0.id) }
       (shelf.next[state], problem) = (page.next, nil)
@@ -121,7 +184,7 @@ final class TaskBoardModel {
         ReadPath.path("/tasks", ["state": state.rawValue, "bot": bot, "after": after])))
   }
 
-  /// Ends the task and what works on it.
+  /// Ends the task and what works on it, as it stood on the screen. When another bot has it by now, the Mac stops nothing.
   func stop(_ task: TaskRecord) async {
     guard canStop, task.canBeStopped else { return }
     isStopping = task.id
@@ -129,7 +192,9 @@ final class TaskBoardModel {
     refused[task.id] = nil
     do {
       _ = try await stage.host.now(
-        Mutation(kind: .cancel, route: "POST /tasks/\(task.id)/cancel", threadId: task.threadId))
+        Mutation(
+          kind: .cancel, route: "POST /tasks/\(task.id)/cancel", body: ["seen": task.seen],
+          threadId: task.threadId))
     } catch is CancellationError {} catch {
       refused[task.id] = TaskBoardWords.problem(error)
     }
@@ -145,6 +210,13 @@ final class TaskBoardModel {
 }
 
 extension TaskRecord {
+  /// Who has it, and how far it is, as the owner has it before them.
+  var seen: JSONValue {
+    var seen: JSONObject = ["state": .string(state.rawValue)]
+    seen["toBot"] = toBot.map { .string($0) }
+    return .object(seen)
+  }
+
   var canBeStopped: Bool { state == .open || state == .claimed }
 
   /// The most that it may cost. Only some have a limit of their own.

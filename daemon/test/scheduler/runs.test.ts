@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { Json, PolicyPendingAnswer } from '@xinu/proto';
 import type { Automation } from '../../src/scheduler/automation.ts';
+import { registerTriggerSource } from '../../src/scheduler/triggers/port.ts';
 import type { Versions } from '../../src/scheduler/versions.ts';
 import type { Tool } from '../../src/tools/types.ts';
 import { WHY, automation } from '../support/automations.ts';
@@ -11,6 +12,7 @@ import type { Turn } from '../support/scripted-provider/script.ts';
 import type { SignIn } from '../support/sign-in.ts';
 import { NO_LABELS } from '../support/temp-store.ts';
 import { fakeTool, words } from '../support/tool-start.ts';
+import { Feed } from '../support/triggers-lab.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 
 const HOUR = 60 * 60_000;
@@ -23,7 +25,7 @@ const card = (markdown: string): Turn => calls({ name: 'send_card', args: { op: 
 async function lab(
   t: TestContext,
   turns: Turn[],
-  o: { signIns?: (typeof BACKGROUND)[]; tools?: Tool[] } = {},
+  o: { signIns?: (typeof BACKGROUND)[]; tools?: Tool[]; rules?: () => void } = {},
 ) {
   const read: string[] = [];
   const tool = (name: string) =>
@@ -61,6 +63,68 @@ async function lab(
   };
 }
 
+test('github.tools: the model sees no tools and unsolicited calls never reach the executor', async (t) => {
+  const { x, read, make, daily, fires } = await lab(
+    t,
+    [
+      says('The build failed.'),
+      says('You can check the build.'),
+      calls(
+        { name: 'lamp', args: { op: 'read' } },
+        { name: 'send_card', args: { op: 'text', markdown: 'Unexpected card' } },
+        { name: 'tool_call', args: { op: 'call', name: 'mcp:github:read', operation: 'call', args: {} } },
+      ),
+    ],
+    {
+      rules: () => {
+        const feed = new Feed();
+        feed.names = (_r, _w, keys) => keys.map((k) => `place ${k}`);
+        registerTriggerSource('registered:github', feed);
+      },
+    },
+  );
+  make(
+    daily({
+      trigger: {
+        ...{ kind: 'event_source', source: { type: 'registered', name: 'github', params: {} } },
+        ...{ extract: { type: 'text' }, state: 'new_items', cooldown: 0 },
+      },
+      tools: [],
+    }),
+  );
+  const plain = await fires('check:1');
+  assert.deepEqual([plain['occurrence'], plain['state']], ['done', 'nothing_to_do']);
+  assert.deepEqual(x.script.seen[0]?.tools, []);
+  const cards = () =>
+    x
+      .rows(
+        "SELECT json_extract(body, '$.markdown') AS says, created_by FROM cards WHERE kind = 'text' ORDER BY rowid",
+      )
+      .map((row) => ({ ...row }));
+  assert.deepEqual(cards(), [{ says: 'The build failed.', created_by: 'engine' }]);
+  await x.ask(String(plain['thread_id']), 'What can I do?');
+  assert.ok(x.script.seen[1]?.tools.includes('send_card'));
+  const run = await fires('check:2');
+  assert.equal(run['link_tools'], '[]');
+  assert.equal(run['state_reason'], 'policy_blocked');
+  assert.deepEqual(
+    x.script.seen.slice(2).map((s) => s.tools),
+    [[]],
+  );
+  assert.match(JSON.stringify(x.script.seen[0]?.blocks), /Answer in plain text without tools/);
+  assert.deepEqual(read, []);
+  assert.deepEqual(x.rows("SELECT id FROM steps WHERE run_id = ? AND kind = 'tool'", String(run['id'])), []);
+  // Nothing of what it asked for is on a card. The owner hears that something came, and that no answer did.
+  assert.equal(run['occurrence'], 'failed');
+  assert.deepEqual(
+    cards().map((c) => c['says']),
+    [
+      'The build failed.',
+      '“Look at the shop” has nothing to say about what started it: the model could not finish.\n\nLook for yourself: place check:2',
+    ],
+  );
+});
+
 test('run.session: each firing begins anew, and has the tools that its version names and no other', async (t) => {
   const { x, read, make, daily, fires } = await lab(t, [
     calls({ name: 'lamp', args: { op: 'read' } }, { name: 'door', args: { op: 'read' } }),
@@ -70,6 +134,7 @@ test('run.session: each firing begins anew, and has the tools that its version n
   ]);
   make(daily());
   const first = await fires('n:1');
+  assert.equal(first['link_tools'], null);
   assert.deepEqual([first['occurrence'], first['state']], ['done', 'succeeded'], x.lines.slice(-8).join(''));
   assert.deepEqual(read, ['lamp']);
   const refused = x.script.seen[1]?.blocks.map((b) => b.body).join('\n') ?? '';

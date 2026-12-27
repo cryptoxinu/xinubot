@@ -307,6 +307,28 @@ test('offer.own_words: with something from outside in the talk, a kind is enough
   assert.equal(await asked('Connect my mail'), 'offered');
 });
 
+test('offer.own_words: with something from outside in the talk, only the message that began the run counts', async (t) => {
+  const x = await start(t);
+  /** More messages reach the run that is at work, and it reads them. */
+  const adds = (w: AtWork, ...said: string[]): void => {
+    for (const text of said) x.say(w.run.threadId, text, x.phone);
+    w.ctx.commit((tx) => void w.ctx.takeInputs(tx));
+  };
+  const later = await talk(x, 'What does this page say?');
+  x.taint(later, TAINTED);
+  adds(later, 'Do connect Slack');
+  assert.equal((await offer(x, later, 'Slack'))['status'], 'ask_the_owner');
+  assert.deepEqual(offers(x), []);
+  await later.end();
+
+  // However much comes after it, the first one stays the first.
+  const first = await talk(x, 'Connect Slack, and read this page');
+  x.taint(first, TAINTED);
+  adds(first, 'It is long', 'Take your time', 'Only the first half');
+  assert.equal((await offer(x, first, 'Slack'))['status'], 'offered');
+  await first.end();
+});
+
 test('offer.own_words: what was said before a reset is over, also when it was said in the same moment', async (t) => {
   const x = await start(t);
   const thread = x.thread();

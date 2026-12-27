@@ -28,7 +28,8 @@ import { keepLoops, openLoops } from './loops.ts';
 import { OwnTasks } from './own-tasks.ts';
 import { partsOf } from './parts.ts';
 import { Spawn } from './spawn.ts';
-import { findTask, recordOfTask, tasksWhere } from './tasks.ts';
+import { withSpent } from './spent.ts';
+import { findTask, tasksWhere } from './tasks.ts';
 import { TOLD_BOT, Told } from './told.ts';
 import { Words } from './words.ts';
 
@@ -155,7 +156,7 @@ function build(h: Host, dir: DataDir) {
     older,
     find(t, id) {
       const task = findTask(t, id);
-      return task === null ? null : recordOfTask(task);
+      return task === null ? null : withSpent(t, task);
     },
     cancel: (t, id, by) => void cancel.in(t, id, by),
     ended: (id, by) => {
@@ -210,7 +211,7 @@ function* older(t: Tx, q: TasksQuery, after: TaskRecord | null): Generator<TaskR
        ORDER BY created_at DESC, id DESC LIMIT ${AT_ONCE}`,
       [q.space ?? null, q.state ?? null, q.bot ?? null, last?.createdAt ?? null, last?.id ?? null],
     );
-    for (const task of next) yield recordOfTask(task);
+    for (const task of next) yield withSpent(t, task);
     if (next.length < AT_ONCE) return;
     last = next.at(-1) ?? null;
   }

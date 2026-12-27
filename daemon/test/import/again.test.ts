@@ -143,3 +143,52 @@ test('import.no_flood: three hundred lines come in pages, wait without a card fo
   assert.deepEqual([(await x.list(id)).kept, (await x.list(id)).known.length], [100, 200]);
   await assert.rejects(x.keep(id, ticked(list)), 'more than a hundred in one call');
 });
+
+test('import.idempotent: a pasted text that a full disk cuts off is on the list as far as it came, and goes on later', async (t) => {
+  let room = Number.POSITIVE_INFINITY;
+  const x = await importStart(t, { free: () => (room-- > 0 ? Number.MAX_SAFE_INTEGER : 0) });
+  const text = Array.from({ length: 250 }, (_, n) => `The box ${n} stands in row ${n * 7}.`).join('\n');
+  room = 2;
+  const { id, state, report } = await x.bring({ text });
+  assert.deepEqual([state, report.partial], ['ready', true], JSON.stringify(report).slice(0, 400));
+  assert.deepEqual([report.totals.proposed, report.bySkip.not_reached], [200, 50]);
+  assert.equal((await x.list(id)).known.length, 200, 'what was asked for is on no list');
+  room = Number.POSITIVE_INFINITY;
+  const { report: rest } = await x.bring({ text });
+  assert.deepEqual([rest.partial, rest.totals.unchanged, rest.totals.proposed], [false, 200, 50]);
+});
+
+test('import.idempotent: the owner’s stop holds over a new start, and what was asked for before stays on the list', async (t) => {
+  const root = tempRoot(t);
+  const cut = Promise.withResolvers<void>();
+  const x = await importStart(t, {
+    ...{ root, isNew: true },
+    // As a stop of the program does it, after the first bot.
+    free: () => {
+      void x.d.host.port('importers').close().then(cut.resolve, cut.reject);
+      return Number.MAX_SAFE_INTEGER;
+    },
+  });
+  const started = await x.d.phone.change('POST', '/imports', {
+    kind: 'folder',
+    input: { root: oldFolder(t), space: 'work' },
+  });
+  const id = started['importId'] as string;
+  await cut.promise;
+  const waiting = x.waiting();
+  assert.deepEqual(waiting, ['bot bots/harbour']);
+  await x.d.phone.change('POST', `/imports/${id}/stop`);
+  assert.equal(x.d.rows('SELECT state FROM imports WHERE id = ?', id)[0]?.['state'], 'reading');
+  await x.d.stop();
+
+  const y = await importStart(t, { root });
+  const { state, report } = await ended(y.d, id);
+  assert.deepEqual([state, report.partial], ['ready', true]);
+  assert.ok((report.bySkip.not_reached ?? 0) > 5);
+  assert.deepEqual(y.waiting(), waiting, 'it went on after the stop');
+  assert.deepEqual(
+    (await y.list(id)).bots.map((b) => b.slug),
+    ['harbour'],
+  );
+  await y.d.stop();
+});

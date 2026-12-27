@@ -19,8 +19,8 @@ test('joined.order: who uses a part comes after it', async (t) => {
   const { g } = await paired(t);
   const names = shipped({ dir: g.dir, redactor: g.f.redactor }).map((m) => m.module.name);
   assert.deepEqual(names, [
-    ...['store', 'up', 'restore', 'helper', 'models', 'model-control', 'agent-loop', 'claude-plan'],
-    ...['codex-plan', 'bots'],
+    ...['store', 'up', 'restore', 'helper', 'host', 'models', 'model-control', 'agent-loop'],
+    ...['claude-plan', 'codex-plan', 'bots'],
     ...[
       'core-tools',
       'core-shell',
@@ -33,6 +33,7 @@ test('joined.order: who uses a part comes after it', async (t) => {
       'money',
       'capture',
       'sheet-links',
+      'systems',
       'tasks',
       'web',
       'browser',
@@ -44,8 +45,12 @@ test('joined.order: who uses a part comes after it', async (t) => {
       'connections',
       'cloud-files',
       'mcp',
+      'extensions',
       'mail',
+      'telegram',
       'calendar-contacts',
+      'github-notices',
+      'slack',
       'x',
       'lookups',
       'policy',
@@ -62,6 +67,7 @@ test('joined.order: who uses a part comes after it', async (t) => {
       'mac',
       'scheduler',
       'triggers',
+      'houseRules',
       'attention',
       'vault',
       'views',
@@ -69,6 +75,7 @@ test('joined.order: who uses a part comes after it', async (t) => {
       'retention',
       'update',
       'shipped',
+      'try',
       'features',
       'gateway',
       'push',

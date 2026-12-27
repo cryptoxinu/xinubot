@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { ImportedLine } from '@xinu/proto';
+import { ORDER_NOTE } from '../../src/bots/import/orders.ts';
 import { type ImportLab, importStart, ticked } from '../support/import-lab.ts';
 import { oldFolder } from '../support/old-assistant.ts';
 import { Refused } from '../support/scripted-client.ts';
@@ -105,6 +106,11 @@ test('import.list: twenty pasted lines are twenty things, and an order among the
     list.known.map((k) => k.text.replace(/\.$/, '')),
     lines.map((l) => l.replace(/\.$/, '')),
   );
+  // The tap keeps none of them by itself, and each says why.
+  assert.deepEqual(
+    list.known.filter((k) => !k.ticked).map((k) => [k.text.replace(/\.$/, ''), k.notes.at(-1)]),
+    orders.map((o) => [o.replace(/\.$/, ''), ORDER_NOTE]),
+  );
   await x.keep(id, ticked(list));
   assert.equal(x.count('SELECT count(*) FROM actions'), 0);
   assert.equal(x.count("SELECT count(*) FROM facts WHERE origin <> 'imported'"), 0);
@@ -195,4 +201,24 @@ test('import.people: only somebody known by this very address gets a suggestion,
   );
   assert.equal(x.count('SELECT count(*) FROM entities'), before);
   assert.equal(x.count('SELECT count(*) FROM contacts_sent'), 0);
+});
+
+test('import.slugs: two bots of one name that both still wait get two names, so that both can come', async (t) => {
+  const x = await importStart(t);
+  const bring = async (words: string) => {
+    const root = oldFolder(t, { 'bots/reader/SOUL.md': `Name: Reader\n\n${words}\n` });
+    const [bot] = (await x.list((await x.bring({ root })).id)).bots;
+    return bot ?? assert.fail(words);
+  };
+  const bots = [await bring('The first.'), await bring('The second.')];
+  assert.deepEqual(
+    bots.map((b) => [b.slug, b.name]),
+    [
+      ['reader', 'Reader'],
+      ['reader-imported', 'Reader 2'],
+    ],
+  );
+  for (const b of bots) await x.accept(b.proposalId, { signed: true });
+  const home = x.d.host.port('homeRepo');
+  for (const b of bots) assert.notEqual(await home.read(`bots/${b.slug}/BOT.yaml`), null, b.slug);
 });

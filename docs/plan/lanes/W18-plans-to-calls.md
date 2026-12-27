@@ -37,13 +37,20 @@ after the other.
   `daemon/src/model-control/automatic-facts.ts`. With one of them left out every test of admission passes and no planned
   work ever reaches a plan. `isOwnersTurn` itself stays as it is: the turn handlers, the second opinion and what Automatic
   reads of the owner's words use it for other questions.
-- **Build.** `plan_leaves` and `plan_turns`. `PlanLeaves` is the only place that decides. `look` for the choice;
-  `reserve` after the step of the turn is kept, as its id is a part of the identity; `send` in `#heldBack`, the last
-  thing before `session.push`. `admit()` runs four times in a turn today, and none of them may take a second turn. The
-  look-up starts at the root of the run and follows a hand-over to the automation that began it, by the same way as
-  `budget.handed_on`. An attended root turn of the owner needs none and is not counted.
-- **Do not** change R-584, the checks of space, billing and overage, or their order. `for-bots.ts` stays: it guards who
-  may open the picker.
+- **Build.** `plan_leaves` and `plan_turns`. `PlanLeaves` is the only place that decides. `look` for the choice and for
+  the first `admit()`, which runs before the step exists and so can ask for no reservation; `reserve` right after
+  `#begin` has kept the step, as its id is a part of the identity; `send` in `#heldBack`, the last thing before
+  `session.push`. `admit()` runs four times in a turn today, and none of them may take a second turn. The look-up starts
+  at the root of the run and follows a hand-over to the automation that began it, by the same way as `budget.handed_on`.
+  An attended root turn of the owner needs none and is not counted.
+- **One chain.** `resolvedFor` asks for `talk` today, while `resolve-models.ts` gives an automation its own models or
+  those of the background, and `chainFrom` in `daemon/src/runtime/worker.ts` puts the model of the lane before that
+  chain. So the lane could be chosen for a plan that the automation does not name. All of them ask the one resolver for
+  this run and take the first model and account of its chain; what is reserved for another account is refused.
+- **After a restart** `splitAsked` in `runtime.ts` carries the question of an unfinished step into a new prompt. For a
+  turn with the mark it does not: the run ends as interrupted (R-637, point 9).
+- **Do not** change R-584 for the turns of the owner, the checks of space, billing and overage, or their order.
+  `for-bots.ts` stays: it guards who may open the picker.
 - **Done when** `plan.entry` passes on the built daemon with both stand-ins, every other test of R-637 passes with a
   kill at each step between `reserve`, `send` and `settle`, and `idle.still_day` is at 0 with a leave in place.
 
@@ -57,7 +64,10 @@ after the other.
   says no; null after 5 seconds. Only the run of an owner's message whose device is that phone is asked for. The
   switches for the weather and for places, and full access, leave it off.
 - **The cache.** `LookupDesk.ask` puts every answer into the table `cache`, under a digest of the values asked for. For a
-  place of the phone it reads and writes none: `isKept: false` in the question, set by the two tools.
+  place of the phone it reads and writes none, fresh or old: `isKept: false` in the question, set by the two tools.
+- **Asked last and once.** Both tools ask the phone before `askFirst` today, and the weather asks it once more in `goOn`.
+  The phone is asked right before the request, when nothing stands before it any more. `PlaceFinder.find` looks further
+  out when it found little (`AROUND`): for a place of the phone it makes one request, with the widest area at once.
 - **Keep** the usual town: when the phone says nothing the weather is for it, as today.
 - **Done when** every test of R-589 passes. `place.not_kept` looks for the coordinates of the test at both roundings in
   the whole data folder, and for an entry of the cache that came of them, and finds neither.
@@ -66,18 +76,21 @@ after the other.
 
 - **Files.** `apps/shared/Packages/XinuReminders`, the phone's notifier, `held_firings` and the push of R-612 in the
   daemon.
-- **Build.** The table `alarms`, one row a firing, written before anything is asked of a device. Then the other holders
-  give up their notice and say so (`notice.gone`); then the daemon asks the one phone; the phone writes its record,
-  schedules, writes again, and reports the firing and the revision; only then is it "set". No answer is `unknown`: ask
-  what stands there, never set it a second time. A new revision takes the old alarm away first.
+- **Build.** The table `alarms`, one row a firing, written before anything is asked of a device; writing it takes the
+  usual reminder from nobody. The daemon asks the one phone; the phone writes its record, sets the alarm, writes again,
+  takes its own notice away, and reports; only then is it "set", and only then are the others told to give up theirs
+  (`notice.gone`). Nobody waits for them; one that cannot be reached is named. No answer is `unknown`: ask what stands
+  there, never set it a second time, and the usual reminder stays. Who rings in each state is the table of R-641.
+- **The number of the command.** `revOf` in `daemon/src/scheduler/upcoming.ts` is a digest of text and time, without an
+  order, and it comes back when a reminder is changed back. A counter for each phone goes with every command and report.
 - **The push that makes up for a loss** comes through `apps/ios/NotificationService/NoticeService.swift`, which today
   takes away the phone's own notice and lets the push sound. It reads the record, which therefore lies where the
   extension can read it while the phone is locked. The trial shows whether the extension may read the system's list of
   alarms.
 - **Do not** offer it for an item for which Apple's Reminders speaks, and never set one from a run that holds text from
   outside.
-- **Done when** `alarm.one_speaker` holds with two phones and a Mac over a lost line, a late push and a restart, and
-  `alarm.lost_answer` with a kill at each step.
+- **Done when** `alarm.never_silent` holds with a kill between any two steps, `alarm.one_speaker` with two phones and a
+  Mac over a lost line, a late push and a restart, and both cases of `alarm.lost_answer`.
 
 ## 4. L25e: health numbers (R-642)
 
@@ -92,14 +105,18 @@ after the other.
 - **The talk goes on.** The label stays with its parts. `threads.labels` would hold it for the whole talk, so the
   context for a cloud model is built without those parts and with the one line in their place, before its policy is
   worked out.
-- **Backups.** Leaving out `health_days` is not enough: `daemon/src/backup/snapshot.ts` copies messages, events, steps and
-  every file that has a reference. In the copy, what the runs of `health_runs` made is emptied at the places that a purge
-  knows (`rowPlaces` in `daemon/src/memory/purge/rows.ts`), before `readFacts` lists the files. The phone's mirror is out
-  of its backups already (`Store.swift`); days that wait to be sent and what a widget or a notice holds must be too.
+- **Backups.** Leaving out `health_days` is not enough: `daemon/src/backup/snapshot.ts` copies messages, events, steps
+  and every file that has a reference. In the copy, what the runs of `health_runs` made is emptied at the places that a
+  purge knows (`rowPlaces` in `daemon/src/memory/purge/rows.ts`), before `readFacts` lists the files. **The update makes
+  a copy of its own** in `daemon/src/update/snapshot.ts` and calls `readFacts` there itself: it calls the same function
+  between `snapshotInto` and `factsOf`. The phone's mirror is out of its backups already (`Store.swift`); days that wait
+  to be sent and what a widget or a notice holds must be too.
 - **Off** and **delete** are two operations; the second is a purge of the kind that exists, with its card of what it
-  cannot reach, and it sets `from` in the switch, the phone and the ledger.
+  cannot reach. In the transaction that deletes it raises the revision and sets `from`, in the switch and the ledger,
+  then on the phone. The host looks at the date of each day that arrives, whatever its revision.
 - **Do not** add an exception for a provider, a field for one, or a text that speaks of one.
-- **Done when** every test of R-642 passes, `health.signed_cloud`, `health.midway` and `health.no_backup` first of all.
+- **Done when** every test of R-642 passes, `health.signed_cloud`, `health.midway`, `health.no_backup` and
+  `health.no_rollback` first of all.
 
 ## 5. E2 and L32: Antigravity (R-638)
 
@@ -121,19 +138,25 @@ after the other.
   the correction. The gate for merging is the fake X alone; what the owner tries later is no condition.
 - **Shared with L23:** `handed_off` and the table `handoffs`. Whoever comes first writes the state for both kinds; X has
   no match in a store. `daemon/src/outbound/handoff.ts` refuses every account but `apple_messages` and lets a second copy
-  through when it is named in `despite`: for `x` the first is opened and the second is not, ever.
+  through when it is named in `despite`: for `x` the first is opened, and the second never as long as the copy is
+  unresolved. A confirmed copy goes the ordinary way of R-102.
+- **One claim for three ways.** The interface, the browser and the hand-off call one function, which looks and writes the
+  row of `x_holds` in one transaction before anything leaves. Whoever comes second gets the refusal.
+- **New here:** `SeriesApprovalBody` and the state `x.looked` after a restore (`07-contracts.md`, section 13.27).
 - **Do not** send a post twice to learn something, in a test at X least of all.
 
 ## 7. L23 and L91b: Notes (R-640)
 
 - **First the trial,** on a runner with made-up notes: a sandboxed, signed build asks Notes for its folders, one note, a
   locked one and a shared one, and makes one. Which entitlement it takes, how long 5,000 notes take, what macOS asks,
-  whether accounts and folders have ids that last, whether the script says for certain that a folder is the owner's alone,
-  and whether it gives back the id of a new note. A no is written down, and the tool keeps saying why.
+  whether accounts and folders have ids that last, whether the script says for certain that a folder is the owner's
+  alone, who reads a shared one, and whether it gives back the id of a new note. A no is written down, and the tool
+  keeps saying why.
 - **Then L91b,** with the way that it builds for Reminders: the connection `apple_notes`, `notes.find`, `get` and
-  `create`. The order for a new note names Mac, account, folder, generation, audience and digest; the Mac app reads them
-  again right before, answers `conflict` when one is another, and keeps the id of the note that Notes gave back under the
-  id of the order. Unknown who can see a folder counts as shared, and an unknown outcome is said and not tried again.
+  `create`. The order for a new note names Mac, account, folder, the names that were shown, generation, readers and
+  digest; the Mac app reads them again right before and answers `conflict` when one is another. Where the readers cannot
+  be compared it makes nothing, and the share sheet is offered. It writes the attempt under the id of the order before
+  it makes the note, and the id that Notes gave back after it. An unknown outcome is said and not tried again.
 - **Do not** change a note that exists, copy notes to the host, or use the helper of the host.
 
 ## 8. L92k: a look at a camera (R-639)

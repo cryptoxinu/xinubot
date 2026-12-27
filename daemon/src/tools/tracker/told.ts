@@ -2,21 +2,13 @@ import type { Json, JsonObject, Labels } from '@xinu/proto';
 import { readingFor } from '../../capture/entry.ts';
 import { MARK } from '../../capture/mark.ts';
 import { readBy } from '../../capture/patterns.ts';
-import { isPrivate } from '../../capture/private.ts';
-import { isSameEntry, proved } from '../../capture/prove.ts';
+import { isSameEntry, proved, vouched } from '../../capture/prove.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import { patternOf } from '../../trackers/capture-form.ts';
 import type { Wanted } from '../../trackers/define.ts';
 import { askedBy, saidOn } from '../../trackers/said.ts';
-import {
-  type Collection,
-  type FieldDef,
-  type Pattern,
-  type Schema,
-  type Values,
-  textOf,
-} from '../../trackers/types.ts';
+import { type Collection, type Pattern, type Schema, type Values, textOf } from '../../trackers/types.ts';
 
 /** The one message of the owner that a run answers, with nothing of another hand in it. */
 export interface Told {
@@ -40,21 +32,15 @@ const NAMES: ReadonlySet<unknown> = new Set(['text', 'select', 'person', 'url'])
  * A tracker that is asked for with its first row. When its key names no thing, it is a log: each entry is a row of its own,
  * by a mark that code gives it, on a day. `now`: the tracker that is there already.
  */
-export function withRow(a: Wanted, now: Schema | null, words: string): Wanted {
+export function withRow(a: Wanted, now: Schema | null): Wanted {
   const fields = list(a.fields);
   if (now !== null) {
     const missing = now.key.filter((k) => !fields.some((f) => nameIn(f) === k));
     const back = now.fields.filter((f) => missing.includes(f.name));
     return { ...a, fields: [...fields, ...(back as unknown as Json[])], key: a.key ?? now.key };
   }
-  const secret = isPrivate(
-    [words, a.collection, ...fields.map((f) => textOf(nameIn(f)))].join(' '),
-    fields.map((f) => ({ type: typeIn(f) as FieldDef['type'] })),
-  );
-  const more = secret ? { private: true } : {};
   const key = list(a.key);
-  if (key.some((k) => NAMES.has(typeIn(fields.find((f) => nameIn(f) === k) ?? null))))
-    return { ...a, ...more };
+  if (key.some((k) => NAMES.has(typeIn(fields.find((f) => nameIn(f) === k) ?? null)))) return a;
   const own = fields.filter((f) => nameIn(f) !== MARK);
   const isDated = own.some((f) => ['date', 'datetime'].includes(textOf(typeIn(f))));
   const day = isDated || own.some((f) => nameIn(f) === 'date') ? [] : [{ name: 'date', type: 'date' }];
@@ -65,7 +51,7 @@ export function withRow(a: Wanted, now: Schema | null, words: string): Wanted {
     ...(by === undefined ? {} : { sort: [{ field: nameIn(by) ?? null, dir: 'desc' }] }),
   };
   return {
-    ...{ ...a, ...more, fields: [...all, { name: MARK, type: 'text' }], key: [MARK] },
+    ...{ ...a, fields: [...all, { name: MARK, type: 'text' }], key: [MARK] },
     ...(a.views === undefined ? { views: [newest] } : {}),
   };
 }
@@ -105,7 +91,7 @@ export function isWhole(
   if (told === null) return false;
   const how = readingFor(r, c, w.at);
   return (c.schema.capture ?? []).some((p) => {
-    const read = readBy(p, told.words, how);
+    const read = readBy(p, told.words, vouched(how, w.row));
     return read !== null && isSameEntry(read, w.row, how);
   });
 }

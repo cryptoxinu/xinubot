@@ -30,12 +30,22 @@ private final class StubPlacer: Placing {
   func failed(_ version: String, _ why: PlaceFault) async throws {}
 }
 
+private final class StubLayer: TryLaying {
+  let laid = Mutex<[Data]>([])
+  func lay(_ release: ReleaseEntry, image: FileHandle) async throws {
+    let bytes = try image.readToEnd() ?? Data()
+    laid.withLock { $0.append(bytes) }
+  }
+}
+
 private struct Bench {
   let host: TestHost
   let placer = StubPlacer()
+  let layer = StubLayer()
   let desk: UpdateDesk
   let phone = TestDevice("A")
   let folder: URL
+  var tryBuild: URL { folder.appending(path: "try") }
   let made = Made()
   final class Made: Sendable {
     let changes = Mutex<[UpdateDesk.Change]>([])
@@ -47,7 +57,8 @@ private struct Bench {
   init() throws {
     host = try TestHost()
     folder = FileManager.default.temporaryDirectory.appending(path: "xinu-\(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let tryBuild = folder.appending(path: "try")
+    try FileManager.default.createDirectory(at: tryBuild, withIntermediateDirectories: true)
     release = ReleaseEntry(
       bundleId: "org.example.host", version: "1.1.0", build: 2,
       commit: String(repeating: "c", count: 40), sha256: sha256Hex(image), size: image.count,
@@ -57,6 +68,7 @@ private struct Bench {
       .init(
         state: host.state, placer: placer, clock: host.clock, version: "1.0.0",
         bundleId: "org.example.host", repository: "example/xinubot", staging: folder,
+        tryBuild: tryBuild, layer: layer,
         startsAtLogin: { made.startsAtLogin.withLock { $0 } },
         macos: { .init(majorVersion: 27, minorVersion: 1, patchVersion: 0) }))
     desk.changes { change in made.changes.withLock { $0.append(change) } }
@@ -218,6 +230,37 @@ private struct Bench {
       at: b.folder.appending(path: b.release.sha256), withDestinationURL: b.folder)
     #expect(await b.verify() == "wrong_digest")
     #expect(b.placer.staged.withLock { $0.isEmpty })
+  }
+
+  /// Rule 48 of L95: it is laid without a signature, and that is no way to install it.
+  @Test func aBuildThatIsOnlyTriedIsLaidWithoutASignatureAndNeverPlaced() async throws {
+    var b = try Bench()
+    defer { b.end() }
+    let lay = { (b: Bench) in
+      await b.why(.systemUpdateLay, UpdateLayParams(release: b.release))
+    }
+    // The image for an update is not the one of a try-out.
+    #expect(await lay(b) == "wrong_digest")
+    try b.image.write(to: b.tryBuild.appending(path: b.release.sha256))
+    #expect(await lay(b) == nil)
+    #expect(b.layer.laid.withLock { $0 } == [b.image])
+    #expect(b.placer.staged.withLock { $0.isEmpty })
+    #expect(try await b.ordered() == nil)
+    #expect(await b.verify() == "not_signed")
+    #expect(await b.install() == "not_signed")
+    #expect(b.made.changes.withLock { $0.isEmpty })
+
+    let good = b.release
+    for (change, reason) in [
+      ({ $0.version = "1.0.0" }, "not_newer"), ({ $0.minMacos = "27.2" }, "macos_old"),
+      ({ $0.bundleId = "org.example.other" }, "wrong_digest"),
+      ({ $0.sha256 = "../\($0.sha256)" }, "wrong_digest"),
+    ] as [((inout ReleaseEntry) -> Void, String)] {
+      b.release = good
+      change(&b.release)
+      #expect(await lay(b) == reason)
+    }
+    #expect(b.layer.laid.withLock { $0.count } == 1)
   }
 
   @Test func whatTheProgramOfRootSaysIsToldAndAMacWithoutItLosesNoWord() async throws {

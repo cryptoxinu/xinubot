@@ -97,7 +97,12 @@ export function shownTo(
     if (typeof ref === 'string') refs.add(ref);
   };
   for (const { call, value } of resultsOf(r, run.id, blob)) {
-    if (call === 'memory') for (const i of listed(value['items'])) add(i['ref']);
+    if (call === 'memory')
+      for (const i of listed(value['items'])) {
+        add(i['ref']);
+        // What was said of the same thing besides.
+        if (Array.isArray(i['beside'])) i['beside'].forEach(add);
+      }
     if (call === 'session_search')
       for (const m of [...listed(value['hits']), ...listed(value['messages'])]) add(m['messageId']);
   }

@@ -41,6 +41,16 @@ export class Sealing {
     return this.#o.redactor().redact(text, 'store', { thread: null }).hits.length > 0;
   }
 
+  /** Which parts of a text hold a value, also one that goes on over several of them. */
+  secretsIn(path: string, text: string): (p: { start: number; end: number; text: string }) => boolean {
+    const { edits } = this.#o.redactor().redact(text, 'store', { thread: null });
+    const values = [...this.places(path, text), ...edits];
+    return (p) =>
+      values.some((v) => v.start < p.end && p.start < v.end) ||
+      this.places(path, p.text).length > 0 ||
+      this.holdsSecret(p.text);
+  }
+
   /** Whether nothing is said beside the values and keys in it. */
   #isOnlySecret(text: string, found: readonly Found[]): boolean {
     const left = found

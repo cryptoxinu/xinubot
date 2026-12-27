@@ -7,7 +7,7 @@ import type { SetupName, SetupRead } from './ports.ts';
 
 const ORDER: SetupName[] = [
   ...(['host', 'pair', 'limits', 'model_key', 'ask'] as const),
-  ...(['second_device', 'access', 'permissions', 'backup', 'accounts', 'voices'] as const),
+  ...(['second_device', 'access', 'permissions', 'host_ready', 'backup', 'accounts', 'voices'] as const),
 ];
 type Read = Omit<SetupRow, 'name'>;
 const DONE: Read = { state: 'done' };

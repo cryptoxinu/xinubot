@@ -47,11 +47,18 @@ import XinuSync
     #expect(TaskBoardWords.way(task) { $0.uppercased() } == "POPPY → ATLAS")
     #expect(TaskBoardWords.lease(task, now: now)?.hasPrefix("Has it until") == true)
     #expect(TaskBoardWords.lease(task, now: now + 3600)?.hasPrefix("Not heard from") == true)
-    #expect(TaskBoardWords.cost(task) == "Up to \(Money.words(500_000))")
+    let limit = "up to \(Money.words(500_000))"
+    #expect(TaskBoardWords.cost(task) == "Cost \(Money.words(120_000)) so far, \(limit)")
+    var guessed = task
+    guessed.spent?.estimated = true
+    #expect(TaskBoardWords.cost(guessed) == "About \(Money.words(120_000)) so far, \(limit)")
+    guessed.spent = nil
+    #expect(TaskBoardWords.cost(guessed) == "Cost not known, \(limit)", "nothing is guessed")
     var own = Samples.boardTask("tsk_2", "Trains", .open, now: now)
     (own.fromBot, own.toBot) = (nil, nil)
     #expect(TaskBoardWords.way(own) { $0 } == "You → any bot")
-    #expect(TaskBoardWords.lease(own, now: now) == nil && TaskBoardWords.cost(own) == nil)
+    #expect(
+      TaskBoardWords.lease(own, now: now) == nil && TaskBoardWords.cost(own) == "Cost not known")
   }
 
   @Test func stopEndsTheOneThatWasMeant() async throws {
@@ -78,7 +85,7 @@ import XinuSync
     host.refusal = DaemonError.refused(
       ErrorBody(code: .conflict, message: "", retryable: false))
     await model.stop(try task("tsk_2", in: model))
-    #expect(model.refused["tsk_2"] == "It was done before it could be stopped.")
+    #expect(model.refused["tsk_2"] == "It was over before it could be stopped.")
     #expect(model.refused.count == 1)
   }
 

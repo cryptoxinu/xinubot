@@ -275,7 +275,7 @@ export const tasksAt = (said: string, tasks: readonly KnownTask[]): KnownTask[] 
   );
 const ALWAYS = cue.any('always|never|from now on|every time|each time|whenever|immer|nie|siempre|toujours');
 /** "From now on" and "every morning" speak of no moment, though "now" and "morning" do. */
-const forOnce = (said: string): boolean =>
+export const forOnce = (said: string): boolean =>
   cue.NOW.test([cue.STANDING, cue.SCHEDULE].reduce((t, p) => t.replace(new RegExp(p, 'gu'), ' '), said));
 /** Without the words of time that open it: "from now on leave out", "every morning give me". */
 const core = (said: string): string =>

@@ -10,6 +10,8 @@ final class SetUpModel {
   private(set) var unconfirmed: ModelSignIn?
 
   func read(from workspace: Workspace) async {
+    // The Mac was set up for the real bots.
+    guard !workspace.isTryOut else { return }
     guard let answer: SetupAnswer = try? await workspace.load("/setup") else { return }
     var found: ModelSignIn?
     if answer.rows.first(where: { $0.state == .next })?.name == .modelKey {
@@ -22,18 +24,28 @@ final class SetUpModel {
 
   /// A key may be allowed without the statement that its company does not train, and then gets only what is public. It
   /// is the reason that no bot answers in a space where nothing else has the statement either. A plan is not allowed
-  /// without it, and the list of the sign-ins says so.
+  /// without it, and the list of the sign-ins says so. One that is paused, lost or has failed answers nobody, whatever was
+  /// said of it.
   static func unconfirmed(in signIns: [ModelSignIn]) -> ModelSignIn? {
-    let confirmed = Set(signIns.filter { $0.trainsNot == true }.flatMap { $0.spaces ?? [] })
-    return signIns.first {
-      $0.paid == .use && ($0.state == .works || $0.state == .limit) && $0.trainsNot != true
-        && !confirmed.isSuperset(of: $0.spaces ?? [])
-    }
+    let answering = signIns.filter { $0.state == .works || $0.state == .limit }
+    let confirmed = Set(
+      answering.flatMap { signIn in
+        let open = Set(onlyPublic(signIn))
+        return (signIn.spaces ?? []).filter { !open.contains($0) }
+      })
+    return answering.first { $0.paid == .use && !confirmed.isSuperset(of: onlyPublic($0)) }
+  }
+
+  /// The spaces for which the statement is missing. An older daemon says only whether each of them has it.
+  static func onlyPublic(_ signIn: ModelSignIn) -> [Slug] {
+    signIn.onlyPublic ?? (signIn.trainsNot == true ? [] : signIn.spaces ?? [])
   }
 
   /// What the step about models asks for then. The words in quotation marks are those of the button on its sheet.
   static func ask(_ signIn: ModelSignIn) -> String {
-    "Confirm that \(signIn.address ?? signIn.vendorName) does not train on what you send, under “Change what may use it”. Until then it gets only what is public."
+    let spaces = NewBotWords.spaces(onlyPublic(signIn))
+    return
+      "Confirm that \(signIn.address ?? signIn.vendorName) does not train on what you send, under “Change what may use it”. Until then it gets only what is public from \(spaces)."
   }
 
   /// What the owner does now. Nil when nothing is left, or nothing that can be done yet.
@@ -73,6 +85,8 @@ struct SetUpWords {
         )
       case .access: ("What bots may do", "hand.raised")
       case .permissions: ("Permissions on your Mac", "lock.shield")
+      case .hostReady:
+        (isDone ? "Your Mac can be left alone" : "Leave your Mac alone", "powerplug")
       case .backup: ("A backup", "externaldrive")
       case .accounts: ("Your accounts", "person.crop.circle")
       case .voices: ("How you write", "text.quote")

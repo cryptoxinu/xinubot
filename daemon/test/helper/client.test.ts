@@ -161,11 +161,14 @@ void test('a wrong argument and an operation of the other side never leave', asy
 void test('an error of the helper keeps its code and details', async () => {
   const { client } = connected();
   await client.open();
-  await assert.rejects(client.call('apple.notes.list', {}), (e: { code: string; details: Json }) => {
-    assert.equal(e.code, 'permission_missing');
-    assert.deepEqual(e.details, { reason: 'switched_off' });
-    return true;
-  });
+  await assert.rejects(
+    client.call('apple.messages.search', { text: 'a', limit: 1 }),
+    (e: { code: string; details: Json }) => {
+      assert.equal(e.code, 'permission_missing');
+      assert.deepEqual(e.details, { reason: 'switched_off' });
+      return true;
+    },
+  );
 });
 
 void test('a read that times out is `timeout`, a write is `outcome_unknown` and is not repeated', async () => {

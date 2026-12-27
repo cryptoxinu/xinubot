@@ -9,13 +9,15 @@ enum TripKit {
 
   static func view(_ trip: Trip) -> KitView {
     let events = trip.parts.map(event)
-    let holes = trip.holes.enumerated().map { place, hole in
-      ListRow(id: "g\(place)", title: TrackerWords.seen(hole.problem), keep: true)
+    let gaps = trip.gaps.enumerated().map { place, gap in
+      ListRow(
+        id: "g\(place)", title: TrackerWords.seen("\(gap.date): \(gap.problem)"),
+        tag: tag(gap, of: trip), keep: true)
     }
     var blocks: [Block] = [.timeline(TimelineBlock(id: "parts", events: events))]
-    if !holes.isEmpty {
+    if !gaps.isEmpty {
       blocks.append(
-        .list(ListBlock(id: "holes", title: String(localized: "Does not fit yet"), rows: holes)))
+        .list(ListBlock(id: "gaps", title: String(localized: "Does not fit yet"), rows: gaps)))
     }
     return KitView(
       id: "vw_trip", rev: 1, title: TrackerWords.seen(trip.name), lead: "parts", blocks: blocks,
@@ -25,13 +27,20 @@ enum TripKit {
       ])
   }
 
+  /// The Mac names the bookings in what it says of a gap, and such a name can be a word from outside.
+  private static func tag(_ gap: TripGap, of trip: Trip) -> String? {
+    trip.parts.lazy.filter { !$0.provider.isEmpty && gap.problem.contains($0.provider) }
+      .compactMap { TrackerWords.tag($0.origin) }.first
+  }
+
   static func event(_ part: TripPart) -> TimelineEvent {
     let time = part.start ?? part.end
     let hasHour = part.start != nil && !part.startsSomeTime
     return TimelineEvent(
       id: part.id, at: hasHour ? part.start?.shown : nil, day: time?.day,
       title: TrackerWords.seen(title(part)), detail: lines(part).joined(separator: " \u{B7} "),
-      tag: tag(part), action: open)
+      // Its times and its tag say how it stands. "Next" would be wrong of what is over or cancelled.
+      state: .unknown(part.status.rawValue), tag: tag(part), action: open)
   }
 
   private static func tag(_ part: TripPart) -> String? {
@@ -58,6 +67,8 @@ enum TripKit {
       part.start.map { said(start(part.kind), $0, isDay: part.startsSomeTime, after: nil) },
       part.end.map { said(end(part.kind), $0, isDay: part.endsSomeTime, after: part.start) },
       underway(part),
+      part.start == nil ? notKnown(start(part.kind)) : nil,
+      part.end == nil ? notKnown(end(part.kind)) : nil,
     ].compactMap(\.self)
     let place = part.startPlace == part.endPlace || !part.isMove ? part.startPlace : ""
     let back = part.kind == .car && part.endPlace != part.startPlace ? part.endPlace : ""
@@ -81,6 +92,10 @@ enum TripKit {
     return start?.day == time.day || start == nil
       ? "\(word) \(time.hourWords), \(zone)"
       : "\(word) \(time.dayWords()), \(time.hourWords), \(zone)"
+  }
+
+  private static func notKnown(_ word: String) -> String {
+    String(localized: "\(word): nobody has said when")
   }
 
   /// How long it really takes, which two clocks do not show.

@@ -17,7 +17,9 @@ export const FIRST =
   'When I give you a place and dates, search the trip the way I do. Award seats at Larkwing with my points, I sign in there myself. Cars at Rondo, Kestrel and Wayline with my company codes.';
 export const SECOND = 'Fares on Farefinch too. Then one pick.';
 export const SKIPS = 'Always skip basic economy.';
-export const PLACES = ['Larkwing', 'Rondo', 'Kestrel', 'Wayline', 'Farefinch'];
+/** The receipt of the drawing, word for word. */
+export const WHOLE =
+  'Learnt as **Trip search**: award seats at Larkwing, fares on Farefinch, cars at Rondo, Kestrel and Wayline with your codes, then one pick. Give me a place and dates.';
 
 const WHEN = 'When I give you a place and dates';
 const place = (label: string, name: string): JsonObject => ({ label, name, site: null });

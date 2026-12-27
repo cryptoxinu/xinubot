@@ -8,7 +8,7 @@ import { fakeServer } from '../fakes/mcp-server.ts';
 import type { JsonObject } from '@xinu/proto';
 import { confirm, stage } from '../support/policy-changes.ts';
 import { type McpTest, mcpStart, withTool, words } from '../support/mcp-start.ts';
-import { TAINTED } from '../support/policy-start.ts';
+import { PRIVATE, TAINTED } from '../support/policy-start.ts';
 import { enrol, newSigner } from '../support/signer.ts';
 
 /** R-539: what "Always" and "for this task" mean for the tools of a server, and what goes back to where it came from. */
@@ -18,7 +18,14 @@ const find = 'mcp:tasks:find_tasks';
 const list = 'mcp:tasks:list_notes';
 const make = 'mcp:tasks:make_task';
 async function lab(t: TestContext) {
-  const x = await mcpStart(t);
+  const x = await mcpStart(t, {
+    // The model finds this order in whatever the owner says. Whether it stands there is for the code to see.
+    readOrder: ({ said }) =>
+      Promise.resolve({
+        ...{ message: said.at(-1)?.id ?? '', act: 'Add', receivers: ['tasks'], content: ['buy blue paint'] },
+        time: 'now',
+      }),
+  });
   const tools = ['find_tasks', 'list_notes', 'make_task'].map((name) => ({ name, inputSchema }));
   const s = fakeServer(x.web, { tools });
   const id = await x.ready(s, {
@@ -100,6 +107,73 @@ test('always.act: "Always" holds while the chat has read nothing, and then asks 
   x.taint(next, TAINTED);
   assert.equal(ask(x, await x.call(next, make, { q: 'f' })).choices[0], 'task');
   assert.equal(s.calls.length, 6);
+});
+
+test('always.private: "Always" that does not cover private information asks before any leaves, in every mode', async (t) => {
+  const { x, s, chat } = await lab(t);
+  const first = await chat();
+  await x.answer(first, await x.call(first, make, { q: 'a' }), 'always');
+  await first.end();
+  assert.equal(s.calls.length, 1);
+  for (const mode of ['ask', 'run_everything']) {
+    const w = await x.atWork({ thread: x.thread(), mode });
+    x.taint(w, PRIVATE);
+    const body = ask(x, await x.call(w, make, { q: 'the dentist at nine' }));
+    assert.match(body.disclosure ?? '', /mail:box.*could go to/, mode);
+    assert.deepEqual([body.covers, body.choices[0]], [['disclosure'], 'task'], mode);
+    assert.equal(s.calls.length, 1);
+    await w.end();
+  }
+  // The owner's own order in this turn is the yes for what it says (R-547).
+  const told = await x.atWork({ thread: x.thread(), words: 'Add buy blue paint to tasks' });
+  x.taint(told, PRIVATE);
+  assert.equal((await x.call(told, make, { q: 'Buy blue paint' })).isError, false);
+  assert.equal(s.calls.length, 2);
+  await told.end();
+  const other = await x.atWork({ thread: x.thread(), words: 'Add buy blue paint to tasks' });
+  x.taint(other, PRIVATE);
+  assert.match(ask(x, await x.call(other, make, { q: 'the dentist at nine' })).rule, /tight\.disclosure/);
+  assert.equal(s.calls.length, 2);
+  await other.end();
+
+  // Once it covers that, it goes. What the server has answered is text from outside, and that is a question of its own.
+  const w = await chat();
+  x.taint(w, PRIVATE);
+  const c = await x.call(w, make, { q: 'b' });
+  x.decide(x.actionOf(c).id, 'task', { grant: { coversDisclosure: true } });
+  assert.equal((await x.goOn(w, c)).isError, false);
+  assert.equal(s.calls.length, 3);
+  assert.match(ask(x, await x.call(w, make, { q: 'c' })).rule, /tight\.untrusted/);
+  assert.equal(s.calls.length, 3);
+});
+
+test('always.modes: the words on the mode of a bot are what happens at a service (R-023)', async (t) => {
+  const { x, s, chat } = await lab(t);
+  // "What it looks up still goes to where it looks", and it changes nothing.
+  const looks = await x.atWork({ thread: x.thread(), mode: 'read_only' });
+  assert.equal((await x.call(looks, find, { q: 'blue paint' })).isError, false);
+  assert.deepEqual(
+    s.calls.map(({ args }) => args),
+    [{ q: 'blue paint' }],
+  );
+  assert.equal((await x.call(looks, make, { q: 'blue paint' })).isError, true);
+  assert.equal(s.calls.length, 1);
+  await looks.end();
+
+  // "Works without asking first in work that you began, while you are there and until it has read something from outside."
+  const there = await x.atWork({ thread: x.thread(), mode: 'run_everything' });
+  assert.equal((await x.call(there, make, { q: 'a' })).isError, false);
+  assert.equal(s.calls.length, 2);
+  assert.match(ask(x, await x.call(there, make, { q: 'b' })).rule, /tight\.untrusted/);
+  await there.end();
+  const away = await x.atWork({ thread: x.thread(), mode: 'run_everything', attended: 0 });
+  await x.call(away, make, { q: 'c' });
+  assert.equal(s.calls.length, 2, 'nothing goes while the owner is away');
+  await away.end();
+  // And one that asks first asks here too.
+  const asks = await chat();
+  ask(x, await x.call(asks, make, { q: 'd' }));
+  assert.equal(s.calls.length, 2);
 });
 
 test('always.settings: "Ask me" asks at every call, and the wider "Always" at none', async (t) => {

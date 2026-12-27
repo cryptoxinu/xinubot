@@ -83,8 +83,13 @@ struct EventWords {
   }
 
   var spoken: String {
-    [KitWords.state(state), day, time, title, tag, detail].compactMap(\.self)
+    [saidState, day, time, title, tag, detail].compactMap(\.self)
       .joined(separator: ". ")
+  }
+
+  /// A state that this version does not know is not said as "Next". The tag says what there is to say.
+  private var saidState: String? {
+    if case .unknown = state { nil } else { KitWords.state(state) }
   }
 }
 

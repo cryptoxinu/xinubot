@@ -18,11 +18,29 @@ public struct ApprovalGate: Sendable {
   private let deviceId: DeviceId
   private let epoch: Int
   private let now: @Sendable () -> Date
+  private let rider: Rider?
+
+  /// What the next signature takes along, so that the owner is asked once: the set-up of the vault (R-314). The prompt
+  /// names it.
+  public struct Rider: Sendable {
+    let body: OwnerBody
+    let words: String
+    let taken: @Sendable (OwnerSigned) -> Void
+
+    public init(
+      _ body: OwnerBody, words: String, taken: @escaping @Sendable (OwnerSigned) -> Void
+    ) {
+      self.body = body
+      self.words = words
+      self.taken = taken
+    }
+  }
 
   public init(
-    signer: (any ApprovalSigner)?, deviceId: DeviceId, epoch: Int,
+    signer: (any ApprovalSigner)?, deviceId: DeviceId, epoch: Int, rider: Rider? = nil,
     now: @escaping @Sendable () -> Date = { Date() }
   ) {
+    self.rider = rider
     self.signer = signer
     self.deviceId = deviceId
     self.epoch = epoch
@@ -142,6 +160,15 @@ public struct ApprovalGate: Sendable {
     try await sign([body], reason: reason)[0]
   }
 
+  /// Under a face that was asked for already, for what is made only after something was opened with it.
+  public func sign(_ body: OwnerBody, with gesture: any OwnerGesture) throws -> OwnerSigned {
+    let signed = SignedBody.owner(body)
+    let signatures = try gesture.sign([signed])
+    guard signatures.count == 1 else { throw GateError.noApprovalKey }
+    return OwnerSigned(
+      body: try signed.canonicalText(), keyId: gesture.keyId, signature: signatures[0])
+  }
+
   /// One prompt for all of them.
   public func sign(_ bodies: [OwnerBody], reason: String) async throws -> [OwnerSigned] {
     try await sign(bodies.map(SignedBody.owner), reason: reason).map {
@@ -160,12 +187,22 @@ public struct ApprovalGate: Sendable {
 
   private func sign(_ bodies: [SignedBody], reason: String) async throws -> [SignedAuthority] {
     guard let signer else { throw GateError.noApprovalKey }
-    let signatures = try await signer.sign(bodies, reason: reason)
-    guard signatures.count == bodies.count else { throw GateError.noApprovalKey }
-    return try zip(bodies, signatures).map { body, signature in
+    let all = bodies + (rider.map { [.owner($0.body)] } ?? [])
+    let signatures = try await signer.sign(
+      all, reason: rider.map { "\(reason) \($0.words)" } ?? reason)
+    guard signatures.count == all.count else { throw GateError.noApprovalKey }
+    var signed = try zip(all, signatures).map { body, signature in
       let kind: SignedAuthority.Kind = if case .grant = body { .grant } else { .approval }
       return SignedAuthority(
         kind: kind, body: try body.canonicalText(), keyId: signer.keyId, signature: signature)
     }
+    if let rider { rider.taken(OwnerSigned(signed.removeLast())) }
+    return signed
+  }
+}
+
+extension OwnerSigned {
+  fileprivate init(_ signed: SignedAuthority) {
+    self.init(body: signed.body, keyId: signed.keyId, signature: signed.signature)
   }
 }

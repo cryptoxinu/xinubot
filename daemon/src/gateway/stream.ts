@@ -222,6 +222,12 @@ export class Streams implements DeltaSink {
     for (const client of apps) client.latest(`house ${key}`, text);
   }
 
+  /** To one device alone, and to nobody when it has gone. */
+  askPlace(deviceId: string, askId: string): void {
+    const text = JSON.stringify({ type: 'place.asked', payload: { askId }, at: this.#h.clock.now() });
+    for (const client of this.#clients) if (client.device.id === deviceId) client.latest('place', text);
+  }
+
   /** After the signed first frame. Null when the client was sent away for a snapshot. */
   open(ws: WebSocket, device: Device, hello: { epoch: number; after: number }): void {
     const { store, clock } = this.#h;

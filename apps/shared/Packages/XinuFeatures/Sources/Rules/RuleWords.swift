@@ -41,6 +41,16 @@ enum RuleKind: Equatable {
   }
 }
 
+extension RuleAsk.Rule {
+  /// The tool of an outside service that it is about.
+  var tool: ConnectorKey? {
+    guard let act, act.hasPrefix("mcp:"), act.hasSuffix(RuleWords.call),
+      let key = ConnectorKey(String(act.dropLast(RuleWords.call.count))), key.tool != nil
+    else { return nil }
+    return key
+  }
+}
+
 /// The rules in the owner's words. What a rule does stands in the sentences of the daemon; here is what can be chosen.
 enum RuleWords {
   static let modes = ["read_only", "ask", "run_everything"]
@@ -93,8 +103,36 @@ enum RuleWords {
   }
 
   static func act(_ name: String) -> String {
+    // The name of a tool of an outside service is its maker's and can have a point in it.
+    if name.hasPrefix("mcp:"), name.hasSuffix(call) {
+      return act(String(name.dropLast(call.count)), "call")
+    }
     let parts = name.split(separator: ".", maxSplits: 1).map(String.init)
     return act(parts.first ?? name, parts.count > 1 ? parts[1] : "")
+  }
+
+  /// How the call of a tool of an outside service ends, as "mcp:notes:add.call".
+  static let call = ".call"
+
+  /// What the owner set, wherever it stands. The rule of a tool of an outside service holds more than the setting.
+  static func chosen(in item: Rules.Item) -> JSONValue {
+    guard let rule = toolRule(item) else { return item.value }
+    return rule.setting.map { .string($0.rawValue) } ?? .null
+  }
+
+  /// The value that says this instead. The rest of what was signed of a tool stays as it is.
+  static func value(of item: Rules.Item, choosing setting: JSONValue) -> JSONValue {
+    guard var rule = toolRule(item) else { return setting }
+    if case .string(let word) = setting {
+      rule.setting = ToolRule.Setting(rawValue: word)
+    } else {
+      rule.setting = nil
+    }
+    return rule.value
+  }
+
+  private static func toolRule(_ item: Rules.Item) -> ToolRule? {
+    ConnectorKey(item.key)?.tool == nil ? nil : ToolRule(item.value)
   }
 
   /// The parts of the key of a setting: `poppy/work/calendar.create`. A star stands for any.
@@ -154,12 +192,10 @@ enum RuleWords {
         "Full access invites nobody. An event with other people waits for your OK, unless a permission that you signed covers exactly these people."
     }
     if isAboutPeople(id) {
-      let choice =
-        reaches
-        ? "With full access you choose who hears from your bots without your OK. Otherwise such"
-        : "Full access sends no messages in this version. Such"
       return
-        "\(choice) a message waits for you, unless a permission that you signed covers it."
+        reaches
+        ? "With full access you choose who hears from your bots without your OK. Otherwise such a message waits for you, unless a permission that you signed covers it."
+        : "Full access sends no messages in this version. Such a message waits for your Send."
     }
     let why: String? =
       switch id {
@@ -274,8 +310,12 @@ enum RuleWords {
   /// The two other ways to a yes. Neither is part of what full access signs.
   static let besideFullAccess =
     "Full access does not cover setting things at home, or tools of other services that change something. There a bot asks, unless its own mode or another permission that you signed lets it go."
+  /// The line of the daemon on its sheet, letter by letter (`NONE_SENDS` in `daemon/src/policy/access.ts`). Both sides hold
+  /// it against `proto/fixtures/access-words.json`.
+  static let noneSends =
+    "In this version full access lets no bot send by itself: each message that a bot writes waits for your Send. A bot can still act outside unasked, for example at home or through a tool of an outside service, which can send something too. That takes a permission that you signed for it, or a bot whose own mode is to work without asking: then only in work that you began, while you are there, and until it has read something from outside. What you set to ask each time, or turned off, stays so."
   static let noMessages =
-    "Full access sends no messages in this version. They wait for your OK, unless another permission that you signed, or the bot’s own mode, lets them go. These choices count for every bot once you sign for a version that can send."
+    "\(noneSends) These choices count for every bot once you sign for a version that can send."
 
   // MARK: The rules that a card names
 

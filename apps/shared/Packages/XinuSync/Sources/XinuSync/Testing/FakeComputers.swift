@@ -56,7 +56,10 @@
       if method == "GET" { return try json(ComputersAnswer(computers: computers.map(\.info))) }
       guard words.count == 3, let place = computers.firstIndex(where: { $0.info.id == words[1] })
       else { throw refusal(.notFound) }
-      change(place) { $0.info.state = words[2] == "start" ? .awake : .asleep }
+      change(place) {
+        $0.info.state = words[2] == "start" ? .awake : .asleep
+        $0.info.reason = nil
+      }
       return Data("{}".utf8)
     }
 

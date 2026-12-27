@@ -11,12 +11,14 @@ import type { Clock, Redactor } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import { sameHandle } from '../../voices/addresses.ts';
 import { peopleOf } from '../../voices/relations.ts';
+import { MAX_NAME } from '../bot-file.ts';
 import { draftOfFiles } from '../file-proposals.ts';
 import type { FileWords } from '../file-words.ts';
 import { frontOf, withFront } from '../front-matter.ts';
 import { spaceOfLine } from '../file-spaces.ts';
 import type { HomeFile } from '../home-repo.ts';
 import { isFreeSlug } from '../like-names.ts';
+import { likeness } from '../likeness.ts';
 import { isBotSlug, isSpace } from '../names.ts';
 import { type Makers, type NewBot, requireNew, shortOfNew, textOfNew } from '../new-bot.ts';
 import type { Proposals } from '../proposals.ts';
@@ -27,20 +29,25 @@ import { type OldBot, type Sorted, botFor, sorted } from './classify.ts';
 import { REST, type OldTexts, profileOf, slugOf } from './convert/identity.ts';
 import { fitting, hasOddCharacters, partsOf, type Part } from './convert/memory.ts';
 import { audienceIn, peopleIn } from './convert/people.ts';
-import { type OldJob, automationOf, cannotBeRead, isOwnFile, jobsIn } from './convert/schedule.ts';
+import { MOST_JOBS, type OldJob, automationOf, cannotBeRead, isOwnFile, jobsIn } from './convert/schedule.ts';
 import { type OldFile, skillOf } from './convert/skill.ts';
-import { CLOSING } from './registry.ts';
+import type { PastedLine } from './pasted.ts';
+import { CLOSING, isReading } from './registry.ts';
+import type { Counted } from './chats/counted.ts';
 import { OldChats } from './chats/read.ts';
 import { ChatStore } from './chats/store.ts';
 import { Sealing } from './sealing.ts';
+import type { Told } from './told.ts';
 import { lower } from './sorting.ts';
 import {
   type ChatSum,
+  Ended,
   type ReportItem,
   type SkipReason,
   type Source,
   type SourceKind,
   Unread,
+  whyEnded,
 } from './types.ts';
 
 export interface RunParts {
@@ -69,6 +76,24 @@ export interface RunOrder {
   targetBot?: string;
   isDry: boolean;
 }
+/** What came of one pass. `partial`: the disk was full, the owner has stopped it, or not all that was counted is here. */
+export interface RunMade {
+  items: ReportItem[];
+  partial: boolean;
+  chats?: ChatSum;
+  /** What there is of conversations in each file. */
+  counted?: Counted;
+}
+/** One thing that was known, and its place in the report. */
+interface Entry {
+  p: Pick<Part, 'text' | 'day'>;
+  item: About;
+}
+/** What is taken before the next look at the disk, and the things that it is of. */
+interface Step {
+  some: About[];
+  take: () => ReportItem[] | Promise<ReportItem[]>;
+}
 /** Where the things of an old bot go. */
 type Place = { slug: string } | { none: SkipReason; note: string };
 
@@ -85,9 +110,6 @@ const ORDER: readonly SourceKind[] = [
   ...(['skill', 'schedule'] as const),
 ];
 
-/** Stops the import where it is, with what it has done so far. */
-class Ended extends Error {}
-
 /** One pass over what the owner pointed at. Nothing in it is run or followed, and all that it brings waits for a yes. */
 export class Run {
   readonly #p: RunParts;
@@ -96,22 +118,24 @@ export class Run {
   readonly #stop: AbortSignal;
   readonly #ask: Asking;
   readonly #sealing: Sealing;
+  readonly #told: Told;
   readonly #items: ReportItem[] = [];
   readonly #places = new Map<OldBot, Place>();
-  /** The names of the bots that this import brings, so that no two of them are called the same. */
-  readonly #names = new Set<string>();
   /** The bot of this space, for what came with no bot. */
   readonly #bot: string;
   #facts = 0;
+  /** It ended in the middle of a file, whose other things the report names. */
+  #isCut = false;
 
-  constructor(p: RunParts, o: RunOrder, source: Source, stop: AbortSignal) {
+  constructor(p: RunParts, o: RunOrder, source: Source, stop: AbortSignal, told: Told) {
     this.#p = p;
     this.#o = o;
     this.#source = source;
     this.#stop = stop;
+    this.#told = told;
     this.#sealing = new Sealing({ redactor: p.redactor, words: p.words, isDry: o.isDry });
     this.#ask = new Asking({
-      ...{ store: p.store, proposals: p.proposals, clock: p.clock, sealing: this.#sealing },
+      ...{ store: p.store, proposals: p.proposals, clock: p.clock, sealing: this.#sealing, told },
       ...{ importId: o.importId, space: o.space, isDry: o.isDry },
     });
     this.#bot =
@@ -125,20 +149,28 @@ export class Run {
       'primary';
   }
 
-  /** The old conversations alone, after the owner's tap (R-603). */
-  async conversations(): Promise<{ items: ReportItem[]; partial: boolean; chats: ChatSum }> {
+  /**
+   * The old conversations alone, after the owner's tap (R-603). `counted`: what the first import has seen of them, which
+   * is all that is kept.
+   */
+  async conversations(counted: Counted): Promise<RunMade> {
     const { files, bots } = sorted(this.#source.entries);
-    const chats = this.#oldChats(bots);
-    const open = files.filter((f) => f.kind === 'conversation' && f.entry.fault === undefined);
+    const chats = this.#oldChats(bots, counted);
     try {
-      await chats.keep(open);
-      return { items: chats.items, partial: false, chats: chats.whole() };
+      await chats.keep(files.filter((f) => f.kind === 'conversation'));
+      return { items: chats.items, partial: chats.isPartial, chats: chats.whole() };
     } catch (e) {
       if (!this.#isEnd(e)) throw e;
       return { items: chats.items, partial: true, chats: chats.whole() };
     }
   }
-  #oldChats(bots: readonly OldBot[]): OldChats {
+  /** The report of the same when nobody opens the folder any more: how far each file has come over. */
+  unread(counted: Counted, why: string): RunMade {
+    const chats = this.#oldChats([], counted);
+    chats.unread(why);
+    return { items: chats.items, partial: true, chats: chats.whole() };
+  }
+  #oldChats(bots: readonly OldBot[], counted: Counted | null = null): OldChats {
     const { store, clock, newId, indexer } = this.#p;
     const { space, importId, ownerZone } = this.#o;
     return new OldChats({
@@ -148,6 +180,8 @@ export class Run {
       }),
       read: (f) => this.#read(f),
       turn: () => this.#requireRoom(),
+      isFault: (e) => this.#isFault(e),
+      counted,
       names: new Set(bots.map((b) => lower(b.folder)).filter((n) => n !== '')),
     });
   }
@@ -157,8 +191,7 @@ export class Run {
     return e instanceof Ended || (e instanceof XinuError && e.code === 'disk_low');
   }
 
-  /** `partial`: the disk was full, or the owner has stopped it. */
-  async all(): Promise<{ items: ReportItem[]; partial: boolean; chats?: ChatSum }> {
+  async all(): Promise<RunMade> {
     const { files, bots } = sorted(this.#source.entries);
     const open = files.filter((f) => {
       if (f.entry.fault === undefined) return true;
@@ -168,8 +201,13 @@ export class Run {
     const left = new Set(open);
     const take = async (some: readonly Sorted[], what: () => Promise<ReportItem[]>): Promise<void> => {
       this.#requireRoom();
-      this.#items.push(...(await this.#safely(some, what)));
-      for (const f of some) left.delete(f);
+      const items = await this.#safely(some, what);
+      this.#items.push(...items);
+      this.#told.add(items);
+      for (const f of some) {
+        left.delete(f);
+        this.#told.leave(f.entry.path);
+      }
       await othersFirst();
     };
     try {
@@ -197,37 +235,53 @@ export class Run {
         });
       for (const f of [...left]) await take([f], () => Promise.resolve([this.#other(f)]));
       return {
-        ...{ items: this.#items, partial: false },
-        ...(chats.sum.count === 0 ? {} : { chats: chats.sum }),
+        ...this.#whole(this.#items),
+        ...(chats.sum.count === 0 ? {} : { chats: chats.sum, counted: chats.counted }),
       };
     } catch (e) {
       if (!this.#isEnd(e)) throw e;
-      const note = e instanceof Ended ? 'you stopped the import' : 'the disk has too little room';
-      return {
-        items: [...this.#items, ...[...left].map((f) => skip(aboutOf(f), 'not_reached', note))],
-        partial: true,
-      };
+      this.#isCut = true;
+      const rest = this.#told.ofRestOfFiles([...left].map(aboutOf), this.#notReached(e));
+      return this.#whole([...this.#items, ...rest]);
     }
   }
+  /** The items for the report, with what an earlier run had said before a stop of the program. */
+  #whole(items: ReportItem[]): { items: ReportItem[]; partial: boolean } {
+    return { items: this.#told.whole(items, this.#isCut), partial: this.#isCut };
+  }
+  #notReached(e: unknown): (about: About) => ReportItem {
+    return (about) => skip(about, 'not_reached', whyEnded(e));
+  }
 
-  /** What was pasted: each line is one thing (R-293). */
-  async pasted(text: string): Promise<{ items: ReportItem[]; partial: boolean; chats?: ChatSum }> {
+  /** What was pasted, a thing for each line, without what was a secret (`pasted.ts`). */
+  async pasted(lines: readonly PastedLine[]): Promise<RunMade> {
     const about: About = { source: this.#source.name, kind: 'pasted', notes: [] };
-    return { items: await this.#known(about, text, true), partial: false };
+    if (lines.length === 0) return this.#whole([skip(about, 'empty', 'nothing in it says anything')]);
+    const secret = lines.flatMap((l) => ('item' in l ? [l.item] : []));
+    const said = lines.flatMap((l) => ('item' in l ? [] : [{ p: l, item: { ...about, part: l.part } }]));
+    this.#told.add(secret);
+    const items = [...secret, ...(await this.#inSteps(about, this.#plain(said), true))];
+    const parts = lines.map((l) => ('item' in l ? l.item.part : l.part));
+    return this.#whole(inOrder(items, parts));
   }
 
   #requireRoom(): void {
     if (this.#stop.aborted) throw new Ended();
+    if (!this.#p.store().readTx((r) => isReading(r, this.#o.importId))) throw new Ended();
     if (!this.#p.room()) throw new XinuError('disk_low', 'the disk has too little room');
   }
 
+  #isFault(e: unknown): boolean {
+    if (e instanceof Ended || (e instanceof XinuError && e.code === 'disk_low')) return false;
+    this.#p.log().error('importer.file', e, { importId: this.#o.importId });
+    return true;
+  }
   /** A fault of ours in one file is told of that file, and the others go on. */
   async #safely(files: readonly Sorted[], what: () => Promise<ReportItem[]>): Promise<ReportItem[]> {
     try {
       return await what();
     } catch (e) {
-      if (e instanceof Ended || (e instanceof XinuError && e.code === 'disk_low')) throw e;
-      this.#p.log().error('importer.file', e, { importId: this.#o.importId });
+      if (!this.#isFault(e)) throw e;
       return files.map((f) => skip(aboutOf(f), 'invalid', 'it could not be taken apart'));
     }
   }
@@ -270,6 +324,15 @@ export class Run {
     const target = isFirst ? this.#o.targetBot : undefined;
     const about: About = { ...aboutOf(first.f), as: 'bot', notes: [] };
     const path = `spaces/${this.#o.space}/notes/${REST}.md`;
+    const whole = (one: ReportItem): ReportItem[] => {
+      const { as, ...same } = one;
+      void as;
+      return [
+        ...items,
+        one,
+        ...texts.slice(1).map(({ f }) => ({ ...same, ...aboutOf(f), notes: ['it is part of the same bot'] })),
+      ];
+    };
     const item = await this.#ask.one(
       about,
       {
@@ -288,15 +351,10 @@ export class Run {
           ? this.#newBot(t, first.f.entry.path, now)
           : this.#intoBot(t, first.f.entry.path, now, target);
       },
+      whole,
     );
     this.#places.set(bot, this.#placeOf(item, target));
-    const { as, ...same } = item;
-    void as;
-    return [
-      ...items,
-      item,
-      ...texts.slice(1).map(({ f }) => ({ ...same, ...aboutOf(f), notes: ['it is part of the same bot'] })),
-    ];
+    return whole(item);
   }
 
   #placeOf(item: ReportItem, target: string | undefined): Place {
@@ -328,24 +386,29 @@ export class Run {
       );
       return { bot, left: skipped.map((s) => `${s.what}: ${s.why}`) };
     };
+    const waiting = this.#namesThatWait(t);
+    const isFree = (name: string): boolean => {
+      if (waiting.has(likeness(name))) return false;
+      try {
+        requireNew(t, makers, made(name).bot);
+        return true;
+      } catch (e) {
+        const other = e instanceof XinuError ? e.details : undefined;
+        if (other?.['reason'] !== 'name_in_use' || other['field'] !== 'name') throw e;
+        return false;
+      }
+    };
     let name = profile.name;
-    for (let n = 2; this.#names.has(lower(name)); n++) name = `${profile.name.slice(0, 36)} ${n}`;
-    let { bot, left } = made(name);
-    try {
-      requireNew(t, makers, bot);
-    } catch (e) {
-      const other = e instanceof XinuError ? e.details : undefined;
-      if (other?.['reason'] !== 'name_in_use' || other['field'] !== 'name') throw e;
-      name = typeof other['proposed'] === 'string' ? other['proposed'] : `${name} 2`;
-      ({ bot, left } = made(name));
-      requireNew(t, makers, bot);
+    for (let n = 2; !isFree(name); n++) {
+      const end = ` ${n}`;
+      name = `${[...profile.name].slice(0, MAX_NAME - end.length).join('')}${end}`;
     }
+    const { bot, left } = made(name);
     const text = textOfNew(bot);
     const id = this.#ask.queue(t, source, {
       ...{ kind: 'bot', target: `bots/${slug}`, diff: text, short: shortOfNew(bot) },
       ...{ change: { text }, same: text },
     });
-    this.#names.add(lower(name));
     return {
       ...{ id, target: `bots/${slug}` },
       notes: [
@@ -354,6 +417,20 @@ export class Run {
         ...(name === profile.name ? [] : [`its name was taken: it is “${name}” here`]),
       ],
     };
+  }
+
+  /**
+   * What the new bots are called that wait for the owner, of this import and of any other. Two with one name could not
+   * both come: the second yes would be refused.
+   */
+  #namesThatWait(t: Tx): Set<string> {
+    return new Set(
+      t
+        .prepare("SELECT diff FROM proposals WHERE state = 'open' AND kind IN ('bot', 'recipe')")
+        .all()
+        .flatMap((x) => HEAD_OF_NEW.exec(String(x['diff']))?.slice(1) ?? [])
+        .map(likeness),
+    );
   }
 
   /** A short name that no bot has, had or is about to get (rule 17). */
@@ -420,7 +497,7 @@ export class Run {
     const other = /^memor(?:y|ies)\/([^/]+)\/memory\.md$/.exec(f.within)?.[1];
     if (f.kind === 'core_memory' && isSpace(other) && other !== this.#o.space)
       return [skip(about, 'other_space')];
-    if (f.kind === 'core_memory' || f.kind === 'owner_profile') return await this.#known(about, text, false);
+    if (f.kind === 'core_memory' || f.kind === 'owner_profile') return await this.#known(about, text);
     return await this.#note(about, text, f.within.startsWith('journal/'));
   }
   #other(f: Sorted): ReportItem {
@@ -430,53 +507,86 @@ export class Run {
   }
 
   /** What the old assistant knew: each thing by itself, for the one list that the owner ticks (rule 31). */
-  async #known(about: About, text: string, eachLine: boolean): Promise<ReportItem[]> {
+  async #known(about: About, text: string): Promise<ReportItem[]> {
     const path = `spaces/${this.#o.space}/notes/${noteName(about.source)}.md`;
-    const values = this.#sealing.places(path, text);
-    const parts = partsOf(text, { eachLine });
+    const parts = partsOf(text);
     if (parts.length === 0) return [skip(about, 'empty', 'nothing in it says anything')];
+    const isSecret = this.#sealing.secretsIn(path, text);
     const numbered = parts.map((p, n) => ({ p, item: { ...about, part: `entry ${n + 1}` } }));
-    const isSecret = (p: Part): boolean =>
-      values.some((v) => v.start < p.end && p.start < v.end) ||
-      this.#sealing.places(path, p.text).length > 0 ||
-      this.#sealing.holdsSecret(p.text);
     const secret = numbered.filter(({ p }) => isSecret(p));
-    const plain = numbered.filter((x) => !secret.includes(x));
-    const long = plain.filter(({ p }) => p.text.length > LONGEST_ENTRY);
-    const short = plain.filter((x) => !long.includes(x));
+    const steps: Step[] = [
+      ...secret.map((x) => ({
+        some: [x.item],
+        take: async () => [await this.#secret(x.item, path, x.p.text)],
+      })),
+      ...this.#plain(numbered.filter((x) => !secret.includes(x))),
+    ];
+    return inOrder(
+      await this.#inSteps(about, steps, false),
+      numbered.map(({ item }) => item.part),
+    );
+  }
+  /** Things without a secret: the short ones as facts, many at once, and each long one as a note. */
+  #plain(all: readonly Entry[]): Step[] {
+    const long = all.filter(({ p }) => p.text.length > LONGEST_ENTRY);
+    const short = all.filter((x) => !long.includes(x));
+    return [
+      ...Array.from({ length: Math.ceil(short.length / AT_ONCE) }, (_, n) => {
+        const some = short.slice(n * AT_ONCE, (n + 1) * AT_ONCE);
+        return { some: some.map(({ item }) => item), take: () => this.#someFacts(some) };
+      }),
+      ...long.map(({ item, p }) => ({ some: [item], take: () => this.#note(item, p.text, false) })),
+    ];
+  }
+  /** `isFresh`: nobody has looked at the disk before the first of them. */
+  async #inSteps(about: About, steps: readonly Step[], isFresh: boolean): Promise<ReportItem[]> {
     const items: ReportItem[] = [];
-    for (const { p, item } of secret) items.push(await this.#secret(item, path, p.text));
-    for (let n = 0; n < short.length; n += AT_ONCE) {
-      if (n > 0) this.#requireRoom();
-      items.push(...this.#someFacts(short.slice(n, n + AT_ONCE)));
-      await othersFirst();
-    }
-    for (const { p, item } of long) items.push(...(await this.#note(item, p.text, false)));
-    // In the report they stand as they do in the file.
-    const place = new Map<string | undefined, number>(numbered.map(({ item }, n) => [item.part, n]));
-    return items.sort((a, b) => (place.get(a.part) ?? 0) - (place.get(b.part) ?? 0));
+    for (const [n, { take }] of steps.entries())
+      try {
+        if (n > 0 || isFresh) this.#requireRoom();
+        if (n < steps.length - 1) this.#told.enter(about.source);
+        else this.#told.leave(about.source);
+        const some = await take();
+        items.push(...some);
+        this.#told.add(some);
+        await othersFirst();
+      } catch (e) {
+        if (!this.#isEnd(e)) throw e;
+        // What was asked for by now stays on the list, and the rest is named as well.
+        this.#isCut = true;
+        this.#told.leave(about.source);
+        const rest = steps.slice(n).flatMap((s) => s.some);
+        items.push(...this.#told.ofRest(rest, this.#notReached(e)));
+        break;
+      }
+    return items;
   }
 
   /** A value is no fact. It goes to the vault with the words around it, once. */
   async #secret(item: About, path: string, text: string): Promise<ReportItem> {
     const { store } = this.#p;
     const key = store().readTx((r) => this.#ask.known(r, item, { text, target: `vault:${this.#o.space}` }));
-    if (typeof key !== 'string') return skip(item, 'secret_only', 'its value was dealt with before');
+    if (typeof key !== 'string')
+      return this.#told.before(item) ?? skip(item, 'secret_only', 'its value was dealt with before');
     const clean = await this.#sealing.of(path, text);
+    const done = skip({ ...item, notes: [...item.notes, ...clean.notes] }, 'secret_only');
     if (!this.#o.isDry)
       try {
-        store().tx((t) => {
-          this.#sealing.write(t, [clean]);
-          if (clean.sealed !== undefined) this.#ask.keys.put(t, key, null);
-        });
+        this.#told.tx(
+          (t) => {
+            this.#sealing.write(t, [clean]);
+            if (clean.sealed !== undefined) this.#ask.keys.put(t, key, null);
+          },
+          () => [done],
+        );
       } catch (e) {
         await this.#sealing.undo([clean]);
         throw e;
       }
-    return skip({ ...item, notes: [...item.notes, ...clean.notes] }, 'secret_only');
+    return done;
   }
 
-  #someFacts(some: readonly { p: Part; item: About }[]): ReportItem[] {
+  #someFacts(some: readonly Entry[]): ReportItem[] {
     const { store, memory, clock } = this.#p;
     const { importId, space, isDry } = this.#o;
     const each = (r: Reader, t: Tx | null) =>
@@ -518,7 +628,11 @@ export class Run {
           return refused(said, e);
         }
       });
-    return isDry ? store().readTx((r) => each(r, null)) : store().tx((t) => each(t, t));
+    return isDry ? store().readTx((r) => each(r, null)) : this.#tellAll((t) => each(t, t));
+  }
+  /** What becomes of several things in one transaction. */
+  #tellAll(each: (t: Tx) => ReportItem[]): ReportItem[] {
+    return this.#told.tx(each, (items) => items);
   }
 
   /** A note of the old assistant as a note of the space, marked with where it came from. */
@@ -564,6 +678,7 @@ export class Run {
             notes: sensitive ? ['it says something sensitive, so it is not ticked for you'] : [],
           };
         },
+        answer,
       ),
     );
   }
@@ -651,7 +766,7 @@ export class Run {
         }
       });
     };
-    return isDry ? store().readTx((r) => each(r, null)) : store().tx((t) => each(t, t));
+    return isDry ? store().readTx((r) => each(r, null)) : this.#tellAll((t) => each(t, t));
   }
 
   // -- Tasks and routines
@@ -680,6 +795,21 @@ export class Run {
     const { place, isOwn } = this.#placeFor(bots, main.f.home);
     if ('none' in place) return none(place.none, place.note);
     const root = isOwn ? `bots/${place.slug}/skills` : 'skills';
+    const whole = (one: ReportItem): ReportItem[] => {
+      const { as, ...same } = one;
+      void as;
+      return [
+        ...items,
+        one,
+        ...files
+          .filter((x) => x !== main)
+          .map(({ f, path }) =>
+            made.left.includes(path)
+              ? skip(aboutOf(f), 'invalid', 'a file with this name has no place in a task')
+              : { ...same, ...aboutOf(f), notes: ['it is part of the same task'] },
+          ),
+      ];
+    };
     const item = await this.#ask.one(
       { ...aboutOf(main.f), as: 'task', target: made.name },
       {
@@ -706,20 +836,9 @@ export class Run {
           notes: name === made.name ? [] : [`its name was taken: it is “${name}” here`],
         };
       },
+      whole,
     );
-    const { as, ...same } = item;
-    void as;
-    return [
-      ...items,
-      item,
-      ...files
-        .filter((x) => x !== main)
-        .map(({ f, path }) =>
-          made.left.includes(path)
-            ? skip(aboutOf(f), 'invalid', 'a file with this name has no place in a task')
-            : { ...same, ...aboutOf(f), notes: ['it is part of the same task'] },
-        ),
-    ];
+    return whole(item);
   }
 
   async #routines(bots: readonly OldBot[], f: Sorted, text: string): Promise<ReportItem[]> {
@@ -738,7 +857,33 @@ export class Run {
     }
     if (jobs.length === 0) return [skip(about, 'empty', 'no job stands in it')];
     const items: ReportItem[] = [];
-    for (const job of jobs) items.push(await this.#routine(bots, f, job));
+    const some = jobs.slice(0, MOST_JOBS);
+    for (const [n, job] of some.entries())
+      try {
+        // A file can hold hundreds of them, and a stop, a purge or a full disk does not wait for its end.
+        if (n > 0) this.#requireRoom();
+        if (n < some.length - 1) this.#told.enter(about.source);
+        else this.#told.leave(about.source);
+        const item = await this.#routine(bots, f, job);
+        items.push(item);
+        this.#told.add([item]);
+        await othersFirst();
+      } catch (e) {
+        if (!this.#isEnd(e)) throw e;
+        this.#isCut = true;
+        this.#told.leave(about.source);
+        const rest = some.slice(n).map((x): About => ({ ...about, as: 'routine', part: x.part }));
+        items.push(...this.#told.ofRest(rest, this.#notReached(e)));
+        break;
+      }
+    if (jobs.length > MOST_JOBS)
+      items.push(
+        skip(
+          { ...about, part: `jobs ${MOST_JOBS + 1} to ${jobs.length}` },
+          'over_limit',
+          `of one file ${MOST_JOBS} jobs are looked at`,
+        ),
+      );
     return items;
   }
 
@@ -797,6 +942,13 @@ export class Run {
 
 const OF_A_BOT: readonly SourceKind[] = ['identity', 'bot_file', 'instructions'];
 const aboutOf = (f: Sorted): About => ({ source: f.entry.path, kind: f.kind, notes: [...f.entry.notes] });
+/** The first two lines of a new bot as the owner reads it: its short name and its name. */
+const HEAD_OF_NEW = /^A new bot: ([a-z0-9-]+)\nIts name: (.+)\n/;
+/** In the report they stand as they do in the file. */
+function inOrder(items: readonly ReportItem[], parts: readonly (string | undefined)[]): ReportItem[] {
+  const place = new Map(parts.map((part, n) => [part, n]));
+  return items.toSorted((a, b) => (place.get(a.part) ?? 0) - (place.get(b.part) ?? 0));
+}
 const isOther = (said: string | null, space: string): boolean => isSpace(said) && said !== space;
 
 /** The day that an entry names, as the time since which it is so. */

@@ -86,6 +86,13 @@ export interface ConnectionState {
   left?: number;
   /** Entries of a key service that are no secret, such as an address and a server. */
   entries?: Record<string, string>;
+  /**
+   * Somebody has signed in, and the owner has not signed for this service yet: until then the access is in the memory of
+   * this process and nowhere else (L36 rule 34). `at`: when it was shown to work. `ended`: it was given back since.
+   */
+  staged?: { at: number; ended?: true };
+  /** So many accesses that waited so and were given up: the service has not ended them yet. */
+  ending?: number;
 }
 
 /** What is being tried, or what is in force. A descriptor never picks a bundle itself. */
@@ -137,6 +144,8 @@ export interface Identity {
   /** What stays the same for one person at this service, whatever they rename. */
   principal: string;
   shown: string;
+  /** A numeric id needed to recognise the owner in later reads. Kept only on the account that takes this sign-in. */
+  ownerId?: number;
   /** Of an organisation, if the service says so. */
   managed?: boolean;
   organisation?: string;
@@ -163,6 +172,8 @@ export interface Entry {
 export type Allowed = 'yes' | 'no' | 'unknown';
 export type Group = 'mail' | 'calendar' | 'chat' | 'files' | 'apple' | 'models' | 'other';
 
+/** What a service is asked with a key that was fetched for it. */
+export type Questions = Pick<ConnectionDescriptor, 'proof' | 'health'>;
 /** One service. A connector registers one of these and has no screen of its own (R-098). */
 export interface ConnectionDescriptor {
   id: string;
@@ -192,8 +203,14 @@ export interface ConnectionDescriptor {
   /** `use`: what was asked for. With `read_write` the answer is `yes` only when the part may write too. */
   granted?(a: Account, c: Credentials, scopes: string[] | null, use: Use): Promise<Allowed>;
   identity?(a: Account, c: Credentials): Promise<Identity | null>;
-  proof(a: Account, c: Credentials): Promise<Proved>;
+  /** During sign-in, the identity just read with these credentials. A later check asks for a fresh proof. */
+  proof(a: Account, c: Credentials, identity?: Identity | null): Promise<Proved>;
   health(a: Account, c: Credentials): Promise<ConnectionReason | null>;
+  /**
+   * For a service whose questions belong to the moment in which they began, such as one that is reached in one network
+   * alone. Whoever fetches a key for `proof` or `health` has these first, by `beginning`.
+   */
+  begins?(a: Account): Questions;
   catchUp?(a: Account): Promise<void>;
   /**
    * In the transaction in which this account becomes another person's, or in which nobody can tell whose it is: what the
@@ -224,6 +241,8 @@ export interface ConnectionDescriptor {
   address?(a: Account): string | null;
   /** The change that waits for the owner's signature before this account goes on, or before all of it can be used. */
   waits?(r: Reader, a: Account): string | null;
+  /** Whether the owner has yet to sign for this service. Nothing of a first sign-in there is stored before that. */
+  isUnsigned?(a: Account): boolean;
   /** The key under which the policy keeps what the owner signed of this account, with everything behind it by `:`. */
   settings?(a: Account): string | null;
   /** Whether this bot of the space may use the account. Without it every bot of the space may. */

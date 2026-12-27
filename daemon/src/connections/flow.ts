@@ -22,8 +22,9 @@ import {
   scopesIn,
 } from './oauth.ts';
 import type { Parts } from './parts.ts';
-import { descriptorOf, guideOf, suiteOf } from './registry.ts';
+import { beginning, descriptorOf, guideOf, suiteOf } from './registry.ts';
 import { type Access, draftOf, serviceOf } from './renewal.ts';
+import { Registrations, entersItself, waysBack } from './registrations.ts';
 import type { Removals } from './remove.ts';
 import {
   allRows,
@@ -49,6 +50,7 @@ import type {
   OAuthRequest,
   OAuthStart,
   Proof,
+  Questions,
   Redirect,
   SignInAnswer,
   Slot,
@@ -62,7 +64,7 @@ const PROOF_LETTERS = 80;
  * changed their mind, or the page showed an error that leads nowhere. So no reason is written down.
  */
 const WINDOW_CLOSED = 'closed';
-FAULT: defineFaultPoints('connections.flow', [...['exchanged', 'proved']]);
+FAULT: defineFaultPoints('connections.flow', [...['exchanged', 'proved', 'sign_in_signed']]);
 
 /** What a sign-in is for: the row with the bundle, and the rows that it asks for. */
 interface Target {
@@ -83,11 +85,13 @@ export class Flow {
   readonly attempts: Attempts;
   readonly taking: Taking;
   readonly #choosing: Choosing;
+  readonly #registrations: Registrations;
 
   constructor(p: Parts, o: { access: Access; health: Health; removals: Removals; guides: Guides }) {
     this.#p = p;
     [this.#access, this.#guides] = [o.access, o.guides];
-    this.attempts = new Attempts(p);
+    this.#registrations = new Registrations(p);
+    this.attempts = new Attempts(p, o.removals.sharing);
     this.taking = new Taking(p, { ...o, attempts: this.attempts });
     this.#choosing = new Choosing(p, { ...o, attempts: this.attempts, taking: this.taking });
   }
@@ -169,17 +173,21 @@ export class Flow {
     const q = this.#requestOf(target, use, accountId);
     const { guide } = await serviceOf(root);
     let registration = await this.#registrationOf(root, guide);
+    const isRefused = (id: string): boolean => this.attempts.isRefused(root.id, id);
+    // The service does not know it any more, so this program goes there anew. Only a guide stores an app of the owner,
+    // and it does so where the service wants one: whatever else is stored was entered by this program itself, also in
+    // the place of its document. What works goes on with the old one until the new sign-in is in force.
+    if (entersItself(q) && isRefused(registration?.['client_id'] ?? '')) registration = undefined;
     if (registration === undefined && (await this.#registers(q))) {
-      const { register: address } = await this.#access.endpointsOf(q);
-      if (address === undefined)
-        throw new ConnectionError(q.client?.kind === 'dynamic' ? 'not_supported' : 'client_not_accepted');
-      const ways =
-        redirect.kind === 'app_scheme' ? [redirect] : LOOPBACK_PORTS.map((port) => ({ ...redirect, port }));
-      registration = await register(
-        this.#p.ask,
-        address,
-        ways.map((w) => redirectAddress(q, w)),
-      );
+      const enter = async (): Promise<Record<string, string>> => {
+        const { register: address } = await this.#access.endpointsOf(q);
+        if (address === undefined)
+          throw new ConnectionError(q.client?.kind === 'dynamic' ? 'not_supported' : 'client_not_accepted');
+        return register(this.#p.ask, address, waysBack(q, redirect.kind));
+      };
+      registration = await this.#registrations.of(q, redirect.kind, { enter, isRefused });
+      if (q.client?.kind === 'metadata_document')
+        this.#p.log().info('connections.instead_of_document', { account: root.id });
     }
     if (registration === undefined && q.client?.kind !== 'metadata_document') {
       if (guide !== undefined) this.#guides.begin(root.id, guide);
@@ -212,6 +220,7 @@ export class Flow {
     if ('choiceId' in q) {
       const { attempt, pending } = this.#choosing.claimed(root.id, q.choiceId, by);
       try {
+        if (q.choice !== 'cancel') await this.#mustStillWork(attempt, pending);
         return await this.#choosing.chosen(attempt, pending, q.choice, by);
       } catch (e) {
         await this.attempts.cameToNothing(attempt, pending);
@@ -234,8 +243,7 @@ export class Flow {
       throw new XinuError('conflict', 'this sign-in is over');
     }
     // One answer, whatever it is: the first one wins and a repeated one finds nothing.
-    attempt.secret = null;
-    attempt.phase = 'exchange';
+    this.attempts.answered(attempt);
     try {
       this.#checkIssuer(attempt.q, 'iss' in q ? q.iss : undefined, 'error' in q);
       if ('error' in q) throw new ConnectionError(refusalOf(q.error));
@@ -257,6 +265,57 @@ export class Flow {
       throw this.#failed(root.id, attempt, e);
     } finally {
       this.attempts.over(attempt);
+    }
+  }
+
+  /** The owner has signed for the service that a new sign-in waits for: now it is stored and works (L36 rule 34). */
+  async signed(rootId: string): Promise<void> {
+    const { attempt, staged } = this.attempts.signed(rootId);
+    FAULT: fault('sign_in_signed');
+    try {
+      await this.#mustStillWork(attempt, staged);
+      await this.#choosing.signed(attempt, staged);
+    } catch (e) {
+      await this.attempts.wasNotStored(attempt, staged);
+      throw this.#failed(rootId, attempt, e);
+    } finally {
+      this.attempts.over(attempt);
+    }
+  }
+  /** Whether access waits here for the signature. It works, or nothing is said and nobody can sign for it any more. */
+  async isStaged(rootId: string): Promise<boolean> {
+    const waits = this.attempts.stagedOf(rootId);
+    if (waits === null) return false;
+    try {
+      await this.#mustStillWork(waits.attempt, waits.staged);
+    } catch (e) {
+      // It may have been signed or given up meanwhile, and whoever did that knows what became of it.
+      if (this.attempts.stagedOf(rootId)?.staged === waits.staged) this.attempts.end(rootId);
+      throw this.#failed(rootId, waits.attempt, e);
+    }
+    return true;
+  }
+
+  /**
+   * Another access of the same program was ended at the service since this one was shown to work, and many services end
+   * all of them then. So it is tried by a real call before anybody says that it works.
+   */
+  async #mustStillWork(attempt: Attempt, x: Passed): Promise<void> {
+    while (await this.attempts.sharing.isInDoubt(attempt)) {
+      const { parts } = await this.#targetOf(attempt.rootId);
+      const good = parts.find(({ row }) => x.allowed.get(row.id) === 'yes');
+      if (good === undefined) throw new ConnectionError('denied_by_owner');
+      const { tokens } = x.slot;
+      const isOver = tokens?.lasts !== undefined && tokens.at + tokens.lasts <= this.#p.clock.now();
+      try {
+        if (isOver && attempt.client !== null)
+          x.slot.tokens = await this.#p.tokens.renew(attempt.client, attempt.q, tokens);
+        await good.d.proof(good.row, draftOf(x.slot), x.identity);
+      } catch (e) {
+        const reason = reasonOf(e);
+        x.hasEnded = reason === 'expired' || reason === 'revoked';
+        throw e;
+      }
     }
   }
 
@@ -306,8 +365,9 @@ export class Flow {
   /** Tries what the owner has typed for a key service (rule 12). Values that work stay in use when these do not. */
   async tryEntered(root: Account, by: By): Promise<SignInAnswer> {
     const target = await this.#targetOf(root.id);
-    const { entered = {}, slots } = await this.#p.bundles.read(root.id);
     const d = target.parts[0]?.d;
+    const asks = d === undefined ? undefined : beginning(d, root);
+    const { entered = {}, slots } = await this.#p.bundles.read(root.id);
     const wanted = d?.signIn === 'none' ? [] : (d?.entries ?? [ONE_KEY]);
     const before = slots[stateOf(root).inForce]?.entries ?? {};
     const given = Object.fromEntries(
@@ -323,7 +383,7 @@ export class Flow {
       ...{ client: null, secret: null, phase: 'exchange' },
     });
     try {
-      return await this.#settle(attempt, { entries: given }, undefined);
+      return await this.#settle(attempt, { entries: given }, undefined, asks);
     } catch (e) {
       this.attempts.drop(attempt);
       const met = reasonOf(e);
@@ -344,6 +404,7 @@ export class Flow {
     attempt: Attempt,
     slot: Slot,
     registration: Record<string, string> | undefined,
+    asks?: Questions,
   ): Promise<SignInAnswer> {
     const c = draftOf(slot);
     let key: string | null | undefined;
@@ -380,9 +441,10 @@ export class Flow {
         throw new ConnectionError('more_access_needed', { part: missing.d.id, kept: 'yes' });
       const good = asked.find((x) => allowed.get(x.row.id) === 'yes');
       if (good === undefined) throw new ConnectionError('denied_by_owner');
-      const proof = await good.d.proof(good.row, c);
+      const proof = await (asks ?? good.d).proof(good.row, c, identity);
       FAULT: fault('proved');
       const passed: Passed = {
+        at: this.#p.clock.now(),
         ...{
           slot,
           identity,
@@ -395,6 +457,7 @@ export class Flow {
         ...(registration === undefined ? {} : { registration }),
         ...{ proof: shownProof(proof, identity), keep: proof.keep },
       };
+      await this.#mustStillWork(attempt, passed);
       const claim = this.#p.store().readTx((r) => claims(r, rowOf(r, root.id), identity, person));
       if (claim.kind === 'refused') throw new ConnectionError('already_connected', claim.details);
       if (claim.kind !== 'clear') return this.attempts.ask(attempt, passed, claim);
@@ -409,7 +472,7 @@ export class Flow {
   }
 
   /** A fresh proof of an account that works, for the one answer that asked for it. */
-  async proofOf(d: ConnectionDescriptor, a: Account, c: Credentials): Promise<Proof> {
+  async proofOf(d: Pick<Questions, 'proof'>, a: Account, c: Credentials): Promise<Proof> {
     const proof = await d.proof(a, c);
     const { keep } = proof;
     if (keep !== undefined) this.#p.store().tx(keep);

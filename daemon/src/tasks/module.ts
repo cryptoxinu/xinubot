@@ -27,7 +27,7 @@ import {
   shownValue,
 } from './inputs/resolve.ts';
 import { valueIn } from './inputs/values.ts';
-import { taskNote } from './note.ts';
+import { noteOfPart, rulesForPart, taskNote } from './note.ts';
 import { keepNotFor, lastTaskRun, saysNotThis } from './pick/not-this.ts';
 import { askedByName, startTask, taskRunsOf, writeInputs } from './pick/runs.ts';
 import { rulesOfTasks } from './rules/work.ts';
@@ -182,6 +182,11 @@ export function tasksModule(): DaemonModule {
         },
         { ms: FIRST_MS },
       );
+      const blockForPart = (r: Reader, runId: string): string | null => {
+        const view = home().view(r);
+        return rulesForPart(taskRunsOf(r, runId).flatMap((x) => taskOf(view, x.bot, x.task) ?? []));
+      };
+      h.provide('taskBlock', (runId) => h.store.readTx((r) => blockForPart(r, runId)));
       promptPart(
         'volatile',
         async ({ runId }) => {
@@ -198,8 +203,11 @@ export function tasksModule(): DaemonModule {
               .map((x) => String(x['id']));
             const read = doubtsIn(r, run, messageIds);
             const inputs = taskRunsOf(r, runId).flatMap((x) => x.inputs);
+            const note = taskNote(r, home(), { ...run, runId }, { messageIds, ...read });
+            // Here and not in its order, so that they stand in each of its requests and no notes shorten them.
+            const giver = run.link === 'spawn' ? run.parentId : undefined;
             return {
-              task: taskNote(r, home(), { ...run, runId }, { messageIds, ...read }),
+              task: giver === undefined ? note : noteOfPart(blockForPart(r, giver), note),
               labels: labelsOfInputs(inputs, run.space),
             };
           });

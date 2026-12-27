@@ -1,23 +1,28 @@
 import { randomUUID } from 'node:crypto';
+import { grantLimit } from '../connectors/shared/send-guard.ts';
 import { onActionState, registerEffect } from '../engine/registry.ts';
 import { registerAnswerRef } from '../gateway/mount.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { idMaker } from '../ids.ts';
-import { registerFloor } from '../policy/index.ts';
+import { registerFloor, registerGrantLimit } from '../policy/index.ts';
 import { mount } from '../routes.ts';
-import { registerDraftAnswer, registerSettling } from '../voices/ports.ts';
+import { registerDraftAnswer, registerSendIfAllowed, registerSettling } from '../voices/ports.ts';
 import { sendEffect } from './effect.ts';
 import { SEND } from './facts.ts';
 import { floorsOfSend } from './floors.ts';
 import { HandoffBook, type Handoffs, MESSAGES, registerHandoff } from './handoff.ts';
 import { prepareRoute } from './prepare.ts';
 import { repairDrafts } from './repair.ts';
+import { type ReplyDrafts, startReplyDraft } from './reply-draft.ts';
+import { heldToDraft, sendIfAllowedBy } from './send-if-allowed.ts';
 import { DraftStates } from './states.ts';
 import { sendTaps } from './undo.ts';
 
 declare module '../host.ts' {
   interface PortMap {
     handoffs: Handoffs;
+    /** "Draft a reply" on an item of a digest. */
+    replyDrafts: ReplyDrafts;
   }
 }
 
@@ -32,7 +37,7 @@ export function outboundModule(): DaemonModule {
     core: false,
     requires: [
       ...(['drafts', 'voices', 'styleEvents', 'policy', 'contactsSent'] as const),
-      ...(['effects', 'actionStates', 'signals', 'audit'] as const),
+      ...(['effects', 'actionStates', 'signals', 'engine', 'audit'] as const),
     ],
     wire(h) {
       parts = build(h);
@@ -63,7 +68,8 @@ function build(h: Host): { repair: () => void; stop: () => void } {
     ...{ store, clock, log, newId, drafts, states, follow, randomId: randomUUID },
     audit: () => h.port('audit'),
   });
-  registerEffect(sendEffect({ store, drafts, policy }));
+  const effect = sendEffect({ store, drafts, policy });
+  registerEffect(heldToDraft(effect, drafts));
   onActionState(SEND.tool, SEND.operation, (t, a) => follow.follow(t, a));
   h.extend('drafts', (d) => {
     d.onChange((t, draft, change) => {
@@ -72,6 +78,7 @@ function build(h: Host): { repair: () => void; stop: () => void } {
     });
     d.onPurge((t, draftId) => handoffs.purged(t, draftId));
   });
+  registerGrantLimit(SEND.tool, SEND.operation, grantLimit);
   registerFloor(
     ...([SEND.tool, SEND.operation, null] as const),
     floorsOfSend((account, handle) => contacts().isFirstContact(account, handle, [])),
@@ -100,7 +107,14 @@ function build(h: Host): { repair: () => void; stop: () => void } {
   registerDraftAnswer('not_sent', handoffs.end('not_sent'));
   registerSettling(handoffs.settle);
   registerAnswerRef('handoff', (t, id, deviceId) => ({ ...handoffs.words(t, id, deviceId) }));
+  registerSendIfAllowed(
+    sendIfAllowedBy({
+      ...{ store, clock, log, drafts, policy, effects, states, effect },
+      voices: () => h.port('voices'),
+    }),
+  );
   h.provide('handoffs', handoffs);
+  h.provide('replyDrafts', { start: (t, i) => startReplyDraft(t, h, i) });
 
   return {
     repair: () =>

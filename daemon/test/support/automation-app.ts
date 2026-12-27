@@ -28,6 +28,12 @@ export function automationApp(phone: ScriptedDevice) {
       const body = { automation: a as unknown as Json };
       return (await phone.change('PUT', path(a), body)) as unknown as AutomationPutAnswer;
     },
+    /** Saves one and turns it on, which saving alone never does. */
+    on: async (a: Automation) => {
+      await app.put(a);
+      const { waiting, again } = await app.one(a.slug);
+      await app.enable((waiting ?? again)?.ref ?? assert.fail(`${a.slug} cannot be turned on`));
+    },
     signed: (items: AutomationRef[], purpose: 'enable' | 'restore' = 'enable'): JsonObject => ({
       clientOpId: `${purpose}-${sha256Hex(JSON.stringify([++signed, items])).slice(0, 32)}`,
       authority: phone.own({

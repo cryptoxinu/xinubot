@@ -154,6 +154,42 @@ export class GitHub {
       throw new Error(`The environment "${name}" on GitHub holds a secret, and none belongs there`);
   }
 
+  /**
+   * How these environments and the rules are now, for the check of a release. Of a reviewer only the number goes along, and
+   * of a rule only what it does.
+   */
+  seen(rooms: readonly string[]): { environments: Record<string, object>; rulesets: object[] } {
+    const at = `repos/${this.repository}`;
+    const environments = rooms.map((name) => {
+      const room = this.#get<Environment>(`${at}/environments/${name}`);
+      const { branch_policies } = this.#get<{ branch_policies: Rule[] }>(
+        `${at}/environments/${name}/deployment-branch-policies`,
+      );
+      const rules = (room.protection_rules ?? []).map(({ type, wait_timer, reviewers }) => ({
+        type,
+        ...(wait_timer === undefined ? {} : { wait_timer }),
+        ...(reviewers === undefined
+          ? {}
+          : { reviewers: reviewers.map((r) => ({ reviewer: { id: r.reviewer.id } })) }),
+      }));
+      return [
+        name,
+        {
+          can_admins_bypass: room.can_admins_bypass,
+          deployment_branch_policy: room.deployment_branch_policy,
+          protection_rules: rules,
+          branch_policies: branch_policies.map((p) => ({ name: p.name, type: p.type })),
+        },
+      ] as const;
+    });
+    const rulesets = this.#get<{ id: number }[]>(`${at}/rulesets`)
+      .map(({ id }) => this.#get<Record<string, unknown>>(`${at}/rulesets/${id}`))
+      .map(({ name, target, enforcement, bypass_actors, conditions, rules }) => ({
+        ...{ name, target, enforcement, bypass_actors, conditions, rules },
+      }));
+    return { environments: Object.fromEntries(environments), rulesets };
+  }
+
   /** Adds what no rule there says already, whatever its name, and leaves those that are there. All is read back. */
   rules(): void {
     const at = `repos/${this.repository}/rulesets`;

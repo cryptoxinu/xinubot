@@ -8,6 +8,7 @@ import type {
   TrackerQuery,
   TrackersAnswer,
   TrackersQuery,
+  TripGaps,
 } from '@xinu/proto';
 import type { Proposals } from '../bots/proposals.ts';
 import { XinuError } from '../errors.ts';
@@ -16,12 +17,16 @@ import { type RouteInput, mount } from '../routes.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import { historyOf, inWordsOf } from './history.ts';
+import { TRIPS } from './domains.ts';
+import { gapsOf } from './gaps.ts';
 import { decideFigure } from './metric-review.ts';
 import { query, viewIn } from './query.ts';
 import { collectionsIn, countRows, findCollection } from './rows.ts';
+import { ofTrip, segmentOf } from './segments.ts';
 import type { RecordStore } from './store.ts';
-import type { Collection, Evidence, Values } from './types.ts';
+import type { Collection, Evidence, RowOf, Values } from './types.ts';
 import type { Undo } from './undo.ts';
+import { folded } from './values.ts';
 
 const PAGE = 100;
 const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, response });
@@ -55,6 +60,7 @@ export function mountTrackers(o: {
               slug: c.slug,
               rows,
               private: c.schema.private,
+              writers: c.schema.writers,
               updatedAt: Number(last?.['at']),
             },
           ];
@@ -85,6 +91,9 @@ export function mountTrackers(o: {
         })),
         total: found.total,
         ...(found.next === undefined ? {} : { next: found.next }),
+        ...(c.slug === TRIPS && view === null && q.query.after === undefined
+          ? { gaps: gapsIn(found.every()) }
+          : {}),
       });
     },
   });
@@ -128,6 +137,17 @@ export function mountTrackers(o: {
   mount<RouteInput<unknown, RecordHistoryQuery>, RecordHistoryAnswer>('GET /records/{id}/history', {
     handle: (t, { params, query: { after } }, { deviceId }) =>
       ok(historyOf(t, params['id'] ?? '', { deviceId, ...(after === undefined ? {} : { after }) })),
+  });
+}
+
+/** By the rules and in the words of the card. Parts without a trip are no journey, so nothing is missing between them. */
+function gapsIn(rows: readonly RowOf[]): TripGaps[] {
+  const parts = rows.map(segmentOf);
+  const names = new Set(parts.map((s) => folded(s.trip)).filter(Boolean));
+  return [...names].flatMap((name) => {
+    const all = ofTrip(name, parts);
+    const gaps = gapsOf(all).map(({ date, problem }) => ({ date, problem }));
+    return gaps.length === 0 ? [] : [{ trip: all[0]?.trip ?? name, gaps }];
   });
 }
 

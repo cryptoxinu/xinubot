@@ -262,7 +262,7 @@ test('migrate.sheets_online: a tracker that followed a file in a folder follows 
     const all = db.prepare('SELECT * FROM sheet_links').all();
     assert.deepEqual(
       all.map((r) => ({ ...r })),
-      [{ ...row, account_id: null, file_id: null, agreed: null }],
+      [{ ...row, account_id: null, file_id: null, agreed: null, goes: 'in', wrote: null }],
     );
     // It is in one place, and never in none or in two.
     for (const wrong of ['folder_id = NULL', "account_id = 'acc_1', file_id = 'f'", "file_id = 'f'"])

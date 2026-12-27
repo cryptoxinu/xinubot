@@ -1,4 +1,4 @@
-import type { Automation, Trigger } from './automation.ts';
+import { type Automation, type Trigger, runsADay } from './automation.ts';
 import { closest, perMonth } from './cron.ts';
 import { type Form, runsPerMonth } from './forms.ts';
 
@@ -24,7 +24,7 @@ export function costLine(a: Automation, form: Form): CostLine {
   const { perRunMicro, perDayMicro } = a.budget;
   const mayAsk = perRunMicro > 0;
   const checks = runsPerMonth(a.trigger);
-  const aDay = mayAsk ? Math.floor(perDayMicro / perRunMicro) : 0;
+  const aDay = mayAsk ? Math.min(Math.floor(perDayMicro / perRunMicro), runsADay(a.trigger)) : 0;
   // A check that fails is handed to a model once a day at most.
   const most = form === 'code' ? (mayAsk ? DAYS : 0) : aDay * DAYS;
   const modelRuns = Math.min(most, checks ?? most);
@@ -73,6 +73,8 @@ export function oftenWords(t: Trigger): string {
       return 'when a file changes';
     case 'tracker':
       return 'when a row changes';
+    case 'house':
+      return 'when something happens at home';
     case 'webhook':
       return 'when another program calls';
     case 'bot':

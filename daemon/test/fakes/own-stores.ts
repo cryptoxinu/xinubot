@@ -16,6 +16,8 @@ const TOOLS: Readonly<Record<string, readonly string[]>> = {
   reminders: ['create'],
   notes: ['create', 'append'],
 };
+/** Those that the real core tools bring themselves. */
+const SHIPPED: readonly string[] = ['notes'];
 const SCHEMA = {
   type: 'object',
   properties: {
@@ -57,8 +59,9 @@ export class OwnStores {
     });
   }
 
-  tools(): Tool[] {
-    return Object.entries(TOOLS).map(([name, operations]) =>
+  tools(names: readonly string[] = Object.keys(TOOLS)): Tool[] {
+    const wanted = Object.entries(TOOLS).filter(([name]) => names.includes(name));
+    return wanted.map(([name, operations]) =>
       fakeTool(
         name,
         Object.fromEntries(
@@ -94,12 +97,22 @@ export class OwnStores {
     );
   }
 
-  /** In `wire`. `reader: false`: nobody says how access is read. */
+  /** In `wire`. `reader: false`: nobody says how access is read. The real core tools stand beside it. */
   wire(h: Host, o: { reader?: false } = {}): void {
-    h.extend('toolRegistry', (r) => this.tools().forEach((t) => r.register(t)));
-    for (const name of Object.keys(TOOLS)) {
-      registerFacts(name, '*', []);
-      if (o.reader !== false) registerStoreAccess(name, (target) => this.access(target));
+    const names = Object.keys(TOOLS).filter((name) => !SHIPPED.includes(name));
+    h.extend('toolRegistry', (r) => this.tools(names).forEach((t) => r.register(t)));
+    for (const name of names) registerFacts(name, '*', []);
+    if (o.reader !== false)
+      for (const name of Object.keys(TOOLS)) registerStoreAccess(name, (target) => this.access(target));
+  }
+
+  /** The notes that ship answer only that they cannot yet. From here on they do what they are to do one day. */
+  takeOver(all: readonly Tool[]): void {
+    for (const made of this.tools(SHIPPED)) {
+      const real = all.find((t) => t.name === made.name);
+      if (real === undefined) throw new Error(`${made.name} does not ship`);
+      delete real.notYet;
+      Object.assign(real, made);
     }
   }
 }

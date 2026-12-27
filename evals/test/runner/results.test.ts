@@ -10,7 +10,17 @@ import { liveResults, prefixFound, sharesFound, tasksFound } from '../../src/liv
 import { LIVE } from '../../src/live.ts';
 import { checkLog } from '../../src/log-check.ts';
 import { BUDGETS, type Budget, type Metric, judge } from '../../src/metrics.ts';
-import { type Ran, again, resultsOf, runFiles, select, tasksAsked, testsDigest } from '../../src/runner.ts';
+import {
+  type Ran,
+  again,
+  onlyAsked,
+  onlyFlags,
+  resultsOf,
+  runFiles,
+  select,
+  tasksAsked,
+  testsDigest,
+} from '../../src/runner.ts';
 import { type Said, sayMetric, saidIn } from '../../src/say.ts';
 import { type Journey, JOURNEYS, SUITES, filesOf, filesOfJourney, forgotten } from '../../src/suites.ts';
 import { MANIFEST } from '../../src/tasks/manifest.ts';
@@ -327,6 +337,23 @@ test('stub.rules: a stub and a part never pass, and one is forgotten once its to
   assert.deepEqual(forgotten(tools, ROOT, whole), []);
   assert.deepEqual(forgotten(tools, tmpdir(), whole), ['S10'], 'called whole, and it has no case');
   for (const s of Object.keys(SUITES)) assert.ok(filesOf(ROOT, s).length > 0, s);
+});
+
+test('runner.names: a test, a journey of the owner and the long plan are found by the names that the plan gives them', () => {
+  const [taught, plan] = ['evals/test/journey-s26/taught.test.ts', 'evals/test/plan-300/plan.test.ts'];
+  assert.deepEqual(select({ only: 'journey-s26-taught' }), [taught]);
+  assert.deepEqual(select({ journey: 'plan-300' }), [plan]);
+  assert.deepEqual(select({ journey: 'OJ31' }), ['evals/test/journey-oj31/taught-by-talking.test.ts']);
+  assert.deepEqual(select({ only: 'journey-s26-taught,plan-300' }).toSorted(), [taught, plan]);
+  const pattern = (only: string): string => onlyFlags(onlyAsked(only)).join();
+  assert.equal(pattern('journey-s26-taught'), '--test-name-pattern=^(journey-s26-taught):');
+  // A budget may be stated by any test, so with one all of them run.
+  assert.deepEqual([pattern('prefix.tokens'), select({ only: 'prefix.tokens' }).length > 9], ['', true]);
+  assert.equal(pattern('prefix.tokens,plan-300'), '');
+  for (const only of ['no.such', 'journey-s26', 'journey-s26-taught,no.such', ',', '.*'])
+    assert.throws(() => select({ only }), /no budget and no test|names nothing/, only);
+  for (const journey of ['no-such', '../runner', '*', ''])
+    assert.throws(() => select({ journey }), /no journey/);
 });
 
 /** A folder with one file of tests. */

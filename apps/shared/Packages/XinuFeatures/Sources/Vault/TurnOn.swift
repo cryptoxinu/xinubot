@@ -1,0 +1,139 @@
+import Look
+import SwiftUI
+import XinuCards
+import XinuCompat
+import XinuProtocol
+import XinuStore
+import XinuSync
+
+/// After a restore: what was on "Always", and one Face ID that turns it on again just as the owner had signed it.
+public enum VaultTurnOn: Surface {
+  public static let id = "vault.turn_on"
+  public static func screen(_ parameters: [String: String], _ context: SurfaceContext) -> some View
+  {
+    TurnOnSheet()
+  }
+}
+
+private struct TurnOnSheet: View {
+  /// The ones that need a look of their own.
+  @State private var left: Set<ItemId> = []
+  @State private var unticked: Set<ItemId> = []
+  @State private var isBusy = false
+  @State private var problem: String?
+  @Environment(VaultDesk.self) private var desk: VaultDesk?
+  @Environment(\.botFaces) private var bots
+  @Environment(\.dismiss) private var dismiss
+
+  private var items: [VaultItem] {
+    guard let desk else { return [] }
+    return desk.content.wereAlways.compactMap(desk.item)
+  }
+  private var picked: [VaultItem] {
+    items.filter { !unticked.contains($0.id) && !left.contains($0.id) }
+  }
+
+  var body: some View {
+    FittedSheet(id: VaultTurnOn.id) {
+      TurnOnView(
+        items: items, left: left, unticked: unticked, problem: problem,
+        name: { slug in bots.first { $0.slug == slug }?.name ?? slug }
+      ) { item in unticked.formSymmetricDifference([item]) }
+    } foot: { _ in
+      if desk?.content.opens == true, !items.isEmpty {
+        Pill(
+          "Turn on again", symbol: Compat.isPhone ? "faceid" : "touchid", size: .large,
+          id: "turn_on.allow", action: turnOn
+        )
+        .disabled(isBusy || picked.isEmpty).padding(.top, Space.page)
+      }
+    }
+  }
+
+  private func turnOn() {
+    guard let desk, !isBusy else { return }
+    (isBusy, problem) = (true, nil)
+    let all = picked
+    Task {
+      defer { isBusy = false }
+      do {
+        left = Set(
+          try await desk.turnOn(
+            all, reason: "Let bots use \(TurnOnView.counted(all.count)) without asking again."))
+        if items.isEmpty { dismiss() }
+      } catch WorkspaceError.notSigned {} catch { problem = Words.problem(error) }
+    }
+  }
+}
+
+struct TurnOnView: View {
+  let items: [VaultItem]
+  let left: Set<ItemId>
+  let unticked: Set<ItemId>
+  var problem: String?
+  let name: (Slug) -> String
+  let tick: (ItemId) -> Void
+  @Environment(\.dynamicTypeSize) private var letters
+
+  static func counted(_ count: Int) -> String { count == 1 ? "1 thing" : "\(count) things" }
+
+  /// All that is signed again: each bot and each place by name (VK-7).
+  static func line(_ item: VaultItem, _ name: (Slug) -> String) -> String {
+    guard let signed = item.lastSigned else {
+      return "Nobody knows any more what you had allowed. Choose again on its page."
+    }
+    let bots = signed.everyBot ? ["Every bot, later ones too"] : signed.bots.map(name)
+    let places = signed.places.map(VaultWords.name)
+    let limit = item.kind == .card ? ", \(VaultWords.limit(item.limit))" : ""
+    return
+      "\(bots.formatted(.list(type: .and))), at \(places.formatted(.list(type: .and)))\(limit)"
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.l) {
+      CardHead(
+        Text("Turn on “Always” again?"),
+        line: Text(
+          "Your Mac was restored, so bots ask you each time now. This puts back what you had allowed."
+        ))
+      if let problem {
+        Text(verbatim: problem).font(Letters.small).foregroundStyle(Tint.danger)
+          .accessibilityIdentifier("turn_on.problem")
+      }
+      ForEach(items, id: \.id) { row($0) }
+    }
+  }
+
+  private func row(_ item: VaultItem) -> some View {
+    let needsLook = left.contains(item.id) || item.lastSigned == nil
+    let isOn = !needsLook && !unticked.contains(item.id)
+    return Button {
+      tick(item.id)
+    } label: {
+      HStack(alignment: letters.isAccessibilitySize ? .top : .center, spacing: Space.m) {
+        VaultFace(VaultWords.face(item), .small)
+        VStack(alignment: .leading, spacing: Space.hair) {
+          Text(verbatim: item.title).exactly().font(Letters.message.medium)
+            .foregroundStyle(Tint.ink)
+          Text(
+            verbatim: left.contains(item.id)
+              ? "This changed since then. Choose again on its page." : Self.line(item, name)
+          )
+          .exactly().font(Letters.second).foregroundStyle(Tint.text2)
+        }
+        .multilineTextAlignment(.leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        if !needsLook {
+          Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
+            .font(Letters.tileSymbol).foregroundStyle(isOn ? Tint.ink : Tint.faint)
+            .accessibilityHidden(true)
+        }
+      }
+      .frame(minHeight: Size.touch)
+    }
+    .buttonStyle(RowStyle()).disabled(needsLook)
+    .accessibilityElement(children: .combine)
+    .accessibilityAddTraits(isOn ? .isSelected : [])
+    .accessibilityIdentifier("turn_on.\(item.id)")
+  }
+}

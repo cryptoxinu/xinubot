@@ -18,10 +18,12 @@ import {
   registerTriggerSource,
 } from '../../src/scheduler/triggers/port.ts';
 import type { DataDir } from '../../src/store/datadir.ts';
+import { jsonBlob } from '../../src/tools/stored.ts';
 import { automation } from './automations.ts';
 import { rest } from './engine-start.ts';
 import { putBot } from './put-bot.ts';
 import { type SchedulerLab, schedulerLab } from './scheduler-lab.ts';
+import type { Script } from './scripted-worker.ts';
 import { NO_LABELS } from './temp-store.ts';
 
 /** A place outside that things come into. It outlives the daemon, as a mailbox does. */
@@ -39,6 +41,7 @@ export class Feed implements TriggerSource {
   at: number | null = null;
   /** For one that has to ask its service before the work. */
   confirm?: NonNullable<TriggerSource['confirm']>;
+  names?: NonNullable<TriggerSource['names']>;
   holds: (keys: readonly string[], when: 'start' | 'delivery') => StillTrue = (keys) => ({ keys });
 
   add(key: string, event: JsonObject = {}, labels: Labels = NO_LABELS): void {
@@ -182,6 +185,30 @@ export async function triggersLab(
   // `versions` of the lab is a getter, and stays one: a daemon that starts again has others.
   return Object.assign(Object.create(lab) as SchedulerLab, more);
 }
+
+/** A run that can do nothing but answer: its words stand in its step, where the loop keeps them. */
+export const speaks =
+  (lab: SchedulerLab, ...answers: string[]): Script =>
+  (ctx) => {
+    for (const text of answers) {
+      const { id } = ctx.beginStep({ kind: 'model' });
+      const output = {
+        role: 'assistant',
+        parts: [{ kind: 'text', block: { type: 'text', text }, labels: NO_LABELS }],
+      };
+      const step = { v: 2, sessionId: 'ses_1', ref: null, input: [], through: 0, output };
+      const blob = jsonBlob(lab.b.port('blobs'), step, { origin: 'agent', labels: NO_LABELS });
+      ctx.commit((x) => {
+        blob.put(x);
+        x.prepare("UPDATE steps SET session_id = 'ses_1', result_blob = ? WHERE id = ?").run([
+          blob.sha256,
+          id,
+        ]);
+      });
+    }
+    ctx.commit((x) => void ctx.takeInputs(x));
+    return { state: 'nothing_to_do' };
+  };
 
 /** Runs a script that finds nothing, each time something comes. */
 export const watches = (slug: string, trigger: Trigger, more: Partial<Automation> = {}): Automation =>

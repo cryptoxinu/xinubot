@@ -103,6 +103,8 @@ export function accessNow(r: Reader, bots: readonly string[]): JsonObject {
     bots: bots.map((bot) => ({
       ...{ bot, own: findItem(r, 'thing_setting', ownKey(bot)) !== null },
       ...holdsNow(choiceOf(r, bot)),
+      // What was signed waits then, for the mode comes first (R-020, step 3).
+      ...(modeOf(r, bot) === 'read_only' ? { onlyReads: true } : {}),
     })),
   };
 }
@@ -147,8 +149,13 @@ export function olderChoices(r: Reader): { key: string; from: string }[] {
 }
 
 /** Accepted risks 23, 25 and 26 in words (04-security.md, section 6). */
-const RISKS = [
-  'Accepted risk 23: text from outside can fool a bot into changing your own things, or into a message to people you set to "send". After such text a message asks you first, unless a permission that you signed covers text from outside, so what remains is what gets past that check. The list "Done for you" shows what was done, and Undo brings your files back for at least 7 days, but cannot call back a message.',
+const FOOLED = 'Accepted risk 23: text from outside can fool a bot into changing your own things';
+const TAKEN_BACK =
+  'The list "Done for you" shows what was done, and Undo brings your files back for at least 7 days';
+const RISKS = (sends: boolean): string[] => [
+  sends
+    ? `${FOOLED}, or into a message to people you set to "send". After such text a message asks you first, unless a permission that you signed covers text from outside, so what remains is what gets past that check. ${TAKEN_BACK}, but cannot call back a message.`
+    : `${FOOLED}. ${TAKEN_BACK}. Once you sign for a version that can send, it could also be a message to people you set to "send".`,
   'Accepted risk 25: programs that a bot writes and runs itself run on this Mac in a closed workspace without you reading them. A script, a Makefile or a package.json that it writes into your folders runs outside of that, with all your rights, once you or a program of yours starts it.',
   'Accepted risk 26: a message can steer the answer that its own sender gets. For money and promises code looks for a list of words, so "no amount or commitment was detected" does not mean that there is none.',
 ];
@@ -161,18 +168,55 @@ const PEOPLE: Record<RecipientKind, string> = {
   site: 'Sites and services',
 };
 
-/** What "send" comes to beside its own line. It never says that a message goes out where none can. */
-const NONE_SENDS =
-  'In this version full access lets no bot send by itself, so a message still waits for you, unless a permission that you signed covers it. A tool of an outside service can also send one for a bot whose own mode is to work without asking, unless that tool is "Off" or set to "Ask each time". This choice counts once you have signed for a version that can send.';
+/**
+ * What "send" comes to beside its own line, and full access itself, whatever was chosen for messages before. A message that
+ * a bot writes has no way out but the owner's own Send. What else reaches others does so by a signed permission or by the
+ * mode of the bot (`startOf` in steps.ts). The apps know it by its beginning and show it as it is.
+ */
+export const NONE_SENDS =
+  'In this version full access lets no bot send by itself: each message that a bot writes waits for your Send. A bot can still act outside unasked, for example at home or through a tool of an outside service, which can send something too. That takes a permission that you signed for it, or a bot whose own mode is to work without asking: then only in work that you began, while you are there, and until it has read something from outside. What you set to ask each time, or turned off, stays so.';
+const COUNTS_LATER = 'This choice counts once you have signed for a version that can send.';
 const SENDS =
   'This counts for bots with full access. After a bot has read a web page, a mail or a file, its message still asks you first, unless a permission that you signed covers text from outside.';
 
-/** The words of the sheet for one item, after the line that says exactly what is signed. Fixed in the build. */
-export function accessText(r: Reader, key: string, value: Json): string[] {
+/** To look something up is to tell somebody what is looked for. */
+export const LOOKS_OUTSIDE =
+  'What it looks up still goes to where it looks, such as a search, a website or a tool of an outside service.';
+export const ONLY_READS = `Whatever you sign here, such a bot changes nothing and writes to nobody until you give it another mode. ${LOOKS_OUTSIDE}`;
+/** Of a bot that only looks things up full access changes nothing until its mode does. The apps know it by its beginning. */
+const waitsForMode = (bots: readonly string[]): string =>
+  `Only looking things up is the mode of ${bots.join(', ')}. ${ONLY_READS}`;
+/** This bot, or every one, where its own mode is to only look things up. */
+function onlyReading(r: Reader, bot: string | null): string[] {
+  const all =
+    bot === null
+      ? itemsInForce(r, 'bot_permission').flatMap(({ key }) => /^([a-z0-9-]+)\.mode$/.exec(key)?.[1] ?? [])
+      : [bot];
+  return all.filter((b) => modeOf(r, b) === 'read_only');
+}
+
+/** One item of a change. */
+export interface Changed {
+  key: string;
+  value: Json;
+}
+/**
+ * The words of the sheet for one item, after the line that says exactly what is signed. Fixed in the build. `all`: the
+ * whole change, so that what holds for full access and for a choice to send stands there once.
+ */
+export function accessText(
+  r: Reader,
+  key: string,
+  value: Json,
+  all: readonly Changed[] = [{ key, value }],
+): string[] {
   const kind = SEND_KEY.exec(key)?.[1] as RecipientKind | undefined;
   if (kind !== undefined)
     return value === 'send'
-      ? [`${PEOPLE[kind]}: send without showing you first.`, reachesOthers() ? SENDS : NONE_SENDS]
+      ? [
+          `${PEOPLE[kind]}: send without showing you first.`,
+          ...(reachesOthers() ? [SENDS] : [...(isSaidOf(all) ? [] : [NONE_SENDS]), COUNTS_LATER]),
+        ]
       : [`${PEOPLE[kind]}: show me first.`];
   const bot = botOfAccess(key);
   const who = bot === null ? 'every bot' : `the bot ${bot}`;
@@ -180,26 +224,41 @@ export function accessText(r: Reader, key: string, value: Json): string[] {
   const manifest = accessManifest();
   if (said === null) return [`${bot === null ? 'No choice' : 'No choice of its own'} for ${who}.`];
   if (said === ASK_FIRST || manifest === undefined) return [`Ask first, for ${who}.`];
+  const reading = onlyReading(r, bot);
+  const beside = [
+    ...(reading.length === 0 ? [] : [waitsForMode(reading)]),
+    ...(reachesOthers() ? [] : [NONE_SENDS]),
+  ];
   const before = findItem(r, 'thing_setting', key);
   const had = before === null ? null : (countingAccess(key, before.value, before.trust) as AccessValue);
   const from = had === null || had === ASK_FIRST ? undefined : manifest.byDigest(had.manifest);
   if (had !== null && had !== ASK_FIRST && from !== undefined) {
     const rows = manifest.added(had.manifest);
-    return [`Full access for ${who}, with what is new in this version:`, ...list(manifest.sheet(rows).on)];
+    return [
+      `Full access for ${who}, with what is new in this version:`,
+      ...list(manifest.sheet(rows).on),
+      ...beside,
+    ];
   }
   const { on, off } = manifest.sheet();
   return [
-    `Full access for ${who}. It works without asking about your own things, also when you are away.`,
+    bot !== null && reading.length > 0
+      ? `Full access for ${who}. Once it has another mode it works without asking about your own things, also when you are away.`
+      : `Full access for ${who}. It works without asking about your own things, also when you are away.`,
+    ...beside,
     ...under('What this turns on:', on),
     ...under(
       'What still asks you first:',
       off.filter((l) => !staysOff(l)),
     ),
     ...under('What stays off:', off.filter(staysOff)),
-    ...RISKS,
+    ...RISKS(reachesOthers()),
     'You can take this back at any time with one tap.',
   ];
 }
+/** Full access is turned on in the same change, and its own words say it. "Ask first" beside this says nothing of it. */
+const isSaidOf = (all: readonly Changed[]): boolean =>
+  all.some((i) => isAccessKey(i.key) && isWideAccess(i.value));
 const list = (lines: readonly string[]): string[] => lines.map((l) => `• ${l}`);
 const under = (heading: string, lines: readonly string[]): string[] =>
   lines.length === 0 ? [] : [heading, ...list(lines)];

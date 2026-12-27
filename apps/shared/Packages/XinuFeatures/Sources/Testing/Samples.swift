@@ -28,7 +28,7 @@
       ).kind
       let fromBot = [
         "text", "question", "file", "progress", "table", "trip", "view", "digest", "files",
-        "screen_help",
+        "screen_help", "secret_form",
       ]
       .contains(kind)
       return CardRecord(
@@ -121,6 +121,18 @@
             LookedPlace(label: "Your space Work", state: .otherSpace, found: 0),
           ], waits: waits && !isEmpty ? true : nil, chosen: chosen, problem: problem))
     }
+
+    public static let secretForm = CardRecord.Body.secretForm(
+      SecretFormCard(
+        itemKind: .login,
+        fields: [
+          VaultFieldShown(name: "user", secret: false),
+          VaultFieldShown(name: "password", secret: true),
+        ], why: "To sign in at rail.example for the Sunday train.", bot: "poppy"))
+    public static let outsideForm = CardRecord.Body.secretForm(
+      SecretFormCard(
+        itemKind: .code, fields: [VaultFieldShown(name: "code", secret: true)],
+        why: "For the gate at the cabin.", bot: "poppy", outside: true))
 
     public static let table = CardRecord.Body.table(
       TableCard(
@@ -575,6 +587,7 @@
     public static let access = """
       thing_setting full_access: not set -> {"choice":"on","manifest":"c8935a8b6b5a9404f4abd6dd5f82c26d501297ac44746744e5123e2ab328c604"} (loosens)
       Full access for every bot. It works without asking about your own things, also when you are away.
+      In this version full access lets no bot send by itself: each message that a bot writes waits for your Send. A bot can still act outside unasked, for example at home or through a tool of an outside service, which can send something too. That takes a permission that you signed for it, or a bot whose own mode is to work without asking: then only in work that you began, while you are there, and until it has read something from outside. What you set to ask each time, or turned off, stays so.
       What this turns on:
       • Ask you things and show you cards, files and progress in your chats
       • Show you tables, charts and small screens it puts together, and change them
@@ -604,13 +617,13 @@
       What stays off:
       • Spending real money
       • Unlocking doors, opening garage doors, gates and valves, switching off alarms, switching on heaters, ovens and whatever else heats, and setting a thermostat outside its limits or to any mode but off
-      Accepted risk 23: text from outside can fool a bot into changing your own things, or into a message to people you set to "send". After such text a message asks you first, unless a permission that you signed covers text from outside, so what remains is what gets past that check. The list "Done for you" shows what was done, and Undo brings your files back for at least 7 days, but cannot call back a message.
+      Accepted risk 23: text from outside can fool a bot into changing your own things. The list "Done for you" shows what was done, and Undo brings your files back for at least 7 days. Once you sign for a version that can send, it could also be a message to people you set to "send".
       Accepted risk 25: programs that a bot writes and runs itself run on this Mac in a closed workspace without you reading them. A script, a Makefile or a package.json that it writes into your folders runs outside of that, with all your rights, once you or a program of yours starts it.
       Accepted risk 26: a message can steer the answer that its own sender gets. For money and promises code looks for a list of words, so "no amount or commitment was detected" does not mean that there is none.
       You can take this back at any time with one tap.
       thing_setting send.known: not set -> "send" (loosens)
       People you have written to: send without showing you first.
-      In this version full access lets no bot send by itself, so a message still waits for you, unless a permission that you signed covers it. A tool of an outside service can also send one for a bot whose own mode is to work without asking, unless that tool is "Off" or set to "Ask each time". This choice counts once you have signed for a version that can send.
+      This choice counts once you have signed for a version that can send.
       """
 
     /// The same when a new version can do more than was signed for.
@@ -619,6 +632,7 @@
       thing_setting full_access: {"choice":"on","manifest":"1111111111111111111111111111111111111111111111111111111111111111"} -> {"choice":"on","manifest":"2222222222222222222222222222222222222222222222222222222222222222"} (loosens)
       Full access for every bot, with what is new in this version:
       • Search the web and read pages
+      In this version full access lets no bot send by itself: each message that a bot writes waits for your Send. A bot can still act outside unasked, for example at home or through a tool of an outside service, which can send something too. That takes a permission that you signed for it, or a bot whose own mode is to work without asking: then only in work that you began, while you are there, and until it has read something from outside. What you set to ask each time, or turned off, stays so.
       """
 
     public static func proposal(
@@ -929,18 +943,27 @@
     public static let people: [Slug: [FakePeople.Person]] = [
       "personal": [
         FakePeople.Person(
-          "ent_orla", "Orla Quist", ["orla@quist.example", "+442079460101"], audience: "friend",
-          isConfirmed: true),
-        FakePeople.Person("ent_studio", "studio@quist.example", ["studio@quist.example"]),
+          "ent_orla", "Orla Quist", ["orla@quist.example", "+442079460101"],
+          nameFrom: .addressBook, audience: "friend", isConfirmed: true),
+        FakePeople.Person(
+          "ent_studio", "studio@quist.example", ["studio@quist.example"], nameFrom: .message),
         FakePeople.Person(
           "ent_mara", "Mara Lind", ["mara@example.com", "mara.lind@north.example"],
-          audience: "family", isConfirmed: true, voicePin: "personal-friend"),
+          nameFrom: .owner, audience: "family", isConfirmed: true, voicePin: "personal-friend"),
         FakePeople.Person("ent_kim", "Kim", ["+12025550143"], audience: "friend"),
       ],
       "work": [
         FakePeople.Person(
-          "ent_tom", "Tom Barr", ["tom@barr.example"], audience: "colleague", isConfirmed: true)
+          "ent_tom", "Tom Barr", ["tom@barr.example"], nameFrom: .addressBook,
+          audience: "colleague", isConfirmed: true)
       ],
+    ]
+
+    public static let others: [Slug: [EntityOther]] = [
+      "personal": [
+        EntityOther(entityId: "ent_market", kind: .place, name: "Harbour Market"),
+        EntityOther(entityId: "ent_pottery", kind: .org, name: "Quist Pottery", nameFrom: .owner),
+      ]
     ]
 
     public static func notice(
@@ -1095,6 +1118,19 @@
           .question(QuestionCard(prompt: "?", allowFreeText: true, answer: trick)),
           .question(
             QuestionCard(prompt: Self.lookAlike, options: ["Approve", trick], allowFreeText: false)),
+        ]
+      case .secretForm:
+        return [
+          Self.secretForm, Self.outsideForm,
+          .secretForm(SecretFormCard(itemKind: .note, fields: [], why: "")),
+          .secretForm(
+            SecretFormCard(
+              itemKind: .unknown("retina"),
+              fields: [VaultFieldShown(name: word, secret: true)], why: long, bot: trick)),
+          .secretForm(
+            SecretFormCard(
+              itemKind: .login, fields: [], why: trick,
+              saved: VaultChip(item: "itm_1", kind: .login, title: trick, hint: VaultHint()))),
         ]
       case .draft:
         var many = Self.mail

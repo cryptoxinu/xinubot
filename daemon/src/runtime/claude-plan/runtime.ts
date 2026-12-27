@@ -17,6 +17,7 @@
 import { mkdir, rm } from 'node:fs/promises';
 import type { ErrorBody, Json, Labels } from '@xinu/proto';
 import { takesUp } from '../../engine/again.ts';
+import { isOwnersTurn } from '../../engine/rows.ts';
 import { LeaseLost, LegEnded, type NewUsage, type RunContext } from '../../engine/types.ts';
 import { localWhen } from '../../engine/zone.ts';
 import { XinuError, errorFields } from '../../errors.ts';
@@ -54,7 +55,8 @@ import type { PictureReader } from '../picture-reader.ts';
 import { noteReader, picturesIn, readAs } from '../pictures.ts';
 import { contextPolicy } from '../provider-check.ts';
 import type { AgentRuntime, RuntimeEvent, SessionHandle, SessionSpec, TurnInput } from '../types.ts';
-import { type AdmitDeps, type TurnFacts, admit } from './admission.ts';
+import { type AdmitDeps, type LeaveDecision, type TurnFacts, admit, needsLeave } from './admission.ts';
+import type { LeaveRefusal, PlanLeaves, ReservedTurn } from '../plan-leaves.ts';
 import { accountDiffers } from './billing.ts';
 import { HANDOVER_MAX_CHARS, buildHandover, systemPromptOf } from './handover.ts';
 import { toolGate } from './gate.ts';
@@ -137,6 +139,12 @@ export interface RuntimeDeps {
   startupMs?: number | undefined;
   /** What makes a turn admissible on the subscription: provider, space policy and live billing (A4, A7). */
   admit: AdmitDeps;
+  /**
+   * The owner's signed leaves (R-637). Present for both plans, so the one engine decides for Claude and Codex alike. A
+   * turn that needs a leave (not an attended root owner turn) is reserved before the prompt and marked right before it
+   * leaves; without this the lane runs attended owner turns alone, as it did before R-637. Absent in older tests.
+   */
+  planLeaves?: PlanLeaves | undefined;
   /**
    * Says that a run is about to work with this sign-in, and how it is ended when the owner takes the sign-in away. It
    * gives back what is to be called once the run is over, and throws when the sign-in is on its way out (LN-42).
@@ -265,6 +273,24 @@ interface Turn {
   cost: number;
 }
 
+/** Why no plan turn is available, in the owner's words, for the `provider_not_allowed` the run falls back on. */
+function leaveRefusal(refused: LeaveRefusal): string {
+  switch (refused) {
+    case 'foreign_origin':
+      return 'only the owner’s own work runs on a plan by a leave';
+    case 'share_used':
+      return 'the leave’s turns for the day are used up';
+    case 'account_changed':
+      return 'the plan sign-in is another account now';
+    case 'waits':
+      return 'the owner is being answered on this sign-in';
+    case 'no_leave':
+      return 'no signed leave covers this run';
+    case 'already':
+      return 'this turn was already sent on the plan';
+  }
+}
+
 export class ClaudePlanRuntime implements AgentRuntime {
   readonly #deps: RuntimeDeps;
   readonly #log: string;
@@ -301,6 +327,9 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #toolParts: Part[] = [];
   /** The turn in flight, so each tool call can be written into its open step as it finishes (LN-8), not only at close. */
   #current: Turn | null = null;
+  /** The plan-leave turn reserved for this send, and whether its prompt was marked as sent (R-637 points 5, 6, 9). */
+  #planTurn: ReservedTurn | null = null;
+  #planSent = false;
   /** The idle deadline: it fires if the child sends no frame for `idleMs`, failing the turn as stalled (N8). */
   #idle: { cancel(): void } | null = null;
   /** The grace timer that force-closes a child that did not stop on its own after an owner interrupt (N8). */
@@ -484,16 +513,51 @@ export class ClaudePlanRuntime implements AgentRuntime {
 
   /** The facts admission reads for this turn, from the spec chain and the live run. */
   #factsFor(ctx: RunContext): TurnFacts {
-    const { spec } = this.#here();
+    const { spec, plan } = this.#here();
     const chosen = spec.chain[0];
     if (chosen === undefined) throw new XinuError('invalid_argument', 'claude-plan turn with an empty chain');
-    return {
-      attended: ctx.run.attended,
-      parentId: ctx.run.parentId ?? null,
+    const base: TurnFacts = {
+      // The one `isOwnersTurn` the planner reads, so admission can never disagree with it (R-637 point 12).
+      ownersTurn: isOwnersTurn(ctx.run),
       // The provider the resolver chose for this turn; admission checks it against the one this lane serves.
       provider: chosen.provider,
       refs: spec.chain,
       policy: this.#policy(ctx),
+    };
+    // An attended root owner turn needs no leave (R-637 point 1); every other turn carries the `look` decision, or the
+    // standing reservation once this turn has one, so re-checking admission after the reservation takes no second turn.
+    return needsLeave(base) ? { ...base, turn: this.#leaveDecision(ctx, plan.profile) } : base;
+  }
+
+  /** Whether a leave covers this non-exempt turn: the live reservation if held, else a read-only `look` (point 5). */
+  #leaveDecision(ctx: RunContext, account: string): LeaveDecision {
+    if (this.#planTurn !== null) return { ok: true };
+    if (ctx.run.origin !== 'owner') return { refused: 'foreign_origin' };
+    const covers =
+      this.#deps.planLeaves?.probe({ id: ctx.run.id, attended: ctx.run.attended }, account) ?? false;
+    return covers ? { ok: true } : { refused: 'no_leave' };
+  }
+
+  /** Reserves the plan turn for a non-exempt run. Null to go on; a done event when no leave covers it now. */
+  #reservePlan(ctx: RunContext, turn: Turn): RuntimeEvent | null {
+    const leaves = this.#deps.planLeaves;
+    const exempt = isOwnersTurn(ctx.run);
+    if (leaves === undefined || exempt) return null;
+    const res = leaves.reserve({
+      runId: ctx.run.id,
+      stepId: turn.stepId,
+      attempt: 0,
+      account: this.#here().plan.profile,
+      attended: ctx.run.attended,
+    });
+    if ('turn' in res) {
+      this.#planTurn = res.turn;
+      return null;
+    }
+    return {
+      type: 'done',
+      reason: 'error',
+      error: bodyOf('provider_not_allowed', leaveRefusal(res.refused)),
     };
   }
 
@@ -580,6 +644,10 @@ export class ClaudePlanRuntime implements AgentRuntime {
     let promotion: { record: Entry[]; live: Entry[] } | null = null;
     const tail = await this.#deps.contexts.tail(spec.threadId);
     if (tail !== null && tail.runId === ctx.run.id) {
+      // A run whose plan prompt was marked as sent but got no answer never reaches here after a restart: the engine's
+      // one start sweep ends it with "Try again" before any worker or lane takes it up (R-637 points 2, 9), so it is
+      // never re-sent and the owner is never asked twice. A turn reserved but not marked (the crash came before the
+      // prompt) was given back by the same sweep, and its unanswered step is promoted and sent now as usual.
       if (!isAnswered(tail.step))
         promotion = splitAsked(spec.history, ctx.run.id, await this.#deps.contexts.open(ctx.run.id));
       else if (input.input.length === 0 && this.#steered.length === 0 && resumed.length === 0) {
@@ -601,80 +669,95 @@ export class ClaudePlanRuntime implements AgentRuntime {
     // the step's own input is what is new alone — the promoted words are pushed below but not re-stored (EN-18).
     const turn = this.#begin(input, ctx, resumed);
     this.#current = turn;
-    // The new input carries its own labels; a space it widened to may forbid this provider, so admission runs once
-    // more now that those labels are known, before any prompt leaves (audit N6).
-    const after = admit(this.#factsFor(ctx), this.#deps.admit);
-    if (!after.ok) {
-      this.#close(turn, 'failed', null);
-      yield { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', after.reason) };
-      return;
-    }
-    const reserved = this.#reserve(turn);
-    if (reserved !== null) {
-      this.#close(turn, 'failed', null);
-      yield reserved;
-      return;
-    }
-
-    const session = this.#session;
-    if (this.#left.signal.aborted) {
-      this.#close(turn, 'failed', null);
-      throw signedOut();
-    }
-    if (session === null) throw new XinuError('provider_error', 'claude-plan has no session');
-
-    // The owner stop reaches the turn through the run's abort signal, and must reach the *opening* too: a stop while the
-    // init frame is still awaited ends at once, not after the start-up deadline (N8, LN-18, ruling 7).
-    const onAbort = (): void => this.#abortTurn();
-    if (signal.aborted) onAbort();
-    else signal.addEventListener('abort', onAbort, { once: true });
+    // A turn that needs a leave is reserved now, by its identity (run, step, attempt), before the prompt (R-637 point
+    // 5). A refusal hands the run to its next model. Done here, the standing reservation makes the admission re-check
+    // below take no second turn.
+    const noLeave = this.#reservePlan(ctx, turn);
     try {
-      // The real program emits nothing until this first message, so push, then read and check the init frame it then
-      // sends, holding all text and tool calls back until the full check passes (LN-2). A reused session is verified.
-      const open = promotion?.live ?? [];
-      const seen = await this.#picturesOf(turn, [...open, ...turn.step.input], read.told, signal);
-      const isSeen = (blob: string): boolean => seen.has(blob);
-      const message = await buildUserMessage(
-        {
-          ...{ redactor: this.#deps.redactor, log: this.#deps.log },
-          image: (blob) => Promise.resolve(seen.get(blob) ?? null),
-        },
-        {
-          ...{ handover, resumed, runId: ctx.run.id, thread: ctx.run.threadId },
-          ...{ open: this.#noted(open, isSeen), input: this.#noted(turn.step.input, isSeen) },
-        },
-      );
-      const held = this.#heldBack(ctx, signal);
-      if (held !== null) {
-        this.#close(turn, held.reason === 'error' ? 'failed' : 'done', null);
-        // It does not know what was not sent, so the next turn hands the conversation over anew.
-        await this.#closeSession();
-        yield held;
+      if (noLeave !== null) {
+        this.#close(turn, 'failed', null);
+        yield noLeave;
         return;
       }
-      session.push(message);
-      turn.shown = [...seen.keys()];
-      if (seen.size > 0) turn.instead = read.passed;
-      this.#deps.pictures()?.sent(ctx.run.id, turn.shown);
-      if (fresh) {
-        const failed = await this.#becomeReady(signal);
-        if (failed !== null) {
-          const stopped = failed.type === 'done' && failed.reason === 'interrupted';
-          this.#close(turn, stopped ? 'done' : 'failed', null);
-          yield failed;
+      // The new input carries its own labels; a space it widened to may forbid this provider, so admission runs once
+      // more now that those labels are known, before any prompt leaves (audit N6).
+      const after = admit(this.#factsFor(ctx), this.#deps.admit);
+      if (!after.ok) {
+        this.#close(turn, 'failed', null);
+        yield { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', after.reason) };
+        return;
+      }
+      const reserved = this.#reserve(turn);
+      if (reserved !== null) {
+        this.#close(turn, 'failed', null);
+        yield reserved;
+        return;
+      }
+
+      const session = this.#session;
+      if (this.#left.signal.aborted) {
+        this.#close(turn, 'failed', null);
+        throw signedOut();
+      }
+      if (session === null) throw new XinuError('provider_error', 'claude-plan has no session');
+
+      // The owner stop reaches the turn through the run's abort signal, and must reach the *opening* too: a stop while the
+      // init frame is still awaited ends at once, not after the start-up deadline (N8, LN-18, ruling 7).
+      const onAbort = (): void => this.#abortTurn();
+      if (signal.aborted) onAbort();
+      else signal.addEventListener('abort', onAbort, { once: true });
+      try {
+        // The real program emits nothing until this first message, so push, then read and check the init frame it then
+        // sends, holding all text and tool calls back until the full check passes (LN-2). A reused session is verified.
+        const open = promotion?.live ?? [];
+        const seen = await this.#picturesOf(turn, [...open, ...turn.step.input], read.told, signal);
+        const isSeen = (blob: string): boolean => seen.has(blob);
+        const message = await buildUserMessage(
+          {
+            ...{ redactor: this.#deps.redactor, log: this.#deps.log },
+            image: (blob) => Promise.resolve(seen.get(blob) ?? null),
+          },
+          {
+            ...{ handover, resumed, runId: ctx.run.id, thread: ctx.run.threadId },
+            ...{ open: this.#noted(open, isSeen), input: this.#noted(turn.step.input, isSeen) },
+          },
+        );
+        const held = this.#heldBack(ctx, signal);
+        if (held !== null) {
+          this.#close(turn, held.reason === 'error' ? 'failed' : 'done', null);
+          // It does not know what was not sent, so the next turn hands the conversation over anew.
+          await this.#closeSession();
+          yield held;
           return;
         }
-      }
-      this.#armIdle();
-      for await (const e of this.#drain(turn, signal)) {
-        // The owner reads in a line that the plan looked at what another model was meant to.
-        if (e.type === 'done' && e.reason === 'end' && turn.instead !== null)
-          yield { type: 'answered', ref: turn.ref, seen: true, passed: turn.instead };
-        yield e;
+        session.push(message);
+        turn.shown = [...seen.keys()];
+        if (seen.size > 0) turn.instead = read.passed;
+        this.#deps.pictures()?.sent(ctx.run.id, turn.shown);
+        if (fresh) {
+          const failed = await this.#becomeReady(signal);
+          if (failed !== null) {
+            const stopped = failed.type === 'done' && failed.reason === 'interrupted';
+            this.#close(turn, stopped ? 'done' : 'failed', null);
+            yield failed;
+            return;
+          }
+        }
+        this.#armIdle();
+        for await (const e of this.#drain(turn, signal)) {
+          // The owner reads in a line that the plan looked at what another model was meant to.
+          if (e.type === 'done' && e.reason === 'end' && turn.instead !== null)
+            yield { type: 'answered', ref: turn.ref, seen: true, passed: turn.instead };
+          yield e;
+        }
+      } finally {
+        signal.removeEventListener('abort', onAbort);
+        this.#clearIdle();
       }
     } finally {
-      signal.removeEventListener('abort', onAbort);
-      this.#clearIdle();
+      // Whatever is thrown between the reservation and the answer, the turn is settled if its prompt went out, else
+      // given back (R-637 point 11). On a clean path `#close` already ran, so this is a no-op.
+      this.#resolvePlanTurn();
     }
   }
 
@@ -721,12 +804,32 @@ export class ClaudePlanRuntime implements AgentRuntime {
   #heldBack(ctx: RunContext, signal: AbortSignal): Extract<RuntimeEvent, { type: 'done' }> | null {
     if (signal.aborted) return { type: 'done', reason: 'interrupted' };
     const decision = admit(this.#factsFor(ctx), this.#deps.admit);
-    if (decision.ok) return null;
-    return { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', decision.reason) };
+    if (!decision.ok)
+      return { type: 'done', reason: 'error', error: bodyOf('provider_not_allowed', decision.reason) };
+    // The durable mark, right before the prompt leaves (R-637 point 6): it looks once more and only then may the prompt
+    // go out. A leave taken back, narrowed below what is used, or a sign-in that is another account by now sends nothing.
+    if (this.#planTurn !== null) {
+      const marked = this.#deps.planLeaves?.send(this.#planTurn.id, this.#here().plan.profile) ?? {
+        ok: true,
+      };
+      if ('refused' in marked) {
+        if (marked.refused === 'waits') this.#deps.planLeaves?.release(this.#planTurn.id);
+        this.#planTurn = null;
+        return {
+          type: 'done',
+          reason: 'error',
+          error: bodyOf('provider_not_allowed', leaveRefusal(marked.refused)),
+        };
+      }
+      this.#planSent = true;
+    }
+    return null;
   }
 
   #resetTurn(): void {
     this.#queue = new EventQueue();
+    this.#planTurn = null;
+    this.#planSent = false;
     this.#textIndex = 0;
     this.#toolParts = [];
     this.#pendingWait = null;
@@ -1781,6 +1884,19 @@ export class ClaudePlanRuntime implements AgentRuntime {
     }
   }
 
+  /**
+   * Resolve the plan-leave turn once, wherever the turn ends (R-637 point 11): used once its prompt was marked as sent
+   * (point 6), given back when nothing left (point 9's live counterpart). Idempotent — a kill before it runs leaves the
+   * row held, which the start sweep settles by the same rule. Called from `#close` and from the turn's `finally`, so a
+   * throw on any path still settles or returns the reservation.
+   */
+  #resolvePlanTurn(): void {
+    if (this.#planTurn === null) return;
+    if (this.#planSent) this.#deps.planLeaves?.settle(this.#planTurn.id);
+    else this.#deps.planLeaves?.release(this.#planTurn.id);
+    this.#planTurn = null;
+  }
+
   #close(
     turn: Turn,
     status: 'done' | 'failed',
@@ -1788,6 +1904,7 @@ export class ClaudePlanRuntime implements AgentRuntime {
     hold?: Pick<Held, 'by' | 'shows'>,
   ): Held | null {
     this.#current = null;
+    this.#resolvePlanTurn();
     const { ctx, stepId } = turn;
     if (turn.ticket !== null) {
       const usage: NewUsage | null =

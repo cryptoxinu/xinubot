@@ -61,6 +61,8 @@ export interface ResolverParts {
   control: () => ModelControl | null;
   /** Without it nothing is chosen by the task, and what would be left to that has no model. */
   facts: () => ModelFacts | null;
+  /** Whether the owner's signed leave could let a run draw on a plan (R-637), asked through `PlanLeaves.look`. */
+  leaveCovers?: (r: Reader, run: { id: string; attended: boolean }) => boolean;
 }
 /** The models of one layer, and of one that Automatic fills what it says of them. */
 interface Written {

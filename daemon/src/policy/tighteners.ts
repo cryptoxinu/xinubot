@@ -2,7 +2,7 @@ import type { Case } from './case.ts';
 import type { Errand } from './errand.ts';
 import { type Outward, composedIn, isWithinLimits, learnedLimit, sourceOf, typedInto } from './composed.ts';
 import { isOfFew } from './calendar-limits.ts';
-import { disclosureOf } from './disclosure.ts';
+import { disclosureOf, takesPrivate } from './disclosure.ts';
 import { changesFiles, freeRule } from './free-list.ts';
 import type { AccessAnswer } from './kinds.ts';
 import { isFromOutside } from '../tools/labels.ts';
@@ -15,6 +15,8 @@ export interface Tight {
   untrusted: boolean;
   address: AddressAnswer;
   disclosure: 'none' | 'logged' | 'ask';
+  /** Something private goes to somebody new. That asks wherever a permission stands that does not cover it. */
+  carries: boolean;
   /** More text for a page than an untrusted context may write there by itself, and whether the owner said no to it. */
   typed: 'none' | 'logged' | 'ask' | 'refused';
   control: boolean;
@@ -41,12 +43,15 @@ export function tightenersOf(
   // It stays with the owner and can be taken back, so (a) and (c) add nothing (R-155). Addresses and typed text do.
   const isOwn = access?.goes === 'own';
   const isFree = freeRule(c) !== null || (isOwn && access.asks === undefined && staysOwn(c) && isOfFew(c));
-  const disclosure = disclosureOf(c);
+  // Whatever private leaves is written down, also where nobody is asked about it.
+  const takes = takesPrivate(c);
+  const found = disclosureOf(c);
+  const disclosure = found === 'none' && takes ? 'logged' : found;
   // Whether the owner's yes for this task is there is asked in one place, before any grant is looked for (R-540).
   if (errand !== null) {
     const outward = [address.outward, text === null ? null : { ...text, how: 'chosen' as const }];
     return {
-      ...{ untrusted: false, control: false, address: address.answer },
+      ...{ untrusted: false, control: false, carries: false, address: address.answer },
       ...{
         typed: text === null ? 'none' : 'logged',
         disclosure: disclosure === 'ask' ? 'logged' : disclosure,
@@ -59,6 +64,7 @@ export function tightenersOf(
     untrusted: labels.untrusted && c.external && !isFree,
     address: address.answer,
     disclosure: (isFree || isOwn) && disclosure === 'ask' ? 'logged' : disclosure,
+    carries: !isFree && !isOwn && takes,
     typed:
       planned && marked ? 'logged' : !over ? 'none' : answerFor(c, text.origin) === 'no' ? 'refused' : 'ask',
     control: risks.includes('unclassified_control'),

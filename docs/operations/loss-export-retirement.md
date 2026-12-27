@@ -21,18 +21,40 @@ could not do without.
 ## What the vault holds, and who can open it
 
 - What you gave the bot to keep (logins, cards, papers, codes) is sealed. A phone or a Mac you use keeps the names
-  and no value, unless you switched "Keep on this device" on for an item.
-- An item on "Ask me" or "Never" opens only with your face or finger on one of your devices, or with the
-  recovery key from paper. Nothing on the Mac that runs Xinu Bot opens it.
+  and no value, unless you switched "Available offline" on for an item. Even then only your face or finger opens it.
+- An item on "Ask me" or "Never" opens only with your face or finger on one of your devices, or with the recovery
+  key from paper. Nothing on the Mac that runs Xinu Bot opens it.
 - An item on "Always" can be opened by that Mac. If that Mac is lost or taken over, treat those items as seen:
   change their passwords and block those cards first. The printed list names them.
+- "Who can open it", at the end of the vault's page, names every device that opens the vault, and the recovery key.
+  Keep two ways in: two devices, or one device and the recovery key. With none left, nobody can open the vault again.
+
+What a lost thing opens, and what you do then:
+
+- **Your phone, or a Mac you use:** nothing without your face or finger. What was "Available offline" lies on it,
+  sealed. Go through list 1, then "Change the vault's key".
+- **The Mac that runs Xinu Bot:** what was on "Always", and what you gave a bot before your first Face ID in the
+  vault. Go through list 2, then set new passwords for those.
+- **A backup, without the recovery key:** nothing, and there is nothing to do.
+- **The recovery key on paper:** everything, for somebody who also has a backup or that Mac. Make a new one, "Change
+  the vault's key", and delete the older backups.
+- **Your face or finger, set up again on a device:** nothing, as that device no longer opens the vault. Let it in
+  from another device, or with the recovery key.
+
+After a restore every item is there and none is on "Always": bots ask you each time. One card in the vault lists what
+was on "Always", and one Face ID turns it on again.
 
 ## 1. A phone or a Mac you use is lost
 
 1. From another paired device: remove the lost one in Xinu Bot. Do this first. It ends its connection within seconds.
-2. Look at what happened since you last held it: approvals, sends, grants.
-3. Lock or erase it through its maker's "find my device" service.
-4. Pair the replacement. It gets new keys.
+   In the vault, "Who can open it" and "I lost it" do the same and change the vault's key too. To a bot you can also
+   say "I lost my phone": it opens that page and changes nothing by itself.
+2. If you removed it elsewhere: "Change the vault's key", on the same page. The key that the lost device had opens
+   nothing on the Mac from then on. Older backups still hold the vault under the former key, but nobody opens a backup
+   without your recovery key.
+3. Look at what happened since you last held it: approvals, sends, grants.
+4. Lock or erase it through its maker's "find my device" service.
+5. Pair the replacement. It gets new keys, and asks to be let into the vault: another device or the recovery key does.
 
 A device that is switched off hears nothing. It clears its copy when it next connects, and after 30 days offline by
 itself.
@@ -49,7 +71,8 @@ under "Backup", "If This Mac Is Lost".
 4. **Suites.** Take the access away once for each, such as one account with mail, calendar and files together.
 5. **Other accounts.** Every other mail, calendar, chat and connected service, and the Telegram bot.
 6. **Keys.** Model providers, search providers and the push key. Make new ones later, on the new Mac.
-7. **Logins in the vault.** Change the passwords of the sites that Xinu Bot was signed in to.
+7. **Logins in the vault.** Change the passwords of the sites that Xinu Bot was signed in to, and whatever else the
+   list names here: that Mac could open it.
 8. **Vendors and other Macs.** End the sign-ins of the tools that worked for it, and unpair every other Mac that did.
 9. **Your devices.** Your phone and your Macs pair again with the new host. They keep what they hold until then.
 
@@ -100,6 +123,11 @@ Xinu Bot. It is no backup: nothing can be restored from it.
    `xinu export open <file> <folder>` on any computer that has the command line of Xinu Bot. The folder then holds plain
    files. Begin with `Start Here.html`.
 5. From then on the file and the folder are yours to protect. Xinu Bot cannot delete anything in them later.
+
+What the vault holds has a copy of its own, as no key and no password is in the one above: "Save a copy", at the end of
+the vault's page on your phone or Mac. You type a few words twice, one Face ID opens the vault, and you choose where the
+file goes. It is an ordinary `age` file: any program for those opens it with your words, also when Xinu Bot is gone.
+Write the words down, apart from the file. Without them nobody opens it.
 
 ## 6. Retire Xinu Bot for good
 

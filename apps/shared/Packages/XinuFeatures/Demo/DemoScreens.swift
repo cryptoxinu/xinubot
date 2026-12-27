@@ -43,7 +43,7 @@
     struct Screen: View {
       @Environment(Desk.self) private var desk
       var body: some View {
-        VaultPlace(.sample(bots: ["mara", "poppy"].map { desk.face($0) }), picked: "visa") { _ in }
+        VaultWindow(.sample(bots: ["mara", "poppy"].map { desk.face($0) }), picked: "visa") { _ in }
       }
     }
   }

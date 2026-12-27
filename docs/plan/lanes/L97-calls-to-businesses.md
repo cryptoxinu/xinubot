@@ -27,7 +27,8 @@ connects a phone service.
 
 - **First half, on a fake line:** the signed body `call` with the service, the number to call back and the first
   sentences in it; the two proofs (the number on the business's own page, the kind of line, its country and who pays
-  from a look-up behind a port), made before the sheet and again right before dialling; the reservation; the mark that
+  from a look-up behind a port), made before the sheet and again right before dialling, and compared by their facts, not
+  by their times; the reservation, which holds the line and the voice together; the mark that
   uses up the signature; one dialling for one signature, with a kill at each step; the list of numbers that do not want
   to be called, in the ledger too; the note. The fake line keeps the longest time by itself, as the real one must, and
   one variant does not and is refused.
@@ -39,15 +40,17 @@ connects a phone service.
 
 ## Tests to write first
 
-Those of R-643, by their names there. The fake line can lie: it changes the kind of a number between two look-ups, loses
-an answer, stays connected after the daemon is killed, and in one variant keeps no longest time.
+Those of R-643, by their names there. `call.same_facts` first: without a call that does go out, every "0 calls" passes
+by itself. The fake line can lie: it changes the kind of a number between two look-ups, loses an answer after it took
+the call, cannot be asked by our `actionId` in one variant, stays connected after the daemon is killed, and in one
+variant keeps no longest time.
 
 ## Gate
 
 | Command or check | Passes when |
 |---|---|
 | `pnpm test:area calls`, `pnpm test:area policy`, `pnpm check` | All green, on the fake line alone |
-| `call.once`, `call.cut_off`, `call.stale_sheet` | At most one dialling at every kill; no connected call outlives its longest time; 0 calls from a sheet of which something changed |
+| `call.same_facts`, `call.once`, `call.cut_off`, `call.stale_sheet`, `call.cost` | One connected call and its note when the facts are the same; at most one dialling at every kill; no connected call outlives its longest time; 0 calls from a sheet of which something changed |
 
 What only the owner can do, and no gate: connect a phone service with a limit a month, and a first real call after a
 lawyer's look.

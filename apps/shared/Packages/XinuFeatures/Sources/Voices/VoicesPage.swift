@@ -15,8 +15,24 @@ final class VoicesModel {
     var id: Slug { slug }
   }
 
-  private(set) var voices: [Voice]?
-  private(set) var audiences: Audiences?
+  /// What the page read, in the form in which this device keeps it.
+  private struct Files: Codable, Sendable {
+    var paths: [String]
+    var names: [Slug: String] = [:]
+    var audiences: JSONObject?
+  }
+
+  private struct Held {
+    let voices: [Voice]
+    let audiences: Audiences?
+    let purges: Int
+  }
+
+  private var held: Held?
+  /// Nothing of before a removal.
+  private var shown: Held? { held.flatMap { workspace.isClean($0.purges) ? $0 : nil } }
+  var voices: [Voice]? { shown?.voices }
+  var audiences: Audiences? { shown?.audiences }
   private(set) var problem: String?
   @ObservationIgnored private let workspace: Workspace
 
@@ -24,24 +40,31 @@ final class VoicesModel {
 
   func read() async {
     do {
-      let files = try await workspace.homeFile(HomePath.voices).files ?? []
-      var voices: [Voice] = []
-      for slug in Self.voices(files.map(\.path)) {
-        let card = try await workspace.homeFile(HomePath.card(slug))
-        let name: String? =
-          if case .object(let fields)? = card.data, case .string(let name)? = fields["name"] {
-            name
-          } else { nil }
-        voices.append(
-          Voice(
-            slug: slug, name: name ?? Words.space(slug),
-            samples: Self.samples(of: slug, files.map(\.path))))
+      let read = try await workspace.readList("voices", at: Date.now.millis) { try await files() }
+      let files = read.list
+      let voices = Self.voices(files.paths).map { slug in
+        Voice(
+          slug: slug, name: files.names[slug] ?? Words.space(slug),
+          samples: Self.samples(of: slug, files.paths))
       }
-      let map = try await workspace.homeFile(HomePath.audiences)
-      if case .object(let values)? = map.data { audiences = Audiences(values) }
-      self.voices = voices
+      held = Held(
+        voices: voices, audiences: files.audiences.flatMap { Audiences($0) }, purges: read.purges)
       problem = nil
     } catch is CancellationError {} catch { problem = Words.problem(error) }
+  }
+
+  private func files() async throws -> Files {
+    let paths = (try await workspace.homeFile(HomePath.voices).files ?? []).map(\.path)
+    var files = Files(paths: paths)
+    for slug in Self.voices(paths) {
+      let card = try await workspace.homeFile(HomePath.card(slug))
+      if case .object(let fields)? = card.data, case .string(let name)? = fields["name"] {
+        files.names[slug] = name
+      }
+    }
+    let map = try await workspace.homeFile(HomePath.audiences)
+    if case .object(let values)? = map.data { files.audiences = values }
+    return files
   }
 
   func name(of voice: Slug) -> String {
@@ -120,7 +143,7 @@ struct VoicesPage: View {
       .padding(.top, Space.l)
     } buttons: {
     }
-    .rereads(workspace, stage, on: workspace.news.rules) {
+    .rereads(workspace, stage, on: workspace.readings(workspace.news.rules)) {
       await model.read()
       await roster.suggestions.load()
     }

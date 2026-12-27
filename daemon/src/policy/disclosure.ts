@@ -20,7 +20,7 @@ export function sinkOf(c: Case): Sink | null {
 
 /** Whether text that somebody untrusted may have steered carries private things to a new place (R-023, rule 8). */
 export function disclosureOf(c: Case): 'none' | 'logged' | 'ask' {
-  const { labels, run } = c.a;
+  const { labels } = c.a;
   const sink = sinkOf(c);
   switch (sink?.kind) {
     case undefined:
@@ -28,17 +28,48 @@ export function disclosureOf(c: Case): 'none' | 'logged' | 'ask' {
     case 'listed_reader': // judged by its address
     case 'listed_search': // cut and logged by L16, and never asked for (R-268)
       return 'none';
-    case 'send': {
-      const known = new Set([...(c.a.ownRecords ?? []), `memory:${run.space}`]);
-      if (typeof c.a.destination === 'string') known.add(c.a.destination);
-      const foreign = labels.privateSources.some((s) => /^memory:.*:sensitive$/.test(s) || !known.has(s));
-      return labels.untrusted && foreign ? 'ask' : 'none';
-    }
+    case 'send':
+      return labels.untrusted && isFromElsewhere(c) ? 'ask' : 'none';
     case 'other':
       if (!labels.private) return 'none';
       if (c.a.typed?.planned === true) return 'logged';
       return labels.untrusted && !isItsOwn(c) ? 'ask' : 'logged';
   }
+}
+
+/**
+ * Whether this could take something private to a service or a person that did not have it, also where nobody untrusted had
+ * a word. A permission that does not cover this is none for it (R-023). What happens on this Mac or in the owner's own
+ * store tells nobody anything.
+ */
+export function takesPrivate(c: Case): boolean {
+  if (!c.a.labels.private || c.a.typed?.planned === true) return false;
+  const kind = sinkOf(c)?.kind;
+  if (kind === 'send') return isFromElsewhere(c);
+  return kind === 'other' && isOutward(c) && !isItsOwn(c);
+}
+/**
+ * Whether anybody but the owner can read what comes of it. Who else reads the place and who is told of it are looked at
+ * apart: guests hear of an event in a calendar that nobody shares, and those who share a calendar see one without guests.
+ */
+const isOutward = ({ a, account, recipients }: Case): boolean =>
+  mcpServer(a.tool) !== null ||
+  a.typed !== undefined ||
+  a.sink !== undefined ||
+  recipients.length > 0 ||
+  a.audience !== undefined ||
+  (a.store !== undefined && a.store.access !== 'only_owner') ||
+  (account !== null && a.reach !== 'own');
+
+/**
+ * Whether anything private here is from outside this conversation, the record of its reader and the everyday facts of
+ * this space. Private content of which nobody said where it came from is.
+ */
+function isFromElsewhere({ a }: Case): boolean {
+  const known = new Set([...(a.ownRecords ?? []), `memory:${a.run.space}`]);
+  if (typeof a.destination === 'string') known.add(a.destination);
+  const { privateSources } = a.labels;
+  return privateSources.some((s) => /^memory:.*:sensitive$/.test(s) || !known.has(s));
 }
 
 /** Whether all that is private here came from this server and this account of it, so that it hears nothing new (R-539). */

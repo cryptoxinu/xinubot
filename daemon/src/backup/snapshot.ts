@@ -53,9 +53,41 @@ export function readFacts(db: Pick<SqlDriver, 'prepare'>): CopyFacts {
   };
 }
 
+/** The kind of import whose input is the owner's own chats, a pasted text or an archive of them. */
+const OLD_ASSISTANT = "kind = 'folder'";
+/**
+ * What was handed over from an earlier assistant, a text or an archive, may hold more than the owner knows of, and nobody
+ * can clean it before it is read. So no copy of the data has it, also not the one from before an update. An import that
+ * such a copy brings back says that the folder has to be picked once more. A file that a chat has too stays for that.
+ * The input of every other kind only says where something came from, and stays: a plug-in is offered again by it.
+ */
+export function dropHandedOver(db: Pick<SqlDriver, 'prepare'>): void {
+  if (!hasTable(db, 'imports')) return;
+  const hasArchive = db.prepare("SELECT 1 FROM pragma_table_info('imports') WHERE name = 'archive'").get();
+  const columns = ['source_blob', ...(hasArchive === undefined ? [] : ['archive'])];
+  const files = columns.flatMap((column) =>
+    db
+      .prepare(
+        `SELECT DISTINCT ${column} AS sha FROM imports WHERE ${OLD_ASSISTANT} AND ${column} IS NOT NULL`,
+      )
+      .all()
+      .map((x) => String(x['sha'])),
+  );
+  db.prepare(
+    `UPDATE blobs SET refs = max(0, refs - (
+       SELECT count(*) FROM imports WHERE ${OLD_ASSISTANT} AND source_blob = blobs.sha256))
+     WHERE sha256 IN (SELECT source_blob FROM imports WHERE ${OLD_ASSISTANT})`,
+  ).run();
+  for (const column of columns)
+    db.prepare(`UPDATE imports SET ${column} = NULL WHERE ${OLD_ASSISTANT}`).run();
+  const drop = db.prepare('DELETE FROM blobs WHERE refs = 0 AND sha256 = ?');
+  for (const sha of files) drop.run([sha]);
+}
+
 /** The rows that are in no set go, but for `keeps`, with the references that they held, and then the files that nobody refers to. */
 function dropRows(db: SqlDriver, keeps: readonly string[]): void {
   db.transaction(() => {
+    dropHandedOver(db);
     for (const [table, { blob }] of Object.entries(TABLES_OUT)) {
       if (keeps.includes(table) || !hasTable(db, table)) continue;
       if (blob !== undefined)

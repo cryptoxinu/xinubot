@@ -1,6 +1,7 @@
 import type { Span } from '../schema/types.ts';
 import type { Said } from './said.ts';
 import { TALK } from '../route/cues.ts';
+import { forOnce, sentencesIn } from '../route/read.ts';
 import { STAND_IN, spokenPlainly } from '../route/spoken.ts';
 import { isForeignLimit } from './checks.ts';
 import { COMMA, hostsIn, meant } from './words.ts';
@@ -130,4 +131,33 @@ export function leftOut(said: readonly Said[], whole: readonly Span[], used: rea
       return missing.length >= (isRule(part) ? 1 : 2);
     });
   });
+}
+
+/**
+ * The sentences beside the statement that alone name a place of the task: "Cars at Rondo with my company codes." The writer
+ * has taken the place from there, so what else they say of it is the task's too. One that holds a secret is the vault's, and
+ * a question, or a wish for this once, teaches nothing.
+ */
+export function besideIt(said: readonly Said[], whole: readonly Span[], places: readonly Span[]): Span[] {
+  const isTold = (at: Span): boolean =>
+    whole.some((w) => {
+      const own = said.find((s) => s.messageId === w.messageId);
+      return own !== undefined && placeOf([{ ...own, words: wordsAt(said, w) }], wordsAt(said, at)) !== null;
+    });
+  const alone = places.filter((at) => !isTold(at));
+  return said.flatMap(({ messageId, words, items, masked }) =>
+    sentencesIn(words)
+      .map(({ start, end }) => ({ messageId, start, end }))
+      .filter((s) => {
+        const text = spokenPlainly(words.slice(s.start, s.end));
+        const holds = (x: { start: number; end: number }): boolean => x.start < s.end && s.start < x.end;
+        return (
+          alone.some((at) => at.messageId === messageId && holds(at)) &&
+          !whole.some((w) => w.messageId === messageId && holds(w)) &&
+          ![...items, ...masked].some(holds) &&
+          !text.endsWith('?') &&
+          !forOnce(text)
+        );
+      }),
+  );
 }

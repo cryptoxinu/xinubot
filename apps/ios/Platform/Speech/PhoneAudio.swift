@@ -1,0 +1,105 @@
+import AVFAudio
+import CallKit
+import Synchronization
+import UIKit
+import XinuSpeech
+
+/// The audio session of the phone: who has the microphone, and where sound comes out.
+final class PhoneAudio: AudioSessionController {
+  private let told = AudioEvents()
+  private let calls: Calls
+  /// Set once and only read again at the end.
+  nonisolated(unsafe) private let observers: [any NSObjectProtocol]
+  private static var session: AVAudioSession { .sharedInstance() }
+
+  @MainActor init() {
+    let told = told
+    calls = Calls(told)
+    let center = NotificationCenter.default
+    func on(_ name: Notification.Name, _ act: @escaping @Sendable (Notification) -> Void)
+      -> any NSObjectProtocol
+    { center.addObserver(forName: name, object: nil, queue: nil, using: act) }
+    observers = [
+      on(AVAudioSession.didBecomeInactiveNotification) { note in
+        // The app itself ends its session after each talk, and that interrupts nothing.
+        let ended =
+          note.userInfo?[AVAudioSession.deactivationContextKey]
+          as? AVAudioSession.DeactivationContext
+        if ended?.source != .app { told.tell(.interrupted) }
+      },
+      on(AVAudioSession.mediaServicesWereResetNotification) { _ in told.tell(.interrupted) },
+      on(AVAudioSession.routeChangeNotification) { _ in told.tell(.routeChanged) },
+      on(UIApplication.didEnterBackgroundNotification) { _ in told.tell(.interrupted) },
+      on(UIApplication.protectedDataWillBecomeUnavailableNotification) { _ in
+        told.tell(.interrupted)
+      },
+    ]
+  }
+
+  deinit { for observer in observers { NotificationCenter.default.removeObserver(observer) } }
+
+  var events: AsyncStream<AudioEvent> { told.stream() }
+  var isInCall: Bool { calls.isOn }
+
+  /// A loudspeaker with Bluetooth says of itself what headphones say, so the two cannot be told apart here.
+  var privateRoute: Bool {
+    let own: Set<AVAudioSession.Port> = [
+      .headphones, .bluetoothA2DP, .bluetoothLE, .bluetoothHFP,
+    ]
+    let outputs = Self.session.currentRoute.outputs
+    return !outputs.isEmpty && outputs.allSatisfy { own.contains($0.portType) }
+  }
+
+  func beginListening() async throws {
+    let session = Self.session
+    try session.setCategory(
+      .record, mode: .default, options: [.allowBluetoothHFP, .bluetoothHighQualityRecording])
+    // Else the tick that says "listening" is not felt.
+    try? session.setAllowHapticsAndSystemSoundsDuringRecording(true)
+    try session.setActive(true)
+  }
+
+  func endListening() async {
+    let session = Self.session
+    // What played before goes on.
+    try? session.setActive(false, options: .notifyOthersOnDeactivation)
+    // With the category for recording there would be no way out for a reply.
+    try? session.setCategory(.playback, mode: .spokenAudio, options: .duckOthers)
+  }
+
+  func beginSpeaking() async {
+    let session = Self.session
+    try? session.setCategory(.playback, mode: .spokenAudio, options: .duckOthers)
+    try? session.setActive(true)
+  }
+
+  func endSpeaking() async {
+    try? Self.session.setActive(false, options: .notifyOthersOnDeactivation)
+  }
+
+  /// Whether a call goes on, in the phone or in another app.
+  private final class Calls: NSObject, CXCallObserverDelegate, Sendable {
+    /// Set once. The system calls back on the main queue.
+    nonisolated(unsafe) private let observer = CXCallObserver()
+    private let state: Mutex<Bool>
+    private let told: AudioEvents
+
+    init(_ told: AudioEvents) {
+      self.told = told
+      state = Mutex(observer.calls.contains { !$0.hasEnded })
+      super.init()
+      observer.setDelegate(self, queue: nil)
+    }
+
+    var isOn: Bool { state.withLock { $0 } }
+
+    func callObserver(_ observer: CXCallObserver, callChanged _: CXCall) {
+      let isOn = observer.calls.contains { !$0.hasEnded }
+      let isNew = state.withLock { state in
+        defer { state = isOn }
+        return state != isOn
+      }
+      if isNew { told.tell(.callChanged) }
+    }
+  }
+}

@@ -552,12 +552,20 @@ for (const [how, answer] of [
     const { d, web, things } = x;
     web.set('api.example.com/v1/things/l1', () => answer);
     assert.equal(await x.tap('on'), 'no_answer');
+    const outcome = (): unknown =>
+      d.rows("SELECT result FROM house_log WHERE cause LIKE 'you:%' ORDER BY id DESC LIMIT 1")[0]?.['result'];
+    assert.equal(outcome(), 'no_answer');
     // Now somebody switches it on at the wall.
     if (things[0] !== undefined) things[0].on = true;
     d.later(61_000);
     await view(d);
     const power = (): unknown => x.lamp().state.find((s) => s.ability === 'power')?.value;
     await until('it is seen to be on', () => power() === 'on');
+    assert.equal(
+      outcome(),
+      'no_answer',
+      'the lamp is shown as it is, and of the act nobody knows more than before',
+    );
     assert.equal(x.lamp().untried, true);
     assert.equal(await x.byBot('off'), 'refused');
   });
@@ -580,6 +588,102 @@ test('daemon.house_own: after an act that was only taken the maker is looked at 
   await until('the act', () => x.asked.includes('v1 on'));
   list.resolve();
   assert.deepEqual([await said, lists], ['confirmed', 2]);
+});
+
+test('daemon.house_own: a list that was asked for before the one that counts brings nothing back, however late it comes', async (t) => {
+  const x = await connected(t);
+  const { d, web, things } = x;
+  const { id } = x.lamp();
+  const isMissed = () => now(d).parts.find((p) => p.id === id)?.limits.missed;
+  things.push({ id: 'l2', name: 'Other lamp', on: false, online: true });
+  const late = Promise.withResolvers<void>();
+  let lists = 0;
+  web.set('api.example.com/v1/things', async () => {
+    const body = JSON.stringify({ things });
+    lists += 1;
+    if (lists === 1) await late.promise;
+    return { type: 'application/json', body };
+  });
+  // "Check now" asks for the list too, and its answer is on its way for a while.
+  const checked = x.a.check(x.id);
+  await until('the check has asked', () => lists === 1);
+  things.shift();
+  await d.phone.change('POST', '/house/read', { part: id }).catch(() => undefined);
+  assert.equal(isMissed(), true);
+  late.resolve();
+  assert.equal((await checked)['status'], 'connected');
+  assert.equal(isMissed(), true, 'it was there before, and is not now');
+  // The next question counts again.
+  things.unshift({ id: 'l1', name: 'Hall lamp', room: 'Hall', on: false, online: true });
+  await x.a.check(x.id);
+  assert.equal(isMissed(), undefined);
+});
+
+/** The next answer to the list comes when the test says so, and is what the test says. The ones after it are good. */
+function holdsList(x: Awaited<ReturnType<typeof connected>>) {
+  const answer = Promise.withResolvers<{ status: number }>();
+  let lists = 0;
+  x.web.set('api.example.com/v1/things', async () => {
+    lists += 1;
+    const body = JSON.stringify({ things: x.things });
+    const { status } = lists === 1 ? await answer.promise : { status: 200 };
+    return { status, type: 'application/json', body: status === 200 ? body : '' };
+  });
+  return { isAsked: () => lists > 0, ends: (status: number) => answer.resolve({ status }) };
+}
+
+test('daemon.house_own: a check that was refused after a newer list came does not end the sign-in', async (t) => {
+  const x = await connected(t);
+  const held = holdsList(x);
+  const checked = x.a.check(x.id).catch((e: unknown) => ({ status: String(e) }));
+  await until('the check has asked', held.isAsked);
+  await x.d.phone.change('POST', '/house/read', { part: x.lamp().id });
+  held.ends(401);
+  assert.equal((await checked)['status'], 'connected');
+  assert.equal((await x.a.view(x.id))?.words, 'working');
+  assert.equal(x.lamp().reach, 'ok');
+});
+
+test('daemon.house_own: an act that was refused after a newer list came does not end the sign-in', async (t) => {
+  const x = await connected(t);
+  const answer = Promise.withResolvers<void>();
+  let isAsked = false;
+  x.web.set('api.example.com/v1/things/l1', async () => {
+    isAsked = true;
+    await answer.promise;
+    return { status: 401, body: '' };
+  });
+  const tapped = x.tap('on');
+  await until('the lamp was asked', () => isAsked);
+  await x.d.phone.change('POST', '/house/read', { part: x.lamp().id });
+  answer.resolve();
+  assert.equal(await tapped, 'refused');
+  assert.equal((await x.a.view(x.id))?.words, 'working');
+  // The next one is of now, and is believed.
+  assert.equal(await x.tap('on'), 'refused');
+  assert.notEqual((await x.a.view(x.id))?.words, 'working');
+});
+
+test('daemon.house_own: a list that was asked for before a check that failed does not say that all is well', async (t) => {
+  const x = await connected(t);
+  const { d, web } = x;
+  const { id } = x.lamp();
+  const late = Promise.withResolvers<void>();
+  let lists = 0;
+  web.set('api.example.com/v1/things', async () => {
+    lists += 1;
+    if (lists > 1) return { status: 503, body: '' };
+    await late.promise;
+    return { type: 'application/json', body: JSON.stringify({ things: x.things }) };
+  });
+  const read = d.phone.change('POST', '/house/read', { part: id }).catch(() => undefined);
+  await until('the first list is asked for', () => lists === 1);
+  await assert.rejects(x.a.check(x.id));
+  assert.equal(lists, 2);
+  assert.equal(x.lamp().reach, 'no_answer', 'the check has said so');
+  late.resolve();
+  await read;
+  assert.equal(x.lamp().reach, 'no_answer', 'the older answer says nothing of now');
 });
 
 test('daemon.house_own: a name that leads to this Mac or into the home is not followed, whenever it begins to', async (t) => {

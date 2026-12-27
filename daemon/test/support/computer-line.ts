@@ -19,10 +19,12 @@ export class Line {
   closed: number | null = null;
   readonly #ws: WebSocket;
   readonly #device: ScriptedDevice;
+  readonly #id: string;
 
-  constructor(t: TestContext, d: ScriptedDevice) {
+  constructor(t: TestContext, d: ScriptedDevice, id: string = SCREEN) {
     this.#device = d;
-    const path = `/v1/computer/${SCREEN}`;
+    this.#id = id;
+    const path = `/v1/computer/${id}`;
     const headers = d.headers('GET', path, '', { epoch: null });
     this.#ws = new WebSocket(`ws://127.0.0.1:${d.port}${path}`, { headers, perMessageDeflate: false });
     t.after(() => this.#ws.terminate());
@@ -54,7 +56,7 @@ export class Line {
   take(takeId: string): void {
     const gen = this.last('control')?.control.gen ?? 0;
     const resumeHash = createHash('sha256').update(randomBytes(32)).digest('hex');
-    const body = { computer: SCREEN, takeId, gen, force: false, scope: 'full', record: false, resumeHash };
+    const body = { computer: this.#id, takeId, gen, force: false, scope: 'full', record: false, resumeHash };
     this.say({ kind: 'take', owner: this.#device.own({ kind: 'takeover', ...body }) });
   }
 }

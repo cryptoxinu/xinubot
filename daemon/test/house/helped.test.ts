@@ -4,7 +4,7 @@ import type { MessageBlock } from '@xinu/proto';
 import type { Connections } from '../../src/connections/service.ts';
 import { HOUSE_STEP, Helped } from '../../src/house/helped.ts';
 import { KNOWN_MAKERS, makerAskedFor } from '../../src/house/known-makers.ts';
-import { MAKERS } from '../../src/house/makers/index.ts';
+import { MAKERS, SPOKEN } from '../../src/house/makers/index.ts';
 import type { HandlerAnswer } from '../../src/runtime/turn-handlers.ts';
 import { chatHouse } from './support/chat.ts';
 
@@ -89,9 +89,9 @@ test('house.helped: a sentence that tells of a thing of a maker, and nothing els
     assert.match(m.checked, /^20\d\d-\d\d-\d\d$/);
     for (const r of m.routes) {
       if (r.by === 'matter') assert.ok(r.says !== undefined || r.some !== undefined, m.name);
-      if (r.by === 'account')
+      if (r.by === 'account' || r.by === 'near')
         assert.ok(
-          MAKERS.some((d) => `house_maker.${d.slug}` === r.service),
+          [...MAKERS, ...SPOKEN].some((d) => `house_maker.${d.slug}` === r.service),
           m.name,
         );
     }
@@ -127,6 +127,10 @@ test('house.helped: for each maker the way of the list is taken, and with none t
       new RegExp(`^I cannot reach things of ${name} yet\\. .{20}`),
     );
   assert.deepEqual(open(), before, 'with no way there is no step');
+  // Ring has an interface for developers, behind a certificate (R-463, read again on 2026-12-27).
+  const ofRing = say('I have a Ring doorbell') ?? '';
+  assert.match(ofRing, /only apps that it has certified/);
+  assert.doesNotMatch(ofRing, /no way/);
   assert.match(
     say('I have a LIFX lamp') ?? '',
     /key from your LIFX account.* Current LIFX lamps speak Matter/,

@@ -10,6 +10,7 @@ import { redirect } from '../support/fixture-web.ts';
 import { LONG, open, task } from '../support/pages.ts';
 import { pngOf, widthOf } from '../support/picture.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
+import { DEVICE } from '../support/temp-store.ts';
 import { SPACE, type WebLab, webLab } from '../support/web-lab.ts';
 
 /** The sandbox is tried when a command needs it, and until then no picture is made small. */
@@ -36,12 +37,12 @@ test(
     x.web.set('/tents', { body: pageWith('/big.png') });
     await open(x, w, 'https://example.com/start#top');
     await cards.done();
-    const card = await cards.of(SPACE, 'https://example.com/tents');
+    const card = await cards.of(SPACE, 'https://example.com/tents', DEVICE);
     assert.deepEqual(
       [card?.title, card?.site, card?.url],
       ['Tents', 'The tent shop', 'https://example.com/tents'],
     );
-    assert.deepEqual(await cards.of(SPACE, 'https://example.com/start'), card);
+    assert.deepEqual(await cards.of(SPACE, 'https://example.com/start', DEVICE), card);
     const blobs = x.p.port('blobs');
     const picture = await readBlob(blobs, card?.picture?.sha256 ?? '');
     const icon = await readBlob(blobs, card?.icon?.sha256 ?? '');
@@ -54,12 +55,12 @@ test(
 
     // Another space has not read it, and asking for the card of a link opens nothing.
     const before = x.web.asked.length;
-    assert.equal(await cards.of('home', 'https://example.com/tents'), null);
-    assert.equal(await cards.of(SPACE, 'https://example.com/never'), null);
+    assert.equal(await cards.of('home', 'https://example.com/tents', DEVICE), null);
+    assert.equal(await cards.of(SPACE, 'https://example.com/never', DEVICE), null);
     assert.equal(x.web.asked.length, before);
     // Its life is a day.
     await x.p.clock.advance(24 * 60 * 60_000 + 1);
-    assert.equal(await cards.of(SPACE, 'https://example.com/tents'), null);
+    assert.equal(await cards.of(SPACE, 'https://example.com/tents', DEVICE), null);
   },
 );
 
@@ -88,7 +89,7 @@ test(
     }
     await cards.done();
     for (const [i, picture] of pictures.entries()) {
-      const card = await cards.of(SPACE, `https://example.com/page-${i}`);
+      const card = await cards.of(SPACE, `https://example.com/page-${i}`, DEVICE);
       assert.deepEqual([card?.title, card?.icon, card?.picture], ['Tents', undefined, undefined], picture);
     }
     assert.ok(x.web.net.opened.every((a) => a.startsWith('45.20.0.')));

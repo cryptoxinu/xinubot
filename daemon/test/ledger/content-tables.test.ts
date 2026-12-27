@@ -13,7 +13,7 @@ const GOES: Record<string, Record<string, string>> = {
     ...{ entities: 'name handles card_names', contacts_sent: 'handle', recall_log: 'query items' },
     ...{ memory_audit: 'target before after', tombstones: 'reason', imports: 'source_blob report' },
     ...{ wiki_pages: 'title aliases', wiki_sources: 'ref title blob text', wiki_lines: 'text' },
-    imported_chats: 'text',
+    ...{ import_parts: 'report', imported_chats: 'text' },
     // The automations (L19a) are the first to write it.
     ...{ occurrences: 'event_blob', watches: 'state' },
     proposals: 'target diff source diff_blob change',
@@ -51,8 +51,11 @@ const GOES: Record<string, Record<string, string>> = {
   'the automations, after every purge (L19a, `purged`)': { automations: 'addresses' },
   // "Don't keep that" empties an item and its versions in its own transaction, and a line of the ledger does it again.
   'the vault, by its own purge (L80, `forget`)': {
-    ...{ vault_items: 'title person places hint plain', vault_takes: 'said' },
-    ...{ vault_versions: 'envelope host_wrap blob hint plain', vault_files: 'path stand_in kept' },
+    ...{
+      vault_items: 'title person places hint plain choice_body signed_scope held_names',
+      vault_takes: 'said',
+    },
+    ...{ vault_versions: 'envelope host_wrap blob hint plain next_owner', vault_files: 'path stand_in kept' },
   },
   // The tables came with other lanes, and the list of what L12 purges names them at its join.
   'the screens of a talk and the versions of files that were kept in it (L12, by its list of rows)': {
@@ -73,6 +76,11 @@ const GOES: Record<string, Record<string, string>> = {
   },
   'who was in touch when, and what was read for a tracker (L93, their own rows in the list of L12)': {
     ...{ contact_times: 'address', extracted_items: 'content pending_handles' },
+  },
+  'the systems of a bot (L41a, their own rows in the list of L12)': {
+    ...{ systems: 'authority', system_versions: 'manifest files given' },
+    ...{ system_runs: 'as_of because rows log', system_marks: 'instrument micro' },
+    system_orders: 'intent instrument quantity limit_micro fill_micro cost_micro',
   },
   'the jobs on files (L50a, their own rows in the list of L12)': { file_jobs: 'args checks outputs fault' },
   'the house (L92a, its own rows in the list of L12)': {

@@ -1,4 +1,5 @@
 import Foundation
+import XinuKit
 import XinuProtocol
 
 /// A time as the clock of its place shows it: `2027-03-12T09:30` in `Europe/Lisbon`. It is never moved to the zone of
@@ -12,10 +13,10 @@ struct PlaceTime: Equatable, Sendable {
 
   /// Nil for a plain date, for a zone that this device does not know, and for what is no time.
   init?(_ value: JSONValue?) {
-    guard case .object(let fields)? = value, case .string(let local)? = fields["local"],
+    guard case .object(let fields)? = value, case .string(let said)? = fields["local"],
       case .string(let name)? = fields["timeZone"]
     else { return nil }
-    self.init(local, name)
+    self.init(said, name)
   }
 
   init?(_ local: String, _ name: String) {
@@ -25,6 +26,14 @@ struct PlaceTime: Equatable, Sendable {
       Self.words(read) == local
     else { return nil }
     (self.shown, self.zone, onItsClock) = (local, zone, read)
+  }
+
+  /// It names a zone that this device knows, and at least a day there. The end of a stay often has no hour.
+  static func isOfPlace(_ value: JSONValue?) -> Bool {
+    guard case .object(let fields)? = value, case .string(let said)? = fields["local"],
+      case .string(let name)? = fields["timeZone"]
+    else { return false }
+    return PlaceTime(said.contains("T") ? said : "\(said)T00:00", name) != nil
   }
 
   var day: String { String(shown.prefix(10)) }
@@ -61,7 +70,7 @@ struct PlaceTime: Equatable, Sendable {
 
   static func town(of name: String) -> String {
     guard let slash = name.lastIndex(of: "/"), !name.hasPrefix("Etc/") else { return name }
-    return name[name.index(after: slash)...].replacing("_", with: " ")
+    return String(name[name.index(after: slash)...]).replacing("_", with: " ")
   }
 
   /// "Sun 28 Mar", and with the year where it is asked for.
@@ -70,22 +79,13 @@ struct PlaceTime: Equatable, Sendable {
     return onItsClock.formatted(withYear ? style.year() : style)
   }
 
-  var hourWords: String { onItsClock.formatted(Date.FormatStyle(timeZone: .gmt).hour().minute()) }
+  /// As the rail of the trip writes it.
+  var hourWords: String {
+    KitHour.words((Int(hour.prefix(2)) ?? 0) * 60 + (Int(hour.suffix(2)) ?? 0))
+  }
 
   /// "Sun 28 Mar 2027, 09:30, Lisbon time".
   var whole: String { "\(dayWords(withYear: true)), \(hourWords), \(town) time" }
-
-  /// The nights between two days of the calendar, whatever the clocks do.
-  static func days(from: String, to: String) -> Int {
-    guard let from = date("\(from)T00:00"), let to = date("\(to)T00:00") else { return 0 }
-    return Int((to.timeIntervalSince(from) / aDay).rounded())
-  }
-
-  /// The day so many days later.
-  static func day(_ from: String, plus days: Int) -> String {
-    guard let date = date("\(from)T00:00") else { return from }
-    return String(words(date.addingTimeInterval(TimeInterval(days) * aDay)).prefix(10))
-  }
 
   /// "7 May".
   static func words(ofDay day: String) -> String {

@@ -1,6 +1,6 @@
 ---
 name: subscriptions-and-prices
-description: Finding subscriptions, trials that end, price rises and refunds that are due.
+description: Subscriptions, trials, price rises and refunds.
 metadata:
   xinu-when: 'which subscriptions do I have; what am I still paying for that I never use; does a free trial end soon; which of them got more expensive; am I owed a refund'
   xinu-not-for: 'was I charged twice; what is on my account; how much did we spend; buy or lease; unsubscribe me from a newsletter; share prices'

@@ -23,6 +23,8 @@ type Trouble = NonNullable<ConnectionState['told']>['of'];
 function troubleOf(t: Tx, a: Account, now: number): Trouble | null {
   const c = stateOf(a);
   if (a.connection === null || a.paused || a.state === 'removing' || c.inForce === 0) return null;
+  // To sign in to a site takes its page, and the run that needs it raises the card together with that (L17).
+  if (/^site(?:\.|$)/.test(c.service)) return null;
   if (!isRoot(a)) {
     const suite = findRow(t, c.suite ?? '');
     if (suite === null || suite.paused || suite.state !== 'ok') return null;

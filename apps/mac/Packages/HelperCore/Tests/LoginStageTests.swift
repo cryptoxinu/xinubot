@@ -4,6 +4,7 @@ import HelperTestSupport
 import Testing
 import XinuProtocol
 import XinuSigning
+import XinuVaultBox
 
 @testable import HelperCore
 
@@ -21,7 +22,7 @@ private struct Bench {
   init() throws {
     host = try TestHost()
     try host.add(phone)
-    vault = VaultSealer(host: key, vault: host.vault, clock: host.clock)
+    vault = VaultSealer(host: key, vault: host.vault, state: host.state, clock: host.clock)
     desk = LoginDesk(state: host.state, vault: vault, clock: host.clock)
   }
 

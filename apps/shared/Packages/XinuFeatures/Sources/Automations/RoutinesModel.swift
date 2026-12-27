@@ -5,19 +5,39 @@ import XinuProtocol
 import XinuStore
 import XinuSync
 
-/// The routines as the Mac said them last. It stands while the app is open, so that a page is never empty on its way.
+/// The routines as the Mac said them last. They stand while the app is open and are kept on this device, so that a page is
+/// never empty on its way.
 @MainActor @Observable
 final class RoutineShelf {
-  fileprivate(set) var all: [AutomationView]?
-  /// Changes that were left before they were saved, each with what it started from, by the routine.
-  var drafts: [String: Left] = [:]
+  /// Under which name this device keeps them.
+  static let name = "routines"
 
-  struct Left {
-    let from: RoutineDraft
-    let draft: RoutineDraft
+  fileprivate var read: ListRead<AutomationsAnswer>?
+  fileprivate var isCopy = true
+  /// Changes that were left before they were saved, each with what it started from, by the routine.
+  var drafts: [String: OpenRoutine] = [:]
+  /// Of these routines a change went with a removal, and the owner has not been told yet.
+  var lost: Set<String> = []
+
+  /// Lets go of what may still have words that were removed.
+  fileprivate func forget(before purges: Int) {
+    if let read, read.purges != purges { self.read = nil }
+    for (place, left) in drafts where left.purges != purges {
+      drafts[place] = nil
+      lost.insert(place)
+    }
   }
 
   static func of(_ stage: Stage) -> RoutineShelf { stage.lasting("routines") { RoutineShelf() } }
+}
+
+extension AutomationView {
+  /// Which one the owner has before them. Both numbers count: a change that waited can be approved on another device.
+  var seen: JSONValue {
+    var seen: JSONObject = ["version": .integer(Int64(version))]
+    seen["approvedVersion"] = approvedVersion.map { .integer(Int64($0)) }
+    return .object(seen)
+  }
 }
 
 /// What the bots do by themselves, and what the owner does with one: stop it, start it now, approve it.
@@ -44,8 +64,15 @@ final class RoutinesModel {
   }
 
   var now: Date { clock() }
-  var isLoaded: Bool { shelf.all != nil }
-  var isLive: Bool { stage.host.link.isLive }
+  /// What was read. After a removal it is nothing until it has been read again, and also while one may have been missed.
+  var read: ListRead<AutomationsAnswer>? {
+    shelf.read.flatMap { stage.host.isClean($0.purges) ? $0 : nil }
+  }
+  var isLoaded: Bool { read != nil }
+  var age: ListAge { ListAge(readAt: read.map { Date(millis: $0.readAt) }, isCopy: isCopy) }
+  private var isCopy: Bool { read == nil || shelf.isCopy }
+  /// By what is only a copy nothing is signed, started or stopped.
+  var canAct: Bool { stage.host.link.isLive && !isCopy }
 
   /// Those that stand still or wait come first, and then the one that starts next.
   var routines: [AutomationView] {
@@ -56,23 +83,45 @@ final class RoutinesModel {
       case .off: 2
       }
     }
-    return (shelf.all ?? []).filter { bot == nil || $0.bot == bot }.sorted {
+    return (read?.list.automations ?? []).filter { bot == nil || $0.bot == bot }.sorted {
       (rank($0), $0.next.first ?? .max, $0.name, $0.place)
         < (rank($1), $1.next.first ?? .max, $1.name, $1.place)
     }
   }
 
   func routine(_ bot: Slug, _ slug: Slug) -> AutomationView? {
-    shelf.all?.first { $0.bot == bot && $0.slug == slug }
+    read?.list.automations.first { $0.bot == bot && $0.slug == slug }
   }
 
   func load() async {
+    await showCopy()
+    let host = stage.host
+    if !host.link.isLive { shelf.isCopy = true }
+    let asked = now
     do {
-      shelf.all = try JSONDecoder().decode(
-        AutomationsAnswer.self, from: await stage.host.read("/automations")
-      ).automations
+      let answer = try await host.readList(RoutineShelf.name, at: asked.millis) {
+        let all = try JSONDecoder().decode(
+          AutomationsAnswer.self, from: await host.read("/automations"))
+        // What rests since a restore has a page of its own.
+        return AutomationsAnswer(automations: all.automations)
+      }
+      (shelf.read, shelf.isCopy) = (answer, false)
       problem = nil
-    } catch is CancellationError {} catch { problem = Words.problem(error) }
+    } catch is CancellationError {} catch {
+      shelf.isCopy = true
+      problem = Words.problem(error)
+    }
+  }
+
+  /// What this device kept, for as long as the Mac has not answered.
+  func showCopy() async {
+    let host = stage.host
+    shelf.forget(before: host.purges)
+    guard shelf.read == nil,
+      let copy = await host.copy(of: RoutineShelf.name, as: AutomationsAnswer.self),
+      shelf.read == nil
+    else { return }
+    (shelf.read, shelf.isCopy) = (copy, true)
   }
 
   // MARK: One signature for several
@@ -89,7 +138,7 @@ final class RoutinesModel {
   /// changed since is not approved by it.
   func approve(_ views: [AutomationView]) async {
     let refs = views.compactMap(\.sheet?.ref)
-    guard isLive, !refs.isEmpty else { return }
+    guard canAct, !refs.isEmpty else { return }
     let body = OwnerAutomation(
       expiresAt: 0, epoch: 0, deviceId: "", nonce: "", purpose: .enable, items: refs)
     await stage.perform(.sign(.owner(.automation(body))), card: nil)
@@ -98,8 +147,8 @@ final class RoutinesModel {
   // MARK: Acts
 
   func startNow(_ view: AutomationView) async {
-    guard view.canStartNow, await send(view, "run") else { return }
-    said[view.place] = "Started."
+    guard view.canStartNow, let answer = await send(view, "run") else { return }
+    said[view.place] = RoutineWords.begun(try? answer.read(AutomationRunAnswer.self))
   }
 
   /// Less needs no signature.
@@ -110,20 +159,24 @@ final class RoutinesModel {
     _ = await send(view, "state", ["state": .string("disable")])
   }
 
-  private func send(_ view: AutomationView, _ act: String, _ body: JSONObject = [:]) async -> Bool {
-    guard busy == nil, isLive else { return false }
+  /// `view`: as it stood on the screen. The Mac does nothing when another version is there by now.
+  private func send(
+    _ view: AutomationView, _ act: String, _ body: JSONObject = [:]
+  ) async -> JSONValue? {
+    guard busy == nil, canAct else { return nil }
     busy = view.place
     defer { busy = nil }
     (said[view.place], refused[view.place]) = (nil, nil)
-    var isDone = false
+    var body = body
+    body["seen"] = view.seen
+    var answer: JSONValue?
     do {
-      _ = try await stage.host.now(
+      answer = try await stage.host.now(
         Mutation(kind: .other, route: "POST /automations/\(view.place)/\(act)", body: body))
-      isDone = true
     } catch is CancellationError {} catch { refused[view.place] = RoutineWords.problem(error) }
     // Also after a refusal: something has changed that this page does not show yet.
     await load()
-    return isDone
+    return answer
   }
 
   // MARK: Where a hold ends, and words to the bot

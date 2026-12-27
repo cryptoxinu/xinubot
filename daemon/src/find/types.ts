@@ -1,4 +1,4 @@
-import type { Labels } from '@xinu/proto';
+import type { Labels, LookedLimit } from '@xinu/proto';
 
 /** `scan`: a PDF or a picture of which its place knows no text. */
 export const FILE_KINDS = [
@@ -52,6 +52,8 @@ export interface SourceAnswer {
   truncated: boolean;
   /** `none`: this place cannot be searched now. */
   coverage: 'content' | 'names_only' | 'none';
+  /** What nobody could find there by its text, as far as it applies to this place (rule 19). */
+  limits?: LookedLimit[];
   error?: SourceError;
 }
 /** What a place knows of a file without opening it. Every text in it is one from outside. */
@@ -86,6 +88,12 @@ export interface Checked {
   size: number;
 }
 
+/** `expected`: what `check` has just said. Of a file that is another one by now nothing is kept, and `conflict` is thrown. */
+export interface Fetching {
+  maxBytes: number;
+  signal: AbortSignal;
+  expected: Checked;
+}
 export interface Fetched {
   blob: string;
   labels: Labels;
@@ -117,7 +125,7 @@ export interface FileSource {
   /** Of an account with files: what the tools for sheets and texts call this file, to read and to change it there. */
   onlineOf?(ref: string): OnlineAt;
   /** The bytes, as a stored file. Only after a pick of the owner. */
-  fetch(ref: string, o: { maxBytes: number; signal: AbortSignal }): Promise<Fetched>;
+  fetch(ref: string, o: Fetching): Promise<Fetched>;
 }
 
 export type Why = 'name' | 'content' | 'kind' | 'date' | 'who' | 'picked_before' | 'used_before';
@@ -133,6 +141,7 @@ export interface Looked {
   namesOnly?: true;
   /** It had more than it gave. */
   cut?: true;
+  limits?: LookedLimit[];
 }
 
 /** A hit with the source that gave it. */

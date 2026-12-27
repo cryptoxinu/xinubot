@@ -177,7 +177,7 @@ function sentencesOf(r: Reader, { kind, key, value }: SettingItem, items: readon
     .map(under);
   // A connector is described by whoever reads its server.
   if (kind === 'thing_setting' && mcpServer(key) !== null && more.length > 0) return more;
-  const own = wordsOfItem(r, kind, key, value);
+  const own = wordsOfItem(r, kind, key, value, items);
   // The app cuts the change of a connector into its items by the lines that stand further in.
   return [...(isOfOneServer(items) ? own.map(under) : own), ...more];
 }

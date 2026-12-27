@@ -9,6 +9,7 @@ import type { ProposalDraft, Proposals } from '../proposals.ts';
 import { hasOddCharacters } from './convert/memory.ts';
 import { Keys } from './keys.ts';
 import type { Clean, Sealing } from './sealing.ts';
+import type { Told } from './told.ts';
 import type { ReportItem, SkipReason } from './types.ts';
 
 /** An entry of the report before it is known what became of it. */
@@ -30,6 +31,7 @@ export interface AskingParts {
   proposals: () => Proposals;
   clock: Clock;
   sealing: Sealing;
+  told: Told;
   importId: string;
   space: string;
   isDry: boolean;
@@ -71,20 +73,22 @@ export class Asking {
       'proposalId' in before && before.proposalId !== undefined ? { proposalId: before.proposalId } : {};
     if (before.was === 'new') return key;
     if (before.was === 'gone') return { ...skip(item, before.reason), ...id };
-    return { ...item, outcome: before.was === 'asked' ? 'proposed' : 'unchanged', ...id };
+    if (before.was === 'there') return { ...item, outcome: 'unchanged', ...id };
+    return this.#o.told.before(item, before.proposalId) ?? { ...item, outcome: 'proposed', ...id };
   }
 
   /**
    * Asks for one thing. `texts`: what of it goes through the vault first; `make` gets them clean, in the transaction that
-   * also keeps the key.
+   * also keeps the key. `whole`: all that the report says with it, as of the other files of a bot.
    */
   async one(
     item: About,
     what: Identity,
     texts: readonly { path: string; text: string }[],
     make: (t: Tx, texts: string[]) => Asked,
+    whole: (item: ReportItem) => readonly ReportItem[] = (one) => [one],
   ): Promise<ReportItem> {
-    const { store, sealing, isDry } = this.#o;
+    const { store, sealing, told, isDry } = this.#o;
     const odd = texts.some((x) => hasOddCharacters(x.text)) ? [ODD] : [];
     const said = { ...item, notes: [...item.notes, ...odd] };
     const key = store().readTx((r) => this.known(r, said, what));
@@ -94,7 +98,7 @@ export class Asking {
       for (const { path, text } of texts) clean.push(await sealing.of(path, text));
       const notes = [...said.notes, ...new Set(clean.flatMap((c) => c.notes))];
       if (isDry) return { ...said, notes, outcome: 'proposed' };
-      return store().tx((t) => {
+      return told.tx((t): ReportItem => {
         // Home validation and proposal validation both inspect the same note. Share only this synchronous reading.
         const made = reading(() =>
           make(
@@ -108,7 +112,7 @@ export class Asking {
           ...{ ...said, outcome: 'proposed', proposalId: made.id, notes: [...notes, ...(made.notes ?? [])] },
           ...(made.target === undefined ? {} : { target: made.target }),
         };
-      });
+      }, whole);
     } catch (e) {
       await sealing.undo(clean);
       return refused(said, e);

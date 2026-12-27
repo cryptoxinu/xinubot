@@ -776,6 +776,7 @@ struct SignPill: View {
   }
 
   private var title: String {
+    if model.isTryOut { return "Would ask you here" }
     if model.isSigning { return "Signing" }
     switch model.content {
     case .decision(let approval, _):

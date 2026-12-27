@@ -10,6 +10,8 @@ import { placeOf } from './words.ts';
 export interface OwnMessage {
   text: string;
   at: number;
+  /** Where they wrote it. */
+  deviceId: string;
 }
 /**
  * The messages of the owner that this run answers. Only what they typed counts: no file, no page, nothing that a program
@@ -18,7 +20,7 @@ export interface OwnMessage {
 export function ownMessages(r: Reader, runId: string): OwnMessage[] {
   return r
     .prepare(
-      `SELECT m.blocks, m.created_at FROM messages m JOIN devices d ON d.id = m.device_id
+      `SELECT m.blocks, m.created_at, m.device_id FROM messages m JOIN devices d ON d.id = m.device_id
        WHERE m.run_id = ? AND m.role = 'owner' AND m.origin = 'owner' AND d.kind <> 'cli'
          AND d.is_owners = 1 ORDER BY m.n`,
     )
@@ -28,6 +30,7 @@ export function ownMessages(r: Reader, runId: string): OwnMessage[] {
         .flatMap((b) => (b.type === 'text' ? [b.text] : []))
         .join('\n'),
       at: Number(m['created_at']),
+      deviceId: String(m['device_id']),
     }));
 }
 
@@ -53,6 +56,17 @@ export function isOwnWish(messages: readonly OwnMessage[], text: string, when: W
   return messages.some((m) => isOwnText(m, text) && saysWhen(m, when, owner));
 }
 export const isOwnText = (m: OwnMessage, text: string): boolean => stands(wordsOf(text), wordsOf(m.text));
+
+/** Whether the owner asked for a real alarm in this message (R-641). "No alarm" and "without an alarm" ask for none. */
+export const asksAlarm = ({ text }: OwnMessage): boolean => {
+  const said = text.normalize('NFKC').toLowerCase().replaceAll('’', "'");
+  return (
+    /\balarms?\b/.test(said) &&
+    !/\b(?:no|not|never|without|don't|stop|cancel)\b[^.!?\n]*\balarms?\b/.test(said)
+  );
+};
+/** Whether they want it kept here, where another place keeps their reminders. */
+export const saysHere = ({ text }: OwnMessage): boolean => /\b(?:here|xinu)\b/i.test(text);
 
 const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
 const MONTHS = [

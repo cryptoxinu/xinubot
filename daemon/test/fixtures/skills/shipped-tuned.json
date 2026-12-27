@@ -482,5 +482,141 @@
   {
     "say": "what speaks for and against quitting",
     "find": "decision-help"
+  },
+  {
+    "say": "is it true that this vitamin helps against colds, with proof please",
+    "find": "checked-research"
+  },
+  {
+    "say": "dig into the studies on sleep and memory",
+    "find": "checked-research"
+  },
+  {
+    "say": "which of the figures in this article hold up",
+    "find": "checked-research"
+  },
+  {
+    "say": "I need solid sources for my talk",
+    "find": "checked-research"
+  },
+  {
+    "say": "who has left me hanging",
+    "find": "follow-up"
+  },
+  {
+    "say": "the plumber never replied, prod him",
+    "find": "follow-up"
+  },
+  {
+    "say": "did everybody get back to me about the offer",
+    "find": "follow-up"
+  },
+  {
+    "say": "remind them politely that I am still waiting for their answer",
+    "find": "follow-up"
+  },
+  {
+    "say": "I want to learn how tax works, step by step",
+    "find": "learn-a-subject"
+  },
+  {
+    "say": "test me on the irregular verbs",
+    "find": "learn-a-subject"
+  },
+  {
+    "say": "I have an exam on contract law in June",
+    "find": "learn-a-subject"
+  },
+  {
+    "say": "explain it to me until I can do it myself",
+    "find": "learn-a-subject"
+  },
+  {
+    "say": "I see the investors at three, what do I need to know",
+    "find": "meeting-preparation"
+  },
+  {
+    "say": "get me up to speed before the call with Ann",
+    "find": "meeting-preparation"
+  },
+  {
+    "say": "who is this man I am meeting on Thursday",
+    "find": "meeting-preparation"
+  },
+  {
+    "say": "put together a briefing for the board meeting",
+    "find": "meeting-preparation"
+  },
+  {
+    "say": "can you turn these figures into something I can look at",
+    "find": "show-it-well"
+  },
+  {
+    "say": "too much text, give me an overview I can see",
+    "find": "show-it-well"
+  },
+  {
+    "say": "plot how my weight went over the year",
+    "find": "show-it-well"
+  },
+  {
+    "say": "lay the three offers out side by side",
+    "find": "show-it-well"
+  },
+  {
+    "say": "time to look back at the week",
+    "find": "week-review"
+  },
+  {
+    "say": "what did I promise this week and not do",
+    "find": "week-review"
+  },
+  {
+    "say": "let us close the week",
+    "find": "week-review"
+  },
+  {
+    "say": "set me up for next week",
+    "find": "week-review"
+  },
+  {
+    "say": "what is seven times eight",
+    "find": null
+  },
+  {
+    "say": "is the study still open",
+    "find": null
+  },
+  {
+    "say": "follow that car in the video",
+    "find": null
+  },
+  {
+    "say": "how was the meeting yesterday",
+    "find": null
+  },
+  {
+    "say": "cancel the meeting with Ben",
+    "find": null
+  },
+  {
+    "say": "what week is it",
+    "find": null
+  },
+  {
+    "say": "the table in the kitchen wobbles",
+    "find": null
+  },
+  {
+    "say": "my son is learning to swim",
+    "find": null
+  },
+  {
+    "say": "who wrote this quote",
+    "find": null
+  },
+  {
+    "say": "show me where the shed key is",
+    "find": null
   }
 ]

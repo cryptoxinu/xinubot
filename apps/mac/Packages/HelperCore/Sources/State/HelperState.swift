@@ -104,6 +104,9 @@ public struct HelperState: Codable, Sendable, Equatable {
     var alarmRung: Bool?
   }
 
+  /// The owner's choices for items of the vault, by the item.
+  public var vaultChosen: [String: VaultChosen]?
+
   /// The owner cut this Mac off from the outside, until they take it back here (SEC-129).
   public var isolated: Bool?
   /// The free relay on which this Mac is. Paired phones know it.

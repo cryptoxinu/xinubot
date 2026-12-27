@@ -172,6 +172,7 @@ const SIGNED: Record<Own, JsonObject> = {
   automation: { purpose: 'enable', items: [] },
   purge: { refs: ['fct_1'] },
   resume: {},
+  restart: { expectedBackAt: 1 },
   house_remove: {},
   house_no_heat: { part: 'prt_1', name: 'Kettle' },
   link_relay: { url: 'https://relay.example/', billDay: 14 },
@@ -192,6 +193,10 @@ const SIGNED: Record<Own, JsonObject> = {
   release: { version: '1.0.0', commit: 'ab', digest: 'ab' },
   rollback: { version: '1.0.0' },
   resolve: { actionId: 'act_1', outcome: 'confirmed' },
+  vault_setup: { ownerPub: 'x', wraps: [] },
+  vault_choice: { item: 'itm_1', version: 1, count: 1, choice: 'ask', places: [], everyBot: true, bots: [] },
+  vault_device: { ownerPub: 'x', forDevice: 'dev_1', vaultPub: 'x', wrap: 'x', proof: 'x' },
+  vault_rekey: { former: 'x', ownerPub: 'y', wraps: [], items: 0, digest: 'ab' },
   device: {
     ...{ offerId: 'o', offerIssuedAt: 0, offerExpiresAt: 1, name: 'A Mac', deviceKind: 'mac', signPub: 'x' },
     hostInstalled: false,

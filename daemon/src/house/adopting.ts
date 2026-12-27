@@ -111,6 +111,7 @@ export function adoptFrom(
     const own: HouseLimits = {
       ...(tellsOnly.length === 0 ? {} : { ...limits, tellsOnly }),
       ...(unsaid === undefined ? {} : { unsaid }),
+      ...(limits.plays === undefined ? {} : { plays: limits.plays }),
     };
     putDevice(
       t,

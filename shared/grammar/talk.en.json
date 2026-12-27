@@ -1,0 +1,15 @@
+{
+  "language": "en",
+  "phrases": {
+    "read your answers aloud": { "speakReplies": "always" },
+    "read answers aloud": { "speakReplies": "always" },
+    "stop reading aloud": { "speakReplies": "off" },
+    "stop reading your answers aloud": { "speakReplies": "off" },
+    "only with headphones": { "speakReplies": "headphones" },
+    "read aloud only with headphones": { "speakReplies": "headphones" },
+    "send when i let go": { "sendOnRelease": true },
+    "ask me before sending": { "sendOnRelease": false },
+    "speak slower": { "speechRate": "slower" },
+    "speak faster": { "speechRate": "faster" }
+  }
+}

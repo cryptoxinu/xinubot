@@ -4,6 +4,7 @@
   import Synchronization
   import XinuPlatform
   import XinuSigning
+  import XinuVaultBox
 
   /// Keys in memory, for tests, previews and the simulator. No release build holds it, and only a development daemon
   /// accepts it.
@@ -11,6 +12,7 @@
     public struct State: Sendable {
       public var device: [KeyRef: P256.Signing.PrivateKey] = [:]
       public var approval: [KeyRef: P256.Signing.PrivateKey] = [:]
+      public var opening: [KeyRef: P256.KeyAgreement.PrivateKey] = [:]
       public var push: [KeyRef: P256.KeyAgreement.PrivateKey] = [:]
       public var link: [KeyRef: Data] = [:]
       public var continuity: [KeyRef: Data] = [:]
@@ -51,6 +53,7 @@
       let key = P256.Signing.PrivateKey()
       state.withLock {
         $0.approval[ref] = key
+        $0.opening[ref] = nil
         $0.dead.remove(ref)
       }
       return SoftwareApprovalSigner(pair: key, ref: ref, vault: self)
@@ -84,6 +87,7 @@
         guard let key = $0.device[from] else { throw KeyVaultError.noKeys }
         $0.device[to] = key
         $0.approval[to] = $0.approval[from]
+        $0.opening[to] = $0.opening[from]
         $0.push[to] = $0.push[from]
         $0.link[to] = $0.link[from]
         $0.continuity[to] = $0.continuity[from]
@@ -107,6 +111,7 @@
     public func destroyApproval(_ ref: KeyRef) {
       state.withLock {
         $0.approval[ref] = nil
+        $0.opening[ref] = nil
         $0.dead.remove(ref)
       }
     }
@@ -124,6 +129,44 @@
       }
     }
 
+    public func vaultKey(_ ref: KeyRef) throws -> String {
+      try state.withLock {
+        guard $0.approval[ref] != nil, !$0.dead.contains(ref) else {
+          throw KeyVaultError.approvalKeyDead
+        }
+        if $0.isResting { throw KeyVaultError.sensorResting }
+        let key = $0.opening[ref] ?? P256.KeyAgreement.PrivateKey()
+        $0.opening[ref] = key
+        return base64url(key.publicKey.x963Representation)
+      }
+    }
+
+    public func ask(_ ref: KeyRef, for use: GestureUse, reason: String) async throws
+      -> any OwnerGesture
+    {
+      let (approval, opening) = state.withLock { ($0.approval[ref], $0.opening[ref]) }
+      guard let approval else { throw KeyVaultError.approvalKeyDead }
+      guard let opening else { throw KeyVaultError.noKeys }
+      try await prompt(ref, reason)
+      return SoftwareGesture(signer: approval, opener: opening)
+    }
+
+    /// Face ID, as the next one is told to end.
+    fileprivate func prompt(_ ref: KeyRef, _ reason: String) async throws {
+      try state.withLock {
+        $0.prompts.append(reason)
+        defer { $0.nextPrompt = .accept }
+        if $0.dead.contains(ref) { throw KeyVaultError.approvalKeyDead }
+        if $0.isResting { throw KeyVaultError.sensorResting }
+        if $0.nextPrompt == .cancel { throw KeyVaultError.cancelled }
+      }
+      let meanwhile = state.withLock { state in
+        defer { state.whileAsked = nil }
+        return state.whileAsked
+      }
+      await meanwhile?()
+    }
+
     public func pushKey(_ ref: KeyRef) -> (any PushKey)? {
       state.withLock { $0.push[ref] }.map(AgreementKey.init)
     }
@@ -139,6 +182,7 @@
         $0.push[ref] = nil
         $0.device[ref] = nil
         $0.approval[ref] = nil
+        $0.opening[ref] = nil
         $0.link[ref] = nil
         $0.continuity[ref] = nil
       }
@@ -148,6 +192,7 @@
       state.withLock {
         $0.device = $0.device.filter { kept.contains($0.key) }
         $0.approval = $0.approval.filter { kept.contains($0.key) }
+        $0.opening = $0.opening.filter { kept.contains($0.key) }
         $0.push = $0.push.filter { kept.contains($0.key) }
         $0.link = $0.link.filter { kept.contains($0.key) }
         $0.continuity = $0.continuity.filter { kept.contains($0.key) }
@@ -172,21 +217,29 @@
     var keyId: String { base64url(Data(SHA256.hash(data: pair.publicKey.x963Representation))) }
 
     func sign(_ bodies: [SignedBody], reason: String) async throws -> [String] {
-      try vault.state.withLock {
-        $0.prompts.append(reason)
-        defer { $0.nextPrompt = .accept }
-        if $0.dead.contains(ref) { throw KeyVaultError.approvalKeyDead }
-        if $0.isResting { throw KeyVaultError.sensorResting }
-        if $0.nextPrompt == .cancel { throw KeyVaultError.cancelled }
-      }
-      let meanwhile = vault.state.withLock { state in
-        defer { state.whileAsked = nil }
-        return state.whileAsked
-      }
-      await meanwhile?()
-      return try bodies.map {
-        base64url(try pair.signature(for: Data($0.canonicalText().utf8)).rawRepresentation)
-      }
+      try await vault.prompt(ref, reason)
+      return try XinuSecurity.sign(bodies, with: pair)
+    }
+  }
+
+  private struct SoftwareGesture: OwnerGesture {
+    let signer: P256.Signing.PrivateKey
+    let opener: P256.KeyAgreement.PrivateKey
+    var keyId: String { base64url(Data(SHA256.hash(data: signer.publicKey.x963Representation))) }
+
+    func sign(_ bodies: [SignedBody]) throws -> [String] {
+      try XinuSecurity.sign(bodies, with: signer)
+    }
+
+    func recipient(encapsulated: Data, info: Data) throws -> HPKE.Recipient {
+      try HPKE.Recipient(
+        privateKey: opener, ciphersuite: VaultBox.suite, info: info, encapsulatedKey: encapsulated)
+    }
+  }
+
+  private func sign(_ bodies: [SignedBody], with pair: P256.Signing.PrivateKey) throws -> [String] {
+    try bodies.map {
+      base64url(try pair.signature(for: Data($0.canonicalText().utf8)).rawRepresentation)
     }
   }
 

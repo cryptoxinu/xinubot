@@ -87,11 +87,13 @@ struct AccessContent: View {
   private var access: AccessModel { roster.access }
   private var face: BotFace? { bot.flatMap { roster.entry($0)?.face } }
   private var isFull: Bool { access.isFull(bot) }
+  private var waits: Bool { access.waitsForMode(bot) }
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       Hero(
-        face ?? roster.pinned.first?.face ?? .app, state: isFull ? .done : .idle, title: title,
+        face ?? roster.pinned.first?.face ?? .app, state: isFull && !waits ? .done : .idle,
+        title: title,
         line: line)
       if access.rules != nil {
         if let bot { follows(bot) }
@@ -124,6 +126,7 @@ struct AccessContent: View {
       return Text(access.isOutOfReach ? "Not known right now" : "One moment")
     }
     if let face {
+      if waits { return Text("\(face.name) only looks things up") }
       if isUnchosen { return Text("What may \(face.name) do?") }
       return isFull ? Text("\(face.name) works without asking") : Text("\(face.name) asks first")
     }
@@ -135,10 +138,15 @@ struct AccessContent: View {
     guard access.rules != nil else {
       return access.isOutOfReach ? LinkWords(roster.workspace).map { Text($0.title) } : nil
     }
+    if waits {
+      return Text("Full access is on, and counts once you give this bot another mode.")
+    }
     if isFull {
-      return access.hasNews(bot)
-        ? Text("This version can do more. What is new asks until you turn it on.")
-        : Text("Most work on your own things needs no question, also when you are away.")
+      let holds: LocalizedStringKey =
+        access.hasNews(bot)
+        ? "This version can do more. What is new asks until you turn it on."
+        : "Most work on your own things needs no question, also when you are away."
+      return bot == nil ? andWhoOnlyLooks(Text(holds)) : Text(holds)
     }
     if access.isOfOtherVersion(bot) {
       return Text("You turned it on in another version. Here it does not count.")
@@ -156,6 +164,15 @@ struct AccessContent: View {
       : Text(
         "Changes to your things ask first, except small ones that Undo takes back and those you signed a permission for."
       )
+  }
+
+  /// What is said of every bot is not so for those whose own mode is to only look things up. They are named with it.
+  private func andWhoOnlyLooks(_ said: Text) -> Text {
+    let names = access.onlyReading.map { SharesView.name(of: $0, in: roster.faces) }
+    guard !names.isEmpty else { return said }
+    return Text(
+      "\(said) It changes nothing for \(names.formatted(.list(type: .and))), set to only look things up."
+    )
   }
 
   private func follows(_ bot: Slug) -> some View {
@@ -249,7 +266,9 @@ struct AccessContent: View {
         } label: {
           ListRow(
             Text(verbatim: entry.face.name),
-            line: Text(access.isFull(entry.id) ? "Full access" : "Asks first")
+            line: Text(
+              access.waitsForMode(entry.id)
+                ? "Only looks things up" : access.isFull(entry.id) ? "Full access" : "Asks first")
           ) {
             Avatar(entry.face, size: Size.Avatar.list)
           }
@@ -263,15 +282,25 @@ struct AccessContent: View {
   private var offer: some View {
     VStack(alignment: .leading, spacing: 0) {
       GroupLabel("With full access")
-      Text(
-        access.reaches
-          ? "Most work on your own things needs no question, also when you are away. Full access itself sends mail only to people you have written to. You sign once, and one tap takes it back."
-          : "Most work on your own things needs no question, also when you are away. Full access itself sends nothing to other people. You sign once, and one tap takes it back."
-      )
-      .font(Letters.second).foregroundStyle(Tint.text2)
-      .padding(.horizontal, Space.page)
+      offered
+        .font(Letters.second).foregroundStyle(Tint.text2)
+        .padding(.horizontal, Space.page)
     }
     .padding(.top, Space.m)
+  }
+
+  private var offered: Text {
+    if let bot, access.onlyReads(bot) {
+      return Text(
+        "This bot is set to only look things up, so full access changes nothing until you give it another mode."
+      )
+    }
+    let said = Text(
+      access.reaches
+        ? "Most work on your own things needs no question, also when you are away. Full access itself sends mail only to people you have written to. You sign once, and one tap takes it back."
+        : "Most work on your own things needs no question, also when you are away. Full access itself sends nothing to other people. You sign once, and one tap takes it back."
+    )
+    return bot == nil ? andWhoOnlyLooks(said) : said
   }
 
   /// What asks and what is off stand apart: a yes answers the first and nothing answers the second.

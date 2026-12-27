@@ -322,6 +322,12 @@ test('view.sources: one source that cannot be read leaves all of the view as it 
   assert.equal(l.told().length, told, 'nobody is sent to a source that is shut');
   const read = await l.bot({});
   assert.deepEqual([read.facts['unread'], read.facts['asOf']], [['plan'], before.view.asOf]);
+  // What its bot may read no more is not told to it again. The owner still sees it as it was.
+  assert.deepEqual(read.facts['mayNotShow'], [{ id: 'next', type: 'list' }]);
+  assert.deepEqual(
+    (read.facts['blocks'] as JsonObject[]).map((b) => b['id']),
+    ['last', 'km', 'note'],
+  );
 
   delete l.d.shut;
   const again = await l.get(l.id);

@@ -58,7 +58,8 @@ import XinuSync
     #expect(host.sentNow.map(\.route) == ["PUT /automations/poppy/plants"])
     var wanted = Samples.routine("plants", name: "Water the plants")
     wanted["stopAfterResults"] = .integer(5)
-    #expect(host.sentNow.first?.body == ["automation": .object(wanted)])
+    #expect(
+      host.sentNow.first?.body == ["automation": .object(wanted), "baseVersion": .integer(1)])
     #expect(!model.isChanged && model.problem == nil)
     #expect(model.saved?.contains("goes on as you approved it") == true)
     #expect(stage.signing == nil, "approving it is an act of its own")
@@ -117,6 +118,7 @@ import XinuSync
       return
     }
     #expect(sent["stopAfterResults"] == .integer(5) && sent["priority"] == .string("high"))
+    #expect(host.sentNow.first?.body["baseVersion"] == .integer(2), "over the one that was shown")
   }
 
   @Test func theOtherOneCanBeTaken() async throws {

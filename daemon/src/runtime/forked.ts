@@ -85,13 +85,14 @@ export function entriesBefore(
 ): Entry[] | null {
   let fork = forkOf(r, threadId);
   if (fork === null) return null;
+  const bot = String(r.prepare('SELECT bot FROM threads WHERE id = ?').get([threadId])?.['bot'] ?? '');
   let found: Entry[] = [];
   while (fork !== null && found.length < ROWS) {
     const { threadId: from, seq }: Fork = fork;
     const after = resetBefore(r, from, seq);
     const about = labelsBy(r, fork);
     const o = {
-      ...{ threadId: from, after: Math.max(after, since(from)), upTo: seq, about },
+      ...{ threadId: from, after: Math.max(after, since(from)), upTo: seq, about, bot },
       forked: { most: ROWS - found.length },
     };
     found = [...entriesFromRows(r, o), ...found];

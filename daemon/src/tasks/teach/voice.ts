@@ -106,6 +106,22 @@ export function confirmed(words: string): string {
     return `${upper(turnedInside(core))} too from now on.`;
   return `From now on: ${lowerFirst(voiced(core))}.`;
 }
+/** A rule may open with one of these alone, and then it is an order. "Price under 900" and "rate above 4" are none. */
+const ORDERS =
+  /^(?:skip|leave|exclude|include|show|check|use|ask|compare|sort|keep|give|take|avoid|ignore|tell|send|pick|prefer|add)(?!\p{L})/iu;
+/**
+ * A rule as a line of the note, where the bot says what it does: "I skip basic economy" (R-386, point 2). One that orders
+ * nothing stays as it was said: "Never more than 10 hours".
+ */
+export function ownRule(words: string): string {
+  const said = voiced(words.replace(/[’‘]/g, "'"));
+  const opens = /^(always|never|don't|do not|only) +/iu.exec(said);
+  const rest = said.slice(opens?.[0].length ?? 0);
+  const isOrder = opens === null ? ORDERS.test(rest) : STARTS_DO.test(rest.toLowerCase());
+  if (!isOrder || /^be(?!\p{L})/iu.test(rest)) return said;
+  const how = opens?.[1]?.toLowerCase() ?? 'always';
+  return `I ${how === 'always' ? '' : `${how} `}${rest.charAt(0).toLowerCase()}${rest.slice(1)}`;
+}
 const TO_ALL =
   /^(?:(?:hey|hi|ok|okay|listen|attention|note)[ ,]+)*(?:all of you(?: bots)?|all (?:my |the )?bots|every (?:one of you|bot|one)|everyone|everybody|you all|y'all|you guys|team|guys|ihr alle|alle bots)(?: here)?(?:\s*[,:–—-]\s*|\s+(?=(?:always|never|please|should|must|has to|have to)\b))|[ ,]+(?:all of you|every one of you|you all|everyone)$/giu;
 /** A rule of every bot without the words that call them. */

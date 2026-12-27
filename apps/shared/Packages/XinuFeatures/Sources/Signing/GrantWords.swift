@@ -149,7 +149,7 @@ enum GrantWords {
     let end = Words.moment(Date(millis: grant.notAfter), now: now)
     var pairs: [(String, String?)] = [
       ("Who", "\(bot ?? grant.bot), and no other bot, in \(Words.space(grant.space))"),
-      ("What", what(grant, target: target)),
+      ("What", what(grant, target: target)), ("For now", waitsForSend(grant)),
       ("Service", ActionWords.connector(target)),
       ("Where", place.prefix(1).uppercased() + place.dropFirst()),
       (
@@ -179,23 +179,25 @@ enum GrantWords {
       ("Changes", grant.toolDigest.map { _ in "It ends as soon as the service changes this tool" }),
     ]
     if saysCovers {
-      pairs.append(
-        (
-          "Text from outside",
-          grant.coversTainted
-            ? sentence(.tainted)
-            : "Not when the bot has read text from outside, such as a mail or a website"
-        ))
-      pairs.append(
-        (
-          "Private",
-          grant.coversDisclosure
-            ? sentence(.disclosure) : "Not when private information would leave with it"
-        ))
+      let covers = Self.covers(grant)
+      // A permission to tell a service things has one sentence for both.
+      if covers.count == 1 {
+        pairs.append(("What may go along", covers[0]))
+      } else {
+        pairs += [("Text from outside", covers[0]), ("Private", covers[1])]
+      }
     }
     return pairs.compactMap { name, value in
       value.map { ActionWords.Field(id: name, name: name, value: $0) }
     }
+  }
+
+  /// A message that a bot writes has no way out but the owner's own Send, whatever is signed: `send_if_allowed` waits for
+  /// the review of the draft each time (rule 31 of L13b is not built yet).
+  private static func waitsForSend(_ grant: GrantBody) -> String? {
+    guard grant.tool == "draft_message", grant.operation == "send" else { return nil }
+    return
+      "No bot can send by itself in this version. Each message still waits for your Send. This counts once a bot can."
   }
 
   /// The name of the number of the day, which the owner can change where it is drawn anew.
@@ -209,6 +211,35 @@ enum GrantWords {
 
   private static func lines(_ all: [String]) -> String? {
     all.isEmpty ? nil : all.joined(separator: "\n")
+  }
+
+  /// What the permission does with outside text and with private information, a sentence each. They say what the policy
+  /// of the daemon does, which `proto/fixtures/permission-words.json` holds for both sides.
+  static func covers(_ grant: GrantBody) -> [String] {
+    if grant.operation == "disclose", grant.tool.hasPrefix("mcp:") {
+      return [
+        "It may tell this service what the bot has read, also private information and outside text. What else the service does isn’t part of this permission."
+      ]
+    }
+    let outside =
+      grant.coversTainted
+      ? "It also works after the bot has read outside text, such as email or a web page."
+      : "It asks you first once the bot has read outside text, such as email or a web page."
+    if grant.coversDisclosure { return [outside, "It may send private information along."] }
+    return [
+      outside,
+      reachesPeople(grant.subject)
+        ? "It asks you first before private information from another conversation or app leaves with it, if you haven’t ordered that yourself. Everyday things that it remembers can go along."
+        : "It asks you first before private information from elsewhere leaves with it, if you haven’t ordered that yourself.",
+    ]
+  }
+
+  /// A message goes to somebody. What the bot remembers of everyday things may stand in one (R-023).
+  private static func reachesPeople(_ subject: Subject) -> Bool {
+    switch subject {
+    case .contact, .conversation, .recipients, .people, .domain, .contactsGroup, .wroteFirst: true
+    default: false
+    }
   }
 
   /// What would be asked each time without this permission.

@@ -36,5 +36,7 @@ Once, by the person whose accounts at Apple and GitHub are used, on their own Ma
   repository that has its secrets gets no new ones.
 - `owner-setup.sh <commit> move <owner/name>` puts that copy into another repository, should there ever be one, and deletes it
   when its owner says so.
+- `owner-setup.sh <commit> finish <owner/name> <tag>`, for each release: hands in the trials by hand on the signed draft, and how
+  GitHub is locked. The workflow `release-offer.yml` then checks everything and waits for the owner's word.
 - `owner-setup.sh <commit> models <owner/name>` puts another key of a model company in the place of one that was lost, ended or
   wrong, at GitHub and beside that copy.

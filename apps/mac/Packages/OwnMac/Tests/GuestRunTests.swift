@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import HelperCore
 import HelperTestSupport
 import Testing
 
@@ -42,7 +43,34 @@ import Testing
     await whileResuming?()
   }
   func listen(on port: UInt32, _ take: @escaping @Sendable (Int32) -> Void) { doors[port] = take }
+  /// The helper at `LinkPort.desk`. Without it nobody listens there, and nil is silence.
+  var inside: (@MainActor (InsideAsk) -> InsideSays?)?
+  private(set) var desks: [LineChannel] = []
+  var hasScreen = true
+  private(set) var screens: [FakeScreen] = []
+  func openScreen() -> (any GuestScreen)? {
+    guard hasScreen else { return nil }
+    screens.append(FakeScreen())
+    return screens.last
+  }
+  private func desk() -> Int32? {
+    guard inside != nil else { return nil }
+    let ends = pair()
+    let line = LineChannel(descriptor: ends.guest, longest: InsideSays.longest)
+    desks.append(line)
+    Task {
+      for await data in line.lines {
+        guard let ask = try? JSONDecoder().decode(InsideAsk.self, from: data),
+          let says = inside?(ask), let answer = try? JSONEncoder().encode(says)
+        else { continue }
+        line.send(answer)
+      }
+    }
+    return ends.host
+  }
+
   func call(port: UInt32) async -> Int32? {
+    if port == LinkPort.desk { return desk() }
     var byte: UInt8 = 0
     // The host has ended the last one.
     _ = heard
@@ -111,6 +139,10 @@ import Testing
       helper: helper, os: "27.0", isSignedIn: true, hasDesktop: true, now: clock.millis() + off)
   }
 
+  /// The captures of the pictures that went out.
+  var pictures: [Int] {
+    reports.compactMap { if case .picture(5, let picture) = $0 { picture.look } else { nil } }
+  }
   private var lastStage: Report? {
     reports.last { if case .stage = $0 { true } else { false } }
   }
@@ -216,6 +248,29 @@ private func login(_ name: String) -> String { Data("\(name):p".utf8).base64Enco
     old?(ends.host)
     #expect(everything(from: ends.guest) == "", "the way of before the rest is closed for good")
     close(ends.guest)
+  }
+
+  /// While its processors stand still there is no view, and what was open is closed before they do.
+  @Test func theViewGoesWithARestAndComesBackOnlyWhenAsked() async throws {
+    try await lab.ready()
+    let show = DeskAsk.show(ScreenLook(number: 1, maxEdge: 1280, fps: 10, kbps: 4000))
+    lab.run.take(.desk(attempt: 5, number: 1, ask: show))
+    await lab.inTime { lab.pictures == [1] }
+    #expect(lab.reports.contains(.answered(attempt: 5, number: 1, answer: .done)))
+    lab.run.take(.rest(attempt: 5))
+    #expect(lab.machine.screens.first?.isClosed == true && lab.machine.done == ["start"])
+    await lab.eventually { lab.isResting }
+    lab.run.take(.desk(attempt: 5, number: 2, ask: show))
+    #expect(lab.reports.last == .answered(attempt: 5, number: 2, answer: .refused(.conflict)))
+    lab.run.take(.wake(attempt: 5, proxy: nil))
+    await lab.eventually { !lab.isResting }
+    #expect(lab.machine.screens.count == 1, "nobody has asked for it yet")
+    lab.run.take(.desk(attempt: 5, number: 3, ask: show))
+    await lab.inTime { lab.pictures == [1, 1] }
+    // An order for another start is for nobody.
+    let before = lab.reports.count
+    lab.run.take(.desk(attempt: 4, number: 9, ask: .releaseAll))
+    #expect(lab.reports.count == before)
   }
 
   @Test func inTheQuietHourItIsAwakeWithoutAWayOut() async throws {

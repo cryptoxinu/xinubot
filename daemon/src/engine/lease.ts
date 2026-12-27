@@ -9,22 +9,25 @@ import { cancelledBy } from './fence.ts';
 import { tellUnheard } from './found.ts';
 import {
   LEG_DEADLINE_MS,
+  LIMIT_WAIT_MS,
   endOfHold,
+  claimsAgain,
   hasAsked,
+  hold,
   isOverdue,
   limitReason,
-  showHold,
   takeOrder,
   takeSaid,
   tellLeg,
+  waitFor,
   whyNot,
 } from './go-on.ts';
-import { closeLeg, mayStepAside, openLeg, presentLeg } from './legs.ts';
+import { closeLeg, letGo, mayStepAside, openLeg, presentLeg } from './legs.ts';
 import { STEPS, legOf, stepLimit } from './limits.ts';
 import { ANSWER_NOW, DEADLINE, hearsOwner, isBelow, timeUp } from './links.ts';
-import { automationGate, linkHooks } from './registry.ts';
+import { automationGate, isTakenBack, linkHooks } from './registry.ts';
 import { tryLater } from './retry.ts';
-import { actionsWhere, isPaused, readRun } from './rows.ts';
+import { PARKED, actionsWhere, isPaused, readRun } from './rows.ts';
 import { type End, endRun } from './run-end.ts';
 import { forWorker, moveRun, storedInputs, writeInputs } from './run-states.ts';
 import {
@@ -49,9 +52,10 @@ const RENEW_MS = 10_000;
 const DEADLINE_MS = { owner: 30 * 60_000, others: 15 * 60_000 };
 /** A step of long work that is still at it so long after the deadline hangs. */
 const HUNG_MS = 15 * 60_000;
-const LIMIT_WAIT_MS = 24 * 60 * 60_000;
 /** How long a run that was stopped, and an effect under way in it, may take to end. */
 export const GRACE_MS = 2000;
+/** The same before the Mac is restarted or runs out of power, as nobody waits for it there (L85b, rules 12 and 13). */
+export const PARK_MS = 30_000;
 /** A worker that waits again and again for what is over, and does nothing in between, would never stop by itself. */
 const MAX_IDLE_WAITS = 3;
 
@@ -78,6 +82,8 @@ interface Held {
   makesRoom: boolean;
   /** One of its own effects ended with nobody knowing the result. */
   unknown: boolean;
+  /** Put down for as long as the host is away. Nobody has stopped it. */
+  isParked: boolean;
   ended: PromiseWithResolvers<void>;
 }
 
@@ -153,7 +159,7 @@ export class Workers {
       const started = moveRun(t, queued, 'running', {
         set: {
           ...this.#lease(queued.generation + 1),
-          ...{ mode: plan.mode, model: plan.model, budget_micro: plan.budgetMicro },
+          ...{ mode: plan.mode, model: plan.model, budget_micro: plan.budgetMicro, limit_seq: 0 },
           lane: laneAfterBreak(t, queued, { lane: plan.lane, now }),
           ...{ step_limit: plan.stepLimit ?? STEPS, leg: inLegs ? 1 : null },
           deadline_at: Math.min(queued.deadlineAt ?? Infinity, now + time, inLegs ? ends : Infinity),
@@ -216,7 +222,10 @@ export class Workers {
         t.prepare('UPDATE runs SET input_seq = ? WHERE id = ?').run([headOf(t), runId]);
         return { stopped: cancelTree(e, t, readRun(t, runId), 'owner') };
       }
-      return { run: this.#goOn(t, waiting, by, lane), resumed: { ref: wait.ref, by } };
+      const run = this.#goOn(t, waiting, by, lane);
+      // While the owner had its computer it kept no money, so others may have taken it.
+      if (wait.needs === 'owner_takeover' && !claimsAgain(e, t, run)) return null;
+      return { run, resumed: { ref: wait.ref, by } };
     });
     FAULT: fault('after_lease_commit');
     if (next === null) return false;
@@ -264,14 +273,17 @@ export class Workers {
   /** After a restart: recovery has given these a new generation of this process. One may have waited for its place since. */
   startRecovered(found: Run, lowDisk: boolean): void {
     const e = this.#e;
-    const run = e.store.tx((t) => {
+    const next = e.store.tx((t) => {
       const now = readRun(t, found.id);
       if (now.state !== 'running' || now.generation !== found.generation) return null;
-      if (now.deadlineAt === undefined || now.deadlineAt > e.clock.now()) return now;
+      if (isTakenBack(t, now)) return { stopped: cancelTree(e, t, now, 'held') };
+      if (now.deadlineAt === undefined || now.deadlineAt > e.clock.now()) return { run: now };
       endRun(e, t, now, timeUp(now));
       return null;
     });
-    if (run !== null) this.#start(run, lowDisk, { ref: '', by: 'crash' });
+    if (next === null) return;
+    if ('stopped' in next) return void finishStops(e, next.stopped);
+    this.#start(next.run, lowDisk, { ref: '', by: 'crash' });
   }
 
   #limitName(t: Pick<Tx, 'prepare'>, run: Run): string {
@@ -283,7 +295,7 @@ export class Workers {
     const held: Held = {
       ...{ run, lowDisk, abort: new AbortController(), steer: new Set(), effects: new Set() },
       ...{ acts: new Set(), makesRoom: false },
-      ...{ idleWaits, unknown: false, ended: Promise.withResolvers<void>() },
+      ...{ idleWaits, unknown: false, isParked: false, ended: Promise.withResolvers<void>() },
       ...(resumed === undefined ? {} : { resumed }),
     };
     this.#held.set(run.id, held);
@@ -361,6 +373,7 @@ export class Workers {
     // Stopped with the daemon and not by anybody's wish: the next start goes on with it.
     if (this.#e.stopping && h.verdict === undefined) return;
     if (this.#held.get(h.run.id) !== h) return;
+    if (h.isParked && h.verdict === undefined) return this.#putDown(h);
     this.#finish(h, outcome, 0);
   }
 
@@ -430,6 +443,8 @@ export class Workers {
       return { run: this.#goOn(t, run, ended), resumed: { ref: wait.ref, by: ended } };
     }
     e.budget.settleLeft(t, run.id);
+    // Nobody knows for how long the owner has its computer, so its money is free meanwhile.
+    if (wait.needs === 'owner_takeover') letGo(t, run.id);
     const reason = wait.needs !== 'limit' ? undefined : wait.ref === '' ? limitReason(e, t, run) : wait.ref;
     moveRun(t, run, 'needs_owner', {
       needs: wait.needs,
@@ -463,34 +478,19 @@ export class Workers {
       );
       // They were not its own failures, and it shall not end for them.
       t.prepare(`UPDATE steps SET status = 'interrupted' WHERE ${UNANSWERED}`).run([run.id, run.id]);
-      this.#wait(t, run, { ref: PROVIDER, until, tells: true });
+      waitFor(e, t, run, { ref: PROVIDER, until, tells: true });
       return null;
     }
     if (w.ref === PROVIDER) closeLeg(t, run, 'deadline', now);
     const why = whyNot(e, t, run, hasAsked(t, run.id));
     if (why !== null) {
-      this.#wait(t, run, { ref: why, until: now + LIMIT_WAIT_MS });
-      showHold(e, t, readRun(t, run.id), why);
+      hold(e, t, run, why);
       return null;
     }
     if (h.idleWaits < MAX_IDLE_WAITS)
       return { run: this.#goOn(t, run, 'limit'), resumed: { ref: w.ref, by: 'limit' } };
     endRun(e, t, run, { state: 'failed', reason: 'inputs_unread' });
     return null;
-  }
-
-  #wait(t: Tx, run: Run, w: { ref: string; until: number; tells?: true }): void {
-    this.#e.budget.settleLeft(t, run.id);
-    // The row waits for the limit all the same; only what the owner reads tells little from nothing.
-    const reason = w.ref === 'budget' ? limitReason(this.#e, t, run) : w.ref;
-    moveRun(t, run, 'needs_owner', {
-      ...{ needs: 'limit', reason, ...(w.tells === undefined ? {} : { until: w.until }) },
-      set: {
-        ...{ lease_owner: null, lease_until: null, wait_ref: w.ref, wait_until: w.until },
-        waiting_since: this.#e.clock.now(),
-      },
-    });
-    tellUnheard(t, run);
   }
 
   /**
@@ -508,6 +508,42 @@ export class Workers {
     return h.ended.promise;
   }
 
+  /** Whether what it has on its way may take the longer time. */
+  isParked(runId: string): boolean {
+    return this.#held.get(runId)?.isParked === true;
+  }
+  /** Tells every run at work to put down what it does. Resolves when all have. */
+  parkAll(): Promise<unknown> {
+    const working = [...this.#held.values()].filter((h) => h.verdict === undefined);
+    for (const h of working) {
+      if (h.isParked) continue;
+      h.isParked = true;
+      h.abort.abort(new LeaseLost());
+    }
+    return Promise.all(working.map((h) => h.ended.promise));
+  }
+  /** Those that did not in time. What they have on its way is looked up afterwards, and never done again. */
+  leaveParked(): void {
+    for (const h of [...this.#held.values()].filter((x) => x.isParked && x.verdict === undefined)) {
+      this.#unconfirmAll(h, 'pause');
+      this.#putDown(h);
+    }
+  }
+  #putDown(h: Held): void {
+    try {
+      this.#e.store.tx((t) =>
+        t
+          .prepare("UPDATE runs SET lease_owner = ? WHERE id = ? AND state = 'running' AND generation = ?")
+          .run([PARKED, h.run.id, h.run.generation]),
+      );
+    } catch (e) {
+      this.#e.log.error('engine.park', e, { run: h.run.id });
+    }
+    this.#forget(h);
+    // The pause was over before this one had come to its end.
+    if (!this.#e.barrier) this.#e.goOnParked();
+  }
+
   /** Ends it for the word of the owner that waits behind it, once the act that is under way has come to its end. */
   makeRoom(runId: string): void {
     const h = this.#held.get(runId);
@@ -522,15 +558,18 @@ export class Workers {
 
   #force(h: Held): void {
     if (this.#held.get(h.run.id) !== h) return;
+    this.#unconfirmAll(h, h.verdict?.reason ?? 'stopped');
+    this.#finish(h, { state: 'failed', reason: 'stopped' }, 0);
+  }
+
+  #unconfirmAll(h: Held, reason: string): void {
     try {
       this.#e.store.tx((t) => {
-        for (const a of this.#inFlight(t, h.run))
-          this.#e.states.unconfirm(t, a.id, h.verdict?.reason ?? 'stopped', null);
+        for (const a of this.#inFlight(t, h.run)) this.#e.states.unconfirm(t, a.id, reason, null);
       });
     } catch (e) {
       this.#e.log.error('engine.force', e, { run: h.run.id });
     }
-    this.#finish(h, { state: 'failed', reason: 'stopped' }, 0);
   }
 
   #inFlight(t: Tx, run: Run): Action[] {
@@ -722,6 +761,8 @@ export class Workers {
           const run = fenced(t);
           if (presentLeg(t, run)?.endedBy === undefined)
             throw new XinuError('conflict', 'the present leg is not over');
+          // Those at work since yesterday come before the next leg of another one.
+          e.budget.renew(t);
           const why = whyNot(e, t, run, hasAsked(t, run.id));
           if (why !== null) return why;
           fn(t, e.signals.nextLeg(t, run.id));

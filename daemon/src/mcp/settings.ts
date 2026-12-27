@@ -59,11 +59,18 @@ const digestIn = (v: Json | undefined): Json | undefined => (isObject(v) ? v['to
 export function registerSettings(o: {
   bots: (r: Reader) => Pick<BotRecord, 'slug' | 'name' | 'state' | 'spaces'>[];
   after: (t: Tx, servers: SignedNow[], deviceId: string) => void;
+  /** Why nothing of this server can be signed now, or null. */
+  refuses: (r: Reader, s: Server) => string | null;
 }): void {
   onPolicyChange(
     'thing_setting',
     {
-      check,
+      check(t, item, all) {
+        check(t, item, all);
+        const s = item.value === null ? null : findServer(t, partsOfKey(item.key)?.server ?? '');
+        const why = s === null ? null : o.refuses(t, s);
+        if (why !== null) changed(why);
+      },
       words: (r, item, all) => words(r, item, all, o.bots(r)),
       after(t, items, deviceId, before) {
         const servers = new Map<string, SignedNow>();
@@ -169,6 +176,21 @@ function check(t: Tx, { key, value }: ChangedItem, all: readonly ChangedItem[]):
 const ownWords = (s: Server, tool: OfferedTool): string | undefined =>
   s.entry?.tools.find((x) => x.name === tool.name && x.toolDigest === tool.digest)?.description;
 
+/** Said wherever a new tool is not "Off" only because its name told nothing (`tellsOthers`). */
+const GUESSED =
+  'New tools: only by their names was guessed which of them send, post or share something. Those begin as "Off". ' +
+  'The guess can miss one, so read what each does before you sign';
+/** Neither our own list nor the owner has looked at this tool before, and it is to be on. */
+function isGuessed(r: Reader, s: Server, { key, value }: ChangedItem): boolean {
+  const at = partsOfKey(key);
+  if (at === null || at.tool === null || at.server !== s.server || !isObject(value)) return false;
+  if (value['setting'] === 'block' || value['setting'] === 'always_ask') return false;
+  const offered = s.tools?.list.find((x) => x.name === at.tool);
+  return (
+    offered !== undefined && ownWords(s, offered) === undefined && signedTool(r, s.server, at.tool) === null
+  );
+}
+
 /** What the owner signs beside the values themselves. */
 function words(
   r: Reader,
@@ -187,6 +209,7 @@ function words(
       ...limitsOf(s.definition),
       ...(s.tools?.hasResources === true ? ['It publishes things that a bot can read'] : []),
       ...(s.tools?.leftOut ?? []).map((x) => `Left out: ${x.name}, because ${x.why}`),
+      ...(all.some((item) => isGuessed(r, s, item)) ? [GUESSED] : []),
     ];
   const tool = s.tools?.list.find((x) => x.name === at.tool);
   if (tool === undefined) return [];

@@ -205,6 +205,19 @@ extension Store {
       ])
   }
 
+  /// Whether a mutation with this id waits here or its message has come back from the daemon.
+  public func knows(op id: UUID) async throws -> Bool {
+    let op = id.uuidString.lowercased()
+    return try await db.read { db in
+      try Bool.fetchOne(
+        db,
+        sql: """
+          SELECT EXISTS (SELECT 1 FROM outbox WHERE client_op_id = ?)
+            OR EXISTS (SELECT 1 FROM messages WHERE client_op_id = ?)
+          """, arguments: [op, op]) ?? false
+    }
+  }
+
   public func outbox() async throws -> [OutboxItem] {
     try await db.read { try XinuStore.outbox($0) }
   }
@@ -360,6 +373,7 @@ extension Store {
         DELETE FROM outbox WHERE kind != 'message' OR state = 'accepted';
         UPDATE outbox SET state = 'kept', route = sealed(''), thread_id = NULL, card_id = NULL, last_error = NULL;
         DELETE FROM composer;
+        DELETE FROM quick;
         DELETE FROM half_written;
         DELETE FROM ledger;
         DELETE FROM views;

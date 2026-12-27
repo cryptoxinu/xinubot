@@ -1,4 +1,5 @@
 import Foundation
+import XinuCards
 
 /// A guide to the signed change. The settings say who can send, and the manifest says what
 /// this version adds. An update may be as small as one new permission (R-196).
@@ -17,23 +18,35 @@ struct FullAccessWords {
     }
     let every = choices.contains { $0.hasPrefix("thing_setting full_access: ") }
     let who = every ? "Bots" : choices.count == 1 ? "This bot" : "These bots"
-    title = "\(who) can do more without asking"
+    let reading = signed.compactMap { line in
+      if case .plain(let text) = line { Self.onlyReading(text) } else { nil }
+    }
+    // The one bot that is signed for only looks things up, so for now the signature changes nothing.
+    let waits = !every && choices.count == 1 && !reading.isEmpty
+    title =
+      waits
+      ? "This bot still only looks things up" : "\(who) can do more without asking"
     if every {
       turnOff = "To turn this off, open “You”, choose “What bots may do”, then “Ask first again”."
     } else {
       let page = choices.count == 1 ? "the bot’s page" : "each bot’s page"
       turnOff = "To turn this off, open \(page), choose “May do”, then “Ask first again”."
     }
-    let sendsNothing = signed.contains { line in
-      if case .plain(let text) = line { text.hasPrefix(Self.nothingSent) } else { false }
-    }
-    var messages = Self.messages(settings, sendsNothing: sendsNothing)
+    let nothingSent = signed.compactMap { line in
+      if case .plain(let text) = line, text.hasPrefix(Self.nothingSent) { text } else { nil }
+    }.first
+    let sendsNothing = nothingSent != nil
+    var messages = Self.messages(settings, nothingSent: nothingSent)
     if messages.isEmpty, signed.contains(.heading("What this turns on:")) {
       messages = ["Your existing message choices still apply."]
-    } else if !every, !messages.isEmpty {
+    } else if !every, settings.contains(where: { $0.hasPrefix("thing_setting send.") }) {
       messages.append("Message choices apply to all bots with full access.")
     }
-    consequences = messages + Self.unattended(signed, who: who)
+    consequences =
+      waits
+      ? ["Nothing changes until you give this bot another mode."] + messages
+        + Self.unattended(signed, who: "Then this bot")
+      : messages + Self.unattended(signed, who: who) + reading
     risks = signed.compactMap { line in
       guard case .plain(let text) = line else { return nil }
       return Self.risk(text, sendsNothing: sendsNothing)
@@ -45,7 +58,7 @@ struct FullAccessWords {
     if text.hasPrefix("Accepted risk 23:") {
       if sendsNothing {
         return
-          "Outside text, such as a web page or mail, can trick a bot into changing files. After reading it, a bot asks before it sends a message, unless you signed a permission that covers outside text. Once you sign for a version that can send, a message that gets past that check could also reach people you set to “send”."
+          "Outside text, such as a web page or mail, can trick a bot into changing files. Once you sign for a version that can send, it could also trick a bot into a message to people you set to “send”."
       }
       return
         "Outside text, such as a web page or mail, can trick a bot into changing files. After reading it, a bot asks before it sends a message, unless you signed a permission that covers outside text. If that check misses something, a message could still reach people you set to “send”."
@@ -60,16 +73,26 @@ struct FullAccessWords {
     return nil
   }
 
-  /// How the daemon says that nothing on its list reaches other people. Only this beginning is fixed, what follows it may
-  /// change. An older daemon does not say it, and then the wider reading stands here.
+  /// How the daemon names the bots whose mode is to only look things up. The names are written as elsewhere in the app, and
+  /// what such a bot does all the same is said in the words of the daemon.
+  private static func onlyReading(_ text: String) -> String? {
+    let start = "Only looking things up is the mode of "
+    guard text.hasPrefix(start) else { return nil }
+    let said = text.dropFirst(start.count).split(separator: ".", maxSplits: 1)
+    let names = (said.first ?? "").split(separator: ", ").map { Words.space(String($0)) }
+    guard !names.isEmpty else { return nil }
+    let all = names.formatted(.list(type: .and).locale(Locale(identifier: "en")))
+    let line = names.count == 1 ? "\(all) only looks things up." : "\(all) only look things up."
+    return said.count == 1 ? line : line + said[1]
+  }
+
+  /// How the daemon says that nothing on its list reaches other people, and what lets something go all the same. Its line
+  /// is shown as it stands, so the two sides cannot say different things. Only this beginning is fixed. An older daemon does
+  /// not say it, and then the wider reading stands here.
   private static let nothingSent = "In this version full access lets no bot send by itself"
 
-  /// Full access is not all that lets a message go: a signed permission does, and so does the mode of a bot that works
-  /// without asking, in what the owner started and while they are there (`startOf` in policy/steps.ts).
-  private static let aloneSendsNothing =
-    "Full access alone sends no messages or posts in this version. A message can still go out under another permission you signed. A tool from an outside service can also send one if the bot’s own mode is to work without asking and you are there. “Off” and “Ask each time” still apply."
-
-  private static func messages(_ settings: [String], sendsNothing: Bool) -> [String] {
+  private static func messages(_ settings: [String], nothingSent: String?) -> [String] {
+    let sendsNothing = nothingSent != nil
     var words: [String] = []
     var sends = false
     for setting in settings {
@@ -106,7 +129,7 @@ struct FullAccessWords {
           ? "For full access, “send” counts once you sign for a version that can send."
           : "You can’t recall a sent message.")
     }
-    return sendsNothing ? [aloneSendsNothing] + words : words
+    return (nothingSent.map { [$0] } ?? []) + words
   }
 
   private static func unattended(_ lines: [ChangeWords.Line], who: String) -> [String] {

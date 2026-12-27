@@ -15,7 +15,7 @@ import { hardBlock } from './hard-blocks.ts';
 import { findMandate, inForce } from './mandates/rows.ts';
 import { neededFacts, unattendedGate } from './registries.ts';
 import { bareSubject } from './readers.ts';
-import { isLocalOnly, mcpServer, names, settingOf, toolsOf } from './settings.ts';
+import { automationForbidsTools, isLocalOnly, mcpServer, names, settingOf, toolsOf } from './settings.ts';
 import type { Decision } from './types.ts';
 import { refusalFor } from './untold.ts';
 
@@ -23,7 +23,7 @@ export type Fired = Decision['rules'][number];
 const fired = (step: Fired['step'], ruleId: string): Fired => ({ step, ruleId });
 
 /** Writes that only speak to the owner, or keep what the owner said from others, and so go on in `read_only`. */
-const TO_OWNER = new Set(['ask_owner', 'send_card', 'vault_catch']);
+const TO_OWNER = new Set(['ask_owner', 'ask_secret', 'send_card', 'vault_catch']);
 /** Looking for a tool gives none. */
 const ALWAYS_THERE = new Set([...TO_OWNER, 'tool_search']);
 
@@ -91,6 +91,7 @@ const staysHere = (c: Case): boolean =>
 /** What an automation began has the tools that its version names and what tells the owner, and so has all below it. */
 function inAutomation(c: Case): boolean {
   const { a, t, run } = c;
+  if (automationForbidsTools(t, run)) return false;
   const root = run.rootId === run.id ? run : findRun(t, run.rootId);
   const work = root === null ? null : automationWork(t, root);
   return work === null || ALWAYS_THERE.has(a.tool) || names(work.tools, a.tool, a.operation);
@@ -167,7 +168,7 @@ export const isFromOwner = (r: Reader, run: Run): boolean =>
 const STAYS = new Set([
   ...['ask_owner', 'send_card', 'files_write', 'sheet', 'doc', 'shell', 'house.act'],
   ...['memory.forget_request', 'bot_admin.propose_edit', 'bot_admin.export', 'skill_admin.propose'],
-  ...['mandate.propose', 'skill_admin.learn'],
+  ...['mandate.propose', 'skill_admin.learn', 'bot_admin.design'],
 ]);
 
 /**

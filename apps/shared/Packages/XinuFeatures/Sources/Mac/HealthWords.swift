@@ -6,6 +6,8 @@ struct HealthLine: Identifiable, Equatable {
   let title: String
   let line: String?
   let isFine: Bool
+  /// How the Mac is set or fed could not be found out. That is no fault, and nothing that works either.
+  let isOpen: Bool
   /// Only somebody at the Mac can help.
   let needsMac: Bool
 
@@ -16,6 +18,7 @@ struct HealthLine: Identifiable, Equatable {
     isFine =
       ["ok", "ready", "not_needed", "trial"].contains(part.state)
       || (part.component == "volume" && part.state == "open")
+    isOpen = group == "host" && !name.isEmpty && part.state == "unknown"
     needsMac =
       !isFine && ["disk", "host", "helper", "permission", "posture", "volume"].contains(group)
     title = part.title ?? Self.names[part.component] ?? Self.title(group, name, isFine)

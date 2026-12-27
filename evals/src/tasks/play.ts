@@ -10,6 +10,7 @@ import type { Turn } from '../../../daemon/test/support/scripted-provider/script
 import { decidesBy, says, teachDay } from '../../../daemon/test/support/teach-day.ts';
 import { withoutTools } from '../world/planted.ts';
 import { againOf, runAgain } from './again.ts';
+import { arrivesOf, runArrives } from './arrival.ts';
 import { type Live, type Nearly, leftBehind, liveParts, rests, runTask, shownIn, turnsOf } from './run.ts';
 import type { DrawnTask, Lesson, Outcome, Trace } from './task.ts';
 import type { TaughtOutcome, TaughtTask } from './taught.ts';
@@ -142,5 +143,6 @@ export const playTask = (
   live?: Live,
 ): Promise<Outcome> => {
   if (isTaught(task)) return runTaught(t, task, trace, live);
+  if (arrivesOf(task)) return runArrives(t, task, trace, live);
   return againOf(task) ? runAgain(t, task, trace, live) : runTask(t, task, trace, live);
 };

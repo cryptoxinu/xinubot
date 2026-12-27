@@ -1,5 +1,6 @@
 import CoreTransferable
 import Foundation
+import SwiftUI
 import UniformTypeIdentifiers
 import XinuCards
 
@@ -37,5 +38,17 @@ struct SharedFile: Transferable, Sendable {
 
   private func sent() async throws -> SentTransferredFile {
     SentTransferredFile(try await copy())
+  }
+}
+
+extension View {
+  /// The file goes along to the Finder or another app. It is loaded and written only when it is dropped there. A lost one
+  /// has nothing to give, and what is signed stays on its sheet.
+  @ViewBuilder func dragsOut(_ file: ShownFile, from stage: Stage) -> some View {
+    if file.isLost || file.isSigned {
+      self
+    } else {
+      draggable(SharedFile(file, host: stage.host)) { Text(verbatim: file.name) }
+    }
   }
 }
