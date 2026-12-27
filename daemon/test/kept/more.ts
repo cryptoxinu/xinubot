@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import type { JsonObject, NewBotAnswer } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { validateComputerChanged, validateComputerInfo } from '@xinu/proto/validators';
 import { PROTOCOL } from '@xinu/proto/wire';
 import { automationApp } from '../support/automation-app.ts';
 import { automation } from '../support/automations.ts';
 import { mandateApp } from '../support/mandate-app.ts';
 import { until } from '../support/model-lab.ts';
+import { SCREEN } from '../support/scripted-source.ts';
 import type { World } from './part.ts';
 import { tripOf } from './parts/tasks.ts';
 import { CABIN, putsBack } from './parts/vault.ts';
@@ -74,6 +76,20 @@ async function doesMore(w: World): Promise<void> {
   const soul = 'bots/travel/SOUL.md';
   const steps: Record<string, () => Promise<unknown>> = {
     ledger: () => phone.call('POST', '/sync/ledger', { entries: [] }),
+    async computer() {
+      const path = `/computers/${SCREEN}`;
+      const asleep = await phone.change('POST', `${path}/stop`);
+      assert.ok(validateComputerInfo(asleep), JSON.stringify(asleep));
+      assert.deepEqual([asleep.id, asleep.state], [SCREEN, 'asleep']);
+      const awake = await phone.change('POST', `${path}/start`);
+      assert.ok(validateComputerInfo(awake), JSON.stringify(awake));
+      assert.deepEqual([awake.id, awake.state], [SCREEN, 'awake']);
+    },
+    async imports() {
+      // A stop that arrives after the last file still answers for that import.
+      const importId = only("SELECT id FROM imports WHERE kind = 'folder' AND state = 'ready'");
+      assert.deepEqual(await phone.change('POST', `/imports/${importId}/stop`), { importId });
+    },
     blob: () =>
       phone.call('POST', '/blobs', new TextEncoder().encode('a list'), {
         headers: { 'content-type': 'text/plain' },
@@ -176,7 +192,15 @@ async function doesMore(w: World): Promise<void> {
 /** Everything that the daemon has said while the installation was made, and while the owner does a little more. */
 export async function saidWhileMade(w: World): Promise<Said[]> {
   await doesMore(w);
-  return [...w.heard, ...(await allEvents(w))];
+  const events = await allEvents(w);
+  const states = events.flatMap((s) => {
+    if (!('event' in s) || s.event['type'] !== 'computer.changed') return [];
+    const payload = s.event['payload'];
+    assert.ok(validateComputerChanged(payload), JSON.stringify(payload));
+    return payload.id === SCREEN ? [payload.state] : [];
+  });
+  assert.deepEqual(states, ['asleep', 'awake']);
+  return [...w.heard, ...events];
 }
 
 export const routesOf = (said: readonly Said[]): string[] => [

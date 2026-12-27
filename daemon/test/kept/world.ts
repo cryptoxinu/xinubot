@@ -10,6 +10,7 @@ import { documentsModule } from '../../src/documents/module.ts';
 import { fileJobsModule } from '../../src/file-jobs/module.ts';
 import { registerConnectGuard } from '../../src/connections/registry.ts';
 import { PlainRunner } from '../documents/support/runner.ts';
+import { playedComputer } from '../support/computer-line.ts';
 import { registerFakes } from '../support/fake-connectors.ts';
 import { type FixtureWeb, startFixtureWeb } from '../support/fixture-web.ts';
 import { playedForms } from '../support/played-forms.ts';
@@ -99,6 +100,8 @@ export async function world(t: TestContext, version: string, o: WorldOptions): P
     },
     swap(m, folder) {
       switch (m.name) {
+        case 'computers':
+          return playedComputer().swap(m);
         case 'voices':
           return withTexts(m);
         case 'documents':
@@ -133,6 +136,7 @@ export async function world(t: TestContext, version: string, o: WorldOptions): P
 export async function ready(d: WholeDaemon): Promise<void> {
   for (const name of [
     'bots',
+    'computers',
     'core-tools',
     'documents',
     'file-jobs',
