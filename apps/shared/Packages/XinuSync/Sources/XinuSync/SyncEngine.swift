@@ -43,6 +43,8 @@ public actor SyncEngine {
   private var broughtAgain: Set<String> = []
   private let live: LiveTexts
   private let news: News
+  /// When the Mac is expected back from the restart that is prepared. The same as `News.macBackAt`.
+  private var macBackAt: Millis?
   private let house: HouseFeed
   private let whereabouts: (any Whereabouts)?
   /// Called when the daemon's own signature says that this device was revoked.
@@ -305,6 +307,16 @@ public actor SyncEngine {
     }
   }
 
+  /// While the Mac is made ready for a restart it begins nothing. So what the owner writes stays here, where they see that
+  /// it waits and can take it back, and it goes out afterwards. Everything else goes as always.
+  private var holdsMessages: Bool {
+    guard let macBackAt else { return false }
+    return daemon.now().millis < macBackAt + News.givesUp
+  }
+  private func kinds(of lane: Lane) -> Set<Mutation.Kind> {
+    holdsMessages ? lane.kinds.subtracting([.message]) : lane.kinds
+  }
+
   private func isOpen(_ lane: Lane) -> Bool { isLive || (isProven && lane == .urgent) }
 
   /// The daemon, for one request beside the loop. Each wait before a request can have ended the link, and what answers
@@ -545,6 +557,7 @@ public actor SyncEngine {
     await withdraw(snapshot.missed.flatMap { $0.reworded ?? [] })
     try await store.replace(with: snapshot)
     // The number before the first answer of a Mac is 0, and then nothing was read of it yet.
+    macBackAt = nil
     await news.caughtUp(
       snapshot.missed, isReplaced: link.epoch != 0 && link.epoch != snapshot.epoch)
     numbered = []
@@ -654,6 +667,9 @@ public actor SyncEngine {
     try await store.apply(events)
     if !events.isEmpty { gotThrough = true }
     await news.take(events)
+    let held = holdsMessages
+    for event in events { macBackAt = News.backAt(macBackAt, after: event.payload) }
+    if held, !holdsMessages { Task { await flush() } }
     // One word for all of them: the house is read whole.
     if events.contains(where: { if case .houseChanged = $0.payload { true } else { false } }) {
       await house.say(.changed)
@@ -808,7 +824,7 @@ public actor SyncEngine {
     defer { flushing.remove(lane) }
     while flushAgain.remove(lane) != nil {
       while isOpen(lane),
-        let item = try? await store.nextToSend(at: daemon.now().millis, only: lane.kinds)
+        let item = try? await store.nextToSend(at: daemon.now().millis, only: kinds(of: lane))
       {
         do {
           let (method, path) = Self.split(item.mutation.route)
