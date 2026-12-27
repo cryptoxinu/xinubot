@@ -7,7 +7,17 @@ import { until } from '../support/model-lab.ts';
 import { beginNow } from '../support/triggers-now.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { logOf, privateThread, reads, refused, system, systemDay, tries } from './day.ts';
-import { MARKET, type Sample, byHand, marketOf, pickerPage, pricesOf, runLog } from './samples.ts';
+import {
+  FIVE,
+  MARKET,
+  type Sample,
+  byHand,
+  fiveShares,
+  marketOf,
+  pickerPage,
+  pricesOf,
+  runLog,
+} from './samples.ts';
 
 type Day = Awaited<ReturnType<typeof systemDay>>;
 const blockOf = <T extends Block['type']>(view: View, id: string, type: T): Extract<Block, { type: T }> => {
@@ -385,6 +395,56 @@ test('page.paper: the page of a book has the two lines and the note of code, and
   );
   assert.equal(blockOf(view, 'pick', 'stat').value, 'AAA');
   assert.equal(y.asked(), 0);
+  d.script.check();
+});
+
+test('journey.OJ40: five shares on paper from one message, and the next morning the page is fresh with no model', async (t) => {
+  let day = 0;
+  const y = await systemDay(
+    t,
+    [reads(MARKET), tries(fiveShares()), says('Five shares in equal parts, on paper. Tap Keep.')],
+    {
+      sites: (web, now) =>
+        web.set('example.com/market.json', () => {
+          const at = now() - 60_000;
+          const prices = Object.fromEntries(FIVE.map((x, i) => [x, 100 + 10 * i + day]));
+          const body = marketOf(new Date(at).toISOString().slice(0, 10), at, { ...prices, SPY: 500 });
+          return { type: 'application/json', body };
+        }),
+    },
+  );
+  const { d } = y;
+  const wish = `Five shares for ten years, on paper. The prices are at ${MARKET}`;
+  assert.equal(await d.ask(await d.thread(), wish), 'succeeded', logOf(d));
+  const [keep] = y.notices('system_keep');
+  assert.ok(keep, 'offered in the same run');
+  await d.phone.answer(keep.id, { action: 'other' });
+  const requests = d.script.seen.length;
+  const app = appOf(y, 'five-shares');
+  const pageNow = async () => {
+    const view = await app.view('five');
+    return { view, ends: blockOf(view, 'five', 'list').rows.map((r) => r.end) };
+  };
+  await y.noon();
+  for (day = 1; day <= 2; day++) {
+    await y.morning(1);
+    const { view, ends } = await pageNow();
+    assert.deepEqual(
+      ends,
+      FIVE.map((_, i) => 100 + 10 * i + day),
+      'the prices of this morning',
+    );
+    assert.equal(view.blocks[0]?.id, 'why', 'it leads with why it is these');
+    assert.ok(Math.abs((view.asOf ?? 0) - d.host.clock.now()) < 36 * 3_600_000, 'and says as of when');
+    assert.deepEqual(
+      view.fixed?.map((f) => f.kind),
+      ['paper'],
+    );
+  }
+  const { book } = (await y.one('five-shares')).system;
+  assert.deepEqual(book?.held.map((h) => h.instrument).sort(), FIVE);
+  assert.equal(y.asked(), 0, 'nothing to sign');
+  assert.equal(d.script.seen.length, requests, 'no morning asks a model');
   d.script.check();
 });
 

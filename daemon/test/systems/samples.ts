@@ -170,6 +170,58 @@ gives({`;
   };
 }
 
+export const FIVE = ['AAA', 'BBB', 'CCC', 'DDD', 'EEE'];
+/** "Five shares for ten years, on paper" (OJ40): bought once, and a page that begins with why it is these. */
+export function fiveShares(): Sample {
+  return {
+    manifest: {
+      ...{ name: 'Five shares', slug: 'five-shares', inputs: [MARKET] },
+      purpose: 'Holds five shares on paper for ten years and shows what they are worth',
+      book: { ...BOOK, perOrder: 1000, instruments: [...FIVE, 'SPY'] },
+      pages: [{ name: 'five', title: 'Five for ten years', step: 'look' }],
+      steps: [
+        {
+          ...{ name: 'look', run: [['node', 'src/look.mjs']], trigger: cron(7), delivery: 'none' },
+          expects: { minMarks: 6, maxAgeHours: 72 },
+        },
+      ],
+    },
+    files: {
+      'src/rules.mjs': `export const shares = (money, price) => String(Math.floor(money / price));
+`,
+      'src/look.mjs': `${READS}import { shares } from './rules.mjs';
+const five = ${JSON.stringify(FIVE)};
+const { date, at, prices } = page('${MARKET}');
+const marks = Object.entries(prices).map(([instrument, price]) => ({ instrument, price, at }));
+const { open, orders } = input.book;
+writeFileSync('out/pages/five.json', JSON.stringify({
+  title: 'Five for ten years',
+  blocks: [
+    { type: 'text', id: 'why', text: 'Why these: five trades that have little to do with each other, in equal parts.' },
+    { type: 'list', id: 'five', title: 'Today', unit: 'USD', rows: five.map((x) => ({ id: x, title: x, end: prices[x] })) },
+  ],
+}));
+gives({
+  result: 'report',
+  asOf: date,
+  text: 'Five shares in equal parts, on paper',
+  marks,
+  fills: open.map((o) => ({ order: o.id, price: prices[o.instrument], at })),
+  orders: orders.length > 0 ? [] : five.map((x) => (
+    { id: 'buy-' + x, instrument: x, side: 'buy', quantity: shares(900, prices[x]), limit: prices[x] + 5, currency: 'USD' }
+  )),
+  state: null,
+});
+`,
+      'tests/rules.test.mjs': `import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { shares } from '../src/rules.mjs';
+test('shares', () => assert.equal(shares(900, 101), '8'));
+`,
+    },
+  };
+}
+
 /** The state of the log as each of its steps draws it. An older version kept no note. */
 const LOG_VIEW = (withNote: boolean): string => `
 const runs = all.map((r) => ({ id: 'r' + r.n, title: r.day, end: r.km${withNote ? ', ...(r.note ? { detail: r.note } : {})' : ''} }));
