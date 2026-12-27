@@ -281,6 +281,39 @@ private func photo(_ number: Int, isLive: Bool = false, of type: UTType = .jpeg)
     return task
   }
 
+  @Test func aDifferentTaskCannotTravelWithTheConfirmedPhoto() async throws {
+    let (demo, workspace) = try await open()
+    let model = try await model(workspace)
+    let follow = try await running(model)
+    defer { follow.cancel() }
+    let suite = UUID().uuidString
+    model.photoDefaults = try #require(UserDefaults(suiteName: suite))
+    defer { model.photoDefaults.removePersistentDomain(forName: suite) }
+    model.take(Wish(bot: "poppy", about: "Trip search"))
+    model.text = "Check this picture."
+    await model.take([photo(1)])
+    let draft = model.composer.typed
+    #expect(await model.askInNewThread() == nil)
+    let warning = try #require(model.photoWarning)
+    await demo.daemon.turn { $0.holds = "/threads" }
+    let tap = Task { await model.askInNewThread(confirming: warning) }
+    do {
+      try await eventually("the new talk was requested") {
+        await demo.daemon.seen.contains { $0.method == "POST" && $0.path == "/threads" }
+      }
+    } catch {
+      await demo.daemon.letGo()
+      throw error
+    }
+    model.take(Wish(bot: "poppy", about: "Packing list"))
+    await demo.daemon.letGo()
+    let other = try #require(await tap.value)
+    #expect(model.about == "Packing list")
+    #expect(model.composer.typed == draft)
+    #expect(try await workspace.store.outbox().isEmpty)
+    #expect(await !demo.daemon.messages.contains { $0.threadId == other })
+  }
+
   @Test(arguments: [false, true])
   func theFirstPhotoWaitsBeforeEitherSend(_ newThread: Bool) async throws {
     let (demo, workspace) = try await open()

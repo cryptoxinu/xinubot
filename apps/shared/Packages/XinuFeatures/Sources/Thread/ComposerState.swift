@@ -251,12 +251,12 @@ final class ComposerState {
   /// Whether it is kept to be sent.
   @discardableResult
   func send(to thread: ThreadId? = nil) async -> Bool {
-    let seen = typed
+    let (seen, task) = (typed, about)
     await hydrate()
     // Words or files from before came into the field just now. The owner has not seen them with these.
     let kept = typed
-    guard kept == seen, let blocks = blocks() else { return false }
-    let (note, task) = (leftOut, about)
+    guard kept == seen, about == task, let blocks = blocks() else { return false }
+    let note = leftOut
     about = nil
     show(UnsentText(text: "", ranges: [], attachments: []))
     leftOut = nil

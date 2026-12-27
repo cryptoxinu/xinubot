@@ -280,9 +280,10 @@ public final class ThreadModel {
     isAsking = true
     defer { isAsking = false }
     let meant = composer.canSend ? composer.typed : nil
+    let task = composer.about
     do {
       let new = try await workspace.newThread(bot: thread.bot, space: thread.space)
-      if let meant, composer.canSend, composer.typed == meant {
+      if let meant, composer.canSend, composer.typed == meant, composer.about == task {
         // Where it could not be sent it is in the field again, and so is the reason.
         guard await composer.send(to: new.id) else { return nil }
       }
