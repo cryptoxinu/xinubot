@@ -7,10 +7,10 @@ const LARGE_FROM_MB = 32 * 1024;
 
 /**
  * 3 GB is under the minimum that Apple states for the image, and 8 GB finds no room beside other work when it is wanted
- * (E11), so that size is for a guest that keeps its place. The disk is the same for both, a sparse file of 50 GiB: with
+ * (E11), so that size is for a guest that keeps its place. The disk is the same for both, a sparse file of 100 GiB: with
  * less, macOS inside is full after some days.
  */
-const DISK = 53_687_091_200;
+const DISK = 107_374_182_400;
 const SMALL: Readonly<MacSize> = { memoryMb: 4096, cpus: 2, diskBytes: DISK };
 const LARGE: Readonly<MacSize> = { memoryMb: 8192, cpus: 4, diskBytes: DISK };
 /** What the owner can choose for "always ready" (R-586, point 2), the largest first. */

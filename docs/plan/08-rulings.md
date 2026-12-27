@@ -2966,7 +2966,7 @@ the way "always ready", with a second size.
    only a person may click inside the guest. It serves the one space the owner names.
 3. **One size:** under 24 GB of memory in the host no guest is offered; from there on 4 GB and 2 cores. 3 GB is under the
    minimum that Apple states for the image, and 8 GB finds no room beside other work (E11). One guest for an installation. The
-   disk is a sparse file of 50 GiB, 53,687,091,200 bytes, that grows as it fills.
+   disk is a sparse file of 100 GiB, 107,374,182,400 bytes (CHANGES 1387), that grows as it fills.
 4. (What must be free, and what a run does meanwhile, is now R-560.) **It starts only for work:** when a run takes a
    lease on it, or when the owner opens it. It asks for
    4.5 GB, which is what E11 measured with `xinu-vm` and some room; with the 8 GB beside it (R-560, point 2) it starts from
@@ -8613,7 +8613,7 @@ installation's account is none of these, so Xinu Host cannot do it, wherever the
    changes it never. So the data gets its whole share at once: 40 GB, which hold the quotas of section 11 (28) and 12 for the
    database, working files, staging and the snapshot before an update. 20 of them are kept free for it, so that a disk that
    others fill does not stop the daemon. The setup needs 140 GB free for that and stops with less,
-   as 100 GB stay for the other work. A bot's Mac gets a second volume of 64 GB, all of them kept free for it (CHANGES 1387),
+   as 100 GB stay for the other work. A bot's Mac gets a second volume of 130 GB, all of them kept free for it (CHANGES 1387),
    and only where 100 GB stay free after both are full. Otherwise the setup says in one line that it comes later, all else works, and a later run of the same script adds
    it. That needs an administrator again, because nobody else can make a volume.
 4. The volume opens in `/Library/Application Support/XinuHome/<account>/data`, and Xinu Host takes its data from there when

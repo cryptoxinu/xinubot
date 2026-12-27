@@ -44,7 +44,7 @@ ROOT=0
 # the bot's own Mac has a volume of its own, and that is made whole or not yet.
 DATA_GB=40
 RESERVE_GB=20
-MAC_GB=64
+MAC_GB=130
 OTHERS_GB=100
 
 here=$(cd "$(dirname "$0")" && pwd)

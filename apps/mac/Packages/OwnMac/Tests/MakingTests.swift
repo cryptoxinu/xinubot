@@ -371,7 +371,7 @@ private let least = GuestSize(memoryMb: 4096, cpus: 2)
     let file = lab.scratch.url.appending(path: "disk.img")
     try FrameworkTools.makeDisk(file)
     let values = try file.resourceValues(forKeys: [.fileSizeKey, .totalFileAllocatedSizeKey])
-    #expect(values.fileSize == 53_687_091_200 && (values.totalFileAllocatedSize ?? 0) < 1 << 20)
+    #expect(values.fileSize == 107_374_182_400 && (values.totalFileAllocatedSize ?? 0) < 1 << 20)
     #expect(throws: POSIXError.self) { try FrameworkTools.makeDisk(file) }
   }
 }

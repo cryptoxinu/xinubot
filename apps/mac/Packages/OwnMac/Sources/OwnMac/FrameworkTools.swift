@@ -6,8 +6,8 @@ import Virtualization
 
 /// Apple's image, its installer and the first start, all through the framework's public calls.
 @MainActor public final class FrameworkTools: MakingTools {
-  /// The length of the guest's disk, 50 GiB. It is a sparse file (R-222, L60 rule 5).
-  static let diskBytes = 53_687_091_200
+  /// The length of the guest's disk, 100 GiB. It is a sparse file (R-222, L60 rule 5).
+  static let diskBytes = 107_374_182_400
   /// Of an image. The daemon keeps 27 GB free for it, and what it needs beyond that must not take the place of others.
   static let mostBytes = 30_000_000_000
   /// Seconds before a download is taken up again, longer each time.

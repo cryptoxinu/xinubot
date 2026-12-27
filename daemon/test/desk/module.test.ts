@@ -26,7 +26,7 @@ const GIB = 1024 ** 3;
 const says = (text: string): Turn => ({ events: [{ text }, { stop: 'end' }] });
 
 /** Nobody has made a guest yet. */
-const EMPTY: VmHost['about'] = { volume: { used: 0, free: 64e9 }, liveHeld: 0, copies: [] };
+const EMPTY: VmHost['about'] = { volume: { used: 0, free: 130e9 }, liveHeld: 0, copies: [] };
 const freeMemory = (d: WholeDaemon, freeBytes: number): void => {
   d.mac.macMemory = { freeBytes, pressure: 1, swappedOutBytes: 0 };
 };
@@ -594,7 +594,7 @@ test('daemon.mac: one signature keeps it ready: it starts, rests, wakes, takes t
     await until('it is awake', () => state() === 'awake');
   };
   await comes(1);
-  assert.deepEqual(vm.starts[0]?.size, { memoryMb: 4096, cpus: 2, diskBytes: 50 * GIB });
+  assert.deepEqual(vm.starts[0]?.size, { memoryMb: 4096, cpus: 2, diskBytes: 100 * GIB });
   // It is not the one heavy job of this host.
   (await d.host.port('bigPieces').take('reader', { memoryBytes: 1 }))();
 
@@ -615,7 +615,7 @@ test('daemon.mac: one signature keeps it ready: it starts, rests, wakes, takes t
 
   await set(d, 'mac:work:always_ready', { memoryMb: 8192, quietHour: 4 });
   await comes(2);
-  assert.deepEqual(vm.starts[1]?.size, { memoryMb: 8192, cpus: 4, diskBytes: 50 * GIB });
+  assert.deepEqual(vm.starts[1]?.size, { memoryMb: 8192, cpus: 4, diskBytes: 100 * GIB });
   assert.deepEqual(vm.orders, ['start', 'rest', 'wake', 'rest', 'stop', 'start']);
   assert.deepEqual((await row(d))?.['state'], 'ok');
   await answers(d);
@@ -697,7 +697,7 @@ test('health.mac: its size, what it holds, its copies, its macOS, and why it was
   const { d, vm } = x;
   vm.about = {
     ...{ guestSpace: 'work', guestOs: '26.4', copies: ['setup', 'before_run'] },
-    ...{ liveHeld: 31.24e9, volume: { used: 33e9, free: 31e9 } },
+    ...{ liveHeld: 31.24e9, volume: { used: 33e9, free: 97e9 } },
   };
   await allowed(d);
   await d.mac.call('daemon.mac_changed', {});

@@ -4,10 +4,10 @@ import type { ErrorCode } from '@xinu/proto';
 import { type MacFacts, type MacGrants, precheck, standingChecks } from '../../src/desk/precheck.ts';
 import { GB } from '../../src/desk/room.ts';
 import type { CheckName, MacOp, ShareKind } from '../../src/desk/types.ts';
-import { newGuest, readyFacts } from './facts.ts';
+import { VOLUME, newGuest, readyFacts } from './facts.ts';
 
 const YES: MacGrants = { room: { ok: true }, link: true, home: true };
-const emptyVolume = newGuest({ liveHeld: 0, copies: [], volume: { used: 0, free: 64 * GB } });
+const emptyVolume = newGuest({ liveHeld: 0, copies: [], volume: { used: 0, free: VOLUME } });
 const factsFor = (op: MacOp, o: Partial<MacFacts> = {}): MacFacts =>
   op === 'start' ? readyFacts(o) : readyFacts({ guestSpace: null, guestOs: null, disk: emptyVolume, ...o });
 
@@ -130,7 +130,7 @@ test('precheck_table: Apple decides which macOS runs here, also one that is newe
 });
 
 test('precheck_table: the owner reads sizes that never look like enough when they are not', () => {
-  const disk = newGuest({ volume: { used: 27 * GB, free: 34.68 * GB } });
+  const disk = newGuest({ volume: { used: 27 * GB, free: 88.36 * GB } });
   const found = standingChecks('start', readyFacts({ disk })).checks.find((c) => c.name === 'disk');
-  assert.deepEqual([found?.have, found?.need], ['34.6 GB free on its own volume', '34.7 GB free']);
+  assert.deepEqual([found?.have, found?.need], ['88.3 GB free on its own volume', '88.4 GB free']);
 });

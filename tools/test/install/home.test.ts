@@ -28,7 +28,7 @@ const MADE = 'Library/Application Support/XinuHome/xinubot';
 const PLACE = `${MADE}/data`;
 const MAC = `${MADE}/mac`;
 /** With less than this only the data gets its volume. */
-const BOTH = 204;
+const BOTH = 270;
 const HOME = 'Users/xinubot';
 const LABEL = 'local.xinubot.open-volume.xinubot';
 const JOB = `Library/LaunchDaemons/${LABEL}.plist`;
@@ -102,7 +102,7 @@ test('home-setup: an account, a locked volume, the app, and a second run changes
   const options = ['-stdinpassphrase', '-reserve', '20g', '-quota', '40g', '-nomount'];
   assert.deepEqual(volume.options, options);
   // All of it is kept free: a write that finds no room would harm the disk of that Mac.
-  assert.deepEqual(second.options, ['-stdinpassphrase', '-reserve', '64g', '-quota', '64g', '-nomount']);
+  assert.deepEqual(second.options, ['-stdinpassphrase', '-reserve', '130g', '-quota', '130g', '-nomount']);
   assert.equal(second.key, volume.key);
   assert.deepEqual(now.open, { [l.at(PLACE)]: volume.uuid, [l.at(MAC)]: second.uuid });
   assert.doesNotMatch(r.text, /a Mac of its own later/);
@@ -137,7 +137,7 @@ test('home-setup: an account, a locked volume, the app, and a second run changes
 test('home-setup: the data gets its whole share, and the own Mac of the bot waits for room', mac, (t) => {
   const l = homeLab(t, { freeGb: BOTH - 1 });
   const said =
-    /^home-setup: Xinu Bot gets its 40 GB, and a Mac of its own later: that takes 64 GB more, and (\d+) GB of the disk are free where (\d+) are needed\..*password.*$/gm;
+    /^home-setup: Xinu Bot gets its 40 GB, and a Mac of its own later: that takes 130 GB more, and (\d+) GB of the disk are free where (\d+) are needed\..*password.*$/gm;
   const first = l.run([l.image]);
   assert.equal(first.status, 0, first.text);
   // Once, at the end, in one line.
@@ -163,15 +163,15 @@ test('home-setup: the data gets its whole share, and the own Mac of the bot wait
   assert.equal(later.status, 0, later.text);
   assert.doesNotMatch(later.text, /a Mac of its own later/);
   const [same, own] = l.mac.volumes;
-  assert.deepEqual([same, own?.options.slice(1, 5)], [data, ['-reserve', '64g', '-quota', '64g']]);
+  assert.deepEqual([same, own?.options.slice(1, 5)], [data, ['-reserve', '130g', '-quota', '130g']]);
   assert.deepEqual(l.mac.open, { [l.at(PLACE)]: data.uuid, [l.at(MAC)]: own?.uuid });
   assert.doesNotMatch(l.steps(), /unmount/);
   assert.equal(l.restart(LABEL), 0);
   assert.equal(Object.keys(l.mac.open).length, 2);
 
   // What it holds by now is no reason to take it back when others fill the disk.
-  // The 20 and the 64 GB that are kept for the two volumes count as used, so the others have 40.
-  l.change((m) => (m.freeGb = 40 + 20 + 64));
+  // The 20 and the 130 GB that are kept for the two volumes count as used, so the others have 40.
+  l.change((m) => (m.freeGb = 40 + 20 + 130));
   const full = l.mac;
   assert.equal(l.run().status, 0);
   assert.deepEqual(l.mac, full);

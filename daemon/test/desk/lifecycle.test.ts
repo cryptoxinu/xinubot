@@ -14,7 +14,7 @@ import { XinuError } from '../../src/errors.ts';
 import { GB } from '../../src/desk/room.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { FakeMac, FakeProxy, FakeRoom, SHUTS_DOWN_MS } from '../support/fake-mac.ts';
-import { readyFacts } from './facts.ts';
+import { VOLUME, readyFacts } from './facts.ts';
 
 function lab() {
   const clock = new FakeClock();
@@ -199,7 +199,7 @@ test('lifecycle: two that ask at once get one start; it is ready only with a des
   assert.equal(x.mac.started, 1);
   assert.deepEqual([x.room.taken, x.proxy.issued], [1, 1]);
   assert.equal(x.room.needs[0]?.memoryBytes, 4.5 * 1024 ** 3);
-  assert.equal(x.room.needs[0]?.volumeFreeBytes, 37 * GB);
+  assert.equal(x.room.needs[0]?.volumeFreeBytes, VOLUME - 27 * GB);
 });
 
 test('lifecycle: it rests ten minutes after the last lease and the last viewer, and gives its place back at its end', async () => {
@@ -372,7 +372,7 @@ test('start.disabled: with the setting off nothing is asked for and nothing star
 
 test('create.reserved: what its volume has for it already is told with its place', async () => {
   const x = lab();
-  const volume = { used: 0, free: 64 * GB, reserved: 64 * GB };
+  const volume = { used: 0, free: VOLUME, reserved: VOLUME };
   const disk = { ...readyFacts().disk, liveHeld: 0, copies: [], volume, startDiskFree: 120 * GB };
   x.mac.known = readyFacts({ guestSpace: null, disk });
   assert.ok((await x.life.reserveForMaking('work', null)).ok);
@@ -382,12 +382,12 @@ test('create.reserved: what its volume has for it already is told with its place
 
 test('create.reserves: making a guest takes a place too, and gives it back when its machine has ended', async () => {
   const x = lab();
-  const empty = { ...readyFacts().disk, liveHeld: 0, copies: [], volume: { used: 0, free: 64 * GB } };
+  const empty = { ...readyFacts().disk, liveHeld: 0, copies: [], volume: { used: 0, free: VOLUME } };
   x.mac.known = readyFacts({ guestSpace: null, disk: empty });
   const made = await x.life.reserveForMaking('work', null);
   assert.ok(made.ok);
   const [need] = x.room.needs;
-  assert.deepEqual([need?.diskBytes, need?.besideBytes, need?.volumeFreeBytes], [54 * GB, 9 * GB, 64 * GB]);
+  assert.deepEqual([need?.diskBytes, need?.besideBytes, need?.volumeFreeBytes], [54 * GB, 9 * GB, VOLUME]);
   assert.equal(need?.keptBytes, 0);
   assert.deepEqual([x.room.taken, x.proxy.issued], [1, 0]);
   assert.equal(code(await x.life.start('work')), 'host_busy');
@@ -411,7 +411,7 @@ test('create.reserves: making a guest takes a place too, and gives it back when 
 
 test('create.disk: a making is ended here only when the program that makes it let the volume fall under 1 GB', async () => {
   const x = lab();
-  const empty = { ...readyFacts().disk, liveHeld: 0, copies: [], volume: { used: 0, free: 64 * GB } };
+  const empty = { ...readyFacts().disk, liveHeld: 0, copies: [], volume: { used: 0, free: VOLUME } };
   x.mac.known = readyFacts({ guestSpace: null, disk: empty });
   const made = await x.life.reserveForMaking('work', null);
   assert.ok(made.ok);
@@ -469,7 +469,7 @@ test('lifecycle: without the signature it goes, however that came about', async 
 
 test('create.signed: nothing is asked for a choice that was not signed, or in a version that makes none', async () => {
   const x = lab();
-  const empty = { ...readyFacts().disk, liveHeld: 0, copies: [], volume: { used: 0, free: 64 * GB } };
+  const empty = { ...readyFacts().disk, liveHeld: 0, copies: [], volume: { used: 0, free: VOLUME } };
   const none = readyFacts({ guestSpace: null, disk: empty, readyMb: 4096 });
   x.mac.known = none;
   assert.equal(code(await x.life.reserveForMaking('work', null)), 'needs_approval');
