@@ -1696,3 +1696,32 @@ the home network, and `list` shows which it is. With none named it is the operat
 | 1259 | 2026-12-26 | Integration | L93, L24 | A correction from mail must leave an approved figure in place until its owner decides. | ProposalCard.metricRev and RecordEdit.metric | Bind the decision to the proposal, row and displayed revision. A changed value gets a new review. | Integration |
 | 1260 | 2026-12-26 | Integration | L93, L20 | Retain a rental draft request across shutdown until the draft is saved for review. | Migration 0078, extracted_items | Old rows have no outstanding draft. Recording the draft and completing the request share one transaction. | Integration |
 | 1261 | 2026-12-26 | Integration | L48b, L91a | Preserve a bot photo as one frame and identify its author in a sealed preview. | MediaConvertParams.photo, PushBody.bot and PushBody.picture | All three fields are optional. Clear notices stay generic. Devices only show a matching picture when previews are on. | Integration |
+| 1277 | 2026-12-27 | L41a | L41a, L19a, L12, L34 | The brief of L41 was read against the code before anything was written. It has 14 holes that a builder would fall into, and it asks for more than one slice can hold. The first slice is a paper-only stock picker and a data pull (OJ74, OJ75, S14). | `daemon/src/systems/`, `tools/system/`, migration 0083 with `systems`, `system_versions`, `system_runs`, `system_orders`, `system_marks`; section 13.4 of `07-contracts.md`; the routes and the event of `/systems` | The list and the decisions stand under "Entry 1277" at the end of this file. | Integration |
+
+## Entry 1277: the holes in L41 and what the first slice does about each
+
+| # | The hole | Decision, and why |
+|---|---|---|
+| 1 | Rule 14 commits files in `keep/`, the state, rows and the book "in one step". No step covers a folder and a database together, so a kill between them doubles or loses something. | There is no `store/` or `keep/` in this slice. The state (at most 64 KB), the rows, the book, the record of the run and the card are written in the one transaction in which the scheduler ends the occurrence. A kill before it leaves nothing, and the step runs again. |
+| 2 | "Results repeat exactly" is promised and never defined. A step reads the clock, a random number and its own path. | A step gets one input file and its result is a function of it. A preload fixes the clock to `now` of the input, the zone to UTC and the random numbers to a seed out of the digest of the input, and lets in only modules that say nothing of the host. **Every run is done twice, in two folders.** Two different results are `failed` with `not_repeatable`, and nothing is kept. |
+| 3 | The clock of Python and of the shell cannot be fixed so. | Steps are JavaScript for now. `python`, `sh` and packages answer `unsupported` with `not_built`. |
+| 4 | `sys-<slug>-<step>` has at most 64 characters and can be read in two ways: system `a-b` with step `c`, or system `a` with step `b-c`. | A system's short name has at most 39 characters. A step's name has 1 to 20 letters and digits and no hyphen. |
+| 5 | The job's parameters hold no bot, and two bots may have a system of the same name. | The parameters are `{bot, slug, step, digest}`. |
+| 6 | Nothing says why a step may run when the owner signed nothing. | Only code makes these automations, as for a followed sheet (R-594). The file of the automation has to equal what `systems` says at this moment, before every start and after every wait. The digest of the files on the disk is worked out from the very bytes that then run. |
+| 7 | `try` takes a folder and `propose` takes it again, so what was tried may not be what goes in force. | `try` takes the draft itself, does all the checks and keeps it by its digest. `propose` and the button "Keep" name that digest. So `try` writes, and is `internal_write` and no `read`. |
+| 8 | `propose` "runs tests" and installs, and "Keep" is one tap: a tap cannot wait two minutes for a sandbox. | See 7: a tap is one transaction. |
+| 9 | Rule 29 wants the record of three checks that the kit writes in the sandbox, where the code under test can write it too. | The kit is Python and not built. Until code outside the sandbox can make that record, a book reports only what happened on paper: a result with the word "backtest" is `failed`. Costs are added by the daemon, at least 1 basis point. |
+| 10 | Rule 27 lets a step name the price of its own fill. | A fill has to stand at a mark of the same instrument and time that the book holds, inside the limit of the order. A mark that was kept once is never changed. |
+| 11 | Rule 26a does not say when an instrument that jumped comes back. | It is held until a split or a dividend explains the jump, or a mark comes within 40 percent of the last good one. |
+| 12 | "First runs are shown" would send a message for each step of each version. | Every step runs once in `try`, and that is shown in the chat before anybody keeps it. |
+| 13 | After three failures the scheduler says so, and the brief wants a line in the morning card too. | A step with `delivery: brief` is named by the scheduler's own line. Only the others get one from here, so nothing is said twice. |
+| 14 | A rolled-back version, a removed one and a draft nobody kept hold the owner's words, and no table for them is named. | `system_versions` and `system_runs` are tables of their own, both content, with a purge, a line in the backup and one in the export. |
+
+**What is refused until its lane:** `uses` and keys, POST questions, feeds, `judge`, reading folders or trackers, writing trackers,
+starts by a form, a mail or a file, pages (L41b), repair under a mandate, real orders (L43b). Each says `unsupported` with `not_built`, and
+none is a field that is silently ignored. The rows of a pull are kept in `system_runs`, from which `system.logs` answers "what was it last
+Tuesday"; the tracker `sys-<slug>` of rule 60 comes with the way into L24.
+
+**Who may put it in force.** Free: every address was given to the chat unchanged, and the bot is inside its 20 free things of the day.
+Otherwise the owner signs one sheet that names every address. A later version is covered while its addresses are among those. A
+book asks for nothing by itself (R-504).
