@@ -8,8 +8,8 @@ import { beginNow } from '../support/triggers-now.ts';
 import type { TrackerDay } from '../trackers/support/day.ts';
 import { CHILD, LATE_MS, edits, inFolder, onlineBoth, sheet, state, stepsInto, valueOf } from './both-day.ts';
 
-/** What the owner writes in each of the lives, the first of all once more among them. */
-const NEXT = ['Second', 'Third', 'Call', 'Fourth', 'Call', 'Fifth', 'Sixth'];
+/** What the owner writes in each of the lives: the first value of all once more, as soon as another one is in the sheet. */
+const NEXT = ['Second', 'Third', 'Fourth', 'Call', 'Fifth', 'Call', 'Sixth'];
 
 /**
  * One life of the daemon after the other, each of which ends at another point of the way into the sheet. In each the owner

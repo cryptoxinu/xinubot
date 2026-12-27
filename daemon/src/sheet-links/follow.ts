@@ -30,6 +30,7 @@ import {
   type SheetPlace,
   type TableAt,
   type Why,
+  type Wrote,
   dropLink,
   fileOf,
   isOnline,
@@ -47,7 +48,7 @@ import { type Out, type Stay, cellsFor, differencesOf, digestOfOuts, isTold } fr
 import { endReaders, linksWith, orphansIn, readersOf } from './readers.ts';
 import { digestOf, reviewOf, wouldOf } from './review.ts';
 import { runsOfVersion } from './runs.ts';
-import { clearSent, dropSent, hasEdit, noteSent, takeSent } from './sent.ts';
+import { clearSent, doneIn, dropSent, hasEdit, noteSent, takeSent } from './sent.ts';
 import { type Starts, isFollowed } from './starts.ts';
 import { STAYS, isStanding, tellStays } from './stays.ts';
 import { type Stepped, step } from './step.ts';
@@ -674,8 +675,9 @@ export class Follower implements SheetLinks {
     if (books === null || signal.aborted) return;
     const name = `${space}/${collection}`;
     // One that has failed is tried as if nothing were wrong. Its card stands until a step has gone well.
-    const now = link.why === 'failed' ? this.#again(link) : link;
-    if (now === null) return;
+    const again = link.why === 'failed' ? this.#again(link) : link;
+    if (again === null) return;
+    const now = this.#caughtUp(again);
     try {
       if (isOnline(now.file)) await this.#oneOnline(books, now, now.file, signal);
       else await this.#one(books, { ...now, file: now.file }, signal);
@@ -688,6 +690,19 @@ export class Follower implements SheetLinks {
     }
     this.#fails.delete(name);
     if (link.why === 'failed') this.#isWell(link);
+  }
+  /** What a stop has left open of an edit that is known to be done is taken as if there had been no stop. */
+  #caughtUp(link: Link): Link {
+    const store = this.#p.store();
+    if (store.readTx((r) => doneIn(r, link)).length === 0) return link;
+    this.#store(link, (t, now) => {
+      for (const { run, editId } of doneIn(t, link)) {
+        const cells = takeSent(t, link, run, () => true);
+        const wrote = { digest: '', at: this.#p.clock.now(), cells, left: 0, editId };
+        this.#put(t, went(now, wrote));
+      }
+    });
+    return store.readTx((r) => linkOf(r, link.space, link.collection)) ?? link;
   }
   #again(link: Link): Link | null {
     this.#store(link, (t, now) => this.#put(t, { ...now, state: 'on', why: null }));
@@ -778,10 +793,10 @@ export class Follower implements SheetLinks {
     const read = await this.#asTaken(books, link, signal);
     if (read === null || read.tag !== link.tag) return;
     const { tag, table } = read;
-    const { cells, puts, stays, left } = store.tx((t) => cellsFor(t, c, link, { table, outs, old, tag }));
+    const { cells, puts, stays, left } = store.tx((t) => cellsFor(t, c, link, { table, outs, old }));
     if (cells.length === 0 || isTried)
       return this.#store(link, (t, now) => {
-        tellStays(t, c, now, { all: stays, tag });
+        tellStays(t, c, now, stays);
         if (!isTried)
           this.#put(t, {
             ...{ ...now, wrote: { digest, at: this.#p.clock.now(), left, cells: 0, why: 'unsupported' } },
@@ -799,14 +814,14 @@ export class Follower implements SheetLinks {
       },
     });
     FAULT: await faultAt('sheet_written');
-    this.#written(due, { tag, cells, puts, stays, done });
+    this.#written(due, { cells, puts, stays, done });
   }
   /** What came of an edit of the sheet, in one transaction with all that is known by it. */
   #written(
     { link, c, outs, digest }: Due,
-    w: { tag: string; cells: OneCell[]; puts: Out[]; stays: Stay[]; done: Written },
+    w: { cells: OneCell[]; puts: Out[]; stays: Stay[]; done: Written },
   ): void {
-    const { tag, cells, puts, done } = w;
+    const { cells, puts, done } = w;
     const { run } = done;
     const cellOf = new Map(puts.map((p, i) => [`${p.name} ${p.field}`, cells[i]]));
     const putAt = new Map(cells.map((x, i) => [`${x.sheet}!${x.ref}`, puts[i]]));
@@ -822,26 +837,25 @@ export class Follower implements SheetLinks {
       }),
     ];
     this.#p.store().tx((t) => {
-      if (run === null) return;
-      if (done.is === 'done') {
+      const isDone = done.is === 'done';
+      if (run !== null && isDone) {
         const no = refused.flatMap(({ cell }) => putAt.get(`${cell.sheet}!${cell.ref}`) ?? []);
         dropSent(t, link, run, no);
         takeSent(t, link, run, ({ name, field }) => {
           const cell = cellOf.get(`${name} ${field}`);
           return cell !== undefined && done.isThere(cell);
         });
-      } else if (!hasEdit(t, run)) dropSent(t, link, run);
-    });
-    if (done.is === 'later') return;
-    this.#store(link, (t, now) => {
-      tellStays(t, c, now, { all: stays, tag });
-      const isDone = done.is === 'done';
+      } else if (run !== null && !hasEdit(t, run)) dropSent(t, link, run);
+      const now = linkOf(t, link.space, link.collection);
+      if (done.is === 'later' || now === null) return;
       const written = isDone ? cells.length - refused.length : 0;
       const tried = { digest, at: this.#p.clock.now(), left: outs.length - written, cells: written };
-      this.#put(t, {
-        ...now,
-        wrote: isDone ? { ...tried, editId: done.editId } : { ...tried, why: done.why },
-      });
+      // It was ended or changed while the cells were written. That they were is known all the same.
+      const isAsWas = JSON.stringify(now) === JSON.stringify(link);
+      if (isDone && now.goes === 'both') this.#put(t, went(now, { ...tried, editId: done.editId }));
+      else if (isAsWas && !isDone) this.#put(t, { ...now, wrote: { ...tried, why: done.why } });
+      if (!isAsWas) return;
+      tellStays(t, c, now, stays);
       const isNews = isDone ? done.isPart : !done.isCell && link.wrote?.why !== done.why;
       if (!isNews) return;
       const why = isDone ? 'The service did not take all of it' : sentence(done.says).replace(/\.$/, '');
@@ -960,7 +974,7 @@ export class Follower implements SheetLinks {
     const c = findCollection(t, link.space, link.collection);
     // The tracker itself is gone, with its file.
     if (c === null) return this.#drop(t, link);
-    if (link.next === 'step' && w.tag === link.tag) {
+    if (link.next === 'step' && w.tag === link.tag && link.wrote?.into !== w.tag) {
       // The bytes are those of before. What was wrong with them is wrong still; a file that was away is back.
       clearSent(t, link);
       const isBack = link.state === 'held' && ['gone', 'unreadable', 'account'].includes(link.why ?? 'none');
@@ -994,7 +1008,10 @@ export class Follower implements SheetLinks {
     const counts: Counts = { added, changed, removed, keptHere, replacedHere, leftOut };
     const last: LastStep | null = isWritten ? { ...counts, at: this.#p.clock.now(), change: id } : null;
     const { seen, tag } = w;
-    this.#put(t, { ...this.#on(t, link), columns, last, next: 'step', seen, tag, agreed: null });
+    this.#put(t, {
+      ...{ ...this.#on(t, link), columns, last, next: 'step', seen, tag, agreed: null },
+      wrote: taken(link.wrote),
+    });
   }
   /** Lines that the tracker said no to, once for as long as the same ones are left out. */
   #tellNotTaken(t: Tx, link: Link, all: Stepped['notTaken']): void {
@@ -1133,6 +1150,19 @@ export class Follower implements SheetLinks {
   #put(t: Tx, link: Link): void {
     putLink(t, link, this.#p.clock.now());
   }
+}
+
+/** The link once an edit of ours is in its sheet. A file is looked at next whatever its facts say, as an Undo puts the old one back. */
+const went = (link: Link, wrote: Wrote): Link => ({
+  ...{ ...link, wrote: { ...wrote, into: link.tag } },
+  ...(isOnline(link.file) ? {} : { seen: null }),
+});
+/** A step has taken the version that is there now. After an Undo the same values may go into it once more. */
+function taken(wrote: Wrote | null): Wrote | null {
+  if (wrote?.into === undefined) return wrote;
+  const free = { ...wrote, digest: '' };
+  delete free.into;
+  return free;
 }
 
 /** What a step did, for the owner. */

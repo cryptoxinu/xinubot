@@ -8,7 +8,7 @@ import { automation } from '../support/automations.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
-import { LATE_MS, edits, inFolder, says, sheet } from './both-day.ts';
+import { LATE_MS, edits, inFolder, says, sheet, state } from './both-day.ts';
 
 const [ON_FILE, ON_ROW] = ['Look at what is new in the list.', 'Look at what is new in the pipeline.'];
 
@@ -45,8 +45,12 @@ test('daemon.sheet_loop: what an automation writes in a tracker goes into its fi
       trigger: { kind: 'tracker', space: 'personal', collection: 'pipeline', when },
     }),
   );
+  /** How often it has worked. One that makes no card has nothing to tell, whatever it wrote. */
   const fired = (slug: string): number =>
-    d.rows("SELECT 1 FROM occurrences WHERE automation = ? AND state = 'done'", slug).length;
+    d.rows(
+      "SELECT 1 FROM occurrences WHERE automation = ? AND run_id IS NOT NULL AND state IN ('done', 'nothing_to_do')",
+      slug,
+    ).length;
   const runs = (): number => fired('on-file') + fired('on-row');
   /** Both watches have seen all that there is, nothing of it has started anything that is still open, and both sides agree. */
   const isQuiet = (): boolean => {
@@ -70,12 +74,14 @@ test('daemon.sheet_loop: what an automation writes in a tracker goes into its fi
     return isSeen && Number(states.get('on-row')?.['seq']) >= Number(newest?.['seq']) && open === 0 && isEven;
   };
   const ends = async (n: { file: number; row: number }): Promise<void> => {
-    await until('both have worked', () => fired('on-file') >= n.file && fired('on-row') >= n.row, LATE_MS);
-    await until('nothing more comes of it', isQuiet, LATE_MS).catch((e: unknown) =>
-      assert.fail(
-        `${String(e)} after ${runs()} runs, ${JSON.stringify(d.rows('SELECT automation, state, trigger_key FROM occurrences'))}`,
-      ),
-    );
+    const fails = (e: unknown): never => {
+      const all = d.rows('SELECT automation, state, reason, trigger_key FROM occurrences');
+      const seen = d.rows('SELECT automation, state, failures FROM watches');
+      return assert.fail(`${String(e)} after ${runs()} runs, ${JSON.stringify({ all, seen })} ${state(d)}`);
+    };
+    const isBoth = (): boolean => fired('on-file') >= n.file && fired('on-row') >= n.row;
+    await until('both have worked', isBoth, LATE_MS).catch(fails);
+    await until('nothing more comes of it', isQuiet, LATE_MS).catch(fails);
   };
 
   // By the hand of the owner: the row starts the one, and the file, into which that goes, the other.

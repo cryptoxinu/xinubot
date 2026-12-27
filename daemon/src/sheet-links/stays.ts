@@ -8,7 +8,7 @@ import { shown } from '../trackers/values.ts';
 import { type Link, fileOf, nameOf } from './link.ts';
 import { marksOf, noteTold } from './marks.ts';
 import { openOf, resolve, tell } from './notices.ts';
-import { type Stay, differencesOf, isTold } from './out.ts';
+import { type Stay, differencesOf, digestOfCell, isTold } from './out.ts';
 
 /** The card of values that stay in the tracker, as their cells hold something else. One tap puts them there after all. */
 export const STAYS = 'sheet_stays';
@@ -38,12 +38,7 @@ function lineOf(t: Reader, c: Collection, s: Stay): string {
  * Tells the owner once of each value that does not go into the sheet. While the card of others is still open, one card names
  * them all.
  */
-export function tellStays(
-  t: Tx,
-  c: Collection,
-  link: Link,
-  { all, tag }: { all: readonly Stay[]; tag: string },
-): void {
+export function tellStays(t: Tx, c: Collection, link: Link, all: readonly Stay[]): void {
   const marks = marksOf(t, link);
   const fresh = all.filter((s) => !isTold(marks, s));
   if (fresh.length === 0) return;
@@ -65,7 +60,10 @@ export function tellStays(
   noteTold(
     t,
     link,
-    fresh.map(({ name, field, rev }) => ({ name, field, mark: { rev, tag } })),
+    fresh.map((s) => {
+      const cell = mayGo(s) && s.shown !== undefined ? digestOfCell(s.shown) : '';
+      return { name: s.name, field: s.field, mark: { rev: s.rev, cell } };
+    }),
   );
 }
 

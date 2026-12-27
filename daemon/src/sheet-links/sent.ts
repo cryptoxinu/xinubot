@@ -58,19 +58,22 @@ function putHeld(t: Tx, { space, collection }: At, key: string, w: { data: Value
 }
 /**
  * What this run has written stands in the cells, so the tracker is held against it from now on. Of a cell for which
- * `isThere` does not say so nobody knows it yet, and the next look at the sheet has the last word.
+ * `isThere` does not say so nobody knows it yet, and the next look at the sheet has the last word. Gives how many they are.
  */
-export function takeSent(t: Tx, at: At, run: string, isThere: (put: Put) => boolean): void {
+export function takeSent(t: Tx, at: At, run: string, isThere: (put: Put) => boolean): number {
+  let n = 0;
   for (const { key, data, sent } of sentIn(t, at)) {
     const ours = Object.entries(sent).filter(
       ([field, s]) => s.run === run && isThere({ name: key, field, value: s.value }),
     );
     if (ours.length === 0) continue;
+    n += ours.length;
     putHeld(t, at, key, {
       data: ours.reduce((d, [field, { value }]) => withValues(d, { [field]: value }), data),
       sent: Object.fromEntries(Object.entries(sent).filter(([field]) => !ours.some(([f]) => f === field))),
     });
   }
+  return n;
 }
 /** Nothing went out in the name of this run. */
 export function dropSent(t: Tx, at: At, run: string, puts: readonly Put[] | null = null): void {
@@ -89,17 +92,23 @@ export const clearSent = (t: Tx, { space, collection }: At): void =>
     .prepare('UPDATE sheet_base SET sent = NULL WHERE space = ? AND collection = ? AND sent IS NOT NULL')
     .run([space, collection]);
 
-/** Whether the edit of this run is known to have done all that it was to do, also when it was taken back since. */
-function isDone(r: Reader, run: string): boolean {
+/** The edit of this run, if it is known to have done all that it was to do, also when it was taken back since. */
+function doneBy(r: Reader, run: string): string | null {
   const row = r
     .prepare(
-      `SELECT 1 FROM doc_edits WHERE run_id = ? AND kind = 'in_place' AND state IN ('settled', 'undone')
+      `SELECT id FROM doc_edits WHERE run_id = ? AND kind = 'in_place' AND state IN ('settled', 'undone')
          AND (online IS NULL OR (json_extract(online, '$.isPart') IS NOT 1
            AND json_extract(online, '$.isUnseen') IS NOT 1 AND json_extract(online, '$.notWritten') IS NULL))`,
     )
     .get([run]);
-  return row !== undefined;
+  return row === undefined ? null : String(row['id']);
 }
+/** The runs whose values are still open although their edits are done, as a stop came right after them. */
+export const doneIn = (r: Reader, at: At): { run: string; editId: string }[] =>
+  [...new Set(sentIn(r, at).flatMap(({ sent }) => Object.values(sent).map((s) => s.run)))].flatMap((run) => {
+    const editId = doneBy(r, run);
+    return editId === null ? [] : [{ run, editId }];
+  });
 /** Whether anything is known of an edit in the name of this run: it may have gone out. */
 export const hasEdit = (r: Reader, run: string): boolean =>
   r.prepare('SELECT 1 FROM doc_edits WHERE run_id = ?').get([run]) !== undefined;
@@ -115,7 +124,7 @@ export function settleSent(t: Tx, at: At, lines: readonly Line[]): boolean {
   const done = new Map<string, boolean>();
   for (const { key, data, sent } of open) {
     const ours = Object.entries(sent).filter(([field, { run, value }]) => {
-      if (!done.has(run)) done.set(run, isDone(t, run));
+      if (!done.has(run)) done.set(run, doneBy(t, run) !== null);
       const holds = now.get(key)?.[field];
       return done.get(run) === true || (holds !== undefined && isSame(holds, value));
     });

@@ -60,6 +60,7 @@ export const holds = (d: TrackerDay, firm: string, field: string, value: string)
 export const state = (d: TrackerDay): string =>
   [
     ...['SELECT * FROM sheet_links', 'SELECT kind, state, path FROM doc_edits'],
+    "SELECT body ->> 'text' AS text FROM cards WHERE state = 'open' AND body ->> 'code' GLOB 'sheet_*'",
     'SELECT state, reason FROM occurrences ORDER BY id DESC LIMIT 5',
   ]
     .map((sql) => JSON.stringify(d.rows(sql)))
@@ -129,10 +130,11 @@ export async function onlineBoth(t: TestContext) {
   return { d, thread, online, web };
 }
 
-/** How often a step came out of the sheet into this row since the list: with neither a device nor a run. */
+/** How often a step brought a next step out of the sheet into this row since the list: with neither a device nor a run. */
 export const stepsInto = (d: TrackerDay, firm: string): number =>
   d.rows(
     `SELECT 1 FROM record_history h JOIN records r ON r.id = h.record_id
-     WHERE r.data ->> '$.firm' = ? AND h.rev > 1 AND h.device_id IS NULL AND h.run_id IS NULL`,
+     WHERE r.data ->> '$.firm' = ? AND h.rev > 1 AND h.device_id IS NULL AND h.run_id IS NULL
+       AND json_type(h.after, '$.next_step') IS NOT NULL`,
     firm,
   ).length;

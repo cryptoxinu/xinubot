@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { watchFaults } from '../../src/engine/fault.ts';
+import { XinuError } from '../../src/errors.ts';
 import { linksIn } from '../../src/sheet-links/link.ts';
 import { endLink } from '../../src/sheet-links/purge.ts';
 import type { Answer } from '../support/fixture-web.ts';
@@ -378,6 +379,27 @@ test('step.online: who can open it is asked again after the reading, and no answ
     await x.look();
     assert.deepEqual([x.now(), state(x), x.notices('sheet_review')], [rows, ['on', null], []], what);
   }
+});
+
+test('step.online: while our own requests stand in line after the reading, nothing is taken and nobody is blamed', async (t) => {
+  const x = await onlineSheetLab(t);
+  await x.goesOnline(list());
+  const rows = x.now();
+  // The minute of the account is full by the time that the cells are there.
+  x.sheets.instead = () => {
+    x.queue.turn = (_signal, tells) => {
+      tells?.(x.clock.now() + MINUTE);
+      return Promise.reject(new XinuError('timeout', 'the service took too long'));
+    };
+    return null;
+  };
+  await x.turns(but({ Alder: line('Alder', 'passed') }));
+  assert.ok(x.since().includes('cells'));
+  assert.deepEqual([x.now(), state(x), x.notices('sheet_held')], [rows, ['on', null], []]);
+  x.sheets.instead = () => null;
+  x.queue.turn = () => Promise.resolve();
+  await x.look(60 * MINUTE);
+  assert.deepEqual([stage(x, 'Alder'), state(x)], ['passed', ['on', null]]);
 });
 
 test('step.online: what somebody else may have written comes in only by the owner’s yes to just that', async (t) => {

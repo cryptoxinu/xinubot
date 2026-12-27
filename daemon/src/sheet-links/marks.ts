@@ -3,10 +3,10 @@ import type { Tx } from '../store/index.ts';
 import type { Link } from './link.ts';
 
 type At = Pick<Link, 'space' | 'collection'>;
-/** A revision of a value, and the version of the sheet that it was held against. */
+/** A revision of a value, and what its cell held then, as a digest. Empty: no tap can put the value there. */
 export interface Mark {
   rev: number;
-  tag: string;
+  cell: string;
 }
 /** What does not go out of a line by itself. */
 export interface Marks {
@@ -51,7 +51,7 @@ interface Of {
   field: string;
   mark: Mark;
 }
-/** The owner is told of these. What they had said of an older version of the sheet is over with it. */
+/** The owner is told of these. What they had said while the cell held something else is over with it. */
 export function noteTold(t: Tx, at: At, all: readonly Of[]): void {
   const now = marksOf(t, at);
   const next = new Map<string, Marks>();
@@ -65,9 +65,10 @@ export function noteTold(t: Tx, at: At, all: readonly Of[]): void {
 /** The owner wants what they were told of in the cells. */
 export function wantTold(t: Tx, at: At): void {
   const next = new Map(
-    [...marksOf(t, at)].flatMap(([key, marks]): [string, Marks][] =>
-      marks.told === undefined ? [] : [[key, { ...marks, over: { ...marks.over, ...marks.told } }]],
-    ),
+    [...marksOf(t, at)].map(([key, marks]): [string, Marks] => {
+      const told = Object.entries(marks.told ?? {}).filter(([, { cell }]) => cell !== '');
+      return [key, { ...marks, over: { ...marks.over, ...Object.fromEntries(told) } }];
+    }),
   );
   put(t, at, next);
 }

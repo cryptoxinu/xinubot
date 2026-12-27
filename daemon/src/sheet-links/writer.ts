@@ -203,9 +203,8 @@ export class SheetWrites {
     if (folder === undefined) throw new NeverBegun(null);
     const labels = labelsOf(space, `folder:${file.folderId}`);
     const path = join(folder.path, file.relPath);
-    const ask = {
-      ...{ op: 'cells', path, baseTag, changes, isCopy: false, byCode: { labels, records } },
-    } as const;
+    const byCode = { labels, records };
+    const ask = { op: 'cells', path, baseTag, changes, isCopy: false, byCode } as const;
     const facts = await writeFacts({ files: this.#p.files(), editor }, ask, ctx);
     return {
       run: async () => {

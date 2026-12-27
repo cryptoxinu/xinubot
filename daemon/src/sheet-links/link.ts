@@ -74,6 +74,11 @@ export interface Wrote {
   editId?: string;
   /** Why nothing went out. */
   why?: ErrorCode;
+  /**
+   * The version that the cells went into, until a step has taken another one. The lines are known to hold more than it does,
+   * so if it is there again, that is an Undo, and none of what was looked at before.
+   */
+  into?: string;
 }
 
 const text = (v: unknown): string | null => (typeof v === 'string' ? v : null);

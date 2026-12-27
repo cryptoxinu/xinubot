@@ -221,11 +221,14 @@ export class OnlineSheets {
       return this.#later(at, new XinuError(code, message), signal);
     }
     let after: WhoCanOpen | 'named' = 'unknown';
+    let isInLine = false;
     try {
-      after = await access();
+      after = await cloud.telling((w) => (isInLine ||= w !== null), access);
     } catch (e) {
       if (!(e instanceof XinuError)) throw e;
-      if (signal.aborted || e.code === 'paused') return this.#later(at, e, signal);
+      // Our own requests of this account stand in line: nobody was asked, so nobody has failed to answer.
+      const isUnasked = isInLine && e.code === 'timeout';
+      if (signal.aborted || e.code === 'paused' || isUnasked) return this.#later(at, e, signal);
     }
     if (after === 'shared' || after === 'unknown') return { is: 'open_to_others', access: after };
     // What stands in it is the owner's, as in a file of a folder that they opened.

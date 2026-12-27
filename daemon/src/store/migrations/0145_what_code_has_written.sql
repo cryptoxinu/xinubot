@@ -4,6 +4,7 @@
 ALTER TABLE sheet_base ADD COLUMN sent TEXT CHECK (sent IS NULL OR json_valid(sent));
 -- What does not go out by itself. `since`: the revision of the row that the line was first held against, so only what was
 -- changed after it goes. `told`: which revision of a field the owner has been told of. `over`: which they want in the cell.
+-- Both with a digest of what the cell held then: other words there were never spoken of.
 ALTER TABLE sheet_base ADD COLUMN marks TEXT CHECK (marks IS NULL OR json_valid(marks));
 
 -- The rows whose values code has written with this edit. What it shows of them goes when they do.
@@ -61,7 +62,7 @@ CREATE TABLE sheet_links_next (
   -- in: only from the sheet into the tracker. both: what was changed in the tracker alone goes into its cell, too.
   goes TEXT NOT NULL DEFAULT 'in' CHECK (goes IN ('in', 'both')),
   -- What was tried last: the digest of the version and of all that was to go into it, when, how many cells, and the edit
-  -- or why there is none. The same is never tried twice.
+  -- or why there is none. The same is never tried twice. `into`: the version it went into, until a step has taken the next.
   wrote TEXT CHECK (wrote IS NULL OR json_valid(wrote)),
   PRIMARY KEY (space, collection),
   CHECK ((folder_id IS NULL) <> (account_id IS NULL)),

@@ -6,6 +6,7 @@ import type { JsonObject } from '@xinu/proto';
 import { until } from '../support/model-lab.ts';
 import type { TrackerDay } from '../trackers/support/day.ts';
 import {
+  LATE_MS,
   SOON_MS,
   edits,
   holds,
@@ -49,18 +50,35 @@ test('daemon.both_ways_again_online: the same at a service', async (t) => {
     await until(
       `the cell holds ${next}`,
       () => online.batches.length > before && online.at('D4') === next,
-      SOON_MS,
+      // So many requests of one account in a minute have to wait for their turn.
+      LATE_MS,
     ).catch((e: unknown) => assert.fail(`${String(e)} ${String(online.at('D4'))} ${state(d)}`));
     isWritten();
     await holds(d, 'Firm 3', 'next_step', next);
   }
   await edits(d, 'Firm 1', { next_step: 'Wait' });
-  await until('the other cell', () => online.at('D2') === 'Wait', SOON_MS);
+  await until('the other cell', () => online.at('D2') === 'Wait', LATE_MS);
   isWritten();
   await isEven(d, 'Firm 1', 'next_step', 'Wait');
   assert.equal(await valueOf(d, 'Firm 3', 'next_step'), 'Call');
   assert.equal(online.at('D4'), 'Call');
   assert.deepEqual([d.notices('sheet_step'), stepsInto(d, 'Firm 3')], [[], 0]);
+});
+
+test('daemon.both_ways_undone: what was taken back in the sheet can be written once more', async (t) => {
+  const { d, read } = await inFolder(t);
+  const is = (text: string): Promise<void> =>
+    until('the file', () => read() === text, SOON_MS).catch((e: unknown) =>
+      assert.fail(`${String(e)} ${read()} ${state(d)}`),
+    );
+  await edits(d, 'Firm 3', { next_step: 'Visit' });
+  await is(third('Visit'));
+  await d.taps(d.notice('files_changed').id, 'undo');
+  await is(sheet());
+  await holds(d, 'Firm 3', 'next_step', 'Call');
+  await edits(d, 'Firm 3', { next_step: 'Visit' });
+  await is(third('Visit'));
+  await isEven(d, 'Firm 3', 'next_step', 'Visit');
 });
 
 test('daemon.both_ways_words: words that are no day stay until the owner says so, and one refused value holds up no other', async (t) => {
@@ -126,7 +144,10 @@ async function purges(d: TrackerDay, firm: string): Promise<{ kinds: string[] }>
 }
 /** Every table and every kept version in which these words still stand. */
 const placesOf = (d: TrackerDay, words: string): string[] => {
-  const tables = d.rows("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE '%_fts%'");
+  // One table is the store's own, and nobody else may read it.
+  const tables = d.rows(
+    "SELECT name FROM sqlite_schema WHERE type = 'table' AND name <> 'owner_state' AND sql NOT LIKE '%VIRTUAL%'",
+  );
   const blobs = join(d.root, 'blobs');
   return [
     ...tables.flatMap(({ name }) =>

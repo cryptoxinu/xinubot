@@ -25,7 +25,7 @@ export interface Out extends Put {
   /** The revision that has given the row this value, and the runs whose work that was. */
   rev: number;
   runs: string[];
-  /** The owner wants it in the cell, whatever holds it back: said of this version of the sheet. */
+  /** The owner wants it in the cell, although that holds words: these, as a digest. */
   over?: string;
 }
 /** Why a value stays in the tracker. `before`: both sides were different already when they began to go into each other. */
@@ -69,7 +69,7 @@ export function differencesOf(r: Reader, c: Collection, link: Of): Differences {
     for (const field of changed) {
       const x = by.get(field);
       if (x === undefined || isFromOutside(x.labels)) continue;
-      const wanted = over[field]?.rev === x.rev ? over[field].tag : undefined;
+      const wanted = over[field]?.rev === x.rev ? over[field].cell : undefined;
       const out: Out = {
         ...{ name, field, recordId: row.id, rev: x.rev },
         value: isEmpty(row.data[field]) ? null : (row.data[field] ?? null),
@@ -101,6 +101,9 @@ function askedIn(r: Reader, c: Collection): Set<string> {
 export const digestOfOuts = (tag: string, outs: readonly Out[]): string =>
   sha256Hex(JSON.stringify([tag, ...outs.map((o) => [o.name, o.field, o.value, o.over ?? ''])]));
 
+/** What a cell shows, for a mark: its words stay out of that. */
+export const digestOfCell = (shown: string): string => sha256Hex(shown);
+
 /** Whether the owner knows already that this value stays in the tracker. */
 export function isTold(marks: ReadonlyMap<string, { told?: Record<string, Mark> }>, o: Out): boolean {
   return o.over === undefined && marks.get(o.name)?.told?.[o.field]?.rev === o.rev;
@@ -115,9 +118,9 @@ export function cellsFor(
   t: Pick<Tx, 'clean' | 'prepare'>,
   c: Collection,
   link: Of,
-  w: { table: WholeTable; outs: readonly Out[]; old?: readonly Out[]; tag?: string },
+  w: { table: WholeTable; outs: readonly Out[]; old?: readonly Out[] },
 ): { cells: OneCell[]; puts: Out[]; stays: Stay[]; left: number } {
-  const { table, outs, old = [], tag } = w;
+  const { table, outs, old = [] } = w;
   const place = parsePlace(table.id);
   const left = parseRange(place?.range ?? '')?.left;
   const base = baseOf(t, link);
@@ -141,7 +144,10 @@ export function cellsFor(
     const found = find(o);
     if (found === null) continue;
     const { cell, ref } = found;
-    const why = whyNot(found, { base: base.get(o.name)?.data[o.field], isWanted: o.over === tag });
+    const why = whyNot(found, {
+      base: base.get(o.name)?.data[o.field],
+      isWanted: o.over === digestOfCell(cell.shown),
+    });
     const next = cellOf(found, o.value);
     // The step that has yet to come looks at such a cell.
     if (why === 'moved') continue;

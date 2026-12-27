@@ -117,36 +117,59 @@ test('both.asked: a field with an open question waits for the answer, and the an
   assert.deepEqual(differences(x).outs, ['Alder.next_step', 'Alder.stage']);
 });
 
+const WORDS = 'after Easter, once Dana is back';
+/** The list with a day beside each name: words that are none, a day, and nothing. */
+const withDays = (due: Cell = WORDS): Cell[][] => [
+  [...HEAD, 'Next step due'],
+  ...list()
+    .slice(1)
+    .map((l, i): Cell[] => [...l, i === 0 ? due : i === 1 ? '2027-03-01' : null]),
+];
+/** What would go into these lines, and what stays. */
+const goesInto = (x: SheetLab, lines: Cell[][]) =>
+  x.tx((tx) => {
+    const [c, link] = [findCollection(tx, 'work', 'pipeline'), x.link()];
+    if (c === null || link === null) return assert.fail('nothing is followed');
+    const { outs } = differencesOf(tx, c, link);
+    const { cells, stays, left } = cellsFor(tx, c, link, { table: tableOf(lines), outs });
+    return { cells: cells.map((o) => o.ref), stays: stays.map((s) => [s.ref, s.why, s.shown]), left };
+  });
+
 test('both.their_words: a cell with words that are no value of its field is written over by nobody but the owner', async (t) => {
   const x = await sheetLab(t);
-  const WORDS = 'after Easter, once Dana is back';
-  const sheet = (due: Cell = WORDS): Cell[][] => [
-    [...HEAD, 'Next step due'],
-    ...list()
-      .slice(1)
-      .map((l, i): Cell[] => [...l, i === 0 ? due : i === 1 ? '2027-03-01' : null]),
-  ];
-  await x.followed(sheet());
+  await x.followed(withDays());
   await asks(x, 'Both ways.');
   for (const firm of ['Alder', 'Birch', 'Cedar']) await x.hand(firm, { next_step_due: '2027-04-12' });
-  const due = (lines: Cell[][]) =>
-    x.tx((tx) => {
-      const [c, link] = [findCollection(tx, 'work', 'pipeline'), x.link()];
-      if (c === null || link === null) return assert.fail('nothing is followed');
-      const { outs } = differencesOf(tx, c, link);
-      const { cells, stays, left } = cellsFor(tx, c, link, { table: tableOf(lines), outs, tag: x.sheet.tag });
-      return { cells: cells.map((o) => o.ref), stays: stays.map((s) => [s.ref, s.why, s.shown]), left };
-    });
   // The one that held a day still does, and the empty one is empty.
-  assert.deepEqual(due(sheet()), { cells: ['E3', 'E4'], stays: [['E2', 'words', WORDS]], left: 1 });
+  assert.deepEqual(goesInto(x, withDays()), {
+    ...{ cells: ['E3', 'E4'], stays: [['E2', 'words', WORDS]], left: 1 },
+  });
   // Somebody has put words where a day was: they stay, too.
-  const later = sheet();
+  const later = withDays();
   later[2] = [...(later[2] ?? []).slice(0, 4), 'ask Ben first'];
-  assert.deepEqual(due(later).cells, ['E4']);
+  assert.deepEqual(goesInto(x, later).cells, ['E4']);
   assert.deepEqual(
-    due(later).stays.map(([ref]) => ref),
+    goesInto(x, later).stays.map(([ref]) => ref),
     ['E2', 'E3'],
   );
+});
+
+test('both.after_all: the yes of the owner is to the words that the card names, in whatever version they stand', async (t) => {
+  const x = await sheetLab(t);
+  await x.followed(withDays());
+  await asks(x, 'Both ways.');
+  await x.hand('Alder', { next_step_due: '2027-04-12' });
+  await x.look();
+  assert.deepEqual(goesInto(x, withDays()).cells, []);
+  await x.taps(one(x, 'sheet_stays').id, 'other');
+  assert.deepEqual(goesInto(x, withDays()), { cells: ['E2'], stays: [], left: 0 });
+  // Another cell was changed since, by the bot or by hand.
+  const later = withDays();
+  later[4] = ['Dogwood', 'Someone at Dogwood', 'lead', 'Ask', null];
+  await x.steps(later);
+  assert.deepEqual(goesInto(x, later).cells, ['E2']);
+  // Other words were never spoken of.
+  assert.deepEqual(goesInto(x, withDays('not before May')).cells, []);
 });
 
 test('sheet.gone: a line of a booking that is gone from the sheet removes nothing, holds nothing up, and asks once', async (t) => {
@@ -160,7 +183,9 @@ test('sheet.gone: a line of a booking that is gone from the sheet removes nothin
     'Lisbon',
     hours,
   ];
-  const lines = (...all: Cell[][]): Cell[][] => [TRIPS, ...all];
+  // So many that a few less are still the same sheet.
+  const others = [5, 6, 7, 8, 9].flatMap((n) => [trip(n), trip(n + 10)]);
+  const lines = (...all: Cell[][]): Cell[][] => [TRIPS, ...all, ...others];
   x.sheet.write(lines(trip(1), trip(2), trip(3), trip(4)));
   await x.tell(x.talk, 'Put this list into my trips and keep it in step.');
   await x.use(x.talk, 'fill', { collection: 'trips', source: PLACE.relPath });
@@ -171,6 +196,7 @@ test('sheet.gone: a line of a booking that is gone from the sheet removes nothin
       .records('trips')
       .filter((r) => r.deletedAt === null)
       .map((r) => String(r.data['service']))
+      .filter((service) => /^AC [1-4]$/.test(service))
       .sort();
   assert.deepEqual(there(), ['AC 1', 'AC 2', 'AC 3', 'AC 4']);
 
@@ -201,7 +227,7 @@ test('sheet.failed: a step that fails three times for one reason says so once, a
   await x.followed(list());
   const read = x.sheet.read.bind(x.sheet);
   x.sheet.read = () => {
-    throw new XinuError('internal', 'the disk gives no answer');
+    throw new XinuError('timeout', 'the disk gives no answer');
   };
   const steps = (lines?: Cell[][]): Promise<void> => {
     if (lines !== undefined) x.sheet.write(lines);

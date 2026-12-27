@@ -208,6 +208,9 @@ test('daemon.sheet_shared_later: a line that others take out of a sheet that was
   assert.equal(await d.ask(thread, 'Follow it all the same.'), 'succeeded');
   await signs(d);
   await until('it goes on', () => state()[0] === 'on', SOON_MS);
+  // What came while nobody had signed for them is shown first, so their words come after that look.
+  const isAgreed = (): boolean => d.rows('SELECT 1 FROM sheet_links WHERE agreed IS NULL').length === 1;
+  await until('the look after the signature', isAgreed, SOON_MS);
   sheet.type('D2', 'Said by Dana');
   changed();
   await holds('Firm 1', 'Said by Dana');
