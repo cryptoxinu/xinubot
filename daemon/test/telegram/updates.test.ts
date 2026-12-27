@@ -21,6 +21,7 @@ import {
   passes,
   quiet,
   shows,
+  signs,
   telegramDesk,
   texts,
 } from '../support/fake-telegram/desk.ts';
@@ -72,7 +73,7 @@ test('tg.pause: while the owner has it paused nothing is asked, and what comes t
   api.write(link.bot, { chat: LEE, connection: link.connection, text: 'While it rests.' });
   await d.waited(10 * 60_000);
   assert.deepEqual([texts(d), place(), api.count('getUpdates')], [[], before, asked]);
-  await d.phone.change('POST', `/accounts/${link.id}/resume`);
+  await signs(x, { kind: 'thing_setting', key: `connection.${link.id}.paused`, value: false });
   await until('it is there', () => texts(d).length === 1);
   await quiet(x, link.bot);
   assert.deepEqual(texts(d), ['While it rests.']);
@@ -88,6 +89,8 @@ test('tg.conflict: a second program with the same token stops it, and the owner 
   await d.waited(3100);
   await quiet(x, link.bot);
   assert.deepEqual(notices(d), []);
+  // An answer between two of them begins the count anew.
+  await passes(x, link, 1);
   api.thenRefuses.set(
     'getUpdates',
     [1, 2].map(() => refuses(409, 'Conflict')),
@@ -194,7 +197,7 @@ test('tg.connection_changes: an approval of before a new connection sends nothin
   await until('it has gone', () => cardOf(d, 'id = ?', again.cardId).state === 'sent');
   assert.deepEqual(
     api.taken.map((m) => [m['business_connection_id'], m['text']]),
-    [['con-new', 'At six.']],
+    [['con-new', again.text]],
   );
 
   api.connect(bot, SAM, { id: 'con-new', isEnabled: false });

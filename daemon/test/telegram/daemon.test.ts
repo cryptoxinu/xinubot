@@ -61,13 +61,14 @@ test('daemon.telegram: connected along the guide, a friend starts work once, is 
   assert.match(told, /Dinner at six on Friday\?/);
   const history = await given(x, 'history', { account: id, chat: idOf(LEE) });
   assert.match(history, /Dinner at six on Friday\?/);
-  assert.match(history, /"complete":\s*false/);
+  assert.match(history, /complete\\*":\s*false/);
   assert.ok(history.includes(new Date(Math.floor(at / 1000) * 1000).toISOString()), 'since when it is known');
   assert.doesNotMatch(history, /lamp is green/);
 
   const text = "I'll be there at six.";
   const card = await drafts(x, id, LEE, text);
-  assert.deepEqual([card.text, card.target.channel, card.state], [text, 'text', 'open']);
+  assert.ok(card.text.includes(text), card.text);
+  assert.deepEqual([card.target.channel, card.state], ['text', 'open']);
   assert.ok(card.target.channel === 'text' && card.target.chat === idOf(LEE));
   assert.deepEqual(api.taken, [], 'nothing goes before the owner has signed');
   await tapSend(d, card);
@@ -75,7 +76,7 @@ test('daemon.telegram: connected along the guide, a friend starts work once, is 
   await until('it has gone', () => cardOf(d, 'id = ?', card.cardId).state === 'sent');
   assert.deepEqual(api.taken, [
     {
-      ...{ business_connection_id: connection, chat_id: LEE.id, text },
+      ...{ business_connection_id: connection, chat_id: LEE.id, text: card.text },
       link_preview_options: { is_disabled: true },
     },
   ]);

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import { setTimeout as wait } from 'node:timers/promises';
 import type { ConnectionView, DraftCard, JsonObject } from '@xinu/proto';
+import { sha256Hex } from '@xinu/proto/signing';
 import { app } from '../connections-journey.ts';
 import { type FixtureWeb, startFixtureWeb } from '../fixture-web.ts';
 import { textOf } from '../loop-lab.ts';
@@ -63,6 +64,19 @@ export async function allow({ d, phone }: Pick<TelegramDesk, 'd' | 'phone'>, id:
   const { pendingId, diffDigest, policyVersion } = found;
   const authority = d.phone.own({ kind: 'policy', pendingId, diffDigest, policyVersion });
   await d.phone.change('POST', '/policy/confirm', { authority: { ...authority } });
+}
+
+/** The owner changes something in the settings and signs it. Gives what the sheet said. */
+export async function signs({ d }: Pick<TelegramDesk, 'd'>, ...items: JsonObject[]): Promise<string> {
+  const asked = await d.phone.change('POST', '/policy/pending', { items });
+  const { pendingId, policyVersion, diff } = asked as {
+    pendingId: string;
+    policyVersion: number;
+    diff: string;
+  };
+  const authority = d.phone.own({ kind: 'policy', pendingId, policyVersion, diffDigest: sha256Hex(diff) });
+  await d.phone.change('POST', '/policy/confirm', { authority: { ...authority } });
+  return diff;
 }
 
 export interface Guided {

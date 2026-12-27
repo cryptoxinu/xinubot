@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { sha256Hex } from '@xinu/proto/signing';
 import { SETUP_WORDS, setupKey } from '../../src/policy/telegram-items.ts';
+import { dataDir } from '../../src/store/datadir.ts';
 import {
   KIM,
   LEE,
@@ -17,17 +19,24 @@ import {
   notices,
   pasteToken,
   quiet,
+  reads,
+  says,
   shows,
+  signs,
   startOf,
   telegramDesk,
   texts,
   toLink,
 } from '../support/fake-telegram/desk.ts';
+import { textOf } from '../support/loop-lab.ts';
+import { until } from '../support/model-lab.ts';
 
-/** All that the daemon has written down, for a word that must be nowhere in it. */
+/** All that the daemon has written down, in whatever form, for a word that must be nowhere in it. */
 const everything = ({ d }: TelegramDesk): string => {
-  const tables = d.rows("SELECT name FROM sqlite_schema WHERE type = 'table' AND sql NOT LIKE '%VIRTUAL%'");
-  const all = tables.map(({ name }) => JSON.stringify(d.rows(`SELECT * FROM "${String(name)}"`)));
+  const { root } = dataDir(d.root);
+  const files = readdirSync(root, { recursive: true, withFileTypes: true }).filter((f) => f.isFile());
+  const all = files.map((f) => readFileSync(join(f.parentPath, f.name), 'latin1'));
+  assert.ok(all.join('').length > 10_000, 'the files of the daemon are read');
   return [...all, ...d.lines].join('\n');
 };
 
@@ -171,10 +180,14 @@ test('tg.flow_cases: more rights than it needs stop it until they are gone, and 
   assert.match(notices(d).at(-1)?.text ?? '', tooMany);
   await hears(x, linked, LEE, 'The second.');
   assert.deepEqual(texts(d), ['The first.', 'The second.']);
-  assert.doesNotMatch(await given(x, 'history', { account: id, chat: idOf(LEE) }), /The second/);
+  // Work that needs it waits for the owner, and nothing is given to it meanwhile.
+  x.next.push(reads('history', { account: id, chat: idOf(LEE) }), says('Read.'));
+  assert.equal(await d.ask(await d.thread(), 'What is new?'), 'needs_owner');
+  assert.doesNotMatch(d.script.seen.map(textOf).join('\n'), /The second/);
   api.connect(bot, SAM);
   await quiet(x, bot);
   await shows(x, id, 'that it works again', (v) => v?.words === 'working');
+  await until('what waited has gone on', () => x.next.length === 0);
   await hears(x, linked, LEE, 'The third.');
   assert.match(await given(x, 'history', { account: id, chat: idOf(LEE) }), /The second/);
 });
@@ -209,13 +222,8 @@ test('tg.setup_taken_back: once the owner takes back what they signed nothing is
   const x = await telegramDesk(t);
   const { d, api } = x;
   const { bot, id, connection } = await connectTelegram(x);
-  const items = [{ kind: 'thing_setting', key: setupKey(id), value: null }];
-  const { pendingId, diff, policyVersion } = (await d.phone.change('POST', '/policy/pending', {
-    items,
-  })) as { pendingId: string; diff: string; policyVersion: number };
+  const diff = await signs(x, { kind: 'thing_setting', key: setupKey(id), value: null });
   assert.match(diff, /Nothing more is read from the Telegram connection/);
-  const authority = d.phone.own({ kind: 'policy', pendingId, diffDigest: sha256Hex(diff), policyVersion });
-  await d.phone.change('POST', '/policy/confirm', { authority: { ...authority } });
   api.write(bot, { chat: LEE, connection, text: 'Canary.' });
   await d.waited(10 * 60_000);
   assert.deepEqual(texts(d), []);

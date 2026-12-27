@@ -1,7 +1,5 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { JsonObject } from '@xinu/proto';
-import { sha256Hex } from '@xinu/proto/signing';
 import { SENDS_A_DAY } from '../../src/connectors/telegram/send.ts';
 import { refuses } from '../support/fake-telegram/bot-api.ts';
 import {
@@ -17,6 +15,7 @@ import {
   idOf,
   reads,
   says,
+  signs,
   telegramDesk,
   writes,
 } from '../support/fake-telegram/desk.ts';
@@ -32,15 +31,6 @@ async function send(x: TelegramDesk, s: Shown, text?: string): Promise<string> {
   await x.d.waited(UNDO_MS + 500);
   return actionId;
 }
-/** The bot of the owner asks for nothing any more, as far as a mode can say so. */
-async function runsEverything({ d }: TelegramDesk): Promise<void> {
-  const items = [{ kind: 'bot_permission', key: 'primary.mode', value: 'run_everything' }];
-  const { pendingId, policyVersion, diff } = (await d.phone.change('POST', '/policy/pending', {
-    items,
-  })) as { pendingId: string; policyVersion: number; diff: string };
-  const body = { kind: 'policy' as const, pendingId, policyVersion, diffDigest: sha256Hex(diff) };
-  await d.phone.change('POST', '/policy/confirm', { authority: d.phone.own(body) as unknown as JsonObject });
-}
 
 test('tg.send_rules: in the freest mode and with a known person each message waits for the owner', async (t) => {
   const x = await telegramDesk(t);
@@ -50,7 +40,7 @@ test('tg.send_rules: in the freest mode and with a known person each message wai
   const first = await drafts(x, link.id, LEE, 'Yes.');
   await send(x, first);
   await until('it has gone', () => now(x, first).state === 'sent');
-  await runsEverything(x);
+  await signs(x, { kind: 'bot_permission', key: 'primary.mode', value: 'run_everything' });
   const second = await drafts(x, link.id, LEE, 'On my way.', { intent: 'send_if_allowed' });
   await d.waited(60_000);
   assert.deepEqual([second.state, now(x, second).state, api.taken.length], ['open', 'open', 1]);
@@ -107,14 +97,15 @@ test('tg.sends_a_day: after so many of a day no more leaves', async (t) => {
   const actionId = await send(x, card);
   await until('it has gone', () => now(x, card).state === 'sent');
   const columns = d.rows('SELECT name FROM pragma_table_info(?)', 'actions').map((r) => String(r['name']));
-  const others = columns.map((c) => (c === 'id' || c === 'idempotency_key' ? `'copy-' || ? || ${c}` : c));
+  // The same send so many times, each under a number of its own.
+  const others = columns.map((c) =>
+    c === 'id' || c === 'idempotency_key' ? `substr(${c}, 1, length(${c}) - 2) || ?1` : c,
+  );
   d.store.tx((tx) => {
     const add = tx.prepare(
-      `INSERT INTO actions (${columns.join()}) SELECT ${others.join()} FROM actions WHERE id = ?`,
+      `INSERT INTO actions (${columns.join()}) SELECT ${others.join()} FROM actions WHERE id = ?2`,
     );
-    const n = others.filter((c) => c.includes('?')).length;
-    for (let i = 1; i < SENDS_A_DAY; i += 1)
-      add.run([...Array.from({ length: n }, () => String(i)), actionId]);
+    for (let i = 1; i < SENDS_A_DAY; i += 1) add.run([String(i).padStart(2, '0'), actionId]);
   });
   const next = await drafts(x, link.id, LEE, 'Or seven.');
   await tapSend(d, next).then(
