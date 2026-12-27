@@ -18,6 +18,7 @@ import type { DocSource, Workbooks } from '../../documents/reader.ts';
 import { putNotice } from '../../engine/health.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
+import { keptElsewhere } from '../../memory/pass/turns.ts';
 import { staysInside } from '../../memory/rounds.ts';
 import type { Pictures } from '../../pictures/types.ts';
 import type { Clock } from '../../ports.ts';
@@ -428,6 +429,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
             together: keys.find(key) === null ? ['value', 'unit'] : ['value', 'unit', 'source'],
           },
     );
+    if (isTheirs && older !== true) keptElsewhere(t, told.id);
     // It may be for few eyes since this row.
     const kept = findCollection(t, c.space, c.slug) ?? c;
     const nothing = [...empty, ...from.unsaid];
