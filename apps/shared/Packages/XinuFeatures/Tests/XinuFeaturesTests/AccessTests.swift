@@ -225,18 +225,74 @@ import XinuSync
   /// The list of this version has nothing on it that reaches other people.
   @Test func aChoiceToSendPromisesNoMessageThatCannotGoOut() throws {
     let lead = try #require(FullAccessWords(Samples.access)).consequences.joined(separator: " ")
-    #expect(lead.contains("Messages to people you’ve written to still need your OK"))
+    #expect(lead.contains("Messages to people you’ve written to are set to “send”"))
     #expect(lead.contains("once you sign for a version that can send"))
     #expect(!lead.contains("without your review") && !lead.contains("can’t recall"))
   }
 
+  /// A signed permission and the mode of a bot can each let a message go beside full access, so no line says that all of
+  /// them wait.
+  @Test func whatElseLetsAMessageGoIsSaidFirst() throws {
+    let page = try #require(FullAccessWords(Samples.access))
+    let first = try #require(page.consequences.first)
+    #expect(first.hasPrefix("Full access alone sends no messages or posts in this version."))
+    #expect(first.contains("unless another permission you signed covers them"))
+    #expect(first.contains("the bot’s own mode is to work without asking and you are there"))
+    #expect(!page.consequences.contains { $0.contains("still need your OK") })
+  }
+
+  /// The daemon may say more after the beginning that both sides keep.
+  @Test func onlyTheBeginningOfTheLineOfTheDaemonIsLookedAt() throws {
+    let start = "In this version full access lets no bot send by itself"
+    let other = Samples.access.split(separator: "\n").map {
+      $0.hasPrefix(start) ? "\(start). A permission or the mode of the bot can." : String($0)
+    }.joined(separator: "\n")
+    #expect(other != Samples.access)
+    let page = try #require(FullAccessWords(other))
+    let before = try #require(FullAccessWords(Samples.access))
+    #expect(page.consequences == before.consequences && page.risks == before.risks)
+  }
+
+  /// "Show me first" is a choice for full access too, and promises no review of what something else lets go.
+  @Test func noChoiceOfThisVersionPromisesAReview() throws {
+    let change = """
+      thing_setting full_access: not set -> {"choice":"on","manifest":"a"} (loosens)
+      thing_setting send.known: "send" -> "show"
+      People you have written to: show me first.
+      thing_setting send.public: not set -> "send" (loosens)
+      Anything public: send without showing you first.
+      In this version full access lets no bot send by itself.
+      """
+    let lead = try #require(FullAccessWords(change)).consequences
+    #expect(lead.first?.hasPrefix("Full access alone sends no messages or posts") == true)
+    #expect(lead.contains("Messages to people you’ve written to are set to “show me first”."))
+    #expect(lead.contains("Public posts are set to “send”."))
+    #expect(!lead.contains { $0.contains("You review") || $0.contains("without your review") })
+  }
+
   @Test func theRiskOfOutsideTextSaysThatMessagesStillAsk() throws {
-    for text in [Samples.access, sending] {
+    for (text, reach) in [
+      (Samples.access, "Once you sign for a version that can send, a message that gets past"),
+      (sending, "If that check misses something, a message could still reach people you set to"),
+    ] {
       let risks = try #require(FullAccessWords(text)).risks
       let outside = try #require(risks.first { $0.contains("Outside text") })
       #expect(outside.contains("changing files") && outside.contains("asks before it sends"))
-      #expect(outside.contains("could still reach people you set to “send”"), "the risk stays")
+      #expect(outside.contains(reach) && outside.contains("people you set to “send”"))
     }
+    let now = try #require(FullAccessWords(Samples.access)).risks.joined(separator: " ")
+    #expect(!now.contains("could still reach"), "full access has no such way yet")
+  }
+
+  /// A daemon that does not say that nothing is sent keeps the wider warning.
+  @Test func anOlderDaemonKeepsTheWiderWarning() throws {
+    let lead = try #require(FullAccessWords(sending)).consequences
+    #expect(
+      Array(lead.prefix(2)) == [
+        "Messages to people you’ve written to can go out without your review.",
+        "You can’t recall a sent message.",
+      ])
+    #expect(!lead.contains { $0.contains("Full access alone") })
   }
 
   @Test func theLeadFollowsTheNewChoiceForEachRecipient() throws {

@@ -36,13 +36,17 @@ struct FullAccessWords {
     consequences = messages + Self.unattended(signed, who: who)
     risks = signed.compactMap { line in
       guard case .plain(let text) = line else { return nil }
-      return Self.risk(text)
+      return Self.risk(text, sendsNothing: sendsNothing)
     }
   }
 
   // Summarize only the warnings in this request. The numbered text stays whole below (CHANGES 667 and 797).
-  private static func risk(_ text: String) -> String? {
+  private static func risk(_ text: String, sendsNothing: Bool) -> String? {
     if text.hasPrefix("Accepted risk 23:") {
+      if sendsNothing {
+        return
+          "Outside text, such as a web page or mail, can trick a bot into changing files. After reading it, a bot asks before it sends a message, unless you signed a permission that covers outside text. Once you sign for a version that can send, a message that gets past that check could also reach people you set to “send”."
+      }
       return
         "Outside text, such as a web page or mail, can trick a bot into changing files. After reading it, a bot asks before it sends a message, unless you signed a permission that covers outside text. If that check misses something, a message could still reach people you set to “send”."
     }
@@ -56,9 +60,14 @@ struct FullAccessWords {
     return nil
   }
 
-  /// How the daemon says that nothing on its list reaches other people. An older one does not say it, and then the wider
-  /// reading stands here.
+  /// How the daemon says that nothing on its list reaches other people. Only this beginning is fixed, what follows it may
+  /// change. An older daemon does not say it, and then the wider reading stands here.
   private static let nothingSent = "In this version full access lets no bot send by itself"
+
+  /// Full access is not all that lets a message go: a signed permission does, and so does the mode of a bot that works
+  /// without asking, in what the owner started and while they are there (`startOf` in policy/steps.ts).
+  private static let aloneSendsNothing =
+    "Full access alone sends no messages or posts in this version. They wait for your OK, unless another permission you signed covers them, or the bot’s own mode is to work without asking and you are there."
 
   private static func messages(_ settings: [String], sendsNothing: Bool) -> [String] {
     var words: [String] = []
@@ -81,20 +90,23 @@ struct FullAccessWords {
       if match.2 == #""send""# {
         words.append(
           sendsNothing
-            ? "\(what) still need your OK in this version."
+            ? "\(what) are set to “send”."
             : "\(what) can go out without your review.")
         sends = true
       } else {
-        words.append("You review \(what.lowercased()) before they go out.")
+        words.append(
+          sendsNothing
+            ? "\(what) are set to “show me first”."
+            : "You review \(what.lowercased()) before they go out.")
       }
     }
     if sends {
       words.append(
         sendsNothing
-          ? "“Send” counts once you sign for a version that can send."
+          ? "For full access, “send” counts once you sign for a version that can send."
           : "You can’t recall a sent message.")
     }
-    return words
+    return sendsNothing ? [aloneSendsNothing] + words : words
   }
 
   private static func unattended(_ lines: [ChangeWords.Line], who: String) -> [String] {
