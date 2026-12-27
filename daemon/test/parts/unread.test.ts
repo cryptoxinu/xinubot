@@ -10,7 +10,7 @@ import { signed } from '../support/engine-start.ts';
 import { until } from '../support/model-lab.ts';
 import { next } from '../support/parts-lab.ts';
 import { goOn, prepare, signedRestart } from '../support/restart-lab.ts';
-import type { Seen } from '../support/scripted-provider/script.ts';
+import { type Seen, type Turn, nothingToKeep } from '../support/scripted-provider/script.ts';
 import { POSTS, posting, says } from '../support/strangers.ts';
 import { updating } from '../support/updating.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
@@ -20,6 +20,11 @@ import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 const MINUTE = 60_000;
 /** What came to the model beside its instructions. */
 const heard = (seen: Seen): string => seen.blocks.map((b) => b.body).join('\n');
+/** For the bot alone: a new start may first read what an earlier chat said, for its memory. */
+const forBot =
+  (turns: Turn[]) =>
+  (seen: Seen): Turn | undefined =>
+    nothingToKeep(seen) ?? turns.shift();
 const LEFT_OUT = ['missing', 'unwired'] as const;
 
 for (const way of [...LEFT_OUT, 'torn'] as const)
@@ -55,10 +60,8 @@ for (const way of LEFT_OUT)
   test(`parts.task-rules.${way}: nothing is done for a work whose rules cannot be read, and all else is`, async (t) => {
     const { d: first, thread } = await taught(t);
     const post = posting();
-    const d = await next(t, first, { [way]: 'task-rules', tools: [post] }, [
-      ...[POSTS, says('I could not.')],
-      ...[POSTS, says('It is posted.')],
-    ]);
+    const turns = [POSTS, says('I could not.'), POSTS, says('It is posted.')];
+    const d = await next(t, first, { [way]: 'task-rules', tools: [post] }, forBot(turns));
     assert.equal(await d.ask(thread, 'Now post it.'), 'succeeded', d.lines.slice(-6).join(''));
     assert.equal(post.ran.length, 0);
     const told = d.script.seen.map(heard).join('\n');
@@ -66,9 +69,10 @@ for (const way of LEFT_OUT)
     assert.equal(await d.ask(await d.thread(), 'Post this.'), 'succeeded', d.lines.slice(-6).join(''));
     assert.equal(post.ran.length, 1, 'no task was ever at work in this chat');
     d.script.check();
+    assert.equal(turns.length, 0);
 
     const again = posting();
-    const last = await next(t, d, { tools: [again] }, [POSTS, says('It is posted.')]);
+    const last = await next(t, d, { tools: [again] }, forBot([POSTS, says('It is posted.')]));
     assert.equal(await last.ask(thread, 'Now post it.'), 'succeeded', last.lines.slice(-6).join(''));
     assert.equal(again.ran.length, 1);
   });
