@@ -6922,18 +6922,30 @@ the others. It amends R-514, point 3, and L15's rules 7, 9, 12 and 18.
 **R-603. Old conversations are a second import of the same folder, begun by the same tap.** R-518 has them kept by the tap
 that keeps the list. The first import has gone through the folder by then and let go of it.
 
-1. The first import counts the conversations, says from when to when they are, and stores nothing of them.
+1. The first import counts the conversations, says from when to when they are, and stores nothing of them. Beside what
+   names the folder it writes down, for each file, every conversation in it with its key, the number of its messages and
+   a digest of them, also of those that are here already (CHANGES 1383). What the owner has looked at is what is kept:
+   one that went on since is kept up to where it was counted, and the report and the list say that more has come. One
+   that is not the same, shorter or new stays out and is named, and the import is partial. What was counted has the room
+   first, and conversations are counted as left out, never files.
 2. "Keep ticked" with their line ticked begins another import of the same folder, or of the same archive, which reads
    the conversations alone. An archive with conversations in it stays for that, for a day at most, as every upload does.
    A purge of anything that came out of the archive, also of one fact, note or routine, deletes it at once; the folder
-   is then picked once more for the conversations, and the list says so (CHANGES 1337).
+   is then picked once more for the conversations, and the list says so (CHANGES 1337). So does a purge of a
+   conversation that was here before and stands in a later archive too. A list whose folder or archive is needed again
+   says that before the tap (`pickAgain`), and offers neither a tick nor a second try for them.
 3. Its report counts what was kept, what was dropped and what was left out. A stop in the middle goes on at the next
-   conversation, and the same conversation is kept once, however often it is brought.
+   conversation, and the same conversation is kept once, however often it is brought, also by two imports at a time. How
+   far each file has come is read from the messages that are here, which are written in one transaction with it, so it
+   is true after any stop of the program, and without the folder.
 4. The key of a conversation outlives the conversation, as a digest with the key of the installation: one that was
    purged is not brought back by the next import. It is made of the file, of the name of the conversation in it and of
-   its first message, so one that went on since is the same one, and only what is new in it is added. What was purged is
+   its first message with its time as the file writes it, else with the day in the name of the file. The noon that is
+   shown for such a day hangs on a time zone and is no part of the key. So one that went on since is the same one, and
+   only what is new in it is added. What was purged is
    remembered by that key and the places of its messages, never by the id of a row, and stands in the ledger of purges
-   too, so neither the next import nor an older backup brings it back.
+   too, so neither the next import nor an older backup brings it back. Over an older database the words of the ledger
+   hold: a stretch with an end stays one, and only a purge that ran on the living data makes one without an end.
 5. A bot reaches them when the owner's own message, or the one before it, asks about something that was. Code decides
    that, by words such as "did we", "last spring" or a day that has passed. In every other turn, in a run of a schedule
    and in one that another bot has asked for, the same search does not say that there are any.
