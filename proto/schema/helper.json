@@ -306,6 +306,48 @@
         "pages": { "type": "integer", "minimum": 1 }
       }
     },
+    "ReadinessResult": {
+      "description": "How the Mac is set, as its own tools say it. Null for what could not be read. Nothing is changed by reading it (L85b, rule 8).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sleepAfterMinutes", "lidClosed", "hasDisplay", "restartsAfterPowerCut", "loginDoorOpen"],
+      "properties": {
+        "sleepAfterMinutes": {
+          "description": "The idle time after which it sleeps while it is plugged in. 0 for never.",
+          "type": "integer",
+          "minimum": 0,
+          "x-nullable": true
+        },
+        "lidClosed": {
+          "description": "False too for a Mac that has no lid.",
+          "type": "boolean",
+          "x-nullable": true
+        },
+        "hasDisplay": {
+          "description": "Whether a display other than its own is connected.",
+          "type": "boolean",
+          "x-nullable": true
+        },
+        "restartsAfterPowerCut": { "type": "boolean", "x-nullable": true },
+        "loginDoorOpen": {
+          "description": "Whether a service of the system answers a sign-in from elsewhere.",
+          "type": "boolean",
+          "x-nullable": true
+        }
+      }
+    },
+    "HostPowerState": {
+      "description": "Null for what could not be read. percent is null for a Mac without a battery too.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["onMains", "hasBattery", "percent"],
+      "properties": {
+        "onMains": { "type": "boolean", "x-nullable": true },
+        "hasBattery": { "type": "boolean", "x-nullable": true },
+        "percent": { "type": "integer", "minimum": 0, "maximum": 100, "x-nullable": true },
+        "minutesLeft": { "type": "integer", "minimum": 0 }
+      }
+    },
     "KeepAwakeParams": {
       "type": "object",
       "additionalProperties": false,
@@ -2201,6 +2243,18 @@
       "params": { "$ref": "#/$defs/FilePublishParams" },
       "result": { "$ref": "#/$defs/Done" }
     },
+    "system.readiness": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/ReadinessResult" }
+    },
+    "system.power": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/HostPowerState" }
+    },
     "system.keep_awake": {
       "from": "daemon",
       "changes": true,
@@ -2793,6 +2847,12 @@
       "from": "helper",
       "changes": true,
       "params": { "$ref": "#/$defs/Nothing" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "daemon.power_changed": {
+      "from": "helper",
+      "changes": true,
+      "params": { "$ref": "#/$defs/HostPowerState" },
       "result": { "$ref": "#/$defs/Done" }
     },
     "daemon.network_moved": {

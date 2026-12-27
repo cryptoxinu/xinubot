@@ -2686,12 +2686,13 @@ public struct SetupRow: Codable, Sendable, Equatable {
     case secondDevice
     case access
     case permissions
+    case hostReady
     case backup
     case accounts
     case voices
     case unknown(String)
 
-    public static let known: [Self] = [.host, .pair, .limits, .modelKey, .ask, .secondDevice, .access, .permissions, .backup, .accounts, .voices]
+    public static let known: [Self] = [.host, .pair, .limits, .modelKey, .ask, .secondDevice, .access, .permissions, .hostReady, .backup, .accounts, .voices]
 
     public init(rawValue: String) {
       switch rawValue {
@@ -2703,6 +2704,7 @@ public struct SetupRow: Codable, Sendable, Equatable {
       case "second_device": self = .secondDevice
       case "access": self = .access
       case "permissions": self = .permissions
+      case "host_ready": self = .hostReady
       case "backup": self = .backup
       case "accounts": self = .accounts
       case "voices": self = .voices
@@ -2720,6 +2722,7 @@ public struct SetupRow: Codable, Sendable, Equatable {
       case .secondDevice: "second_device"
       case .access: "access"
       case .permissions: "permissions"
+      case .hostReady: "host_ready"
       case .backup: "backup"
       case .accounts: "accounts"
       case .voices: "voices"
@@ -8054,6 +8057,108 @@ public struct HealthComponent: Codable, Sendable, Equatable {
   }
 }
 
+/// One thing that this Mac needs to be left alone (L85b, rule 8). isChosen: the owner said "leave it".
+public struct HostRow: Codable, Sendable, Equatable {
+  public var id: String
+  public var title: String
+  public var state: State
+  public var detail: String
+  public var since: Millis
+  public var isChosen: Bool
+
+  public init(id: String, title: String, state: State, detail: String, since: Millis, isChosen: Bool) {
+    self.id = id
+    self.title = title
+    self.state = state
+    self.detail = detail
+    self.since = since
+    self.isChosen = isChosen
+  }
+
+  public enum State: OpenEnum {
+    case right
+    case wrong
+    case unknown(String)
+
+    public static let known: [Self] = [.right, .wrong]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "right": self = .right
+      case "wrong": self = .wrong
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .right: "right"
+      case .wrong: "wrong"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// state: `none`, `stopping` while it waits for what is on its way, `ready` when the Mac may be restarted. steps: for its administrator, in their order; the same text as docs/operations/host-restart.md.
+public struct HostRestartView: Codable, Sendable, Equatable {
+  public var state: State
+  public var expectedBackAt: Millis?
+  public var suggestedMinutes: Int
+  public var mostMinutes: Int
+  public var steps: [String]
+
+  public init(state: State, expectedBackAt: Millis? = nil, suggestedMinutes: Int, mostMinutes: Int, steps: [String]) {
+    self.state = state
+    self.expectedBackAt = expectedBackAt
+    self.suggestedMinutes = suggestedMinutes
+    self.mostMinutes = mostMinutes
+    self.steps = steps
+  }
+
+  public enum State: OpenEnum {
+    case none
+    case stopping
+    case ready
+    case unknown(String)
+
+    public static let known: [Self] = [.none, .stopping, .ready]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "none": self = .none
+      case "stopping": self = .stopping
+      case "ready": self = .ready
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .none: "none"
+      case .stopping: "stopping"
+      case .ready: "ready"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// ready: the answer to "Is the Mac ready to be left alone?". next: the row that "Set up" walks now.
+public struct HostAnswer: Codable, Sendable, Equatable {
+  public var rows: [HostRow]
+  public var ready: String
+  public var next: String?
+  public var restart: HostRestartView
+
+  public init(rows: [HostRow], ready: String, next: String? = nil, restart: HostRestartView) {
+    self.rows = rows
+    self.ready = ready
+    self.next = next
+    self.restart = restart
+  }
+}
+
 public struct HealthAnswer: Codable, Sendable, Equatable {
   public var components: [HealthComponent]
   public var dates: [DateRow]
@@ -9422,6 +9527,9 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/runtime/status", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/runtime/install/{runtime}", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/health", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/host", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/host/readiness/{id}/leave", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/host/restart/prepare", auth: .device, approvalKey: ["restart"], mutation: true, transient: false),
     Route(method: "POST", path: "/pause", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/link", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "PUT", path: "/link/choice", auth: .device, approvalKey: nil, mutation: true, transient: false),

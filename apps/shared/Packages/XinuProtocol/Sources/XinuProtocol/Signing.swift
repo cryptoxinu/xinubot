@@ -1723,6 +1723,50 @@ public struct OwnerResume: Codable, Sendable, Equatable {
   }
 }
 
+/// Everything stops, so that the administrator of the Mac can restart it, and goes on by itself afterwards. Nothing of ours restarts it (SEC-340).
+public struct OwnerRestart: Codable, Sendable, Equatable {
+  public let v: Int
+  public let kind: String
+  public var expiresAt: Int
+  public var epoch: Int
+  public var deviceId: String
+  public var nonce: String
+  public var expectedBackAt: Int
+
+  public init(expiresAt: Int, epoch: Int, deviceId: String, nonce: String, expectedBackAt: Int) {
+    self.v = 1
+    self.kind = "restart"
+    self.expiresAt = expiresAt
+    self.epoch = epoch
+    self.deviceId = deviceId
+    self.nonce = nonce
+    self.expectedBackAt = expectedBackAt
+  }
+
+  private enum CodingKeys: String, CodingKey {
+    case v, kind, expiresAt, epoch, deviceId, nonce, expectedBackAt
+  }
+
+  public init(from decoder: any Decoder) throws {
+    try decoder.allowOnly(["v", "kind", "expiresAt", "epoch", "deviceId", "nonce", "expectedBackAt"])
+    let values = try decoder.container(keyedBy: CodingKeys.self)
+    self.v = try values.decode(Int.self, forKey: .v)
+    try decoder.require(self.v == 1, "v")
+    self.kind = try values.decode(String.self, forKey: .kind)
+    try decoder.require(self.kind == "restart", "kind")
+    self.expiresAt = try values.decode(Int.self, forKey: .expiresAt)
+    try decoder.require((0...9007199254740991).contains(self.expiresAt), "expiresAt")
+    self.epoch = try values.decode(Int.self, forKey: .epoch)
+    try decoder.require((0...9007199254740991).contains(self.epoch), "epoch")
+    self.deviceId = try values.decode(String.self, forKey: .deviceId)
+    try decoder.require(self.deviceId.utf16.count <= 128, "deviceId")
+    self.nonce = try values.decode(String.self, forKey: .nonce)
+    try decoder.require(self.nonce.utf16.count <= 128, "nonce")
+    self.expectedBackAt = try values.decode(Int.self, forKey: .expectedBackAt)
+    try decoder.require((0...9007199254740991).contains(self.expectedBackAt), "expectedBackAt")
+  }
+}
+
 /// copiedBy: the service that copies the folder, as the daemon found it. editsCopied: bots may edit there without asking, although it does. index: false when nothing in it may go into the search; without it, it may.
 public struct OwnerFolder: Codable, Sendable, Equatable {
   public let v: Int
@@ -2297,6 +2341,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
   case siteFill(OwnerSiteFill)
   case takeover(OwnerTakeover)
   case export(OwnerExport)
+  case restart(OwnerRestart)
 
   public init(from decoder: any Decoder) throws {
     let tag = try decoder.tag("kind")
@@ -2319,6 +2364,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case "site_fill": self = .siteFill(try OwnerSiteFill(from: decoder))
     case "takeover": self = .takeover(try OwnerTakeover(from: decoder))
     case "export": self = .export(try OwnerExport(from: decoder))
+    case "restart": self = .restart(try OwnerRestart(from: decoder))
     default: throw decoder.fault("a kind that is not known")
     }
   }
@@ -2343,6 +2389,7 @@ public indirect enum OwnerBody: Codable, Sendable, Equatable {
     case .siteFill(let value): try value.encode(to: encoder)
     case .takeover(let value): try value.encode(to: encoder)
     case .export(let value): try value.encode(to: encoder)
+    case .restart(let value): try value.encode(to: encoder)
     }
   }
 }

@@ -103,6 +103,7 @@ export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>
   },
   // An old one would take a house away again after a restore.
   house_doing: { why: 'what the program of the house on this Mac has not answered yet' },
+  host_state: { why: 'how this Mac is and when it started; read again at the next start' },
   pushes: { why: 'notices for devices that a restore cuts off' },
   vectors: { why: 'worked out again from the text (R-298)' },
 };

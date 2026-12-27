@@ -1911,6 +1911,14 @@
       },
       "primaryKey": ["device_id", "firing_id"]
     },
+    "host_state": {
+      "columns": {
+        "key": { "type": "text", "mark": "metadata" },
+        "value": { "type": "json", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["key"]
+    },
     "system_jobs": {
       "columns": {
         "name": { "type": "text", "mark": "metadata" },

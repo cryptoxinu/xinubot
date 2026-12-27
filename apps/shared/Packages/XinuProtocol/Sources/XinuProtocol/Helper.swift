@@ -514,6 +514,38 @@ public struct MediaText: Codable, Sendable, Equatable {
   }
 }
 
+/// How the Mac is set, as its own tools say it. Null for what could not be read. Nothing is changed by reading it (L85b, rule 8).
+public struct ReadinessResult: Codable, Sendable, Equatable {
+  public var sleepAfterMinutes: Nullable<Int>
+  public var lidClosed: Nullable<Bool>
+  public var hasDisplay: Nullable<Bool>
+  public var restartsAfterPowerCut: Nullable<Bool>
+  public var loginDoorOpen: Nullable<Bool>
+
+  public init(sleepAfterMinutes: Nullable<Int>, lidClosed: Nullable<Bool>, hasDisplay: Nullable<Bool>, restartsAfterPowerCut: Nullable<Bool>, loginDoorOpen: Nullable<Bool>) {
+    self.sleepAfterMinutes = sleepAfterMinutes
+    self.lidClosed = lidClosed
+    self.hasDisplay = hasDisplay
+    self.restartsAfterPowerCut = restartsAfterPowerCut
+    self.loginDoorOpen = loginDoorOpen
+  }
+}
+
+/// Null for what could not be read. percent is null for a Mac without a battery too.
+public struct HostPowerState: Codable, Sendable, Equatable {
+  public var onMains: Nullable<Bool>
+  public var hasBattery: Nullable<Bool>
+  public var percent: Nullable<Int>
+  public var minutesLeft: Int?
+
+  public init(onMains: Nullable<Bool>, hasBattery: Nullable<Bool>, percent: Nullable<Int>, minutesLeft: Int? = nil) {
+    self.onMains = onMains
+    self.hasBattery = hasBattery
+    self.percent = percent
+    self.minutesLeft = minutesLeft
+  }
+}
+
 public struct KeepAwakeParams: Codable, Sendable, Equatable {
   public var on: Bool
   public var reason: Reason
@@ -3661,6 +3693,8 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case systemFilePlace = "system.file_place"
   case systemFileFind = "system.file_find"
   case systemFilePublish = "system.file_publish"
+  case systemReadiness = "system.readiness"
+  case systemPower = "system.power"
   case systemKeepAwake = "system.keep_awake"
   case systemNotify = "system.notify"
   case systemSecretGet = "system.secret_get"
@@ -3760,6 +3794,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case daemonOauthFinish = "daemon.oauth_finish"
   case daemonPause = "daemon.pause"
   case daemonResume = "daemon.resume"
+  case daemonPowerChanged = "daemon.power_changed"
   case daemonNetworkMoved = "daemon.network_moved"
   case daemonLinkSeen = "daemon.link_seen"
   case daemonLinkChoose = "daemon.link_choose"

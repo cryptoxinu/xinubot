@@ -1569,6 +1569,7 @@
             "second_device",
             "access",
             "permissions",
+            "host_ready",
             "backup",
             "accounts",
             "voices"
@@ -1809,7 +1810,10 @@
         "commit": { "type": "string" },
         "files": { "type": "array", "items": { "$ref": "#/$defs/HomeEntry" } },
         "data": { "x-json": true, "description": "What a file of plain data says, or the head of a text." },
-        "cap": { "type": "integer", "description": "The most characters of its text. The head of a voice card does not count." }
+        "cap": {
+          "type": "integer",
+          "description": "The most characters of its text. The head of a voice card does not count."
+        }
       }
     },
     "HomeEntry": {
@@ -1878,7 +1882,9 @@
     "ImportListQuery": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "after": { "type": "string", "pattern": "^[0-9]{1,9}$", "maxLength": 9, "examples": ["200"] } }
+      "properties": {
+        "after": { "type": "string", "pattern": "^[0-9]{1,9}$", "maxLength": 9, "examples": ["200"] }
+      }
     },
     "ImportedAgainst": {
       "description": "What holds today in the place of an imported line.",
@@ -3080,7 +3086,10 @@
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
         "bot": { "$ref": "common.json#/$defs/Slug" },
-        "space": { "description": "The space shown when the owner picked the idea.", "$ref": "common.json#/$defs/Slug" },
+        "space": {
+          "description": "The space shown when the owner picked the idea.",
+          "$ref": "common.json#/$defs/Slug"
+        },
         "act": { "type": "string", "enum": ["try", "on"] },
         "at": { "type": "string", "maxLength": 40 },
         "day": { "type": "integer", "minimum": 0, "maximum": 6 },
@@ -4211,6 +4220,48 @@
         },
         "state": { "type": "string" },
         "detail": { "type": "string", "description": "One sentence for the owner." }
+      }
+    },
+    "HostRow": {
+      "description": "One thing that this Mac needs to be left alone (L85b, rule 8). isChosen: the owner said \"leave it\".",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "state", "detail", "since", "isChosen"],
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "state": { "type": "string", "enum": ["right", "wrong", "unknown"] },
+        "detail": {
+          "type": "string",
+          "description": "One sentence for the owner, with the place of the setting."
+        },
+        "since": { "$ref": "common.json#/$defs/Millis" },
+        "isChosen": { "type": "boolean" }
+      }
+    },
+    "HostRestartView": {
+      "description": "state: `none`, `stopping` while it waits for what is on its way, `ready` when the Mac may be restarted. steps: for its administrator, in their order; the same text as docs/operations/host-restart.md.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "suggestedMinutes", "mostMinutes", "steps"],
+      "properties": {
+        "state": { "type": "string", "enum": ["none", "stopping", "ready"] },
+        "expectedBackAt": { "$ref": "common.json#/$defs/Millis" },
+        "suggestedMinutes": { "type": "integer", "minimum": 1 },
+        "mostMinutes": { "type": "integer", "minimum": 1 },
+        "steps": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "HostAnswer": {
+      "description": "ready: the answer to \"Is the Mac ready to be left alone?\". next: the row that \"Set up\" walks now.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rows", "ready", "restart"],
+      "properties": {
+        "rows": { "type": "array", "items": { "$ref": "#/$defs/HostRow" } },
+        "ready": { "type": "string" },
+        "next": { "type": "string" },
+        "restart": { "$ref": "#/$defs/HostRestartView" }
       }
     },
     "HealthAnswer": {
@@ -5838,6 +5889,20 @@
       "response": { "x-json": true }
     },
     "GET /health": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/HealthAnswer" } },
+    "GET /host": { "auth": "device", "mutation": false, "response": { "$ref": "#/$defs/HostAnswer" } },
+    "POST /host/readiness/{id}/leave": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "$ref": "#/$defs/HostAnswer" }
+    },
+    "POST /host/restart/prepare": {
+      "auth": "device",
+      "mutation": true,
+      "approvalKey": ["restart"],
+      "request": { "$ref": "#/$defs/SignedOperation" },
+      "response": { "$ref": "#/$defs/HostAnswer" }
+    },
     "POST /pause": {
       "auth": "device",
       "mutation": true,

@@ -611,6 +611,17 @@ export interface OwnerResume {
   nonce: string;
 }
 
+/** Everything stops, so that the administrator of the Mac can restart it, and goes on by itself afterwards. Nothing of ours restarts it (SEC-340). */
+export interface OwnerRestart {
+  v: 1;
+  kind: "restart";
+  expiresAt: number;
+  epoch: number;
+  deviceId: string;
+  nonce: string;
+  expectedBackAt: number;
+}
+
 /** copiedBy: the service that copies the folder, as the daemon found it. editsCopied: bots may edit there without asking, although it does. index: false when nothing in it may go into the search; without it, it may. */
 export interface OwnerFolder {
   v: 1;
@@ -743,7 +754,7 @@ export interface MandateBody {
   notAfter: number;
 }
 
-export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay | OwnerSiteFill | OwnerTakeover | OwnerExport;
+export type OwnerBody = OwnerPolicy | OwnerLimit | OwnerProposal | OwnerAutomation | OwnerPurge | OwnerResume | OwnerFolder | OwnerResolve | OwnerRelease | OwnerRollback | OwnerDevice | MandateBody | OwnerHouseRemove | OwnerHouseNoHeat | OwnerLinkRelay | OwnerSiteFill | OwnerTakeover | OwnerExport | OwnerRestart;
 
 /** A `LinkRelay` inside a signed body, which knows no other kinds and no other fields. */
 export interface OfferedRelay {
@@ -2440,6 +2451,23 @@ export interface PausedOrResumed {
   nextExpectedAt?: Millis;
 }
 
+/** Everything has stopped, and the Mac may be restarted by its administrator (L85b, rule 13). */
+export interface HostRestarting {
+  expectedBackAt: Millis;
+}
+
+/** The battery is nearly empty and everything is paused until the Mac is plugged in again (L85b, rule 12). */
+export interface HostLowPower {
+  percent: number;
+}
+
+/** The first event after a restart of the Mac: how long it was away, and whether the owner had asked for it (L85b, rules 16 and 17). */
+export interface HostReturned {
+  from: Millis;
+  until: Millis;
+  isPlanned: boolean;
+}
+
 /** What a device gets in place of an event of a thread that is private to another device (R-127). */
 export type Withheld = Record<string, never>;
 
@@ -2835,9 +2863,9 @@ export interface NoticeRaise {
   ceilingMicro: number;
 }
 
-/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). Opening it changes nothing. */
+/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). `host`: the rows of this Mac under Health, at the row `values.row` when one is named (L85b, rule 9). `host_restart`: the act “Restart the Mac”, with the time `values.expectedBackAt` filled in when the owner named one (L85b, rule 21). Opening it changes nothing. */
 export interface NoticePlace {
-  place: "connection_sheet" | "import_folder" | "import_list" | "editor_at";
+  place: "connection_sheet" | "import_folder" | "import_list" | "editor_at" | "host" | "host_restart";
   id?: string;
   values?: JsonObject;
 }
@@ -4301,7 +4329,7 @@ export interface Inbox {
 }
 
 export interface SetupRow {
-  name: "host" | "pair" | "limits" | "model_key" | "ask" | "second_device" | "access" | "permissions" | "backup" | "accounts" | "voices";
+  name: "host" | "pair" | "limits" | "model_key" | "ask" | "second_device" | "access" | "permissions" | "host_ready" | "backup" | "accounts" | "voices";
   state: "done" | "next" | "later";
   reason?: string;
 }
@@ -5911,6 +5939,33 @@ export interface HealthComponent {
   detail?: string;
 }
 
+/** One thing that this Mac needs to be left alone (L85b, rule 8). isChosen: the owner said "leave it". */
+export interface HostRow {
+  id: string;
+  title: string;
+  state: "right" | "wrong" | "unknown";
+  detail: string;
+  since: Millis;
+  isChosen: boolean;
+}
+
+/** state: `none`, `stopping` while it waits for what is on its way, `ready` when the Mac may be restarted. steps: for its administrator, in their order; the same text as docs/operations/host-restart.md. */
+export interface HostRestartView {
+  state: "none" | "stopping" | "ready";
+  expectedBackAt?: Millis;
+  suggestedMinutes: number;
+  mostMinutes: number;
+  steps: string[];
+}
+
+/** ready: the answer to "Is the Mac ready to be left alone?". next: the row that "Set up" walks now. */
+export interface HostAnswer {
+  rows: HostRow[];
+  ready: string;
+  next?: string;
+  restart: HostRestartView;
+}
+
 export interface HealthAnswer {
   components: HealthComponent[];
   dates: DateRow[];
@@ -6527,6 +6582,23 @@ export interface MediaText {
   coverage: number;
   careful: boolean;
   pages?: number;
+}
+
+/** How the Mac is set, as its own tools say it. Null for what could not be read. Nothing is changed by reading it (L85b, rule 8). */
+export interface ReadinessResult {
+  sleepAfterMinutes: number | null;
+  lidClosed: boolean | null;
+  hasDisplay: boolean | null;
+  restartsAfterPowerCut: boolean | null;
+  loginDoorOpen: boolean | null;
+}
+
+/** Null for what could not be read. percent is null for a Mac without a battery too. */
+export interface HostPowerState {
+  onMains: boolean | null;
+  hasBattery: boolean | null;
+  percent: number | null;
+  minutesLeft?: number;
 }
 
 export interface KeepAwakeParams {
@@ -7757,6 +7829,9 @@ export type EventFrame =
   | (EventFields & { type: "view.kept"; payload: ViewKept })
   | (EventFields & { type: "system.paused"; payload: PausedOrResumed })
   | (EventFields & { type: "system.resumed"; payload: PausedOrResumed })
+  | (EventFields & { type: "host.restarting"; payload: HostRestarting })
+  | (EventFields & { type: "host.low_power"; payload: HostLowPower })
+  | (EventFields & { type: "host.returned"; payload: HostReturned })
   | (EventFields & { type: "update.state"; payload: UpdateState })
   | (EventFields & { type: "features.changed"; payload: FeaturesChanged })
   | (EventFields & { type: "export.state"; payload: ExportState })
@@ -7841,6 +7916,9 @@ export interface EventPayloads {
   "view.kept": ViewKept;
   "system.paused": PausedOrResumed;
   "system.resumed": PausedOrResumed;
+  "host.restarting": HostRestarting;
+  "host.low_power": HostLowPower;
+  "host.returned": HostReturned;
   "update.state": UpdateState;
   "features.changed": FeaturesChanged;
   "export.state": ExportState;
@@ -7861,7 +7939,7 @@ export interface LiveEventPayloads {
   "place.asked": PlaceAsked;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","route_unavailable","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device","owner_in_control","stale_control"] as const satisfies ErrorCode[];
 
@@ -8038,6 +8116,9 @@ export const ROUTES = {
   "GET /runtime/status": {"method":"GET","path":"/runtime/status","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /runtime/install/{runtime}": {"method":"POST","path":"/runtime/install/{runtime}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /health": {"method":"GET","path":"/health","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /host": {"method":"GET","path":"/host","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /host/readiness/{id}/leave": {"method":"POST","path":"/host/readiness/{id}/leave","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /host/restart/prepare": {"method":"POST","path":"/host/restart/prepare","auth":"device","approvalKey":["restart"],"approvalKeyWhen":"always","mutation":true,"transient":false},
   "POST /pause": {"method":"POST","path":"/pause","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /link": {"method":"GET","path":"/link","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "PUT /link/choice": {"method":"PUT","path":"/link/choice","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
@@ -8119,6 +8200,8 @@ export interface HelperParams {
   "system.file_place": FilePlaceParams;
   "system.file_find": FileFindParams;
   "system.file_publish": FilePublishParams;
+  "system.readiness": Nothing;
+  "system.power": Nothing;
   "system.keep_awake": KeepAwakeParams;
   "system.notify": NotifyParams;
   "system.secret_get": SecretName;
@@ -8218,6 +8301,7 @@ export interface HelperParams {
   "daemon.oauth_finish": HostOAuthFinishParams;
   "daemon.pause": PauseParams;
   "daemon.resume": Nothing;
+  "daemon.power_changed": HostPowerState;
   "daemon.network_moved": NetworkSeen;
   "daemon.link_seen": LinkSeen;
   "daemon.link_choose": LinkChooseParams;
@@ -8257,6 +8341,8 @@ export interface HelperResults {
   "system.file_place": FilePlace;
   "system.file_find": FileFindResult;
   "system.file_publish": Done;
+  "system.readiness": ReadinessResult;
+  "system.power": HostPowerState;
   "system.keep_awake": KeepAwakeResult;
   "system.notify": NotifyResult;
   "system.secret_get": SecretValue;
@@ -8356,6 +8442,7 @@ export interface HelperResults {
   "daemon.oauth_finish": SignInAnswer;
   "daemon.pause": Done;
   "daemon.resume": Done;
+  "daemon.power_changed": Done;
   "daemon.network_moved": Done;
   "daemon.link_seen": LinkView;
   "daemon.link_choose": LinkView;

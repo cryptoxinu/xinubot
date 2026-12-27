@@ -307,6 +307,7 @@ good(
 );
 good('owner, purge', 'OwnerBody', owner('purge', { refs: [id('msg'), id('fct')] }));
 good('owner, resume', 'OwnerBody', owner('resume'));
+good('owner, restart of the Mac', 'OwnerBody', owner('restart', { expectedBackAt: 1_767_000_600_000 }));
 good('owner, remove the house', 'OwnerBody', owner('house_remove'));
 good(
   'owner, a relay of its own',

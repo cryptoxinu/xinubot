@@ -43,6 +43,8 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'PUT /link/relay': NEEDS_OTHER,
   'POST /link/more': NEEDS_OTHER,
   'POST /cards/{id}/notify': NOT_DONE,
+  'POST /host/readiness/{id}/leave': 'only for a row that is wrong, and here none was read',
+  'POST /host/restart/prepare': 'it stops everything until the Mac was restarted',
   'POST /views/{id}/simpler': 'only for a view that holds more than its card shows, and here there is none',
   'POST /tasks/{id}/cancel': NOT_DONE,
   'POST /rules/{bot}/undo': NOT_DONE,
@@ -68,6 +70,9 @@ export const UNMADE: Readonly<Record<string, string>> = {
   'device.enrolled': NEEDS_OTHER,
   'update.state': NEEDS_OTHER,
   'link.changed': NEEDS_OTHER,
+  'host.restarting': 'only before a restart of the Mac',
+  'host.low_power': 'only on an empty battery',
+  'host.returned': 'only after a restart of the Mac',
 };
 
 /** What an owner does and no part needs. It takes things away, so it is done once the installation is packed. */

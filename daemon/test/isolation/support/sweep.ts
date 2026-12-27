@@ -172,6 +172,7 @@ const SIGNED: Record<Own, JsonObject> = {
   automation: { purpose: 'enable', items: [] },
   purge: { refs: ['fct_1'] },
   resume: {},
+  restart: { expectedBackAt: 1 },
   house_remove: {},
   house_no_heat: { part: 'prt_1', name: 'Kettle' },
   link_relay: { url: 'https://relay.example/', billDay: 14 },

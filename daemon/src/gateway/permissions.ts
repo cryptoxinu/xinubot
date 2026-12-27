@@ -178,6 +178,10 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'GET /health': 'read',
   'POST /pause': 'less',
   'POST /resume': 'key',
+  'GET /host': 'read',
+  'POST /host/readiness/{id}/leave': 'write',
+  // Only the owner's own key stops everything for a restart of the Mac, and nothing restarts it (SEC-340).
+  'POST /host/restart/prepare': 'key',
   // Only the device that has signed for an export can see or fetch it, and a command line has no key to sign with.
   'GET /exports': 'write',
   'GET /exports/preview': 'write',
