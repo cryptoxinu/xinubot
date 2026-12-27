@@ -137,6 +137,7 @@ test('keys.new_approval: a device with a new approval key opens nothing with its
   // The faces on it changed, so the owner let it in with new keys. Its first request puts them in force.
   await x.phone.enrol(mac.offer({ approve: true }));
   await mac.call('GET', '/inbox');
+  await isTheirs(x, mac);
   assert.equal(await opens(), false, 'the wrap of before counts for the approval key of before');
   await assert.rejects(mac.call('GET', at), { code: 'needs_device' });
 

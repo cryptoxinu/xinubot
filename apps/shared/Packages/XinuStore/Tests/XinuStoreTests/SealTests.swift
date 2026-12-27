@@ -61,6 +61,20 @@ import XinuSigning
         counts: HouseCounts(on: 0, noAnswer: 0, candidates: 0, hubs: 0, speakers: 0)))
     try await store.keepPermissions(.array([.string(canary)]))
     try await store.setKeptViews([keptView(1, canary)], asked: store.link())
+    let item = VaultItem(
+      id: ulid("itm", 1), space: "personal", kind: .login, title: canary,
+      hint: VaultHint(user: canary),
+      fields: [VaultFieldShown(name: "user", secret: false, value: canary)], places: [],
+      everyBot: true, bots: [], version: 2, choice: .ask, count: 0, isProvisional: false, uses: 0,
+      createdAt: 1, updatedAt: 1)
+    try await store.replaceVault(
+      VaultItemsAnswer(items: [item], setUp: true, opens: true, paper: .waits, asks: [canary]))
+    try await store.put(item)
+    try await store.keepOffline(
+      VaultEnvelopeAnswer(
+        envelope: VaultEnvelope(
+          installation: "one", item: item.id, version: 1, space: "personal", kind: .login,
+          title: canary, fields: [], sealed: "made up"), ownerPub: "made up", ownerWrap: "made up"))
     let file = {
       AttachmentBlock(blob: $0, name: "\(canary).jpg", mediaType: "image/jpeg", size: 1)
     }
@@ -106,6 +120,8 @@ import XinuSigning
     let composer: ComposerText
     let view: ViewCopy?
     let kept: [KeptView]?
+    let vault: VaultContent
+    let offline: VaultEnvelopeAnswer?
     let house: HouseView?
     let permissions: JSONValue?
     let picked: [Sha256: PickedOriginal]
@@ -134,17 +150,22 @@ import XinuSigning
       #expect(begun == ["text": .string(canary)])
       let talks = try await store.talks(of: ["run_1", ulid("msg", 1)])
       #expect(talks.found == [thread] && talks.isWhole)
+      let vault = try await store.vault()
+      #expect(vault.items.map(\.title) == [canary] && vault.asks == [canary])
+      #expect(try await store.outdated() == [ulid("itm", 1)])
       let (house, permissions) = (try await store.house(), try await store.permissions())
       said.append(
         Said(
           roster: roster, messages: content.messages, cards: content.cards, run: content.run,
-          composer: composer, view: view, kept: try await store.keptViews(), house: house,
+          composer: composer, view: view, kept: try await store.keptViews(), vault: vault,
+          offline: try await store.kept(ulid("itm", 1)), house: house,
           permissions: permissions,
           picked: try await store.originals(of: [String(repeating: "e", count: 64)]),
           routes: content.outbox.map(\.mutation.route),
           texts: content.outbox.map { $0.mutation.body["text"] }))
     }
     #expect(said[0] == said[1] && said[0].picked.count == 1)
+    #expect(said[0].offline?.envelope.title == canary)
     // A name that is asked for inside of a sealed text is found, and what was removed is gone.
     let purge = XinuProtocol.PurgeApplied(
       n: 1, tombstoneId: "tmb_1", refs: [thread], seqs: [1], proof: proof)

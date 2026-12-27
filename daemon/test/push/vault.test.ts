@@ -4,6 +4,7 @@ import { putCard, question } from '../support/cards.ts';
 import { PUSH_SECRET } from '../support/fake-push.ts';
 import { type PushLab, pushLab } from '../support/push-lab.ts';
 import { until } from '../support/scripted-client.ts';
+import { NO_LABELS } from '../support/temp-store.ts';
 import { vaultParts } from '../support/vault-lab.ts';
 
 /* R-545 on a lock screen: a value that the vault takes later goes out of the notices that showed it. */
@@ -48,7 +49,8 @@ test('push: a form for the vault that a bot waits for is told, as a question is'
     fields: [{ name: 'password', secret: true }],
     why: 'To book the flight.',
   };
-  const id = putCard(x.g, x.g.thread(), { kind: 'secret_form', body });
+  const card = { kind: 'secret_form' as const, body, threadId: x.g.thread(), createdBy: 'bot' as const };
+  const id = x.g.host.store.tx((t) => t.putCard({ ...card, labels: NO_LABELS }));
   const [said] = await x.told(1);
   assert.deepEqual([said?.cardId, said?.body], [id, 'To book the flight.']);
 });

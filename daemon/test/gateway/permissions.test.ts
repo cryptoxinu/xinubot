@@ -163,7 +163,8 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
     assert.equal(await call(good), 'done', id);
     assert.equal(await call(good), 'conflict', `${id}: a used nonce`);
   }
-  assert.equal(done.length, own.length - 3);
+  // Those that are tested elsewhere, and the two that the gateway has itself.
+  assert.equal(done.length, own.length - TESTED.length - 2);
   assert.ok(done.every((d) => !d.endsWith('unsigned')));
   // Used up for good, a restart included.
   const again = phone.own({ kind: 'resume' });
