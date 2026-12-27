@@ -72,7 +72,7 @@ export function mountLibrary(): void {
       const files = candidates.slice(0, fitting(sizes, PAGE_BYTES));
       const last = rows[files.length - 1];
       if (rows.length === files.length || last === undefined) return { status: 200, response: { files } };
-      const next = `${last['at']}.${last['source_id']}.${last['part']}`;
+      const next = `${Number(last['at'])}.${String(last['source_id'])}.${Number(last['part'])}`;
       return { status: 200, response: { files, next } };
     },
   });
