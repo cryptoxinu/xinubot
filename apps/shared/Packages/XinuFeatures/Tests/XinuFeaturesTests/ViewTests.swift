@@ -107,6 +107,25 @@ import XinuSync
     #expect(reader.model.freshness == .fresh)
   }
 
+  @Test func aNewSourceCanFailBeforeItAppearsOnThePage() async {
+    var empty = Samples.shown()
+    empty.ready = "money"
+    empty.sources = []
+    empty.asOf = 100
+    host.views[id] = empty
+    host.unread = ["payments"]
+    await reader.follow(1)
+    #expect(reader.model.freshness == .old(.because("Your payments could not be read.")))
+    #expect(reader.model.view.asOf == 100)
+    reader.readsAgainAfter = .zero
+    host.unread = ["unknown"]
+    await reader.follow(1)
+    #expect(reader.model.freshness == .old(.because("What it shows could not be read.")))
+    host.unread = []
+    await reader.follow(1)
+    #expect(reader.model.freshness == .fresh)
+  }
+
   @Test func withoutACopyItsWordsStandThere() async {
     host.failure = TransportError.hostSilent
     await reader.follow(1)

@@ -47,11 +47,11 @@ private func view(_ rev: Int, _ title: String = "Trains") -> KitView {
     #expect(try await store.view(id)?.view.rev == 1)
   }
 
-  @Test func aSnapshotKeepsTheViewsOfItsThreads() async throws {
+  @Test func aSnapshotAtTheSameCursorKeepsTheViewsOfItsThreads() async throws {
     try await store.keepView(view(1), of: thread)
-    try await store.replace(with: snapshot(seq: 5))
+    try await store.replace(with: snapshot())
     #expect(try await store.view(id) != nil)
-    try await store.replace(with: snapshot(seq: 9, threads: [threadRecord(otherThread)]))
+    try await store.replace(with: snapshot(threads: [threadRecord(otherThread)]))
     #expect(try await store.view(id) == nil)
   }
 
@@ -76,6 +76,7 @@ private func view(_ rev: Int, _ title: String = "Trains") -> KitView {
       let missed = MissedEntry(
         kind: .purge, id: "tmb_1", refs: [], proof: proof, n: 1, seqs: [], reworded: [thread, id])
       try await store.replace(with: snapshot(seq: 9, ledgerN: 1, missed: [missed]))
+      try await store.setKeptViews([keptView(2)], asked: store.link())
     } else {
       let purge = XinuProtocol.PurgeApplied(
         n: 1, tombstoneId: "tmb_1", refs: [], seqs: [], reworded: [thread, id], proof: proof)

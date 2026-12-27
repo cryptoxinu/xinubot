@@ -121,8 +121,12 @@ final class ViewReader {
       }
       shown = answer.view.rev
       readAt = .now
-      let unread = (answer.view.sources ?? []).filter { answer.unread?.contains($0.id) == true }
-      model.freshness = unread.first.map { .old(.because(Words.unread($0))) } ?? .fresh
+      // A failed source may be new. The answer still holds yesterday's page, without it.
+      if let unread = answer.unread, !unread.isEmpty {
+        model.freshness = .old(.because(Words.unread(unread, in: answer.view)))
+      } else {
+        model.freshness = .fresh
+      }
       offerUndo(answer.changed)
     } catch is CancellationError {} catch {
       if shown == 0 { missing = Self.why(error) } else { model.freshness = .old(Self.why(error)) }
@@ -249,7 +253,17 @@ final class ViewReader {
 
 extension Words {
   /// Why a view stands as it was: one of its sources could not be read, and no half of it is newer (R-621).
-  static func unread(_ source: Source) -> String {
+  static func unread(_ ids: [String], in view: KitView) -> String {
+    if view.ready == "money" {
+      if ids.contains("payments") { return String(localized: "Your payments could not be read.") }
+      if ids.contains("holdings") { return String(localized: "Your holdings could not be read.") }
+      if ids.contains("accounts") || ids.contains(where: { $0.hasPrefix("in_") }) {
+        return String(localized: "Your accounts could not be read.")
+      }
+    }
+    guard let source = view.sources?.first(where: { ids.contains($0.id) }) else {
+      return String(localized: "What it shows could not be read.")
+    }
     let named: (String) -> String? = { key in
       if case .string(let name)? = source.query?[key], !name.isEmpty { name } else { nil }
     }
