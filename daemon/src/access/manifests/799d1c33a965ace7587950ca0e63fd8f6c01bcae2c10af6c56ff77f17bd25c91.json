@@ -1441,6 +1441,10 @@
       "rule": "R-154"
     },
     {
+      "what": "x.post",
+      "rule": "R-154"
+    },
+    {
       "what": "x.delete_own",
       "rule": "R-154"
     },

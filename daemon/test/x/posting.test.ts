@@ -1,16 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { AccountsAnswer, JsonObject } from '@xinu/proto';
-import { askedOnceRead } from '../support/mail-daemon.ts';
-import { turnOn } from '../support/choice.ts';
 import { NOT_CALLED, NO_CREDIT, problem } from '../support/fake-x/index.ts';
-import { type XDesk, isPosting, postings, refused, sign, standing, xDesk } from '../support/x-desk.ts';
-
-const decisionOf = (x: XDesk, actionId: string): { answer: string; rules: { ruleId: string }[] } =>
-  JSON.parse(String(x.d.rows('SELECT decision FROM actions WHERE id = ?', actionId)[0]?.['decision'])) as {
-    answer: string;
-    rules: { ruleId: string }[];
-  };
+import { textOf } from '../support/loop-lab.ts';
+import { isPosting, postings, refused, sign, standing, xDesk } from '../support/x-desk.ts';
 
 test('x.post_once: one tap and it stands on X once, word for word, for its price; the same text again asks by its date', async (t) => {
   const x = await xDesk(t);
@@ -18,6 +11,10 @@ test('x.post_once: one tap and it stands on X once, word for word, for its price
   const s = await x.draft(text);
   assert.equal(postings(x.x), 0, 'a draft asked something of X');
   assert.equal(s.x?.handle, `@${x.me.handle}`);
+  // Whoever writes it knows that everybody reads it, and how several are kept apart.
+  const asked = x.d.script.seen.map(textOf).findLast((said) => /^BRIEF /m.test(said)) ?? '';
+  assert.match(asked, /^TO everybody, in public$/m);
+  assert.match(asked, /^POSTS one, or as many as the brief asks for, with a line --- between two$/m);
   const p = await x.tap(s, text);
   assert.equal(p.series, undefined);
   assert.equal(postings(x.x), 0, 'there is still time to undo it');
@@ -41,49 +38,6 @@ test('x.post_once: one tap and it stands on X once, word for word, for its price
   await sign(x.d, q);
   await x.out();
   assert.deepEqual([standing(x), postings(x.x)], [[text, text], 2]);
-});
-
-test('x.public: a post and an answer ask although messages to known people go unshown; only the choice for the public changes that', async (t) => {
-  const x = await xDesk(t);
-  // No list of this build turns on any sending yet. Here it does, so that what the owner chose for each kind counts.
-  const list = x.d.host.port('accessManifest');
-  const covers = list.covers.bind(list);
-  list.covers = (digest, tool, op, reach) =>
-    (tool === 'draft_message' && op === 'send') || covers(digest, tool, op, reach);
-  await turnOn(x.d);
-  const setKind = async (kind: string): Promise<void> => {
-    const items = [{ kind: 'thing_setting', key: `send.${kind}`, value: 'send' }];
-    const { pendingId = '', diffDigest = '', policyVersion = 0 } = await askedOnceRead(x.d.phone, items);
-    const authority = x.d.phone.own({ kind: 'policy', pendingId, diffDigest, policyVersion });
-    await x.d.phone.change('POST', '/policy/confirm', { authority: { ...authority } });
-  };
-  const question = x.x.add({ by: x.other, text: `@${x.me.handle} is there cake?`, names: [x.me.id] });
-  const judged = async (text: string, { answers, learnt }: { answers?: string; learnt?: true } = {}) => {
-    const s = await x.draft(text, answers === undefined ? {} : { answers });
-    // As if its voice had learnt from five texts of the owner.
-    if (learnt === true)
-      x.d.store.tx((tx) =>
-        tx
-          .prepare("UPDATE drafts SET context = json_set(context, '$.accepted', 5) WHERE id = ?")
-          .run([s.draftId]),
-      );
-    const { answer, rules } = decisionOf(x, (await x.prepare(s, text)).actionId);
-    return { answer, rules: rules.map((r) => r.ruleId) };
-  };
-  // A post names nobody whom the owner could have written to, so the floor asks too, until they choose for the public.
-  const shown = { answer: 'ask', rules: ['floor.first_contact', 'full_access.show.kind.public'] };
-  assert.deepEqual(await judged('A first word.'), shown);
-  for (const kind of ['known', 'wrote_first', 'new', 'group', 'site']) await setKind(kind);
-  assert.deepEqual(await judged('A second word.', { learnt: true }), shown);
-  // An answer was written with somebody else's words in view, and that asks by itself.
-  const under = { ...shown, rules: [...shown.rules, 'tight.untrusted', 'tight.disclosure'] };
-  assert.deepEqual(await judged('There is cake.', { answers: question.id }), under);
-  await setKind('public');
-  // Until then a draft in any voice is shown first (R-119), and with it the choice for the public counts.
-  assert.deepEqual((await judged('A third word.')).rules, ['floor.first_contact', 'full_access.show.draft']);
-  const goes = { answer: 'allow', rules: ['full_access.send.public'] };
-  assert.deepEqual(await judged('A fourth word.', { learnt: true }), goes);
-  assert.equal(postings(x.x), 0);
 });
 
 test('x.key_ignored: X does nothing with the key of a request, and a lost answer still makes one request and one question', async (t) => {

@@ -1,3 +1,4 @@
+import type { JsonObject } from '@xinu/proto';
 import type { PressGate } from '../../browser/press-gate.ts';
 import { intentOrNone } from '../../engine/intent.ts';
 import { readRun } from '../../engine/rows.ts';
@@ -5,10 +6,18 @@ import type { Store } from '../../store/index.ts';
 import { type Claims, digestOfPost } from './claims.ts';
 import { mustBeLookedEverywhere } from './looked.ts';
 
+/** The class of an act that puts nothing anywhere, as the browser judged it. */
+const HARMLESS: ReadonlySet<unknown> = new Set(['read', 'lookup']);
 const HOSTS = /^(?:(?:www|mobile|m)\.)?(?:x|twitter)\.com$/;
 const STATUS = /^https:\/\/(?:[a-z]+\.)?(?:x|twitter)\.com\/[^/]+\/status\/(\d{1,20})/;
 const POSTS_INTO = /[?&]in_reply_to(?:_status_id)?=(\d{1,20})/;
 const MOST_TABS = 100;
+
+/** Whether this act in the browser may put something on X. Nothing but the owner's yes to that one press lets it go. */
+export function pressesOnX({ origin, class: is }: JsonObject): boolean {
+  const host = typeof origin === 'string' ? URL.parse(origin)?.hostname : undefined;
+  return host !== undefined && HOSTS.test(host) && !HARMLESS.has(is);
+}
 
 /**
  * X's website, worked in the browser because the owner said so. A press that may put a post there is claimed like any other

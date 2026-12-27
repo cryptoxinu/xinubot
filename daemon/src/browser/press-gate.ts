@@ -30,6 +30,9 @@ export interface PressGate {
 }
 const gates = new Registry<string, PressGate>('gate before a press');
 export const registerPressGate = (name: string, g: PressGate): void => gates.add(name, g);
+/** Names of controls that need no question. On a watched site every press is looked at, whatever its control is called. */
+export const allowedAt = (origin: string, names: readonly string[]): readonly string[] =>
+  pressGateFor(origin) === null ? names : [];
 export function pressGateFor(url: string): PressGate | null {
   const host = URL.parse(url)?.hostname ?? '';
   return (

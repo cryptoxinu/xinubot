@@ -232,7 +232,8 @@ const NEVER: NeverRow[] = [
   // Others see both, and text of a message can ask for them.
   { what: 'slack.react', rule: 'R-154' },
   { what: 'slack.delete_own', rule: 'R-154' },
-  // Others may have seen the post, so each one is the owner's own word.
+  // Everybody reads what stands there, and others may have seen what is taken back: each one is the owner's own word.
+  { what: 'x.post', rule: 'R-154' },
   { what: 'x.delete_own', rule: 'R-154' },
   { what: 'command_line', rule: 'R-264' },
   { what: 'always_ask', rule: 'R-154' },

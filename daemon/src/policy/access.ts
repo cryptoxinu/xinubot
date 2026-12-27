@@ -175,6 +175,7 @@ const PEOPLE: Record<RecipientKind, string> = {
  */
 export const NONE_SENDS =
   'In this version full access lets no bot send by itself: each message that a bot writes waits for your Send. A bot can still act outside unasked, for example at home or through a tool of an outside service, which can send something too. That takes a permission that you signed for it, or a bot whose own mode is to work without asking: then only in work that you began, while you are there, and until it has read something from outside. What you set to ask each time, or turned off, stays so.';
+const POSTS_ASK = 'A post on X is not among this: you see each one first.';
 const COUNTS_LATER = 'This choice counts once you have signed for a version that can send.';
 const SENDS =
   'This counts for bots with full access. After a bot has read a web page, a mail or a file, its message still asks you first, unless a permission that you signed covers text from outside.';
@@ -215,6 +216,7 @@ export function accessText(
     return value === 'send'
       ? [
           `${PEOPLE[kind]}: send without showing you first.`,
+          ...(kind === 'public' ? [POSTS_ASK] : []),
           ...(reachesOthers() ? [SENDS] : [...(isSaidOf(all) ? [] : [NONE_SENDS]), COUNTS_LATER]),
         ]
       : [`${PEOPLE[kind]}: show me first.`];

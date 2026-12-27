@@ -16,7 +16,7 @@ import { registerAccountTool } from '../../web/accounts.ts';
 import { Http } from '../../web/http.ts';
 import { masker } from '../shared/mask.ts';
 import { XApi } from './api.ts';
-import { xPressGate } from './browser.ts';
+import { pressesOnX, xPressGate } from './browser.ts';
 import { xCardPart } from './card.ts';
 import { Claims } from './claims.ts';
 import { xDescriptor, xGuide } from './descriptor.ts';
@@ -100,6 +100,11 @@ export function xModule(o: {
       // Everybody reads a post, whoever it names or answers (R-159).
       registerAudience('draft_message', 'send', (target) =>
         target['channel'] === X ? { recipients: [], group: false, public: true } : null,
+      );
+      // The owner sees each post, whatever the mode, a permission or full access says, and also one that the browser makes.
+      registerFloor('draft_message', 'send', X, () => [signature('public_post')]);
+      registerFloor('browser', 'act', null, ({ target }) =>
+        pressesOnX(target) ? [signature('public_post')] : [],
       );
       onActionState('draft_message', 'send', (t, a, from) => {
         if (

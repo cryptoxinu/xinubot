@@ -32,6 +32,8 @@ export interface About {
   answers?: string;
   /** The own post that it corrects. */
   corrects?: string;
+  /** The bot asks to have it sent without the owner, where that is allowed. */
+  goes?: true;
 }
 export interface XDesk extends XDaemon {
   /** The account at X, which may write. */
@@ -64,6 +66,7 @@ export const drafts = (account: string, text: string, about: About = {}): Turn =
   const postId = about.answers ?? about.corrects;
   const args = {
     ...{ op: 'draft', channel: 'x', recipients: [], brief: text },
+    ...(about.goes === undefined ? {} : { intent: 'send_if_allowed' }),
     ...(postId === undefined
       ? {}
       : {

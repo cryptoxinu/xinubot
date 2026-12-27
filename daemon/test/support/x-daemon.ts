@@ -61,8 +61,9 @@ export async function xDaemon(
   answers?: (seen: Seen) => Turn | undefined,
   {
     internet,
+    rules,
     ...o
-  }: Omit<NonNullable<Parameters<typeof wholeDaemon>[2]>, 'web' | 'rules'> & {
+  }: Omit<NonNullable<Parameters<typeof wholeDaemon>[2]>, 'web'> & {
     /** The one that is there already, for a Chrome that has to know its certificate. */
     internet?: FixtureWeb;
   } = {},
@@ -80,7 +81,10 @@ export async function xDaemon(
   const d = await wholeDaemon(t, script, {
     ...o,
     web: world.web,
-    rules: () => registerConnectGuard('test', () => null),
+    rules: () => {
+      registerConnectGuard('test', () => null);
+      rules?.();
+    },
   });
   assert.equal(await d.host.need('x'), 'ready', d.lines.slice(-8).join(''));
   const talk = async (turns: Turn[], words = 'Look at X for me.'): Promise<Talk> => {

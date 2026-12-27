@@ -283,6 +283,7 @@ struct DraftNotes: View {
     case .fromOutside:
       "Only a text from outside named somebody who gets this, so only you can let it go"
     case .mayHaveGone: "It may have gone before, so only you can let it go"
+    case .public: "Everybody can read a post on X, so you see each one before it goes"
     case .unknown: "Only you can let this one go"
     }
   }
