@@ -6994,7 +6994,10 @@ that keeps the list. The first import has gone through the folder by then and le
    a digest of them, also of those that are here already (CHANGES 1383). What the owner has looked at is what is kept:
    one that went on since is kept up to where it was counted, and the report and the list say that more has come. One
    that is not the same, shorter or new stays out and is named, and the import is partial. What was counted has the room
-   first, and conversations are counted as left out, never files.
+   first, and conversations are counted as left out, never files. With the key of a conversation stands up to which
+   message it was read, and a digest of all of them as the file had them. Before anything is put behind it, the file is
+   held against that: one that says something else at the same places is `changed`, nothing of it is written, and the
+   import is partial (CHANGES 1405).
 2. "Keep ticked" with their line ticked begins another import of the same folder, or of the same archive, which reads
    the conversations alone. An archive with conversations in it stays for that, for a day at most, as every upload does.
    A purge of anything that came out of the archive, also of one fact, note or routine, deletes it at once; the folder
@@ -7006,10 +7009,14 @@ that keeps the list. The first import has gone through the folder by then and le
    far each file has come is read from the messages that are here, which are written in one transaction with it, so it
    is true after any stop of the program, and without the folder.
 4. The key of a conversation outlives the conversation, as a digest with the key of the installation: one that was
-   purged is not brought back by the next import. It is made of the file, of the name of the conversation in it and of
-   its first message with its time as the file writes it, else with the day in the name of the file. The noon that is
+   purged is not brought back by the next import. Where the file gives the conversation an id, the key is made of that
+   and of its first message with its time as the file writes it, and not of the file: the same one is known in an export
+   of another name, and is one where it stands in two files. Without an id it is made of the file in the place of the
+   id, and where the first message has no time, of the day in the name of the file (CHANGES 1405). A key of the form
+   before, which had the file in it for each, is still known, also in the mark of a purge. The noon that is
    shown for such a day hangs on a time zone and is no part of the key. So one that went on since is the same one, and
-   only what is new in it is added. What was purged is
+   only what is new in it is added. What a conversation was called says something of what was in it: a report and the
+   list of what was counted lose the name with the conversation. What was purged is
    remembered by that key and the places of its messages, never by the id of a row, and stands in the ledger of purges
    too, so neither the next import nor an older backup brings it back. Over an older database the words of the ledger
    hold: a stretch with an end stays one, and only a purge that ran on the living data makes one without an end.
