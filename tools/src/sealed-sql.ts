@@ -114,7 +114,10 @@ function* bare(sql: string): Generator<{ at: number; column: string }> {
   if (row !== null) {
     const values = parts(row[2] ?? '');
     for (const [i, column] of parts(row[1] ?? '').entries()) {
-      if (sealed.includes(column) && !/^(?:sealed\s*\(.*\)|NULL)$/is.test(values[i] ?? '')) {
+      if (
+        sealed.includes(column) &&
+        !/^(?:sealed\s*\((?:[^()]|\([^()]*\))*\)|NULL)$/i.test(values[i] ?? '')
+      ) {
         yield { at: row.index, column };
       }
     }

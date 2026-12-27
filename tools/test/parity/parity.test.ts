@@ -65,6 +65,8 @@ test('parity.seams: no text of the store of the apps is read or written as it li
   const open = [
     '"INSERT INTO asides (run_id, thread_id, bot) SELECT run_id, thread_id, opened(json) FROM messages"',
     '"INSERT INTO asides (run_id, thread_id, bot) SELECT run_id, thread_id, sealed(json) FROM messages"',
+    '"INSERT INTO asides (run_id, thread_id, bot) SELECT run_id, thread_id, sealed(?) || lower(?) FROM messages"',
+    '"INSERT INTO asides (run_id, thread_id, bot) VALUES (?, ?, sealed(?)) ON CONFLICT (run_id) DO UPDATE SET bot = coalesce(excluded.bot, bot) || ?"',
     '"UPDATE asides SET bot = coalesce(bot, ?)"',
     '"UPDATE asides SET bot = coalesce(excluded.bot, thread_id)"',
     '"UPDATE asides SET bot = coalesce(excluded.bot, bot) || ?"',
