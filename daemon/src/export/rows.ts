@@ -138,6 +138,8 @@ export function exportsWith(r: Reader, refs: readonly string[]): number[] {
          UNION ALL SELECT space, created_at FROM facts WHERE id IN named
          UNION ALL SELECT space, created_at FROM entities WHERE id IN named
          UNION ALL SELECT space, created_at FROM records WHERE id IN named
+         UNION ALL SELECT space, created_at FROM wiki_pages WHERE id IN named
+         UNION ALL SELECT p.space, l.created_at FROM wiki_lines l JOIN wiki_pages p ON p.id = l.page_id WHERE l.id IN named
        )
        SELECT DISTINCT taken_at FROM exports e WHERE state = 'saved' AND EXISTS (
          SELECT 1 FROM things x WHERE x.created_at <= e.taken_at AND ifnull(x.space, e.space) = e.space
