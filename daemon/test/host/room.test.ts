@@ -38,9 +38,9 @@ function keepPage(d: WholeDaemon): void {
 const notices = (d: WholeDaemon): string[] =>
   d
     .rows("SELECT body FROM cards WHERE kind = 'notice' ORDER BY id")
-    .map((c) => JSON.parse(String(c['body'])) as JsonObject)
-    .filter((body) => body['code'] === 'disk_low')
-    .map((body) => String(body['text']));
+    .map((c) => JSON.parse(String(c['body'])) as { code: string; text: string })
+    .filter((body) => body.code === 'disk_low')
+    .map((body) => body.text);
 
 test('disk.makes_room: what can be made again goes first, and when that is enough the owner hears nothing', async (t) => {
   const d = await wholeDaemon(t, []);

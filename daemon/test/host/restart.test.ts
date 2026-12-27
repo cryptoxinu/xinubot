@@ -71,12 +71,17 @@ const prepare = async (d: WholeDaemon, authority: unknown, by = d.phone): Promis
   })) as unknown as HostAnswer;
 const pausedBy = (d: WholeDaemon): string | null =>
   d.host.store.readTx((r) => (isPaused(r) ? meta(r, PAUSED_BY) : null));
-const notices = (d: WholeDaemon, code: string): { state: string; text: string; body: JsonObject }[] =>
+interface Told {
+  code: string;
+  text: string;
+  opens?: JsonObject;
+}
+const notices = (d: WholeDaemon, code: string): { state: string; text: string; body: Told }[] =>
   d
     .rows("SELECT state, body FROM cards WHERE kind = 'notice' ORDER BY id")
-    .map((c) => ({ state: String(c['state']), body: JSON.parse(String(c['body'])) as JsonObject }))
-    .filter((c) => c.body['code'] === code)
-    .map((c) => ({ ...c, text: String(c.body['text']) }));
+    .map((c) => ({ state: String(c['state']), body: JSON.parse(String(c['body'])) as Told }))
+    .filter((c) => c.body.code === code)
+    .map((c) => ({ ...c, text: c.body.text }));
 const heard = async (d: WholeDaemon, after = 0) => {
   await d.phone.sync();
   return d.phone.applied().filter((e) => e.seq > after);
@@ -86,7 +91,7 @@ const tail = (d: WholeDaemon): string => d.lines.slice(-10).join('');
 /** One run at a look, and one whose post is on its way. */
 async function busy(d: WholeDaemon, w: Work): Promise<{ looks: string; posts: string; thread: string }> {
   const [first, second] = [await d.thread(), await d.thread()];
-  const looks = String((await d.phone.send(first, 'Look at it'))['runId']);
+  const looks = (await d.phone.send(first, 'Look at it'))['runId'] as string;
   await until('it looks', () => w.page.ran.length === 1);
   assert.equal(await d.ask(second, 'Post it'), 'needs_owner', tail(d));
   const posts = await d.approve();
@@ -109,10 +114,10 @@ test('restart.prepare: only the signature of the owner stops everything, and no 
   await assert.rejects(prepare(d, undefined), { code: 'needs_approval' });
   await assert.rejects(prepare(d, signedRestart(d, soon, d.phone.sign)), { code: 'bad_signature' });
   await assert.rejects(prepare(d, d.phone.own({ kind: 'resume' })), { code: 'approval_mismatch' });
-  for (const kind of ['cli', 'node'] as const) {
-    const other = await d.device(kind).pair(d.host.port('pairing').begin().qr);
-    await assert.rejects(prepare(d, signedRestart(d, soon), other), { code: 'policy_blocked' }, kind);
-  }
+  const cli = await d.device('cli').pair(d.host.port('pairing').begin().qr);
+  await assert.rejects(prepare(d, signedRestart(d, soon), cli), { code: 'policy_blocked' });
+  // A node is not even let in.
+  await assert.rejects(d.device('node').pair(d.host.port('pairing').begin().qr), { code: 'unsupported' });
   // A phone whose clock is wrong, or a time that nobody would wait for.
   for (const at of [Date.now() - MINUTE, Date.now() + 3 * HOUR])
     await assert.rejects(prepare(d, signedRestart(d, at)), { code: 'invalid_argument' });
@@ -130,7 +135,7 @@ test('restart.prepare: only the signature of the owner stops everything, and no 
   await until('the card is there', () => notices(d, 'host_restart').length === 1);
   const [card] = notices(d, 'host_restart');
   assert.match(card?.text ?? '', /^Nothing is stopped yet\./);
-  assert.deepEqual(card?.body['opens'], { place: 'host_restart' });
+  assert.deepEqual(card?.body.opens, { place: 'host_restart' });
   assert.deepEqual([pausedBy(d), d.script.seen.length], [null, 0]);
   assert.deepEqual(
     (await heard(d)).filter((e) => e.type === 'host.restarting'),
@@ -216,6 +221,8 @@ async function returns(
 ): Promise<WholeDaemon> {
   await old.phone.sync();
   await old.stop();
+  // What it still said while it ended is of before.
+  old.phone.cursor = Number(old.rows('SELECT max(seq) AS n FROM events')[0]?.['n']);
   const memory = HostMemory.from(old.mac.memory.kept());
   const d = await wholeDaemon(t, bot, {
     again: {
@@ -228,6 +235,15 @@ async function returns(
   });
   samePhone(old.phone, d.phone);
   return d;
+}
+/** The parts begin one after the other in the first minute, and a moment later the card says what was missed. */
+async function tells(d: WholeDaemon, isSaid: () => boolean): Promise<void> {
+  await d.waited(MINUTE);
+  const end = performance.now() + 15_000;
+  while (!isSaid()) {
+    if (performance.now() > end) assert.fail(`it is never said ${tail(d)}`);
+    await d.waited(1000);
+  }
 }
 const BOOTED = { bootTime: Date.now() - 24 * HOUR };
 
@@ -253,7 +269,7 @@ test('daemon.host_returns: after a restart that was signed, the gap is told firs
   assert.ok(after >= from);
   const [first] = await heard(d, after);
   assert.equal(first?.type, 'host.returned');
-  const gap = first.payload as unknown as { from: number; until: number; isPlanned: boolean };
+  const gap = first.payload as { from: number; until: number; isPlanned: boolean };
   assert.equal(gap.isPlanned, true);
   assert.ok(gap.until - gap.from > 6 * MINUTE && gap.until - gap.from < 10 * MINUTE, JSON.stringify(gap));
   assert.equal(pausedBy(d), null);
@@ -265,7 +281,7 @@ test('daemon.host_returns: after a restart that was signed, the gap is told firs
   assert.equal(w.post.ran.length, 1);
   assert.equal(d.rows('SELECT id FROM actions').length, 1);
 
-  await until('it is said', () => notices(d, 'host_restart')[0]?.text.startsWith('The Mac was') === true);
+  await tells(d, () => notices(d, 'host_restart')[0]?.text.startsWith('The Mac was') === true);
   const [card, ...more] = notices(d, 'host_restart');
   assert.deepEqual([card?.state, more], ['open', []], 'the card of before says it');
   assert.match(
@@ -282,7 +298,7 @@ test('daemon.host_returns: without a word before it, the card says that the Mac 
   const [first] = await heard(d, old.phone.cursor);
   assert.equal(first?.type, 'host.returned');
   assert.equal((first.payload as JsonObject)['isPlanned'], false);
-  await until('it is said', () => notices(d, 'host_restart').length === 1);
+  await tells(d, () => notices(d, 'host_restart').length === 1);
   assert.match(
     notices(d, 'host_restart')[0]?.text ?? '',
     /^The Mac restarted by itself .+Xinu Bot was away for (19|20) minutes\. Nothing was due in that time\. Nothing was sent twice\.$/,

@@ -1,4 +1,4 @@
-import type { HostAnswer, Operation, SignedOperation } from '@xinu/proto';
+import type { HostAnswer, Json, Operation, SignedOperation } from '@xinu/proto';
 import { PARK_MS } from '../engine/lease.ts';
 import type { Reader } from '../engine/rows.ts';
 import { registerSystemJob } from '../engine/registry.ts';
@@ -102,7 +102,7 @@ export function hostModule(o: { link: () => HelperLink; dir: DataDir }): DaemonM
         // A client that hears a yes may restart the Mac, so it hears it when everything has stopped.
         after: () => restart.finish(),
         afterMs: PREPARE_MS,
-        present,
+        present: (t) => present(t) as unknown as Json,
       });
     },
     reconcile(h) {

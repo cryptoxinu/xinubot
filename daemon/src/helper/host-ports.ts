@@ -262,6 +262,7 @@ export function helperModule(o: {
           const said = [
             ...others.flatMap((rows) => rows()),
             ...hostComponents(health),
+            awakeRow(awake, h.clock.elapsed()),
             ...dates.read().notKnown.map((name) => ({ component: `dates.${name}`, state: 'not_known' })),
           ];
           // The row for being left alone says the same, with what to do about it.
@@ -273,7 +274,6 @@ export function helperModule(o: {
         },
         dates: () => dates.read().rows,
       };
-      others.push(() => [awakeRow(awake, h.clock.elapsed())]);
       h.provide('helper', client);
       h.provide('hostAnswers', client);
       h.provide('identity', identity);

@@ -1,6 +1,6 @@
 import { join } from 'node:path';
-import type { Clock } from '../clock.ts';
 import type { Logger } from '../log.ts';
+import type { Clock } from '../ports.ts';
 import { expireLogs } from '../retention/logs.ts';
 import type { BlobStore } from '../store/blobs.ts';
 import type { DataDir } from '../store/datadir.ts';

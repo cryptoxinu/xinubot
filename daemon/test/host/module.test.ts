@@ -26,11 +26,16 @@ const healthOf = async (d: WholeDaemon, component: string) =>
   );
 const setUp = async (d: WholeDaemon) =>
   ((await d.phone.call('GET', '/setup')) as unknown as SetupAnswer).rows.find((r) => r.name === 'host_ready');
-const notices = (d: WholeDaemon, code: string): JsonObject[] =>
+interface Told {
+  code: string;
+  text: string;
+  opens?: JsonObject;
+}
+const notices = (d: WholeDaemon, code: string): Told[] =>
   d
     .rows("SELECT body FROM cards WHERE kind = 'notice' ORDER BY id")
-    .map((c) => JSON.parse(String(c['body'])) as JsonObject)
-    .filter((body) => body['code'] === code);
+    .map((c) => JSON.parse(String(c['body'])) as Told)
+    .filter((body) => body.code === code);
 /** Asks the daemon until it is so. */
 async function comes(what: string, isSo: () => Promise<boolean>): Promise<void> {
   const began = performance.now();
@@ -58,7 +63,7 @@ test('readiness.rows: what is wrong is a row, one notice and the next step, and 
   );
   // Nobody has measured this Mac, and nothing says so but the rows.
   const unknown = first.rows.filter((r) => r.state === 'unknown').map((r) => r.id);
-  for (const id of ['lid', 'clock', 'login_door']) assert.ok(unknown.includes(id as never), id);
+  for (const id of ['lid', 'clock', 'login_door']) assert.ok(unknown.includes(id), id);
   assert.equal(await stateOf(d, 'sleep'), 'right');
   assert.equal((await setUp(d))?.state, 'later');
 
@@ -76,8 +81,8 @@ test('readiness.rows: what is wrong is a row, one notice and the next step, and 
   await until('the owner is told', () => notices(d, 'host_readiness').length > 0);
   const [told, ...more] = notices(d, 'host_readiness');
   assert.deepEqual(more, [], 'one notice for both');
-  assert.match(String(told?.['text']), /Sleep: .+\nAfter a power cut: /);
-  assert.deepEqual(told?.['opens'], { place: 'host', values: { row: 'sleep' } });
+  assert.match(told?.text ?? '', /Sleep: .+\nAfter a power cut: /);
+  assert.deepEqual(told?.opens, { place: 'host', values: { row: 'sleep' } });
   const step = await setUp(d);
   assert.equal(step?.state, 'next');
   assert.match(step.reason ?? '', /^Sleep: This Mac falls asleep by itself/);
@@ -106,7 +111,7 @@ test('readiness.rows: the owner of a laptop hears once what a closed lid does on
   await d.waited(HOUR);
   await until('it is said', () => notices(d, 'host_lid').length > 0);
   assert.match(
-    String(notices(d, 'host_lid')[0]?.['text']),
+    notices(d, 'host_lid')[0]?.text ?? '',
     /^On its battery this Mac falls asleep as soon as its lid is closed, and Xinu Bot cannot stop that\. .+Keep it plugged in/,
   );
   await d.waited(HOUR);
@@ -122,7 +127,7 @@ test('readiness.rows: asked in a talk whether the Mac can be left alone, code an
   const d = await looked(t);
   await d.phone.send(await d.thread(), 'Is the Mac ready to be left alone?');
   await until('it is answered', () => notices(d, 'host_ready').length === 1);
-  assert.match(String(notices(d, 'host_ready')[0]?.['text']), /^I cannot say for sure/);
+  assert.match(notices(d, 'host_ready')[0]?.text ?? '', /^I cannot say for sure/);
   assert.deepEqual(d.script.seen, []);
 });
 
