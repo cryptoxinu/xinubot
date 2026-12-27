@@ -280,6 +280,14 @@ private let makers: [String: [String]] = {
     #expect(Words.disabled(ok, CardStatus(noOK: "Say\u{202E} so")) == "Say this on another device")
   }
 
+  /// A limit that is nearly used up is told in the daemon's own words, and an OK is all that it asks.
+  @Test func aLimitThatIsNearlyUsedUpSaysSo() throws {
+    let words = "The monthly spending limit of January is nearly used up: $8.70 of $10.00."
+    let card = samples.card(Samples.notice(words, code: "budget_warning", [.ack]))
+    #expect(try NoticeModule.model(card).text == words)
+    #expect(catalog.actions(card, CardStatus()).map(\.id) == ["ack"])
+  }
+
   @Test func undoOfFilesStaysAfterTheOK() {
     let changed = Samples.notice(
       "Changed plan.md.", code: "files_changed", [.undo, .undoAll, .ack])
@@ -580,6 +588,18 @@ private let makers: [String: [String]] = {
     let file = ShownFile(FileCard(blob: "aa", name: "Harbour plans.pdf", preview: "3 pages"))
     #expect(file.facts == "PDF · 3 pages")
     #expect(file.waiting(31_000_000).facts == "PDF · 31 MB")
+  }
+
+  /// A picture is drawn without its name, so who made it and what it cost stands below.
+  @Test func aPictureSaysWhoMadeIt() {
+    func file(_ name: String, _ line: String?) -> ShownFile {
+      ShownFile(FileCard(blob: name, name: name + ".png", preview: line))
+    }
+    let line = "Made by GPT Image 2.6 Flare · $0.04"
+    #expect(PictureStrip.lines([file("a", line)]) == [line])
+    #expect(PictureStrip.lines([file("a", nil), file("b", "")]).isEmpty)
+    let several = [file("a", line), file("b", "3 of 4"), file("c", line)]
+    #expect(PictureStrip.lines(several) == [line, "3 of 4"])
   }
 
   @Test func timesOfATripAreThoseOfThePlace() {
