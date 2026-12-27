@@ -39,7 +39,8 @@ export interface TakenLine {
 
 /**
  * `part`: the chat shows a stand-in and a piece of the value is left beside it, a sign as well as a letter (LC-38).
- * `over`: all of it is gone, and words or signs that are none of it lie in the vault with it.
+ * `over`: all of it is gone, and the vault holds it with words or signs that are none of it, such as the full stop of the
+ * sentence. A user name that goes along into a field of its own is none of these.
  */
 export type Fate = 'whole' | 'over' | 'part' | 'missed';
 export interface Judged {
@@ -67,12 +68,18 @@ function placesOf(text: string, parts: readonly string[], values: readonly Marke
   return out;
 }
 
+/** `4833 6355` and `48336355` are the same value. */
+const bare = (value: string): string => value.replace(/[\s-]/g, '');
+
 export function judge(
   text: string,
   values: readonly Marked[],
-  line: Pick<TakenLine, 'vault' | 'dropped'>,
+  { vault, dropped }: Pick<TakenLine, 'vault' | 'dropped'>,
 ): Judged {
-  const places = placesOf(text, [...line.vault.flatMap((v) => v.said), ...line.dropped], values);
+  const places = placesOf(text, [...vault.flatMap((v) => v.said), ...dropped], values);
+  const kept = new Set(
+    vault.flatMap((v) => Object.values(v.fields).flatMap((f) => [f, ...f.split(/,\s*|\n/)])).map(bare),
+  );
   const isGone = (i: number): boolean => places.some(([a, b]) => a <= i && i < b);
   const isKnown = (i: number): boolean => values.some((v) => v.start <= i && i < v.end);
   const signs = (from: number, to: number): number[] =>
@@ -85,6 +92,8 @@ export function judge(
         fate: left.length === own.length ? 'missed' : 'part',
         left: left.map((i) => text[i]).join(''),
       };
+    if (kept.has(bare(text.slice(v.start, v.end)))) return { fate: 'whole', left: '' };
+    // Spoken digits lie in the vault as digits, so there only the words that went along can tell.
     const isOver = places
       .filter(([a, b]) => a < v.end && v.start < b)
       .some(([a, b]) => signs(a, b).some((i) => !isKnown(i)));
@@ -127,7 +136,7 @@ export function tell(rows: readonly Row[]): string[] {
     }
     const count = (list: Judged['values'], fate: Fate): number => list.filter((v) => v.fate === fate).length;
     out.push(
-      `${sort}: missed ${of(values.filter(isMissed).length, values.length)} values, in part ${count(values, 'part')}, with more than the value ${count(values, 'over')}, parts that belong to no value ${own.reduce((n, r) => n + r.judged.extra.length, 0)}`,
+      `${sort}: missed ${of(values.filter(isMissed).length, values.length)} values, in part ${count(values, 'part')}, kept with more than the value ${count(values, 'over')}, parts that belong to no value ${own.reduce((n, r) => n + r.judged.extra.length, 0)}`,
     );
     const by = Map.groupBy(
       own.flatMap((r) => r.judged.values.map((v) => ({ v, name: sort === 'parts' ? r.c.kind : v.kind }))),

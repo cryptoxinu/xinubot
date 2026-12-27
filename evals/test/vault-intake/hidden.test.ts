@@ -41,6 +41,18 @@ test('hidden: a user name may go along, and another part is one too many', () =>
   assert.deepEqual(judge('box 12', [], { vault: [], dropped: ['12'] }).extra, ['12']);
 });
 
+test('hidden: the full stop of the sentence in the password is one sign too many, and a user name beside it is none', () => {
+  const text = 'log in as orla with password Reed+Pond7. thanks';
+  const values = [at(text, 'orla', { must: false, kind: 'user' }), at(text, 'Reed+Pond7')];
+  const fate = (password: string, said: string) =>
+    judge(text, values, {
+      vault: [{ kind: 'login', by: 'word', fields: { user: 'orla', password }, said: [said] }],
+      dropped: [],
+    }).values.map((v) => v.fate);
+  assert.deepEqual(fate('Reed+Pond7', 'orla with password Reed+Pond7'), ['whole']);
+  assert.deepEqual(fate('Reed+Pond7.', 'orla with password Reed+Pond7.'), ['over']);
+});
+
 test('hidden: what is told holds numbers and kinds, and no word of a message', () => {
   const text = 'the pier code is 7731';
   const line = { id: 'a.0', how: 'read' as const, ms: 5, ...NOTHING };
