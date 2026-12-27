@@ -190,7 +190,12 @@ export function mapOf(
     ...(step === null ? {} : { pagesKnown: step.of }),
     ...{ url: facts.url, origin: facts.origin, snapshotId: facts.snapshotId },
     receives: [...new Set([facts.origin, ...facts.documents, ...facts.sendsTo])].sort(),
-    ...{ to: [...facts.sendsAt].sort(), along: sealed(o.key, facts.along), loose: facts.loose, money: facts.money },
+    ...{
+      to: [...facts.sendsAt].sort(),
+      along: sealed(o.key, facts.along),
+      loose: facts.loose,
+      money: facts.money,
+    },
     ...(facts.doubt === undefined ? {} : { doubt: DOUBTS[facts.doubt] }),
     text: facts.text,
     // A page with more questions than a sheet holds is one that was not read to its end.

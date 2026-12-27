@@ -910,12 +910,11 @@ export class Tab {
       const box = await el?.boundingBox();
       if (el === null || box == null) return null;
       const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-      const met = isMet as unknown as (e: unknown, by: { x: number; y: number }) => boolean;
       // Also the frame that it stands in can lie under something.
       let inside: ElementHandle | null = el;
       while (inside !== null) {
         const edge = await inside.boundingBox();
-        if (edge === null || !(await inside.evaluate(met, { x: at.x - edge.x, y: at.y - edge.y })))
+        if (edge === null || !(await inside.evaluate(isMet, { x: at.x - edge.x, y: at.y - edge.y })))
           return null;
         const frame: Frame | null = await inside.ownerFrame();
         inside = frame?.parentFrame() == null ? null : ((await frame?.frameElement()) ?? null);
@@ -1333,7 +1332,7 @@ export class Tab {
     const { session } = this.#guard;
     if (session === null) return 1;
     const read = session.send('DOM.getDocument', { depth: -1, pierce: true });
-    const said = await this.#soon(read.then(({ root }) => closedIn(root as DomNode)));
+    const said = await this.#soon(read.then(({ root }) => closedIn(root)));
     return said === null ? 1 : said.filter((n) => holdsSomething(n) && !isOfCheckIn(n)).length;
   }
   async #formOf(look: Look, read?: { said: RawMoney[] }): Promise<FormFacts> {

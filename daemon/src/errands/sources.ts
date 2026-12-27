@@ -184,7 +184,8 @@ function fromSource(p: SourceParts, f: KeptField, line: PlanLine): Value {
       return fileFor(p, f, s);
     case 'owner':
     case 'draft': {
-      if (digestOfWords(keyOfMac(p.r), text) !== s.digest) return { why: 'these are not the words that were given' };
+      if (digestOfWords(keyOfMac(p.r), text) !== s.digest)
+        return { why: 'these are not the words that were given' };
       const held = s.kind === 'draft' || f.consent !== undefined;
       return { value: text, shown: shownOf(f, text), source: s, held };
     }
