@@ -2,7 +2,7 @@ import type { Json } from '@xinu/proto';
 import type { Clock, Redactor } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { About } from './asking.ts';
-import { CLOSING, isReading } from './registry.ts';
+import { CLOSING, goesOn, isReading } from './registry.ts';
 import { putPart, savedOf } from './parts.ts';
 import { Ended, type ReportItem } from './types.ts';
 
@@ -95,7 +95,7 @@ export class Told {
   tx<T>(make: (t: Tx) => T, itemsOf: (made: T) => readonly ReportItem[]): T {
     const { store, importId, stop } = this.#o;
     const { made, news } = store().tx((t) => {
-      if ((stop.aborted && stop.reason !== CLOSING) || !isReading(t, importId)) throw new Ended();
+      if ((stop.aborted && stop.reason !== CLOSING) || !goesOn(t, importId)) throw new Ended();
       const result = make(t);
       return { made: result, news: this.#write(t, [...this.#waiting, ...itemsOf(result)]) };
     });
