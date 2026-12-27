@@ -162,6 +162,29 @@ import XinuProtocol
     #expect(fields.first { $0.id == "Who" }?.value.contains("no other bot") == true)
   }
 
+  /// The sender chose the name of the list, so the lines that are read first say where the request goes (R-632).
+  @Test func aMailingListIsNamedByWhereTheRequestGoes() throws {
+    let target: JSONObject = [
+      "account": .string("acc_1"), "threadId": .string("t1"), "messageId": .string("m1"),
+      "sender": .string("news@example.com"), "listName": .string("Your bank"),
+      "host": .string("leave.other.example"), "addressDigest": .string("ab12"),
+    ]
+    let content = samples.action(tool: "mail", operation: "leave_list", target: target)
+    #expect(ActionWords.question(content) == "Leave this mailing list?")
+    #expect(ActionWords.act(content) == "Ask to leave")
+    let place = try #require(ActionWords.place(target))
+    #expect(place.words == "leave.other.example" && place.key == "host")
+    #expect(ActionWords.prompt(content) == "Leave a mailing list: leave.other.example")
+    let shown = ActionWords.fields(target)
+    #expect(shown.first { $0.id == "listName" }?.name == "The list calls itself")
+    #expect(shown.first { $0.id == "sender" }?.name == "Its mail came from")
+    #expect(StrangeAddress.all(in: content, payload: nil).isEmpty)
+    let fake = "news@p\u{0430}ypal.example"
+    let strange = target.merging(["sender": .string(fake)]) { $1 }
+    let act = samples.action(tool: "mail", operation: "leave_list", target: strange)
+    #expect(StrangeAddress.all(in: act, payload: nil).map(\.address) == [fake])
+  }
+
   /// Whoever wrote its configuration chose the id. The owner knows it by another name, its host and its account.
   @Test func aConnectorIsNamedByTheOwnersWordForIt() throws {
     let target: JSONObject = [

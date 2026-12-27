@@ -232,7 +232,8 @@ function headOf(box: Placed, validity: string, f: Fetched): Head {
     ...{ subject: subjectOf(valuesOf(lines, 'subject')[0] ?? ''), snippet: '' },
     hasAttachment: partsOf(f.get('bodystructure')).some((p) => !isText(p) && p.name !== ''),
     ...{ sent: box.role === 'sent', draft: box.role === 'drafts' || has('\\draft') },
-    ...{ away: box.role === 'bin' || box.role === 'spam' || has('\\deleted'), labels: [box.name] },
+    ...{ away: box.role === 'bin' || box.role === 'spam' || has('\\deleted'), spam: box.role === 'spam' },
+    labels: [box.name],
     automatic: isAutomatic(lines, from),
     // No server but those of the two suites has been seen from inside yet, so nobody is taken for proved (rule 11).
     authenticated: valuesOf(lines, 'from').length > 1 ? 'fail' : 'none',
@@ -422,7 +423,7 @@ export class Imap implements MailBackend {
     const body: Body = { html, text, cut };
     const head = headOf(box, validity, f);
     // Nobody vouches for a signature here, so there is never a safe way to leave one (R-632).
-    const list = listOf(linesOf(bytesIn(f, /^body\[header/)), head.authenticated, () => undefined);
+    const list = listOf(linesOf(bytesIn(f, /^body\[header/)), head, () => undefined);
     return { ...head, body, attachments: attachedIn(f), ...(list === null ? {} : { list }) };
   }
   /** The one mail that this id names, in the mailbox that is meant and in none that has its name by now. */

@@ -153,7 +153,16 @@ test('extract.limits: a mail that is made to be endless ends', () => {
 const mask = masker(new PatternRedactor());
 const whole = (more: Partial<Whole> = {}): Whole => ({
   ...{ id: 'm-1', threadId: 't-1', date: 0, from: null, fromText: 'nobody', to: [], cc: [], replyTo: [] },
-  ...{ subject: 'S', snippet: '', hasAttachment: false, sent: false, draft: false, away: false, labels: [] },
+  ...{
+    subject: 'S',
+    snippet: '',
+    hasAttachment: false,
+    sent: false,
+    draft: false,
+    away: false,
+    spam: false,
+    labels: [],
+  },
   ...{ automatic: false, authenticated: 'none', attachments: [] },
   body: { html: null, text: 'Words', cut: false },
   ...more,

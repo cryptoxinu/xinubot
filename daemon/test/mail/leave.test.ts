@@ -42,10 +42,14 @@ const linesOf = (all: Lines): [string, string][] =>
   Object.entries(all).flatMap(([name, v]) =>
     (typeof v === 'string' ? [v] : v).map((value): [string, string] => [name, value]),
   );
-function read(change: Lines = {}, o: { sender?: Proof; at?: 'google' | 'microsoft' | 'other' } = {}) {
+function read(
+  change: Lines = {},
+  o: { sender?: Proof; from?: string; at?: 'google' | 'microsoft' | 'other' } = {},
+) {
   const lines = linesOf({ ...LIST, ...change }).map(([name, value]): HeaderLine => ({ name, value }));
   const says = { google: saidByGoogle, microsoft: saidByMicrosoft, other: () => undefined };
-  return listOf(lines, o.sender ?? 'pass', says[o.at ?? 'google']);
+  const from = { handle: { kind: 'email' as const, value: o.from ?? 'news@example.com' }, name: null };
+  return listOf(lines, { from, authenticated: o.sender ?? 'pass' }, says[o.at ?? 'google']);
 }
 const urlOf = (change: Lines, o?: Parameters<typeof read>[1]): string | null =>
   read(change, o)?.leave?.url ?? null;
@@ -87,6 +91,56 @@ test('leave.header: the one https address of the one header is taken, and whatev
   assert.doesNotMatch(named('A\r\n B\u202e <x.example>') ?? '', /[\r\n\u202e]/);
   assert.equal(read({ 'List-Id': [] })?.name, '');
   assert.equal(read({ 'List-Id': [], 'List-Unsubscribe': [] }), null, 'it is of no list');
+});
+
+/** A stranger hands on a real mail of a firm, adds both lines and signs them. Both signatures are right. */
+const HANDED_ON = {
+  'DKIM-Signature': [
+    signed('from:to:subject', { d: 'bank.example', b: 'Bank1234efgh' }),
+    signed(BOTH, { d: 'evil.example', b: 'Evil1234efgh' }),
+  ],
+} as const;
+const PASSED_BOTH = {
+  google:
+    'mx.google.com; dkim=pass header.i=@bank.example header.s=s1 header.b=Bank1234; dkim=pass header.i=@evil.example header.s=s1 header.b=Evil1234; dmarc=pass header.from=bank.example',
+  microsoft:
+    'spf=pass; dkim=pass (signature was verified) header.d=bank.example;dkim=pass (signature was verified) header.d=evil.example;dmarc=pass action=none header.from=bank.example',
+} as const;
+
+test('leave.vouched: a signature of anybody but the sender says nothing, however right it is', () => {
+  for (const at of ['google', 'microsoft'] as const) {
+    const all = { ...HANDED_ON, 'Authentication-Results': PASSED_BOTH[at] };
+    assert.equal(urlOf(all, { at, from: 'news@bank.example' }), null, at);
+    // The same two lines under the bank's own signature are an offer.
+    const own = [signed(BOTH, { d: 'bank.example', b: 'Bank1234efgh' }), all['DKIM-Signature'][1]];
+    const right = { ...all, 'DKIM-Signature': own };
+    assert.equal(urlOf(right, { at, from: 'news@bank.example' }), WAY, at);
+    // One above the sender speaks for them, and one below or beside does not.
+    assert.equal(urlOf(right, { at, from: 'news@mail.bank.example' }), WAY, at);
+    for (const from of ['news@example', 'news@otherbank.example'])
+      assert.equal(urlOf(right, { at, from }), null, `${at} ${from}`);
+  }
+});
+
+test('leave.vouched: whether the address is one of the sender is told by the domain that signed', () => {
+  const isSenders = (host: string, from = 'news@mail.example.com'): boolean | undefined =>
+    read({ 'List-Unsubscribe': `<https://${host}/leave>` }, { from })?.leave?.isSenders;
+  for (const host of ['example.com', 'mail.example.com', 'click.example.com'])
+    assert.equal(isSenders(host), true);
+  for (const host of ['notexample.com', 'example.com.other.example', 'other.example'])
+    assert.equal(isSenders(host), false, host);
+  // A single identity can match both a parent and a child signing domain.
+  const ambiguous = read(
+    {
+      'Authentication-Results': 'mx.google.com; dkim=pass header.i=@mail.example.com',
+      'DKIM-Signature': [
+        signed(BOTH, { more: '; i=@mail.example.com' }),
+        signed(BOTH, { d: 'mail.example.com' }),
+      ],
+    },
+    { from: 'news@mail.example.com' },
+  );
+  assert.equal(ambiguous?.leave?.isSenders, false);
 });
 
 test('leave.vouched: a signature that the service found to be right has to cover both lines', () => {
@@ -243,7 +297,7 @@ both(
         'Its mail came from:\n    news@example.com',
         `To your mailbox:\n    ${x.account(id).label}`,
         'The request goes to:\n    news.example.com',
-        'It says nothing but that you want to leave, and tells them that somebody reads this mailbox.',
+        'The site sees your home IP address and learns that someone reads this mailbox.',
       ].join('\n'),
     );
     assert.deepEqual(there(x), [], 'nothing goes out before the yes');
@@ -270,6 +324,7 @@ both(
     const without = [
       put(x, p, { 'List-Unsubscribe-Post': [] }),
       put(x, p, { 'DKIM-Signature': signed('from:to') }),
+      put(x, p, { ...HANDED_ON, 'Authentication-Results': PASSED_BOTH[p] }, { from: 'news@bank.example' }),
       put(x, p, {}, { headers: [] }),
     ];
     for (const m of without) {
@@ -298,9 +353,12 @@ both(
       return textOf(said);
     };
     const open = x.web.net.names.get('news.example.com') ?? assert.fail('the list has no address');
-    x.web.net.names.set('news.example.com', [[192, 168, 1, 10].join('.')]);
+    const near = [192, 168, 1, 10].join('.');
+    x.web.net.names.set('news.example.com', [near]);
     assert.match(await tried(), /nothing went out/);
     assert.deepEqual(there(x), []);
+    assert.ok(x.web.net.asked.includes('news.example.com'));
+    assert.ok(!x.web.net.opened.some((address) => address.startsWith(near)));
     x.web.net.names.set('news.example.com', open);
     answers(x, { status: 302, headers: { location: 'https://shop.example.com/next' } });
     assert.match(await tried(), /did not take it: it answered with 302/);
@@ -316,6 +374,7 @@ both('leave.changed: what is not as the owner saw it any more goes nowhere', asy
   x.web.set('news.example.com/other', {});
   const changes: ((m: Mail) => void)[] = [
     (m) => (m.headers = put(x, p, { 'List-Unsubscribe': '<https://news.example.com/other>' }).headers),
+    (m) => (m.folder = 'spam'),
     (m) => (m.headers = []),
     (m) => x.box(sam).remove(m.id),
   ];
@@ -381,5 +440,44 @@ both(
     assert.ok(!kept.includes(KEY));
     const text = new TextDecoder().decode(await readBlob(x.port('blobs'), actionOf(x, c).payloadBlob));
     assert.ok(!text.includes(KEY));
+  },
+);
+
+const cardOf = async (x: MailTest, c: Called): Promise<string> =>
+  new TextDecoder().decode(await readBlob(x.port('blobs'), actionOf(x, c).payloadBlob));
+
+both(
+  'leave.card: the owner sees an outside destination, spam and previous requests',
+  async (x, id, p) => {
+    const text = async (m: Mail, answer: 'once' | 'deny'): Promise<string> => {
+      const w = await x.atWork();
+      const c = await leave(x, w, id, m);
+      const card = await cardOf(x, c);
+      await says(x, w, c, answer);
+      await w.end();
+      return card;
+    };
+    answers(x, {});
+    const foreign = /chose a destination outside/;
+    const spam = /is in spam/;
+    const before = /asked this list before/;
+    const own = await text(put(x, p), 'deny');
+    for (const no of [foreign, spam, before]) assert.doesNotMatch(own, no);
+
+    const other = put(x, p, { 'List-Unsubscribe': '<https://other.example.net/leave?u=sam>' });
+    const card = await text(other, 'deny');
+    assert.match(card, /goes to:\n {4}other\.example\.net\n/);
+    assert.match(card, /The sender chose a destination outside example\.com\./);
+    assert.doesNotMatch(card, /\/leave|u=sam/);
+    assert.ok(x.web.asked.every((a) => a.host !== 'other.example.net'));
+    assert.match(await text(put(x, p, {}, { folder: 'spam' }), 'deny'), spam);
+    // Only a request to this list should appear on the next card.
+    assert.doesNotMatch(await text(put(x, p), 'once'), before);
+    assert.match(await text(put(x, p), 'deny'), /You asked this list before, on \d{4}-\d\d-\d\d\./);
+    assert.doesNotMatch(
+      await text(put(x, p, { 'List-Id': '"Offers" <offers.example.com>' }), 'deny'),
+      before,
+    );
+    assert.equal(there(x).length, 1);
   },
 );

@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
-import { type HeaderLine, decodedWords, findingsIn, foundIn, lineOf, valuesOf } from './headers.ts';
-import type { Leaving, ListFacts, Proof } from './types.ts';
+import { domainOf } from '../shared/handles.ts';
+import { type HeaderLine, decodedWords, findingsIn, foundIn, lineOf, signsFor, valuesOf } from './headers.ts';
+import type { Head, Leaving, ListFacts } from './types.ts';
 
-// Whether a mail of a list has the one safe way to leave it: the request of RFC 8058, to the one address of its header, when
-// the mail service found a signature to be right that covers both lines (R-632). Nothing here asks anybody anything.
+// RFC 8058 needs a single destination and a verified sender signature covering both headers (R-632).
 
 const ONE_CLICK = 'List-Unsubscribe=One-Click';
 const COVERED = ['list-unsubscribe', 'list-unsubscribe-post'] as const;
@@ -17,14 +17,19 @@ export const LEAVE_BODY = ONE_CLICK;
 /** Null: the mail is of no list. `says`: the line in which the mail service wrote what it found, where it has one. */
 export function listOf(
   lines: readonly HeaderLine[],
-  sender: Proof,
+  { from, authenticated }: Pick<Head, 'from' | 'authenticated'>,
   says: (lines: readonly HeaderLine[]) => string | undefined,
 ): ListFacts | null {
   const [id] = valuesOf(lines, 'list-id');
   if (id === undefined && valuesOf(lines, 'list-unsubscribe').length === 0) return null;
   const way = wayIn(lines);
-  const isVouched = way !== null && sender === 'pass' && isCovered(lines, says(lines));
-  return { name: nameIn(id ?? ''), leave: isVouched ? way : null };
+  const name = nameIn(id ?? '');
+  if (way === null || from === null || authenticated !== 'pass') return { name, leave: null };
+  const signers = signersOf(lines, says(lines), domainOf(from.handle.value));
+  if (signers.length === 0) return { name, leave: null };
+  // When a provider's finding matches several signatures, all must agree before we omit the warning.
+  const isSenders = signers.some((group) => group.every((by) => signsFor(by, way.host)));
+  return { name, leave: { ...way, isSenders } };
 }
 
 /** `News of the firm <news.firm.example>`: the words, or what stands in the brackets when there are none. */
@@ -34,7 +39,7 @@ function nameIn(id: string): string {
   return name === '' ? lineOf(inside, 200) : name;
 }
 
-function wayIn(lines: readonly HeaderLine[]): Leaving | null {
+function wayIn(lines: readonly HeaderLine[]): Omit<Leaving, 'isSenders'> | null {
   const [post, ...posts] = valuesOf(lines, 'list-unsubscribe-post');
   const [value, ...values] = valuesOf(lines, 'list-unsubscribe');
   // A second line of either could be one that somebody has added.
@@ -66,21 +71,22 @@ function tagsOf(value: string): ReadonlyMap<string, string> | null {
 }
 
 /**
- * Whether a signature that the service found to be right covers both lines. We check none ourselves, so which one it means
- * must not be open: when several fit what it says, each of them has to cover both.
+ * Each group holds the signing domains matching one pass reported by the provider.
+ * A forwarder can add both headers and sign them. Every matching signature must therefore
+ * speak for the sender and cover both headers.
  */
-function isCovered(lines: readonly HeaderLine[], said: string | undefined): boolean {
-  if (said === undefined) return false;
+function signersOf(lines: readonly HeaderLine[], said: string | undefined, sender: string): string[][] {
+  if (said === undefined) return [];
   const signatures = valuesOf(lines, 'dkim-signature').map(tagsOf);
   // One that nobody can read could be the very one that was found to be right.
-  if (signatures.length > MOST_SIGNATURES || signatures.includes(null)) return false;
+  if (signatures.length > MOST_SIGNATURES || signatures.includes(null)) return [];
   const all = signatures.filter((s) => s !== null);
   return findingsIn(said)
     .filter((part) => /^dkim=pass\b/.test(part))
-    .some((part) => {
+    .flatMap((part) => {
       const [d, i, s, b] = ['d', 'i', 's', 'b'].map((k) => foundIn(part, `header\\.${k}`));
       const domain = d ?? i?.split('@').at(-1);
-      if (domain === undefined) return false;
+      if (domain === undefined) return [];
       const fits = all.filter(
         (x) =>
           (d === undefined
@@ -91,8 +97,8 @@ function isCovered(lines: readonly HeaderLine[], said: string | undefined): bool
       );
       const isWhole = (x: ReadonlyMap<string, string>): boolean => {
         const covers = (x.get('h') ?? '').split(':');
-        return COVERED.every((name) => covers.includes(name));
+        return signsFor(x.get('d') ?? '', sender) && COVERED.every((name) => covers.includes(name));
       };
-      return fits.length > 0 && fits.every(isWhole);
+      return fits.length > 0 && fits.every(isWhole) ? [fits.map((x) => x.get('d') ?? '')] : [];
     });
 }

@@ -207,6 +207,10 @@ export const findingsIn = (line: string): string[] =>
 export const foundIn = (part: string, name: string): string | undefined =>
   new RegExp(`(?:^|\\s)${name}=@?([^\\s;]+)`).exec(part)?.[1];
 
+/** Whether a signature of `by` speaks for `domain`: it is of that very one, or of one above it. */
+export const signsFor = (by: string, domain: string): boolean =>
+  by.includes('.') && (domain === by || domain.endsWith(`.${by}`));
+
 /**
  * Whether the server that took the mail in found it to be of the domain in its From line: a pass of DMARC, or a signature of
  * that very domain (rule 11). `says` finds the one line that this server wrote: whatever else is there came in with the
@@ -232,7 +236,7 @@ export function provedBy(
   const isSigned = of('dkim').some((p) => {
     if (!/^dkim=pass\b/.test(p)) return false;
     const by = foundIn(p, 'header\\.d') ?? foundIn(p, 'header\\.i')?.split('@').at(-1);
-    return by?.includes('.') === true && (domain === by || domain.endsWith(`.${by}`));
+    return by !== undefined && signsFor(by, domain);
   });
   return isSigned ? 'pass' : 'none';
 }

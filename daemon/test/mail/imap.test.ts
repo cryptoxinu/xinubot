@@ -286,3 +286,35 @@ cloudTest(
     );
   },
 );
+
+cloudTest(
+  "imap.leave_list: what a mail says of itself there is nobody's word, so no way to leave is offered",
+  async ({ x, box }, id) => {
+    // As Google and as Microsoft would write it, for a list whose own signature covers both lines.
+    for (const results of [
+      'mx.google.com; dkim=pass header.i=@example.com header.s=s1 header.b=AbCd1234; dmarc=pass header.from=example.com',
+      'spf=pass; dkim=pass (signature was verified) header.d=example.com;dmarc=pass action=none header.from=example.com',
+    ]) {
+      const subject = `News ${results.length}`;
+      box.put({
+        ...{ from: 'The firm <news@example.com>', subject, at: x.clock.now() },
+        headers: [
+          ['Authentication-Results', results],
+          [
+            'DKIM-Signature',
+            'v=1; a=rsa-sha256; d=example.com; s=s1; h=from:list-unsubscribe:list-unsubscribe-post; bh=eA==; b=AbCd1234efgh',
+          ],
+          ['List-Id', '"News of the firm" <news.example.com>'],
+          ['List-Unsubscribe', '<https://news.example.com/leave?u=1>'],
+          ['List-Unsubscribe-Post', 'List-Unsubscribe=One-Click'],
+        ],
+      });
+      const [found] = mailsOf(await x.alone('search', { account: id, query: { subject } }));
+      const read = factsOf(await x.alone('read', { ref: refOf(found) }))['mail'] as JsonObject;
+      assert.deepEqual(read['list'], { name: 'News of the firm', canLeave: false });
+      const c = await x.alone('leave_list', { ref: refOf(found) });
+      assert.deepEqual([c.code, c.wait], ['unsupported', undefined], textOf(c));
+    }
+    assert.ok(x.web.asked.every((a) => a.host !== 'news.example.com'));
+  },
+);

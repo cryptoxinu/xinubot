@@ -3,7 +3,8 @@ import type { Account } from '../../connections/types.ts';
 import { type MailRef, type Whole, mailRow } from '../../connectors/mail/index.ts';
 import { LEAVE_BODY } from '../../connectors/mail/leave.ts';
 import type { Leaving } from '../../connectors/mail/types.ts';
-import { shownHandle } from '../../connectors/shared/handles.ts';
+import { domainOf, shownHandle } from '../../connectors/shared/handles.ts';
+import { dayOf, ownerZone } from '../../engine/zone.ts';
 import { Unlogged, XinuError } from '../../errors.ts';
 import { ours, readLabels as labelsOf, underOf, whyNot as whyOf } from '../account-answers.ts';
 import { requireGoing } from '../limits.ts';
@@ -21,19 +22,23 @@ export interface LeaveArgs {
 const ANSWER_MS = 20_000;
 const FORM = 'application/x-www-form-urlencoded';
 
-/** What the owner says yes to. `addressDigest`: which address it was, for code alone. */
+/**
+ * The signing sheet names the destination host first. The sender chose the list name.
+ * Only the digest of the full address belongs in the target.
+ */
 interface Target {
   account: string;
   threadId: string;
   messageId: string;
-  from: string;
-  list: string;
+  sender: string;
+  listName: string;
   host: string;
   addressDigest: string;
 }
 interface Found {
   account: Account;
   target: Target;
+  inSpam: boolean;
   leave: Leaving;
 }
 
@@ -53,24 +58,50 @@ async function look(p: MailToolParts, ref: MailRef, ctx: ToolContext): Promise<F
   const { leave } = list;
   const { threadId, messageId } = ref;
   return {
-    ...{ account, leave },
+    ...{ account, leave, inSpam: w.spam },
     target: {
-      ...{ account: account.id, threadId, messageId, from: from.handle.value },
-      ...{ list: p.mask(list.name).text, host: leave.host, addressDigest: leave.digest },
+      ...{ account: account.id, threadId, messageId, sender: from.handle.value },
+      ...{ listName: p.mask(list.name).text, host: leave.host, addressDigest: leave.digest },
     },
   };
 }
 
 /** Each word of a stranger on a line of its own and further in, so that none can be taken for one of ours. */
-const cardText = ({ from, list, host }: Target, label: string): string =>
-  [
+function cardText(p: MailToolParts, found: Found, stepId: string): string {
+  const { account, target, leave, inSpam } = found;
+  const { sender, listName, host } = target;
+  const asked = askedOn(p, target, stepId);
+  return [
     'Ask a mailing list to take you off',
-    `The list, as it calls itself:\n    ${list === '' ? '(no name)' : list}`,
-    `Its mail came from:\n    ${shownHandle({ kind: 'email', value: from })}`,
-    `To your mailbox:\n    ${label}`,
+    `The list, as it calls itself:\n    ${listName === '' ? '(no name)' : listName}`,
+    `Its mail came from:\n    ${shownHandle({ kind: 'email', value: sender })}`,
+    `To your mailbox:\n    ${account.label}`,
     `The request goes to:\n    ${host}`,
-    'It says nothing but that you want to leave, and tells them that somebody reads this mailbox.',
+    ...(leave.isSenders ? [] : [`The sender chose a destination outside ${domainOf(sender)}.`]),
+    ...(inSpam ? ['This message is in spam.'] : []),
+    ...(asked === null ? [] : [`You asked this list before, on ${asked}.`]),
+    'The site sees your home IP address and learns that someone reads this mailbox.',
   ].join('\n');
+}
+
+/**
+ * The destination can change with each message. Match past requests by mailbox, sender and list name.
+ * Exclude this step because it already has a row when we check the card again at dispatch.
+ */
+function askedOn(p: MailToolParts, { account, sender, listName }: Target, stepId: string): string | null {
+  return p.store().readTx((r) => {
+    const row = r
+      .prepare(
+        `SELECT max(dispatched_at) AS at FROM actions
+         WHERE tool = 'mail' AND operation = ? AND account = ? AND step_id <> ?
+           AND state IN ('dispatched', 'confirmed', 'unconfirmed')
+           AND json_extract(target, '$.sender') = ? AND json_extract(target, '$.listName') = ?`,
+      )
+      .get([LEAVE, account, stepId, sender, listName]);
+    const at = row?.['at'] ?? null;
+    return at === null ? null : dayOf(Number(at), ownerZone(r)).name;
+  });
+}
 
 /** Without a safe way nobody is asked, and nothing else is offered. */
 export async function leaveFacts(p: MailToolParts, a: LeaveArgs, ctx: ToolContext): Promise<ActionFacts> {
@@ -80,7 +111,7 @@ export async function leaveFacts(p: MailToolParts, a: LeaveArgs, ctx: ToolContex
   return {
     ...{ subject: { kind: 'account', account: account.id }, risks: [], account: account.id, machine: 'host' },
     target: { ...target },
-    payload: new TextEncoder().encode(cardText(target, account.label)),
+    payload: new TextEncoder().encode(cardText(p, found, ctx.stepId)),
   };
 }
 
@@ -102,7 +133,8 @@ export async function leaveList(p: MailToolParts, ctx: ToolContext): Promise<Too
   }
   if (
     found === null ||
-    (Object.keys(found.target) as (keyof Target)[]).some((k) => found.target[k] !== seen[k])
+    (Object.keys(found.target) as (keyof Target)[]).some((k) => found.target[k] !== seen[k]) ||
+    cardText(p, found, ctx.stepId) !== new TextDecoder().decode(ctx.approved.payload)
   )
     return no('This mail is not what the owner said yes to any more, so nothing went out.');
   const status = await ask(p, found.leave, ctx);

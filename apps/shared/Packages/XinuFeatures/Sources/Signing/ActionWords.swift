@@ -182,8 +182,15 @@ enum ActionWords {
     for key in ["path", "calendar", "list", "folder"] {
       if let words = target[key].flatMap(value) { return (words, key) }
     }
-    if isOfConnector(target) { return target["host"].flatMap(value).map { ($0, "host") } }
+    // A mailing list gives itself any name, so the line says where the request goes (R-632).
+    if isOfConnector(target) || isMailingList(target) {
+      return target["host"].flatMap(value).map { ($0, "host") }
+    }
     return nil
+  }
+
+  private static func isMailingList(_ target: JSONObject) -> Bool {
+    target["listName"] != nil && target["sender"] != nil && target["addressDigest"] != nil
   }
 
   /// A tool of a server, which names it by the owner's word, its host and who is signed in.
@@ -230,6 +237,10 @@ enum ActionWords {
 
   /// Every field of the target, the known ones first and with their names. None is left out.
   static func fields(_ target: JSONObject) -> [Field] {
+    var names = Self.names
+    if isMailingList(target) {
+      names += [("sender", "Its mail came from"), ("listName", "The list calls itself")]
+    }
     var shownElsewhere: Set = isOfConnector(target) ? ["channel"] : ["account", "channel"]
     if !attachments(target).isEmpty { shownElsewhere.insert("attachments") }
     if sender(target) != nil { shownElsewhere.insert("from") }

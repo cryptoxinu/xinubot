@@ -83,6 +83,8 @@ export interface Head {
   draft: boolean;
   /** In the bin or among what the provider holds to be spam. */
   away: boolean;
+  /** Among what it holds to be spam. */
+  spam: boolean;
   /** As the provider names them. */
   labels: string[];
   /** Written by a program: a list, an answer of an absence, a report. */
@@ -106,6 +108,8 @@ export interface Body {
 export interface Leaving {
   url: string;
   host: string;
+  /** Whether the host belongs to the domain that signed for the sender. The sender can name any other one. */
+  isSenders: boolean;
   /** Of the address, for whatever is kept. */
   digest: string;
 }

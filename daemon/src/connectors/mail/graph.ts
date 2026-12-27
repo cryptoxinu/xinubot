@@ -256,7 +256,7 @@ export class Graph implements MailBackend {
     // Pictures in the text do not count as attachments there, and are listed all the same.
     const has = head.hasAttachment || /\bcid:/i.test(content);
     const link = textIn(m, 'webLink');
-    const list = listOf(linesIn(m), head.authenticated, saidByMicrosoft);
+    const list = listOf(linesIn(m), head, saidByMicrosoft);
     return {
       ...{ ...head, ...(link === '' ? {} : { link }) },
       body: { html: isPage ? content : null, text: isPage ? null : content, cut: false },
@@ -476,7 +476,8 @@ function headOf(m: JsonObject, folders: Folders): Head {
     ...{ to: people('toRecipients'), cc: people('ccRecipients'), replyTo: people('replyTo') },
     ...{ subject: givenSubject(textIn(m, 'subject')), snippet: lineOf(textIn(m, 'bodyPreview'), SNIPPET) },
     ...{ hasAttachment: m['hasAttachments'] === true, sent },
-    ...{ draft: m['isDraft'] === true || isIn('drafts'), away: isIn('deleteditems') || isIn('junkemail') },
+    ...{ draft: m['isDraft'] === true || isIn('drafts') },
+    ...{ away: isIn('deleteditems') || isIn('junkemail'), spam: isIn('junkemail') },
     labels: Array.isArray(categories) ? categories.filter((x) => typeof x === 'string') : [],
     automatic: isAutomatic(lines, who),
     authenticated: provedBy(lines, who, saidByMicrosoft),

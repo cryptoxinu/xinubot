@@ -230,7 +230,7 @@ export class Gmail implements MailBackend {
     const html = await textOf('text/html');
     const body: Body = { html, text: html === null ? await textOf('text/plain') : null, cut };
     const head = headOf(m);
-    const list = listOf(linesIn(objectIn(m, 'payload')), head.authenticated, saidByGoogle);
+    const list = listOf(linesIn(objectIn(m, 'payload')), head, saidByGoogle);
     return {
       ...head,
       body: { ...body, cut },
@@ -425,7 +425,7 @@ function headOf(m: JsonObject): Head {
     // Without its parts, what it is made of says so.
     hasAttachment: parts.length > 1 ? parts.some((p) => p.name !== '') : /^\s*multipart\/mixed/i.test(type),
     ...{ sent: labels.includes('SENT'), draft: labels.includes('DRAFT') },
-    ...{ away: labels.includes('TRASH') || labels.includes('SPAM'), labels },
+    ...{ away: labels.includes('TRASH') || labels.includes('SPAM'), spam: labels.includes('SPAM'), labels },
     ...{ automatic: isAutomatic(lines, from), authenticated: provedBy(lines, from, saidByGoogle) },
   };
 }
