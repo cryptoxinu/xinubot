@@ -75,7 +75,8 @@
     }
 
     var waiting: [ProposalRecord] {
-      bots.filter { $0.state == .open }.map {
+      guard started.contains(where: { !$0.isDry }) else { return [] }
+      return bots.filter { $0.state == .open }.map {
         ProposalRecord(
           id: $0.proposalId, kind: .bot, target: "bots/\($0.slug)", diff: Self.text,
           origin: .imported, source: .object([:]), tainted: true, state: .open, createdAt: 0)

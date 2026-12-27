@@ -132,6 +132,19 @@ import XinuSync
 
   // MARK: The list and its one tap
 
+  @Test func importedBotsAppearOnlyAfterTheOwnerBringsThemOver() async throws {
+    let scene = try await opened()
+    let model = scene.model()
+    func hasOffer() async throws -> Bool {
+      try await scene.workspace.openProposals().contains { $0.id == FakeImports.bot }
+    }
+    #expect(try await !hasOffer())
+    try await withFolder { await model.take($0) }
+    #expect(try await !hasOffer())
+    await model.bringOver()
+    #expect(try await hasOffer())
+  }
+
   private func listed() async throws -> (scene: Scene, model: ImportModel) {
     let scene = try await opened()
     let model = scene.model()
