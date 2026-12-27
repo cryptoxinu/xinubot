@@ -10,6 +10,7 @@ import { until } from '../support/scripted-client.ts';
 import { filesIn, finds, withTables } from '../support/spellings.ts';
 import { textOf as heard } from '../support/loop-lab.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
+import { notMe, withStranger } from '../support/strangers.ts';
 import { vaultOwner } from '../support/vault-owner.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -291,4 +292,19 @@ test('form.reason: no reason of a bot ends its own quotation marks, so nothing a
     () => x.rows("SELECT id FROM runs WHERE state = 'succeeded'").length === 1,
     'the end of the run',
   );
+});
+
+test('form.stranger: the form of a run that a stranger began goes with that run, and nobody fills it in any more', async (t) => {
+  const { d, mac, threadId } = await withStranger(t, [askSecret({ kind: 'code', why: 'To open the door.' })]);
+  const { runId } = await mac.send(threadId, 'Open the door');
+  assert.equal(await d.settled(runId as string), 'needs_owner');
+  const form = (): JsonObject | undefined =>
+    d.rows("SELECT id, state FROM cards WHERE kind = 'secret_form'")[0] as JsonObject | undefined;
+  assert.equal(form()?.['state'], 'open');
+  await notMe(d, mac);
+  assert.equal(form()?.['state'], 'superseded');
+  const fields = [{ name: 'code', value: '447133' }];
+  const item = { kind: 'code', fields, cardId: form()?.['id'] as string };
+  await assert.rejects(d.phone.change('POST', '/secrets/vault', { item }), { code: 'conflict' });
+  assert.deepEqual(d.rows('SELECT id FROM vault_items'), []);
 });
