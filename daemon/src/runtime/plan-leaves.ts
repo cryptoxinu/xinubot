@@ -19,6 +19,7 @@
  * automation, then a mandate, then all of the owner's own work; when its share is used up no wider one steps in (point 7).
  */
 import { randomUUID } from 'node:crypto';
+import type { SignInCard } from '@xinu/proto';
 import { putNotice } from '../engine/health.ts';
 import { openPeriods, periodAt, timeFor } from '../engine/periods.ts';
 import { beginPlanWait, dropPlanWait, ownerBusyOn } from '../engine/plan-busy.ts';
@@ -107,7 +108,7 @@ export function notePlanLeaveStopped(t: Tx, account: string, cause: EndCause): v
     )
     .get([account]);
   if (signIn !== undefined) {
-    const body = JSON.parse(String(signIn['body'])) as { reason: string; [k: string]: unknown };
+    const body = JSON.parse(String(signIn['body'])) as SignInCard;
     if (!body.reason.includes(ALSO_STOPPED.trim()))
       t.updateCard(String(signIn['id']), { body: { ...body, reason: body.reason + ALSO_STOPPED } });
     return;

@@ -166,7 +166,7 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       // not-start is about to take, that run waits for it. `readTx` is reentrant, so the planner's own reads nest safely.
       const queuedOwnerOn = (account: string, exceptRunId: string): boolean => {
         const planner = h.optional('planner');
-        if (planner === undefined) return false;
+        if (planner === null) return false;
         return h.store.readTx((r) =>
           queuedOwnerBusy(r, account, exceptRunId, providerOf, (id) => {
             const run: Run = readRun(r, id);

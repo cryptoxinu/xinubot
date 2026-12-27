@@ -15,8 +15,9 @@ const [ONE, TWO] = ['acc_00000000000000000000000001', 'acc_000000000000000000000
 const GONE = { code: 'provider_quota', details: { ownText: true } };
 
 /** Signs a leave that ran unattended work on the sign-in `account`. */
-const grantLeave = (x: TempStore, account: string): void =>
+const grantLeave = (x: TempStore, account: string): void => {
   new PlanLeaves({ store: () => x.store, clock: x.clock }).grant({ account, work: 'all', turnsPerDay: 10 });
+};
 /** How a leave of the sign-in ended, if it did. */
 const endedBy = (x: TempStore, account: string): unknown =>
   x.store.readTx((r) =>
