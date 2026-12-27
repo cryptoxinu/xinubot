@@ -31,6 +31,32 @@ import XinuProtocol
     #expect(site.starter.count == 0)
   }
 
+  /// As long as the image is open there the daemon cannot take the folder away, so nobody stops trying after once.
+  @Test func anImageThatIsHeldIsClosedOnceItIsLetGo() async throws {
+    let site = try Site()
+    let mount = site.work.appending(path: "mount")
+    let may = { @Sendable (rights: Int) in
+      try FileManager.default.setAttributes([.posixPermissions: rights], ofItemAtPath: path(mount))
+    }
+    try FileManager.default.createDirectory(at: mount, withIntermediateDirectories: true)
+    try Data("x".utf8).write(to: mount.appending(path: "held"))
+    try may(0o500)
+    let waits = Mutex<[Duration]>([])
+    let build = TryBuild(
+      files: BuildFiles(app: site.app, work: site.work, owner: getuid(), commands: site.commands),
+      check: site.check
+    ) { wait in
+      let count = waits.withLock { all in
+        all.append(wait)
+        return all.count
+      }
+      if count == 3 { try may(0o700) }
+    }
+    await build.tidy()
+    #expect(waits.withLock { $0 } == [.seconds(1), .seconds(2), .seconds(4)])
+    #expect(try left(site).isEmpty)
+  }
+
   @Test func whatIsNotOursLeavesNothingToStart() async throws {
     let site = try Site()
     let build = bench(site)

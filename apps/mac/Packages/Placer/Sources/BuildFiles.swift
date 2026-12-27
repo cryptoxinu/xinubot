@@ -128,11 +128,14 @@ public struct BuildFiles: Sendable {
     }
     await detach()
   }
-  func detach() async {
-    guard exists(mount) else { return }
+  /// False: the image is still open there, and nobody can take its folder away.
+  @discardableResult func detach() async -> Bool {
+    guard exists(mount) else { return true }
     _ = await commands.run("/usr/bin/hdiutil", ["detach", "-quiet", "-force", path(mount)])
     try? FileManager.default.removeItem(at: mount)
+    return !exists(mount)
   }
+  var isAttached: Bool { exists(mount) }
 
   /// Everything that was written is on the disk itself.
   func settle() throws {
