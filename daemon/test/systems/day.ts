@@ -144,7 +144,7 @@ export const answers = (y: Awaited<ReturnType<typeof systemDay>>, from = 0): str
 type DayOptions = NonNullable<Parameters<typeof systemDay>[2]>;
 /**
  * A daemon with the counter of the test in force: one step that is started by hand. `first`: what the bot reads before it
- * tries. `isPrivate`: in a talk of the phone alone.
+ * tries, for the owner has named each address. `isPrivate`: in a talk of the phone alone.
  */
 export async function counter(
   t: TestContext,
@@ -154,7 +154,8 @@ export async function counter(
 ) {
   const y = await systemDay(t, [...first, tries(s), says('Tap Keep.'), ...turns], o);
   const thread = await (isPrivate ? privateThread(y.d) : y.d.thread());
-  assert.equal(await y.d.ask(thread, 'Count for me.'), 'succeeded', logOf(y.d));
+  const asks = ['Count for me.', ...((s.manifest['inputs'] ?? []) as string[])].join(' ');
+  assert.equal(await y.d.ask(thread, asks), 'succeeded', logOf(y.d));
   const [keep] = y.notices('system_keep');
   assert.ok(keep, y.back());
   await y.d.phone.answer(keep.id, { action: 'other' });

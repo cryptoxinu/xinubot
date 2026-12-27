@@ -167,7 +167,7 @@ test('result.labels: what a page may have written stays marked, and it makes no 
   const still = { ...version, draft: { ...version.draft, system: { ...version.draft.system, inputs: [] } } };
   assert.equal(labelsOf(still).untrusted, false);
   const card = cardText({
-    ...{ system: PULL, step: PULL.steps[0] ?? assert.fail(), lines: [] },
+    ...{ system: PULL, step: PULL.steps[0] ?? assert.fail(), lines: [], from: ['example.com'] },
     r: {
       ...{ v: 1, result: 'report', because: [{ field: '[x](https://example.net)', value: '![p](u)' }] },
       text: '# Big\n[tap](https://example.net) <img src=x>',

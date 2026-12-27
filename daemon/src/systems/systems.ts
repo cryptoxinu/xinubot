@@ -8,7 +8,7 @@ import type { AutomationId } from '../scheduler/automation.ts';
 import { FREE_A_DAY, countFree, freeMade } from '../scheduler/free-count.ts';
 import { automationsWhere } from '../scheduler/rows.ts';
 import type { Tx } from '../store/index.ts';
-import { audienceOf, isHeard, isShared, isVersionHeard, privateTalkOf } from './audience.ts';
+import { isHeard, isShared, isVersionHeard, privateTalkOf } from './audience.ts';
 import type { MovedAway } from './failed.ts';
 import { healthOf } from './health.ts';
 import { systemOf } from './history.ts';

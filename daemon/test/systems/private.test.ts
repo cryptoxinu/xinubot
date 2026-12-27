@@ -69,8 +69,10 @@ test('system.private: for another talk and another device a system of a private 
 
   assert.deepEqual([await slugsFor(d.phone), await slugsFor(other)], [['counter'], []]);
   const at = '/systems/primary/counter';
-  const none = await refused(other.call('GET', '/systems/primary/nothing'));
-  assert.equal(await refused(other.call('GET', at)), none);
+  // Each answer has a signature of its own.
+  const said = async (path: string) => (await refused(other.call('GET', path))).split('{"answer"')[0];
+  assert.match((await said(at)) ?? '', /no such system/);
+  assert.equal(await said(at), await said('/systems/primary/nothing'));
   assert.match(await refused(other.change('POST', `${at}/state`, { state: 'remove' })), /not_found/);
   assert.match(await refused(other.change('POST', `${at}/steps/count/run`)), /not_found/);
 

@@ -116,7 +116,7 @@ export function standing(plan: BookPlan, ledger: Ledger, until = Infinity): Stan
   const paid = new Map<string, bigint>();
   const jumped = new Set<string>();
   const comparison = comparedWith(ledger, plan);
-  let beside: { name: string; units: bigint; cash: bigint } | null = null;
+  let beside = null as { name: string; units: bigint; cash: bigint } | null;
   const worth = (name: string, n: bigint): bigint => times(n, last.get(name)?.price ?? 0n);
   const moves = [
     ...entries.map((e) => ({ at: e.at, rank: RANK[e.kind], name: e.instrument, e, o: null })),
