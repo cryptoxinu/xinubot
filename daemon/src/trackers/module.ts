@@ -25,6 +25,7 @@ import { TRIPS } from './domains.ts';
 import { TrackerFiles } from './files.ts';
 import { FRIDAY_JOB, fridayJob, fridayParts } from './friday.ts';
 import { type Keeper, Keepers } from './keeper.ts';
+import { LIST_JOB, listJob, listParts } from './list-job.ts';
 import { PARTICIPANT_GATE, participantGate } from './participant.ts';
 import { applierOfFields } from './proposals.ts';
 import { query, viewIn } from './query.ts';
@@ -265,6 +266,11 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
     FRIDAY_JOB,
     fridayJob(() => h.store),
     fridayParts,
+  );
+  registerJob(
+    LIST_JOB,
+    listJob(() => h.store),
+    listParts(() => clock.now()),
   );
   mountTrackers({ store: () => store, undo: () => undo, clock, proposals });
   onNoticeAction(FILLED, (t, card, action, c) => {
