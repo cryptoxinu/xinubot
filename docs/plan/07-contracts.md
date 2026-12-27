@@ -2258,7 +2258,7 @@ Names that wait for their lane, as the rest of this section. Sections 13.19 and 
 | L91c | tool | `tracker.define` gains `row`, `capture`, `ends`; `tracker.upsert` gains `capture` | The first entry with its tracker in one change. A pattern that does not read the owner's own message into the same row is left out and named nowhere. A `capture` that the owner's file holds is checked as the rest of its form is |
 | L91c | tools | `ends` in a tool's result | Code has told the owner what came of the call. When all calls of an answer say so and nothing new was said, the run ends with no further request |
 | L91c | prompt | volatile field `capture` | For a short statement with nothing that asks: how to write it down. Not in a run that nobody attends |
-| L91c | notice codes | `tracker_entry`; `tracker_stopped`, `tracker_again` | One entry in one line, with `undo` for its whole change; the owner put a tracker away or took it up again, with `undo` |
+| L91c | notice codes | `tracker_entry`; `tracker_stopped`, `tracker_again`; `tracker_private` | One entry in one line, with `undo` for its whole change; the owner put a tracker away or took it up again, with `undo`; a tracker that has rows became private with a field that a bot added, with `undo`, which opens it again and takes nothing else back |
 | L91c | runtime | `registerTurnHandler(…, { ms?, pictures? })`, `FirstMessage.pictures?` | With `pictures` a handler is asked about messages that bring pictures, and about no others; the rest are asked about messages without one |
 | L91c | port `trackers` | `WriteRequest.photo?` | The row was read in a picture that the owner sent with that message: its labels are `untrusted` and its evidence is the `picture` |
 
