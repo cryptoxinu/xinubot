@@ -427,6 +427,104 @@ test('budget.cases', async (t) => {
   });
 });
 
+test('budget.handed_on: what an automation hands on counts under its day, through every step and once', async (t) => {
+  const x = await limited(t, { day: 100_000, month: 1_000_000, 'automation:primary/digest': 100 }, () =>
+    setAutomationGate(() => null),
+  );
+  /** Another bot goes on with the work of this run, in a run that has a root of its own. */
+  const handed = (from: AtWork): Promise<AtWork> => {
+    const threadId = x.thread();
+    return atWork(x, () =>
+      x.tx((tx) =>
+        x.e.linked.begin(tx, {
+          ...{ link: 'handoff', from: from.run.id, stepId: `stp_${from.run.id}`, threadId },
+          ...{ bot: 'primary', space: 'work', mode: 'ask', attended: false, budgetMicro: 0 },
+        }),
+      ),
+    );
+  };
+  const its = () => {
+    const l = x.e.budget.report().limits.find((q) => q.limit === 'automation');
+    return [l?.spentMicro, l?.heldMicro];
+  };
+  phone(x, 'UTC');
+  await x.clock.jump(DAY - 60_000 - (x.clock.now() % DAY)); // A minute before the day turns.
+  const first = await automated(x, 'digest');
+  spend(first.ctx, 40);
+  const second = await handed(first);
+  assert.equal(x.run(second.run.id).rootId, second.run.id);
+  spend(second.ctx, 30);
+  const third = await handed(second);
+  hold(third.ctx, 20);
+  assert.deepEqual(its(), [70, 20], 'each once');
+  for (const w of [first, second, third]) assert.equal(refused(w.ctx, 11).limit, 'automation');
+  assert.deepEqual(x.e.budget.report().byAutomation, [
+    { bot: 'primary', automation: 'digest', costMicro: 70 },
+  ]);
+
+  x.tx((tx) =>
+    tx.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run(['dev_phone', first.run.threadId]),
+  );
+  assert.deepEqual(x.e.budget.report('dev_mac').byAutomation, []);
+  assert.deepEqual(x.e.budget.report('dev_phone').byAutomation, x.e.budget.report().byAutomation);
+
+  // Few runs work at once. What these have spent counts on when they are over.
+  for (const w of [first, second]) await w.end();
+
+  // What the owner asked for and handed on is of no automation.
+  const own = await atWork(x);
+  const given = await handed(own);
+  spend(given.ctx, 500);
+  assert.deepEqual(its(), [70, 20]);
+
+  // It is still at work as the day turns: what it asks for from now on counts in the new one, under the same limit.
+  await x.clock.advance(2 * 60_000);
+  assert.deepEqual(its(), [0, 0]);
+  spend(third.ctx, 95);
+  assert.deepEqual(its(), [95, 0]);
+  assert.equal(refused(third.ctx, 6).limit, 'automation');
+  for (const w of [third, own, given]) await w.end();
+  const next = await automated(x, 'digest');
+  assert.equal(refused(next.ctx, 6).limit, 'automation', 'the work of the new day has what is left of it');
+  await next.end();
+});
+
+test('budget.handed_on: a question the owner asks beside the work has its own money', async (t) => {
+  const x = await limited(t, { 'automation:primary/digest': 100 }, () => setAutomationGate(() => null));
+  const first = await automated(x, 'digest');
+  const threadId = x.thread();
+  const question = await atWork(x, () =>
+    x.tx((tx) =>
+      x.e.linked.begin(tx, {
+        ...{ link: 'consult', beside: true, from: first.run.id, stepId: 'stp_1', threadId },
+        ...{ bot: 'primary', space: 'work', mode: 'ask', attended: true, budgetMicro: 0 },
+      }),
+    ),
+  );
+  spend(question.ctx, 101);
+  assert.deepEqual(x.e.budget.report().byAutomation, []);
+  spend(first.ctx, 100);
+  for (const w of [question, first]) await w.end();
+});
+
+test('budget.handed_on: it stops at the mark of the automation that began it', async (t) => {
+  const x = await limited(t, { day: 1000 }, () => setAutomationGate(() => null));
+  automation(x, 'digest', 'low');
+  const first = await automated(x, 'digest');
+  const threadId = x.thread();
+  const second = await atWork(x, () =>
+    x.tx((tx) =>
+      x.e.linked.begin(tx, {
+        ...{ link: 'handoff', from: first.run.id, stepId: 'stp_1', threadId, bot: 'primary' },
+        ...{ space: 'work', mode: 'ask', attended: false, budgetMicro: 0 },
+      }),
+    ),
+  );
+  spend(second.ctx, 800);
+  assert.equal(refused(second.ctx, 1).mark, 80);
+  for (const w of [first, second]) await w.end();
+});
+
 test('budget.ratio', async (t) => {
   const x = await limited(t, { day: 1_000_000 });
   const w = await atWork(x);

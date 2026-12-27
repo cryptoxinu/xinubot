@@ -1,6 +1,7 @@
 import type { DigestItem, Labels } from '@xinu/proto';
 import { putNotice } from '../engine/health.ts';
 import { type Reader, meta } from '../engine/rows.ts';
+import { ORIGIN } from '../engine/usage.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
@@ -37,8 +38,8 @@ export function ownerBack(p: Parts, t: Tx, from: number): void {
 function lineOf(p: Parts, r: Reader, from: number, to: number): Line | null {
   const rows = r
     .prepare(
-      `SELECT a.bot, a.automation AS slug, a.source, count(DISTINCT u.run_id) AS runs, sum(u.cost_micro) AS cost
-       FROM usage u JOIN runs r ON r.id = u.run_id JOIN runs a ON a.id = r.root_id
+      `SELECT o.bot, o.automation AS slug, o.source, count(DISTINCT u.run_id) AS runs, sum(u.cost_micro) AS cost
+       FROM usage u JOIN runs r ON r.id = u.run_id JOIN runs a ON a.id = r.root_id ${ORIGIN}
        WHERE u.created_at > ? AND u.created_at < ? GROUP BY 1, 2, 3 ORDER BY cost DESC, runs DESC`,
     )
     .all([from, to]);
@@ -48,7 +49,13 @@ function lineOf(p: Parts, r: Reader, from: number, to: number): Line | null {
     const id = { bot: String(x['bot']), slug: String(x['slug'] ?? '') };
     const s = findAutomation(r, id);
     if (s !== null) labels = unionLabels(labels, s.labels);
-    const name = x['slug'] === null ? 'what you had asked for' : `“${inForce(p, r, id)?.name ?? id.slug}”`;
+    let name = 'what you had asked for';
+    if (x['slug'] !== null) {
+      const hidden = r
+        .prepare('SELECT 1 FROM threads WHERE id IN (?, ?) AND private_to IS NOT NULL')
+        .get([s?.originThread ?? null, s?.threadId ?? null]);
+      name = hidden === undefined ? `“${inForce(p, r, id)?.name ?? id.slug}”` : 'a private automation';
+    }
     return `${name} (${dollars(Number(x['cost']))})`;
   });
   const total = (key: string): number => rows.reduce((sum, x) => sum + Number(x[key]), 0);

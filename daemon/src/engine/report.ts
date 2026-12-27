@@ -34,6 +34,11 @@ export function usageReport(
   const month = monthOf(now, zone);
   const inMonth = { ...ALL, period: month };
   const lines = { ...(deviceId === undefined ? ALL : shownTo(deviceId)), period: month };
+  // A hand-off can work in a shared thread even when the automation began in a private one.
+  const originVisible =
+    deviceId === undefined
+      ? '1'
+      : 'o.thread_id IN (SELECT id FROM threads WHERE private_to IS NULL OR private_to = ?)';
   const byDay = Array.from({ length: DAYS_SHOWN }, (_, i) =>
     dayOf(dayStart(now, zone, i - DAYS_SHOWN + 1), zone),
   );
@@ -44,9 +49,11 @@ export function usageReport(
       bot: String(c['bot']),
       costMicro: Number(c['cost']),
     })),
-    byAutomation: costBy(r, 'a.bot AS bot, a.automation AS automation', {
+    byAutomation: costBy(r, 'o.bot AS bot, o.automation AS automation', {
       ...lines,
-      where: `a.automation IS NOT NULL AND ${lines.where}`,
+      where: `o.automation IS NOT NULL AND ${lines.where} AND ${originVisible}`,
+      params: deviceId === undefined ? lines.params : [...lines.params, deviceId],
+      byOrigin: true,
     }).map((c) => ({
       ...{ bot: String(c['bot']), automation: String(c['automation']), costMicro: Number(c['cost']) },
     })),

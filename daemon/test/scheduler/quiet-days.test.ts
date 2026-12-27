@@ -123,3 +123,26 @@ test('idle.away: who comes back after two days is told once, in one line, what w
   assert.equal(lab.notices('away_report').length, 1);
   assert.equal(lab.pushes.kinds().filter((k) => k === 'away_report').length, 1);
 });
+
+test('idle.away: the shared cost line leaves out the name from a private talk', async (t) => {
+  const lab = await schedulerLab(t);
+  const { b } = lab;
+  const act = (): void => b.tx((x) => ownerActed(x, b.phone.deviceId, b.clock.now()));
+  act();
+  const threadId = b.thread('personal');
+  b.tx((x) => x.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([b.phone.deviceId, threadId]));
+  lab.scripts.answer = () => ({ wake: true, context: 'New.' });
+  const gate = { language: 'sh', source: 'gate' } as const;
+  await lab.make(automation({ slug: 'ring', name: 'Buy the ring', gate, prompt: 'Look.' }), {
+    by: 'bot',
+    provenance: 'user',
+    threadId,
+  });
+  b.worker.usual = billed(0.01);
+  await lab.pass(2 * DAY, HOUR);
+  act();
+  await rest();
+  const [away] = lab.notices('away_report');
+  assert.match(away ?? '', /Most of it: a private automation \(/);
+  assert.doesNotMatch(away ?? '', /ring/);
+});

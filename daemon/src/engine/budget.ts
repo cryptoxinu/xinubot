@@ -9,7 +9,7 @@ import type { Engine } from './engine.ts';
 import { fault } from './fault.ts';
 import { putNotice } from './health.ts';
 import { legOf } from './limits.ts';
-import { isBelow, isNews } from './links.ts';
+import { beganAll, isBelow, isNews } from './links.ts';
 import { findRun, isActive, readRun } from './rows.ts';
 import { pushInput, storedInputs, writeInputs } from './run-states.ts';
 import type { Budget, LimitName, NewUsage, Refusal, Reservation, Run, UsageReport } from './types.ts';
@@ -216,7 +216,7 @@ export class Budgets implements Budget {
         ...{ threadId: up.threadId, ...(isBelow(up) ? { isPart: true } : {}) },
       });
     }
-    const root = readRun(r, run.rootId);
+    const root = beganAll(r, run);
     // Quiet work is learning, not the work that an automation or a mandate has its money for.
     if (root.automation !== undefined && !quiet)
       found.push(...automationLimit(r, root.bot, root.automation, day));
@@ -230,7 +230,7 @@ export class Budgets implements Budget {
 
   /** The share of a limit at which this run stops, by the priority of its automation. */
   #mark(r: Reader, run: Run): 80 | 90 | 100 {
-    const root = readRun(r, run.rootId);
+    const root = beganAll(r, run);
     if (root.automation === undefined) return 100;
     const row = r
       .prepare('SELECT priority FROM automations WHERE bot = ? AND slug = ?')
