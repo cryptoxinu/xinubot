@@ -66,7 +66,11 @@ export class Runs {
     // The owner chose its moment, so nothing else makes it wait.
     onTime: true,
     effectOf: () => 'tap',
-    check: (params, { r, a }) => this.#check(params, r, a),
+    check: (params, at) => {
+      // Whether a rule fits is a question of what starts it, too, so there is no answer without its automation.
+      if (at?.a === undefined) throw new Error('a rule for the home is checked with its automation');
+      this.#check(params, at.r, at.a);
+    },
     describe: (params, r) =>
       r === undefined
         ? [{ text: 'It sets things at home.' }]
