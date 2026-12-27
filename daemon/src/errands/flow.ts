@@ -6,7 +6,6 @@ import type { Action } from '../engine/types.ts';
 import { XinuError } from '../errors.ts';
 import { sameJson } from '../policy/case.ts';
 import type { Tx } from '../store/index.ts';
-import { keyOfMac } from './app-key.ts';
 import { drawCard } from './card.ts';
 import { earlierOf, isUnderWay, keyOfPages } from './earlier.ts';
 import type { ErrandParts } from './parts.ts';
@@ -33,7 +32,7 @@ import type { TakesOut } from './withdraw.ts';
 const FOLLOW_UP_MS = 14 * 24 * 60 * 60_000;
 
 export const sourcesIn = (p: ErrandParts, r: Reader, e: Errand): SourceParts => ({
-  ...{ r, space: e.space, answers: p.answers() },
+  ...{ r, space: e.space, answers: p.answers(), key: () => p.key.now() },
 });
 export function set(
   p: ErrandParts,
@@ -63,7 +62,7 @@ export function layOut(p: ErrandParts, t: Tx, was: Errand): Errand {
   // Every page that is known stands on the sheet, also one that had asked for nothing new.
   const { again: ticked, ...before } = was.plan;
   const plan = { ...before, pages: [...before.pages, ...before.more], more: [] };
-  const appKey = keyOfPages(keyOfMac(t), was.space, plan.pages) ?? was.appKey;
+  const appKey = keyOfPages(p.key.now(), was.space, plan.pages) ?? was.appKey;
   const rev = was.rev + 1;
   const parts = sourcesIn(p, t, was);
   const all = linesFor(parts, plan);

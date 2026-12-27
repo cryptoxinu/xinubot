@@ -56,7 +56,7 @@ function releasesOn(r: Reader, e: Errand): ErrandCard['releases'] {
 export function bodyOf(p: ErrandParts, r: Reader, e: Errand): ErrandCard {
   const isSheet = SHEETS.has(e.step) && e.by !== null;
   const { gaps, editors } = isSheet
-    ? sheetOf({ r, space: e.space, answers: p.answers() }, e, e.rev)
+    ? sheetOf({ r, space: e.space, answers: p.answers(), key: () => p.key.now() }, e, e.rev)
     : { gaps: [], editors: [] };
   const offer = isSheet ? offerOf(p, r, e.pendingId) : undefined;
   const press = pressOf(r, e);

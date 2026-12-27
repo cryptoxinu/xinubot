@@ -170,7 +170,7 @@ export class Errands {
     if (a.blank !== undefined) return { field: f.id, source: { kind: 'blank', field: f.id } };
     if (a.option !== undefined)
       return { field: f.id, source: { kind: 'option', field: f.id, value: a.option, bot: true } };
-    if (a.draft !== undefined) return draftLine(r, f.id, a.draft);
+    if (a.draft !== undefined) return draftLine(this.#p.key.now(), f.id, a.draft);
     if (a.file !== undefined)
       return {
         field: f.id,

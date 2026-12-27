@@ -156,7 +156,7 @@ function withoutTwins(fields: readonly Field[]): Field[] {
 /** One page of the form as code reads it (rule 4). Nothing on it is believed, and all of it is shown as the page's word. */
 export function mapOf(
   facts: FormFacts,
-  /** `key`: of this Mac. */
+  /** `key`: of the digests. */
   o: { key: string; formDigest: string; page: number; classed: readonly Classed[] },
 ): PageMap {
   const open = facts.fields.filter((f) => f.isOff !== true);

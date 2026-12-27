@@ -47,6 +47,10 @@ const PRESS = object({ errandId: id, snapshotId: id, ref: text(20) }, ['errandId
 const ONE = object({ errandId: id }, ['errandId']);
 
 const AGAIN = 'the site did not take it: change the plan and `ask` the owner to sign once more';
+/** All that reads or makes a digest. To look at a form that is there, or to close it, needs none. */
+const NEEDS_KEY: ReadonlySet<string> = new Set([
+  ...['open', 'plan', 'ask', 'fill', 'operate', 'step', 'submit'],
+]);
 const OUTSIDE = { effect: 'external_effect', reach: 'others', labels: 'per_result' } as const;
 
 /** Web forms for the owner: the bot plans, the owner signs one sheet, and code types and sends what stands on it (L46a). */
@@ -247,6 +251,7 @@ export function errandTool(o: ErrandToolParts): Tool {
       })[op] ?? 'Working on a form',
 
     async facts(op, args, ctx): Promise<ActionFacts> {
+      if (NEEDS_KEY.has(op) && op !== 'open') await p.key.load();
       if (['fill', 'operate', 'step', 'submit'].includes(op)) return errands.facts(op as Release, args, ctx);
       const plain = { subject: null, risks: [], machine: 'host', account: null };
       if (op !== 'open') {
@@ -264,6 +269,7 @@ export function errandTool(o: ErrandToolParts): Tool {
     },
 
     async run(op, args, ctx) {
+      if (NEEDS_KEY.has(op)) await p.key.load();
       const { errandId } = args as IdArgs;
       switch (op) {
         case 'open':
@@ -294,6 +300,7 @@ export function errandTool(o: ErrandToolParts): Tool {
     lookup: (op, action) => errands.lookup(op, action),
 
     async resume(op, args, ctx, end) {
+      await p.key.load();
       const draftId = end.wait.needs === 'draft_review' ? end.wait.draftId : (args as IdArgs).errandId;
       const e = errands.lapse(draftId) ?? errands.mine(draftId, ctx);
       if (e.state === 'waiting_owner' || e.state === 'proposed')

@@ -15,6 +15,8 @@ enum AtRestore {
     case .link: self = .ends
     case .backup: self = .mayChange
     case .push, .provider, .site: self = .stays
+    // On the same Mac it still fits the digests of the backup. On another one the daemon makes them anew.
+    case .errands: self = .stays
     // They open `house/`, which stays on this Mac beside them (`Aside.stays`). A backup holds neither: on another Mac each
     // device has to be added again.
     case .house: self = .stays

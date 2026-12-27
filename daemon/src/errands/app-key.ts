@@ -1,6 +1,5 @@
 import { createHmac } from 'node:crypto';
 import { canonicalJson } from '@xinu/proto/signing';
-import { type Reader, meta } from '../engine/rows.ts';
 import { plainAddress } from '../web/address-record.ts';
 
 /** What counts who came from where, and says nothing of the form. */
@@ -22,8 +21,7 @@ export function canonicalAddress(address: string): string | null {
   return `${u.origin}${path === '' ? '/' : path}${query === '' ? '' : `?${query}`}`;
 }
 
-export const keyOfMac = (r: Reader): string => meta(r, 'digest_key') ?? '';
-/** Without the key of this Mac nobody can try an address against it, so it may stay after a purge. */
+/** Without the key of the forms, which is not in the store, nobody can try an address against it, so it may stay after a purge. */
 const under = (key: string, what: string): string =>
   createHmac('sha256', Buffer.from(key, 'base64url')).update(`errand\n${what}`).digest('hex');
 export const formDigestOf = (key: string, canonical: string): string => under(key, `form ${canonical}`);

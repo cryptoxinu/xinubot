@@ -2,7 +2,7 @@ import type { ErrandChange, ErrandConsent, ErrandGap, ErrandLine, ErrandRecord, 
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { MoneyLines } from '../browser/classify.ts';
 import { namesOn } from './along.ts';
-import { digestOfWords, keyOfMac } from './app-key.ts';
+import { digestOfWords } from './app-key.ts';
 import { isEmptyValue } from './canonical.ts';
 import { proposedLine } from './meaning.ts';
 import { type SourceParts, type Value, digestOfValue, questionOf, shownOf, valueOf } from './sources.ts';
@@ -37,7 +37,7 @@ function ownOfPage(p: SourceParts, f: KeptField): PlanLine | null {
   if (isEmptyValue(f.kind, f.value) || f.kind === 'password' || f.kind === 'code') return null;
   // "Please choose" is no choice.
   if (f.options !== undefined && isNoChoice(shownOf(f, f.value))) return null;
-  const digest = digestOfWords(keyOfMac(p.r), f.value);
+  const digest = digestOfWords(p.key(), f.value);
   return { field: f.id, source: { kind: 'default', field: f.id, digest } };
 }
 
