@@ -47,7 +47,7 @@
     }
 
     /// The system lets an app picture its own windows without asking, but only through a call that new SDKs hide.
-    @MainActor private static func image(of window: NSWindow) -> CGImage? {
+    @MainActor static func image(of window: NSWindow) -> CGImage? {
       typealias Take = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
       let anywhere = UnsafeMutableRawPointer(bitPattern: -2)
       guard let symbol = dlsym(anywhere, "CGWindowListCreateImage") else { return nil }

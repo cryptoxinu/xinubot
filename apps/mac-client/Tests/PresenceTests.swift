@@ -13,12 +13,12 @@ import XinuSync
 /// The app outside its main window. Nothing of it is seen on the screen, and the keys and the Services menu of the Mac that
 /// runs the tests stay as they are.
 extension WindowTests {
-  private func presence(_ app: TestWindow) async throws -> MacPresence {
-    FloatingPanel.isUnseen = true
+  func presence(_ app: TestWindow, isUnseen: Bool = true) async throws -> MacPresence {
+    FloatingPanel.isUnseen = isUnseen
     let presence = MacPresence(
       client: app.demo.client, desk: app.desk, options: MacOptions(defaults: nil, login: .none))
     presence.start(holdsKeys: false)
-    try await app.wait("the open app is known") { presence.around.needsCount > 0 }
+    try await app.wait("the open app is known") { presence.around.open?.isKnown == true }
     return presence
   }
 

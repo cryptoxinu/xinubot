@@ -121,6 +121,9 @@ public final class OpenAround {
     stage.notNow(for: card, in: workspace, sent: outbox[card.id])
   }
 
+  /// The list of the bots came from the store.
+  public var isKnown: Bool { roster.isLoaded }
+
   public func isThere(_ window: OwnWindow) -> Bool {
     guard case .thread(let id) = window, roster.isLoaded else { return true }
     return roster.threads[id] != nil
