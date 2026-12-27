@@ -169,7 +169,10 @@ export class Ledger implements Revocations, LedgerPort, LedgerSide {
   keyRetired(t: Tx, deviceId: string, keyId: string, why: 'dropped' | 'replaced'): void {
     this.#inTx(t, { v: 1, kind: 'key', at: this.#p.clock.now(), keyId, deviceId, why });
   }
-  serviceDeleted(t: Tx, { id, account, digests }: Pick<ServiceDeleteEntry, 'id' | 'account' | 'digests'>): void {
+  serviceDeleted(
+    t: Tx,
+    { id, account, digests }: Pick<ServiceDeleteEntry, 'id' | 'account' | 'digests'>,
+  ): void {
     this.#inTx(t, { v: 1, kind: 'service_delete', id, at: this.#p.clock.now(), account, digests });
   }
   /** What the caller removes in this transaction. A run of the backup that has a plain copy of it ends. */

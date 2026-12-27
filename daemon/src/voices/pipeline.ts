@@ -168,7 +168,18 @@ export class Pipeline {
     const wrote = excerpt === null ? [] : ((await repliedToRule(account.kind)?.(target)) ?? []);
     return store().tx((t) =>
       this.#store(t, {
-        ...{ a, by, account, excerpt, place: { ...place, recipients }, written, target, ask, wrote, answersTo },
+        ...{
+          a,
+          by,
+          account,
+          excerpt,
+          place: { ...place, recipients },
+          written,
+          target,
+          ask,
+          wrote,
+          answersTo,
+        },
         ...{ channel: builder.channel, subject, block },
       }),
     );
@@ -574,11 +585,7 @@ export class Pipeline {
           quiet: true,
         },
         ...{ key: `${d.id}:${d.rev}:${resolved.voice}`, recipients, resolved, ask, excerpt },
-        labels: around(
-          labels,
-          excerpt,
-          ownLast.length > 0 ? ownLabels(source, account, handles) : NONE,
-        ),
+        labels: around(labels, excerpt, ownLast.length > 0 ? ownLabels(source, account, handles) : NONE),
         ownLast: ownLast.slice(0, MOST_OWN_LAST),
       },
       signal,
@@ -684,7 +691,11 @@ const around = (chat: Labels, excerpt: Excerpt | null, own: Labels): Labels =>
 const ownLabels = (source: ThreadSource | null, account: Account, to: string[]): Labels =>
   source?.ownLabels?.(account, to) ?? { ...NONE, private: true, privateSources: [sourceRef(account.id)] };
 /** The people, and what the channel calls each of them that nobody here has a name for. */
-const withNames = (builder: TargetBuilder, account: Account, to: readonly Recipient[]): Promise<Recipient[]> =>
+const withNames = (
+  builder: TargetBuilder,
+  account: Account,
+  to: readonly Recipient[],
+): Promise<Recipient[]> =>
   Promise.all(
     to.map(async (p) => {
       const name = p.name === undefined ? await builder.nameOf?.(account, p.handle) : undefined;
