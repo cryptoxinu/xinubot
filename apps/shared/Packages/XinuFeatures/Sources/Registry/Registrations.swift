@@ -55,4 +55,10 @@ public let registrations: [Registration] = [
   .card(ScreenHelpModule.self),
   .surface(ImportSurface.self),
   .surface(SleepSurface.self),
+  .surface(TrackersSurface.self),
+  .surface(TrackerSurface.self),
+  .surface(TrackerRowSurface.self),
+  .surface(TripsSurface.self),
+  .part(TrackerTablePart.self),
+  .part(TripCardPart.self),
 ]
