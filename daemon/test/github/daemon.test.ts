@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject, Labels, SignInAnswer } from '@xinu/proto';
 import { GITHUB } from '../../src/connectors/github/open.ts';
+import { RESET_HIDDEN } from '../../src/connectors/shared/mask.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { automation } from '../support/automations.ts';
 import { app as accountsApp } from '../support/connections-journey.ts';
@@ -20,7 +21,9 @@ const LOGS = 'sample.blob.core.windows.net';
 const TOKEN = ['github', 'pat', 'made_up'].join('_');
 /** What a careless script has printed. */
 const LEAKED = ['ghp', 'a1'.repeat(18)].join('_');
-const LOG = `${'one more line of the log\n'.repeat(8000)}one is not two\nkey ${LEAKED}\n##[error]Process completed with exit code 1.\n`;
+/** Only the reader hides such a link. The key is hidden once more by whatever writes. */
+const RESET = 'https://example.com/reset-password/sample';
+const LOG = `${'one more line of the log\n'.repeat(8000)}one is not two\nkey ${LEAKED}\nreset your password: ${RESET}\n##[error]Process completed with exit code 1.\n`;
 const json = (body: unknown): Answer => ({ type: 'application/json', body: JSON.stringify(body) });
 const RUN = {
   ...{ id: 50, run_attempt: 2, run_number: 15, workflow_id: 8, name: 'Checks', display_title: 'Add a page' },
@@ -145,7 +148,8 @@ test('daemon.github: a failed check is found, read with its log and its change, 
     JSON.stringify(d.script.seen),
     JSON.stringify(d.rows('SELECT * FROM events')),
   ];
-  for (const secret of [TOKEN, LEAKED]) assert.ok(kept.every((text) => !text.includes(secret)));
+  assert.ok(given.includes(RESET_HIDDEN), given);
+  for (const secret of [TOKEN, LEAKED, RESET]) assert.ok(kept.every((text) => !text.includes(secret)));
 
   // The same failure comes no second time.
   const looks = () => toGitHub().filter(({ path }) => path.startsWith(`/repos/${REPO}/actions/runs?`)).length;
