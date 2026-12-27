@@ -250,3 +250,20 @@ test('metrics.question: a figure that is approved closes its question, and ends 
   await x.draft(again(x.now(first)), { thread: first.threadId });
   assert.equal(x.openCards('question').length, 2);
 });
+
+test('metrics.question: a draft with two open figures is asked about the second when the first is approved', async (t) => {
+  const x = await lab(t);
+  const november = await x.byHand({ ...NOVEMBER, status: 'draft' });
+  const d = await x.figure('Our revenue was €3.7m in October 2026. Our revenue was €3.9m in November 2026.');
+  const asked = (): string[] => x.openCards('question').map((c) => textOf(c.body['prompt']));
+  assert.match(asked().join(), /October 2026/);
+  assert.equal(asked().length, 1);
+  await x.byHand({ ...APPROVED, period: 'October 2026', value: 3.7, as_of: '2026-10-31' });
+  await x.wait(1);
+  assert.match(asked().join(), /November 2026/);
+  assert.equal(asked().length, 1);
+  assert.match(x.open(d) ?? '', /3\.9m/);
+  await x.byHand({ status: 'approved', as_of: APPROVED.as_of }, november);
+  await x.wait(1);
+  assert.deepEqual([asked(), x.open(d)], [[], null]);
+});

@@ -162,7 +162,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `house_state` | `part_id`, `ability`, `value` (json; null: the thing says that it does not know, R-537), `at`, `source` (told, read, set, assumed); primary key (`part_id`, `ability`) |
 | `house_log` | `id`, `at`, `part_id`, `ability`, `value_from?` (json), `value_to` (json), `cause` (`you:<device>`, `bot:<run>`, `rule:<occurrence>`, `switch`, `maker`), `t_tap?`, `t_in?`, `t_out?`, `t_ack?`, `result` (told, sent, confirmed, no_answer, failed, refused, replaced), `card_id?` (the card that says what came of it), `left_out?` (so many turns before this one are counted and not kept: of one part six in a minute and the last one, except of a lock, a contact, an alarm, a garage door, a gate, a valve, smoke, gas and water, of which every one is kept). A number that a device tells is here every 15 minutes at most for a part. Kept 30 days |
 | `house_days` | `part_id`, `day`, `counts` (json), `meter_sum?`; primary key (`part_id`, `day`). Kept 13 months |
-| `house_presence` | `id`, `device_id`, `state` (home, away), `at`: what a phone of the owner says of itself, and never where. Kept 30 days, the last word of each phone for as long as it is one |
+| `house_presence` | `id`, `device_id`, `state` (home, away), `at`: what a phone of the owner says of itself, and never where. Kept 30 days, the last word too, and gone at once with the phone |
 | `memory_audit` | `id`, `op` (among them `capture`, `audience`, `purge_done`), `target`, `before?`, `after?`, `origin`, `run_id?`. `purge_done`, with the id of the tombstone as `target`, is written by L12's purger alone, in the last transaction of a purge, when rows, files, history and free pages are done. A backup set names a purge among its `purges` only when its copy has that row (L34); of an item of the vault (`tombstones.kind` `vault_item`) the tombstone itself says it, as that purge is one transaction. Of a forget in the owner's words `before` is the message, and of an `audience` the target names it, so that what came from a stranger's device can be told apart |
 | `exports` | `id`, `space`, `device_id` (who signed), `locks` (json: the public halves that it is sealed for), `state` (waiting, making, ready, saved, stopped, failed), `why?`, `again` (how often a purge made it begin anew), `taken_at?`, `size?`, `sha256?`, `short?` (bytes that were missing), `left_out` (json: kinds and counts), `ended_at?`, `created_at`. At most one is open |
 | `style_events` | `id`, `draft_id`, `run_id`, `bot`, `space`, `channel`, `kind` (accepted, edited, rewritten, discarded), `voice`, `voice_version`, `exemplar_ids` (json), `model`, `model_revision`, `draft_blob`, `final_blob?`, `diff?`, `changed_share?` (part of the characters the owner changed), `recipient_audience`, `recipients` (json, the addresses that the text was for), `lint` (json), `origin`, `labels` (json) |
@@ -322,7 +322,7 @@ stored in `events`.
 | `step.progress` | `runId`, `tool`, `summary` (a short code-written line, never model text) |
 | `card.created`, `card.updated`, `card.seen` | card; `card.seen` records that a client showed it to the owner. `card.updated` carries `resolvedBy` and `resolvedAt` once resolved; `card.seen` carries `deviceId` |
 | `draft.changed` | `draftId`, `cardId`, `rev`, `state`, `actionId?`, `undoUntil?`, `handoff?`, `editedAt` |
-| `action.state` | `actionId`, `state`, `receipt?`, `receiptLevel?` |
+| `action.state` | `actionId`, `state`, `receipt?`, `receiptLevel?`, `ordered?` (`messageId`, `text`: once it has gone out by the owner's own order and no card, CHANGES 1404) |
 | `approval.requested` | `actionId`, card |
 | `approval.resolved` | `actionId`, `decision`, `deviceId` |
 | `grant.changed` | `grantId`, `state`, `uses`, `notAfter` |
@@ -576,8 +576,8 @@ Address, code, `state` and the proof item are never stored, logged or sent as an
 | `POST /house/find` | Opens a search for 30 seconds; when something is heard `house.now` says `again` |
 | `POST /house/scenes` | Saves the lights, plugs and blinds as they are now as a scene of this name |
 | `POST /house/presence` | A phone of the owner's says that it is home or away, since `at`. A time that is older than the window of a rule starts nothing |
-| `PATCH /house/rules/{bot}/{slug}` | One pill of the sentence of a rule: a new version, with no model request. One that waits for "Turn it on" goes on waiting |
-| `POST /house/rules/{bot}/{slug}/try` | Does what the rule does once, as the owner, and puts a card with "Put back" into its chat |
+| `PATCH /house/rules/{bot}/{slug}` | One pill of the sentence of a rule: a new version, with no model request. One that waits for "Turn it on" goes on waiting. `version`: of the rule as the app shows it (`ProposedRule.version`, or the version of its sheet); when another one is there by now, `conflict` with the reason `changed`. A rule of a talk that is private to another device is `not_found` |
+| `POST /house/rules/{bot}/{slug}/try` | Does what the rule does once, as the owner, and puts a card with "Put back" into its chat. `version`: as above |
 | `POST /house/remove` **K** | Takes our controller off every device and forgets the house: rows, keys and files |
 | `POST /house/pair` **T** | Adds a device, by the code it bears or another home app shows, or with nothing. The code stands in no table and no log (R-466, SEC-434) |
 | `DELETE /house/devices/{id}` | Takes our controller off a device, or off a bridge by the id of its link, and forgets it |
@@ -757,7 +757,9 @@ apart, and a test holds their words against what goes out (CHANGES 1404). Sends 
 another person exists only as a draft, and its send is the action `tool: draft_message`, `operation: send`. A rewrite
 carries `replaces: {draftId, rev}` and is dropped when the draft has moved (R-112). A rental request carries the
 tracker's `desk` key and requires `review`. Saving the draft and its card completes that request in the same
-transaction.
+transaction. In a chat that a tap on "Draft a reply" opened, `send_if_allowed` behaves as
+`review`, and a recipient or place outside that conversation that the owner has not named answers `invalid_argument`
+(`recipients`); `draft_message.conversation` returns the `people` in it.
 
 **Registered floors** (R-104). Each lane states its floors in code with `registerFloor` (section 7):
 
@@ -1705,7 +1707,7 @@ before and after. Nobody adds them earlier. From the day the slice is merged, th
 | L03 | notice codes | `outcome_done`, `outcome_not_done` | How a look-up ended when the run was over or waiting for the owner (L03, rule 15). One card per action with `open` and `ack`, unless the tool's own card already names the change. Only a missing or partial change merits a phone notification, subject to quiet hours and the daily cap. After the owner's own stop it stays in the inbox. |
 | L42a | table | `kept_files` | Section 2 |
 | L19a | count | free things | Free reminders, automations and systems a bot made by itself, 20 for each bot in the owner's day |
-| L42b | | full access | Built: sections 2 (`policy_items`, `contacts_sent`), 4 (`GET /setup`) and 7. Facts of an action, set by code: `trashes` (how much it moves to the Trash), `draftHolds` (the check of the draft passed, SEC-177; missing, the message is shown), `audience` (set by the policy engine alone). Rule ids `full_access.own`, `full_access.send.<kind>`, `full_access.show.<kind.… \| draft \| text>`. Audit kind `access` |
+| L42b | | full access | Built: sections 2 (`policy_items`, `contacts_sent`), 4 (`GET /setup`) and 7. Facts of an action, set by code: `trashes` (how much it moves to the Trash), `draftHolds` (the check of the draft passed, SEC-177; missing, the message is shown), `ownVoice` (the voice of a draft whose text has nothing of a sample of it, L13b), `audience` (set by the policy engine alone). Rule ids `full_access.own`, `full_access.send.<kind>`, `full_access.show.<kind.… \| draft \| text>`. Audit kind `access` |
 | L42d | policy item, route | `send.replies_per_day`; `GET /activity` | The count of R-164, 0 to 200, 20 by default. The list "Done for you" |
 
 L42c is merged: `mandates`, its routes, card, event, tool and types stand in sections 2 to 7. The limits `mandate_day` and

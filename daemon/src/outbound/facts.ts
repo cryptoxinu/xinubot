@@ -42,5 +42,7 @@ export async function factsOf(
     repliedTo,
     destination: given?.destination ?? null,
     draftHolds: untouched && grantMaySend(d) === null,
+    // From the draft in the store. The voice of any other, or a text that says what a sample says, stays private.
+    ...(untouched && d.context.freeOf === d.voice ? { ownVoice: d.voice } : {}),
   };
 }

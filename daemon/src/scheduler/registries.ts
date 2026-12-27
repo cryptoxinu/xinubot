@@ -58,7 +58,9 @@ export interface JobOutput {
   /** Of what it has read beside its input. */
   labels?: Labels;
   /** It did nothing, for this reason: it stands in the row of the firing as if it had never begun. */
-  over?: 'missed';
+  over?: 'missed' | 'held' | 'disabled';
+  /** It says what is not safe now because of what was done already, so the owner hears it also when it was stopped meanwhile. */
+  toldIfStopped?: true;
 }
 /** Of a sentence that says what a job does: words of ours, and names and values as they are. */
 export type Span = { text: string } | { name: string };
@@ -77,7 +79,7 @@ export interface JobParts {
   /** What it does, for the sheet that the owner signs. */
   describe?(params: JsonObject, r?: Reader): Span[];
   /** Of a rule: what the card of its proposal shows beside that. */
-  ruleOf?(r: Reader, a: Automation, bot: string): ProposedRule;
+  ruleOf?(r: Reader, a: Automation, at: { bot: string; version: number; threadId?: string }): ProposedRule;
   /** Throws when work with these labels may not propose it, before any card is made. */
   mayPropose?(params: JsonObject, labels: Labels): void;
   /** In the transaction that would tell the owner. One that is moved comes again then, with the same key. */

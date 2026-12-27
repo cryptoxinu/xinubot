@@ -102,6 +102,8 @@ export interface OrderRead {
   receivers: string[];
   content: string[];
   time: 'now' | 'not_now';
+  /** Set by the code alone, where the order names several things: which of them this act is. */
+  part?: string;
 }
 
 /** Kept in `actions.facts` and judged again at dispatch. */
@@ -131,6 +133,11 @@ export interface StoredFacts extends EffectFacts {
   order?: OrderRead;
   /** Of a drafted message: its check passed the first time, and all else of SEC-177 holds. Missing: it goes out shown. */
   draftHolds?: boolean;
+  /**
+   * Of a drafted message: the voice in which it is written, where its text says nothing that a sample of that voice says.
+   * How the owner writes is then nothing private to whoever gets it.
+   */
+  ownVoice?: string;
   /**
    * Of a drafted message: the digest of its text without the block below it, by which another copy of it is found where that
    * block was another one. It only ever names more copies.
@@ -261,6 +268,7 @@ export function storedFacts(p: ProposedAction): StoredFacts {
     ...(p.starts === undefined ? {} : { starts: p.starts }),
     ...(p.trashes === undefined ? {} : { trashes: p.trashes }),
     ...(p.draftHolds === undefined ? {} : { draftHolds: p.draftHolds }),
+    ...(p.ownVoice === undefined ? {} : { ownVoice: p.ownVoice }),
     ...(p.bare === undefined ? {} : { bare: p.bare }),
     ...(p.shown === undefined ? {} : { shown: p.shown }),
   };

@@ -14,7 +14,7 @@ import { VoiceBook } from './book.ts';
 import { FIGURES } from './claims.ts';
 import { StoredDrafts } from './drafts.ts';
 import { draftEditor } from './editing.ts';
-import { figuresAgain, isAsSaid, onFigureAnswer } from './figures.ts';
+import { askForThemselves, closeAnswered, figuresAgain, isAsSaid, onFigureAnswer } from './figures.ts';
 import { learn, offerMeasured } from './learning.ts';
 import { CHECKS } from './load.ts';
 import { peopleImporter } from './people.ts';
@@ -116,8 +116,11 @@ function build(h: Host) {
     }
     if (events.some((e) => e.type === 'home.changed')) sayWhatIsWrong();
     if (events.some(isOfFigures)) lookAtFigures();
+    // A draft with another text, or at its end, may leave a question that nobody needs any more.
+    else if (events.some((e) => e.type === 'draft.changed')) store().tx((t) => closeAnswered(t, figures));
+    if (events.some(isUnanswered)) store().tx((t) => askForThemselves(t, figures));
   };
-  const figures = { drafts, metricClaims };
+  const figures = { clock, drafts, metricClaims };
   onFigureAnswer(figures);
   function lookAtFigures(): void {
     try {
@@ -217,6 +220,13 @@ function build(h: Host) {
     },
   };
 }
+/** A question has closed and nobody has answered it. */
+const isUnanswered = ({ type, payload }: EventRow): boolean => {
+  const { card } = payload as { card?: { kind: string; state: string } };
+  return (
+    type === 'card.updated' && card?.kind === 'question' && card.state !== 'open' && card.state !== 'resolved'
+  );
+};
 /** After these an approved figure can be another one, or none. A change of the home can be one of the tracker itself. */
 const isOfFigures = ({ type, payload }: EventRow): boolean =>
   type === 'purge.applied' ||

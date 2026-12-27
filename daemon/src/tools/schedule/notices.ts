@@ -79,10 +79,11 @@ const DONE = {
   [AUTOMATION_REPLACED]: 'was changed',
   [AUTOMATION_STARTED]: 'was switched on again',
 } as const;
-/** What it read may have told the bot to. The owner sees it, and one tap takes it back (rule 5). */
+/** The owner sees it, and one tap takes it back (rule 5). What the bot had read may have told it to. */
 function tell(t: Tx, clock: Clock, code: keyof typeof DONE, o: About, kept: string): void {
   const card = putNotice(t, {
-    ...{ code, text: `“${o.name}” ${DONE[code]} while something from outside was being read.` },
+    code,
+    text: `“${o.name}” ${DONE[code]} ${o.labels.untrusted ? 'while something from outside was being read' : 'by your bot'}.`,
     ...{ actions: ['undo', 'ack'], threadId: o.ctx.threadId, runId: o.ctx.runId, labels: o.labels },
   });
   remember(t, clock, o.s, card, kept);

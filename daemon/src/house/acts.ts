@@ -2,6 +2,7 @@ import type { HouseActOutcome, HouseBefore, HouseSetting, HouseState } from '@xi
 import type { State } from '@xinu/proto/house';
 import { quietUntil } from '../attention/quiet.ts';
 import { XinuError } from '../errors.ts';
+import type { UpRecord } from '../host/up.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
@@ -24,6 +25,7 @@ import {
 import { type CutOff, type End, Results, putBack, recoverActs } from './results.ts';
 import { type PartRow, readPart } from './rows.ts';
 import type { Setting } from './settings.ts';
+import { Silences } from './silences.ts';
 import type { Press } from './rules/types.ts';
 import type { News } from './rules/when.ts';
 import { Turns } from './turns.ts';
@@ -62,6 +64,8 @@ const LATE_MS = 10 * 60_000;
 const FOLLOWS_MS = 3_000;
 /** What a part that cannot tell by itself last said is old after this. A screen that opens has it read (rule 21). */
 const OLD_MS = 60_000;
+/** A rule has what cannot tell by itself asked every 5 minutes. What was read longer ago turned nobody knows when. */
+const SELDOM_MS = 6 * 60_000;
 /** A maker that has taken an act may tell the old value of the thing for so long. */
 const SETTLES_MS = 2_000;
 /** The log of the house keeps the numbers of a part this often at most. */
@@ -142,6 +146,8 @@ export interface ActsOptions {
   send: (m: MakerAct) => Promise<Answer & { also?: readonly Setting[] }>;
   /** Something of a part is another than it was. For who looks at it now; what is stored is an event. */
   moved: (part: string) => void;
+  /** When the server was last away. */
+  up: () => Pick<UpRecord, 'known'> | null;
 }
 
 /** Switches things, and keeps what they are: each value with its age, who said it, and who made it so. */
@@ -164,6 +170,7 @@ export class Acts {
   /** When a number of a part was last put in the log, and who moved it. */
   readonly #noted = new Map<string, { at: number; cause: Cause }>();
   readonly #turns: Turns;
+  readonly #silences: Silences;
   #counted: { part: string; at: number }[] = [];
   #onLate: (t: Tx, row: number) => void = () => undefined;
   #onNews: (t: Tx, n: News) => void = () => undefined;
@@ -172,6 +179,7 @@ export class Acts {
     this.#o = o;
     this.#results = new Results(o);
     this.#turns = new Turns(o);
+    this.#silences = new Silences(o);
   }
 
   /** Called when a device has said after all, once its wait was over, that an act was done. */
@@ -323,6 +331,20 @@ export class Acts {
     return (this.#recent.get(part)?.at ?? -Infinity) >= since - lagsMs;
   }
 
+  /** The server has just started, and nobody has listened to these for as long as it was down, or longer. */
+  begins(parts: readonly Pick<PartRow, 'id' | 'reach' | 'since'>[]): void {
+    for (const { id, reach, since } of parts)
+      this.#silences.starts(id, reach === 'no_answer' || reach === 'away' ? since : null);
+  }
+  /** From `from` on nobody listens to these. */
+  fallSilent(parts: readonly string[], from: number): void {
+    for (const part of parts) this.#silences.begins(part, from);
+  }
+  /** They can be heard again. */
+  areBack(parts: readonly string[]): void {
+    for (const part of parts) this.#silences.ends(part);
+  }
+
   /** Whether what a part last said is of before the program began to listen to its device. */
   isAwaited = (part: string): boolean => this.#awaited.has(part);
   /** Says of these parts whether that is so. True when it is another than it was. */
@@ -440,6 +462,7 @@ export class Acts {
       const { ability, to } = p;
       if (result === 'confirmed') this.#noteTried(t, p, part);
       if (result === 'confirmed') this.#awaited.delete(p.part);
+      if (result === 'confirmed') this.#silences.heard(p.part, ability, part.tells);
       if (p.isSafer || state?.source === 'assumed') {
         if (result === 'confirmed') this.#write(t, p.part, { ability, value: to, at: now, source: 'set' });
         else if (!p.isSafer) putBack(t, p.part, ability, p.before);
@@ -538,13 +561,14 @@ export class Acts {
     const part = readPart(t, s.part);
     if (part === null || !part.abilities.includes(s.ability)) return;
     const { ability, at } = s;
+    const before = stateOf(part.state, ability);
+    const since = isPress(s) ? undefined : this.#unheardSince(part, ability, before);
     this.#heard.set(key(s.part, ability), at);
     // That somebody pressed a button says nothing of the rest of the part.
     if (!isPress(s) && this.#awaited.delete(s.part)) this.#o.moved(s.part);
     const hasSaid = part.reach !== 'unconfirmed' || isAnswerTo(lastSilence(t, part.device), s);
     if (setReach(t, part.device, 'ok', at, hasSaid)) this.#o.moved(s.part);
     if (s.value === null && part.unknown.includes(ability)) return;
-    const before = stateOf(part.state, ability);
     const value =
       isPress(s) && before !== undefined ? { ...(before.value as object), ...(s.value as object) } : s.value;
     const pending = this.#pending.get(key(s.part, ability));
@@ -596,6 +620,7 @@ export class Acts {
     this.#onNews(t, {
       ...{ part: s.part, ability, before: before?.value, value, cause, at, row: null },
       ...pressOf(s),
+      ...(since === undefined ? {} : { since }),
     });
     const row = { part: s.part, ability, from: before?.value ?? null, to: value, cause, at };
     if (news === 'turn')
@@ -608,6 +633,14 @@ export class Acts {
     else if (news === 'word' || this.#isDue(s.part, cause, at)) writeLog(t, { ...row, result: 'told' });
   }
 
+  /** Of a word that comes now: since when nobody had heard how it is, where that is longer than usual. */
+  #unheardSince(part: PartRow, ability: Ability, before: HouseState | undefined): number | undefined {
+    const silent = this.#silences.heard(part.id, ability, part.tells);
+    const read = this.#heard.get(key(part.id, ability));
+    if (part.tells || before === undefined || read === undefined) return silent;
+    if (this.#o.clock.now() - read <= SELDOM_MS) return silent;
+    return Math.min(read, silent ?? read);
+  }
   #lateOne(part: string, ability: Ability, value: Value): Pending | undefined {
     const late = this.#late.get(key(part, ability));
     if (late === undefined) return undefined;
@@ -665,6 +698,7 @@ export class Acts {
     for (const part of parts) {
       this.#recent.delete(part);
       this.#awaited.delete(part);
+      this.#silences.forget(part);
       this.#noted.delete(part);
       this.#turns.forget(part);
     }
