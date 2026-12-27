@@ -43,8 +43,12 @@ const AGAIN_MS = 60_000;
 
 export function powerFrom(said: HostPowerState | null): HostPower {
   if (said === null) return UNREAD_POWER;
-  const { onMains, hasBattery, percent } = said;
-  return { onMains, battery: hasBattery === false ? 'none' : percent };
+  const { onMains, hasBattery, percent, source } = said;
+  if (hasBattery !== false) return { onMains, battery: percent };
+  // Without a battery it runs on something all the same when it is not on mains.
+  return source === 'ups' || onMains === false
+    ? { onMains, battery: percent, isUps: true }
+    : { onMains, battery: 'none' };
 }
 
 /**
@@ -55,7 +59,7 @@ export class HostCare {
   readonly #h: Host;
   readonly #client: HostClient;
   readonly #restart: HostRestart;
-  readonly #time: Pick<TimeSaid, 'offMs'>;
+  readonly #time: Pick<TimeSaid, 'offMs' | 'waitsFor'>;
   /** Of the newest reading, in the order in which Xinu Host took them. */
   #newest = -1;
   /** How often Xinu Host has said by itself how the Mac is fed. */
@@ -71,7 +75,7 @@ export class HostCare {
   /** An older Xinu Host knows neither question, which is said once. */
   readonly #failed = new Set<string>();
 
-  constructor(h: Host, client: HostClient, restart: HostRestart, time: Pick<TimeSaid, 'offMs'>) {
+  constructor(h: Host, client: HostClient, restart: HostRestart, time: Pick<TimeSaid, 'offMs' | 'waitsFor'>) {
     this.#time = time;
     this.#h = h;
     this.#client = client;
@@ -100,6 +104,7 @@ export class HostCare {
     openOf(t).afterCommit.push(() => {
       this.#allows = true;
       this.#lookAgain(null);
+      this.#h.optional('staysAwake')?.again();
     });
   }
 
@@ -162,6 +167,7 @@ export class HostCare {
       restartsAfterPowerCut: set?.restartsAfterPowerCut ?? null,
       installsUpdates: installsUpdates(posture),
       clockOffMs: this.#time.offMs(),
+      clockWaits: this.#time.waitsFor(),
       loginDoorOpen: set?.loginDoorOpen ?? null,
     };
     this.#rows = store.tx((t) => {
@@ -208,10 +214,15 @@ export class HostCare {
     });
     this.#lookAgain(state.fed === undefined ? null : state.fed.since + FED_MS - now);
     if (effects.some((e) => e.do === 'pause' || e.do === 'resume')) await pause.after();
+    // Not before everything has stopped: nothing on its way is cut off by a Mac that falls asleep.
+    this.#h.optional('staysAwake')?.again();
     store.tx((t) => {
       const s = hostState(t, 'power');
       if (s?.tells === undefined) return;
-      t.append({ type: 'host.low_power', payload: { percent: s.tells } });
+      t.append({
+        type: 'host.low_power',
+        payload: { percent: s.tells, ...(s.isUps === true ? { source: 'ups' as const } : {}) },
+      });
       setHostState(t, 'power', withoutTells(s), clock.now());
     });
   }

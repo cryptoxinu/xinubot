@@ -18,8 +18,12 @@ class Lab {
   readonly done: string[] = [];
   now = 0;
 
+  /** Whether the level is that of a UPS. */
+  isUps = false;
+
   read(onMains: boolean | null, battery: HostPower['battery']): PowerEffect['do'][] {
-    const { state, effects } = powerStep(this.state, { onMains, battery }, this.holds, this.now);
+    const power: HostPower = { onMains, battery, ...(this.isUps ? { isUps: true } : {}) };
+    const { state, effects } = powerStep(this.state, power, this.holds, this.now);
     // As after a start of the daemon: what is kept is plain JSON.
     this.state = JSON.parse(JSON.stringify(state)) as PowerState;
     for (const e of effects) {
@@ -150,4 +154,24 @@ test('power.decide: a Mac without a battery is never low', () => {
   const lab = new Lab();
   assert.deepEqual(lab.read(true, 'none'), []);
   assert.equal(allowsBackground(lab.state), true);
+});
+
+test('power.decide: a UPS has the same steps as a battery, and words of its own', () => {
+  const lab = new Lab();
+  lab.isUps = true;
+  for (const percent of DOWN) lab.read(false, percent);
+  assert.deepEqual(lab.done, ['notice at 19', 'pause at 9', 'tell at 9']);
+  assert.match(heldWords(lab.state), /^The UPS of this Mac is nearly empty\./);
+  lab.read(false, null);
+  assert.match(heldWords(lab.state), /^The UPS of this Mac was nearly empty, and its level cannot be read/);
+  lab.read(true, 6);
+  assert.match(heldWords(lab.state), /^The power is back, and the UPS/);
+  assert.deepEqual(lab.read(true, 16), ['resume']);
+  assert.equal(lab.state.isUps, undefined);
+
+  const power: HostPower = { onMains: false, battery: 15, isUps: true };
+  const [notice] = powerStep(POWER_AT_FIRST, power, false, 0).effects;
+  assert.ok(notice?.do === 'notice');
+  assert.match(notice.text, /^This Mac runs on its UPS, which is at 15 percent\./);
+  assert.doesNotMatch(notice.text, /battery/);
 });

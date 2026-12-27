@@ -113,6 +113,7 @@ export function webModule(o: WebOptions): DaemonModule {
       });
       const guarded = new Dialer({
         ...{ clock, log: egress, paused },
+        dated: (host, date, askedAt) => h.optional('timeSaid')?.heard(host, date ?? null, askedAt),
         ...(o.net === undefined ? {} : { net: o.net }),
       });
       const way = new Proxy({

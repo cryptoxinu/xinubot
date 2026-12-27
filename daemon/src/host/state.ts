@@ -1,3 +1,4 @@
+import { type Reader as EngineReader, isHeldBy } from '../engine/rows.ts';
 import type { SqlDriver, Tx } from '../store/index.ts';
 import type { PowerState } from './power.ts';
 import type { ReadinessState } from './readiness.ts';
@@ -36,6 +37,13 @@ export function hostState<K extends keyof HostState>(r: Reader, key: K): HostSta
   const row = r.prepare('SELECT value FROM host_state WHERE key = ?').get([key]);
   return row === undefined ? null : (JSON.parse(String(row['value'])) as HostState[K]);
 }
+
+/**
+ * Whether the Mac may fall asleep: a nearly empty battery holds everything back, so nothing is lost by it. Plugged in it
+ * stays awake, for asleep nobody would see that the battery is charged.
+ */
+export const letsSleep = (r: EngineReader): boolean =>
+  isHeldBy(r, 'power') && hostState(r, 'power')?.fed === undefined;
 
 /** Null takes it away. */
 export function setHostState<K extends keyof HostState>(

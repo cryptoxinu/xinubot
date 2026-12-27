@@ -132,6 +132,7 @@ export class Http {
     socket.on('error', reject);
     tls.on('error', reject);
     let answers = false;
+    let askedAt = 0;
     // Of an answer that has begun, its own end says whether it is whole.
     socket.on('close', () => answers || reject(broken()));
     signal.addEventListener('abort', () => reject(broken()), { once: true });
@@ -164,6 +165,8 @@ export class Http {
       answers = true;
       const status = res.statusCode ?? 0;
       const { headers } = res;
+      // One that lay in a cache on the way has the date of the day on which it was laid there.
+      if ((headers.age ?? '0') === '0') this.#dialer().dated?.(host, headers.date, askedAt);
       res.on('error', reject);
       if (a.wants?.(status, headers) === false) return resolve({ status, headers, body: Buffer.alloc(0) });
       collect(res, a, reject, tick).then((all) => resolve({ status, headers, body: all }), reject);
@@ -174,6 +177,7 @@ export class Http {
       } catch (e) {
         return reject(e);
       }
+      askedAt = this.#clock.now();
       req.end(body);
     });
     return promise;

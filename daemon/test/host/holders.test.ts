@@ -96,6 +96,58 @@ test('pause.holders.daemon: on its battery the owner cannot end the hold, and pl
   await until('it holds', () => pausedBy(d) === 'power');
 });
 
+test('pause.holders.daemon: “Resume” in the menu of the Mac ends the hold of the battery as that of an app does', async (t) => {
+  const { d, thread } = await laptop(t);
+  await empties(d);
+  await d.mac.call('daemon.resume', {});
+  assert.equal(pausedBy(d), 'power', 'not on its battery');
+  await feeds(d, { onMains: true, percent: 9 });
+  await d.mac.call('daemon.resume', {});
+  assert.equal(pausedBy(d), null);
+  await answers(d, thread);
+});
+
+test('power.ups: a Mac without a battery stops before its UPS is empty, and says what it runs on', async (t) => {
+  const { d, thread } = await laptop(t);
+  const box = { hasBattery: false, source: 'ups' } as const;
+  await feeds(d, { ...box, onMains: false, percent: 15 });
+  await until('it is said', () => notices(d, 'host_battery_low').length === 1);
+  assert.match(notices(d, 'host_battery_low')[0]?.text ?? '', /^This Mac runs on its UPS, which is at 15/);
+  assert.equal(d.host.port('hostPower').allowsBackground(), false);
+  await feeds(d, { percent: 9 });
+  await until('it holds', () => pausedBy(d) === 'power');
+  assert.match((await goOn(d))['held'] as string, /^The UPS of this Mac is nearly empty\./);
+  await until('every device hears whose level it is', () =>
+    d
+      .rows("SELECT payload FROM events WHERE type = 'host.low_power'")
+      .some((e) => String(e['payload']).includes('"source":"ups"')),
+  );
+  await feeds(d, { onMains: true, percent: 30 });
+  await until('it goes on', () => pausedBy(d) === null);
+  await answers(d, thread);
+});
+
+test('awake.let_go: on a nearly empty battery the Mac may fall asleep, and plugged in it is kept awake again', async (t) => {
+  const { d } = await laptop(t);
+  await until('it is kept awake', () => d.mac.awake !== null);
+  await empties(d);
+  await until('it may sleep', () => d.mac.awake === null);
+  const row = async (): Promise<string> => {
+    const { components } = (await d.phone.call('GET', '/health')) as unknown as {
+      components: { component: string; detail?: string }[];
+    };
+    return components.find((c) => c.component === 'host.awake')?.detail ?? '';
+  };
+  assert.match(await row(), /may fall asleep, because its battery or its UPS is nearly empty/);
+  // The rounds of the look at the host do not ask for it again either.
+  await d.waited(6 * MINUTE);
+  assert.equal(d.mac.awake, null);
+  // Asleep it would not see that it is charged.
+  await feeds(d, { onMains: true, percent: 9 });
+  assert.equal(pausedBy(d), 'power');
+  await until('it is kept awake again', () => d.mac.awake !== null);
+});
+
 test('pause.holders.daemon: "Do not restart it" leaves the battery and the owner’s pause alone', async (t) => {
   const { d, thread } = await laptop(t);
   await d.phone.change('POST', '/pause', {});

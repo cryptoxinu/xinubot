@@ -19,6 +19,8 @@ export interface DialOpts extends Asker {
 /** The only way out for the proxy and for fetch: it looks a name up once, checks all answers, and uses those. */
 export interface GuardedDialer {
   connect(host: string, port: number, o: DialOpts): Promise<Socket>;
+  /** Hears what a site over TLS says of the time, on an answer that was asked for anyway. Nothing is asked for it. */
+  dated?(host: string, date: string | undefined, askedAt: number): void;
 }
 
 /** What touches the network. Tests put their own in its place; there is no switch that lets a private address pass. */
@@ -91,7 +93,16 @@ export class Dialer implements GuardedDialer {
   readonly #machineNames = new OneLookUp();
   readonly #isPaused: () => boolean;
 
-  constructor(o: { net?: NetworkParts; clock: Clock; log: EgressLog; paused: () => boolean }) {
+  readonly dated: NonNullable<GuardedDialer['dated']>;
+
+  constructor(o: {
+    net?: NetworkParts;
+    clock: Clock;
+    log: EgressLog;
+    paused: () => boolean;
+    dated?: GuardedDialer['dated'];
+  }) {
+    this.dated = o.dated ?? (() => undefined);
     this.#net = o.net ?? realNetwork;
     this.#clock = o.clock;
     this.#log = o.log;
