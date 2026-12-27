@@ -11,6 +11,15 @@
       "lane": "L07"
     },
     {
+      "rowId": "talk.screen_help",
+      "kind": "operation",
+      "tool": "ask_owner",
+      "operation": "screen_help",
+      "reach": "own",
+      "effect": "internal_write",
+      "lane": "L54"
+    },
+    {
       "rowId": "talk.card_model",
       "kind": "operation",
       "tool": "send_card",
