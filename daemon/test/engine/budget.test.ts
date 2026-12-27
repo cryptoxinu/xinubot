@@ -357,11 +357,18 @@ test('budget.cases', async (t) => {
       priceVersion: 1,
     });
     assert.deepEqual(result, { ok: false, limit: 'day', spent: 0, ceiling: 1000 });
-    assert.deepEqual(x.store.readTx((r) => storedInputs(r, runId)), inputs);
+    assert.deepEqual(
+      x.store.readTx((r) => storedInputs(r, runId)),
+      inputs,
+    );
     assert.deepEqual(x.cards('notice'), []);
     const next = await atWork(x);
     assert.equal(refused(next.ctx, 1001).limit, 'day');
-    assert.deepEqual(x.cards('notice')[0]?.body['actions'], ['raise', 'ack']);
+    const { actions, opens } = x.cards('notice')[0]?.body ?? {};
+    assert.deepEqual(
+      { actions, opens },
+      { actions: ['open', 'ack'], opens: { place: 'editor_at', values: { limit: 'day' } } },
+    );
     await next.end();
   });
   await t.test('each priority stops at its mark', async (t) => {
