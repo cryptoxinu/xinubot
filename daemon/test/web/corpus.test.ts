@@ -125,7 +125,7 @@ const CHANNELS: Record<string, (x: WebLab, w: AtWork, c: string) => Promise<unkn
   'in company': (x, w, c) =>
     open(x, w, ['https://example.com/', `https://example.com/${encodeURIComponent(c)}`]),
   'link preview': (x, _w, c) =>
-    x.p.port('linkCards').of(SPACE, `https://example.com/${encodeURIComponent(c)}`),
+    x.p.port('linkCards').of(SPACE, `https://example.com/${encodeURIComponent(c)}`, x.p.phone.deviceId),
 };
 
 async function lab(t: TestContext): Promise<WebLab> {
