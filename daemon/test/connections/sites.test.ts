@@ -294,9 +294,9 @@ test('sites.profiles_migrated: the first account of a site signs in once more, a
     // What a run has read is known after its steps are gone, by the name of before and by the one of now.
     db.exec('PRAGMA foreign_keys = OFF');
     const step = db.prepare(`INSERT INTO steps (id, run_id, n, kind, labels, status, started_at, created_at)
-      VALUES (?, 'run_00000000000000000000000001', 1, 'tool', ?, 'succeeded', 0, 0)`);
+      VALUES (?, 'run_00000000000000000000000001', ?, 'tool', ?, 'succeeded', 0, 0)`);
     for (const [n, source] of [`account:${FIRST}`, SECOND, `${OTHER}/a-letter`, 'account:else'].entries())
-      step.run(`stp_${String(n).padStart(26, '0')}`, JSON.stringify({ privateSources: [source] }));
+      step.run(`stp_${String(n).padStart(26, '0')}`, n + 1, JSON.stringify({ privateSources: [source] }));
     db.exec('DELETE FROM steps');
     assert.deepEqual(
       db

@@ -156,10 +156,14 @@ function bench(t: TestContext) {
       x.answered += 1;
       x.cards?.signedIn(tx, tab.id);
     },
+    // As the provider of the sites does it.
     claim(tx, { binding: from, who }) {
       const to = who === null ? from + 1 : from;
       const { changes } = tx
-        .prepare("UPDATE accounts SET binding = ?, state = 'ok' WHERE id = ? AND binding = ?")
+        .prepare(
+          `UPDATE accounts SET binding = ?, state = 'ok'
+           WHERE id = ? AND binding = ? AND paused = 0 AND state <> 'removing'`,
+        )
         .run([to, ACCOUNT, from]);
       return Number(changes) === 0 ? null : { from, to };
     },
