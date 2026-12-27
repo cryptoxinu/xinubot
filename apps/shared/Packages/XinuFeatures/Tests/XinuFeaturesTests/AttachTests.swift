@@ -257,13 +257,20 @@ private func photo(_ number: Int, isLive: Bool = false, of type: UTType = .jpeg)
       for: AVAssetReaderTrackOutput(track: track, outputSettings: nil))
     try reader.start()
     var count = 0
-    while let sample = try await samples.next() {
-      guard case .dataBuffer(let bytes) = sample.content else {
-        Issue.record("Expected a JPEG frame")
-        return
+    while let buffer = try await samples.next() {
+      // With nil output settings the reader can also send timing markers without frames.
+      if buffer.contentType == .markerOnly { continue }
+      for sample in buffer.splitSamples() {
+        guard case .dataBuffer(let bytes) = sample.content else {
+          Issue.record("Expected a JPEG frame, got \(sample.contentType)")
+          return
+        }
+        #expect(sample.sampleCount == 1)
+        let jpeg = Data(bytes)
+        #expect(PictureFacts(jpeg)?.type == .jpeg)
+        #expect(try frames(jpeg).count == 1)
+        count += 1
       }
-      #expect(try frames(Data(bytes)).count == 1)
-      count += 1
     }
     #expect(count == 10)
   }
