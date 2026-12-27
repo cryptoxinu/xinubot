@@ -1,5 +1,5 @@
 import { XinuError } from '../errors.ts';
-import type { Reader } from '../engine/rows.ts';
+import { type Reader, meta } from '../engine/rows.ts';
 import { isLocalOnly } from '../policy/settings.ts';
 import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
@@ -43,7 +43,7 @@ export function begin(p: ErrandParts, t: Tx, a: Asked, who: Who, from: string | 
     throw new XinuError('invalid_argument', 'give the address of the form as https://…');
   if (a.for !== undefined) requireRow(t, who.space, a.for);
   const formDigest = formDigestOf(canonical);
-  const appKey = appKeyOf({ space: who.space, formDigest });
+  const appKey = appKeyOf(meta(t, 'digest_key') ?? '', { space: who.space, formDigest });
   const mine = errandsWhere(t, 'run_id = ? AND form_digest = ? AND for_id IS ? ORDER BY created_at DESC', [
     ...[who.runId, formDigest, a.for ?? null],
   ]);

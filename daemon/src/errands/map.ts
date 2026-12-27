@@ -3,6 +3,7 @@ import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { FormFacts, FormField } from '../browser/types.ts';
 import { plainWords } from '../browser/write-words.ts';
 import { type About, classOf, obligationOf } from './controls.ts';
+import { keptAlong } from './along.ts';
 import { isEmptyValue } from './canonical.ts';
 import type { Classed, Control, Field, KeptPage, PageMap } from './types.ts';
 import { MOST_FIELDS } from './types.ts';
@@ -60,6 +61,14 @@ function questionsOf(fields: readonly FormField[]): Asked[] {
   return all;
 }
 
+/** So much of one answer is shown on a sheet. */
+export const LONGEST_SHOWN = 20_000;
+const DOUBTS: Readonly<Record<NonNullable<FormFacts['doubt']>, string>> = {
+  two_forms: 'there are two forms on this page, and nobody can say which one is meant',
+  other_site: 'a part of this form stands in a frame of another site, so nobody can say where it goes',
+  window: 'the form is sent through another window, which nobody can watch',
+};
+
 const cut = (s: string, n: number): string => s.replace(/\s+/g, ' ').trim().slice(0, n);
 /** What the choice of a round button is called, without the name of its group. */
 const nameOfChoice = (f: FormField): string =>
@@ -72,7 +81,9 @@ function refusalOf(
   group: readonly FormField[],
   options: readonly { value: string; text: string }[],
 ): string | undefined {
-  if (group.some((f) => f.isCut === true))
+  if (group.some((f) => f.fires === true))
+    return 'a click on it would send the form or leave the page, whatever it looks like';
+  if (group.some((f) => f.isCut === true || f.value.length > LONGEST_SHOWN))
     return 'its words or what stands in it are too long to be shown whole';
   if (group.some((f) => f.takesSeveral === true))
     return 'it takes several answers at once, which no line can say yet';
@@ -152,7 +163,9 @@ export function mapOf(
   const seen = open.filter((f) => f.visible);
   const step = stepIn(facts.stepText ?? '') ?? stepSaid(facts.text);
   const page = step?.at ?? o.page;
-  const obligation = obligationOf(facts.payment, facts.controls, facts.money);
+  const obligation = obligationOf(facts.payment, facts.controls, {
+    ...{ isDue: facts.money.isDue, makesAccount: wantsAccount(facts.text) },
+  });
   const questions = questionsOf(seen);
   const fields = withoutTwins(
     questions.slice(0, MOST_FIELDS).map((q) => fieldOf(q, { formDigest: o.formDigest, page })),
@@ -177,6 +190,8 @@ export function mapOf(
     ...{ url: facts.url, origin: facts.origin, snapshotId: facts.snapshotId },
     receives: [...new Set([facts.origin, ...facts.documents, ...facts.sendsTo])].sort(),
     ...{ to: [...facts.sendsAt].sort(), along: facts.along, loose: facts.loose, money: facts.money },
+    ...(facts.doubt === undefined ? {} : { doubt: DOUBTS[facts.doubt] }),
+    text: facts.text,
     // A page with more questions than a sheet holds is one that was not read to its end.
     unread: facts.unread + Math.max(0, questions.length - MOST_FIELDS),
     scripts: { count: facts.scripts.length, origins: facts.scripts.slice(0, 8) },
@@ -206,15 +221,19 @@ const without = <T extends object, K extends keyof T>(from: T, ...keys: K[]): Om
 
 /** What of a page stays for the sheet: no reference to it, for those hold for one look only. */
 export function keptOf(m: PageMap): KeptPage {
-  const page = without(m, 'snapshotId', 'controls', 'steps', 'errors', 'along', 'loose', 'unread');
+  const page = without(
+    m,
+    ...(['snapshotId', 'controls', 'steps', 'errors', 'along', 'loose', 'unread', 'doubt', 'text'] as const),
+  );
   return {
     ...page,
     fields: m.fields.map((f) => without(f, 'ref', 'refs', 'error', 'invalid')),
-    names: [...new Set(m.along.map((a) => a.name))].sort(),
+    ...keptAlong(m.along),
   };
 }
 /** Why no sheet can say truly what this page would send. Null: one can. */
 export function untold(m: PageMap): string | null {
+  if (m.doubt !== undefined) return m.doubt;
   if (m.unread > 0) return 'a part of this page cannot be read, so nobody can say what it sends';
   const [loose] = m.loose;
   if (loose !== undefined)

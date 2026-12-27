@@ -1,4 +1,5 @@
 import { Quoted, XinuError } from '../errors.ts';
+import { isSeenAlong } from './along.ts';
 import { compare, isEmptyValue, type Now } from './canonical.ts';
 import { untold } from './map.ts';
 import type { LineRow } from './store.ts';
@@ -17,19 +18,29 @@ const stop = (why: string): never => {
 const stopNaming = (why: string): never => {
   throw new Quoted(new XinuError('approval_mismatch', why));
 };
-/** A file field shows a name, and what was attached is known by its digest: the name is what can be compared. */
-const shownIn = (f: Field, l: LineRow): string =>
-  l.source.kind === 'file' ? l.source.name : f.kind === 'check' && l.value === '' ? 'false' : l.value;
+const shownIn = (f: Field, l: LineRow): string => (f.kind === 'check' && l.value === '' ? 'false' : l.value);
 
+/** The file that a field was given last in this page, by its digest. */
+export type Given = (field: string) => string | undefined;
 /** Each field of the page beside its line. One that has no line has to be empty (rule 10). */
-export const stateOf = (map: PageMap, lines: readonly LineRow[]): FieldNow[] =>
+export const stateOf = (map: PageMap, lines: readonly LineRow[], given: Given): FieldNow[] =>
   map.fields.map((f) => {
     const l = lines.find((x) => x.field === f.id);
+    if (f.kind === 'file' && l?.source.kind === 'file') {
+      // Two files can have one name.
+      const isIt = given(f.id) === l.value && isAttached(map, f, l.source.name);
+      return { field: f.id, now: isIt ? 'matches' : isEmptyValue(f.kind, f.value) ? 'empty' : 'differs' };
+    }
     if (l !== undefined) return { field: f.id, now: compare(f.kind, shownIn(f, l), baseName(f)) };
     return { field: f.id, now: isEmptyValue(f.kind, f.value) ? 'matches' : 'differs' };
   });
 /** A browser puts a folder that is none before the name of a file. */
 const baseName = (f: Field): string => (f.kind === 'file' ? (f.value.split(/[\\/]/).at(-1) ?? '') : f.value);
+
+/** It stands in its field, or the page has taken it already and says its name. */
+const isAttached = (map: PageMap, f: Field, name: string): boolean =>
+  compare('file', name, baseName(f)) === 'matches' ||
+  (isEmptyValue(f.kind, f.value) && map.text.includes(name));
 
 /** The page asks for nothing beyond what was signed: whom it sends to, and what it binds the owner to. */
 export function requireSamePlace(e: Errand, record: ErrandRecord, map: PageMap): void {
@@ -63,20 +74,19 @@ function requireSameWords(f: Field, was: KeptField): void {
  * The last look before something goes out, with nothing given to the page yet (rules 10, 17 and 20). The whole page as it
  * would go out is held against the sheet: whom it goes to, what the page sends along, what it says of money, every field
  * with its words and what stands in it, and the control. Whatever is on the page and not on the sheet stops it.
- * `was`: the page at the last look, on which the bot has decided.
  */
 export function requireAsSigned(
   e: Errand,
   o: {
     record: ErrandRecord;
     map: PageMap;
-    was: PageMap;
     lines: readonly LineRow[];
+    given: Given;
     ref: string;
     is: 'step' | 'final';
   },
 ): void {
-  const { map, record, was } = o;
+  const { map, record } = o;
   requireSamePlace(e, record, map);
   if (map.puzzle !== 'none') stop('the page has a check that only the owner can do');
   const hidden = untold(map);
@@ -87,14 +97,16 @@ export function requireAsSigned(
   const kept = keptOn(e.plan, map.page);
   if (map.to.some((x) => !kept.some((k) => k.to.includes(x))))
     stop('the form would go to another address than the one on the sheet');
-  if (map.along.some((a) => !kept.some((k) => k.names.includes(a.name))))
-    stop('the page would send something along that is not on the sheet');
-  const values = (m: PageMap): string => m.along.map((a) => `${a.name} ${a.digest}`).join('\n');
-  if (values(map) !== values(was)) stop('what the page sends along has changed since the last look');
+  const values = o.lines.map((l) => l.value);
+  const other = map.along.find((a) => !isSeenAlong(a, kept, values));
+  if (other !== undefined)
+    stopNaming(
+      `the page would send something along that is not on the sheet as it is now: ${quoted(other.name)}`,
+    );
   if (map.money.count > 0 && !kept.some((k) => k.money.digest === map.money.digest))
     stop('the page says something else of money than when the owner signed');
 
-  const states = new Map(stateOf(map, o.lines).map((x) => [x.field, x.now]));
+  const states = new Map(stateOf(map, o.lines, o.given).map((x) => [x.field, x.now]));
   for (const f of map.fields) {
     // Of a page with something new on it, the last word counts.
     const then = kept.flatMap((k) => k.fields).findLast((x) => x.id === f.id);
@@ -102,7 +114,9 @@ export function requireAsSigned(
     requireSameWords(f, then);
     if (states.get(f.id) !== 'matches')
       stopNaming(`the field ${quoted(f.label)} does not hold what is on the sheet`);
-    if (f.required && isEmptyValue(f.kind, f.value))
+    // A page that has taken a file at once empties its field, and says the name beside it.
+    const isTaken = f.kind === 'file' && o.given(f.id) !== undefined;
+    if (f.required && isEmptyValue(f.kind, f.value) && !isTaken)
       stopNaming(`the page wants something in ${quoted(f.label)}`);
     if (f.invalid !== undefined && !isEmptyValue(f.kind, f.value))
       stopNaming(`the page does not take what stands in ${quoted(f.label)}: ${f.invalid}`);

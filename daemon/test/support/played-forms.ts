@@ -1,3 +1,4 @@
+import { sha256Hex } from '@xinu/proto/signing';
 import { moneyLines } from '../../src/browser/classify.ts';
 import type {
   ActResult,
@@ -12,6 +13,9 @@ import { XinuError } from '../../src/errors.ts';
 export const FORMS = 'https://forms.example.com';
 /** What was sent to the form at `/lost` nobody can tell: no answer to it is seen. */
 export const LOST = `${FORMS}/lost`;
+/** This one sends something along that is too long for a sheet, which therefore only keeps its digest. */
+export const KEEPS = `${FORMS}/keeps`;
+export const KEPT = `The club knows me as Heron#Lamp, and has done so for ${'very '.repeat(8)}long`;
 const [NAME, WHY, SEND] = ['e1', 'e2', 'e3'];
 const [ASKS, SAYS, THANKS] = [
   'Applying is free of charge.',
@@ -29,7 +33,7 @@ interface Page {
 }
 type Played = Pick<
   BrowserService,
-  'lease' | 'release' | 'open' | 'form' | 'press' | 'capture' | 'pin' | 'unpin'
+  'lease' | 'release' | 'open' | 'form' | 'press' | 'capture' | 'pin' | 'unpin' | 'letGo'
 >;
 export interface PlayedForms {
   /** What the site got, one entry for each time that the form was sent. */
@@ -64,7 +68,8 @@ export function playedForms(): PlayedForms {
     return {
       ...{ snapshotId: `snp_${p.lease.id}_${p.look}`, url: p.url, origin: FORMS, fields },
       ...{ sendsTo: [FORMS], sendsAt: [`POST ${p.url}/sent`], documents: [FORMS], scripts: [] },
-      ...{ along: [], loose: [], unread: 0, count: fields.length, text, said: [{ origin: FORMS, text }] },
+      along: p.url === KEEPS ? [{ name: 'known', text: KEPT, digest: sha256Hex(KEPT) }] : [],
+      ...{ loose: [], unread: 0, count: fields.length, text, said: [{ origin: FORMS, text }] },
       controls: p.isSent ? [] : [{ ref: SEND, name: 'Send application', class: 'write', submits: true }],
       payment: {
         ...{ fields: 0, frames: 0, amounts: 0, unreadable: 0, chargeWords: [] },
@@ -115,6 +120,7 @@ export function playedForms(): PlayedForms {
       capture: () => Promise.reject(new XinuError('unsupported', 'nobody takes a picture here')),
       pin: () => undefined,
       unpin: () => undefined,
+      letGo: () => Promise.resolve(),
     },
   };
 }

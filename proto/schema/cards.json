@@ -1226,6 +1226,10 @@
       "required": ["errandId", "ticked"],
       "properties": {
         "errandId": { "$ref": "common.json#/$defs/ErrandId" },
+        "at": {
+          "description": "When it went out. What is ticked holds for this one alone.",
+          "$ref": "common.json#/$defs/Millis"
+        },
         "ticked": { "type": "boolean" }
       }
     },
@@ -1440,6 +1444,12 @@
           "enum": ["always", "ask_me", "never"]
         },
         "gaps": { "type": "array", "items": { "$ref": "#/$defs/ErrandGap" }, "maxItems": 300 },
+        "editors": {
+          "description": "For each line of record that is no gap: how the page wants it, so that it can be changed as it would have been answered.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/ErrandGap" },
+          "maxItems": 300
+        },
         "releases": { "type": "array", "items": { "$ref": "#/$defs/ErrandRelease" }, "maxItems": 100 },
         "unclear": { "$ref": "#/$defs/ErrandUnclear" },
         "actionId": {

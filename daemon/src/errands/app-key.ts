@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import { plainAddress } from '../web/address-record.ts';
 
@@ -22,9 +23,12 @@ export function canonicalAddress(address: string): string | null {
 
 export const formDigestOf = (canonical: string): string => sha256Hex(`form ${canonical}`);
 
+/** Without the key of this Mac nobody can try an address against it, so it may stay after a purge. */
+const under = (key: string, what: string): string =>
+  createHmac('sha256', Buffer.from(key, 'base64url')).update(`errand\n${what}`).digest('hex');
 /** Until a page of it is read: the form at this address. */
-export const appKeyOf = (o: { space: string; formDigest: string }): string =>
-  sha256Hex(canonicalJson(['errand', o.space, o.formDigest]));
-/** The same request, whatever words somebody finds for it. It names nothing, so it may stay after a purge. */
-export const requestKeyOf = (o: { space: string; to: string[]; asks: string[] }): string =>
-  sha256Hex(canonicalJson(['errand', o.space, o.to, o.asks]));
+export const appKeyOf = (key: string, o: { space: string; formDigest: string }): string =>
+  under(key, canonicalJson([o.space, o.formDigest]));
+/** The same request, whatever words somebody finds for it. */
+export const requestKeyOf = (key: string, o: { space: string; to: string[]; asks: string[] }): string =>
+  under(key, canonicalJson([o.space, o.to, o.asks]));

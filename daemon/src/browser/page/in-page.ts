@@ -11,6 +11,8 @@ export interface RawValue {
   /** `null`: a secret. Then only `isFilled` is told. */
   value: string | null;
   isFilled: boolean;
+  /** What goes out for it, where that is something else than what is shown. */
+  sends?: string;
 }
 /** What a field asks for, as the page calls it. Code reads these words by its own lists (`page-words.ts`). */
 export interface RawAsk {
@@ -76,6 +78,12 @@ export interface RawControl {
   /** Letters that are typed in it stand in it. */
   takesText: boolean;
   form: RawForm | null;
+  /** Which form of its document it belongs to. Empty: none. */
+  formPlace: string;
+  /** A click on it sends a form or leads to another page, whatever its role says of it. */
+  fires: boolean;
+  /** What it sends is answered in another window or frame. */
+  leavesTo: string;
 }
 
 export function readControl(el: Dom): RawControl {
@@ -215,6 +223,23 @@ export function readControl(el: Dom): RawControl {
     (tagOf(e) === 'button' && (e.type ?? 'submit') === 'submit') ||
     (tagOf(e) === 'input' && ['submit', 'image'].includes(e.type ?? ''));
 
+  /** The form that it belongs to, also over the edge of a part of the page with a tree of its own. */
+  const formOf = (x: Dom): Dom | null => {
+    for (let at: Dom | null = x; at !== null; at = at.getRootNode().host ?? null) {
+      const found = at.form ?? at.closest('form');
+      if (found !== null) return found;
+    }
+    return null;
+  };
+  /** Which form of the document it is. Empty: none. */
+  const placeOf = (x: Dom | null): string => {
+    let place = '';
+    for (let at = x; at !== null; at = at.getRootNode().host ?? null) {
+      const same = at.getRootNode().querySelectorAll?.(at === x ? 'form' : '*') ?? [];
+      place = `/${(Array.prototype.slice.call(same) as Dom[]).indexOf(at)}${place}`;
+    }
+    return place;
+  };
   const isSeen = (e: Dom): boolean =>
     e.getBoundingClientRect().width > 1 &&
     e.getBoundingClientRect().height > 1 &&
@@ -300,7 +325,11 @@ export function readControl(el: Dom): RawControl {
                 .filter((x) => x.selected)
                 .map((x) => cut(x.text, 200))
                 .join(', ');
-        return { label: labelOf(e), value: secret(e) ? null : value.slice(0, 2000), isFilled: value !== '' };
+        const sent = isChoice ? (e.checked === true ? (e.value ?? '') : '') : (e.value ?? '');
+        return {
+          ...{ label: labelOf(e), value: secret(e) ? null : value.slice(0, 2000), isFilled: value !== '' },
+          ...(secret(e) || sent === '' || sent === value ? {} : { sends: sent.slice(0, 2000) }),
+        };
       }),
       asks: shown.filter(isSeen).slice(0, 100).map(askOf),
     };
@@ -344,6 +373,18 @@ export function readControl(el: Dom): RawControl {
   const label = pressed.matches('label') ? pressed : null;
   const file = (e: Dom | null): boolean => e?.type === 'file';
   const filled = pressed.type === 'checkbox' || pressed.type === 'radio' ? '' : valueOf(pressed);
+  const mine = formOf(pressed);
+  const FIRES = 'button, input[type=submit], input[type=image], a[href], area[href]';
+  const fires = ((): boolean => {
+    for (let at = around(el, FIRES); at !== null; at = at.parentElement && around(at.parentElement, FIRES))
+      if (!['BUTTON', 'INPUT'].includes(at.tagName) || (sends(at) && formOf(at) !== null)) return true;
+    return false;
+  })();
+  const goesTo =
+    pressed.getAttribute('formtarget') ??
+    mine?.getAttribute('target') ??
+    list(el.ownerDocument.querySelectorAll('base[target]'))[0]?.getAttribute('target') ??
+    '';
   return {
     tag: tagOf(pressed),
     inputType: tagOf(pressed) === 'input' ? (pressed.type ?? '') : '',
@@ -383,6 +424,8 @@ export function readControl(el: Dom): RawControl {
     ask: pressed.matches(TEXT) || tagOf(pressed) === 'select' ? askOf(pressed) : null,
     takesText,
     form,
+    ...{ formPlace: placeOf(mine), fires },
+    leavesTo: sends(pressed) && !/^(?:|_self|_top|_parent)$/i.test(goesTo) ? goesTo.slice(0, 100) : '',
   };
 }
 
@@ -494,6 +537,39 @@ export function controlAt(at: { x: number; y: number } | null): Dom | null {
   return el?.closest('button, a[href], input, select, textarea, summary, [role], [contenteditable]') ?? el;
 }
 
+/** Whether a click so far from its upper left corner meets it, or something inside it. */
+export function isMet(el: unknown, at: { x: number; y: number }): boolean {
+  const own = el as Dom;
+  const tree = own.getRootNode() as { elementFromPoint?: (x: number, y: number) => Dom | null };
+  const { left, top } = own.getBoundingClientRect();
+  const hit = tree.elementFromPoint?.(left + at.x, top + at.y) ?? null;
+  return hit !== null && (hit === own || own.contains(hit));
+}
+
+/**
+ * While fields are filled in no form of this document is sent, whoever wants it: a box that is a button, a list that sends
+ * by itself, or a script. What this gives back tells how often that was tried, and takes the stop away again.
+ */
+export function stopSending(): { tried: () => number; end: () => void } {
+  let count = 0;
+  const stop = (e: { preventDefault(): void; stopImmediatePropagation(): void }): void => {
+    count += 1;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  };
+  addEventListener('submit', stop, true);
+  return {
+    tried: () => {
+      const was = count;
+      count = 0;
+      return was;
+    },
+    end: () => {
+      removeEventListener('submit', stop, true);
+    },
+  };
+}
+
 export interface RawField {
   label: string;
   help: string;
@@ -526,6 +602,8 @@ export interface RawField {
   takesSeveral: boolean;
   /** Why Chrome itself would not let the form go with what stands in it. */
   invalid: string;
+  /** Which form of its document it belongs to. Empty: none. */
+  formPlace: string;
 }
 /** What a person who fills it in can see of one field. Its value is told only when `keeps` is true. */
 export function readField(el: Dom, keeps?: boolean): RawField {
@@ -567,6 +645,23 @@ export function readField(el: Dom, keeps?: boolean): RawField {
     [...names, el.getAttribute('placeholder'), el.name].find((x) => cut(x, 200) !== ''),
     2000,
   );
+  /** The form that it belongs to, also over the edge of a part of the page with a tree of its own. */
+  const formOf = (x: Dom): Dom | null => {
+    for (let at: Dom | null = x; at !== null; at = at.getRootNode().host ?? null) {
+      const found = at.form ?? at.closest('form');
+      if (found !== null) return found;
+    }
+    return null;
+  };
+  /** Which form of the document it is. Empty: none. */
+  const placeOf = (x: Dom | null): string => {
+    let place = '';
+    for (let at = x; at !== null; at = at.getRootNode().host ?? null) {
+      const same = at.getRootNode().querySelectorAll?.(at === x ? 'form' : '*') ?? [];
+      place = `/${(Array.prototype.slice.call(same) as Dom[]).indexOf(at)}${place}`;
+    }
+    return place;
+  };
   /** As good as not to be seen through is not to be seen: nobody would find it there. */
   const isClear = (x: Dom): boolean => {
     let left = 1;
@@ -602,7 +697,11 @@ export function readField(el: Dom, keeps?: boolean): RawField {
   const options =
     entries === null
       ? null
-      : chosen.slice(0, 1000).map((x) => ({ value: whole(x.value, 500), text: whole(x.text, 500) }));
+      : chosen.slice(0, 1000).map((x) => ({
+          value: whole(x.value, 500),
+          // A list shows the label of a choice where it has one, and else its text.
+          text: whole(cut(x.getAttribute('label'), 1) === '' ? x.text : x.getAttribute('label'), 500),
+        }));
   const valueOf = (): string => {
     if (drawn !== '') return '';
     if (el.isContentEditable === true) return el.innerText ?? '';
@@ -647,7 +746,8 @@ export function readField(el: Dom, keeps?: boolean): RawField {
           : '',
     error: isWrong ? (says ?? 'it does not take this') : '',
     link: typeof link === 'string' ? link.slice(0, 2000) : '',
-    isOff: el.matches(':disabled') || el.getAttribute('aria-disabled') === 'true',
+    // What only says that it is off goes out all the same.
+    isOff: isPlain ? el.matches(':disabled') : el.getAttribute('aria-disabled') === 'true',
     value: value.slice(0, 100_000),
     isCut,
     takesSeveral: el.tagName === 'SELECT' && el.multiple === true,
@@ -655,6 +755,7 @@ export function readField(el: Dom, keeps?: boolean): RawField {
       isPlain && form?.noValidate !== true && el.matches(':invalid')
         ? cut(el.validationMessage, 300) || 'it does not take this'
         : '',
+    formPlace: placeOf(formOf(el)),
   };
 }
 
@@ -671,20 +772,51 @@ export interface RawCarried {
   /** Only of one whose kind is `hidden`. */
   value: string;
 }
+/** One form of a document with everything that it would send, or what stands outside of any. */
+export interface RawWhole {
+  /** Which form it is. Empty: what stands outside of any. */
+  place: string;
+  /** How many questions a person sees in it. */
+  shown: number;
+  /** The one field at the top of many sites, by which they are searched. */
+  isSearch: boolean;
+  /** A person sees a button in it that sends it. */
+  hasButton: boolean;
+  /** Choices and fields that the page has made itself and that do not say what they send. */
+  unread: number;
+  carries: RawCarried[];
+}
 /**
- * Everything that this document would send with a form that a person sees, whatever the outline holds of it. Read by the
- * document alone, so that a field which came a moment ago is there as well.
+ * Every form of this document with all that it sends, whatever the outline holds of it. Read by the document alone, so that
+ * a field which came a moment ago is there as well.
  */
-export function readCarried(): RawCarried[] {
+export function readForms(): RawWhole[] {
   const list = (x: ArrayLike<Dom>): Dom[] => Array.prototype.slice.call(x) as Dom[];
+  /** The form that it belongs to, also over the edge of a part of the page with a tree of its own. */
+  const formOf = (x: Dom): Dom | null => {
+    for (let at: Dom | null = x; at !== null; at = at.getRootNode().host ?? null) {
+      const found = at.form ?? at.closest('form');
+      if (found !== null) return found;
+    }
+    return null;
+  };
+  /** Which form of the document it is. Empty: none. */
+  const placeOf = (x: Dom | null): string => {
+    let place = '';
+    for (let at = x; at !== null; at = at.getRootNode().host ?? null) {
+      const same = at.getRootNode().querySelectorAll?.(at === x ? 'form' : '*') ?? [];
+      place = `/${(Array.prototype.slice.call(same) as Dom[]).indexOf(at)}${place}`;
+    }
+    return place;
+  };
   const trees: (DomDocument | DomTree)[] = [document];
   for (let i = 0; i < trees.length && i < 2000; i++)
     for (const e of list(trees[i]?.querySelectorAll('*') ?? []))
       if (e.shadowRoot !== null) trees.push(e.shadowRoot);
+  const NATIVE = ['INPUT', 'SELECT', 'TEXTAREA'];
   const every =
     'input, select, textarea, [contenteditable], [role=checkbox], [role=switch], [role=radio], [role=radiogroup]';
-  const isDrawn = (e: Dom): boolean =>
-    !['INPUT', 'SELECT', 'TEXTAREA'].includes(e.tagName) && e.isContentEditable !== true;
+  const isDrawn = (e: Dom): boolean => !NATIVE.includes(e.tagName) && e.isContentEditable !== true;
   const isSeen = (e: Dom): boolean =>
     e.getBoundingClientRect().width > 1 &&
     e.getBoundingClientRect().height > 1 &&
@@ -699,50 +831,68 @@ export function readCarried(): RawCarried[] {
       return { e, key: `${name}/${place}` };
     });
   });
+  const BUTTONS = ['submit', 'button', 'image', 'reset'];
   const sends = all.filter(
     ({ e }) =>
-      !['submit', 'button', 'image', 'reset'].includes(e.type ?? '') &&
+      !BUTTONS.includes(isDrawn(e) ? '' : (e.type ?? '')) &&
       e.getAttribute('role') !== 'radiogroup' &&
       (!isDrawn(e) || ['checkbox', 'switch', 'radio'].includes(e.getAttribute('role') ?? '')) &&
       !ofCheck.test(e.name ?? '') &&
       !e.matches(':disabled'),
   );
-  // What belongs to a form of which nobody sees anything goes nowhere with the one that is filled in.
-  const shown = sends.filter(({ e }) => e.type !== 'hidden' && isSeen(e));
-  const size = (form: Dom | null): number => shown.filter(({ e }) => (e.form ?? null) === form).length;
-  const most = Math.max(0, ...shown.map(({ e }) => size(e.form ?? null)));
-  /** The one field at the top of many sites, by which they are searched. */
-  const isSearch = (form: Dom | null): boolean =>
-    form !== null &&
-    most > 1 &&
-    size(form) === 1 &&
-    shown.some(({ e }) => e.form === form && (e.type === 'search' || form.getAttribute('role') === 'search'));
-  return sends
-    .filter(({ e }) => size(e.form ?? null) > 0 && !isSearch(e.form ?? null))
-    .flatMap(({ e, key }): RawCarried[] => {
-      const isKept = e.tagName === 'INPUT' && e.type === 'hidden';
-      const name = (e.name ?? '') === '' ? e.id : (e.name ?? '');
-      // Chrome sends none that has no name.
-      if (isKept && (e.name ?? '') === '') return [];
-      const isTick = isDrawn(e) || ['checkbox', 'radio'].includes(e.type ?? '');
-      const isTicked = e.checked === true || (isDrawn(e) && e.getAttribute('aria-checked') === 'true');
-      const text = e.isContentEditable === true ? (e.innerText ?? '').trim() : (e.value ?? '');
-      return [
-        {
-          ...{ key, name: name.slice(0, 200), isKept, isFilled: isTick ? isTicked : text !== '' },
-          required: e.required === true || e.getAttribute('aria-required') === 'true',
-          value: isKept ? text : '',
-        },
-      ];
-    });
+  // A button that keeps its place when it is pressed is a choice, and a field of the page's own making can send anything.
+  const isOwn = (e: Dom): boolean =>
+    customElements.get(e.tagName.toLowerCase())?.formAssociated === true &&
+    list(e.shadowRoot?.children ?? []).every(
+      (x) => !NATIVE.includes(x.tagName) && x.querySelectorAll('input, select, textarea').length === 0,
+    );
+  const strange = trees
+    .flatMap((t) => list(t.querySelectorAll('*')))
+    .filter((e) => (e.tagName.includes('-') ? isOwn(e) : e.hasAttribute('aria-pressed')))
+    .filter((e) => isSeen(e) && (formOf(e) !== null || e.closest('fieldset, [role=group]') !== null));
+  const buttons = trees
+    .flatMap((t) => list(t.querySelectorAll('button, input[type=submit], input[type=image]')))
+    .filter((e) => (e.type ?? 'submit') !== 'button' && e.type !== 'reset' && isSeen(e));
+  const forms = [null, ...trees.flatMap((t) => list(t.querySelectorAll('form')))];
+  return forms.flatMap((form): RawWhole[] => {
+    const own = sends.filter(({ e }) => formOf(e) === form);
+    const seen = own.map(({ e }) => e).filter((e) => e.type !== 'hidden' && isSeen(e));
+    // The round buttons of one group are one question.
+    const asks = new Set(seen.map((e) => (e.type === 'radio' ? `radio ${e.name ?? ''}` : e)));
+    const hasButton = buttons.some((e) => formOf(e) === form);
+    const unread = strange.filter((e) => formOf(e) === form).length;
+    if (form === null ? asks.size + unread === 0 : asks.size + unread === 0 && !hasButton) return [];
+    const [only] = seen;
+    return [
+      {
+        ...{ place: placeOf(form), shown: asks.size, hasButton, unread },
+        isSearch:
+          asks.size === 1 &&
+          (only?.type === 'search' || (form ?? only)?.closest('[role=search], search') != null),
+        carries: own.flatMap(({ e, key }): RawCarried[] => {
+          const isKept = e.tagName === 'INPUT' && e.type === 'hidden';
+          const name = (e.name ?? '') === '' ? e.id : (e.name ?? '');
+          // Chrome sends none that has no name.
+          if (isKept && (e.name ?? '') === '') return [];
+          const isTick = isDrawn(e) || ['checkbox', 'radio'].includes(e.type ?? '');
+          const isTicked = e.checked === true || (isDrawn(e) && e.getAttribute('aria-checked') === 'true');
+          const text = e.isContentEditable === true ? (e.innerText ?? '').trim() : (e.value ?? '');
+          return [
+            {
+              ...{ key, name: name.slice(0, 200), isKept, isFilled: isTick ? isTicked : text !== '' },
+              required: e.required === true || e.getAttribute('aria-required') === 'true',
+              value: isKept ? text : '',
+            },
+          ];
+        }),
+      },
+    ];
+  });
 }
 /** The step that a form of several pages says it is at, and what else runs in its document. */
 export function readAround(): {
   step: string;
   scripts: string[];
-  hasFields: boolean;
-  /** How many fields there are that somebody could fill in, seen or not. */
-  count: number;
   /** Where the other steps lead that stand beside that one. */
   steps: string[];
 } {
@@ -750,7 +900,6 @@ export function readAround(): {
   const step = list('[aria-current=step], [class*=step i][class*=active i], [role=progressbar]')[0];
   const text = step?.innerText ?? step?.getAttribute('aria-valuetext') ?? '';
   const own = document.location.origin;
-  const fields = 'input:not([type=hidden]):not([type=submit]):not([type=button]), select, textarea';
   const beside = Array.prototype.slice.call(
     step?.closest('ol, ul, nav, [role=list], [role=tablist]')?.querySelectorAll('a[href]') ?? [],
   ) as Dom[];
@@ -758,8 +907,6 @@ export function readAround(): {
   return {
     step: text.replace(/\s+/g, ' ').trim().slice(0, 200),
     scripts: from.filter((o, i) => o !== '' && o !== own && from.indexOf(o) === i),
-    hasFields: list('input:not([type=hidden]), select, textarea').length > 0,
-    count: list(fields).length,
     steps: beside.map((a) => (typeof a.href === 'string' ? a.href : '')).filter((h) => h !== ''),
   };
 }

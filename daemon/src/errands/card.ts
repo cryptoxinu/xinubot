@@ -43,9 +43,21 @@ function pressOf(r: Reader, e: Errand): string | undefined {
   return row === undefined ? undefined : String(row['id']);
 }
 
+/** What became of each release. The ledger keeps what nobody knew once; here stands what is known of it now. */
+function releasesOn(r: Reader, e: Errand): ErrandCard['releases'] {
+  const isThere = e.state === 'accepted' || e.resolved === 'arrived';
+  return releasesOf(r, e.id)
+    .filter((x) => x.state !== 'unknown' || e.resolved !== 'not_arrived')
+    .map((x) => (x.state === 'unknown' && isThere ? { ...x, state: 'done' as const } : x))
+    .slice(-MOST_SHOWN)
+    .map(shownRelease);
+}
+
 export function bodyOf(p: ErrandParts, r: Reader, e: Errand): ErrandCard {
   const isSheet = SHEETS.has(e.step) && e.by !== null;
-  const gaps = isSheet ? sheetOf({ r, space: e.space, answers: p.answers() }, e, e.rev).gaps : [];
+  const { gaps, editors } = isSheet
+    ? sheetOf({ r, space: e.space, answers: p.answers() }, e, e.rev)
+    : { gaps: [], editors: [] };
   const offer = isSheet ? offerOf(p, r, e.pendingId) : undefined;
   const press = pressOf(r, e);
   const { unclear } = e.plan;
@@ -54,7 +66,8 @@ export function bodyOf(p: ErrandParts, r: Reader, e: Errand): ErrandCard {
     ...(e.proposedBy === undefined ? {} : { proposedBy: e.proposedBy }),
     ...(e.record === undefined ? {} : { record: e.record }),
     ...(offer === undefined ? {} : { offer }),
-    ...{ sending: 'ask_me', gaps, releases: releasesOf(r, e.id).slice(-MOST_SHOWN).map(shownRelease) },
+    ...{ sending: 'ask_me', gaps, releases: releasesOn(r, e) },
+    ...(editors.length === 0 ? {} : { editors }),
     ...(unclear === undefined
       ? {}
       : { unclear: { ref: unclear.ref, label: unclear.label, why: unclear.why } }),
@@ -78,6 +91,9 @@ export function drawCard(p: ErrandParts, t: Tx, e: Errand, by: string | null = n
     return change(t, e.id, p.clock.now(), { cardId });
   }
   const row = t.prepare('SELECT state, body FROM cards WHERE id = ?').get([e.cardId]);
+  // It has its answer, and what the engine has learned since still belongs on it.
+  if (row?.['state'] === 'resolved' && !sameJson(body, JSON.parse(String(row['body']))))
+    t.updateCard(e.cardId, { body, fallback: inWords(e) });
   if (row?.['state'] !== 'open') return e;
   const isOver = ENDS.has(e.step) || (e.step === 'unconfirmed' && e.resolved !== undefined);
   if (!isOver && sameJson(body, JSON.parse(String(row['body'])))) return e;

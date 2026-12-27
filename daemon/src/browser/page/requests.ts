@@ -1,0 +1,163 @@
+import { createHash } from 'node:crypto';
+import type { Request } from 'playwright-core';
+
+/** The form that a press is to send. */
+export interface Sending {
+  isReal: boolean;
+  method: string;
+  action: string;
+  /** What stands in its fields, as one line each. No secret is among them. */
+  values: string[];
+  /** The same with those that are too short to say anything where they stand by chance. */
+  all: string[];
+}
+/** One request and its answer. A redirect makes a further one. */
+export interface Hop {
+  request: Request;
+  status: number | null;
+}
+/** One request of a press, however often it was led on. */
+export interface PressRequest {
+  request: Request;
+  /** Each address that it was led to, the first one first. */
+  hops: Hop[];
+  /** `page`: a document. `form`: a page that sends its form by itself. `other`: something is only asked for. */
+  kind: 'page' | 'form' | 'other';
+  /** To the site of the page. Whatever counts its visitors goes elsewhere, and so do some forms. */
+  isOwn: boolean;
+  status: number | null;
+  /** No other answer comes to it. */
+  isOver: boolean;
+}
+
+/** Statuses that lead on to another address. */
+export const LED_ON: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
+/** The next request asks for a page and carries nothing: whoever answered so has dealt with what it got. */
+const SEES_OTHER: ReadonlySet<number> = new Set([301, 302, 303]);
+/** They say nothing for good: the site may have it, or may get it still. */
+const OPEN: ReadonlySet<number> = new Set([408, 409, 425, 429]);
+const isFine = (status: number | null | undefined): boolean =>
+  status != null && status >= 200 && status < 300;
+const isNo = (status: number | null): boolean => status !== null && status >= 400;
+export const ONLY_ASKS: ReadonlySet<string> = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+/**
+ * What became of a request that took the form along. The answer to the form itself counts: a page of thanks that is not
+ * there after it does not make a refusal of a form that was taken.
+ */
+function fateOf({ hops }: PressRequest): 'taken' | 'refused' | 'unsure' {
+  // An address that has moved gets the same form once more, and its answer is the one.
+  const at = hops.find((h) => h.status !== 307 && h.status !== 308);
+  if (at === undefined || at.status === null) return 'unsure';
+  const { status } = at;
+  if (isFine(status)) return 'taken';
+  if (SEES_OTHER.has(status)) return isFine(hops.at(-1)?.status) ? 'taken' : 'unsure';
+  return status >= 400 && status < 500 && !OPEN.has(status) ? 'refused' : 'unsure';
+}
+
+/** One answer to a form from everything that the press has sent. Null: nobody can say what it is. */
+export function answerTo(
+  form: Sending,
+  sent: readonly PressRequest[],
+): { status: number; method: string } | null {
+  const all = sent.filter((s) => s.isOwn);
+  const mine = all.filter((s) => s.kind !== 'other' && isOfForm(s.request, form));
+  const last = mine.at(-1);
+  if (last === undefined || !mine.every((s) => s.isOver)) return null;
+  const fates = new Set(mine.map(fateOf));
+  const [fate] = fates;
+  if (fates.size > 1 || fate === 'unsure') return null;
+  // Taken, and then something that belongs to it failed: nobody can say what that was.
+  const beside = all.filter((s) => s.kind === 'form' && !mine.includes(s));
+  if (fate === 'taken' && beside.some((s) => s.status === null || isNo(s.status))) return null;
+  const at = fate === 'taken' ? last.hops.at(-1) : last.hops.find((h) => isNo(h.status));
+  return { status: at?.status ?? 0, method: last.request.method() };
+}
+
+export const flat = (s: string): string => s.normalize('NFC').replace(/\s+/gu, ' ').trim();
+const decoded = (s: string): string => {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+};
+/** All that is said in a body, whichever of the usual ways it is written in. */
+function wordsIn(url: string, body: string | undefined): string {
+  const said = [decoded(url)];
+  const query = URL.parse(url)?.searchParams;
+  if (query !== undefined) said.push(...query.values());
+  if (body !== undefined) {
+    said.push(body, ...new URLSearchParams(body).values());
+    try {
+      JSON.parse(body, (_, v: unknown) => {
+        if (typeof v === 'string' || typeof v === 'number') said.push(String(v));
+        return v;
+      });
+    } catch {
+      // It is written in another way.
+    }
+  }
+  return flat(said.join('\n'));
+}
+
+/** Whether this request took the form along: as Chrome sends it, or as a script does that sends what stands in it. */
+export function isOfForm(q: Request, form: Sending): boolean {
+  const [url, to] = [URL.parse(q.url()), URL.parse(form.action)];
+  if (form.isReal && q.isNavigationRequest() && url !== null && to !== null) {
+    const isThere = url.origin === to.origin && url.pathname === to.pathname;
+    if (isThere && form.method === 'post' && q.method() === 'POST') return true;
+    if (isThere && form.method === 'get' && q.method() === 'GET' && url.search !== '') return true;
+  }
+  // Whatever is only asked for is a question about the form, and not the form.
+  if (ONLY_ASKS.has(q.method()) || form.values.length === 0) return false;
+  const said = wordsIn(q.url(), q.postData() ?? undefined);
+  const there = form.values.filter((v) => said.includes(v)).length;
+  return form.values.length <= 2 ? there === form.values.length : there * 2 > form.values.length;
+}
+
+const digest = (kind: string, text: string, as: 'hex' | 'base64'): string =>
+  createHash(kind).update(text).digest(as);
+/** What stays the same of a text in base64, wherever in a longer one it stands. */
+const inBase64 = (text: string): string[] =>
+  [0, 1, 2].flatMap((before) => {
+    const all = Buffer.from(`${'\0'.repeat(before)}${text}`)
+      .toString('base64')
+      .replace(/=+$/, '');
+    const own = all.slice(before === 0 ? 0 : before + 1, -1);
+    return own.length < 6 ? [] : [own];
+  });
+/** Of a value the usual ways in which a script writes it so that nobody reads it by the way. */
+function codesOf(value: string): string[] {
+  const small = value.toLowerCase();
+  const digits = value.replace(/\D/g, '');
+  const spelled = [value, small, ...(/^[+\d\s().-]{7,}$/.test(value) ? [digits, `+${digits}`] : [])];
+  return [...new Set(spelled)].flatMap((v) => [
+    ...inBase64(v),
+    Buffer.from(v).toString('hex'),
+    ...['sha256', 'sha1', 'md5'].flatMap((k) => [
+      digest(k, v, 'hex'),
+      digest(k, v, 'base64').replace(/=+$/, ''),
+    ]),
+  ]);
+}
+/** Looks for values in what leaves a page. */
+export class Finder {
+  readonly #values: readonly string[];
+  readonly #codes: readonly string[];
+  constructor(values: readonly string[]) {
+    // What is shorter stands in every other address by chance.
+    this.#values = values.filter((v) => v.length >= 4);
+    this.#codes = this.#values.flatMap(codesOf);
+  }
+  isIn(url: string, body: string | undefined): boolean {
+    const said = wordsIn(url, body);
+    if (this.#values.some((v) => said.includes(v))) return true;
+    const plain = said.replaceAll('-', '+').replaceAll('_', '/');
+    const small = said.toLowerCase();
+    return this.#codes.some((c) => (/^[0-9a-f]+$/.test(c) ? small.includes(c) : plain.includes(c)));
+  }
+}
+/** Whether an address has one of these values as a whole behind its question mark, as a form has that is sent so. */
+export const asks = (url: string, values: ReadonlySet<string>): boolean =>
+  [...(URL.parse(url)?.searchParams.values() ?? [])].some((v) => v !== '' && values.has(flat(v)));

@@ -78,8 +78,11 @@ test(
       if (typeof place.remove === 'string') return assert.fail('it is a function');
       place.remove(x, [String(first['id'])], 'tmb_1', []);
     });
-    const row = d.rows('SELECT address, purpose, record, app_key FROM errands')[0];
-    assert.deepEqual({ ...row }, { address: '', purpose: '', record: null, app_key: first['app_key'] });
+    const row = d.rows('SELECT address, purpose, record, form_digest, app_key FROM errands')[0];
+    assert.deepEqual(
+      { ...row },
+      { address: '', purpose: '', record: null, form_digest: '', app_key: first['app_key'] },
+    );
     assert.equal(d.rows('SELECT 1 FROM errand_lines').length, 0);
 
     await asks();
@@ -117,16 +120,41 @@ for (const [what, path, more] of [
     const run = d.run();
     await d.signs();
     assert.equal(await d.ends(run), 'succeeded', d.story());
-    const { id } = d.errand();
+    const { id, pressed_at } = d.errand();
     assert.equal(await d.ask(thread, `Apply at ${SITE}/apply for me`), 'needs_owner', d.story());
     assert.notEqual(d.errand()['id'], id, d.story());
     await d.fills(ANSWERS, true);
     assert.deepEqual(
       [d.card().earlier.map((e) => e.errandId), d.card().record?.again, d.card().offer],
-      [[id], { errandId: id, ticked: false }, undefined],
+      [[id], { errandId: id, at: pressed_at, ticked: false }, undefined],
       d.story(),
     );
   });
+
+test('again.explicit: "Send again" holds for the last one that the owner knew of', skip, async (t) => {
+  const d = await errandDay(t, (bot) => [
+    ...[bot.open(`${SITE}/apply`), bot.ask(), bot.fill(), bot.press('submit', 'Submit application')],
+    ...[says('It is sent.'), bot.open(`${SITE}/apply`), bot.ask(), bot.fill()],
+    // Another one with the same request has gone out since the owner signed.
+    bot.press(
+      'submit',
+      'Submit application',
+      change("UPDATE errands SET pressed_at = pressed_at + 1 WHERE state = 'accepted'"),
+    ),
+    says('It did not go out.'),
+  ]);
+  const thread = await d.thread();
+  for (const again of [undefined, true] as const) {
+    await d.ask(thread, `Apply at ${SITE}/apply for me`);
+    await d.fills(ANSWERS, true);
+    if (again) await d.fills({}, true, again);
+    const run = d.run();
+    await d.signs();
+    assert.equal(await d.ends(run), 'succeeded', d.story());
+  }
+  assert.equal(d.web.hits('/apply/sent'), 1, d.story());
+  assert.match(d.story(), /the same request went out before/);
+});
 
 test(
   'booking.free: a visit that is said to cost nothing is reserved on one signature, and one with a deposit is the owner’s',

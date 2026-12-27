@@ -117,6 +117,8 @@ export interface FormField {
   link?: string;
   /** Nothing can be put into it now. */
   isOff?: true;
+  /** A click on it sends a form or leads to another page, whatever its role says of it. */
+  fires?: true;
 }
 export interface FormFacts {
   /** The look at the page that every `ref` in it is of. */
@@ -126,8 +128,13 @@ export interface FormFacts {
   sendsTo: string[];
   /** How and to which address each button that sends one sends its form. */
   sendsAt: string[];
-  /** What the page sends along by fields that nobody was ever to see. `digest`: of the value. */
-  along: { name: string; digest: string }[];
+  /**
+   * What the page sends along by fields that nobody was ever to see, and what its buttons add. `digest`: of the value.
+   * `text`: the value, when it is short enough to be compared with what the owner has signed.
+   */
+  along: { name: string; digest: string; text?: string }[];
+  /** Why nobody can say what is sent, or whether it can be watched: it is the owner's. */
+  doubt?: 'two_forms' | 'other_site' | 'window';
   /** Fields that hold something, or that have to, and that nobody can look at or answer here. */
   loose: string[];
   /** Parts and fields that did not say what they are. */
@@ -153,12 +160,17 @@ export interface FormFacts {
   challenge?: ChallengeSeen;
   /** A page to sign in at, or one that leads there. */
   signIn?: 'form' | 'link';
-  /** After a press: `nothing` was asked of any site, the answer to the form was `seen`, or nobody can say what came of it. */
-  pressed: 'nothing' | 'seen' | 'unsure';
+  /**
+   * After a press: `nothing` has left the page, it was `held` back whole since it was to go to somebody who is not on the
+   * sheet, the answer to the form was `seen`, or nobody can say what came of it.
+   */
+  pressed: 'nothing' | 'held' | 'seen' | 'unsure';
   /** The answer to the very request that took the form along. */
   lastRequest?: { status: number; method: string };
   /** Whoever the page wanted to send it to, and was not let. */
   strayed?: string;
+  /** The same as origins, for a sheet that names them. Empty: it was to go through another window. */
+  wanted?: string[];
 }
 /** Why nobody is signed in now. */
 export type SignInFailure =
@@ -204,6 +216,8 @@ export interface Press {
   files?: readonly { name: string; data: Uint8Array }[];
   /** The origins that what stands in the form may go to. Until the page is left it goes to no other. */
   to?: readonly string[];
+  /** This act is to send the form. With `to` and without this, nothing that it does may send one. */
+  sends?: true;
   /**
    * Called before the page is touched at all, and again when the pointer is there and nothing has been given to the page
    * yet. What it throws ends the act with the proof that nothing was done.
@@ -231,6 +245,8 @@ export interface BrowserService {
   pin(leaseId: string, until: number, why: PinReason): void;
   unpin(leaseId: string): void;
   form(l: TabLease): Promise<FormFacts>;
+  /** The owner goes on in this page: nothing holds back any more what it sends. */
+  letGo(leaseId: string): Promise<void>;
   capture(l: TabLease): Promise<BlobRef>;
   showChallenge(l: TabLease, o: { cardId?: string; until: number }): Promise<ChallengeEnd>;
   hold(leaseId: string, why: HoldReason): Promise<{ release(): Promise<void> }>;

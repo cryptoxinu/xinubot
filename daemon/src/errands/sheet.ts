@@ -1,6 +1,7 @@
 import type { ErrandChange, ErrandConsent, ErrandGap, ErrandLine, ErrandRecord, Json } from '@xinu/proto';
 import { canonicalJson, sha256Hex } from '@xinu/proto/signing';
 import type { MoneyLines } from '../browser/classify.ts';
+import { namesOn } from './along.ts';
 import { isEmptyValue } from './canonical.ts';
 import { proposedLine } from './meaning.ts';
 import { type SourceParts, type Value, digestOfValue, questionOf, shownOf, valueOf } from './sources.ts';
@@ -17,6 +18,8 @@ export const digestOfRecord = (r: ErrandRecord): string => sha256Hex(canonicalJs
 export interface Sheet {
   record: ErrandRecord;
   gaps: ErrandGap[];
+  /** For each line how the page wants it, so that the owner can change it as they would have answered it. */
+  editors: ErrandGap[];
   /** What is typed, by the field. Of a file its digest. */
   values: Map<string, string>;
   /** Nothing that the page wants is open, so the owner can sign it. */
@@ -36,8 +39,12 @@ function ownOfPage(f: KeptField): PlanLine | null {
   return { field: f.id, source: { kind: 'default', field: f.id, digest: sha256Hex(f.value) } };
 }
 
-export const fieldsOf = (p: Pick<Plan, 'pages'>): { page: number; field: KeptField }[] =>
-  p.pages.flatMap(({ page, fields }) => fields.map((field) => ({ page, field })));
+/** Every question at its first place, as the page asked it last: it can have come to want it, or to offer something else. */
+export function fieldsOf(p: Pick<Plan, 'pages'>): { page: number; field: KeptField }[] {
+  const all = new Map<string, { page: number; field: KeptField }>();
+  for (const { page, fields } of p.pages) for (const field of fields) all.set(field.id, { page, field });
+  return [...all.values()];
+}
 
 /** Every line for these pages: what was planned, else an approved answer that is sure to be meant, else what the page has. */
 export function linesFor(p: SourceParts, plan: Pick<Plan, 'pages' | 'lines'>): PlanLine[] {
@@ -87,6 +94,7 @@ export function sheetOf(p: SourceParts, e: Errand, rev: number, o: { isLaidOut?:
   const lines: ErrandLine[] = [];
   const consents: ErrandConsent[] = [];
   const gaps: ErrandGap[] = [];
+  const editors: ErrandGap[] = [];
   const values = new Map<string, string>();
   const planned = new Map((o.isLaidOut === true ? plan.lines : linesFor(p, plan)).map((l) => [l.field, l]));
   for (const { page, field: f } of fieldsOf(plan)) {
@@ -107,6 +115,7 @@ export function sheetOf(p: SourceParts, e: Errand, rev: number, o: { isLaidOut?:
       continue;
     }
     if (line.source.kind === 'draft') gaps.push(gapOf(p, { page, f, line }));
+    else editors.push(gapOf(p, { page, f, line }));
     values.set(f.id, v.value);
     lines.push({
       ...{ field: f.id, page, label: cut(f.label, 2000), shown: cut(v.shown, 20_000), source: v.source },
@@ -141,14 +150,14 @@ export function sheetOf(p: SourceParts, e: Errand, rev: number, o: { isLaidOut?:
     puzzle: pages.some((x) => x.puzzle !== 'none'),
     carries: {
       to: [...new Set(pages.flatMap((x) => x.to))].sort(),
-      names: [...new Set(pages.flatMap((x) => x.names))].sort(),
+      names: namesOn(pages),
     },
     ...(count === 0 ? {} : { money: { said, count, digest } }),
     ...(again === undefined ? {} : { again }),
     limit: plan.limit,
   };
   const isOpen = gaps.some((g) => g.draft === undefined && g.required);
-  return { record, gaps, values, isReady: !isOpen && again?.ticked !== false };
+  return { record, gaps, editors, values, isReady: !isOpen && again?.ticked !== false };
 }
 /** What the pages say of money. Of a page that has changed since only what it says now. */
 function moneyIn(pages: readonly KeptPage[]): MoneyLines {
