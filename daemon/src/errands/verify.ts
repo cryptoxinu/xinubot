@@ -4,7 +4,7 @@ import { compare, isEmptyValue, type Now } from './canonical.ts';
 import { untold } from './map.ts';
 import type { LineRow } from './store.ts';
 import type { FileGiven } from './tab.ts';
-import type { ErrandRecord, Errand, Field, KeptField, KeptPage, PageMap, Plan } from './types.ts';
+import type { Button, ErrandRecord, Errand, Field, KeptField, KeptPage, PageMap, Plan } from './types.ts';
 
 export const RANK = { none: 0, unknown: 1, payment: 2 } as const;
 export interface FieldNow {
@@ -63,6 +63,17 @@ export function requireSamePlace(e: Errand, record: ErrandRecord, map: PageMap):
 export const keptOn = (plan: Pick<Plan, 'pages' | 'more'>, page: number): KeptPage[] =>
   [...plan.pages, ...plan.more].filter((x) => x.page === page);
 
+/** The one that is pressed there, by its last word. */
+export const buttonOn = (kept: readonly KeptPage[]): Button | undefined =>
+  kept.findLast((k) => k.button !== undefined)?.button;
+/** The pages of which nobody has said which of their buttons is pressed, with those that it can be. */
+export const undecided = (plan: Pick<Plan, 'pages' | 'more'>): { page: number; buttons: Button[] }[] =>
+  [...new Set([...plan.pages, ...plan.more].map((k) => k.page))].flatMap((page) => {
+    const kept = keptOn(plan, page);
+    const buttons = kept.flatMap((k) => k.buttons);
+    return buttonOn(kept) !== undefined || buttons.length === 0 ? [] : [{ page, buttons }];
+  });
+
 const quoted = (s: string): string => `"${s.slice(0, 200)}"`;
 const choiceIn = (f: KeptField, value: string): string | undefined =>
   f.options?.find((o) => o.value === value)?.text;
@@ -102,6 +113,8 @@ export function requireAsSigned(
   if (control?.class !== o.is) stop('this control is not what it was when the owner signed');
 
   const kept = keptOn(e.plan, map.page);
+  // One button is signed for: its word, what it adds and where it sends the page. Any other is not pressed, whatever it does.
+  if (buttonOn(kept)?.id !== control?.id) stop('this is not the button that stands on the sheet');
   if (map.to.some((x) => !kept.some((k) => k.to.includes(x))))
     stop('the form would go to another address than the one on the sheet');
   const values = o.lines.map((l) => l.value);

@@ -163,7 +163,9 @@ export class ErrandTabs {
   }
   #mapOf(e: Errand, facts: FormFacts, page: number): PageMap {
     const { plan } = this.#p.store().readTx((r) => readErrand(r, e.id));
-    return mapOf(facts, { key: this.#p.key.now(), formDigest: e.formDigest, page, classed: plan.classed });
+    const chosen = [...plan.pages, ...plan.more].flatMap((k) => k.button?.id ?? []);
+    const { classed } = plan;
+    return mapOf(facts, { key: this.#p.key.now(), formDigest: e.formDigest, page, classed, chosen });
   }
   async close(e: Errand): Promise<void> {
     const there = this.#open.get(e.id);

@@ -79,7 +79,10 @@ export function errandTool(o: ErrandToolParts): Tool {
     return say(ctx, {
       ...{ errandId: e.id, map: shownMap(look.map), pagesRead: e.plan.pages.length, isWhole: e.plan.isWhole },
       ...{ ...plan, earlier: earlier ?? [] },
-      note: 'nothing is typed yet: `plan` the gaps, then `ask` puts one sheet before the owner',
+      note:
+        plan['undecided'] === undefined
+          ? 'nothing is typed yet: `plan` the gaps, then `ask` puts one sheet before the owner'
+          : 'nothing is typed yet: first name the one button of each page in `undecided`, with `plan` and `buttons`, or with `ask` and `control` where its class is unknown',
     });
   };
   const open = async (args: unknown, ctx: ToolContext): Promise<ToolResult> => {
@@ -213,6 +216,7 @@ export function errandTool(o: ErrandToolParts): Tool {
             errandId: id,
             lines: { type: 'array', items: LINE, maxItems: 300 },
             files: { type: 'array', items: digest, maxItems: 20 },
+            buttons: { type: 'array', items: id, maxItems: 20 },
           },
           ['errandId'],
         ),

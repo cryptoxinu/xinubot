@@ -6,6 +6,7 @@ import type { Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import { drawCard } from './card.ts';
 import { end, isLapsed, layOut, set, sourcesIn, wake } from './flow.ts';
+import { withButton } from './pages.ts';
 import type { ErrandParts } from './parts.ts';
 import { fieldsOf } from './sheet.ts';
 import { fileIn, ownLine, valueOf } from './sources.ts';
@@ -14,6 +15,7 @@ import { change, readErrand } from './store.ts';
 import { wordOf } from './tab.ts';
 import type { Errand, KeptField, PlanLine } from './types.ts';
 import { OVER } from './types.ts';
+import { undecided } from './verify.ts';
 
 const wrong = (why: string): never => {
   throw new XinuError('invalid_argument', why);
@@ -86,13 +88,16 @@ function edit(p: ErrandParts, t: Tx, e: Errand, a: ErrandEdit): void {
 function classify(p: ErrandParts, t: Tx, e: Errand, a: Extract<ErrandAnswer, { kind: 'class' }>): void {
   const { unclear, ...plan } = e.plan;
   if (e.step !== 'class' || unclear?.ref !== a.ref) return late('nobody asks about this control any more');
-  const { page, fields } = unclear;
+  const { page, fields, button } = unclear;
   const word = wordOf(unclear.label);
   const is = a.is === 'sends' ? ('final' as const) : ('step' as const);
   const others = plan.classed.filter((c) => c.page !== page || c.word !== word);
   const classed = [...others, { word, page, fields, is }];
-  const isSigned = e.signedRev !== undefined && e.signedRev === e.rev;
-  wake(p, t, set(p, t, e, isSigned ? 'running' : 'planning', 'working', { plan: { ...plan, classed } }));
+  // Where none was chosen yet, it is the one that is pressed there. It stands on no sheet, so the owner signs one with it.
+  const isPressed = undecided(plan).some((x) => x.page === page);
+  const next = withButton({ ...plan, classed }, page, { ...button, class: is }, { isPressed });
+  const isSigned = !isPressed && e.signedRev !== undefined && e.signedRev === e.rev;
+  wake(p, t, set(p, t, e, isSigned ? 'running' : 'planning', 'working', { plan: next }));
 }
 
 /** Approves for the next form what the owner has typed on this one. */

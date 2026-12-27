@@ -1383,23 +1383,8 @@ export class Tab {
     return {
       ...{ snapshotId: look.id, url: this.url, origin: this.origin, fields },
       sendsTo: unique(forms.map((f) => f.actionOrigin)).toSorted(),
-      sendsAt: unique(
-        known.flatMap(([, k]) => {
-          const form = k.raw?.form;
-          if (form?.isReal !== true || k.facts?.submits !== true) return [];
-          return [
-            `${form.method.toUpperCase()} ${URL.parse(form.action, this.#frameAt(k)?.url())?.href ?? ''}`,
-          ];
-        }),
-      ),
-      // The button that is pressed sends its own name with the rest.
-      along: [
-        ...beside.along,
-        ...buttons.flatMap((r) =>
-          r.name === '' || r.inputType === 'image' ? [] : [alongOf(r.name, r.value)],
-        ),
-      ],
-      ...{ loose: beside.loose, unread },
+      sendsAt: unique(known.flatMap(([, k]) => this.#sendsAt(k) ?? [])),
+      ...{ along: beside.along, loose: beside.loose, unread },
       ...(doubt === undefined ? {} : { doubt }),
       ...(step === undefined ? {} : { stepText: step }),
       ...(steps.length === 0 ? {} : { steps: steps.slice(0, MOST_STEPS) }),
@@ -1417,7 +1402,7 @@ export class Tab {
       controls: known.flatMap(([ref, k]) =>
         k.facts === null || FIELDS.has(k.line.role) || k.line.role === 'link'
           ? []
-          : [{ ref, name: k.line.name, class: this.#classOf(ref, k), submits: k.facts.submits === true }],
+          : [this.#controlOf(ref, k)],
       ),
       payment: { ...look.money, chargeWords: chargesOn(texts) },
       money: moneyLines(texts),
@@ -1427,6 +1412,22 @@ export class Tab {
   /** What each document says, by whose it is. Without the frames there is only one. */
   #saidBy(said: readonly RawMoney[]): { origin: string; text: string }[] {
     return said.map((d) => ({ origin: d.origin, text: d.text.slice(0, MOST_TEXT) }));
+  }
+  /** How and to which address this button sends its form. */
+  #sendsAt(k: Known): string | null {
+    const form = k.raw?.form;
+    if (form?.isReal !== true || k.facts?.submits !== true) return null;
+    return `${form.method.toUpperCase()} ${URL.parse(form.action, this.#frameAt(k)?.url())?.href ?? ''}`;
+  }
+  #controlOf(ref: string, k: Known): FormFacts['controls'][number] {
+    const [to, { raw }] = [this.#sendsAt(k), k];
+    const submits = k.facts?.submits === true;
+    const adds = submits && raw !== null && raw.name !== '' && raw.inputType !== 'image';
+    return {
+      ...{ ref, name: k.line.name, class: this.#classOf(ref, k), submits },
+      ...(to === null ? {} : { to }),
+      ...(adds ? { sends: alongOf(raw.name, raw.value) } : {}),
+    };
   }
   #classOf(ref: string, k: Known): ControlClass {
     return this.#judge(k, { kind: 'click', ref }).class;
