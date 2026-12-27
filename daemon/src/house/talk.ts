@@ -1,4 +1,4 @@
-import type { CardRecord, HouseAsk, HouseAskStep, HouseCard, Json, PartId } from '@xinu/proto';
+import type { CardRecord, HouseAsk, HouseAskStep, HouseCard, HouseSetting, Json, PartId } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
@@ -146,6 +146,37 @@ export class HouseTalk {
     const { ability, value } = first;
     this.#askFirst(t, at, [{ parts: ids(targets.map((x) => x.part)), set: [{ ability, value }] }]);
   }
+  // For `media/talk.ts`, which reads what is said of music.
+
+  /** There is nothing to do, and the owner hears why. */
+  say(t: Tx, at: Place, line: string): undefined {
+    this.#put(t, at, { line, parts: [] });
+  }
+  /** Any of these can be meant. The answer holds for this once: "it" is no name for a thing. */
+  which(t: Tx, at: Place, parts: readonly string[], set: HouseSetting): undefined {
+    const ask = { kind: 'which' as const, parts: ids(parts), set: [set] };
+    this.#put(t, at, { line: WHICH, parts: ask.parts, ask });
+  }
+  /** Does what a sentence of the owner asks, or asks first where any other sentence would. */
+  carry(
+    t: Tx,
+    at: Place,
+    targets: readonly Target[],
+    { cause, age, isFree, also }: { cause: Cause; age: number; isFree: boolean; also: string },
+  ): undefined {
+    const isLate = age > FRESH_MS;
+    if (isLate || (targets.length > MOST_AT_ONCE && !isFree)) {
+      const wishes = [...new Map(targets.map((x) => [JSON.stringify(x.value), x])).values()];
+      const steps = wishes.map(({ ability, value }) => ({
+        parts: ids(
+          targets.flatMap((x) => (JSON.stringify(x.value) === JSON.stringify(value) ? [x.part] : [])),
+        ),
+        set: [{ ability, value }],
+      }));
+      this.#askFirst(t, at, steps, { also, ...(isLate ? { age } : {}) });
+    } else this.#do(t, at, { groups: [{ targets }], cause, also });
+  }
+
   /** What a bot does. */
   do(t: Tx, at: Asked, targets: readonly Target[], cause: Cause): Started {
     return this.#do(t, at, { groups: [{ targets }], cause, ...taint(at) });
