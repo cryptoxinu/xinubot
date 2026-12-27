@@ -81,6 +81,7 @@ public final class Workspace {
   @ObservationIgnored private let daemonPub: String
   @ObservationIgnored private let identities: any IdentityStore
   @ObservationIgnored private let ownNotices: OwnNotices
+  @ObservationIgnored private var lastTimerChange: Task<Void, Never>?
   @ObservationIgnored private let buildEnds: Date?
   /// False on a Mac whose disk is not encrypted: what is here goes when the app closes.
   public let keepsData: Bool
@@ -190,6 +191,10 @@ public final class Workspace {
 
   /// Not in front: the app was woken for a moment, and nobody looks at it.
   func open(isInFront: Bool = true) async {
+    // A previous run may have ended after saving the preference but before replacing the notices.
+    if isInFront && !showsPreviews {
+      orderTimers { [notices] in await notices.hidePreviews(forPending: Notice.timers) }
+    }
     let ownerState = ownerState
     let store = store
     // The engine keeps this for its whole life, and `ownerState` keeps the engine.
@@ -556,7 +561,63 @@ public final class Workspace {
   public func show(previews: Bool) throws {
     try change { $0.previews = previews }
     showsPreviews = previews
-    if !previews { try? identities.noticePictures?.clear() }
+    if !previews {
+      orderTimers { [notices] in
+        async let reminders: Void = notices.hidePreviews(forPending: FiringNotice.prefix)
+        await notices.hidePreviews(forPending: Notice.timers)
+        await reminders
+      }
+      try? identities.noticePictures?.clear()
+    }
+  }
+
+  /// A change of previews must see a start already under way, and must not put back a stopped timer.
+  @discardableResult
+  private func orderTimers<Result: Sendable>(
+    _ work: @escaping @MainActor () async -> Result
+  ) -> Task<Result, Never> {
+    let next = Task { [lastTimerChange] in
+      await lastTimerChange?.value
+      return await work()
+    }
+    lastTimerChange = Task { _ = await next.value }
+    return next
+  }
+
+  public func ring(_ id: String, title: String, body: String, at date: Date) async -> Bool {
+    if noticePermission == .notAsked { await allowNotices() }
+    guard noticePermission == .allowed else { return false }
+    return await orderTimers { [self] in
+      guard !isClosed else { return false }
+      let words: Bool
+      do {
+        guard let identity = try identities.identity(), identity.keys == keys else { return false }
+        words = showsPreviews && identity.previews == true
+      } catch {
+        // Without a readable preview choice the timer can still ring.
+        words = false
+      }
+      let notice = Notice(
+        id: id, title: words ? title : Notice.plainTitle, body: words ? body : Notice.plainBody,
+        level: .timeSensitive, rings: true, comesOverApp: true)
+      do {
+        try await notices.schedule(notice, .at(date))
+        return true
+      } catch {
+        return false
+      }
+    }.value
+  }
+
+  public func silence(_ ids: [String]) async {
+    guard !ids.isEmpty else { return }
+    await orderTimers { [notices] in await notices.withdraw(ids) }.value
+  }
+
+  public func ringing() async -> [String] {
+    await orderTimers { [notices] in
+      await notices.pending().filter { $0.hasPrefix(Notice.timers) }
+    }.value
   }
 
   public static let noticePictureLimit = NoticePictures.limit

@@ -102,26 +102,6 @@ extension Workspace: StageHost {
   public func keptViews() -> AsyncStream<[KeptView]?> { store.observeKeptViews() }
   public func sendAgain(_ item: String) async throws { try await outbox.resend(item) }
   public func discard(_ item: String) async throws { try await outbox.discard(item) }
-  public func ring(_ id: String, title: String, body: String, at date: Date) async -> Bool {
-    if noticePermission == .notAsked { await allowNotices() }
-    guard noticePermission == .allowed else { return false }
-    let notice = Notice(
-      id: id, title: showsPreviews ? title : Notice.plainTitle,
-      body: showsPreviews ? body : Notice.plainBody, level: .timeSensitive, rings: true,
-      comesOverApp: true)
-    do {
-      try await notices.schedule(notice, .at(date))
-      return true
-    } catch {
-      return false
-    }
-  }
-  public func silence(_ ids: [String]) async {
-    if !ids.isEmpty { await notices.withdraw(ids) }
-  }
-  public func ringing() async -> [String] {
-    await notices.pending().filter { $0.hasPrefix(Notice.timers) }
-  }
   /// A large file takes a while to write, so it is done beside the main actor.
   @concurrent nonisolated public func viewerCopy(
     _ data: Data, named name: String

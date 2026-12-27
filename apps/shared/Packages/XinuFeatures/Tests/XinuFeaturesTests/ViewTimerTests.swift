@@ -1,9 +1,10 @@
 import Foundation
 import Testing
-import XinuDemo
 import XinuPlatform
+import XinuSecurity
 
 @testable import XinuCards
+@testable import XinuDemo
 @testable import XinuFeatures
 @testable import XinuKit
 @testable import XinuSync
@@ -45,6 +46,74 @@ import XinuPlatform
     timers.stop(key)
     await timers.settled()
     #expect(set(demo).isEmpty)
+  }
+
+  @Test func turningWordsOffReplacesPendingNoticesWithoutMovingTheTimer() async throws {
+    let (demo, workspace, stage) = try await opened(.allowed)
+    try workspace.show(previews: true)
+    let deadline = Date(timeIntervalSince1970: 4_102_444_800.75)
+    let id = KitTimers.id(key, deadline, 90)
+    stage.timers.run(key, until: deadline, of: 90, title: "Bake 7", body: "Third fold")
+    await stage.timers.settled()
+    #expect(set(demo).first?.title == "Bake 7")
+    let reminder = FiringNotice.id(of: "rem:atlas/r-water:one")
+    let other = Notice(id: "other", title: "Other", body: "Unchanged")
+    demo.notifier.schedule(Notice(id: reminder, title: "Atlas", body: "Water"), .at(deadline))
+    demo.notifier.schedule(other, .at(deadline))
+
+    try workspace.show(previews: false)
+    #expect(await workspace.ringing() == [id])
+    let pending = demo.notifier.state.withLock { $0.scheduled }
+    let timer = try #require(pending.first { $0.notice.id == id })
+    #expect(timer.time == .at(deadline))
+    #expect(
+      timer.notice
+        == Notice(
+          id: id, title: Notice.plainTitle, body: Notice.plainBody, level: .timeSensitive,
+          rings: true, comesOverApp: true))
+    let held = try #require(pending.first { $0.notice.id == reminder })
+    #expect(held.notice.title == Notice.plainTitle && held.notice.body == Notice.plainBody)
+    #expect(pending.contains { $0.notice == other })
+    demo.notifier.ring(id)
+    #expect(demo.notifier.state.withLock { $0.rung.contains(timer.notice) })
+  }
+
+  @Test func aQuickChangeBackDoesNotRestoreWordsOrRestartAStoppedTimer() async throws {
+    let (demo, workspace, _) = try await opened(.allowed)
+    try workspace.show(previews: true)
+    let deadline = Date(timeIntervalSince1970: 4_102_444_800)
+    let id = KitTimers.id(key, deadline, 60)
+    #expect(await workspace.ring(id, title: "Bake 7", body: "Fold", at: deadline))
+    try workspace.show(previews: false)
+    try workspace.show(previews: true)
+    #expect(await workspace.ringing() == [id])
+    #expect(set(demo).first?.body == Notice.plainBody)
+
+    #expect(await workspace.ring(id, title: "Bake 8", body: "Rest", at: deadline))
+    #expect(set(demo).first?.title == "Bake 8")
+    try workspace.show(previews: false)
+    await workspace.silence([id])
+    #expect(await workspace.ringing().isEmpty)
+  }
+
+  @Test func aTimerLeftByAnEarlierRunAndANewStartUseTheSavedChoice() async throws {
+    let demo = try await Demo(.talks, session: session, pace: .milliseconds(1))
+    let deadline = Date(timeIntervalSince1970: 4_102_444_800)
+    let id = KitTimers.id(key, deadline, 60)
+    demo.notifier.schedule(Notice(id: id, title: "Bake 7", body: "Fold"), .at(deadline))
+    demo.notifier.state.withLock { $0.permission = .allowed }
+    await demo.client.start()
+    guard case .open(let workspace) = demo.client.phase else { throw CancellationError() }
+    #expect(await workspace.ringing() == [id])
+    #expect(set(demo).first?.body == Notice.plainBody)
+
+    try workspace.show(previews: true)
+    var identity = try #require(try demo.identities.identity())
+    identity.previews = false
+    demo.identities.save(.paired(identity))
+    #expect(await workspace.ring(id, title: "Bake 8", body: "Rest", at: deadline))
+    #expect(set(demo).first?.title == Notice.plainTitle)
+    #expect(set(demo).first?.body == Notice.plainBody)
   }
 
   /// All screens share the timers, also when none of them is open, and a new start of the app finds what still runs.
