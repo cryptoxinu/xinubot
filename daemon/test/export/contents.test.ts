@@ -85,11 +85,14 @@ test('export.contents: newer cards keep their words without the live computer, f
 test('export.contents: the picture that the owner gave a bot of this space goes along, and that of another bot does not', async (t) => {
   const lab = await exportLab(t);
   const [mine, others] = ['IN-FACE', 'OUT-FACE'].map((data) =>
-    lab.store.tx((tx) =>
-      lab.blobs.putIn(tx, Buffer.from(data), {
+    lab.store.tx((tx) => {
+      const file = lab.blobs.putIn(tx, Buffer.from(data), {
         ...{ mediaType: 'image/jpeg', origin: 'owner', labels: NO_LABELS },
-      }),
-    ),
+      });
+      // As whoever gives a bot its picture does. A file that nobody holds is in no copy.
+      lab.blobs.addRef(tx, file.sha256);
+      return file;
+    }),
   );
   // The second one works in no space.
   for (const bot of ['primary', 'ada']) await lab.edit({ path: `bots/${bot}/BOT.yaml`, text: 'name: One\n' });

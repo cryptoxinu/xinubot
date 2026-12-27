@@ -41,7 +41,7 @@ test('bot.said_picture: what the owner says of a picture that they sent is in fo
     );
     return {
       id: String(card?.['id']),
-      text: String((JSON.parse(String(card?.['body'])) as JsonObject)['text']),
+      text: (JSON.parse(String(card?.['body'])) as { text: string }).text,
     };
   };
   const results = () => JSON.stringify(d.server.calls().at(-1));
