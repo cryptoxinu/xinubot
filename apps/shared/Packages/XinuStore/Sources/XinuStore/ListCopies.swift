@@ -14,6 +14,18 @@ public struct ListCopy: Sendable, Equatable {
   public func read<Value: Decodable>(as type: Value.Type) -> Value? {
     try? JSONDecoder().decode(type, from: json)
   }
+
+  /// A long list takes a while to write and to read, so whoever asks on the main actor asks here. Nil: it has a value that
+  /// cannot be written.
+  @concurrent nonisolated public static func written<Value: Encodable & Sendable>(
+    _ value: Value, readAt: Millis
+  ) async -> ListCopy? {
+    (try? JSONEncoder().encode(value)).map { ListCopy(json: $0, readAt: readAt) }
+  }
+
+  @concurrent nonisolated public func opened<Value: Decodable & Sendable>(
+    as type: Value.Type
+  ) async -> Value? { read(as: type) }
 }
 
 /// What a page shows before the first answer and without one: the routines, and the tasks between bots.

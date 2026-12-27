@@ -392,6 +392,27 @@ import XinuStore
     #expect(try await workspace.store.list("a list")?.read(as: [String].self) == ["after"])
   }
 
+  /// A list that notes where it was written and read.
+  private struct Noted: Codable, Sendable {
+    var onMain: [Bool] = []
+    init() {}
+    init(from decoder: any Decoder) throws {
+      onMain = try decoder.singleValueContainer().decode([Bool].self) + [Thread.isMainThread]
+    }
+    func encode(to encoder: any Encoder) throws {
+      var box = encoder.singleValueContainer()
+      try box.encode([Thread.isMainThread])
+    }
+  }
+
+  /// Thousands of rows take a while to write and to read, and the page is moved with a finger meanwhile.
+  @Test func aLongListIsWrittenAndReadBesideThePage() async throws {
+    let (_, workspace) = try await open(.empty)
+    _ = try await workspace.readList("a list", at: 1) { Noted() }
+    let kept = try #require(await workspace.copy(of: "a list", as: Noted.self))
+    #expect(kept.list.onMain == [false, false], "first how it was written, then how it was read")
+  }
+
   private func remove(from demo: Demo, _ workspace: Workspace) async throws {
     let before = workspace.purges
     let purge = XinuProtocol.PurgeApplied(

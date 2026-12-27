@@ -70,8 +70,8 @@ final class TrackersModel {
   /// The list as this device kept it, until the Mac has answered.
   private func recall() async {
     let purges = host.purges
-    guard let answer = await host.storedList(Self.listName)?.read(as: TrackersAnswer.self),
-      host.isClean(purges), held == nil
+    guard let stored = await host.storedList(Self.listName),
+      let answer = await stored.opened(as: TrackersAnswer.self), host.isClean(purges), held == nil
     else { return }
     held = Held(all: Self.named(answer), purges: purges)
   }
