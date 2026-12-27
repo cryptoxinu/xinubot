@@ -177,7 +177,9 @@ import XinuSync
       ErrorBody(
         code: .conflict, message: "", retryable: false,
         details: ["reason": .string("changed"), "state": .string("open")]))
-    let states: [AutomationRunAnswer.State] = [.started, .next, .waits, .not, .unknown("new")]
+    let states: [AutomationRunAnswer.State] = [
+      .started, .soon, .next, .waits, .not, .unknown("new"),
+    ]
     let views = Samples.routines().automations
     let ref = AutomationRef(bot: "poppy", slug: "shop", version: 2, digest: "d")
     var all = [
