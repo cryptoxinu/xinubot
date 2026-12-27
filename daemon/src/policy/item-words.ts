@@ -5,6 +5,7 @@ import { isLocalOnlyKey } from './host-view.ts';
 import { MAC_KEYS, MAC_LICENCE, spaceOfMacKey } from './mac-items.ts';
 import { mailSwitchIn } from './mail-items.ts';
 import { SETUP_WORDS, TELEGRAM_KEYS } from './telegram-items.ts';
+import { slackItemIn } from './slack-items.ts';
 
 const money = (micro: unknown): string =>
   typeof micro === 'number' ? `$${(micro / 1_000_000).toFixed(2)}` : 'an amount that cannot be read';
@@ -149,6 +150,15 @@ function setting(key: string, value: Json): string {
     return value === null
       ? 'Xinu Bot may no longer read the chats of your Telegram bot'
       : SETUP_WORDS.replace(/\.$/, '');
+  const slack = slackItemIn(key);
+  if (slack?.of === 'starts_work')
+    return `New messages in one of your Slack accounts ${value === true ? 'may start work' : 'start no work any more'}`;
+  if (slack !== null)
+    return value === 'none'
+      ? 'A Slack conversation is closed to your bots'
+      : value === 'write'
+        ? 'Your bots may write in a Slack conversation'
+        : 'Your bots only read in a Slack conversation';
   if (key.startsWith('connection.')) return `A connection ${value === true ? 'stands still' : 'goes on'}`;
   if (key.startsWith('skill:')) return `Skill ${named(key.slice('skill:'.length))}: ${said(value)}`;
   const [bot = '', space = '', name = ''] = key.split('/');
