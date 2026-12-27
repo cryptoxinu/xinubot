@@ -112,6 +112,33 @@ export const sharesPlace = (a: string, b: string): boolean => {
   const of = partsOf(b);
   return partsOf(a).some((x) => of.some((y) => isSamePart(x, y)));
 };
+/** Keep the words and numbers that distinguish desks, streets and terminals in the same town. */
+function locationOf(place: string): { words: string; country: string } {
+  const parts = folded(place).split(/\s*,\s*/);
+  const last = parts.at(-1) ?? '';
+  const country = parts.length > 1 && isCountry(last) ? last : '';
+  if (country !== '') parts.pop();
+  const words = parts
+    .join(' ')
+    .replaceAll(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
+    .trim();
+  return { words, country };
+}
+
+/** A shorter mention cannot erase details. Adding them alone does not mean the booking moved. */
+export function placeChange(now: string, next: string): 'keep' | 'fill' | 'move' {
+  const before = locationOf(now);
+  const after = locationOf(next);
+  if (after.words === '') return 'keep';
+  if (before.words === '') return 'fill';
+  if (before.country && after.country && before.country !== after.country) return 'move';
+  if (before.words === after.words) return 'keep';
+  if (sharesPlace(now, next)) {
+    if (` ${before.words} `.includes(` ${after.words} `)) return 'keep';
+    if (` ${after.words} `.includes(` ${before.words} `)) return 'fill';
+  }
+  return 'move';
+}
 /** What a journey to there is called. */
 function townOf(place: string): string | null {
   const all = partsOf(place);
@@ -205,6 +232,8 @@ export function rowOfBooking(p: Told, all: readonly Segment[]): Segment | 'sever
   );
   if (same.length === 0) return null;
   const numbered = same.filter((s) => codeOf(s.service) === codeOf(p.service));
+  // A car has no service number. Its pick-up town can change without changing the booking key.
+  if (p.kind === 'car' && numbered.length === 1) return only(numbered);
   if (p.service !== '') {
     if (numbered.length > 0) return nearest(p, numbered) ?? 'several';
     return nearest(

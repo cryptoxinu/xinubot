@@ -260,6 +260,25 @@ test('reminders.car: one before the pick-up and one before the return, at the ho
   isQuiet(x);
 });
 
+test('reminders.place: a change of desk in the same town reaches the pick-up reminder', async (t) => {
+  const x = await tripsDaemon(t);
+  const times = { start: x.at(60), end: x.at(100) };
+  x.comes(car(times));
+  await x.looked();
+  x.comes(car(times, { startPlace: 'Lisbon Downtown' }));
+  await x.looked();
+  assert.deepEqual(
+    x
+      .trips()
+      .at(-1)
+      ?.segments.map((s) => [s.startPlace, s.status]),
+    [['Lisbon Downtown', 'changed']],
+  );
+  await x.to(momentOf(times.start) - DAY);
+  await x.hasTold(1);
+  assert.match(x.told()[0]?.summary ?? '', /^Sun Cars, Lisbon Downtown\./);
+});
+
 test('reminders.off: a cancelled car is quiet, and one that is booked late is told at once', async (t) => {
   const x = await tripsDaemon(t);
   const times = { start: x.at(80), end: x.at(100) };

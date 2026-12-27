@@ -1,13 +1,13 @@
-import type { JsonObject } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { onQuestion, putQuestion } from '../gateway/asked.ts';
 import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
+import { unionLabels } from '../store/tx.ts';
 import { TRIPS, mayChange } from './domains.ts';
 import type { Booked } from './extractors/booking.ts';
 import { dayWords } from './gaps.ts';
 import type { SourceItem } from './items.ts';
-import { type Revision, findCollection, findRow, liveRows, revisionsOf } from './rows.ts';
+import { type Revision, findCollection, findRow, labelsIn, liveRows, revisionsOf } from './rows.ts';
 import {
   type Segment,
   codeOf,
@@ -15,11 +15,11 @@ import {
   hourOfWhen,
   newTrip,
   ofTrip,
+  placeChange,
   rowOfBooking,
   rowWithoutCode,
   segmentOf,
   segmentsIn,
-  sharesPlace,
   tripsFor,
 } from './segments.ts';
 import type { RecordStore } from './store.ts';
@@ -73,21 +73,23 @@ const isLess = (s: Segment, next: Booked['start'], now: Segment['start']): boole
 /** An hour for a day that stands there already moves nothing. */
 const isMore = (s: Segment, next: Booked['start'], now: Segment['start']): boolean => isLess(s, now, next);
 
-/** What this mail says otherwise than the row. A place of the same town is the same place. */
+/** What this mail says otherwise than the row. */
 function changesOf(row: Segment, p: Booked): Values {
   if (p.isCancelled) return row.status === 'cancelled' ? {} : { status: 'cancelled' };
   const out: Values = {};
   let isMoved = false;
   const time = (field: 'start' | 'end'): void => {
     const [next, now] = [p[field], row[field]];
-    if (next === null || same(next, now as never) || isLess(row, next, now)) return;
+    if (next === null || same(next, now) || isLess(row, next, now)) return;
     out[field] = { ...next };
     isMoved ||= now !== null && !isMore(row, next, now);
   };
   const place = (field: 'start_place' | 'end_place', next: string | null, now: string): void => {
-    if (next === null || (now !== '' && (folded(next) === folded(now) || sharesPlace(next, now)))) return;
+    if (next === null) return;
+    const change = placeChange(now, next);
+    if (change === 'keep') return;
     out[field] = next;
-    isMoved ||= now !== '';
+    isMoved ||= change === 'move';
   };
   time('start');
   time('end');
@@ -110,7 +112,7 @@ const NEEDED = {
   ...{ car: ['start', 'end', 'start_place', 'hours'], other: ['start', 'end', 'start_place', 'end_place'] },
 } as const satisfies Record<Booked['kind'], readonly string[]>;
 const valuesOf = (p: Booked): Values => ({
-  ...{ service: p.service, start: p.start as never, end: p.end as never },
+  ...{ service: p.service, start: p.start, end: p.end },
   ...{ start_place: p.startPlace, end_place: p.endPlace, hours: p.hours },
 });
 const nameOf = (p: Booked): string => [p.provider, p.service ?? ''].filter((x) => x !== '').join(' ');
@@ -215,7 +217,7 @@ function ask(t: Tx, w: From, { id, part, trips }: { id: string; part: Booked; tr
         space: w.space,
         row: id,
         of: asked.map((name) => ofTrip(name, all)[0]?.id ?? ''),
-      } as JsonObject,
+      },
     },
     w.now,
   );
@@ -225,14 +227,20 @@ function ask(t: Tx, w: From, { id, part, trips }: { id: string; part: Booked; tr
 export function onWhichTrip(store: () => RecordStore, clock: Clock): void {
   onQuestion(WHICH, (t, card, { answer, kept }, { deviceId }) => {
     if (card.kind !== 'question' || answer === OWN) return;
+    const index = card.body.options?.indexOf(answer) ?? -1;
+    if (index < 0) return;
     const { space, row, of } = kept as { space: string; row: string; of: string[] };
     const c = findCollection(t, space, TRIPS);
     if (c === null) return;
-    const chosen = answer === ALL ? of : of.slice(card.body.options.indexOf(answer)).slice(0, 1);
-    const into = chosen.map((id) => segmentIn(t, c, id)).find((s) => s !== null);
+    const chosen = answer === ALL ? of : of.slice(index, index + 1);
+    const selected = chosen.flatMap((id) => segmentIn(t, c, id) ?? []);
+    const [into] = selected;
     const moved = segmentIn(t, c, row);
     if (into === undefined || moved === null) return;
-    const names = [into, moved, ...chosen.flatMap((id) => segmentIn(t, c, id) ?? [])].map((s) => s.trip);
+    const question = t.prepare('SELECT labels FROM cards WHERE id = ?').get([card.id]);
+    if (question === undefined) return;
+    const labels = unionLabels(into.labels, labelsIn(question['labels']));
+    const names = [moved, ...selected].map((s) => s.trip);
     const all = liveRows(t, c).map(segmentOf);
     const parts = new Map(names.flatMap((n) => ofTrip(n, all)).map((s) => [s.id, s]));
     const changeId = store().newChange();
@@ -240,14 +248,14 @@ export function onWhichTrip(store: () => RecordStore, clock: Clock): void {
       if (folded(s.trip) !== folded(into.trip) && (answer === ALL || s.id === moved.id))
         store().write(t, {
           ...{ space, collection: TRIPS, key: {}, recordId: s.id, changeId, values: { trip: into.trip } },
-          ...{ origin: 'owner', deviceId, labels: findRow(t, into.id)?.labels ?? card.labels },
+          ...{ origin: 'owner', deviceId, labels },
           evidence: [{ kind: 'owner', ref: deviceId, digest: '', observedAt: clock.now() }],
         });
   });
 }
-const segmentIn = (r: Reader, c: Collection, id: string): Segment | null => {
+const segmentIn = (r: Reader, c: Collection, id: string) => {
   const row = id === '' ? null : findRow(r, id);
   return row === null || row.deletedAt !== null || row.collection !== c.slug || row.space !== c.space
     ? null
-    : segmentOf(row);
+    : { ...segmentOf(row), labels: row.labels };
 };

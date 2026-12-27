@@ -10,6 +10,7 @@ import { tripOf } from '../../src/trackers/trip-card.ts';
 import type { Booked } from '../../src/trackers/extractors/booking.ts';
 import {
   type TripsLab,
+  ACCOUNT,
   AIR,
   CARS,
   HOTEL,
@@ -137,6 +138,33 @@ test('trips.changes: a change with the code from the right place is written at o
   });
 });
 
+test('trips.places: details fill in a location, and a new terminal or return desk moves it', async (t) => {
+  const x = await tripsLab(t);
+  x.mail([car({ startPlace: 'Lisbon', endPlace: 'Porto Airport' })], CARS);
+  const { id } = x.segment('car');
+  x.mail([car()], CARS);
+  const detailed = x.segment('car');
+  assert.deepEqual([detailed.id, detailed.startPlace, detailed.status], [id, car().startPlace, 'booked']);
+  for (const startPlace of ['Lisbon', 'Lisbon, Portugal', 'Lisbon Airport', 'LISBON AIRPORT TERMINAL 1']) {
+    const out = x.mail([car({ startPlace })], CARS);
+    assert.deepEqual(out.trips, []);
+    assert.deepEqual(x.segment('car'), detailed);
+  }
+
+  const moved = car({ startPlace: 'Lisbon Airport, Terminal 2', endPlace: 'Porto Downtown' });
+  assert.equal(x.mail([moved], OTHER).proposals.length, 1);
+  assert.deepEqual(x.segment('car'), detailed);
+  const out = x.mail([moved], CARS);
+  assert.deepEqual(out.trips, [detailed.trip]);
+  const now = x.segment('car');
+  assert.deepEqual(
+    [now.id, now.startPlace, now.endPlace, now.status],
+    [id, moved.startPlace, moved.endPlace, 'changed'],
+  );
+  x.mail([car({ startPlace: 'Porto Airport' })], CARS);
+  assert.equal(x.segment('car').startPlace, 'Porto Airport');
+});
+
 test('trips.listed: a name on the list of the owner changes a booking as the one behind it does, and a mailbox for anybody never', async (t) => {
   const x = await tripsLab(t);
   const template = shippedTemplates().find((s) => s.slug === 'trips') ?? assert.fail();
@@ -226,7 +254,9 @@ test('trips.distinct: what fits two things is asked or left out, and never guess
     assert.equal(x.segment('car').trip, 'Lisbon, May 2027');
     x.answers('The fair');
     assert.equal(x.segment('car').trip, 'The fair');
-    assert.equal(x.revisions(x.segment('car').id).at(-1)?.origin, 'owner');
+    const revision = x.revisions(x.segment('car').id).at(-1);
+    assert.equal(revision?.origin, 'owner');
+    assert.ok(revision.labels.privateSources.includes(ACCOUNT));
   });
 });
 

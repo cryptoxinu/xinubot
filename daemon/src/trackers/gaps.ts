@@ -134,12 +134,15 @@ function closedDesks(all: readonly Segment[]): Gap[] {
       )
       .sort((a, b) => b.lands - a.lands)[0];
     if (flight === undefined) return [];
-    const day = dayOfWhen(start);
     const closing = closingOf(car.hours);
+    // Advance the local clock (possibly into tomorrow) before applying the offset at closing.
     const closes =
       closing === null
         ? null
-        : momentOf({ local: `${day}T00:00`, timeZone: start.timeZone }) + closing * 60_000;
+        : Temporal.PlainDate.from(dayOfWhen(start))
+            .toPlainDateTime()
+            .add({ minutes: closing })
+            .toZonedDateTime(start.timeZone).epochMilliseconds;
     const lands = `${nameOf(flight.s)} lands at ${hourOfWhen(flight.end)}`;
     const said =
       closes !== null && closing !== null && flight.lands >= closes

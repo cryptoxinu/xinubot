@@ -92,6 +92,23 @@ test('trips.gaps: a closed desk, a car that waits in vain, two things at once an
   assert.deepEqual(problems([late, bed, car({ status: 'cancelled' }), back]), []);
 });
 
+test('trips.desk: closing follows the local clock through both clock changes and midnight', () => {
+  const desk = (landing: string, pickup: string, hours = '08:00 - 20:00') => {
+    const plane = { ...back, start: null, end: when(landing, NY) };
+    const rental = car({ startPlace: JFK, start: when(pickup, NY), end: null, hours });
+    return gapsOf([plane, rental])
+      .filter((g) => g.desk !== undefined)
+      .map((g) => g.problem);
+  };
+  assert.deepEqual(desk('2027-11-07T19:30', '2027-11-07T19:45'), []);
+  assert.deepEqual(desk('2027-03-14T20:00', '2027-03-14T20:15'), [
+    'Blue Air BA 213 lands at 20:00, and the desk of Sun Cars closes at 20:00.',
+  ]);
+  assert.deepEqual(desk('2027-03-14T04:15', '2027-03-13T23:30', '18:00 - 04:00'), [
+    'Blue Air BA 213 lands at 04:15, and the desk of Sun Cars closes at 04:00.',
+  ]);
+});
+
 test('trips.hours: the closing time of a desk is read when it is a time, and else nobody guesses', () => {
   for (const [text, closes] of [
     ['08:00 - 20:00', 20 * 60],
