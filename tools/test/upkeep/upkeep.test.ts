@@ -4,10 +4,11 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { ROOT } from '../../src/lib.ts';
 import { type Have, haveOf } from '../../src/upkeep/have.ts';
-import { type Issue, type Send, TITLE, wordsOf, writeIssue } from '../../src/upkeep/issue.ts';
+import { type Issue, TITLE, wordsOf, writeIssue } from '../../src/upkeep/issue.ts';
 import { type List, type Thing, readList } from '../../src/upkeep/list.ts';
 import { type Ask, lookAround } from '../../src/upkeep/look.ts';
 import { parsed } from '../../src/workflows.ts';
+import { issues } from './issues.ts';
 
 const DAY = 24 * 60 * 60_000;
 const NOW = Date.parse('2027-02-03T05:20:00Z');
@@ -25,25 +26,6 @@ const listOf = (more: Partial<List> = {}): List => ({
   unread: [],
   ...more,
 });
-
-/** The issues of a repository, as far as this uses them. */
-function issues(there: (Issue & { body?: string })[] = []): {
-  send: Send;
-  there: typeof there;
-  sent: string[];
-} {
-  const sent: string[] = [];
-  const send: Send = (method, path, body) => {
-    sent.push(`${method} ${path.split('?')[0] ?? ''}`);
-    if (method === 'GET') return Promise.resolve(there);
-    const one = there.find((i) => path === `issues/${i.number}`);
-    if (method === 'PATCH') return Promise.resolve(Object.assign(one ?? assert.fail(path), body));
-    const made = { number: there.length + 1, state: 'open', user: { login: 'github-actions[bot]' } };
-    there.push({ ...made, ...(body as { title: string }) });
-    return Promise.resolve({});
-  };
-  return { send, there, sent };
-}
 
 test('upkeep.issue: there is one however often it runs, it closes when nothing is left, and opens again', async () => {
   // Anybody may open one with this name.
@@ -143,7 +125,12 @@ const PAGES: Record<string, unknown> = {
   'three/server/releases?per_page=100&page=1': Array.from({ length: 100 }, (_, i) =>
     release(`b${300 - i}`, 1, early),
   ),
-  'three/server/releases?per_page=100&page=2': [release('b200', 8, early), release('b199', 9, early)],
+  'three/server/releases?per_page=100&page=2': [
+    release('b202', 8, early),
+    release('b201', 8, { draft: true }),
+    release('b200', 8),
+    release('b199', 9),
+  ],
   'one/act/releases?per_page=100&page=1': [
     release('v8.0.0', 3),
     release('v7.1.0', 10),
@@ -214,6 +201,41 @@ test('upkeep.look: other roots are named, and a page that has changed its form i
   const { things, unread } = await lookAround({ have, ask: asks(other), faults, now: NOW });
   assert.ok(things.some((t) => t.kind === 'roots'));
   assert.deepEqual(unread, ['node', 'machines', 'silent']);
+});
+
+test('upkeep.look: a first try is never named, also where its maker has nothing else', async () => {
+  const tries = [
+    release('b300', 30, early),
+    release('b299', 40, early),
+    release('b298', 50, { draft: true }),
+  ];
+  const other = { ...PAGES, 'three/server/releases?per_page=100&page=1': tries };
+  const { things, unread } = await lookAround({ have, ask: asks(other), faults, now: NOW });
+  assert.deepEqual(
+    things.filter((t) => t.name === 'model-server'),
+    [],
+  );
+  assert.deepEqual(unread, ['model-server', 'silent']);
+});
+
+test('upkeep.look: an answer without days that can be read is named, and is not "nothing new"', async () => {
+  const nodes = PAGES['nodejs.org/dist/index.json'] as object[];
+  const forms: [name: string, page: string, answer: unknown][] = [
+    ['@some/thing', '@some%2fthing', { time: {} }],
+    ['@some/thing', '@some%2fthing', { time: { created: ago(900), modified: ago(1) } }],
+    ['@some/thing', '@some%2fthing', { time: { '1.9.0': ago(50), '1.10.0': 'last week' } }],
+    ['@some/thing', '@some%2fthing', { time: { '1.10.0': { at: ago(9) } } }],
+    ['node', 'nodejs.org/dist/index.json', nodes.map((one) => ({ ...one, date: 'soon' }))],
+    ['one/act', 'one/act/releases?per_page=100&page=1', [{ ...release('v7.1.0', 10), published_at: null }]],
+    ['one/act', 'one/act/releases?per_page=100&page=1', [{ tag_name: 'v7.1.0', published_at: ago(10) }]],
+  ];
+  for (const [name, page, answer] of forms) {
+    const ask = asks({ ...PAGES, [page]: answer });
+    const { things, unread } = await lookAround({ have, ask, faults, now: NOW });
+    const what = `${name}: ${JSON.stringify(answer)}`;
+    assert.ok(unread.includes(name), what);
+    assert.ok(!things.some((t) => t.name === name), what);
+  }
 });
 
 test('upkeep.look: it reads all that this repository stands on', () => {
