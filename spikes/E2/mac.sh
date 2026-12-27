@@ -31,4 +31,33 @@ for line in open(sys.argv[1]):
         print('  starts:', ' '.join(e['event']['exec'].get('args', []))[:300])
 P
 find "$at/home" | head -30 | sed "s#$at#<trial>#"
-GITHUB_ACTIONS=true TMPDIR="$at" node "$here/stream.ts" "$program" "$out"
+# The rules that ship let no job read the hosts file and none wait on a port. The program does both before its first word.
+# So it is tried with a little more each time, and the first level with which it speaks is the one for the whole look. The
+# rules are changed in this machine's own copy only.
+#   none    the rules that ship
+#   hosts   it may read /etc/hosts, which every program of a Mac may read
+#   listen  besides, it may wait on ports of the loopback; it reaches none that it was not given
+#   itself  besides, it reaches every port of the loopback, so also what others have there: not a level to ship
+python3 -I - "$here/../../daemon/src/tools/shell/profile.ts" <<'P'
+import sys
+at = sys.argv[1]
+text = open(at).read()
+mark = "    // It is asked in two parts,"
+assert text.count(mark) == 1
+more = '''    ...(['listen', 'itself'].includes(process.env['LEVEL'] ?? '')
+      ? ['(allow network-bind network-inbound (local tcp "localhost:*"))']
+      : []),
+    ...(process.env['LEVEL'] === 'itself' ? ['(allow network-outbound (remote tcp "localhost:*"))'] : []),
+'''
+open(at, 'w').write(text.replace(mark, more + mark))
+P
+enough=''
+for level in none hosts listen itself; do
+  printf '\n#### level %s\n' "$level"
+  GITHUB_ACTIONS=true TMPDIR="$at" LEVEL=$level ONLY=locked node "$here/stream.ts" "$program" "$out" > "$at/$level.txt" 2>&1 || true
+  cut -c1-1500 "$at/$level.txt"
+  if grep -q '^its first line, before any word: after' "$at/$level.txt"; then enough=$level; break; fi
+done
+echo "#### the least with which it speaks: ${enough:-none of them}"
+[ -n "$enough" ] || exit 0
+GITHUB_ACTIONS=true TMPDIR="$at" LEVEL=$enough node "$here/stream.ts" "$program" "$out"

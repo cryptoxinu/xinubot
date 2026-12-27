@@ -7,7 +7,8 @@
  */
 import { type ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
-import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
+import { type IncomingMessage, type ServerResponse, createServer, request } from 'node:http';
+import { request as requestTls } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -25,6 +26,8 @@ const base = realpathSync(mkdtempSync(join(tmpdir(), 'e2s-')));
 const obj = (v: unknown): Obj => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Obj) : {});
 const later = (ms: number): Promise<null> => new Promise((up) => setTimeout(() => up(null), ms));
 const TOKEN = 'made-up-for-one-run';
+/** How much more than the rules that ship the sandbox gives on a Mac: `mac.sh` says what each word means. */
+const LEVEL = process.env['LEVEL'] || 'none';
 
 const hosts = new Map<string, Set<string>>();
 /** One way out for each setup, so that it is known who asked. */
@@ -140,7 +143,7 @@ async function start(p: Place, args: string[]): Promise<Up> {
       proxy: { id: 'trial', host: '127.0.0.1', port: p.proxyPort, username: 'trial', password: 'trial' },
       limits: { ...JOB_LIMITS, memoryBytes: 3 * 1024 ** 3, processes: 16, timeoutMs: Infinity },
       reach: {
-        ...{ readFiles: [], readRoots: [dirname(program)], writeRoots: [p.home, p.work, ...(p.more ?? [])] },
+        ...{ readFiles: LEVEL === 'none' ? [] : ['/private/etc/hosts'], readRoots: [dirname(program)], writeRoots: [p.home, p.work, ...(p.more ?? [])] },
         ...{ startRoots: [dirname(program)], noStart: [], noStartRoots: [p.home, p.work, ...(p.more ?? [])], noRead: [] },
       },
     },
@@ -241,8 +244,16 @@ class Talk {
   readonly up: Up;
   readonly began = Date.now();
   #wake = new Set<() => void>();
+  #isOver = false;
   constructor(up: Up) {
     this.up = up;
+    void up.ended
+      .then(() => later(300))
+      .then(() => {
+        this.#isOver = true;
+        for (const w of this.#wake) w();
+      });
+    up.stdin.on('error', () => undefined);
     createInterface({ input: up.stdout }).on('line', (l) => {
       try {
         this.events.push({ ...obj(JSON.parse(l)), after: Date.now() - this.began });
@@ -257,7 +268,7 @@ class Talk {
     const until = Date.now() + ms;
     for (;;) {
       const found = this.events.slice(from).find((e) => e['event'] === kind);
-      if (found !== undefined || Date.now() >= until) return found ?? null;
+      if (found !== undefined || this.#isOver || Date.now() >= until) return found ?? null;
       await new Promise<void>((up) => {
         const go = (): void => (clearTimeout(timer), this.#wake.delete(go), up());
         const timer = setTimeout(go, Math.min(500, until - Date.now()));
@@ -266,6 +277,7 @@ class Talk {
     }
   }
   say(content: string): void {
+    if (this.#isOver) return;
     this.up.stdin.write(`${JSON.stringify({ event: 'user', message: { content } })}\n`);
   }
   async ask(content: string, ms = 25_000): Promise<Obj | null> {
@@ -316,7 +328,10 @@ async function run(setup: Setup): Promise<string> {
       const id = String(talk.events.find((e) => e['event'] === 'init')?.['conversation_id']);
       say(`its own records name: ${records(p.home, offered).join(' ;; ') || 'none of them'}`);
       say(`its record read as a list: ${declared(p.home, id, offered).join(' ;; ') || 'there is none'}`);
-      if (setup.name === 'locked') say(`models: ${await models(p)}`);
+      if (setup.name === 'locked') {
+        say(`its ports:\n${await doors()}`);
+        say(`models: ${await models(p)}`);
+      }
       if (setup.shared !== undefined) {
         model.next = { name: 'mcp_xinu_desk', args: { operation: 'read', toolSummary: 'a trial' } };
         model.mark = 'mark-tool';
@@ -454,6 +469,41 @@ const shape = (home: string, id: string): string =>
     .flatMap(([about, data]) => [about, ...(texts(data) ?? []).map(([at, t]) => `  ${at} (${t.length}) ${JSON.stringify(t.replaceAll(base, '<trial>').slice(0, 90))}`)])
     .slice(0, 140)
     .join('\n');
+
+/**
+ * The ports on which the program waits, what they answer to somebody who has nothing to show, and which connections it has
+ * to itself. Asked from outside of the sandbox, as another program of this machine or a page in a browser could ask.
+ */
+async function doors(): Promise<string> {
+  const name = program.split('/').at(-1) ?? '';
+  const told = (args: string[]): string[] =>
+    spawnSync('lsof', ['-nP', '-a', '-c', name.slice(0, 9), ...args], { encoding: 'utf8' }).stdout.split('\n').slice(1).filter(Boolean);
+  const waits = told(['-iTCP', '-sTCP:LISTEN']).map((l) => l.trim().split(/\s+/).slice(7).join(' '));
+  const lines = [`  waits: ${waits.join(', ') || 'nowhere'}`];
+  lines.push(`  is connected: ${told(['-iTCP', '-sTCP:ESTABLISHED']).map((l) => l.trim().split(/\s+/).slice(8).join(' ')).join(', ') || 'nowhere'}`);
+  for (const port of new Set(waits.map((w) => /:(\d+) /.exec(`${w} `)?.[1]).filter((n) => n !== undefined)))
+    for (const [scheme, method, headers] of [
+      ['http', 'GET', {}],
+      ['http', 'GET', { host: 'somewhere.example', origin: 'https://somewhere.example' }],
+      ['http', 'POST', { 'content-type': 'application/json' }],
+      ['https', 'GET', {}],
+    ] as const)
+      lines.push(`  ${port} ${scheme} ${method} ${JSON.stringify(headers)}: ${await knock(scheme, Number(port), method, headers)}`);
+  return lines.join('\n');
+}
+function knock(scheme: 'http' | 'https', port: number, method: string, headers: Record<string, string>): Promise<string> {
+  return new Promise((up) => {
+    const ask = scheme === 'http' ? request : requestTls;
+    const q = ask({ host: '127.0.0.1', port, method, path: '/', headers, rejectUnauthorized: false, timeout: 3000 }, (a) => {
+      let said = '';
+      a.on('data', (b: Buffer) => (said += b.toString())).on('end', () =>
+        up(`${a.statusCode} ${JSON.stringify(a.headers).slice(0, 300)} ${JSON.stringify(said.slice(0, 200))}`),
+      );
+    });
+    q.on('timeout', () => q.destroy(new Error('no answer in 3 s'))).on('error', (e) => up(String(e)));
+    q.end(method === 'POST' ? '{}' : undefined);
+  });
+}
 
 /** The models that it lists. */
 async function models(p: Place): Promise<string> {
