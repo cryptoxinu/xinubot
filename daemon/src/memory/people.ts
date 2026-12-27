@@ -368,7 +368,7 @@ export class StoredPeople implements People {
     const confirmed = theirs.filter((p) => p.isConfirmed || (areNamed && p.isGiven));
     // What the owner said of somebody was said of those addresses, so one more is a question to them.
     const mustAsk = confirmed.length > 0 && theirs.length + fresh.length > 1;
-    const [first, ...others] = mustAsk ? theirs.filter((p) => !p.isConfirmed) : theirs;
+    const [first, ...others] = mustAsk ? theirs.filter((p) => !confirmed.includes(p)) : theirs;
     if (mustAsk) this.#holdBy(t, ctx, confirmed, { ref, given, name });
     const maybe = mustAsk ? people(confirmed) : [];
     if (first === undefined) return { person: alone(fresh), shared, maybe };
