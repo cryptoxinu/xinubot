@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
+import { Planner } from '../../src/runtime/planner.ts';
 import { registerGate } from '../../src/scheduler/registries.ts';
 import { BOOKING_GATE, bookingGate } from '../../src/trackers/booking-gate.ts';
 import { listedFor } from '../../src/trackers/listed.ts';
@@ -28,6 +29,8 @@ async function interrupted(t: TestContext) {
     { 'message:mail': feed },
     {
       wire(h) {
+        // Only the runtime planner applies the automation's per-run cap independently of its daily limit.
+        h.provide('planner', new Planner({ store: () => h.store, clock: h.clock }));
         registerGate(
           BOOKING_GATE,
           bookingGate({
@@ -114,6 +117,7 @@ test('trips.gate: a refusal before sending delays the same retry without spendin
 
 test('trips.gate: a follow-up that spent money still stops at the second budget hit', async (t) => {
   const { lab, restore } = await interrupted(t);
+  assert.equal(lab.stored().budgetHits, 1);
   restore();
   lab.b.worker.next.push((ctx) => {
     ctx.commit((tx) => void ctx.takeInputs(tx));
@@ -124,6 +128,11 @@ test('trips.gate: a follow-up that spent money still stops at the second budget 
   });
   await lab.pass(MINUTE);
   assert.deepEqual(lab.states(), ['failed', 'coalesced', 'failed']);
+  const retryRunId = lab.all().at(-1)?.runId;
+  assert.ok(retryRunId);
+  const { state, stateReason, spentMicro } = lab.b.run(retryRunId);
+  assert.deepEqual([state, stateReason, spentMicro], ['out_of_budget', 'run', 50_000]);
+  assert.equal(lab.stored().budgetHits, 2);
   assert.deepEqual(
     lab.stored().holds.map((h) => h.cause),
     ['budget'],
