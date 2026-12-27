@@ -30,12 +30,14 @@ struct LibraryPage: View {
     private var isPicture = false
 
     init(pictureOf model: LibraryModel, roster: RosterModel, stage: Stage) {
-      self.init(workspace: roster.workspace, roster: roster, stage: stage, bot: model.search?.bot) {
-        _ in
-      }
+      let selection = LibrarySelection(bot: model.search?.bot, roster: roster)
+      if let space = model.search?.space { selection.scope = .space(space) }
+      selection.words = model.search?.words ?? ""
+      self.init(
+        workspace: roster.workspace, roster: roster, stage: stage, bot: model.search?.bot,
+        selection: selection
+      ) { _ in }
       _model = State(initialValue: model)
-      if let space = model.search?.space { _space = State(initialValue: space) }
-      _words = State(initialValue: model.search?.words ?? "")
       isPicture = true
     }
   #endif
