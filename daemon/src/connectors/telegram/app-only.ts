@@ -14,9 +14,16 @@ const CARDS = 100;
 /** The id of anything here that asks the owner for a yes. */
 const ASKING = /(?<![a-z0-9])(?:act|crd|prp)_[0-9A-HJKMNP-TV-Z]{26}/i;
 
-const word = (...of: string[]): RegExp => new RegExp(`(?<![\\p{L}\\p{N}])(?:${of.join('|')})(?![\\p{L}\\p{N}])`, 'iu');
+const word = (...of: string[]): RegExp =>
+  new RegExp(`(?<![\\p{L}\\p{N}])(?:${of.join('|')})(?![\\p{L}\\p{N}])`, 'iu');
 const HEALTH = word(
-  ...['diagnos(?:ed|is|e|tiziert)', 'prescri(?:bed|ptions?)', 'medications?', 'antibiotics?', 'antidepressants?'],
+  ...[
+    'diagnos(?:ed|is|e|tiziert)',
+    'prescri(?:bed|ptions?)',
+    'medications?',
+    'antibiotics?',
+    'antidepressants?',
+  ],
   ...['insulin', 'chemo(?:therapy)?', 'biops(?:y|ies)', 'miscarriage', 'pregnan(?:t|cy)', 'psychiatrist'],
   ...['blood (?:type|group|pressure|sugar|tests?|results?)', '(?:test|lab|scan) results?', 'allergic to'],
   ...['cancer', 'hiv', 'diabet(?:es|ic)', 'epilep(?:sy|tic)', 'depression', '\\d+ ?(?:mg|mcg|µg|ml)'],
@@ -26,7 +33,10 @@ const HEALTH = word(
 const MONEY = word(
   ...['salary', 'payslips?', 'overdraft', 'bankrupt(?:cy)?', 'net worth', 'credit score', 'tax returns?'],
   ...['(?:my|our) (?:wages?|income|pension|savings|debts?|mortgage|loans?|investments|portfolio|pay)'],
-  ...['i (?:earn|make) (?:about |around )?[$€£]?\\d[\\d.,]*', 'bank (?:accounts?|balance|statements?|details)'],
+  ...[
+    'i (?:earn|make) (?:about |around )?[$€£]?\\d[\\d.,]*',
+    'bank (?:accounts?|balance|statements?|details)',
+  ],
   ...['(?:account|routing|card) (?:number|no\\.?)', 'iban', 'gehalt', 'kontonummer', 'salario', 'salaire'],
   // The number of an account itself.
   '[a-z]{2}\\d{2}(?: ?[a-z0-9]{4}){3,7}(?: ?[a-z0-9]{1,3})?',

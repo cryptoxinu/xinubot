@@ -43,6 +43,8 @@ interface Session {
   until: number;
   next: number | null;
   trouble: string | null;
+  /** The sheet has said it. Until then it stands, so that a program that polls with this token is not disturbed again. */
+  isTold: boolean;
   /** While it asks. */
   asks: AbortController | null;
 }
@@ -93,11 +95,12 @@ export class Linker {
       ? known
       : {
           ...{ token, me, nonce: null, user: null, other: null, connections: new Map(), lookups: 0 },
-          ...{ until: 0, next: null, trouble: null, asks: null },
+          ...{ until: 0, next: null, trouble: null, isTold: false, asks: null },
         };
     this.#sessions.set(account, s);
     // The user is fixed by the link that is open now, and by none that was used before.
-    [s.user, s.other, s.trouble] = [null, null, null];
+    [s.user, s.other] = [null, null];
+    if (s.isTold) [s.trouble, s.isTold] = [null, false];
     const link = this.#linkOf(s);
     this.#ask(account, s);
     return link;
@@ -115,7 +118,10 @@ export class Linker {
     const s = this.#sessions.get(account);
     if (s === undefined) return OPEN_BOT;
     if (!this.#isAllowed(account)) return SIGN_FIRST;
-    if (s.trouble !== null) return s.trouble;
+    if (s.trouble !== null) {
+      s.isTold = true;
+      return s.trouble;
+    }
     this.#ask(account, s);
     if (s.other !== null) {
       const known = this.#p.store().readTx((r) => findRow(r, account));
@@ -156,7 +162,7 @@ export class Linker {
   }
   #ask(account: string, s: Session): void {
     s.until = this.#p.clock.elapsed() + OPEN_MS;
-    if (s.asks !== null || isReady(s) || !this.#isAllowed(account)) return;
+    if (s.asks !== null || s.trouble !== null || isReady(s) || !this.#isAllowed(account)) return;
     const end = new AbortController();
     s.asks = end;
     const work = this.#loop(account, s, end.signal)

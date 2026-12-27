@@ -76,7 +76,8 @@ export class TelegramSender implements Sender {
     const said = textOf(text);
     if (said.length > MOST_TEXT) return 'too_large';
     // The service can read the chat, so what is for the owner alone stays in the paired app (rule S1).
-    const isAppOnly = this.#p.mask(said).all > 0 || this.#p.store().readTx((r) => this.#appOnly.holds(r, said));
+    const isAppOnly =
+      this.#p.mask(said).all > 0 || this.#p.store().readTx((r) => this.#appOnly.holds(r, said));
     return isAppOnly ? 'copy_only' : 'ok';
   }
   /** The chat as it is now, under the connection that is in force now. */
