@@ -2,10 +2,19 @@ import { type Tx, openOf } from '../store/index.ts';
 import type { Engine } from './engine.ts';
 import { cancelActive } from './cancel.ts';
 import { noteUnchecked } from './health.ts';
-import { GRACE_MS } from './lease.ts';
+import { GRACE_MS, PARK_MS } from './lease.ts';
 import { holdAll } from './owner-dispatch.ts';
 import { requireResumable } from './registry.ts';
-import { EXPECTED_BACK, OF_AN_UPDATE, PAUSED_BY, isPaused, meta, readAction } from './rows.ts';
+import {
+  EXPECTED_BACK,
+  OF_AN_UPDATE,
+  OF_THE_HOST,
+  PAUSED_BY,
+  isParking,
+  isPaused,
+  meta,
+  readAction,
+} from './rows.ts';
 import type { PauseSwitch as PauseParts } from './types.ts';
 
 const setPaused = (t: Tx, value: '0' | '1'): void =>
@@ -69,8 +78,11 @@ export class PauseSwitch implements PauseParts {
     if (on) e.paused = true;
     const turns = isPaused(t) !== on;
     if (turns && !on) requireResumable(t);
-    // An update pauses a system that may stand already: that pause stays the owner's.
-    if (turns || (on && !OF_AN_UPDATE.has(by))) setPausedBy(t, on ? by : null, now);
+    // An update, or the host itself, pauses a system that may stand already: that pause stays the owner's.
+    const isOwners = !OF_AN_UPDATE.has(by) && !OF_THE_HOST.has(by);
+    if (turns || (on && isOwners)) setPausedBy(t, on ? by : null, now);
+    // In the moment of the commit, as a run that went on would read that Xinu Bot is paused, and say so to the owner.
+    if (on && isParking(t)) afterCommit.push(() => void e.workers.parkAll());
     if (!turns && (back === null || meta(t, EXPECTED_BACK) === String(back))) return;
     setExpectedBack(t, back, now);
     if (turns) {
@@ -103,12 +115,18 @@ export class PauseSwitch implements PauseParts {
     const from = this.#began ?? e.clock.now();
     this.#began = null;
     this.#agree();
-    if (!this.#stands()) return e.queue.pulse();
+    if (!this.#stands()) {
+      e.goOnParked();
+      return e.queue.pulse();
+    }
     const key = `pause:${++this.#calls}`;
-    const ended = Promise.all([cancelActive(e, 'pause'), e.effects.waitForEngines()]);
-    await Promise.race([ended, e.sleep(key, from + GRACE_MS - e.clock.now())]);
+    const parks = e.store.readTx(isParking);
+    const stopped = parks ? e.workers.parkAll() : cancelActive(e, 'pause');
+    const ended = Promise.all([stopped, e.effects.waitForEngines()]);
+    await Promise.race([ended, e.sleep(key, from + (parks ? PARK_MS : GRACE_MS) - e.clock.now())]);
     e.wakes.clear(key);
     if (!this.#stands()) return;
+    if (parks) e.workers.leaveParked();
     leaveInFlight(e, 'pause');
     e.store.tx((t) => e.leases.endAll(t));
   }

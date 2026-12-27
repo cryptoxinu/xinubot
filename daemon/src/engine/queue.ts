@@ -39,6 +39,10 @@ export class Queue {
   recovered(run: Run): void {
     this.#recovered.set(run.id, run);
   }
+  /** Whether it waits here for its place. */
+  hasRecovered(runId: string): boolean {
+    return this.#recovered.has(runId);
+  }
   forget(runId: string): void {
     this.#recovered.delete(runId);
     this.#e.admission.forget(runId);

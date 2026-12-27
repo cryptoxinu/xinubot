@@ -23,6 +23,8 @@ export class Admission {
     // What the owner waits for goes on: a bot that another one asked for them is part of their own run.
     const awaited = run.source === 'owner' || (run.link !== undefined && run.attended);
     if (!awaited) {
+      // On a low battery the owner is still answered, and nothing else begins (L85b, rule 12).
+      if (this.#e.h.optional('hostPower')?.allowsBackground() === false) return false;
       if (this.#e.pieces.level !== 'calm') return false;
       if (host.tooBusy && this.#e.clock.now() - run.createdAt < PATIENCE_MS) return false;
     }

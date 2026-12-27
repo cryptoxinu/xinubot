@@ -124,6 +124,15 @@ export class FakeHelper {
   freeOutside: number | undefined;
   /** How the volume of the data is, on a Mac where the setup made one. */
   volume: 'open' | 'locked' | 'missing' | 'wrong' | undefined;
+  /** How the Mac is set. As a rule everything is as it has to be, on a Mac without a battery. */
+  readiness: HelperResults['system.readiness'] = {
+    ...{ sleepAfterMinutes: 0, lidClosed: false, hasDisplay: true },
+    ...{ restartsAfterPowerCut: true, loginDoorOpen: false },
+  };
+  power: HelperResults['system.power'] = { onMains: true, hasBattery: false, percent: null };
+  /** Whether macOS gives the hold that keeps the Mac awake, and which one of the daemon's own stands now. */
+  givesAwake = true;
+  awake: HelperParams['system.keep_awake'] | null = null;
   readonly #o: FakeHelperOptions;
   readonly #stream: Duplex;
   readonly #answers = new Map<number, { resolve(v: Json): void; reject(e: Error): void }>();
@@ -149,6 +158,7 @@ export class FakeHelper {
     ours.setEncoding('utf8');
     ours.on('error', () => undefined);
     ours.on('close', () => {
+      this.awake = null;
       for (const asked of this.#answers.values()) asked.reject(new Gone());
       this.#answers.clear();
     });
@@ -327,7 +337,14 @@ export class FakeHelper {
         }
         return { ok: true };
       case 'system.keep_awake':
-        return { active: p['on'] === true };
+        if (p['reason'] === 'service')
+          this.awake =
+            this.givesAwake && p['on'] === true ? (p as unknown as HelperParams['system.keep_awake']) : null;
+        return { active: this.givesAwake && p['on'] === true };
+      case 'system.readiness':
+        return { ...this.readiness };
+      case 'system.power':
+        return { ...this.power };
       case 'system.notify':
         return { shown: true };
       case 'system.secret_get': {
@@ -471,7 +488,7 @@ export class FakeHelper {
         schemaVersion: PROTOCOL_VERSION,
         appVersion: this.#o.appVersion ?? '0.0.0',
         macosBuild: 'fake',
-        bootTime: 0,
+        bootTime: this.memory.bootTime,
         epoch: this.memory.epoch ?? 0,
       },
       namespaces: NAMESPACES.map((name) => ({

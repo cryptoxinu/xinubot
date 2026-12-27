@@ -24,7 +24,7 @@ import { STEPS, legOf, stepLimit } from './limits.ts';
 import { ANSWER_NOW, DEADLINE, hearsOwner, isBelow, timeUp } from './links.ts';
 import { automationGate, linkHooks } from './registry.ts';
 import { tryLater } from './retry.ts';
-import { actionsWhere, isPaused, readRun } from './rows.ts';
+import { PARKED, actionsWhere, isPaused, readRun } from './rows.ts';
 import { type End, endRun } from './run-end.ts';
 import { forWorker, moveRun, storedInputs, writeInputs } from './run-states.ts';
 import {
@@ -52,6 +52,8 @@ const HUNG_MS = 15 * 60_000;
 const LIMIT_WAIT_MS = 24 * 60 * 60_000;
 /** How long a run that was stopped, and an effect under way in it, may take to end. */
 export const GRACE_MS = 2000;
+/** The same before the Mac is restarted or runs out of power, as nobody waits for it there (L85b, rules 12 and 13). */
+export const PARK_MS = 30_000;
 /** A worker that waits again and again for what is over, and does nothing in between, would never stop by itself. */
 const MAX_IDLE_WAITS = 3;
 
@@ -78,6 +80,8 @@ interface Held {
   makesRoom: boolean;
   /** One of its own effects ended with nobody knowing the result. */
   unknown: boolean;
+  /** Put down for as long as the host is away. Nobody has stopped it. */
+  isParked: boolean;
   ended: PromiseWithResolvers<void>;
 }
 
@@ -283,7 +287,7 @@ export class Workers {
     const held: Held = {
       ...{ run, lowDisk, abort: new AbortController(), steer: new Set(), effects: new Set() },
       ...{ acts: new Set(), makesRoom: false },
-      ...{ idleWaits, unknown: false, ended: Promise.withResolvers<void>() },
+      ...{ idleWaits, unknown: false, isParked: false, ended: Promise.withResolvers<void>() },
       ...(resumed === undefined ? {} : { resumed }),
     };
     this.#held.set(run.id, held);
@@ -361,6 +365,7 @@ export class Workers {
     // Stopped with the daemon and not by anybody's wish: the next start goes on with it.
     if (this.#e.stopping && h.verdict === undefined) return;
     if (this.#held.get(h.run.id) !== h) return;
+    if (h.isParked && h.verdict === undefined) return this.#putDown(h);
     this.#finish(h, outcome, 0);
   }
 
@@ -508,6 +513,42 @@ export class Workers {
     return h.ended.promise;
   }
 
+  /** Whether what it has on its way may take the longer time. */
+  isParked(runId: string): boolean {
+    return this.#held.get(runId)?.isParked === true;
+  }
+  /** Tells every run at work to put down what it does. Resolves when all have. */
+  parkAll(): Promise<unknown> {
+    const working = [...this.#held.values()].filter((h) => h.verdict === undefined);
+    for (const h of working) {
+      if (h.isParked) continue;
+      h.isParked = true;
+      h.abort.abort(new LeaseLost());
+    }
+    return Promise.all(working.map((h) => h.ended.promise));
+  }
+  /** Those that did not in time. What they have on its way is looked up afterwards, and never done again. */
+  leaveParked(): void {
+    for (const h of [...this.#held.values()].filter((x) => x.isParked && x.verdict === undefined)) {
+      this.#unconfirmAll(h, 'pause');
+      this.#putDown(h);
+    }
+  }
+  #putDown(h: Held): void {
+    try {
+      this.#e.store.tx((t) =>
+        t
+          .prepare("UPDATE runs SET lease_owner = ? WHERE id = ? AND state = 'running' AND generation = ?")
+          .run([PARKED, h.run.id, h.run.generation]),
+      );
+    } catch (e) {
+      this.#e.log.error('engine.park', e, { run: h.run.id });
+    }
+    this.#forget(h);
+    // The pause was over before this one had come to its end.
+    if (!this.#e.barrier) this.#e.goOnParked();
+  }
+
   /** Ends it for the word of the owner that waits behind it, once the act that is under way has come to its end. */
   makeRoom(runId: string): void {
     const h = this.#held.get(runId);
@@ -522,15 +563,18 @@ export class Workers {
 
   #force(h: Held): void {
     if (this.#held.get(h.run.id) !== h) return;
+    this.#unconfirmAll(h, h.verdict?.reason ?? 'stopped');
+    this.#finish(h, { state: 'failed', reason: 'stopped' }, 0);
+  }
+
+  #unconfirmAll(h: Held, reason: string): void {
     try {
       this.#e.store.tx((t) => {
-        for (const a of this.#inFlight(t, h.run))
-          this.#e.states.unconfirm(t, a.id, h.verdict?.reason ?? 'stopped', null);
+        for (const a of this.#inFlight(t, h.run)) this.#e.states.unconfirm(t, a.id, reason, null);
       });
     } catch (e) {
       this.#e.log.error('engine.force', e, { run: h.run.id });
     }
-    this.#finish(h, { state: 'failed', reason: 'stopped' }, 0);
   }
 
   #inFlight(t: Tx, run: Run): Action[] {

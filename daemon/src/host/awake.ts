@@ -22,7 +22,8 @@ export function awakeStep(before: AwakeState, askedAt: number, answer: KeepAwake
 
 export const isHeldAwake = (s: AwakeState, elapsed: number): boolean => s.until !== null && elapsed < s.until;
 
-const LIMITS = 'A closed lid, "Sleep" in the menu or an empty battery can still stop it.';
+const LIMITS =
+  'A closed lid on the battery, "Sleep" in the menu or an empty battery puts it to sleep all the same.';
 
 export function awakeRow(s: AwakeState, elapsed: number): HealthComponent {
   const row = { component: 'host.awake', title: 'Staying awake' };

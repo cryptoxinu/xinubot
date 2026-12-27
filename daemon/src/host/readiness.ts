@@ -78,9 +78,22 @@ function battery({ onMains, battery: level }: HostPower): Judged {
   return judge(onMains || percent >= LOW_PERCENT, words, `${words} Plug this Mac in.`);
 }
 
-function lid({ lidClosed, hasDisplay }: HostReading, needs: Measured['lidNeeds']): Judged {
+/** What no hold of ours can keep off, said before it matters: macOS does it whatever keeps the Mac awake. */
+export const LID_ON_BATTERY =
+  'On its battery this Mac falls asleep as soon as its lid is closed, and Xinu Bot cannot stop that.';
+export const isLaptop = ({ battery }: HostPower): boolean => typeof battery === 'number';
+
+function lid(r: HostReading, needs: Measured['lidNeeds']): Judged {
+  if (!isLaptop(r.power)) return judgeLid(r, needs);
+  // This is known of every laptop, so it needs no measurement.
+  if (r.lidClosed === true && r.power.onMains === false)
+    return ['wrong', `${LID_ON_BATTERY} Plug it in, or open the lid.`];
+  const [state, words] = judgeLid(r, needs);
+  return [state, `${words} ${LID_ON_BATTERY}`];
+}
+function judgeLid({ lidClosed, hasDisplay }: HostReading, needs: Measured['lidNeeds']): Judged {
   if (needs === null) return ['unknown', `Whether it stays awake with its lid closed ${UNMEASURED}`];
-  if (needs === 'nothing') return ['right', 'This Mac stays awake with its lid closed.'];
+  if (needs === 'nothing') return ['right', 'Plugged in, this Mac stays awake with its lid closed.'];
   if (lidClosed === null) return UNREAD;
   if (!lidClosed) return ['right', 'The lid is open.'];
   if (needs === 'open_lid') return ['wrong', 'This Mac sleeps with its lid closed. Leave the lid open.'];
@@ -186,7 +199,7 @@ export function setUpHost(rows: readonly ReadinessRow[]): {
   return { next, unknown, isDone: rows.length > 0 && next === null && unknown.length === 0 };
 }
 
-const TITLES: Readonly<Record<ReadinessId, string>> = {
+export const TITLES: Readonly<Record<ReadinessId, string>> = {
   mains: 'Power',
   battery: 'Battery',
   sleep: 'Sleep',
