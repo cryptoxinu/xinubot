@@ -5,11 +5,11 @@ import Testing
 import UniformTypeIdentifiers
 import XinuCards
 import XinuCompat
-import XinuDemo
 import XinuProtocol
 import XinuStore
 import XinuSync
 
+@testable import XinuDemo
 @testable import XinuFeatures
 
 private func about(_ data: Data) throws -> [CFString: Any] {
@@ -281,6 +281,148 @@ private func photo(_ number: Int, isLive: Bool = false, of type: UTType = .jpeg)
     return task
   }
 
+  @Test func aPhotoForASideQuestionCannotBeSentToTheJobInstead() async throws {
+    let (demo, workspace) = try await open(.scene("shelf"))
+    let model = ThreadModel(DemoScenes.boats, workspace: workspace)
+    let follow = try await running(model)
+    defer { follow.cancel() }
+    let suite = UUID().uuidString
+    model.photoDefaults = try #require(UserDefaults(suiteName: suite))
+    defer { model.photoDefaults.removePersistentDomain(forName: suite) }
+    try await eventually("the job is there") { model.canStop }
+    model.composer.isBeside = true
+    await model.take([photo(1)])
+    let draft = model.composer.typed
+    #expect(await !model.sendMessage())
+    let warning = try #require(model.photoWarning)
+    model.composer.isBeside = false
+    #expect(await !model.sendMessage(confirming: warning))
+    #expect(model.composer.typed == draft)
+    #expect(try await workspace.store.outbox().isEmpty)
+    #expect(await demo.daemon.taken.isEmpty)
+  }
+
+  @Test func aDifferentTaskCannotTravelWithTheConfirmedPhoto() async throws {
+    let (demo, workspace) = try await open()
+    let model = try await model(workspace)
+    let follow = try await running(model)
+    defer { follow.cancel() }
+    let suite = UUID().uuidString
+    model.photoDefaults = try #require(UserDefaults(suiteName: suite))
+    defer { model.photoDefaults.removePersistentDomain(forName: suite) }
+    model.take(Wish(bot: "poppy", about: "Trip search"))
+    model.text = "Check this picture."
+    await model.take([photo(1)])
+    let draft = model.composer.typed
+    #expect(await model.askInNewThread() == nil)
+    let warning = try #require(model.photoWarning)
+    await demo.daemon.turn { $0.holds = "/threads" }
+    let tap = Task { await model.askInNewThread(confirming: warning) }
+    do {
+      try await eventually("the new talk was requested") {
+        await demo.daemon.seen.contains { $0.method == "POST" && $0.path == "/threads" }
+      }
+    } catch {
+      await demo.daemon.letGo()
+      throw error
+    }
+    model.take(Wish(bot: "poppy", about: "Packing list"))
+    await demo.daemon.letGo()
+    let other = try #require(await tap.value)
+    #expect(model.about == "Packing list")
+    #expect(model.composer.typed == draft)
+    #expect(try await workspace.store.outbox().isEmpty)
+    #expect(await !demo.daemon.messages.contains { $0.threadId == other })
+  }
+
+  @Test(arguments: [false, true])
+  func theFirstPhotoWaitsBeforeEitherSend(_ newThread: Bool) async throws {
+    let (demo, workspace) = try await open()
+    let model = try await model(workspace)
+    let follow = try await running(model)
+    defer { follow.cancel() }
+    let suite = UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    model.photoDefaults = defaults
+    let before = await demo.daemon.threads.count
+    let note = PickedItem(PickedFile(data: Data("note".utf8), name: "note.txt", type: .plainText))
+    // From Files or paste, with no picture name or picker flag.
+    let picture = PickedItem(
+      PickedFile(data: DemoPictures.photo(1, width: 300, height: 200), name: "item", type: .data))
+    await model.take([note, picture])
+    model.text = "Look at this"
+    let draft = model.composer.typed
+
+    @MainActor func blocked(_ warning: PhotoWarning? = nil) async {
+      if newThread {
+        #expect(await model.askInNewThread(confirming: warning) == nil)
+      } else {
+        #expect(await !model.sendMessage(confirming: warning))
+      }
+    }
+    await blocked()
+    let cancelled = try #require(model.photoWarning)
+    model.photoWarning = nil
+    #expect(model.composer.typed == draft)
+    await blocked()
+    let changed = try #require(model.photoWarning)
+    #expect(changed.id != cancelled.id)
+    model.send(original: true, at: 1)
+    await blocked(changed)
+    #expect(model.isOriginal(at: 1))
+    #expect(await demo.daemon.threads.count == before)
+    #expect(try await workspace.store.outbox().isEmpty)
+    #expect(await demo.daemon.taken.isEmpty)
+
+    await blocked()
+    let latest = try #require(model.photoWarning)
+    #expect(latest.newThread == newThread)
+    await blocked(cancelled)
+    if newThread {
+      #expect(await model.askInNewThread(confirming: latest) != nil)
+    } else {
+      #expect(await model.sendMessage(confirming: latest))
+    }
+    await blocked(latest)
+    try await eventually("both files arrive") { await demo.daemon.taken.count == 2 }
+    #expect(await demo.daemon.threads.count == before + (newThread ? 1 : 0))
+
+    let again = ThreadModel(model.id, workspace: workspace)
+    again.photoDefaults = try #require(UserDefaults(suiteName: suite))
+    await again.take([photo(2)])
+    #expect(await again.sendMessage())
+    #expect(again.photoWarning == nil)
+  }
+
+  @Test func textAndFilesDoNotUseUpThePhotoWarning() async throws {
+    let (_, workspace) = try await open()
+    let model = try await model(workspace)
+    let suite = UUID().uuidString
+    model.photoDefaults = try #require(UserDefaults(suiteName: suite))
+    defer { model.photoDefaults.removePersistentDomain(forName: suite) }
+    await model.composer.hydrate()
+    model.text = "hello"
+    #expect(await model.sendMessage())
+    await model.take([
+      PickedItem(PickedFile(data: Data("note".utf8), name: "note.txt", type: .plainText))
+    ])
+    #expect(await model.sendMessage())
+    await model.take([photo(1), photo(2)])
+    #expect(await !model.sendMessage())
+    #expect(model.photoWarning != nil && model.attachments.count == 2)
+  }
+
+  #if os(macOS)
+    @Test func thePhotoWarningIsReadBeforeSend() throws {
+      let words = Heard(PhotoWarningSheet(newThread: true, send: {}, cancel: {})).words
+      let warning = try #require(words.firstIndex { $0.contains("cards or passwords") })
+      let send = try #require(words.firstIndex { $0.contains("Send in a new thread") })
+      #expect(warning < send)
+      #expect(words.contains { $0.contains("Cancel") })
+    }
+  #endif
+
   @Test func twelvePhotosMakeOneMessageInTheirOrder() async throws {
     let (demo, workspace) = try await open()
     let model = try await model(workspace)
@@ -443,7 +585,7 @@ private func photo(_ number: Int, isLive: Bool = false, of type: UTType = .jpeg)
     let progress = WaitingMessage.progress
     #expect(progress([], [:]) == nil)
     #expect(progress(["a"], [:]) == "Sending")
-    #expect(progress(["a"], ["a": 0.42]) == "Sending, \(0.42.formatted(.percent))")
+    #expect(progress(["a"], ["a": 0.42]) == "Sending, 42%")
     #expect(progress(["a"], ["a": 1]) == nil)
     let twelve = (0..<12).map(String.init)
     #expect(progress(twelve, ["0": 1, "1": 1, "2": 0.9]) == "Sending 3 of 12")

@@ -99,6 +99,16 @@ import XinuCompat
       words.over(page, Fade.waiting).contrast(bubble.over(page, Fade.waiting)) >= 4.5)
   }
 
+  /// A button that is switched off says what the last step will open. The words of the pale ones are `text2`, which is
+  /// looked at below on every ground.
+  @Test(arguments: [false, true]) func aSwitchedOffButtonIsReadable(inTheDark isDark: Bool) {
+    func value(_ pair: Tint.Pair) -> Mix { Mix(isDark ? pair.dark : pair.light) }
+    let words = Mix(isDark ? Tint.inkLight : 0xFF_FFFF)
+    for page in [value(.canvas), value(.side), value(.raised)] {
+      #expect(words.contrast(value(.ink).over(page, Fade.disabled)) >= 4.5)
+    }
+  }
+
   /// A thing at home that is silent has a pale sign. What it is stands in words, which are as readable as any, on the
   /// page and inside a card.
   @Test(arguments: [false, true]) func aSilentThingIsReadable(inTheDark isDark: Bool) {

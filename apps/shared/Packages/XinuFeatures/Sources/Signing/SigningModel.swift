@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 import XinuCards
 import XinuCompat
 import XinuProtocol
@@ -43,6 +44,8 @@ final class SigningModel {
   private(set) var problem: String?
   /// What there is to know after it was taken. The sheet stays until the owner has read it.
   private(set) var note: String?
+  /// How much each limit on the sheet allows until now, where the Mac could say it. It is not signed.
+  private(set) var before: [String: Int] = [:]
   /// The end of what is shown now was on screen.
   private(set) var wasReadToTheEnd = false
   /// Goes up with everything that is new to read. The end of the sheet is a new one with it, so it has to come on
@@ -53,6 +56,8 @@ final class SigningModel {
     didSet { if choice != oldValue { startAgain() } }
   }
   private(set) var covering: Set<GrantSwitch> = []
+  /// What has a tick on the sheet and lost it: permissions that end on their date, automations that wait.
+  private(set) var leftOut: Set<String> = []
   /// The same for each new term of the sheets.
   private var termsCover: [String: Set<GrantSwitch>] = [:]
   /// Addresses in it whose letters can pass for others.
@@ -74,7 +79,7 @@ final class SigningModel {
   /// Nothing goes on before the owner has read what a restore changed. This brings them to it.
   @ObservationIgnored private let readRestore: () -> Void
   /// The card as it is shown, and as the store has it now.
-  @ObservationIgnored private var card: CardRecord?
+  @ObservationIgnored private(set) var card: CardRecord?
   @ObservationIgnored private var newest: CardRecord??
   /// What gets signed is read from the Mac, and there was no way to it.
   @ObservationIgnored private var waitsForLink = false
@@ -88,6 +93,11 @@ final class SigningModel {
     case since(ContinuousClock.Instant)
     case behind
   }
+
+  /// What the change of the rules on this sheet asks for, to write it down again when the rules moved on.
+  @ObservationIgnored private var items: [JSONValue]?
+  /// It was written down again, so the card that it came from says nothing about it any more.
+  @ObservationIgnored private var isPutDownAnew = false
 
   init(
     _ item: SigningItem, workspace: Workspace, close: @escaping () -> Void,
@@ -104,6 +114,7 @@ final class SigningModel {
     } else {
       handOver = nil
     }
+    if case .draft = item.request, item.card != nil { draftProgress = .waiting }
   }
 
   // MARK: In front
@@ -177,11 +188,11 @@ final class SigningModel {
 
   /// Asked once more between the face and the outbox.
   private func isStillAsked() async throws -> Bool {
-    guard let card else { return true }
+    guard let card, !isPutDownAnew else { return true }
     let now = try await workspace.store.card(card.id)
     newest = .some(now)
     guard let now, now.state == .open else { return false }
-    if case .draft(_, let rev, _, _) = item.request { return Self.isDraft(now, rev) }
+    if case .draft = item.request { return progress(of: now) == .prepared }
     return isShown(now)
   }
 
@@ -189,14 +200,67 @@ final class SigningModel {
     now.body == card?.body && now.runId == card?.runId
   }
 
-  private static func isDraft(_ card: CardRecord, _ rev: Int) -> Bool {
-    guard case .draft(let draft) = card.body else { return false }
-    return draft.rev == rev && (draft.state == .open || draft.state == .prepared)
+  /// Prepare can save the edit and attach the action in separate card updates. Only the latter
+  /// lets the owner sign. The store can also show it in one step.
+  enum DraftProgress: Equatable {
+    case waiting, saved, prepared
+    case review(DraftFlag)
+  }
+  private(set) var draftProgress: DraftProgress?
+  private var waitsForDraft: Bool { draftProgress != nil && draftProgress != .prepared }
+  @ObservationIgnored private var preparing = false
+
+  private func progress(of card: CardRecord) -> DraftProgress? {
+    guard case .draft(let id, let rev, _, let text, let signature) = item.request,
+      let original = draft, original.draftId == id, original.rev == rev,
+      case .draft(let now) = card.body, now.draftId == id, card.runId == item.card?.runId,
+      DraftSend.isOffered(now, CardStatus()), let approval,
+      now.withSignature == original.withSignature
+    else { return nil }
+    let block = now.withSignature ? DraftSend.signature(now.lint) : nil
+    guard block.map({ Data($0.utf8) }) == signature.map({ Data($0.utf8) }) else { return nil }
+
+    if draftProgress == .waiting, now.rev == rev,
+      now.target == original.target, now.text.utf8.elementsEqual(original.text.utf8)
+    {
+      // A repeat first refreshes the thread on the previous proposal, then takes it back.
+      // Neither update can stand in for the action returned by this Send.
+      if now.state == .open, now.actionId == nil { return .waiting }
+      if original.state == .prepared, let previous = original.actionId,
+        previous != approval.actionId
+      {
+        var refreshed = original
+        refreshed.flags = now.flags
+        refreshed.notes = now.notes
+        if now == refreshed { return .waiting }
+      }
+    }
+    guard now.text.utf8.elementsEqual(text.utf8),
+      (try? workspace.json(now.target)) == .object(approval.content.target)
+    else { return nil }
+    let edited = !original.text.utf8.elementsEqual(text.utf8) || original.target != now.target
+    guard edited ? (rev < Int.max && now.rev == rev + 1) : now.rev == rev else { return nil }
+    if now.state == .prepared, now.actionId == approval.actionId {
+      // A thread check or another draft can change a warning without replacing the action.
+      // Compare with what the sheet showed, also after the face was asked.
+      for flag in [DraftFlag.otherDraft, .youReplied, .threadMoved] {
+        let newFlag = now.flags.contains(flag) && !approval.draftFlags.contains(flag)
+        let newNote = (now.notes ?? []).contains {
+          $0.flag == flag && !approval.draftNotes.contains($0)
+        }
+        if newFlag || newNote { return .review(flag) }
+      }
+      return .prepared
+    }
+    if waitsForDraft, now.state == .open, now.actionId == nil {
+      return .saved
+    }
+    return nil
   }
 
   /// Not while the face is asked: what is signed then is what was shown.
   private func follow() {
-    guard !isSigning, !isDone, let newest else { return }
+    guard !isSigning, !isDone, !isPutDownAnew, let newest else { return }
     guard let now = newest, now.state == .open else {
       guard let now = newest, now.state == .resolved else {
         return refuse("This was answered already, or it is no longer asked.")
@@ -218,15 +282,21 @@ final class SigningModel {
     // The text of a change of the rules is the one of its digest, whatever becomes of a card.
     case .owner(.policy): break
     case .owner(let body): show(.owner(body, change: change(of: body)))
+    case .purge(let purge, _): show(.owner(.purge(purge), change: nil))
     case .device(let code): show(.owner(code.asked, change: nil))
     case .mandate:
       do { showMandate(try verify(mandates: now)) } catch { refuse(Words.problem(error)) }
     case .errand:
       do { show(.errand(try verify(errand: now))) } catch { refuse(Words.problem(error)) }
-    case .draft(_, let rev, _, _):
-      // What gets signed was frozen before. Only another text, or the end of the draft, ends this.
-      guard Self.isDraft(now, rev) else {
+    case .draft:
+      guard approval != nil else { return }
+      guard let progress = progress(of: now) else {
         return refuse("The draft was changed or sent in the meantime.")
+      }
+      draftProgress = progress
+      if case .review(let flag) = progress {
+        let warning = String(localized: DraftNotes.words(flag))
+        refuse("\(warning). Close this sheet and check the draft again.")
       }
     }
   }
@@ -257,7 +327,7 @@ final class SigningModel {
   /// A warning stands in the place of the sheet, and there is no way to sign.
   var isStopped: Bool { !passed.isSuperset(of: strange) }
 
-  /// "It is the right address": leads back to the sheet, for this once.
+  /// "Go on, the address is right": leads back to the sheet, for this once.
   func insist() {
     passed.formUnion(strange)
     startAgain()
@@ -299,6 +369,7 @@ final class SigningModel {
 
   func load() async {
     guard case .loading = content else { return }
+    await readLimits()
     switch item.request {
     case .decision(let approval, let decision):
       show(.decision(approval, differences: []))
@@ -308,16 +379,38 @@ final class SigningModel {
     case .owner(.policy(let policy)): await showChange(policy)
     case .owner(.proposal(let proposal)) where card == nil: await showSuggestion(proposal)
     case .owner(let body): show(.owner(body, change: change(of: body)))
+    case .purge(let purge, _): show(.owner(.purge(purge), change: nil))
     case .device(let code): show(.owner(code.asked, change: nil))
     case .mandate(let sheets): showMandate(sheets)
     case .errand(let errand): show(.errand(errand))
-    case .draft(let draft, let rev, let target, let text):
+    case .draft(let draft, let rev, let target, let text, let signature):
+      guard !preparing else { return }
+      preparing = true
+      defer { preparing = false }
       do {
         let (approval, differences) = try await workspace.prepare(
-          draft: draft, rev: rev, text: text, target: target)
-        show(.decision(approval, differences: differences))
-      } catch { refuse(Words.problem(error)) }
+          draft: draft, rev: rev, text: text, signature: signature, target: target)
+        guard differences.allSatisfy({ $0 == .recipients || $0 == .copies }) else {
+          return refuse(
+            "This draft changed. Check the sender, subject and files, then tap Send again.")
+        }
+        let same =
+          differences.isEmpty || DraftTyping.sameReaders(target, as: approval.content.target)
+        show(.decision(approval, differences: same ? [] : differences))
+      } catch { refuse(DraftSend.problem(error)) }
     }
+  }
+
+  private func readLimits() async {
+    switch item.request {
+    case .limits, .owner(.limit): break
+    default: return
+    }
+    guard workspace.link.isLive, let usage: Usage = try? await workspace.load("/usage") else {
+      return
+    }
+    before = Dictionary(
+      usage.limits.map { ($0.key, $0.ceilingMicro) }, uniquingKeysWith: { one, _ in one })
   }
 
   /// A sheet can be open before the way to the Mac is, as at the start of the app. What it could not read it reads now.
@@ -347,6 +440,9 @@ final class SigningModel {
         return refuse("The text of this change is not the one that would be signed.")
       }
       // Its version is the one that the daemon has for it now, and so are the automations that it names.
+      items = change.items?.map {
+        .object(["kind": .string($0.kind), "key": .string($0.key), "value": $0.value])
+      }
       var body = policy
       body.policyVersion = change.policyVersion ?? policy.policyVersion
       body.automations = change.automations
@@ -394,6 +490,24 @@ final class SigningModel {
     if case .owner(.proposal, let change?, _, _) = content { NewBotText(change) } else { nil }
   }
 
+  /// Whose things a deletion is about, as the owner saw it on the page before.
+  var account: String? {
+    if case .purge(_, let name) = item.request { name } else { nil }
+  }
+
+  /// The word beside the pill that leaves the sheet, whose question goes on waiting. With nothing that waits it is only
+  /// closed.
+  var leave: LocalizedStringKey {
+    if isMandate { return "Back" }
+    return card == nil && change == nil ? "Cancel" : "Not now"
+  }
+
+  /// What is signed cannot be undone, so its button is red.
+  var isForGood: Bool {
+    guard case .owner(let body, _, _, _) = content else { return false }
+    return OwnerWords.isForGood(body)
+  }
+
   // MARK: Reading
 
   /// The end that was drawn for one reading says nothing about the next one, and nothing is read while it still loads.
@@ -427,6 +541,11 @@ final class SigningModel {
 
   var approval: VerifiedApproval? {
     if case .decision(let approval, _) = content { approval } else { nil }
+  }
+
+  var draft: DraftCard? {
+    guard case .draft(let draft)? = item.card?.body else { return nil }
+    return draft
   }
 
   /// How long the answer counts, in the order of the daemon. A floor card offers one only.
@@ -466,6 +585,32 @@ final class SigningModel {
   func set(_ kind: GrantSwitch, _ on: Bool) {
     guard isOffered(kind) else { return }
     if on { covering.insert(kind) } else { covering.remove(kind) }
+  }
+
+  func takes(_ id: String) -> Bool { !leftOut.contains(id) }
+
+  func take(_ id: String, _ on: Bool) {
+    if on { leftOut.remove(id) } else { leftOut.insert(id) }
+  }
+
+  /// Each automation that a change of a bot touches holds again only when it is signed with it.
+  static func id(_ automation: AutomationRef) -> String { "\(automation.bot)/\(automation.slug)" }
+
+  /// The body as it gets signed: without the automations that lost their tick.
+  private func ticked(_ body: OwnerBody) -> OwnerBody {
+    func kept(_ all: [AutomationRef]?) -> [AutomationRef]? {
+      let left = (all ?? []).filter { takes(Self.id($0)) }
+      return left.isEmpty ? nil : left
+    }
+    switch body {
+    case .policy(var policy):
+      policy.automations = kept(policy.automations)
+      return .policy(policy)
+    case .proposal(var proposal):
+      proposal.automations = kept(proposal.automations)
+      return .proposal(proposal)
+    default: return body
+    }
   }
 
   func covers(_ term: MandateTerm, _ kind: GrantSwitch) -> Bool {
@@ -523,10 +668,11 @@ final class SigningModel {
       workspace.canApprove
     else { return false }
     switch content {
-    case .decision(let approval, _):
-      return approval.payloadText != nil && standingChoices.contains(choice)
+    case .decision(let approval, let differences):
+      return !waitsForDraft && differences.isEmpty && approval.payloadText != nil
+        && standingChoices.contains(choice)
         && approval.expiresAt > workspace.now()
-    case .renewal(let grants, _): return !grants.isEmpty
+    case .renewal(let grants, _): return grants.contains { takes($0.body.grantId) }
     case .mandate(let sheets, _): return !sheets.isEmpty
     case .errand(let errand): return errand.record.limit.until > workspace.now().millis
     case .limits(let limits): return !limits.isEmpty
@@ -552,9 +698,13 @@ final class SigningModel {
     if !isReached { return "This needs a connection to your Mac." }
     if let approval, approval.expiresAt <= workspace.now() { return "This request expired." }
     if approval != nil, approval?.payloadText == nil {
-      return "This cannot be shown in full, so it can only be denied."
+      return "This cannot be shown in full, so it cannot be allowed here."
+    }
+    if case .decision(_, let differences) = content, !differences.isEmpty {
+      return "Check the recipients in the draft, then tap Send again."
     }
     if !wasReadToTheEnd { return "Read to the end to go on." }
+    if waitsForDraft { return "Waiting for your Mac to finish preparing this message." }
     return nil
   }
 
@@ -562,7 +712,7 @@ final class SigningModel {
 
   func sign() async {
     guard canSign, isMeant else { return }
-    await signing { [workspace, card, covering, termsCover, choice] in
+    await signing { [workspace, card, covering, termsCover, choice, leftOut] in
       switch self.content {
       case .decision(let approval, _):
         try await workspace.decide(
@@ -572,7 +722,8 @@ final class SigningModel {
       case .renewal(let grants, _):
         guard let card else { return }
         try await workspace.renew(
-          card, only: grants, reason: "Renew these permissions", ifStill: self.isStillAsked)
+          card, only: grants.filter { !leftOut.contains($0.body.grantId) },
+          reason: "Renew these permissions", ifStill: self.isStillAsked)
       case .limits(let limits):
         let counts = try await workspace.submit(
           limits.map(OwnerBody.limit), reason: "Allow these amounts", ifStill: self.isStillAsked)
@@ -583,7 +734,9 @@ final class SigningModel {
           code, reason: OwnerWords.title(.device(new)), ifStill: self.isStillAsked)
       case .owner(let body, let change, _, _):
         let counts = try await workspace.submit(
-          body, reason: self.newBot == nil ? OwnerWords.title(body, change) : NewBotWords.act,
+          self.ticked(body),
+          reason: self.newBot == nil
+            ? OwnerWords.title(body, change, of: self.account) : NewBotWords.act,
           ifStill: self.isStillAsked)
         if !counts { self.note = Words.countsLater }
         if counts { await self.askForKeys(of: body, change) }
@@ -609,10 +762,13 @@ final class SigningModel {
   }
 
   /// "Never" is a rule for the time to come, so it is signed, and read before that. A plain "Deny" is neither.
+  func canSignNever(isLive: Bool) -> Bool {
+    isLive && !isSigning && !isDone && !isStopped && wasReadToTheEnd && !waitsForDraft
+      && approval?.choices.contains(.never) == true
+  }
+
   func never() async {
-    guard wasReadToTheEnd, let approval, approval.choices.contains(.never), !isStopped,
-      workspace.link.isLive, isMeant
-    else { return }
+    guard canSignNever(isLive: workspace.link.isLive), isMeant, let approval else { return }
     await signing { [workspace, item] in
       try await workspace.decide(
         approval, .never, reason: "Never allow this", thread: item.card?.threadId,
@@ -670,6 +826,10 @@ final class SigningModel {
     } catch DaemonError.refused(let body) where body.asksToReadRestore {
       close()
       readRestore()
+    } catch DaemonError.refused(let body)
+      where isRules && [.conflict, .stalePolicy].contains(body.code)
+    {
+      await showAnew(body)
     } catch {
       if case .device = item.request {
         problem = AddMac.problem(error)
@@ -678,4 +838,42 @@ final class SigningModel {
       }
     }
   }
+
+  /// An acceptance also advances the version, and another edit can follow a rejection. Only a change
+  /// that lapsed over older rules can be put down anew. Its new text needs another signature.
+  private func showAnew(_ conflict: ErrorBody) async {
+    guard case .owner(.policy(var policy), _, _, _) = content else { return }
+    let ended = "This was answered already, or it is no longer asked."
+    let state = conflict.details?["state"]
+    guard state == nil || state == .string("lapsed") else { return refuse(ended) }
+    do {
+      let now = try await workspace.policy()
+      if let there = now.pending.first(where: { $0.pendingId == policy.pendingId }) {
+        guard there.policyVersion == now.policyVersion else {
+          return refuse("Your rules changed in the meantime, so this no longer fits them.")
+        }
+        policy.diffDigest = there.diffDigest
+      } else {
+        guard state == .string("lapsed") || conflict.code == .stalePolicy,
+          now.policyVersion > policy.policyVersion
+        else { return refuse(ended) }
+        guard let items else {
+          return refuse("Your rules changed in the meantime, so this no longer fits them.")
+        }
+        let answer = try await workspace.stage(items)
+        isPutDownAnew = true
+        guard answer.inForce != true else {
+          isDone = true
+          return close()
+        }
+        (policy.pendingId, policy.diffDigest) = (answer.pendingId, answer.diffDigest)
+        policy.policyVersion = answer.policyVersion
+      }
+      await showChange(policy)
+      if case .owner = content { problem = Self.changedMeanwhile }
+    } catch { problem = Words.problem(error) }
+  }
+  private var isRules: Bool { if case .owner(.policy, _, _, _) = content { true } else { false } }
+  static let changedMeanwhile =
+    "Your rules changed in the meantime. This is the change as it is now, so read it once more."
 }

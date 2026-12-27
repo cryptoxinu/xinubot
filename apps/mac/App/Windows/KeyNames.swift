@@ -11,9 +11,22 @@ struct KeyNames: Equatable {
   ]
   /// As the daemon knows them. Without a daemon this is empty, and the words below are enough.
   private let labels: [String: String]
+  /// The daemon has answered, so what it did not name is not there.
+  let isAnswered: Bool
 
-  init(_ said: [SecretLabel] = []) {
-    labels = Dictionary(said.map { ($0.name, $0.label) }, uniquingKeysWith: { first, _ in first })
+  init(_ said: [SecretLabel]? = nil) {
+    isAnswered = said != nil
+    labels = Dictionary(
+      (said ?? []).map { ($0.name, $0.label) }, uniquingKeysWith: { first, _ in first })
+  }
+
+  /// The connections of the owner, whether a key of theirs is stored or not. Their inner names stand nowhere in the app,
+  /// so they are chosen and never typed.
+  var connections: [SecretForm.Company] {
+    let start = "connector."
+    return labels.filter { $0.key.hasPrefix(start) }
+      .map { SecretForm.Company(name: String($0.key.dropFirst(start.count)), title: $0.value) }
+      .sorted { ($0.title, $0.name) < ($1.title, $1.name) }
   }
 
   /// Nil when nobody says what it is for.

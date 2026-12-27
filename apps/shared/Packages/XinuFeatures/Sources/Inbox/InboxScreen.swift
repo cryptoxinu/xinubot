@@ -6,14 +6,23 @@ import XinuProtocol
 import XinuStore
 import XinuSync
 
+/// The same dismiss answer can end a renewal once the old permission runs out.
+struct InboxDismissal {
+  let card: CardRecord
+  let action: CardAction
+
+  func matches(_ current: CardRecord, _ offered: CardAction?) -> Bool {
+    current == card && offered?.id == action.id && offered?.ends == action.ends
+  }
+}
+
 /// Everything that waits for the owner, across all bots, the soonest first.
 struct InboxScreen: View {
   let model: RosterModel
   let stage: Stage
   let go: (Place) -> Void
   @State private var outbox: [CardId: OutboxItem] = [:]
-  /// Said "Not now" to a moment ago. It goes out when the time to take it back is over.
-  @State private var passed: [CardId: Task<Void, Never>] = [:]
+  @State private var passed: [CardId: (intent: InboxDismissal, timer: Task<Void, Never>)] = [:]
   @State private var isPausing = false
   @Environment(\.dismiss) private var dismiss
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -22,39 +31,40 @@ struct InboxScreen: View {
 
   var body: some View {
     TimelineView(.periodic(from: .now, by: 20)) { _ in
+      let rows = model.suggestions.inbox(cards)
       ScrollView {
         LazyVStack(alignment: .leading, spacing: 0) {
           if model.workspace.link == .paused { paused }
           ForEach(newDevices, id: \.id) { device in
             newDevice(device)
-            if device.id != newDevices.last?.id || !kept.isEmpty || !cards.isEmpty {
+            if device.id != newDevices.last?.id || !kept.isEmpty || !rows.isEmpty {
               Hairline().padding(.horizontal, Space.page)
             }
           }
           if !kept.isEmpty {
             neverSent
-            if !cards.isEmpty { Hairline().padding(.horizontal, Space.page) }
+            if !rows.isEmpty { Hairline().padding(.horizontal, Space.page) }
           }
-          if isQuiet, textSize.isAccessibilitySize {
-            nothing.padding(.top, Space.l)
-            if !model.earlier.isEmpty { earlier }
+          if isQuiet, !isCentred { nothing.padding(.top, Space.l) }
+          ForEach(rows) { row in
+            switch row {
+            case .card(let card): block(card)
+            case .suggestions(let count): suggestions(count)
+            }
+            if row.id != rows.last?.id { Hairline().padding(.horizontal, Space.page) }
           }
-          ForEach(cards, id: \.id) { card in
-            block(card)
-            if card.id != cards.last?.id { Hairline().padding(.horizontal, Space.page) }
-          }
-          if !isQuiet, !model.earlier.isEmpty { earlier.padding(.top, Space.xl) }
+          if !isCentred { past.padding(.top, Space.xl) }
         }
         .padding(.top, -Space.s).padding(.bottom, Space.xxl).pageWidth()
       }
       .swipeActionsContainer()
     }
     .overlay {
-      if isQuiet, !textSize.isAccessibilitySize {
+      if isCentred {
         VStack(spacing: 0) {
-          nothing.padding(.bottom, model.earlier.isEmpty ? Size.emptyLift : Size.emptyLiftOverMore)
+          nothing.padding(.bottom, pastCount == 0 ? Size.emptyLift : Size.emptyLiftOverMore)
             .frame(maxHeight: .infinity)
-          if !model.earlier.isEmpty { earlier }
+          past
         }
       }
     }
@@ -79,17 +89,29 @@ struct InboxScreen: View {
     .task {
       for await items in model.workspace.store.observeOutbox() {
         outbox = Dictionary(
-          items.compactMap { item in item.mutation.cardId.map { ($0, item) } }
+          items.filter { $0.mutation.kind != .seen }.compactMap { item in
+            item.mutation.cardId.map { ($0, item) }
+          }
         ) { $1 }
       }
     }
-    .onDisappear { for card in cards where passed[card.id] != nil { send(card) } }
+    .rereads(model.workspace, stage, on: model.workspace.news.rules) {
+      await model.suggestions.load()
+    }
+    .onDisappear { for id in Array(passed.keys) { send(id) } }
   }
 
   private var cards: [CardRecord] { model.needs }
   private var newDevices: [DeviceRecord] { model.workspace.newDevices }
   private var kept: [OutboxItem] { model.workspace.kept }
-  private var isQuiet: Bool { cards.isEmpty && newDevices.isEmpty && kept.isEmpty }
+  private var isQuiet: Bool {
+    cards.isEmpty && newDevices.isEmpty && kept.isEmpty && model.suggestions.all.isEmpty
+  }
+
+  private var ranOut: [CardRecord] { model.ranOut(now: model.workspace.now()) }
+  /// That nothing waits stands in the middle of the page, unless there is more below it than one line.
+  private var isCentred: Bool { isQuiet && !textSize.isAccessibilitySize && pastCount < 2 }
+  private var pastCount: Int { ranOut.count + (model.earlier.isEmpty ? 0 : 1) }
 
   /// The page says "Paused" when the Mac says so, and not before. Without a connection there is no button: a tap that
   /// waits would be a promise.
@@ -114,7 +136,6 @@ struct InboxScreen: View {
     .accessibilityElement(children: .contain).accessibilityIdentifier("inbox.paused")
   }
 
-  /// It stands in the middle of the page, and at large letters in the list, where it can be scrolled.
   private var nothing: some View {
     Hero(
       model.pinned.first?.face ?? .app, state: .done, title: Text("Nothing needs you"),
@@ -124,8 +145,7 @@ struct InboxScreen: View {
   private func status(_ card: CardRecord) -> CardStatus {
     let item = outbox[card.id]
     return CardStatus(
-      state: card.state, outbox: item?.state, held: item?.held?.id, heldWords: item?.held?.answer,
-      link: model.workspace.link,
+      state: card.state, outbox: item?.state, held: item?.held?.id, link: model.workspace.link,
       refusal: item?.lastError, canApprove: model.workspace.canApprove,
       noOK: model.workspace.whyNoOK(card), now: model.workspace.now())
   }
@@ -167,15 +187,32 @@ struct InboxScreen: View {
     .accessibilityElement(children: .combine).accessibilityIdentifier("inbox.kept")
   }
 
+  private func suggestions(_ count: Int) -> some View {
+    Button {
+      go(.suggestions)
+    } label: {
+      ListRow(
+        Text(count == 1 ? "1 suggestion" : "\(count) suggestions"),
+        line: Text("What your bots would like to remember or change.")
+      ) {
+        Tile("lightbulb")
+      } end: {
+      }
+    }
+    .buttonStyle(RowStyle())
+    .accessibilityElement(children: .combine).accessibilityIdentifier("inbox.suggestions")
+  }
+
   @ViewBuilder private func block(_ card: CardRecord) -> some View {
     let bot = model.face(of: card.threadId)
-    if passed[card.id] != nil {
-      PassedNeed(card: card, bot: bot) { take(back: card) }
+    if let pending = passed[card.id], pending.intent.card == card {
+      PassedNeed(card: card, bot: bot, answer: pending.intent.action.title) { take(back: card) }
     } else {
       question(card, bot)
         .swipeActions(edge: .trailing) {
-          if later(card) != nil {
-            Button("Not now", systemImage: "clock") { pass(card) }.tint(Tint.fill)
+          // Where the card would end something, its own button says so, and no swipe does it.
+          if let action = away(card), action.isNotNow {
+            Button("Not now", systemImage: "clock") { pass(card, action) }.tint(Tint.fill)
           }
         }
     }
@@ -207,15 +244,45 @@ struct InboxScreen: View {
       .buttonStyle(RowStyle())
       .accessibilityElement(children: .combine)
       .accessibilityIdentifier("inbox.\(card.kind)")
-      if stage.catalog.actions(card, status(card)).isEmpty, card.state == .open {
-        Pill("Answer", .pale, id: "inbox.answer") { go(.thread(card.threadId)) }
-          .frame(maxWidth: .infinity, alignment: .trailing).padding(.top, Space.m)
+      let state = status(card)
+      let canAnswer = card.state == .open && !state.isWaiting && !stage.busy.contains(card.id)
+      let proposal = model.suggestions.match(card)
+      if let proposal {
+        SuggestionSource(proposal: proposal, roster: model, go: go).padding(.top, Space.m)
+      }
+      if canAnswer, case .question(let question) = card.body, (question.options ?? []).count > 2 {
+        // More than two answers are read before one is chosen, so they stand in the talk.
+        answer(card)
+      } else if canAnswer, case .proposal = card.body, proposal == nil {
+        // A card can arrive before its source. Never fall through to a one-tap acceptance.
+        VStack(alignment: .leading, spacing: Space.s) {
+          Text("The source of this suggestion is not available yet.")
+            .font(Letters.small).foregroundStyle(Tint.text2)
+          if model.workspace.link.isLive {
+            QuietAction(to: Text("Look again"), id: "inbox.proposal.reload") {
+              Task { await model.suggestions.load() }
+            }
+          }
+        }
+        .padding(.top, Space.m)
+      } else if canAnswer, let proposal = model.suggestions.record(of: card),
+        proposal.kind != .rule
+      {
+        SuggestionActs(proposal: proposal, roster: model, stage: stage, go: go)
+          .padding(.top, Space.m)
+      } else if canAnswer, stage.catalog.actions(card, state).isEmpty {
+        answer(card)
       } else {
-        CardActs(card, status: status(card), stage: stage) { pass(card) }
+        CardActs(card, status: state, stage: stage) { pass(card, $0) }
           .padding(.top, Space.m)
       }
     }
     .padding(.horizontal, Space.page).padding(.vertical, Space.l)
+  }
+
+  private func answer(_ card: CardRecord) -> some View {
+    Pill("Answer", .pale, id: "inbox.answer") { go(.thread(card.threadId)) }
+      .frame(maxWidth: .infinity, alignment: .trailing).padding(.top, Space.m)
   }
 
   /// The time stands beside the name, and below it when the letters are large.
@@ -230,54 +297,84 @@ struct InboxScreen: View {
     }
   }
 
-  // MARK: Not now
+  // MARK: Put away
 
-  /// What "Not now" does.
-  private func later(_ card: CardRecord) -> CardAction? {
-    stage.catalog.actions(card, status(card)).first(where: \.isNotNow)
+  /// What puts the card away: "Not now", or the button that ends what it is about.
+  private func away(_ card: CardRecord) -> CardAction? {
+    stage.catalog.actions(card, status(card)).first(where: \.putsAway)
   }
 
-  private func pass(_ card: CardRecord) {
+  private func pass(_ card: CardRecord, _ action: CardAction) {
+    passed[card.id]?.timer.cancel()
+    let timer = Task {
+      try? await Task.sleep(for: Self.undo)
+      if !Task.isCancelled { send(card.id) }
+    }
     withAnimation(Motion.unless(reduceMotion, Motion.settle)) {
-      passed[card.id] = Task {
-        try? await Task.sleep(for: Self.undo)
-        if !Task.isCancelled { send(card) }
-      }
+      passed[card.id] = (InboxDismissal(card: card, action: action), timer)
     }
   }
 
   private func take(back card: CardRecord) {
-    passed[card.id]?.cancel()
+    passed[card.id]?.timer.cancel()
     withAnimation(Motion.unless(reduceMotion, Motion.settle)) { passed[card.id] = nil }
   }
 
-  private func send(_ card: CardRecord) {
-    passed[card.id]?.cancel()
-    guard let action = later(card) else { return }
+  private func send(_ id: CardId) {
+    guard let pending = passed.removeValue(forKey: id) else { return }
+    pending.timer.cancel()
+    let intent = pending.intent
     Task {
-      await stage.perform(action.effect, card: card)
-      passed[card.id] = nil
+      guard let card = cards.first(where: { $0.id == id }), intent.matches(card, away(card))
+      else { return }
+      await stage.perform(intent.action.effect, card: card)
     }
   }
 
   // MARK: What was
 
+  private var past: some View {
+    VStack(alignment: .leading, spacing: Space.l) {
+      if !ranOut.isEmpty { expired }
+      if !model.earlier.isEmpty { earlier }
+    }
+  }
+
   private var earlier: some View {
     VStack(alignment: .leading, spacing: 0) {
       GroupLabel("Earlier")
       ForEach(model.earlier.prefix(cards.isEmpty ? 1 : 3), id: \.id) { card in
-        let again = stage.catalog.actions(card, status(card)).first {
-          ["ask_again", "reopen"].contains($0.id)
-        }
+        EarlierNeed(card: card, bot: model.face(of: card.threadId), now: model.workspace.now()) {}
+      }
+    }
+  }
+
+  /// Nothing here is signed or sent by a tap: a draft and an approval come back as a new card, and for all else a request
+  /// stands ready in the talk.
+  private var expired: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      GroupLabel("Recently expired")
+      ForEach(ranOut, id: \.id) { card in
         EarlierNeed(card: card, bot: model.face(of: card.threadId), now: model.workspace.now()) {
-          if let again {
-            WordButton("Ask again", .ink, id: "inbox.ask_again") {
+          if let again = stage.catalog.actions(card, status(card)).first(where: \.afterExpiry) {
+            WordButton(
+              again.id == "reopen" ? "Reopen" : "Ask again", .ink, id: "inbox.\(again.id)"
+            ) {
               Task { await stage.perform(again.effect, card: card) }
+            }
+            .disabled(stage.busy.contains(card.id) || status(card).isWaiting)
+          } else if !status(card).isWaiting {
+            WordButton("Ask about it", .ink, id: "inbox.ask") {
+              Task {
+                await model.prepareToAsk(about: card)
+                go(.thread(card.threadId))
+              }
             }
           }
         }
       }
     }
+    .accessibilityElement(children: .contain).accessibilityIdentifier("inbox.expired")
   }
 }
 
@@ -311,17 +408,23 @@ struct NeedText: View {
 struct PassedNeed: View {
   let card: CardRecord
   let bot: BotFace
+  /// What the button said.
+  var answer: LocalizedStringResource?
   let undo: () -> Void
 
   var body: some View {
     HStack(spacing: Space.ten) {
       Avatar(bot, state: .waiting, size: Size.Avatar.inbox)
-      Text(address: String(localized: "\(NeedWords.whole(card)) Not now.")).font(Letters.message)
+      Text(address: Self.words(card, answer)).font(Letters.message)
         .foregroundStyle(Tint.text2).lineLimit(NeedWords.namesPlace(card) ? nil : 1)
         .frame(maxWidth: .infinity, alignment: .leading)
       WordButton("Undo", .ink, id: "inbox.undo", action: undo)
     }
     .padding(.horizontal, Space.page).frame(minHeight: Size.row)
+  }
+
+  static func words(_ card: CardRecord, _ answer: LocalizedStringResource?) -> String {
+    "\(NeedWords.whole(card)) \(answer.map { String(localized: $0) } ?? "Not now")."
   }
 }
 
@@ -344,6 +447,8 @@ struct EarlierNeed<End: View>: View {
   }
 
   private var ending: String {
+    // Only a check on a website can be lost, with its page.
+    if card.state == .lost { return Words.pageIsGone }
     let isOver = card.state == .expired
     let words = isOver ? "Ran out of time" : Words.done(card)
     guard let end = isOver ? card.endsAt : card.resolvedAt else { return words }

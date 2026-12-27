@@ -19,6 +19,7 @@ import {
   queueRun,
   rest,
 } from '../support/engine-start.ts';
+import { CLOCK, type Refused, waitReason } from '../../src/engine/budget.ts';
 import { codeIs, randomFrom } from '../support/temp-store.ts';
 
 const DAY = 24 * 60 * 60_000;
@@ -136,6 +137,18 @@ test('budget.property', async (t) => {
   });
 });
 
+test('budget.wait: little left, nothing left and closed are three reasons', () => {
+  const day = (o: Partial<Refused>): string =>
+    waitReason({ ok: false, limit: 'day', scope: 'day:2026-09-26', spent: 3, ceiling: 5, ...o });
+  assert.deepEqual(
+    [day({}), day({ spent: 5 }), day({ spent: 6 }), day({ mark: 80 }), day({ unsure: 'restore', spent: 5 })],
+    ['budget', 'budget_spent', 'budget_spent', 'budget_closed', 'budget_closed'],
+  );
+  // Nobody has set it yet, or the time is not known: nothing is spent, and still nothing goes out.
+  assert.equal(day({ scope: 'day', spent: 0, ceiling: 0 }), 'budget_closed');
+  assert.equal(day({ scope: CLOCK, spent: 0, ceiling: 0 }), 'budget_closed');
+});
+
 test('budget.cases', async (t) => {
   await t.test('a price is needed, and per-item services reserve what they may cost', async (t) => {
     const x = await limited(t);
@@ -191,6 +204,26 @@ test('budget.cases', async (t) => {
     spend(w.ctx, 100);
     assert.equal(settledSum(x), 100);
     assert.deepEqual(x.e.budget.report().assumedFree, { count: 2, wouldCostMicro: 500 });
+    await w.end();
+  });
+  await t.test('what was reckoned here says so', async (t) => {
+    const x = await limited(t);
+    const w = await atWork(x);
+    spend(w.ctx, 100);
+    spend(w.ctx, 30, { provider: 'q', estimated: true });
+    const { byBot, byProvider, byDay } = x.e.budget.report();
+    assert.deepEqual(byProvider, [
+      { provider: 'p', costMicro: 100 },
+      { provider: 'q', costMicro: 30, estimated: true },
+    ]);
+    assert.deepEqual(byBot, [{ bot: 'primary', costMicro: 130, estimated: true }]);
+    assert.deepEqual(
+      byDay.slice(-2).map((d) => [d.costMicro, d.estimated]),
+      [
+        [0, undefined],
+        [130, true],
+      ],
+    );
     await w.end();
   });
   await t.test('the lines of a thread that is private to another device', async (t) => {
@@ -301,6 +334,12 @@ test('budget.cases', async (t) => {
       x.cards('notice').map((c) => c.body['code']),
       ['budget_reached'],
     );
+    // Only a signature raises a limit, so the button leads to where one is given.
+    const { actions, opens } = x.cards('notice')[0]?.body ?? {};
+    assert.deepEqual(
+      { actions, opens },
+      { actions: ['open', 'ack'], opens: { place: 'editor_at', values: { limit: 'day' } } },
+    );
     await w.end();
   });
   await t.test('each priority stops at its mark', async (t) => {
@@ -341,7 +380,8 @@ test('budget.cases', async (t) => {
     const w = await atWork(x);
     assert.equal(refused(w.ctx, 51).limit, 'run');
     const waits = await w.end({ state: 'out_of_budget', limit: 'run' });
-    assert.deepEqual([waits.state, waits.needs], ['needs_owner', 'limit']);
+    // Fifty are left of it, and that is too little for this.
+    assert.deepEqual([waits.state, waits.needs, waits.stateReason], ['needs_owner', 'limit', 'budget']);
     x.limit(`run:${w.run.id}`, dollars(60));
     await rest();
     assert.equal(x.worker.seen.at(-1)?.resumed?.by, 'limit');
@@ -352,6 +392,15 @@ test('budget.cases', async (t) => {
     const u = await atWork(x);
     assert.equal(refused(u.ctx, 40).limit, 'bot_day');
     for (const r of [a, u]) await r.end();
+    // Each notice names its limit as the owner signs it, and that of one task the task and how much it is now.
+    assert.deepEqual(
+      x.cards('notice').map((c) => (c.body['opens'] as { values: unknown } | undefined)?.values),
+      [
+        { limit: 'automation:primary/digest' },
+        { limit: 'run', run: w.run.id, ceilingMicro: 50 },
+        { limit: 'bot_day:primary' },
+      ],
+    );
   });
   await t.test('nobody raises it', async (t) => {
     const x = await limited(t, { day: 10 });

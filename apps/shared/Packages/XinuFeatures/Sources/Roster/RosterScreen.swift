@@ -35,7 +35,8 @@ public struct RosterScreen: View {
         if isSearching {
           rows(found)
           if let kept { foundViews(kept) }
-          if found.isEmpty, foundKept.isEmpty { nothingFound }
+          if found.isEmpty, foundKept.isEmpty, archived.isEmpty { nothingFound }
+          ArchivedBots(bots: archived, workspace: model.workspace, stage: stage)
         } else {
           if isEmpty, textSize.isAccessibilitySize { empty }
           if isWaiting { ComingRows("Your bots are on their way").transition(.opacity) }
@@ -131,6 +132,11 @@ public struct RosterScreen: View {
       .contextMenu { KeptViewItems(id: view.id, bot: bot, model: kept, stage: stage) }
       .accessibilityIdentifier("found.view.\(view.id)")
     }
+  }
+
+  private var archived: [BotRecord] {
+    let words = search.trimmingCharacters(in: .whitespaces)
+    return model.archived.filter { words.isEmpty || $0.name.localizedStandardContains(words) }
   }
 
   private var nothingFound: some View {

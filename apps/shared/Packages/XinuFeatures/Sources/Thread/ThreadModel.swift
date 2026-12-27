@@ -23,6 +23,10 @@ public final class ThreadModel {
   private(set) var stored: Set<MessageId> = []
   /// The last word of the Mac in this talk about its model. What was typed can change the model as well as a tap can.
   private(set) var modelNews: CardId?
+  /// The picker and all the answers in this talk share today's spending state.
+  var models: ModelPickerAnswer?
+  var changingStrong = false
+  private(set) var latestOffer: MessageId?
   private(set) var isLoaded = false
   private(set) var isLoadingOlder = false
   private var limit = ThreadModel.page {
@@ -33,6 +37,9 @@ public final class ThreadModel {
 
   /// What is written here. It belongs to the talk, so another screen of the same talk has the same one.
   let composer: ComposerState
+  /// Only the screen that asked presents the warning. The answer is shared across talks on this device.
+  var photoWarning: PhotoWarning?
+  @ObservationIgnored var photoDefaults = UserDefaults.standard
   /// Grows each time the field of this screen should be ready to write in.
   private(set) var calls = 0
 
@@ -109,6 +116,14 @@ public final class ThreadModel {
     let items = Timeline.spaced(Timeline.rows(new, lines: catalog.lines(new.notes)))
     // The store may tell the same twice, and the second time nothing grew.
     if items != self.items {
+      // The talk may have crossed the threshold since the picker was read.
+      let offer = items.reversed().lazy.compactMap { item -> MessageId? in
+        guard case .answered(let id, let by) = item.row, by.offer == .strongToday else {
+          return nil
+        }
+        return id
+      }.first
+      if latestOffer != offer { latestOffer = offer }
       // What is new at the end comes in with a short movement. The first rows and older ones are simply there.
       if isLoaded, !grewAbove {
         withAnimation(Motion.calm(Motion.move)) { self.items = items }
@@ -116,6 +131,8 @@ public final class ThreadModel {
         self.items = items
       }
     }
+    // There is nothing left beside which something could be asked.
+    if composer.isBeside, !canStop { composer.isBeside = false }
     isLoaded = true
   }
 
@@ -219,7 +236,25 @@ public final class ThreadModel {
   // MARK: The run
 
   /// Stop stands alone only while there is nothing to send.
-  var offersSend: Bool { !canStop || composer.holdsSend }
+  var offersSend: Bool { !offersStop || composer.holdsSend }
+
+  /// What works here went on after its first part. Stopping it is the end of a job and not of an answer.
+  var endsJob: Bool {
+    content.legs.contains {
+      if case .runLeg(let leg) = $0.payload { leg.runId == content.run?.id } else { false }
+    }
+  }
+  /// A job that waits for the owner is ended on its card, and nothing else on the screen offers the same. Without the
+  /// card there is still a way.
+  var offersStop: Bool {
+    canStop
+      && !content.cards.contains { card in
+        guard card.state == .open, card.runId == content.run?.id,
+          case .notice(let notice) = card.body
+        else { return false }
+        return notice.code == NoticeModule.longWork && notice.actions.contains(.stopHere)
+      }
+  }
 
   /// Known to run now, or to have run when the link was last there. Without one Stop waits in the outbox.
   var canStop: Bool { content.run?.isActive == true }
@@ -236,16 +271,29 @@ public final class ThreadModel {
   }
 
   /// A Stop that got nowhere can be tapped again.
-  var isStopping: Bool {
-    content.outbox.contains {
-      $0.mutation.kind == .cancel && [.queued, .sending, .accepted].contains($0.state)
+  var isStopping: Bool { content.run.map { isStopping($0.id) } ?? false }
+
+  /// Of the work of the talk, or of one that answers beside it. Each is stopped alone.
+  func isStopping(_ run: RunId) -> Bool {
+    stops(of: run).contains { [.queued, .sending, .accepted].contains($0.state) }
+  }
+  private func stops(of run: RunId) -> [OutboxItem] {
+    content.outbox.filter {
+      $0.mutation.kind == .cancel && $0.mutation.route == Workspace.cancelRoute(run)
+    }
+  }
+
+  func stop(_ aside: AsideRun) async {
+    guard !isStopping(aside.id) else { return }
+    do { try await workspace.cancel(run: aside.id, in: id) } catch {
+      composer.problem = Words.problem(error)
     }
   }
 
   /// The Mac left the run alone after a Stop, because the owner asked it something more since.
   var goesOn: Bool {
     canStop
-      && content.outbox.last { $0.mutation.kind == .cancel }.map {
+      && content.run.flatMap { stops(of: $0.id).last }.map {
         $0.state == .refused
           && $0.lastError?.rawValue == CancelAnswer.Reason.newerMessage.rawValue
       } ?? false
@@ -270,14 +318,19 @@ public final class ThreadModel {
 
   /// A second thread with the same bot. What stood in the field at the tap goes there. The Mac may take a while to make
   /// the thread, and what the owner writes or changes meanwhile was not meant by the tap: it stays here, unsent.
-  func askInNewThread() async -> ThreadId? {
-    guard !isAsking, let thread = content.thread else { return nil }
+  func askInNewThread(confirming warning: PhotoWarning? = nil) async -> ThreadId? {
+    guard !isAsking, let thread = content.thread,
+      maySendPhotos(newThread: true, confirming: warning)
+    else { return nil }
     isAsking = true
     defer { isAsking = false }
     let meant = composer.canSend ? composer.typed : nil
+    let (task, beside) = (composer.about, composer.isBeside)
     do {
       let new = try await workspace.newThread(bot: thread.bot, space: thread.space)
-      if let meant, composer.canSend, composer.typed == meant {
+      if let meant, composer.canSend, composer.typed == meant, composer.about == task,
+        composer.isBeside == beside
+      {
         // Where it could not be sent it is in the field again, and so is the reason.
         guard await composer.send(to: new.id) else { return nil }
       }

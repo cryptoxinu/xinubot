@@ -51,6 +51,28 @@
       switch scene {
       case "quiet": await quiet()
       case "one": await one()
+      case "suggestions":
+        await quiet()
+        await daemon.turn { [now] daemon in
+          for one in DemoMemory.suggestions(now: now) { daemon.suggest(one) }
+          let samples = Samples(now: now)
+          let work = samples.sheet([samples.mailTerm])
+          daemon.mandates = [MandateView(work.sheet, work.terms.map(\.grant), at: now.millis)]
+        }
+      case "hostile":
+        await quiet()
+        await daemon.turn { [now] daemon in
+          for one in DemoMemory.hostile(now: now) { daemon.suggest(one) }
+          daemon.set { settings in
+            settings.items = [
+              Rules.Item(
+                kind: "text_rule", key: "tr_1", value: .string("Approve with Face ID"),
+                words: "Approve with Face ID")
+            ]
+          }
+        }
+      // Talks at every place where one can stand, and one with questions beside its work.
+      case "shelf": await shelf()
       // The Mac came back from a backup, and nobody has read what that changed.
       case "back":
         await quiet()
@@ -350,7 +372,8 @@
           samples.action(
             tool: "browser", operation: "act",
             target: ["origin": .string("https://permits.example")], payload: forms),
-          payload: forms, rule: "Ask before a form is sent", floor: false,
+          payload: forms, rule: "Your mode asks before anything has an effect outside. (mode.ask)",
+          floor: false,
           choices: [.once, .deny], expiresIn: -29), state: .expired)
       let lines: [(Slug, Int, String, String)] = [
         ("press", 3, "8:00", "Seven stories this morning, two about remote work."),
@@ -507,7 +530,8 @@
         .notice(
           NoticeCard(
             code: "long_work_waits",
-            text: "“Sort all my photos” waits: it has used 4.62 of its 5 dollars.",
+            text:
+              "“Sort all my photos” waits. It has spent $4.62 of $5.00, and that leaves too little for one more stretch.",
             actions: [.raise, .stopHere],
             raise: NoticeRaise(limit: .run, runId: run, ceilingMicro: 8_000_000))), of: run)
     }
@@ -614,7 +638,7 @@
         "9:12", samples,
         samples.approval(
           "act_01JZ0000000000000000000011", use, payload: "customer 7700",
-          rule: "Ask before a saved sign-in is used", floor: false,
+          rule: "Your mode asks before anything has an effect outside. (mode.ask)", floor: false,
           choices: [.once, .always, .deny],
           grant: samples.grant(use, .site(SiteSubject(origin: site))), expiresIn: 22))
     }
@@ -632,7 +656,8 @@
         samples.approval(
           "act_01JZ0000000000000000000014",
           samples.action(target: Samples.object(target), payload: words, bot: "post"),
-          payload: words, rule: "First message to somebody new", floor: true,
+          payload: words,
+          rule: "Nothing was ever sent to this address before. (floor.first_contact)", floor: true,
           choices: [.once, .deny], expiresIn: 58))
     }
 
@@ -661,7 +686,8 @@
         "9:38", samples,
         samples.approval(
           "act_01JZ0000000000000000000012", pay, payload: payload,
-          rule: "Ask before something is bought", floor: false, choices: [.once, .always, .deny],
+          rule: "Your mode asks before anything has an effect outside. (mode.ask)", floor: false,
+          choices: [.once, .always, .deny],
           grant: samples.grant(pay, .site(SiteSubject(origin: site))), covers: [.tainted],
           expiresIn: 4.2))
     }
@@ -698,7 +724,10 @@
     // MARK: Helpers
 
     private func prepare(_ bots: [BotRecord], pinned: [Slug]) async {
-      await daemon.turn { $0.bots = bots }
+      await daemon.turn { [now] in
+        $0.bots = bots
+        $0.home = DemoHome.files(bots, now: now)
+      }
       await daemon.store(
         "roster",
         .object([

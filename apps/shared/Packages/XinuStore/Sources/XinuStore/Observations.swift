@@ -36,18 +36,32 @@ public struct ThreadSummary: Sendable, Equatable, Identifiable {
   public let unread: Bool
   /// Open cards that need an answer.
   public let waiting: Int
+  /// Its bot was asked something in another talk and answers there. This thread holds only its work for that.
+  public var isAside = false
   public var id: ThreadId { thread.id }
+}
+
+/// What answers in a talk beside the work of its bot: a bot that was called with @name, or the bot of the talk itself.
+public struct AsideRun: Sendable, Equatable, Identifiable {
+  public let run: RunStatus
+  /// Nil for the bot of the talk.
+  public let guest: Slug?
+  public var id: RunId { run.id }
 }
 
 public struct RosterContent: Sendable, Equatable {
   public var bots: [BotRecord] = []
   public var threads: [ThreadSummary] = []
+  /// Those that the owner put away, the latest talk first. They ask for nothing.
+  public var away: [ThreadSummary] = []
   public var roster = Roster(sections: [], pinned: [], hidden: [])
   public var rosterRev = 0
   /// Open cards that need an answer, the oldest first.
   public var waiting: [CardRecord] = []
   /// Cards of the same kinds that were answered or ran out, the newest first.
   public var earlier: [CardRecord] = []
+  /// Those that nobody answered in time, the newest first. One that is asked again leaves them.
+  public var ranOut: [CardRecord] = []
   /// The mirror was read from the daemon. Before that an empty list says nothing.
   public var isRead = false
 
@@ -65,6 +79,8 @@ public struct ThreadContent: Sendable, Equatable {
   public var actions: [ActionId: ActionState] = [:]
   public var outbox: [OutboxItem] = []
   public var run: RunStatus?
+  /// What is at work on an answer in this talk from a thread of its own, the first to begin first.
+  public var asides: [AsideRun] = []
   /// The events of the types that were asked for, oldest first. Each says something about one message.
   public var notes: [EventFrame] = []
   /// A `run.leg` for each part of long work that is over, oldest first.
@@ -139,9 +155,25 @@ extension Store {
           (try? decoded(Roster.self, encoded(entry.value))) ?? content.roster
       }
       let threads: [ThreadRecord] = try rows(db, "SELECT opened(json) FROM threads")
-      content.threads = try threads.filter { $0.archivedAt == nil }
-        .map { try summary($0, db) }
-        .sorted { order($0) > order($1) }
+      // A run that is over is not among what a new device is given, but the words that began it are.
+      let asides = try Set(
+        ThreadId.fetchAll(
+          db,
+          sql: """
+            SELECT r.thread_id FROM asides a JOIN runs r ON r.id = a.run_id
+            WHERE r.thread_id != a.thread_id
+            UNION
+            SELECT m.thread_id FROM asides a JOIN messages m ON m.run_id = a.run_id
+            WHERE m.thread_id != a.thread_id
+            """))
+      let all = try threads.map { thread in
+        var one = try summary(thread, db)
+        one.isAside = asides.contains(thread.id)
+        return one
+      }
+      .sorted { order($0) > order($1) }
+      content.threads = all.filter { $0.thread.archivedAt == nil }
+      content.away = all.filter { $0.thread.archivedAt != nil }
       // An archived thread asks for nothing.
       let shown = Set(content.threads.map(\.id))
       content.waiting = try rows(
@@ -151,7 +183,14 @@ extension Store {
       content.earlier = try rows(
         db,
         """
-        SELECT opened(json) FROM cards WHERE state IN ('resolved', 'expired', 'dismissed')
+        SELECT opened(json) FROM cards WHERE state IN ('resolved', 'dismissed')
+        AND \(asked) ORDER BY id DESC LIMIT 20
+        """
+      ).filter { (card: CardRecord) in shown.contains(card.threadId) }
+      content.ranOut = try rows(
+        db,
+        """
+        SELECT opened(json) FROM cards WHERE state IN ('expired', 'lost')
         AND \(asked) ORDER BY id DESC LIMIT 20
         """
       ).filter { (card: CardRecord) in shown.contains(card.threadId) }
@@ -192,6 +231,34 @@ extension Store {
   public func card(_ id: CardId) async throws -> CardRecord? {
     try await db.read { db in
       try rows(db, "SELECT opened(json) FROM cards WHERE id = ?", [id]).first
+    }
+  }
+
+  /// What this device has of some tasks and acts: the bot of each task, and the card that asked for each act.
+  public func doing(runs: [RunId], actions: [ActionId]) async throws
+    -> (bots: [RunId: Slug], cards: [ActionId: CardRecord])
+  {
+    try await db.read { db in
+      var bots: [RunId: Slug] = [:]
+      for row in try Row.fetchAll(
+        db,
+        sql: """
+          SELECT runs.id, opened(threads.json) ->> '$.bot' AS bot
+          FROM runs JOIN threads ON threads.id = runs.thread_id
+          WHERE runs.id IN (SELECT value FROM json_each(?))
+          """, arguments: [try encoded(runs)])
+      {
+        bots[row["id"]] = row["bot"] as String?
+      }
+      let asked: [CardRecord] = try rows(
+        db,
+        """
+        SELECT opened(json) FROM cards WHERE kind IN ('approval', 'draft')
+        AND opened(json) ->> '$.body.actionId' IN (SELECT value FROM json_each(?)) ORDER BY id
+        """, [try encoded(actions)])
+      var cards: [ActionId: CardRecord] = [:]
+      for card in asked { if let id = actionId(card) { cards[id] = card } }
+      return (bots, cards)
     }
   }
 
@@ -381,6 +448,17 @@ private func content(
   }
   content.outbox = try XinuStore.outbox(db, where: "thread_id = ?", [id])
   content.run = try run(id, db)
+  content.asides = try Row.fetchAll(
+    db,
+    sql: """
+      SELECT r.id AS id, state, needs, opened(reason) AS reason, opened(progress) AS progress, until_at,
+        started_at, opened(a.bot) AS bot
+      FROM asides a JOIN runs r ON r.id = a.run_id
+      WHERE a.thread_id = ? AND r.thread_id != a.thread_id
+        AND state IN ('queued', 'running', 'needs_owner')
+      ORDER BY started_at, r.id
+      """, arguments: [id]
+  ).map { AsideRun(run: RunStatus($0), guest: $0["bot"]) }
   let legs: [EventFrame] = try rows(
     """
     SELECT 'event ' || seq AS id, opened(json) AS json FROM events
@@ -450,11 +528,13 @@ private let asked =
   """
 /// Open cards of these wait for the owner. The daemon counts the same ones (`daemon/src/store/inbox.ts`): no notice of
 /// what was done and can be taken back, a digest only while something in it asks, and found files only when a run
-/// waits for the choice.
+/// waits for the choice. An errand stays open even at steps where the bot has the next turn.
 private let waits = """
   (\(asked) OR (kind = 'notice' AND opened(json) ->> '$.body.code' NOT IN ('files_changed', 'reminder_made',
       'reminder_changed', 'daypart_changed', 'attention_less', 'attention_held'))
     OR (kind = 'files' AND opened(json) ->> '$.body.waits' = 1)
+    OR (kind = 'errand' AND opened(json) ->> '$.body.step' IN (
+      'proposed', 'sheet', 'more', 'class', 'puzzle', 'sign_in', 'view', 'unconfirmed', 'handed_over'))
     OR (kind = 'digest' AND EXISTS (
       SELECT 1 FROM json_each(opened(cards.json), '$.body.items')
       WHERE value ->> '$.asksOwner' AND value ->> '$.done' IS NOT 1)))

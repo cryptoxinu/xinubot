@@ -45,18 +45,22 @@ public struct ListRow<Picture: View, End: View>: View {
   private let title: Text
   private let line: Text?
   private let isWhole: Bool
+  private let isBeside: Bool
   private let picture: Picture
   private let end: End
   @Environment(\.dynamicTypeSize) private var textSize
 
-  /// `isWhole`: an address stands in the title, so it takes as many lines as it needs.
+  /// `isWhole`: an address stands in the title, so it takes as many lines as it needs. `isBeside`: at the end stands a
+  /// sign and no word, which stays beside the name at every size of the letters.
   public init(
-    _ title: Text, line: Text? = nil, isWhole: Bool = false, @ViewBuilder picture: () -> Picture,
+    _ title: Text, line: Text? = nil, isWhole: Bool = false, isBeside: Bool = false,
+    @ViewBuilder picture: () -> Picture,
     @ViewBuilder end: () -> End = { EmptyView() }
   ) {
     self.title = title
     self.line = line
     self.isWhole = isWhole
+    self.isBeside = isBeside
     self.picture = picture()
     self.end = end()
   }
@@ -64,19 +68,40 @@ public struct ListRow<Picture: View, End: View>: View {
   public var body: some View {
     HStack(spacing: Space.card) {
       picture
-      Abreast(alignment: .center, spacing: Space.card) {
+      if isBeside, textSize.isAccessibilitySize {
+        // Only the name makes room for the sign. Long words of the line would break beside it.
         VStack(alignment: .leading, spacing: 0) {
-          title.font(Letters.message.medium).foregroundStyle(Tint.ink)
-            .lineLimit(isWhole || textSize.isAccessibilitySize ? nil : 1)
-          if let line { line.font(Letters.second).foregroundStyle(Tint.text2) }
+          HStack(alignment: .firstTextBaseline, spacing: Space.card) {
+            name.frame(maxWidth: .infinity, alignment: .leading)
+            sign
+          }
+          second
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        end.font(Letters.second).foregroundStyle(Tint.text2)
+      } else {
+        Abreast(alignment: .center, spacing: Space.card) {
+          VStack(alignment: .leading, spacing: 0) {
+            name
+            second
+          }
+          .frame(maxWidth: .infinity, alignment: .leading)
+          sign
+        }
       }
     }
     .padding(.horizontal, Space.page).padding(.vertical, Space.ten)
     .frame(minHeight: Size.row)
   }
+
+  private var name: some View {
+    title.font(Letters.message.medium).foregroundStyle(Tint.ink)
+      .lineLimit(isWhole || textSize.isAccessibilitySize ? nil : 1)
+  }
+
+  @ViewBuilder private var second: some View {
+    if let line { line.font(Letters.second).foregroundStyle(Tint.text2) }
+  }
+
+  private var sign: some View { end.font(Letters.second).foregroundStyle(Tint.text2) }
 }
 
 /// The word over a group of rows.
@@ -425,6 +450,6 @@ public struct ProgressBar: View {
       }
       .accessibilityElement()
       .accessibilityLabel("Progress")
-      .accessibilityValue(Text(part, format: .percent.precision(.fractionLength(0))))
+      .accessibilityValue(Text(verbatim: Percent.words(part: part)))
   }
 }

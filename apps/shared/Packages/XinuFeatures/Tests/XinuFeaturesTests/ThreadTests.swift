@@ -463,12 +463,23 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
 
   /// The daemon says that there is more and sends nothing. It is asked once and not for ever.
   @Test func anEmptyPageEndsTheHistory() async throws {
-    let (demo, workspace) = try await open()
-    let id = try #require(try await first("poppy", workspace))
+    let demo = try await Demo(.scene("one"), pace: .milliseconds(1))
+    let talk = try #require(await demo.daemon.threads.first)
+    let id = talk.id
+    // The page read at connection must leave something for the pull.
+    await demo.daemon.turn {
+      for _ in 0..<100 {
+        $0.append(.threadUpdated(ThreadChanged(thread: talk)), in: id)
+      }
+    }
+    await demo.client.start()
+    guard case .open(let workspace) = demo.client.phase else { throw CancellationError() }
+    try await eventually("the link is live") { workspace.link.isLive }
     let model = ThreadModel(id, workspace: workspace)
     let follow = running(model)
     defer { follow.cancel() }
     try await eventually("loaded") { model.isLoaded }
+    try #require(model.content.older == id)
     await demo.daemon.turn { $0.broken = .emptyHistory }
     let before = await demo.daemon.seen.count { $0.path.contains("/events") }
     let pull = Task { await model.loadOlder() }
@@ -478,6 +489,8 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     try await eventually("the pull ends") { !model.isLoadingOlder }
     await demo.daemon.turn { $0.broken = nil }
     await pull.value
+    try await eventually("the beginning is known") { model.content.older == nil }
+    await model.loadOlder()
     #expect(await demo.daemon.seen.count { $0.path.contains("/events") } == before + 1)
   }
 
@@ -602,22 +615,35 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     try await eventually("stopped") { !model.canStop }
   }
 
-  @Test func aHeldAnswerNamesItsItem() async throws {
+  /// The item can still be discarded when its answer is missing or only part of it is readable.
+  @Test(arguments: [
+    [:],
+    ["answer": .object(["option": .string("First"), "text": .string("Second")])],
+    ["answer": .object(["text": .string("Private"), "action": .string("edit")])],
+  ] as [JSONObject])
+  func aHeldAnswerThatCannotBeReviewedCanOnlyBeDiscarded(_ body: JSONObject) async throws {
     let (_, workspace) = try await open()
     let id = try #require(try await first("poppy", workspace))
     let content = try await workspace.store.thread(id)
     let card = try #require(content.cards.first { $0.kind == "question" })
     try await workspace.store.enqueue(
       Mutation(
-        kind: .answer, route: "POST /cards/\(card.id)/answer", threadId: id, cardId: card.id),
+        kind: .answer, route: "POST /cards/\(card.id)/answer", body: body, threadId: id,
+        cardId: card.id),
       id: UUID(), at: Date().millis)
     let item = try #require(try await workspace.store.outbox().last).id
     try await workspace.store.settle(item, .held)
     let status = Timeline.status(
       of: card, try await workspace.store.thread(id), link: .live, canApprove: true, now: Date())
     #expect(status.held == item)
-    #expect(
-      Catalog(registrations).actions(card, status).map(\.id) == ["send_again", "discard"])
+    #expect(status.heldWords == nil)
+    let actions = Catalog(registrations).actions(card, status)
+    #expect(actions.map(\.id) == ["discard"])
+    guard case .discard(let discarded)? = actions.first?.effect else {
+      Issue.record("The held answer must still be removable")
+      return
+    }
+    #expect(discarded == item)
   }
 
   @Test func aMessageThatIsTooLongStaysInTheField() async throws {

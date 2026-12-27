@@ -16,6 +16,10 @@ enum TimelineRow: Equatable, Identifiable {
   case message(MessageRecord)
   /// What an event says about the message above it.
   case line(MessageId, Int, MessageLine)
+  /// The owner asked it beside the work of the talk, which does not read it.
+  case beside(MessageId)
+  /// Which question the message below answers. Empty when that one is further up than what is here.
+  case asked(MessageId, String)
   /// Which model answered, and why, under the last message of its run.
   case answered(MessageId, AnsweredBy)
   case card(CardRecord)
@@ -35,6 +39,8 @@ enum TimelineRow: Equatable, Identifiable {
     // The same id before and after the daemon took it, so the bubble stays where it is.
     case .message(let message): message.clientOpId ?? message.id
     case .line(let message, let n, _): "line \(n) \(message)"
+    case .beside(let message): "beside \(message)"
+    case .asked(let message, _): "asked \(message)"
     case .answered(let message, _): "answered \(message)"
     case .card(let card): card.id
     case .work(let work): "work \(work.run)"
@@ -63,7 +69,10 @@ enum Timeline {
   /// Things of one sender stand close together. Another one, or a line of the app, gets more room.
   static func spaced(_ rows: [TimelineRow]) -> [TimelineItem] {
     var last: Side?
+    var isBelowAsked = false
     return rows.map { row in
+      defer { if case .asked = row { isBelowAsked = true } else { isBelowAsked = false } }
+      if case .beside = row { return TimelineItem(row: row, space: Space.tight, isOwners: true) }
       // It belongs to the message above it, and what comes next follows that message.
       if case .line = row {
         return TimelineItem(row: row, space: Space.tight, isOwners: last == .owner)
@@ -71,7 +80,7 @@ enum Timeline {
       if case .answered = row { return TimelineItem(row: row, space: Space.tight) }
       let side = side(row)
       defer { last = side }
-      let space = last.map { space(after: $0, before: side) } ?? 0
+      let space = isBelowAsked ? Space.tight : last.map { space(after: $0, before: side) } ?? 0
       // A card belongs to the words above it, whoever said them.
       switch row {
       case .card, .pictures:
@@ -92,8 +101,8 @@ enum Timeline {
 
   static func side(_ row: TimelineRow) -> Side {
     switch row {
-    case .moment, .goesOn, .ended, .line, .answered: .app
-    case .card, .pictures, .work: .bot
+    case .moment, .goesOn, .ended, .line, .answered, .beside: .app
+    case .card, .pictures, .work, .asked: .bot
     case .waiting: .owner
     case .message(let message):
       switch message.role {
@@ -137,7 +146,14 @@ enum Timeline {
         rows.append(.moment(message.createdAt))
       }
       if message.blocks.contains(where: { if case .card = $0 { false } else { true } }) {
+        if let asked = message.asked, message.role == .peer,
+          said[..<index].last(where: { $0.role != .system })?.id != asked
+        {
+          let question = said.first { $0.id == asked }
+          rows.append(.asked(message.id, question.map { inShort($0.words) } ?? ""))
+        }
         rows.append(.message(message))
+        if message.beside == true { rows.append(.beside(message.id)) }
       }
       rows += (lines[message.id] ?? []).enumerated().map { .line(message.id, $0, $1) }
       if let answered = answered[message.id] { rows.append(.answered(message.id, answered)) }
@@ -153,6 +169,12 @@ enum Timeline {
     rows += content.outbox.filter { $0.mutation.kind == .message && !known.contains($0.id) }
       .map(TimelineRow.waiting)
     return beside(rows)
+  }
+
+  /// The first words of a question, in one line.
+  private static func inShort(_ words: String) -> String {
+    let line = words.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    return line.count > 120 ? line.prefix(119) + "…" : line
   }
 
   /// Puts the pictures that follow each other into one row.
@@ -210,8 +232,8 @@ enum Timeline {
       default: nil
       }
     return CardStatus(
-      state: card.state, outbox: item?.state, held: item?.held?.id, heldWords: item?.held?.answer,
-      link: link, draft: draft?.state,
+      state: card.state, outbox: item?.state, held: item?.held?.id,
+      heldWords: item?.held?.answer(to: card), link: link, draft: draft?.state,
       action: action.flatMap { content.actions[$0] }, refusal: item?.lastError,
       saidNo: item?.mutation.kind == .denial && item?.lastError == .conflict,
       canApprove: canApprove, now: now)
@@ -222,10 +244,14 @@ extension OutboxItem {
   /// Itself when only the owner can send it now.
   var held: OutboxItem? { state == .held ? self : nil }
 
-  /// What an answer to a question says: the option, or the owner's own words.
-  var answer: String? {
-    guard case .object(let answer)? = mutation.body["answer"] else { return nil }
-    guard case .string(let words)? = answer["option"] ?? answer["text"] else { return nil }
+  /// Only a whole answer to this question. Other cards can have a field named "text" too.
+  fileprivate func answer(to card: CardRecord) -> String? {
+    guard case .question = card.body, card.state == .open, mutation.kind == .answer,
+      mutation.route == "POST /cards/\(card.id)/answer", mutation.threadId == card.threadId,
+      mutation.body.keys.allSatisfy({ $0 == "answer" || $0 == "clientOpId" }),
+      case .object(let answer)? = mutation.body["answer"], answer.count == 1,
+      case .string(let words)? = answer["option"] ?? answer["text"]
+    else { return nil }
     return words
   }
 }

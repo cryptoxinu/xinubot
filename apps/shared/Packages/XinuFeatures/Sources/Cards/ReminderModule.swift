@@ -113,7 +113,7 @@ struct ReminderScreen: View {
         Task { await stage.perform(effect, card: nil) }
       }
       .disabled(!canSave)
-      SheetWord("Not now", id: "reminder.cancel") { stage.surface = nil }
+      SheetWord("Cancel", id: "reminder.cancel") { stage.surface = nil }
     }
   }
 

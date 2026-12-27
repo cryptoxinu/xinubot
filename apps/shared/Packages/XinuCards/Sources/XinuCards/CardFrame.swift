@@ -2,6 +2,7 @@ import Look
 import SwiftUI
 import XinuCompat
 import XinuProtocol
+import XinuStore
 import XinuSync
 import XinuVerify
 
@@ -14,6 +15,7 @@ public struct CardFrame: View {
   private let labels: Labels?
   private let thisDevice: DeviceId?
   private let fullScreen: Bool
+  @Environment(\.redactionReasons) private var redaction
   /// Only the harness lets a module draw past its box, to find one that does.
   package var isBounded = true
 
@@ -71,7 +73,12 @@ public struct CardFrame: View {
     var status = status
     status.fillsInMessages = stage.host.fillsInMessages
     return stage.catalog.actions(card, status).filter { action in
-      if fullScreen, case .open(Stage.cardSurface, _) = action.effect { false } else { true }
+      if fullScreen, case .open(Stage.cardSurface, _) = action.effect { return false }
+      if !redaction.isEmpty, case .question = card.body, case .sendAgain = action.effect {
+        return false
+      }
+      if fullScreen, case .draft = card.body, action.usesDraftWords { return false }
+      return true
     }
   }
 
@@ -86,6 +93,24 @@ public struct CardFrame: View {
       Text(words.joined(separator: " · ")).font(Letters.small).foregroundStyle(Tint.text2)
         .fixedSize(horizontal: false, vertical: true)
     }
+  }
+}
+
+extension CardAction {
+  /// The editor draws these from the words on its screen, including changes still on this device.
+  public var usesDraftWords: Bool {
+    switch effect {
+    case .sign(.draft), .openInMessages, .copy: true
+    default: false
+    }
+  }
+}
+
+extension CardContext {
+  public func draftActions(_ actions: [CardAction]) -> some View {
+    ActionBar(
+      actions: actions, status: status, place: .foot, busy: stage.busy.contains(card.id)
+    ) { action in perform(action.effect) }
   }
 }
 
@@ -186,11 +211,11 @@ public struct CardActs: View {
   private let card: CardRecord
   private let status: CardStatus
   private let stage: Stage
-  private let later: () -> Void
+  private let later: (CardAction) -> Void
 
-  /// `later` is what "Not now" does here, so that it can be taken back.
+  /// `later` puts the card away, so that it can be taken back.
   public init(
-    _ card: CardRecord, status: CardStatus, stage: Stage, later: @escaping () -> Void
+    _ card: CardRecord, status: CardStatus, stage: Stage, later: @escaping (CardAction) -> Void
   ) {
     self.card = card
     self.status = status
@@ -199,14 +224,22 @@ public struct CardActs: View {
   }
 
   public var body: some View {
-    ActionBar(
-      actions: stage.catalog.actions(card, status), status: status, place: .list,
-      busy: stage.busy.contains(card.id)
-    ) { action in
-      if action.isNotNow {
-        later()
-      } else {
-        Task { await stage.perform(action.effect, card: card) }
+    if case .question = card.body, status.state == .open, status.outbox == .held {
+      // The owner's words stay in the talk. Open the whole question before offering to send them.
+      Pill("Review answer", .pale, id: "inbox.review_answer") {
+        stage.open(card.id, in: card.threadId)
+      }
+      .frame(maxWidth: .infinity, alignment: .trailing)
+    } else {
+      ActionBar(
+        actions: stage.catalog.actions(card, status), status: status, place: .list,
+        busy: stage.busy.contains(card.id)
+      ) { action in
+        if action.putsAway {
+          later(action)
+        } else {
+          Task { await stage.perform(action.effect, card: card) }
+        }
       }
     }
   }
@@ -355,8 +388,10 @@ struct ActionBar: View {
 }
 
 extension CardAction {
-  /// It puts the card away and does nothing. A question or a draft simply goes on waiting, so it has none.
-  public var isNotNow: Bool { ["deny", "dismiss"].contains(id) }
+  /// It puts the card away without what the card asks for. A question or a draft simply goes on waiting, so it has none.
+  public var putsAway: Bool { ["deny", "dismiss"].contains(id) }
+  /// It puts the card away and changes nothing: what counted goes on, and the same can be asked again.
+  public var isNotNow: Bool { putsAway && !ends }
 
   fileprivate var answers: Bool { if case .answer = effect { true } else { false } }
 }

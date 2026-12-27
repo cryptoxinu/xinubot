@@ -95,11 +95,11 @@ struct RemoveDevicePage: View {
     Steps {
       RemoveDeviceContent(model: model) { roster.entry($0)?.face }
     } buttons: {
-      Pill("Remove it", .danger, size: .large, id: "remove.do") {
+      Pill("Remove", .danger, size: .large, id: "remove.do") {
         Task { await model.remove() }
       }
       .disabled(!model.canRemove)
-      WordButton("Not now", .ink, id: "remove.cancel", action: close)
+      WordButton("Cancel", .ink, id: "remove.cancel", action: close)
         .frame(minHeight: Size.touch).disabled(model.isBusy)
     }
     .accessibilityElement(children: .contain).accessibilityIdentifier("remove")
@@ -144,13 +144,14 @@ struct RemoveDeviceContent: View {
       if model.work?.isEmpty == true {
         CardHead(
           Text("Nothing that it began is at work"),
-          line: Text("Until it is out, it can still begin something."))
+          line: Text(
+            model.asksOfWork
+              ? "Until it is out, it can still begin something. \(model.fate)"
+              : "Until it is out, it can still begin something."))
       } else {
         CardHead(
           Text(model.work == nil ? "What it began" : "It began this"),
-          line: Text(
-            "It goes on, but asks you from now on. Full access and “run everything” no longer count for it."
-          ))
+          line: Text(verbatim: model.fate))
       }
       if let work = model.work {
         ForEach(Array(work.prefix(Self.most).enumerated()), id: \.offset) { _, one in row(one) }

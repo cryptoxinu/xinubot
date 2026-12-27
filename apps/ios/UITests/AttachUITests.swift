@@ -31,6 +31,7 @@ final class AttachUITests: DemoCase {
   }
 
   func testTwelvePhotosGoAsOneMessage() {
+    app.launchArguments += ["-confirmedPhotoWarning", "NO"]
     start("talks", ["XINU_PICKS": "12"])
     open("post")
     add("Photos")
@@ -39,6 +40,13 @@ final class AttachUITests: DemoCase {
     // Nothing leaves before Send.
     let kept = fact("uploads") ?? 0
     tap("composer.send")
+    seeText("cards or passwords")
+    tap("composer.photo.cancel")
+    see("composer.file.0")
+    XCTAssertEqual(fact("uploads"), kept)
+    XCTAssertEqual(fact("messages"), 0)
+    tap("composer.send")
+    tap("composer.photo.send")
     seeText("Noted")
     stays("messages", 1)
     XCTAssertEqual(fact("uploads"), kept + 12)
@@ -46,6 +54,7 @@ final class AttachUITests: DemoCase {
   }
 
   func testAPhotoThatDoesNotComeHoldsUpNothing() {
+    app.launchArguments += ["-confirmedPhotoWarning", "NO"]
     start("talks", trouble: "stuck-photo", ["XINU_PICKS": "2"])
     open("post")
     add("Photos")
@@ -56,6 +65,7 @@ final class AttachUITests: DemoCase {
     see("composer.file.1")
     isGone("composer.late")
     tap("composer.send")
+    tap("composer.photo.send")
     seeText("Noted")
     stays("messages", 1)
   }

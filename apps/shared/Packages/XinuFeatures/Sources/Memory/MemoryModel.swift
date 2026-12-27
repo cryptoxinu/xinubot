@@ -131,6 +131,17 @@ final class MemoryModel {
     await read()
   }
 
+  /// A sentence that the owner writes down. Of one bot the daemon decides who knows it; of all bots, all do.
+  func add(_ words: String, by reader: Slug) async throws -> AddFactAnswer.Status {
+    var body: JSONObject = [
+      "space": .string(asked.space), "bot": .string(asked.bot ?? reader), "text": .string(words),
+    ]
+    if asked.bot == nil { body["to"] = .string("all") }
+    let answer: AddFactAnswer = try await say("POST /memory/facts", body)
+    await read()
+    return answer.status
+  }
+
   /// Nil: every bot of the space.
   func share(_ thing: KnownThing, with bot: Slug?) async throws {
     let to: JSONObject =

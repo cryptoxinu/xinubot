@@ -63,11 +63,23 @@ private struct QuestionView: View {
               .allowsHitTesting(false).accessibilityRemoveTraits(.isButton)
             }
           }
+        } else if let ranges = question.answerRanges, ranges.contains(where: { $0.kind == .vault })
+        {
+          SavedAnswer(answer: answer, ranges: ranges, context: context)
         } else {
           FieldLine("Your answer", answer)
         }
-      } else if let words = context.status.heldWords, context.status.state == .open {
-        FieldLine("Your answer", words)
+      } else if let words = Words.heldAnswer(context.card, context.status) {
+        Abreast(alignment: .firstTextBaseline, spacing: Space.card) {
+          Text("Your answer").foregroundStyle(Tint.text2).layoutPriority(1)
+          Text(MarkedText.attributed(words)).exactly().foregroundStyle(Tint.ink)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(Letters.act)
+        .padding(.vertical, Compat.isPhone ? Corner.tile : Space.ten)
+        .accessibilityElement(children: .combine)
+        .privacySensitive()
       }
       if hasField, question.allowFreeText, context.isOpen {
         HStack(alignment: .bottom, spacing: Space.s) {

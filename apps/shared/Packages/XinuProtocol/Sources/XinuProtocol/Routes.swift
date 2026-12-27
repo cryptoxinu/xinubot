@@ -2810,14 +2810,31 @@ public struct HomeFileQuery: Codable, Sendable, Equatable {
   }
 }
 
+/// commit is empty for a file that ships with Xinu Bot and that nobody has changed. For a folder text is empty, and files names what lies below it.
 public struct HomeFile: Codable, Sendable, Equatable {
   public var path: String
   public var text: String
   public var commit: String
+  public var files: [HomeEntry]?
+  public var data: JSONValue?
+  public var cap: Int?
 
-  public init(path: String, text: String, commit: String) {
+  public init(path: String, text: String, commit: String, files: [HomeEntry]? = nil, data: JSONValue? = nil, cap: Int? = nil) {
     self.path = path
     self.text = text
+    self.commit = commit
+    self.files = files
+    self.data = data
+    self.cap = cap
+  }
+}
+
+public struct HomeEntry: Codable, Sendable, Equatable {
+  public var path: String
+  public var commit: String
+
+  public init(path: String, commit: String) {
+    self.path = path
     self.commit = commit
   }
 }
@@ -6813,7 +6830,7 @@ public struct PickerGroup: Codable, Sendable, Equatable {
   }
 }
 
-/// Models that Automatic may take or not. needsSignature: turning it on is signed for the space, as it is of the dearest class.
+/// Models that Automatic may take or not. needsSignature: turning it on is signed for the space, as it is of the most expensive class.
 public struct AutomaticFamily: Codable, Sendable, Equatable {
   public var id: String
   public var vendor: String
@@ -6908,7 +6925,7 @@ public struct ModelPickerAnswer: Codable, Sendable, Equatable {
   }
 }
 
-/// Changes the bounds of Automatic; what is left out stays. off and on: ids of families. One of the dearest class is not turned on here but signed (`ModelAllowRequest`). strongToday lifts carefulFrom until the day ends.
+/// Changes the bounds of Automatic; what is left out stays. off and on: ids of families. One of the most expensive class is not turned on here but signed (`ModelAllowRequest`). strongToday lifts carefulFrom until the day ends.
 public struct ModelAutomaticRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var on: [String]?
@@ -6927,7 +6944,7 @@ public struct ModelAutomaticRequest: Codable, Sendable, Equatable {
   }
 }
 
-/// Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the dearest class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then.
+/// Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then.
 public struct ModelAllowRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var profile: AccountId

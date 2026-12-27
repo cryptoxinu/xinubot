@@ -75,7 +75,7 @@ test('lookups.umbrella: one tap, then the answer with a card and its source, and
   assert.equal(await x.answer({ option: 'Yes' }), 'succeeded', x.d.lines.slice(-8).join(''));
   assert.match(x.read(), /rain\W+likely/);
   assert.match(x.read(), /14:00 to 18:00/);
-  assert.match(x.card(), /Weather in Lisbon.*80 %/);
+  assert.match(x.card(), /Weather in Lisbon.*80%/);
   assert.match(said(x.d), /\(https:\/\/open-meteo\.com\/\)/);
   // A daemon that starts anew reads the sources of a run from its steps.
   const anew = new Citations({ store: () => x.d.store, blobs: () => x.d.host.port('blobs') });

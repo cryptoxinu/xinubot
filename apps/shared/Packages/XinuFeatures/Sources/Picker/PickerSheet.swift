@@ -102,16 +102,17 @@ private struct PickerList: View {
   var body: some View {
     if model.places.count > 1 { places }
     if let answer = model.answer {
-      VStack(alignment: .leading, spacing: Space.xs) {
+      if model.hasModels {
         Text(verbatim: answer.now).exactly().font(Letters.message).foregroundStyle(Tint.ink)
+          .padding(.horizontal, Space.page).padding(.top, Space.l)
           .accessibilityIdentifier("picker.now")
-        if model.isOld {
-          Text("Not up to date. Your Mac does not answer.").font(Letters.small)
-            .foregroundStyle(Tint.text2).accessibilityIdentifier("picker.old")
-        }
       }
-      .padding(.horizontal, Space.page).padding(.top, Space.l)
-      if model.hasModels { models(answer) } else { nothing }
+      if model.isOld {
+        Text("Not up to date. Your Mac does not answer.").font(Letters.small)
+          .foregroundStyle(Tint.text2).accessibilityIdentifier("picker.old")
+          .padding(.horizontal, Space.page).padding(.top, model.hasModels ? Space.xs : Space.l)
+      }
+      if model.hasModels { models(answer) } else { nothing(answer) }
     } else if model.problem == nil {
       ComingRows("Loading the models").padding(.top, Space.l)
     }
@@ -132,7 +133,7 @@ private struct PickerList: View {
     ) { Task { await model.choose(nil) } }
     .disabled(!model.isLive)
     .padding(.horizontal, Space.page).padding(.top, Space.s)
-    QuietAction(to: Text("What it may take"), id: "picker.bounds") { model.show(.bounds) }
+    QuietAction(to: Text("Models Automatic can use"), id: "picker.bounds") { model.show(.bounds) }
       // As far in as the words above it.
       .padding(.leading, Space.page + Size.pointer + Space.card).padding(.bottom, Space.s)
     ForEach(answer.groups, id: \.vendor) { group in
@@ -154,10 +155,10 @@ private struct PickerList: View {
     .padding(.horizontal, Space.page).padding(.top, Space.xl)
   }
 
-  @ViewBuilder private var nothing: some View {
+  @ViewBuilder private func nothing(_ answer: ModelPickerAnswer) -> some View {
     HeroWords(
-      title: Text("No model is signed in yet"),
-      line: Text("Sign in with a plan that you have, or with a key that is paid by use.")
+      title: Text(verbatim: answer.now).exactly(),
+      line: Text("Sign in with an existing plan or add a pay-as-you-go key.")
     )
     .padding(.horizontal, Space.page).padding(.vertical, Space.xl)
     .frame(maxWidth: .infinity)
@@ -227,7 +228,7 @@ private struct PickerBounds: View {
   let model: ModelPicker
 
   var body: some View {
-    PickerHead(title: "Automatic may take") { model.show(.models) }
+    PickerHead(title: "Models Automatic can use") { model.show(.models) }
     if let state = model.answer?.automatic {
       ForEach(state.families, id: \.id) { family in
         AnswerRow(
@@ -238,7 +239,7 @@ private struct PickerBounds: View {
         .padding(.horizontal, Space.page)
       }
       if state.families.isEmpty {
-        Text("There is no model yet that it may take.").font(Letters.second)
+        Text("No models are available to Automatic here.").font(Letters.second)
           .foregroundStyle(Tint.text2).padding(.horizontal, Space.page).padding(.top, Space.m)
       }
       VStack(alignment: .leading, spacing: Space.l) {
@@ -270,26 +271,26 @@ private struct PickerBounds: View {
   private static let parts = [40, 60, 80, 100]
 
   private func careful(_ state: AutomaticState) -> some View {
-    VStack(alignment: .leading, spacing: Space.xs) {
-      Sentence {
-        word("From")
-        InlinePill(PickerWords.careful(state), id: "bounds.careful") {
-          if !state.carefulIsPreset {
-            Button("As at first") { Task { await model.careful(from: nil) } }
-          }
-          if let limit = state.dayLimitMicro {
-            ForEach(Self.parts, id: \.self) { part in
-              let micro = limit / 100 * part
-              Button("\(PickerWords.amount(micro)), \(part) %") {
-                Task { await model.careful(from: micro) }
-              }
+    VStack(alignment: .leading, spacing: Space.s) {
+      Text("Daily spending threshold").font(Letters.second.semibold).foregroundStyle(Tint.ink)
+        .accessibilityAddTraits(.isHeader)
+      InlinePill(PickerWords.careful(state), id: "bounds.careful") {
+        if !state.carefulIsPreset {
+          Button("Reset to default") { Task { await model.careful(from: nil) } }
+        }
+        if let limit = state.dayLimitMicro {
+          ForEach(Self.parts, id: \.self) { part in
+            let micro = limit / 100 * part
+            Button("\(PickerWords.amount(micro)), \(Percent.words(part))") {
+              Task { await model.careful(from: micro) }
             }
           }
         }
-        word("on:")
       }
-      Text("only small models and your plans, where there are any, until the next day.")
-        .font(Letters.message).foregroundStyle(Tint.ink)
+      Text(
+        "Once you reach this amount, Automatic uses small models or models on your plans when available for the rest of the day."
+      )
+      .font(Letters.message).foregroundStyle(Tint.ink)
     }
   }
 
@@ -357,12 +358,15 @@ private struct PickerEveryone: View {
       if let talks = PickerWords.talks(preview.talks) {
         Text(verbatim: talks).font(Letters.second).foregroundStyle(Tint.text2)
       }
-      if model.keepsOwn, preview.lines.contains(where: { $0.keeps != nil }) {
-        QuietAction(to: Text("Change those too"), id: "everyone.all") {
+      if model.canResetBots {
+        QuietAction(to: Text("Preview the change without bot choices"), id: "everyone.all") {
           Task { await model.keepOwn(false) }
         }
       }
-      Pill("Use it for everyone", size: .large, id: "everyone.apply") {
+      Pill(
+        model.keepsOwn ? "Change the default" : "Change the default and reset bot choices",
+        size: .large, id: "everyone.apply"
+      ) {
         Task { await model.applyToEveryone() }
       }
       .disabled(!model.isLive).padding(.top, Space.m)
@@ -371,7 +375,6 @@ private struct PickerEveryone: View {
   }
 
   private var title: LocalizedStringResource {
-    guard let wanted = model.wanted else { return "Automatic for everyone?" }
-    return "\(wanted.name) for everyone?"
+    "Make \(model.wanted?.name ?? "Automatic") the default?"
   }
 }

@@ -32,7 +32,7 @@ enum MessageOffer: Equatable {
     let isSaid = [.owner, .bot].contains(message.role)
     let canChange = isSaid && !isEarlier && message.tap == nil && !message.words.isEmpty
     var offers: [MessageOffer] = [.copy]
-    if message.role == .bot { offers.append(.quote) }
+    if message.role == .bot || message.isOfGuest { offers.append(.quote) }
     if isSaid { offers.append(.goOn) }
     if canChange, message.role == .owner, !message.holdsSaved { offers.append(.save) }
     if canChange { offers.append(.forget) }
@@ -48,6 +48,9 @@ extension MessageRecord {
     for case .viewAction(let block) in blocks { return block.label }
     return nil
   }
+
+  /// The words of a bot that answered in this talk from a thread of its own.
+  var isOfGuest: Bool { role == .peer && guest != nil }
 
   var holdsSaved: Bool {
     blocks.contains {

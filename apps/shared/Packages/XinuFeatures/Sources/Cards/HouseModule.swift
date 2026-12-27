@@ -41,8 +41,9 @@ public enum HouseModule: CardModule {
         }
       case .do:
         return [
-          CardAction(id: "no", title: "No", effect: now("no")),
-          CardAction(id: "do", title: "Do it", style: .main, effect: now("do")),
+          CardAction(id: "no", title: "Not now", effect: now("no")),
+          CardAction(
+            id: "do", title: "\(ask.verb ?? "Do it")", style: .main, effect: now("do")),
         ]
       default: return []
       }
@@ -106,6 +107,10 @@ private struct HouseView: View {
   }
 
   @ViewBuilder private var tiles: some View {
+    if card.ask?.kind == .do, context.isOpen {
+      Text("Last known status").font(Letters.second.medium).foregroundStyle(Tint.text2)
+        .accessibilityAddTraits(.isHeader)
+    }
     TileGrid(across: context.textSize.isAccessibilitySize ? 1 : 2, spacing: Space.tight) {
       ForEach(card.parts, id: \.id) { part in
         NamedTile(part, on: place, model: rooms)

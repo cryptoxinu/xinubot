@@ -337,7 +337,10 @@ import XinuSync
             diffDigest: sha256Hex(text), policyVersion: 3)),
         change: change, words: ["In short"], warning: nil)
     }
-    let own = texts(WholeChange(text: text)) + (ChangeWords.isDiff(text) ? 1 : 0)
+    // A page of changed lines has a heading, and one that lets a bot do more says so in a line of its own.
+    let own =
+      texts(WholeChange(text: text)) + (ChangeWords.isDiff(text) ? 1 : 0)
+      + (ChangeWords.loosens(text) ? 1 : 0)
     #expect(own > text.split(separator: "\n").count, "each line, and what stands over them")
     #expect(texts(page(text)) == texts(page(nil)) + own)
   }

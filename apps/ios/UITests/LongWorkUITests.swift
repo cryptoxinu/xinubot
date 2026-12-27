@@ -18,6 +18,9 @@ final class LongWorkUITests: DemoCase {
     start("scene.work_waits")
     open("poppy")
     see("action.stop_here")
+    // The card alone ends the job while it waits.
+    XCTAssertFalse(element("composer.stop").exists)
+    XCTAssertFalse(element("work.stop").exists)
     picture("work-waits")
     tap("action.raise")
     see("signing.sheet")

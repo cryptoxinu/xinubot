@@ -15,6 +15,7 @@ struct BotPage: View {
   let go: (Place) -> Void
   @State private var models: ModelPickerAnswer?
   @Environment(KeptViewsModel.self) private var kept: KeptViewsModel?
+  @State private var saving: ThreadId?
   @Environment(\.dismiss) private var dismiss
 
   var body: some View {
@@ -27,14 +28,19 @@ struct BotPage: View {
             KeptViewRows(
               bot: entry.face, model: kept, stage: stage, now: model.workspace.now(), go: go)
           }
-          if !entry.threads.isEmpty {
-            GroupLabel("Threads").padding(.top, Space.m)
-            ForEach(entry.threads) { thread in
-              ThreadRow(thread: thread, now: model.workspace.now()) { go(.thread(thread.id)) }
-            }
-          }
+          TalkList(
+            entry: entry, stage: stage, now: model.workspace.now(),
+            open: { go(.thread($0)) }, save: { saving = $0 })
         }
         .padding(.top, Space.xl).padding(.bottom, Space.xxl).pageWidth()
+      } else if model.isLoaded {
+        // It was archived or removed, here or on another device.
+        HeroWords(
+          title: Text("Not in your list any more"),
+          line: Text("Search your bots to bring back one that is archived.")
+        )
+        .padding(.horizontal, Space.page).padding(.top, Space.xxl).pageWidth()
+        .accessibilityIdentifier("bot.gone")
       }
     }
     .safeAreaBar(edge: .top, spacing: 0) {
@@ -47,7 +53,9 @@ struct BotPage: View {
       }
       .padding(.bottom, Space.tight)
     }
+    .swipeActionsContainer()
     .saysDone(stage)
+    .savesTalk($saving, stage)
     .background(Tint.canvas)
     .readsModels(for: .bot(bot), model.workspace, stage, into: $models)
     .task(id: model.workspace.link.isLive) { await model.access.load() }
@@ -86,6 +94,10 @@ struct BotPage: View {
         "book", "Memory", line: "What \(entry.face.name) knows about you", id: "bot.memory"
       ) { go(.memory(bot)) }
       PageCard("hand.raised", "May do", line: mayDo, id: "bot.access") { go(.access(bot)) }
+      PageCard("slider.horizontal.3", "How it works", line: "Character and model", id: "bot.change")
+      {
+        go(.botEdit(bot))
+      }
     }
   }
 
@@ -124,31 +136,5 @@ struct BotPage: View {
       RoundLabel("More", "ellipsis")
     }
     .buttonStyle(.plain).accessibilityIdentifier("bot.menu")
-  }
-}
-
-/// One talk: what it is about, its last words and when.
-private struct ThreadRow: View {
-  let thread: ThreadSummary
-  let now: Date
-  let open: () -> Void
-
-  var body: some View {
-    Button(action: open) {
-      ListRow(
-        Text(verbatim: thread.thread.title.isEmpty ? "Untitled" : thread.thread.title),
-        line: thread.last.map { Text(verbatim: BotRow.preview($0)) }
-      ) {
-        EmptyView()
-      } end: {
-        if let last = thread.last {
-          Text(verbatim: Words.when(Date(millis: last.createdAt), now: now)).font(Letters.small)
-        }
-      }
-      .lineLimit(1)
-    }
-    .buttonStyle(RowStyle())
-    .accessibilityElement(children: .combine)
-    .accessibilityIdentifier("thread.\(thread.id)")
   }
 }

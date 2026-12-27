@@ -18,7 +18,7 @@ struct AccessPage: View {
 
   var body: some View {
     SidePage("Full access", id: "access") {
-      AccessContent(bot: bot, roster: roster, go: go, act: act)
+      AccessContent(bot: bot, roster: roster, stage: stage, go: go, act: act)
     } buttons: {
       buttons
     }
@@ -80,6 +80,7 @@ struct AccessPage: View {
 struct AccessContent: View {
   let bot: Slug?
   let roster: RosterModel
+  let stage: Stage
   let go: (Place) -> Void
   let act: (@escaping @MainActor () async throws -> SigningRequest?) -> Void
 
@@ -98,8 +99,10 @@ struct AccessContent: View {
         if bot == nil, !access.own.isEmpty { ownChoices }
         SharesView(
           bot: bot, access: access,
-          bots: (roster.pinned + roster.others + roster.hidden).map(\.face),
+          bots: roster.faces, now: roster.workspace.now(), renewal: roster.renewal, stage: stage,
           go: go, act: act)
+        QuietAction(to: Text("All the rules"), id: "access.rules") { go(.rules(bot)) }
+          .padding(.horizontal, Space.page).padding(.top, Space.l)
         always
       }
     }

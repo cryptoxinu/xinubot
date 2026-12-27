@@ -228,11 +228,27 @@ public enum Words {
 
   // MARK: Card state
 
+  /// Only the answer that can be read here can be sent again. Never replace a vault stand-in
+  /// or an answer that has arrived from another device with the earlier words on this one.
+  public static func heldAnswer(_ card: CardRecord, _ status: CardStatus) -> String? {
+    guard case .question(let question) = card.body, card.state == .open, status.state == .open,
+      question.answer == nil, question.answerRanges?.isEmpty != false,
+      status.outbox == .held, status.held != nil, let words = status.heldWords,
+      !words.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else { return nil }
+    return words
+  }
+
   /// The line under a card: what happened to it, or to the answer given here.
   static func status(_ card: CardRecord, _ status: CardStatus, thisDevice: DeviceId?) -> String? {
     switch status.outbox {
     case .queued, .sending: return "Your answer is waiting to be sent"
     case .held where status.state == .open:
+      if case .question = card.body {
+        return heldAnswer(card, status) == nil
+          ? "Your answer from before you paired again cannot be shown or resent."
+          : "This answer is on hold because you paired again."
+      }
       return "Your answer is from before you paired again, so it was not sent."
     case .accepted where status.state == .open: return "Answer sent"
     case .expired where status.state == .open:
@@ -248,7 +264,8 @@ public enum Words {
         // Whether one like it has gone, the card says where it is known.
         ? "This draft expired." : "This request expired and nothing was done."
     case .superseded: return "Replaced by a newer one"
-    case .lost: return "This was lost when your Mac restarted"
+    case .lost:
+      return card.kind == "challenge" ? pageIsGone : "This was lost when your Mac restarted"
     case .dismissed: return who("Dismissed", card, thisDevice, status.now)
     // The picked answer is marked on the card itself.
     case .resolved
@@ -257,6 +274,8 @@ public enum Words {
     case .resolved: return who(done(card), card, thisDevice, status.now)
     }
   }
+
+  public static let pageIsGone = "The page with this check is gone"
 
   /// What became of a card that the owner answered. The card does not say what the answer was, and a refusal is one too,
   /// so nothing that was asked is ever called done.

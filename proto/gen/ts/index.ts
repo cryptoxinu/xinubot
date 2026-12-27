@@ -2820,9 +2820,9 @@ export interface NoticeRaise {
   ceilingMicro: number;
 }
 
-/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). */
+/** Where the action `open` leads in the app. An app that does not know the place opens nothing and says so. `connection_sheet`: the sheet of the service `values.service` in Connections, with the space `values.space` chosen (L36, rule 58). `import_folder`: the picker of the system for the folder of an earlier assistant, for the space `values.space` and, when the owner named one, into the bot `values.into` (L15, rule 29). `import_list`: the list of the import `values.import` (L15, rule 31). `editor_at`: the editor of the rules at one of them, which is `values.rule`, named as the policy names it, with the bot `values.bot`, the space `values.space` and the act `values.act` (`tool.operation`) as far as they are known, or `values.limit`, the key of a limit, for one task with `values.run` and `values.ceilingMicro`, what it is now, or `values.grant`, the id of a grant (L25, rule 13). Opening it changes nothing. */
 export interface NoticePlace {
-  place: "connection_sheet" | "import_folder" | "import_list";
+  place: "connection_sheet" | "import_folder" | "import_list" | "editor_at";
   id?: string;
   values?: JsonObject;
 }
@@ -4327,9 +4327,18 @@ export interface HomeFileQuery {
   path: string;
 }
 
+/** commit is empty for a file that ships with Xinu Bot and that nobody has changed. For a folder text is empty, and files names what lies below it. */
 export interface HomeFile {
   path: string;
   text: string;
+  commit: string;
+  files?: HomeEntry[];
+  data?: Json;
+  cap?: number;
+}
+
+export interface HomeEntry {
+  path: string;
   commit: string;
 }
 
@@ -5478,7 +5487,7 @@ export interface PickerGroup {
   models: PickerModel[];
 }
 
-/** Models that Automatic may take or not. needsSignature: turning it on is signed for the space, as it is of the dearest class. */
+/** Models that Automatic may take or not. needsSignature: turning it on is signed for the space, as it is of the most expensive class. */
 export interface AutomaticFamily {
   id: string;
   vendor: string;
@@ -5512,7 +5521,7 @@ export interface ModelPickerAnswer {
   groups: PickerGroup[];
 }
 
-/** Changes the bounds of Automatic; what is left out stays. off and on: ids of families. One of the dearest class is not turned on here but signed (`ModelAllowRequest`). strongToday lifts carefulFrom until the day ends. */
+/** Changes the bounds of Automatic; what is left out stays. off and on: ids of families. One of the most expensive class is not turned on here but signed (`ModelAllowRequest`). strongToday lifts carefulFrom until the day ends. */
 export interface ModelAutomaticRequest {
   clientOpId: ClientOpId;
   on?: string[];
@@ -5522,7 +5531,7 @@ export interface ModelAutomaticRequest {
   strongToday?: boolean;
 }
 
-/** Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the dearest class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then. */
+/** Puts down for the signature of the owner what a space may use of a sign-in: every model of it, those of later too, or the models named here. automatic: Automatic may take the named ones although they are of the most expensive class. trainsNot: the owner has read that this vendor does not train on what it is sent; false takes that word back. noExtraUse: and that nothing is paid beside a plan. without: the spaces that may not use it any more; spaces can be empty then. */
 export interface ModelAllowRequest {
   clientOpId: ClientOpId;
   profile: AccountId;

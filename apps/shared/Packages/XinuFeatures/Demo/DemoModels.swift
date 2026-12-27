@@ -69,8 +69,8 @@
         case "models_none":
           (state.signIns, state.groups) = ([], [])
           state.automatic.families = []
-          state.automatic.words = "There is no model yet that it may take here."
-          state.now = "No model is signed in yet."
+          state.automatic.words = "No models are available to Automatic here."
+          state.now = "No model is set up yet."
         case "models_out": Self.takeOut(&state)
         case "models_careful":
           (state.automatic.isCareful, state.now) = (
@@ -116,7 +116,11 @@
         case ("GET", "doors", _):
           Self.lookAgain(&state)
           return ModelDoorsAnswer(signIns: state.signIns, doors: Self.doors)
-        case ("POST", "choice", _): return try Self.choose(&state, body, at: text("scope") ?? "")
+        case ("POST", "choice", _):
+          let made = try Self.choose(&state, body, at: text("scope") ?? "")
+          // The page of a bot says it too, and that one is of the daemon itself.
+          _ = try? daemon.assumeIsolated { try $0.choose(model: body) }
+          return made
         case ("POST", "everyone/preview", _):
           return Self.preview(state, keepsOwn: body["keepPerBot"] != .bool(false), body)
         case ("POST", "everyone/apply", _):
@@ -179,11 +183,16 @@
     private static func choose(_ state: inout State, _ body: JSONObject, at place: String) throws
       -> JSONValue
     {
-      guard place != "everyone", case .object(let choice)? = body["choice"],
-        case .array(let refs)? = choice["refs"]
-      else { throw Refusal(.invalidArgument) }
+      guard place != "everyone" else { throw Refusal(.invalidArgument) }
       let id = "chg_\(state.next())"
       (state.changes[id], state.before[id]) = (place, .some(state.chosen[place]))
+      guard let asked = body["choice"] else {
+        state.chosen[place] = nil
+        return .object(["changeId": .string(id)])
+      }
+      guard case .object(let choice) = asked, case .array(let refs)? = choice["refs"] else {
+        throw Refusal(.invalidArgument)
+      }
       state.chosen[place] = try refs.first.map {
         try JSONDecoder().decode(ModelRef.self, from: JSONEncoder().encode($0))
       }
@@ -328,7 +337,7 @@
         state: isPlan ? .signedOut : .needsKey,
         text: isPlan ? "Nobody is signed in" : "Waits for its key", spaces: [])
       if isPlan {
-        made.trainingAsk = "Is training on your content switched off in that account?"
+        made.trainingAsk = "Training on my content is off in that account"
         made.trainingWhere = "In the app of the company: Settings, then Data controls."
         made.extraUseAsk = door.id == "openai-plan" ? creditsAsk : extraUseAsk
       } else {
@@ -364,7 +373,7 @@
 
     /// Somebody has signed in.
     private static func letIn(_ signIn: inout ModelSignIn) {
-      (signIn.state, signIn.text) = (.works, "Signed in. 100 % left")
+      (signIn.state, signIn.text) = (.works, "Signed in. 100% left")
       (signIn.userCode, signIn.verificationUrl) = (nil, nil)
       (signIn.email, signIn.models) = ("s•••@example.com", 4)
       if signIn.vendor == "openai" { signIn.plan = "Plus" }
@@ -419,12 +428,11 @@
     ]
 
     static let extraUseAsk = """
-      Is paid extra use switched off in that account? Then this plan never costs more than its price. Only you can see \
-      that setting.
+      Paid extra use is off in my account, so this plan never costs more than its price
       """
     static let creditsAsk = """
-      Is the automatic reload of credits switched off in that account (Settings, then Usage), and is no balance of \
-      bought credits left in it? Then this plan never costs more than its price. Only you can see that.
+      The automatic reload of credits is off in my account (Settings, then Usage), and no balance of bought credits is \
+      left in it, so this plan never costs more than its price
       """
 
     public static let signIns = [
@@ -436,9 +444,9 @@
       ModelSignIn(
         id: "acc_openai", label: "ChatGPT plan", vendor: "openai", vendorName: "OpenAI",
         paid: .plan,
-        state: .works, text: "Signed in. 62 % left, full again at 18:00, shared with ChatGPT",
+        state: .works, text: "Signed in. 62% left, full again at 18:00, shared with ChatGPT",
         models: 4, usedPct: 38, plan: "Plus", email: "s•••@example.com",
-        trainingAsk: "Is training on your content switched off in that account?",
+        trainingAsk: "Training on my content is off in that account",
         trainingWhere: "In the app of the company: Settings, then Data controls.",
         extraUseAsk: creditsAsk, spaces: ["personal"],
         trainsNot: true, noExtraUse: true),
@@ -470,7 +478,7 @@
           model(
             "Fable 5.2", at: 0, .top, "The hardest work", cost: 90_000,
             not: PickerModelNot(
-              text: "One of the dearest: it needs a yes of its own", help: .allow)),
+              text: "One of the most expensive, so you allow it by itself", help: .allow)),
           model("Opus 5.6", at: 0, .strong, "Hard work", cost: 55_000),
           model("Opus 5.1", at: 0, .strong, "Hard work", cost: 55_000, isNewest: false),
           model("Sonnet 5.6", at: 0, .middle, "Everyday work", cost: 33_000, answers: true),

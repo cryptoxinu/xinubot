@@ -554,9 +554,9 @@ public actor SyncEngine {
     // While it catches up too, which is before it is live.
     let page: RawPage = try await proven(for: .urgent).get("/threads/\(thread)/events\(query)")
     // A page with nothing in it is the end, whatever it says of more.
-    try await store.backfill(
-      page.read(), of: thread, isWhole: !page.more || page.events.isEmpty)
-    return page.more
+    let more = page.more && !page.events.isEmpty
+    try await store.backfill(page.read(), of: thread, isWhole: !more)
+    return more
   }
 
   // MARK: The stream

@@ -221,9 +221,10 @@ current.
 account, target, text blob, voice, voice version, why that voice was chosen, exemplar ids, model, model revision, lint
 version and result, state (`open`, `prepared`, `sending`, `sent`, `discarded`, `expired`), action id and the time of the
 last edit. `/drafts/{id}/prepare` freezes the text and target and creates the action. Any later edit moves that action
-to `superseded` and the draft back to `open`. The approval clock starts at prepare. Edit, discard and prepare are
-accepted only while the draft has no action or its action is `proposed` or `approved`; from `dispatched` on they answer
-`conflict`. The draft is `sending` while its action is `dispatched` or `unconfirmed`, becomes `sent` on `confirmed`, and
+to `superseded` and the draft back to `open`. The approval clock starts at prepare. An edit or discard can still cancel an
+approval until dispatch. A second prepare can replace a proposal, but returns `conflict` once the owner approves it,
+even if the draft revision has not changed (entry 1255). From dispatch on, all three return `conflict`.
+The draft is `sending` while its action is `dispatched` or `unconfirmed`, becomes `sent` on `confirmed`, and
 returns to `open` on `failed`, `refused` or `expired` until its own 7 days end (R-109).
 
 **R-018. Send targets.** The `target` of a send is one of:
@@ -3467,8 +3468,8 @@ whatever the choice.
 3. **A look-alike gets nothing.** Only an equal origin is the place. When the address of a new place differs from a
    stored place of the item, or from the directory's entry for the item's name, by a few characters or by
    look-alike letters, the warning stands in place of the sheet: the title "This is not Netflix", the address large, in
-   plain ASCII and unbroken. It holds no way to sign. Its main pill is "Not now"; under it one grey line, "It is the
-   right site", shows the whole address and leads back to the ordinary sheet, for this once. That is logged. No "Always"
+   plain ASCII and unbroken. It holds no way to sign. Its main pill is "Do not go on"; under it one grey line, "Go on, the
+   site is right", shows the whole address and leads back to the ordinary sheet, for this once. That is logged. No "Always"
    is offered.
 4. An item without a place, such as a door code, can be shown to the owner and sent to a person; nothing else.
 
@@ -5764,7 +5765,7 @@ when it is used, and the bot reads the maker's page again before it relies on it
 6. A maker's cloud lists devices only after he connected that maker.
 7. **A new device.** A candidate that was never seen before, after the first hour of set-up, makes one item for
    `Attention.offer` of kind `house_new`, at most a card and never a notification: "A new lamp is here. Add it?"
-   with "Add" and "Not mine". "Not mine" hides that device for good. Three or more inside an hour are one card.
+   with "Add" and "Do not offer again", which hides that device for good. Three or more inside an hour are one card.
 
 **R-466. Pairing, from the phone or the Mac.**
 
@@ -5965,7 +5966,7 @@ a lamp behind a busy bridge) is named with its own median and does not count aga
 3. "Everything" means every part of class `open` that is on. A lock, a garage door and an alarm are never part of
    "everything", and neither is a part he marked "leave alone" (the fish tank). The answer says what was left out.
 4. An act on more than 8 parts, or one that touches a part not named in his own words, lists the parts first on
-   the card with "Do it" unless the bot's mode is `run_everything`.
+   the card, with "Not now" and a button that says the act, unless the bot's mode is `run_everything`.
 5. The tool's `act` has the effect `external_effect`. Its facts carry the parts, their classes and their kinds,
    set by code from the house's own rows.
 
@@ -6108,7 +6109,7 @@ a device tells, so nothing polls.
 **R-484. Suggestions from his habits, in the measure of section 28.** One finder, `house_repeat`, a kind of
 `repeat` (R-432): the same act of his own hand on the same part at the same time of day, within 15 minutes, on 3
 days of the same kind in a row. It stages a rule that is not on and offers one row, worth 20, at most one a week:
-"You turn the porch light on around 18:40. Make it a routine?" "No" ends that subject for good. No model looks at
+"You turn the porch light on around 18:40. Make it a routine?" "Do not offer again" ends that subject for good. No model looks at
 the log for patterns, and nothing else about the house speaks unasked beyond R-465, point 7, and R-482.
 
 **R-485. Cameras, presence, and what is kept.**
@@ -7764,7 +7765,7 @@ Tests: `restore.unread` and `rollback.connections` (L34), `PutBackTests`, `PutBa
    wish waits on the device, goes first and never grows old. Until the Mac has heard it the app says that the permission
    still holds there, and never that it has ended.
 2. **An address whose letters can pass for others is looked at before it is agreed to.** It stands in the way wherever an
-   address is signed or opened, and "It is the right address" counts for that one time. It never becomes a permission that
+   address is signed or opened, and "Go on, the address is right" counts for that one time. It never becomes a permission that
    lasts. Which addresses are meant is what the daemon and `Domain.warnings` mark already; no second list is kept.
 3. **What is known is shown with where it comes from.** The owner's correction is taken word for word and no model rewrites
    it. The old value stays as history. To forget a message forgets what was kept from it, and both come back with one undo.

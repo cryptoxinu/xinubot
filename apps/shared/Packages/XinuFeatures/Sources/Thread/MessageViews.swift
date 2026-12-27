@@ -94,6 +94,8 @@ struct MessageView: View {
   var goOn: (() -> Void)?
   /// It was said in the thread that this one goes on from.
   var isEarlier = false
+  /// The bot that was called into this talk and says this.
+  var guest: BotFace?
 
   var body: some View {
     Group {
@@ -152,7 +154,9 @@ struct MessageView: View {
     switch role {
     case .owner: OwnerBubble(blocks: message.blocks, stage: stage, message: message)
     case .bot: botBlocks
-    case .peer: PeerNote(text: message.words)
+    // The bot of the talk itself, which answered beside its work.
+    case .peer where message.guest == bot.slug: BotWords(text: message.words)
+    case .peer: PeerNote(text: message.words, guest: guest)
     default: EventLine(Text(MarkedText.attributed(message.words)))
     }
   }
@@ -176,26 +180,6 @@ struct MessageView: View {
 
   private var receipts: [ReceiptBlock] {
     message.blocks.compactMap { if case .receipt(let receipt) = $0 { receipt } else { nil } }
-  }
-}
-
-/// What another bot said to this one. The message does not say which, so the mark of the app stands before it.
-private struct PeerNote: View {
-  let text: String
-
-  var body: some View {
-    TalkSide(isOwner: false) {
-      Bubble(from: .bot) {
-        HStack(alignment: .top, spacing: Space.s) {
-          // The picture is hidden from who listens, so the words are on something of their own in its place.
-          Avatar(.app, size: Size.Avatar.inline)
-            .overlay {
-              Color.clear.accessibilityElement().accessibilityLabel("From another bot")
-            }
-          MarkdownView(text)
-        }
-      }
-    }
   }
 }
 
@@ -271,8 +255,7 @@ struct WaitingMessage: View {
     guard up < all.count else { return nil }
     if all.count > 1 { return "Sending \(up + 1) of \(all.count)" }
     let share = all.first.flatMap { shares[$0] } ?? 0
-    return share > 0
-      ? "Sending, \(share.formatted(.percent.precision(.fractionLength(0))))" : "Sending"
+    return share > 0 ? "Sending, \(Percent.words(part: share))" : "Sending"
   }
 }
 
@@ -326,7 +309,10 @@ struct WorkingLine: View {
     case "no_progress": return "Got no further. It waits for you"
     case "paused": return "Waits until its standing order goes on"
     case "mandate": return "Its standing order has ended. It waits for you"
-    default: return "A spending limit is reached. It waits for you"
+    case "budget": return "Little is left of a limit, so it waits for you"
+    case "budget_spent": return "A spending limit is reached. It waits for you"
+    // The amount is not why, or this device does not know it.
+    default: return "It may spend no more for now. It waits for you"
     }
   }
 

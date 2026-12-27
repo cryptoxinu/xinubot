@@ -255,7 +255,7 @@ struct UpdateLook: Equatable {
     case .noUpdater:
       look.other = nil
       look.text =
-        "This Mac has no part that may put a new version in place. Run the installer there once, as an administrator, with the name of the account of Xinu Bot."
+        "Your Mac has no part that may put a new version in place. Run the installer there once, as an administrator, with the name of the account of Xinu Bot."
       look.tone = .warn
     case .noSource:
       look.text =

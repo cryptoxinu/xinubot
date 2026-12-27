@@ -81,6 +81,14 @@ struct MacShell: View {
       stage.open(nil)
       desk.go(to: .surface(route))
     }
+    .onChange(of: stage.rule) { _, rule in
+      guard let rule else { return }
+      stage.rule = nil
+      // The card or the sheet that it was asked from is over.
+      stage.open(nil)
+      desk.isSigning = stage.signing != nil
+      desk.go(to: .rule(rule))
+    }
     .onChange(of: jump, initial: true) {
       guard let place = jump else { return }
       jump = nil
@@ -160,7 +168,7 @@ struct MacShell: View {
       case .thread(let id):
         ThreadScreen(
           id, bot: roster.face(of: id), state: roster.state(of: id),
-          threads: roster.siblings(of: id), stage: stage, workspace: workspace,
+          threads: roster.siblings(of: id), bots: roster.bots, stage: stage, workspace: workspace,
           isBlocked: roster.setUp.isBlocked, reading: desk.reading[id],
           openThread: { desk.go(.thread($0)) },
           go: { desk.go(to: $0) }

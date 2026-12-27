@@ -47,9 +47,9 @@ may have taken effect.
 
 These steps need no running daemon unless it is said.
 
-- **A lost phone or Mac:** open Xinu Host, start it, and choose **Health… > Paired Devices > Revoke…**. The device cannot
+- **A lost phone or Mac:** open Xinu Host, start it, and choose **Health… > Paired Devices > Remove…**. The device cannot
   approve from then on, and it can no longer read or write once Xinu Bot has taken the revocation over. Until then the
-  list says **Revocation pending**. Leave Xinu Bot running, or cut the device off by section 2 until the words are gone.
+  list says **Removing…**. Leave Xinu Bot running, or cut the device off by section 2 until the words are gone.
 - **An account:** change its password, or withdraw the access of Xinu Bot, at the service itself.
 - **A model key:** revoke it at the provider, then enter a new one under **Keys and Passwords…**.
 - **An app on the Mac:** turn the right off under **System Settings > Privacy & Security**.

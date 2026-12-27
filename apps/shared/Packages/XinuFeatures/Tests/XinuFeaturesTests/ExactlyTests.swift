@@ -165,7 +165,9 @@
       expectNone(PickerPages(model: everyone), "the look at everyone")
       let answered = AnsweredBy(provider: "x", model: "x", name: name, line: "\(name), hard work")
       expectNone(
-        AnsweredLine(answered: answered, opens: SignInsSurface.list, stage: scene.stage),
+        AnsweredLine(
+          answered: answered, opens: SignInsSurface.list, stage: scene.stage,
+          thread: ThreadModel("thr_1", workspace: scene.workspace)),
         "the line under an answer")
       let flow = await scene.signIn("acc_openai")
       expectNone(SignInsList(model: flow.model) { _ in }, "the sign-ins")
@@ -190,7 +192,8 @@
         let card = samples.card(body)
         let status = CardStatus(state: .open, now: samples.now)
         expectNone(NeedText(card: card), "the question of \(card.kind)")
-        expectNone(CardActs(card, status: status, stage: stage) {}, "the acts of \(card.kind)")
+        expectNone(
+          CardActs(card, status: status, stage: stage) { _ in }, "the acts of \(card.kind)")
         expectNone(PassedNeed(card: card, bot: bot) {}, "\(card.kind), put off")
         expectNone(EarlierNeed(card: card, bot: bot, now: samples.now) {}, "\(card.kind), earlier")
         expectNone(CardFrame(card: card, status: status, bot: bot, stage: stage), card.kind)
@@ -222,6 +225,8 @@
         expectWhole(EarlierNeed(card: card, bot: bot, now: samples.now) {}, "\(card.kind), earlier")
         expectWhole(CardFrame(card: card, status: status, bot: bot, stage: stage), card.kind)
       }
+      let form = samples.card(samples.errand(.proposed) { $0.site = "https://\(site)" })
+      expectWhole(NeedText(card: form), "where the form goes")
       let digest = samples.card(samples.digest())
       expectWhole(CardFrame(card: digest, status: status, bot: bot, stage: stage), digest.kind)
       let long = Text(verbatim: site + site + site).lineLimit(1)

@@ -658,12 +658,14 @@ public final class Workspace {
   public func read(_ path: String) async throws -> Data { try await engine.read(path) }
 
   /// Kept on this device in one step, which also takes `typed` out of the composer it was written in, if that still
-  /// holds it. Text typed after this stays. Without `from` that is the composer of the same thread.
+  /// holds it. Text typed after this stays. Without `from` that is the composer of the same thread. `beside`: a question
+  /// that the work of the talk does not read.
   public func send(
     _ blocks: [MessageBlock], in thread: ThreadId, typed: UnsentText? = nil,
-    from composer: ThreadId? = nil
+    from composer: ThreadId? = nil, beside: Bool = false
   ) async throws {
-    let body: JSONObject = ["blocks": try json(blocks)]
+    var body: JSONObject = ["blocks": try json(blocks)]
+    if beside { body["beside"] = .bool(true) }
     guard try Daemon.bytes(body).count + Self.messageMargin <= Self.largestMessage else {
       throw WorkspaceError.messageTooLong(Self.largestMessage)
     }
@@ -715,8 +717,9 @@ public final class Workspace {
 
   public func cancel(run: RunId, in thread: ThreadId) async throws {
     try await outbox.enqueue(
-      Mutation(kind: .cancel, route: "POST /runs/\(run)/cancel", threadId: thread))
+      Mutation(kind: .cancel, route: Self.cancelRoute(run), threadId: thread))
   }
+  public static func cancelRoute(_ run: RunId) -> String { "POST /runs/\(run)/cancel" }
 
   /// The system's own sign-in window. The app sees only the address that it comes back with.
   public func consent(_ url: URL, callbackScheme: String) async throws -> URL {
@@ -1098,7 +1101,10 @@ public final class Workspace {
   }
 
   /// Freezes a draft as the owner sees it and checks what came back (rule 24).
-  public func prepare(draft: DraftId, rev: Int, text: String, target: SendTarget) async throws
+  /// `signature`: the block that goes out below the text, as the owner sees it.
+  public func prepare(
+    draft: DraftId, rev: Int, text: String, signature: String? = nil, target: SendTarget
+  ) async throws
     -> (approval: VerifiedApproval, differences: [DraftDifference])
   {
     let answer = try await now(
@@ -1110,7 +1116,7 @@ public final class Workspace {
     guard let prepared: PrepareAnswer = Lenient.decode(answer) else {
       throw DaemonError.unreadable
     }
-    return try verify(prepared: prepared, text: text, target: target)
+    return try verify(prepared: prepared, text: text, signature: signature, target: target)
   }
 
   public func json(_ value: some Encodable) throws -> JSONValue {

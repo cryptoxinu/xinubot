@@ -29,6 +29,13 @@ export interface StateParts {
   signals: () => EngineSignals;
 }
 
+interface Went {
+  by: 'owner' | 'bot';
+  how: How;
+  on: string | null;
+  at: number;
+  actionId?: string;
+}
 const REASONS: Record<Change, string> = { edit: 'edited', discard: 'discarded', expire: 'expired' };
 
 /** Keeps each draft in step with the action behind it, in the transaction of every move (rule 29). */
@@ -77,28 +84,34 @@ export class DraftStates {
   }
 
   sent(t: Tx, d: Draft, a: Action): void {
-    const now = this.#o.clock.now();
-    const by = byOwner(a) ? 'owner' : 'bot';
+    this.went(t, d, {
+      ...{ by: byOwner(a) ? 'owner' : 'bot', on: approvedOn(t, a), at: this.#o.clock.now(), actionId: a.id },
+      how: a.stateReason === 'owner' ? 'owner_resolved' : 'confirmed',
+    });
+  }
+
+  /** Everything that follows once a message is out, whoever sent it. `on`: the device on which the owner did. */
+  went(t: Tx, d: Draft, w: Went): void {
+    const { by, at, actionId } = w;
     for (const { account, handle } of recipientsOf(d.target as unknown as SendTarget, []))
-      this.#o.contacts().record(t, account, handle, now, by);
+      this.#o.contacts().record(t, account, handle, at, by);
     const drafts = this.#o.drafts();
     if (d.context.untouched) this.#o.styles().record(t, d, 'accepted');
     else this.#o.styles().record(t, d, 'edited', { text: drafts.textOf(t, d), blob: d.textBlob });
     const context = without(d.context, 'notSent', 'canSend', 'mayHaveGone');
     const { d: gone, body } = drafts.save(t, { ...d, context, state: 'sent' }, { card: 'later' });
     const card = t.prepare('SELECT state FROM cards WHERE id = ?').get([d.cardId]);
-    if (card?.['state'] === 'open')
-      t.updateCard(d.cardId, { body, state: 'resolved', resolvedBy: approvedOn(t, a) });
-    const when = momentIn(now, ownerZone(t));
+    if (card?.['state'] === 'open' || card?.['state'] === 'expired')
+      t.updateCard(d.cardId, { body, state: 'resolved', resolvedBy: w.on });
+    const when = momentIn(at, ownerZone(t));
     for (const other of drafts.others(t, gone))
       drafts.save(t, {
         ...{ ...other, context: flagged(other.context, 'you_replied', true, `You answered this, ${when}.`) },
       });
-    this.#ended(t, { ref: d.id, state: 'sent', actionId: a.id });
-    const how: How = a.stateReason === 'owner' ? 'owner_resolved' : 'confirmed';
+    this.#ended(t, { ref: d.id, state: 'sent', ...(actionId === undefined ? {} : { actionId }) });
     for (const fn of sentHooks()) {
       try {
-        t.savepoint(() => fn(t, gone, how));
+        t.savepoint(() => fn(t, gone, w.how));
       } catch (e) {
         this.#o.log.error('outbound.sent', e, { draft: d.id });
       }

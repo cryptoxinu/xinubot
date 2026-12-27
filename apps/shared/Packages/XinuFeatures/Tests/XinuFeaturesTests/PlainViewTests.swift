@@ -71,6 +71,17 @@ import XinuProtocol
     #expect(later.actions?.map(\.label) == ["Sign in", "Open the page"])
   }
 
+  @Test func theRoomSearchOffersHelpOnTheStepThatNeedsIt() throws {
+    guard case .progress(let search) = Samples.waitingProgress else { throw WrongBody() }
+    let view = try progress(search)
+    guard case .list(let list)? = view.blocks.last else { throw WrongBody() }
+    #expect(list.rows.map(\.state) == [.need, .problem, .notChecked, .now])
+    #expect(list.rows.map(\.action) == ["step0", nil, nil, nil])
+    #expect(view.actions?.map(\.label) == ["Open the page"])
+    let skipped = try #require(list.rows.first { $0.state == .notChecked })
+    #expect(skipped.detail == "Not checked: The hotel is closed for the season.")
+  }
+
   @Test func aButtonOfALineShowsTheAddressFirst() throws {
     let stage = Stage(host: HarnessHost(), catalog: catalog)
     let model = try ProgressModule.model(samples.card(.progress(Self.sources)))

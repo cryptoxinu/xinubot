@@ -6,17 +6,21 @@ import XinuSync
 /// What the owner's own signed requests do, in full sentences.
 enum OwnerWords {
   /// `change`: the text that is signed with it, where there is one.
-  static func title(_ body: OwnerBody, _ change: String? = nil) -> String {
+  /// `account`: whose things a deletion is about, where the app knows it.
+  static func title(_ body: OwnerBody, _ change: String? = nil, of account: String? = nil) -> String
+  {
     switch body {
     case .policy where change.map(ChangeWords.isFullAccess) == true: "Turn on full access"
     case .policy: "Confirm a change of your rules"
     case .limit(let limit): SpendingLimit(key: limit.limit).allow(limit.ceilingMicro)
-    case .proposal(let proposal):
-      proposal.confirmReplace ? "Replace what is believed now" : "Keep this suggestion"
+    case .proposal(let proposal) where proposal.confirmReplace: "Replace what is believed now"
+    case .proposal where change.map(ChangeWords.isDiff) == true: "Accept these changes"
+    case .proposal: "Keep this suggestion"
     case .automation(let automation):
       automation.purpose == .enable ? "Switch on automations" : "Bring automations back"
     case .purge(let purge):
-      isAllOfAccounts(purge) ? "Forget what a connection read" : "Delete for good"
+      isAllOfAccounts(purge)
+        ? "Delete everything read from \(account ?? "one connection")" : "Delete for good"
     case .resume: "Let Xinu Bot work again"
     case .houseRemove: "Remove the house, with its devices, rooms and scenes"
     case .houseNoHeat(let thing): "Let \(thing.name) go on without your signature"
@@ -45,7 +49,9 @@ enum OwnerWords {
     case .policy where change.map(ChangeWords.isFullAccess) == true: "Turn on"
     case .policy: "Confirm change"
     case .limit(let limit): "Allow \(Money.words(limit.ceilingMicro))"
-    case .proposal(let proposal): proposal.confirmReplace ? "Replace" : "Keep"
+    case .proposal(let proposal) where proposal.confirmReplace: "Replace"
+    case .proposal where change.map(ChangeWords.isDiff) == true: "Accept changes"
+    case .proposal: "Keep"
     case .automation(let automation):
       automation.purpose == .enable ? "Switch on" : "Bring back"
     case .purge: "Delete for good"
@@ -65,6 +71,14 @@ enum OwnerWords {
     }
   }
 
+  /// Nothing brings back what it takes.
+  static func isForGood(_ body: OwnerBody) -> Bool {
+    switch body {
+    case .purge, .houseRemove: true
+    default: false
+    }
+  }
+
   /// As the address itself has it: letters of another alphabet would pass for the site that they imitate.
   private static func site(_ fill: OwnerSiteFill) -> String {
     URLComponents(string: fill.address)?.encodedHost ?? fill.address
@@ -76,7 +90,7 @@ enum OwnerWords {
       // Its whole text stands below.
       case .policy: []
       case .limit(let limit):
-        [("Counts for", SpendingLimit(key: limit.limit).line), ("Only for the run", limit.runId)]
+        [("Counts for", SpendingLimit(key: limit.limit).line), ("The task", limit.runId)]
       case .proposal: []
       case .automation: []
       case .purge(let purge):
@@ -201,6 +215,14 @@ enum OwnerWords {
     case .proposal(let proposal): proposal.automations ?? []
     case .automation(let automation): automation.items
     default: []
+    }
+  }
+
+  /// A change of a bot holds without each of its automations. One that is itself what gets signed has no tick.
+  static func offersTicks(_ body: OwnerBody) -> Bool {
+    switch body {
+    case .policy, .proposal: true
+    default: false
     }
   }
 

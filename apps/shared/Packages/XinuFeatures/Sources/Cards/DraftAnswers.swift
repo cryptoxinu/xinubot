@@ -166,7 +166,7 @@ struct DraftTyping: Equatable {
       mail.to = Self.list(now.to)
       mail.cc = Self.list(now.copies)
       mail.bcc = Self.list(now.hidden)
-      mail.subject = now.subject
+      if mail.replyTo == nil { mail.subject = now.subject }
       mail.attachments = filesLeft
       return .mail(mail)
     case .slack(var slack):
@@ -175,6 +175,23 @@ struct DraftTyping: Equatable {
     case .text(var text):
       text.attachments = filesLeft
       return .text(text)
+    }
+  }
+
+  /// Only prepare takes edits in the same request. Messages and Copy need the saved revision.
+  @MainActor
+  func actions(_ card: CardRecord, _ status: CardStatus, catalog: Catalog) -> [CardAction] {
+    guard case .draft(var draft) = card.body, revision == draft.rev,
+      now.withSignature == draft.withSignature
+    else { return [] }
+    draft.text = now.text
+    draft.target = target(of: draft)
+    var edited = card
+    edited.body = .draft(draft)
+    return catalog.actions(edited, status).filter {
+      guard $0.usesDraftWords else { return false }
+      if case .sign(.draft) = $0.effect { return true }
+      return now == self.card
     }
   }
 
@@ -235,6 +252,15 @@ struct DraftTyping: Equatable {
       guard let at = there.firstIndex(of: file) else { return false }
       there.remove(at: at)
       return true
+    }
+  }
+
+  /// Prepare may have folded an address or removed a repeat, but it cannot move anyone between lists.
+  static func sameReaders(_ target: SendTarget, as frozen: JSONObject) -> Bool {
+    guard case .mail(let mail) = target else { return false }
+    return [("to", mail.to), ("cc", mail.cc), ("bcc", mail.bcc)].allSatisfy { key, addresses in
+      let expected = readers(addresses.joined(separator: ", "))
+      return frozen[key] == .array(expected.map(JSONValue.string))
     }
   }
 

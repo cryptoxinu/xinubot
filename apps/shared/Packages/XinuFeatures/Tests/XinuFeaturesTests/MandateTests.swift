@@ -236,10 +236,12 @@ import XinuVerify
       try verify(mandates: samples.card(samples.mandates[index]))[0].offer
     }
     let (gone, ended) = (try offer(7), try offer(8))
+    // Both of its buttons answer the question: "Let it go on" and "End it".
     #expect(
-      MandateWords.title(gone, bot: "Poppy", now: now) == "Sign again what Poppy may do alone")
+      MandateWords.title(gone, bot: "Poppy", now: now) == "Let Poppy go on with this alone?")
     #expect(MandateWords.signer(gone, now: now)?.hasPrefix("“Old iPhone” signed this") == true)
-    #expect(MandateWords.title(ended, bot: "Poppy", now: now) == "What Poppy did alone has ended")
+    #expect(
+      MandateWords.title(ended, bot: "Poppy", now: now) == "Let Poppy go on with this alone?")
     let early = now.addingTimeInterval(-60 * 60)
     #expect(
       MandateWords.title(ended, bot: "Poppy", now: early) == "Go on with what Poppy does alone")
@@ -284,11 +286,139 @@ import XinuVerify
     #expect(NeedWords.line(card) == "Answer mails about bookings, and 1 more")
     #expect(
       NeedWords.question(samples.card(samples.mandates[5])) == "A sheet that cannot be signed")
-    // Where "Not now" is more than later, that is said before it is tapped.
     let ended = NeedWords.line(samples.card(samples.mandates[8]))
-    #expect(ended == "“Not now” ends it for good. Answer mails about bookings")
+    #expect(ended == "Answer mails about bookings")
     let reminder = samples.card(Samples.reminder("Call the dentist"))
     #expect(NeedWords.question(reminder) == "Call the dentist")
+  }
+
+  /// A permission that rests already ends with the second button, so that one says so. "Not now" stays for what can be
+  /// asked again.
+  @Test func whatRestsIsEndedByAButtonThatSaysSo() throws {
+    let status = CardStatus(state: .open, outbox: nil, held: nil, now: samples.now)
+    func away(_ index: Int) throws -> CardAction {
+      let model = try MandateModule.model(samples.card(samples.mandates[index]))
+      let found = MandateModule.actions(model, status).first { $0.putsAway }
+      return try #require(found)
+    }
+    let new = try away(0)
+    #expect(String(localized: new.title) == "Not now" && !new.ends && new.isNotNow)
+    let rests = try away(8)
+    #expect(String(localized: rests.title) == "End it" && rests.ends && !rests.isNotNow)
+    #expect(rests.style != .main)
+  }
+
+  @Test func undoCannotTurnNotNowIntoEndIt() throws {
+    let card = samples.card(samples.mandates[8])
+    let model = try MandateModule.model(card)
+    func dismissal(_ now: Date) throws -> CardAction {
+      let status = CardStatus(state: .open, outbox: nil, held: nil, now: now)
+      let action = MandateModule.actions(model, status).first(where: \.putsAway)
+      return try #require(action)
+    }
+    let before = try dismissal(samples.now.addingTimeInterval(-3600))
+    let after = try dismissal(samples.now)
+    let pending = InboxDismissal(card: card, action: before)
+    #expect(before.isNotNow && after.ends && before.id == after.id)
+    #expect(pending.matches(card, before))
+    #expect(!pending.matches(card, after))
+    #expect(!pending.matches(card, nil))
+    #expect(InboxDismissal(card: card, action: after).matches(card, after))
+    var replacement = card
+    replacement.body = samples.mandates[0]
+    #expect(!pending.matches(replacement, before))
+  }
+
+  /// One piece of work that the owner allowed before, and the page that lists it.
+  private func working() async throws -> (demo: Demo, workspace: Workspace, model: MandatesModel) {
+    let (demo, workspace) = try await open(.empty)
+    let made = samples.sheet([samples.mailTerm])
+    await demo.daemon.turn { [now = samples.now] in
+      $0.mandates = [MandateView(made.sheet, made.terms.map(\.grant), at: now.millis)]
+    }
+    let model = MandatesModel(host: workspace)
+    await model.load()
+    return (demo, workspace, model)
+  }
+
+  @Test func lessHoldsAtOnce() async throws {
+    let (demo, _, model) = try await working()
+    let work = try #require(model.working.first)
+    var edit = MandateEdit(work)
+    #expect(!edit.isChanged && edit.perDay == [work.terms[0].grant.grantId: 10])
+    edit.set(5, on: work.terms[0])
+    edit.set(month: 1_000_000)
+    #expect(edit.dayMicro == 1_000_000, "a day costs no more than its month")
+    edit.awayDays = 1
+    #expect(edit.isChanged && !edit.needsSignature)
+    model.edit = edit
+    #expect(await model.keep(edit) == nil, "nothing to sign")
+    #expect(model.problem == nil && model.edit == nil)
+    let now = try #require(model.working.first)
+    #expect(MandateEdit(now).perDay == edit.perDay && now.awayDays == 1)
+    #expect(now.balance == MandateBalance(modelDayMicro: 1_000_000, modelMonthMicro: 1_000_000))
+    #expect(now.report == work.report && now.notAfter == work.notAfter)
+    #expect(demo.vault.state.withLock { $0.prompts.isEmpty })
+
+    // Somebody else has changed it since it was looked at.
+    var late = MandateEdit(work)
+    late.set(3, on: work.terms[0])
+    #expect(await model.keep(late) == nil)
+    #expect(model.problem != nil)
+    #expect(model.working.first.map { MandateEdit($0).perDay } == edit.perDay)
+  }
+
+  @Test func moreHoldsOnlyOnceItIsSigned() async throws {
+    let (demo, workspace, model) = try await working()
+    let work = try #require(model.working.first)
+    for change: (inout MandateEdit) -> Void in [
+      { $0.set(20, on: work.terms[0]) }, { $0.set(day: 5_000_000) },
+      { $0.set(month: 50_000_000) }, { $0.awayDays = 30 }, { $0.notAfter += 1 },
+      { $0.report = .each },
+    ] {
+      var edit = MandateEdit(work)
+      change(&edit)
+      #expect(edit.needsSignature)
+    }
+
+    var edit = MandateEdit(work)
+    edit.set(50, on: work.terms[0])
+    edit.awayDays = 1
+    let first = try #require(await model.keep(edit))
+    #expect(first.fresh.map(\.grant.perDay) == [50] && first.sheet.awayDays == 1)
+    await model.load()
+    #expect(model.working == [work], "asked for is not signed")
+    // Another look changes the sheet that waits.
+    edit.set(20, on: work.terms[0])
+    let sheet = try #require(await model.keep(edit))
+    #expect(sheet.id == first.id)
+    await model.load()
+    #expect(model.waiting.map(\.id) == [sheet.id])
+
+    let signing = SigningModel(
+      SigningItem(request: .mandate([sheet]), card: nil), workspace: workspace
+    ) {}
+    await signing.load()
+    signing.end(of: signing.reading, isVisible: true)
+    await signing.sign()
+    #expect(signing.problem == nil)
+    await model.load()
+    #expect(model.waiting.isEmpty)
+    let now = try #require(model.working.first)
+    #expect(now.terms.map(\.grant.perDay) == [20] && now.awayDays == 1)
+    #expect(demo.vault.state.withLock { $0.prompts.count } == 1)
+  }
+
+  /// The numbers that can be chosen, for a term with a number of uses and for one that nobody counts.
+  @Test func whichNumbersCanBeChosen() {
+    var term = MandateTermView(
+      grant: samples.mailTerm, state: .inForce, uses: 0, usedToday: 4, leftToday: 1)
+    #expect(MandateEdit.most(term) == 5, "it went down since it was signed")
+    #expect(MandateEdit.numbers(for: term).last == 1000)
+    term.grant.maxUses = 9
+    #expect(MandateEdit.numbers(for: term) == [1, 2, 3, 5])
+    term.grant.operation = "disclose"
+    #expect(MandateEdit.numbers(for: term).isEmpty)
   }
 
   /// What waits for a signature or is due counts in "Needs you", on every screen.

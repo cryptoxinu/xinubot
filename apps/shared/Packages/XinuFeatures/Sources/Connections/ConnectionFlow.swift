@@ -41,7 +41,15 @@ final class ConnectionFlow {
     let service: String
     /// Set when only this part went.
     let part: String?
+    /// What the owner calls it, as a mail address.
+    var label: String?
     let accounts: [AccountId]
+
+    /// Named on the sheet that deletes what was read there.
+    var account: String {
+      let whole = label ?? service
+      return part.map { "\(whole) (\($0))" } ?? whole
+    }
   }
 
   /// Why it went no further, and what helps.
@@ -354,7 +362,7 @@ final class ConnectionFlow {
 
   func remove(_ part: AccountId?) async {
     guard let id = part ?? id else { return }
-    let (service, one) = (name, row?.parts?.first { $0.id == part })
+    let (service, label, one) = (name, row?.label, row?.parts?.first { $0.id == part })
     // Where nobody ever signed in, nothing was read.
     let isNew = one.map { $0.words == "not_finished" } ?? (row?.words == .notFinished)
     let accounts = one.map { [$0.id] } ?? [id] + (row?.parts ?? []).map(\.id)
@@ -362,7 +370,8 @@ final class ConnectionFlow {
       _ = try await self.host.now(Mutation(kind: .other, route: "DELETE /accounts/\(id)"))
       await self.model.load()
       if !isNew {
-        self.page = .removed(Removed(service: service, part: one?.name, accounts: accounts))
+        self.page = .removed(
+          Removed(service: service, part: one?.name, label: label, accounts: accounts))
       } else if let one {
         self.page = .said(ConnectionWords.partRemoved(service, one.name))
       } else {
@@ -381,17 +390,25 @@ final class ConnectionFlow {
     }
   }
 
+  /// The Mac still ends the access at the service, and the list says so too.
+  func isRemoving(_ removed: Removed) -> Bool {
+    let rows = model.answer?.accounts ?? []
+    return rows.contains { row in
+      removed.accounts.contains(row.id)
+        || (row.parts ?? []).contains { removed.accounts.contains($0.id) }
+    }
+  }
+
   /// Deleting for good takes the owner's signature. The sheet for it comes when this one is gone.
   func forget(_ removed: Removed) {
     guard host.canApprove else {
       return show(.trouble(Trouble(sentence: Words.problem(WorkspaceError.cannotApprove))))
     }
     after = .sign(
-      .owner(
-        .purge(
-          OwnerPurge(
-            expiresAt: 0, epoch: 0, deviceId: "", nonce: "",
-            refs: removed.accounts.map(OwnerWords.readFrom)))))
+      .purge(
+        OwnerPurge(
+          expiresAt: 0, epoch: 0, deviceId: "", nonce: "",
+          refs: removed.accounts.map(OwnerWords.readFrom)), of: removed.account))
     close()
   }
 

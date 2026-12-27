@@ -139,7 +139,8 @@ struct KnownWords: Equatable {
 
   /// What stands before the value, also while the owner puts it right.
   static func before(_ thing: KnownThing) -> String {
-    let what = thing.predicate
+    // A sentence that is kept as it was written has this in the place of what it is about.
+    let what = thing.predicate == "said" ? "" : thing.predicate
     let flows = leading.contains(what.split(separator: " ").last.map(String.init) ?? "")
     let name = thing.subject == "owner" ? nil : thing.subject
     if what.isEmpty { return name.map { "\($0):" } ?? "" }

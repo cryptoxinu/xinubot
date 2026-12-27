@@ -86,7 +86,7 @@ test('picker: in a chat that holds something of another space each model says th
   for (const model of ['main', 'plain-1'])
     assert.deepEqual(at(a, model).not, { text: 'What is in this chat may not go to it' });
   assert.match(a.now, /^This space may use none of the models/);
-  assert.equal(a.automatic.words, 'There is no model yet that it may take here.');
+  assert.equal(a.automatic.words, 'No models are available to Automatic here.');
   const elsewhere = await picker(d, `scope=thread&id=${await d.thread()}`);
   assert.equal(at(elsewhere, 'plain-1').not, undefined);
 });
@@ -98,7 +98,7 @@ test('picker: with no sign-in at all it says so, and what is asked wrongly is re
   const a = await picker(d, 'scope=everyone&space=personal');
   assert.deepEqual(a.groups, []);
   assert.deepEqual(a.automatic.families, []);
-  assert.equal(a.automatic.words, 'There is no model yet that it may take here.');
+  assert.equal(a.automatic.words, 'No models are available to Automatic here.');
   assert.notEqual(a.now, '');
   await assert.rejects(picker(d, 'scope=thread&id=thr_none'), { code: 'not_found' });
   for (const body of [{ off: ['nobody/nothing'] }, { askFirst: 'nobody' }])

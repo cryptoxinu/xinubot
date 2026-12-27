@@ -34,7 +34,7 @@ public struct LinkSheet: View {
         }
         VStack(spacing: Space.l) {
           Pill("Open in browser", size: .large, id: "link.open", action: open)
-          WordButton("Not now", id: "link.cancel", action: close)
+          WordButton("Cancel", id: "link.cancel", action: close)
         }
         .padding(.top, Space.page)
       }

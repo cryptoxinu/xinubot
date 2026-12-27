@@ -600,6 +600,17 @@ import XinuVerify
     await workspace.close()
   }
 
+  @Test func anEmptyPageEndsTheSearchForOlderEvents() async throws {
+    let daemon = FakeDaemon()
+    await daemon.add(thread: plainThread())
+    let workspace = try await Device(daemon, id: "dev_1").open()
+    await daemon.turn { $0.broken = .emptyHistory }
+    let more = try await workspace.older(thread, before: nil)
+    #expect(!more)
+    #expect(try await workspace.store.thread(thread).older == nil)
+    await workspace.close()
+  }
+
   /// A link to a card that waits, on a device that has only the end of a long talk. No connection and no end of the
   /// looking says that it is gone.
   @Test func aCardThatWasNotFoundYetIsNotCalledGone() async throws {

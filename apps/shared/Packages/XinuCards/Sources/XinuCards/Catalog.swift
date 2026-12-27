@@ -198,10 +198,13 @@ public final class Catalog {
   /// The actions that are drawn now: none that the state forbids.
   public func actions(_ card: CardRecord, _ status: CardStatus) -> [CardAction] {
     if status.outbox == .held, status.state == .open, let held = status.held {
-      return [
-        CardAction(id: "send_again", title: "Send again", style: .main, effect: .sendAgain(held)),
-        CardAction(id: "discard", title: "Drop", effect: .discard(held)),
-      ]
+      let discard = CardAction(id: "discard", title: "Discard answer", effect: .discard(held))
+      if case .question = card.body, Words.heldAnswer(card, status) == nil || load(card) == nil {
+        return [discard]
+      }
+      let send = CardAction(
+        id: "send_again", title: "Send again", style: .main, effect: .sendAgain(held))
+      return [send, discard]
     }
     guard let loaded = load(card), !status.isWaiting,
       [.open, .expired, .resolved].contains(status.state)

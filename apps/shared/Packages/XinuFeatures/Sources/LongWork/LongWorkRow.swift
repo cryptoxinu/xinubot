@@ -33,8 +33,11 @@ struct LongWorkRow: View {
           .buttonStyle(RowStyle())
           .accessibilityHint(isOpen ? "Hides its parts" : "Shows its parts")
           .accessibilityIdentifier("work.head")
-          if work.state != .over, !model.isStopping {
-            QuietAction(.stop, id: "work.stop") { Task { await model.stop() } }
+          // One word that ends it is enough: while a card asks, that card has it.
+          if work.state != .over, !work.isAsked, model.offersStop, !model.isStopping {
+            QuietAction(.stop, words: "End the job", id: "work.stop") {
+              Task { await model.stop() }
+            }
           }
         }
         if isOpen { parts }

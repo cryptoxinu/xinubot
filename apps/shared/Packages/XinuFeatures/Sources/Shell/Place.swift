@@ -10,6 +10,8 @@ import XinuSync
 public enum Place: Hashable, Sendable {
   case thread(ThreadId)
   case bot(Slug)
+  /// Who it is, its texts and its model, for the owner to change.
+  case botEdit(Slug)
   /// A page that a bot made.
   case card(CardId)
   /// A view that the owner keeps.
@@ -25,6 +27,21 @@ public enum Place: Hashable, Sendable {
   case device
   /// What every bot may do without asking, or one of them.
   case access(Slug?)
+  /// Every rule of the owner's, or those of one bot; the one that asked; and a new permission.
+  case rules(Slug?)
+  case rule(RuleAsk)
+  case allow(Slug?)
+  /// What was decided and done, as the Mac wrote it down.
+  case log
+  /// How the bots write in the owner's name, one voice, and who hears which.
+  case voices
+  case voice(Slug)
+  case audiences
+  /// A text of the owner's, and what changed below a path.
+  case file(String)
+  case history(String)
+  /// Everything that holds only once the owner said yes.
+  case suggestions
   /// What was written in talks that a backup did not have.
   case leftOver
   case setUp
@@ -109,6 +126,14 @@ struct PhoneShell: View {
       showsYou = false
       if path.last != .surface(route) { go(.surface(route)) }
     }
+    .onChange(of: stage.rule) { _, rule in
+      guard let rule else { return }
+      stage.rule = nil
+      // What it was asked from lies over the page: a card on a sheet, or "You".
+      stage.open(nil)
+      showsYou = false
+      go(.rule(rule))
+    }
     .sheet(isPresented: $showsYou) {
       YouPage(workspace: workspace, roster: roster) {
         showsYou = false
@@ -124,7 +149,8 @@ struct PhoneShell: View {
     }
     .onChange(of: roster.setUp.isUnfinished, initial: true) { openSetUp() }
     #if DEBUG
-      .task(id: roster.threads.count) {
+      // Without any talk the count stays as it was before the list came.
+      .task(id: roster.isLoaded ? roster.threads.count : -1) {
         if let place = asked { go(place) }
       }
       // Asked for like an owner can: only when the app is in front. The system may lose a sheet that comes earlier.
@@ -188,19 +214,33 @@ struct PhoneShell: View {
       case "device": return .device
       case "access": return .access(nil)
       case _ where name.hasPrefix("access."): return .access(String(name.dropFirst(7)))
+      case "rules": return .rules(nil)
+      case _ where name.hasPrefix("rules."): return .rules(String(name.dropFirst(6)))
+      case _ where name.hasPrefix("rule."):
+        return RuleAsk(["rule": String(name.dropFirst(5))]).map(Place.rule)
+      case "allow": return .allow(nil)
+      case "log": return .log
+      case "memory": return .memory(nil)
+      case _ where name.hasPrefix("memory."): return .memory(String(name.dropFirst(7)))
+      case "suggestions": return .suggestions
+      case "voices": return .voices
+      case _ where name.hasPrefix("voice."): return .voice(String(name.dropFirst(6)))
+      case "audiences": return .audiences
+      case _ where name.hasPrefix("file."): return .file(String(name.dropFirst(5)))
+      case _ where name.hasPrefix("history."): return .history(String(name.dropFirst(8)))
       case "setup": return .setUp
       case "limits": return .limits
       case "models": return .models
       case "waiting": return .waiting
       case "folder": return .folder
       case "kept": return .kept
-      case "memory": return .memory(nil)
       case "new_bot": return .newBot
-      case _ where name.hasPrefix("memory."): return .memory(String(name.dropFirst(7)))
       case "update": return .update
       case "export": return .export
       case _ where stage.catalog.hasSurface(name): return .surface(SurfaceRoute(surface: name))
+      case _ where name.hasPrefix("edit."): return .botEdit(String(name.dropFirst(5)))
       case _ where name.hasPrefix("bot."): return .bot(String(name.dropFirst(4)))
+      case _ where name.hasPrefix("thread."): return .thread(String(name.dropFirst(7)))
       default: return roster.entry(name)?.toOpen.map { .thread($0.id) }
       }
     }
@@ -209,11 +249,12 @@ struct PhoneShell: View {
 
 #if DEBUG
   extension EnvironmentValues {
-    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "rooms", "you", "mandates", "mac",
-    /// "connection", "relay", "device", "setup", "limits", "models", "waiting", "folder", "kept", "memory",
-    /// "memory.<slug>", "new_bot", "export", "access", "access.<slug>", the name of a surface, or "sign.<slug>" and
-    /// "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules, and "card.<slug>" the
-    /// first card that waits there, whole.
+    /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "edit.<slug>", "thread.<id>", "new_bot", "inbox", "rooms",
+    /// "you", "mandates", "mac", "log", "connection", "relay", "device", "setup", "limits", "models", "waiting", "folder",
+    /// "kept", "export", "access", "access.<slug>", "rules", "rules.<slug>", "rule.<id of a rule>", "allow", "memory",
+    /// "memory.<slug>", "suggestions", "voices", "voice.<slug>", "audiences", "file.<path>", "history.<path>", the name
+    /// of a surface, or "sign.<slug>" and "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change
+    /// of the rules, and "card.<slug>" the first card that waits there, whole.
     @Entry public var opensAtStart: String?
   }
 #endif
@@ -248,7 +289,7 @@ struct PlaceView: View {
     case .thread(let id):
       ThreadScreen(
         id, bot: roster.face(of: id), state: roster.state(of: id),
-        threads: roster.siblings(of: id), stage: stage, workspace: workspace,
+        threads: roster.siblings(of: id), bots: roster.bots, stage: stage, workspace: workspace,
         isBlocked: roster.setUp.isBlocked, openThread: { replace(.thread($0)) }, go: go
       ) {
         if let bot = roster.threads[id]?.thread.bot { go(.bot(bot)) }
@@ -273,6 +314,7 @@ struct PlaceView: View {
         }
       }
     case .bot(let bot): BotPage(bot: bot, model: roster, stage: stage, go: go)
+    case .botEdit(let bot): BotEditPage(bot, workspace: workspace, stage: stage, go: go).id(bot)
     case .you: YouPage(workspace: workspace, roster: roster, go: go)
     case .mandates: MandatesScreen(stage: stage, bots: roster.faces)
     case .leftOver: LeftOverPage(workspace: workspace, roster: roster, stage: stage, go: go)
@@ -288,10 +330,26 @@ struct PlaceView: View {
     case .folder: FolderPage(workspace: workspace, stage: stage)
     case .kept: KeptPage(workspace: workspace, stage: stage)
     case .memory(let bot):
-      MemoryPage(workspace: workspace, roster: roster, stage: stage, bot: bot, go: go)
+      MemoryPage(workspace: workspace, roster: roster, stage: stage, bot: bot, go: go).id(bot)
     case .newBot:
       NewBotPage(workspace: workspace, roster: roster, stage: stage, open: replace)
     case .access(let bot): AccessPage(bot: bot, roster: roster, stage: stage, go: go).id(bot)
+    case .rules(let bot): RulesPage(bot: bot, roster: roster, stage: stage, go: go).id(bot)
+    case .rule(.limit(let limit, let run, let now)):
+      LimitsPage(
+        workspace: workspace, roster: roster, stage: stage, first: limit,
+        task: run.map { LimitsPage.OfTask(run: $0, now: now ?? 0) })
+    case .rule(let rule): RulePage(rule, roster: roster, stage: stage, go: go).id(rule)
+    case .log: LogPage(workspace: workspace, roster: roster, stage: stage)
+    case .allow(let bot): NewAllowancePage(bot: bot, roster: roster, stage: stage)
+    case .suggestions: SuggestionsPage(roster: roster, stage: stage, go: go)
+    case .voices: VoicesPage(workspace: workspace, roster: roster, stage: stage, go: go)
+    case .voice(let voice):
+      VoicePage(voice, workspace: workspace, roster: roster, stage: stage, go: go).id(voice)
+    case .audiences: AudiencesPage(workspace: workspace, stage: stage, go: go)
+    case .file(let path): FilePage(path, workspace: workspace, stage: stage, go: go).id(path)
+    case .history(let path):
+      HistoryPage(path: path, workspace: workspace, roster: roster, stage: stage, go: go).id(path)
     case .update: UpdateScreen(stage: stage)
     case .export: ExportPage(workspace: workspace, roster: roster, stage: stage)
     case .surface(let route):

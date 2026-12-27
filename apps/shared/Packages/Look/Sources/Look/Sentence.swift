@@ -110,8 +110,9 @@ public struct InlineWords: View {
     }
     .foregroundStyle(Tint.ink)
     .padding(.leading, bot == nil ? Space.m : Space.tight).padding(.trailing, Space.ten)
-    .frame(minHeight: Self.height)
-    .background(Tint.fill, in: .capsule)
+    .padding(.vertical, Space.xs).frame(minHeight: Self.height)
+    // At the largest letters it has more than one line, and the ends of a capsule would cut into them.
+    .background(Tint.fill, in: .rect(cornerRadius: Self.height / 2))
   }
 
   private static var height: CGFloat { Compat.isPhone ? 34 : 30 }

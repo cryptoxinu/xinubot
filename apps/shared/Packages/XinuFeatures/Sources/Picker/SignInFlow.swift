@@ -282,12 +282,42 @@ final class SignInFlow {
   /// No space is left of those that may use it now.
   var turnsOff: Bool { spaces.isEmpty && signed?.spaces.isEmpty == false }
 
+  private func names(_ spaces: [Slug]) -> String {
+    spaces.map { Words.space($0) }.formatted(.list(type: .and).locale(Locale(identifier: "en_GB")))
+  }
+
+  var accessAction: String {
+    if turnsOff { return "Turn off access for all bots" }
+    if losingAccess != nil { return "Change bot access" }
+    let selected = allSpaces.filter(spaces.contains)
+    if selected.isEmpty { return "Allow access" }
+    if selected.count > 2 { return "Allow bots in \(selected.count) spaces" }
+    return "Allow bots in \(names(selected))"
+  }
+
+  var losingAccess: String? {
+    let removed = (signed?.spaces ?? []).filter { !spaces.contains($0) }
+    return removed.isEmpty ? nil : "Bots in \(names(removed)) will lose access."
+  }
+
+  /// Why the button of the page is grey, in the words of what is still to be tapped.
+  var missing: String? {
+    guard let signIn, isLive, !isBusy, !canAllow else { return nil }
+    if spaces.isEmpty { return "Pick first who may use it." }
+    if signIn.paid == .plan && signIn.extraUseAsk == nil {
+      return "The question about extra use is missing. You can’t allow this plan yet."
+    }
+    if doesNotTrain { return "Check the statement about paid extra use." }
+    if hasNoExtraUse { return "Check the statement about training." }
+    return "Check both statements about training and paid extra use."
+  }
+
   /// A plan answers nothing before both of its questions have a yes. With a key only public things go there without one.
   /// To turn it off asks nothing.
   var canAllow: Bool {
     guard let signIn, isLive, !isBusy else { return false }
     guard !spaces.isEmpty else { return turnsOff }
-    return signIn.paid != .plan || (doesNotTrain && hasNoExtraUse)
+    return signIn.paid != .plan || (signIn.extraUseAsk != nil && doesNotTrain && hasNoExtraUse)
   }
 
   /// One signature for all of it, those models that come later too.

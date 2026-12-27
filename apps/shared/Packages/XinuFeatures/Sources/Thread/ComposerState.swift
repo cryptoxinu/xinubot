@@ -21,6 +21,8 @@ final class ComposerState {
   private(set) var attachments: [AttachmentBlock] = []
   private(set) var other: UnsentText?
   var problem: String?
+  /// The next message is a question beside the work of the talk. What works there does not read it and goes on.
+  var isBeside = false
   /// The task that is being changed. Its name goes in front of what is sent.
   private(set) var about: String?
   /// Files that are being read and copied, in the order they were picked.
@@ -251,24 +253,27 @@ final class ComposerState {
   /// Whether it is kept to be sent.
   @discardableResult
   func send(to thread: ThreadId? = nil) async -> Bool {
-    let seen = typed
+    let (seen, task, beside) = (typed, about, isBeside)
     await hydrate()
     // Words or files from before came into the field just now. The owner has not seen them with these.
     let kept = typed
-    guard kept == seen, let blocks = blocks() else { return false }
-    let (note, task) = (leftOut, about)
-    about = nil
+    guard kept == seen, about == task, isBeside == beside, let blocks = blocks() else {
+      return false
+    }
+    let note = leftOut
+    let aside = beside && thread == nil
+    (about, isBeside) = (nil, false)
     show(UnsentText(text: "", ranges: [], attachments: []))
     leftOut = nil
     do {
       try await save { [id] in
-        try await $0.send(blocks, in: thread ?? id, typed: kept, from: id)
+        try await $0.send(blocks, in: thread ?? id, typed: kept, from: id, beside: aside)
       }.value
       forgetFiles(kept.attachments)
       forgetLost()
       return true
     } catch {
-      (leftOut, about) = (note, task)
+      (leftOut, about, isBeside) = (note, task, beside)
       showFirst(kept)
       problem = Words.problem(error)
       return false

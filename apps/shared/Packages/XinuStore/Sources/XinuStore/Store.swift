@@ -237,6 +237,15 @@ public final class Store: Sendable {
           DELETE FROM kept_views;
           """)
     }
+    // Runs that answer in a talk from a thread of their own, by the talk that they answer in.
+    migrator.registerMigration("asides") { db in
+      try db.execute(
+        sql: """
+          CREATE TABLE asides (run_id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, bot TEXT);
+          CREATE INDEX asides_thread ON asides (thread_id);
+          CREATE INDEX messages_run ON messages (run_id) WHERE run_id IS NOT NULL;
+          """)
+    }
     return migrator
   }
 }

@@ -16,9 +16,12 @@ import XinuProtocol
 
   private struct Shown {
     let body: CardRecord.Body
+    /// A caption outside the card when the picture compares independent examples.
+    var example: String?
     var state = CardState.open
     /// Its answer waited through a new pairing.
     var held: String?
+    var heldWords: String?
   }
 
   /// The Mac grows by its own factor, which its window tests draw.
@@ -27,13 +30,20 @@ import XinuProtocol
 
   private func expectAlike(_ name: String, _ size: DynamicTypeSize, _ cards: [Shown]) {
     let stage = Stage(host: HarnessHost(), catalog: Catalog(registrations))
+    // As the Mac answers, which a picture does not wait for.
+    let names = SignInNames.on(stage)
+    names.known = ["acc_openai": "ChatGPT plan"]
+    defer { withExtendedLifetime(names) {} }
     let page = VStack(alignment: .leading, spacing: Space.l) {
       ForEach(Array(cards.enumerated()), id: \.offset) { _, shown in
+        if let example = shown.example {
+          Text(verbatim: example).font(Letters.second.semibold).foregroundStyle(Tint.text2)
+        }
         CardFrame(
           card: samples.card(shown.body, state: shown.state),
           status: CardStatus(
             state: shown.state, outbox: shown.held == nil ? nil : .held, held: shown.held,
-            now: Self.now),
+            heldWords: shown.heldWords, now: Self.now),
           bot: poppy, stage: stage)
       }
     }
@@ -43,9 +53,7 @@ import XinuProtocol
   }
 
   @Test(arguments: Self.sizes) func whatABotShows(size: DynamicTypeSize) {
-    expectAlike(
-      "shown", size,
-      [Shown(body: Samples.text("Both fit your dates.")), Shown(body: Samples.file)])
+    expectAlike("shown", size, [Shown(body: Samples.places), Shown(body: Samples.file)])
   }
 
   @Test(arguments: Self.sizes) func whatABotWorksOn(size: DynamicTypeSize) {
@@ -58,7 +66,9 @@ import XinuProtocol
   }
 
   @Test(arguments: Self.sizes) func anAnswerFromBefore(size: DynamicTypeSize) {
-    expectAlike("held", size, [Shown(body: Samples.question, held: "one")])
+    expectAlike(
+      "held", size,
+      [Shown(body: Samples.question, held: "one", heldWords: "The one at 8:12, direct")])
   }
 
   @Test(arguments: Self.sizes) func whatABotAsks(size: DynamicTypeSize) {
@@ -104,9 +114,11 @@ import XinuProtocol
     expectAlike(
       "house", size,
       [
-        Shown(body: Samples.house(until: until)),
-        Shown(body: Samples.house(until: until, ask: Samples.askDo)),
-        Shown(body: Samples.house(until: until, ask: Samples.askWhich)),
+        Shown(
+          body: Samples.house(until: until, ask: Samples.askDo), example: "Before confirmation"),
+        Shown(body: Samples.house(until: until), example: "After the lights turn off"),
+        Shown(
+          body: Samples.house(until: until, ask: Samples.askWhich), example: "A separate choice"),
       ])
   }
 
@@ -115,8 +127,8 @@ import XinuProtocol
     expectAlike(
       "digest", size,
       [
-        Shown(body: samples.digest(leftOut: 3)),
-        Shown(body: samples.digest("Nothing needs you", [])),
+        Shown(body: samples.digest(leftOut: 3), example: "Example with mail"),
+        Shown(body: samples.digest("Nothing needs you", []), example: "Example with no mail"),
       ])
   }
 

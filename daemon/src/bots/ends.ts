@@ -13,6 +13,7 @@ import type { Tx } from '../store/index.ts';
 import type { idMaker } from '../ids.ts';
 import { readBot, withRights } from './bot-file.ts';
 import type { Edits } from './edits.ts';
+import { diffOf } from './git/lines.ts';
 import { botOf, kindOf } from './home-paths.ts';
 import type { Actor, CommitInfo, HomeFile, HomeRepo, HomeView } from './home-repo.ts';
 import { requireOwnName } from './like-names.ts';
@@ -54,6 +55,17 @@ export interface EndParts {
 }
 type Owner = Extract<Actor, { kind: 'owner' }>;
 type System = Extract<Actor, { kind: 'system' }>;
+export const MOST_PREVIEW = 100_000;
+type Sides = ReturnType<HomeRepo['sides']>;
+
+/** The page can show a single file. A revert always changes the whole commit. */
+export function forwardDiff({ change, before, after }: Sides, path?: string): string {
+  return change.paths
+    .filter((p) => path === undefined || p === path || p.startsWith(`${path}/`))
+    .map((p) => diffOf(p, before?.read(p) ?? null, after.read(p)))
+    .join('\n');
+}
+
 const fileOf = (slug: string): string => `bots/${slug}/BOT.yaml`;
 
 /** How a bot is put away, removed and brought back, and how a change of files is taken back (rules 10, 22, 31, 32). */
@@ -93,13 +105,10 @@ export class Ends {
   }
 
   /** The folder, what the owner signed for the bot, its grants and its automations end together. Its threads stay. */
-  remove(t: Tx, slug: string, actor: Owner, reverts?: string): CommitInfo {
+  remove(t: Tx, slug: string, actor: Owner): CommitInfo {
     const { spaces } = this.mayLeave(t, slug).rights;
     const files = (this.#o.home().view(t)?.list(`bots/${slug}`) ?? []).map((path) => ({ path, text: null }));
-    const info = this.#o.home().commitIn(t, {
-      ...{ verb: 'remove', files, actor, origin: 'owner' },
-      ...(reverts === undefined ? {} : { reverts }),
-    });
+    const info = this.#o.home().commitIn(t, { verb: 'remove', files, actor, origin: 'owner' });
     this.#o.grants().endBot(t, slug);
     this.#o.lapse(t, slug);
     closeBot(t, slug);
@@ -119,25 +128,31 @@ export class Ends {
     return info;
   }
 
-  /** Takes a change back, as the owner. What of it gives a bot more waits for a signature like any such change. */
-  revert(t: Tx, commitOrChangeId: string, actor: Owner): FileEditAnswer {
+  /** The same files and limit for the history and for the owner's answer, even from an older app. */
+  preview(r: Reader, sides: Sides): { files: HomeFile[]; slugs: string[]; back: string } {
+    const { change } = sides;
     const home = this.#o.home();
-    const { change, before, after } = home.sides(t, commitOrChangeId);
-    const { changeId } = change;
     const slugs = change.paths.flatMap((p) => /^bots\/([^/]+)\/BOT\.yaml$/.exec(p)?.[1] ?? []);
-    for (const slug of slugs) {
-      const [had, has] = [before, after].map((v) => (v?.read(fileOf(slug)) ?? null) !== null);
-      if (had === has) continue;
-      // The first commit holds more than a bot, and the primary bot is refused.
-      if (before === null) throw new XinuError('conflict', 'the first commit is not taken back');
-      if (has === true) return idsOf(this.remove(t, slug, actor, changeId));
-      return this.#bringBack(t, slug, before, actor, changeId);
-    }
     // What a bot knew in a space stays when it leaves it (rule 25), also when joining it is taken back.
     const { files } = home.inverse(
-      ...([t, commitOrChangeId] as const),
+      ...([r, change.changeId] as const),
       (path) => kindOf(path) === 'memory' && slugs.includes(botOf(path) ?? ''),
     );
+    const now = home.view(r);
+    const back = files.map((f) => diffOf(f.path, now?.read(f.path) ?? null, f.text)).join('\n');
+    if (!back.includes('\n@@ ') || back.length + forwardDiff(sides).length > MOST_PREVIEW)
+      throw new XinuError('conflict', 'this change cannot be shown', { reason: 'unavailable' });
+    return { files, slugs, back };
+  }
+
+  /** Takes a change back, as the owner. What of it gives a bot more waits for a signature like any such change. */
+  revert(t: Tx, commitOrChangeId: string, actor: Owner): FileEditAnswer {
+    const sides = this.#o.home().sides(t, commitOrChangeId);
+    const { change, before, after } = sides;
+    const { changeId } = change;
+    const { files, slugs } = this.preview(t, sides);
+    const removed = slugs.find((slug) => after.read(fileOf(slug)) === null);
+    if (removed !== undefined && before !== null) return this.#bringBack(t, removed, before, actor, changeId);
     const [only, ...others] = files;
     const [slug] = slugs;
     if (only?.text != null && others.length === 0 && slug !== undefined && only.path === fileOf(slug)) {

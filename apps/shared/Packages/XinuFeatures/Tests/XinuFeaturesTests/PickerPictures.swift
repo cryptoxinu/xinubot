@@ -5,6 +5,7 @@ import XinuCardsTesting
 import XinuDemo
 import XinuProtocol
 import XinuSigning
+import XinuSync
 
 @testable import XinuCards
 @testable import XinuFeatures
@@ -59,18 +60,17 @@ import XinuSigning
   // MARK: The talk
 
   @Test(arguments: Self.sizes) func underAnAnswer(size: DynamicTypeSize) async throws {
-    let scene = try await PickerScene()
-    let answered = AnsweredBy(
-      provider: "claude", model: "haiku-5.5", name: "Haiku 5.5",
-      line: "Haiku 5.5, because today’s spending has reached $6.00", offer: .strongToday)
-    let undo = AnsweredLine.strong(today: false)
+    let scene = try await PickerScene("models_careful")
+    let line = try await scene.spendingLine()
+    await line.strongToday()
+    let done = try #require(scene.stage.done)
+    #expect(!line.offersStrong)
+    #expect(done.undo != nil)
     expectAlike(
       "answered", size,
       VStack(spacing: Space.xl) {
-        AnsweredLine(
-          answered: answered, opens: PickerSurface.route(thread: "thr_1"), stage: scene.stage)
-        DoneBanner(
-          stage: scene.stage, line: DoneLine("This chat uses Opus 5.6 from now on.", undo: undo))
+        line
+        DoneBanner(stage: scene.stage, line: done)
       })
   }
 
@@ -135,19 +135,34 @@ import XinuSigning
     expectAlike("sign-in-off", .large, sheet(flow))
   }
 
-  /// What the owner signs for it: the words of the daemon, and under them the whole text that the signature is for.
-  @Test(arguments: Self.sizes) func whatIsSigned(size: DynamicTypeSize) {
+  /// The whole signed text and the decision controls, as they stand once the end is visible.
+  @Test(arguments: Self.sizes) func whatIsSigned(size: DynamicTypeSize) async throws {
+    let scene = try await PickerScene()
     let text = AccessTests.everyModel
+    let pending = FakeSettings.Waiting(
+      id: "prp_1", diff: text,
+      words: ["Claude may answer in Personal, with every model of this sign-in, on your plan."])
+    await scene.demo.daemon.set { $0.waiting = [pending] }
     let policy = OwnerPolicy(
-      expiresAt: 0, epoch: 0, deviceId: "", nonce: "", pendingId: "prp_1",
+      expiresAt: 0, epoch: 0, deviceId: "", nonce: "", pendingId: pending.id,
       diffDigest: sha256Hex(text), policyVersion: 3)
+    let item = SigningItem(request: .owner(.policy(policy)), card: nil)
+    let model = SigningModel(item, workspace: scene.workspace) {}
+    await model.load()
+    guard case .owner(_, let change, let words, _) = model.content else {
+      Issue.record("The plan change did not load.")
+      return
+    }
+    #expect(change == text && words.isEmpty)
+    #expect(!model.canSign)
+    model.end(of: model.reading, isVisible: true)
+    #expect(model.canSign)
     expectAlike(
       "sign-in-signed", size,
       VStack(alignment: .leading, spacing: 0) {
-        OwnerPage(
-          request: .policy(policy), change: text,
-          words: ["Claude may answer in Personal, with every model of this sign-in, on your plan."],
-          warning: nil)
+        SealLine(words: "Xinu Bot", now: scene.workspace.now)
+        SigningPage(model: model, stage: scene.stage, workspace: scene.workspace, bots: [])
+        SigningFoot(model: model, isLive: scene.workspace.link.isLive, turn: { _ in }, toEnd: {})
       }
       .padding(.horizontal, Space.page))
   }
@@ -155,7 +170,7 @@ import XinuSigning
   @Test func whatIsOutOfOrder() async throws {
     let scene = try await PickerScene()
     scene.demo.models.turn {
-      ($0.signIns[0].state, $0.signIns[0].text) = (.failed, "Its address does not answer")
+      ($0.signIns[0].state, $0.signIns[0].text) = (.failed, "Claude does not answer")
     }
     expectAlike("sign-in-failed", .large, sheet(await scene.signIn("acc_claude")))
     expectAlike("sign-in-gone", .large, sheet(await scene.signIn("acc_gone")))

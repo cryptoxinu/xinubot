@@ -144,6 +144,28 @@ import XinuSync
 
   // MARK: A plan
 
+  @Test func planAccessIdentifiesTheAccountAndKeepsEveryBillingCondition() async throws {
+    let flow = try await PickerScene().signIn("acc_openai")
+    flow.show(.allow)
+    let plan = try #require(flow.signIn)
+    #expect(PickerWords.accessTitle(plan) == "Where can bots use your ChatGPT plan?")
+    #expect(flow.accessAction == "Allow bots in Personal")
+    let ask = try #require(plan.extraUseAsk)
+    let shown = PickerWords.billing(ask)
+    #expect(shown.title == "Credit auto-reload is off and I have no paid credits left.")
+    #expect(shown.line == "I pay only the plan price. Check Settings, then Usage.")
+  }
+
+  @Test func newOrDifferentBillingTermsStayIntact() async throws {
+    let flow = try await PickerScene().signIn("acc_openai")
+    let current = try #require(flow.signIn?.extraUseAsk)
+    for ask in [current + ", and I have checked my team’s account", "A different plan’s terms"] {
+      let shown = PickerWords.billing(ask)
+      #expect(shown.title == ask)
+      #expect(shown.line == nil)
+    }
+  }
+
   @Test func aPlanIsSignedInElsewhereAndThenAllowed() async throws {
     let scene = try await PickerScene("models_none")
     let flow = await scene.signIn(through: "openai-plan")
@@ -156,10 +178,14 @@ import XinuSync
 
     // Neither of its two questions can be left without a yes.
     #expect(!flow.canAllow)
-    flow.doesNotTrain = true
-    #expect(!flow.canAllow)
+    #expect(flow.missing == "Check both statements about training and paid extra use.")
     flow.hasNoExtraUse = true
-    #expect(flow.canAllow)
+    #expect(!flow.canAllow && flow.missing == "Check the statement about training.")
+    flow.hasNoExtraUse = false
+    flow.doesNotTrain = true
+    #expect(!flow.canAllow && flow.missing == "Check the statement about paid extra use.")
+    flow.hasNoExtraUse = true
+    #expect(flow.canAllow && flow.missing == nil)
     await flow.allow()
     #expect(flow.isDone && scene.stage.signing == nil)
     flow.closed()
@@ -172,6 +198,25 @@ import XinuSync
     try await scene.workspace.submit(.policy(policy), reason: "Confirm")
     await flow.model.load()
     #expect(flow.signIn?.spaces == ["personal"])
+  }
+
+  @Test func aMissingPlanQuestionBlocksConsentButNotTurningItOff() async throws {
+    let scene = try await PickerScene()
+    let flow = await scene.signIn("acc_openai")
+    flow.show(.allow)
+    var plan = try #require(flow.signIn)
+    plan.extraUseAsk = nil
+    flow.model.take(plan)
+    #expect(flow.doesNotTrain && flow.hasNoExtraUse)
+    #expect(!flow.canAllow)
+    #expect(
+      flow.missing == "The question about extra use is missing. You can’t allow this plan yet.")
+    await flow.allow()
+    #expect(!flow.isDone)
+    flow.hasNoExtraUse = false
+    #expect(!flow.canAllow && flow.missing?.contains("extra use") == true)
+    flow.spaces = []
+    #expect(flow.turnsOff && flow.canAllow && flow.missing == nil)
   }
 
   /// The page of this plan shows a code, which goes to the Mac and stays nowhere here.
@@ -373,6 +418,8 @@ import XinuSync
     flow.show(.allow)
     flow.spaces = ["personal"]
     #expect(flow.canAllow && !flow.turnsOff)
+    #expect(flow.accessAction == "Change bot access")
+    #expect(flow.losingAccess == "Bots in Work will lose access.")
     await flow.allow()
     flow.closed()
     let policy = try await scene.policy()
@@ -392,6 +439,8 @@ import XinuSync
     #expect(!flow.canAllow)
     flow.spaces = []
     #expect(flow.turnsOff && flow.canAllow)
+    #expect(flow.accessAction == "Turn off access for all bots")
+    #expect(flow.losingAccess == "Bots in Personal will lose access.")
     await flow.allow()
     flow.closed()
     let asked = try await asked(scene)
@@ -407,7 +456,12 @@ import XinuSync
     flow.show(.allow)
     #expect(flow.allSpaces == ["personal", "work", "garden"])
     #expect(flow.spaces == ["personal", "garden"])
+    #expect(flow.losingAccess == nil)
+    #expect(flow.accessAction == "Allow bots in Personal and Garden")
+    flow.spaces.insert("work")
+    #expect(flow.accessAction == "Allow bots in 3 spaces")
     flow.spaces = ["personal"]
+    #expect(flow.losingAccess == "Bots in Garden will lose access.")
     await flow.allow()
     flow.closed()
     #expect(try await asked(scene).without == ["garden"])
@@ -468,7 +522,7 @@ import XinuSync
   @Test func aKeyThatDoesNotWorkCanBeLookedAtAgain() async throws {
     let scene = try await PickerScene()
     scene.demo.models.turn {
-      ($0.signIns[0].state, $0.signIns[0].text) = (.failed, "Its address does not answer")
+      ($0.signIns[0].state, $0.signIns[0].text) = (.failed, "Claude does not answer")
     }
     let flow = await scene.signIn("acc_claude")
     #expect(flow.signIn?.state == .failed)
@@ -491,13 +545,35 @@ import XinuSync
 
   // MARK: The end
 
+  @Test func removalNamesOnlyAffectedBotsAndDistinguishesKeysFromOtherSignIns() async throws {
+    let flow = try await PickerScene().signIn("acc_claude")
+    var key = try #require(flow.signIn)
+    key.usedBy = []
+    #expect(PickerWords.removal(key) == "Your Mac deletes the key.")
+    key.usedBy = ["Mara", "Poppy"]
+    #expect(
+      PickerWords.removal(key)
+        == "Your Mac deletes the key. Mara and Poppy use this key and will switch to another allowed model if available. Without one, they can’t answer."
+    )
+    key.keyName = nil
+    #expect(PickerWords.removal(key).contains("Mara and Poppy use this sign-in"))
+    #expect(!PickerWords.removal(key).contains("key"))
+    var plan = try #require(flow.model.signIn("acc_openai"))
+    plan.usedBy = ["Poppy"]
+    let text = PickerWords.removal(plan)
+    #expect(text.contains("tries for a day"))
+    #expect(text.contains("Poppy uses this plan"))
+    #expect(!text.contains("key"))
+  }
+
   @Test func aSignInIsTakenAway() async throws {
     let scene = try await PickerScene()
     let flow = await scene.signIn("acc_claude")
     let signIn = try #require(flow.signIn)
     #expect(
       PickerWords.removal(signIn)
-        == "Your Mac deletes the key. Mara has chosen a model of it and goes on with another one.")
+        == "Your Mac deletes the key. Mara uses this key and will switch to another allowed model if available. Without one, the bot can’t answer."
+    )
     // Of a plan no more is promised than is known: its company may not answer.
     let plan = try #require(flow.model.signIn("acc_openai"))
     #expect(

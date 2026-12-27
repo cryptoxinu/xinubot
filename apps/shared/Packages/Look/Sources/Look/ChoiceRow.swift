@@ -132,23 +132,36 @@ public struct AnswerRow: View {
   private let title: Text
   private let line: Text?
   private let isPicked: Bool
+  private let prominentCheck: Bool
   private let id: String
   private let action: () -> Void
+  @ScaledMetric(relativeTo: .callout) private var checkSize = Size.pointer
 
   public init(
-    _ title: Text, line: Text? = nil, isPicked: Bool, id: String, action: @escaping () -> Void
+    _ title: Text, line: Text? = nil, isPicked: Bool, prominentCheck: Bool = false,
+    id: String, action: @escaping () -> Void
   ) {
     self.title = title
     self.line = line
     self.isPicked = isPicked
+    self.prominentCheck = prominentCheck
     self.id = id
     self.action = action
   }
 
   public var body: some View {
     Button(action: action) {
-      HStack(alignment: .top, spacing: Space.card) {
-        RoundCheck(isPicked: isPicked).padding(.top, Size.line * 2)
+      HStack(alignment: prominentCheck ? .firstTextBaseline : .top, spacing: Space.card) {
+        if prominentCheck {
+          let side = min(Size.touch, max(Size.pointer, checkSize))
+          // One line in the title's font gives the circle its centre and its baseline at every size.
+          Text(verbatim: "x").font(Letters.message.medium).hidden()
+            .frame(width: side).frame(minHeight: side)
+            .overlay { RoundCheck(isPicked: isPicked, side: side, prominent: true) }
+            .accessibilityHidden(true)
+        } else {
+          RoundCheck(isPicked: isPicked).padding(.top, Size.line * 2)
+        }
         VStack(alignment: .leading, spacing: 0) {
           title.font(Letters.message.medium).foregroundStyle(Tint.ink)
           if let line { line.font(Letters.second).foregroundStyle(Tint.text2) }
@@ -166,18 +179,21 @@ public struct AnswerRow: View {
 
 struct RoundCheck: View {
   let isPicked: Bool
+  var side = Size.pointer
+  var prominent = false
 
   var body: some View {
     Circle().fill(isPicked ? Tint.ink : .clear)
       .overlay {
         if isPicked {
-          Image(systemName: "checkmark").font(Letters.chevron)
+          Image(systemName: "checkmark").font(prominent ? Letters.fieldSymbol : Letters.chevron)
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(Tint.onInk)
         } else {
-          Circle().strokeBorder(Tint.faint, lineWidth: Self.ring)
+          Circle().strokeBorder(
+            prominent ? Tint.text2 : Tint.faint, lineWidth: prominent ? Space.hair : Self.ring)
         }
       }
-      .frame(width: Size.pointer, height: Size.pointer)
+      .frame(width: side, height: side)
       .accessibilityHidden(true)
   }
 

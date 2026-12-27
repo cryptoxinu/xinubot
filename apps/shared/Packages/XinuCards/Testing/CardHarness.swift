@@ -65,6 +65,9 @@
         if drawn.contains(where: { String(localized: $0.title).isEmpty }) {
           problems.append("\(fixture.name): an action without a title")
         }
+        if drawn.contains(where: { String(localized: $0.title) == "Not now" && !isLater($0) }) {
+          problems.append("\(fixture.name): \"Not now\" does more than leave it for later")
+        }
         if state != .open,
           drawn.contains(where: { state == .resolved ? !$0.afterAnswer : !$0.afterExpiry })
         {
@@ -76,6 +79,12 @@
         }
       }
       return problems
+    }
+
+    /// "Not now" only ever means later (DESIGN, section 12). What ends something says so on its button.
+    private static func isLater(_ action: CardAction) -> Bool {
+      if case .sign = action.effect { return false }
+      return !action.ends && action.style != .destructive && action.confirm == nil
     }
 
     struct Look {

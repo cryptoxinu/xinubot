@@ -377,7 +377,13 @@ export class Home implements HomeRepo {
     const text = (oid: string | null): string | null =>
       oid === null ? null : objects.body(oid, 'blob').toString('utf8');
     const files: HomeFile[] = [];
-    for (const [path, { before, after }] of treeDiff(objects, readCommit(objects, parent).tree, tree)) {
+    const changes = treeDiff(objects, readCommit(objects, parent).tree, tree);
+    // A creation, import or restoration can all add a bot. Only its own removal can end what it may do.
+    for (const [path, { before }] of changes) {
+      if (before === null && kindOf(path) === 'bot')
+        throw new XinuError('conflict', 'remove the bot from its own page', { reason: 'remove' });
+    }
+    for (const [path, { before, after }] of changes) {
       const current = blobAt(objects, now, path);
       if (current === before || (before === null && stays(path))) continue;
       if (current === after) {

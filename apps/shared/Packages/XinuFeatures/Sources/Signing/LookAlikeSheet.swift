@@ -40,8 +40,8 @@ public struct LookAlikeSheet: View {
   }
 
   var foot: some View {
-    VStack(spacing: Space.tight) {
-      Pill("Not now", size: .large, id: "lookalike.close", action: close)
+    VStack(spacing: Space.l) {
+      Pill("Do not go on", size: .large, id: "lookalike.close", action: close)
       SheetWord(insisting, id: "lookalike.insist", action: insist)
     }
     .padding(.top, Corner.menu)
@@ -66,12 +66,14 @@ public struct LookAlikeSheet: View {
           ? "Look closely at this address" : "Look closely at these addresses")
       addresses {
         ForEach(all) { one in
-          address(one.isPerson ? "It would go to" : "It would lead to", one.marked)
-          if let code = one.code { address("Written in code", AttributedString(code)) }
+          VStack(alignment: .leading, spacing: Space.hair) {
+            address(one.isPerson ? "It would go to" : "It would lead to", one.marked)
+            Text(one.why).font(Letters.second).foregroundStyle(Tint.ink)
+              .fixedSize(horizontal: false, vertical: true)
+            if let code = one.code { address("Written in code", AttributedString(code)) }
+          }
+          if one.id != all.last?.id { Hairline() }
         }
-      }
-      ForEach(Array(Set(all.map(\.mark))).sorted { "\($0)" < "\($1)" }, id: \.self) { mark in
-        if let one = all.first(where: { $0.mark == mark }) { line(Text(one.why)) }
       }
       line(
         Text("Somebody may want it to look like one that you know. Go on only if you are sure."))
@@ -80,9 +82,9 @@ public struct LookAlikeSheet: View {
 
   private var insisting: LocalizedStringKey {
     guard case .strange(let all) = shown, all.contains(where: \.isPerson) else {
-      return "It is the right site"
+      return "Go on, the site is right"
     }
-    return all.count == 1 ? "It is the right address" : "They are the right addresses"
+    return all.count == 1 ? "Go on, the address is right" : "Go on, the addresses are right"
   }
 
   private func addresses(@ViewBuilder _ rows: () -> some View) -> some View {

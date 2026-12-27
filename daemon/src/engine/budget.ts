@@ -539,9 +539,11 @@ export class Budgets implements Budget {
     if (no.isPart === true || !this.#tell(t, 'budget.reached', no)) return;
     offerMore(t, run, no);
     const isAckOnly = isOfMandate(no) || no.unsure !== undefined || isUnread(no);
-    const actions: NoticeAction[] = isAckOnly ? ['ack'] : ['raise', 'ack'];
+    // A limit is raised with a signature, which no answer to a card brings. So the button leads to where it is signed.
+    const actions: NoticeAction[] = isAckOnly ? ['ack'] : ['open', 'ack'];
     putNotice(t, {
       ...{ code: 'budget_reached', threadId: run.threadId, runId: run.id, actions },
+      ...(isAckOnly ? {} : { opens: { place: 'editor_at' as const, values: whichLimit(no) } }),
       text:
         whyClosed(no) ??
         `${LIMIT_WORDS[no.limit]} is reached: ${dollars(no.spent)} of ${dollars(no.ceiling)}.`,
@@ -603,6 +605,15 @@ export function credit(
 
 /** A refusal with the limit that made it. */
 export type Refused = Refusal & Pick<Limit, 'scope' | 'threadId' | 'unsure' | 'isPart'>;
+/** As `POST /limits/raise` names it. The share for work without the owner follows the limit of the month. */
+function whichLimit({ limit, scope, ceiling }: Refused): Record<string, string | number> {
+  if (limit === 'run') return { limit, run: scope.slice('run:'.length), ceilingMicro: ceiling };
+  if (limit === 'unattended_month') return { limit: 'month' };
+  // The day stands at the end of the scope.
+  return {
+    limit: limit === 'automation' || limit === 'bot_day' ? scope.slice(0, scope.lastIndexOf(':')) : limit,
+  };
+}
 /** What a refusal is about when the clock is behind the latest time that was written down. */
 export const CLOCK = 'clock';
 const UNSURE = 'spend_unsure';
@@ -634,6 +645,14 @@ export function whyClosed(no: Refused): string | null {
   return no.mark === undefined
     ? null
     : `${LIMIT_WORDS[no.limit]} stands at ${no.mark} percent, where work of this priority stops.`;
+}
+/**
+ * The reason that a run gives while it waits for more: `budget` when something is left and too little for what comes next,
+ * `budget_spent` when nothing is, and `budget_closed` when the limit lets nothing through whatever is left.
+ */
+export function waitReason(no: Refused): 'budget' | 'budget_spent' | 'budget_closed' {
+  if (whyClosed(no) !== null) return 'budget_closed';
+  return no.spent >= no.ceiling ? 'budget_spent' : 'budget';
 }
 const isQuiet = (stepId: string): boolean => stepId.startsWith(QUIET);
 const isAmount = (n: number): boolean => Number.isSafeInteger(n) && n >= 0;

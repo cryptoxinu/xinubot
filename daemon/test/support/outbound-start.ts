@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
-import type { ApprovalBody, Json, PrepareAnswer } from '@xinu/proto';
+import type { ApprovalBody, CardRecord, DraftCard, Json, JsonObject, PrepareAnswer } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
+import { XinuError } from '../../src/errors.ts';
+import { answerRefs, cardAnswers } from '../../src/gateway/ports.ts';
+import { visibleCard } from '../../src/gateway/routes/cards.ts';
 import { isKnown } from '../../src/policy/correspondents.ts';
 import { outboundModule } from '../../src/outbound/module.ts';
 import { Mutations, routes } from '../../src/routes.ts';
@@ -34,6 +37,14 @@ export interface OutboundTest extends Omit<VoicesTest, 'send'> {
   /** Of a draft, its send, and its card. */
   states(d: Draft, actionId?: string): [draft: string, action: string | null, card: string];
   known(d: Draft, handle: string): boolean;
+  /** "Open in Messages": the hand-off that its card then has. */
+  handOff(d: Draft, o?: { despite?: string[]; device?: string }): Promise<string>;
+  /** What that device gets to open Messages with. */
+  words(handoffId: string, device?: string): JsonObject;
+  /** The open cards that only settle something, newest last. */
+  settling(): (CardRecord & { body: DraftCard })[];
+  /** An answer on any card, as the route takes it. */
+  answerOn(cardId: string, answer: JsonObject, device?: string): Promise<void>;
   /** What the card said when `mail` or `text` had made it. */
   shown(d: Draft): string;
   /** A draft of a mail to one known person, or of what `args` say. */
@@ -117,6 +128,36 @@ export async function outboundStart(
     ];
   };
   x.known = (d, handle) => x.store.readTx((r) => isKnown(r, d.accountId, handle));
+  x.handOff = async (d, { despite, device = DEVICE } = {}) => {
+    const { rev } = x.now(d);
+    await x.tap(d, { action: 'handoff', rev, ...(despite === undefined ? {} : { despite }) }, device);
+    const { handoff } = x.card(d).body;
+    if (handoff?.state !== 'open') throw new Error('it was not handed over');
+    return handoff.id;
+  };
+  x.words = (id, device = DEVICE) => x.tx((tx) => answerRefs.get('handoff')?.(tx, id, device)) as JsonObject;
+  x.settling = () =>
+    x.store.readTx((r) =>
+      r
+        .prepare(
+          `SELECT id FROM cards WHERE kind = 'draft' AND state = 'open' AND body ->> '$.settles' IS NOT NULL
+             AND id NOT IN (SELECT card_id FROM drafts) ORDER BY id`,
+        )
+        .all()
+        .map((c) => visibleCard(r, String(c['id']), DEVICE) as CardRecord & { body: DraftCard }),
+    );
+  x.answerOn = async (cardId, answer, device = DEVICE) => {
+    x.tx((tx) => {
+      const card = visibleCard(tx, cardId, device);
+      const c = { deviceId: device, kind: 'phone', epoch: 1 } as const;
+      if (card.state !== 'open') throw new XinuError('conflict', 'the card is closed');
+      const outcome = cardAnswers.get('draft')?.(tx, card, answer, c);
+      if (outcome === 'final') tx.updateCard(cardId, { state: 'resolved', resolvedBy: device });
+      else if (typeof outcome === 'object' && 'final' in outcome)
+        tx.updateCard(cardId, { body: outcome.final, state: 'resolved', resolvedBy: device });
+    });
+    await x.wait(1);
+  };
   const first = new Map<string, string>();
   const made = async (...a: Parameters<VoicesTest['draft']>): Promise<Draft> => {
     const d = await x.draft(...a);

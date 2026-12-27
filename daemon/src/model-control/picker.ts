@@ -129,7 +129,7 @@ const UNCOVERED: Readonly<Record<NonNullable<Standing['why']>, PickerModelNot>> 
   no_yes: { text: '', help: 'allow' },
   odd_name: { text: 'Its name has characters that no model needs' },
   other_place: { text: 'Its sign-in leads to another place than the one that you allowed', help: 'allow' },
-  top: { text: 'One of the dearest: it needs a yes of its own', help: 'allow' },
+  top: { text: 'One of the most expensive, so you allow it by itself', help: 'allow' },
   price_unknown: { text: 'Its price is not known', help: 'price' },
   dearer: { text: 'It costs more than you allowed for every model', help: 'allow' },
   once_dearer: { text: 'It has cost more than you allowed for every model', help: 'allow' },
@@ -191,7 +191,7 @@ function wordsOf(r: Reader, o: PickerParts, where: Where): string {
   };
   const [small, middle, strong] = [first('light'), first('plain'), first('hard')];
   if (small === null || middle === null || strong === null)
-    return 'There is no model yet that it may take here.';
+    return 'No models are available to Automatic here.';
   if (small === middle && middle === strong) return `Everything goes to ${small}.`;
   if (small === middle) return `Small and ordinary things go to ${small}, hard ones to ${strong}.`;
   if (middle === strong) return `Small things go to ${small}, all others to ${strong}.`;

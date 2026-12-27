@@ -1,0 +1,315 @@
+import Foundation
+import Look
+import SwiftUI
+import Testing
+import XinuDemo
+import XinuProtocol
+import XinuSync
+import XinuVerify
+
+@testable import XinuCards
+@testable import XinuFeatures
+
+/// The owner's rules on their pages: what is shown, what can be chosen, and what gets signed.
+@MainActor @Suite("phone.rules") struct RulesTests {
+  @MainActor private struct Open {
+    let demo: Demo
+    let workspace: Workspace
+    let stage: Stage
+    let model: RulesModel
+    var daemon: FakeDaemon { demo.daemon }
+  }
+
+  private func opened(_ bot: Slug?) async throws -> Open {
+    let (demo, workspace) = try await open(.scene("quiet"))
+    let stage = Stage(host: workspace, catalog: Catalog(registrations))
+    let model = RulesModel(
+      bot, workspace: workspace, access: AccessModel(workspace: workspace), stage: stage)
+    await model.read()
+    try #require(model.rules != nil)
+    return Open(demo: demo, workspace: workspace, stage: stage, model: model)
+  }
+
+  /// The sheet that a change opened, read to its end.
+  private func signing(in open: Open) async throws -> SigningModel {
+    let item = try #require(open.stage.signing)
+    let model = SigningModel(item, workspace: open.workspace) { open.stage.endSigning() }
+    await model.load()
+    #expect(!model.canSign, "it has not been read")
+    model.end(of: model.reading, isVisible: true)
+    return model
+  }
+
+  private func change(on sheet: SigningModel) -> String? {
+    if case .owner(_, let change, _, _) = sheet.content { change } else { nil }
+  }
+
+  // MARK: What is shown
+
+  @Test func aBotsPageShowsWhatIsSetForItAndForEvery() async throws {
+    let poppy = try await opened("poppy")
+    #expect(
+      poppy.model.settings.map(\.key) == ["poppy/personal/calendar.delete", "*/work/shell.run"])
+    #expect(poppy.model.denials.map(\.bot) == [nil], "the other one is of another bot")
+    #expect(poppy.model.rights?.mode == "ask")
+    let mara = try await opened("mara")
+    #expect(mara.model.settings.map(\.key) == ["*/work/shell.run"])
+    #expect(mara.model.denials.count == 2)
+    #expect(
+      RuleWords.subject(mara.model.denials[0]) == "to offers@shop.example, from me@example.com")
+    #expect(RuleWords.subject(mara.model.denials[1]) == "exactly what you refused")
+  }
+
+  // MARK: Changing one
+
+  /// The text on the sheet is the one that the Mac wrote down, and it says that the change loosens.
+  @Test func aBotGoesFurtherOnlyOnceItIsSigned() async throws {
+    let open = try await opened("mara")
+    await open.model.change(right: "mode", .string("run_everything"))
+    #expect(open.stage.problem == nil)
+    #expect(open.model.rights?.mode == "ask", "asked for is not signed")
+    let sheet = try await signing(in: open)
+    let text = try #require(change(on: sheet))
+    #expect(
+      text.hasPrefix("bot_permission mara.mode: not set -> \"run_everything\" (loosens)"))
+    #expect(ChangeWords.loosens(text))
+    await sheet.sign()
+    #expect(sheet.problem == nil && sheet.isDone)
+    await open.model.read()
+    #expect(open.model.rights?.mode == "run_everything")
+
+    await open.model.change(right: "mode", .string("read_only"))
+    let back = try await signing(in: open)
+    #expect(change(on: back).map(ChangeWords.loosens) == false, "it only takes away")
+  }
+
+  @Test func anotherBotBecomesTheFirstInOneChange() async throws {
+    let open = try await opened("mara")
+    await open.model.change(right: "primary", .bool(true))
+    let sheet = try await signing(in: open)
+    await sheet.sign()
+    #expect(sheet.isDone)
+    #expect(await open.daemon.bots.filter(\.primary).map(\.slug) == ["mara"])
+  }
+
+  @Test func whatStaysHereHoldsAtOnce() async throws {
+    let open = try await opened(nil)
+    #expect(!open.model.staysHere("work"))
+    await open.model.change("thing_setting", "local_only.work", .bool(true))
+    #expect(open.model.staysHere("work") && open.stage.signing == nil, "it only takes away")
+    await open.model.change("thing_setting", "local_only.work", .bool(false))
+    #expect(open.model.staysHere("work") && open.stage.signing != nil)
+  }
+
+  @Test func aNeverIsTakenBackWithASignature() async throws {
+    let open = try await opened("mara")
+    let id = open.model.denials[0].id
+    await open.model.change("denial", id, .null)
+    let sheet = try await signing(in: open)
+    #expect(change(on: sheet).map(ChangeWords.loosens) == true)
+    await sheet.sign()
+    await open.model.read()
+    #expect(sheet.isDone && !open.model.denials.contains { $0.id == id })
+  }
+
+  /// Rule 15: the signature of one text is never used for another.
+  @Test(arguments: [false, true])
+  func rulesThatMovedOnAreReadAgain(stalePolicy: Bool) async throws {
+    let open = try await opened("mara")
+    await open.model.change(right: "mode", .string("run_everything"))
+    let sheet = try await signing(in: open)
+    let before = sheet.change
+    await open.daemon.set { $0.policyVersion += 1 }
+    if stalePolicy {
+      await open.daemon.turn {
+        $0.refusals["/policy/confirm"] = ErrorBody(
+          code: .stalePolicy, message: "", retryable: false)
+      }
+    }
+    await sheet.sign()
+    #expect(!sheet.isDone && sheet.problem == SigningModel.changedMeanwhile)
+    #expect(sheet.change != nil && sheet.change != before, "it was written down anew")
+    #expect(!sheet.canSign, "it is read once more")
+    #expect(await open.daemon.settings.item("bot_permission", "mara.mode") == nil)
+    await open.daemon.turn { $0.refusals["/policy/confirm"] = nil }
+    sheet.end(of: sheet.reading, isVisible: true)
+    await sheet.sign()
+    #expect(sheet.isDone && sheet.problem == nil)
+    await open.model.read()
+    #expect(open.model.rights?.mode == "run_everything")
+    #expect(open.model.rules?.pending.contains { $0.pendingId == before } == false)
+  }
+
+  /// Accepting this very change also advances the version. A rejection can precede another edit.
+  @Test(arguments: [
+    ("accepted", 1), ("rejected", 0), ("rejected", 1), ("lapsed", 0), ("lapsed", -1), (nil, 1),
+  ] as [(String?, Int)])
+  func aMissingChangeIsNotEnoughToAskAgain(state: String?, advance: Int) async throws {
+    let open = try await opened("mara")
+    await open.model.change(right: "mode", .string("run_everything"))
+    let sheet = try await signing(in: open)
+    let id = try #require(sheet.change)
+    await open.daemon.set {
+      $0.waiting.removeAll { $0.id == id }
+      $0.policyVersion += advance
+    }
+    await open.daemon.turn {
+      $0.refusals["/policy/confirm"] = ErrorBody(
+        code: .conflict, message: "", retryable: false,
+        details: state.map { ["state": .string($0)] })
+    }
+    await sheet.sign()
+    let posts = await open.daemon.seen.filter { $0.method == "POST" }
+    #expect(posts.count { $0.path == "/policy/pending" } == 1)
+    #expect(!posts.contains { $0.path == "/policy/pending/\(id)/decline" })
+    guard case .refused = sheet.content else {
+      Issue.record("The change was offered again")
+      return
+    }
+    sheet.end(of: sheet.reading, isVisible: true)
+    #expect(!sheet.canSign && sheet.change == nil)
+  }
+
+  // MARK: The one that asked
+
+  @Test func theDaemonsSentencesNameTheirRules() {
+    let two =
+      "This goes to a group. (floor.group) Others can read \"Plans\", so this asks. (store.shared)"
+    #expect(RuleWords.ids(in: two) == ["floor.group", "store.shared"])
+    #expect(
+      RuleWords.plain(two) == "This goes to a group. Others can read \"Plans\", so this asks.")
+    // The name of a file is not the daemon's.
+    let sly = "Others can read \"a. (mode.ask) b\", so this asks. (store.shared)"
+    #expect(RuleWords.ids(in: sly) == ["store.shared"])
+    #expect(RuleWords.plain(sly) == "Others can read \"a. (mode.ask) b\", so this asks.")
+    #expect(RuleWords.ids(in: "It cannot be shown whole, so it can only be refused.").isEmpty)
+  }
+
+  /// "Change this rule" on an approval names the bot, the space and the act beside the rule.
+  @Test func anApprovalLeadsToItsRule() throws {
+    let approval = try verify(Samples().card(Samples().approval()))
+    let ask = RuleWords.ask(approval.rule, approval.content)
+    #expect(
+      ask
+        == .rule(
+          .init(
+            ids: ["mode.ask"], bot: approval.content.bot, space: approval.content.space,
+            act: "calendar.create")))
+    #expect(RuleWords.ask("Ask before the calendar changes", approval.content) == nil)
+  }
+
+  @Test func eachRuleSaysWhereItIsChangedOrWhyNot() {
+    #expect(RuleKind("mode.ask") == .rights)
+    #expect(RuleKind("floor.always_ask") == .setting)
+    #expect(RuleKind("setting.local_only") == .search)
+    #expect(RuleKind("floor.first_contact") == .access && RuleKind("ask_first") == .access)
+    #expect(RuleKind("full_access.show.kind.new") == .access)
+    #expect(RuleKind("tight.untrusted") == .shares && RuleKind("grant.limit") == .shares)
+    #expect(RuleKind("denial.den_1") == .refusal)
+    #expect(
+      RuleKind("floor.money")
+        == .fixed("Real money goes out only with your signature, each time."))
+    #expect(
+      RuleKind("floor.something_new") == .fixed("This kind of thing always needs your signature."))
+  }
+
+  @Test func theClosestSettingOfAnActStandsFirst() async throws {
+    let open = try await opened("poppy")
+    let run = RuleAsk.Rule(
+      ids: ["setting.block"], bot: "poppy", space: "work", act: "shell.run")
+    #expect(open.model.settings(for: run).map(\.key) == ["*/work/shell.run"])
+    let home = RuleAsk.Rule(
+      ids: ["setting.block"], bot: "poppy", space: "personal", act: "shell.run")
+    #expect(open.model.settings(for: home).isEmpty, "that one is for Work")
+  }
+
+  #if os(macOS)
+    @Test func theFloorCannotBeChanged() async throws {
+      let open = try await opened("poppy")
+      let roster = RosterModel(workspace: open.workspace)
+      let page = RulePage(
+        .rule(.init(ids: ["floor.money"], bot: "poppy", space: "work", act: "shell.run")),
+        roster: roster, stage: open.stage, go: { _ in })
+      let words = Heard(page).words.joined(separator: "\n")
+      #expect(words.contains("Real money goes out only with your signature, each time."))
+      #expect(words.contains("There is nothing to choose here."))
+      #expect(open.stage.signing == nil)
+      #expect(await !open.daemon.seen.contains { $0.path == "/policy/pending" })
+    }
+  #endif
+
+  // MARK: A new permission
+
+  @Test func aNewPermissionNamesOnePersonOrOneSite() {
+    var wish = Allowance(bot: "mara", space: "personal")
+    #expect(!wish.tainted && !wish.disclosure && wish.draft == nil)
+    wish.person = " Lena@Example.com "
+    #expect(wish.draft == nil, "from which account is not said")
+    wish.account = "acc_1"
+    let person = wish.draft?.add?.first
+    #expect(
+      person?.subject
+        == .contact(ContactSubject(account: "acc_1", handle: "lena@example.com")))
+    #expect(person?.covers == [.firstContact], "a new conversation is part of what is said")
+    #expect(
+      wish.reach
+        == "This covers every conversation with lena@example.com, also new ones, and nobody else.")
+    for two in ["a@example.com, b@example.com", "Lena <lena@example.com>", "a@b@c"] {
+      #expect(Allowance.handle(two) == nil, "\(two)")
+    }
+    wish.whom = .site
+    wish.site = "Shop.example/cart?x=1"
+    let site = wish.draft?.add?.first
+    #expect(site?.subject == .site(SiteSubject(origin: "https://shop.example")))
+    #expect(site?.coversTainted == false && site?.coversDisclosure == false)
+    #expect(wish.draft?.everyday == true && wish.draft?.bot == "mara")
+    #expect(Allowance.origin("https://shop.example:8443/a") == "https://shop.example:8443")
+    for bad in ["", "shop", "http://shop.example", "https://me@shop.example", "a b.example"] {
+      #expect(Allowance.origin(bad) == nil, "\(bad)")
+    }
+  }
+
+  @Test func aNewPermissionIsSignedAndEnds() async throws {
+    let open = try await opened("mara")
+    var wish = Allowance(whom: .site, bot: "mara", space: "personal")
+    wish.site = "shop.example"
+    wish.tainted = true
+    let first = try await open.workspace.draw(try #require(wish.draft))
+    // The same list, looked at a second time after a change: it is one that waits, not two.
+    wish.site = "books.example"
+    var again = try #require(wish.draft)
+    again.pendingId = first.id
+    let drawn = try await open.workspace.draw(again)
+    #expect(drawn.id == first.id)
+    #expect(await open.daemon.drafts.count == 1)
+    let grant = try #require(drawn.fresh.first?.grant)
+    #expect(grant.coversTainted && !grant.coversDisclosure)
+    #expect(grant.subject == .site(SiteSubject(origin: "https://books.example")))
+    await open.stage.perform(.sign(.mandate([drawn])), card: nil)
+    let sheet = try await signing(in: open)
+    await sheet.sign()
+    #expect(sheet.isDone && sheet.problem == nil)
+    await open.model.read()
+    let mine = open.model.access.grants(of: "mara")
+    #expect(mine.map(\.id) == [grant.grantId])
+    _ = try await open.model.access.end(mine[0])
+    #expect(open.model.access.grants(of: "mara").isEmpty)
+  }
+
+  // MARK: How it looks
+
+  @Test func howItLooks() async throws {
+    let open = try await opened(nil)
+    let roster = RosterModel(workspace: open.workspace)
+    let follow = Task { await roster.follow() }
+    defer { follow.cancel() }
+    await roster.access.load()
+    try await eventually("the bots") { !roster.faces.isEmpty }
+    let rows = VStack(alignment: .leading, spacing: 0) {
+      ForEach(open.model.settings) { SettingRow(item: $0, model: open.model) }
+      DenialRows(denials: open.model.denials, model: open.model, roster: roster)
+    }
+    let problems = LookPicture.check(rows.padding(.vertical, Space.l), "rules")
+    #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
+  }
+}

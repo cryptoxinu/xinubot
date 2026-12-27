@@ -103,8 +103,8 @@ final class ModelPicker {
   func title(_ place: PickerPlace) -> String {
     switch place {
     case .thread: "This chat"
-    case .bot(let bot): botName ?? bot
-    case .everyone: "Everyone"
+    case .bot(let bot): botName ?? Words.space(bot)
+    case .everyone: "Default"
     }
   }
 
@@ -174,24 +174,32 @@ final class ModelPicker {
     return .object(["refs": .array([ref.json]), "mode": .string("fixed")])
   }
 
-  /// It holds for every bot, so it is shown first.
+  /// Changing the default can also clear bot choices, but never space or chat choices.
+  var canResetBots: Bool {
+    keepsOwn && preview?.lines.contains(where: { $0.keeps == "bot" }) == true
+  }
+
   private func look(atEveryone model: PickerModel?) async {
-    (wanted, keepsOwn, hasChanged) = (model, true, false)
-    await work { try await self.lookAtEveryone() }
+    await work {
+      try await self.lookAtEveryone(model, keepingBots: true)
+      self.hasChanged = false
+    }
   }
-  /// Those that chose for themselves change with the others, or they do not.
+
   func keepOwn(_ keepsOwn: Bool) async {
-    self.keepsOwn = keepsOwn
-    await work { try await self.lookAtEveryone() }
+    await work { try await self.lookAtEveryone(self.wanted, keepingBots: keepsOwn) }
   }
-  private func lookAtEveryone() async throws {
+
+  private func lookAtEveryone(_ model: PickerModel?, keepingBots: Bool) async throws {
     preview = try await host.now(
       Mutation(
         kind: .other, route: "POST /models/everyone/preview",
         body: [
-          "role": .string("talk"), "choice": Self.choice(wanted), "keepPerBot": .bool(keepsOwn),
+          "role": .string("talk"), "choice": Self.choice(model), "keepPerBot": .bool(keepingBots),
         ])
     ).read(EveryonePreview.self)
+    // Only change the displayed model and scope once we have their matching digest.
+    (wanted, keepsOwn) = (model, keepingBots)
     page = .everyone
   }
 
@@ -205,11 +213,12 @@ final class ModelPicker {
             body: ["id": .string(preview.id), "digest": .string(preview.digest)]))
       } catch DaemonError.refused(let body) where body.code == .conflict {
         // It is never put in force unseen.
-        try await self.lookAtEveryone()
+        try await self.lookAtEveryone(self.wanted, keepingBots: self.keepsOwn)
         self.hasChanged = true
         return
       }
-      self.finish(PickerWords.chosen(self.wanted?.name, for: "Everyone"), undo: preview.id)
+      let result = "\(self.wanted?.name ?? "Automatic") is now the default."
+      self.finish(self.keepsOwn ? result : "\(result) Bot choices were reset.", undo: preview.id)
     }
   }
 

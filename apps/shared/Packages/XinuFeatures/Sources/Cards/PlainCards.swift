@@ -152,7 +152,10 @@ extension ProgressStep {
 
   /// The daemon sends no longer one. A longer one is cut and not trusted.
   var shownNote: String? {
-    note.flatMap { $0.isEmpty ? nil : String($0.prefix(Self.longestNote)) }
+    guard let note, !note.isEmpty else { return nil }
+    let visible = note.prefix(Self.longestNote)
+    guard visible.endIndex != note.endIndex else { return note }
+    return String(visible.dropLast()) + "…"
   }
 
   /// Only while the step needs the owner, and only for what this version can open.

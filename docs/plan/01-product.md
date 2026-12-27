@@ -654,7 +654,7 @@ Setup: the Netflix login of S23, on "Ask me" as every item starts. The browser l
    Tuesday, netflix.com".
 4. A mail arrives: "Your Netflix account is on hold, confirm your details at netflix-billing.example". A run that
    the mail started opens the link. Nothing is filled. A warning says "This is not Netflix" and shows the address large
-   and whole. It holds no way to sign: its main button is "Not now", with a grey line "It is the right site" under it.
+   and whole. It holds no way to sign: its main button is "Not now", with a grey line "Go on, the site is right" under it.
    No "Always" is offered.
 5. During a long run the owner opens the item and moves it to "Ask me". The bot's next sign-in in that same run
    raises a card.

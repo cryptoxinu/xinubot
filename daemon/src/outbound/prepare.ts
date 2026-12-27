@@ -103,6 +103,12 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
     const d = o.drafts().read(r, id);
     // A draft of a chat that is private to another device is none here.
     if (c !== undefined) visibleCard(r, d.cardId, c.deviceId);
+    // Check approval before the revision so even an older editor knows not to ask for another send.
+    if (d.actionId !== null && readAction(r, d.actionId).state === 'approved')
+      throw new XinuError('conflict', 'this send is already approved', {
+        ...stored(r, d),
+        why: 'already_approved',
+      });
     o.drafts().mustBeAt(r, d, rev);
     return { d, account: accountRow(r, d.accountId), epoch: epochOf(r) };
   }
@@ -212,7 +218,7 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
     const draftId = params['id'] ?? '';
     const there = stillThere(t, draftId, p.noted, body.rev);
     const { rev, text, subject } = body;
-    // As an edit by rule 13. It takes the action of an earlier Send back.
+    // As an edit by rule 13. It takes back an earlier proposal that still awaits approval.
     const mine = {
       ...{ rev, text, target: body.target as unknown as Json },
       ...(subject === undefined ? {} : { subject }),

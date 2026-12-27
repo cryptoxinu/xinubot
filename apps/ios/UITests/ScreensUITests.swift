@@ -127,6 +127,18 @@ final class ScreensUITests: DemoCase {
     shot("house-lock-not-known")
   }
 
+  private func shelf() {
+    begin("scene.shelf", ["XINU_OPEN": "bot.poppy"])
+    goDown(to: "talks.away")
+    shot("shelf")
+    begin("scene.shelf", ["XINU_OPEN": "thread.thr_01JZ0000000000000000000081"])
+    see("aside.atlas")
+    shot("beside")
+    begin("scene.shelf", ["XINU_OPEN": "talk.sleep"])
+    see("sleep.day")
+    shot("sleep")
+  }
+
   private func back() { tap("header.back") }
 
   func testTalksLight() { talks() }
@@ -146,6 +158,15 @@ final class ScreensUITests: DemoCase {
   func testHouseLargest() {
     size = "-largest"
     house()
+  }
+  func testShelfLight() { shelf() }
+  func testShelfDark() {
+    isDark = true
+    shelf()
+  }
+  func testShelfLargest() {
+    size = "-largest"
+    shelf()
   }
   func testReadingLight() { reading() }
   func testReadingDark() {

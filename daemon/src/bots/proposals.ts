@@ -215,11 +215,12 @@ export class ProposalQueue implements Proposals {
       .map(proposalOf);
   }
 
-  /** The oldest first. `sees`: what this device may be told of. */
+  /** Page by id. The app orders the complete list once it has the last page. */
   page(
     r: Reader,
     q: { state?: string; kind?: ProposalKind; after?: string },
     sees: (p: ProposalRecord) => boolean,
+    seesAllThreads: boolean,
   ): { proposals: ProposalRecord[]; next?: string } {
     const read = r.prepare(
       `SELECT * FROM proposals WHERE id > ?1 AND (?2 IS NULL OR state = ?2) AND (?3 IS NULL OR kind = ?3)
@@ -235,7 +236,9 @@ export class ProposalQueue implements Proposals {
       if (sees(p)) {
         if (proposals.length === PAGE || (chars > 0 && chars + p.diff.length > PAGE_CHARS))
           return { proposals, next: after };
-        proposals.push(p);
+        // Repeat requests can come from other chats. The total cannot be split by device.
+        const count = seesAllThreads ? row['wanted_count'] : undefined;
+        proposals.push(forList(p, count));
         chars += p.diff.length;
       }
       after = p.id;
@@ -367,6 +370,16 @@ function sameBefore(t: Tx, digest: string, threadId: string | undefined): Row | 
       if (there === undefined || (isPrivate && there['private_to'] !== asks?.['private_to'])) return false;
       return asks === undefined || asks['space'] === there['space'];
     });
+}
+
+/** Only the list carries demand. Never take it from the original source or write it back there. */
+function forList(p: ProposalRecord, count: unknown): ProposalRecord {
+  if (typeof p.source !== 'object' || p.source === null || Array.isArray(p.source)) return p;
+  const source = { ...p.source };
+  delete source['wantedCount'];
+  if (p.state === 'open' && typeof count === 'number' && Number.isSafeInteger(count) && count > 0)
+    source['wantedCount'] = count;
+  return { ...p, source };
 }
 
 const DIFF = { mediaType: 'text/plain', origin: 'system' } as const;

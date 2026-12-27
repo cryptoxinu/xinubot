@@ -63,6 +63,40 @@ import XinuSync
     #expect(model.items.contains { if case .ended = $0.row { true } else { false } })
   }
 
+  /// The square in the composer ends the job, as its row does. While the job waits for the owner its card alone does, and
+  /// without that card there is still a way.
+  @Test func oneThingEndsTheJobAndSaysSo() async throws {
+    let (_, model, task) = try await follow("work")
+    defer { task.cancel() }
+    try await eventually("it works") { works(model).first?.state == .works }
+    #expect(model.offersStop && model.endsJob)
+
+    let (demo, waiting, other) = try await follow("work_waits")
+    defer { other.cancel() }
+    try await eventually("it waits with its card") {
+      works(waiting).first?.state == .waits && !waiting.content.cards.isEmpty
+    }
+    #expect(waiting.canStop && !waiting.offersStop && waiting.offersSend)
+    let card = try #require(waiting.content.cards.first)
+    await demo.daemon.update(card.id) { $0.state = .resolved }
+    try await eventually("the card is answered and the job is there still") {
+      waiting.offersStop && waiting.endsJob
+    }
+  }
+
+  /// An answer that is being written is no job.
+  @Test func anAnswerIsStoppedAndNoJobEnds() async throws {
+    let (demo, workspace) = try await open()
+    let talk = await demo.daemon.threads.first { $0.bot == "post" }
+    let model = ThreadModel(try #require(talk).id, workspace: workspace)
+    let task = Task { await model.follow() }
+    defer { task.cancel() }
+    model.text = "wait"
+    await model.send()
+    try await eventually("it works") { model.offersStop }
+    #expect(!model.endsJob)
+  }
+
   @Test func theHeadIsWrittenByTheApp() async throws {
     func leg(_ number: Int) -> RunLeg {
       RunLeg(
@@ -88,7 +122,19 @@ import XinuSync
     defer { task.cancel() }
     try await eventually("it waits") { works(model).first?.state == .waits }
     let run = try #require(model.content.run)
-    #expect(WorkingLine.words(run) == "A spending limit is reached. It waits for you")
+    // The card has the one button that ends it, so the row has none.
+    #expect(works(model).first?.isAsked == true)
+    // $4.62 of $5.00 are spent, so the limit is not reached yet.
+    #expect(WorkingLine.words(run) == "Little is left of a limit, so it waits for you")
+    for (reason, words) in [
+      ("budget_spent", "A spending limit is reached. It waits for you"),
+      ("budget_closed", "It may spend no more for now. It waits for you"),
+    ] {
+      await demo.daemon.run(run.id, .needsOwner, needs: .limit, reason: reason, in: model.id)
+      try await eventually("it says how much is left") {
+        model.content.run.map { WorkingLine.words($0) } == words
+      }
+    }
     await demo.daemon.run(run.id, .needsOwner, needs: .limit, reason: "provider", in: model.id)
     try await eventually("it waits for its model") {
       model.content.run.map { WorkingLine.words($0) } == "Waits for its model and goes on by itself"

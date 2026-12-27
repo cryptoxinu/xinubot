@@ -88,9 +88,12 @@ import XinuSync
     #expect(words(grant, taken: .queued).step == .goes)
     let away = words(grant, taken: .queued, isLive: false)
     #expect(away.step == .waits)
-    #expect(try #require(away.after).contains("ends there when the two connect again"))
+    #expect(try #require(away.after).hasPrefix("Not taken back yet."))
+    #expect(try #require(away.after).hasSuffix("Until then your bots can still use it."))
     for state in [OutboxState.held, .refused, .expired] {
-      #expect(words(grant, taken: state).step == .notSent)
+      let failed = words(grant, taken: state)
+      #expect(failed.step == .notSent)
+      #expect(try #require(failed.after).contains("The permission is still there"))
     }
   }
 

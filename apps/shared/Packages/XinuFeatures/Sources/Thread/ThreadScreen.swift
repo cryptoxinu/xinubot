@@ -12,6 +12,8 @@ public struct ThreadScreen: View {
   private let bot: BotFace
   private let state: AvatarState
   private let threads: [ThreadSummary]
+  /// Every bot there is: one of them may have been called into this talk.
+  private let bots: [BotRecord]
   private let stage: Stage
   private let workspace: Workspace
   /// The Mac is not ready, so there is nothing to write yet.
@@ -26,8 +28,6 @@ public struct ThreadScreen: View {
   @State private var place = KeptPlace()
   @State private var macEnd = MacEnd()
   @State private var kept: CGFloat = 0
-  /// Which model answers here, as the Mac said it last.
-  @State private var models: ModelPickerAnswer?
   /// The computer on which the bot is at work, or that waits to be given back to it.
   @State private var computer: ComputerInfo?
   @State private var position: ScrollPosition
@@ -40,11 +40,14 @@ public struct ThreadScreen: View {
   @Environment(Desk.self) private var desk: Desk?
   @Environment(KeptViewsModel.self) private var keptViews: KeptViewsModel?
   @State private var dropped: [URL] = []
+  /// The talk that is being saved as a file.
+  @State private var saving: ThreadId?
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   init(
-    _ id: ThreadId, bot: BotFace, state: AvatarState, threads: [ThreadSummary], stage: Stage,
-    workspace: Workspace, isBlocked: Bool = false, reading: ReadingPlace? = nil,
+    _ id: ThreadId, bot: BotFace, state: AvatarState, threads: [ThreadSummary],
+    bots: [BotRecord] = [], stage: Stage, workspace: Workspace, isBlocked: Bool = false,
+    reading: ReadingPlace? = nil,
     openThread: @escaping (ThreadId) -> Void, go: @escaping (Place) -> Void = { _ in },
     openBot: @escaping () -> Void
   ) {
@@ -60,6 +63,7 @@ public struct ThreadScreen: View {
     self.state = state
     self.openBot = openBot
     self.threads = threads
+    self.bots = bots
     self.stage = stage
     self.workspace = workspace
     self.isBlocked = isBlocked
@@ -93,10 +97,13 @@ public struct ThreadScreen: View {
             Pill("Finish setting up", size: .large, id: "thread.setup") { go(.setUp) }
               .frame(maxWidth: Compat.isPhone ? nil : Size.Mac.computer)
               .padding(.horizontal, Space.composer).padding(.bottom, Compat.isPhone ? 0 : Space.l)
+          } else if let talk = model.content.thread, talk.archivedAt != nil {
+            putAway(talk)
           } else {
+            if let until = model.content.thread?.asleepUntil { sleeps(until) }
             Composer(
-              model: model, composer: model.composer, botName: bot.name, dropped: $dropped,
-              kept: kept, openThread: openThread
+              model: model, composer: model.composer, botName: bot.name, bots: bots,
+              dropped: $dropped, kept: kept, openThread: openThread
             ) { toEnd() }
           }
         }
@@ -108,8 +115,10 @@ public struct ThreadScreen: View {
       }
       .onGeometryChange(for: CGFloat.self, of: \.safeAreaInsets.bottom) { kept = $0 }
       .readsModels(
-        for: .thread(model.id), workspace, stage, news: model.modelNews, into: $models
+        for: .thread(model.id), workspace, stage, news: model.modelNews, offer: model.latestOffer,
+        into: $model.models
       )
+      .savesTalk($saving, stage)
       .task { await model.follow() }
       .rereads(workspace, stage, on: workspace.computerNews) {
         guard let all = try? await workspace.computers() else { return }
@@ -165,7 +174,8 @@ public struct ThreadScreen: View {
       LazyVStack(alignment: .leading, spacing: 0) {
         ForEach(model.items) { item in
           TimelineRowView(
-            item: item, model: model, bot: bot, stage: stage, live: item.own(live), goOn: goOn
+            item: item, model: model, bot: bot, stage: stage, live: item.own(live),
+            face: face, goOn: goOn
           )
           .told(as: item.id, to: desk == nil ? nil : inView)
           .padding(.top, item.space)
@@ -178,6 +188,13 @@ public struct ThreadScreen: View {
         if model.isRunning, !showsSteps, let run = model.content.run, live == nil {
           WorkingLine(bot: bot, run: run).padding(.top, Space.turn).id("working")
             .transition(.opacity)
+        }
+        ForEach(model.content.asides) { aside in
+          AsideLine(
+            bot: aside.guest.map(face) ?? bot, isOwn: aside.guest ?? bot.slug == bot.slug,
+            isStopping: model.isStopping(aside.id)
+          ) { Task { await model.stop(aside) } }
+          .padding(.top, Space.turn).transition(.opacity)
         }
         if model.stopWaits {
           EventLine(Text("Stops as soon as there is a connection"))
@@ -366,6 +383,33 @@ public struct ThreadScreen: View {
       line: Text("Write a message to begin."))
   }
 
+  /// Its messages are read and nothing is written, for what came of them would stand where nobody looks.
+  private func putAway(_ talk: ThreadRecord) -> some View {
+    VStack(spacing: Space.s) {
+      Text("You put this talk away.").font(Letters.small).foregroundStyle(Tint.text2)
+      Pill("Bring it back", size: .large, id: "thread.bring_back") {
+        Task { await stage.move(talk, .bringBack) }
+      }
+      .disabled(!workspace.link.isLive)
+      .frame(maxWidth: Compat.isPhone ? nil : Size.Mac.computer)
+    }
+    .padding(.horizontal, Space.composer).padding(.bottom, Compat.isPhone ? 0 : Space.l)
+  }
+
+  private func sleeps(_ until: Millis) -> some View {
+    EventLine(
+      Text("\(TalkShelf.sleeps(until: until, now: workspace.now())). It wakes when you write."),
+      symbol: "moon.zzz"
+    )
+    .accessibilityElement(children: .combine).accessibilityIdentifier("thread.asleep")
+  }
+
+  /// Also of a bot that is archived, and the words of its slug when it is gone.
+  private func face(_ slug: Slug) -> BotFace {
+    bots.first { $0.slug == slug }.map(BotFace.init)
+      ?? BotFace(slug: slug, name: Words.space(slug))
+  }
+
   // MARK: The header
 
   private var header: some View {
@@ -396,6 +440,11 @@ public struct ThreadScreen: View {
           }
         }
         .accessibilityIdentifier("thread.can_do")
+        Button("Memory", systemImage: "brain") { go(.memory(bot.slug)) }
+          .accessibilityIdentifier("thread.memory")
+        if let talk = model.content.thread {
+          Section { TalkMenu(thread: talk, stage: stage) { saving = talk.id } }
+        }
         if threads.count > 1 {
           Section("Threads") {
             ForEach(threads) { summary in
@@ -420,7 +469,7 @@ public struct ThreadScreen: View {
   }
 
   private var modelPill: some View {
-    let name = PickerWords.short(models)
+    let name = PickerWords.short(model.models)
     return Pill(.pale, size: .small, id: "thread.model") {
       let opens = PickerSurface.route(thread: model.id, bot: bot.slug)
       Task { await stage.perform(.open(surface: opens.surface, opens.parameters), card: nil) }
@@ -459,6 +508,7 @@ private struct TimelineRowView: View {
   let stage: Stage
   /// The words that come in for this very row. The other rows are not drawn anew for them.
   let live: LiveText?
+  let face: (Slug) -> BotFace
   let goOn: (MessageId) -> Void
 
   var body: some View {
@@ -477,13 +527,17 @@ private struct TimelineRowView: View {
         MessageView(
           message: message, bot: bot, stage: stage, quote: model.composer.quote,
           goOn: model.workspace.link.isLive ? { goOn(message.id) } : nil,
-          isEarlier: model.isEarlier(message))
+          isEarlier: model.isEarlier(message), guest: message.guest.map(face))
       }
+    case .beside:
+      FootLine(Text("Asked beside the work"), id: "message.beside") {}
+        .padding(.horizontal, Space.l).frame(maxWidth: .infinity, alignment: .trailing)
+    case .asked(_, let words): AskedLine(words: words)
     case .line(_, _, let line): QuietLine(line: line, isOwners: item.isOwners, stage: stage)
     case .answered(_, let answered):
       AnsweredLine(
         answered: answered, opens: PickerSurface.route(thread: model.id, bot: bot.slug),
-        stage: stage)
+        stage: stage, thread: model)
     case .card(let card):
       TalkSide(isOwner: false, isCard: true) {
         ThreadCard(card: card, model: model, bot: bot, stage: stage)

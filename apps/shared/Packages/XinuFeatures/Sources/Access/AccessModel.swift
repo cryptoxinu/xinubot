@@ -94,6 +94,9 @@ public final class AccessModel {
     }
   }
 
+  /// Those of which this device is told only that they are there.
+  var hiddenGrants: [Rules.Grant] { (rules?.grants ?? []).filter { $0.body == nil } }
+
   // MARK: Changing it
 
   /// Turns it on for one bot or for every bot. The first time, mail to people the owner knows goes with it, and the same

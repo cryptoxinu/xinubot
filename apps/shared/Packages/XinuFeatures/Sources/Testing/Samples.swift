@@ -60,13 +60,14 @@
       ].map { number, name, room in
         HouseCardPart(
           id: housePart(number), name: name, kind: .light, icon: "light", room: room,
-          state: HouseSetting(ability: .power, value: .string("off")))
+          state: HouseSetting(ability: .power, value: .string(ask == nil ? "off" : "on")))
       }
       return .house(
         HouseCard(
           line: ask == nil
-            ? "Turned off 3 things. Left on: Hall light, as you said, and Fish tank, which you marked “leave alone”. The door stays locked."
-            : ask?.kind == .which ? "Which one?" : "Turn off 3 things?", parts: parts,
+            ? "Turned off 3 lights. Left on: Hall light, as you said, and Fish tank, which you marked “leave alone”. The door stays locked."
+            : ask?.kind == .which ? "Which light should turn off?" : "Turn off 3 lights?",
+          parts: parts,
           undo: ask == nil
             ? HouseUndo(
               until: until,
@@ -146,8 +147,21 @@
           ProgressStep(label: "Write a short summary", state: .todo),
         ]))
 
-    /// A step that waits for the owner, one that was left out, and what a daemon may not send.
     public static let waitingProgress = CardRecord.Body.progress(
+      ProgressCard(
+        title: "Looking for a room",
+        steps: [
+          ProgressStep(
+            label: "Harbour Inn", state: .waiting, note: "Choose a room type.",
+            action: StepAction(kind: .openLink, url: "https://rooms.example/harbour")),
+          ProgressStep(label: "Hotel Linden", state: .failed, note: "The site did not respond."),
+          ProgressStep(
+            label: "Bay Hotel", state: .skipped, note: "The hotel is closed for the season."),
+          ProgressStep(label: "Hilltop Guesthouse", state: .doing),
+        ]))
+
+    /// A missing sign-in screen, an overlong note and a link that must not open.
+    public static let progressLimits = CardRecord.Body.progress(
       ProgressCard(
         title: "Looking for a room",
         steps: [
@@ -210,7 +224,9 @@
         ])
     }
 
-    public static let fileData = Data("Name,Night\nPension Alder,94\nHotel Lantern,128\n".utf8)
+    public static let fileData = Data(
+      "Name,Night\nPension Alder,94\nHotel Lantern,128\nThe Old Mill,81\n".utf8)
+    public static let places = text("All three places fit your dates.")
     public static let file = CardRecord.Body.file(
       FileCard(
         blob: sha256Hex(fileData), name: "Places to stay.csv", preview: "3 places, prices per night"
@@ -235,16 +251,18 @@
       state: DraftState = .open, flags: [DraftFlag] = [.firstContact], canSend: CanSend? = nil,
       earlier: [EarlierCopy] = [], action: ActionId? = nil, undoUntil: Millis? = nil,
       held: Bool? = nil, handoff: Handoff? = nil, settles: Settles? = nil, byHand: ByHand? = nil,
-      notSent: String? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil
+      signature: String? = nil, notSent: String? = nil, mayHaveGone: String? = nil, warnings: [String]? = nil
     ) -> CardRecord.Body {
-      .draft(
+      var lint: JSONObject = ["failures": .array([])]
+      if let signature { lint["signature"] = .string(signature) }
+      return .draft(
         DraftCard(
           draftId: "dft_01JZ0000000000000000000001", rev: rev, state: state, actionId: action,
           target: target,
           recipients: [RecipientName(handle: "mara@pension-alder.example", name: "Mara Lind")],
           text: text, withSignature: true, voice: "personal", voiceVersion: 2,
           voiceReason: "as you write to places you book", language: "en", flags: flags,
-          claims: [], lint: .object(["failures": .array([])]), grantMaySend: false,
+          claims: [], lint: .object(lint), grantMaySend: false,
           undoUntil: undoUntil, held: held, handoff: handoff, settles: settles, canSend: canSend,
           notSent: notSent, mayHaveGone: mayHaveGone, warnings: warnings, byHand: byHand,
           earlier: earlier))
@@ -391,7 +409,8 @@
         ],
         payload: payload)
       return approval(
-        id, content, payload: payload, rule: "Ask before the calendar changes", floor: false,
+        id, content, payload: payload,
+        rule: "Your mode asks before anything has an effect outside. (mode.ask)", floor: false,
         choices: [.once, .task, .always, .never, .deny],
         grant: grant(
           content, .account(AccountSubject(account: "me@example.com"))),
@@ -405,7 +424,8 @@
       payload: String = draftText, taint: String? = "a website, pension-alder.example"
     ) -> CardRecord.Body {
       approval(
-        id, action(payload: payload), payload: payload, rule: "First message to somebody new",
+        id, action(payload: payload), payload: payload,
+        rule: "Nothing was ever sent to this address before. (floor.first_contact)",
         floor: true, choices: [.once, .deny], taint: taint, earlier: earlier, expiresIn: 42)
     }
 
@@ -440,7 +460,7 @@
     public static let lostConnection = CardRecord.Body.signIn(
       SignInCard(accountId: "acc_google", reason: "expired", name: "Google"))
     public static let signIn = CardRecord.Body.signIn(
-      SignInCard(accountId: "me@example.com", reason: "expired"))
+      SignInCard(accountId: "acc_openai", reason: "expired"))
 
     /// A change of the rules that waits for the owner's signature.
     public static let rules = OwnerBody.policy(
@@ -476,6 +496,37 @@
         ),
       ]
     }
+    /// Rules of each kind that has no page of its own.
+    public static let rulesInForce = [
+      Rules.Item(
+        kind: "thing_setting", key: "poppy/personal/calendar.delete", value: .string("always_ask"),
+        words: "Poppy needs your OK each time to delete events in your personal calendar"),
+      Rules.Item(
+        kind: "thing_setting", key: "*/work/shell.run", value: .string("block"),
+        words: "Every bot may never run commands on your Mac in Work"),
+      Rules.Item(
+        kind: "text_rule", key: "txt_1", value: .string("Never book a flight before eight."),
+        words: "Never book a flight before eight."),
+      Rules.Item(
+        kind: "provider_entry", key: "personal/anthropic",
+        value: .object(["kind": .string("model")]),
+        words:
+          "Anthropic may answer in Personal, with Claude Opus 5.6. You confirm that Anthropic does not train on what you send."
+      ),
+    ]
+    public static let denials = [
+      Rules.Denial(
+        id: "den_01JZ0000000000000000000001", tool: "draft_message", operation: "send", bot: "mara",
+        since: 1_700_000_000_000,
+        subject: .object([
+          "kind": .string("contact"), "account": .string("me@example.com"),
+          "handle": .string("offers@shop.example"),
+        ])),
+      Rules.Denial(
+        id: "den_01JZ0000000000000000000002", tool: "files_write", operation: "trash", bot: nil,
+        since: 1_700_000_000_000,
+        subject: .object(["kind": .string("exact"), "targetSha256": .string("0")])),
+    ]
     public static let ruleDiff = "+ thing_setting poppy/personal/calendar.create = \"allow\""
     public static let ruleWords = [
       "Poppy may create events in your personal calendar without asking"
@@ -546,23 +597,30 @@
           oneLine: oneLine, fullAccess: fullAccess))
     }
 
-    /// A better way to do something, as a bot asks for it.
+    /// A better way to do something, as a bot asks for it. One that is given up is shown as it is, as the daemon does.
     public static func betterWay(
       becomes: ProposedTask.Becomes = .changed, pasted: [String]? = nil,
       programs: [ProposedProgram]? = nil
     ) -> CardRecord.Body {
-      .proposal(
+      let wish =
+        switch becomes {
+        case .new: "Poppy would like to keep how to do Inbox clean-up: you asked for it twice"
+        case .off: "Poppy would stop using Inbox clean-up: you do it yourself now"
+        default: "Poppy wants to do Inbox clean-up differently: you corrected it twice"
+        }
+      let isChanged = becomes == .changed
+      let archive = ProposedLine(text: "Archive the newsletters.", mark: isChanged ? .gone : nil)
+      let ask = ProposedLine(
+        text: "Ask before you archive a newsletter.", mark: isChanged ? .added : nil)
+      return .proposal(
         ProposalCard(
           proposalId: "prp_01JZ0000000000000000000002",
           diff: "bots/poppy/skills/inbox-clean-up/SKILL.md\n-Archive them.\n+Ask first.\n",
-          oneLine: "Poppy wants to do Inbox clean-up differently: you corrected it twice",
+          oneLine: wish,
           task: ProposedTask(
             title: "Inbox clean-up", becomes: becomes, sharedBy: .bot,
-            text: [
-              ProposedLine(text: "Look at what came in since yesterday."),
-              ProposedLine(text: "Archive the newsletters.", mark: .gone),
-              ProposedLine(text: "Ask before you archive a newsletter.", mark: .added),
-            ],
+            text: [ProposedLine(text: "Look at what came in since yesterday.")]
+              + (isChanged ? [archive, ask] : [ask]),
             pasted: pasted, programs: programs,
             example: ProposedExample(given: "Tidy up my mail", expected: "A list and a question"))))
     }
@@ -653,9 +711,10 @@
       return .grantRenewal(
         GrantRenewalCard(
           grants: (0..<count).map { index in
-            GrantRenewal(
-              replaces: "grt_01JZ000000000000000000000\(index % 10)",
-              body: grant(contents[index % 2], subjects[index % 2]))
+            var body = grant(contents[index % 2], subjects[index % 2])
+            body.grantId = "grt_01JZ000000000000000000000\((index + 1) % 10)"
+            return GrantRenewal(
+              replaces: "grt_01JZ000000000000000000000\(index % 10)", body: body)
           }, dueAt: at(minutes: 60 * 24 * 7)))
     }
 
@@ -972,7 +1031,7 @@
       switch kind {
       case .text:
         return [
-          Self.text("Both fit your dates."), Self.text(long), Self.text(""),
+          Self.places, Self.text(long), Self.text(""),
           Self.text(Self.lookAlike), Self.text(word),
           Self.text(Self.manyParts),
         ]
@@ -1022,7 +1081,7 @@
         ]
       case .progress:
         return [
-          Self.progress, Self.waitingProgress,
+          Self.progress, Self.waitingProgress, Self.progressLimits,
           .progress(
             ProgressCard(
               title: long,

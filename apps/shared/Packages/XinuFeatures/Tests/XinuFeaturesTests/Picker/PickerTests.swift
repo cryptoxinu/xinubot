@@ -28,6 +28,17 @@ struct PickerScene {
     return picker
   }
 
+  func spendingLine() async throws -> AnsweredLine {
+    let thread = ThreadModel("thr_1", workspace: workspace)
+    thread.models = try await workspace.modelPicker(PickerPlace.thread(thread.id).query)
+    let answered = AnsweredBy(
+      provider: "claude", model: "haiku-5.5", name: "Haiku 5.5",
+      line: "Haiku 5.5, because today’s spending has reached $6.00", offer: .strongToday)
+    return AnsweredLine(
+      answered: answered, opens: PickerSurface.route(thread: thread.id), stage: stage,
+      thread: thread)
+  }
+
   func signIn(_ id: AccountId? = nil, through door: String? = nil) async -> SignInFlow {
     let flow = SignInFlow(
       id, door: door, model: SignInsModel(host: workspace), stage: stage, pace: .milliseconds(2))
@@ -80,7 +91,7 @@ func model(_ name: String, of picker: ModelPicker) throws -> PickerModel {
     #expect(PickerWords.line(try model("Opus 5.6", of: picker)) == "At its limit until 18:00")
     #expect(
       PickerWords.line(try model("Open Frontier 3", of: picker))
-        == "Personal may not use it yet · cannot see pictures")
+        == "About 1 cent an answer. Personal may not use it yet · cannot see pictures")
     #expect(
       (picker.answer?.groups ?? []).map(PickerWords.paid) == [
         "Paid by use", "On your plan", "Paid by use",
@@ -110,12 +121,23 @@ func model(_ name: String, of picker: ModelPicker) throws -> PickerModel {
     #expect([0, 1, 4].map(PickerWords.talks).map { $0?.prefix(7) } == [nil, "1 chat ", "4 chats"])
   }
 
+  /// What a model costs has to be read before it is allowed.
+  @Test func thePriceStandsBeforeAllow() async throws {
+    let picker = await (try await PickerScene()).picker(Self.talk, .bot("no-such-bot"))
+    let dear = try model("Fable 5.2", of: picker)
+    #expect(dear.not?.help == .allow)
+    #expect(PickerWords.line(dear).contains("About 9 cents an answer. One of the most expensive"))
+    // Until the name of a bot is known, its short name is written like one.
+    #expect(picker.title(.bot("no-such-bot")) == "No Such Bot")
+  }
+
   // MARK: One place
 
   @Test func aTapChoosesForThisChatAndCanBeTakenBack() async throws {
     let scene = try await PickerScene()
     let picker = await scene.picker(Self.talk, .bot("poppy"), .everyone)
     #expect(picker.place == Self.talk && picker.answer?.automatic.isChosen == true)
+    #expect(picker.title(.everyone) == "Default")
 
     await picker.choose(try model("Opus 5.6", of: picker))
     #expect(picker.isDone && picker.problem == nil)
@@ -188,14 +210,44 @@ func model(_ name: String, of picker: ModelPicker) throws -> PickerModel {
     #expect(picker.page == .everyone && !picker.isDone)
     #expect(await scene.asked("/models/everyone/apply").isEmpty)
     #expect(picker.preview?.lines.map(\.keeps) == [nil, "bot"])
+    #expect(picker.canResetBots && picker.preview?.talks == 3)
 
     await picker.keepOwn(false)
     #expect(picker.preview?.lines.map(\.keeps) == [nil, nil])
+    #expect(!picker.canResetBots && picker.preview?.talks == 3)
 
     await picker.applyToEveryone()
     #expect(picker.isDone)
-    #expect(scene.stage.done?.words == "Everyone uses Opus 5.6 from now on.")
+    #expect(scene.stage.done?.words == "Opus 5.6 is now the default. Bot choices were reset.")
     #expect(scene.stage.done?.undo != nil)
+  }
+
+  @Test func aSpaceChoiceCannotBeResetByChangingTheDefault() async throws {
+    let scene = try await PickerScene()
+    scene.demo.models.turn {
+      $0.lines = [
+        .object([
+          "bot": .string("mara"), "name": .string("Mara"), "space": .string("work"),
+          "keeps": .string("space"), "from": .string("A"), "to": .string("A"),
+        ])
+      ]
+    }
+    let picker = await scene.picker(.everyone)
+    await picker.choose(nil)
+    #expect(!picker.canResetBots)
+    await picker.applyToEveryone()
+    #expect(scene.stage.done?.words == "Automatic is now the default.")
+  }
+
+  @Test func aFailedPreviewKeepsTheScopeOfTheVisibleChange() async throws {
+    let scene = try await PickerScene()
+    let picker = await scene.picker(.everyone)
+    await picker.choose(try model("Opus 5.6", of: picker))
+    let first = try #require(picker.preview)
+    await scene.demo.daemon.turn { $0.beside = { _, _, _ in throw Refusal(.timeout) } }
+    await picker.keepOwn(false)
+    #expect(picker.problem != nil && picker.preview == first)
+    #expect(picker.keepsOwn && picker.canResetBots)
   }
 
   /// Another device was faster. What holds is what the owner sees, so they see it first.
@@ -238,6 +290,18 @@ func model(_ name: String, of picker: ModelPicker) throws -> PickerModel {
     try await eventually("its sheet") {
       scene.stage.surface == SignInsSurface.route(to: "acc_ambient")
     }
+  }
+
+  /// Its card says which one it is, and asks the Mac for that once for all places that show it.
+  @Test func aSignInThatWasLostIsCalledByItsName() async throws {
+    let scene = try await PickerScene()
+    let names = SignInNames.on(scene.stage)
+    await names.ask(scene.workspace)
+    #expect(names.known["acc_openai"] == "ChatGPT plan")
+    #expect(SignInNames.on(scene.stage) === names)
+    // A host that cannot say it takes nothing away.
+    await names.ask(HarnessHost())
+    #expect(names.known["acc_openai"] == "ChatGPT plan")
   }
 
   @Test func aSignInThatWasLostLeadsToItsSheet() async throws {
@@ -288,7 +352,7 @@ func model(_ name: String, of picker: ModelPicker) throws -> PickerModel {
     await picker.careful(from: 4_000_000)
     let state = try #require(picker.answer?.automatic)
     #expect(
-      PickerWords.careful(state) == "$4.00, 40 % of the day’s limit" && !state.carefulIsPreset)
+      PickerWords.careful(state) == "$4.00, 40% of the day’s limit" && !state.carefulIsPreset)
     await picker.careful(from: nil)
     #expect(picker.answer?.automatic.carefulIsPreset == true)
     #expect(!picker.isDone && picker.problem == nil && scene.stage.signing == nil)
@@ -308,7 +372,7 @@ func model(_ name: String, of picker: ModelPicker) throws -> PickerModel {
     let scene = try await PickerScene()
     let picker = await scene.picker(Self.talk)
     let family = try #require(picker.answer?.automatic.families.first)
-    #expect(family.needsSignature && PickerWords.line(family).hasSuffix("Off until you say so"))
+    #expect(family.needsSignature && PickerWords.line(family).hasSuffix("Off until you allow it"))
     await picker.turn(family)
     #expect(await scene.asked("/models/automatic").isEmpty)
     picker.closed()
@@ -364,6 +428,40 @@ func model(_ name: String, of picker: ModelPicker) throws -> PickerModel {
   }
 
   // MARK: Under an answer
+
+  @Test func theOfferUnderAnAnswerOnlyChangesToday() async throws {
+    let scene = try await PickerScene("models_careful")
+    let line = try await scene.spendingLine()
+    await line.strongToday()
+    let done = try #require(scene.stage.done)
+    #expect(done.words == "Strong models are back for today.")
+    #expect(await scene.asked("/models/choice").isEmpty)
+    #expect(scene.demo.models.turn { $0.automatic.strongToday })
+    await scene.stage.perform(.now(try #require(done.undo)), card: nil)
+    #expect(!scene.demo.models.turn { $0.automatic.strongToday })
+  }
+
+  @Test func anOldAnswerCannotOfferWhatIsAlreadyOn() async throws {
+    let scene = try await PickerScene("models_careful")
+    let line = try await scene.spendingLine()
+    let stale = try await scene.spendingLine()
+    #expect(line.offersStrong)
+    await line.strongToday()
+    let undo = try #require(scene.stage.done?.undo)
+    #expect(!line.offersStrong)
+    #expect(line.thread.models?.automatic.strongToday == true)
+
+    // Even a talk whose last picker read predates the tap must not compete with Undo.
+    #expect(!stale.offersStrong)
+    await stale.strongToday()
+    #expect(await scene.asked("/models/automatic").count == 1)
+    scene.stage.done = nil
+    #expect(!line.offersStrong)
+
+    await scene.stage.perform(.now(undo), card: nil)
+    line.thread.models = try await scene.workspace.modelPicker(Self.talk.query)
+    #expect(line.offersStrong)
+  }
 
   private func message(
     _ id: MessageId, _ role: MessageRecord.Role = .bot, run: RunId?, _ line: String?

@@ -22,6 +22,10 @@ import XinuSync
   @Test func text() { #expect(check(TextModule.self) == []) }
   @Test func question() { #expect(check(QuestionModule.self) == []) }
   @Test func draft() { #expect(check(DraftModule.self) == []) }
+  @Test func draftSend() {
+    let fixtures = samples.fixtures(.draft)
+    #expect(CardHarness.run(DraftSend.self, on: DraftModule.self, fixtures: fixtures) == [])
+  }
   @Test func approval() { #expect(check(ApprovalModule.self) == []) }
   @Test func file() { #expect(check(FileModule.self) == []) }
   @Test func progress() { #expect(check(ProgressModule.self) == []) }
@@ -110,8 +114,14 @@ private let makers: [String: [String]] = {
     catalog.actions(samples.card(body), status).map(\.id)
   }
 
-  @Test func aDraftHasNoSendYet() {
-    #expect(ids(Samples.draft()) == ["edit", "discard"])
+  @Test func aDraftIsSentOnlyWhileItIsThere() {
+    #expect(ids(Samples.draft()) == ["edit", "discard", "send"])
+    #expect(ids(Samples.draft(state: .prepared, action: "act_1")) == ["edit", "discard", "send"])
+    #expect(ids(Samples.draft(canSend: .hostLocked)).contains("send"))
+    #expect(!ids(Samples.draft(canSend: .copyOnly)).contains("send"))
+    #expect(ids(Samples.draft(" \n ")) == ["edit", "discard"])
+    #expect(!ids(Samples.draft(), CardStatus(draft: .discarded)).contains("send"))
+    #expect(!ids(Samples.draft(state: .prepared, action: "act_1", held: true)).contains("send"))
     #expect(ids(Samples.draft(state: .expired), CardStatus(state: .expired)) == ["reopen"])
     #expect(ids(Samples.draft(state: .sending)) == [])
   }
@@ -133,6 +143,14 @@ private let makers: [String: [String]] = {
         }
       }
     }
+    func titles(_ ask: HouseAsk) -> [String] {
+      catalog.actions(samples.card(Samples.house(until: 0, ask: ask)), CardStatus())
+        .map { String(localized: $0.title) }
+    }
+    #expect(titles(Samples.askDo) == ["Not now", "Turn off"])
+    var more = Samples.askDo
+    more.set = []
+    #expect(titles(more) == ["Not now", "Do it"], "more than one thing has no word of its own")
     #expect(Words.problem(HouseError.notSent) == "Not sent: no way to the server.")
     #expect(Words.problem(HouseError.noWord) == "Not known whether it was done.")
     #expect(!Words.problem(NoWord()).contains("Nothing was done"))
@@ -150,6 +168,38 @@ private let makers: [String: [String]] = {
     let line = HouseModule.split("Turned off 3 things. Left on: Hall light.")
     #expect(line.lead == "Turned off 3 things.")
     #expect(line.rest == "Left on: Hall light.")
+  }
+
+  @Test func theHouseShowsWhatIsOnBeforeAskingToTurnItOff() throws {
+    let pending = try HouseModule.model(samples.card(Samples.house(until: 0, ask: Samples.askDo)))
+    let done = try HouseModule.model(samples.card(Samples.house(until: 0)))
+    let ask = try #require(pending.body.ask)
+    #expect(pending.body.parts.map(\.id) == ask.parts)
+    #expect(pending.body.undo == nil)
+    #expect(ask.set == [HouseSetting(ability: .power, value: .string("off"))])
+    for part in pending.body.parts {
+      #expect(part.state == HouseSetting(ability: .power, value: .string("on")))
+      let after = try #require(done.body.parts.first { $0.id == part.id })
+      #expect(after.state == ask.set.first)
+    }
+  }
+
+  @Test func acceptingTheEditsStillAsksForASignatureWhenRequired() throws {
+    let card = samples.card(Samples.proposal())
+    let actions = catalog.actions(card, CardStatus())
+    #expect(actions.map { String(localized: $0.title) } == ["Accept changes", "Decline"])
+    let accept = try #require(actions.first { $0.id == "keep" })
+    guard case .now(let mutation, .owner(let body)?) = accept.effect else {
+      Issue.record("No signature offered for the change")
+      return
+    }
+    #expect(mutation.body == ["decision": .string("accept")])
+    #expect(OwnerWords.title(body, Samples.diff) == "Accept these changes")
+    #expect(OwnerWords.act(body, Samples.diff) == "Accept changes")
+    guard case .proposal(var proposal) = body else { throw WrongBody() }
+    #expect(!proposal.confirmReplace)
+    proposal.confirmReplace = true
+    #expect(OwnerWords.act(.proposal(proposal), Samples.diff) == "Replace")
   }
 
   @Test func anExpiredApprovalCanBeAskedAgainForADay() {
@@ -184,6 +234,8 @@ private let makers: [String: [String]] = {
     let card = samples.card(Samples.longWork(raises: true))
     let actions = catalog.actions(card, CardStatus())
     #expect(actions.map(\.id) == ["raise", "stop_here"])
+    #expect(actions.last.map { String(localized: $0.title) } == "End the job")
+    #expect(actions.last?.style == .destructive && actions.last?.confirm != nil)
     guard case .sign(.owner(.limit(let limit)))? = actions.first?.effect else {
       Issue.record("it asks for no signature")
       return
@@ -252,6 +304,34 @@ private let makers: [String: [String]] = {
     #expect(catalog.actions(card, CardStatus(state: .expired)).isEmpty)
   }
 
+  /// "Open" on a notice leads to the one rule, limit or permission that it names, and changes nothing.
+  @Test func aNoticeLeadsToTheRuleThatItNames() async throws {
+    func way(_ values: JSONObject) -> ActionEffect? {
+      NoticeModule.way(to: NoticePlace(place: .editorAt, values: values))
+    }
+    let stage = Stage(host: HarnessHost(), catalog: catalog)
+    await stage.perform(
+      try #require(
+        way([
+          "rule": .string("mode.ask"), "bot": .string("poppy"), "space": .string("work"),
+          "act": .string("calendar.create"),
+        ])), card: nil)
+    #expect(
+      stage.rule
+        == .rule(.init(ids: ["mode.ask"], bot: "poppy", space: "work", act: "calendar.create")))
+    #expect(stage.surface == nil && stage.signing == nil)
+    await stage.perform(try #require(way(["limit": .string("day")])), card: nil)
+    #expect(stage.rule == .limit("day"))
+    await stage.perform(
+      try #require(
+        way(["limit": .string("run"), "run": .string("run_1"), "ceilingMicro": .integer(5)])),
+      card: nil)
+    #expect(stage.rule == .limit("run", run: "run_1", now: 5))
+    await stage.perform(try #require(way(["grant": .string("grt_1")])), card: nil)
+    #expect(stage.rule == .grant("grt_1"))
+    #expect(way(["something": .string("new")]) == nil && way([:]) == nil)
+  }
+
   /// A newer daemon may lead somewhere that this app has not got. It says so instead of a button that does nothing.
   @Test func aPlaceThatThisAppDoesNotKnowHasNoButton() {
     let place = NoticePlace(place: .unknown("somewhere_new"))
@@ -275,7 +355,7 @@ private let makers: [String: [String]] = {
       catalog.actions(samples.card(body), CardStatus()).map { String(localized: $0.title) }
     }
     #expect(words(held) == ["Let it go on"])
-    #expect(words(Samples.longWork(raises: false)) == ["Go on", "Stop here"])
+    #expect(words(Samples.longWork(raises: false)) == ["Go on", "End the job"])
     #expect(ids(held, CardStatus(state: .resolved)) == [])
   }
 
@@ -431,7 +511,7 @@ private let makers: [String: [String]] = {
 
   /// A step says why it waits and has at most one button, made here and not by a bot.
   @Test func aStepHasItsNoteAndOneButton() {
-    guard case .progress(let card) = Samples.waitingProgress else { return }
+    guard case .progress(let card) = Samples.progressLimits else { return }
     func buttons(_ catalog: Catalog) -> [String?] {
       card.steps.map { $0.button(in: catalog)?.id }
     }
@@ -446,6 +526,9 @@ private let makers: [String: [String]] = {
     }
     #expect(card.steps[0].shownNote == "It asks for a sign-in")
     #expect(card.steps[2].shownNote?.count == 80)
+    #expect(card.steps[2].shownNote?.hasSuffix("…") == true)
+    let exact = String(repeating: "a", count: 80)
+    #expect(ProgressStep(label: "Read", state: .doing, note: exact).shownNote == exact)
   }
 
   private struct SignInSample: Surface {
@@ -459,6 +542,16 @@ private let makers: [String: [String]] = {
   @Test func anApprovalWasAnswered() {
     #expect(Words.done(Samples().card(Samples().approval(), state: .resolved)) == "Answered")
     #expect(Words.done(Samples().card(Samples.draft(state: .discarded))) == "Discarded")
+  }
+
+  @Test func theSpreadsheetListsTheSamePlacesAsTheTable() throws {
+    guard case .table(let table) = Samples.table, case .file(let file) = Samples.file else {
+      throw WrongBody()
+    }
+    let lines = String(decoding: Samples.fileData, as: UTF8.self).split(separator: "\n")
+    let places = lines.dropFirst().map { String($0.prefix { $0 != "," }) }
+    #expect(places == table.rows.compactMap(\.first))
+    #expect(file.preview == "\(places.count) places, prices per night")
   }
 
   /// A file that is too large to be loaded unasked still says what it is.

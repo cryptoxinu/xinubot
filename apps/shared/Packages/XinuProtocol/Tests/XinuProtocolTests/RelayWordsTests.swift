@@ -33,10 +33,10 @@ import XinuWords
         == "Our relay has used its share for this month")
     #expect(
       view(both, ownOn: false, refused: true, spent: true).ownLine
-        == "Our relay does not know this Mac")
+        == "Our relay does not know your Mac")
     #expect(
       view(both, ownOn: false, refused: true, clockOff: true).ownLine
-        == "Our relay refuses this Mac, because its clock is wrong")
+        == "Our relay refuses your Mac, because its clock is wrong")
   }
 
   @Test func aRelayIsAloneOnlyWhereAnotherOneCouldTakeOver() {

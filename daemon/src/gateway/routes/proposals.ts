@@ -30,7 +30,7 @@ export function mountProposals(o: {
   mount<RouteInput<unknown, ProposalsQuery>, ProposalsPage>('GET /proposals', {
     handle(t, { query }, c) {
       const seen = new Visibility(t, c.deviceId);
-      return ok(o.queue.page(t, query, (p) => seen.object({ proposal: p as unknown as Json })));
+      return ok(o.queue.page(t, query, (p) => seen.object({ proposal: p as unknown as Json }), seen.all));
     },
   });
 

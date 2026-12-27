@@ -27,17 +27,19 @@ struct ToolsPage: View {
             Text("Set all of them")
           }
         }
+        let names = ConnectorWords.names(choices.wrappedValue.tools.map(\.name))
         VStack(spacing: 0) {
           ForEach(choices.tools) { tool in
             ToolRow(
-              tool: tool, isOpen: choices.wrappedValue.waiting.count == 1 && tool.wrappedValue.waits
+              tool: tool, title: names[tool.wrappedValue.name] ?? tool.wrappedValue.name,
+              isOpen: choices.wrappedValue.waiting.count == 1 && tool.wrappedValue.waits
             )
           }
         }
       } buttons: {
         BigPill("Go on", id: "tools.sign") { await flow.signTools() }
           .disabled(!choices.wrappedValue.canGoOn)
-        WordButton("Not now", id: "tools.not_now") { flow.close() }
+        WordButton("Cancel", id: "tools.not_now") { flow.close() }
       }
     }
   }
@@ -45,15 +47,17 @@ struct ToolsPage: View {
   private func line(_ choices: ToolChoices) -> String {
     let waiting = choices.waiting.count
     if waiting == 0 { return "What you change here counts once you have signed it." }
-    if waiting == choices.tools.count { return "They stay off until you have signed them." }
+    if waiting == choices.tools.count { return "They stay off until you allow them." }
     return waiting == 1
-      ? "One is new or changed. It stays off until you have signed it."
-      : "\(waiting) are new or changed. They stay off until you have signed them."
+      ? "One is new or changed. It stays off until you allow it."
+      : "\(waiting) are new or changed. They stay off until you allow them."
   }
 }
 
 private struct ToolRow: View {
   @Binding var tool: ToolChoices.Tool
+  /// Its name as people write it.
+  let title: String
   @State var isOpen: Bool
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -65,7 +69,7 @@ private struct ToolRow: View {
       } label: {
         HStack(alignment: .firstTextBaseline, spacing: Space.m) {
           VStack(alignment: .leading, spacing: 0) {
-            Text(MarkedText.attributed(tool.name)).exactly().font(Letters.message.medium)
+            Text(MarkedText.attributed(title)).exactly().font(Letters.message.medium)
               .foregroundStyle(Tint.ink)
             Text(verbatim: state).font(Letters.second).foregroundStyle(Tint.text2)
           }
@@ -104,7 +108,9 @@ private struct ToolRow: View {
         .accessibilityIdentifier("tool.reads.\(tool.name)")
       Toggle("Its answers are private", isOn: $tool.rule.readsPrivate)
         .accessibilityIdentifier("tool.private.\(tool.name)")
-      VStack(alignment: .leading, spacing: Space.xs) {
+      TechnicalDetails(id: "tool.technical.\(tool.name)") {
+        SignedFact("Its exact name", tool.name)
+        if let takes = ToolLines(tool.lines).technical { SignedFact(ConnectorWords.fact(takes)) }
         Text("What a bot finds it by").font(Letters.small).foregroundStyle(Tint.text2)
           .accessibilityHidden(true)
         TextField("What a bot finds it by", text: $tool.rule.line).entryLook()

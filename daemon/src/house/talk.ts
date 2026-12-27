@@ -14,7 +14,7 @@ import type { House } from './house.ts';
 import { type PartRow, readGroups, readPart } from './rows.ts';
 import { WHICH, askFor, leftOut, saveLate, stillDo, together, wouldDo } from './words.ts';
 
-/** More parts than this are listed first, with "Do it" (R-475, point 4). */
+/** More parts than this are listed first, and done after a tap (R-475, point 4). */
 export const MOST_AT_ONCE = 8;
 /** A sentence that waited longer than this, behind a restart or a sleep of the Mac, is asked about first. */
 const FRESH_MS = 2 * 60_000;

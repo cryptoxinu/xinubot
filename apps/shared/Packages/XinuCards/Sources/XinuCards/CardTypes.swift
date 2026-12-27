@@ -150,11 +150,13 @@ public struct CardAction: Sendable, Identifiable {
   public let afterExpiry: Bool
   /// Drawn on a card that has its answer, too, as Undo is for as long as the daemon keeps it on the card.
   public let afterAnswer: Bool
+  /// It ends what the card is about. Its title says so, and is never "Not now".
+  public let ends: Bool
 
   public init(
     id: String, title: LocalizedStringResource, symbol: String? = nil, style: ActionStyle = .plain,
     effect: ActionEffect, confirm: LocalizedStringResource? = nil, afterExpiry: Bool = false,
-    afterAnswer: Bool = false
+    afterAnswer: Bool = false, ends: Bool = false
   ) {
     self.id = id
     self.title = title
@@ -164,6 +166,7 @@ public struct CardAction: Sendable, Identifiable {
     self.confirm = confirm
     self.afterExpiry = afterExpiry
     self.afterAnswer = afterAnswer
+    self.ends = ends
   }
 }
 
@@ -214,6 +217,8 @@ public enum SigningRequest: Sendable {
   case decision(VerifiedApproval, ApprovalDecision)
   case renewal(CardRecord)
   case owner(OwnerBody)
+  /// All that was read from one account, which `name` names as the owner saw it. Its id would say nothing to them.
+  case purge(OwnerPurge, of: String)
   /// The Mac whose code was scanned.
   case device(OfferCode)
   /// Sheets of what a bot may do alone.
@@ -223,7 +228,8 @@ public enum SigningRequest: Sendable {
   /// Several amounts of money, each a request of its own, with one look at the face for all.
   case limits([OwnerLimit])
   /// Prepare, verify, sign and decide.
-  case draft(draftId: DraftId, rev: Int, target: SendTarget, text: String)
+  case draft(
+    draftId: DraftId, rev: Int, target: SendTarget, text: String, signature: String? = nil)
 }
 
 extension ActionEffect {

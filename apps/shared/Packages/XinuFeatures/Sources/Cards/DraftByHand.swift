@@ -48,8 +48,7 @@ enum DraftByHand: CardPart {
 
   /// With the signature that would go below them.
   static func words(_ draft: DraftCard) -> String {
-    guard draft.withSignature, case .object(let report) = draft.lint,
-      case .string(let block)? = report["signature"], !block.isEmpty
+    guard draft.withSignature, let block = DraftSend.signature(draft.lint)
     else { return draft.text }
     return "\(draft.text)\n\n\(block)"
   }

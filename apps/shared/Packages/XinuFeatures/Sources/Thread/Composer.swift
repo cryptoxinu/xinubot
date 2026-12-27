@@ -11,6 +11,8 @@ struct Composer: View {
   let model: ThreadModel
   @Bindable var composer: ComposerState
   let botName: String
+  /// All bots, for whoever is called into the talk with @.
+  let bots: [BotRecord]
   /// Files that fell onto the talk.
   @Binding var dropped: [URL]
   /// How much of the screen the system keeps at the bottom: the home bar, or the keyboard. The screen measures it: from
@@ -30,6 +32,7 @@ struct Composer: View {
         if model.offersNewThread(at: context.date) { newThread }
       }
       .fixedSize(horizontal: false, vertical: true)
+      if !called.isEmpty { callable } else if model.canStop { beside }
       if let about = composer.about { subject(about) }
       if let problem = composer.problem {
         Text(problem).font(Letters.small).foregroundStyle(Tint.danger)
@@ -63,6 +66,11 @@ struct Composer: View {
       return !files.isEmpty
     }
     .sensoryFeedback(.impact(weight: .light), trigger: sent)
+    .modifier(
+      PhotoWarningLayer(model: model) { warning in
+        submit(newThread: warning.newThread, confirming: warning)
+      }
+    )
     .onChange(of: dropped) { _, urls in
       guard !urls.isEmpty else { return }
       dropped = []
@@ -78,6 +86,46 @@ struct Composer: View {
   }
 
   // MARK: Parts
+
+  /// Who may be meant by the @ that is being written.
+  private var called: [BotRecord] {
+    guard let talk = model.content.thread else { return [] }
+    return Mentions.offered(for: composer.text, among: bots, besides: talk.bot, in: talk.space)
+  }
+
+  private var callable: some View {
+    ScrollView(.horizontal) {
+      HStack(spacing: Space.m) {
+        ForEach(called, id: \.slug) { bot in
+          Pill(.pale, size: .small, id: "composer.call.\(bot.slug)") {
+            composer.text = Mentions.completed(composer.text, with: bot, among: bots)
+          } words: {
+            HStack(spacing: Space.xs) {
+              Avatar(BotFace(bot), size: Size.Avatar.inline).accessibilityHidden(true)
+              Text(verbatim: bot.name).exactly()
+            }
+          }
+          .accessibilityLabel(Text("Call \(bot.name) into this talk"))
+        }
+      }
+    }
+    .scrollIndicators(.hidden).scrollClipDisabled()
+  }
+
+  /// A message during a job changes the job, unless the owner says that it is a question beside it.
+  private var beside: some View {
+    Pill(
+      "Ask beside the work", symbol: composer.isBeside ? "checkmark" : "arrow.triangle.branch",
+      .pale, size: .small, id: "composer.beside"
+    ) { composer.isBeside.toggle() }
+    .accessibilityAddTraits(composer.isBeside ? .isSelected : [])
+    .accessibilityHint(Text("The work goes on and does not read your question"))
+  }
+
+  private var asks: String {
+    composer.isBeside
+      ? String(localized: "Ask beside the work") : String(localized: "Ask \(botName)")
+  }
 
   /// Something about the files that the owner should know before Send.
   private func note(_ words: Text, id: String) -> some View {
@@ -103,14 +151,14 @@ struct Composer: View {
       }
       HStack(alignment: .bottom, spacing: Space.xs) {
         EntryView(
-          text: $composer.text, label: String(localized: "Ask \(botName)"),
+          text: $composer.text, label: asks,
           maxLines: Size.fieldLines, focus: desk?.writes, calls: model.calls,
           onChange: composer.edited, onSubmit: send, onFiles: take
         )
         .disabled(desk?.isSigning == true)
         .overlay(alignment: .topLeading) {
           if composer.text.isEmpty {
-            Text(exactly: "Ask \(botName)").font(Letters.entry).foregroundStyle(Tint.text2)
+            Text(verbatim: asks).exactly().font(Letters.entry).foregroundStyle(Tint.text2)
               .allowsHitTesting(false).accessibilityHidden(true).nameLines()
           }
         }
@@ -131,15 +179,17 @@ struct Composer: View {
       ? (Size.fieldLargest - Size.fieldButtonLargest) / 2 : (Size.field - Size.fieldButton) / 2
   }
 
-  /// While a run goes on Stop is always there: alone, or beside Send as soon as there is something to send.
+  /// While a run goes on there is a way to end it: alone, or beside Send as soon as there is something to send. It is
+  /// called after what it ends, by the same words as on the row of the job and on its card.
   private var actions: some View {
     // The circles are smaller than what a finger hits, and that must not touch either.
     HStack(spacing: Space.m + 2 * rim) {
-      if model.canStop {
-        button(.stop, "Stop", id: "composer.stop", isReady: !model.isStopping) {
+      if model.offersStop {
+        let word: LocalizedStringKey = model.endsJob ? "End the job" : "Stop"
+        button(.stop, word, id: "composer.stop", isReady: !model.isStopping) {
           Task { await model.stop() }
         }
-        .keyboardShortcut(".", modifiers: .command).help("Stop")
+        .keyboardShortcut(".", modifiers: .command).help(word)
       }
       if model.offersSend {
         button(.send, "Send", id: "composer.send", isReady: composer.canSend, act: send)
@@ -160,7 +210,7 @@ struct Composer: View {
 
   private var newThread: some View {
     Button {
-      Task { if let new = await model.askInNewThread() { openThread(new) } }
+      submit(newThread: true)
     } label: {
       Banner(Text("Ask in a new thread"), symbol: "plus.bubble").contentShape(.capsule)
     }
@@ -204,9 +254,18 @@ struct Composer: View {
 
   private func send() {
     guard composer.canSend else { return }
-    sent += 1
-    didSend()
-    Task { await composer.send() }
+    submit(newThread: false)
+  }
+
+  private func submit(newThread: Bool, confirming warning: PhotoWarning? = nil) {
+    Task {
+      if newThread {
+        if let new = await model.askInNewThread(confirming: warning) { openThread(new) }
+      } else if await model.sendMessage(confirming: warning) {
+        sent += 1
+        didSend()
+      }
+    }
   }
 
   /// Pasted or dropped.

@@ -273,7 +273,8 @@ public struct LevelBar: View {
     Rectangle().fill(Tint.fill)
       .overlay(alignment: .bottom) { Rectangle().fill(Tint.ink).frame(height: filled) }
       .overlay(alignment: .bottom) {
-        Text(verbatim: shown == 0 ? zero : "\(shown)%").font(Letters.heading).monospacedDigit()
+        Text(verbatim: shown == 0 ? zero : Percent.words(shown)).font(Letters.heading)
+          .monospacedDigit()
           .dynamicTypeSize(...DynamicTypeSize.accessibility1)
           .foregroundStyle(filled > Self.foot ? Tint.onInk : Tint.ink)
           .padding(.bottom, filled > Self.foot ? Space.l : filled + Space.l)

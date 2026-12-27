@@ -34,6 +34,7 @@ public let registrations: [Registration] = [
   .wake(HeldReminders.self),
   .surface(UpdateSurface.self),
   .surface(OfferSurface.self),
+  .part(DraftSend.self),
   .part(DraftByHand.self),
   .part(SignInPart.self),
   .part(ConnectorPart.self),
@@ -48,4 +49,5 @@ public let registrations: [Registration] = [
   .surface(ComputersSurface.self),
   .card(ScreenHelpModule.self),
   .surface(ImportSurface.self),
+  .surface(SleepSurface.self),
 ]
