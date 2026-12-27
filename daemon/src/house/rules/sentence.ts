@@ -71,13 +71,15 @@ function sensedWords(s: Sensed & { margin?: number }, h: RuleHouse, isTurn: bool
   const margin = s.margin === undefined ? '' : `, with a margin of ${measured(s.what, s.margin)}`;
   return `${name} ${isTurn ? 'goes' : 'is'} ${s.op ?? ''} ${measured(s.what, Number(s.value))}${margin}`;
 }
+/** One number or word of a value. */
+const plain = (v: Json | undefined): string => (typeof v === 'object' ? JSON.stringify(v) : String(v));
 function standsWords({ state, ability, is }: Stands, h: RuleHouse): string {
   const [name, kind] = [nameOf(h, state), partIn(h, state)?.kind];
   if (ability === 'target') return `${name} is set to ${degrees(Number(is))}`;
-  if (ability === 'level') return `${name} is at ${String(is)}%`;
+  if (ability === 'level') return `${name} is at ${plain(is)}%`;
   if (ability === 'colour' || typeof is === 'object') return `${name} is at ${valueWords(ability, is)}`;
-  if (ability === 'white') return `${name} is at ${String(is)} K`;
-  return `${name} is ${kind === 'alarm' || ability !== 'cover' || is === 'open' ? String(is) : saying(ability, is)}`;
+  if (ability === 'white') return `${name} is at ${plain(is)} K`;
+  return `${name} is ${kind === 'alarm' || ability !== 'cover' || is === 'open' ? plain(is) : saying(ability, is)}`;
 }
 export function whenWordsOf(w: HouseWhen, h: RuleHouse): string {
   if ('sun' in w)
@@ -103,10 +105,10 @@ function condWords(c: Cond, h: RuleHouse): string {
 /** A value whole, where the word for what was done would leave something of it out. */
 function valueWords(ability: Ability, value: Value): string {
   if (ability === 'colour' && typeof value === 'object' && value !== null && !Array.isArray(value))
-    return `colour ${String(value['hue'])}° with ${String(value['saturation'])}%`;
+    return `colour ${plain(value['hue'])}° with ${plain(value['saturation'])}%`;
   if (typeof value === 'object' && value !== null && !Array.isArray(value) && 'volume' in value)
-    return `volume ${String(value['volume'])}%`;
-  if (ability === 'level') return `${String(value)}%`;
+    return `volume ${plain(value['volume'])}%`;
+  if (ability === 'level') return `${plain(value)}%`;
   return saying(ability, value);
 }
 
