@@ -71,16 +71,16 @@ test('pause.holders.daemon: "Do not restart it" leaves the battery and the owner
   assert.equal(pausedBy(d), 'owner+restart+power');
   const left = await goOn(d, 'restart');
   assert.equal(left['paused'], true);
-  assert.match(String(left['held']), BATTERY);
-  assert.match(String(left['held']), /Your own pause still stands\./);
+  assert.match(left['held'] as string, BATTERY);
+  assert.match(left['held'] as string, /Your own pause still stands\./);
   assert.equal(pausedBy(d), 'owner+power');
   const { restart } = (await d.phone.call('GET', '/host')) as { restart: { state: string } };
   assert.equal(restart.state, 'none');
   // The word of the owner ends their own pause and says what still holds.
   const own = await goOn(d);
   assert.equal(own['paused'], true);
-  assert.match(String(own['held']), BATTERY);
-  assert.doesNotMatch(String(own['held']), RESTART);
+  assert.match(own['held'] as string, BATTERY);
+  assert.doesNotMatch(own['held'] as string, RESTART);
   assert.equal(pausedBy(d), 'power');
   await feeds(d, { onMains: true, percent: 30 });
   await until('it goes on', () => pausedBy(d) === null);

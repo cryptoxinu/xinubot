@@ -37,6 +37,7 @@ function lab(wish: AlwaysReady | null = FOUR) {
     ...{ mayBegin: () => !x.isPaused, onBroken: () => void x.broken++, keeper: () => ready },
     mayGoOut: () => Promise.resolve(x.mayGoOut),
     isEnabled: () => x.isEnabled,
+    isPaused: () => x.isPaused,
   });
   const ready: MacReady = new MacReady({
     ...{ clock, log, life: () => life, word: () => x.wish, mayBegin: () => !x.isPaused },
