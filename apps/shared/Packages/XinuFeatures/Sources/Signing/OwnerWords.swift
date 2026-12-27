@@ -40,6 +40,7 @@ enum OwnerWords {
     case .takeover(let take):
       take.scope == .full ? "Take over your bot's computer" : "Solve the check on this page"
     case .mandate(let sheet): "Let \(sheet.bot) work without asking"
+    case .call(let call): "Call \(call.sheet.business) once"
     }
   }
 
@@ -68,6 +69,7 @@ enum OwnerWords {
     case .rollback: "Go back"
     case .takeover(let take): take.scope == .full ? "Take over" : "Solve it"
     case .mandate: "Let it do this"
+    case .call: CallWords.act
     }
   }
 
@@ -159,6 +161,8 @@ enum OwnerWords {
       case .release(let release):
         [("Version", release.version), ("Commit", release.commit), ("Its digest", release.digest)]
       case .mandate(let sheet): [("What it is for", sheet.purpose)]
+      // It has a page of its own, where all of it stands.
+      case .call(let call): [("Number", CallWords.number(call.sheet.number))]
       case .rollback(let rollback): [("Version", rollback.version)]
       case .takeover(let take):
         [

@@ -27,6 +27,7 @@ public let registrations: [Registration] = [
   .card(MandateModule.self),
   .card(ReminderModule.self),
   .card(ErrandModule.self),
+  .card(CallModule.self),
   .surface(MandatesSurface.self),
   .surface(ReminderSurface.self),
   .notices(ApprovalNotices.self),

@@ -1007,6 +1007,7 @@
       where words == ["trackers", "work", "company-metrics", "records"]:
         let request = try read(TrackerEditRequest.self, body)
         return try decideFigure(request.op, by: device)
+      case ("calls", "sign"): return try signCall(words[1], fields, device)
       case ("records", "undo"):
         let request = try read(RecordUndoRequest.self, body)
         let written = records.undo(
