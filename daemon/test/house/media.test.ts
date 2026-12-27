@@ -125,9 +125,13 @@ test('house.media.beside: the next title twice is two titles, a step goes on fro
   h.driver.answers.set(prt(1), () => new Promise((resolve) => void answers.push(resolve)));
   /** Both are asked before the first of them has an answer. */
   async function twice(values: [Value, Value], results: ['confirmed' | 'refused', 'confirmed' | 'refused']) {
-    const started = values.map((value) => h.act(1, 'media', value));
+    const started: ReturnType<typeof h.act>[] = [];
+    for (const value of values) {
+      started.push(h.act(1, 'media', value));
+      // Until this one has gone out, another one does not meet it.
+      await h.clock.advance(20);
+    }
     const ids = started.flatMap((s) => s.rows.map((r) => r.id));
-    await h.clock.advance(20);
     const volume = h.media(1)['volume'];
     for (const r of results) {
       answers.shift()?.(r);

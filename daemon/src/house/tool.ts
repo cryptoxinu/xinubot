@@ -295,7 +295,7 @@ export function houseTool(p: HouseToolParts): Tool {
       // It plays another title by now or none, and what stands in the log is still what a station wrote.
       const isText = log.some((l) => [l['value_from'], l['value_to']].some((v) => hasTitle(parsed(v))));
       // Why a rule ran names other things and rooms.
-      const ran = who.map((w) => String(w['ran'] ?? '')).join(' ');
+      const ran = who.map(({ ran: how }) => (typeof how === 'string' ? how : '')).join(' ');
       const rooms = readRoomRows(r).filter((x) => ran.includes(x.name));
       return answer(
         { part: row.name, reach, changes },

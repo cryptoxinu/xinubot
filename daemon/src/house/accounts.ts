@@ -90,7 +90,7 @@ export interface AccountsOptions {
   /** The way to one thing at home. Without it none of these is asked for anything. */
   near?: NearWay;
   /** The speakers of the house that code of ours speaks to, how loud each may be, and what is known of the others. */
-  speakers: (r: Reader) => Sought & { known: (Known & { loudest: number })[] };
+  speakers: (r: Reader) => Omit<Sought, 'known'> & { known: (Known & { loudest: number })[] };
 }
 
 /** Whether a request changes something. Its method does not say it: some things are switched with a GET. */
@@ -488,7 +488,10 @@ export class Accounts {
         const { known } = this.#o.store().readTx((r) => this.#o.speakers(r));
         // One that plays along and is not in the house has the limit that each has at first.
         const allowed = (of: string): Allowed => {
-          const { name = ANOTHER_SPEAKER, loudest = loudestOf({}) } = known.find((k) => k.ref === of) ?? {};
+          const { name, loudest } = known.find((k) => k.ref === of) ?? {
+            name: ANOTHER_SPEAKER,
+            loudest: loudestOf({}),
+          };
           const most = m.isNight === true ? byNight(loudest) : loudest;
           return { name, most: of === ref ? (m.most ?? most) : most };
         };
