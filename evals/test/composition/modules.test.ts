@@ -59,7 +59,7 @@ test('modules.real: the list that ships starts with no stand-in, every extension
       document: 'your files',
       ...{ file_job: 'your files', files_write: 'your files', house: 'the description of your home' },
       ...{ mail: 'your mail', schedule: 'your reminders and planned work', sheet: 'a table of yours' },
-      task: 'your tasks',
+      ...{ slack: 'your Slack', system: 'the systems that your bots have built', task: 'your tasks' },
     },
   );
   const tools = all.flatMap((x) => [
