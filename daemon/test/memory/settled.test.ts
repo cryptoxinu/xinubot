@@ -399,6 +399,39 @@ test('settled.protected: words that an end is kept in are as protected as what t
   assert.deepEqual(end?.knownTo, old?.knownTo);
 });
 
+test('settled.audience: a wrong reading opens nothing protected to those who may know of something else', async (t) => {
+  for (const [first, second] of [
+    [
+      ['My dentist is Dr Hollander', grave('doctor/dentist', 'Dr Hollander')],
+      ['My therapist is Ines Okoro', grave('doctor/therapist', 'Ines Okoro')],
+    ],
+    // One name for both: still two things.
+    [
+      ['My dentist is Dr Hollander', grave('doctor/dentist', 'Dr Hollander')],
+      ['My therapist is Dr Hollander', grave('doctor/therapist', 'Dr Hollander')],
+    ],
+    [
+      ['I get migraines', grave('condition', 'migraines')],
+      ['I had a stroke', grave('condition', 'a stroke')],
+    ],
+  ] as [Told, Told][])
+    for (const answer of ['settled', 'not_said'] as const) {
+      const s = captureLab(t);
+      s.settles = (_, quote) => ANSWERS[answer]?.(quote) ?? {};
+      s.writer = () => [{ ...first[1], who: 'everyone' }];
+      await s.say(s.chat(), `Tell everyone: ${first[0]}`);
+      assert.deepEqual([s.facts()[0]?.knownTo, s.facts()[0]?.knownBy], [null, 'owner'], first[0]);
+      s.writer = () => [{ ...second[1], updates: row(textOf(first[1]['value'])) }];
+      const { messageId } = await s.say(s.chat(), second[0]);
+      const [now] = s.facts(`source_msg = '${messageId}'`);
+      assert.equal(now?.knownTo?.length, 1, `${second[0]} (${answer}): ${JSON.stringify(now)}`);
+      // The words by which it is said to be over are as protected.
+      s.writer = () => [over(second, second[0]), { ...over(second, 'over'), updates: row(textOf(first[1]['value'])) }];
+      await s.say(s.chat(), `${second[0]}, and that is over`);
+      for (const f of s.facts("predicate LIKE 'status/said%'")) assert.equal(f.knownTo?.length, 1, f.value);
+    }
+});
+
 test('settled.together: neither a short list, nor a small budget, nor many rows tells one side alone', async (t) => {
   const s = captureLab(t);
   s.writer = () => [PORTO[1]];

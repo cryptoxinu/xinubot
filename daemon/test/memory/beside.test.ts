@@ -177,13 +177,15 @@ test('beside.asked: in doubt both stay and one card asks, for medicine and aller
 
   const nuts: [string, JsonObject] = ['I am allergic to nuts', med('nuts', { predicate: 'allergic_to' })];
   const eggs = (updates: string): JsonObject => med('eggs', { predicate: 'allergic_to', updates });
-  const plain = await two(t, nuts, ['I am allergic to eggs', () => eggs('')]);
-  assert.deepEqual([plain.values, plain.cards], [['nuts', 'eggs'], 0], 'nothing says that one changed');
+  const plain = await two(t, nuts, ['I am allergic to eggs', eggs]);
+  assert.deepEqual([plain.values, plain.cards], [['nuts', 'eggs'], 0], 'no word of the first');
+  const { items } = await plain.s.find('What am I allergic to?');
+  assert.equal(items[0]?.unsettled?.sides.length, 2, 'the reading points at it, so the two are told together');
   for (const [answer, left] of [
     ['Keep both', ['nuts', 'eggs']],
     ['Yes, the allergy to nuts is over', ['eggs']],
   ] as const) {
-    const r = await two(t, nuts, ['I am allergic to eggs now', eggs]);
+    const r = await two(t, nuts, ['I am allergic to eggs, not nuts', eggs]);
     assert.deepEqual([r.values, r.cards], [['nuts', 'eggs'], 1]);
     await r.s.tap(r.s.cards()[0]?.id ?? '', answer);
     assert.deepEqual(values(r.s), left);
@@ -208,7 +210,7 @@ test('beside.asked: in doubt both stay and one card asks, for medicine and aller
     ["I'm deaf in my left ear", ill('deaf in my left ear')],
     ['I get migraines', (updates) => ill('migraines', { updates })],
   );
-  assert.deepEqual([conditions.values.length, conditions.cards], [2, 1]);
+  assert.deepEqual([conditions.values.length, conditions.cards], [2, 0]);
 });
 
 test('beside.instead: one thing in the place of another ends the old one once the owner says so, under a key of its own', async (t) => {

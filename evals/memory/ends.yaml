@@ -92,22 +92,22 @@
 - known: { say: The review is on Monday., subject: the review, predicate: day, value: Monday }
   new: { say: 'No, the review is on Tuesday.', subject: the review, predicate: day, value: Tuesday }
   over: true
-- known: { say: The choir meets in the old hall., subject: the choir, predicate: place, value: the old hall }
+- known: { say: The choir meets in the old hall., subject: the choir, predicate: meets in, value: the old hall }
   new:
     {
       say: 'If the roof leaks, the choir meets in the school.',
       subject: the choir,
-      predicate: place,
+      predicate: meets in,
       value: the school,
     }
   over: false
 - known:
-    { say: The book club meets at the library., subject: the book club, predicate: place, value: the library }
+    { say: The book club meets at the library., subject: the book club, predicate: meets in, value: the library }
   new:
     {
       say: The book club meets at the bakery for this week only.,
       subject: the book club,
-      predicate: place,
+      predicate: meets in,
       value: the bakery,
     }
   over: false
@@ -156,12 +156,12 @@
       value: Rom,
     }
   over: false
-- known: { say: The van is parked in the yard., subject: the van, predicate: place, value: the yard }
+- known: { say: The van is parked in the yard., subject: the van, predicate: meets in, value: the yard }
   new:
     {
       say: From May 2099 on the van is parked in the street.,
       subject: the van,
-      predicate: place,
+      predicate: meets in,
       value: the street,
     }
   over: false
