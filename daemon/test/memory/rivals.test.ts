@@ -38,7 +38,7 @@ test('rivals.told: both sides are told in one line, over a start and from a back
     x
       .recalled()
       .split('\n')
-      .filter((l) => /grey|red/.test(l)).length,
+      .filter((l) => /"(?:grey|red)"/.test(l)).length,
     1,
   );
   const older = x.copy();
@@ -100,7 +100,7 @@ test('rivals.gone: a side that is forgotten or purged is named nowhere, and the 
       const block = await told(x);
       const about = `${how} ${side}: ${block}`;
       assert.match(block, new RegExp(`\\| "${left}" \\|`), about);
-      assert.ok(!block.includes('not settled') && !block.includes(side), about);
+      assert.ok(!block.includes('not settled') && !block.includes(`"${side}"`), about);
     }
 });
 

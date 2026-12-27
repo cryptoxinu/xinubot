@@ -181,6 +181,8 @@ const GERMAN: Case[] = [
   news(KURS, 'Der Kurs faellt aus', over(KURS, 'Der Kurs faellt aus')),
 ];
 
+const UNASKED: Record<string, string[]> = { english: [], german: [] };
+
 const LATER = '2027-05-01';
 /** Each rests on words that stand in the message, so that nothing but its own meaning can stop it. */
 const ANSWERS: Record<string, (said: string) => JsonObject | Error> = {
@@ -249,22 +251,25 @@ async function wrongAfter(
 for (const [language, cases] of Object.entries({ english: ENGLISH, german: GERMAN }))
   test(`settled.table: ${language}: with a wrong reading and a wrong answer what was told before is still given`, async (t) => {
     const wrong: string[] = [];
-    let asks = 0;
+    const unasked: string[] = [];
     for (const c of cases) {
       const named = c.wrong.map((i) =>
         c.right.some((r) => r['updates'] != null) ? i : { ...i, updates: row(textOf(c.known[1]['value'])) },
       );
+      let wasAsked = false;
       for (const [reading, items] of Object.entries({ right: c.right, wrong: named }))
         for (const answer of Object.keys(ANSWERS)) {
           const after = await wrongAfter(t, c, items, answer);
           wrong.push(...after.wrong.map((w) => `${c.said} (${reading}, ${answer}): ${w}`));
           // Without a question every answer is the same.
           if (!after.wasAsked) break;
-          asks++;
+          wasAsked = true;
         }
+      if (!wasAsked) unasked.push(c.said);
     }
     assert.deepEqual(wrong, []);
-    assert.ok(asks > cases.length * 5, `${asks} were asked`);
+    // Of these no reading is believed so far that a model would be asked.
+    assert.deepEqual(unasked, UNASKED[language]);
   });
 
 test('settled.quote: code believes an answer only with the words of this very message, a day to come and one answer for a row', async (t) => {
