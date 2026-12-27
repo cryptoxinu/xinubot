@@ -19,10 +19,11 @@ import { serviceAsker } from './outside.ts';
 import { ClientDocument } from './client-metadata.ts';
 import type { AccountHolds, Parts } from './parts.ts';
 import { Pauses } from './pause.ts';
-import { guardNames, refuseOrphans, registerConnectGuard } from './registry.ts';
+import { guardNames, refuseOrphans, registerConnectGuard, registerConnectionSource } from './registry.ts';
 import { Removals } from './remove.ts';
 import { Access } from './renewal.ts';
 import { Connections } from './service.ts';
+import { SITES, SiteAccounts, siteSource } from './sites.ts';
 import { connectionsTool } from './tool.ts';
 import { Views } from './views.ts';
 
@@ -94,6 +95,10 @@ export function connectionsModule(o: {
       made = { flow, health, removals, access, port };
       h.provide('connections', port);
       h.provide('openServices', new OpenServices(parts));
+      if (SITES.open) {
+        h.provide('siteConnections', new SiteAccounts(parts));
+        registerConnectionSource('site', siteSource);
+      }
       mountAccounts({ connections: () => port, store });
       pauses.register();
       h.extend('devices', (d) => d.onDisowned(namedOfConnections));
