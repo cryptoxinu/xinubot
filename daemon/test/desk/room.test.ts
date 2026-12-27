@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { COPIES_MOST, GB, roomFor } from '../../src/desk/room.ts';
+import { COPIES_MOST, GB, VOLUME_LEAST, roomFor } from '../../src/desk/room.ts';
 import { sizeFor } from '../../src/desk/size.ts';
 import type { MacDisk } from '../../src/desk/types.ts';
 import { newGuest } from './facts.ts';
@@ -48,6 +49,17 @@ test('room.start_disk: 110 GB stay free for others after all that the guest may 
     ...{ kind: 'full', where: 'start_disk', have: least - 1, need: least },
   });
   assert.equal(start({ startDiskFree: NaN }).kind, 'full');
+});
+
+test('room.one_size: the disk that Xinu Host makes is the one that is reckoned with, and the volume of the setup holds it', () => {
+  const read = (path: string, number: RegExp): number => {
+    const found = number.exec(readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8'))?.[1];
+    return Number(found?.replaceAll('_', '') ?? assert.fail(`${path} has no such number any more`));
+  };
+  const maker = 'apps/mac/Packages/OwnMac/Sources/OwnMac/FrameworkTools.swift';
+  assert.equal(read(maker, /static let diskBytes = ([\d_]+)/), size.diskBytes);
+  const volume = read('scripts/home-setup.sh', /^MAC_GB=(\d+)$/m) * GB;
+  assert.ok(volume >= size.diskBytes + COPIES_MOST + VOLUME_LEAST);
 });
 
 test('room.reserved: what macOS keeps for the volume is not asked of the start disk once more', () => {
