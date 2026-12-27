@@ -1,5 +1,4 @@
 import type { Reader } from '../engine/rows.ts';
-import type { Mandates } from '../policy/mandates/index.ts';
 import { findMandate } from '../policy/mandates/rows.ts';
 import type { Tx } from '../store/index.ts';
 import type { Holds } from './holds.ts';

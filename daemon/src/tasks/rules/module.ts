@@ -31,8 +31,10 @@ export const taskRulesModule = (): DaemonModule => ({
     };
     const strict = (r: Parameters<WorkRules['of']>[0]): WorkRules => (isWorkOwed(r) ? UNREAD_RULES : rules);
     setWorkRules({
-      came: rules.came,
-      stands: rules.stands,
+      came: (t, a, came, now) => {
+        rules.came(t, a, came, now);
+      },
+      stands: (r, runId, now) => rules.stands(r, runId, now),
       holds: (r, runId, now) => strict(r).holds(r, runId, now),
       of: (r, a, now) => strict(r).of(r, a, now),
       wordsOf: (r, id) => (isUnread(id) ? UNREAD_RULES : rules).wordsOf(r, id),
