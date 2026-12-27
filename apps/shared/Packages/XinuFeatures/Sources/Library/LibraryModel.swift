@@ -234,9 +234,7 @@ final class LibraryModel {
         for row in list.tasks {
           if let space = question.space, row.space != space { continue }
           let item = LibraryAbility(bot: bot, row: row)
-          if question.matches(row.title, row.line, row.when, row.name),
-            seen.insert(item.id).inserted
-          {
+          if question.includes(item), seen.insert(item.id).inserted {
             abilities.append(item)
           }
         }
