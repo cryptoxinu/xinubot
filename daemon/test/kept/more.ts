@@ -41,6 +41,8 @@ export const UNDONE: Readonly<Record<string, string>> = {
   'PUT /link/choice': NEEDS_OTHER,
   'PUT /link/relay': NEEDS_OTHER,
   'POST /link/more': NEEDS_OTHER,
+  'PUT /owner-place': NEEDS_OTHER,
+  'DELETE /owner-place': NEEDS_OTHER,
   'POST /cards/{id}/notify': NOT_DONE,
   'POST /views/{id}/simpler': 'only for a view that holds more than its card shows, and here there is none',
   'POST /tasks/{id}/cancel': NOT_DONE,

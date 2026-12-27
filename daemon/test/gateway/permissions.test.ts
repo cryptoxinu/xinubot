@@ -36,6 +36,8 @@ const CLI: RouteId[] = [
   ] as const),
   ...(['POST /blobs', 'POST /blobs/parts', 'POST /blobs/join', 'WS /stream', 'POST /sync/ledger'] as const),
   ...(['POST /backup/run', 'POST /backup/test'] as const),
+  // Taking back that the phone may say where it is, which gives nothing away (R-589).
+  ...(['DELETE /owner-place'] as const),
   // The plans that the owner pays: the programs of the vendors, and signing in and out there (R-579).
   ...(['POST /runtime/install/{runtime}', 'POST /models/doors/{id}', 'POST /models/sign-ins/{id}'] as const),
 ];
@@ -119,7 +121,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
     },
   });
   const cli = await add('cli');
-  assert.equal(own.length, 15);
+  assert.equal(own.length, 16);
   for (const { id, route, path } of own) {
     const field = id === 'POST /devices/enrol' ? 'owner' : 'authority';
     const [kind = 'resume'] = route.approvalKey ?? [];
@@ -173,6 +175,7 @@ const SIGNED: Record<string, JsonObject> = {
   house_remove: {},
   house_no_heat: { part: 'prt_1', name: 'Kettle' },
   link_relay: { url: 'https://relay.example/', billDay: 14 },
+  owner_place: {},
   site_fill: {
     ...{
       account: 'acc_1',
