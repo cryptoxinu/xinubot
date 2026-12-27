@@ -51,12 +51,18 @@
     let start: DemoStart
     let desk: Desk
     @State private var demo: Demo?
+    @State private var windows = KeptWindows(defaults: nil)
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
       if let demo {
         AppView(
           client: demo.client, scanner: demo.scanner, desk: desk, extras: demo.screens
         )
+        .environment(\.openKeptWindow, { [windows] in windows.open($0) })
+        .onAppear {
+          windows.start(client: demo.client, desk: desk) { [openWindow] in openWindow(id: "main") }
+        }
         .preferredColorScheme(start.isDark.map { $0 ? .dark : .light })
         // For what is drawn with a line instead of glass. The colours have a switch of their own.
         .transformEnvironment(\._colorSchemeContrast) { if start.wantsContrast { $0 = .increased } }

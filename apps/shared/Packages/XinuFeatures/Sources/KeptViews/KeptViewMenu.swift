@@ -13,10 +13,18 @@ struct KeptViewItems: View {
   let stage: Stage
   /// The page of the view closes when the view goes.
   var close: () -> Void = {}
+  @Environment(\.openKeptWindow) private var openWindow
 
   var body: some View {
     Group {
       if let view = model.view(id) {
+        if let openWindow {
+          Button("Open in New Window", systemImage: "macwindow.badge.plus") {
+            openWindow(view.id)
+          }
+          .accessibilityIdentifier("view.window.open")
+          Divider()
+        }
         let (pin, home) = (view.places.pin, view.places.home)
         Button(
           pin ? "Unpin from \(bot.name)" : "Pin to \(bot.name)",
@@ -56,6 +64,7 @@ struct KeptViewButton: View {
   let stage: Stage
   let close: () -> Void
   @Environment(KeptViewsModel.self) private var model: KeptViewsModel?
+  @Environment(\.openKeptWindow) private var openWindow
 
   var body: some View {
     if let model, model.views != nil {
@@ -66,7 +75,15 @@ struct KeptViewButton: View {
       }
       .menuIndicator(.hidden).buttonStyle(.plain).help("More")
       .accessibilityIdentifier("view.menu")
+      .focusedSceneValue(\.openCurrentView, openAction)
     }
+  }
+
+  private var openAction: (() -> Void)? {
+    guard let openWindow, model?.view(id) != nil, model?.busy.contains(id) == false else {
+      return nil
+    }
+    return { openWindow(id) }
   }
 }
 

@@ -13,16 +13,17 @@ enum Start {
   }
 }
 
-/// The owner's app for the Mac, with one window.
+/// The main window owns the talk and every decision to sign.
 struct XinuMacApp: App {
   static let title = "Xinu Bot"
 
   @NSApplicationDelegateAdaptor private var delegate: MacDelegate
   @State private var desk = Desk()
+  @State private var windows = KeptWindows()
 
   var body: some Scene {
     Window(Self.title, id: "main") {
-      MacRoot(client: delegate.client, desk: desk)
+      MacRoot(client: delegate.client, desk: desk, windows: windows)
         .frame(
           minWidth: Size.Mac.smallestWindow.width, minHeight: Size.Mac.smallestWindow.height
         )
@@ -51,6 +52,8 @@ private struct PlusKey: View {
 private struct MacRoot: View {
   let client: Client
   let desk: Desk
+  let windows: KeptWindows
+  @Environment(\.openWindow) private var openWindow
 
   var body: some View {
     #if DEBUG
@@ -63,5 +66,9 @@ private struct MacRoot: View {
   /// A Mac shows a code and scans none, so there is no camera.
   private var app: some View {
     AppView(client: client, scanner: CodeScanner { _ in EmptyView() }, desk: desk)
+      .environment(\.openKeptWindow, { [windows] in windows.open($0) })
+      .onAppear {
+        windows.start(client: client, desk: desk) { [openWindow] in openWindow(id: "main") }
+      }
   }
 }

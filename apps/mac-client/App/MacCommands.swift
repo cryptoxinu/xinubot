@@ -7,6 +7,7 @@ import XinuFeatures
 struct MacCommands: Commands {
   let desk: Desk
   @FocusedValue(\.toggleBotComputer) private var toggleComputer
+  @FocusedValue(\.openCurrentView) private var openView
 
   var body: some Commands {
     CommandGroup(replacing: .appSettings) {
@@ -14,6 +15,8 @@ struct MacCommands: Commands {
     }
     CommandGroup(replacing: .newItem) {
       Button("New Talk") { desk.newTalk() }.keyboardShortcut("n").disabled(!isInTalk)
+      Button("Open in New Window") { openView?() }
+        .keyboardShortcut("n", modifiers: [.command, .option]).disabled(isBusy || openView == nil)
       // It is there without any bot too.
       Button("New Bot…") { desk.go(to: .newBot) }
         .keyboardShortcut("n", modifiers: [.command, .shift]).disabled(!desk.isReady)
