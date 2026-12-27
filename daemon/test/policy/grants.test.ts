@@ -211,7 +211,8 @@ test('grants.private: one for a task of a talk that is private to another device
   assert.ok(typeof label === 'string' && here[standing].place === label && here[own].place === label);
   const { words = '', ...rest } = there[own] ?? { id: own };
   assert.equal(words, 'A permission for work of a talk that is only on another device.');
-  assert.deepEqual(Object.keys(rest).sort(), ['counts', 'id', 'notAfter', 'state', 'uses']);
+  // Neither how often it was used nor until when it counts: both tell of that talk (R-127).
+  assert.deepEqual(rest, { id: own, state: 'in_force', counts: true });
   await p.route('POST /grants/{id}/revoke', { params: { id: own }, body: {} }, p.context(mac));
   assert.equal(p.grantRow(own).state, 'revoked');
 });
