@@ -42,6 +42,9 @@ const OF_THE_CLOCK: Readonly<Record<string, (e: LoggedError) => boolean>> = {
       (e: LoggedError) => isLate(e, NO_ANSWER),
     ]),
   ),
+  // The same late answer. This call changes something, so what became of it is unknown.
+  'helper.awake': ({ error, message }) =>
+    error === 'outcome_unknown' && message === 'system.keep_awake got no answer',
   // The dates of Xinu Host are read from its last answer about itself, and there was none.
   'dates.source': ({ source, error, message }) =>
     source === 'host' && error === 'tool_failed' && message === 'Xinu Host did not answer',
@@ -71,11 +74,15 @@ test('attention.clock_errors: the errors that a clock which jumps causes are kno
   assert.ok(at('module.off', 'timeout', START, { module: 'skills' }));
   assert.ok(at('helper.health', 'timeout', 'system.health got no answer'));
   assert.ok(at('engine.host_probe', 'timeout', 'the host got no answer'));
+  assert.ok(at('helper.awake', 'outcome_unknown', 'system.keep_awake got no answer'));
   assert.ok(at('dates.source', 'tool_failed', 'Xinu Host did not answer', host));
   for (const is of [
     at('module.off', 'timeout', START, { module: 'push' }),
     at('module.off', 'tool_failed', 'its file is broken', { module: 'skills' }),
     at('engine.host_probe', 'TypeError'),
+    at('helper.awake', 'outcome_unknown', 'Xinu Host went away'),
+    at('helper.awake', 'tool_failed', 'system.keep_awake got no answer'),
+    at('mail.send', 'outcome_unknown', 'system.keep_awake got no answer'),
     at('scheduler.host_probe', 'tool_failed', 'the disk could not be read or written'),
     at('dates.source', 'TypeError', undefined, host),
     at('dates.source', 'tool_failed', 'Xinu Host did not answer', { source: 'relay' }),
