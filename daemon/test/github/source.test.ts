@@ -25,10 +25,12 @@ const credentials: Credentials = {
 
 type ByEvent = Extract<Trigger, { kind: 'event_source' }>;
 function watching(params: JsonObject = {}): Watch<ByEvent> {
-  const names = Array.isArray(params['repos']) ? params['repos'] : [repo];
+  const names = Array.isArray(params['repos'])
+    ? params['repos'].filter((name) => typeof name === 'string')
+    : [repo];
   const selection = {
     ownerId: 7,
-    repos: Object.fromEntries(names.map((name, i) => [String(name), { id: 11 + i, defaultBranch: 'main' }])),
+    repos: Object.fromEntries(names.map((name, i) => [name, { id: 11 + i, defaultBranch: 'main' }])),
     maxRunsPerDay: 5,
   };
   const trigger: ByEvent = {
