@@ -203,6 +203,51 @@ test('prepare.exact_text: the answer has the very text that is signed and sent, 
   assert.deepEqual([q.text, sha256Hex(q.text)], [MINE, q.content.payloadSha256]);
 });
 
+test('prepare.approved: a second Send cannot take back an approval, but Undo still can', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.text();
+  const p = await x.prepare(d);
+  x.sign(p);
+  const before = x.card(d).body;
+  const asked = x.channel.asked.length;
+  assert.equal(await codeOf(x.prepare(d, { rev: d.rev })), 'conflict');
+  assert.equal(x.channel.asked.length, asked);
+  assert.equal(actions(x), 1);
+  assert.deepEqual(x.states(d, p.actionId), ['prepared', 'approved', 'open']);
+  assert.deepEqual(x.card(d).body, before);
+
+  await x.tap(d, { action: 'undo', actionId: p.actionId });
+  assert.deepEqual(x.states(d, p.actionId), ['open', 'superseded', 'open']);
+  await x.wait(UNDO_MS);
+  assert.deepEqual(x.service.texts(), []);
+});
+
+test('prepare.approved_during_prepare: another device approves while Send waits', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.text();
+  const p = await x.prepare(d);
+  const { rev, actionId, state } = x.now(d);
+  x.channel.during = (what) => {
+    if (what !== 'writers') return;
+    x.channel.during = null;
+    x.sign(p);
+  };
+  const e = await errorOf(x.prepare(d, { rev, text: MINE, device: OTHER }));
+  assert.equal(e.code, 'conflict');
+  assert.equal((e.details as JsonObject)['text'], x.shown(d));
+  assert.equal(actions(x), 1);
+  const body = x.card(d).body;
+  assert.deepEqual([body.rev, body.actionId, body.state, body.text], [rev, actionId, state, x.shown(d)]);
+  assert.deepEqual(x.states(d, p.actionId), ['prepared', 'approved', 'open']);
+  assert.equal(body.undoUntil, x.clock.now() + UNDO_MS);
+
+  await x.tap(d, { action: 'edit', rev, text: MINE }, OTHER);
+  assert.deepEqual(x.states(d, p.actionId), ['open', 'superseded', 'open']);
+  assert.equal(x.card(d).body.text, MINE);
+  await x.wait(UNDO_MS);
+  assert.deepEqual(x.service.texts(), []);
+});
+
 const between: Record<string, (x: OutboundTest, id: string) => unknown> = {
   edit: (x, id) => x.tap(id, { action: 'edit', rev: 1, text: 'From the phone.' }, OTHER),
   discard: (x, id) => x.tap(id, { action: 'discard', rev: 1 }, OTHER),
