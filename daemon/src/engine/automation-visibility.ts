@@ -9,14 +9,26 @@ const threads = `LEFT JOIN threads request ON request.id = a.origin_thread
   LEFT JOIN threads delivery ON delivery.id = a.thread_id`;
 const saved = "'automation_run_audience:' || o.id";
 
-// A clock tie or rollback must not let a new automation claim a pre-existing, unsnapshotted run.
+// A single known private owner can still see a removed automation from before per-run snapshots.
+const legacy = `(SELECT m.value FROM meta m
+  WHERE m.key = 'automation_audience:' || o.bot || '/' || o.automation
+    AND (SELECT count(DISTINCT value) FROM json_each(m.value)) = 1)`;
+// After creation has marked every prior run, membership no longer depends on wall-clock order.
+const current = `(a.created_at <= o.created_at OR EXISTS (
+  SELECT 1 FROM meta WHERE key = 'automation_boundary:' || a.bot || '/' || a.slug
+  AND created_at = a.created_at))`;
+
 export function markPriorRuns(t: Tx, a: { bot: string; slug: string; createdAt: number }): void {
   t.prepare(
     `INSERT INTO meta (key, value, created_at)
-     SELECT ${saved}, '[0]', o.created_at FROM runs o
-     WHERE o.bot = ? AND o.automation = ? AND o.created_at >= ?
+     SELECT ${saved}, coalesce(${legacy}, '[0]'), o.created_at FROM runs o
+     WHERE o.bot = ? AND o.automation = ?
      ON CONFLICT(key) DO NOTHING`,
-  ).run([a.bot, a.slug, a.createdAt]);
+  ).run([a.bot, a.slug]);
+  t.prepare(
+    `INSERT INTO meta (key, value, created_at) VALUES (?, '1', ?)
+     ON CONFLICT(key) DO UPDATE SET created_at = excluded.created_at`,
+  ).run([`automation_boundary:${a.bot}/${a.slug}`, a.createdAt]);
 }
 
 /** Pin the audience to each originating run before its slug can be reused, even in the same
@@ -27,7 +39,7 @@ export function keepAutomationAudience(t: Tx, bot: string, slug?: string): void 
     `INSERT INTO meta (key, value, created_at)
      SELECT ${saved}, ${audience}, a.created_at
      FROM automations a ${threads} JOIN runs o ON o.bot = a.bot AND o.automation = a.slug
-     WHERE a.bot = ? AND (? IS NULL OR a.slug = ?) AND o.created_at >= a.created_at
+     WHERE a.bot = ? AND (? IS NULL OR a.slug = ?) AND ${current}
      ON CONFLICT(key) DO NOTHING`,
   ).run(params);
   t.prepare(
@@ -48,7 +60,8 @@ export function keepAutomationAudience(t: Tx, bot: string, slug?: string): void 
 const runAudience = `coalesce(
   (SELECT value FROM meta WHERE key = ${saved}),
   (SELECT ${audience} FROM automations a ${threads}
-   WHERE a.bot = o.bot AND a.slug = o.automation AND a.created_at <= o.created_at),
+   WHERE a.bot = o.bot AND a.slug = o.automation AND ${current}),
+  (SELECT ${legacy} WHERE NOT EXISTS (SELECT 1 FROM automations WHERE bot = o.bot AND slug = o.automation)),
   (SELECT json_array(h.private_to) FROM threads h WHERE h.id = o.thread_id AND h.private_to IS NOT NULL
    AND NOT EXISTS (SELECT 1 FROM automations WHERE bot = o.bot AND slug = o.automation)
    AND NOT EXISTS (SELECT 1 FROM meta WHERE key = 'automation_audience:' || o.bot || '/' || o.automation)),
@@ -62,7 +75,7 @@ export const visibleOrigin = `o.thread_id IN (SELECT id FROM threads WHERE priva
 export const awayAudience = `CASE WHEN o.automation IS NULL THEN 'other'
   WHEN NOT (${visibleOrigin}) THEN CASE
     WHEN NOT EXISTS (SELECT 1 FROM meta WHERE key = ${saved})
-      AND EXISTS (SELECT 1 FROM automations WHERE bot = o.bot AND slug = o.automation AND created_at <= o.created_at)
+      AND EXISTS (SELECT 1 FROM automations a WHERE a.bot = o.bot AND a.slug = o.automation AND ${current})
     THEN 'current_private' ELSE 'private' END
   WHEN EXISTS (SELECT 1 FROM meta WHERE key = ${saved}) THEN 'removed'
   ELSE 'current' END`;
