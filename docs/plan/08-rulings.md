@@ -6189,6 +6189,9 @@ a device tells, so nothing polls.
 3. **A restart in the middle.** A firing is an occurrence of L19: not lost, not twice. Each act is a value to set,
    so doing it again changes nothing. A firing that is older than its window when the host is back (5 minutes
    unless the rule says otherwise) is not run; the log says "Missed: the server was down from 02:10 to 02:31."
+   The first word of a thing that nobody has heard for longer than that window says how it is and not when it
+   became so: it is written, starts nothing, and the log of the rule holds `unseen`. After a shorter silence it
+   starts the rule.
    A step "after 5 minutes" is an occurrence of its own and survives the restart.
 4. **A device does not answer.** The act is tried for 10 seconds, twice more. Then the rule goes on with its other
    parts and the log holds "Hall light did not answer". Nothing is kept for later: a lamp does not come on at
