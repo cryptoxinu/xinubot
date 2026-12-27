@@ -6,7 +6,7 @@
  * the reader.
  */
 import { type ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { type IncomingMessage, type ServerResponse, createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -103,6 +103,7 @@ interface Place {
   env: Record<string, string>;
   proxyPort: number;
   ports: number[];
+  more?: string[];
 }
 /** On a Mac: the sandbox and the rules that ship. Else plainly, in a network that has nothing but this machine. */
 async function start(p: Place, args: string[]): Promise<Up> {
@@ -136,8 +137,8 @@ async function start(p: Place, args: string[]): Promise<Up> {
       proxy: { id: 'trial', host: '127.0.0.1', port: p.proxyPort, username: 'trial', password: 'trial' },
       limits: { ...JOB_LIMITS, memoryBytes: 3 * 1024 ** 3, processes: 16, timeoutMs: Infinity },
       reach: {
-        ...{ readFiles: [], readRoots: [dirname(program)], writeRoots: [p.home, p.work] },
-        ...{ startRoots: [dirname(program)], noStart: [], noStartRoots: [p.home, p.work], noRead: [] },
+        ...{ readFiles: [], readRoots: [dirname(program)], writeRoots: [p.home, p.work, ...(p.more ?? [])] },
+        ...{ startRoots: [dirname(program)], noStart: [], noStartRoots: [p.home, p.work, ...(p.more ?? [])], noRead: [] },
       },
     },
     new AbortController().signal,
@@ -157,6 +158,8 @@ interface Setup {
   bare?: boolean;
   /** After its first turn the model answers only this, until the program gives up or the time is over. */
   bad?: { status: number; body: unknown };
+  /** The program's own folder is a link to one that several talks share, as those of one sign-in would. */
+  shared?: string;
 }
 const CLOSED = ['tools: []', 'excludeDefaultComponents: true', 'commandExecutionPolicy: off', 'subagent: false'];
 const PAIR = ['desk', 'lamp'];
@@ -171,6 +174,8 @@ const SETUPS: Setup[] = [
   { name: 'hostile project', agent: CLOSED, tools: PAIR, eager: PAIR, hostile: true },
   { name: 'a limit', agent: CLOSED, tools: PAIR, eager: PAIR, bad: refusal(429, 'RESOURCE_EXHAUSTED', 'Quota is used up.') },
   { name: 'a sign-in that is gone', agent: CLOSED, tools: PAIR, eager: PAIR, bad: refusal(401, 'UNAUTHENTICATED', 'No.') },
+  { name: 'one of two at a shared folder', agent: CLOSED, tools: PAIR, eager: PAIR, shared: join(base, 'shared') },
+  { name: 'the other of the two', agent: CLOSED, tools: ['cellar', 'desk'], eager: ['cellar', 'desk'], shared: join(base, 'shared') },
   { name: 'nobody signed in', agent: CLOSED, tools: PAIR, eager: PAIR, bare: true },
 ];
 
@@ -182,7 +187,7 @@ function lay(setup: Setup, p: Place, tools: Tools): void {
   };
   put(join(p.home, '.gemini', 'antigravity-cli', 'settings.json'), {
     ...(setup.bare === true ? {} : { modelProvider: 'gemini' }),
-    ...{ agentMode: '', toolPermission: 'request-review', trustedWorkspaces: [p.work], useG1Credits: false, sharedServer: 'off' },
+    ...{ agentMode: '', toolPermission: 'request-review', trustedWorkspaces: setup.shared === undefined ? [p.work] : [], useG1Credits: false, sharedServer: 'off' },
     permissions: {
       deny: ['command(*)', 'read_file(*)', 'write_file(*)', 'read_url(*)', 'execute_url(*)', 'download_url(*)'],
       allow: ['mcp(xinu/*)'],
@@ -281,6 +286,12 @@ async function run(setup: Setup): Promise<string> {
   const dir = mkdtempSync(join(base, 'run-'));
   const ports = [tools.port, ...(setup.bare === true ? [] : [Number(new URL(modelUrl).port)])];
   const p = placeOf(dir, modelUrl, setup.bare === true, await wayOut(setup.name), ports);
+  if (setup.shared !== undefined) {
+    mkdirSync(setup.shared, { recursive: true });
+    mkdirSync(join(p.home, '.gemini'), { recursive: true });
+    symlinkSync(setup.shared, join(p.home, '.gemini', 'antigravity-cli'));
+    p.more = [setup.shared];
+  }
   lay(setup, p, tools);
   const talk = new Talk(await start(p, argsOf(setup)));
   try {
@@ -302,6 +313,12 @@ async function run(setup: Setup): Promise<string> {
       const id = String(talk.events.find((e) => e['event'] === 'init')?.['conversation_id']);
       say(`its own records name: ${records(p.home, offered).join(' ;; ') || 'none of them'}`);
       say(`its record read as a list: ${declared(p.home, id, offered).join(' ;; ') || 'there is none'}`);
+      if (setup.name === 'locked') say(`models: ${await models(p)}`);
+      if (setup.shared !== undefined) {
+        model.next = { name: 'mcp_xinu_desk', args: { operation: 'read', toolSummary: 'a trial' } };
+        model.mark = 'mark-tool';
+        say(`it uses a tool: ${JSON.stringify(await talk.ask('Please go on. mark-tool')).slice(0, 200)}`);
+      }
       if (setup.name === 'locked') say(`the shape of its record:\n${shape(p.home, id)}`);
     }
     if (setup.bad !== undefined) {
@@ -434,6 +451,17 @@ const shape = (home: string, id: string): string =>
     .flatMap(([about, data]) => [about, ...(texts(data) ?? []).map(([at, t]) => `  ${at} (${t.length}) ${JSON.stringify(t.replaceAll(base, '<trial>').slice(0, 90))}`)])
     .slice(0, 140)
     .join('\n');
+
+/** The models that it lists. */
+async function models(p: Place): Promise<string> {
+  const up = await start(p, ['models']);
+  let said = '';
+  for (const from of [up.stdout, up.stderr]) from.on('data', (b: Buffer) => (said += b.toString()));
+  up.stdin.end();
+  await Promise.race([up.ended, later(10_000)]);
+  await up.end();
+  return said.trim().slice(0, 1500) || 'nothing';
+}
 
 /** What an adapter needs to know of the whole lock. */
 async function locked(s: Setup, p: Place, talk: Talk, model: StandIn, say: (w: string) => void): Promise<void> {
