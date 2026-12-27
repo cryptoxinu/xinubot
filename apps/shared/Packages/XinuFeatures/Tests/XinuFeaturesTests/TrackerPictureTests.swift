@@ -89,6 +89,14 @@ import XinuSync
     try pictures("row-waiting") {
       TrackerRowPage(model: model, record: TrackerRows.id(2), stage: stage)
     }
+    // One of several rows, with the words about this one, and as an older Mac tells of it.
+    for (name, rows) in [("row-waiting-one", true), ("row-waiting-whole", false)] {
+      host.proposals = [TrackerAuditTests.both(rows: rows)]
+      await model.readProposals()
+      try pictures(name) {
+        TrackerRowPage(model: model, record: TrackerRows.id(2), stage: stage)
+      }
+    }
   }
 
   @Test func theTrips() async throws {
