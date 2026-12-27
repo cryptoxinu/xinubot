@@ -42,7 +42,7 @@ public enum DocumentModule: CardModule {
 
   private static let shownFindings = 3
 
-  @ViewBuilder private static func head(
+  @MainActor @ViewBuilder private static func head(
     _ model: DocumentCard, _ context: CardContext, isWhole: Bool = false
   ) -> some View {
     TileRow(
