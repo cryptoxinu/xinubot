@@ -285,6 +285,7 @@ export function mountScheduler(o: RouteParts): void {
         // Another phone sounds it as an alarm, and has said so.
         but: alarmed(t, c.deviceId),
       });
+      o.held.given(t, c.deviceId, seq, firings);
       return ok({ seq, firings });
     },
   });

@@ -16,12 +16,11 @@ import { readMeta, writeMeta } from '../gateway/meta.ts';
 import { IN_HAND } from '../gateway/owner-act.ts';
 import { Visibility } from '../gateway/private.ts';
 import type { Tx } from '../store/index.ts';
-import { type AlarmRow, alarmsWhere, putAlarm, soundOf } from './alarm-rows.ts';
-import type { AutomationId } from './automation.ts';
+import { type AlarmRow, alarmsWhere, isAnswered, putAlarm, soundOf } from './alarm-rows.ts';
 import { inForce } from './holds.ts';
 import type { Parts } from './parts.ts';
 import type { ReminderRows } from './reminder-form.ts';
-import { REMINDER, firingIdOf, reminderParams } from './reminder-job.ts';
+import { REMINDER, firingIdOf, reminderOf, reminderParams } from './reminder-job.ts';
 import { type Stored, announce, automationsWhere, findAutomation } from './rows.ts';
 import { revOf, upcoming } from './upcoming.ts';
 import type { Asked } from './versions.ts';
@@ -38,6 +37,8 @@ const ANSWER_MS = MINUTE;
 /** What the system of the phone did not take is tried again after this, and not more often. */
 const AGAIN_MS = 15 * MINUTE;
 const MOST_TRIES = 3;
+/** An alarm may still sound for so long, and one that was answered elsewhere is worth stopping. */
+const SOUNDS_MS = 60 * MINUTE;
 /** So far ahead and so many at once. The system of a phone has a limit that Apple does not name. */
 const [DAYS, MOST] = [14, 24];
 const ALL = 1000;
@@ -75,10 +76,6 @@ declare module '../host.ts' {
   }
 }
 
-const idOf = (firingId: string): AutomationId | null => {
-  const [, bot, slug] = /^rem:([^/:]+)\/([^/:]+):/.exec(firingId) ?? [];
-  return bot === undefined || slug === undefined ? null : { bot, slug };
-};
 const stemsOf = (text: string): string[] =>
   (
     text
@@ -93,6 +90,8 @@ function isOfKind(text: string, kind: string): boolean {
 }
 const isStanding = (h: AlarmReport | undefined): h is AlarmReport =>
   h?.state === 'setting' || h?.state === 'set';
+/** In these states of its row it can be that the alarm sounds, once its time has come. */
+const MAY_SOUND = "'reserved', 'asked', 'unknown', 'set'";
 const isOver = (state: string): state is 'rang' | 'stopped' => state === 'rang' || state === 'stopped';
 
 /**
@@ -252,6 +251,10 @@ export class AlarmDesk implements Alarms {
       putAlarm(t, { ...a, at: now }, now);
       changed.push(a.firingId);
     };
+    // It may sound at this moment. Answered on another device, it is to stop.
+    for (const a of alarmsWhere(t, `is_wanted = 1 AND sent > 0 AND due_at <= ? AND state IN (${MAY_SOUND})`, [now]))
+      if (isAnswered(t, a.firingId))
+        put({ ...a, isWanted: false, command: this.#next(t, a.deviceId) });
     const rows = alarmsWhere(t, 'due_at > ?', [now]);
     let n = 0;
     for (const a of rows) {
@@ -311,7 +314,7 @@ export class AlarmDesk implements Alarms {
   #tell(t: Tx, firingIds: readonly string[]): void {
     const ids = new Map(
       firingIds.flatMap((x) => {
-        const id = idOf(x);
+        const id = reminderOf(x);
         return id === null ? [] : [[`${id.bot}/${id.slug}`, id] as const];
       }),
     );
@@ -475,10 +478,11 @@ export class AlarmDesk implements Alarms {
     const can = this.#said(r, deviceId)?.can ?? 'allowed';
     const row = r
       .prepare(
-        `SELECT max(at) AS since, max(due_at) AS until FROM alarms WHERE device_id = ?1 AND due_at > ?2
-           AND iif(is_wanted = 1, state IN ('asked', 'unknown') OR (state = 'reserved' AND ?3), state <> 'gone')`,
+        `SELECT max(at) AS since, max(iif(is_wanted = 1, due_at, due_at + ?4)) AS until FROM alarms WHERE device_id = ?1
+           AND iif(is_wanted = 1, due_at > ?2 AND (state IN ('asked', 'unknown') OR (state = 'reserved' AND ?3)),
+             due_at + ?4 > ?2 AND state <> 'gone')`,
       )
-      .get([deviceId, this.#p.clock.now(), Number(can === 'allowed')]);
+      .get([deviceId, this.#p.clock.now(), Number(can === 'allowed'), SOUNDS_MS]);
     const [since, until] = [row?.['since'], row?.['until']];
     return typeof since === 'number' && typeof until === 'number' ? { since, until } : null;
   }
@@ -487,13 +491,19 @@ export class AlarmDesk implements Alarms {
 
   readonly #nameOf = (r: Reader, deviceId: string): string =>
     `“${String(r.prepare('SELECT name FROM devices WHERE id = ?').get([deviceId])?.['name'] ?? 'Your iPhone')}”`;
-  /** The devices that hold the usual reminder still. Nobody can stop them from here, so they are named (point 3). */
+  /**
+   * The devices that hold the usual reminder still, or were given it and have not spoken since. Nobody can stop them from here,
+   * so they are named (point 3).
+   */
   #mayRing(r: Reader, a: AlarmRow): string[] {
     if (soundOf(r, a.firingId) === null) return [];
     return r
       .prepare(
-        `SELECT d.name FROM held_firings h JOIN devices d ON d.id = h.device_id AND d.state = 'enrolled'
-         WHERE h.firing_id = ? AND h.device_id <> ? ORDER BY d.name, d.id`,
+        `SELECT d.name FROM devices d WHERE d.state = 'enrolled' AND d.id <> ?2 AND (
+           EXISTS (SELECT 1 FROM held_firings h WHERE h.device_id = d.id AND h.firing_id = ?1)
+           OR EXISTS (SELECT 1 FROM meta m, json_each(m.value, '$.firings') f
+             WHERE m.key = 'list_given:' || d.id AND f.key = ?1))
+         ORDER BY d.name, d.id`,
       )
       .all([a.firingId, a.deviceId])
       .map((d) => String(d['name']));
@@ -555,7 +565,7 @@ export class AlarmDesk implements Alarms {
   views(r: Reader, deviceId: string): AlarmView[] {
     const seen = new Visibility(r, deviceId);
     return alarmsWhere(r, 'is_wanted = 1 AND due_at > ?', [this.#p.clock.now()]).flatMap((a) => {
-      const id = idOf(a.firingId);
+      const id = reminderOf(a.firingId);
       const s = id === null ? null : findAutomation(r, id);
       if (s === null || ![s.threadId, s.originThread].every((x) => x === null || seen.thread(x))) return [];
       const { text } = reminderParams(inForce(this.#p, r, s)?.job?.params ?? {});

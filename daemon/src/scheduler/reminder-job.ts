@@ -30,6 +30,11 @@ export function keyIn(id: AutomationId, firingId: string): string | null {
   const start = firingIdOf(id, '');
   return firingId.startsWith(start) && firingId.length > start.length ? firingId.slice(start.length) : null;
 }
+/** The reminder in it and its key, whichever it is of. */
+export function reminderOf(firingId: string): (AutomationId & { key: string }) | null {
+  const [, bot, slug, key] = /^rem:([^/:]+)\/([^/:]+):(.+)$/s.exec(firingId) ?? [];
+  return bot === undefined || slug === undefined || key === undefined ? null : { bot, slug, key };
+}
 
 export interface ReminderFiring extends AutomationId {
   firingId: string;

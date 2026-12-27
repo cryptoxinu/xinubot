@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { AlarmSettings, AlarmsAnswer, JsonObject, PushBody } from '@xinu/proto';
+import { nextLocal } from '../../src/engine/zone.ts';
 import { AlarmPhone, HoldingDevice, STEPS, noticeIdOf } from '../support/alarm-phone.ts';
 import { automationApp } from '../support/automation-app.ts';
 import { FakePush, PUSH_SECRET, PhoneBox } from '../support/fake-push.ts';
@@ -16,9 +17,11 @@ interface Came {
 }
 
 /** The phone that is to have the alarm, another phone and a Mac, all of the owner, over HTTP. */
-async function start(t: TestContext, { hasPush = true } = {}) {
+async function start(t: TestContext, { hasPush = true, clockOff = 0 } = {}) {
   const apple = await new FakePush().open(t);
-  const x = await wholeDaemon(t, [], { apple: apple.options, secrets: { 'push.apns': PUSH_SECRET } });
+  const x = await wholeDaemon(t, [], {
+    ...{ apple: apple.options, secrets: { 'push.apns': PUSH_SECRET }, clockOff },
+  });
   assert.equal(await x.host.need('scheduler'), 'ready', x.lines.slice(-8).join(''));
   const boxes = new Map<string, PhoneBox>();
   const register = async (it: ScriptedDevice): Promise<void> => {
@@ -406,6 +409,95 @@ test('alarm.others_told_after: nobody gives up a notice before “set”, and on
   await a.tell();
   await m.reads();
   assert.ok(m.notices.has(id));
+});
+
+test('alarm.others_told_after: a device that read the list and never said what it holds is named, until it says so', async (t) => {
+  const { x, app, a, b, m, alarm, lineOf, state } = await start(t);
+  const { slug, id } = await alarm('Catch the flight');
+  // It sets its notices, and then its link is gone before it can say so.
+  await b.list();
+  await m.reads();
+  assert.ok(b.notices.has(id));
+  await a.wakes();
+  await m.reads();
+  assert.equal(state(id), 'set');
+  assert.match(await lineOf(id), /It may also ring on “A phone”\.$/);
+  // It reads the newer list, in which this one is not, and is cut off again: what it set before may stand there still.
+  await b.list();
+  assert.match(await lineOf(id), /It may also ring on “A phone”\.$/);
+  // Only a word that belongs to the newest list that it was given ends that.
+  const seq = b.seq;
+  await app.remind({ text: 'Water the plants', at: '50m' });
+  await b.list();
+  assert.ok(b.seq > seq);
+  await b.it.change('POST', '/reminders/held', { deviceId: b.it.id, seq, held: [] });
+  assert.match(await lineOf(id), /It may also ring on “A phone”\.$/);
+  await b.says();
+  assert.match(await lineOf(id), /^It is set as an alarm on “[^”]+”\.$/);
+
+  // What is over is kept in mind no longer.
+  await b.list();
+  await app.reminder(slug, { state: 'remove' });
+  await x.waited(51 * MINUTE);
+  await b.list();
+  const kept = x.rows('SELECT value FROM meta WHERE key = ?', `list_given:${b.it.id}`)[0]?.['value'];
+  assert.deepEqual((JSON.parse(String(kept)) as { firings: unknown }).firings, {});
+});
+
+for (const how of ['done', 'snooze', 'remove'] as const)
+  test(`alarm.stops_elsewhere: ${how} on another device while it sounds: the phone is woken, and its alarm stops`, async (t) => {
+    const { x, a, b, alarm, comes, quietTo, state, row } = await start(t);
+    const { slug, id } = await alarm('Catch the flight');
+    await a.wakes();
+    await comes(id);
+    await x.waited(1000);
+    assert.deepEqual([a.sounds(id), state(id)], [['alarm'], 'set'], 'nobody is near it');
+    const before = quietTo(a.it);
+    await a.tell();
+    assert.deepEqual(a.last?.clear, [], 'nothing stops it by itself');
+
+    await automationApp(b.it).reminder(slug, {
+      ...{ state: how, firingId: id },
+      ...(how === 'snooze' ? { until: '1h' } : {}),
+    });
+    await until('it is to go', () => row(id)?.['is_wanted'] === 0);
+    await x.waited(1000);
+    await until('the phone is woken', () => quietTo(a.it) > before);
+    // The first push for it is lost, as Apple promises none.
+    const first = quietTo(a.it);
+    await x.waited(16 * MINUTE);
+    await until('and again', () => quietTo(a.it) > first);
+    await a.wakes();
+    assert.deepEqual([a.system.has(id), a.net.has(id)], [false, false]);
+    assert.equal(state(id), 'gone');
+  });
+
+test('alarm.stops_elsewhere: a card that only gave way to one that says it again stops nothing, and the answer to that does', async (t) => {
+  // At noon, as nothing is said again in the quiet hours.
+  const zone = Temporal.Now.timeZoneId();
+  const { x, a, b, app, comes, state, row } = await start(t, {
+    clockOff: nextLocal(Date.now(), zone, 12, 0) - Date.now(),
+  });
+  const { slug } = await app.remind({
+    ...{ text: 'Take the pills', at: '40m', alarm: true },
+    nag: { everyMinutes: 10, mostADay: 3 },
+  });
+  const id =
+    (await app.upcoming()).find((f) => f.slug === slug && f.nags === undefined)?.firingId ?? assert.fail();
+  await until('it is seen', () => row(id) !== undefined);
+  await a.wakes();
+  await comes(id);
+  await x.waited(10 * MINUTE + 1000);
+  const cards = (): string[] =>
+    x.rows("SELECT state FROM cards WHERE kind = 'reminder' ORDER BY rowid").map((c) => String(c['state']));
+  await until('it is said again', () => cards().length === 2);
+  assert.deepEqual(cards(), ['superseded', 'open']);
+  await a.tell();
+  assert.deepEqual([a.last?.clear, state(id)], [[], 'set'], 'nobody has answered');
+  await automationApp(b.it).reminder(slug, { state: 'done' });
+  await until('it is to go', () => row(id)?.['is_wanted'] === 0);
+  await a.wakes();
+  assert.equal(a.system.has(id), false);
 });
 
 for (const how of ['list_readable', 'list_unreadable'] as const)
