@@ -37,6 +37,7 @@ enum OwnerWords {
     case .release(let release):
       "Install version \(release.version) on your Mac\(release.tonight == true ? " tonight" : "")"
     case .rollback(let rollback): "Go back to version \(rollback.version)"
+    case .restart: "Stop everything for a restart of your Mac"
     case .takeover(let take):
       take.scope == .full ? "Take over your bot's computer" : "Solve the check on this page"
     case .mandate(let sheet): "Let \(sheet.bot) work without asking"
@@ -66,6 +67,7 @@ enum OwnerWords {
     case .device: "Let it in"
     case .release(let release): release.tonight == true ? "Install tonight" : "Install"
     case .rollback: "Go back"
+    case .restart: "Stop everything"
     case .takeover(let take): take.scope == .full ? "Take over" : "Solve it"
     case .mandate: "Let it do this"
     }
@@ -84,7 +86,7 @@ enum OwnerWords {
     URLComponents(string: fill.address)?.encodedHost ?? fill.address
   }
 
-  static func fields(_ body: OwnerBody) -> [ActionWords.Field] {
+  static func fields(_ body: OwnerBody, now: Date = .now) -> [ActionWords.Field] {
     let pairs: [(String, String?)] =
       switch body {
       // Its whole text stands below.
@@ -160,6 +162,8 @@ enum OwnerWords {
         [("Version", release.version), ("Commit", release.commit), ("Its digest", release.digest)]
       case .mandate(let sheet): [("What it is for", sheet.purpose)]
       case .rollback(let rollback): [("Version", rollback.version)]
+      case .restart(let restart):
+        [("Back about", Words.moment(Date(millis: restart.expectedBackAt), now: now))]
       case .takeover(let take):
         [
           ("Your bot", take.scope == .full ? "Waits until you hand back" : "Goes on elsewhere"),
@@ -185,6 +189,8 @@ enum OwnerWords {
       } else {
         "Your data stays as it is. Your bots stop for a few minutes."
       }
+    case .restart:
+      "Your bots stop, and what is on its way gets up to 30 seconds to end. Xinu Bot restarts nothing itself: somebody does that at the Mac. Everything goes on by itself when the Mac is back, or half an hour after the time above if nobody restarts it."
     case .device(let device):
       "It will read all your talks and write to your bots as you. Go on only if this is your own Mac and its code is in front of you now."
         + (device.hostInstalled

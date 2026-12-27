@@ -86,6 +86,8 @@ struct SetUpWords {
         )
       case .access: ("What bots may do", "hand.raised")
       case .permissions: ("Permissions on your Mac", "lock.shield")
+      case .hostReady:
+        (isDone ? "Your Mac can be left alone" : "Leave your Mac alone", "powerplug")
       case .backup: ("A backup", "externaldrive")
       case .accounts: ("Your accounts", "person.crop.circle")
       case .voices: ("How you write", "text.quote")

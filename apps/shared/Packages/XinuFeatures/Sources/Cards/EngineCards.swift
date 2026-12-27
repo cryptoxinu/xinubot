@@ -455,6 +455,11 @@ public enum NoticeModule: CardModule {
         }
       }
       return RuleAsk(values) == nil ? nil : .open(surface: Stage.ruleSurface, values)
+    case .host: return open(HostSurface.page)
+    case .hostRestart:
+      var back: Millis?
+      if case .integer(let at)? = place.values?["expectedBackAt"] { back = Millis(at) }
+      return open(HostSurface.restart(backAt: back))
     case .unknown: return nil
     }
   }
@@ -505,6 +510,8 @@ public enum NoticeModule: CardModule {
     }
     if code == longWork { return ("pause.circle", false) }
     if code == "talk_awake" { return ("sunrise", false) }
+    if code == "host_battery_low" { return ("battery.25percent", true) }
+    if code.hasPrefix("host_") { return ("display", false) }
     if code.hasPrefix("vault_") { return ("lock", false) }
     if code.contains("device") { return ("key", true) }
     if code.contains("budget") || code.contains("limit") || code.contains("flood") {

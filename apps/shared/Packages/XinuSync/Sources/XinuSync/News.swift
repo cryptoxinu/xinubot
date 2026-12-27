@@ -65,6 +65,8 @@ public final class News {
   public private(set) var isUnsure = false
   /// So often the log was jumped over. What changed in between came as no event of its own.
   public private(set) var jumps = 0
+  /// When the Mac is expected back from the restart that the owner prepared. Nil: none is on its way.
+  public private(set) var macBackAt: Millis?
   @ObservationIgnored var onDevices: (() -> Void)?
   @ObservationIgnored var onArrival: ((DeviceId, Millis) -> Void)?
 
@@ -86,6 +88,13 @@ public final class News {
       case .healthChanged(let change) where change.component == "library_files":
         library.fileChanged(in: nil)
       case .healthChanged: health += 1
+      case .hostRestarting(let restart):
+        macBackAt = restart.expectedBackAt
+        health += 1
+      case .hostReturned, .systemResumed:
+        macBackAt = nil
+        health += 1
+      case .hostLowPower: health += 1
       case .usageRecorded, .budgetWarning, .budgetReached: spending += 1
       case .homeChanged(let change):
         rules += 1

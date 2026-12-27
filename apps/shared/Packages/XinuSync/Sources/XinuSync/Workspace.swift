@@ -764,7 +764,11 @@ public final class Workspace {
   /// Another route on a live, verified link, or not at all.
   @discardableResult
   public func now(_ mutation: Mutation) async throws -> JSONValue {
-    let data = try await engine.now(mutation)
+    try await now(mutation, patience: SyncEngine.tapPatience)
+  }
+
+  private func now(_ mutation: Mutation, patience: Duration) async throws -> JSONValue {
+    let data = try await engine.now(mutation, patience: patience)
     if mutation.isTapOnView { try? await store.took(mutation) }
     return (try? JSONDecoder().decode(JSONValue.self, from: data)) ?? .null
   }
@@ -1123,11 +1127,12 @@ public final class Workspace {
       try await $0.sign(filled, reason: reason)
     }
     var allCount = true
-    for (route, authority) in zip(routes, signed) {
+    for (asked, (route, authority)) in zip(filled, zip(routes, signed)) {
       var fields = route.body
       fields["authority"] = try json(authority)
       do {
-        let answer = try await now(Mutation(kind: .other, route: route.path, body: fields))
+        let answer = try await now(
+          Mutation(kind: .other, route: route.path, body: fields), patience: Self.patience(asked))
         if case .object(let said) = answer, said["countsLater"] == .bool(true) { allCount = false }
       } catch DaemonError.refused(let body) where body.countsLater { allCount = false }
     }
@@ -1170,6 +1175,11 @@ public final class Workspace {
 
   /// The host calls the new Mac before it answers, and Xinu Host keeps its keys.
   private static let reach: Duration = .seconds(45)
+
+  /// The yes to a restart of the Mac comes when everything on it has stopped, and what is on its way has 30 seconds.
+  private static func patience(_ body: OwnerBody) -> Duration {
+    if case .restart = body { reach } else { SyncEngine.tapPatience }
+  }
 
   /// Who signs, when and in which epoch is set at the moment of signing.
   private func fill(_ body: OwnerBody, epoch: Int) throws -> OwnerBody {
@@ -1221,6 +1231,7 @@ public final class Workspace {
     case .takeover: throw GateError.notOffered
     case .release: ("POST /update/start", [:])
     case .rollback: ("POST /update/back", [:])
+    case .restart: ("POST /host/restart/prepare", [:])
     }
   }
 
