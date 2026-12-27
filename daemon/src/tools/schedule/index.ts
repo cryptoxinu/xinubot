@@ -26,6 +26,7 @@ import type { WorkParts } from '../../scheduler/works.ts';
 import { CONDITION, type Condition, NAG } from '../../scheduler/reminder-form.ts';
 import type { Reminders } from '../../scheduler/reminders.ts';
 import { type Authority, type Given, type Stored, findAutomation } from '../../scheduler/rows.ts';
+import { prepared } from '../../scheduler/triggers/prepare.ts';
 import type { Asked, Versions } from '../../scheduler/versions.ts';
 import { viewOf, viewsOf, whyNotNow } from '../../scheduler/view.ts';
 import { type When, type WhenAsked, distance, instantOf } from '../../scheduler/when.ts';
