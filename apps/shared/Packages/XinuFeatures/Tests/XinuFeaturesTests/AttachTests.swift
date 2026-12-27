@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import ImageIO
 import SwiftUI
@@ -238,9 +239,33 @@ private func photo(_ number: Int, isLive: Bool = false, of type: UTType = .jpeg)
     #expect(made.hasPlace && !made.isPicture && copy.name == "IMG_7.MOV")
     #expect(copy.data.range(of: Data("+12.5000+045.5000/".utf8)) == nil)
     #expect(copy.data.count > film.count / 2)
+    try await checkFilmFrames(copy.data)
     let plain = await ready(
       try await DemoPictures.film(), .quickTimeMovie, name: "IMG_8.MOV")
     #expect(plain.copy == nil && !plain.hasPlace)
+  }
+
+  /// Read the JPEGs straight from the video track, without needing a video decoder.
+  private func checkFilmFrames(_ data: Data) async throws {
+    let url = try Self.lend(data, "copy.mov")
+    defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+    let asset = AVURLAsset(url: url)
+    let tracks = try await asset.loadTracks(withMediaType: .video)
+    let track = try #require(tracks.first)
+    let reader = try AVAssetReader(asset: asset)
+    let samples = reader.outputProvider(
+      for: AVAssetReaderTrackOutput(track: track, outputSettings: nil))
+    try reader.start()
+    var count = 0
+    while let sample = try await samples.next() {
+      guard case .dataBuffer(let bytes) = sample.content else {
+        Issue.record("Expected a JPEG frame")
+        return
+      }
+      #expect(try frames(Data(bytes)).count == 1)
+      count += 1
+    }
+    #expect(count == 10)
   }
 
   /// One that nobody could look at is taken to tell its place, and says that it was not checked (BR8-32).
