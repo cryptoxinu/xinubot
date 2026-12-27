@@ -1,16 +1,17 @@
 import assert from 'node:assert/strict';
 import { chmodSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
 import { textAt } from '../../src/tools/files/parts.ts';
+import type { Called } from '../../src/tools/types.ts';
 import { XinuError } from '../../src/errors.ts';
 import { refusedWith, said, words } from '../support/core-tools.ts';
 import { watchFaults } from '../../src/engine/fault.ts';
 import { jobs } from '../../src/engine/registry.ts';
 import { dayOf, ownerZone } from '../../src/engine/zone.ts';
 import { noteNight } from '../../src/retention/night.ts';
-import { until } from '../support/engine-start.ts';
+import { soon, until } from '../support/engine-start.ts';
 import { oneSheet } from '../fixtures/workbooks/book.ts';
 import { oneDisk } from '../support/mac-disk.ts';
 import {
@@ -142,7 +143,7 @@ test('publish.crossed: 4 of 4 saves of another program stand at the path, and th
 test('publish.crossed: a copy that is saved over as well, or that nobody can read, is not called written', async (t) => {
   for (const [second, state, says] of [
     ['crossed', 'overwritten', /saved over the copy as well/],
-    ['unseen', 'staged', /could not be read again/],
+    ['unseen', 'settled', /could not be read again/],
   ] as const)
     await t.test(second, async (t) => {
       const x = await editTools(t);
@@ -160,14 +161,15 @@ test('publish.crossed: a copy that is saved over as well, or that nobody can rea
       assert.equal(count, 2);
       assert.equal(answer['state'], 'overwritten');
       assert.match(textAt(answer, 'why'), says);
-      assert.equal(x.actionOf(c).receiptLevel, 'submitted');
+      const { state: end, stateReason, receipt } = x.actionOf(c);
+      assert.equal(end, 'confirmed');
+      // What is saved over stands nowhere, and what nobody could read is looked for before the bot hears of it.
+      if (second === 'crossed') assert.equal(receipt?.ref['part'], true);
+      else assert.deepEqual([stateReason, receipt?.level], ['lookup', 'read_back'], words(c));
       assert.deepEqual(
         x.edits().map((r) => [r['kind'], r['state']]),
         [['copy', state]],
       );
-      if (second === 'crossed') return;
-      await x.p.clock.advance(11 * 60_000);
-      await until('the upkeep', () => x.edits()[0]?.['state'] === 'settled');
     });
 });
 
@@ -479,27 +481,55 @@ test('publish.asks: a yes after midnight holds for the copy with the name that w
   assert.ok(await isDearer(x.bytes(basename(path))));
 });
 
-test('publish.unseen: a file that nobody can read after the exchange is not called read', async (t) => {
-  const x = await editTools(t);
-  x.put('papers/prices.xlsx', PRICES);
-  const w = await x.p.atWork();
+/** The next exchange is made, and nobody can read afterwards what stands there. */
+function unreadOnce(t: TestContext, x: Edits, then: () => void = () => undefined): void {
   const { kept } = x.p.port('fileParts');
   const replace = kept.replace.bind(kept);
   t.mock.method(kept, 'replace', async (c: Parameters<typeof replace>[0]) => {
     await replace(c);
+    then();
     return 'unseen';
   });
+}
+test('publish.unseen: a file that nobody can read after the exchange is looked for before it is called done', async (t) => {
+  const x = await editTools(t);
+  x.put('papers/prices.xlsx', PRICES);
+  const w = await x.p.atWork();
+  unreadOnce(t, x);
   const c = await x.edit(w, x.path('prices.xlsx'));
   assert.equal(c.isError, false, words(c));
   assert.match(textAt(said(c), 'why'), /could not be read again/);
-  const a = x.actionOf(c);
-  assert.deepEqual([a.state, a.receiptLevel], ['confirmed', 'submitted']);
+  assert.match(words(c), /it was looked up since: it was done/);
+  const { state, stateReason, receiptLevel } = x.actionOf(c);
+  assert.deepEqual([state, stateReason, receiptLevel], ['confirmed', 'lookup', 'read_back']);
   assert.deepEqual(
     x.edits().map((r) => r['state']),
-    ['staged'],
+    ['settled'],
   );
+  await w.end();
+});
+
+test('publish.unseen: one that somebody has saved over since stays not known, however often it is looked for', async (t) => {
+  const x = await editTools(t);
+  x.put('papers/prices.xlsx', PRICES);
+  const w = await x.p.atWork();
+  unreadOnce(t, x, () => writeFileSync(x.path('prices.xlsx'), THEIRS));
+  const ends: Called[] = [];
+  void x.edit(w, x.path('prices.xlsx')).then((c) => ends.push(c));
+  await soon(x.p, 'the bot hears of it', () => ends.length > 0, 1000);
+  const c = ends[0] ?? assert.fail();
+  assert.match(words(c), /nobody knows whether it was done/);
+  const { id, state } = x.actionOf(c);
+  assert.equal(state, 'unconfirmed');
+  // The upkeep and one more look find what somebody else has saved, which says nothing of the edit.
   await x.p.clock.advance(11 * 60_000);
-  await until('the upkeep', () => x.edits()[0]?.['state'] === 'settled');
+  const again = x.p.port('effects').reconcile(id);
+  await x.p.clock.advance(60_000);
+  await again;
+  assert.equal(x.p.action(id).state, 'unconfirmed');
+  assert.deepEqual(x.bytes('prices.xlsx'), THEIRS);
+  assert.equal(x.edits().length, 1, 'it is known for as long as somebody asks');
+  await w.end();
 });
 
 test('publish.kept: after 30 days only ids, digests and days are left of an edit', async (t) => {

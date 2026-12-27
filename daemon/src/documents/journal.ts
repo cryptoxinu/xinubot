@@ -294,9 +294,16 @@ export class EditJournal {
     const now = await digestAt(row);
     this.#busy.delete(id);
     if (now === row.afterTag) this.end(id, 'settled');
-    // Not one byte of it was written, or a later save stands there; both ways nothing of it can be undone.
-    else if (now !== undefined) this.#p.store().tx((t) => this.#remove(t, [id]));
+    // Not one byte of it was written, or a later save stands there; both ways nothing of it can be undone. Of a later save
+    // nobody knows whether the edit was under it, so the row stays for as long as somebody asks what became of it.
+    else if (now === null || now === row.beforeTag || (now !== undefined && !this.#isAsked(row)))
+      this.#p.store().tx((t) => this.#remove(t, [id]));
     return now === row.afterTag;
+  }
+  /** Whether nobody knows yet what came of the action of an edit. */
+  #isAsked({ actionId }: EditRow): boolean {
+    const open = `SELECT 1 AS n FROM actions a WHERE a.id = ? AND ${IS_OPEN}`;
+    return this.#p.store().readTx((r) => r.prepare(open).get([actionId])) !== undefined;
   }
 
   read(id: string, threadId: string): EditRow | null {
