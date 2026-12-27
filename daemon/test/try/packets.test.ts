@@ -14,7 +14,7 @@ import { onEnd } from '../support/on-end.ts';
 import { LISTENS, type Listener, listener } from '../support/packet-listener.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
 import { tempRoot, typed } from '../support/temp-store.ts';
-import { TRIES, copyOf, logOf, tryIsGone, tryOut } from '../support/try-out.ts';
+import { TRIES, copyOf, inTry, logOf, tryIsGone, tryOut } from '../support/try-out.ts';
 import { says } from '../support/used-daemon.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 

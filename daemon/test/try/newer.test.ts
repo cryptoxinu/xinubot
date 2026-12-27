@@ -105,8 +105,8 @@ test('try.newer: the program in the app of a release comes up in its walls', ALO
     copyFileSync(process.execPath, starts);
   };
   await tryOut(u.d, false, '1.1.0');
-  const program = realpathSync(join(u.d.root, 'try', 'build', 'daemon'));
-  assert.equal(running(u, join(program, 'xinud')).length, 1);
+  const laid = realpathSync(join(u.d.root, 'try', 'build', 'daemon'));
+  assert.equal(running(u, join(laid, 'xinud')).length, 1);
   await u.d.phone.call('GET', inTry(u.d, '/snapshot'));
 });
 

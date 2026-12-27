@@ -5,6 +5,7 @@ import fsp from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject, Snapshot } from '@xinu/proto';
+import type { Engine } from '../../src/engine/engine.ts';
 import type { HostMemory } from '../../src/engine/types.ts';
 import { openOf } from '../../src/store/index.ts';
 import { TryFolder, type TryNote } from '../../src/try/folder.ts';
@@ -280,7 +281,7 @@ test('try.ends: it runs in no memory that others need, and the copy stays for la
   const sees = async (memory: HostMemory): Promise<void> => {
     const sample = { loadPerCore: 0, freeDiskBytes: 200 * GB, memory };
     Object.assign(d.host.port('hostProbe'), { sample: () => Promise.resolve(sample) });
-    await d.host.port('engine').host.look();
+    await (d.host.port('engine') as unknown as Engine).host.look();
   };
   const calm = { freeBytes: 64 * GB, pressure: 1, swappedOutBytes: 0 };
   await sees(calm);

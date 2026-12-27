@@ -4,17 +4,7 @@ import type { JsonObject, Snapshot } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
 import { until } from '../support/model-lab.ts';
 import { typed } from '../support/temp-store.ts';
-import {
-  NONE,
-  TRIES,
-  inTry,
-  logOf,
-  refused,
-  tryIsGone,
-  tryIsOn,
-  tryOut,
-  tryStatus,
-} from '../support/try-out.ts';
+import { TRIES, inTry, logOf, refused, tryIsGone, tryIsOn, tryOut, tryStatus } from '../support/try-out.ts';
 import { says } from '../support/used-daemon.ts';
 import { wholeDaemon } from '../support/whole-daemon.ts';
 
