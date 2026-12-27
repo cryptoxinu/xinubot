@@ -84,6 +84,16 @@ test('metrics.claims: a draft with the approved figure goes, and an edit to anot
   assert.deepEqual([x.states(own)[0], x.service.done.length], ['sent', 2]);
 });
 
+test('metrics.period: a figure whose time nobody can place is open, so no standing yes sends it', async (t) => {
+  const x = await lab(t);
+  await x.byHand(APPROVED);
+  for (const when of ['year to date', 'over the last two quarters', 'last fiscal year']) {
+    const d = await x.figure(RIGHT.replace('as of 30 November 2026', when));
+    assert.match(x.open(d) ?? '', /3\.9m/, when);
+    assert.equal(x.card(d).body.grantMaySend, false, when);
+  }
+});
+
 test('metrics.changed: a figure that changes after the signature takes the send back, and the card says it', async (t) => {
   const x = await lab(t);
   const row = await x.byHand(APPROVED);
@@ -236,6 +246,7 @@ test('metrics.question: a figure that is approved closes its question, and ends 
   // It is taken back, and nobody has answered for that.
   await x.byHand({ status: 'draft' }, row);
   await x.wait(1);
+  x.writes(RIGHT);
   await x.draft(again(x.now(first)), { thread: first.threadId });
   assert.equal(x.openCards('question').length, 2);
 });
