@@ -6,6 +6,8 @@ let package = Package(
   platforms: [.macOS("27.0")],
   products: [
     .library(name: "HelperCore", targets: ["HelperCore"]),
+    // The channel and the clock, for a program that has no other part of Xinu Host in it: those of the bot's Mac.
+    .library(name: "HostLine", targets: ["HostLine"]),
     .library(name: "HelperTestSupport", targets: ["HelperTestSupport"]),
     .library(name: "MediaWork", targets: ["MediaWork"]),
   ],
@@ -14,12 +16,14 @@ let package = Package(
     .target(
       name: "HelperCore",
       dependencies: [
+        "HostLine",
         .product(name: "XinuProtocol", package: "XinuProtocol"),
         .product(name: "XinuSigning", package: "XinuProtocol"),
         .product(name: "XinuVaultBox", package: "XinuProtocol"),
       ],
       path: "Sources"
     ),
+    .target(name: "HostLine", path: "HostLine"),
     .target(name: "MediaWork", path: "MediaWork"),
     .executableTarget(name: "MediaTool", dependencies: ["MediaWork"], path: "MediaTool"),
     .target(name: "HelperTestSupport", dependencies: ["HelperCore"], path: "TestSupport"),

@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 import GuestCore
-import HelperCore
+import HostLine
 import MacCore
 
 // xinu-guest: the one program of ours inside the bot's Mac (L60, rule 23). The guest's launchd starts it as root and starts
