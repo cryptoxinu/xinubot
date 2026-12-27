@@ -37,6 +37,7 @@ export class ServerIds {
       findServer(r, id) !== null ||
       settingKeysOf(r, key).length > 0 ||
       settingKeysOf(r, `extension:${id}`).length > 0 ||
+      r.prepare('SELECT 1 FROM extensions WHERE id = ?').get([id]) !== undefined ||
       // A bot that was given the one of before would have this one as well.
       itemsInForce(r, 'bot_permission').some(
         (i) =>
@@ -189,7 +190,7 @@ export function beside(
   };
 }
 /** The real folder behind a place that the owner has opened in this space. */
-function pathOf(folders: Folders, { folderId, relPath }: Place, space: string): string {
+export function pathOf(folders: Folders, { folderId, relPath }: Place, space: string): string {
   const folder = folders.list(space).find((f) => f.id === folderId);
   if (folder === undefined)
     throw new XinuError('not_found', 'this folder is not open in this space', { field: 'folder' });

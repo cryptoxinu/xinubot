@@ -1,0 +1,135 @@
+import { join } from 'node:path';
+import type { Importer } from '../../bots/import/registry.ts';
+import { XinuError } from '../../errors.ts';
+import { Files } from '../../gateway/files.ts';
+import { mountExtensions } from '../../gateway/routes/extensions.ts';
+import type { DaemonModule } from '../../host.ts';
+import { onPolicyChange, onPolicyConfirm } from '../../policy/index.ts';
+import type { ChangedItem } from '../../policy/registries.ts';
+import type { Reader } from '../../engine/rows.ts';
+import { scriptIn } from '../../skills/scripts.ts';
+import { SKILL_KEY, settingIn } from '../../skills/settings.ts';
+import { InstalledSkills } from '../../skills/sources/installed.ts';
+import type { Store } from '../../store/index.ts';
+import { ServerIds } from '../begin.ts';
+import { PinnedCopies } from '../pinned-copy.ts';
+import { PlugIns } from './plug-ins.ts';
+import { currentOf, reportOf, versionsOf } from './rows.ts';
+import { filesOfSource, inputOf } from './source.ts';
+import { CONTAINERS } from './types.ts';
+
+/** The key of a part that runs code, which nobody can sign yet: `extension:<id>:<part>`. */
+const PARTS = 'extension:';
+
+const notBuilt = (): never => {
+  throw new XinuError(
+    'unsupported',
+    'Not yet: programs that come with a plug-in run only once Xinu Bot has containers',
+    { kind: 'not_built', lane: CONTAINERS },
+  );
+};
+/** The plug-in and the skill that a setting speaks of; null for a skill from elsewhere. */
+function skillOf(r: Reader, key: string): { id: string; name: string } | null {
+  const [, id = '', name = ''] = /^skill:([a-z0-9][a-z0-9-]*):([^/]+)/.exec(key) ?? [];
+  return versionsOf(r, id).length === 0 ? null : { id, name };
+}
+
+/** Before the owner is asked to turn a skill of a plug-in on, and again before it holds. */
+function checkSkill(r: Reader, { key, value }: ChangedItem): void {
+  const at = skillOf(r, key);
+  if (at === null || value === null) return;
+  if (scriptIn(key) !== null) return notBuilt();
+  const set = settingIn(value);
+  if (set === null) return; // the rule of the skills refuses it
+  if (Object.keys(set.scripts).length > 0) return notBuilt();
+  if (!set.enabled) return;
+  const p = currentOf(r, at.id);
+  if (p?.state !== 'installed')
+    throw new XinuError('conflict', 'install the plug-in first', { field: 'key', id: at.id });
+  if (p.skills[at.name] !== set.digest)
+    throw new XinuError('conflict', 'this is not the skill that is installed', { field: 'digest' });
+}
+/** Whose skill it is, for the sheet: the key alone names an id that code has made. */
+function wordsOf(r: Reader, { key }: ChangedItem): string[] {
+  const at = skillOf(r, key);
+  const p = at === null ? null : currentOf(r, at.id);
+  const report = p === null ? null : reportOf(r, p.importId);
+  if (at === null || report === null) return [];
+  const item = report.items.find((i) => i.kind === 'skill' && i.name === at.name);
+  return [
+    `a skill of the plug-in "${report.name}", in the words of its author`,
+    ...(item?.kind === 'skill' && item.description !== '' ? [`it says: ${item.description}`] : []),
+  ];
+}
+
+/** Plug-ins of somebody else (L28b): imported as data, installed and turned on by two signatures, and never run. */
+export function extensionsModule(o: { /** The data folder. */ folder: string }): DaemonModule {
+  let plugIns: PlugIns | null = null;
+  let unhook: (() => void) | null = null;
+  return {
+    name: 'extensions',
+    core: false,
+    requires: ['importers', 'proposals', 'skills', 'folders', 'policy', 'audit', 'quotas', 'redactor', 'blobs'],
+    wire(h) {
+      const store = (): Store => h.store;
+      const made = new PlugIns({
+        ...{ store, clock: h.clock, log: () => h.log, ids: new ServerIds(store) },
+        ...{ blobs: () => h.port('blobs'), folders: () => h.port('folders') },
+        ...{ proposals: () => h.port('proposals'), audit: () => h.port('audit') },
+        copies: new PinnedCopies({
+          folder: join(o.folder, 'extensions'),
+          room: () => h.port('quotas').assertRoom('files'),
+        }),
+        clean: (text) => h.port('redactor').redact(text, 'store', { thread: null }).text,
+        scratch: join(o.folder, 'workspaces', '.plug-ins'),
+      });
+      plugIns = made;
+      const importer: Importer = {
+        kind: 'extension',
+        check(r, body, deviceId) {
+          const { source, space } = inputOf(body);
+          const files = filesOfSource(source);
+          if (files?.kind === 'archive') {
+            const seen = new Files({ store: h.store, r, deviceId, now: h.clock.now() });
+            if (seen.held(files.blob) === null)
+              throw new XinuError('not_found', 'no such file', { field: 'blob' });
+          }
+          if (files?.kind === 'folder' && !h.port('folders').list(space).some((f) => f.id === files.place.folderId))
+            throw new XinuError('not_found', 'this folder is not open in this space', { field: 'folderId' });
+          if (source.kind === 'previous' && versionsOf(r, source.id).length === 0)
+            throw new XinuError('not_found', 'there is no such plug-in', { field: 'id' });
+        },
+        start: (body, job) => made.import(body, job),
+      };
+      h.extend('importers', (i) => i.register(importer));
+      h.extend('proposals', (p) =>
+        p.addApplier({
+          kind: 'extension',
+          apply(t, proposal, accepted) {
+            made.accept(t, proposal, accepted);
+            return {};
+          },
+          refused: (t, proposal) => made.refuse(t, proposal),
+        }),
+      );
+      h.extend('skills', (s) => s.addSource(new InstalledSkills(made)));
+      onPolicyChange('thing_setting', { check: checkSkill, words: wordsOf }, SKILL_KEY);
+      // Nothing with such a key is ever in force: whoever asks for it hears why.
+      onPolicyChange('thing_setting', { check: notBuilt }, PARTS);
+      onPolicyConfirm('thing_setting', PARTS, notBuilt);
+      mountExtensions({ plugIns: made, proposals: () => h.port('proposals') });
+    },
+    async work(h) {
+      unhook ??= h.store.onCommit((events) => {
+        if (events.some((e) => e.type === 'purge.applied')) plugIns?.tidySoon();
+      });
+      await h.need('bots');
+      await plugIns?.begin();
+    },
+    async stop() {
+      unhook?.();
+      unhook = null;
+      await plugIns?.close();
+    },
+  };
+}

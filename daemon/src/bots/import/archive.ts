@@ -13,13 +13,16 @@ const MOST_ENTRIES = 0xffff;
 /** The upper half of a file's mode, as Unix writes it into an archive. */
 const [KIND, LINK, FOLDER, FILE] = [0xf000, 0xa000, 0x4000, 0x8000];
 
-interface Packed {
+/** One entry, as the directory of the archive tells of it. */
+export interface Packed {
   name: string;
   start: number;
   packed: number;
   size: number;
   crc: number;
   method: number;
+  /** It is marked as a program. */
+  runs: boolean;
   fault?: { fault: SkipReason; note?: string };
 }
 const broken = (): never => {
@@ -95,7 +98,7 @@ function commonTop(all: readonly Packed[]): string {
   return top !== '' && sound.every((e) => e.name.startsWith(top)) ? top : '';
 }
 
-function entriesOf(bytes: Buffer): Packed[] {
+export function entriesOf(bytes: Buffer): Packed[] {
   let end = bytes.length - 22;
   while (end >= 0 && end >= bytes.length - 22 - 0xffff && bytes.readUInt32LE(end) !== END) end--;
   if (end < 0 || bytes.readUInt32LE(end) !== END) return broken();
@@ -123,7 +126,7 @@ function entriesOf(bytes: Buffer): Packed[] {
     all.push({
       ...{ name, method: bytes.readUInt16LE(at + 10), crc: bytes.readUInt32LE(at + 16) },
       ...{ packed: bytes.readUInt32LE(at + 20), size: bytes.readUInt32LE(at + 24) },
-      start: bytes.readUInt32LE(at + 42),
+      ...{ start: bytes.readUInt32LE(at + 42), runs: (mode & 0o100) !== 0 },
       ...(fault === undefined ? {} : { fault }),
     });
     at += 46 + length + extra + comment;
@@ -131,7 +134,8 @@ function entriesOf(bytes: Buffer): Packed[] {
   return all;
 }
 
-async function bytesOf(bytes: Buffer, e: Packed, most: number): Promise<Uint8Array> {
+/** What one entry holds, counted while it is unpacked and held against its sum. */
+export async function bytesOf(bytes: Buffer, e: Packed, most: number): Promise<Uint8Array> {
   const { start, packed, method } = e;
   if (start + 30 > bytes.length || bytes.readUInt32LE(start) !== LOCAL)
     throw new Unread('unreadable', 'it is not where the archive says');

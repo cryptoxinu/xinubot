@@ -59,6 +59,7 @@ export function checkSetting(key: string, value: Json): void {
     throw new XinuError(
       'unsupported',
       'a script that came with a skill of somebody else is not run before Xinu Bot has containers (L31)',
+      { kind: 'not_built', lane: 'L31' },
     );
 }
 
