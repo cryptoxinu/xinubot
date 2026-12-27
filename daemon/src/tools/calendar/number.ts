@@ -41,15 +41,22 @@ export interface Try {
   at: number;
 }
 type Owner = Pick<Account, 'id' | 'binding'>;
-const MOST_TRIES = 50;
+const MOST_SETTLED = 50;
+/** Only attempts that went out count. Keep every unresolved one alongside the recent settled history. */
 export const triesOf = (r: Reader, { id, binding }: Owner, kind: string): Try[] =>
   r
     .prepare(
-      `SELECT id, state, json_extract(target, '$.mark') AS mark, ifnull(dispatched_at, created_at) AS at FROM actions
-       WHERE tool = 'calendar' AND operation = 'create' AND account = ? AND binding = ?
-         AND substr(json_extract(target, '$.mark'), 1, ?) = ? ORDER BY rowid DESC LIMIT ?`,
+      `WITH matching AS (
+         SELECT rowid AS seq, id, state, json_extract(target, '$.mark') AS mark, ifnull(dispatched_at, created_at) AS at
+         FROM actions WHERE tool = 'calendar' AND operation = 'create' AND account = ? AND binding = ?
+           AND substr(json_extract(target, '$.mark'), 1, ?) = ?
+       ), settled AS (
+         SELECT * FROM matching WHERE state IN ('confirmed', 'failed') ORDER BY seq DESC LIMIT ?
+       )
+       SELECT * FROM matching WHERE state IN ('dispatched', 'unconfirmed')
+       UNION ALL SELECT * FROM settled ORDER BY seq DESC`,
     )
-    .all([id, binding, kind.length, kind, MOST_TRIES])
+    .all([id, binding, kind.length, kind, MOST_SETTLED])
     .map((x) => ({
       ...{ id: String(x['id']), state: String(x['state']) as ActionState },
       ...{ mark: String(x['mark']), at: Number(x['at']) },
