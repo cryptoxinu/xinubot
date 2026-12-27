@@ -6,11 +6,11 @@ import { type PlugIn, allPlugIns, isCurrent, reportOf } from './rows.ts';
 import { CONTAINERS } from './types.ts';
 
 /** `GET /extensions`: each plug-in once, as it is installed, or as it waits for the owner. */
-export function shownPlugIns(r: Reader, proposals: Proposals): JsonObject[] {
+export function shownPlugIns(r: Reader, proposals: Proposals | null): JsonObject[] {
   const all = allPlugIns(r);
   const settings = settingsOf(r);
   const open = new Map(
-    proposals.open(r, 'extension').map((p) => [(p.change as { id: string }).id, p] as const),
+    (proposals?.open(r, 'extension') ?? []).map((p) => [(p.change as { id: string }).id, p] as const),
   );
   return [...new Set(all.map((p) => p.id))].flatMap((id) => {
     const mine = all.filter((p) => p.id === id);
@@ -35,9 +35,9 @@ export function shownPlugIns(r: Reader, proposals: Proposals): JsonObject[] {
 function wordsOf(r: Reader, p: PlugIn, isOn: (key: string, digest: string) => boolean): JsonObject {
   const report = reportOf(r, p.importId);
   if (report === null) return { name: p.id, items: [], unsupported: [], skipped: [] };
-  const { name, version, description, author, homepage, license, files, items, unsupported, skipped } =
-    report;
-  const some = { version, description, author, homepage, license };
+  const { name, files, items, unsupported, skipped, git } = report;
+  const { version, description, author, homepage, license, variables } = report;
+  const some = { version, description, author, homepage, license, variables, git: git as Json | undefined };
   return {
     ...{ name, files },
     ...Object.fromEntries(Object.entries(some).filter(([, v]) => v !== undefined)),

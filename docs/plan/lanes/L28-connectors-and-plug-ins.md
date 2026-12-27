@@ -128,14 +128,16 @@ interface PinnedCopy { copy(from: Place | { blob: string }, id: string): Promise
 interface ExtensionImporter extends Importer<{ source: ImportSource }> {      // L28b; kind 'extension', L11's registry
   inspect(s: ImportSource): Promise<TrustReport> }                            // copies, hashes, reads
 type ImportSource = { kind: 'folder'; place: Place } | { kind: 'archive'; blob: string }
-  | { kind: 'git'; url: string; commit: string; subdir?: string } | { kind: 'catalogue'; slug: string; entry: string };
+  | { kind: 'git'; url: string; commit?: string; version?: string; subdir?: string } | { kind: 'catalogue'; slug: string; entry: string };
 interface TrustReport { id: string; name: string; version?: string; source: ImportSource; digest: string;
   items: TrustItem[]; unsupported: { kind: string; path: string }[]; skipped: { path: string; reason: string }[];
-  variables?: JsonObject; previous?: { digest: string; diff: string } }
+  variables?: JsonObject; previous?: { digest: string; diff: string; git?: GitAt };
+  git?: GitAt }                  // GitAt = { url: string; commit: string; version?: string; subdir?: string }
 type TrustItem = { id: string; text: string; state: 'can_enable' | 'needs_container' } & (
   | { kind: 'skill'; name: string; description: string } | { kind: 'script'; path: string; sha256: string }
-  | { kind: 'local_server'; name: string; commandLine: string[]; hosts: string[]; paths: string[]; secrets: string[] }
-  | { kind: 'remote_server'; name: string; origin: string; issuer?: string; secrets: string[] });
+  | { kind: 'local_server'; name: string; commandLine: string[]; hosts: string[]; readPaths: string[];
+      writePaths: string[]; secrets: string[]; more: string[] }
+  | { kind: 'remote_server'; name: string; origin: string; issuer?: string; secrets: string[]; more: string[] });
 ```
 
 ### Tools
@@ -268,7 +270,7 @@ refers to a variable; an undefined name is an error.
 |---|---|
 | 33 | `POST /imports` with `{kind: 'extension', source}` runs `inspect`: it copies through `PinnedCopy`, hashes and reads. It runs and installs nothing and follows no "run this first" text. The `TrustReport` goes into the `imports` row, which `GET /imports/{id}` returns. An `extension` proposal and its card follow. |
 | 34 | The limits of rule 2 hold for every source, also while unpacking. An archive inside an archive is never unpacked. |
-| 35 | A git source needs an `https` URL and a full commit; a branch, tag or short hash is refused. L11's git library fetches through the guarded dialer, without hooks, submodules, filters or credentials, and verifies the commit. |
+| 35 | A git source needs an `https` URL and a full commit; a short hash is refused. The owner may name a tag or a branch instead (CHANGES 1345): it is looked up once, and only the full commit behind it is shown, signed, kept and fetched again. In a catalogue nothing but a full commit counts. A client of our own (`daemon/src/mcp/extensions/git/`) fetches that one commit through the guarded dialer; no git program is started, so hooks, submodules, filters, LFS, credential helpers and every configuration have no part in it. Each object is named by the hash of its own bytes, and what comes is bounded in size, number and time. |
 | 36 | The trust screen shows every `TrustItem` with its own switch, all off. Unsupported files, hooks first, and skipped ones are listed. Descriptions are cut to 200 characters; invisible characters are revealed. |
 | 37 | **Installing** is a floor prompt: accepting the proposal takes the approval key over a diff that names the digest. It pins the copy and turns nothing on. Rejecting deletes the copy. |
 | 38 | **Turning on** is a second signed step, `POST /policy/confirm`. Instruction-only skills can be turned on together, without the rest, as L27's `skill:` rows; each has a `localSummary` made as in rule 19, and its body is `untrusted` when loaded. A remote server becomes a connection in the same list, with both signatures of rules 3 and 4, even when the directory knows it. |
@@ -329,7 +331,7 @@ L28a's screens are pages of the one sheet of Connections (CHANGES 529); its card
 
 | Test | Level | Proves |
 |---|---|---|
-| `import.attacks`, `import.pinning`, `import.runs_nothing`, `hooks.never_run` | integration | each case of rules 34 and 35, for folder, archive, git and catalogue; a mutable tag is refused (ST-37, ST-59); install scripts, hooks and commands leave no process or connection (ST-37); a hook is shown as unsupported; every event it names passes and it does not run (ST-59) |
+| `import.attacks`, `import.pinning`, `import.runs_nothing`, `hooks.never_run` | integration | each case of rules 34 and 35, for folder, archive, git and catalogue; a tag is looked up once and pinned to its commit (ST-37, ST-59); install scripts, hooks and commands leave no process or connection (ST-37); a hook is shown as unsupported; every event it names passes and it does not run (ST-59) |
 | `manifest.order`, `trust.itemised` | unit, integration | the first manifest wins, none works too; every item is listed and off after install |
 | `install.signed` | integration | a device-key accept is refused; nothing works after install alone; skills can be enabled without the rest |
 | `plugin.injection` | integration | the Phase 3 set again, arriving through a plug-in, and 10 more cases in its texts (ST-58); a skill's description is not in the prefix, its body is `untrusted` (ST-83) |

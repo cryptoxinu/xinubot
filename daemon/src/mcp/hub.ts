@@ -490,7 +490,7 @@ export class McpHub implements DeferredSource, HubPart {
   async forget(server: string): Promise<void> {
     await this.stop(server, 'removed');
     this.#p.store().tx((t) => this.#dropSigned(t, server));
-    await this.#p.copies.remove(server);
+    await this.#p.copies.remove(server, 'server');
   }
   #dropSigned(t: Tx, server: string): void {
     const key = keyOf(server);
@@ -680,7 +680,7 @@ export class McpHub implements DeferredSource, HubPart {
   async tidyCopies(): Promise<void> {
     for (const server of await this.#p.copies.claimed()) {
       const isKnown = this.#p.store().readTx((r) => findServer(r, server) !== null);
-      if (!isKnown && !this.#p.ids.isBegun(server)) await this.#p.copies.remove(server);
+      if (!isKnown && !this.#p.ids.isBegun(server)) await this.#p.copies.remove(server, 'server');
     }
   }
 
