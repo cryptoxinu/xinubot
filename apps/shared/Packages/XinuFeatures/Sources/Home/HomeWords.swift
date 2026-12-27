@@ -68,12 +68,14 @@ enum HomeWords {
   }
 
   static func stays(_ change: HomeChange) -> String? {
-    if change.canGoBack { return nil }
-    return switch change.reason {
+    switch change.reason {
     case .done: "This was taken back already."
     case .first: "The first change cannot be taken back. Change the text instead."
-    case .later, nil:
+    case .remove: "To remove this bot, choose Remove on its “How it works” page."
+    case .unavailable: "The changes needed to take this back cannot be shown here."
+    case .later:
       "A later change touched the same lines. Take that one back first, or change the text."
+    case nil: nil
     }
   }
 

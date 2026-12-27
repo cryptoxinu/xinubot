@@ -28,6 +28,7 @@ final class HomeFileModel {
   private(set) var waits: ProposalId?
   @ObservationIgnored private let workspace: Workspace
   @ObservationIgnored private let stage: Stage
+  @ObservationIgnored private var generation = 0
 
   init(_ path: String, workspace: Workspace, stage: Stage) {
     self.path = path
@@ -92,10 +93,18 @@ final class HomeFileModel {
   }
 
   private func load() async {
+    generation += 1
+    let request = generation
+    let original = draft
     do {
       let now = try await workspace.homeFile(path)
+      guard request == generation, draft == original, !isBusy, !Task.isCancelled else { return }
       take(now)
-    } catch is CancellationError {} catch { problem = Words.problem(error) }
+      conflict = nil
+    } catch is CancellationError {} catch {
+      guard request == generation, draft == original, !isBusy, !Task.isCancelled else { return }
+      problem = Words.problem(error)
+    }
   }
 
   private func take(_ now: HomeFile) {
@@ -115,12 +124,13 @@ final class HomeFileModel {
   }
 
   func takeTheirs() async {
-    conflict = nil
+    guard conflict != nil, !isBusy else { return }
     await load()
   }
 
   /// Back to what the file says.
   func putAway() {
+    generation += 1
     if let file { take(file) }
     conflict = nil
   }
@@ -128,6 +138,7 @@ final class HomeFileModel {
   @discardableResult
   private func save(over base: String) async -> Bool {
     guard let file, !isBusy, !isTooLong else { return false }
+    generation += 1
     isBusy = true
     defer { isBusy = false }
     do {

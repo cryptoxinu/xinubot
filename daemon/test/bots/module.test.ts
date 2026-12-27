@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { HomeFile, Json, JsonObject } from '@xinu/proto';
+import type { HomeFile, JsonObject } from '@xinu/proto';
 import { type BotsTest, RECIPE, botsStart } from '../support/bots-start.ts';
 import { rest } from '../support/engine-start.ts';
 import { gitIn } from '../support/real-git.ts';
@@ -134,6 +134,20 @@ test('home.outside_edit', async (t) => {
       0,
     );
   });
+});
+
+test('home.routes: an edit too long to preview cannot be taken back unseen', async (t) => {
+  const b = await botsStart(t);
+  const path = 'spaces/work/notes/long.md';
+  const text = 'A long note. '.repeat(8000);
+  const { commit = '' } = await b.edit(path, text, '');
+  const { commits } = await b.route<{ commits: JsonObject[] }>('GET /home/history', { query: { path } });
+  assert.deepEqual([commits[0]?.['stays'], commits[0]?.['back']], ['unavailable', undefined]);
+  await assert.rejects(
+    b.route('POST /home/revert', { body: { commit, clientOpId: 'op' } }),
+    codeIs('conflict'),
+  );
+  assert.equal(b.text(path), text);
 });
 
 test('home.routes: an edit names what it changed, and is taken back', async (t) => {
@@ -303,9 +317,13 @@ test('bot.remove_keeps: what is shared, what ends and what a revert brings back'
     assert.deepEqual([state, report.error], ['failed', 'conflict']);
   });
   await t.test('a revert brings the folder back, and no right before a signature', async () => {
-    const back = await b.route<{ pendingId: string }>('POST /home/revert', {
+    const back = await b.route<{ pendingId: string; changeId: string }>('POST /home/revert', {
       body: { commit: changeId, clientOpId: 'op' },
     });
+    await assert.rejects(
+      b.route('POST /home/revert', { body: { commit: back.changeId, clientOpId: 'op' } }),
+      codeIs('conflict'),
+    );
     const rights = () => b.read((r) => b.port('roster').find(r, 'ada')?.rights);
     assert.equal(b.text('bots/ada/SOUL.md'), 'Ada keeps the reading list.\n');
     assert.deepEqual([rights()?.spaces, rights()?.allow], [[], []]);
@@ -321,12 +339,28 @@ test('bot.remove_keeps: what is shared, what ends and what a revert brings back'
     assert.deepEqual(shared, []);
     await assert.rejects(remove('primary', false), codeIs('conflict'));
   });
-  await t.test('taking back the making of a bot is a removal', async () => {
+  await t.test('the history of even one file cannot remove a bot', async () => {
     await b.made('cleo');
-    const [made] = b.read((r) =>
-      r.prepare('SELECT change_id FROM home_changes ORDER BY n DESC LIMIT 1').all([]),
-    );
-    await b.route('POST /home/revert', { body: { commit: made?.['change_id'] as Json, clientOpId: 'op' } });
-    assert.ok(!slugs(b).some((s) => s.startsWith('cleo')));
+    const permission = b.grant({
+      ...{ tool: 'fixture_send', operation: 'send', bot: 'cleo' },
+      subject: { kind: 'account', account: b.mail },
+    });
+    const state = b.grantRow(permission).state;
+    const path = 'bots/cleo/SOUL.md';
+    const { commits } = await b.route<{ commits: JsonObject[] }>('GET /home/history', { query: { path } });
+    const [made] = commits;
+    assert.deepEqual([made?.['stays'], made?.['back']], ['remove', undefined]);
+    const before = b.commits();
+    for (const commit of [made?.['changeId'], made?.['commit']]) {
+      assert.ok(typeof commit === 'string');
+      await assert.rejects(
+        b.route('POST /home/revert', { body: { commit, clientOpId: 'op' } }),
+        codeIs('conflict'),
+      );
+    }
+    assert.equal(b.commits(), before);
+    assert.equal(b.grantRow(permission).state, state);
+    assert.ok(slugs(b).includes('cleo active'));
+    assert.deepEqual(shared, []);
   });
 });

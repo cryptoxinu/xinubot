@@ -60,6 +60,74 @@ import XinuSync
     #expect(model.body == "Theirs." && !model.isChanged && model.conflict == nil)
   }
 
+  @Test func typingWhileARefreshWaitsKeepsTheDraftAndItsBase() async throws {
+    let (demo, _, _, model) = try await opened()
+    let base = model.file?.commit
+    await demo.daemon.turn {
+      $0.home.write(HomePath.standing, "Theirs.\n", at: 1)
+      $0.holdsAnswer = "/home/file"
+    }
+    let refresh = Task { await model.read() }
+    try await eventually("the other text is on its way") { await demo.daemon.waiting == 1 }
+    model.body = "Mine."
+    await demo.daemon.letGo()
+    await refresh.value
+    #expect(model.body == "Mine." && model.isChanged && model.file?.commit == base)
+    #expect(await model.save() == false)
+    #expect(model.conflict?.theirs == "Theirs.\n")
+  }
+
+  @Test func anOlderAnswerCannotUndoANewerRefresh() async throws {
+    let (demo, _, _, model) = try await opened()
+    await demo.daemon.turn { $0.holdsAnswer = "/home/file" }
+    let older = Task { await model.read() }
+    try await eventually("the old text is on its way") { await demo.daemon.waiting == 1 }
+    await demo.daemon.turn {
+      $0.holdsAnswer = nil
+      $0.home.write(HomePath.standing, "Newer.\n", at: 1)
+    }
+    await model.read()
+    await demo.daemon.letGo()
+    await older.value
+    #expect(model.body == "Newer." && !model.isChanged)
+  }
+
+  @Test func anOlderAnswerCannotUndoASave() async throws {
+    let (demo, _, _, model) = try await opened(HomePath.card("personal-friend"))
+    await demo.daemon.turn { $0.holdsAnswer = "/home/file" }
+    let older = Task { await model.read() }
+    try await eventually("the old card is on its way") { await demo.daemon.waiting == 1 }
+    await demo.daemon.turn { $0.holdsAnswer = nil }
+    model.set(["features", "emoji"], to: .string("none"))
+    #expect(await model.save())
+    await demo.daemon.letGo()
+    await older.value
+    #expect(model.value("features", "emoji") == .string("none"))
+    #expect(model.draft == model.file?.text && model.isSaved)
+  }
+
+  @Test func noRevertWithoutAPreviewOrWhenItWouldRemoveABot() async throws {
+    let (demo, workspace, _, _) = try await opened()
+    let path = HomePath.settings("poppy")
+    var fields: JSONObject = [
+      "changeId": .string("chg_c1"), "commit": .string("c1"), "at": .integer(1),
+      "actor": .string("owner:dev"), "verb": .string("revert"), "paths": .array([.string(path)]),
+    ]
+    let removal = "--- \(path)\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-name: Poppy\n"
+    let previews: [String?] = [nil, "", " \n", "--- a\n+++ b\n", removal]
+    for back in previews {
+      fields["back"] = back.map(JSONValue.string)
+      let change = try JSONDecoder().decode(HomeChange.self, from: JSONEncoder().encode(fields))
+      #expect(!change.canGoBack && HomeWords.stays(change) != nil)
+      await #expect(throws: DaemonError.unreadable) { try await workspace.takeBack(change) }
+    }
+    fields["back"] = nil
+    fields["stays"] = .string("remove")
+    let made = try JSONDecoder().decode(HomeChange.self, from: JSONEncoder().encode(fields))
+    #expect(HomeWords.stays(made)?.contains("How it works") == true)
+    #expect(await demo.daemon.seen.allSatisfy { $0.path != "/home/revert" })
+  }
+
   @Test func aHistorySaysWhoAndWhatAndComesBack() async throws {
     let (demo, workspace, _, _) = try await opened()
     var changes = try await workspace.history(of: HomePath.standing)
@@ -67,6 +135,7 @@ import XinuSync
       changes.map { HomeWords.what($0) { Words.space($0) } }
         == ["You said yes to a suggestion", "You changed it", "You made it"])
     let newest = try #require(changes.first)
+    #expect(newest.canGoBack && HomeWords.stays(newest) == nil)
     #expect(newest.diff?.contains("+Prices in euros.") == true)
     #expect(newest.back?.contains("-Prices in euros.") == true, "said before anything is done")
     #expect(HomeWords.stays(changes[1]) != nil && HomeWords.stays(changes[2]) != nil)

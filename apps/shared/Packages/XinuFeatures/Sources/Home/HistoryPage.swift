@@ -17,7 +17,7 @@ struct HistoryPage: View {
   @State private var problem: String?
   @State private var limit = Self.page
   @State private var open: String?
-  @State private var asked: String?
+  @State private var asked: HomeChange?
   @State private var isBusy = false
   private static let page = 50
   /// As many as the daemon gives in one answer.
@@ -30,7 +30,7 @@ struct HistoryPage: View {
           if changes.isEmpty {
             HeroWords(
               title: Text("Nothing has changed yet"),
-              line: Text("Each change stands here with its day, and can be taken back.")
+              line: Text("You’ll see who changed each file and when.")
             )
             .frame(maxWidth: .infinity).padding(.horizontal, Space.xl).padding(.top, Space.xxl)
           }
@@ -101,25 +101,20 @@ struct HistoryPage: View {
     }
     if let stays = HomeWords.stays(change) {
       Text(verbatim: stays).font(Letters.small).foregroundStyle(Tint.text2)
-    } else if asked == change.id {
+    } else if let back = change.back, asked == change {
       Text("Taking it back changes this now").font(Letters.second.semibold).foregroundStyle(
         Tint.ink
       )
       .accessibilityAddTraits(.isHeader)
-      if let back = change.back {
-        FilesDiff(diff: back, path: path).accessibilityIdentifier("history.back")
-      } else {
-        Text("What it changes is too long to be shown here.").font(Letters.second)
-          .foregroundStyle(Tint.text2)
-      }
+      FilesDiff(diff: back, path: path).accessibilityIdentifier("history.back")
       Acts {
         WordButton("Cancel", id: "history.leave") { asked = nil }
       } main: {
         Pill("Take it back", id: "history.revert") { takeBack(change) }
           .disabled(isBusy || !workspace.link.isLive)
       }
-    } else {
-      QuietAction(.bringBack, words: "Take it back", id: "history.ask") { asked = change.id }
+    } else if change.canGoBack {
+      QuietAction(.bringBack, words: "Take it back", id: "history.ask") { asked = change }
     }
   }
 
