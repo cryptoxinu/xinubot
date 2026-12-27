@@ -1,0 +1,254 @@
+import type { Json, Labels } from '@xinu/proto';
+import type { Reader } from '../engine/rows.ts';
+import type { Given } from '../scheduler/rows.ts';
+import type { Row, SqlValue, Tx } from '../store/index.ts';
+import type { Entry, Ledger, Order } from './book.ts';
+import type { Draft, System } from './manifest.ts';
+import type { KeptRow, Reason } from './result.ts';
+
+export interface SystemId {
+  bot: string;
+  slug: string;
+}
+export type State = 'on' | 'paused' | 'held' | 'stopped' | 'removed';
+/** By what right it runs. `inputs`: the addresses that stood on the sheet that the owner signed. */
+export type Right = { by: 'free' } | { by: 'signed'; keyId?: string; inputs: string[] };
+/** A row of `systems`. */
+export interface Stored extends SystemId {
+  space: string;
+  version: number;
+  digest: string;
+  previousDigest: string | null;
+  state: State;
+  reason: string | null;
+  authority: Right;
+  labels: Labels;
+  threadId: string | null;
+  since: number;
+  removedAt: number | null;
+  createdAt: number;
+}
+/** A row of `system_versions`. */
+export interface Version extends SystemId {
+  space: string;
+  digest: string;
+  version: number | null;
+  draft: Draft;
+  given: Given[];
+  labels: Labels;
+  threadId: string;
+  runId: string;
+  createdAt: number;
+}
+/** A row of `system_runs`. */
+export interface StepRun extends SystemId {
+  occurrenceId: string;
+  space: string;
+  step: string;
+  digest: string;
+  inputSha?: string;
+  resultSha?: string;
+  result: 'nothing' | 'report' | 'failed';
+  reason?: string;
+  asOf?: string;
+  because?: Reason[];
+  rows?: KeptRow[];
+  log?: string;
+  labels: Labels;
+  dueAt: number;
+  createdAt: number;
+}
+
+const parsed = (v: SqlValue | undefined): Json => JSON.parse(String(v)) as Json;
+const textOr = (v: SqlValue | undefined): string | null => (typeof v === 'string' ? v : null);
+const storedOf = (x: Row): Stored => ({
+  ...{ bot: String(x['bot']), slug: String(x['slug']), space: String(x['space']) },
+  ...{ version: Number(x['version']), digest: String(x['digest']) },
+  ...{
+    previousDigest: textOr(x['previous_digest']),
+    state: x['state'] as State,
+    reason: textOr(x['reason']),
+  },
+  authority: parsed(x['authority']) as unknown as Right,
+  labels: parsed(x['labels']) as unknown as Labels,
+  ...{ threadId: textOr(x['thread_id']), since: Number(x['since']), createdAt: Number(x['created_at']) },
+  removedAt: x['removed_at'] === null ? null : Number(x['removed_at']),
+});
+const versionOf = (x: Row): Version => ({
+  ...{
+    bot: String(x['bot']),
+    slug: String(x['slug']),
+    space: String(x['space']),
+    digest: String(x['digest']),
+  },
+  version: x['version'] === null ? null : Number(x['version']),
+  draft: {
+    system: parsed(x['manifest']) as unknown as System,
+    files: parsed(x['files']) as unknown as Draft['files'],
+  },
+  given: parsed(x['given']) as unknown as Given[],
+  labels: parsed(x['labels']) as unknown as Labels,
+  ...{ threadId: String(x['thread_id']), runId: String(x['run_id']), createdAt: Number(x['created_at']) },
+});
+const maybe = <K extends string, V>(k: K, v: V | null): Partial<Record<K, V>> =>
+  v === null ? {} : ({ [k]: v } as Partial<Record<K, V>>);
+const jsonOr = <V>(v: SqlValue | undefined): V | null =>
+  typeof v === 'string' ? (JSON.parse(v) as V) : null;
+const runOf = (x: Row): StepRun => ({
+  ...{ bot: String(x['bot']), slug: String(x['slug']), space: String(x['space']), step: String(x['step']) },
+  ...{ occurrenceId: String(x['occurrence_id']), digest: String(x['digest']) },
+  ...{ result: x['result'] as StepRun['result'], labels: parsed(x['labels']) as unknown as Labels },
+  ...{ dueAt: Number(x['due_at']), createdAt: Number(x['created_at']) },
+  ...maybe('inputSha', textOr(x['input_sha'])),
+  ...maybe('resultSha', textOr(x['result_sha'])),
+  ...maybe('reason', textOr(x['reason'])),
+  ...maybe('asOf', textOr(x['as_of'])),
+  ...maybe('because', jsonOr<Reason[]>(x['because'])),
+  ...maybe('rows', jsonOr<KeptRow[]>(x['rows'])),
+  ...maybe('log', textOr(x['log'])),
+});
+
+export function findSystem(r: Reader, { bot, slug }: SystemId): Stored | null {
+  const row = r.prepare('SELECT * FROM systems WHERE bot = ? AND slug = ?').get([bot, slug]);
+  return row === undefined ? null : storedOf(row);
+}
+export const systemsWhere = (r: Reader, where = '1', p: readonly SqlValue[] = []): Stored[] =>
+  r.prepare(`SELECT * FROM systems WHERE ${where} ORDER BY bot, slug`).all(p).map(storedOf);
+export function putSystem(t: Tx, s: Stored): void {
+  t.prepare(
+    `INSERT OR REPLACE INTO systems (bot, slug, space, version, digest, previous_digest, state, reason, authority, labels,
+       thread_id, since, removed_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run([
+    ...[s.bot, s.slug, s.space, s.version, s.digest, s.previousDigest, s.state, s.reason],
+    ...[JSON.stringify(s.authority), JSON.stringify(s.labels), s.threadId, s.since, s.removedAt, s.createdAt],
+  ]);
+}
+
+export function findVersion(r: Reader, { bot, slug }: SystemId, digest: string): Version | null {
+  const row = r
+    .prepare('SELECT * FROM system_versions WHERE bot = ? AND slug = ? AND digest = ?')
+    .get([bot, slug, digest]);
+  return row === undefined ? null : versionOf(row);
+}
+/** The newest draft that has passed its checks, kept or not. */
+export function newestVersion(r: Reader, { bot, slug }: SystemId): Version | null {
+  const row = r
+    .prepare(
+      'SELECT * FROM system_versions WHERE bot = ? AND slug = ? ORDER BY created_at DESC, rowid DESC LIMIT 1',
+    )
+    .get([bot, slug]);
+  return row === undefined ? null : versionOf(row);
+}
+export const versionsOf = (r: Reader, { bot, slug }: SystemId): Version[] =>
+  r.prepare('SELECT * FROM system_versions WHERE bot = ? AND slug = ?').all([bot, slug]).map(versionOf);
+/** A draft that is tried again is the same version, with what its newest chat was given. */
+export function putVersion(t: Tx, v: Version): void {
+  t.prepare(
+    `INSERT INTO system_versions (bot, slug, space, digest, version, manifest, files, given, labels, thread_id, run_id,
+       created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (bot, slug, digest) DO UPDATE SET given = excluded.given, labels = excluded.labels,
+       thread_id = excluded.thread_id, run_id = excluded.run_id, created_at = excluded.created_at`,
+  ).run([
+    ...[
+      v.bot,
+      v.slug,
+      v.space,
+      v.digest,
+      v.version,
+      JSON.stringify(v.draft.system),
+      JSON.stringify(v.draft.files),
+    ],
+    ...[JSON.stringify(v.given), JSON.stringify(v.labels), v.threadId, v.runId, v.createdAt],
+  ]);
+}
+
+export function putRun(t: Tx, x: StepRun): void {
+  const json = (v: unknown): string | null => (v === undefined ? null : JSON.stringify(v));
+  t.prepare(
+    `INSERT OR REPLACE INTO system_runs (occurrence_id, bot, slug, space, step, digest, input_sha, result_sha, result,
+       reason, as_of, because, rows, log, labels, due_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run([
+    ...[x.occurrenceId, x.bot, x.slug, x.space, x.step, x.digest, x.inputSha ?? null, x.resultSha ?? null],
+    ...[x.result, x.reason ?? null, x.asOf ?? null, json(x.because), json(x.rows)],
+    ...[x.log === undefined ? null : t.clean(x.log, null), JSON.stringify(x.labels), x.dueAt, x.createdAt],
+  ]);
+}
+export const runsWhere = (r: Reader, where: string, p: readonly SqlValue[], most: number): StepRun[] =>
+  r
+    .prepare(`SELECT * FROM system_runs WHERE ${where} ORDER BY created_at DESC, rowid DESC LIMIT ${most}`)
+    .all(p)
+    .map(runOf);
+
+const big = (v: SqlValue | undefined): bigint => BigInt(Number(v));
+export function ledgerOf(r: Reader, { bot, slug }: SystemId): Ledger {
+  const orders = r
+    .prepare('SELECT * FROM system_orders WHERE bot = ? AND slug = ? ORDER BY rowid')
+    .all([bot, slug])
+    .map((x): Order => ({
+      ...{ id: String(x['intent']), digest: String(x['digest']), occurrenceId: String(x['occurrence_id']) },
+      ...{ instrument: String(x['instrument']), side: x['side'] as Order['side'] },
+      ...{ quantity: big(x['quantity']), limit: big(x['limit_micro']), state: x['state'] as Order['state'] },
+      ...maybe('refusal', textOr(x['refusal'])),
+      ...(x['fill_micro'] === null ? {} : { fill: big(x['fill_micro']), cost: big(x['cost_micro']) }),
+      ...(x['filled_at'] === null ? {} : { filledAt: Number(x['filled_at']) }),
+      createdAt: Number(x['created_at']),
+    }));
+  const entries = r
+    .prepare('SELECT * FROM system_marks WHERE bot = ? AND slug = ? ORDER BY rowid')
+    .all([bot, slug])
+    .map((x): Entry => ({
+      ...{ instrument: String(x['instrument']), kind: x['kind'] as Entry['kind'], at: Number(x['at']) },
+      ...{ micro: big(x['micro']), digest: String(x['digest']), occurrenceId: String(x['occurrence_id']) },
+      day: String(x['day']),
+    }));
+  return { orders, entries };
+}
+/** Says whether something was posted since. */
+export const markOf = ({ orders, entries }: Ledger): string =>
+  [orders.length, orders.filter((o) => o.state === 'filled').length, entries.length].join('/');
+export function putPosted(
+  t: Tx,
+  { bot, slug }: SystemId,
+  { orders, entries }: { orders: readonly Order[]; entries: readonly Entry[] },
+  now: number,
+): void {
+  const mark = t.prepare(
+    `INSERT OR IGNORE INTO system_marks (bot, slug, instrument, kind, at, micro, digest, occurrence_id, day, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  for (const e of entries)
+    mark.run([bot, slug, e.instrument, e.kind, e.at, Number(e.micro), e.digest, e.occurrenceId, e.day, now]);
+  const order = t.prepare(
+    `INSERT INTO system_orders (bot, slug, intent, digest, occurrence_id, instrument, side, quantity, limit_micro, state,
+       refusal, fill_micro, cost_micro, filled_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (bot, slug, intent) DO UPDATE SET quantity = excluded.quantity, limit_micro = excluded.limit_micro,
+       state = excluded.state, fill_micro = excluded.fill_micro, cost_micro = excluded.cost_micro,
+       filled_at = excluded.filled_at`,
+  );
+  const n = (v: bigint | undefined): number | null => (v === undefined ? null : Number(v));
+  for (const o of orders)
+    order.run([
+      ...[
+        bot,
+        slug,
+        o.id,
+        o.digest,
+        o.occurrenceId,
+        o.instrument,
+        o.side,
+        n(o.quantity),
+        n(o.limit),
+        o.state,
+      ],
+      ...[o.refusal ?? null, n(o.fill), n(o.cost), o.filledAt ?? null, o.createdAt],
+    ]);
+}
+/** All that is known of it, but its drafts of other chats go too: nothing names them any more. */
+export function dropRows(t: Tx, { bot, slug }: SystemId): void {
+  for (const table of ['systems', 'system_versions', 'system_runs', 'system_orders', 'system_marks'])
+    t.prepare(`DELETE FROM ${table} WHERE bot = ? AND slug = ?`).run([bot, slug]);
+  t.prepare("DELETE FROM cursors WHERE account_id = ? OR (account_id GLOB ? AND stream = 'state')").run([
+    ...[`sys:${bot}/${slug}`, `aut:${bot}/sys-${slug}-*`],
+  ]);
+}

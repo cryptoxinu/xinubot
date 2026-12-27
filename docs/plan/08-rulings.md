@@ -1264,6 +1264,10 @@ cards, drafts, blobs, events, counts and pushes to that device alone; every othe
 the same `seq`, so that its stream has no hole. The owner's review of drafts runs in such a thread, on the phone. Asking
 whether a Mac is present is no protection: it may come back later.
 
+What such a talk sets going belongs to it as well (CHANGES 1344): the copy of a page or a search that it asked for, and an
+automation, a watch or a reminder that it made or changed, with every report. Only the owner's signature in a shared
+talk opens one of these to all devices.
+
 **R-128. Nothing moves between the look and the act.** What reads outside notes first what it relies on (a draft's
 `rev`, state and action, the account's `binding`, the epoch) and compares it again in the one transaction that proposes.
 `Effects` has `freeze` for the slow part and `insert` for that transaction. A change in between proposes nothing and
@@ -8246,7 +8250,11 @@ Tests: `lookups.*`, `forecast.*`, `desk.*`, `hours.*`, `places.*`, `open_service
 
 **R-591. A second opinion comes from another company, because the owner asked, and it is advice.** Adds to R-563.
 
-1. **Only the owner starts it,** with their own words or a tap, each time anew. No bot, page, routine or timer can.
+1. **Only the owner starts it,** with their own words or a tap, each time anew. No bot, page, routine or timer can. Words
+   count only when the whole message, without courtesies, is the request, with a subject at most ("on this", "about the
+   contract"). Beside anything else they buy nothing: the bot may offer a card, which costs nothing until it is tapped.
+   Until the first request has left, the owner's next message in the talk is read as an answer too. A plain no in English
+   or German ends it, also while a run is at work, and in doubt nothing is sent (CHANGES 1344).
 2. **It goes to another company also when the talk holds text from outside.** Point 7 of R-563 keeps such a talk with its
    company so that a page cannot move it. Here the owner moves it. The text keeps its marks, and what the policy of the
    space keeps from that company stays from it.

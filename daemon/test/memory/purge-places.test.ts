@@ -372,7 +372,6 @@ test('purge.private_files: what lies in the folder of a private talk is on no ca
 
 test('purge.link_cards: a card of a page goes with the words in it, and one of a private talk is told to its device alone', async (t) => {
   const { x, message } = await told(t);
-  x.chat({ privateTo: 'dev_phone' });
   const cache = new WebCache({ store: () => x.store, blobs: () => x.port('blobs'), clock: x.clock });
   const keyOf = (privateTo: string): CacheKey => ({
     ...{ kind: 'fetch', space: 'personal', privateTo, url: 'https://example.org/', part: 'card' },
@@ -384,8 +383,15 @@ test('purge.link_cards: a card of a page goes with the words in it, and one of a
     cache.put(keyOf(privateTo), { value: { title }, labels: NO_LABELS, ttl: DAY_MS });
   const seenBy = async (device: string): Promise<string> =>
     JSON.stringify((await x.port('purger').card([message], device)).places);
-  assert.match(await seenBy('dev_phone'), /Own: /);
-  assert.doesNotMatch(await seenBy('dev_tablet'), /Own: /);
+  // Whether there is a private talk or not, each copy says itself for whom it was read.
+  for (const before of [() => undefined, () => void x.chat({ privateTo: 'dev_phone' })]) {
+    before();
+    const [phone, tablet] = [await seenBy('dev_phone'), await seenBy('dev_tablet')];
+    assert.match(phone, /Own: /);
+    assert.match(phone, /All: /);
+    assert.match(tablet, /All: /, 'what was read for all is told to all');
+    assert.doesNotMatch(tablet, /Own: /);
+  }
   const { places } = await x.port('purger').card([message], 'dev_phone');
   await purge(x, [message, ...places.map((p) => p.ref)]);
   assert.deepEqual(await Promise.all(['dev_phone', ''].map((d) => cache.get(keyOf(d)))), [null, null]);

@@ -207,7 +207,7 @@ import XinuVerify
       .update, .mac, .connection, .device, .rooms, .setUp, .kept, .leftOver, .folder, .waiting,
       .export,
     ]
-    #expect(real.allSatisfy(\.isRealOnly))
+    #expect(real.allSatisfy { $0.isRealOnly })
     let there: [XinuFeatures.Place] = [
       .thread("thr_1"), .bot("poppy"), .inbox, .you, .memory(nil), .limits,
     ]

@@ -9,6 +9,11 @@
  * result arrives here as `turn`). The reservation itself is held and marked by the engine around the prompt; admission
  * only gates on whether a leave covers.
  *
+ * Exemption is the owner being present now, not the origin the run inherited: the caller passes `ownersTurn`, the one
+ * `isOwnersTurn` the planner reads, so admission and the planner can never disagree. A queued report or result that an
+ * owner message turned into their attended root turn is the owner's turn even though its immutable origin stays foreign;
+ * it is exempt here, and is never refused for its inherited origin (R-637 point 12).
+ *
  * The rules, in order, each with a refusal the caller can act on:
  *   1. leave         — a non-exempt turn needs a leave that covers it (`no_leave`, `foreign_origin`, `share_used`).
  *   2. right provider— the turn's chosen provider is the one this lane serves.
@@ -34,11 +39,11 @@ export interface BillingStatus {
 export type LeaveDecision = { ok: true } | { refused: 'no_leave' | 'foreign_origin' | 'share_used' };
 
 export interface TurnFacts {
-  attended: boolean;
-  /** Null for a root turn; a string for a child (sub-agent) turn. */
-  parentId: string | null;
-  /** Where the run comes from, looked up at its root (R-491). Only `owner` work may run on a leave. */
-  origin: 'owner' | 'job_fired' | 'other';
+  /**
+   * Whether this is the owner's own attended root turn, exactly as the engine's `isOwnersTurn` reads it (the owner is
+   * present now, by the run's `source`). Such a turn needs no leave; everything else does, whatever origin it inherited.
+   */
+  ownersTurn: boolean;
   /** The provider the resolver chose for this turn. */
   provider: string;
   /** The chain for this turn, run through the space policy filter. */
@@ -70,9 +75,8 @@ export type AdmitCode =
 
 export type AdmitResult = { ok: true } | { ok: false; code: AdmitCode; reason: string };
 
-/** An attended root turn of the owner needs no leave (R-637 point 1); every other turn does. */
-export const needsLeave = (turn: Pick<TurnFacts, 'attended' | 'parentId' | 'origin'>): boolean =>
-  !(turn.attended && turn.parentId === null && turn.origin === 'owner');
+/** The owner's own attended root turn needs no leave (R-637 point 1); every other turn does. */
+export const needsLeave = (turn: Pick<TurnFacts, 'ownersTurn'>): boolean => !turn.ownersTurn;
 
 export function admit(turn: TurnFacts, deps: AdmitDeps): AdmitResult {
   if (needsLeave(turn)) {

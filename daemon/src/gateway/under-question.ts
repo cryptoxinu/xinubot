@@ -183,6 +183,8 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'POST /automations/ready/{id}': 'refused',
   'PUT /automations/{bot}/{slug}': 'refused',
   'POST /automations/{bot}/{slug}/state': 'named',
+  'POST /systems/{bot}/{slug}/state': 'named',
+  'POST /systems/{bot}/{slug}/steps/{step}/run': 'refused',
   'POST /automations/enable': 'refused',
   'POST /automations/{bot}/{slug}/run': 'refused',
   // Whoever holds it can start that work from any program on this Mac.

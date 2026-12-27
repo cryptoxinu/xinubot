@@ -16,9 +16,19 @@ import { starter, starters } from './starters.ts';
 
 /**
  * What a bot from the owner's own words may ask to do: what the bots that ship may, without the tool that makes bots and
- * the one of a single service. In the mode `ask` each use is a question, and the owner reads the list before they sign.
+ * the one of a single service, and systems, as "be my stock picker" is such a job. In the mode `ask` each use is a
+ * question, and the owner reads the list before they sign.
  */
-const EVERYDAY = ['browser', 'calendar', 'draft_message', 'files_write', 'mail', 'reminders', 'schedule'];
+const EVERYDAY = [
+  'browser',
+  'calendar',
+  'draft_message',
+  'files_write',
+  'mail',
+  'reminders',
+  'schedule',
+  'system',
+];
 const MAX_ROLE = 100;
 const MAX_STEM = 56;
 

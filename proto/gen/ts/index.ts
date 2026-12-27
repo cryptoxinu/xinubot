@@ -2588,6 +2588,16 @@ export interface AutomationChanged {
   holds: AutomationHold[];
 }
 
+/** A system that a bot has built (L41) has another version, state or health. */
+export interface SystemChanged {
+  bot: Slug;
+  slug: Slug;
+  version: number;
+  digest: string;
+  state: "on" | "paused" | "held" | "stopped" | "removed";
+  health: "ok" | "late" | "failing" | "held" | "paused" | "stopped";
+}
+
 /** A job on files of the owner (L50) has another state. */
 export interface FileJobChanged {
   jobId: FileJobId;
@@ -5349,6 +5359,110 @@ export interface AutomationPutRequest {
   clientOpId: ClientOpId;
   baseVersion?: number;
   automation: JsonObject;
+}
+
+/** One step of a system. when, delivery and tells are its own words; line says in a sentence of code how it went last. */
+export interface SystemStep {
+  name: string;
+  when: string;
+  delivery: "none" | "inbox" | "push" | "brief";
+  tells?: string;
+  byHand: boolean;
+  failures: number;
+  line?: string;
+  lastAt?: Millis;
+  lastOk?: Millis;
+  lastResult?: "nothing" | "report" | "failed";
+  reason?: string;
+  asOf?: string;
+  next?: Millis;
+  held?: string;
+}
+
+/** The same money held in one instrument from the first day. */
+export interface SystemAgainst {
+  instrument: string;
+  value: string;
+  difference: string;
+}
+
+export interface SystemHolding {
+  instrument: string;
+  quantity: string;
+  price?: string;
+  value?: string;
+  jumped?: boolean;
+}
+
+export interface SystemReason {
+  field: string;
+  value: string;
+}
+
+/** The book on paper, beside the same money held in one instrument. Amounts are decimal texts in the currency of the book. */
+export interface SystemBook {
+  currency: string;
+  start: string;
+  value: string;
+  cash: string;
+  against?: SystemAgainst;
+  days: number;
+  held: SystemHolding[];
+  note: string;
+}
+
+/** A system that a bot has built (L41). */
+export interface SystemView {
+  bot: Slug;
+  slug: Slug;
+  name: string;
+  purpose: string;
+  space: Slug;
+  version: number;
+  digest: string;
+  state: "on" | "paused" | "held" | "stopped" | "removed";
+  health: "ok" | "late" | "failing" | "held" | "paused" | "stopped";
+  healthWords?: string;
+  since: Millis;
+  why: "free" | "signed";
+  inputs: string[];
+  steps: SystemStep[];
+  book?: SystemBook;
+  canRollBack: boolean;
+  threadId?: ThreadId;
+  removedAt?: Millis;
+}
+
+export interface SystemsAnswer {
+  systems: SystemView[];
+}
+
+export interface SystemRun {
+  step: string;
+  at: Millis;
+  result: "nothing" | "report" | "failed";
+  reason?: string;
+  asOf?: string;
+  because?: SystemReason[];
+}
+
+/** One system with its last runs, the newest first. */
+export interface SystemAnswer {
+  system: SystemView;
+  runs: SystemRun[];
+}
+
+export interface SystemStateRequest {
+  clientOpId: ClientOpId;
+  state: "pause" | "resume" | "stop" | "rollback" | "remove" | "restore";
+}
+
+export interface SystemStateAnswer {
+  system: SystemView;
+}
+
+export interface SystemStepAnswer {
+  fired: string;
 }
 
 export interface AutomationStateRequest {
@@ -8449,6 +8563,7 @@ export type EventFrame =
   | (EventFields & { type: "device.enrolled"; payload: DeviceEnrolled })
   | (EventFields & { type: "connection.changed"; payload: ConnectionChanged })
   | (EventFields & { type: "automation.changed"; payload: AutomationChanged })
+  | (EventFields & { type: "system.changed"; payload: SystemChanged })
   | (EventFields & { type: "filejob.changed"; payload: FileJobChanged })
   | (EventFields & { type: "record.changed"; payload: RecordChanged })
   | (EventFields & { type: "view.changed"; payload: ViewChanged })
@@ -8537,6 +8652,7 @@ export interface EventPayloads {
   "device.enrolled": DeviceEnrolled;
   "connection.changed": ConnectionChanged;
   "automation.changed": AutomationChanged;
+  "system.changed": SystemChanged;
   "filejob.changed": FileJobChanged;
   "record.changed": RecordChanged;
   "view.changed": ViewChanged;
@@ -8566,7 +8682,7 @@ export interface LiveEventPayloads {
   "place.asked": PlaceAsked;
 }
 
-export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
+export const EVENT_TYPES = ["thread.created","thread.updated","message.created","message.block","run.state","run.leg","step.progress","card.created","card.updated","card.seen","draft.changed","action.state","approval.requested","approval.resolved","grant.changed","mandate.changed","task.changed","usage.recorded","budget.warning","budget.reached","inbox.changed","bot.changed","home.changed","proposal.created","proposal.resolved","memory.kept","task.saved","purge.applied","lease.changed","health.changed","device.changed","link.changed","device.enrolled","connection.changed","automation.changed","system.changed","filejob.changed","record.changed","view.changed","view.kept","system.paused","system.resumed","host.restarting","host.low_power","host.returned","update.state","features.changed","export.state","withheld","computer.changed","house.changed","vault.saved","vault.changed","vault.removed"] as const satisfies EventType[];
 
 export const ERROR_CODES = ["unauthenticated","device_revoked","bad_signature","stale_epoch","stale_policy","snapshot_required","pairing_pending","not_found","conflict","superseded","invalid_argument","ambiguous_target","policy_blocked","needs_approval","approval_expired","approval_mismatch","duplicate_unresolved","use_search","out_of_budget","accounting_failed","price_unknown","provider_capacity","provider_not_allowed","provider_auth","provider_quota","context_too_long","provider_error","tool_failed","timeout","outcome_unknown","permission_missing","host_locked","node_offline","needs_sign_in","challenge","challenge_lost","lease_limit","stale_reference","voice_not_qualified","paused","disk_low","host_busy","sandbox_unavailable","unsupported","invalid_file","too_large","needs_app","route_unavailable","client_too_old","daemon_too_old","house_away","house_no_answer","house_refused","house_not_home","house_too_late","unreachable","vault_unavailable","intake_missed","needs_device","owner_in_control","stale_control"] as const satisfies ErrorCode[];
 
@@ -8701,6 +8817,10 @@ export const ROUTES = {
   "PUT /wiki/{space}/pages/{id}/lines/{line}": {"method":"PUT","path":"/wiki/{space}/pages/{id}/lines/{line}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "POST /records/{id}/undo": {"method":"POST","path":"/records/{id}/undo","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /records/{id}/history": {"method":"GET","path":"/records/{id}/history","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /systems": {"method":"GET","path":"/systems","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /systems/{bot}/{slug}": {"method":"GET","path":"/systems/{bot}/{slug}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "POST /systems/{bot}/{slug}/state": {"method":"POST","path":"/systems/{bot}/{slug}/state","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
+  "POST /systems/{bot}/{slug}/steps/{step}/run": {"method":"POST","path":"/systems/{bot}/{slug}/steps/{step}/run","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},
   "GET /automations": {"method":"GET","path":"/automations","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /automations/ready": {"method":"GET","path":"/automations/ready","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /automations/ready/{id}": {"method":"POST","path":"/automations/ready/{id}","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

@@ -5123,6 +5123,422 @@ public struct AutomationPutRequest: Codable, Sendable, Equatable {
   }
 }
 
+/// One step of a system. when, delivery and tells are its own words; line says in a sentence of code how it went last.
+public struct SystemStep: Codable, Sendable, Equatable {
+  public var name: String
+  public var when: String
+  public var delivery: Delivery
+  public var tells: String?
+  public var byHand: Bool
+  public var failures: Int
+  public var line: String?
+  public var lastAt: Millis?
+  public var lastOk: Millis?
+  public var lastResult: LastResult?
+  public var reason: String?
+  public var asOf: String?
+  public var next: Millis?
+  public var held: String?
+
+  public init(name: String, when: String, delivery: Delivery, tells: String? = nil, byHand: Bool, failures: Int, line: String? = nil, lastAt: Millis? = nil, lastOk: Millis? = nil, lastResult: LastResult? = nil, reason: String? = nil, asOf: String? = nil, next: Millis? = nil, held: String? = nil) {
+    self.name = name
+    self.when = when
+    self.delivery = delivery
+    self.tells = tells
+    self.byHand = byHand
+    self.failures = failures
+    self.line = line
+    self.lastAt = lastAt
+    self.lastOk = lastOk
+    self.lastResult = lastResult
+    self.reason = reason
+    self.asOf = asOf
+    self.next = next
+    self.held = held
+  }
+
+  public enum Delivery: OpenEnum {
+    case none
+    case inbox
+    case push
+    case brief
+    case unknown(String)
+
+    public static let known: [Self] = [.none, .inbox, .push, .brief]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "none": self = .none
+      case "inbox": self = .inbox
+      case "push": self = .push
+      case "brief": self = .brief
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .none: "none"
+      case .inbox: "inbox"
+      case .push: "push"
+      case .brief: "brief"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum LastResult: OpenEnum {
+    case nothing
+    case report
+    case failed
+    case unknown(String)
+
+    public static let known: [Self] = [.nothing, .report, .failed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "nothing": self = .nothing
+      case "report": self = .report
+      case "failed": self = .failed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .nothing: "nothing"
+      case .report: "report"
+      case .failed: "failed"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// The same money held in one instrument from the first day.
+public struct SystemAgainst: Codable, Sendable, Equatable {
+  public var instrument: String
+  public var value: String
+  public var difference: String
+
+  public init(instrument: String, value: String, difference: String) {
+    self.instrument = instrument
+    self.value = value
+    self.difference = difference
+  }
+}
+
+public struct SystemHolding: Codable, Sendable, Equatable {
+  public var instrument: String
+  public var quantity: String
+  public var price: String?
+  public var value: String?
+  public var jumped: Bool?
+
+  public init(instrument: String, quantity: String, price: String? = nil, value: String? = nil, jumped: Bool? = nil) {
+    self.instrument = instrument
+    self.quantity = quantity
+    self.price = price
+    self.value = value
+    self.jumped = jumped
+  }
+}
+
+public struct SystemReason: Codable, Sendable, Equatable {
+  public var field: String
+  public var value: String
+
+  public init(field: String, value: String) {
+    self.field = field
+    self.value = value
+  }
+}
+
+/// The book on paper, beside the same money held in one instrument. Amounts are decimal texts in the currency of the book.
+public struct SystemBook: Codable, Sendable, Equatable {
+  public var currency: String
+  public var start: String
+  public var value: String
+  public var cash: String
+  public var against: SystemAgainst?
+  public var days: Int
+  public var held: [SystemHolding]
+  public var note: String
+
+  public init(currency: String, start: String, value: String, cash: String, against: SystemAgainst? = nil, days: Int, held: [SystemHolding], note: String) {
+    self.currency = currency
+    self.start = start
+    self.value = value
+    self.cash = cash
+    self.against = against
+    self.days = days
+    self.held = held
+    self.note = note
+  }
+}
+
+/// A system that a bot has built (L41).
+public struct SystemView: Codable, Sendable, Equatable {
+  public var bot: Slug
+  public var slug: Slug
+  public var name: String
+  public var purpose: String
+  public var space: Slug
+  public var version: Int
+  public var digest: String
+  public var state: State
+  public var health: Health
+  public var healthWords: String?
+  public var since: Millis
+  public var why: Why
+  public var inputs: [String]
+  public var steps: [SystemStep]
+  public var book: SystemBook?
+  public var canRollBack: Bool
+  public var threadId: ThreadId?
+  public var removedAt: Millis?
+
+  public init(bot: Slug, slug: Slug, name: String, purpose: String, space: Slug, version: Int, digest: String, state: State, health: Health, healthWords: String? = nil, since: Millis, why: Why, inputs: [String], steps: [SystemStep], book: SystemBook? = nil, canRollBack: Bool, threadId: ThreadId? = nil, removedAt: Millis? = nil) {
+    self.bot = bot
+    self.slug = slug
+    self.name = name
+    self.purpose = purpose
+    self.space = space
+    self.version = version
+    self.digest = digest
+    self.state = state
+    self.health = health
+    self.healthWords = healthWords
+    self.since = since
+    self.why = why
+    self.inputs = inputs
+    self.steps = steps
+    self.book = book
+    self.canRollBack = canRollBack
+    self.threadId = threadId
+    self.removedAt = removedAt
+  }
+
+  public enum State: OpenEnum {
+    case on
+    case paused
+    case held
+    case stopped
+    case removed
+    case unknown(String)
+
+    public static let known: [Self] = [.on, .paused, .held, .stopped, .removed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "on": self = .on
+      case "paused": self = .paused
+      case "held": self = .held
+      case "stopped": self = .stopped
+      case "removed": self = .removed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .on: "on"
+      case .paused: "paused"
+      case .held: "held"
+      case .stopped: "stopped"
+      case .removed: "removed"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Health: OpenEnum {
+    case ok
+    case late
+    case failing
+    case held
+    case paused
+    case stopped
+    case unknown(String)
+
+    public static let known: [Self] = [.ok, .late, .failing, .held, .paused, .stopped]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "ok": self = .ok
+      case "late": self = .late
+      case "failing": self = .failing
+      case "held": self = .held
+      case "paused": self = .paused
+      case "stopped": self = .stopped
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .ok: "ok"
+      case .late: "late"
+      case .failing: "failing"
+      case .held: "held"
+      case .paused: "paused"
+      case .stopped: "stopped"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Why: OpenEnum {
+    case free
+    case signed
+    case unknown(String)
+
+    public static let known: [Self] = [.free, .signed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "free": self = .free
+      case "signed": self = .signed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .free: "free"
+      case .signed: "signed"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct SystemsAnswer: Codable, Sendable, Equatable {
+  public var systems: [SystemView]
+
+  public init(systems: [SystemView]) {
+    self.systems = systems
+  }
+}
+
+public struct SystemRun: Codable, Sendable, Equatable {
+  public var step: String
+  public var at: Millis
+  public var result: Result
+  public var reason: String?
+  public var asOf: String?
+  public var because: [SystemReason]?
+
+  public init(step: String, at: Millis, result: Result, reason: String? = nil, asOf: String? = nil, because: [SystemReason]? = nil) {
+    self.step = step
+    self.at = at
+    self.result = result
+    self.reason = reason
+    self.asOf = asOf
+    self.because = because
+  }
+
+  public enum Result: OpenEnum {
+    case nothing
+    case report
+    case failed
+    case unknown(String)
+
+    public static let known: [Self] = [.nothing, .report, .failed]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "nothing": self = .nothing
+      case "report": self = .report
+      case "failed": self = .failed
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .nothing: "nothing"
+      case .report: "report"
+      case .failed: "failed"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// One system with its last runs, the newest first.
+public struct SystemAnswer: Codable, Sendable, Equatable {
+  public var system: SystemView
+  public var runs: [SystemRun]
+
+  public init(system: SystemView, runs: [SystemRun]) {
+    self.system = system
+    self.runs = runs
+  }
+}
+
+public struct SystemStateRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var state: State
+
+  public init(clientOpId: ClientOpId, state: State) {
+    self.clientOpId = clientOpId
+    self.state = state
+  }
+
+  public enum State: OpenEnum {
+    case pause
+    case resume
+    case stop
+    case rollback
+    case remove
+    case restore
+    case unknown(String)
+
+    public static let known: [Self] = [.pause, .resume, .stop, .rollback, .remove, .restore]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "pause": self = .pause
+      case "resume": self = .resume
+      case "stop": self = .stop
+      case "rollback": self = .rollback
+      case "remove": self = .remove
+      case "restore": self = .restore
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .pause: "pause"
+      case .resume: "resume"
+      case .stop: "stop"
+      case .rollback: "rollback"
+      case .remove: "remove"
+      case .restore: "restore"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct SystemStateAnswer: Codable, Sendable, Equatable {
+  public var system: SystemView
+
+  public init(system: SystemView) {
+    self.system = system
+  }
+}
+
+public struct SystemStepAnswer: Codable, Sendable, Equatable {
+  public var fired: String
+
+  public init(fired: String) {
+    self.fired = fired
+  }
+}
+
 public struct AutomationStateRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var state: State
@@ -10537,6 +10953,10 @@ public struct Route: Sendable, Equatable {
     Route(method: "PUT", path: "/wiki/{space}/pages/{id}/lines/{line}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/records/{id}/undo", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/records/{id}/history", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/systems", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/systems/{bot}/{slug}", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "POST", path: "/systems/{bot}/{slug}/state", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/systems/{bot}/{slug}/steps/{step}/run", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/automations", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/automations/ready", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/automations/ready/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),

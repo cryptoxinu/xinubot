@@ -52,7 +52,7 @@ export function upcoming(
   const again: UpcomingFiring[] = [];
   for (const s of automationsWhere(r, "enabled = 1 AND holds = '[]' AND substr(slug, 1, 2) = 'r-'", [])) {
     if (o.of?.has(`${s.bot}/${s.slug}`) === false) continue;
-    if (s.threadId !== null && !o.sees(s.threadId)) continue;
+    if (![s.threadId, s.originThread].every((x) => x === null || o.sees(x))) continue;
     // One that is put off beyond its last time still comes.
     const j = judge(p, r, s, { isExtra: true });
     if (!j.ok || j.a.job?.runner !== REMINDER) continue;

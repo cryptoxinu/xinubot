@@ -13,6 +13,7 @@ import { MESSAGES_THAT_GO, purgeImports } from '../../bots/import/chats/purge.ts
 import { houseRows } from '../../house/purge.ts';
 import { pictureRows } from '../../pictures/purge.ts';
 import { TELLS_OF_LINK, sheetLinkRows } from '../../sheet-links/purge.ts';
+import { systemRows } from '../../systems/purge.ts';
 import { trackerRows } from '../../trackers/purge.ts';
 import type { Reader } from '../types.ts';
 import { draftTo } from './names.ts';
@@ -423,6 +424,7 @@ export const rowPlaces = (o: Others): RowPlace[] => [
   ...documentRows,
   ...errandRows,
   ...fileJobRows,
+  ...systemRows,
   ...foundRows,
   ...pictureRows,
   // Pages about people and matters (L38 brings a place of its own).

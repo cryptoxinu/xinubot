@@ -5,6 +5,7 @@ import { lineOf, nameOf } from '../connections/words.ts';
 import { registerResumeGuard } from '../engine/registry.ts';
 import type { Reader } from '../engine/rows.ts';
 import { isPaused } from '../gateway/meta.ts';
+import { Visibility } from '../gateway/private.ts';
 import type { Host } from '../host.ts';
 import { itemsInForce } from '../policy/signed-items.ts';
 import { type RouteInput, mount } from '../routes.ts';
@@ -15,7 +16,8 @@ import { RESTORE_UNREAD, lastRestore, noteSeen, readWith, restoreToRead } from '
  * The restore that is still to be read, or else the newest, as the page `put-back` shows it (rule 41). Nothing of it is
  * stored: the lists are the tables.
  */
-function viewOf(r: Reader): RestoreView | null {
+function viewOf(r: Reader, deviceId: string): RestoreView | null {
+  const seen = new Visibility(r, deviceId);
   const unread = restoreToRead(r);
   const last = unread ?? lastRestore(r);
   if (last === undefined) return null;
@@ -40,11 +42,14 @@ function viewOf(r: Reader): RestoreView | null {
       .map((g) => JSON.parse(String(g['body'])) as GrantBody),
     automations: r
       .prepare(
-        `SELECT bot, slug, enabled = 0 OR json_array_length(holds) > 1 AS stopped FROM automations
+        `SELECT bot, slug, thread_id, origin_thread, enabled = 0 OR json_array_length(holds) > 1 AS stopped FROM automations
          WHERE EXISTS (SELECT 1 FROM json_each(holds) WHERE json_extract(value, '$.cause') = 'restore')
          ORDER BY bot, slug`,
       )
       .all()
+      .filter((a) =>
+        [a['thread_id'], a['origin_thread']].every((x) => typeof x !== 'string' || seen.thread(x)),
+      )
       .map((a) => ({ bot: String(a['bot']), slug: String(a['slug']), alsoStopped: a['stopped'] === 1 })),
     settings: itemsInForce(r)
       .filter((i) => i.trust === 'lapsed')
@@ -64,8 +69,8 @@ export function mountPutBack(h: Host): void {
   registerResumeGuard('restore', (r) => (restoreToRead(r) === undefined ? null : RESTORE_UNREAD));
 
   mount<RouteInput, RestoreAnswer>('GET /restore', {
-    handle(t) {
-      const restore = viewOf(t);
+    handle(t, _, c) {
+      const restore = viewOf(t, c.deviceId);
       return { status: 200, response: restore === null ? {} : { restore } };
     },
   });
