@@ -36,13 +36,19 @@ export function plays(talk: Talk): (seen: Seen) => Turn {
 
 /** What the owner says once, and the memory keeps by itself. */
 export const TOLD = 'Ilse Brandt is a partner at Fennel Capital.';
+/** Two things that the owner says of one person, one after the other. No model says whether the second ends the first. */
+export const SAID_TWICE = ['Omar Dell is a harbour pilot.', 'Omar Dell is a diving instructor.'] as const;
+const ITEMS: Readonly<Record<string, JsonObject>> = {
+  [TOLD]: item({ subject: 'Ilse Brandt', predicate: 'role', value: 'partner at Fennel Capital' }),
+  [SAID_TWICE[0]]: item({ subject: 'Omar Dell', predicate: 'role', value: 'harbour pilot' }),
+  [SAID_TWICE[1]]: item({ subject: 'Omar Dell', predicate: 'role', value: 'diving instructor' }),
+};
 /** Answers the reading of memory when it is about those words. */
-export const remembers = (seen: Seen): Turn | undefined =>
-  seen.tools.length === 0 &&
-  seen.blocks.some((b) => /<owner_said>[^]*<\/owner_said>/.exec(b.text ?? '')?.[0].includes(TOLD))
-    ? says(
-        JSON.stringify({
-          items: [item({ subject: 'Ilse Brandt', predicate: 'role', value: 'partner at Fennel Capital' })],
-        }),
-      )
-    : undefined;
+export function remembers(seen: Seen): Turn | undefined {
+  if (seen.tools.length > 0) return undefined;
+  const read = seen.blocks
+    .flatMap((b) => /<owner_said>[^]*<\/owner_said>/.exec(b.text ?? '') ?? [])
+    .join('\n');
+  const items = Object.entries(ITEMS).flatMap(([words, it]) => (read.includes(words) ? [it] : []));
+  return items.length === 0 ? undefined : says(JSON.stringify({ items }));
+}
