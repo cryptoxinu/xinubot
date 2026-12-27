@@ -818,6 +818,7 @@
         "model": { "type": "text", "optional": true, "mark": "metadata" },
         "profile": { "type": "text", "optional": true, "mark": "metadata" },
         "request_bytes": { "type": "integer", "optional": true, "mark": "metadata" },
+        "leg": { "type": "integer", "optional": true, "mark": "metadata" },
         "state": { "type": "text", "values": ["held", "settled", "released"], "mark": "metadata" },
         "settled_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
@@ -1655,7 +1656,8 @@
         },
         "checkpoint_digest": { "type": "text", "optional": true, "mark": "metadata" },
         "spent_micro": { "type": "integer", "optional": true, "mark": "metadata" },
-        "reserved_to_micro": { "type": "integer", "optional": true, "mark": "metadata" },
+        "reserved_micro": { "type": "integer", "optional": true, "mark": "metadata" },
+        "reserved_from": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["run_id", "leg"]
