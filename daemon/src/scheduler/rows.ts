@@ -18,6 +18,8 @@ export type HoldCause =
   | `account:${string}`
   // The reasons are an open list: whoever adds one gives its words.
   | (string & {});
+/** The device of its private talk is no longer the owner's. No other device sees it, so all of it is told at once. */
+export const DEVICE_REMOVED: HoldCause = 'device_removed';
 export interface Hold {
   cause: HoldCause;
   since: number;

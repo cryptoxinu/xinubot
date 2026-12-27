@@ -24,6 +24,7 @@ import type { Parts } from './parts.ts';
 import { findTrigger } from './registries.ts';
 import { isOurs } from './right.ts';
 import {
+  DEVICE_REMOVED,
   type Hold,
   type HoldCause,
   type Stored,
@@ -60,6 +61,7 @@ const WORDS: Readonly<Record<string, string>> = {
   check_failed: 'Its check failed, and so did the repair.',
   model: 'The model that was chosen for it is gone.',
   device: 'A device that was never yours made or changed it. Start it again only if you want it.',
+  [DEVICE_REMOVED]: 'The device that it was for was removed.',
   'account:': 'One of its connections does not work or is paused.',
 };
 export function holdWords(cause: string): string {
@@ -75,6 +77,8 @@ export const accountHolds = (holds: Holds): AccountHolds => ({
   release: (t, account) => holds.end(t, { account }, ofAccount(account)),
 });
 
+/** These need no card of their own: the owner did it, or hears of all that it holds at once. */
+const ELSEWHERE: readonly string[] = ['owner', 'device', DEVICE_REMOVED];
 export const HELD = 'automation_held';
 const cardKey = (id: AutomationId): string => `held_card:${nameOf(id)}`;
 
@@ -219,7 +223,7 @@ export class StoredHolds implements Holds {
       t.prepare("SELECT 1 AS n FROM cards WHERE id = ? AND state = 'open'").get([there]) !== undefined;
     const isToldThere = audienceOf(t, s) === 'space' && isMandateOver(t, s);
     const others = s.holds.filter(
-      (h) => h.cause !== 'owner' && h.cause !== 'device' && !(h.cause === 'mandate' && isToldThere),
+      (h) => !ELSEWHERE.includes(h.cause) && !(h.cause === 'mandate' && isToldThere),
     );
     if (others.length === 0) {
       if (isOpen) t.updateCard(there, { state: 'superseded' });
