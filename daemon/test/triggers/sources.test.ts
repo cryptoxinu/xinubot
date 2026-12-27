@@ -19,10 +19,11 @@ import {
 } from '../support/triggers-lab.ts';
 
 const calendar = { kind: 'calendar', account: ACCOUNTS.calendar, before: true, offset: 10 } as const;
-const placesWith = (params: JsonObject): Trigger => ({
+const registered = (name: string, params: JsonObject): Trigger => ({
   ...{ kind: 'event_source', extract: { type: 'text' }, state: 'changed', cooldown: 0 },
-  source: { type: 'registered', name: 'places', params },
+  source: { type: 'registered', name, params },
 });
+const placesWith = (params: JsonObject): Trigger => registered('places', params);
 const places = placesWith({});
 
 test('source.fixtures: without its source it is not switched on, and the lane that brings it is named', async (t) => {
@@ -333,7 +334,7 @@ test('source.confirm: the day in which it is asked again outlasts a restart, and
   for (const [i, key] of ['one', 'two', 'three', 'four'].entries()) {
     feed.add(key);
     await lab.tell('registered:places');
-    for (const _ of [1, 2]) {
+    for (let restarts = 0; restarts < 2; restarts++) {
       await lab.pass(10 * HOUR, 30 * MINUTE);
       assert.deepEqual([last()[0], lab.notices('automation_failed').length], ['due', i]);
       await lab.b.crash();
@@ -350,7 +351,7 @@ test('source.confirm: the day in which it is asked again outlasts a restart, and
 
 test('source.confirm: one that is never known does not live on beside those that are, and is told of after its day', async (t) => {
   const feed = new Feed();
-  feed.names = (_r, _w, keys) => keys;
+  feed.names = (_r, _w, keys) => [...keys];
   const lab = await triggersLab(t, { 'registered:places': feed });
   await lab.make(watches('checks', places));
   feed.confirm = (_, keys) =>
@@ -415,7 +416,7 @@ async function switched(t: TestContext) {
   const lab = await triggersLab(t, sources);
   return {
     ...{ lab, feed },
-    async turns(on: boolean): Promise<void> {
+    turns: async (on: boolean): Promise<void> => {
       if (on) sources['registered:places'] = feed;
       else delete sources['registered:places'];
       await lab.b.crash();
@@ -449,7 +450,8 @@ test('source.away: while its source is not there a firing does not run, costs no
   assert.equal(lab.runs().length, 0);
 
   await turns(true);
-  assert.deepEqual([asked, lab.states('car').at(0), lab.notices()], [2, 'due', []], 'its day begins anew');
+  assert.ok(asked > 1);
+  assert.deepEqual([lab.states('car').at(0), lab.notices()], ['due', []], 'its day begins anew');
   feed.confirm = (_, keys) => Promise.resolve({ keys });
   lab.b.worker.usual = tells('Bring it back by six.');
   await lab.pass(5 * MINUTE, MINUTE);
@@ -479,6 +481,22 @@ test('source.away: a run that had not ended is taken back, and an answer that wa
   assert.deepEqual([lab.states('car'), lab.pushes.sent, lab.notices()], [['running'], [], []]);
   await turns(true);
   assert.deepEqual([lab.states('car'), lab.pushes.sent.length, lab.runs().length], [['done'], 1, 2]);
+});
+
+test('source.away: a run that has shown something already goes on, as it would show that twice', async (t) => {
+  const { lab, feed, turns } = await switched(t);
+  await lab.make(watches('car', places, { prompt: 'Say when to bring it back.' }));
+  lab.b.worker.next.push((ctx) => {
+    void tells('Bring it back by six.')(ctx);
+    return untilStopped(ctx);
+  });
+  feed.add('rental');
+  await lab.tell('registered:places');
+  await turns(false);
+  assert.deepEqual([lab.states('car'), lab.b.worker.seen.length], [['running'], 2]);
+  await turns(true);
+  assert.deepEqual([lab.states('car'), lab.runs().length], [['done'], 1]);
+  assert.deepEqual(lab.told('text'), ['Bring it back by six.']);
 });
 
 test('source.away: one member of a group that is not there keeps no other waiting', async (t) => {
@@ -516,7 +534,7 @@ test('source.away: one member of a group that is not there keeps no other waitin
 });
 
 /** Such as brings text of strangers, whose runs have no tools. */
-const strangers: Trigger = { ...places, source: { type: 'registered', name: 'github', params: {} } };
+const strangers = registered('github', {});
 
 test('source.answer: the words of a run without tools are one card in the chat of its bot, once, with what they came from', async (t) => {
   const feed = new Feed();

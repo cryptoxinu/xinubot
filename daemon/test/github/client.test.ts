@@ -56,7 +56,7 @@ function start(...answers: Got[]) {
     },
   };
   const clock = new FakeClock();
-  const repos = { [repo]: { id: 10 } };
+  const repos: Record<string, { id: number }> = { [repo]: { id: 10 } };
   return { client: new GitHubClient({ http, clock, repos }), sent, repos, http, clock };
 }
 

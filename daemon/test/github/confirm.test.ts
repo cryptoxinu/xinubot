@@ -392,7 +392,8 @@ test('github.withdrawn: what GitHub said at the confirmation is in the position,
     githubLook(watch, from, { [repo]: { reviews: { ownerId: 7, page: again } } }, clock.now() + 1000);
   assert.deepEqual(look(position).firings, [], 'without it the two requests look like one');
   const [firing, ...others] = look(known).firings;
-  assert.match(firing?.key ?? '', /:review:31:4:2:200$/);
+  // The list was read long before, so the key carries the time of the withdrawal.
+  assert.ok(firing?.key.endsWith(`:review:31:4:2:${clock.now()}`), firing?.key);
   assert.deepEqual(others, []);
   // A look that saw the request after the question knows better, and another account has another position.
   const later = look(known).state;

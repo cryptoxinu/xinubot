@@ -326,9 +326,7 @@ test('daemon.github_purge: everything from the account goes, with a run that too
   const none = (where: string, text: string) => {
     for (const words of FROM_THERE) assert.ok(!text.includes(words), `${where}: ${words}`);
   };
-  const tables = d.rows("SELECT name FROM sqlite_schema WHERE type = 'table' AND sql LIKE 'CREATE TABLE%'");
-  for (const { name } of tables)
-    none(String(name), JSON.stringify(d.rows(`SELECT * FROM "${String(name)}"`)));
+  none('what is shown', texts());
 
   const own = await newExportKey();
   const made = await askExport(d.phone, 'personal', own.recipient);
@@ -347,6 +345,10 @@ test('daemon.github_purge: everything from the account goes, with a run that too
   none('the backup', set.bytes);
 
   await d.stop();
+  const tables = d.rows("SELECT name FROM sqlite_schema WHERE type = 'table' AND sql LIKE 'CREATE TABLE%'");
+  assert.ok(tables.length > 0);
+  for (const { name } of tables)
+    none(String(name), JSON.stringify(d.rows(`SELECT * FROM "${String(name)}"`)));
   const stored = readdirSync(d.root, { recursive: true, withFileTypes: true }).filter((f) => f.isFile());
   for (const f of stored) none(f.name, readFileSync(join(f.parentPath, f.name), 'latin1'));
 });

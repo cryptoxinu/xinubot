@@ -332,7 +332,10 @@ test('github.review: a forgotten mark without a request leaves nothing behind to
   assert.deepEqual(small.gaps, []);
   const ids = [...Array.from({ length: 10 }, (_, i) => (i + 1) * 7_000_000_000_001), 9_000_000_000_001];
   const next = look(restart(small.state), { reviews: reviews(...ids.map((id) => pull(id))) }, start + 14);
-  assert.deepEqual(idsOf(next.firings), ids);
+  assert.deepEqual(
+    idsOf(next.firings),
+    ids.toSorted((a, b) => a - b),
+  );
 });
 
 test('github.once: a late status baseline counts a known new attempt, never an in-poll baseline', () => {

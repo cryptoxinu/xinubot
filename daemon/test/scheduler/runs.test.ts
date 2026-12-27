@@ -96,9 +96,11 @@ test('github.tools: the model sees no tools and unsolicited calls never reach th
   assert.deepEqual([plain['occurrence'], plain['state']], ['done', 'nothing_to_do']);
   assert.deepEqual(x.script.seen[0]?.tools, []);
   const cards = () =>
-    x.rows(
-      "SELECT json_extract(body, '$.markdown') AS says, created_by FROM cards WHERE kind = 'text' ORDER BY rowid",
-    );
+    x
+      .rows(
+        "SELECT json_extract(body, '$.markdown') AS says, created_by FROM cards WHERE kind = 'text' ORDER BY rowid",
+      )
+      .map((row) => ({ ...row }));
   assert.deepEqual(cards(), [{ says: 'The build failed.', created_by: 'engine' }]);
   await x.ask(String(plain['thread_id']), 'What can I do?');
   assert.ok(x.script.seen[1]?.tools.includes('send_card'));

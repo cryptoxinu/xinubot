@@ -2,7 +2,7 @@ import { stripVTControlCharacters } from 'node:util';
 import type { JsonObject } from '@xinu/proto';
 import type { Credentials } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
-import type { GitHubChange, GitHubChecked, GitHubClient } from './client.ts';
+import type { GitHubChecked, GitHubClient } from './client.ts';
 import { fairly, firingOf } from './confirm.ts';
 import type { GitHubWatch } from './watcher.ts';
 
