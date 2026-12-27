@@ -53,7 +53,17 @@ function checkoutOf(folder: string): string {
   assert.notEqual(made, real);
   writeFileSync(proof, made);
   const us = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false'];
-  git(folder, ...us, 'commit', '--quiet', '--no-verify', '-m', 'a release', '--', 'daemon/src/update/provenance.ts');
+  git(
+    folder,
+    ...us,
+    'commit',
+    '--quiet',
+    '--no-verify',
+    '-m',
+    'a release',
+    '--',
+    'daemon/src/update/provenance.ts',
+  );
   return git(folder, 'rev-parse', 'HEAD');
 }
 

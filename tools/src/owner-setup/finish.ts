@@ -62,7 +62,15 @@ const blank = (head: Head): Trials => ({
   refused: [],
   runs: ROUNDS.apps.flatMap((app) =>
     ROUNDS.places.flatMap((place) =>
-      ROUNDS.builds.map((build) => ({ app, place, build, tries: [], posted: null, seen: null, signed: null })),
+      ROUNDS.builds.map((build) => ({
+        app,
+        place,
+        build,
+        tries: [],
+        posted: null,
+        seen: null,
+        signed: null,
+      })),
     ),
   ),
 });
@@ -94,7 +102,9 @@ export function finish(o: Outside, tag: string): void {
   const file = join(o.downloads, TRIALS);
   if (!existsSync(file)) {
     writeFileSync(file, `${JSON.stringify(blank(head), null, 2)}\n`, { mode: 0o600 });
-    o.say(`  ${TRIALS} lies in Downloads now, with a place for each of the twelve rounds. It counts for seven days.`);
+    o.say(
+      `  ${TRIALS} lies in Downloads now, with a place for each of the twelve rounds. It counts for seven days.`,
+    );
     o.say(`  Write into "tries" what was tried (${ROUNDS.tries.join(', ')}), and the three numbers.`);
     o.say('  Write into "refused" the two bundle ids that the helper refuses. Then start this line again.');
     o.open({ file });
@@ -116,9 +126,18 @@ export function finish(o: Outside, tag: string): void {
   if (inputs.hand_trials.length + inputs.rooms.length > MOST)
     throw new Error('Both records together are longer than GitHub takes');
   o.gh(
-    ['api', '--method', 'POST', `repos/${github.repository}/actions/workflows/${OFFER}/dispatches`, '--input', '-'],
+    [
+      'api',
+      '--method',
+      'POST',
+      `repos/${github.repository}/actions/workflows/${OFFER}/dispatches`,
+      '--input',
+      '-',
+    ],
     JSON.stringify({ ref: tag, inputs }),
   );
-  o.say('Done. GitHub looks at everything once more, and then it waits for your word. Nothing is offered before that:');
+  o.say(
+    'Done. GitHub looks at everything once more, and then it waits for your word. Nothing is offered before that:',
+  );
   o.say(`  https://github.com/${github.repository}/actions/workflows/${OFFER}`);
 }

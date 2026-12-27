@@ -40,7 +40,8 @@ function apps(t: TestContext): Record<App, { app: string; image: string }> {
   const root = scratch(t);
   const of = (app: App): { app: string; image: string } => {
     const at = join(root, `${APP_NAMES[app]}.app`);
-    for (const path of Object.keys(PROGRAMS[app])) put(join(at, path), Buffer.concat([MACHO, Buffer.alloc(9)]));
+    for (const path of Object.keys(PROGRAMS[app]))
+      put(join(at, path), Buffer.concat([MACHO, Buffer.alloc(9)]));
     put(join(at, 'Contents/Info.plist'), app);
     put(join(root, `${app}.dmg`), app);
     return { app: at, image: join(root, `${app}.dmg`) };
@@ -67,7 +68,10 @@ test('evidence_mac: the words of codesign are read as they are', () => {
   assert.deepEqual(signedAs(SIGNED), {
     ...{ identifier: `${PREFIX}.vm`, team: TEAM, timestamp: true, flags: ['runtime'] },
   });
-  const trial = SIGNED.replace('0x10000(runtime)', '0x10002(adhoc,runtime)').replace('Timestamp=', 'Signed Time=');
+  const trial = SIGNED.replace('0x10000(runtime)', '0x10002(adhoc,runtime)').replace(
+    'Timestamp=',
+    'Signed Time=',
+  );
   assert.deepEqual([signedAs(trial).timestamp, signedAs(trial).flags], [false, ['adhoc', 'runtime']]);
   assert.deepEqual(signedAs(SIGNED.replace('0x10000(runtime)', '0x0(none)')).flags, []);
 });
@@ -82,22 +86,29 @@ test('evidence_mac: each piece says what was seen, and one bad answer is not los
     if (bad !== undefined && line.includes(bad)) return { status: 3, out: '', err: '' };
     if (line.includes('-convert json') && line.endsWith('Info.plist')) {
       const app = line.includes('Host.app') ? 'host' : 'client';
-      const info = { CFBundleIdentifier: `${PREFIX}.${app}`, XinuTeam: TEAM, NSContactsUsageDescription: 'Why.' };
+      const info = {
+        CFBundleIdentifier: `${PREFIX}.${app}`,
+        XinuTeam: TEAM,
+        NSContactsUsageDescription: 'Why.',
+      };
       return { status: 0, out: JSON.stringify(info), err: '' };
     }
     if (line.includes('-convert json')) return { status: 0, out: '{"a.right":true}', err: '' };
-    if (line.includes('--entitlements')) return { status: 0, out: line.endsWith('xinu-vm') ? '<plist/>' : '', err: '' };
+    if (line.includes('--entitlements'))
+      return { status: 0, out: line.endsWith('xinu-vm') ? '<plist/>' : '', err: '' };
     return { status: 0, out: '', err: line.includes('-dvv') ? SIGNED : '' };
   };
   const made = makersOf(at, { ran, known: nothing, schema: () => Promise.resolve(41) });
-  const seen = async (id: string): Promise<Record<string, never>> =>
-    JSON.parse(JSON.stringify(await made[id]?.())) as Record<string, never>;
+  const seen = async (id: string): Promise<Record<string, unknown>> =>
+    JSON.parse(JSON.stringify(await made[id]?.())) as Record<string, unknown>;
   const perApp = (v: unknown): unknown => ({ apps: { host: v, client: v } });
 
   assert.deepEqual(await seen('notarisation'), perApp({ app: 0, image: 0 }));
   assert.deepEqual(await seen('ticket'), perApp({ app: 0, image: 0 }));
   bad = `validate ${at.client.image}`;
-  assert.deepEqual(await seen('ticket'), { apps: { host: { app: 0, image: 0 }, client: { app: 0, image: 3 } } });
+  assert.deepEqual(await seen('ticket'), {
+    apps: { host: { app: 0, image: 0 }, client: { app: 0, image: 3 } },
+  });
   bad = undefined;
   assert.deepEqual(await seen('permission-texts'), perApp({ texts: { NSContactsUsageDescription: 'Why.' } }));
   assert.deepEqual(await seen('schema-version'), { schemaVersion: 41 });
@@ -122,7 +133,14 @@ test('evidence_mac: every file is searched, and what is only for tests or privat
     original: () => undefined,
     published: (values) => new Set(values.filter((v) => v.includes('kept'))),
   };
-  const made = makersOf(at, { ran: () => ({ status: 0, out: '{"XinuTeam":"ABCDE12345","CFBundleIdentifier":"org.example.host"}', err: '' }), known: () => Promise.resolve(known) });
+  const made = makersOf(at, {
+    ran: () => ({
+      status: 0,
+      out: '{"XinuTeam":"ABCDE12345","CFBundleIdentifier":"org.example.host"}',
+      err: '',
+    }),
+    known: () => Promise.resolve(known),
+  });
   interface Read {
     apps: Record<App, { files: string[]; findings: number; found: Record<string, number> }>;
   }
@@ -134,7 +152,10 @@ test('evidence_mac: every file is searched, and what is only for tests or privat
   // Put together here, so that the check of this repository finds no address in it.
   const [address, published] = ['somebody', 'kept'].map((name) => [name, 'real-name.org'].join('@'));
   const program = join(at.host.app, 'Contents/MacOS/xinu-vm');
-  writeFileSync(program, Buffer.concat([MACHO, Buffer.from(`\0${address ?? ''}\0${published ?? ''}\0${word}\0`)]));
+  writeFileSync(
+    program,
+    Buffer.concat([MACHO, Buffer.from(`\0${address ?? ''}\0${published ?? ''}\0${word}\0`)]),
+  );
   put(join(at.host.app, 'Contents/Resources/one.db'), 'a database');
   const [words, leaks] = [await seen('stand-ins'), await seen('leaks')];
   assert.deepEqual([words.host.found[word], words.client.found[word]], [1, 0]);
@@ -159,7 +180,11 @@ const END = 'Cleaning up orphan processes';
 
 test('evidence_asked: a log says which steps it has, whether it is whole, and how much is private', () => {
   const whole = logOf(['actions/checkout@abc', 'pnpm test'], END);
-  assert.deepEqual(logSeen(`\ufeff${whole}`), { steps: ['actions/checkout@abc', 'pnpm test'], ended: true, findings: 0 });
+  assert.deepEqual(logSeen(`\ufeff${whole}`), {
+    steps: ['actions/checkout@abc', 'pnpm test'],
+    ended: true,
+    findings: 0,
+  });
   assert.equal(logSeen(logOf(['pnpm test']))['ended'], false);
   // A program that writes the last words of the runner does not end the log.
   assert.equal(logSeen(`${logOf(['one'], END)}\n${logOf(['two'])}`)['ended'], false);
@@ -179,8 +204,16 @@ test('evidence_asked: the gates and the logs are those that GitHub names, and a 
       const id = /^actions\/jobs\/(\d+)\/logs$/.exec(path)?.[1];
       if (id !== undefined) return Promise.resolve(logOf(stepsOf(flow, LOGS[Number(id)] ?? ''), END));
       if (path.startsWith('actions/runs/77/')) return Promise.resolve(JSON.stringify({ jobs: there }));
-      const one = { name: 'ci', head_sha: COMMIT, status: 'completed', conclusion: 'success', started_at: null };
-      return Promise.resolve(JSON.stringify({ check_runs: [{ ...one, app: { slug: 'x', id: 1 }, output: {} }] }));
+      const one = {
+        name: 'ci',
+        head_sha: COMMIT,
+        status: 'completed',
+        conclusion: 'success',
+        started_at: null,
+      };
+      return Promise.resolve(
+        JSON.stringify({ check_runs: [{ ...one, app: { slug: 'x', id: 1 }, output: {} }] }),
+      );
     };
   const { logs } = (await logsSeen(ask(jobs), '77')) as { logs: Record<string, object> };
   assert.deepEqual(Object.keys(logs), [...LOGS]);
@@ -189,7 +222,16 @@ test('evidence_asked: the gates and the logs are those that GitHub names, and a 
 
   const { checks } = (await gatesSeen(ask([]), COMMIT)) as { checks: Record<string, object[]> };
   assert.deepEqual(checks['ci'], [
-    ...[{ name: 'ci', head_sha: COMMIT, status: 'completed', conclusion: 'success', started_at: null, app: { slug: 'x' } }],
+    ...[
+      {
+        name: 'ci',
+        head_sha: COMMIT,
+        status: 'completed',
+        conclusion: 'success',
+        started_at: null,
+        app: { slug: 'x' },
+      },
+    ],
   ]);
   assert.ok(asked.includes(`commits/${COMMIT}/check-runs?check_name=mac&per_page=100`));
 });

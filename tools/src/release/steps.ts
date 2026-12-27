@@ -221,8 +221,7 @@ function afterTag(f: Facts, now: UnderWay, answer: Says): Answer {
     );
   if (build.state === 'waits')
     return answer({ does: 'wait' }, `It waits for your approval: ${build.url}`, ...beside);
-  if (build.state !== 'green')
-    return answer({ does: 'wait' }, `GitHub works on it: ${build.url}`, ...beside);
+  if (build.state !== 'green') return answer({ does: 'wait' }, `GitHub works on it: ${build.url}`, ...beside);
   return answer({ does: 'wait' }, ...offerLines(version, now.offer), ...beside);
 }
 

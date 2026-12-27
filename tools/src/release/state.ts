@@ -217,7 +217,9 @@ function against(p: {
       reasons.push(`releases/${version} is not on main, so nothing would be tried on that release.`);
   for (const { version, isDraft } of releases)
     if (isDraft) reasons.push(`${version} is still a draft. Offer it, or delete the draft.`);
-  const files = [BUILD, OFFER, PHONE].map((name) => readFileSync(join(root, '.github/workflows', name), 'utf8'));
+  const files = [BUILD, OFFER, PHONE].map((name) =>
+    readFileSync(join(root, '.github/workflows', name), 'utf8'),
+  );
   for (const [name, wanted] of secretsNeeded(files)) {
     const there = remote.secrets(name);
     if (there === undefined)

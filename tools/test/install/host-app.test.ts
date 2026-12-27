@@ -15,7 +15,15 @@ import { dirname, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import { buildBundles } from '../../src/build.ts';
 import { pinnedTools } from '../../src/fetch-tools.ts';
-import { nameApp, namedKeys, placeDaemon, readIdentity, signApp, writeManifest } from '../../src/host-app.ts';
+import {
+  hostEntry,
+  nameApp,
+  namedKeys,
+  placeDaemon,
+  readIdentity,
+  signApp,
+  writeManifest,
+} from '../../src/host-app.ts';
 import {
   EMBEDDER_LIBRARIES,
   EMBEDDER_MODEL,
@@ -257,4 +265,15 @@ test('host-app: every program is signed, and only a try-out may load libraries o
     assert.match(said, /Identifier=org\.example\.embedder/, name);
     assert.match(said, /flags=0x\w+\(adhoc,runtime\)/, name);
   }
+});
+
+test('host-app: release.json says which schema the app brings', mac, (t) => {
+  const { app, folder } = lab(t);
+  write(join(folder, 'migrations/0042_last.sql'), '');
+  const info = { CFBundleIdentifier: 'org.example.host', CFBundleShortVersionString: '1.2.0' };
+  const more = { CFBundleVersion: '7', LSMinimumSystemVersion: '26.0' };
+  write(join(app, 'Contents/Info.plist'), JSON.stringify({ ...info, ...more }));
+  const image = write(join(scratchDir(t), 'one.dmg'), 'an image');
+  const entry = hostEntry(app, image, 'c0'.repeat(20));
+  assert.deepEqual([entry['schemaVersion'], entry['version'], entry['build']], [42, '1.2.0', 7]);
 });

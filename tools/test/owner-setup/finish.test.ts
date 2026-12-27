@@ -10,7 +10,10 @@ import { lab } from './lab.ts';
 
 const [TAG, COMMIT] = ['mac-v1.2.0', 'c0'.repeat(20)];
 const list = (host = 'aa'): string =>
-  JSON.stringify({ host: { commit: COMMIT, sha256: host.repeat(32) }, clientMac: { sha256: 'bb'.repeat(32) } });
+  JSON.stringify({
+    host: { commit: COMMIT, sha256: host.repeat(32) },
+    clientMac: { sha256: 'bb'.repeat(32) },
+  });
 
 /** A repository that is locked, with a draft, and a person who has tried nothing yet. */
 async function draft(t: TestContext) {
@@ -45,7 +48,10 @@ const read = (file: string): Trials => JSON.parse(readFileSync(file, 'utf8')) as
 const fill = (file: string): void => {
   const trials = read(file);
   const runs = trials.runs.map((r) => ({ ...r, tries: [...ROUNDS.tries], posted: 0, seen: 0, signed: 0 }));
-  writeFileSync(file, JSON.stringify({ ...trials, refused: ['org.example.host', 'org.example.client'], runs }));
+  writeFileSync(
+    file,
+    JSON.stringify({ ...trials, refused: ['org.example.host', 'org.example.client'], runs }),
+  );
 };
 
 test('owner-setup.finish: it lays a sheet for the twelve rounds, and hands nothing in before all are written down', async (t) => {
@@ -55,8 +61,12 @@ test('owner-setup.finish: it lays a sheet for the twelve rounds, and hands nothi
   const { runs, refused, tag } = read(x.file);
   assert.deepEqual([runs.length, refused, tag], [12, [], TAG]);
   // Nothing on the sheet says that something was tried.
-  for (const r of runs) assert.deepEqual([r['tries'], r['posted'], r['seen'], r['signed']], [[], null, null, null]);
-  assert.throws(() => finish(x.outside, TAG), /^Error: Not written down yet in st69\.json: host, host, published; /);
+  for (const r of runs)
+    assert.deepEqual([r['tries'], r['posted'], r['seen'], r['signed']], [[], null, null, null]);
+  assert.throws(
+    () => finish(x.outside, TAG),
+    /^Error: Not written down yet in st69\.json: host, host, published; /,
+  );
 
   fill(x.file);
   const almost = read(x.file);
@@ -86,7 +96,10 @@ test('owner-setup.finish: both records go to the workflow that offers, on the ta
     environments: Record<string, { protection_rules: { reviewers?: object[] }[]; branch_policies: object[] }>;
     rulesets: object[];
   };
-  assert.deepEqual([rooms.commit, Object.keys(rooms.environments), rooms.rulesets.length], [COMMIT, [...ROOMS], 2]);
+  assert.deepEqual(
+    [rooms.commit, Object.keys(rooms.environments), rooms.rulesets.length],
+    [COMMIT, [...ROOMS], 2],
+  );
   assert.deepEqual(rooms.environments['offer']?.protection_rules[0]?.reviewers, [{ reviewer: { id: 7 } }]);
   assert.deepEqual(rooms.environments['offer'].branch_policies, [{ name: 'mac-v*', type: 'tag' }]);
   assert.match(x.said.at(-1) ?? '', /actions\/workflows\/release-offer\.yml$/);

@@ -22,9 +22,7 @@ const ON_TAG = "startsWith(github.ref, 'refs/tags/mac-v')";
  * Which environment each workflow with an approval belongs to, and what a job must require of the ref. `isBare`: the
  * environment only waits for the owner's word, so no job of the workflow may name a secret.
  */
-const SECRET_WORKFLOWS: Readonly<
-  Record<string, { environment: string; ref: string; isBare?: boolean }>
-> = {
+const SECRET_WORKFLOWS: Readonly<Record<string, { environment: string; ref: string; isBare?: boolean }>> = {
   'live.yml': { environment: 'live', ref: "github.ref == 'refs/heads/main'" },
   'testflight.yml': { environment: 'testflight', ref: "github.ref == 'refs/heads/main'" },
   'release-mac.yml': { environment: 'release', ref: ON_TAG },

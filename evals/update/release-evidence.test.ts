@@ -476,7 +476,11 @@ test('release_evidence: a workflow that breaks rule 10 is refused', async (t) =>
     [OFFER, '\njobs:\n', '\ndefaults:\n  run:\n    shell: bash {0} || true\n\njobs:\n'],
     [OFFER, '  release_check:\n', '  release_check:\n    continue-on-error: true\n'],
     // A second way out.
-    [MAC, 'gh release create "$GITHUB_REF_NAME" --draft ', 'gh release create "$GITHUB_REF_NAME" --draft=false '],
+    [
+      MAC,
+      'gh release create "$GITHUB_REF_NAME" --draft ',
+      'gh release create "$GITHUB_REF_NAME" --draft=false ',
+    ],
   ];
   for (const [file, from, to] of changed) {
     const workflow = (flow: string): string => {

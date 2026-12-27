@@ -59,7 +59,9 @@ const ON_THE_RUNNER = /^\/var\/folders\//;
 
 /** What stands in the log of a job, without a word of it. */
 export function logSeen(text: string): Fields {
-  const lines = text.split('\n').map((line) => line.replace(/^\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z /, '').trimEnd());
+  const lines = text
+    .split('\n')
+    .map((line) => line.replace(/^\ufeff?\d{4}-\d\d-\d\dT[\d:.]+Z /, '').trimEnd());
   const steps = lines.flatMap((line) => (line.startsWith(STEP) ? [line.slice(STEP.length)] : []));
   // The words of a program may be the same, so only what comes after the last step is the runner's.
   const last = lines.findLastIndex((line) => line.startsWith(STEP));

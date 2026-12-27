@@ -227,7 +227,9 @@ function wholeOf(c: Case, app: App, v: unknown): void {
   if (wanted.length === 0) throw new Unproven(`nobody knows which files ${APP_NAMES[app]} has`);
   const missed = wanted.filter((file) => !read.has(file)).length;
   if (missed > 0)
-    throw new Unproven(`${String(missed)} of ${String(wanted.length)} files of ${APP_NAMES[app]} were not read`);
+    throw new Unproven(
+      `${String(missed)} of ${String(wanted.length)} files of ${APP_NAMES[app]} were not read`,
+    );
   if (read.size > wanted.length) throw new Refused(`${APP_NAMES[app]} holds a file that nobody knows`);
 }
 
@@ -501,7 +503,11 @@ export const REQUIREMENTS: readonly Requirement[] = [
   { id: 'logs', what: 'nothing private is in the logs of the jobs before', look: logs },
   { id: 'directory', what: 'every service of the directory is as recorded', look: directory },
   { id: 'client-document', what: 'the published client.json is the one of the build', look: clientDocument },
-  { id: 'workflows', what: 'the release workflows are as rule 10 says, and nothing is published without this check', look: workflows },
+  {
+    id: 'workflows',
+    what: 'the release workflows are as rule 10 says, and nothing is published without this check',
+    look: workflows,
+  },
   { id: 'rooms', what: 'the tag is protected, and every environment waits for the owner', look: rooms },
   { id: 'st69', what: 'the agent cannot drive or see either app (ST-69)', look: ownApps },
 ];

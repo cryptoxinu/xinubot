@@ -35,7 +35,8 @@ export async function probeAll({ entries, faults }: Directory, http: Http, own?:
 }
 
 export function tableOf(rows: readonly Row[], leftOut: readonly LeftOut[] = []): string {
-  if (rows.length + leftOut.length === 0) return 'directory:probe: the list is empty, so there is nothing to look at';
+  if (rows.length + leftOut.length === 0)
+    return 'directory:probe: the list is empty, so there is nothing to look at';
   const lines = rows.map(
     ({ id, faults }) => `| ${id} | ${faults.length === 0 ? 'as recorded' : faults.join('; ')} |`,
   );

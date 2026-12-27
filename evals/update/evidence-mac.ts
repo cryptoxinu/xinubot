@@ -62,7 +62,12 @@ function infoOf(ran: Run, app: string): Fields {
 }
 
 /** What `codesign -dvv` says of a program. It writes to the second output. */
-export function signedAs(said: string): { identifier: string; team: string; timestamp: boolean; flags: string[] } {
+export function signedAs(said: string): {
+  identifier: string;
+  team: string;
+  timestamp: boolean;
+  flags: string[];
+} {
   const line = (name: string): string => new RegExp(`^${name}=(.*)$`, 'm').exec(said)?.[1] ?? '';
   const flags = /^CodeDirectory .*\bflags=0x[0-9a-f]+\(([^)]*)\)/m.exec(said)?.[1] ?? '';
   return {
@@ -114,7 +119,11 @@ export interface Known {
 }
 
 /** The rule and the file of each finding, and never the value. */
-export function privateIn(app: string, own: readonly string[], known: Known): { rule: string; file: string }[] {
+export function privateIn(
+  app: string,
+  own: readonly string[],
+  known: Known,
+): { rule: string; file: string }[] {
   const found: { rule: string; file: string; value?: string }[] = [];
   for (const file of filesIn(app)) {
     const isProfile = file === 'Contents/embedded.provisionprofile';
@@ -233,7 +242,8 @@ export function makersOf(at: Opened, o: Asked = {}): Record<string, () => Fields
         );
         for (const file of files) {
           const content = readFileSync(join(app, file));
-          for (const word of Object.keys(found)) if (content.includes(word)) found[word] = (found[word] ?? 0) + 1;
+          for (const word of Object.keys(found))
+            if (content.includes(word)) found[word] = (found[word] ?? 0) + 1;
         }
         return { files, found };
       }),
@@ -274,7 +284,9 @@ if (isMain(import.meta.url)) {
     const missing = await writeAll(about, makersOf({ host: open('host'), client: open('client') }));
     if (missing.length > 0) process.exitCode = 1;
   } finally {
-    const isShut = mounted.map((mount) => run('/usr/bin/hdiutil', ['detach', '-quiet', '-force', mount]).status === 0);
+    const isShut = mounted.map(
+      (mount) => run('/usr/bin/hdiutil', ['detach', '-quiet', '-force', mount]).status === 0,
+    );
     // A folder that is still an image is left alone.
     if (isShut.every(Boolean)) rmSync(scratch, { recursive: true, force: true });
   }
