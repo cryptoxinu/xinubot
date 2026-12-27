@@ -1142,6 +1142,28 @@
       "required": ["cardId"],
       "properties": { "cardId": { "$ref": "common.json#/$defs/CardId" } }
     },
+    "MessageLinkCard": {
+      "description": "A page that the host has read: its own title, the name it gives itself, and up to two small pictures, which are read through GET /blobs/{sha}. The site to show is the one in url.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "title", "site"],
+      "properties": {
+        "url": { "type": "string" },
+        "title": { "type": "string" },
+        "site": { "type": "string" },
+        "icon": { "$ref": "common.json#/$defs/Sha256" },
+        "picture": { "$ref": "common.json#/$defs/Sha256" }
+      }
+    },
+    "MessageLinksAnswer": {
+      "description": "In the order of the links in the message. Empty when the host has read none of these pages in the last day.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cards"],
+      "properties": {
+        "cards": { "type": "array", "items": { "$ref": "#/$defs/MessageLinkCard" }, "maxItems": 6 }
+      }
+    },
     "MessageAccepted": {
       "type": "object",
       "additionalProperties": false,
@@ -4934,6 +4956,11 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/MessageRequest" },
       "response": { "$ref": "#/$defs/MessageAccepted" }
+    },
+    "GET /messages/{id}/links": {
+      "auth": "device",
+      "mutation": false,
+      "response": { "$ref": "#/$defs/MessageLinksAnswer" }
     },
     "POST /messages/{id}/second-opinion": {
       "auth": "device",

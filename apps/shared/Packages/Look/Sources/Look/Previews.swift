@@ -1,4 +1,5 @@
 import SwiftUI
+import XinuCompat
 
 /// What a page says about itself. The host sends it with the message; the phone loads nothing from the web.
 public struct LinkPreview: Sendable, Equatable, Identifiable {
@@ -16,46 +17,69 @@ public struct LinkPreview: Sendable, Equatable, Identifiable {
   }
 }
 
-/// One page as a card: its picture, its title, two lines and the site.
+/// One page as a card: its picture, its title, up to two lines about it and the site. The Mac leaves the lines out.
 public struct LinkCard: View {
   private let link: LinkPreview
   private let picture: Image?
+  private let icon: Image?
   private let open: () -> Void
+  @Environment(\.dynamicTypeSize) private var textSize
 
-  public init(_ link: LinkPreview, picture: Image? = nil, open: @escaping () -> Void) {
+  public init(
+    _ link: LinkPreview, picture: Image? = nil, icon: Image? = nil, open: @escaping () -> Void
+  ) {
     self.link = link
     self.picture = picture
+    self.icon = icon
     self.open = open
   }
 
   public var body: some View {
+    let isLargest = textSize.isAccessibilitySize
+    let width = isLargest ? Size.linkCardLargest : Size.linkCard
     Button(action: open) {
       VStack(alignment: .leading, spacing: 0) {
         if let picture {
           picture.resizable().scaledToFill()
-            .frame(width: Size.linkCard, height: Size.linkPicture).clipped()
+            .frame(width: width, height: Size.linkPicture).clipped()
+            .accessibilityHidden(true)
         }
         VStack(alignment: .leading, spacing: 0) {
-          Text(verbatim: link.title).font(Letters.second.medium).lineLimit(1)
-          Text(verbatim: link.line).font(Letters.detail).foregroundStyle(Tint.text2)
-            .lineLimit(2, reservesSpace: true).padding(.top, Space.hair)
+          // One line of the largest letters holds half a word.
+          Text(verbatim: link.title).font(Letters.second.medium).lineLimit(isLargest ? 4 : 1)
+          if !link.line.isEmpty, Compat.isPhone {
+            Text(verbatim: link.line).font(Letters.detail).foregroundStyle(Tint.text2)
+              .lineLimit(isLargest ? 4 : 2).padding(.top, Space.hair)
+          }
+          // The sites of cards beside each other stand on one line.
+          Spacer(minLength: Space.ten)
           HStack(spacing: Space.paragraph) {
-            SiteIcon(link.host)
+            siteIcon
             Text(address: link.host).font(Letters.small).foregroundStyle(Tint.text2)
           }
-          .padding(.top, Space.ten)
         }
         .padding(
           EdgeInsets(top: Space.m, leading: Space.card, bottom: Space.card, trailing: Space.card))
       }
       .foregroundStyle(Tint.ink)
       .multilineTextAlignment(.leading)
-      .frame(width: Size.linkCard, alignment: .leading)
+      .frame(width: width, alignment: .leading)
+      .frame(maxHeight: .infinity, alignment: .top)
       .clipped(to: .card).ground(.card)
     }
     .buttonStyle(RowStyle())
     .accessibilityElement(children: .combine)
     .accessibilityAddTraits(.isLink)
+    .accessibilityHint("Shows the address before it opens")
+  }
+
+  @ViewBuilder private var siteIcon: some View {
+    if let icon {
+      icon.resizable().scaledToFit().frame(width: Size.linkIcon, height: Size.linkIcon)
+        .clipShape(.rect(cornerRadius: Corner.siteIcon)).accessibilityHidden(true)
+    } else {
+      SiteIcon(link.host)
+    }
   }
 }
 
@@ -68,6 +92,7 @@ public struct LinkCardRow<Cards: View>: View {
   public var body: some View {
     ScrollView(.horizontal) {
       HStack(alignment: .top, spacing: Space.ten) { cards }
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.vertical, Space.s).scrollTargetLayout()
     }
     .contentMargins(.horizontal, Space.chatSide, for: .scrollContent)

@@ -70,6 +70,10 @@ async function knownPaths(w: World): Promise<Record<string, string[]>> {
     'GET /state': ['/state?after=0'],
     'GET /threads/{id}/events': of('SELECT id FROM threads', (id) => `/threads/${id}/events`),
     'GET /threads/{id}/file': of('SELECT id FROM threads', (id) => `/threads/${id}/file`),
+    'GET /messages/{id}/links': of(
+      "SELECT id FROM messages WHERE role = 'bot'",
+      (id) => `/messages/${id}/links`,
+    ),
     'GET /devices/{id}/work': of('SELECT id FROM devices', (id) => `/devices/${id}/work`),
     'GET /views/{id}': of('SELECT id FROM views', (id) => `/views/${id}`),
     'GET /views/{id}/revs': of('SELECT id FROM views', (id) => `/views/${id}/revs`),

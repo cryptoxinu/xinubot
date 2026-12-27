@@ -28,6 +28,7 @@ import { mountCards } from './routes/cards.ts';
 import { mountDevices } from './routes/devices.ts';
 import { mountLibrary } from './routes/library.ts';
 import { mountLink } from './routes/link.ts';
+import { mountLinks } from './routes/links.ts';
 import { mountReads } from './routes/read.ts';
 import { mountSystem } from './routes/system.ts';
 import { mountTalk } from './routes/talk.ts';
@@ -248,6 +249,7 @@ export function gatewayModule(o: {
       mountReads(parts);
       mountLibrary();
       mountTalk(parts);
+      mountLinks(parts);
       mountShelf(parts);
       mountTalkFile(parts);
       registerWaking(parts);

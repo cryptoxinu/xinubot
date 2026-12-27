@@ -147,8 +147,11 @@ public enum Size {
   /// How much of the width a bubble takes at most.
   public static let bubbleShare: CGFloat = 0.85
   public static let ownerShare: CGFloat = 0.71
-  public static var linkCard: CGFloat { Compat.grown(222) }
-  public static var linkPicture: CGFloat { Compat.grown(118) }
+  public static var linkCard: CGFloat { Compat.grown(Compat.isPhone ? 222 : 232) }
+  /// The largest letters need more of the narrowest phone.
+  public static var linkCardLargest: CGFloat { Compat.grown(288) }
+  public static var linkIcon: CGFloat { Compat.grown(18) }
+  public static var linkPicture: CGFloat { Compat.grown(Compat.isPhone ? 118 : 88) }
   public static var document: CGFloat { Compat.grown(300) }
   public static var paper: CGFloat { Compat.grown(196) }
   /// The tallest picture in a talk, and the usual width of one.

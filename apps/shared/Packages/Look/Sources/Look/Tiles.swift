@@ -101,7 +101,7 @@ public struct SiteIcon: View {
       .accessibilityHidden(true)
   }
 
-  private static var side: CGFloat { Compat.grown(18) }
+  private static var side: CGFloat { Size.linkIcon }
 
   static func letter(_ host: String) -> String {
     let name = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host

@@ -24,6 +24,8 @@ export type MetaKey =
   | `card_notify:${string}`
   | `trip_desk:${string}`
   | `card_notify_op:${string}`
+  /** A picture of a link card that a device was told of. */
+  | `link_picture:${string}`
   | `blob_upload:${string}`;
 
 export function readMeta<T extends Json>(r: Reader, key: MetaKey, empty: T): T {

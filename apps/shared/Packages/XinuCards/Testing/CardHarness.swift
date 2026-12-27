@@ -302,7 +302,10 @@
       return answer
     }
 
+    /// Every path that was read, answered or not.
+    public private(set) var asked: [String] = []
     public func read(_ path: String) async throws -> Data {
+      asked.append(path)
       if let failure { throw failure }
       guard let data = answers[path] else { throw TransportError.hostSilent }
       return data

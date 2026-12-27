@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import type { PageCards } from '../../src/web/link-cards.ts';
 import { signed } from '../support/engine-start.ts';
 import { FakeSearch, hit } from '../support/fake-search.ts';
 import { page, startFixtureWeb } from '../support/fixture-web.ts';
@@ -43,10 +44,17 @@ test('daemon.web: the started daemon searches, reads and cites, and says nothing
     ],
   );
   assert.match(d.script.seen.map(textOf).join(''), /A tent keeps you dry/);
-  const [said] = d.rows("SELECT blocks FROM messages WHERE role = 'bot' ORDER BY id DESC LIMIT 1");
+  const [said] = d.rows("SELECT id, blocks FROM messages WHERE role = 'bot' ORDER BY id DESC LIMIT 1");
   assert.match(String(said?.['blocks']), /\(https:\/\/example\.org\/tents\)/);
   assert.match(String(said?.['blocks']), /source not found/);
   assert.equal(web.hits('example.org/tents'), 1);
+  // The app is given the card of the page by the message alone, and nothing goes out for it.
+  await (d.host.port('linkCards') as PageCards).done();
+  const before = web.asked.length;
+  const links = await d.phone.call('GET', `/messages/${String(said?.['id'])}/links`);
+  const [card, ...more] = links['cards'] as JsonObject[];
+  assert.deepEqual([card?.['url'], card?.['title'], more], [found.url, 'Light tents', []]);
+  assert.equal(web.asked.length, before);
   // Hosts and sizes, and neither a path nor a question nor a key.
   const log = readFileSync(join(d.root, 'logs', 'egress.jsonl'), 'utf8');
   assert.match(log, /"host":"example\.org"/);

@@ -22,6 +22,8 @@ enum TimelineRow: Equatable, Identifiable {
   case asked(MessageId, String)
   /// Which model answered, and why, under the last message of its run.
   case answered(MessageId, AnsweredBy)
+  /// The pages that a bot's message names, as cards. Nothing stands there until the host has given some.
+  case links(MessageRecord)
   case card(CardRecord)
   /// All parts of long work in one row.
   case work(LongWork)
@@ -42,6 +44,7 @@ enum TimelineRow: Equatable, Identifiable {
     case .beside(let message): "beside \(message)"
     case .asked(let message, _): "asked \(message)"
     case .answered(let message, _): "answered \(message)"
+    case .links(let message): "links \(message.id)"
     case .card(let card): card.id
     case .work(let work): "work \(work.run)"
     case .pictures(let cards): cards.first?.id ?? ""
@@ -78,6 +81,8 @@ enum Timeline {
         return TimelineItem(row: row, space: Space.tight, isOwners: last == .owner)
       }
       if case .answered = row { return TimelineItem(row: row, space: Space.tight) }
+      // It brings its own space when it has cards.
+      if case .links = row { return TimelineItem(row: row, space: 0) }
       let side = side(row)
       defer { last = side }
       let space = isBelowAsked ? Space.tight : last.map { space(after: $0, before: side) } ?? 0
@@ -102,7 +107,7 @@ enum Timeline {
   static func side(_ row: TimelineRow) -> Side {
     switch row {
     case .moment, .goesOn, .ended, .line, .answered, .beside: .app
-    case .card, .pictures, .work, .asked: .bot
+    case .card, .pictures, .work, .asked, .links: .bot
     case .waiting: .owner
     case .message(let message):
       switch message.role {
@@ -157,6 +162,7 @@ enum Timeline {
       }
       rows += (lines[message.id] ?? []).enumerated().map { .line(message.id, $0, $1) }
       if let answered = answered[message.id] { rows.append(.answered(message.id, answered)) }
+      if MessagePages.areNamed(in: message) { rows.append(.links(message)) }
       rows += cardIds(message).compactMap { cards[$0].map(TimelineRow.card) }
       last = message.createdAt
       // Below the message that it began with, and above the cards that came later.

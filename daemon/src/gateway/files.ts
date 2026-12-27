@@ -80,6 +80,9 @@ export class Files {
       this.#proposed(sha) ??
       (showsPicture(this.#r, this.#deviceId, sha, this.#now, (id) => this.#seen.shows('proposalId', id))
         ? { mediaType: 'image/jpeg' }
+        : null) ??
+      (this.#now - toldPicture(this.#r, this.#deviceId, sha) < SWEEP_AGE_MS
+        ? { mediaType: 'image/png' }
         : null)
     );
   }
@@ -132,6 +135,19 @@ export class Files {
 type Upload = { mediaType: string; at: number; isPart?: boolean };
 const uploadKey = (deviceId: string, sha: string): `blob_upload:${string}` =>
   `blob_upload:${deviceId}:${sha}`;
+
+const linkPictureKey = (deviceId: string, sha: string): `link_picture:${string}` =>
+  `link_picture:${deviceId}:${sha}`;
+const toldPicture = (r: Reader, deviceId: string, sha: string): number =>
+  readMeta(r, linkPictureKey(deviceId, sha), -Infinity);
+/** A talk that is looked at again and again writes this once an hour. */
+const TOLD_AGAIN_MS = 60 * 60 * 1000;
+
+/** Only the device that was given the card may read its pictures, and only as long as a card lives. */
+export function noteLinkPicture(t: Tx, deviceId: string, sha: string, now: number): void {
+  if (now - toldPicture(t, deviceId, sha) >= TOLD_AGAIN_MS)
+    writeMeta(t, linkPictureKey(deviceId, sha), now, now);
+}
 
 /** The parts of ten files of the largest size, which is what a device sends at once. */
 export const MAX_PART_BYTES = 10 * MAX_BLOB_BYTES;
@@ -187,12 +203,16 @@ export function eraseAll(blobs: Pick<BlobStore, 'erase'>, t: Tx, names: readonly
 
 /** Of a device that was never the owner's: nothing that it sent up can be named any more. */
 export function forgetUploadsOf(t: Tx, deviceId: string): void {
-  t.prepare('DELETE FROM meta WHERE key GLOB ?').run([uploadKey(deviceId, '*')]);
+  const drop = t.prepare('DELETE FROM meta WHERE key GLOB ?');
+  for (const key of [uploadKey(deviceId, '*'), linkPictureKey(deviceId, '*')]) drop.run([key]);
   forgetPreviewsOf(t, deviceId);
 }
 
 export function forgetUploads(t: Tx, now: number): void {
   forgetPreviews(t, now);
+  t.prepare("DELETE FROM meta WHERE key GLOB 'link_picture:*' AND CAST(value AS INTEGER) <= ?").run([
+    now - SWEEP_AGE_MS,
+  ]);
   t.prepare("DELETE FROM meta WHERE key GLOB 'blob_upload:*' AND json_extract(value, '$.at') <= ?").run([
     now - SWEEP_AGE_MS,
   ]);

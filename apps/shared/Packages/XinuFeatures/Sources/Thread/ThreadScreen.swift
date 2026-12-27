@@ -565,6 +565,8 @@ private struct TimelineRowView: View {
       AnsweredLine(
         answered: answered, opens: PickerSurface.route(thread: model.id, bot: bot.slug),
         stage: stage, thread: model)
+    case .links(let message):
+      MessageLinks(message: message, stage: stage, now: { model.workspace.now() })
     case .card(let card):
       TalkSide(isOwner: false, isCard: true) {
         ThreadCard(given: card, model: model, bot: bot, stage: stage)
