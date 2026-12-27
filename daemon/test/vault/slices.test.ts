@@ -181,12 +181,20 @@ describe('a history that is cleaned while the process is killed', () => {
       await d.phone.send(thread, `my netflix password is ${VALUE}`).catch(() => undefined);
       assert.equal((await killed.ended).signal, 'SIGKILL', killed.lines().slice(-5).join('\n'));
 
-      const [own] = d.rows("SELECT blocks FROM messages WHERE role = 'owner' ORDER BY n DESC LIMIT 1");
-      assert.match(String(own?.['blocks']), /my netflix password is \[vault: Netflix[^\]]*\]/);
+      const [message] = d.rows("SELECT blocks FROM messages WHERE role = 'owner' ORDER BY n DESC LIMIT 1");
+      assert.match(String(message?.['blocks']), /my netflix password is \[vault: Netflix[^\]]*\]/);
       assert.ok(left(d) > 0, 'nobody knows any more that there is something to do');
+      const [job] = d.rows("SELECT key FROM meta WHERE key GLOB 'vault_withdrawal:*'");
+      const own = String(job?.['key']).slice('vault_withdrawal:'.length);
 
       const again = await d.asProcess();
-      const isTold = (): boolean => d.phone.applied().some((e) => e.type === 'purge.applied');
+      // The memory purges facts of its own at a start, and tells the phone of these too.
+      const isTold = (): boolean =>
+        d.phone
+          .applied()
+          .some(
+            (e) => e.type === 'purge.applied' && (e.payload as { tombstoneId?: string }).tombstoneId === own,
+          );
       for (let n = 0; n < 300 && !isTold(); n++) {
         await d.phone.sync();
         await new Promise<void>((resolve) => systemClock.setTimer(100, resolve));

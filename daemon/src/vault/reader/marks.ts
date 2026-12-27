@@ -76,6 +76,10 @@ const isTalk = (value: string): boolean => {
   return SPEAKS.test(value) || (!hasDigit(value) && NAMES_IT.test(value));
 };
 
+/** "Signing in to Etsy: …", "für Etsy: …": the word behind it is a place, whatever it is called. */
+const TO_A_PLACE =
+  /(?<!\p{L})(?:in|into|to|onto|on|at|for|bei|beim|auf|für|im|en|a|al|para|chez|sur|pour|su|per|da)\s+["'“„«]?$/iu;
+
 /** "Etsy: maple and Fern#Maple7", "a saying: …", "Backup-Codes: …": what stands behind the colon is the value. */
 function isLabel(text: string, p: Place, all: readonly Place[]): boolean {
   const colon = /^\s*:\s*/.exec(text.slice(p.end, p.end + 5));
@@ -83,7 +87,8 @@ function isLabel(text: string, p: Place, all: readonly Place[]): boolean {
   if (colon === null || hasDigit(value)) return false;
   if (/(?:codes?|pins?|words?|wörter|palabras|mots|parole)$/iu.test(value)) return true;
   // "maple: Fern#Maple7" is a name and its password.
-  const isName = tokens(value).length === 1 && !NAMES_A_SERVICE.test(value);
+  const isPlace = NAMES_A_SERVICE.test(value) || TO_A_PLACE.test(text.slice(0, p.start));
+  const isName = tokens(value).length === 1 && !isPlace;
   return !isName && all.some((x) => x.start === p.end + colon[0].length);
 }
 

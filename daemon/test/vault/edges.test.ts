@@ -109,6 +109,8 @@ test('edges.reader: a part of a date or of a longer number, and what stands befo
   assert.deepEqual(marked('meeting id 731 5520 9046, starts at nine', '5520 9046'), []);
   assert.deepEqual(marked('Meeting-ID 731 5520 9046, Beginn um neun', 'Meeting-ID 731 5520 9046'), []);
   assert.deepEqual(marked('signing in to Etsy: Tern8Willow', 'Etsy', 'Tern8Willow'), ['Tern8Willow']);
+  assert.deepEqual(marked('bei Etsy: Tern8Willow', 'Etsy', 'Tern8Willow'), ['Tern8Willow']);
+  assert.deepEqual(marked('new login, maple: Tern8Willow', 'maple', 'Tern8Willow'), ['maple', 'Tern8Willow']);
   assert.deepEqual(marked('the password is June 2033', 'June 2033'), ['June 2033']);
   assert.deepEqual(marked('the security answer is 3 March 1981', '3 March 1981'), ['3 March 1981']);
 });
