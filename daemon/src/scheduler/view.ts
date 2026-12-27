@@ -8,6 +8,7 @@ import { reasonOf } from '../model-control/labels.ts';
 import { standInsOf } from '../model-control/stand-in.ts';
 import { type Automation, isTimed } from './automation.ts';
 import { type CostLine, costLine } from './cost-line.ts';
+import { dayWords, hadItsDay } from './daily-cap.ts';
 import { WAITS_FOR_OWNER, holdWords, inForce } from './holds.ts';
 import { mindsOf } from './minds.ts';
 import { nextTimes } from './missed.ts';
@@ -146,7 +147,7 @@ export const restingOf = (r: Reader, versions: Versions, shows: (s: Stored) => b
 /** Why a firing by hand would start nothing now, in words; null when it may start. */
 export function whyNotNow(p: Parts, r: Reader, s: Stored): string | null {
   const j = judge(p, r, s);
-  if (j.ok) return null;
+  if (j.ok) return hadItsDay(r, s, j.a, p.clock.now()) ? `It ${dayWords(j.a)}` : null;
   return s.holds.length > 0 && j.why === 'held'
     ? s.holds.map((h) => holdWords(h.cause)).join(' ')
     : REFUSED[j.why];

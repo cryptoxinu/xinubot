@@ -1,5 +1,6 @@
 import type { Json, RunState } from '@xinu/proto';
 import { writeOrigin } from '../engine/origin.ts';
+import { openPeriods } from '../engine/periods.ts';
 import type { Reader } from '../engine/rows.ts';
 import type { Tx } from '../store/index.ts';
 import { type Automation, type AutomationId, hasGitHubNotices } from './automation.ts';
@@ -35,6 +36,8 @@ export function queueRun(
   const id = p.newId('run');
   // Fix the limit at the firing. A changed version or a restart must not give this work tools.
   const notices = hasGitHubNotices(a.trigger);
+  // They are counted by the day, so the day is fixed with the first: another time zone does not begin it anew.
+  if (notices) openPeriods(t, p.clock.now());
   t.prepare(
     `INSERT INTO runs (id, root_id, thread_id, bot, space, source, mode, attended, state, model, lane, budget_micro,
        spent_micro, generation, automation, occurrence_id, link_tools, created_at)

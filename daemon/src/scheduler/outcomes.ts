@@ -10,6 +10,7 @@ import { dollars } from './cost-line.ts';
 import { waitsFor } from '../engine/budget.ts';
 import { awayTold } from './away.ts';
 import { MORNING, type Sections, asCard, composeBrief, takeOver } from './brief.ts';
+import { DAILY_LIMIT, countLeftOut, hadItsDay } from './daily-cap.ts';
 import { count, deliver, deliveredBy, openResults } from './delivery.ts';
 import { type StoredHolds, inForce } from './holds.ts';
 import { lostModels } from './models.ts';
@@ -152,13 +153,24 @@ export class Outcomes {
     return null;
   }
 
-  /** One whose own model is gone asks no other in its place: it says so and stands still. */
+  /**
+   * One whose own model is gone asks no other in its place: it says so and stands still. The runs of a day are counted here,
+   * in the transaction that begins one, so that what was gone by now has taken none of them.
+   */
   #ask(t: Tx, f: Fired, w: Wanted): string | null {
     const [o] = f.all;
-    if (o === undefined || lostModels(this.#p, f.a).length === 0) return queueRun(this.#p, t, f, w);
-    move(this.#p, t, o.id, 'skipped', { reason: 'model' });
-    this.#holds.add(t, f.s, 'model');
-    return null;
+    if (o !== undefined && lostModels(this.#p, f.a).length > 0) {
+      move(this.#p, t, o.id, 'skipped', { reason: 'model' });
+      this.#holds.add(t, f.s, 'model');
+      return null;
+    }
+    const now = this.#p.clock.now();
+    if (o !== undefined && hadItsDay(t, f.s, f.a, now)) {
+      move(this.#p, t, o.id, 'skipped', { reason: DAILY_LIMIT });
+      countLeftOut(t, this.#holds, f, now);
+      return null;
+    }
+    return queueRun(this.#p, t, f, w);
   }
 
   #well(t: Tx, f: Fired, to: OccurrenceState, results: number, state: Json | undefined): void {

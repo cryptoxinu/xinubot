@@ -138,6 +138,23 @@ test('cost.line: what it does in a month, and the most that it costs', () => {
     line({ prompt, why: WHY, trigger: { kind: 'once', at: 1 } }).words,
     /once, at most 0\.05 dollars\.$/,
   );
+  // Notices from GitHub have five runs a day, however many more their money would pay for.
+  const from = (name: string): Trigger => ({
+    ...{ kind: 'event_source', source: { type: 'registered', name, params: {} } },
+    ...{ extract: { type: 'text' }, state: 'new_items', cooldown: 0 },
+  });
+  const plenty = { prompt, budget: { perRunMicro: 10_000, perDayMicro: 1_000_000 } };
+  const either: Trigger = { kind: 'group', any: [page, from('github')] };
+  for (const trigger of [from('github'), either]) {
+    const { words, ...most } = line({ ...plenty, trigger });
+    assert.deepEqual(most, {
+      ...{ form: 'check', runsPerMonth: 155, modelRunsPerMonthMax: 155, monthMicroMax: 1_550_000 },
+    });
+    assert.match(words, /at most 5 times a day, at most 1\.55 dollars a month/);
+  }
+  const few = { prompt, budget: { perRunMicro: 10_000, perDayMicro: 20_000 } };
+  assert.equal(line({ ...few, trigger: from('github') }).modelRunsPerMonthMax, 62, 'less money, fewer runs');
+  assert.equal(line({ ...plenty, trigger: from('places') }).modelRunsPerMonthMax, 3100);
   const says = (expr: string): string =>
     line({ prompt, gate, trigger: every(expr) }).words.split('.')[0] ?? '';
   assert.deepEqual(['0 * * * *', '0 */6 * * *', '0 9,13,17 * * *', '0 9 * * 1', '0 9 * * *'].map(says), [
