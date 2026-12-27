@@ -103,12 +103,16 @@ for (const [what, says] of [
 test('house.rules.goes_on: a danger that began right before the server went down starts its rules when it is back', async (t) => {
   const { l, turns, isDown } = await lab(t, 'leak');
   await l.on('Danger', warns('leak'));
+  // It is written, and the process ends before it does what comes next.
+  const next = t.mock.method(globalThis, 'queueMicrotask', () => undefined);
   l.b.tx((x) =>
     l.b.port('house').acts.told(x, {
       ...{ part: prt(SENSOR), ability: 'sensor', value: { leak: true }, at: l.b.clock.now(), source: 'told' },
     }),
   );
   turns(SENSOR, 'sensor', { leak: true });
+  assert.ok(next.mock.callCount() > 0);
+  next.mock.restore();
   assert.deepEqual(l.acts(), []);
   await isDown(HOUR);
   assert.deepEqual(l.acts(), ['act power "on"']);
