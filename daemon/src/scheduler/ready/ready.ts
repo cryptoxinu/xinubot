@@ -2,10 +2,9 @@ import type { ReadyAnswer, ReadyAutomation, ReadyDone, ReadyRequest, ReadyWhen }
 import type { Reader } from '../../engine/rows.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
-import { modeOf, names, primaryOf, spacesOf, toolsOf } from '../../policy/settings.ts';
+import { primaryOf, spacesOf } from '../../policy/settings.ts';
 import type { Tx } from '../../store/index.ts';
 import type { Tool } from '../../tools/types.ts';
-import { findCollection, maySee } from '../../trackers/rows.ts';
 import { openable } from '../../web/fetch/pipeline.ts';
 import type { Automation, AutomationId } from '../automation.ts';
 import { inForce } from '../holds.ts';
@@ -15,6 +14,7 @@ import { type Stored, automationsWhere, findAutomation } from '../rows.ts';
 import { findSource } from '../triggers/port.ts';
 import type { Asked, Versions } from '../versions.ts';
 import { whenWords } from '../words.ts';
+import { canRunReceipts, usableTools } from './capabilities.ts';
 import { DISK_ROOM, type Disk, leastOf, roomNow } from './free-disk.ts';
 import { IDEAS, type Idea } from './ideas.ts';
 import type { Filled, Made } from './made.ts';
@@ -53,21 +53,6 @@ export class Ready {
     this.#o = o;
   }
 
-  #usable(r: Reader, bot: string, space: string, wanted: readonly string[]): string[] {
-    const own = toolsOf(r, bot);
-    const tools = this.#o.tools();
-    return wanted.filter((name) => {
-      const [tool = '', op = ''] = name.split('.');
-      if (tools.find((t) => t.name === tool)?.operations[op] === undefined) return false;
-      if (own !== null && !names(own, tool, op)) return false;
-      if (tool !== 'mail' && tool !== 'calendar') return true;
-      return (
-        r
-          .prepare("SELECT 1 FROM accounts WHERE kind = ? AND space = ? AND state = 'ok' AND paused = 0")
-          .get([tool, space]) !== undefined
-      );
-    });
-  }
   /** Of a bot with several, the private one. */
   #space(r: Reader, bot: string): string {
     const all = spacesOf(r, bot);
@@ -75,21 +60,17 @@ export class Ready {
     if (space === undefined) throw new XinuError('not_found', 'this bot has no space');
     return space;
   }
-  /** The first write creates the tracker with this bot among its writers. */
-  #canSaveReceipts(r: Reader, bot: string, space: string): boolean {
-    if (modeOf(r, bot) === 'read_only') return false;
-    const c = findCollection(r, space, 'receipts');
-    return c === null || (maySee(r, c, bot) && c.schema.writers.includes(bot));
-  }
   #offered(r: Reader, bot: string): Idea[] {
     const space = this.#space(r, bot);
     const isPrimary = primaryOf(r) === bot;
+    const tools = this.#o.tools();
     return IDEAS.filter(
       ({ web, needs = [], id }) =>
         (web !== true || (this.#o.hasWeb() && findSource('event:web') !== null)) &&
         (isPrimary || id !== 'morning-brief') &&
-        (id !== 'receipts' || this.#canSaveReceipts(r, bot, space)) &&
-        this.#usable(r, bot, space, needs).length === needs.length,
+        (id === 'receipts'
+          ? canRunReceipts(r, bot, space, tools)
+          : usableTools(r, bot, space, tools, needs).length === needs.length),
     );
   }
 
@@ -158,7 +139,7 @@ export class Ready {
       ...{ slug, space, zone: ownerZone(r) },
       ...{
         now: this.#o.p.clock.now(),
-        usable: (tools: readonly string[]) => this.#usable(r, bot, space, tools),
+        usable: (wanted: readonly string[]) => usableTools(r, bot, space, this.#o.tools(), wanted),
       },
     };
   }

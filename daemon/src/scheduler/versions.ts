@@ -36,6 +36,7 @@ import { lostModels } from './models.ts';
 import { nextFiring, nextTimes } from './missed.ts';
 import { setNext, skipWaiting } from './occurrences.ts';
 import type { Parts } from './parts.ts';
+import { canRunReceipts } from './ready/capabilities.ts';
 import { digestFor, isFree, isOurs, isWanted } from './right.ts';
 import { findJob, gateOf, jobOf, triggerOf } from './registries.ts';
 import { LEARNING, LEARN_LOOP } from './offer.ts';
@@ -191,6 +192,12 @@ export class Versions implements Automations, AutomationDigests {
       throw new XinuError('not_found', 'there is no such bot at work', { bot });
     if (!spacesOf(r, bot).includes(a.delivery.space))
       refuse(`this bot does not work in the space ${a.delivery.space}`, 'delivery.space');
+    if (
+      a.provenance === 'template' &&
+      a.slug === 'receipts' &&
+      !canRunReceipts(r, bot, a.delivery.space, this.#tools())
+    )
+      refuse('this bot needs access to mail and permission to save receipts in this space', 'tools');
     const own = toolsOf(r, bot);
     const hasMore = this.#hasMore(r, from);
     const isTheirs = (x: string): boolean =>
