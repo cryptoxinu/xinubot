@@ -12,7 +12,7 @@ final class KeptWindows: NSObject, NSWindowDelegate {
   static let key = "keptWindows"
   private static let minimum = CGSize(width: 480, height: 260)
   private let defaults: UserDefaults?
-  private let present: @MainActor (NSWindow) -> Void
+  private let makeWindow: @MainActor (CGRect, NSWindow.StyleMask) -> NSWindow
   private var showMain: (@MainActor () -> Void)?
   private var client: Client?
   private var desk: Desk?
@@ -26,12 +26,12 @@ final class KeptWindows: NSObject, NSWindowDelegate {
 
   init(
     defaults: UserDefaults? = .standard,
-    present: @escaping @MainActor (NSWindow) -> Void = {
-      $0.makeKeyAndOrderFront(nil)
+    makeWindow: @escaping @MainActor (CGRect, NSWindow.StyleMask) -> NSWindow = {
+      NSWindow(contentRect: $0, styleMask: $1, backing: .buffered, defer: false)
     }
   ) {
     self.defaults = defaults
-    self.present = present
+    self.makeWindow = makeWindow
     super.init()
   }
 
@@ -84,8 +84,8 @@ final class KeptWindows: NSObject, NSWindowDelegate {
       if signing {
         if !windows.isEmpty { showMain?() }
       } else {
-        // A list that arrived during a signature could not bring its windows forward then.
-        for id in frames.keys.sorted() where windows[id] == nil { open(id) }
+        // A list that arrived during a signature had to wait to restore its windows.
+        for id in frames.keys.sorted() where windows[id] == nil { restore(id) }
       }
       return
     }
@@ -153,7 +153,7 @@ final class KeptWindows: NSObject, NSWindowDelegate {
             view, client: client, workspace: workspace, desk: desk, showMain: showMain)
         }
       } else {
-        open(id)
+        restore(id)
       }
     }
   }
@@ -166,17 +166,22 @@ final class KeptWindows: NSObject, NSWindowDelegate {
   }
 
   func open(_ id: ViewId) {
+    guard let window = window(for: id) else { return }
+    if window.isMiniaturized { window.deminiaturize(nil) }
+    window.makeKeyAndOrderFront(nil)
+  }
+
+  private func restore(_ id: ViewId) {
+    window(for: id)?.orderBack(nil)
+  }
+
+  private func window(for id: ViewId) -> NSWindow? {
     guard canOpen(id), let view = listed[id], let client, let workspace, let desk, let showMain
-    else { return }
-    if let existing = windows[id] {
-      if existing.isMiniaturized { existing.deminiaturize(nil) }
-      present(existing)
-      return
-    }
-    let window = NSWindow(
-      contentRect: CGRect(x: 0, y: 0, width: Self.minimum.width, height: 540),
-      styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-      backing: .buffered, defer: false)
+    else { return nil }
+    if let existing = windows[id] { return existing }
+    let window = makeWindow(
+      CGRect(x: 0, y: 0, width: Self.minimum.width, height: 540),
+      [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView])
     window.isReleasedWhenClosed = false
     window.isRestorable = false
     window.title = XinuMacApp.title
@@ -199,7 +204,7 @@ final class KeptWindows: NSObject, NSWindowDelegate {
     windows[id] = window
     window.delegate = self
     remember(window)
-    present(window)
+    return window
   }
 
   func windowWillClose(_ notification: Notification) {
