@@ -306,22 +306,24 @@ each('calendar.one_event, five refused extras do not displace a pending creation
   await first.end();
   assert.equal(original.state, 'unconfirmed');
 
-  const w = await x.atWork();
+  // Each request starts a new run. Three identical calls in one run stop it before the fourth.
   for (let n = 0; n < 5; n += 1) {
+    const w = await x.atWork();
     const extra = await x.tool(w, 'create', { ...gym, another: true });
     assert.equal(extra.wait?.needs, 'approval', textOf(extra));
     const proposal = x.actionOf(extra);
     assert.ok(proposal.decision.rules.some((r) => r.ruleId === 'floor.second_one'));
     await x.answer(w, extra, 'deny');
     assert.equal(x.action(proposal.id).state, 'refused');
+    await w.end();
   }
   assert.equal(s.count('Gym'), 0);
-  const retry = await x.tool(w, 'create', gym);
+  assert.equal(x.action(original.id).state, 'unconfirmed');
+  const retry = await x.alone('create', gym);
   assert.equal(factsOf(retry)['done'], 'create', textOf(retry));
   s.release();
   assert.equal(s.count('Gym'), 1);
   assert.equal(markOf(s, x.actionOf(retry).id), original.target['mark']);
-  await w.end();
 });
 
 test('calendar.one_event, an earlier binding supplies neither a retry number nor a second-event warning', async (t) => {
