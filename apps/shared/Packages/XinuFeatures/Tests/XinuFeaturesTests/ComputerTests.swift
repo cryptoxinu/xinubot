@@ -125,6 +125,18 @@ import XinuSync
     model.leave()
   }
 
+  @Test func aNewTakeCanSendInputAfterAnInterruptedResume() async throws {
+    let (demo, model) = try await taken()
+    defer { model.leave() }
+    await demo.daemon.change(0) { $0.endOnResume = true }
+    await demo.daemon.cutViewers()
+    try await eventually("control ends before the resume answer") { model.waits && model.canTake }
+    await model.takeOver(from: "Poppy")
+    try await eventually("taken again") { model.isMine }
+    model.act([.text(InputText(text: "new"))])
+    try await eventually("the new take sends input") { await done(demo).count == 1 }
+  }
+
   /// Rule 20 of L54.
   @Test func outOfSightATakeEndsAndCannotGoOn() async throws {
     let (demo, model) = try await taken()

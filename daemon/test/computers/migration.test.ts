@@ -44,7 +44,7 @@ const protocolKinds = (): string[] => {
   return $defs.CardKind.enum;
 };
 
-test('computers.migration: cards and leases are the same after they were made anew, and no kind is lost', (t) => {
+test('computers.migration: cards and leases survive except for retired live_view leases', (t) => {
   const shipped = shippedMigrations();
   const mine = shipped.findIndex((m) => m.name.endsWith('_computer_view.sql'));
   const old = tempStore(t, { migrations: shipped.slice(0, mine) });

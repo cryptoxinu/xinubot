@@ -183,6 +183,24 @@ test('viewers: three at most, small ones too, and a row of the list gets one pic
   assert.equal(source.open.size, 2, 'a place is free again');
 });
 
+test('tab.wake: a closed tab is refused and the same viewer can ask for the front tab', async (t) => {
+  const { lab, phone, runId } = await begin(t);
+  const { source, computers } = lab;
+  source.tab(2, { runId });
+  await phone.look({ at: tabId(2) });
+  source.works(null);
+  await computers.stop(SCREEN);
+  source.tabs = source.tabs.filter((tab) => tab.at !== tabId(2));
+  await computers.start(SCREEN);
+  assert.equal(phone.last('refused').what, 'want');
+  assert.equal(phone.refusal(), 'not_found');
+  assert.equal(phone.last('status').state, 'awake');
+  await phone.look();
+  source.paint('front');
+  assert.deepEqual(phone.bytes, ['front']);
+  assert.ok(phone.last('frame').meta.key);
+});
+
 test('view.asleep: nobody sees a computer that sleeps, and its line stays', async (t) => {
   const { lab, phone } = await begin(t);
   const { source, computers, computer } = lab;

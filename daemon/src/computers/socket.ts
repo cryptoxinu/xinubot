@@ -68,6 +68,10 @@ class Looking {
       get viewer() {
         return viewer();
       },
+      refused: (error) => {
+        this.#want = null;
+        this.#refused('want', error);
+      },
       frame: (meta, data) => {
         this.#tell({ kind: 'frame', meta, bytes: data.byteLength });
         this.#bytes(data);

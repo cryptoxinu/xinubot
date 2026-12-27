@@ -311,7 +311,7 @@ final class ComputerModel {
   /// This device has it no more, for whatever reason.
   private func drop() {
     let had = take != nil
-    (take, mustResume, back, wasRefused) = (nil, false, nil, false)
+    (take, mustResume, isResuming, back, wasRefused) = (nil, false, false, nil, false)
     queue.begin()
     if had { look() }
   }
@@ -344,9 +344,7 @@ final class ComputerModel {
   private func hear(_ refusal: ComputerRefused) {
     switch refusal.what {
     case "take", "solve": (asked, isSolving) = (nil, false)
-    case "resume":
-      isResuming = false
-      return drop()
+    case "resume": return drop()
     case "hand_back": (isGivingBack, back) = (false, nil)
     // The state that follows says why, and the next line sends again what counts.
     case "input", "seen", "steps_get": return

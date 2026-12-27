@@ -1,4 +1,5 @@
 import type { FrameMeta } from '@xinu/proto';
+import { XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { ComputerId, ComputerSource, StreamWant, Subscription, Viewer } from './types.ts';
@@ -22,6 +23,7 @@ const SLACK_MS = 5;
 
 export interface Watcher {
   viewer: Viewer;
+  refused(error: XinuError): void;
   frame(m: FrameMeta, data: Uint8Array): void;
   mode(mode: 'live' | 'stills'): void;
 }
@@ -232,11 +234,15 @@ export class Hub {
       p.sub?.close();
       this.#places.delete(p.key);
     }
-    for (const seat of this.#seats.values()) {
+    for (const [watcher, seat] of this.#seats) {
       try {
         this.#sit(seat);
       } catch (e) {
-        this.#p.log().error('computers.subscribe', e);
+        // A tab may have closed during sleep. Let the viewer ask again without it.
+        if (e instanceof XinuError && e.code === 'not_found' && seat.want.at !== undefined) {
+          this.leave(watcher);
+          watcher.refused(e);
+        } else this.#p.log().error('computers.subscribe', e);
       }
     }
   }

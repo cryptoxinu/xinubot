@@ -22,6 +22,8 @@
     public var left: [LookReason] = []
     /// So many batches are carried out without a word, as when the line goes before the answer.
     public var silentBatches = 0
+    /// Control ends before the reconnecting viewer receives its input answer.
+    public var endOnResume = false
     /// What the owner did there, each once and in order.
     public fileprivate(set) var done: [InputEvent] = []
     /// What the owner wrote for the bot, for each time they gave it back.
@@ -192,6 +194,7 @@
             Self.bytes(hash), computer: viewer.computer, takeId: take.id,
             gen: one.info.control.gen, fresh: viewer.fresh), proof == resume.proof
         else { throw refusal(.staleControl) }
+        if one.endOnResume { return release(place, waits: true) }
         change(place) { $0.info.control.gen += 1 }
         answer(id, take.id, one.applied, [])
       case .input(let input): try carryOut(input.batch, id, place)
