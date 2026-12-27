@@ -11,6 +11,9 @@ const bot = () => says('Hello.');
 const cards = (d: WholeDaemon): string[] => notices(d, 'host_restart').map((c) => c.text);
 const isTold = (d: WholeDaemon): boolean | undefined =>
   d.host.store.readTx((r) => hostState(r, 'returned'))?.isTold;
+/** The first look at what was missed has been, so that only a talk or a pause can still hold the card back. */
+const isLookedAt = (d: WholeDaemon): boolean =>
+  d.host.store.readTx((r) => hostState(r, 'returned'))?.since !== undefined;
 const NONE: Missed = { done: 0, nothing: 0, failed: 0, atWork: 0, left: 0, unread: 0, unsure: 0 };
 
 test('host_returns.words: each outcome is counted apart, and what nobody knows is said to be unknown', () => {
@@ -84,6 +87,19 @@ test('daemon.host_returns: it counts as told only when there is a card', async (
   await d.thread();
   await passes(d, 'the card', () => cards(d).length > 0);
   await until('it is told', () => isTold(d) === true);
+});
+
+test('daemon.host_returns: a pause of the owner that comes after the start holds the card back as well', async (t) => {
+  const old = await wholeDaemon(t, bot, BOOTED);
+  const d = await returns(t, old, bot, { awayMs: 20 * MINUTE, restarted: true });
+  await passes(d, 'the first look', () => isLookedAt(d));
+  await d.phone.change('POST', '/pause', {});
+  // Now there is a talk that could hold it.
+  await d.thread();
+  for (let i = 0; i < 4; i++) await d.waited(MINUTE);
+  assert.deepEqual([cards(d), isTold(d)], [[], false]);
+  assert.deepEqual(await goOn(d), { paused: false });
+  await passes(d, 'the card', () => cards(d).length > 0);
 });
 
 test('daemon.host_returns: without the scheduler nobody says that nothing was due', async (t) => {

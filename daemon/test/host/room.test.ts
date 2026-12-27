@@ -18,7 +18,6 @@ import type { Clock } from '../../src/ports.ts';
 import type { BlobStore } from '../../src/store/blobs.ts';
 import { killOnEnd } from '../support/on-end.ts';
 import { until } from '../support/model-lab.ts';
-import { passes } from '../support/restart-lab.ts';
 import { DEVICE, type TempStore, tempStore, typed } from '../support/temp-store.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
@@ -121,13 +120,18 @@ test('disk.makes_room: under the last mark too it clears before it tells, and ag
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
   };
+  // Xinu Host has a moment to answer between two looks, which a clock that only jumps would not give it.
+  const tells = async (n: number): Promise<void> => {
+    for (let i = 0; i < 20 && notices(d).length < n; i++) await looks(1);
+    assert.equal(notices(d).length, n);
+  };
   d.mac.freeDisk = 4e9;
-  await passes(d, 'the notice', () => notices(d).length === 1);
+  await tells(1);
   assert.deepEqual([clears, said], [1, [0]]);
   await looks(5);
   assert.equal(clears, 1, 'not at each look');
   d.mac.freeDisk = 100 * MB;
-  await passes(d, 'the second notice', () => notices(d).length === 2);
+  await tells(2);
   assert.deepEqual([clears, said], [2, [0, 1]], 'first it clears, and then it tells');
   assert.match(notices(d)[1] ?? '', /^The disk is full\.[^]+Logs: 200 MB$/);
   await looks(20);
