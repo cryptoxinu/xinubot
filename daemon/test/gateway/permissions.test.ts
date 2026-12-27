@@ -41,6 +41,8 @@ const CLI: RouteId[] = [
 ];
 const allowed = (kind: DeviceKind, id: RouteId, method: string): boolean => {
   if (kind === 'node' || id === 'WS /node') return kind === 'node' && id === 'WS /node';
+  // Only the device that signed for an export sees it, and a command line has no key to sign with.
+  if (kind === 'cli' && id.includes(' /exports')) return false;
   return kind !== 'cli' || method === 'GET' || CLI.includes(id);
 };
 
@@ -117,7 +119,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
     },
   });
   const cli = await add('cli');
-  assert.equal(own.length, 14);
+  assert.equal(own.length, 15);
   for (const { id, route, path } of own) {
     const field = id === 'POST /devices/enrol' ? 'owner' : 'authority';
     const [kind = 'resume'] = route.approvalKey ?? [];
@@ -184,6 +186,7 @@ const SIGNED: Record<string, JsonObject> = {
     ...{ computer: 'cmp_browser_personal', takeId: 'take-1', gen: 0, resumeHash: 'ab', force: false },
     ...{ scope: 'full', record: false },
   },
+  export: { space: 'work', recipients: { key: `age1${'q'.repeat(58)}` } },
   resolve: { actionId: 'act_1', outcome: 'confirmed' },
   release: { version: '1.1.0', commit: 'ab'.repeat(20), digest: 'ab'.repeat(32) },
   rollback: { version: '1.0.0' },

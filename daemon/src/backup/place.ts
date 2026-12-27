@@ -18,11 +18,12 @@ const MOST_TEXT = 256 * 1024 * 1024;
 /** The folders of a run. All of `backup/` holds nothing outside a run. */
 export const FOLDERS = ['staging', 'outbox', 'inbox'] as const;
 export function emptyFolders(backup: string): void {
-  for (const name of FOLDERS) {
-    const path = join(backup, name);
-    rmSync(path, { recursive: true, force: true });
-    mkdirSync(path, { recursive: true, mode: 0o700 });
-  }
+  removeFolders(backup);
+  for (const name of FOLDERS) mkdirSync(join(backup, name), { recursive: true, mode: 0o700 });
+}
+/** Of what was ended. What the disk or Xinu Host still brings finds no folder to put it in. */
+export function removeFolders(backup: string): void {
+  for (const name of FOLDERS) rmSync(join(backup, name), { recursive: true, force: true });
 }
 
 /** A destination together with the key: what goes there is sealed first, and what comes back is opened and checked. */
@@ -31,13 +32,15 @@ export class SealedPlace {
   readonly #worker: Worker;
   readonly #key: KeyBundle;
   readonly #backup: string;
+  readonly #signal: AbortSignal | undefined;
 
-  /** `backup`: a folder with an outbox and an inbox. */
-  constructor(o: { to: Destination; worker: Worker; key: KeyBundle; backup: string }) {
+  /** `backup`: a folder with an outbox and an inbox. No file is begun there after `signal`. */
+  constructor(o: { to: Destination; worker: Worker; key: KeyBundle; backup: string; signal?: AbortSignal }) {
     this.#to = o.to;
     this.#worker = o.worker;
     this.#key = o.key;
     this.#backup = o.backup;
+    this.#signal = o.signal;
   }
 
   get to(): Destination {
@@ -45,6 +48,7 @@ export class SealedPlace {
   }
 
   #in(folder: 'outbox' | 'inbox', name: string): string {
+    if (this.#signal?.aborted === true) throw trouble('stopped');
     const path = join(this.#backup, folder, name);
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     rmSync(path, { force: true });

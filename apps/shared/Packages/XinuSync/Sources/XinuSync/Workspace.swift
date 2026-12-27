@@ -1067,6 +1067,17 @@ public final class Workspace {
     case .houseNoHeat(let thing): ("POST /house/parts/\(thing.part)/no-heat", [:])
     case .siteFill(let fill): ("POST /accounts/\(fill.account)/fill", [:])
     case .linkRelay: ("PUT /link/relay", [:])
+    case .export(let export):
+      (
+        "POST /exports",
+        [
+          "space": .string(export.space),
+          "recipients": .object(
+            ["key": .string(export.recipients.key)].merging(
+              export.recipients.recovery.map { ["recovery": .string($0)] } ?? [:]
+            ) { $1 }),
+        ]
+      )
     case .purge(let purge):
       ("POST /memory/purge", ["refs": .array(purge.refs.map(JSONValue.string))])
     case .resolve(let resolve): ("POST /actions/\(resolve.actionId)/resolve", [:])

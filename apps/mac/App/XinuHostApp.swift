@@ -28,6 +28,7 @@ struct XinuHostApp: App {
       .windowResizability(.contentSize)
     window(.health, "Health") { HealthWindow(model: $0) }
     window(.backup, "Backup") { BackupWindow(model: $0.backup) }
+    window(.export, "Open an Export") { ExportWindow(flow: $0.exports) }
     Window("Permissions", id: HostWindow.permissions.rawValue) {
       if let assembly = delegate.assembly {
         PermissionsWindow(

@@ -14,6 +14,15 @@ public struct CommandResult: Sendable, Equatable {
 public protocol CommandRunner: Sendable {
   /// Nil when it could not be started, took too long, wrote too much or was ended by a signal: nobody knows its answer.
   func run(_ path: String, _ arguments: [String]) async -> CommandResult?
+  /// `input` goes to its standard input, as every program of the account can read the arguments of another one.
+  func run(_ path: String, _ arguments: [String], input: Data) async -> CommandResult?
+}
+
+extension CommandRunner {
+  /// A runner that gives nothing in cannot run a tool that waits for something.
+  public func run(_ path: String, _ arguments: [String], input: Data) async -> CommandResult? {
+    nil
+  }
 }
 
 public struct SystemCommands: CommandRunner {
@@ -27,10 +36,20 @@ public struct SystemCommands: CommandRunner {
   }
 
   public func run(_ path: String, _ arguments: [String]) async -> CommandResult? {
+    await run(path, arguments, giving: nil)
+  }
+
+  public func run(_ path: String, _ arguments: [String], input: Data) async -> CommandResult? {
+    await run(path, arguments, giving: input)
+  }
+
+  private func run(
+    _ path: String, _ arguments: [String], giving input: Data?
+  ) async -> CommandResult? {
     guard path.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: path) else {
       return nil
     }
-    let command = RunningCommand(path, arguments, grace: grace)
+    let command = RunningCommand(path, arguments, grace: grace, input: input.map(MediaInput.data))
     return await withTaskCancellationHandler {
       await command.result(patience: patience).map {
         CommandResult(status: $0.status, output: String(decoding: $0.output, as: UTF8.self))

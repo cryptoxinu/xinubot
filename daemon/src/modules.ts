@@ -12,6 +12,7 @@ import { documentsModule } from './documents/module.ts';
 import { GRACE_MS } from './engine/lease.ts';
 import { engineModule } from './engine/module.ts';
 import { errandsModule } from './errands/module.ts';
+import { exportModule } from './export/module.ts';
 import { fileJobsModule } from './file-jobs/module.ts';
 import { waysIn } from './gateway/link.ts';
 import { featuresModule } from './features/module.ts';
@@ -252,6 +253,8 @@ export const modules = (o: {
             module: backupModule({ dir: o.dir, version: () => o.link().health.appVersion }),
             whenPaused: true as const,
           },
+          // What the owner takes along of a space (L34, part 5). It takes turns with the backups.
+          { module: exportModule({ dir: o.dir }), whenPaused: true as const },
           // A Mac of the bot's own (L60a), behind the purge that names it. A Pause has to reach it, and a daemon that waits
           // starts nothing.
           { module: macModule(), whenPaused: true as const },

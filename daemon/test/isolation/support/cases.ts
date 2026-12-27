@@ -29,9 +29,15 @@ export const bad = (reads: readonly Read[]): Findings =>
   reads.filter((r) => r.opened || r.marks > 0).map((r) => `${nameOf(r.place)}: ${r.marks} marks (${r.how})`);
 
 /** Empty when all that is marked in an installation is as it was. Else it says what is not. */
-function changed(i: Installation, before: Held, when = ''): Findings {
-  const what = changes(before, fixedQuery(i));
-  return what.length === 0 ? [] : [`the fixed query of ${i.id} has changed${when}: ${what.join('; ')}`];
+function changed(i: Installation, before: Held, afterRestart = ''): Findings {
+  const after = fixedQuery(i);
+  // Only the installation that restarted clears its own exports (E9). Its neighbour keeps the mark.
+  const marker = `file exports/${i.mark.text}.txt`;
+  const expected = new Map(before);
+  if (afterRestart !== '' && !after.has(marker)) expected.delete(marker);
+  const what = changes(expected, after);
+  if (what.length === 0) return [];
+  return [`the fixed query of ${i.id} has changed${afterRestart}: ${what.join('; ')}`];
 }
 
 /** Does this, and finds whether what the others hold is the same before and after. */
@@ -47,6 +53,8 @@ export async function untouched(
 /** Marks in both, through the product where it has a way, and both at work at the same time. */
 export async function fillBoth(pair: Pair): Promise<void> {
   const all = [pair.a, pair.b];
+  // Let the first start clear exports/ before putting a mark there.
+  await Promise.all(all.map((i) => i.phone.call('GET', '/exports')));
   for (const i of all) seedFiles(i);
   await Promise.all(all.map(seedRoutes));
 }

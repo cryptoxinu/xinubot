@@ -1,4 +1,4 @@
-import { existsSync, renameSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { stat, statfs, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { JsonObject } from '@xinu/proto';
@@ -35,7 +35,7 @@ import {
   unfinishedSets,
 } from './known.ts';
 import { type BackupManifest, type Kept, type Reason, damaged, readKept, readManifest } from './manifest.ts';
-import { SealedPlace, emptyFolders } from './place.ts';
+import { SealedPlace, emptyFolders, removeFolders } from './place.ts';
 import type { KeyBundle } from './recovery-key.ts';
 import { type KnownSet, type PurgeLine, isStale, staleBy, toRemove } from './retention.ts';
 import {
@@ -156,6 +156,7 @@ interface Run {
   worker: WorkerLink;
   key: KeyBundle;
   signal: AbortSignal;
+  running: Running;
   installId: string;
   epoch: number;
 }
@@ -178,6 +179,17 @@ interface Running {
   ends: (() => Promise<unknown>)[];
   /** Resolves when no plain copy is left. */
   wiped: PromiseWithResolvers<void>;
+  /** The copy of the database that is being made. */
+  copying: Promise<unknown>;
+}
+/** What the export of the owner works with (E6). */
+export interface Aside {
+  worker: WorkerLink;
+  signal: AbortSignal;
+  /** A cleaned copy of the database, as a set has it. */
+  copyInto(path: string): Promise<CopyFacts>;
+  /** Ends it, as a purge does. */
+  end(): void;
 }
 interface Published {
   manifest: BackupManifest;
@@ -190,8 +202,11 @@ export class BackupRunner {
   /** One thing at a time works with the destination and in `backup/`. */
   #turn: Promise<unknown> = Promise.resolve();
   #running: Running | null = null;
-  /** The copy of the database that is being made. */
-  #copying: Promise<unknown> = Promise.resolve();
+  /** What works here without the destination. */
+  readonly #aside = new Set<Running>();
+  /** The copies of the ledger that are under way or wait their turn. */
+  readonly #copies = new Set<Running>();
+  #isClosed = false;
   #index: BackupIndex | null = null;
   /** Of the last run or test, by name. What the database calls them is asked while its copy is there. */
   #here: FilesHere | null = null;
@@ -211,23 +226,20 @@ export class BackupRunner {
    * Does `fn` with the key and a thread, after what is under way with the destination, and leaves `backup/` empty
    * whatever happens. Only one run or test is taken at a time; a copy of the ledger waits its turn.
    */
-  async #alone<T>(kind: 'run' | 'copy', fn: (r: Run & Pick<Running, 'ends'>) => Promise<T>): Promise<T> {
+  async #alone<T>(kind: 'run' | 'copy', fn: (r: Run) => Promise<T>): Promise<T> {
+    if (this.#isClosed) throw trouble('stopped');
     if (kind === 'run' && this.#running !== null) throw trouble('busy');
-    const running: Running = {
-      ...{ abort: new AbortController(), ends: [], wiped: Promise.withResolvers<void>() },
-    };
-    const { abort, wiped, ends } = running;
     const worker = new WorkerLink();
-    // The plain copies go first and at once. What is on its way to the destination is sealed, and is taken back after it.
-    abort.signal.addEventListener('abort', () => {
-      void Promise.allSettled([worker.end(), this.#copying, ...ends.map((end) => end())]).then(() => {
-        emptyFolders(this.#backup);
-        wiped.resolve();
-      });
+    // Until its turn comes, what lies there is of the one before it.
+    let hasTurn = false;
+    const running = this.#begun(worker, () => {
+      if (hasTurn) removeFolders(this.#backup);
     });
+    const { abort, wiped } = running;
     const work = this.#turn.then(async () => {
+      hasTurn = true;
       try {
-        return await this.#with(worker, abort.signal, (r) => fn({ ...r, ends }));
+        return await this.#with(worker, running, fn);
       } catch (e) {
         throw abort.signal.aborted ? trouble('stopped') : diskError(e);
       } finally {
@@ -237,16 +249,69 @@ export class BackupRunner {
       }
     });
     if (kind === 'run') this.#running = running;
+    else this.#copies.add(running);
     this.#turn = work
       .catch(() => undefined)
       .finally(() => {
         wiped.resolve();
+        this.#copies.delete(running);
         if (this.#running === running) this.#running = null;
       });
     return work;
   }
 
-  async #with<T>(worker: WorkerLink, signal: AbortSignal, fn: (r: Run) => Promise<T>): Promise<T> {
+  /** The plain copies go first and at once. What is on its way to the destination is sealed, and is taken back after it. */
+  #begun(worker: WorkerLink, empty: () => void): Running {
+    const running: Running = {
+      ...{ abort: new AbortController(), ends: [], wiped: Promise.withResolvers<void>() },
+      copying: Promise.resolve(),
+    };
+    running.abort.signal.addEventListener('abort', () => {
+      const { ends, copying, wiped } = running;
+      void Promise.allSettled([worker.end(), copying, ...ends.map((end) => end())]).then(() => {
+        empty();
+        wiped.resolve();
+      });
+    });
+    return running;
+  }
+
+  /**
+   * Work with a plain copy in a folder of its own, which is gone afterwards whatever happens. It needs no destination and
+   * no key, and ends as a run does when something is purged. `waits`: it takes its turn, so that no backup is made
+   * beside it; else it begins at once.
+   */
+  aside<T>(o: { folder: string; waits: boolean }, fn: (a: Aside) => Promise<T>): Promise<T> {
+    if (this.#isClosed) return Promise.reject(trouble('stopped'));
+    const worker = new WorkerLink();
+    const empty = (): void => rmSync(o.folder, { recursive: true, force: true });
+    const running = this.#begun(worker, empty);
+    const { signal } = running.abort;
+    this.#aside.add(running);
+    const work = (o.waits ? this.#turn : Promise.resolve()).then(async () => {
+      try {
+        goOn(signal);
+        empty();
+        mkdirSync(o.folder, { recursive: true, mode: 0o700 });
+        return await fn({
+          ...{ worker, signal, end: () => running.abort.abort() },
+          copyInto: (path) => this.#copyInto(path, worker, running),
+        });
+      } catch (e) {
+        throw signal.aborted ? trouble('stopped') : diskError(e);
+      } finally {
+        await worker.end();
+        empty();
+        this.#aside.delete(running);
+        running.wiped.resolve();
+      }
+    });
+    if (o.waits) this.#turn = work.catch(() => undefined);
+    return work;
+  }
+
+  async #with<T>(worker: WorkerLink, running: Running, fn: (r: Run) => Promise<T>): Promise<T> {
+    const { signal } = running.abort;
     const to = this.#p.destination();
     if (to === null) throw trouble('not_configured');
     goOn(signal);
@@ -258,17 +323,28 @@ export class BackupRunner {
       noteExportPub(t, key.exportPub ?? null, clock.now());
       return installIdIn(t, clock.now());
     });
-    const place = new SealedPlace({ to, worker, key, backup: this.#backup });
-    return fn({ place, worker, key, signal, installId, epoch: store().head().epoch });
+    const place = new SealedPlace({ to, worker, key, backup: this.#backup, signal });
+    return fn({ place, worker, key, signal, running, installId, epoch: store().head().epoch });
   }
 
   /**
-   * Ends a run or a test. When it resolves, no plain copy is left and none is made any more; the files of a half set go
+   * Ends a run or a test, and what works aside. When it resolves, no plain copy is left and none is made any more; the files of a half set go
    * from the destination after what is on its way there has ended.
    */
   async stop(): Promise<void> {
-    this.#running?.abort.abort();
-    await this.#running?.wiped.promise;
+    const all = [...(this.#running === null ? [] : [this.#running]), ...this.#aside];
+    for (const { abort } of all) abort.abort();
+    await Promise.all(all.map(({ wiped }) => wiped.promise));
+  }
+  /**
+   * Of the end of the program, which waits for no disk: the copies of the ledger end too, and nothing begins any more. When it
+   * resolves, `backup/` is empty and stays so. A line that did not get out goes with the first copy of the next start.
+   */
+  async close(): Promise<void> {
+    this.#isClosed = true;
+    const copies = [...this.#copies];
+    for (const { abort } of copies) abort.abort();
+    await Promise.all([this.stop(), ...copies.map(({ wiped }) => wiped.promise)]);
   }
   /** When nothing works with the destination any more. */
   async idle(): Promise<void> {
@@ -293,12 +369,12 @@ export class BackupRunner {
   /** Lends the place, a thread and an empty folder for the test of a set. It ends as a run does when something is purged. */
   lend<T>(fn: (t: Trial) => Promise<T>): Promise<T> {
     return this.#alone('run', (r) => {
-      const { place, worker, signal, ends } = r;
+      const { place, worker, signal, running } = r;
       return fn({
         ...{ place, worker, signal, folder: join(this.#backup, 'staging') },
         choose: (blobs) => this.#longestAgo(blobs),
         noted: (tried, database) => this.#noted(r, tried, database),
-        endsWith: (end) => void ends.push(end),
+        endsWith: (end) => void running.ends.push(end),
       });
     });
   }
@@ -941,21 +1017,25 @@ export class BackupRunner {
     return join(this.#backup, 'staging', 'db.sqlite');
   }
 
-  async #copy(r: Run): Promise<CopyFacts> {
+  #copy(r: Run): Promise<CopyFacts> {
+    return this.#copyInto(this.#db, r.worker, r.running);
+  }
+  async #copyInto(path: string, worker: WorkerLink, running: Running): Promise<CopyFacts> {
     const { clock, store } = this.#p;
+    const { signal } = running.abort;
     const until = clock.elapsed() + SNAPSHOT_MS;
     FAULT: await faultAt('before_snapshot');
-    goOn(r.signal);
-    const copying = store().snapshotInto(this.#db, () => !r.signal.aborted && clock.elapsed() < until);
-    this.#copying = copying.catch(() => undefined);
+    goOn(signal);
+    const copying = store().snapshotInto(path, () => !signal.aborted && clock.elapsed() < until);
+    running.copying = copying.catch(() => undefined);
     try {
       await copying;
     } catch (e) {
-      if (!r.signal.aborted && clock.elapsed() >= until) throw trouble('snapshot_slow');
+      if (!signal.aborted && clock.elapsed() >= until) throw trouble('snapshot_slow');
       throw e;
     }
     FAULT: await faultAt('after_snapshot');
-    return r.worker.do('clean', { path: this.#db });
+    return worker.do('clean', { path });
   }
 
   /** The purges that are over in the copy: not one that was still under way in it. */
@@ -1409,7 +1489,7 @@ async function firstOf(data: AsyncIterable<Uint8Array>): Promise<void> {
   for await (const part of data) if (part.length > 0) return;
 }
 
-async function freeAt(path: string): Promise<number> {
+export async function freeAt(path: string): Promise<number> {
   const { bavail, bsize } = await statfs(path);
   return bavail * bsize;
 }

@@ -13,16 +13,12 @@ public struct RecoveryKey: Sendable, Equatable {
     case other
   }
 
-  static let size = 32
-  static let checkLabel = "xinu-backup/check/v1"
-  static let groupCount = 14
-  private static let letters = 52
-  private static let checks = 4
+  static let groupCount = PaperForm.groupCount
 
   let bytes: [UInt8]
 
   init?(bytes: [UInt8]) {
-    guard bytes.count == Self.size else { return nil }
+    guard bytes.count == PaperForm.size else { return nil }
     self.bytes = bytes
   }
 
@@ -36,38 +32,18 @@ public struct RecoveryKey: Sendable, Equatable {
 
   /// As somebody types it: in any case, with any spaces and dashes, and with O for 0 and I or L for 1.
   public init(typed: String) throws(Fault) {
-    let text = Self.plain(typed)
-    guard text.count == Self.letters + Self.checks else { throw .length }
-    guard let bytes = Crockford.decode(text.prefix(Self.letters)), let key = Self(bytes: bytes),
-      key.check == text.suffix(Self.checks)
-    else { throw .letters }
-    self = key
+    do { bytes = try PaperForm.read(typed, as: [.recovery]).0 } catch {
+      throw error == .length ? .length : .letters
+    }
   }
 
-  static func plain(_ typed: String) -> String {
-    let swaps: [Character: Character] = ["O": "0", "I": "1", "L": "1"]
-    let typed = typed.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-    let isCode = typed.hasPrefix(codePrefix.uppercased())
-    return String(
-      typed.dropFirst(isCode ? codePrefix.count : 0).filter { !$0.isWhitespace && $0 != "-" }.map {
-        swaps[$0] ?? $0
-      })
-  }
-
-  private var check: String {
-    String(
-      Crockford.encode(SHA256.hash(data: Data(Self.checkLabel.utf8) + bytes)).prefix(Self.checks))
-  }
+  static func plain(_ typed: String) -> String { PaperForm.plain(typed) }
 
   /// 14 groups of four. The last one shows a typing error.
-  public var groups: [String] {
-    let text = Array(Crockford.encode(bytes) + check)
-    return stride(from: 0, to: text.count, by: 4).map { String(text[$0..<$0 + 4]) }
-  }
+  public var groups: [String] { PaperForm.groups(bytes, .recovery) }
   public var text: String { groups.joined(separator: "-") }
   /// For the picture. The camera of a phone offers to search the web for a plain text, and does not for this.
-  var code: String { Self.codePrefix + text }
-  private static let codePrefix = "xinu-recovery:"
+  var code: String { PaperForm.recoveryPrefix + text }
 
   /// What the host keeps of it.
   public func derive() throws -> KeyBundle {
@@ -98,7 +74,7 @@ public struct RecoveryKey: Sendable, Equatable {
   private func part(_ info: String) -> Data {
     HKDF<SHA256>.deriveKey(
       inputKeyMaterial: SymmetricKey(data: bytes), info: Data(info.utf8),
-      outputByteCount: Self.size
+      outputByteCount: PaperForm.size
     ).withUnsafeBytes { Data($0) }
   }
 }

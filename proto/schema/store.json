@@ -1448,6 +1448,34 @@
       },
       "primaryKey": ["feature", "bot"]
     },
+    "exports": {
+      "columns": {
+        "id": { "type": "text", "mark": "metadata" },
+        "space": { "type": "text", "mark": "metadata" },
+        "device_id": { "type": "text", "mark": "metadata" },
+        "locks": { "type": "json", "mark": "metadata" },
+        "state": {
+          "type": "text",
+          "values": ["waiting", "making", "ready", "saved", "stopped", "failed"],
+          "mark": "metadata"
+        },
+        "why": {
+          "type": "text",
+          "optional": true,
+          "values": ["disk_full", "purged", "expired", "owner", "damaged", "restored", "error"],
+          "mark": "metadata"
+        },
+        "again": { "type": "integer", "mark": "metadata" },
+        "taken_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "size": { "type": "integer", "optional": true, "mark": "metadata" },
+        "sha256": { "type": "text", "optional": true, "mark": "metadata" },
+        "short": { "type": "integer", "optional": true, "mark": "metadata" },
+        "left_out": { "type": "json", "mark": "metadata" },
+        "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
+    },
     "commit_map": {
       "columns": {
         "old_commit": { "type": "text", "mark": "metadata" },
@@ -2642,6 +2670,7 @@
     "update/": { "mark": "content", "tools": "none" },
     "backup/": { "mark": "content", "tools": "none" },
     "restore/": { "mark": "content", "tools": "none" },
+    "exports/": { "mark": "content", "tools": "none" },
     "backup-index.json": { "mark": "metadata", "tools": "none" },
     "desktop/act-journal.jsonl": { "mark": "metadata", "tools": "none" },
     "house/": { "mark": "content", "tools": "none" },

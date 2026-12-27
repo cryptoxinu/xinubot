@@ -26,6 +26,8 @@ export interface RestoreSteps {
   owesSet(): boolean;
   /** The sets that a restore of the last 14 days began from. */
   heldSets(): string[];
+  /** The data is not all back, or the owner has not let the system go on yet. The first set after it does not count. */
+  waitsForOwner(): boolean;
 }
 
 declare module '../host.ts' {
@@ -105,6 +107,7 @@ export function restoreModule(o: { dir: DataDir; isCopy?: boolean }): DaemonModu
       return checks !== undefined && !checks.some((c) => c.name === 'first_set' && c.ok);
     },
     heldSets: () => host.store.readTx((r) => heldSets(r, host.clock.now())),
+    waitsForOwner,
   };
 
   /**
@@ -123,9 +126,16 @@ export function restoreModule(o: { dir: DataDir; isCopy?: boolean }): DaemonModu
     const j = files.journal();
     if (j?.error !== undefined) return 'failed';
     if (j !== null) return j.step;
+    return waitsForOwner() ? 'awaiting_owner' : 'none';
+  }
+  function waitsForOwner(): boolean {
+    const j = files.journal();
+    if (j !== null && (j.error !== undefined || !isPast(j, 'replayed'))) return true;
     const report = readReport();
-    if (report?.kind !== 'restore' || report.resumedAt !== undefined) return 'none';
-    return host.store.readTx((r) => isPaused(r) && epochOf(r) === report.epoch) ? 'awaiting_owner' : 'none';
+    if (report?.resumedAt !== undefined) return false;
+    // Without a report that can be read the pause alone tells it, as long as the restore is not over.
+    if (report === null ? j === null : report.kind !== 'restore') return false;
+    return host.store.readTx((r) => isPaused(r) && (report === null || epochOf(r) === report.epoch));
   }
   function resumed(): void {
     const report = readReport();

@@ -92,14 +92,15 @@ export const newIdentity = (): string =>
     .toString('base64url');
 
 /** The real store, `home/` and thread of a backup; the destination is a folder that the test holds in its hands. */
-export async function backupLab(t: TestContext): Promise<BackupLab> {
+/** `space`: where its chat is. */
+export async function backupLab(t: TestContext, { space = 'work' } = {}): Promise<BackupLab> {
   const h = homeStart(t);
   const outside = join(dirname(h.dir.root), 'outside');
   mkdirSync(outside);
   const to = new FakeDestination(outside, h.dir.root);
   const key = await deriveBundle(randomBytes(32));
   const identity = identityFrom(newIdentity());
-  const threadId = h.thread();
+  const threadId = h.thread({ space });
   let said = 0;
   const lab: BackupLab = Object.assign(h, {
     ...{ key, to, ledger: new HandLedger(), audit: new DevAuditSink(), free: 100 * GB, superseded: 0 },

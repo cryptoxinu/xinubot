@@ -774,6 +774,7 @@ export const WHOLE = [
   'backup/',
   'restore/',
   'house/',
+  'exports/',
 ];
 
 /** The disk of a bot's Mac: nobody can look into it, and it is deleted at the Mac alone (R-225, point 4). */

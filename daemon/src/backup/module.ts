@@ -19,6 +19,8 @@ declare module '../host.ts' {
   interface PortMap {
     backupService: Backups;
     lossList: LossList;
+    /** For who works with a plain copy too: never beside a backup, and ended with it. */
+    copyTurns: Pick<BackupRunner, 'aside'>;
     /** What tries a set, from the part that restores one. */
     lightTest: LightTest;
   }
@@ -79,6 +81,7 @@ export function backupModule(o: { dir: DataDir; version: () => string }): Daemon
       parts = { backups, lossList };
       h.provide('backupService', backups);
       h.provide('lossList', lossList);
+      h.provide('copyTurns', runner);
       h.extend('dates', (d) =>
         d.register('backup', () => {
           const at = h.store.readTx((r) => drillDueAt(r));

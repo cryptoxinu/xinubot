@@ -19,6 +19,8 @@ export const PROGRAMS: readonly Program[] = [
   { entry: 'daemon/src/documents/parser.ts', out: 'parser.mjs' },
   { entry: 'daemon/src/backup/worker.ts', out: 'backup-worker.mjs' },
   { entry: 'daemon/src/restore/rehearsal-worker.ts', out: 'rehearsal.mjs' },
+  // Xinu Host opens an export of the owner with it.
+  { entry: 'daemon/src/export/opener.ts', out: 'export-opener.mjs' },
   { entry: 'daemon/src/house/local/main.ts', out: 'xinu-house.mjs' },
   { entry: 'daemon/src/house/near/main.ts', out: 'xinu-near.mjs' },
   { entry: 'cli/src/main.ts', out: 'xinu.mjs' },

@@ -23,6 +23,7 @@ enum OwnerWords {
     case .siteFill(let fill): "Sign in to \(site(fill))"
     case .linkRelay(let relay):
       relay.url == nil ? "Stop using your own relay" : "Use your own relay"
+    case .export(let export): "Export all of \(Words.space(export.space))"
     case .folder(let folder):
       folder.access == .write
         ? "Let your bots read and change this folder" : "Let your bots read this folder"
@@ -53,6 +54,7 @@ enum OwnerWords {
     case .houseNoHeat: "It doesn't heat anything"
     case .siteFill: "Sign in"
     case .linkRelay(let relay): relay.url == nil ? "Stop using it" : "Use this relay"
+    case .export: "Export"
     case .folder: "Give access"
     case .resolve(let resolve): resolve.outcome == .confirmed ? "It happened" : "It did not happen"
     case .device: "Let it in"
@@ -102,6 +104,19 @@ enum OwnerWords {
               : "When your devices and your Mac connect, from which internet addresses, and how much they send. No content"
           ),
           ("The bill comes on day", relay.billDay.map(String.init)),
+        ]
+      case .export(let export):
+        [
+          (
+            "What goes",
+            "The chats, files, notes and facts of this space, in one file that only a key opens"
+          ),
+          (
+            "Opens with",
+            export.recipients.recovery == nil
+              ? "The key that this device has shown you, and no other"
+              : "The key that this device has shown you, or your recovery key"
+          ),
         ]
       case .folder(let folder):
         [

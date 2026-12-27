@@ -151,6 +151,10 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
   'PUT /link/choice': 'refused',
   'PUT /link/relay': 'refused',
   'POST /link/more': 'refused',
+  // It takes all of a space along.
+  'POST /exports': 'refused',
+  'POST /exports/{id}/saved': 'refused',
+  'DELETE /exports/{id}': 'refused',
   // A new set can push an older one out.
   'POST /backup/run': 'refused',
   'POST /backup/test': 'refused',
@@ -186,7 +190,10 @@ export const WHILE_ASKED: Readonly<Record<Changing, Way>> = {
 };
 
 /** What a device is told only when it is the owner's (R-564). Every other route that only reads waits for nothing. */
-const TOLD_TO_THE_OWNER: ReadonlySet<RouteId> = new Set<RouteId>(['GET /restore']);
+const TOLD_TO_THE_OWNER: ReadonlySet<RouteId> = new Set<RouteId>([
+  'GET /restore',
+  ...(['GET /exports', 'GET /exports/preview', 'GET /exports/{id}', 'GET /exports/{id}/file'] as const),
+]);
 
 /** The way of a route, or null for one that changes nothing. One that is not in the table waits as well. */
 export function wayOf(route: RouteId): Way | null {

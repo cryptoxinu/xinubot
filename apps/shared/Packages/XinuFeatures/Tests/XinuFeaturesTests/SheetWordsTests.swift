@@ -117,6 +117,22 @@ import XinuProtocol
     #expect(OwnerWords.act(relay(nil)) == "Stop using it")
   }
 
+  @Test func thePillsOfAnExport() {
+    let export = { (recovery: String?) in
+      OwnerBody.export(
+        OwnerExport(
+          expiresAt: 0, epoch: 1, deviceId: "", nonce: "", space: "work",
+          recipients: SignedExportLocks(key: "age1a", recovery: recovery)))
+    }
+    #expect(OwnerWords.title(export("age1b")) == "Export all of Work")
+    #expect(OwnerWords.act(export("age1b")) == "Export")
+    let opens = { (recovery: String?) in
+      OwnerWords.fields(export(recovery)).first { $0.name == "Opens with" }?.value
+    }
+    #expect(opens("age1b")?.contains("or your recovery key") == true)
+    #expect(opens(nil)?.contains("no other") == true)
+  }
+
   /// What the line below the question leaves out has to stand among the facts.
   @Test func thePlaceLeavesNothingOut() throws {
     let plain = try #require(ActionWords.place(["origin": .string("https://shop.example")]))

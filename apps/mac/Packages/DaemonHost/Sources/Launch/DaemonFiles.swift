@@ -18,6 +18,10 @@ public struct DaemonFiles: Sendable {
   public var runtime: String {
     folder.appending(path: Self.runtimeName).path(percentEncoded: false)
   }
+  /// Opens an export of the owner. The daemon has no part in it.
+  public var opener: String {
+    folder.appending(path: "export-opener.mjs").path(percentEncoded: false)
+  }
   public var script: String { folder.appending(path: Self.scriptName).path(percentEncoded: false) }
 
   /// Every file is there with its digest, there is no other one, and none is a link.

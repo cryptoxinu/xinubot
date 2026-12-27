@@ -124,13 +124,14 @@ number than all before it. There is no way down: the way back is the copy that e
    Check: `pnpm codegen:check`.
 4. `pnpm codegen`: makes the code for all parts anew. Check: `pnpm codegen:check`.
 5. `daemon/src/backup/set.ts`: whether the backup takes it, and why not. Check: `set.allowlist`.
-6. `daemon/test/ledger/content-tables.test.ts`: who removes its content when the owner wants something forgotten.
+6. `daemon/src/export/what.ts`: how the export finds its space or why it stays out. Check: `export.tables`.
+7. `daemon/test/ledger/content-tables.test.ts`: who removes its content when the owner wants something forgotten.
    Check: `purge.content_tables`.
-7. `daemon/src/memory/purge/rows.ts`: how it is found and removed then. Check: `purge.inventory`.
-8. `daemon/test/kept/empty.ts`: why it is empty in a kept installation. Better: fill it in one of
+8. `daemon/src/memory/purge/rows.ts`: how it is found and removed then. Check: `purge.inventory`.
+9. `daemon/test/kept/empty.ts`: why it is empty in a kept installation. Better: fill it in one of
    `daemon/test/kept/parts/`, and leave this step out. Check: `kept.every_table`.
 
-A new file or folder in the data folder needs a line in `daemon/src/backup/set.ts` too, and one in
+A new file or folder in the data folder needs a line in `daemon/src/backup/set.ts` and `daemon/src/export/what.ts`, and one in
 `daemon/src/update/folders.ts` when an update has to copy it.
 
 ### A part with a switch

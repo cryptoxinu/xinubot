@@ -342,6 +342,17 @@ good(
     ...{ token: Buffer.alloc(32, 7).toString('base64url'), keep: true },
   }),
 );
+const [KEY_LOCK, RECOVERY_LOCK] = [`age1${'q'.repeat(58)}`, `age1${'p'.repeat(58)}`];
+good(
+  'owner, an export',
+  'OwnerBody',
+  owner('export', { space: 'work', recipients: { key: KEY_LOCK, recovery: RECOVERY_LOCK } }),
+);
+good(
+  'owner, an export with one lock',
+  'OwnerBody',
+  owner('export', { space: 'work', recipients: { key: KEY_LOCK } }),
+);
 good(
   'owner, a plug that does not heat',
   'OwnerBody',

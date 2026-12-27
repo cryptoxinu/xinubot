@@ -38,6 +38,8 @@ public enum Place: Hashable, Sendable {
   /// The way to a new bot.
   case newBot
   case update
+  /// All of one space in a file for the owner.
+  case export
   /// A page of another lane, by its line in `Registrations.swift`.
   case surface(SurfaceRoute)
 }
@@ -194,6 +196,7 @@ struct PhoneShell: View {
       case "new_bot": return .newBot
       case _ where name.hasPrefix("memory."): return .memory(String(name.dropFirst(7)))
       case "update": return .update
+      case "export": return .export
       case _ where stage.catalog.hasSurface(name): return .surface(SurfaceRoute(surface: name))
       case _ where name.hasPrefix("bot."): return .bot(String(name.dropFirst(4)))
       default: return roster.entry(name)?.toOpen.map { .thread($0.id) }
@@ -206,7 +209,7 @@ struct PhoneShell: View {
   extension EnvironmentValues {
     /// Where a picture for the design starts: a bot's slug, "bot.<slug>", "inbox", "rooms", "you", "mandates", "mac",
     /// "connection", "relay", "device", "setup", "limits", "models", "waiting", "folder", "kept", "memory",
-    /// "memory.<slug>", "new_bot", "access", "access.<slug>", the name of a surface, or "sign.<slug>" and
+    /// "memory.<slug>", "new_bot", "export", "access", "access.<slug>", the name of a surface, or "sign.<slug>" and
     /// "sign.<slug>.always" for the signing sheet. "sign.rules" is that of a change of the rules, and "card.<slug>" the
     /// first card that waits there, whole.
     @Entry public var opensAtStart: String?
@@ -286,6 +289,7 @@ struct PlaceView: View {
       NewBotPage(workspace: workspace, roster: roster, stage: stage, open: replace)
     case .access(let bot): AccessPage(bot: bot, roster: roster, stage: stage, go: go).id(bot)
     case .update: UpdateScreen(stage: stage)
+    case .export: ExportPage(workspace: workspace, roster: roster, stage: stage)
     case .surface(let route):
       stage.catalog.screen(route, stage)
         .environment(\.leavesPage, Act { back() }).environment(\.botFaces, roster.faces)

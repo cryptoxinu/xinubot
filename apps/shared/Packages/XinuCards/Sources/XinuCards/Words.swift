@@ -147,6 +147,8 @@ public enum Words {
       "Your Mac came back from a backup. First read what that changed."
     case DaemonError.refused(let body) where body.waitsForDevices:
       "Your bots wait for your other devices. Pair each of them again, or remove it, and try once more."
+    case DaemonError.refused(let body) where body.exportRefusal != nil:
+      body.exportRefusal.map(export) ?? refusal(body.code)
     case DaemonError.refused(let body): body.maxBytes.map(tooLong) ?? refusal(body.code)
     case DaemonError.notVerified:
       "This host did not prove that it is your Mac. Nothing was sent."
@@ -163,6 +165,17 @@ public enum Words {
     case TransportError.unreachable: "Your Mac cannot be reached from here. Nothing was done."
     case is TransportError, is DaemonError: "Cannot reach your bot’s computer. Nothing was done."
     default: "That did not work. Nothing was done."
+    }
+  }
+
+  static func export(_ refusal: ErrorBody.ExportRefusal) -> String {
+    switch refusal {
+    case .running: "Another export is not over yet. Save it or end it first."
+    case .otherRecovery: "Your recovery key was changed a moment ago. Try once more."
+    case .restore: "Your Mac came back from a backup. First let your bots go on."
+    case .notReady:
+      "Something was deleted for good in the meantime, and the file you saved may still have it. Delete that file. A new one is being made."
+    case .otherFile: "The file was not saved whole. Save it once more."
     }
   }
 

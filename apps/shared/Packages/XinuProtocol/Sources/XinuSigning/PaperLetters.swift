@@ -43,10 +43,10 @@ enum Crockford {
 }
 
 /// The form in which the program `age` writes its keys (BIP 173).
-enum Bech32 {
+public enum Bech32 {
   private static let alphabet = Array("qpzry9x8gf2tvdw0s3jn54khce6mua7l")
 
-  static func encode(_ prefix: String, _ bytes: some Sequence<UInt8>) -> String {
+  public static func encode(_ prefix: String, _ bytes: some Sequence<UInt8>) -> String {
     let data = FiveBits.split(bytes)
     let mark = prefix.utf8.map { $0 >> 5 } + [0] + prefix.utf8.map { $0 & 31 }
     let sum = checksum(mark + data + [UInt8](repeating: 0, count: 6)) ^ 1

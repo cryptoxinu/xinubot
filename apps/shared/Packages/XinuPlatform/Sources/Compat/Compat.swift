@@ -1,5 +1,6 @@
 import ImageIO
 import SwiftUI
+import UniformTypeIdentifiers
 
 #if canImport(UIKit)
   import UIKit
@@ -37,6 +38,21 @@ public enum Compat {
     #else
       NSPasteboard.general.clearContents()
       NSPasteboard.general.setString(text, forType: .string)
+    #endif
+  }
+
+  /// The same for a key. Other devices do not get it, the phone forgets it after two minutes, and programs that keep
+  /// what was copied leave it out.
+  public static func copySecret(_ text: String) {
+    #if canImport(UIKit)
+      UIPasteboard.general.setItems(
+        [[UTType.utf8PlainText.identifier: text]],
+        options: [.localOnly: true, .expirationDate: Date(timeIntervalSinceNow: 120)])
+    #else
+      let board = NSPasteboard.general
+      board.prepareForNewContents(with: .currentHostOnly)
+      board.setString(text, forType: .string)
+      board.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
     #endif
   }
 

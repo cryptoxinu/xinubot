@@ -1,6 +1,7 @@
 import { putMeta } from '../backup/claim.ts';
 import { tellOnce } from '../backup/health.ts';
 import { noteTold } from '../backup/known.ts';
+import { endForRestore } from '../export/rows.ts';
 import { nextDue } from '../engine/jobs.ts';
 import { EXPECTED_BACK } from '../engine/rows.ts';
 import type { Reader } from '../engine/rows.ts';
@@ -55,6 +56,7 @@ export function commitRestore(p: CommitParts, j: Journal, f: Found): void {
       accountsToSignIn: j.kind === 'restore' ? endAccounts(t) : settleAccounts(t, j.accounts ?? null, at),
     };
     closeCards(t);
+    endForRestore(t, at);
     // What an automation has saved for its next look is no place in a stream of somebody else.
     t.prepare("DELETE FROM cursors WHERE account_id NOT LIKE 'aut:%'").run();
     t.prepare('DELETE FROM breakers').run();
