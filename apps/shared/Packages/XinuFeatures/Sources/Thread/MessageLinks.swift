@@ -38,14 +38,14 @@ struct NamedPage: Equatable, Identifiable {
     stage.lasting("links.\(message)") { MessagePages() }
   }
 
-  static func areNamed(in message: MessageRecord) -> Bool {
+  nonisolated static func areNamed(in message: MessageRecord) -> Bool {
     switch message.role {
     case .bot, .peer: words(of: message).contains("://")
     default: false
     }
   }
 
-  private static func words(of message: MessageRecord) -> String {
+  nonisolated private static func words(of message: MessageRecord) -> String {
     message.blocks.compactMap {
       if case .text(let text) = $0, text.checkpoint != true { text.text } else { nil }
     }
@@ -101,7 +101,7 @@ struct MessageLinks: View {
     VStack(alignment: .leading, spacing: 0) {
       if !model.pages.isEmpty {
         LinkCardRow {
-          ForEach(model.pages) { PageCard(page: $0, stage: stage) }
+          ForEach(model.pages) { NamedPageCard(page: $0, stage: stage) }
         }
         .padding(.top, Space.s)
         .accessibilityElement(children: .contain)
@@ -122,7 +122,7 @@ struct MessageLinks: View {
 }
 
 /// One page. Its pictures come from the host by their digest, and a card without them is whole too.
-struct PageCard: View {
+struct NamedPageCard: View {
   let page: NamedPage
   let stage: Stage
   @State private var picture: Image?
