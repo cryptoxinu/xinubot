@@ -280,9 +280,8 @@ export function claudePlanModule(o: ClaudePlanOptions = {}): DaemonModule {
       );
     },
     async work(h: Host, t: Try) {
-      // The one engine's crash recovery, at start now that the store may be read: a held turn with its mark counts as
-      // used, one without is given back (R-637 point 9).
-      h.store.tx((x) => planLeaves?.recover(x));
+      // The plan-leave crash sweep is the engine's now, run once at the core start before any worker or lane (R-637
+      // points 2, 7, 8, 9) — never here, so a module restart cannot re-sweep a live reservation.
       // A folder that cannot be read keeps no plan from answering.
       await logins?.sweep().catch((e: unknown) => h.log.error('claude-plan.sweep', e));
       if (transport !== null) return; // injected in tests, or already loaded
