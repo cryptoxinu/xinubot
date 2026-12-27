@@ -255,8 +255,8 @@ test('daemon.trips_in_packed_files: a calendar file, a pass and a Word file beco
   await x.looked();
   const rows = async () =>
     (await x.rowsOf())
-      .map(({ data: d }) => [d['reference'], d['start'], d['end'], d['status']])
-      .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+      .map(({ data: d }) => [d['reference'] as string, d['start'], d['end'], d['status']] as const)
+      .sort(([a], [b]) => a.localeCompare(b));
   const want = (status = 'booked') =>
     [first, third, second].map((f) => [f.reference, f.from, f.to, f === first ? status : 'booked']);
   assert.deepEqual(await rows(), want(), x.d.lines.slice(-8).join(''));

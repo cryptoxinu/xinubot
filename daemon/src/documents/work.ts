@@ -129,7 +129,8 @@ export async function carryOut(
   if (work.is === 'words') {
     const input = read('input');
     const p = await Package.open(input.bytes);
-    if (p.has(PASS)) return { kind: 'pass', answer: { lines: await passLines(p) } };
+    // Its one text is all that is read of it, and whoever asks for a file to read or change gets no such kind.
+    if (p.has(PASS)) return { kind: 'text', answer: { lines: await passLines(p) } };
     const file = await opened(input);
     if (!('doc' in file) || file.doc.kind !== 'docx') throw wrong('this is no Word file and no pass');
     return { kind: 'docx', answer: { text: await beginningOf(file.doc) } };

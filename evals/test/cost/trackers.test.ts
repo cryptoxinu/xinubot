@@ -17,9 +17,9 @@ const MAILS = 8;
 const MOST = 0.03;
 /** A mail of about 1,500 tokens. */
 const LONG =
-  'The market of small workshops grows by a little each year, and most of them still plan on paper. '.repeat(
-    60,
-  );
+  'The market of small workshops grows by a little each year, and most of them still plan on paper. '
+    .repeat(60)
+    .trimEnd();
 
 interface Used {
   dollars: number;
