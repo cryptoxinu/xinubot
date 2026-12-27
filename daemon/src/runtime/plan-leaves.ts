@@ -71,6 +71,30 @@ interface Leave {
 
 const HELD_OR_USED = "('held', 'used')";
 
+/**
+ * The purge of an account reaches the leaves and turns that name it (R-637). A held turn is settled first, the engine's
+ * own way: one whose prompt went out (marked) counts as used, one that was never sent is given back. Every live leave of
+ * the sign-in then ends as the sign-in itself does (points 10, 14). What must stay — a used turn for the day's count, an
+ * ended leave for the record — stays, but names the account no more: its `account_id` is blanked, the one trace of it.
+ * Idempotent, so a re-apply on an older copy of the database does no harm (the memory purge runs it inside its own tx).
+ */
+export function endLeavesForPurge(t: Tx, accounts: readonly string[], now: number): void {
+  if (accounts.length === 0) return;
+  const ids = JSON.stringify(accounts);
+  const inAccounts = 'account_id IN (SELECT value FROM json_each(?))';
+  // A marked turn's prompt reached the vendor, so it counts as used; an unmarked one sent nothing and is released.
+  t.prepare(
+    `UPDATE plan_turns SET state = CASE WHEN marked_at IS NOT NULL THEN 'used' ELSE 'released' END
+       WHERE ${inAccounts} AND state = 'held'`,
+  ).run([ids]);
+  t.prepare(
+    `UPDATE plan_leaves SET ended_at = ?, ended_by = 'sign_in' WHERE ${inAccounts} AND ended_at IS NULL`,
+  ).run([now, ids]);
+  // The rows stay for the count and the record, but name the account no more.
+  t.prepare(`UPDATE plan_turns SET account_id = '' WHERE ${inAccounts}`).run([ids]);
+  t.prepare(`UPDATE plan_leaves SET account_id = '' WHERE ${inAccounts}`).run([ids]);
+}
+
 export class PlanLeaves {
   readonly #store: () => Store;
   readonly #clock: Clock;
