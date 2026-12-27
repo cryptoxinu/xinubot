@@ -4220,8 +4220,35 @@ export interface SetupAnswer {
   rows: SetupRow[];
 }
 
+/** Choose a bot, a space or both. q is a literal part of a file name. Pass next as after with the same scope and search. */
+export interface LibraryFilesQuery {
+  bot?: Slug;
+  space?: Slug;
+  q?: string;
+  after?: string;
+}
+
+/** The newest visible attachment or file card for this name and digest. Read the bytes through GET /blobs/{sha}. */
+export interface LibraryFile {
+  blob: Sha256;
+  name: string;
+  mediaType: string;
+  size: number;
+  threadId: ThreadId;
+  bot: Slug;
+  space: Slug;
+  createdAt: Millis;
+}
+
+/** Newest first. next is absent at the end. */
+export interface LibraryFilesPage {
+  files: LibraryFile[];
+  next?: string;
+}
+
 export interface TasksQuery {
   space?: Slug;
+  bot?: Slug;
   state?: TaskState;
   after?: string;
 }
@@ -7731,6 +7758,7 @@ export const ROUTES = {
   "GET /audit/head": {"method":"GET","path":"/audit/head","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /inbox": {"method":"GET","path":"/inbox","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /setup": {"method":"GET","path":"/setup","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
+  "GET /library/files": {"method":"GET","path":"/library/files","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /tasks": {"method":"GET","path":"/tasks","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "GET /wishes": {"method":"GET","path":"/wishes","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":false,"transient":false},
   "POST /tasks/{id}/cancel": {"method":"POST","path":"/tasks/{id}/cancel","auth":"device","approvalKey":null,"approvalKeyWhen":null,"mutation":true,"transient":false},

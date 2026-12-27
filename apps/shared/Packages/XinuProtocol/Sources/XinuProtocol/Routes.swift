@@ -2580,13 +2580,64 @@ public struct SetupAnswer: Codable, Sendable, Equatable {
   }
 }
 
+/// Choose a bot, a space or both. q is a literal part of a file name. Pass next as after with the same scope and search.
+public struct LibraryFilesQuery: Codable, Sendable, Equatable {
+  public var bot: Slug?
+  public var space: Slug?
+  public var q: String?
+  public var after: String?
+
+  public init(bot: Slug? = nil, space: Slug? = nil, q: String? = nil, after: String? = nil) {
+    self.bot = bot
+    self.space = space
+    self.q = q
+    self.after = after
+  }
+}
+
+/// The newest visible attachment or file card for this name and digest. Read the bytes through GET /blobs/{sha}.
+public struct LibraryFile: Codable, Sendable, Equatable {
+  public var blob: Sha256
+  public var name: String
+  public var mediaType: String
+  public var size: Int
+  public var threadId: ThreadId
+  public var bot: Slug
+  public var space: Slug
+  public var createdAt: Millis
+
+  public init(blob: Sha256, name: String, mediaType: String, size: Int, threadId: ThreadId, bot: Slug, space: Slug, createdAt: Millis) {
+    self.blob = blob
+    self.name = name
+    self.mediaType = mediaType
+    self.size = size
+    self.threadId = threadId
+    self.bot = bot
+    self.space = space
+    self.createdAt = createdAt
+  }
+}
+
+/// Newest first. next is absent at the end.
+public struct LibraryFilesPage: Codable, Sendable, Equatable {
+  public var files: [LibraryFile]
+  public var next: String?
+
+  public init(files: [LibraryFile], next: String? = nil) {
+    self.files = files
+    self.next = next
+  }
+}
+
 public struct TasksQuery: Codable, Sendable, Equatable {
   public var space: Slug?
+  public var bot: Slug?
   public var state: TaskState?
   public var after: String?
 
-  public init(space: Slug? = nil, state: TaskState? = nil, after: String? = nil) {
+  public init(space: Slug? = nil, bot: Slug? = nil, state: TaskState? = nil, after: String? = nil) {
     self.space = space
+    self.bot = bot
     self.state = state
     self.after = after
   }
@@ -8864,6 +8915,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "GET", path: "/audit/head", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/inbox", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/setup", auth: .device, approvalKey: nil, mutation: false, transient: false),
+    Route(method: "GET", path: "/library/files", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/tasks", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "GET", path: "/wishes", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/tasks/{id}/cancel", auth: .device, approvalKey: nil, mutation: true, transient: false),
