@@ -53,7 +53,10 @@ test('claude-plan.admission: a leave that found the share used refuses the turn'
 });
 
 test('claude-plan.admission: work that is not the owner’s own is refused (foreign_origin)', () => {
-  const r = admit(facts({ attended: false, origin: 'job_fired', turn: { refused: 'foreign_origin' } }), deps());
+  const r = admit(
+    facts({ attended: false, origin: 'job_fired', turn: { refused: 'foreign_origin' } }),
+    deps(),
+  );
   assert.equal(r.ok === false && r.code, 'foreign_origin');
 });
 
