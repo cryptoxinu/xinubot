@@ -1725,3 +1725,7 @@ Tuesday"; the tracker `sys-<slug>` of rule 60 comes with the way into L24.
 **Who may put it in force.** Free: every address was given to the chat unchanged, and the bot is inside its 20 free things of the day.
 Otherwise the owner signs one sheet that names every address. A later version is covered while its addresses are among those. A
 book asks for nothing by itself (R-504).
+
+Full access turns on building, trying, pausing and removing. `system.propose` that needs a signature stays with what is
+always signed, as `schedule.create` does. A bot from the owner's own words may ask for it too, since "be my stock picker" is
+such a job; the bots that ship keep the lists that were signed for them.
