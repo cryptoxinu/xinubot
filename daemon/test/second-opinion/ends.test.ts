@@ -60,6 +60,22 @@ test('second.back_late: a tap while the other one answers ends the request, and 
   viewless(d);
 });
 
+test('second.back_before_answer: a later withdrawal cancels the wish in the question', async (t) => {
+  const d = await threeModels(t, [
+    { events: [{ stall_ms: 10_000 }, { text: FIRST }, { stop: 'end' }] },
+    by('main', 'The first answer stands.'),
+  ]);
+  const id = await d.thread();
+  const { runId } = await d.phone.send(id, `${QUESTION} ${WISH}.`);
+  await until('the first request', () => d.script.seen.length === 1);
+  assert.equal((await d.phone.send(id, 'Cancel the second opinion.'))['runId'], runId);
+  await d.waited(10_000);
+  assert.equal(await d.settled(runId as string), 'succeeded');
+  assert.deepEqual(asking(d), []);
+  assert.deepEqual(over(d), []);
+  d.script.check();
+});
+
 test('second.back_said: "never mind" takes it back without a model, and means nothing here when nobody is asked', async (t) => {
   const d = await threeModels(t, [by('main', FIRST), by('main', 'Fine.')]);
   const { id } = await asked(d);

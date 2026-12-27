@@ -196,8 +196,10 @@ export class SecondOpinions {
         const wish = store().readTx((r) => {
           const run = findRun(r, runId);
           if (run === null || !isOwnersTurn(run) || isHandled(r, runId)) return null;
-          const said = ownVoiceIn(r, runId).find(({ text }) => wantsSecond(text) !== null);
-          if (said === undefined) return null;
+          const said = ownVoiceIn(r, runId).findLast(
+            ({ text }) => takesBack(text) || wantsSecond(text) !== null,
+          );
+          if (said === undefined || takesBack(said.text)) return null;
           // A restart can share the millisecond of the last answer. Never repeat a paid request.
           if (r.prepare(ALREADY_ASKED).get([runId]) !== undefined) return null;
           return { threadId: run.threadId, runId, about: runId, deviceId: said.deviceId };
