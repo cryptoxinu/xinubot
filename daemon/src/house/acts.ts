@@ -347,6 +347,8 @@ export class Acts {
       this.#late.delete(at);
       const { cause, ability, value } = p;
       this.#recent.set(p.part, { cause, ability, value, at: this.#o.clock.now() });
+      // A number that a hand sets after it is news, however soon it comes after the one before.
+      this.#noted.delete(p.part);
       this.#wait(p);
       if (p.isSafer) this.#o.moved(p.part);
       void this.#send(p);

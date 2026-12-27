@@ -20,6 +20,7 @@ const SHOWS: Readonly<Record<string, readonly CardKind[]>> = {
   [FOLLOW]: [],
   [FRIDAY_JOB]: ['table'],
   [REMIND_JOB]: ['digest'],
+  house: ['house', 'notice'],
 };
 
 test('job.cards: what any job of the daemon can show is taken from code by the apps', async (t) => {

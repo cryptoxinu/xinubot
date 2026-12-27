@@ -167,7 +167,7 @@ test('house.pair: "Remove the house" leaves no row and no process (rule 34)', as
         .has(2, { name: 'Two', kind: 'light', told: { power: 'on' } }, HUB),
   });
   h.hears({ host: 'other' });
-  const phone = newSigner('dev_1');
+  const phone = newSigner(dev(9));
   h.store.tx((x) => {
     enrol(x, phone, { at: h.clock.now() });
     x.prepare("INSERT INTO house_presence (device_id, state, at, created_at) VALUES (?, 'home', 1, 1)").run([

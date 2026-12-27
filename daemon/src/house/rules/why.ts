@@ -191,13 +191,16 @@ function lineOf(
   const [from, to] = span(q.when, now, zone);
   const rows = r
     .prepare(
-      `SELECT at, value_from, value_to, cause FROM house_log
+      `SELECT at, value_from, value_to, cause, result FROM house_log
        WHERE part_id = ? AND ability = ? AND at BETWEEN ? AND ? AND result IN ('told', 'confirmed')
        ORDER BY at DESC, id DESC LIMIT ?`,
     )
     .all([part.id, look.ability, from, to, MOST_ROWS]);
-  // The row that made it so, and none that found it so already.
-  const row = rows.find((x) => look.is(parsed(x['value_to'])) && !look.is(parsed(x['value_from'])));
+  // The row that made it so, and none that found it so already. The first word that a thing ever says is no change.
+  const isFirst = (x: (typeof rows)[number]): boolean => x['value_from'] === null && x['result'] === 'told';
+  const row = rows.find(
+    (x) => !isFirst(x) && look.is(parsed(x['value_to'])) && !look.is(parsed(x['value_from'])),
+  );
   const name = thing(part.name, part.kind);
   if (row === undefined)
     return `I have no record that ${name.replace(/^The /, 'the ')} ${WENT[q.state]}${q.when === null ? '. I keep one for 30 days' : ` ${q.when}`}.`;

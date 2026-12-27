@@ -178,12 +178,13 @@ test('house.trouble: a restart between the firing and the act gives one act, and
   const sunset = nextSun({ sun: 'set', offset: 0 }, BERLIN, l.b.clock.now())?.at ?? 0;
   await l.passes(sunset - l.b.clock.now() - 10_000, 10 * MINUTE);
   await l.dies(MINUTE);
-  await l.passes(5_000, 1_000);
-  assert.deepEqual(l.acts(), ['act power "on"']);
+  // The program of the house starts too, and what nobody could be asked at once is tried again after ten seconds.
+  await l.passes(25_000, 1_000);
+  assert.deepEqual(l.acts(), ['act power "on"'], JSON.stringify([l.log(), l.houseCards()]));
   await l.passes(MINUTE, 10_000);
   assert.equal(l.acts().length, 1);
 
-  await l.passes(DAY - 5 * MINUTE, 10 * MINUTE);
+  await l.passes(DAY - 6 * MINUTE, 10 * MINUTE);
   const done = l.acts().length;
   await l.dies(30 * MINUTE);
   await l.passes(MINUTE, 10_000);
