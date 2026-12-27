@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { duplexPair } from 'node:stream';
-import { test } from 'node:test';
+import { type TestContext, test } from 'node:test';
 import { fromHouse } from '@xinu/proto/house';
 import type { HouseEvent } from '@xinu/proto/house';
 import { HouseClient } from '../../src/house/links.ts';
@@ -178,7 +178,8 @@ test('house.camera_lost_close: the message that closes the view never comes, and
   assert.throws(() => l.house.looks.open(id, PHONE), codeIs('not_found'));
 });
 
-test('house.camera_lost_close: the program of the house ends a look by its own clock when the daemon hangs', async (t) => {
+/** The program of the house, and nobody but this test that asks it. */
+async function alone(t: TestContext) {
   const clock = new FakeClock();
   const [mine, theirs] = duplexPair();
   const driver = new FakeDriver(clock).has(CAMERA, PORCH);
@@ -195,6 +196,11 @@ test('house.camera_lost_close: the program of the house ends a look by its own c
   const ask = (look: string, o: { until?: number; sound?: boolean; again?: true } = {}) =>
     client.ask('look', { look, part: prt(CAMERA), until: clock.now() + LOOK_MS, sound: false, ...o }, 1_000);
   const said = () => events.map((e) => (e.event === 'look_end' ? `${e.look} ${e.why}` : e.event));
+  return { clock, driver, ask, said };
+}
+
+test('house.camera_lost_close: the program of the house ends a look by its own clock when the daemon hangs', async (t) => {
+  const { clock, driver, ask, said } = await alone(t);
   await ask('one');
   await clock.advance(4_000);
   await ask('one', { again: true });
@@ -308,6 +314,16 @@ test('house.camera_silent: without its own signature no sound leaves the side of
   said();
   await l.shows('three');
   assert.deepEqual(l.saw().slice(4), ['over: changed', 'three']);
+});
+
+test('house.camera_silent: the program of the house itself hands on no sound that nobody asked for', async (t) => {
+  const { clock, driver, ask, said } = await alone(t);
+  for (const [n, sound] of [false, true].entries()) {
+    await ask(`look ${n}`, { sound });
+    driver.looks[n]?.tell({ sound: Buffer.from('voices') });
+    await clock.advance(100);
+    assert.deepEqual(said(), sound ? ['frame'] : []);
+  }
 });
 
 test('house.camera_sound_alone: no word on the picture switches the sound on, and it goes off with the picture', async (t) => {

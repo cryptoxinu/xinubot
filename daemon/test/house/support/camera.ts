@@ -39,14 +39,7 @@ export async function cameraLab(t: TestContext, has: (d: FakeDriver) => void = (
   });
   const signs = (kind: OwnerHouseCamera['kind'] | 'house_camera_sound', on: boolean, name = NAME): void => {
     const body = { v: 1, expiresAt: 0, epoch: 1, deviceId: PHONE, nonce: 'n' } as const;
-    h.store.tx((x) =>
-      switchCamera(
-        x,
-        { ...body, kind, part: prt(CAMERA), name, on } as OwnerHouseCamera,
-        PHONE,
-        h.clock.now(),
-      ),
-    );
+    h.store.tx((x) => switchCamera(x, { ...body, kind, part: prt(CAMERA), name, on }, PHONE, h.clock.now()));
     h.house.looks.again();
   };
   const looks = (o: Partial<HouseLookRequest> = {}, device = PHONE) =>

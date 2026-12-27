@@ -228,7 +228,7 @@ test('house.camera_ends, house.camera_lost_close, house.camera_revoked, ST-312: 
   const tapped = await l.tap();
   await assert.rejects(l.look(tapped, mac), /house_refused/, 'an app that is not in front');
   await l.inFront(mac);
-  await assert.rejects(says(String(q['requestId']), mac), /not_found/);
+  await assert.rejects(says((q as { requestId: string }).requestId, mac), /not_found/);
 
   // Its time, though the view is open all along.
   const long = await l.opens();
