@@ -1,4 +1,6 @@
 import Foundation
+import Look
+import SwiftUI
 import Testing
 import XinuCards
 import XinuCardsTesting
@@ -197,5 +199,69 @@ import XinuSync
       ErrorBody(code: .staleEpoch, message: "internal words", retryable: false))
     await model.areRight()
     #expect(model.there.isEmpty && model.problem != nil && stage.surface == route)
+  }
+
+  // MARK: Pictures
+
+  nonisolated private static let sizes: [DynamicTypeSize] =
+    Size.target == Size.touch ? [.large, .accessibility5] : [.large]
+
+  private func expectAlike(_ view: some View, _ name: String, _ size: DynamicTypeSize) {
+    let problems = LookPicture.check(
+      view.foregroundStyle(Tint.ink).padding(Space.l),
+      "\(name)-\(size == .large ? "usual" : "largest")", size: size)
+    #expect(problems.isEmpty, "\(problems.joined(separator: "\n"))")
+  }
+
+  @Test(arguments: Self.sizes) func theLookIsDrawn(size: DynamicTypeSize) async throws {
+    let host = HarnessHost()
+    let answer = XLookedAnswer(
+      epoch: 2, looked: false,
+      posts: [
+        XNewestPost(
+          postId: "9", text: "The garden opens on Friday.", url: "https://x.com/a/status/9"),
+        XNewestPost(postId: "8", text: "The roses are cut.", url: "https://x.com/a/status/8"),
+      ],
+      drafts: ["The garden opens on Friday.", "Bring boots, the lower path is wet."].enumerated()
+        .map { XOpenDraft(draftId: "drf_\($0)", text: $1, at: 1) },
+      url: "https://x.com/a")
+    host.answer = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(answer))
+    let model = XLookModel(account: "acc_1", stage: Stage(host: host, catalog: catalog))
+    await model.load()
+    model.mark("drf_0")
+    expectAlike(XLookContent(model: model), "x-look", size)
+  }
+
+  /// The sheet shows each post by itself and says why it asks, whatever the owner set for what is public.
+  @Test(arguments: Self.sizes) func theSheetOfASeriesIsDrawn(size: DynamicTypeSize) async throws {
+    let (demo, workspace) = try await open(.empty)
+    var body = Samples.onX(["The garden opens on Friday.", "Bring boots, the lower path is wet."])
+    if case .draft(var draft) = body {
+      draft.noGrant = .public
+      body = .draft(draft)
+    }
+    let card = samples.card(body)
+    await demo.daemon.turn { $0.keepsDraftsQuiet = true }
+    await demo.daemon.add(card: card)
+    let shown = try draft(body)
+    let request = SigningRequest.draft(
+      draftId: shown.draftId, rev: shown.rev, target: shown.target, text: shown.text)
+    let model = SigningModel(SigningItem(request: request, card: card), workspace: workspace) {}
+    await model.load()
+    let page = VStack(alignment: .leading, spacing: 0) {
+      SigningPage(
+        model: model, stage: Stage(host: workspace, catalog: catalog), workspace: workspace,
+        bots: [])
+    }
+    #if os(macOS)
+      let words = Heard(page).words.joined(separator: "\n")
+      for part in [
+        "Post 1 of 2", "Post 2 of 2", "Bring boots, the lower path is wet.",
+        "Everybody can read a post on X, so you see each one before it goes",
+      ] {
+        #expect(words.contains(part))
+      }
+    #endif
+    expectAlike(page, "x-sheet", size)
   }
 }

@@ -91,22 +91,30 @@ struct XLookPage: View {
 
   var body: some View {
     SidePage("Your newest posts", id: "x_look", isSheet: true) {
-      VStack(alignment: .leading, spacing: Space.l) {
-        if let problem = model.problem { Banner(Text(verbatim: problem)) }
-        if let seen = model.seen {
-          if seen.looked {
-            Text("You have looked already. Xinu Bot posts again.").font(Letters.second)
-          } else {
-            look(seen)
-          }
-        } else if model.problem == nil {
-          ComingRows("Reading your newest posts")
-        }
-      }
-      .frame(maxWidth: .infinity, alignment: .leading)
-      .padding(.horizontal, Space.page).padding(.top, Space.m)
+      XLookContent(model: model).padding(.horizontal, Space.page).padding(.top, Space.m)
     }
     .task(id: model.stage.host.link.isLive) { await model.load() }
+  }
+}
+
+/// What the page says, without its header, as the tests draw it.
+struct XLookContent: View {
+  let model: XLookModel
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: Space.l) {
+      if let problem = model.problem { Banner(Text(verbatim: problem)) }
+      if let seen = model.seen {
+        if seen.looked {
+          Text("You have looked already. Xinu Bot posts again.").font(Letters.second)
+        } else {
+          look(seen)
+        }
+      } else if model.problem == nil {
+        ComingRows("Reading your newest posts")
+      }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
   }
 
   @ViewBuilder private func look(_ seen: XLookedAnswer) -> some View {
