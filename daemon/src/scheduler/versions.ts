@@ -334,8 +334,10 @@ export class Versions implements Automations, AutomationDigests {
   }
 
   /** A talk writes over nothing that it may not know of. Whoever makes something new looks for a free place first. */
-  #requireHeard(r: Reader, id: AutomationId, { threadId }: Asked): void {
-    const s = threadId === undefined ? null : findAutomation(r, id);
+  #requireHeard(r: Reader, id: AutomationId, { threadId, isDraft, offer }: Asked): void {
+    // The owner changes a sheet that waits there already, or the daemon offers its own work, in which no talk is named.
+    const isOpen = isDraft === true || offer !== undefined;
+    const s = threadId === undefined || isOpen ? null : findAutomation(r, id);
     if (s === null || threadId === undefined) return;
     const [there, its] = [audienceOfThreads(r, [threadId]), audienceOf(r, s)];
     // Two that are nobody's: its own talk is gone, and code changes it as that talk had.

@@ -1,5 +1,5 @@
 import type { CardRecord, Json, JsonObject } from '@xinu/proto';
-import { audienceOfRun, showsFileOf } from '../engine/automation-visibility.ts';
+import { audienceOfRun, showsAutomationLimit, showsFileOf } from '../engine/automation-visibility.ts';
 import { XinuError } from '../errors.ts';
 import { CALLED_BY, IS_GUEST } from '../store/guests.ts';
 import { type EventRow, type SqlDriver, type Store, THREAD_OF_PROPOSAL } from '../store/index.ts';
@@ -132,6 +132,15 @@ export class Visibility {
     return this.all || showsFileOf(this.#r, path, this.#deviceId, o);
   }
 
+  /** The limit of an automation or of a mandate, by the scope in which it is told: that names it, and in no talk. */
+  #limit(scope: string): boolean {
+    const [, bot, slug] = /^automation:([^/:]+)\/([^/:]+):/.exec(scope) ?? [];
+    if (bot !== undefined && slug !== undefined)
+      return showsAutomationLimit(this.#r, bot, slug, this.#deviceId);
+    const mandate = /(?:^|:)(mnd_[^:]+)/.exec(scope)?.[1];
+    return mandate === undefined || this.mandate(mandate);
+  }
+
   /** Whether a JSON object, an event's payload or the body of an audit row, is about a thread that is shown. */
   object(o: Json): boolean {
     if (this.all || !isObject(o)) return true;
@@ -161,7 +170,9 @@ export class Visibility {
       return false;
     if (isObject(e.payload) && this.#isKept(e.payload['card'])) return false;
     if (e.type === 'home.changed' && !this.file(idIn(e.payload, 'path') ?? '')) return false;
-    return this.all || ((e.threadId === undefined || this.thread(e.threadId)) && this.object(e.payload));
+    if (this.all) return true;
+    if (e.type.startsWith('budget.') && !this.#limit(idIn(e.payload, 'scope') ?? '')) return false;
+    return (e.threadId === undefined || this.thread(e.threadId)) && this.object(e.payload);
   }
 
   /** The keys of owner state that name a thread: `read:` and `unsent:`. */
