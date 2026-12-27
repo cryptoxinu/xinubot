@@ -1,5 +1,6 @@
 import { statfs } from 'node:fs/promises';
 import { join } from 'node:path';
+import type { Labels } from '@xinu/proto';
 import { idMaker } from '../ids.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { registerSystemJob, setAutomationGate } from '../engine/module.ts';
@@ -36,7 +37,15 @@ import type { TaskForm } from './forms.ts';
 import { Held } from './held.ts';
 import { payHolds } from './holds-owed.ts';
 import { type Holds, StoredHolds, accountHolds, inForce } from './holds.ts';
-import { type Fired, type Firing, fire, foldedIn, labelsOfAll, latestOccurrence } from './occurrences.ts';
+import {
+  type Fired,
+  type Firing,
+  fire,
+  fireLater,
+  foldedIn,
+  labelsOfAll,
+  latestOccurrence,
+} from './occurrences.ts';
 import { Outcomes } from './outcomes.ts';
 import { StoredOwnJobs } from './own-jobs.ts';
 import type { Parts } from './parts.ts';
@@ -58,9 +67,12 @@ import { Versions } from './versions.ts';
 
 /** Starts an automation once for this key, in the transaction of whoever saw why. */
 export type Fire = (t: Tx, id: AutomationId, f: Firing) => Fired;
+/** The later step of a firing that has begun, in the transaction of its first one. */
+export type FireLater = (t: Tx, id: AutomationId, f: { of: string; dueAt: number; labels: Labels }) => void;
 declare module '../host.ts' {
   interface PortMap {
     fire: Fire;
+    fireLater: FireLater;
     holds: Holds;
     /** For the module that watches what starts an automation (L19b). */
     triggerHost: TriggerHost;
@@ -239,6 +251,10 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
         if (alone) scheduler?.startNow(id);
         pulse();
         return how;
+      });
+      h.provide('fireLater', (t, id, f) => {
+        fireLater(p, t, id, f);
+        pulse();
       });
       const held = new Held(p, {
         reminders,

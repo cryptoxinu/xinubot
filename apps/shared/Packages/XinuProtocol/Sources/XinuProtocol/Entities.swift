@@ -2924,8 +2924,9 @@ public struct HouseView: Codable, Sendable, Equatable {
   public var bare: [HouseDevice]?
   public var often: [PartId]?
   public var counts: HouseCounts
+  public var held: HouseHeld?
 
-  public init(asOf: Millis, place: Place, line: String, rooms: [HouseRoom], parts: [HousePart], groups: [HouseGroup], links: [HouseLink], candidates: [HouseCandidate], names: [HouseName], bare: [HouseDevice]? = nil, often: [PartId]? = nil, counts: HouseCounts) {
+  public init(asOf: Millis, place: Place, line: String, rooms: [HouseRoom], parts: [HousePart], groups: [HouseGroup], links: [HouseLink], candidates: [HouseCandidate], names: [HouseName], bare: [HouseDevice]? = nil, often: [PartId]? = nil, counts: HouseCounts, held: HouseHeld? = nil) {
     self.asOf = asOf
     self.place = place
     self.line = line
@@ -2938,6 +2939,7 @@ public struct HouseView: Codable, Sendable, Equatable {
     self.bare = bare
     self.often = often
     self.counts = counts
+    self.held = held
   }
 
   public enum Place: OpenEnum {
@@ -2962,6 +2964,17 @@ public struct HouseView: Codable, Sendable, Equatable {
       case .unknown(let value): value
       }
     }
+  }
+}
+
+/// So many rules for the home stand still, and why. Without it none does.
+public struct HouseHeld: Codable, Sendable, Equatable {
+  public var rules: Int
+  public var words: String
+
+  public init(rules: Int, words: String) {
+    self.rules = rules
+    self.words = words
   }
 }
 

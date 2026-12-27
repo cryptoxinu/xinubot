@@ -387,6 +387,7 @@
         "step_limit": { "type": "integer", "mark": "metadata" },
         "leg": { "type": "integer", "optional": true, "mark": "metadata" },
         "until_at": { "type": "integer", "optional": true, "mark": "metadata" },
+        "limit_seq": { "type": "integer", "optional": true, "mark": "metadata" },
         "waiting_since": { "type": "integer", "optional": true, "mark": "metadata" },
         "handled_by": { "type": "text", "optional": true, "mark": "metadata" },
         "stand_ins": { "type": "json", "optional": true, "mark": "metadata" },
@@ -688,6 +689,7 @@
         "state": { "type": "text", "values": ["in_force", "pending"], "mark": "metadata" },
         "confirmed_by": { "type": "text", "optional": true, "mark": "metadata" },
         "signature": { "type": "text", "optional": true, "mark": "content" },
+        "seq": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["id"]
@@ -1666,7 +1668,6 @@
         },
         "checkpoint_digest": { "type": "text", "optional": true, "mark": "metadata" },
         "spent_micro": { "type": "integer", "optional": true, "mark": "metadata" },
-        "reserved_micro": { "type": "integer", "optional": true, "mark": "metadata" },
         "reserved_from": { "type": "integer", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" }
       },
@@ -2327,6 +2328,15 @@
       },
       "primaryKey": ["thread_id", "bot", "space", "fact_id"]
     },
+    "fact_rivals": {
+      "columns": {
+        "older": { "type": "text", "mark": "metadata" },
+        "newer": { "type": "text", "mark": "metadata" },
+        "from_day": { "type": "text", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["older", "newer"]
+    },
     "cursors": {
       "columns": {
         "account_id": { "type": "text", "mark": "metadata" },
@@ -2831,6 +2841,16 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["part_id", "day"]
+    },
+    "house_presence": {
+      "columns": {
+        "id": { "type": "integer", "mark": "metadata" },
+        "device_id": { "type": "text", "mark": "metadata" },
+        "state": { "type": "text", "values": ["home", "away"], "mark": "metadata" },
+        "at": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
     },
     "pushes": {
       "columns": {

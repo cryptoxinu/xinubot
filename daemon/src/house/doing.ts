@@ -16,6 +16,8 @@ import { cutOff, isOffNow, together } from './words.ts';
 export interface Group {
   targets: readonly Target[];
   says?: Says;
+  /** The scene that it sets, for the rules that wait for one. */
+  scene?: string;
   /** They seem to be so already. The card speaks of them only when they do not do it. */
   isBeside?: true;
 }
@@ -53,6 +55,7 @@ export class Doings {
   begin(t: Tx, d: Doing, put: (c: CardParts) => string): { started: Started; cardId: string } {
     const targets = d.groups.flatMap((g) => g.targets);
     const started = this.#p.house.start(t, targets, d.cause);
+    for (const { scene } of d.groups) if (scene !== undefined) this.#p.house.sceneRan(t, scene, d.cause);
     const f = { ...d, started, until: this.#p.clock.now() + UNDO_MS };
     const cardId = put(this.#bodyOf(t, f));
     const of = t.prepare('UPDATE house_log SET card_id = ? WHERE id = ? AND card_id IS NULL');

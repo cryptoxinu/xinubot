@@ -105,6 +105,32 @@ test('reconcile.table', async (t) => {
   });
 });
 
+test('reconcile.unseen: a receipt that says that nobody has seen the result is no end, and is looked up', async (t) => {
+  for (const [found, state, ended] of [
+    ['applied', 'confirmed', 'succeeded'],
+    ['unknown', 'unconfirmed', 'outcome_unknown'],
+  ] as const) {
+    const x = await engineStart(t);
+    x.service.look = () => Promise.resolve(found);
+    const w = await atWork(x);
+    const a = await allowed(x, w);
+    let calls = 0;
+    const sent = w.ctx.effects.dispatch(a.id, () => {
+      calls += 1;
+      return Promise.resolve({ level: 'submitted', ref: { unseen: true }, at: x.clock.now() });
+    });
+    await until('it has its receipt', () => !['approved', 'dispatched'].includes(x.state(a.id)));
+    await rest();
+    for (const ms of [5_000, 25_000]) await x.clock.advance(ms);
+    assert.equal((await sent).state, state);
+    assert.equal((await w.end()).state, ended);
+    assert.equal(x.cards('notice').length, found === 'unknown' ? 1 : 0);
+    await x.crash();
+    await x.clock.advance(60_000);
+    assert.deepEqual([x.state(a.id), calls], [state, 1], 'and it never goes out again');
+  }
+});
+
 test('reconcile.late: what may still come is looked at once more, also after a stop or a pause in between', async (t) => {
   for (const between of ['nothing', 'a stop', 'a pause'])
     await t.test(between, async (t) => {

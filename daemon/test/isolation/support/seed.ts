@@ -306,9 +306,11 @@ export function found(
     for (const [column, n] of Object.entries(row.in)) add('table', `${row.table}.${column}`, n);
     if (Object.hasOwn(inv.mirrors, row.table)) add('table', row.table, 1);
   }
+  // A folder in another one has its own line, so the longest name that fits is the place.
+  const paths = Object.keys(inv.paths).sort((one, other) => pathOf(other).length - pathOf(one).length);
   for (const [path, held] of heldIn(i.dir.root)) {
     const name = relative(i.dir.root, path);
-    const place = Object.keys(inv.paths).find((p) => name === pathOf(p) || name.startsWith(`${pathOf(p)}/`));
+    const place = paths.find((p) => name === pathOf(p) || name.startsWith(`${pathOf(p)}/`));
     const marks = count(held, mark) + count(name, mark);
     if (marks > 0) add('file', place ?? name, marks);
   }

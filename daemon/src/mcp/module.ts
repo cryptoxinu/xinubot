@@ -106,7 +106,7 @@ export function mcpModule(o: McpOptions): DaemonModule {
         ...{ clock, store, audit, connections, http, copies, locals, reach, lists, sheets, calls, changes },
         ...{ log: () => h.log, grants: () => h.optional('grants'), folders: () => h.port('folders') },
         states: () => h.port('actionStates'),
-        ids: new ServerIds(store),
+        ids: new ServerIds(store, (id) => copies.isOfOther(id, 'server')),
         isSecret: (value) => cleanOfNone(value) !== value,
       });
       hub = made;
@@ -129,7 +129,10 @@ export function mcpModule(o: McpOptions): DaemonModule {
       registerSystemJob('connections.directory', 'weekly@sun@04:15', () => made.probeListed());
       registerGuide(OWN_APP);
       registerGuide(OWN_APP_SECRET);
-      registerSettings({ bots, after: (t, servers, deviceId) => made.signed(t, servers, deviceId) });
+      registerSettings({
+        ...{ bots, after: (t, servers, deviceId) => made.signed(t, servers, deviceId) },
+        refuses: (r, s) => made.refuses(r, s),
+      });
       registerSubjectRule('mcp:*', '*', 'mcp', ({ account }) =>
         typeof account === 'string' ? [{ kind: 'account', account }] : [],
       );

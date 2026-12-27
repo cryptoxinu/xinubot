@@ -75,6 +75,28 @@ export const ONLY_OWN_PROCESSES = [
   '(allow process-info* (target same-sandbox))',
 ];
 
+/**
+ * What a program needs to start that reaches nobody: the libraries of the system, the time zone and an empty device. The
+ * file `system.sb` of macOS is not taken in for that. It gives services and a socket by their names, a later rule without
+ * a name takes none of them back, and with each macOS there are others in it. Whoever needs one names it.
+ */
+export const STARTS_ALONE = [
+  '(allow sysctl-read)',
+  ...ONLY_OWN_PROCESSES,
+  // The connections of all programs, and the number by which this Mac is known.
+  '(deny sysctl-read (sysctl-name-prefix "net.") (sysctl-name "kern.uuid"))',
+  '(deny iokit-get-properties)',
+  `(allow file-read* (literal "/") ${[
+    ...['/usr/lib', '/System/Library', '/System/Volumes/Preboot/Cryptexes'],
+    ...['/private/var/db/dyld', '/private/var/db/timezone', '/private/etc/localtime'],
+  ]
+    .map((path) => `(subpath "${path}")`)
+    .join(' ')})`,
+  '(allow file-read-metadata (literal "/etc") (literal "/tmp") (literal "/var"))',
+  '(allow file-read* file-write-data (literal "/dev/null"))',
+  '(allow file-read* (literal "/dev/random") (literal "/dev/urandom"))',
+];
+
 const quoted = (path: string): string => `"${path.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`;
 const each = (kind: 'literal' | 'subpath' | 'path-ancestors', paths: readonly string[]): string =>
   paths.map((p) => `(${kind} ${quoted(p)})`).join(' ');

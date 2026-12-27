@@ -138,6 +138,13 @@ export function letGoOfInvitations(t: Tx, accounts: readonly string[]): void {
     ]);
 }
 
+/** Which files online these conversations have read: what they knew of them has gone with their messages. */
+export function letGoOfReads(t: Tx, threads: readonly string[]): void {
+  t.prepare('DELETE FROM online_reads WHERE thread_id IN (SELECT value FROM json_each(?))').run([
+    JSON.stringify(threads),
+  ]);
+}
+
 /** Nothing in these chats came from there any more. The next session begins without it and says anew what it holds. */
 export function letGoOfThreads(t: Tx, accounts: readonly string[]): void {
   if (accounts.length === 0) return;

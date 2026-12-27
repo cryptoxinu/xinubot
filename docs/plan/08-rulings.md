@@ -293,8 +293,9 @@ flags, both in a message and in an `owner`-scope fact made from them. The flags 
 private it is: which provider may read it follows from the space of the thread (R-262), and what of it may go into a
 composed address or a page is limited by R-261.
 
-**R-023. Disclosure.** Text that goes outward is classed in code by where it goes. There is no matching of names or
-phrases.
+**R-023. Disclosure.** Text that goes outward is classed in code by where it goes. No name and no phrase in it is
+looked for, and none makes it a disclosure or keeps it from being one. The last point below compares words, for one
+thing only: whether the owner ordered exactly this.
 
 - **Listed search providers.** A query to a search provider on the space's provider list runs without a prompt in any
   context. It is cut to 200 characters and recorded in redacted form in `audit_log`. In a `private` context code takes
@@ -320,8 +321,21 @@ phrases.
   `coversDisclosure`, private content from elsewhere asks before it leaves, in every mode, also in a context that is only
   `private`; so does an act that asks anyway, and its card offers to cover it. "From elsewhere" is for a send what the
   line on sends names, and for any other sink whatever is private and not that service's own. One thing asks nothing
-  more: what the owner's own words of this turn ordered, naming what and where, with nothing `untrusted` in the context
-  (R-547). What is unclear is one question.
+  more: what the owner's own words of this turn ordered, with nothing `untrusted` in the context (R-547). What is
+  unclear is one question.
+- **What an order of the owner is (CHANGES 1356).** A model that sees only the owner's own messages of the run and the
+  act that waits says which words of the newest one order it: the act, each receiver and each text, all quoted. That
+  alone lets nothing go. Code then holds the quotations against the message and the act. The message is typed or spoken
+  by the owner, in this run, with nothing pasted, quoted, forwarded or attached. Each receiver is compared whole: every
+  address, `Cc` and `Bcc`, and for an MCP server its name and each address in the arguments. Every text that goes out
+  stands in a quotation, whole. No word is left over that puts it off, sets a condition, reports it or takes it back,
+  there or later in the run. No answer, a late one or any doubt is one card. Files, groups, whatever a source holds
+  ("my list") and anything else that the owner did not type always ask. An order covers this question alone: what asks
+  for another reason still asks.
+- **Who else can read it.** An entry of a calendar goes outward when anybody but the owner can read it: with guests from
+  outside in the owner's own calendar, and in a calendar that others see also without guests.
+- **The log.** Each disclosure, also one that is allowed because the context is only `private`, has a line of its own in
+  `policy_log`, and so has an order that let one go.
 
 A space's `providers.yaml` lists model, search and page-reading providers alike.
 
@@ -1150,7 +1164,8 @@ it, with "keep" and "drop", and one that no recall wanted for 30 days closes by 
 fact in force needs `confirmReplace`, edited or not. The owner is asked in one case only: a statement of theirs, in a
 conversation that has read outside text, that would replace what they said before (R-305). There is no weekly list.
 (Amended by R-305: the first text believed at once only what named subject and predicate itself, made a proposal of
-everything said in an `untrusted` session, and showed ten proposals each Monday.)
+everything said in an `untrusted` session, and showed ten proposals each Monday. What a newer statement does to an older
+one is R-644.)
 
 **R-117. A day that costs what it should.** (a) The owner's next message in a thread whose last request is more than 30
 minutes old starts a new session: the prefix, the thread's digest (at most 1,500 tokens, with the labels of its sources)
@@ -2761,8 +2776,9 @@ In chat the plain words do the same: "only you", "tell everyone", "forget that",
 question is put to the owner for a single fact. When the owner has made the same change three times for one kind of
 sensitive thing in a space, one proposal offers to make it the rule for that kind (`spaces/<space>/sharing.yaml`,
 readable, under git, changed by the owner only): a pattern becomes a visible preference and never a hidden one. One
-subject and predicate has one value in force in a space, whoever knows it: a newer statement of the owner replaces it
-for every bot that knows it, the old value stays as history, and each live session that still shows the old one is
+subject and predicate has one value in force in a space, whoever knows it, once it is settled (R-644): a newer statement
+of the owner stands beside it until then, for every bot that knows it, afterwards the old value stays as history, and
+each live session that still shows the old one is
 given the new one at its next turn (L12 rule 11). Tests: `audience.moves`, `audience.sticky`, `audience.teaches`,
 `memory.correction`.
 
@@ -2783,9 +2799,10 @@ every decision, and would put text that a model sorted into the files that only 
 whether it is open. They are written by the same pass as any fact (R-305) and by nothing else. **Evidence:** the stored
 value, and a reason, stand word for word in a message of the session, which the row names; code drops a row whose words
 it cannot find, so no model can invent one. A promise the bot made is a row of origin `agent` from the bot's own message.
-**Corrections:** as for facts: a newer statement of the owner on the same subject replaces the row and the old one is
-history. **Open and closed:** a promise closes by the owner's words or tap, or when the task that L14 made from it is
-done; a closed one leaves the kept places of R-296. **Contradiction:** one row in force for a key; a row from anything
+**Corrections:** as for facts (R-644): a newer statement of the owner on the same subject stands beside the row, and the
+old one is history once their words are found to end it. **Open and closed:** a promise closes in the same way, by the
+owner's tap, or when the task that L14 made from it is
+done; a closed one leaves the kept places of R-296. **Contradiction:** what may not both hold is told together; a row from anything
 but the owner's own words that contradicts one in force is a proposal with `contradicts` and changes nothing.
 **A false row from a misleading mail** is kept out by origin and by the word-for-word rule together: text that came
 from outside is never the evidence of a row in force, a value the owner did not type or speak never becomes one, and
@@ -2799,7 +2816,7 @@ longer holds. A round is one message of the owner with the bot's answer, at most
 that had read outside text enters a block by itself. In E8 the kept places lifted the right thing in front from 69 to
 84 percent of 1,895 moments for 2 percent more money; that figure assumes a writer that notes nine lines in ten, so the
 gate is the lane's own story with a real writer. This replaces six items. Tests: `recall.block_golden`,
-`recall.kept_places`, the continuity story in L12's gate.
+`recall.kept_places`, the continuity story in L12's gate. What may not both hold is one item of the ten (R-644).
 
 **R-297. Notes are added to by code and never written again by a model.** The digest a session opens with is put
 together by code: the open promises, the decisions in force with their reasons, the exact identifiers and the changed
@@ -2900,8 +2917,8 @@ and corrections, each with what it is about (R-291) and, where it changes a row 
 the answer and holds a turn for at most 2 seconds, and only when the words hold a phrase such as "remember that", so
 that the bot can confirm. When a session ends, the same call reads once more what has no row yet. **Code keeps what the
 call returns** when its value stands word for word in the owner's typed or spoken words: a row at once, origin `owner`,
-with no question and no card. A value that is already in force for that subject makes no second row; one that changes
-it replaces it, and the old one is history. A guess is kept and marked as unsure, and never replaces a value the owner
+with no question and no card. A value that is already in force for that subject makes no second row; one that may change
+it stands beside it, tied to it, until it is settled (R-644). A guess is kept and marked as unsure, and never replaces a value the owner
 was sure of. A question states nothing and makes no row. Every kept row shows as a small "Noted" under the message, and
 there and in "What it knows about you" one tap undoes it. **In doubt it keeps.** A question is put to the owner in one
 case only: the conversation has read text from outside and the statement would replace what the owner said before;
@@ -2913,6 +2930,37 @@ kept without being told to, against 45 as first planned, with 0.5 questions for 
 100 rows were chatter, which stays unseen under R-294. The gate is L12's own set with the model in use: at least 95 of
 100 kept without being told to, at most 20 rows of chatter in 100, and no question outside the one case. Tests:
 `capture.by_itself`, `capture.no_double`, `capture.one_question`, the keep set in L12's gate.
+
+**R-644. What may not both hold is told together, and nothing the owner said is lost to a sentence that was misread.**
+Three rounds of word lists each let a true fact go whenever a sentence was put in another way ("Lena van Dijk moved to
+Leeds" ended where Lena lives), and kept both sides as certain where they failed to match. So words decide no end.
+
+1. **Tied, not closed.** A statement that seems to change or end a row stands beside it, and the two are tied as rivals
+   (`fact_rivals`), each with its day and the owner's own words. An end without a new value is kept as the owner's
+   sentence, in the place, for the bots and as sensitive as the row that it speaks of.
+2. **Told as one.** Recall, a search, "what do you know about me", the sheet and an export give rivals together: the
+   newest first, each with the day on which it was said, with the hour when both are of one day, and marked "not settled".
+   They are one item, so no order and no limit parts them. A talk
+   that already holds one side is given both at its next turn. Where such an item has no room the block says that there is
+   more.
+3. **Settled by meaning.** Only where a reading names a stored row, one narrow question goes to the model of the pass:
+   do the new words themselves say that this row, all of it, no longer holds, now? It answers settled, later (from which
+   day), a part or a condition, another subject, or not said, with the words on which that rests. Code believes "settled"
+   only when those words stand in that very message of the owner and the row is still open; then the older one is told
+   as earlier, and still found. "Later" keeps both, with the day from which the new one holds. Everything else, no
+   answer and an error leave them rivals.
+4. **Money and health** are never settled that way. Of health the one card of before asks, once for a message and about
+   every row that it speaks of; of money nothing asks, and both sides are told until the owner corrects one by hand or
+   has it forgotten. An allergy, a medicine, a salary or a debt that is denied is marked, whatever the words.
+5. **An amount is kept with the unit and the period that were said**, and no sum is worked out from others.
+6. **Cost and privacy.** All rows that a reading names go into one question, to a model that may read that talk already,
+   under the budget of the pass; a reading that names none asks nothing.
+
+The price is a second line where one would do; the gain is that a mistake costs a moment and not a fact. It replaces
+"a newer statement replaces the row" in R-116, R-293, R-295 and R-305, and the rule of CHANGES 1313. Tests:
+`settled.table` (every sentence of the audits, English and German, with a right and a wrong reading and each answer),
+`settled.quote`, `settled.health`, `settled.together`, `rivals.*`, `daemon.changed`, `daemon.unsettled`; for a real model
+the suite `ends` of `evals/live/memory`.
 
 ## 22. The bot's own computer
 
@@ -6922,18 +6970,30 @@ the others. It amends R-514, point 3, and L15's rules 7, 9, 12 and 18.
 **R-603. Old conversations are a second import of the same folder, begun by the same tap.** R-518 has them kept by the tap
 that keeps the list. The first import has gone through the folder by then and let go of it.
 
-1. The first import counts the conversations, says from when to when they are, and stores nothing of them.
+1. The first import counts the conversations, says from when to when they are, and stores nothing of them. Beside what
+   names the folder it writes down, for each file, every conversation in it with its key, the number of its messages and
+   a digest of them, also of those that are here already (CHANGES 1383). What the owner has looked at is what is kept:
+   one that went on since is kept up to where it was counted, and the report and the list say that more has come. One
+   that is not the same, shorter or new stays out and is named, and the import is partial. What was counted has the room
+   first, and conversations are counted as left out, never files.
 2. "Keep ticked" with their line ticked begins another import of the same folder, or of the same archive, which reads
    the conversations alone. An archive with conversations in it stays for that, for a day at most, as every upload does.
    A purge of anything that came out of the archive, also of one fact, note or routine, deletes it at once; the folder
-   is then picked once more for the conversations, and the list says so (CHANGES 1337).
+   is then picked once more for the conversations, and the list says so (CHANGES 1337). So does a purge of a
+   conversation that was here before and stands in a later archive too. A list whose folder or archive is needed again
+   says that before the tap (`pickAgain`), and offers neither a tick nor a second try for them.
 3. Its report counts what was kept, what was dropped and what was left out. A stop in the middle goes on at the next
-   conversation, and the same conversation is kept once, however often it is brought.
+   conversation, and the same conversation is kept once, however often it is brought, also by two imports at a time. How
+   far each file has come is read from the messages that are here, which are written in one transaction with it, so it
+   is true after any stop of the program, and without the folder.
 4. The key of a conversation outlives the conversation, as a digest with the key of the installation: one that was
    purged is not brought back by the next import. It is made of the file, of the name of the conversation in it and of
-   its first message, so one that went on since is the same one, and only what is new in it is added. What was purged is
+   its first message with its time as the file writes it, else with the day in the name of the file. The noon that is
+   shown for such a day hangs on a time zone and is no part of the key. So one that went on since is the same one, and
+   only what is new in it is added. What was purged is
    remembered by that key and the places of its messages, never by the id of a row, and stands in the ledger of purges
-   too, so neither the next import nor an older backup brings it back.
+   too, so neither the next import nor an older backup brings it back. Over an older database the words of the ledger
+   hold: a stretch with an end stays one, and only a purge that ran on the living data makes one without an end.
 5. A bot reaches them when the owner's own message, or the one before it, asks about something that was. Code decides
    that, by words such as "did we", "last spring" or a day that has passed. In every other turn, in a run of a schedule
    and in one that another bot has asked for, the same search does not say that there are any.
@@ -7466,8 +7526,10 @@ a person taps without reading. Settled:
    One private thing from anywhere else makes it a question too.
 3. What a server has said stays outside text for everything else, and for acts at the same server, because somebody
    else may have written it there. With "Always" on a tool that reads nothing asks. With "Always" on one that acts, it
-   goes without a question while the chat has read nothing from outside. After that it asks once for the task: "for
-   this task" stands first on the card, and the page that is signed says what it lets in.
+   goes without a question while the chat has read nothing from outside and holds nothing private from elsewhere, or
+   the page that was signed covers private information too, or the owner ordered exactly this (R-023, CHANGES 1356).
+   After text from outside it asks once for the task: "for this task" stands first on the card, and the page that is
+   signed says what it lets in.
 4. "Always" ends with the digest of the tool: another description or shape is another tool, and the grant is revoked in
    the transaction that puts the new one in force.
 5. The owner's own settings stay. "Ask me" asks at every call. "Always" with "also when it has read text from outside"
@@ -9483,8 +9545,9 @@ program of its own does it, `xinu-near`.
     interface on which the thing was heard. With a VPN the same numbers can lead to a machine somewhere else.
 12. **A key goes to another address only after a yes.** The first address needs none. An address is known from the moment the key
     is handed over for it, whether anything answers or not, and in each home by itself. At any other nothing is sent, and a card
-    asks the owner: one an hour at most for each thing, and after a no the same address is not asked about for a day, whatever
-    was asked in between (amended by CHANGES 1238). Whether the address is known is asked once more right before the line is
+    asks the owner: one an hour at most for each thing, in all homes together (CHANGES 1367), and after a no the same address
+    is not asked about for a day, whatever was asked in between (amended by CHANGES 1238). When nothing of what is kept can be
+    read, each home waits for a yes of its own (CHANGES 1367). Whether the address is known is asked once more right before the line is
     written. Without a key the request goes, and the owner gets one line. At the first use, at another address and before the
     owner signs, the house listens for both of its two seconds, as the real thing may be silent for the first. Place and name
     count only when one answer has both.

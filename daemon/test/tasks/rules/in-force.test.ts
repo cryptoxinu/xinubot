@@ -193,13 +193,14 @@ test('in force: a rule that comes between the yes and the act still holds it bac
   assert.deepEqual(d.p.service.done, []);
 });
 
-test('in force: a step whose act was done in part does not count as done', async (t) => {
+test('in force: a step whose act was done in part, or that nobody has seen, does not count as done', async (t) => {
   const from = [{ messageId: 'msg_1', start: 0, end: 1 }];
   const steps = [{ n: 1, text: 'Book the cheapest at Kestrel', source: 'kestrel', from }];
   const { p, w, view } = await day(t, { ...taskWith(), steps });
   const rules = rulesOfTasks(view);
   for (const [ref, says] of [
     [{ part: true }, /by the record: perhaps done, nobody knows: 1/],
+    [{ unseen: true }, /by the record: perhaps done, nobody knows: 1/],
     [{}, /by the record: done: 1/],
   ] as const)
     p.tx((x) => {
