@@ -1,5 +1,6 @@
 import type { Row, SqlValue } from '../../store/driver.ts';
 import { isOldChat } from '../old-chats.ts';
+import { isTied } from '../rivals.ts';
 import { HIDDEN } from '../tombstones.ts';
 import type { MemoryScope, RecallKind, SpaceContext } from '../types.ts';
 
@@ -40,10 +41,15 @@ const factIs = (q: Reach): string =>
     `f.scope IN ${IN('facts')}`,
     q.need.length === 0 ? KNOWS : `(${KNOWS} OR ${WANTED})`,
     q.asOf === undefined
-      ? 'f.valid_to IS NULL'
+      ? // What gave way to another is found too, and shown with that one.
+        `(f.valid_to IS NULL OR (f.value <> '(none)' AND ${isTied('f')}))`
       : 'f.valid_from <= $asOf AND (f.valid_to IS NULL OR f.valid_to > $asOf)',
     ...(q.kinds === undefined ? [] : [`f.kind IN ${IN('kinds')}`]),
-    ...(q.auto ? [`f.open IS NOT 0 AND (f.sensitivity = 'normal' OR f.predicate IN ${IN('named')})`] : []),
+    ...(q.auto
+      ? [
+          `(f.open IS NOT 0 OR ${isTied('f')}) AND (f.sensitivity = 'normal' OR f.predicate IN ${IN('named')})`,
+        ]
+      : []),
     ...(q.within === undefined
       ? []
       : ['(f.valid_from BETWEEN $from AND $to OR f.value GLOB $month OR f.due GLOB $month)']),

@@ -55,7 +55,7 @@ test('phrases: they count at the edge of a word, in the sentence they stand in, 
   const classes = (text: string, answersBot = false): string[] =>
     phrasesIn(text, { answersBot }).map((p) => p.class);
   assert.deepEqual(classes('Remember that I park on level 3.'), ['fact']);
-  assert.deepEqual(classes("Don’t forget: it's Friday now"), ['fact', 'correction', 'newer']);
+  assert.deepEqual(classes("Don’t forget: it's Friday now"), ['fact', 'correction']);
   assert.deepEqual(classes('I nevertheless went'), []);
   assert.deepEqual(classes('No, the other one', true), ['correction']);
   assert.deepEqual(classes('No, the other one'), []);

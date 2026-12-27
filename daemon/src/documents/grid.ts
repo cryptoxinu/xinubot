@@ -299,6 +299,24 @@ export class Grid {
     return shown(f, digits);
   }
 
+  /** What a cell holds as the file has it, before any format: its kind and the value. Two ways to keep a text are one. */
+  #rawOf(cell: number): [kind: string, raw: string | number] {
+    const text = this.textOf(cell);
+    if (text !== null) return ['text', text];
+    const exact = this.exact(cell);
+    return exact === null ? [String(this.#holds.at(cell)), this.#values[cell] ?? ''] : ['number', exact];
+  }
+  /** Whether this cell holds just what the cell `at` of another sheet does, and shows it in the same way. */
+  holdsSame(cell: number, other: Grid, at: number): boolean {
+    const [[kind, raw], [theirKind, theirs]] = [this.#rawOf(cell), other.#rawOf(at)];
+    return (
+      kind === theirKind &&
+      Object.is(raw, theirs) &&
+      this.formulas.get(cell) === other.formulas.get(at) &&
+      this.shown(cell) === other.shown(at)
+    );
+  }
+
   cell(row: number, column: number): Cell {
     const at = this.find(row, column);
     const formula = this.formulas.get(at);

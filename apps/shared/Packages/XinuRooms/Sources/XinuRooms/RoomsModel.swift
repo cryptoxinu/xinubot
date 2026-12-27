@@ -479,6 +479,23 @@ public final class RoomsModel {
     }
   }
 
+  /// The volume above which nothing sets a speaker.
+  func setLoudest(_ id: PartId, _ volume: Int) {
+    guard canAct else { return say(.notSent, of: id) }
+    Task {
+      do {
+        _ = try await host.change(id, ["loudest": .integer(Int64(volume))])
+        await readAgain()
+      } catch HouseError.notSent {
+        say(.notSent, of: id)
+      } catch HouseError.noWord {
+        say(.noWord, of: id)
+      } catch {
+        say(.refused(nil), of: id)
+      }
+    }
+  }
+
   /// "Check again": one question to the device, for what is not known of it.
   public func check(_ id: PartId) async {
     let age = told.age
@@ -541,7 +558,8 @@ extension RoomsModel {
 
   func look(of part: HousePart) -> TileLook {
     TileLook(
-      part, room: roomName(of: part), doing: doing(part.id), note: notes[part.id], time: time)
+      part, room: roomName(of: part), with: together(with: part).map(shortName),
+      doing: doing(part.id), note: notes[part.id], time: time)
   }
 
   /// Under the thing that is held: what is on its way or did not happen, and otherwise since when it is as it is.

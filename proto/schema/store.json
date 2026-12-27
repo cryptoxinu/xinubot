@@ -594,7 +594,8 @@
         "key_id": { "type": "text", "mark": "metadata" },
         "signature": { "type": "text", "mark": "metadata" },
         "stopped_at": { "type": "integer", "optional": true, "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "private_to": { "type": "text", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },
@@ -1857,7 +1858,8 @@
         "reason": { "type": "text", "optional": true, "mark": "metadata" },
         "started_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
-        "labels": { "type": "json", "optional": true, "mark": "metadata" }
+        "labels": { "type": "json", "optional": true, "mark": "metadata" },
+        "unknown_since": { "type": "integer", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"],
       "unique": [["bot", "automation", "trigger_key"]]
@@ -2327,6 +2329,15 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["thread_id", "bot", "space", "fact_id"]
+    },
+    "fact_rivals": {
+      "columns": {
+        "older": { "type": "text", "mark": "metadata" },
+        "newer": { "type": "text", "mark": "metadata" },
+        "from_day": { "type": "text", "optional": true, "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["older", "newer"]
     },
     "cursors": {
       "columns": {
@@ -2832,6 +2843,16 @@
         "created_at": { "type": "integer", "mark": "metadata" }
       },
       "primaryKey": ["part_id", "day"]
+    },
+    "house_presence": {
+      "columns": {
+        "id": { "type": "integer", "mark": "metadata" },
+        "device_id": { "type": "text", "mark": "metadata" },
+        "state": { "type": "text", "values": ["home", "away"], "mark": "metadata" },
+        "at": { "type": "integer", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["id"]
     },
     "pushes": {
       "columns": {

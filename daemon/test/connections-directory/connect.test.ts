@@ -166,28 +166,29 @@ const steps: JsonObject[] = [
   { kind: 'enter', say: 'Copy the client ID and paste it here.', entry: 'client_id' },
   { kind: 'check', say: 'That was all.' },
 ];
-test('directory.connect: where the owner makes an app of their own, the guide of the list leads there', async (t) => {
-  const guide = {
-    ownedBy: 'organisation',
-    serves: 'one_account',
-    minutes: 7,
-    place: 'the page for apps',
-    steps,
-  };
-  const entry = rawEntry(NOW, { registration: 'own_app', guide });
-  const { x, desk, add, signIn, offered } = await lab(t, entry, { desk: { registers: false } });
-  const service = await offered();
-  assert.deepEqual([service?.setup, service?.minutes, service?.place], ['once', 7, 'the page for apps']);
-  assert.equal(service?.guide?.steps[0]?.url, 'https://www.example.com/apps');
-  const { id } = await add();
-  const { next, step } = await x.view(id);
-  assert.deepEqual([next, step], ['guide', { guide: 'directory_example_tasks', n: 1, of: 4 }]);
-  desk.auth.clients.set('my-app', null);
-  await x.setUp(id, { client_id: 'my-app' });
-  await signIn(id);
-  await x.sign(id);
-  assert.deepEqual([(await x.view(id)).words, desk.registered.length], ['working', 0]);
-});
+for (const registers of [false, true])
+  test(`directory.connect: where the owner makes an app of their own, the guide of the list leads there${registers ? ', also when programs can register by themselves' : ''}`, async (t) => {
+    const guide = {
+      ownedBy: 'organisation',
+      serves: 'one_account',
+      minutes: 7,
+      place: 'the page for apps',
+      steps,
+    };
+    const entry = rawEntry(NOW, { registration: 'own_app', guide });
+    const { x, desk, add, signIn, offered } = await lab(t, entry, { desk: { registers } });
+    const service = await offered();
+    assert.deepEqual([service?.setup, service?.minutes, service?.place], ['once', 7, 'the page for apps']);
+    assert.equal(service?.guide?.steps[0]?.url, 'https://www.example.com/apps');
+    const { id } = await add();
+    const { next, step } = await x.view(id);
+    assert.deepEqual([next, step], ['guide', { guide: 'directory_example_tasks', n: 1, of: 4 }]);
+    desk.auth.clients.set('my-app', null);
+    await x.setUp(id, { client_id: 'my-app' });
+    await signIn(id);
+    await x.sign(id);
+    assert.deepEqual([(await x.view(id)).words, desk.registered.length], ['working', 0]);
+  });
 
 test('directory.drift: a tool that is not as recorded stays off, and one that changes later goes off', async (t) => {
   const { x, s, connected } = await lab(t);

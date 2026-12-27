@@ -1,17 +1,9 @@
-import {
-  type Day,
-  absolute,
-  firstDay,
-  isOtherMonth,
-  monthsIn,
-  saysOnlyWhen,
-  statedTimes,
-  withIsoDays,
-} from '../dates.ts';
+import { type Day, absolute, firstDay, saysOnlyWhen, statedTimes, withIsoDays } from '../dates.ts';
+import { SAID_OF } from '../ledger.ts';
 import { type Place, type Word, placeOf } from '../place.ts';
 import {
-  amountsIn,
-  besideKey,
+  isOneKey,
+  mayBeOne,
   predicateKey,
   predicateOf,
   secondOf,
@@ -34,21 +26,20 @@ import {
   placeIn,
 } from './evidence.ts';
 import {
-  type End,
-  type Said,
+  changedBy,
   clauseAt,
   clausePlace,
+  endedBy,
   isCared,
   isDebt,
   isKnownOf,
   isMoney,
+  isOneMatter,
   isOneSubject,
-  isOnlyOver,
-  judge,
-  saysPaid,
+  namesNothing,
+  whoOwes,
+  withPeriod,
 } from './matter.ts';
-import { isIn, namesIn, wordsIn } from './names.ts';
-import { isLeftOver, oversIn, whoOwes } from './over.ts';
 import { type Sentence, isAcknowledgement, sentencesOf, timesOf, withoutNames } from './own-words.ts';
 import { type Phrase, type Place as Spot, isSaidOf, saysLittle } from './phrases.ts';
 
@@ -73,21 +64,25 @@ export interface Statement extends Place {
   past: boolean;
   /** The bot said it of itself. */
   byBot: boolean;
-  /** What it ends: the row that the reading names. */
-  end?: End;
+  /** The rows that it speaks of and may change. They stay, tied to it. */
+  of: readonly Fact[];
+  /** Nothing new is said of them: only that they are over, in the owner's own sentence. */
+  isEnd?: true;
+  /** Those of them that are over now, by what the owner said, as the second question found. */
+  settled?: readonly string[];
+  /** The day from which it holds in their place, as that question found. */
+  starts?: Day;
 }
 export type Decision = Decided & { from?: Evidence };
 type Decided =
   | Statement
-  /** `kept`: a promise that was kept or is off. Otherwise: the owner says it is no longer so. */
-  | { do: 'close'; end: End; kept: boolean; quote: string }
   /** The owner asks for it, or may do so when not `sure`. Without `ref`, code has still to find what is meant. */
   | { do: 'forget'; ref: string | null; words: string; sure: boolean }
   | { do: 'audience'; ref: string | null; words: string; word: Word }
   /** It stands beside these rows and may be a change of one, by its bare amount `value`: the owner says. */
   | { do: 'which'; refs: string[]; statement: Statement; value: string }
-  /** One of these is over, and the owner says which. */
-  | { do: 'over'; refs: string[]; quote: string }
+  /** One of these is over, and the owner says which. The statement is kept where nobody can be asked. */
+  | { do: 'over'; refs: string[]; statement: Statement }
   | { do: 'teach'; kind: 'rule' | 'procedure'; start: number; end: number };
 
 export interface Turn {
@@ -101,8 +96,6 @@ export interface Turn {
   shown: readonly Fact[];
   /** What is in force in this space under a predicate, whoever knows it: to ask the owner, never to end or tell it. */
   known: (predicate: string) => Fact[];
-  /** The owner's words, and their day, that a row was kept from. */
-  saidOf: (f: Fact) => { words: string; day: Day } | null;
   /** Who shall know it, as the owner chose by hand. */
   told?: Word;
   /** Something in it is for this bot alone, and so is all of it: the owner's words say so, or the reading does. */
@@ -148,28 +141,9 @@ export function decide(items: readonly PassItem[], given: Turn): { decisions: De
     return items[n]?.stance !== 'forget' && at !== null && gone.some((g) => overlap(g, at)) ? null : d;
   });
   return {
-    decisions: apart(
-      left.map((d) => d ?? []),
-      t,
-    ),
+    decisions: left.flatMap((d) => d ?? []),
     dropped: left.filter((d) => d === null).length,
   };
-}
-
-/** Two of a kind in one breath are two things, unless the owner says that one became the other: then that one was. */
-function apart(found: readonly Decision[][], t: Turn): Decision[] {
-  const all = found.flat();
-  const keyOf = (d: Statement): string => JSON.stringify([d.scope, plain(d.subject), d.predicate]);
-  return all.flatMap((d, n) => {
-    if (d.do !== 'keep' || d.past) return [d];
-    const later = all.slice(n + 1).find((x) => x.do === 'keep' && !x.past && keyOf(x) === keyOf(d));
-    if (later?.do !== 'keep' || plain(later.value) === plain(d.value)) return [d];
-    const at = later.from?.place ?? placeIn(t.words, later.quote);
-    const isChange = (['correction', 'newer', 'instead'] as const).some((c) =>
-      isSaidOf(t.phrases, c, at, false),
-    );
-    return [isChange ? { ...d, past: true } : { ...d, predicate: besideKey(d.predicate, d.value) }];
-  });
 }
 
 interface Seen {
@@ -218,126 +192,116 @@ function one(i: PassItem, t: Turn, { own, said, where, at, others }: Seen): Deci
   }
   const valueAt = where.place;
   const { subject, key } = aboutOf(i, t, valueAt, row);
-  const isNews = i.stance === 'affirmed' && !byBot;
-  const isSettling =
-    isNews &&
-    !isLeftOver(clauseAt(t.words, valueAt, undefined)) &&
-    (isDebt(key) || (row !== undefined && isDebt(row.predicate))) &&
-    saysPaid(t.words, at);
-  const isOver = isNews && (isSettling || (row !== undefined && isOnlyOver(i.value)));
-  const now: Said = {
-    ...{ subject, key, value: i.value, at: valueAt, words: t.words, phrases: t.phrases },
-    over: i.stance === 'denied' || i.stance === 'done' ? i.stance : isOver ? 'said' : null,
-    isSameOccasion: (f) => isSameOccasion(t, `${i.value} ${wideOf(t.words, valueAt)}`, f),
-    heard(f) {
-      const then = t.saidOf(f);
-      return then === null ? '' : wideOf(then.words, placeIn(then.words, f.value));
-    },
-  };
-  const of = (k: string): Fact[] => t.known(k.split('/')[0] ?? '');
-  const known = of(key);
-  const quote = i.span === '' ? i.value : i.span;
-  const { end, ask } = isEnd || isNews ? judge(now, row, of) : { end: null, ask: [] };
-  const over = (rows: readonly Fact[]): Decided => ({ do: 'over', refs: rows.map((f) => f.id), quote });
-  const closing: Decided[] =
-    end?.as === 'over'
-      ? [{ do: 'close', end, kept: i.stance !== 'denied' && end.row.kind === 'promise', quote }]
-      : [];
-  if (now.over !== null && (closing.length > 0 || ask.length > 0))
-    return ask.length > 0 ? [over(ask)] : closing;
-  // Of a debt that nobody knew of, none is open now. What was paid of one that is open is kept beside it.
-  const isPayment = end === null && isDebt(key) && known.length > 0 && saysPaid(t.words, at);
-  if (isSettling && known.length === 0) return [];
-  // What was paid and settles nothing is kept in the words of its clause: a bare sum would read as one more debt.
-  const paid = clauseAt(t.words, at, undefined).replace(/^[\s,;]+|[\s,;.!]+$/gu, '');
-  if (isEnd && !isPayment && end === null) {
-    // Something is over, and which row that is stays open: the words are kept beside all of them.
-    const isOff = oversIn(t.words, at).some((o) => o.class !== 'paid');
-    if (!isOff || paid === '' || [key, row?.predicate ?? ''].some((k) => isCared(k) || isMoney(k)))
-      return null;
-    const status = { ...now, key: 'status', value: paid };
-    return keeping({ ...i, kind: 'fact', value: paid, stance: 'affirmed' }, t, {
-      ...{ own, said, where, at, others, now: status, end, known: of('status'), isNews, ask, beside: [] },
-    });
-  }
-  const kept =
-    isPayment && paid !== '' && paid.length <= MOST_AROUND ? paid : isEnd && end === null ? quote : i.value;
-  const as = isEnd ? ('affirmed' as const) : i.stance;
-  return keeping({ ...i, kind: i.kind, value: kept, stance: as }, t, {
-    ...{ own, said, where, at, others, now: { ...now, value: kept }, end, known, isNews },
-    ask,
-    beside:
-      ask.length > 0 && row !== undefined && isCared(row.predicate) && !isCared(key) ? [over(ask)] : closing,
-  });
-}
+  const clause = clauseAt(t.words, valueAt);
+  const known = t.known(key.split('/')[0] ?? '');
+  const now = { subject, predicate: key, value: i.value };
+  // "I paid Otto back €500" can be read as the debt that is known, and says no word of owing.
+  const isPaid = isStored && isDebt(key) && whoOwes(clause) === null;
+  if (isEnd || isPaid) return ending(i, t, { at, valueAt, row, now, known });
 
-interface Found extends Seen {
-  now: Said;
-  end: End | null;
-  ask: Fact[];
-  known: Fact[];
-  isNews: boolean;
-  /** What else becomes of the row that was named. */
-  beside: Decided[];
-}
-/** What is new, as a row of its own or in the place of the one that it ends. */
-function keeping(i: PassItem & Pick<Fact, 'kind'>, t: Turn, f: Found): Decided[] | null {
-  const { own, said, where, at, others, now, known, ask, beside, isNews } = f;
-  const { subject, key, at: valueAt } = now;
-  const byBot = i.by === 'assistant';
-  const there = byBot ? said : own;
   if (subject === '' || key === '') return null;
   // What is said again keeps its row, whichever word it comes under.
   const again = known.find(
     (x) =>
       isOneSubject(x.subject, subject) &&
-      plain(x.value) === plain(i.value) &&
+      plain(x.value) === value &&
+      mayBeOne(x.predicate, key) &&
       (withAmount(x.value, x.value) === null || x.predicate === key),
   );
-  if (isNews && again === undefined && ask.length === 0 && isCared(key) && isKnownOf(now, known)) return [];
-  const end = f.end !== null && f.end.as !== 'over' && again === undefined ? f.end : null;
-  const target = end?.as === 'same' ? end.row : undefined;
-  const predicate = target?.predicate ?? again?.predicate ?? key;
+  const isNews = i.stance === 'affirmed' && !byBot;
+  const isHealth = isNews && (isCared(key) || (row !== undefined && isCared(row.predicate)));
+  if (isHealth && isCared(key) && again === undefined && isKnownOf(now, known)) return [];
+  const ask = isHealth ? changedBy(now, row, known, t.words) : [];
+  const old = row !== undefined && !byBot && isOneMatter(now, row) ? row : undefined;
+  const predicate = again?.predicate ?? key;
   const kind = predicateOf(predicate);
-  const sensitive = isSensitive(i, subject, kind?.slug, kind?.sensitive ?? null);
+  const isOfKind = old?.predicate.split('/')[0] === predicate.split('/')[0];
+  const sensitive =
+    isSensitive(i, subject, kind?.slug, kind?.sensitive ?? null) || (isOfKind && old?.sensitive === true);
   const place = placeOf({
     ...{ ctx: t.ctx, about: i.about, subject, predicate: kind, sensitive, shared: t.shared(predicate) },
     word: byBot ? undefined : (wordOf(i, t, valueAt) ?? wordOf(i, t, at)),
     bothSpaces: !byBot && i.who === 'every_space' && isSaidOf(t.phrases, 'both_spaces', at, false),
   });
+  const there = byBot ? said : own;
   const due = i.due === undefined ? undefined : dueIn(i.due, there);
   const isReason = i.reason !== undefined && isBorneOut(t.words, i.reason, { ...where, at: null }, t.today);
   const times = i.kind === 'fact' || i.kind === 'preference' ? statedTimes(around(t, valueAt), t.today) : {};
-  const isNew = absolute(i.value, t.today);
   const isOpen = (spot: Spot): boolean => !others.some((o) => o !== null && overlap(o, spot));
-  const alone = target === undefined && again === undefined ? withName(now, isOpen) : i.value;
+  const full = byBot || again !== undefined ? i.value : inWords(now, t.words, valueAt, isOpen);
   const statement: Statement = {
-    ...{ do: 'keep', kind: i.kind, subject: end?.row.subject ?? subject, predicate, quote: i.value },
-    value: target === undefined ? absolute(alone, t.today) : (withAmount(target.value, isNew) ?? isNew),
-    ...(target === undefined ? place : staying(target, place, t.ctx.space)),
+    ...{ do: 'keep', kind: i.kind, subject, predicate, quote: i.value },
+    ...{ value: absolute(full, t.today), of: ask.length > 0 ? ask : old === undefined ? [] : [old] },
+    ...(old === undefined || !isOfKind ? place : staying(old, place, t.ctx.space)),
     ...(isReason ? { reason: i.reason ?? '' } : {}),
     ...(due === undefined ? {} : { due }),
     ...(times.from === undefined ? {} : { since: times.from }),
     ...(times.to === undefined ? {} : { until: times.to }),
-    ...(end === null ? {} : { end }),
     ...{ sensitive, past: i.stance === 'past' || times.to !== undefined, byBot },
     unsure: i.stance === 'guessed' || !isNamedIn(subject, `${own} ${said}`, t.shown),
   };
-  // What is known already of a thing that only the owner can settle may be the answer to what they were asked.
-  if (ask.length === 0 || beside.length > 0 || statement.past || (again !== undefined && !isCared(key)))
-    return [...beside, statement];
-  return [{ do: 'which', refs: ask.map((x) => x.id), statement, value: isNew }];
+  if (isHealth && !isCared(key))
+    return [...(ending(i, t, { at, valueAt, row, now, known }) ?? []), { ...statement, of: [] }];
+  if (ask.length === 0 || statement.past) return [statement];
+  return [{ do: 'which', refs: ask.map((x) => x.id), statement, value: absolute(i.value, t.today) }];
 }
-/** Whether what is decided now is about the month or the occasion of what the owner had considered. */
-function isSameOccasion(t: Turn, now: string, f: Fact): boolean {
-  const then = t.saidOf(f);
-  if (then === null) return false;
-  const theirs = wideOf(then.words, placeIn(then.words, f.value));
-  const [mine, old] = [monthsIn(now, t.today), monthsIn(theirs, then.day)];
-  if (isOtherMonth(now, t.today, theirs, then.day)) return false;
-  const names = namesIn(now);
-  return [...mine].some((m) => old.has(m)) || namesIn(`${theirs} ${f.value}`).some((w) => isIn(names, w));
+
+/**
+ * The owner says that something is over, or so the reading has it. Their sentence is kept as it stands, beside the row
+ * that it speaks of: where that belongs, for whom it is and as protected as it is. Of a debt, a plan or a task that
+ * nobody knew of nothing is over.
+ */
+function ending(
+  i: PassItem,
+  t: Turn,
+  o: {
+    at: Spot | null;
+    valueAt: Spot | null;
+    row: Fact | undefined;
+    now: Pick<Fact, 'subject' | 'predicate' | 'value'>;
+    known: readonly Fact[];
+  },
+): Decided[] | null {
+  const { at, now, row } = o;
+  const spot = at ?? o.valueAt;
+  const sentence = sentencesOf(t.words).find((s) => spot !== null && overlap(s, spot))?.text ?? i.span;
+  // Where the reading names no thing, the owner's sentence does.
+  const found = endedBy({ ...now, value: now.value.trim() === '' ? sentence : now.value }, o.known);
+  const isGuarded = (key: string): boolean => isCared(key) || isMoney(key);
+  const rows =
+    row === undefined || isGuarded(row.predicate)
+      ? [...new Map([...(row === undefined ? [] : [row]), ...found].map((f) => [f.id, f])).values()]
+      : [row];
+  const [first] = rows;
+  if (first === undefined && (i.stance === 'done' || isDebt(now.predicate))) return null;
+  const words = (sentence.length > MOST_AROUND ? clauseAt(t.words, spot) || i.span : sentence).slice(
+    0,
+    MOST_AROUND,
+  );
+  const kind = predicateOf(now.predicate);
+  const isOwnSecret = isSensitive(i, now.subject, kind?.slug, kind?.sensitive ?? null);
+  const sensitive = rows.some((f) => f.sensitive) || isOwnSecret;
+  // Whoever may know of the dentist may not for that know of the therapist, whichever row the reading names.
+  const isOfRow = first !== undefined && (!isOwnSecret || isOneKey(first.predicate, now.predicate));
+  const word = wordOf(i, t, spot);
+  const place = placeOf({
+    ...{ ctx: t.ctx, about: i.about, subject: now.subject, predicate: kind, sensitive, word },
+    ...{ shared: t.shared(now.predicate), bothSpaces: false },
+  });
+  const statement: Statement = {
+    ...{ do: 'keep', kind: 'fact', subject: first?.subject ?? now.subject, quote: i.span },
+    ...{ predicate: `${SAID_OF}_${valueKey(words)}`, value: absolute(words, t.today), of: rows, isEnd: true },
+    ...(isOfRow && word !== 'only_you' ? asKnown(first, t.ctx.bot) : place),
+    ...{ sensitive, unsure: false, past: false, byBot: false },
+  };
+  const cared = rows.filter((f) => isCared(f.predicate));
+  return cared.length > 0 ? [{ do: 'over', refs: cared.map((f) => f.id), statement }] : [statement];
 }
+/** Where a row stands and who knows it, with the bot that was told of it now. */
+const asKnown = ({ scope, space, knownTo, knownBy }: Fact, bot: string): Place => ({
+  ...{ scope, space, knownBy },
+  knownTo: knownTo === null ? null : [...new Set([...knownTo, bot])],
+});
 
 // -- Who shall know it
 
@@ -375,7 +339,7 @@ function aboutOf(
   if (row?.unsure === true && key.startsWith('decision/') && secondOf(key) === '')
     return { subject: given, key: predicateKey(row.predicate.split('/')[0] ?? '', i.value) };
   if (!isDebt(key)) return { subject: given, key };
-  const owes = whoOwes(clauseAt(t.words, at, predicateOf(key)));
+  const owes = whoOwes(clauseAt(t.words, at));
   if (owes === 'me' && given !== 'owner') return { subject: 'owner', key: `debt/${slug(given)}` };
   const other = secondOf(key).replaceAll('_', ' ');
   if (owes === 'them' && given === 'owner' && other !== '') {
@@ -388,16 +352,27 @@ function aboutOf(
   return { subject: given, key };
 }
 
-/** An amount alone is kept with the words of its clause that say what it is of, unless something else stands there. */
-function withName(s: Said, isOpen: (spot: Spot) => boolean): string {
-  const kind = predicateOf(s.key);
-  const isBare = amountsIn(s.value).length === 1 && withAmount(s.value, s.value) !== null;
-  const place = clausePlace(s.words, s.at, kind);
-  if (!isBare || kind?.many !== true || secondOf(s.key) !== '' || place === null) return s.value;
-  const text = s.words.slice(place.start, place.end).replace(/^[\s,;]+|[\s,;.!]+$/gu, '');
-  const about = plain(s.subject).split(' ');
-  const names = wordsIn(text, kind).filter((w) => !about.includes(w));
-  return names.length === 0 || text.length > MOST_AROUND || !isOpen(place) ? s.value : text;
+/**
+ * A value with what the owner said around it, where it says too little alone: an amount with its month or year, one of
+ * nothing with its clause, and a sum of a debt with its clause too unless that says who owes, as it may have been paid.
+ */
+function inWords(
+  { predicate, value }: Pick<Fact, 'predicate' | 'value'>,
+  words: string,
+  at: Spot | null,
+  isOpen: (spot: Spot) => boolean,
+): string {
+  const place = clausePlace(words, at);
+  const text = clauseAt(words, at);
+  const isBare = withAmount(value, value) !== null;
+  const isUnnamed = isBare && predicateOf(predicate)?.many === true && secondOf(predicate) === '';
+  const isWhole =
+    place !== null &&
+    isOpen(place) &&
+    text.length <= MOST_AROUND &&
+    !namesNothing({ predicate, value: text });
+  if (isWhole && (isUnnamed || (isDebt(predicate) && whoOwes(text) === null))) return text;
+  return withPeriod(words, at, value);
 }
 const MOST_AROUND = 200;
 
@@ -447,13 +422,6 @@ function around(t: Turn, at: Spot | null): string {
     .slice(first, last + 1)
     .map((c) => c.text)
     .join('');
-}
-
-/** The clause of something, or its whole sentence when the clause names no month. */
-function wideOf(words: string, at: Spot | null): string {
-  const clause = clauseAt(words, at, undefined);
-  const sentence = at === null ? undefined : sentencesOf(words).find((s) => overlap(s, at));
-  return monthsIn(clause).size > 0 ? clause : (sentence?.text ?? '');
 }
 
 /** Whether the model quotes words that the owner used. */
@@ -529,7 +497,7 @@ export function byCode(t: Turn, named: (text: string) => string[]): Decision[] {
           quote: text,
         },
         ...{ ...place, sensitive, ...(due === null ? {} : { due }) },
-        ...{ unsure: false, past: false, byBot: false },
+        ...{ unsure: false, past: false, byBot: false, of: [] },
         from: { place: within(t.words, s, text), ...(message === undefined ? {} : { message }) },
       },
     ];

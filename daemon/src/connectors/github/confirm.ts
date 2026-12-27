@@ -3,8 +3,8 @@ import type { Credentials } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
 import type { Clock } from '../../ports.ts';
 import type { StillTrue } from '../../scheduler/registries.ts';
-import type { GitHubClient } from './client.ts';
-import type { Open } from './watcher-state.ts';
+import type { GitHubClient, GitHubReads } from './client.ts';
+import type { Open, Withdrawn } from './watcher-state.ts';
 import { type GitHubWatch, githubReviewStatus } from './watcher.ts';
 
 export type GitHubConfirmationClient = Pick<GitHubClient, 'review' | 'failedRun' | 'hasLaterSuccess'>;
@@ -66,7 +66,8 @@ async function stillAsked(
   watch: GitHubWatch,
   firing: Firing,
   position: Json,
-): Promise<boolean | 'unknown'> {
+  reads: GitHubReads,
+): Promise<boolean | 'unknown' | 'withdrawn' | 'unread'> {
   const { owner, repos } = watch;
   const place = Object.entries(repos).find(([, repo]) => repo.id === firing.repo);
   if (!place) return false;
@@ -76,11 +77,14 @@ async function stillAsked(
     const status = generation(position, watch.account, firing);
     if (status === 'stale') return false;
     if (status === 'unknown') return 'unknown';
+    reads.left--;
     const review = await client.review(c, name, firing.number, owner.id);
-    const stands = review !== null && review.id === id && review.number === firing.number && review.insider;
+    if (review === null) return 'withdrawn';
+    const stands = review.id === id && review.number === firing.number && review.insider;
     // GitHub can say that nothing is asked any more, but not which request it is that stands.
     return stands && status === 'unbound' ? 'unknown' : stands;
   }
+  reads.left--;
   const run = await client.failedRun(c, name, id);
   if (
     !run ||
@@ -90,7 +94,8 @@ async function stillAsked(
     (watch.everyonesChecks !== true && run.actorId !== owner.id && run.branch !== repo.defaultBranch)
   )
     return false;
-  return !(await client.hasLaterSuccess(c, name, run));
+  const isGreen = await client.hasLaterSuccess(c, name, run, reads);
+  return isGreen === null ? 'unread' : !isGreen;
 }
 
 /**
@@ -104,9 +109,22 @@ const BUDGET_MS = 20_000;
 /** One that hangs leaves time for the others. The last one has all that is left, so a long list ends as well. */
 const KEY_MS = 6000;
 
+/** Of one confirmation, over all its firings. A busy workflow can take eleven for one of them. */
+const MOST_READS = 40;
+
 /** With which key the next confirmation of the same watch begins, when the time did not suffice for all of them. */
 export interface GitHubTurn {
   next?: string;
+}
+
+/** `withdrawn`: requests that nobody makes any more, which the next look has to know. */
+export type GitHubConfirmed = StillTrue & { withdrawn?: readonly Withdrawn[] };
+
+/** One of each repository after another, so that a busy one leaves the others their share. */
+export function fairly<T>(all: readonly T[], of: (x: T) => unknown): T[] {
+  const piles = [...Map.groupBy(all, of).values()];
+  const most = Math.max(0, ...piles.map((pile) => pile.length));
+  return Array.from({ length: most }, (_, i) => piles.flatMap((pile) => pile.slice(i, i + 1))).flat();
 }
 
 /**
@@ -121,14 +139,15 @@ export async function githubConfirm(
   position: Json,
   clock: Clock,
   turn: GitHubTurn = {},
-): Promise<StillTrue> {
-  const wanted = keys.flatMap((key) => {
+): Promise<GitHubConfirmed> {
+  const all = keys.flatMap((key) => {
     const firing = firingOf(watch.account, key);
     if (!firing || firing.owner !== watch.owner.id) return [];
     return watch.what.includes(firing.kind === 'review' ? 'review_asked' : 'check_failed')
       ? [{ key, firing }]
       : [];
   });
+  const wanted = fairly(all, ({ firing }) => firing.repo);
   const first = Math.max(
     0,
     wanted.findIndex(({ key }) => key === turn.next),
@@ -141,25 +160,34 @@ export async function githubConfirm(
     failure ??= why;
     later.add(key);
   };
+  const reads: GitHubReads = { left: MOST_READS };
+  const withdrawn: Withdrawn[] = [];
   const end = clock.elapsed() + BUDGET_MS;
   let unreached: string | undefined;
   let afterSlow: string | undefined;
   for (const [i, { key, firing }] of ring.entries()) {
     c.signal?.throwIfAborted();
     const left = end - clock.elapsed();
-    if (left <= 0) {
+    if (left <= 0 || reads.left <= 0) {
       unreached ??= key;
       wait(key, outOfTime());
       continue;
     }
     const next = ring[i + 1]?.key;
+    const at = clock.now();
     try {
       const answer = await within(clock, next === undefined ? left : Math.min(left, KEY_MS), c, (lent) =>
-        stillAsked(client, lent, watch, firing, position),
+        stillAsked(client, lent, watch, firing, position, reads),
       );
       if (answer === 'late') {
         afterSlow ??= next;
         wait(key, outOfTime());
+      } else if (answer === 'unread') {
+        unreached ??= key;
+        wait(key, outOfTime());
+      } else if (answer === 'withdrawn') {
+        if (firing.kind === 'review')
+          withdrawn.push({ repo: firing.repo, id: firing.id, request: firing.request, at });
       } else if (answer === 'unknown') {
         // A large look can commit firings before its position.
         wait(key, new XinuError('tool_failed', 'the GitHub review request could not be confirmed yet'));
@@ -176,9 +204,13 @@ export async function githubConfirm(
   if (begin === undefined) delete turn.next;
   else turn.next = begin;
   // With no confirmed work the scheduler treats an empty result as gone, even with later keys.
-  if (kept.size === 0 && failure) throw failure;
+  if (kept.size === 0 && failure && withdrawn.length === 0) throw failure;
   const those = (of: ReadonlySet<string>) => keys.filter((key) => of.has(key));
-  return later.size > 0 ? { keys: those(kept), later: those(later) } : { keys: those(kept) };
+  return {
+    keys: those(kept),
+    ...(later.size > 0 ? { later: those(later) } : {}),
+    ...(withdrawn.length > 0 ? { withdrawn } : {}),
+  };
 }
 
 const outOfTime = (): XinuError =>

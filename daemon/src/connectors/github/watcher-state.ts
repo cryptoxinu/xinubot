@@ -1,3 +1,4 @@
+import type { Json } from '@xinu/proto';
 import type { GitHubFailure } from './client.ts';
 
 const MOST_BYTES = 64 * 1024;
@@ -16,7 +17,7 @@ type Times = Partial<Record<List, number>> & {
   began: Partial<Record<List, number>>;
   /** The last sighting among the marks that expired. An older item may be one of them. */
   expired?: Partial<Record<Kind, number>>;
-  /** For so many looks in a row a list was not seen whole, for whatever reason. */
+  /** Since when a list was not seen whole, for whatever reason. */
   behind?: Partial<Record<List, number>>;
   /** When an unseen item was last passed over because its age did not show whether it was new. */
   unsure?: number;
@@ -133,16 +134,61 @@ export function save(place: Place): Saved {
   return saved;
 }
 
-/** More looks than the longest turn takes when every list has further pages. At one in five minutes it is a day. */
-export const LONG_BEHIND = 288;
+/** By the clock, for a Mac that sleeps looks more seldom. */
+const LONG_BEHIND_MS = 86_400_000;
 
-/** `whole`: the lists that were seen whole in this look, of those that are due. */
-export function countBehind(place: Place, due: readonly List[], whole: ReadonlySet<List>): void {
+/**
+ * `whole`: the lists that were seen whole in this look, of those that are due. Whether one was behind for a day, also when
+ * that has ended with this look.
+ */
+export function wasLongBehind(
+  place: Place,
+  due: readonly List[],
+  whole: ReadonlySet<List>,
+  now: number,
+): boolean {
   const behind: Place['behind'] = {};
-  for (const list of due)
-    if (!whole.has(list)) behind[list] = Math.min(LONG_BEHIND, (place.behind?.[list] ?? 0) + 1);
+  let isLong = false;
+  for (const list of due) {
+    const since = place.behind?.[list] ?? now;
+    if (now - since >= LONG_BEHIND_MS) isLong = true;
+    if (!whole.has(list)) behind[list] = since;
+  }
   if (Object.keys(behind).length > 0) place.behind = behind;
   else delete place.behind;
+  return isLong;
+}
+
+/**
+ * So many requests of one repository wait or run at the most. Their marks are never given up, and with this they all have
+ * room, however many repositories were signed. What comes beyond it stays on the list at GitHub until there is room.
+ */
+export const mostOpen = (repos: number): number => Math.max(5, Math.floor(100 / repos));
+
+/** What GitHub said of a request when its firing was confirmed. */
+export interface Withdrawn {
+  repo: number;
+  id: number;
+  request: number;
+  /** When GitHub was asked. */
+  at: number;
+}
+/** Without it a request that is made again before the next look would be taken for the one that was taken back. */
+export function withdraw(position: Json, account: string, those: readonly Withdrawn[]): Json {
+  const state = position as State | null;
+  if (state?.account !== account) return position;
+  const places = { ...state.places };
+  for (const { repo, id, request, at } of those) {
+    const place = places[repo];
+    if (place === undefined) continue;
+    const asks = [...marks(place.asks)].map(
+      // A look that began after the question knows better.
+      (mark): Mark =>
+        mark[0] === id && mark[1] === request && mark[2] <= at ? [id, -request, at, null] : mark,
+    );
+    places[repo] = { ...place, asks: groups(asks) };
+  }
+  return { ...state, places };
 }
 
 /** Pull requests by repository of which a firing waits or runs. */
@@ -160,23 +206,30 @@ function apart([n, at, previous, deltas]: Group, held: ReadonlySet<number>): Gro
  * If even the compact form overflows, retain conservative evidence for dropped
  * IDs. A collision can hide a first sighting or retry of an item that is older
  * than the summary, never replay one. Report that loss on every look while the
- * summary is in use. A request that waits or runs is known by its mark alone, so those of `open` go last.
+ * summary is in use. A request that waits or runs is known by its mark alone, so those of `open` stay whatever comes.
+ * Of `deferred`, which found no room, the marks go last: without one the next look can take the request for an old one.
  */
-export function bound(state: State, reserved: number, open: Open): void {
+export function bound(state: State, reserved: number, open: Open, deferred: Open): void {
   const over = (): number => Buffer.byteLength(JSON.stringify(state)) + reserved - MOST_BYTES;
   if (over() <= 0) return;
-  const held = new Set<Group>();
-  for (const [repo, place] of Object.entries(state.places)) {
-    const pulls = open.get(Number(repo));
-    if (!pulls) continue;
-    place.asks = place.asks.flatMap((group) => apart(group, pulls));
-    for (const group of place.asks) if (pulls.has(group[3][0] ?? 0)) held.add(group);
-  }
+  const [held, last] = [new Set<Group>(), new Set<Group>()];
+  for (const [those, marked] of [
+    [open, held],
+    [deferred, last],
+  ] as const)
+    for (const [repo, place] of Object.entries(state.places)) {
+      const pulls = those.get(Number(repo));
+      if (!pulls) continue;
+      place.asks = place.asks.flatMap((group) => (held.has(group) ? [group] : apart(group, pulls)));
+      for (const group of place.asks) if (pulls.has(group[3][0] ?? 0)) marked.add(group);
+    }
   let excess = over();
   const all = Object.values(state.places).flatMap((place) =>
-    (['runs', 'asks'] as const).flatMap((kind) => place[kind].map((group) => ({ place, kind, group }))),
+    (['runs', 'asks'] as const).flatMap((kind) =>
+      place[kind].filter((group) => !held.has(group)).map((group) => ({ place, kind, group })),
+    ),
   );
-  all.sort((a, b) => Number(held.has(a.group)) - Number(held.has(b.group)) || a.group[1] - b.group[1]);
+  all.sort((a, b) => Number(last.has(a.group)) - Number(last.has(b.group)) || a.group[1] - b.group[1]);
   const dropped = new Set<Group>();
   for (const { place, kind, group } of all) {
     if (excess <= 0) break;

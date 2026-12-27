@@ -349,6 +349,8 @@ test('chats.ends: the name of the folder goes once its conversations are kept, o
   x.d.later(DAY + 1_000);
   importers.tidy('folder');
   assert.equal(inputs(x, other), 0);
+  const { state, pickAgain } = (await chatsOf(x, other)) ?? assert.fail('its line is gone');
+  assert.deepEqual([state, pickAgain], ['open', true], 'the list offers what no tap can bring');
   await assert.rejects(x.keepChats(other), conflict('folder_gone'));
 });
 

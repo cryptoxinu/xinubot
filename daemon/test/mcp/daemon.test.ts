@@ -9,9 +9,10 @@ import { startFixtureWeb } from '../support/fixture-web.ts';
 import { textOf } from '../support/loop-lab.ts';
 import { ownerOf } from '../support/mcp-owner.ts';
 import { until } from '../support/model-lab.ts';
+import { mandateApp } from '../support/mandate-app.ts';
 import { ON_MAC } from '../support/sandbox-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
-import { tempRoot } from '../support/temp-store.ts';
+import { NO_LABELS, tempRoot } from '../support/temp-store.ts';
 import { BACKGROUND, type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 
 const turn = (name: string, args: JsonObject): Turn => ({
@@ -92,6 +93,63 @@ test('mcp.daemon: the owner adds a server with a key, a bot finds its tool and a
   assert.deepEqual(d.rows("SELECT key FROM policy_items WHERE key LIKE 'mcp:%'"), []);
   assert.ok(!d.lines.join('').includes(key));
   d.script.check();
+});
+
+test('mcp.daemon_ordered: what the owner says word for word goes by "Always", and a yes of the model alone does not', async (t) => {
+  const web = await startFixtureWeb(t);
+  const s = fakeServer(web, {
+    tools: [{ name: 'make_task', description: 'Makes one', inputSchema: schema }],
+  });
+  // The id has the name in the configuration and the word of the owner.
+  const make = use('mcp:tickets-tickets:make_task', { title: 'Red' });
+  const made = [find('make a task'), make, says('It is made.')];
+  const turns = [...made, ...made, ...made];
+  const questions: string[] = [];
+  // It says yes to whatever it is asked about an order.
+  const d = await wholeDaemon(
+    t,
+    (seen) => {
+      const asked = seen.blocks.find((b) => b.text?.includes('</act>') === true)?.text;
+      if (asked === undefined) return turns.shift();
+      questions.push(asked);
+      const message = [...asked.matchAll(/^id: (\S+)$/gm)].at(-1)?.[1];
+      const quoted = { act: 'Add', receivers: ['Tickets'], content: ['Red'] };
+      return says(JSON.stringify({ ordered: true, message, ...quoted, time: 'now' }));
+    },
+    { web },
+  );
+  const owner = ownerOf(d);
+  const { id } = await owner.add({ mcpServers: { tickets: { url: s.url } } }, { label: 'Tickets' });
+  await owner.sign(id);
+  await owner.sign(id);
+  assert.equal(
+    await d.ask(await d.thread(), 'Add Red to Tickets.'),
+    'needs_owner',
+    d.lines.slice(-8).join(''),
+  );
+  const cards = () =>
+    d.rows("SELECT run_id, body FROM cards WHERE kind = 'approval' ORDER BY id").map((c) => ({
+      runId: String(c['run_id']),
+      body: JSON.parse(String(c['body'])) as ApprovalCard,
+    }));
+  const [first = assert.fail('there is no card')] = cards();
+  await mandateApp(d, d.phone).fromNowOn(first.body);
+  assert.equal(await d.settled(first.runId, 'needs_owner'), 'succeeded', d.lines.slice(-8).join(''));
+  assert.deepEqual([s.calls.length, questions.length], [1, 0]);
+
+  // Now the bot has read something private, which "Always" does not cover.
+  const knowing = async (): Promise<string> => {
+    const thread = await d.thread();
+    const labels = { ...NO_LABELS, private: true, privateSources: ['mail:box'] };
+    d.store.tx((tx) => d.host.port('labels').add(tx, thread, labels, ''));
+    return thread;
+  };
+  assert.equal(await d.ask(await knowing(), 'Add Red to Tickets.'), 'succeeded', d.lines.slice(-8).join(''));
+  assert.deepEqual([s.calls.length, questions.length], [2, 1]);
+  assert.equal(await d.ask(await knowing(), 'Add Red to Tickets tomorrow.'), 'needs_owner');
+  assert.deepEqual([s.calls.length, questions.length], [2, 2]);
+  assert.match(cards().at(-1)?.body.rule ?? '', /tight\.disclosure/);
+  assert.match(questions[1] ?? '', /<owner_said>\nid: \S+\nAdd Red to Tickets tomorrow\.\n<\/owner_said>/);
 });
 
 test('prefix.tokens: ten servers with sixty tools cost at most 150 tokens, and the next fifty nothing', async (t) => {

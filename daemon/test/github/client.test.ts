@@ -22,6 +22,7 @@ const run = {
   run_attempt: 2,
   workflow_id: 20,
   actor: { id: 7 },
+  repository: { id: 10 },
   head_repository: { id: 10 },
   head_branch: 'main',
   status: 'completed',
@@ -32,6 +33,8 @@ const pull = {
   id: 41,
   number: 3,
   state: 'open',
+  base: { repo: { id: 10 } },
+  head: { repo: { id: 10 } },
   requested_reviewers: [{ id: 7 }],
   author_association: 'MEMBER',
   title: 'outside text',
@@ -53,7 +56,7 @@ function start(...answers: Got[]) {
     },
   };
   const clock = new FakeClock();
-  const repos = [repo];
+  const repos: Record<string, { id: number }> = { [repo]: { id: 10 } };
   return { client: new GitHubClient({ http, clock, repos }), sent, repos, http, clock };
 }
 
@@ -99,7 +102,7 @@ test('github.read_only: only the signed repositories, GitHub API and fixed GETs'
 
 test('github.read_only: reject other paths, repositories, credentials and states before transport', async () => {
   const { client, sent, http, clock, repos } = start();
-  repos.push('sample/other');
+  repos['sample/other'] = { id: 12 };
   for (const value of [
     'sample/..',
     '../project',
@@ -518,10 +521,10 @@ test('github.stale: exactly 100 other successes are conclusive, a busier workflo
       total_count: 1,
     }),
   );
-  assert.equal(await client.hasLaterSuccess(c, repo, failed), false);
+  assert.equal(await client.hasLaterSuccess(c, repo, failed, plenty()), false);
   assert.equal(sent.length, 1);
-  assert.equal(await client.hasLaterSuccess(c, repo, failed), false);
-  assert.equal(await client.hasLaterSuccess(c, repo, failed), true);
+  assert.equal(await client.hasLaterSuccess(c, repo, failed, plenty()), false);
+  assert.equal(await client.hasLaterSuccess(c, repo, failed, plenty()), true);
   for (const index of [2, 4]) {
     const url = sent[index]?.url;
     assert.ok(url);
@@ -540,7 +543,7 @@ test('github.stale: a truncated list of successes cannot prove the failure stand
     reply({ workflow_runs: green, total_count: 200 }),
     reply({ workflow_runs: [], total_count: 2 }),
   );
-  await assert.rejects(client.hasLaterSuccess(c, repo, failed), { code: 'provider_error' });
+  await assert.rejects(client.hasLaterSuccess(c, repo, failed, plenty()), { code: 'provider_error' });
 });
 
 test('github.stale: a run without a branch can still recover by rerun on a later page', async () => {
@@ -551,7 +554,7 @@ test('github.stale: a run without a branch can still recover by rerun on a later
       total_count: 101,
     }),
   );
-  assert.equal(await client.hasLaterSuccess(c, repo, { ...failed, branch: null }), true);
+  assert.equal(await client.hasLaterSuccess(c, repo, { ...failed, branch: null }, plenty()), true);
   assert.equal(sent[1]?.url.href, sent[0]?.url.href + '&page=2');
 });
 
@@ -658,6 +661,14 @@ test('github.log: it is followed to no other place, and not twice', async () => 
   await assert.rejects(start().client.logEnd(c, 'sample/other', 8), { code: 'policy_blocked' });
 });
 
+const [SHA, BASE, NEWER] = ['a', 'b', 'c'].map((x) => x.repeat(40)) as [string, string, string];
+/** A pull request between the repositories with these ids. */
+const between = (base: number, head: number, number: number, at = SHA) => ({
+  number,
+  base: { sha: BASE, repo: { id: base } },
+  head: { sha: at, repo: { id: head } },
+});
+
 test('github.read: the failed jobs of just this attempt, the run, and the change with its files', async () => {
   const job = (id: number, conclusion: string) => ({
     ...{ id, name: `job ${id}`, conclusion },
@@ -666,11 +677,12 @@ test('github.read: the failed jobs of just this attempt, the run, and the change
       { name: 'test', conclusion },
     ],
   });
+  const about = { ...run, name: 'Checks', display_title: 'Add a page', head_sha: SHA };
   const { client, sent } = start(
     reply({ jobs: [job(1, 'success'), job(2, 'failure'), job(3, 'timed_out')] }),
-    reply({ name: 'Checks', display_title: 'Add a page', pull_requests: [{ number: 4 }] }),
-    reply({ name: 'Checks', display_title: 'Add a page', pull_requests: [] }),
-    reply({ title: 'Add a page', body: null, changed_files: 3 }),
+    reply({ ...about, pull_requests: [between(12, 10, 3), between(10, 12, 3), between(10, 10, 4)] }),
+    reply({ ...about, pull_requests: [] }),
+    reply({ ...pull, ...between(10, 10, 4), title: 'Add a page', body: null, changed_files: 3 }),
     reply([
       { filename: 'a.ts', status: 'modified', patch: '+one' },
       { filename: 'b.png', status: 'added' },
@@ -680,9 +692,9 @@ test('github.read: the failed jobs of just this attempt, the run, and the change
     { id: 2, name: 'job 2', steps: ['test'] },
     { id: 3, name: 'job 3', steps: ['test'] },
   ]);
-  const about = { workflow: 'Checks', title: 'Add a page' };
-  assert.deepEqual(await client.runAbout(c, repo, 30), { ...about, pullNumber: 4 });
-  assert.deepEqual(await client.runAbout(c, repo, 30), { ...about, pullNumber: null });
+  const known = { workflow: 'Checks', title: 'Add a page', sha: SHA, branch: 'main' };
+  assert.deepEqual(await client.runAbout(c, repo, 30), { ...known, pull: { number: 4, base: BASE } });
+  assert.deepEqual(await client.runAbout(c, repo, 30), { ...known, pull: null });
   assert.deepEqual(await client.change(c, repo, 4), {
     ...{ title: 'Add a page', description: '', more: true },
     files: [
@@ -700,4 +712,115 @@ test('github.read: the failed jobs of just this attempt, the run, and the change
     ],
   );
   assert.ok(sent.every((q) => q.method === 'GET' && q.body === undefined));
+});
+
+test('github.read: the change is that of the commit that failed, and one that moved on since is said to be old', async () => {
+  const files = [{ filename: 'a.ts', status: 'modified', patch: '+one' }];
+  const read = [{ name: 'a.ts', status: 'modified', patch: '+one' }];
+  const about = { workflow: 'Checks', title: 'Add a page', sha: SHA, branch: 'topic/a page' };
+  const at = 'https://api.github.com/repos/sample/project';
+  for (const [now, isOld] of [
+    [SHA, false],
+    [NEWER, true],
+  ] as const) {
+    const { client, sent } = start(
+      reply({ ...pull, ...between(10, 10, 4, now), title: 'Add a page', body: 'It was missing.' }),
+      reply({ files }),
+    );
+    assert.deepEqual(await client.checked(c, repo, { ...about, pull: { number: 4, base: BASE } }), {
+      change: { title: 'Add a page', description: 'It was missing.', files: read, more: false },
+      isOld,
+    });
+    assert.deepEqual(
+      sent.map((q) => q.url.href),
+      [`${at}/pulls/4`, `${at}/compare/${BASE}...${SHA}?per_page=1`],
+    );
+  }
+  // Without a pull request it is what the commit did to the one before it.
+  const commit = reply({ commit: { message: 'fix: a page\n\nIt was missing.' }, files });
+  for (const [answer, isOld] of [
+    [reply({ object: { sha: SHA } }), false],
+    [reply({ object: { sha: NEWER } }), true],
+    [reply({}, {}, 404), true],
+  ] as const) {
+    const { client, sent } = start(commit, answer);
+    assert.deepEqual(await client.checked(c, repo, { ...about, pull: null }), {
+      change: { title: 'fix: a page', description: 'It was missing.', files: read, more: false },
+      isOld,
+    });
+    assert.deepEqual(
+      sent.map((q) => q.url.href),
+      [`${at}/commits/${SHA}`, `${at}/git/ref/heads/topic/a%20page`],
+    );
+  }
+});
+
+test('github.identity: no answer about another repository than the signed one is used, also under the same name', async () => {
+  const other = { repo: { id: 12 }, sha: SHA };
+  const moved = { ...pull, base: other, head: other };
+  const about = { ...run, repository: { id: 12 }, name: 'Checks', display_title: 'x', head_sha: SHA };
+  const checked = { workflow: 'x', title: 'x', sha: SHA, branch: 'main', pull: { number: 3, base: BASE } };
+  const reads: [unknown, (client: GitHubClient) => Promise<unknown>][] = [
+    [[moved], (client) => client.reviews(c, repo, 7)],
+    [moved, (client) => client.review(c, repo, 3, 7)],
+    [{ ...moved, state: 'closed' }, (client) => client.review(c, repo, 3, 7)],
+    [moved, (client) => client.change(c, repo, 3)],
+    [moved, (client) => client.checked(c, repo, checked)],
+    [{ workflow_runs: [about] }, (client) => client.runs(c, repo, 'failure')],
+    [about, (client) => client.failedRun(c, repo, 30)],
+    [about, (client) => client.runAbout(c, repo, 30)],
+  ];
+  for (const [answer, read] of reads) {
+    const { client, sent } = start(reply(answer));
+    await assert.rejects(read(client), { code: 'not_found' }, read.toString());
+    assert.equal(sent.length, 1, 'nothing more is asked of the other one');
+  }
+  // By its name alone a repository can only be identified.
+  const { http, clock, sent } = start();
+  const named = new GitHubClient({ http, clock, repos: [repo] });
+  await assert.rejects(named.review(c, repo, 3, 7), { code: 'policy_blocked' });
+  await assert.rejects(named.runs(c, repo, 'failure'), { code: 'policy_blocked' });
+  assert.equal(sent.length, 0);
+});
+
+test('github.outside: a branch of a fork is from outside, whoever wrote it', async () => {
+  for (const head of [{ repo: { id: 12 } }, { repo: null }, null]) {
+    const { client } = start(reply({ ...pull, author_association: 'OWNER', head }));
+    assert.equal((await client.review(c, repo, 3, 7))?.insider, false);
+  }
+});
+
+test('github.stale: the pages of a busy workflow are counted, and without a read left nothing is concluded', async () => {
+  const busy = reply({ workflow_runs: green, total_count: 5000 }, next);
+  const { client, sent } = start(busy);
+  const reads = { left: 1 };
+  assert.equal(await client.hasLaterSuccess(c, repo, failed, reads), null);
+  assert.equal(reads.left, 0);
+  assert.equal(sent.length, 1);
+});
+
+test('github.reach: one of each kind is read, of a private repository first', async () => {
+  const row = (name: string, isPrivate: boolean) => ({ full_name: name, private: isPrivate });
+  const all = reply([row('sample/open', false), row('sample/closed', true)]);
+  const no = reply({}, {}, 403);
+  const { client, sent } = start(all, reply({}), reply([]), reply([]));
+  assert.deepEqual(await client.reach(c), { hasRepository: true, refused: [] });
+  const at = 'https://api.github.com/repos/sample/closed';
+  assert.deepEqual(
+    sent.map((q) => q.url.href),
+    [
+      'https://api.github.com/user/repos?sort=pushed&per_page=100',
+      ...[`${at}/actions/runs?per_page=1`, `${at}/pulls?per_page=1`, `${at}/commits?per_page=1`],
+    ],
+  );
+  const reach = (...answers: Got[]) => start(...answers).client.reach(c);
+  assert.deepEqual(await reach(all, no, reply({}, {}, 404), no), {
+    hasRepository: true,
+    refused: ['runs', 'pulls', 'commits'],
+  });
+  // An empty repository has no commits, and says so only to who may read them.
+  assert.deepEqual((await reach(all, reply({}), reply([]), reply({}, {}, 409))).refused, []);
+  assert.deepEqual(await reach(reply([])), { hasRepository: false, refused: [] });
+  await assert.rejects(reach(all, reply({}, {}, 503)), { reason: 'server_unreachable' });
+  await assert.rejects(reach(all, reply({}, { 'retry-after': '60' }, 429)), { code: 'provider_capacity' });
 });

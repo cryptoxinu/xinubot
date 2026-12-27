@@ -1,7 +1,9 @@
+import type { Json } from '@xinu/proto';
 import { diffOf } from '../../bots/git/lines.ts';
 import { visible } from '../../policy/odd-characters.ts';
 import type { PinnedFile } from '../pinned-copy.ts';
 import { bytesIn, plainText } from './files.ts';
+import type { GitAt } from './git/address.ts';
 import { type Clean, type ImportSource, type TrustReport, pathLine } from './types.ts';
 
 const [MOST_OF_ONE, MOST_OF_ALL] = [100_000, 400_000];
@@ -61,9 +63,21 @@ const FROM: Readonly<Record<ImportSource['kind'], string>> = {
   folder: 'From a folder of yours.',
   archive: 'From an archive that you chose.',
   catalogue: 'From a catalogue that you chose.',
+  git: 'From a repository on the web.',
   previous: 'The version that was installed before; its copy is still here.',
 };
 
+/** One of several in a line, so that nobody takes a space or a comma in it for the end of it. */
+const quoted = (x: string): string => (/^[\w@%+=:./*~$<>-]+$/.test(x) ? x : JSON.stringify(x));
+const said = (v: Json | undefined): string => (typeof v === 'string' ? v : '');
+
+/** Where it was fetched from. The commit pins every byte; the name that it was asked for by can mean another one tomorrow. */
+const placeOf = ({ url, commit, version, subdir }: GitAt): string =>
+  [
+    `${url}, commit ${commit}`,
+    ...(version === undefined ? [] : [`which was called ${version} when it was fetched`]),
+    ...(subdir === undefined ? [] : [`the folder ${quoted(subdir)}`]),
+  ].join(', ');
 /** What the owner signs to have a plug-in installed. All words of its author stand behind a mark of ours. */
 export function installText(
   r: TrustReport,
@@ -78,12 +92,27 @@ export function installText(
   }[why];
   const list = (head: string, all: readonly string[]): string[] =>
     all.length === 0 ? [] : ['', head, ...all.map((x) => `  - ${x}`)];
+  const asks = (what: string, all: readonly string[]): string =>
+    all.length === 0 ? '' : `\n      ${what}: ${all.map(quoted).join(', ')}`;
   const of = (kind: string): string[] =>
     r.items.flatMap((i) => {
       if (i.kind !== kind) return [];
       if (i.kind === 'script') return [`${i.path} (${i.sha256})`];
-      if (i.kind === 'local_server') return [`${i.name}: ${i.commandLine.join(' ')}`];
-      if (i.kind === 'remote_server') return [`${i.name}: ${i.origin}`];
+      if (i.kind === 'local_server')
+        return [
+          [
+            `${i.name}: ${i.commandLine.map(quoted).join(' ')}`,
+            asks('wants to reach', i.hosts),
+            asks('wants to read', i.readPaths),
+            asks('wants to write', i.writePaths),
+            asks('sets or wants the variables', i.secrets),
+            asks('also names, which nobody here reads', i.more),
+          ].join(''),
+        ];
+      if (i.kind === 'remote_server')
+        return [
+          `${i.name}: ${i.origin}${asks('wants the headers', i.secrets)}${asks('also names, which nobody here reads', i.more)}`,
+        ];
       return [`${i.name}${i.command === true ? ', which only you start' : ''}: ${i.description}`];
     });
   return [
@@ -93,6 +122,12 @@ export function installText(
     ...(r.version === undefined ? [] : [`Its version, as it says: ${r.version}`]),
     ...(r.author === undefined ? [] : [`Its author, as it says: ${r.author}`]),
     FROM[r.source.kind],
+    ...(r.git === undefined ? [] : [`Its repository: ${placeOf(r.git)}`]),
+    ...(r.previous === undefined || (r.git === undefined && r.previous.git === undefined)
+      ? []
+      : [
+          `The version that is installed came from: ${r.previous.git === undefined ? 'no repository' : placeOf(r.previous.git)}`,
+        ]),
     `${r.files} files. Nothing in it has run, and this turns nothing on.`,
     ...(why === 'update' || why === 'back'
       ? ['Skills that are the same as before stay as they are. New and changed ones are off.']
@@ -101,6 +136,10 @@ export function installText(
     ...list('Programs of its skills. They do not run before Xinu Bot has containers:', of('script')),
     ...list('Programs with tools. They do not run before Xinu Bot has containers:', of('local_server')),
     ...list('Servers on the web. This connects none of them:', of('remote_server')),
+    ...list(
+      'Values that you would fill in. Nothing asks for them yet:',
+      Object.entries(r.variables ?? {}).map(([name, what]) => `${name}: ${said(what)}`),
+    ),
     ...list(
       'Not supported. It will never run:',
       r.unsupported.map((u) => `${u.kind}: ${u.path}`),

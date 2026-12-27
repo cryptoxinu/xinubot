@@ -75,7 +75,13 @@ test('github.tools: the model sees no tools and unsolicited calls never reach th
         { name: 'tool_call', args: { op: 'call', name: 'mcp:github:read', operation: 'call', args: {} } },
       ),
     ],
-    { rules: () => registerTriggerSource('registered:github', new Feed()) },
+    {
+      rules: () => {
+        const feed = new Feed();
+        feed.names = (_r, _w, keys) => keys.map((k) => `place ${k}`);
+        registerTriggerSource('registered:github', feed);
+      },
+    },
   );
   make(
     daily({
@@ -87,8 +93,15 @@ test('github.tools: the model sees no tools and unsolicited calls never reach th
     }),
   );
   const plain = await fires('check:1');
-  assert.equal(plain['occurrence'], 'nothing_to_do');
+  assert.deepEqual([plain['occurrence'], plain['state']], ['done', 'nothing_to_do']);
   assert.deepEqual(x.script.seen[0]?.tools, []);
+  const cards = () =>
+    x
+      .rows(
+        "SELECT json_extract(body, '$.markdown') AS says, created_by FROM cards WHERE kind = 'text' ORDER BY rowid",
+      )
+      .map((row) => ({ ...row }));
+  assert.deepEqual(cards(), [{ says: 'The build failed.', created_by: 'engine' }]);
   await x.ask(String(plain['thread_id']), 'What can I do?');
   assert.ok(x.script.seen[1]?.tools.includes('send_card'));
   const run = await fires('check:2');
@@ -101,7 +114,15 @@ test('github.tools: the model sees no tools and unsolicited calls never reach th
   assert.match(JSON.stringify(x.script.seen[0]?.blocks), /Answer in plain text without tools/);
   assert.deepEqual(read, []);
   assert.deepEqual(x.rows("SELECT id FROM steps WHERE run_id = ? AND kind = 'tool'", String(run['id'])), []);
-  assert.deepEqual(x.rows("SELECT id FROM cards WHERE kind = 'text'"), []);
+  // Nothing of what it asked for is on a card. The owner hears that something came, and that no answer did.
+  assert.equal(run['occurrence'], 'failed');
+  assert.deepEqual(
+    cards().map((c) => c['says']),
+    [
+      'The build failed.',
+      '“Look at the shop” has nothing to say about what started it: the model could not finish.\n\nLook for yourself: place check:2',
+    ],
+  );
 });
 
 test('run.session: each firing begins anew, and has the tools that its version names and no other', async (t) => {

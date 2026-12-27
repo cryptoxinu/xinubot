@@ -20,6 +20,8 @@ export interface Mandate extends Pick<
   why?: string;
   issuedAt: number;
   stoppedAt?: number;
+  /** Only for this device. Absent: for all of them. It is no part of what was signed. */
+  privateTo?: string;
   signed: OwnerSigned;
 }
 
@@ -27,6 +29,7 @@ const parsed = <T>(v: unknown): T => JSON.parse(String(v)) as T;
 
 export function mandateOf(row: Row): Mandate {
   const [source, why, stopped] = [row['source'], row['state_reason'], row['stopped_at']];
+  const privateTo = row['private_to'];
   return {
     ...{ id: String(row['id']), version: Number(row['version']), revision: Number(row['revision']) },
     ...{ bot: String(row['bot']), space: String(row['space']), everyday: row['everyday'] === 1 },
@@ -38,6 +41,7 @@ export function mandateOf(row: Row): Mandate {
     ...{ notAfter: Number(row['not_after']) },
     ...(why === null ? {} : { why: String(why) }),
     ...(stopped === null ? {} : { stoppedAt: Number(stopped) }),
+    ...(typeof privateTo === 'string' ? { privateTo } : {}),
     signed: {
       ...{ body: String(row['body']), keyId: String(row['key_id']), signature: String(row['signature']) },
     },
@@ -53,13 +57,22 @@ export function readMandate(r: Reader, id: string): Mandate {
   if (m === null) throw new XinuError('not_found', 'no such mandate');
   return m;
 }
-/** What "From now on" adds to: the one everyday mandate of a bot in a space that has not ended. */
-export function everydayOf(r: Reader, bot: string, space: string): Mandate | null {
+/**
+ * What "From now on" adds to: the one everyday mandate of a bot in a space that has not ended. The shared talks have one,
+ * and the private ones of each device have their own.
+ */
+export function everydayOf(
+  r: Reader,
+  bot: string,
+  space: string,
+  privateTo: string | null = null,
+): Mandate | null {
   const row = r
     .prepare(
-      `SELECT * FROM mandates WHERE bot = ? AND space = ? AND everyday = 1 AND state IN ('in_force', 'suspended')`,
+      `SELECT * FROM mandates WHERE bot = ? AND space = ? AND private_to IS ? AND everyday = 1
+         AND state IN ('in_force', 'suspended')`,
     )
-    .get([bot, space]);
+    .get([bot, space, privateTo]);
   return row === undefined ? null : mandateOf(row);
 }
 

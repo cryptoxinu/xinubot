@@ -268,6 +268,11 @@ export function githubPoll() {
     const reserved =
       Buffer.byteLength(JSON.stringify({ position: null, ...rest, told: {} })) + names.length * TOLD_BYTES;
     const found = githubLook(watch, previous?.position ?? null, answers, now, reserved);
+    // GitHub would say that nothing has changed on such a list, and what waits there would never be found.
+    for (const name of found.deferred) {
+      const last = next[name]?.reviews;
+      if (last) last.etag = null;
+    }
     const gone = names.filter((name) => retry[`${watch.account}:${ownerId}:${watch.repos[name]?.id}`]);
     const behind = found.behind.filter((name) => !gone.includes(name));
     const { tells, told } = githubTells(watch.repos, { ...found, gone, behind }, previous?.told ?? {}, now);
