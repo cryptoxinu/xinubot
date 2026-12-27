@@ -33,6 +33,14 @@
     @ObservationIgnored public var also: String?
     @ObservationIgnored public var checked: Result<HousePart, HouseError> = .failure(.noWord)
     @ObservationIgnored public var checkedAt = SampleHouse.evening + 2000
+    /// The looks at cameras that were asked for, those that were said to be open still, and those that were closed.
+    @ObservationIgnored public private(set) var looks: [(part: PartId, rev: Int, id: String)] = []
+    @ObservationIgnored public private(set) var kepts: [String] = []
+    @ObservationIgnored public private(set) var closed: [String] = []
+    @ObservationIgnored public var looking: Result<HouseLookAnswer.Refused?, HouseError> =
+      .success(nil)
+    /// How the word that the view is open ends.
+    @ObservationIgnored public var keeping: HouseError?
     @ObservationIgnored private let feed = HouseFeed()
 
     public init(_ view: HouseView) { self.view = view }
@@ -95,6 +103,20 @@
       return pairing
     }
     public func putAway(candidate key: String) async throws { putAway.append(key) }
+    public func frames(of look: String) -> AsyncStream<HouseFrame> { feed.frames(of: look) }
+    public func show(_ frame: HouseFrame) { feed.show(frame) }
+    public func look(
+      _ part: PartId, rev: Int, view: String, id: String
+    ) async throws -> HouseLookAnswer {
+      looks.append((part, rev, id))
+      if let refused = try looking.get() { return HouseLookAnswer(refused: refused) }
+      return HouseLookAnswer(id: id, until: SampleHouse.evening + 300_000)
+    }
+    public func keepLooking(_ id: String) async throws {
+      kepts.append(id)
+      if let keeping { throw keeping }
+    }
+    public func endLook(_ id: String) async { closed.append(id) }
     public func removeDevice(_ id: String) async throws -> HouseRemoveAnswer {
       removed.append(id)
       return HouseRemoveAnswer(removed: [id], answered: true)

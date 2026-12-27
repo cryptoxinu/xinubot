@@ -29,6 +29,9 @@
     public fileprivate(set) var acts: [HouseActRequest] = []
     public fileprivate(set) var changes: [(route: String, body: JSONObject)] = []
     public fileprivate(set) var reads = 0
+    /// The looks at cameras that were asked for, and every other word on one, in order.
+    public fileprivate(set) var looks: [HouseLookRequest] = []
+    public fileprivate(set) var lookWords: [String] = []
     fileprivate var answers: [String: Data] = [:]
 
     public init(_ view: HouseView) { self.view = view }
@@ -44,6 +47,8 @@
         house?.view.asOf = time
         return try encodedHouse(house!.view)
       }
+      // No mutations: they have no id of an operation, and nothing of them is kept.
+      if words.count > 1, words[1] == "look" { return try look(method, words, body) }
       let fields = try JSONDecoder().decode(JSONObject.self, from: body)
       guard case .string(let op)? = fields["clientOpId"] else { throw refusal(.invalidArgument) }
       if let stored = house?.answers["\(device) \(op)"] { return stored }
@@ -71,6 +76,23 @@
       }
       house?.answers["\(device) \(op)"] = answer
       return answer
+    }
+
+    private func look(_ method: String, _ words: [String], _ body: Data) throws -> Data {
+      guard words.count == 2 else {
+        house?.lookWords.append("\(method) /\(words.joined(separator: "/"))")
+        return Data("{}".utf8)
+      }
+      let request = try JSONDecoder().decode(HouseLookRequest.self, from: body)
+      house?.looks.append(request)
+      guard let camera = part(request.part)?.look, camera.picture, camera.rev == request.partRev
+      else { return try encodedHouse(HouseLookAnswer(refused: .conflict)) }
+      return try encodedHouse(HouseLookAnswer(id: request.requestId, until: time + 300_000))
+    }
+
+    /// A piece of a look, as the stream brings it.
+    public func show(_ frame: HouseFrame) {
+      say(LiveFrame(at: time, payload: .houseFrame(frame)))
     }
 
     private var time: Millis { now().millis }

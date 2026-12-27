@@ -83,6 +83,31 @@ import XinuProtocol
     #expect(OwnerWords.act(harmless) == "It doesn't heat anything")
   }
 
+  /// The sheet for the picture says that the sound stays off, and both name the other people.
+  @Test func thePillsOfACamera() {
+    let picture = { (on: Bool) in
+      OwnerBody.houseCamera(
+        OwnerHouseCamera(
+          expiresAt: 0, epoch: 1, deviceId: "", nonce: "", part: "", name: "Porch", on: on))
+    }
+    let sound = { (on: Bool) in
+      OwnerBody.houseCameraSound(
+        OwnerHouseCameraSound(
+          expiresAt: 0, epoch: 1, deviceId: "", nonce: "", part: "", name: "Porch", on: on))
+    }
+    #expect(OwnerWords.title(picture(true)) == "Switch on the picture of Porch")
+    #expect(OwnerWords.title(sound(false)) == "Switch off the sound of Porch")
+    #expect(OwnerWords.act(sound(true)) == "Switch on")
+    #expect(
+      OwnerWords.fields(picture(true)).first { $0.name == "Sound" }?.value.hasPrefix("Stays off")
+        == true)
+    for sheet in [picture(true), sound(true)] {
+      let words = OwnerWords.fields(sheet).first { $0.name == "Other people" }?.value
+      #expect(words?.hasPrefix("Other people may be seen and heard here.") == true)
+    }
+    #expect(!OwnerWords.fields(picture(false)).contains { $0.name == "Other people" })
+  }
+
   /// The owner signs for one page, so its whole address stands there and not only the name of the site.
   @Test func thePillsOfASignIn() {
     let login = { (keep: Bool, host: String) in

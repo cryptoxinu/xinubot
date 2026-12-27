@@ -66,6 +66,9 @@ public final class RoomsModel {
   /// An adding whose page was closed. It goes on, and its end is kept for the page.
   var left: AddingModel?
 
+  /// Opens the sheet on which the owner signs. The app has it, not this page.
+  @ObservationIgnored public var signs: ((OwnerBody) -> Void)?
+
   @ObservationIgnored private var isFollowed = false
   @ObservationIgnored private var isLinked = false
   /// Those who wait for a way to the server.
