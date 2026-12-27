@@ -371,7 +371,9 @@ extension Store {
     return count
   }
 
-  /// Ends quietly when the store closes, as it does when the phone locks.
+  /// Ends quietly when the store closes, as it does when the phone locks. A single look that fails ends nothing: when a
+  /// task is cancelled while it writes, SQLite can break off the look that follows that write. It begins anew then, with
+  /// what holds now, or the screen would stay as it was for as long as it is open.
   func stream<T: Sendable & Equatable>(
     _ fetch: @escaping @Sendable (Database) throws -> T
   ) -> AsyncStream<T> {
@@ -379,14 +381,26 @@ extension Store {
       of: T.self, bufferingPolicy: .bufferingNewest(1))
     let observation = ValueObservation.tracking(fetch).removeDuplicates()
     let task = Task { [db] in
-      do {
-        for try await value in observation.values(in: db) { continuation.yield(value) }
-      } catch {}
+      var last: T?
+      var failures = 0
+      while failures < Self.looksInVain, !Task.isCancelled {
+        do {
+          for try await value in observation.values(in: db) {
+            failures = 0
+            if value != last { continuation.yield(value) }
+            last = value
+          }
+          break
+        } catch { failures += 1 }
+      }
       continuation.finish()
     }
     continuation.onTermination = { _ in task.cancel() }
     return stream
   }
+
+  /// So often in a row nothing can be read before a store counts as closed.
+  private static let looksInVain = 3
 }
 
 /// The steps of SQLite's machine. They are the same on every computer, however busy it is. Each statement counts by whole
