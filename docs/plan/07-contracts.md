@@ -322,7 +322,7 @@ stored in `events`.
 | `step.progress` | `runId`, `tool`, `summary` (a short code-written line, never model text) |
 | `card.created`, `card.updated`, `card.seen` | card; `card.seen` records that a client showed it to the owner. `card.updated` carries `resolvedBy` and `resolvedAt` once resolved; `card.seen` carries `deviceId` |
 | `draft.changed` | `draftId`, `cardId`, `rev`, `state`, `actionId?`, `undoUntil?`, `handoff?`, `editedAt` |
-| `action.state` | `actionId`, `state`, `receipt?`, `receiptLevel?` |
+| `action.state` | `actionId`, `state`, `receipt?`, `receiptLevel?`, `ordered?` (`messageId`, `text`: once it has gone out by the owner's own order and no card, CHANGES 1404) |
 | `approval.requested` | `actionId`, card |
 | `approval.resolved` | `actionId`, `decision`, `deviceId` |
 | `grant.changed` | `grantId`, `state`, `uses`, `notAfter` |

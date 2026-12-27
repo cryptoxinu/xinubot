@@ -99,6 +99,12 @@ export function registerSettings(o: {
       // What a server publishes changes at any time. Signed is that the server may be read.
       return at.tool === RESOURCES ? s.digest : (openTool(r, s, at.tool)?.offered.digest ?? null);
     },
+    schemaOf(r, name) {
+      const at = partsOfKey(name);
+      const s = at === null ? null : findServer(r, at.server);
+      if (at === null || at.tool === null || s === null) return null;
+      return openTool(r, s, at.tool)?.offered.schema ?? null;
+    },
     sourceOf(r, name) {
       const at = partsOfKey(name);
       const s = at === null ? null : findServer(r, at.server);

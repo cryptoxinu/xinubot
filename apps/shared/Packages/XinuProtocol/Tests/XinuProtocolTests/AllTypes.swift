@@ -330,6 +330,7 @@ let allTypes: [String: any (Codable & Equatable & Sendable).Type] = [
   "CardSeen": CardSeen.self,
   "DraftChanged": DraftChanged.self,
   "ActionStateChanged": ActionStateChanged.self,
+  "OrderedBy": OrderedBy.self,
   "ApprovalRequested": ApprovalRequested.self,
   "ApprovalResolved": ApprovalResolved.self,
   "GrantChanged": GrantChanged.self,
