@@ -173,7 +173,7 @@ export class Systems {
     if (s.state === 'removed') throw new XinuError('conflict', 'this system was removed');
     if (s.state === state) return s;
     const next = this.#move(t, s, state, reason);
-    for (const a of this.#automations(t, s)) this.p.jobs().halt(t, a);
+    for (const a of this.#automations(t, s)) this.p.halts(t, a);
     this.announce(t, next);
     return next;
   }

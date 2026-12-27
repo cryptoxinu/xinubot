@@ -24,6 +24,7 @@ export const PARTS: Readonly<Record<string, string>> = {
   browser: 'The browser of your bots',
   credentials: 'Signing in on websites',
   errands: 'Forms on the web',
+  systems: 'Systems that your bots build',
   voices: 'Drafts in your voice',
   outbound: 'Sending your drafts',
   computers: 'The computers of your bots',

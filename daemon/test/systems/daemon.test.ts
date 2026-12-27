@@ -11,6 +11,7 @@ import { says } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
 import { plainRunner } from '../support/plain-runner.ts';
 import { beginNow } from '../support/triggers-now.ts';
+import { wholeDaemon } from '../support/whole-daemon.ts';
 import type { Turn } from '../support/scripted-provider/script.ts';
 import { DAY, logOf, reads, system, systemDay, tries } from './day.ts';
 import { COUNTS, PRICES, type Sample, byHand, cron, pricesOf, pull } from './samples.ts';
@@ -405,10 +406,10 @@ test('purge.derived: with the talk that it was made of, a system, what it kept a
   assert.deepEqual(d.rows("SELECT 1 FROM cursors WHERE account_id GLOB '*counter*'"), []);
 });
 
-test('system.disowned: what a device that was never the owner’s had made stands still, and is named', async (t) => {
+/** The module as it is, and what it does when a device is taken back is kept for the test. */
+function listener(): { module: (root: string) => DaemonModule; heard: () => OnDisowned } {
   let heard: OnDisowned | null = null;
-  /** The module as it is, and what it does when a device is taken back is kept for the test. */
-  const listening = (root: string): DaemonModule => {
+  const module = (root: string): DaemonModule => {
     const m = systemsModule({ dir: { root }, sandbox: plainRunner });
     return {
       ...m,
@@ -430,17 +431,41 @@ test('system.disowned: what a device that was never the owner’s had made stand
       },
     };
   };
+  return { module, heard: () => heard ?? assert.fail('it listens to nobody') };
+}
+
+test('system.disowned: what a device that was never the owner’s had made stands still, and is named', async (t) => {
+  const { module, heard } = listener();
   const y = await counter(t, [], byHand(COUNTS), {
-    swapSystems: listening,
+    swapSystems: module,
   });
   const { d } = y;
   const run = String(d.rows('SELECT run_id FROM system_versions')[0]?.['run_id']);
   const say = (runs: string[]): readonly string[] =>
-    d.store.tx((tx) => (heard ?? assert.fail())(tx, { devices: [], runs, by: d.phone.id, deeds: [] }));
+    d.store.tx((tx) => heard()(tx, { devices: [], runs, by: d.phone.id, deeds: [] }));
   assert.deepEqual(say(['run_other']), []);
   assert.match(say([run]).join(), /“Counter” of primary/);
   const { system: view } = await y.one('counter');
   assert.deepEqual([view.state, view.health], ['held', 'held']);
   assert.match(await refused(y.start('counter', 'count')), /it is held/);
   assert.equal((await y.state('counter', 'resume')).state, 'on', 'they want it all the same');
+});
+
+test('system.disowned: it stands still also in a start without the scheduler', async (t) => {
+  const { d } = await counter(t, [], byHand(COUNTS));
+  const run = String(d.rows('SELECT run_id FROM system_versions')[0]?.['run_id']);
+  await d.stop();
+  const { module, heard } = listener();
+  const next = await wholeDaemon(t, [], {
+    again: {
+      ...{ root: d.root, secrets: Object.fromEntries(d.mac.secrets) },
+      mac: { memory: d.mac.memory, vault: d.mac.vault },
+    },
+    missing: 'scheduler',
+    swap: (m, root) => (m.name === 'systems' ? module(root) : m),
+  });
+  assert.equal(await next.host.need('systems'), 'ready');
+  const said = next.store.tx((tx) => heard()(tx, { devices: [], runs: [run], by: d.phone.id, deeds: [] }));
+  assert.match(said.join(), /“Counter” of primary/);
+  assert.equal(next.rows('SELECT state FROM systems')[0]?.['state'], 'held');
 });
