@@ -227,6 +227,10 @@ export async function wholeDaemon(
     broken?: string;
     /** The modules of these names are not there. */
     without?: string[];
+    /** The module of this name fails while it is wired. */
+    unwired?: string;
+    /** The module of this name is not there, and the start knows that it ought to be. */
+    missing?: string;
   } = {},
 ): Promise<WholeDaemon> {
   const root = o.again?.root ?? o.root ?? tempRoot(t);
@@ -358,8 +362,12 @@ export async function wholeDaemon(
   const web = o.web === undefined ? undefined : { net: o.web.net, ca: o.web.ca };
   const browser = o.browser === undefined ? {} : { browser: o.browser };
   const broken = (): Promise<void> => Promise.reject(new Error('broken by the test'));
+  const tears = (): void => {
+    throw new Error('broken by the test');
+  };
   const running = await start({
     ...{ clock, log },
+    ...(o.missing === undefined ? {} : { expects: [o.missing] }),
     entries: [
       ...shipped(
         {
@@ -384,13 +392,14 @@ export async function wholeDaemon(
         },
         () => link,
       )
-        .filter((e) => !(o.without ?? []).includes(e.module.name))
+        .filter((e) => !(o.without ?? []).includes(e.module.name) && e.module.name !== o.missing)
         .map((e) => {
           const module = { ...(o.swap?.(e.module, root) ?? e.module) };
           if (module.name === 'memory' && o.background !== true) delete module.work;
           return { ...e, module };
         })
-        .map((e) => (e.module.name === o.broken ? { ...e, module: { ...e.module, work: broken } } : e)),
+        .map((e) => (e.module.name === o.broken ? { ...e, module: { ...e.module, work: broken } } : e))
+        .map((e) => (e.module.name === o.unwired ? { ...e, module: { ...e.module, wire: tears } } : e)),
       { module: extra },
     ],
     steps: {
