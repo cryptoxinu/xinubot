@@ -127,18 +127,30 @@ test('daemon.both_ways: a value changed in the tracker lands in its cell and now
   const theirs = first.replace('Firm 5,"Person, 5",lead,Call', 'Firm 5,"Person, 5",lead,Theirs');
   writes(theirs);
   await holds(d, 'Firm 5', 'next_step', 'Theirs');
-  assert.equal(read(), theirs, 'a file that is open in an app is left alone');
+  // Each step that has begun is over before the app lets go of the file, so both values go out as one edit.
+  const steps = (): { all: number; open: number } => {
+    const states = d.rows('SELECT state FROM occurrences').map((r) => String(r['state']));
+    return { all: states.length, open: states.filter((s) => s === 'due' || s === 'running').length };
+  };
+  await until('the end of the steps', () => steps().open === 0, SOON_MS);
+  const { all } = steps();
   await edits(d, 'Firm 1', { next_step: 'Wait' });
+  await until('one more step', () => steps().all > all && steps().open === 0, SOON_MS);
+  assert.equal(read(), theirs, 'a file that is open in an app is left alone');
   rmSync(lock);
   const last = theirs
     .replace('Firm 6,"Person, 6",lead', 'Firm 6,"Person, 6",meeting')
     .replace('Firm 1,"Person, 1",lead,Call', 'Firm 1,"Person, 1",lead,Wait');
-  await until('both cells', () => read() === last, SOON_MS);
+  await until('both cells', () => read() === last, LATE_MS);
+  assert.equal(d.rows('SELECT 1 FROM doc_edits').length, 2, 'both in one edit');
   await isEven(d, 'Firm 1', 'next_step', 'Wait');
 
   // The Undo of the edit is that of every file that a bot has changed. The tracker follows the sheet back.
   await d.taps(d.notice('files_changed').id, 'undo');
-  await until('the version before', () => read() === theirs, SOON_MS);
+  await until('the version before', () => read() === theirs, SOON_MS).catch((e: unknown) => {
+    const kept = JSON.stringify(d.rows('SELECT id, run_id, state, why FROM kept_files'));
+    assert.equal(read(), theirs, `${String(e)} ${kept} ${state(d)}`);
+  });
   await holds(d, 'Firm 1', 'next_step', 'Call');
   await holds(d, 'Firm 6', 'stage', 'lead');
   assert.equal(await valueOf(d, 'Firm 5', 'next_step'), 'Theirs');
