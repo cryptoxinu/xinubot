@@ -17,10 +17,10 @@
       return history
     }
 
-    /// Nil: this is not the change that can be taken back now.
+    /// Refuse a stale row, then take back the change offered in its history.
     mutating func undo(_ id: RecordId, rev: Int, by: String, at: Millis) -> RecordWritten? {
-      guard var history = histories[id], history.canUndo == rev,
-        let index = history.revisions.firstIndex(where: { $0.rev == rev })
+      guard var history = histories[id], history.rev == rev, let target = history.canUndo,
+        let index = history.revisions.firstIndex(where: { $0.rev == target })
       else { return nil }
       history.revisions[index].undone = true
       let undone = history.revisions[index]
@@ -31,10 +31,17 @@
           changes: undone.changes.map {
             RecordChange(
               field: $0.field, before: $0.after, after: $0.before, was: $0.now, now: $0.was)
-          }, evidence: [], undone: false, undoes: rev), at: 0)
+          }, evidence: [], undone: false, undoes: target), at: 0)
       history.canUndo = history.revisions.first { $0.change != .undone && !$0.undone }?.rev
+      let change: RecordWritten.Change =
+        switch undone.change {
+        case .added: .removed
+        case .removed: .added
+        default: .changed
+        }
+      history.removed = change == .removed
       histories[id] = history
-      return RecordWritten(id: id, rev: history.rev, change: .changed)
+      return RecordWritten(id: id, rev: history.rev, change: change)
     }
   }
 #endif

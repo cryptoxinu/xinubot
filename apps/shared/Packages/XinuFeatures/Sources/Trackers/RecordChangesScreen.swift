@@ -140,8 +140,15 @@ private struct RecordChanges: View {
   private func undo(_ revision: RecordRevision, in history: RecordHistoryAnswer) -> (
     (Bool) -> Void
   )? {
-    guard let rev = history.canUndo, rev == revision.rev else { return nil }
+    guard let rev = history.undoRequestRevision(for: revision) else { return nil }
     return { all in Task { await model.undo(rev, all: all) } }
+  }
+}
+
+extension RecordHistoryAnswer {
+  /// The button belongs to the change being undone. The request must match the row as displayed.
+  func undoRequestRevision(for revision: RecordRevision) -> Int? {
+    canUndo == revision.rev ? rev : nil
   }
 }
 
