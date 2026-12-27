@@ -409,7 +409,7 @@ test('designer.asks_open: one count for the whole interview, also the next day a
 test('designer.asks_open: the count begins anew with the bot that was made', async (t) => {
   const x = await designerLab(t);
   const thread = x.thread('work');
-  const w = await x.atWork({ thread, words: 'I want a bot' });
+  const w = await x.atWork({ thread, words: 'I want a bot for trips' });
   await x.load(w, 'designing-a-bot');
   await x.clock.jump(1000);
   assert.notEqual((await question(x, w, 'Question 1?')).isError, true);
@@ -418,5 +418,15 @@ test('designer.asks_open: the count begins anew with the bot that was made', asy
   await w.end();
   await x.clock.jump(1000);
   const next = await x.atWork({ thread, words: 'I want another bot' });
-  assert.equal(beside(await x.load(next, 'designing-a-bot'))['questionsLeft'], 6);
+  const { open, questionsLeft } = beside(await x.load(next, 'designing-a-bot'));
+  assert.deepEqual([questionsLeft, open], [6, ['outcome', 'people', 'tools']], 'the wish before was for another');
+});
+
+test('designer.fills: a wish that stood in the message before is heard too', async (t) => {
+  const x = await designerLab(t);
+  const thread = x.thread('work');
+  await (await x.atWork({ thread, words: 'Could a bot sort my invoices, and write to nobody?' })).end();
+  await x.clock.jump(1000);
+  const w = await x.atWork({ thread, words: 'Yes, make it' });
+  assert.deepEqual(beside(await x.load(w, 'designing-a-bot'))['open'], []);
 });

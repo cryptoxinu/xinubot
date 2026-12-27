@@ -17,6 +17,8 @@ const MOST_BEFORE = 5;
 interface Interview {
   /** When the way to make a bot was loaded first. */
   since: number;
+  /** When the bot before it was made: what led to that one says nothing of this one. */
+  after: number;
   /** The runs that worked on it, the first one first. */
   runs: string[];
   asked: number;
@@ -72,7 +74,7 @@ export function interviewOf(r: Reader, { threadId, runId }: Asking): Interview |
     const id = String(run['id']);
     const loadedAt = run['loaded'] === null ? null : Number(run['loaded']);
     if (now !== null && Number(run['created_at']) - last > RESTS_MS) now = null;
-    if (loadedAt !== null) now ??= { since: loadedAt, runs: [], asked: 0, isLoaded: false };
+    if (loadedAt !== null) now ??= { since: loadedAt, after, runs: [], asked: 0, isLoaded: false };
     const isOf =
       now !== null &&
       (loadedAt !== null || isNext || said.all([threadId, id]).some((m) => speaksOfBot(wordsIn(m))));
@@ -91,7 +93,7 @@ export function interviewOf(r: Reader, { threadId, runId }: Asking): Interview |
 }
 
 /** All that the owner has said for it: the wish, what they wrote on the way, and their answers. */
-function heardFor(r: Reader, { threadId }: Asking, { runs, since }: Interview): Heard[] {
+function heardFor(r: Reader, { threadId }: Asking, { runs, since, after }: Interview): Heard[] {
   const message = (m: Record<string, unknown>, isWish: boolean): Heard => ({
     ...{ id: String(m['id']), words: wordsIn(m), isWish },
   });
@@ -100,7 +102,7 @@ function heardFor(r: Reader, { threadId }: Asking, { runs, since }: Interview): 
     .get([threadId, runs[0] ?? ''])?.['n'];
   const before = r
     .prepare(`SELECT m.id, m.blocks ${OWNERS} AND m.n < ?2 AND m.created_at > ?3 ORDER BY m.n DESC LIMIT ?4`)
-    .all([threadId, first ?? 0, since - DAY_MS, MOST_BEFORE])
+    .all([threadId, first ?? 0, Math.max(after, since - DAY_MS), MOST_BEFORE])
     .reverse();
   const own = r
     .prepare(
