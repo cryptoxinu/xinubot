@@ -75,7 +75,8 @@ async function goesTo(d: Day, states: string[], values: Record<string, string>):
   const id = await fillsForm(d, d.talk, values);
   await signsForm(d, d.talk);
   await until(`the form is ${states.join(' or ')}`, () => states.includes(formState(d, id))).catch(
-    (e: unknown) => assert.fail(`${String(e)} it is ${formState(d, id)}\n${story(d)}`),
+    (e: unknown) =>
+      assert.fail(`${String(e)} it is ${formState(d, id)}, sent ${d.forms.sent.length} times\n${story(d)}`),
   );
   return id;
 }
@@ -93,11 +94,8 @@ async function isOver(d: Day, ends = 'outcome_unknown'): Promise<void> {
 const steps = (press: PlayedSite['press']): PlayedSite => ({
   pages: [
     { text: `Step 1 of 3\n${FREE}`, fields: [NAME], controls: [sends('e3', 'Next', '/2')] },
-    {
-      text: `Step 2 of 3\n${FREE}`,
-      fields: [{ ref: 'e5', label: 'Note' }],
-      controls: [sends('e3', 'Next', '/3')],
-    },
+    // It asks for nothing, so what was signed covers it, and it would be sent on without a word to the owner.
+    { text: `Step 2 of 3\n${FREE}`, fields: [], controls: [sends('e3', 'Next', '/3')] },
   ],
   press,
 });
