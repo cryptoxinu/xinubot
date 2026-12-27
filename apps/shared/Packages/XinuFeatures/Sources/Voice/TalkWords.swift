@@ -26,7 +26,7 @@ enum TalkWords {
     case .microphoneDenied: "Xinu Bot may not use the microphone. You can allow it in Settings."
     case .modelMissing: "This \(device) cannot turn speech into text by itself. You can type."
     case .languageUnsupported: "This \(device) does not understand your language yet. You can type."
-    case .interrupted: "Listening stopped. Your words are in the field."
+    case .interrupted: "Listening stopped before you were done."
     case .noSpeech: "I did not hear anything"
     case .tooLong: "Five minutes is the most at once. Your words are in the field."
     case .audioUnavailable: "The microphone is not available right now"
