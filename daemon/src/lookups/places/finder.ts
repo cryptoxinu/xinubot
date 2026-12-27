@@ -1,6 +1,6 @@
 import type { JsonObject } from '@xinu/proto';
 import { plain } from '../../connections/identity.ts';
-import type { LookupDesk } from '../desk.ts';
+import type { Asker, LookupDesk } from '../desk.ts';
 import type { Point } from '../weather/forecast.ts';
 import { KINDS, type KindName } from './kinds.ts';
 
@@ -128,7 +128,7 @@ export class PlaceFinder {
     this.#desk = desk;
   }
 
-  async find(w: Wish, o: { space: string; signal: AbortSignal }): Promise<Looked> {
+  async find(w: Wish, o: Asker): Promise<Looked> {
     const area = w.near === undefined ? null : await this.#areaOf(w.near, o);
     if (area === undefined) return { found: [], unknownArea: true, readAt: 0 };
     // The name says more than the kind, which some places do not have at the source.
@@ -153,7 +153,7 @@ export class PlaceFinder {
   /** Undefined: there is no such place. */
   async #areaOf(
     near: NonNullable<Wish['near']>,
-    o: { space: string; signal: AbortSignal },
+    o: Asker,
   ): Promise<{ point: Point; name?: string } | undefined> {
     if ('point' in near) return { point: near.point };
     const { value } = await this.#ask({ q: near.text, limit: 1 }, o);
@@ -163,10 +163,7 @@ export class PlaceFinder {
       : { point: { lat: first.lat, lon: first.lon }, name: withTown(first) };
   }
 
-  async #ask(
-    values: Record<string, string | number>,
-    o: { space: string; signal: AbortSignal },
-  ): Promise<{ value: Place[]; readAt: number }> {
+  async #ask(values: Record<string, string | number>, o: Asker): Promise<{ value: Place[]; readAt: number }> {
     const { value, readAt } = await this.#desk.ask({
       ...{ service: 'places', row: 'places', ...o, values, freshMs: DAY, keepMs: 7 * DAY },
       read: (answer) => readPlaces(answer) as unknown as JsonObject[],

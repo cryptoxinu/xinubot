@@ -1,6 +1,7 @@
 import '../support/not-the-owners.ts';
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
+import type { Audience } from '../../src/engine/automation-visibility.ts';
 import { XinuError } from '../../src/errors.ts';
 import { LookupDesk } from '../../src/lookups/desk.ts';
 import { PlaceFinder } from '../../src/lookups/places/finder.ts';
@@ -36,7 +37,10 @@ function lab(t: TestContext, answer: (a: Asked) => unknown) {
   return { desk, clock, asked, the };
 }
 const HERE = { lat: 38.71667, lon: -9.13333 };
-const o = (space = 'personal') => ({ space, signal: new AbortController().signal });
+const o = (space = 'personal', audience: Audience = 'space') => ({
+  ...{ space, audience },
+  signal: new AbortController().signal,
+});
 const fails = (status: number, retryAfterMs?: number) => () => {
   throw new XinuError('tool_failed', 'no', {
     status,
@@ -99,6 +103,23 @@ test('desk.rest: a service that is over its limit is left alone, and one that tu
   }
 });
 
+test('desk.audience: each audience asks for itself, and one that nobody knows leaves no copy', async (t) => {
+  const x = lab(t, () => [place('Late Pharmacy')]);
+  const finder = new PlaceFinder(x.desk);
+  const askedBy = async (...audiences: Audience[]): Promise<number> => {
+    const before = x.asked.length;
+    const all = Promise.all(audiences.map((a) => finder.find({ name: 'pharmacy' }, o('personal', a))));
+    for (let n = 0; n < audiences.length; n++) await x.clock.advance(1100);
+    await all;
+    return x.asked.length - before;
+  };
+  const [one, two] = [{ device: 'dev_a' }, { device: 'dev_b' }];
+  assert.equal(await askedBy(one, one), 1, 'who hears the same shares the question');
+  assert.equal(await askedBy(two, 'space'), 2);
+  assert.equal(await askedBy(one, two, 'space'), 0, 'and each has its own copy after that');
+  assert.equal(await askedBy('nobody', 'nobody'), 2);
+});
+
 test('desk.switch: without the yes nothing leaves, also when it is taken back while a question waits', async (t) => {
   const x = lab(t, () => [place('Late Pharmacy')]);
   const finder = new PlaceFinder(x.desk);
@@ -129,7 +150,7 @@ test('desk.pace: the map is asked at most once a second, in the order of the que
   // Whoever leaves while waiting asks nobody.
   const stop = new AbortController();
   void finder.find({ name: 'd4' }, o()).catch(() => undefined);
-  const left = assert.rejects(finder.find({ name: 'e5' }, { space: 'personal', signal: stop.signal }));
+  const left = assert.rejects(finder.find({ name: 'e5' }, { ...o(), signal: stop.signal }));
   await settle();
   stop.abort(new Error('stopped'));
   await left;

@@ -594,7 +594,8 @@
         "key_id": { "type": "text", "mark": "metadata" },
         "signature": { "type": "text", "mark": "metadata" },
         "stopped_at": { "type": "integer", "optional": true, "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "private_to": { "type": "text", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },
