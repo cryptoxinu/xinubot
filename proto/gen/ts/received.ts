@@ -6838,6 +6838,94 @@ export interface VmStatus {
   inside?: VmInside;
 }
 
+/** One capture of the guest's screen, by a number that the daemon gave it. small: the picture of a row in a list. maxEdge: of the packed picture. */
+export interface VmLook {
+  attempt: number;
+  look: number;
+  small: boolean;
+  maxEdge: number;
+  fps: number;
+  kbps: number;
+}
+
+export interface VmLookId {
+  attempt: number;
+  look: number;
+}
+
+/** frozen: nothing but the owner's view and input goes on inside, and the answer comes once nothing else is under way. gen: the number of the control that asks. */
+export interface VmFreezeParams {
+  attempt: number;
+  gen: number;
+  frozen: boolean;
+}
+
+/** One event of the owner's. Places are points of the guest's screen, whatever the size of the picture. */
+export interface VmInputParams {
+  attempt: number;
+  event: InputEvent;
+}
+
+/** What the guest says of the owner's things that are still there. secure: a field for a secret has the focus. ownerApps: an app that the owner opened still runs. Absent: nobody inside can say. */
+export interface VmLeft {
+  secure?: boolean;
+  ownerApps?: boolean;
+}
+
+/** Names of the apps in front when the owner began and now. The guest's own words, and never the title of a window. */
+export interface VmApps {
+  before: string[];
+  after: string[];
+}
+
+/** One entry of the folder ~/Xinu in the guest, as the guest says it. A link is named as one and never followed. */
+export interface VmFileEntry {
+  name: string;
+  kind: "file" | "folder" | "link" | "other" | "unknown";
+  bytes: number;
+}
+
+export interface VmFiles {
+  entries: VmFileEntry[];
+}
+
+/** hand: the name under which the file is laid down in run/mac-files of the data folder, which Xinu Host knows by itself. No bytes of a file go through a line. */
+export interface VmFileGetParams {
+  attempt: number;
+  name: string;
+  hand: string;
+}
+
+/** The size and the digest of what was sent. The daemon measures both again. */
+export interface VmFileWhole {
+  bytes: number;
+  sha256: Sha256;
+}
+
+/** The file lies under hand, as for vm.file_get. It counts in the guest only once size and digest are right. */
+export interface VmFilePutParams {
+  attempt: number;
+  name: string;
+  hand: string;
+  bytes: number;
+  sha256: Sha256;
+}
+
+/** One picture of the guest's screen for one capture. data: a JPEG in base64, of at most 2 MB. app: the name of the app in front, as the guest says it. secure: a field for a secret has the focus; absent: nobody inside can say. The next one is sent only after the answer. */
+export interface MacFrame {
+  attempt: number;
+  look: number;
+  data: string;
+  app?: string;
+  secure?: boolean;
+  cursor?: ComputerCursor;
+}
+
+/** wanted: false ends the capture, as nobody looks through it any more. */
+export interface MacFrameAnswer {
+  wanted: boolean;
+}
+
 export interface MacLookParams {
   space: string;
   op: "create" | "start" | "unknown";
@@ -8093,6 +8181,19 @@ export interface ReceivedTypes {
   "VmWakeParams": VmWakeParams;
   "VmInside": VmInside;
   "VmStatus": VmStatus;
+  "VmLook": VmLook;
+  "VmLookId": VmLookId;
+  "VmFreezeParams": VmFreezeParams;
+  "VmInputParams": VmInputParams;
+  "VmLeft": VmLeft;
+  "VmApps": VmApps;
+  "VmFileEntry": VmFileEntry;
+  "VmFiles": VmFiles;
+  "VmFileGetParams": VmFileGetParams;
+  "VmFileWhole": VmFileWhole;
+  "VmFilePutParams": VmFilePutParams;
+  "MacFrame": MacFrame;
+  "MacFrameAnswer": MacFrameAnswer;
   "MacLookParams": MacLookParams;
   "MacCheckRow": MacCheckRow;
   "MacSeen": MacSeen;

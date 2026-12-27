@@ -3391,6 +3391,201 @@ public struct VmStatus: Codable, Sendable, Equatable {
   }
 }
 
+/// One capture of the guest's screen, by a number that the daemon gave it. small: the picture of a row in a list. maxEdge: of the packed picture.
+public struct VmLook: Codable, Sendable, Equatable {
+  public var attempt: Int
+  public var look: Int
+  public var small: Bool
+  public var maxEdge: Int
+  public var fps: Double
+  public var kbps: Int
+
+  public init(attempt: Int, look: Int, small: Bool, maxEdge: Int, fps: Double, kbps: Int) {
+    self.attempt = attempt
+    self.look = look
+    self.small = small
+    self.maxEdge = maxEdge
+    self.fps = fps
+    self.kbps = kbps
+  }
+}
+
+public struct VmLookId: Codable, Sendable, Equatable {
+  public var attempt: Int
+  public var look: Int
+
+  public init(attempt: Int, look: Int) {
+    self.attempt = attempt
+    self.look = look
+  }
+}
+
+/// frozen: nothing but the owner's view and input goes on inside, and the answer comes once nothing else is under way. gen: the number of the control that asks.
+public struct VmFreezeParams: Codable, Sendable, Equatable {
+  public var attempt: Int
+  public var gen: Int
+  public var frozen: Bool
+
+  public init(attempt: Int, gen: Int, frozen: Bool) {
+    self.attempt = attempt
+    self.gen = gen
+    self.frozen = frozen
+  }
+}
+
+/// One event of the owner's. Places are points of the guest's screen, whatever the size of the picture.
+public struct VmInputParams: Codable, Sendable, Equatable {
+  public var attempt: Int
+  public var event: InputEvent
+
+  public init(attempt: Int, event: InputEvent) {
+    self.attempt = attempt
+    self.event = event
+  }
+}
+
+/// What the guest says of the owner's things that are still there. secure: a field for a secret has the focus. ownerApps: an app that the owner opened still runs. Absent: nobody inside can say.
+public struct VmLeft: Codable, Sendable, Equatable {
+  public var secure: Bool?
+  public var ownerApps: Bool?
+
+  public init(secure: Bool? = nil, ownerApps: Bool? = nil) {
+    self.secure = secure
+    self.ownerApps = ownerApps
+  }
+}
+
+/// Names of the apps in front when the owner began and now. The guest's own words, and never the title of a window.
+public struct VmApps: Codable, Sendable, Equatable {
+  public var before: [String]
+  public var after: [String]
+
+  public init(before: [String], after: [String]) {
+    self.before = before
+    self.after = after
+  }
+}
+
+/// One entry of the folder ~/Xinu in the guest, as the guest says it. A link is named as one and never followed.
+public struct VmFileEntry: Codable, Sendable, Equatable {
+  public var name: String
+  public var kind: Kind
+  public var bytes: Int
+
+  public init(name: String, kind: Kind, bytes: Int) {
+    self.name = name
+    self.kind = kind
+    self.bytes = bytes
+  }
+
+  public enum Kind: OpenEnum {
+    case file
+    case folder
+    case link
+    case other
+    case unknown(String)
+
+    public static let known: [Self] = [.file, .folder, .link, .other]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "file": self = .file
+      case "folder": self = .folder
+      case "link": self = .link
+      case "other": self = .other
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .file: "file"
+      case .folder: "folder"
+      case .link: "link"
+      case .other: "other"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+public struct VmFiles: Codable, Sendable, Equatable {
+  public var entries: [VmFileEntry]
+
+  public init(entries: [VmFileEntry]) {
+    self.entries = entries
+  }
+}
+
+/// hand: the name under which the file is laid down in run/mac-files of the data folder, which Xinu Host knows by itself. No bytes of a file go through a line.
+public struct VmFileGetParams: Codable, Sendable, Equatable {
+  public var attempt: Int
+  public var name: String
+  public var hand: String
+
+  public init(attempt: Int, name: String, hand: String) {
+    self.attempt = attempt
+    self.name = name
+    self.hand = hand
+  }
+}
+
+/// The size and the digest of what was sent. The daemon measures both again.
+public struct VmFileWhole: Codable, Sendable, Equatable {
+  public var bytes: Int
+  public var sha256: Sha256
+
+  public init(bytes: Int, sha256: Sha256) {
+    self.bytes = bytes
+    self.sha256 = sha256
+  }
+}
+
+/// The file lies under hand, as for vm.file_get. It counts in the guest only once size and digest are right.
+public struct VmFilePutParams: Codable, Sendable, Equatable {
+  public var attempt: Int
+  public var name: String
+  public var hand: String
+  public var bytes: Int
+  public var sha256: Sha256
+
+  public init(attempt: Int, name: String, hand: String, bytes: Int, sha256: Sha256) {
+    self.attempt = attempt
+    self.name = name
+    self.hand = hand
+    self.bytes = bytes
+    self.sha256 = sha256
+  }
+}
+
+/// One picture of the guest's screen for one capture. data: a JPEG in base64, of at most 2 MB. app: the name of the app in front, as the guest says it. secure: a field for a secret has the focus; absent: nobody inside can say. The next one is sent only after the answer.
+public struct MacFrame: Codable, Sendable, Equatable {
+  public var attempt: Int
+  public var look: Int
+  public var data: String
+  public var app: String?
+  public var secure: Bool?
+  public var cursor: ComputerCursor?
+
+  public init(attempt: Int, look: Int, data: String, app: String? = nil, secure: Bool? = nil, cursor: ComputerCursor? = nil) {
+    self.attempt = attempt
+    self.look = look
+    self.data = data
+    self.app = app
+    self.secure = secure
+    self.cursor = cursor
+  }
+}
+
+/// wanted: false ends the capture, as nobody looks through it any more.
+public struct MacFrameAnswer: Codable, Sendable, Equatable {
+  public var wanted: Bool
+
+  public init(wanted: Bool) {
+    self.wanted = wanted
+  }
+}
+
 public struct MacLookParams: Codable, Sendable, Equatable {
   public var space: String
   public var op: Op
@@ -3722,6 +3917,19 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case vmRest = "vm.rest"
   case vmWake = "vm.wake"
   case vmStatus = "vm.status"
+  case vmSubscribe = "vm.subscribe"
+  case vmWant = "vm.want"
+  case vmKeyframe = "vm.keyframe"
+  case vmClose = "vm.close"
+  case vmFreeze = "vm.freeze"
+  case vmInput = "vm.input"
+  case vmReleaseAll = "vm.release_all"
+  case vmLookCheck = "vm.look_check"
+  case vmCloseOwnerItems = "vm.close_owner_items"
+  case vmNote = "vm.note"
+  case vmFileList = "vm.file_list"
+  case vmFileGet = "vm.file_get"
+  case vmFilePut = "vm.file_put"
   case daemonStatus = "daemon.status"
   case daemonPairingBegin = "daemon.pairing_begin"
   case daemonPairingCancel = "daemon.pairing_cancel"
@@ -3753,6 +3961,7 @@ public enum HelperMethod: String, Codable, Sendable, CaseIterable {
   case daemonMacStart = "daemon.mac_start"
   case daemonMacStop = "daemon.mac_stop"
   case daemonMacChanged = "daemon.mac_changed"
+  case daemonMacFrame = "daemon.mac_frame"
   case daemonSecretTyped = "daemon.secret_typed"
   case daemonSecretLabels = "daemon.secret_labels"
   case daemonShutdown = "daemon.shutdown"
