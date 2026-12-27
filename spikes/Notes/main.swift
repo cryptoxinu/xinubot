@@ -158,12 +158,50 @@ func answer() {
       "found again by its mark",
       "delay 3\nreturn (count of (notes of folder id \"\(folder)\" whose plaintext contains \"xinu-mark-6\")) as text"
     )
+  case "places":
+    // In which folder does a note lie, and what becomes of an id when its folder or note is thrown away?
+    guard let folder = run("folder, its id", "return id of folder \"Trial\"") else { return }
+    guard
+      let note = run(
+        "a note",
+        "return id of (make new note at folder id \"\(folder)\" with properties {body:\"<div>Place</div>\"})"
+      )
+    else { return }
+    run("its folder, taken first", "set c to container of note id \"\(note)\"\nreturn id of c")
+    run("its folder, by get", "return id of (get container of note id \"\(note)\")")
+    run("its fields", "return properties of note id \"\(note)\"")
+    run(
+      "is it in this folder",
+      "return (exists (first note of folder id \"\(folder)\" whose id is \"\(note)\")) as text")
+    let all =
+      lines
+      + "set found to {}\nrepeat with f in folders\nset end of found to (name of f) & \" | \" & (id of f) & \" | notes \" & (count of notes of f)\nend repeat\nreturn found as text"
+    run("thrown away", "delete note id \"\(note)\"\nreturn \"done\"")
+    run("its id after that", "return name of note id \"\(note)\"")
+    run(
+      "is it still in this folder",
+      "return (exists (first note of folder id \"\(folder)\" whose id is \"\(note)\")) as text")
+    run("folders then", all)
+    guard
+      let gone = run(
+        "a folder to throw away", "return id of (make new folder with properties {name:\"Gone\"})")
+    else { return }
+    run("thrown away", "delete folder id \"\(gone)\"\nreturn \"done\"")
+    run("its id after that", "return (exists folder id \"\(gone)\") as text")
+    run("its name after that", "return name of folder id \"\(gone)\"")
+    run(
+      "a note made in the folder that was thrown away",
+      "return id of (make new note at folder id \"\(gone)\" with properties {body:\"<div>Stray</div>\"})"
+    )
+    run("folders then", all)
+    run(
+      "a folder in a folder",
+      "set f to make new folder at folder id \"\(folder)\" with properties {name:\"Inner\"}\nreturn properties of f"
+    )
   case "still":
     // After Notes was ended and started again.
     let id = words.dropFirst().first ?? ""
-    run(
-      "the same id",
-      "set n to note id \"\(id)\"\nreturn (name of n) & \" | \" & (id of container of n)")
+    run("the same id", "return name of note id \"\(id)\"")
   case "show":
     let name = words.dropFirst().first ?? "Trial note"
     run("showing \(name)", "activate\nshow note \"\(name)\"\nreturn \"shown\"")
