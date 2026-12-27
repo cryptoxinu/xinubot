@@ -15,7 +15,9 @@ import { count, deliver, deliveredBy, openResults } from './delivery.ts';
 import { type StoredHolds, inForce } from './holds.ts';
 import { lostModels } from './models.ts';
 import {
+  type Tried,
   foldedIn,
+  isUnknownTooLong,
   labelsOfAll,
   markKnown,
   markUnknown,
@@ -47,8 +49,6 @@ import type { Found } from './works.ts';
 
 const TOLD_AT = 3;
 const HELD_AT = 10;
-/** For so long it is asked again whether a firing still holds. */
-const KNOWN_WITHIN_MS = 24 * 60 * 60_000;
 const MOST_NAMES = 3;
 const LONGEST_ANSWER = 20_000;
 const BUDGET_HITS = 2;
@@ -91,14 +91,14 @@ export class Outcomes {
   }
 
   /** The code of a firing has answered. A run that is wanted is given by its id. */
-  found(t: Tx, asked: Fired, found: Exclude<Found, { is: 'unknown' }>): string | null {
+  found(t: Tx, asked: Fired, found: Exclude<Found, { is: 'unknown' }>, tried: Tried): string | null {
     const { later = [] } = found;
     const given = later.length === 0 ? asked : { ...asked, all: splitOff(t, asked.all, later) };
     const [first, ...others] = given.all;
     if (first === undefined) return null;
     markKnown(t, given.all);
     // They wait by themselves now, and not longer than any other.
-    if (later.length > 0) this.notKnown(t, { ...asked, all: withKey(t, asked.s, later[0] ?? '') });
+    if (later.length > 0) this.notKnown(t, { ...asked, all: withKey(t, asked.s, later[0] ?? '') }, tried);
     if (found.is === 'gone') {
       move(this.#p, t, first.id, 'gated_out', { reason: CHANGED });
       return null;
@@ -174,12 +174,15 @@ export class Outcomes {
 
   /**
    * Nobody can say whether these still hold. They are asked about again, each for a day since the first time that nobody
-   * could say it. False: that is over for all of them, and the owner has been told.
+   * could say it. One whose source is away was not asked about, so its day has not begun. False: that is over for all of
+   * them, and the owner has been told.
    */
-  notKnown(t: Tx, f: Fired): boolean {
-    const now = this.#p.clock.now();
-    const all = markUnknown(t, f.all, now);
-    const over = all.filter((o) => now - (o.unknownSince ?? now) >= KNOWN_WITHIN_MS);
+  notKnown(t: Tx, f: Fired, tried: Tried): boolean {
+    const { all } = f;
+    const away = all.filter((o) => awayOf(t, f.s, f.a, triggerKeys(t, f.a, [o])) === 'all');
+    markKnown(t, away);
+    const asked = all.filter((o) => !away.includes(o));
+    const over = markUnknown(t, asked, tried).filter((o) => isUnknownTooLong(o, tried.now));
     if (over.length < all.length) {
       if (over.length === 0) return true;
       const keys = over.map((o) => o.key);
@@ -187,7 +190,7 @@ export class Outcomes {
       this.#unconfirmed(t, { ...f, all: withKey(t, f.s, keys[0] ?? '') });
       return true;
     }
-    this.#unconfirmed(t, { ...f, all });
+    this.#unconfirmed(t, { ...f, all: over });
     return false;
   }
   #unconfirmed(t: Tx, f: Fired): void {

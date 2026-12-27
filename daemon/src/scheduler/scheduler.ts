@@ -18,6 +18,7 @@ import { formOf } from './forms.ts';
 import { type StoredHolds, inForce } from './holds.ts';
 import { moved, tooLate } from './missed.ts';
 import {
+  type Tried,
   advance,
   begin,
   foldedIn,
@@ -79,6 +80,8 @@ export interface SchedulerParts extends WorkParts {
   notify: (threadId: string) => void;
   firstCost: () => FirstCost | null;
   runLog: Pick<RunLog, 'open' | 'more' | 'close'>;
+  /** This Mac has no network now. */
+  isOffline: () => boolean;
 }
 interface AtWork {
   abort: AbortController;
@@ -194,11 +197,19 @@ export class Scheduler {
     });
   }
 
+  /** After a sleep it is as after a start: what gave no answer before is asked again at once. */
+  #noteSleep(now: number): void {
+    if (this.#wakeAt === null || now - this.#wakeAt <= SLEPT_MS) return;
+    this.#since = now;
+    this.#wakeAt = now;
+    this.#unknown.clear();
+  }
+
   async #pass(): Promise<void> {
     const store = this.#p.store();
     const now = this.#p.clock.now();
     // What was missed in a sleep is made up for as it is after a start, one thing at a time (rule 59).
-    if (this.#wakeAt !== null && now - this.#wakeAt > SLEPT_MS) this.#since = now;
+    this.#noteSleep(now);
     // A clock that was put back would otherwise keep everything as missed until it shows that time again.
     if (this.#since > now) this.#since = now;
     this.#wakeAt = null;
@@ -580,21 +591,29 @@ export class Scheduler {
     t.prepare("UPDATE occurrences SET started_at = NULL WHERE id = ? AND state = 'due'").run([occurrence]);
   }
 
+  /** What a try without an answer counts for. A sleep may have come over it, and no pass has seen that yet. */
+  #tried(): Tried {
+    const now = this.#p.clock.now();
+    this.#noteSleep(now);
+    return { now, awakeSince: this.#since, isOffline: this.#p.isOffline() };
+  }
+
   /** Nobody could say whether it holds. It keeps its place, so what comes meanwhile is one with it. */
   #notKnown(f: Fired, occurrence: string): void {
+    const tried = this.#tried();
     const waits = this.#p.store().tx((t) => {
       if (readOccurrence(t, occurrence).state !== 'due') return false;
       const s = findAutomation(t, f.s);
       // Of one that somebody stopped meanwhile nothing is told.
       const isOn = s?.enabled === true && s.holds.length === 0;
-      if (isOn && !this.#outcomes.notKnown(t, { ...f, s })) return false;
+      if (isOn && !this.#outcomes.notKnown(t, { ...f, s }, tried)) return false;
       this.#giveBack(t, occurrence);
       return true;
     });
     if (!waits) return void this.#unknown.delete(occurrence);
     // Less and less often.
     const { times } = this.#unknown.get(occurrence) ?? { times: 0 };
-    const until = this.#p.clock.now() + Math.min(MINUTE * 2 ** times, LONGEST_UNKNOWN_MS);
+    const until = tried.now + Math.min(MINUTE * 2 ** times, LONGEST_UNKNOWN_MS);
     this.#unknown.set(occurrence, { until, times: times + 1, firings: f.all.length });
   }
 
@@ -613,6 +632,7 @@ export class Scheduler {
     if (signal.aborted) return void store.tx((t) => this.#giveBack(t, occurrence));
     if (found?.is === 'unknown') return this.#notKnown(f, occurrence);
     this.#unknown.delete(occurrence);
+    const tried = this.#tried();
     FAULT: fault('before_occ_answer');
     const threadId = store.tx((t) => {
       const [o, s] = [readOccurrence(t, occurrence), findAutomation(t, f.s)];
@@ -621,13 +641,13 @@ export class Scheduler {
       if (s?.enabled !== true || s.holds.length > 0) {
         const over = s?.enabled === true ? 'held' : 'disabled';
         if (s !== null && found?.is === 'job' && found.toldIfStopped === true)
-          return this.#outcomes.found(t, { ...f, s }, { ...found, over });
+          return this.#outcomes.found(t, { ...f, s }, { ...found, over }, tried);
         move(this.#p, t, o.id, 'skipped', { reason: over });
         return null;
       }
       const now = { ...f, s };
       const runId =
-        found === null ? this.#outcomes.failed(t, now, reason) : this.#outcomes.found(t, now, found);
+        found === null ? this.#outcomes.failed(t, now, reason) : this.#outcomes.found(t, now, found, tried);
       return runId === null ? null : (findAutomation(t, s)?.threadId ?? null);
     });
     FAULT: fault('after_occ_answer');
