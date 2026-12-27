@@ -9158,10 +9158,23 @@ Tests: `term.binding`, `press.whole`, `sheet.untold`, `sheet.defaults`, `sources
 4. A refusal by the site ends what was signed. The next try needs a new signature.
 5. Where the page speaks of money or could not be read whole, the last press waits for a yes of its own, whatever was ticked.
    An order, a payment, a new account, a sign-in and a puzzle are handed to the owner.
-6. While the form is sent, what stands in it goes to nobody who is not on the sheet: not by a redirect, a changed address, a
-   request of a script or an address that carries it. What was stopped on the way stays in doubt, and names whom it was for.
+6. While a form is filled in and sent, code holds back every request of its page that carries what stands in it to a site that
+   is not on the sheet: a redirect, a changed address, a request, beacon, picture or frame of a script, a new window. It
+   knows a value of four letters or more as it is written, in base64, in hex and by its usual digests. Whoever was wanted
+   is named on the next sheet when nothing had left; after a redirect of the site itself it stays in doubt.
+7. That is all that can be promised. A script of the page can hide a value in a way that nobody knows, and whoever is on the
+   sheet can pass on what they got, also while the form is still being filled in. A socket is seen and not held back: a
+   value in it makes the press one of which nobody knows. The sheet names who runs on the page for this reason.
+8. Nothing that is filled in sends the form. A page that tries is stopped, and the rest is the owner's.
+9. The verdict is one for each request of the press, over every address that it was led to, for "Next" as for the last press.
+   A page that stands there as before is sent on again only after a plain refusal, or when nothing had left it.
+10. Words of thanks prove nothing by themselves, and neither does a number. A receipt is one sentence that names what was sent
+   and says that it arrived, with no word of failure on the page.
+11. "Send again" holds for the newest earlier press that the owner had before them. When another one went out since, it is asked
+   anew.
 
-Tests: `release.once`, `outcome.site_said`, `outcome.request`, `press.to`, `again.explicit` (L46a).
+Tests: `release.once`, `outcome.site_said`, `outcome.request`, `outcome.words`, `press.to`, `fill.quiet`, `sheet.recipients`,
+`release.step`, `again.explicit` (L46a).
 
 **R-622. The administrators of the Mac are confirmed at the Mac.** The plan asked for this list twice: Xinu Host has it
 confirmed at the Mac with local authentication, and a signed policy item was to hold it as well, signed on the phone.
