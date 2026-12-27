@@ -3,7 +3,7 @@ import type { JSONSchema } from '../models/types.ts';
 import { XinuError } from '../errors.ts';
 import { SIGNED } from '../tools/files/document-tool.ts';
 import { argsFault } from '../tools/schema.ts';
-import { targetOf } from './checks/targets.ts';
+import { targetOf } from '../documents/pdf/targets.ts';
 import type { JobKind, JobOptions } from './types.ts';
 
 export const KINDS: readonly JobKind[] = [

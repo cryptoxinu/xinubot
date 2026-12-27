@@ -6,10 +6,8 @@ import type { Check, JobWork, Place, Says } from '../types.ts';
 import { census } from './census.ts';
 import { inLines } from './places.ts';
 import { macPages, named, seenOn } from './reading.ts';
-import { type Target, hitsIn } from './targets.ts';
+import { type Target, hitsIn } from '../../documents/pdf/targets.ts';
 
-/** Dots an inch at which a page is painted, and at which the new one is held against the old. */
-export const DPI = 300;
 /** Outside the places so much of the dots may differ (rule 24). */
 const EQUAL = 0.01;
 /** Pages of both files that one step draws. A page takes 25 MB in memory at this size. */
@@ -26,6 +24,8 @@ export const REDACT_CHECKS = [NEW, COUNT, LEFT, BLACK, REST] as const;
 export interface Painted {
   /** The file that was copied in. */
   source: string;
+  /** Dots an inch at which its pages were painted, and at which they are held against the old ones. */
+  dpi: number;
   /** The new one, and its bytes before words were put behind its pictures. */
   next: string;
   bare: Buffer;
@@ -41,7 +41,7 @@ export async function checkRedacted(
   job: Pick<JobWork, 'docs' | 'signal' | 'folder' | 'textsOf'>,
   o: Painted,
 ): Promise<Check[]> {
-  const { source, next, bare, pages, places, targets, words } = o;
+  const { source, next, bare, pages, places, targets, words, dpi } = o;
   const inside = await census(bare);
   const wrong = [...inside.residues];
   if (inside.pictures !== inside.pages) wrong.push('its pages are not one picture each');
@@ -71,7 +71,7 @@ export async function checkRedacted(
     mac.map((p) => p.text),
     targets,
   );
-  const { black, rest } = await unlikeIn(job, { source, next, pages, places });
+  const { black, rest } = await unlikeIn(job, { source, next, pages, places, dpi });
   return [
     ...[only, count, left],
     black.length === 0
@@ -93,13 +93,16 @@ export async function leftIn(
   if (targets.length === 0) return { name: LEFT, ok: true };
   const own = await job.textsOf(file);
   const seen = await seenOn(job, file, [...mac.keys()]);
-  const pages = mac.flatMap((text, i) => {
+  const pages: number[] = [];
+  for (const [i, text] of mac.entries()) {
+    // A page may hold a megabyte of words.
+    await othersFirst();
     const isLeft =
       [text, own[i] ?? ''].some(
         (x) => hitsIn(x, targets).length > 0 || hitsIn(x, targets, true).length > 0,
       ) || inLines(seen[i]?.lines ?? [], targets).count > 0;
-    return isLeft ? [i + 1] : [];
-  });
+    if (isLeft) pages.push(i + 1);
+  }
   return pages.length === 0
     ? { name: LEFT, ok: true }
     : { name: LEFT, ok: false, detail: `it can still be read on ${named(pages)}` };
@@ -107,7 +110,7 @@ export async function leftIn(
 
 async function unlikeIn(
   job: Pick<JobWork, 'docs' | 'signal'>,
-  o: Pick<Painted, 'source' | 'next' | 'pages' | 'places'>,
+  o: Pick<Painted, 'source' | 'next' | 'pages' | 'places' | 'dpi'>,
 ): Promise<{ black: number[]; rest: number[] }> {
   const out = { black: [] as number[], rest: [] as number[] };
   const files = [o.source, o.next];
@@ -116,7 +119,7 @@ async function unlikeIn(
     const says: Says = (done) =>
       `Checking page ${Math.min(from + Math.floor(done / 2), o.pages)} of ${o.pages}`;
     const pages = some.flatMap((page) => [0, 1].map((file) => ({ file, page })));
-    const folder = await job.docs(says, { op: 'render', files, pages, dpi: DPI, form: 'raw' });
+    const folder = await job.docs(says, { op: 'render', files, pages, dpi: o.dpi, form: 'raw' });
     const drawn = await drawnIn(folder, pages.length);
     for (const [i, page] of some.entries()) {
       job.signal.throwIfAborted();

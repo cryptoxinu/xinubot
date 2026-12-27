@@ -33,6 +33,7 @@ interface Step {
   state: DocsStatus['state'];
   done: number;
   stop: AbortController;
+  why?: Pick<DocsStatus, 'code' | 'message'>;
 }
 
 /**
@@ -53,6 +54,8 @@ export class Desk {
   misses: (page: number, area: PageArea) => boolean = () => false;
   /** Nothing that was started ends by itself. */
   isStuck = false;
+  /** A step of which the Mac says that its file would be too large. */
+  isTooLarge: (ask: DocsStartParams) => boolean = () => false;
   /** `docs.cancel` gets no answer. */
   isDeaf = false;
   /** How long each step lasts. */
@@ -100,7 +103,7 @@ export class Desk {
   #status(jobId: string): HelperResults['docs.status'] {
     const step = this.#steps.get(jobId);
     if (step === undefined) return { state: 'gone', done: 0 };
-    return { step: step.name, state: step.state, done: step.done };
+    return { step: step.name, state: step.state, done: step.done, ...step.why };
   }
   #cancel(jobId: string): Promise<HelperResults['docs.cancel']> {
     if (this.isDeaf) return new Promise(() => undefined);
@@ -116,7 +119,8 @@ export class Desk {
     void this.#work(ask, folder, step).then(
       () => (step.state = 'done'),
       (e: unknown) => {
-        if (!stop.signal.aborted) console.error(e);
+        if (e instanceof XinuError) step.why = { code: e.code, message: e.message };
+        else if (!stop.signal.aborted) console.error(e);
         step.state = 'failed';
       },
     );
@@ -126,6 +130,7 @@ export class Desk {
     if (this.isStuck) await new Promise(() => undefined);
     const out = join(folder, ask.step);
     mkdirSync(out);
+    if (this.isTooLarge(ask)) throw new XinuError('too_large', 'the pages are too large to be drawn');
     const keep = (name: string, bytes: string | Buffer): void => writeFileSync(join(out, name), bytes);
     const wait = async (n: number): Promise<void> => {
       const total = Math.max(1, ask.pages?.length ?? ask.files.length);
@@ -179,14 +184,28 @@ export class Desk {
     await this.after(ask, out);
   }
 }
+/** The file with these places painted over in black, as another program gives it back: one picture on each page. */
+export async function blackedOut(
+  bytes: Buffer,
+  areas: Readonly<Record<number, readonly PageArea[]>>,
+  extra: Extra = {},
+): Promise<Buffer> {
+  const pages = (await looksOf(bytes)).map((look, i) => {
+    const one = dotsOf(look, 0, { dpi: 150 });
+    for (const area of areas[i + 1] ?? []) black(one, area);
+    return one;
+  });
+  return picturePdf(pages, extra);
+}
 const notThere = (): never => {
   throw new Error('there is no such page');
 };
 
 /** Two pictures that are held against each other need no more; a place on one has to have dots of its own. */
-const scaleOf = ({ edge, dpi = 72 }: DocsStartParams, longest: number): number =>
+const scaleOf = ({ edge, dpi = 72 }: Pick<DocsStartParams, 'edge' | 'dpi'>, longest: number): number =>
   edge === undefined ? (dpi >= 150 ? 0.5 : 0.1) : edge / longest;
-function dotsOf({ size, turns, look, over, own }: Look, turn: number, ask: DocsStartParams): Dots {
+type Scale = Pick<DocsStartParams, 'edge' | 'dpi'>;
+function dotsOf({ size, turns, look, over, own }: Look, turn: number, ask: Scale): Dots {
   const all = turns + turn;
   const [w, h] = all % 180 === 0 ? size : [size[1], size[0]];
   const scale = scaleOf(ask, Math.max(w, h));

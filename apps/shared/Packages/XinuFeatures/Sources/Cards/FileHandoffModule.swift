@@ -48,7 +48,14 @@ public enum FileHandoffModule: CardModule {
         "exclamationmark.circle",
         what.isEmpty ? "The file did not pass its checks." : "The file did not pass: \(what)."
       )
-    case .some(.none): return ("info.circle", "Nothing can check this file, so please look at it.")
+    case .some(.none):
+      let what = (model.failed ?? []).formatted(.list(type: .and))
+      return (
+        "info.circle",
+        what.isEmpty
+          ? "This file was not checked, so please look at it."
+          : "This could not be checked, so please look at it: \(what)."
+      )
     default: return ("clock", "The file is being checked.")
     }
   }

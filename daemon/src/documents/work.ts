@@ -33,6 +33,9 @@ import { checkFilled, checkOnlyPages } from './pdf/compare.ts';
 import { type PagesAsk, checkGone, checkShown, withoutSigned } from './pdf/signed-pages.ts';
 import { choiceIn } from './pdf/captions.ts';
 import { withoutShown } from './pdf/fields.ts';
+import { besidePages } from './pdf/beside.ts';
+import { laidOver } from './pdf/laid.ts';
+import { checkAlone, picturesAlone } from './pdf/pictures.ts';
 import { cutOuts, ownersPart, requirePlain, valuesIn } from './pdf/read.ts';
 import { type WordsOnPage, areaOf, withWords } from './pdf/words.ts';
 import { type OnlineAsk, onlineWork } from './online/work.ts';
@@ -70,7 +73,9 @@ export type Change =
   /** Pages of several files. `input`: which one, from 0. The rest as with `pages`. */
   | ({ op: 'take'; take: Take[] } & PagesAsk)
   /** Words that were recognised, behind the pictures of the pages that they stand on. Pages from 0. */
-  | { op: 'words'; pages: WordsOnPage[] };
+  | { op: 'words'; pages: WordsOnPage[] }
+  /** Each picture of the file alone on a page, for whoever looks for words in it. Nobody else ever gets that file. */
+  | { op: 'pictures' };
 export interface Take {
   input: number;
   pages: string;
@@ -88,7 +93,11 @@ export type Work =
   /** Of a sheet that exists at a service alone. No file comes of it (L45c). */
   | { is: 'online'; ask: OnlineAsk }
   /** Whether two files hold the same. No file comes of it (L45c). */
-  | { is: 'same' };
+  | { is: 'same' }
+  /** Of a PDF that somebody else has blacked out: what it holds beside its pages. `gone`: what may stand nowhere in it (L50b). */
+  | { is: 'beside'; gone: string[] }
+  /** Of the same, whether something of these pages lies under something else. Pages from 1. */
+  | { is: 'laid'; from: number; to: number };
 
 /** What the writer states of its work. Whoever checks it believes nothing of it. */
 export interface Stated {
@@ -137,6 +146,10 @@ export async function carryOut(
     const [a, b] = [await opened(read('input')), await opened(read('other'))];
     return { kind: 'book' in a ? a.book.kind : a.doc.kind, answer: { ...(await sameContent(a, b)) } };
   }
+  if (work.is === 'beside')
+    return { kind: 'pdf', answer: json(await besidePages(read('input').bytes, work.gone)) };
+  if (work.is === 'laid')
+    return { kind: 'pdf', answer: json({ pages: await laidOver(read('input').bytes, work.from, work.to) }) };
   if (work.is === 'check')
     return check(work.change, request.stated ?? { manifest: [] }, read).catch((e: unknown) => {
       // The old file was read before, so it is ours that is not sound.
@@ -215,6 +228,9 @@ async function write(change: Change, read: Read): Promise<Done> {
     case 'words':
       of(['pdf'], 'Only the pages of a PDF get words');
       return { kind, answer: {}, made: await withWords(old.bytes, change.pages), stated: { manifest: [] } };
+    case 'pictures':
+      of(['pdf'], 'Only a PDF is taken apart like this');
+      return { kind, answer: {}, made: await picturesAlone(old.bytes), stated: { manifest: [] } };
     case 'pages': {
       of(['pdf'], 'Pages are taken from a PDF alone');
       const other = change.add === undefined ? undefined : read('other').bytes;
@@ -319,6 +335,8 @@ async function check(change: Change, stated: Stated, read: Read): Promise<Done> 
       await checkWords(old.bytes, next.bytes, docOf(oldFile), docOf(nextFile), change.pages);
       // The file stays as it was, so what it starts by itself is still in it, and the owner is told.
       return { kind, answer: json({ leadsOut: await waysLeft(next.bytes) }) };
+    case 'pictures':
+      return { kind, answer: { count: await checkAlone(old.bytes, next.bytes) } };
     case 'pages': {
       const from: Part[] = [
         [old, change.keep],

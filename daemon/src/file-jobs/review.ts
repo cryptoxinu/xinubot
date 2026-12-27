@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Json, PageArea, RedactReviewCard } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { CardAnswer } from '../gateway/ports.ts';
+import type { Clock } from '../ports.ts';
 import type { Tx } from '../store/index.ts';
 import { MOST_PLACES } from './kinds/redact.ts';
 import { isPlace } from './options.ts';
@@ -54,41 +55,44 @@ const isArea = (v: Json | undefined): v is JsonArea =>
 type JsonArea = PageArea & { [k: string]: Json };
 
 /** "These are all" and "One is missing" (rule 22). Nothing is made here: the run that waits goes on with it. */
-export const reviewAnswer: CardAnswer = (t, card, answer) => {
-  if (card.kind !== 'redact_review') return wrong();
-  if (typeof answer !== 'object' || answer === null || Array.isArray(answer)) return wrong();
-  const { action, digest, page, area, ...rest } = answer;
-  if (Object.keys(rest).length > 0 || typeof digest !== 'string') return wrong();
-  const row = JobRows.in(t, card.body.jobId);
-  const review = row?.review;
-  if (row === null || review === undefined || row.state !== 'review')
-    throw new XinuError('conflict', 'this job is over. Ask for it again');
-  // Two devices show the same card, and one of them may still have the list before.
-  if (digest !== review.digest) throw new XinuError('conflict', 'the list has changed. Look at it again');
-  if (action === 'all') {
-    if (page !== undefined || area !== undefined) return wrong();
-    if (review.places.length === 0)
-      throw new XinuError('conflict', 'there is no place on the list yet. Mark what has to go');
-    JobRows.change(t, row, { review: { ...review, isAgreed: true } });
-    return { final: { ...card.body, answer: 'all' } };
-  }
-  if (action !== 'missing' || typeof page !== 'number' || !Number.isInteger(page) || !isArea(area))
-    return wrong();
-  if (page < 1 || page > review.pages.length) return wrong();
-  if (!isPlace(area.left, area.top, area.right, area.bottom))
-    throw new XinuError('invalid_argument', 'the marked place is too small');
-  if (review.places.length >= MOST_PLACES) throw new XinuError('too_large', 'the list holds no more places');
-  const { left, top, right, bottom } = area;
-  const places: Place[] = [...review.places, { page, area: { left, top, right, bottom }, by: 'owner' }];
-  const next: Review = {
-    ...{ ...review, places, digest: digestOf(tagOf(row.args), places, row.args.options) },
-    look: review.look.filter((n) => n !== page),
+export const reviewAnswer =
+  (clock: Clock): CardAnswer =>
+  (t, card, answer) => {
+    if (card.kind !== 'redact_review') return wrong();
+    if (typeof answer !== 'object' || answer === null || Array.isArray(answer)) return wrong();
+    const { action, digest, page, area, ...rest } = answer;
+    if (Object.keys(rest).length > 0 || typeof digest !== 'string') return wrong();
+    const row = JobRows.in(t, card.body.jobId);
+    const review = row?.review;
+    if (row === null || review === undefined || row.state !== 'review')
+      throw new XinuError('conflict', 'this job is over. Ask for it again');
+    // Two devices show the same card, and one of them may still have the list before.
+    if (digest !== review.digest) throw new XinuError('conflict', 'the list has changed. Look at it again');
+    if (action === 'all') {
+      if (page !== undefined || area !== undefined) return wrong();
+      if (review.places.length === 0)
+        throw new XinuError('conflict', 'there is no place on the list yet. Mark what has to go');
+      JobRows.change(t, row, { review: { ...review, isAgreed: true, answeredAt: clock.now() } });
+      return { final: { ...card.body, answer: 'all' } };
+    }
+    if (action !== 'missing' || typeof page !== 'number' || !Number.isInteger(page) || !isArea(area))
+      return wrong();
+    if (page < 1 || page > review.pages.length) return wrong();
+    if (!isPlace(area.left, area.top, area.right, area.bottom))
+      throw new XinuError('invalid_argument', 'the marked place is too small');
+    if (review.places.length >= MOST_PLACES)
+      throw new XinuError('too_large', 'the list holds no more places');
+    const { left, top, right, bottom } = area;
+    const places: Place[] = [...review.places, { page, area: { left, top, right, bottom }, by: 'owner' }];
+    const next: Review = {
+      ...{ ...review, places, digest: digestOf(tagOf(row.args), places, row.args.options) },
+      look: review.look.filter((n) => n !== page),
+    };
+    JobRows.change(t, row, { review: next });
+    const body = reviewCard(row, next);
+    t.updateCard(card.id, { body, fallback: reviewWords(body) });
+    return 'stays';
   };
-  JobRows.change(t, row, { review: next });
-  const body = reviewCard(row, next);
-  t.updateCard(card.id, { body, fallback: reviewWords(body) });
-  return 'stays';
-};
 
 /** The card of a job that nobody waits for any more takes no answer. */
 export function closeCard(t: Tx, card: string | undefined, state: 'expired' | 'superseded'): void {

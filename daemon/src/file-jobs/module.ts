@@ -17,6 +17,7 @@ import { handoffAnswer } from './handoff.ts';
 import { FileJobs, type JobParts } from './job.ts';
 import { reviewAnswer } from './review.ts';
 import { type ToolParts, fileJobTool } from './tool.ts';
+import { Ways } from './way.ts';
 
 declare module '../host.ts' {
   interface PortMap {
@@ -27,10 +28,11 @@ declare module '../host.ts' {
 export interface FileJobsOptions {
   /** The data folder. */
   folder: string;
-  /** For tests: the version of macOS, how long a call holds, and another way to do a kind. */
+  /** For tests: the version of macOS, how long a call holds, another way to do a kind, and when it looks at the Mac again. */
   version?: string;
   holdMs?: NonNullable<ToolParts['holdMs']>;
   kinds?: JobParts['kinds'];
+  lookMs?: number;
 }
 
 /** Work on whole PDFs, done by libraries in closed processes and checked by readers that share nothing with the writer (L50a, L50b). */
@@ -40,10 +42,10 @@ export function fileJobsModule(o: FileJobsOptions): DaemonModule {
   function saw(events: readonly EventRow[]): void {
     for (const e of events) {
       if (e.type === 'system.paused') jobs?.stopAll();
+      if (e.type === 'system.resumed') void jobs?.look();
       if (e.type !== 'run.state') continue;
       const { runId, state } = e.payload as { runId: string; state: RunState };
-      // Nobody is left who would take the result.
-      if (!isActive(state)) jobs?.stopRun(runId);
+      if (!isActive(state)) jobs?.stopRun(runId, state);
     }
   }
 
@@ -55,11 +57,13 @@ export function fileJobsModule(o: FileJobsOptions): DaemonModule {
       let files: FileParts | null = null;
       h.extend('fileParts', (p) => (files = p));
       const parts = (): FileParts => files ?? h.port('fileParts');
+      const ways = new Ways(() => h.port('helper'), o.version);
       const made = new FileJobs({
         ...{ data: o.folder, store: () => h.store, blobs: () => h.port('blobs'), clock: h.clock },
         ...{ log: () => h.log, newId: () => newId('fjb') },
         docs: new DocsWorker(() => h.port('helper'), h.clock),
-        documents: () => h.port('documentWork'),
+        ...{ documents: () => h.port('documentWork'), ways },
+        ...(o.lookMs === undefined ? {} : { lookMs: o.lookMs }),
         ...(o.kinds === undefined ? {} : { kinds: o.kinds }),
       });
       const newId = idMaker(h.clock);
@@ -68,9 +72,8 @@ export function fileJobsModule(o: FileJobsOptions): DaemonModule {
       h.extend('toolRegistry', (r) =>
         r.register(
           fileJobTool({
-            ...{ jobs: () => made, files: parts, helper: () => h.port('helper'), store: () => h.store },
+            ...{ jobs: () => made, files: parts, ways, store: () => h.store },
             editor: () => h.port('documentWork').editor,
-            ...(o.version === undefined ? {} : { version: o.version }),
             ...(o.holdMs === undefined ? {} : { holdMs: o.holdMs }),
           }),
         ),
@@ -83,7 +86,7 @@ export function fileJobsModule(o: FileJobsOptions): DaemonModule {
       registerSystemJob('file_jobs.upkeep', 'daily@04:20', () => made.tidy());
       registerBotCard('redact_review', validateRedactReviewCard);
       registerBotCard('file_handoff', validateFileHandoffCard);
-      onCardAnswer('redact_review', reviewAnswer);
+      onCardAnswer('redact_review', reviewAnswer(h.clock));
       onCardAnswer('file_handoff', handoffAnswer({ store: () => h.store, clock: h.clock }));
     },
     async work(h, t) {

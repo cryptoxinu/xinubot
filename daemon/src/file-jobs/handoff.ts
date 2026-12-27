@@ -53,6 +53,8 @@ const FILES: Readonly<Record<string, string>> = {
   ...{ [WORD]: 'a Word file (.docx)', [WORKBOOK]: 'an Excel file (.xlsx)' },
 };
 
+export const takesOf = (kind: JobKind): string => TAKES[kind].map((one) => FILES[one]).join(' or ');
+
 const ENDINGS: Readonly<Record<string, string>> = {
   ...{ '.pdf': 'application/pdf', '.png': 'image/png', '.docx': WORD, '.xlsx': WORKBOOK },
 };
@@ -72,19 +74,17 @@ export const handoffAnswer =
       throw new XinuError('conflict', 'this job is over. Ask for it again');
     const files = new Files({ store: store(), r: t, deviceId: c.deviceId, now: clock.now() });
     if (files.own(blob) !== 'file') throw new XinuError('not_found', 'this device has sent no such file');
-    const takes = TAKES[row.args.options.kind];
-    // An app may send every file without a type. What it then says it is, the checks look into.
+    const { kind } = row.args.options;
+    const takes = TAKES[kind];
+    // An app may send every file without a type, and without an ending too. What it is then shows in its first bytes.
     const given = files.uploadType(blob);
     const type = given === UNKNOWN_TYPE ? ENDINGS[/\.\w+$/.exec(name.toLowerCase())?.[0] ?? ''] : given;
-    if (!takes.some((one) => one === type))
-      throw new XinuError(
-        'invalid_argument',
-        `this job takes ${takes.map((one) => FILES[one]).join(' or ')}`,
-      );
+    if (type !== undefined && !takes.some((one) => one === type))
+      throw new XinuError('invalid_argument', `this job takes ${takesOf(kind)}`);
     if (blob === row.handoff.blob)
       throw new XinuError('invalid_argument', 'this is the file as it was. Give back the changed one');
     const returned = { blob, name };
-    JobRows.change(t, row, { handoff: { ...row.handoff, returned } });
+    JobRows.change(t, row, { handoff: { ...row.handoff, returned, answeredAt: clock.now() } });
     return { final: { ...card.body, returned } };
   };
 
@@ -100,8 +100,8 @@ export function markChecked(
   if (row === undefined) return;
   const body = JSON.parse(String(row['body'])) as FileHandoffCard;
   const failed = checks.flatMap((c) => (c.ok === true ? [] : [c.name.slice(0, 100)])).slice(0, 20);
-  // That the bytes are still the same says nothing of what is in them.
-  const isLooked = checks.some((c) => c.name !== SAME_BYTES);
-  const checked = !isGood ? 'failed' : isLooked ? 'passed' : 'none';
+  // That the bytes are still the same says nothing of what is in them, and one look that was not possible is no pass.
+  const isWhole = failed.length === 0 && checks.some((c) => c.name !== SAME_BYTES);
+  const checked = !isGood ? 'failed' : isWhole ? 'passed' : 'none';
   t.updateCard(card, { body: { ...body, checked, ...(failed.length === 0 ? {} : { failed }) } });
 }

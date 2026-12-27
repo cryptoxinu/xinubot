@@ -74,6 +74,68 @@ export async function isBlack(a: Drawn, areas: readonly Area[]): Promise<boolean
   });
 }
 
+/** A square of so many dots, and the light of one from 0 to 255: so much apart, solid black, and with something on it. */
+const SQUARE = 8;
+const [APART, SOLID, INKED] = [40, 40, 235];
+/** Of all squares, and of those with something on them, so many may differ. Fewer than `FEW` of the second say nothing. */
+const [MOST_APART, MOST_INK, FEW] = [0.01, 0.1, 20];
+/** A page that is black for the larger part is no longer the one that it was. */
+const MOST_BLACK = 0.6;
+
+/**
+ * Whether a page that somebody else's program has made still shows its source beside what is black on it. Both were drawn at
+ * the same size, but that program may have made the page a dot larger, so squares are held against each other by their place.
+ */
+export async function isBlackedOut(was: Drawn, now: Drawn, marked: readonly Area[]): Promise<boolean> {
+  const [[w, h], [x, y]] = [was.size, now.size];
+  if (Math.abs((w * y) / (h * x) - 1) > 0.01) return false;
+  const [across, down] = [Math.ceil(w / SQUARE), Math.ceil(h / SQUARE)];
+  const [a, b] = await Promise.all([lightsOf(was, across, down), lightsOf(now, across, down)]);
+  if (a === null || b === null) return false;
+  const isSolid = (u: number, v: number): boolean =>
+    u >= 0 && v >= 0 && u < across && v < down && (b[v * across + u] ?? 255) < SOLID;
+  const beside = [-1, 0, 1];
+  const [count, ink] = [
+    { all: 0, apart: 0 },
+    { all: 0, apart: 0 },
+  ];
+  let black = 0;
+  for (let v = 0; v < down; v++)
+    for (let u = 0; u < across; u++) {
+      const [before, after] = [a[v * across + u] ?? 0, b[v * across + u] ?? 0];
+      if (after < SOLID && before >= SOLID) black += 1;
+      const isMarked = marked.some(
+        ([l, t, r, d]) => u + 2 > l * across && u - 1 < r * across && v + 2 > t * down && v - 1 < d * down,
+      );
+      // The edge of what was painted lies in the squares around it.
+      if (isMarked || beside.some((i) => beside.some((k) => isSolid(u + i, v + k)))) continue;
+      const isApart = Math.abs(before - after) > APART;
+      for (const one of before < INKED ? [count, ink] : [count]) {
+        one.all += 1;
+        if (isApart) one.apart += 1;
+      }
+    }
+  if (black > across * down * MOST_BLACK) return false;
+  if (count.apart > count.all * MOST_APART) return false;
+  return ink.all <= FEW || ink.apart <= ink.all * MOST_INK;
+}
+/** The mean light of each square, one row after the other. Null: the picture has another form. */
+async function lightsOf({ bytes, size }: Drawn, across: number, down: number): Promise<Float64Array | null> {
+  const [wide, high] = size;
+  const dots = await unpack(bytes, { maxOutputLength: wide * high * 3 + 1 });
+  if (dots.length !== wide * high * 3) return null;
+  const [sum, count] = [new Float64Array(across * down), new Uint32Array(across * down)];
+  for (let v = 0, i = 0; v < high; v++) {
+    const row = Math.floor((v * down) / high) * across;
+    for (let u = 0; u < wide; u++, i += 3) {
+      const at = row + Math.floor((u * across) / wide);
+      sum[at] = (sum[at] ?? 0) + ((dots[i] ?? 0) * 3 + (dots[i + 1] ?? 0) * 6 + (dots[i + 2] ?? 0)) / 10;
+      count[at] = (count[at] ?? 0) + 1;
+    }
+  }
+  return sum.map((n, i) => n / Math.max(1, count[i] ?? 1));
+}
+
 /** What a step has drawn, in the order in which it was asked for. */
 export async function drawnIn(folder: string, count: number): Promise<Drawn[]> {
   const sizes = JSON.parse((await readIn(folder, 'sizes.json')).toString('utf8')) as [number, number][];

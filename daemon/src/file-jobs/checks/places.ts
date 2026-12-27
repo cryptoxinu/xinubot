@@ -2,7 +2,7 @@ import type { PageArea } from '@xinu/proto';
 import type { WordsLine } from '../../documents/pdf/words.ts';
 import type { Place } from '../types.ts';
 import type { MacWord } from './reading.ts';
-import { type Target, hitsIn } from './targets.ts';
+import { type Target, hitsIn } from '../../documents/pdf/targets.ts';
 
 /** Around a word, in parts of the page: letters reach a little out of the box that a reader gives them. */
 const AROUND = 0.003;

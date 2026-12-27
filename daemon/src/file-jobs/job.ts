@@ -1,26 +1,39 @@
-import { constants, mkdirSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { open, readdir, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import type { ErrorCode, Json, Labels, Origin } from '@xinu/proto';
+import type { ErrorCode, Json, Labels, Origin, RunState } from '@xinu/proto';
 import { pause } from '../clock.ts';
 import type { DocFile } from '../documents/files.ts';
 import type { DocumentWork } from '../documents/module.ts';
 import { DocFault } from '../documents/limits.ts';
 import { type Source, type Sources, Unread, type Worked } from '../documents/parser-process.ts';
+import type { Unsure } from '../documents/pdf/laid.ts';
 import { OF_DIGITAL } from '../documents/pdf/signed-pages.ts';
 import { SOURCES } from '../documents/request.ts';
 import type { Change, Work } from '../documents/work.ts';
 import { defineFaultPoints, faultAt } from '../engine/fault.ts';
 import { putNotice } from '../engine/health.ts';
+import { isPaused } from '../engine/rows.ts';
 import { Quoted, XinuError } from '../errors.ts';
 import type { Logger } from '../log.ts';
 import type { Clock } from '../ports.ts';
 import type { BlobStore, Store, Tx } from '../store/index.ts';
 import { joined } from '../tools/files/parts.ts';
-import { checkReturned } from './checks/returned.ts';
+import { TAKES, checkReturned } from './checks/returned.ts';
 import { CANCEL_MS, type DocsWorker } from './docs.ts';
-import { dropFolder, makeFolder, placeOf, plainName, readIn, sha256Of } from './folder.ts';
-import { madeBy, markChecked } from './handoff.ts';
+import {
+  copyIn,
+  digestIn,
+  dropFolder,
+  makeFolder,
+  partsOf,
+  placeOf,
+  plainName,
+  putNew,
+  readIn,
+  sha256Of,
+} from './folder.ts';
+import { madeBy, markChecked, takesOf } from './handoff.ts';
 import { compare } from './kinds/compare.ts';
 import { ocr } from './kinds/ocr.ts';
 import { pages } from './kinds/pages.ts';
@@ -31,6 +44,7 @@ import { toWorkbook } from './kinds/to-workbook.ts';
 import { closeCard, isWhole, reviewOf } from './review.ts';
 import { type RouteRow, SAME_BYTES } from './routes.ts';
 import { type Given, JobRows } from './rows.ts';
+import { showFiles, tellEnd } from './told.ts';
 import {
   type Check,
   DRAFTS,
@@ -48,7 +62,9 @@ import {
   type Says,
   WORD,
   WORKBOOK,
+  isAnswered,
 } from './types.ts';
+import type { Ways } from './way.ts';
 
 const POINTS = ['job_made', 'job_checked', 'job_giving', 'job_kept', 'job_given'] as const;
 FAULT: defineFaultPoints('L50a', POINTS);
@@ -61,10 +77,20 @@ const MOST_WAITING = 20;
 /** While the daemon ends, nobody waits longer for the worker. The next daemon asks for its end again. */
 const ENDING_MS = 2_000;
 
+/** So long a job that the owner has answered waits for the Mac, also when its run is long over. */
+export const ANSWERED_MS = 24 * 60 * 60 * 1000;
+/** Between two looks whether the Mac is unlocked. Only while a job waits for that. */
+const LOOK_MS = 60_000;
+
 /** What stands in the folder of a job that waits for the owner, beside its files. */
 const ASKED = 'asked.json';
 /** The file that the owner gave back. */
 const RETURNED = 'returned';
+
+/** Each picture of that file by itself. */
+const ALONE = 'pictures';
+/** Pages that one process looks through, as it unpacks the pictures of each. */
+const LAID_AT_ONCE = 10;
 
 const KINDS: { [K in JobKind]: (job: JobWork<K>) => Promise<Made | Found> } = {
   ...{ 'pdf.pages': pages, 'pdf.ocr': ocr },
@@ -97,6 +123,8 @@ interface Running {
   /** The owner has said that these places are all, or has given back a file. */
   agreed?: Place[];
   handoff?: Handoff;
+  /** Why nothing here looks at the file that came back. */
+  unchecked?: string;
   /** It waits for the owner, and its folder with it. */
   isKept: boolean;
   /** Xinu Host may have a worker for it. */
@@ -117,8 +145,10 @@ export interface JobParts {
   newId: () => string;
   docs: DocsWorker;
   documents: () => DocumentWork;
-  /** For tests: another way to do a kind. */
+  ways: Ways;
+  /** For tests: another way to do a kind, and how long it is until the next look at the Mac. */
   kinds?: Partial<typeof KINDS>;
+  lookMs?: number;
 }
 
 /** The jobs on files, one at a time, each in a folder of its own (L50, rules 1 to 14). With none there is no timer. */
@@ -128,6 +158,8 @@ export class FileJobs {
   readonly #open = new Map<string, Running>();
   #last: Promise<void> = Promise.resolve();
   #isClosed = false;
+  #timer: { cancel(): void } | null = null;
+  #isLooking = false;
 
   constructor(p: JobParts) {
     this.#p = p;
@@ -148,8 +180,9 @@ export class FileJobs {
     return this.#begun(asked, async ({ folder, inputs, labels, row }) => {
       const [input] = inputs;
       if (input === undefined) throw new XinuError('invalid_argument', 'there is no file');
-      const bytes = await readIn(folder, input.file);
-      const blob = await this.#keep(bytes, 'application/pdf', labels);
+      const { size } = await digestIn(folder, input.file);
+      const about = { maxBytes: size, mediaType: 'application/pdf', origin: originOf(labels), labels };
+      const { sha256: blob } = await this.#p.blobs().put(partsOf(folder, input.file), about);
       asked.going();
       const { app, why } = asked;
       const handoff = { ...(app === undefined ? {} : { app }), ...(why === undefined ? {} : { why }), blob };
@@ -197,23 +230,37 @@ export class FileJobs {
 
   /**
    * The owner has had the word: a blacking out is painted, or the file that came back is looked at. It goes on from what lies in
-   * the folder of the job, also after a new start of the daemon. Does nothing for a job that is over or at it already.
+   * the folder of the job, also after a new start of the daemon. Does nothing for a job that is over or at it already. `later`:
+   * the Mac is locked, and the job goes on by itself once it is not.
    */
-  async goOn(id: string, route: RouteRow): Promise<void> {
+  async goOn(id: string): Promise<'going' | 'later'> {
+    try {
+      return await this.#goOn(id);
+    } finally {
+      this.#watch();
+    }
+  }
+  async #goOn(id: string): Promise<'going' | 'later'> {
     if (this.#isClosed) throw new XinuError('tool_failed', 'the daemon is ending');
     const row = this.rows.read(id);
-    if (row === null || row.state !== 'review' || this.#open.has(id)) return;
+    if (row === null || row.state !== 'review' || this.#open.has(id)) return 'going';
+    if (!isAnswered(row)) throw new XinuError('conflict', 'the owner has not said yes to it');
     this.#requireRoom();
     const { review, handoff } = row;
-    const isAgreed = review?.isAgreed === true;
-    if (!isAgreed && handoff?.returned === undefined)
-      throw new XinuError('conflict', 'the owner has not said yes to it');
+    const since = review?.answeredAt ?? handoff?.answeredAt ?? row.createdAt;
+    const way = await this.#p.ways.onward(row, this.#p.clock.now() >= since + ANSWERED_MS);
+    if (way === 'later') return 'later';
+    if ('fault' in way) {
+      await this.#letGo(row, { state: 'failed', fault: way.fault });
+      return 'going';
+    }
     const folder = placeOf(this.#p.data, id);
     const inputs = row.args.inputs.map((input, i): Input => ({ ...input, file: inputAt(i) }));
     let options = row.args.options;
+    let unchecked = handoff?.wasEnded === true ? 'Xinu Bot was ended while it looked at it' : way.unchecked;
     try {
       for (const { file, tag } of inputs)
-        if (sha256Of(await readIn(folder, file)) !== tag)
+        if ((await digestIn(folder, file)).sha256 !== tag)
           throw new XinuError('conflict', 'the file has changed');
       if (options.kind === 'pdf.redact')
         options = JSON.parse((await readIn(folder, ASKED)).toString('utf8')) as JobOptions;
@@ -221,19 +268,54 @@ export class FileJobs {
         throw new XinuError('conflict', 'the list is not the one that the owner has seen');
     } catch (e) {
       const message = e instanceof XinuError ? e.message : 'what it needs is no longer there';
-      await this.#letGo(row, {
-        state: 'failed',
-        fault: { code: 'conflict', message: `${message}. Ask for it again` },
-      });
-      return;
+      if (handoff === undefined) {
+        const fault: JobFault = { code: 'conflict', message: `${message}. Ask for it again` };
+        await this.#letGo(row, { state: 'failed', fault });
+        return 'going';
+      }
+      unchecked = 'the file that it was made of is no longer here to hold it against';
+      await makeFolder(this.#p.data, id);
     }
+    // An earlier daemon may have been at it.
+    await onlyInputs(folder, inputs);
     // While the files were read somebody may have stopped it, or asked for the same.
-    if (this.#open.has(id) || !this.rows.move(id, 'queued')) return;
+    if (this.#isClosed || this.#open.has(id) || !this.rows.move(id, 'queued')) return 'going';
     const { threadId, runId, labels } = row;
-    const job = running(id, { threadId, runId, options, row: route }, { inputs, labels });
+    const job = running(id, { threadId, runId, options, row: way.row }, { inputs, labels });
     if (review !== undefined) job.agreed = review.places;
     if (handoff !== undefined) job.handoff = handoff;
+    if (unchecked !== undefined) job.unchecked = unchecked;
     this.#inLine(job);
+    return 'going';
+  }
+
+  /** What the owner has answered goes on, whoever asks for it. Not in a pause: the end of that looks again. */
+  async look(): Promise<void> {
+    if (this.#isClosed || this.#isLooking || this.#p.store().readTx(isPaused)) return;
+    this.#isLooking = true;
+    try {
+      for (const { id } of this.#answered())
+        await this.goOn(id).catch((e: unknown) => this.#p.log().error('filejob.waits', e, { jobId: id }));
+    } finally {
+      this.#isLooking = false;
+    }
+  }
+  #answered(): JobRow[] {
+    return this.rows.waiting().filter((row) => isAnswered(row) && !this.#open.has(row.id));
+  }
+  /** With no such job there is no timer. */
+  #watch(): void {
+    if (this.#isClosed) return;
+    if (this.#answered().length === 0) {
+      this.#timer?.cancel();
+      this.#timer = null;
+      return;
+    }
+    if (this.#timer !== null) return;
+    this.#timer = this.#p.clock.setTimer(this.#p.lookMs ?? LOOK_MS, () => {
+      this.#timer = null;
+      void this.look();
+    });
   }
 
   async #copied(folder: string, files: readonly DocFile[]): Promise<{ inputs: Input[]; labels: Labels }> {
@@ -291,10 +373,22 @@ export class FileJobs {
     this.#halt(job, 'stopped');
     return job.over.promise;
   }
-  stopRun(runId: string): void {
-    for (const job of [...this.#open.values()]) if (job.asked.runId === runId) this.#halt(job, 'stopped');
+  /**
+   * A run has ended. What it wanted ends with it, but for a job that the owner has answered: that goes on by itself, and shows
+   * its file. When the owner has stopped the run, everything ends.
+   */
+  stopRun(runId: string, state: RunState): void {
+    const isStopped = state === 'cancelled';
+    for (const job of [...this.#open.values()])
+      if (job.asked.runId === runId && (isStopped || !isAgreed(job))) this.#halt(job, 'stopped');
     for (const row of this.rows.waiting(runId))
-      void this.letGo(row.id).catch((e: unknown) => this.#p.log().error('filejob.folder', e));
+      if (isStopped || !isAnswered(row))
+        void this.letGo(row.id).catch((e: unknown) => this.#p.log().error('filejob.folder', e));
+    if (isStopped) return;
+    this.#p.store().tx((t) => {
+      for (const row of JobRows.untold(t, runId)) showFiles(t, row);
+    });
+    void this.look();
   }
   /** Nobody waits any more for the word of the owner on it: its card takes no answer, and what it had goes. */
   async letGo(id: string, card: 'expired' | 'superseded' = 'superseded'): Promise<void> {
@@ -308,7 +402,11 @@ export class FileJobs {
   ): Promise<void> {
     const own = row.review?.card ?? row.handoff?.card;
     const end = { at: this.#p.clock.now(), ...(fault === undefined ? {} : { fault }) };
-    const isEnded = this.rows.end(row.id, state, end, undefined, (t) => closeCard(t, own, card));
+    const isEnded = this.rows.end(row.id, state, end, undefined, (t) => {
+      closeCard(t, own, card);
+      if (row.handoff?.returned !== undefined) markChecked(t, own, [], true);
+      if (isAnswered(row)) tellEnd(t, row.id);
+    });
     if (!isEnded) return;
     this.#logged(row.id, row.args.options.kind, row.route, state, []);
     await dropFolder(this.#p.data, row.id);
@@ -322,9 +420,19 @@ export class FileJobs {
     if (job.why !== null) return;
     job.why = why;
     job.halt.abort();
+    if (!job.hasBegun && why === 'ending' && this.#putBack(job)) return;
     if (!job.hasBegun)
       this.#over(job, why === 'stopped' ? { state: 'cancelled' } : { state: 'failed', fault: ENDED });
     else if (why === 'stopped') this.rows.move(job.id, 'stopping');
+  }
+
+  /** The daemon ends, and what the owner has answered waits for the next one. */
+  #putBack(job: Running): boolean {
+    if (!isAgreed(job) || !this.rows.move(job.id, 'review')) return false;
+    job.isKept = true;
+    this.#open.delete(job.id);
+    if (!job.hasBegun) job.over.resolve();
+    return true;
   }
 
   #over(
@@ -340,7 +448,8 @@ export class FileJobs {
     const { state, checks = [], ...rest } = end;
     const isEnded = this.rows.end(job.id, state, { at: this.#p.clock.now(), checks, ...rest }, may, (t) => {
       if (state === 'unknown') unknown(t, job.asked.threadId);
-      if (job.handoff !== undefined) markChecked(t, job.handoff.card, checks, state === 'done');
+      if (job.handoff !== undefined) markChecked(t, job.handoff.card, checks, state !== 'declined');
+      if (isAgreed(job)) tellEnd(t, job.id);
     });
     if (!isEnded) return false;
     this.#logged(
@@ -369,7 +478,7 @@ export class FileJobs {
 
   async #turn(job: Running): Promise<void> {
     // It was stopped while it waited, and its row says so.
-    if (job.why !== null) return dropFolder(this.#p.data, job.id);
+    if (job.why !== null) return job.isKept ? undefined : dropFolder(this.#p.data, job.id);
     job.hasBegun = true;
     const { signal } = job.halt;
     const { maxSeconds, checks } = job.asked.row;
@@ -381,9 +490,12 @@ export class FileJobs {
       FAULT: await faultAt('job_made');
       if ('places' in made) return await this.#asks(job, made);
       // What the owner made is held against what was wanted, whatever a row of ours would check of its own work.
-      const { bytes, all } = await this.#judged(job, made, job.handoff === undefined ? checks : []);
+      const isBack = job.handoff !== undefined;
+      const { bytes, all } = await this.#judged(job, made, isBack ? [] : checks);
       signal.throwIfAborted();
-      if (all.some((c) => c.ok !== true)) this.#over(job, { state: 'declined', checks: all });
+      // The file is the owner's own. Only what was seen to be wrong keeps it back, and its card names what nobody could see.
+      if (all.some((c) => (isBack ? c.ok === false : c.ok !== true)))
+        this.#over(job, { state: 'declined', checks: all });
       else await this.#give(job, made, bytes, all);
     } catch (e) {
       await this.#failed(job, e);
@@ -410,9 +522,7 @@ export class FileJobs {
       if (sha256Of(bytes) !== sha256) throw new XinuError('tool_failed', 'a picture of a page has changed');
       pictures.push(await this.#keep(bytes, 'image/png', labels));
     }
-    const mine = new Set([ASKED, ...job.inputs.map((i) => i.file)]);
-    for (const name of await readdir(folder))
-      if (!mine.has(name)) await rm(join(folder, name), { recursive: true, force: true });
+    await onlyInputs(folder, job.inputs);
     const row = this.rows.read(job.id);
     if (row === null) throw new XinuError('not_found', 'the conversation is gone');
     signal.throwIfAborted();
@@ -489,8 +599,9 @@ export class FileJobs {
       const { maxSeconds } = job.asked.row;
       const message = `it took longer than ${maxSeconds} seconds. Give a shorter file, or fewer pages`;
       this.#over(job, { state: 'failed', fault: { code: 'timeout', message } });
-    } else if (job.why === 'ending') this.#over(job, { state: 'failed', fault: ENDED });
-    else {
+    } else if (job.why === 'ending') {
+      if (!this.#putBack(job)) this.#over(job, { state: 'failed', fault: ENDED });
+    } else {
       const { code, message } = faultFrom(e);
       if (code === 'tool_failed')
         this.#p.log().error('filejob.failed', new Error(`${job.asked.options.kind}: ${code}`));
@@ -515,9 +626,34 @@ export class FileJobs {
     const textsOf = async (file: Input): Promise<string[]> => {
       this.#says(job, 'Reading the file');
       const { pages: all } = (await parsed({ input: fileOf(folder, file) }, { is: 'texts' })).answer;
-      if (!isTexts(all)) throw new XinuError('tool_failed', 'the file was read in another form');
+      if (!isTexts(all)) throw new XinuError('tool_failed', ANOTHER);
       return all;
     };
+    const written = async (
+      change: Change,
+      from: Sources,
+      [making, checking]: readonly [string, string],
+    ): ReturnType<JobWork['write']> => {
+      this.#says(job, making);
+      const done = await parsed(from, { is: 'write', change });
+      const { made } = done;
+      if (made === undefined) throw new XinuError('tool_failed', 'no file came of it');
+      this.#says(job, checking);
+      const next: Source = { name: 'made.pdf', copy: (to) => copyOf(made, to) };
+      const [problem, answer] = await parsed({ ...from, next }, { is: 'check', change }, done.stated).then(
+        (checked) => [null, checked.answer] as const,
+        (e: unknown) => {
+          if (e instanceof Unread && !signal.aborted) return [e.fault.message, {}] as const;
+          throw e;
+        },
+      );
+      const told = done.answer['notes'];
+      const notes = Array.isArray(told) ? told.filter((n): n is string => typeof n === 'string') : [];
+      return { bytes: made, notes, problem, answer };
+    };
+    const alone = (file: string): Sources => ({
+      input: fileOf(folder, { name: `${basename(file)}.pdf`, file, tag: '' }),
+    });
     const work: JobWork = {
       ...{ options, inputs: job.inputs, folder, signal, maxPages: row.maxPages },
       ...(job.agreed === undefined ? {} : { agreed: job.agreed }),
@@ -535,28 +671,37 @@ export class FileJobs {
         await putNew(join(folder, name), bytes);
         return sha256Of(bytes);
       },
-      write: async (asked, source) => {
-        this.#says(job, 'Making the new file');
+      write: (asked, source) => {
         const change: Change = asked.op === 'take' && isAltered ? { ...asked, isAltered } : asked;
-        const from: Sources =
-          source === undefined
-            ? sources
-            : { input: fileOf(folder, { name: 'made.pdf', file: source, tag: '' }) };
-        const done = await parsed(from, { is: 'write', change });
-        const { made } = done;
-        if (made === undefined) throw new XinuError('tool_failed', 'no file came of it');
-        this.#says(job, 'Checking the new file');
-        const next: Source = { name: 'made.pdf', copy: (to) => copyOf(made, to) };
-        const [problem, answer] = await parsed({ ...from, next }, { is: 'check', change }, done.stated).then(
-          (checked) => [null, checked.answer] as const,
-          (e: unknown) => {
-            if (e instanceof Unread && !signal.aborted) return [e.fault.message, {}] as const;
-            throw e;
-          },
-        );
-        const told = done.answer['notes'];
-        const notes = Array.isArray(told) ? told.filter((n): n is string => typeof n === 'string') : [];
-        return { bytes: made, notes, problem, answer };
+        const from = source === undefined ? sources : alone(source);
+        return written(change, from, ['Making the new file', 'Checking the new file']);
+      },
+      beside: async (file, gone) => {
+        this.#says(job, 'Looking for what is hidden in it');
+        const { answer } = await parsed(alone(file), { is: 'beside', gone: [...gone] });
+        const { hidden, unclear } = answer;
+        if (!isTexts(hidden) || !isTexts(unclear)) throw new XinuError('tool_failed', ANOTHER);
+        return { hidden, unclear };
+      },
+      laid: async (file, count) => {
+        const out: Unsure[] = [];
+        for (let from = 1; from <= count; from += LAID_AT_ONCE) {
+          this.#says(job, `Looking under what is drawn on page ${from} of ${count}`);
+          const to = Math.min(count, from + LAID_AT_ONCE - 1);
+          const { pages: some } = (await parsed(alone(file), { is: 'laid', from, to })).answer;
+          if (!Array.isArray(some)) throw new XinuError('tool_failed', ANOTHER);
+          for (const one of some as unknown as Unsure[]) out.push({ page: one.page, why: one.why });
+        }
+        return out;
+      },
+      picturesOf: async (file) => {
+        const says = 'Looking at its pictures one by one';
+        const { bytes, problem, answer } = await written({ op: 'pictures' }, alone(file), [says, says]);
+        const { count } = answer;
+        if (problem !== null || typeof count !== 'number')
+          throw new XinuError('tool_failed', 'its pictures could not be looked at one by one');
+        await work.put(ALONE, bytes);
+        return { file: ALONE, count };
       },
       texts: async (input) => {
         const all = await textsOf(input);
@@ -593,50 +738,84 @@ export class FileJobs {
   async #returned(job: Running, work: JobWork, { app, returned }: Handoff): Promise<Made> {
     if (returned === undefined) throw new XinuError('conflict', 'no file was given back');
     const { kind } = job.asked.options;
-    const [mediaType, ending] = typeOf(returned.name, kind);
     this.#says(job, 'Looking at the file that you gave back');
-    const parts: Uint8Array[] = [];
-    for await (const part of this.#p.blobs().open(returned.blob)) parts.push(part);
-    const file = `${RETURNED}${ending}`;
-    const sha256 = await work.put(file, Buffer.concat(parts));
-    const checks = await checkReturned(work, file);
-    const isDraft = DRAFTS.includes(kind);
-    return {
-      files: [{ name: returned.name, file, sha256, mediaType, ...(isDraft ? { note: DRAFT_NOTE } : {}) }],
-      checks: checks ?? [],
-      notes: [
-        `${madeBy(app)}.`,
-        ...(checks === null
-          ? ['Xinu Bot has no check for such a file, so nobody but the owner has looked at it.']
-          : []),
-      ],
-    };
+    const parts = (): AsyncIterable<Uint8Array> => this.#p.blobs().open(returned.blob);
+    const type = typeIn(await headOf(parts()), kind);
+    const file = `${RETURNED}${type === null || type === 'application/pdf' ? '' : ENDING[type]}`;
+    const { tag: sha256 } = await putParts(join(work.folder, file), parts());
+    const notes = [`${madeBy(app)}.`];
+    if (type === null)
+      return {
+        files: [{ name: returned.name, file, sha256, mediaType: 'application/pdf' }],
+        checks: [{ name: 'the kind of file', ok: false, detail: `this job takes ${takesOf(kind)}` }],
+        notes,
+      };
+    const checks = job.unchecked === undefined ? await this.#looked(job, work, file) : null;
+    const unseen = (checks ?? []).flatMap((c) => (c.ok === null ? [c.name] : []));
+    if (job.unchecked !== undefined)
+      notes.push(`It was not checked: ${job.unchecked}. So nobody but the owner has looked at it.`);
+    else if (checks === null)
+      notes.push('Xinu Bot has no check for such a file, so nobody but the owner has looked at it.');
+    else if (unseen.length > 0)
+      notes.push(`This could not be checked, so the owner has to look at it: ${unseen.join(', ')}.`);
+    const name = withEnding(returned.name, ENDING[type]);
+    const draft = DRAFTS.includes(kind) ? { note: DRAFT_NOTE } : {};
+    return { files: [{ name, file, sha256, mediaType: type, ...draft }], checks: checks ?? [], notes };
+  }
+  /** A file that nobody here can look into is no bad one. It is the owner's, and it is said that it was not looked at. */
+  async #looked(job: Running, work: JobWork, file: string): Promise<Check[] | null> {
+    try {
+      return await checkReturned(work, file);
+    } catch (e) {
+      job.halt.signal.throwIfAborted();
+      const { code, message } = faultFrom(e);
+      this.#p.log().error('filejob.look', new Error(`${job.asked.options.kind}: ${code}`));
+      if (job.isOut) await this.#p.docs.cancel(job.id);
+      job.isOut = false;
+      return [{ name: 'what is in the file', ok: null, detail: message }];
+    }
+  }
+
+  /**
+   * What waits for the owner goes on waiting, as long as its run does and its folder is there. A job that they have answered
+   * waits by itself. A file that came back is no work of ours: it goes on too, and what a crash has cut off is not tried again.
+   */
+  #isKeptFor(row: JobRow, there: readonly string[]): boolean {
+    const { id, state, handoff, isGiving } = row;
+    if (state === 'review')
+      return (
+        handoff?.returned !== undefined ||
+        (there.includes(id) && (isAnswered(row) || this.rows.isWanted(row)))
+      );
+    if (handoff?.returned === undefined || isGiving || state === 'stopping') return false;
+    this.#p.store().tx((t) => JobRows.change(t, row, { handoff: { ...handoff, wasEnded: true } }));
+    return this.rows.move(id, 'review');
   }
 
   /** What an earlier daemon has left: nothing of it goes on, and its worker ends before a new job begins (rule 12). */
   async recover(): Promise<void> {
     const all = this.rows.left();
     const at = this.#p.clock.now();
-    // What waits for the owner goes on waiting, as long as its run does and its folder is there.
     const there = await readdir(placeOf(this.#p.data)).catch((): string[] => []);
-    const kept = new Set(
-      all.flatMap((r) =>
-        r.state === 'review' && there.includes(r.id) && this.rows.isWanted(r) ? [r.id] : [],
-      ),
-    );
+    const kept = new Set(all.flatMap((r) => (this.#isKeptFor(r, there) ? [r.id] : [])));
     const [left, folders] = [all.filter((r) => !kept.has(r.id)), there.filter((id) => !kept.has(id))];
-    for (const { id, isGiving, threadId, review, handoff } of left)
-      if (isGiving) this.rows.end(id, 'unknown', { at }, undefined, (t) => unknown(t, threadId));
+    for (const row of left)
+      if (row.isGiving) this.rows.end(row.id, 'unknown', { at }, undefined, (t) => unknown(t, row.threadId));
       else
-        this.rows.end(id, 'failed', { at, fault: ENDED }, undefined, (t) =>
-          closeCard(t, review?.card ?? handoff?.card, 'superseded'),
-        );
-    if (left.length + folders.length === 0) return;
-    this.#last = this.#last.then(async () => {
-      for (const { id } of left) await this.#p.docs.cancel(id);
-      for (const id of folders) await dropFolder(this.#p.data, id);
-    });
-    this.#last = this.#last.catch((e: unknown) => this.#p.log().error('filejob.recover', e));
+        this.rows.end(row.id, 'failed', { at, fault: ENDED }, undefined, (t) => {
+          closeCard(t, row.review?.card ?? row.handoff?.card, 'superseded');
+          if (isAnswered(row)) tellEnd(t, row.id);
+        });
+    // Of one that goes on as well: its worker may still be at it.
+    const cut = all.filter((r) => !kept.has(r.id) || r.state !== 'review');
+    if (cut.length + folders.length > 0) {
+      this.#last = this.#last.then(async () => {
+        for (const { id } of cut) await this.#p.docs.cancel(id);
+        for (const id of folders) await dropFolder(this.#p.data, id);
+      });
+      this.#last = this.#last.catch((e: unknown) => this.#p.log().error('filejob.recover', e));
+    }
+    if (kept.size > 0) void this.#last.then(() => this.look());
   }
 
   /** Folders whose rows a purge has taken. */
@@ -648,11 +827,21 @@ export class FileJobs {
 
   async close(): Promise<void> {
     this.#isClosed = true;
+    this.#timer?.cancel();
     for (const job of [...this.#open.values()]) this.#halt(job, 'ending');
     await this.#last;
   }
 }
 
+/** Everything that steps have made goes. */
+async function onlyInputs(folder: string, inputs: readonly Input[]): Promise<void> {
+  const mine = new Set([ASKED, ...inputs.map((i) => i.file)]);
+  for (const name of await readdir(folder))
+    if (!mine.has(name)) await rm(join(folder, name), { recursive: true, force: true });
+}
+const isAgreed = ({ agreed, handoff }: Pick<Running, 'agreed' | 'handoff'>): boolean =>
+  agreed !== undefined || handoff !== undefined;
+const ANOTHER = 'the file was read in another form';
 const inputAt = (i: number): string => `input-${i + 1}`;
 /** The options as they are kept: what has to go stands in the folder of the job alone, and goes with it (rule 26). */
 const told = (options: JobOptions): JobOptions =>
@@ -696,27 +885,39 @@ async function isPdf(path: string): Promise<boolean> {
 /** By the ending of a draft or of what came back for one. Everything else here is a PDF, whatever it is called. */
 const fileOf = (folder: string, { name, file }: Input): Source => ({
   name: /\.(?:docx|xlsx)$/.test(file) ? basename(file) : /\.pdf$/i.test(name) ? name : `${name}.pdf`,
-  copy: async (to) => copyOf(await readWholeOf(join(folder, file)), to),
+  copy: (to) => copyIn(folder, file, to),
 });
-async function readWholeOf(path: string): Promise<Buffer> {
-  // A link that a step has left is not followed.
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-  return file.readFile().finally(() => file.close());
-}
-async function putNew(path: string, bytes: Uint8Array): Promise<void> {
-  const file = await open(path, 'wx', 0o600);
-  await file.writeFile(bytes).finally(() => file.close());
-}
 async function copyOf(bytes: Buffer, to: string): Promise<{ tag: string; size: number }> {
   await putNew(to, bytes);
   return { tag: sha256Of(bytes), size: bytes.length };
 }
-/** What a file that came back is, by what its job takes. */
-function typeOf(name: string, kind: JobKind): [Output['mediaType'], string] {
-  if (kind === 'pdf.to_word') return [WORD, '.docx'];
-  if (kind === 'pdf.to_workbook') return [WORKBOOK, '.xlsx'];
-  return /\.png$/i.test(name) ? ['image/png', '.png'] : ['application/pdf', ''];
+const ENDING: Readonly<Record<Output['mediaType'], string>> = {
+  ...{ 'application/pdf': '.pdf', 'image/png': '.png', [WORD]: '.docx', [WORKBOOK]: '.xlsx' },
+};
+/** What a file that came back is, by its first bytes and by what its job takes. Null: something else. */
+function typeIn(head: Buffer, kind: JobKind): Output['mediaType'] | null {
+  const is = (type: Output['mediaType']): boolean => {
+    if (type === 'application/pdf') return head.includes('%PDF-');
+    if (type === 'image/png') return head.subarray(0, 8).equals(PNG);
+    return head.subarray(0, 4).equals(ZIP);
+  };
+  return TAKES[kind].find(is) ?? null;
 }
+const PNG = Buffer.from('89504e470d0a1a0a', 'hex');
+const ZIP = Buffer.from('504b0304', 'hex');
+async function headOf(parts: AsyncIterable<Uint8Array>): Promise<Buffer> {
+  let head = Buffer.alloc(0);
+  for await (const part of parts) {
+    head = Buffer.concat([head, part.subarray(0, HEAD)]);
+    if (head.length >= HEAD) break;
+  }
+  return head.subarray(0, HEAD);
+}
+/** A reader of PDFs looks no further for the mark with which one begins. */
+const HEAD = 1024;
+/** Its name says what it is, whatever the app has called it. */
+const withEnding = (name: string, ending: string): string =>
+  name.toLowerCase().endsWith(ending) ? name : `${name.replace(/\.(?:pdf|png|docx|xlsx)$/i, '')}${ending}`;
 
 /** Ends with the signal, also where the work does not hear of it at once. */
 function until<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {

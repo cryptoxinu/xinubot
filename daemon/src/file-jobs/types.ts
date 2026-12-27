@@ -1,5 +1,7 @@
 import type { ErrorCode, JsonObject, Labels, PageArea, RedactPage, RedactPlace } from '@xinu/proto';
 import type { NewFile } from '../documents/make/spec.ts';
+import type { Beside } from '../documents/pdf/beside.ts';
+import type { Unsure } from '../documents/pdf/laid.ts';
 import type { OwnersWord } from '../documents/signed.ts';
 import type { Change } from '../documents/work.ts';
 
@@ -94,6 +96,8 @@ export interface Review {
   /** Pages on which something was found whose place nobody can tell. */
   look: number[];
   isAgreed?: true;
+  /** When the owner said so. From then on the job goes on by itself, also when nobody asks for it any more. */
+  answeredAt?: number;
   card?: string;
 }
 /** A file that the owner works on in a program of their own (rule 28). */
@@ -103,6 +107,9 @@ export interface Handoff {
   /** The source, for the card. */
   blob: string;
   returned?: { blob: string; name: string };
+  answeredAt?: number;
+  /** The daemon was gone in the middle of the look at it. It is not looked at a second time. */
+  wasEnded?: true;
   card?: string;
 }
 /** What a kind has found and the owner has to look at before anything is made. */
@@ -165,6 +172,12 @@ export interface JobWork<K extends JobKind = JobKind> {
   texts(input: Input): Promise<string[]>;
   /** The same of a file that a step has made. Its pages do not count against the limit. */
   textsOf(file: string): Promise<string[]>;
+  /** Of a file that the owner gave back: what it holds beside its pages, found by a process of its own. */
+  beside(file: string, gone: readonly string[]): Promise<Beside>;
+  /** Pages of the same, of `count`, on which something may lie under something else. */
+  laid(file: string, count: number): Promise<Unsure[]>;
+  /** A new file with each picture of the same alone on a page, and how many there are. */
+  picturesOf(file: string): Promise<{ file: string; count: number }>;
   /** Whether somebody has signed it digitally. */
   isSigned(input: Input): Promise<boolean>;
   /** A new document of the makers that every tool uses, read back by a second process. */
@@ -197,3 +210,6 @@ export interface JobRow {
   createdAt: number;
 }
 export const isOver = ({ endedAt }: Pick<JobRow, 'endedAt'>): boolean => endedAt !== null;
+/** Whether the owner has had the word on it. */
+export const isAnswered = ({ review, handoff }: Pick<JobRow, 'review' | 'handoff'>): boolean =>
+  review?.isAgreed === true || handoff?.returned !== undefined;

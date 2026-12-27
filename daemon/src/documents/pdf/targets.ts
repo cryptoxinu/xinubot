@@ -41,6 +41,22 @@ function fold(text: string): Folded {
   let before: Sort = 'none';
   let at = 0;
   for (const one of text) {
+    const code = one.charCodeAt(0);
+    // Most signs are plain ones, and a long text has millions of them.
+    if (code < 128) {
+      const [isDigit, isLarge] = [code >= 48 && code <= 57, code >= 65 && code <= 90];
+      const kind: Sort = isDigit ? 'digit' : isLarge ? 'large' : code >= 97 && code <= 122 ? 'small' : 'none';
+      if (kind !== 'none') {
+        out.signs += isLarge ? String.fromCharCode(code + 32) : one;
+        out.at.push(at);
+        out.starts.push(
+          before === 'none' || isDigit !== (before === 'digit') || (isLarge && before === 'small'),
+        );
+      }
+      before = kind;
+      at += 1;
+      continue;
+    }
     const plain = one.normalize('NFKD').replaceAll(/\p{M}/gu, '');
     const kind: Sort = !IS_SIGN.test(plain)
       ? // A mark of its own, or a sign that nobody sees, ends no word.

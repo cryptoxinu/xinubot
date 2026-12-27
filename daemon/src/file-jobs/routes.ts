@@ -79,6 +79,8 @@ export const APPS: readonly AppRow[] = [
 ];
 
 export const UNLOCK = 'unlock';
+/** The same, for a job that the owner has answered: it needs no second word. */
+export const ONCE_UNLOCKED = 'once_unlocked';
 /** All that the tool says of what it cannot do (R-339), out of the tables above. */
 export const NOT_YET: Readonly<Record<string, Unsupported>> = {
   ...Object.fromEntries(
@@ -93,6 +95,10 @@ export const NOT_YET: Readonly<Record<string, Unsupported>> = {
     kind: 'needs_you',
     what: 'Unlock the Mac that Xinu Bot runs on, and ask again. Work on files has not been tried with its screen locked yet, so it is not done then.',
     nearest: 'It can read the file and tell you what is in it.',
+  },
+  [ONCE_UNLOCKED]: {
+    kind: 'needs_you',
+    what: 'The Mac that Xinu Bot runs on is locked. The work goes on by itself as soon as it is unlocked within a day, and what comes of it is shown here. Nobody has to ask again.',
   },
 };
 

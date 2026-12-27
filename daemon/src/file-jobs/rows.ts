@@ -113,18 +113,6 @@ export class JobRows {
     const given: Given = { files: row.outputs, notes: row.notes, ...now };
     t.prepare('UPDATE file_jobs SET outputs = ? WHERE id = ?').run([cleaned(t, given, row.threadId), row.id]);
   }
-  /** The newest job of a run that has waited for the owner: a run waits for one at a time. */
-  lastOf(runId: string): JobRow | null {
-    const row = this.#store().readTx((r) =>
-      r
-        .prepare(
-          `SELECT * FROM file_jobs WHERE run_id = ? AND (state = 'review' OR kind = 'pdf.redact' OR route = 'owner')
-           ORDER BY state = 'review' DESC, rowid DESC LIMIT 1`,
-        )
-        .get([runId]),
-    );
-    return row === undefined ? null : rowOf(row);
-  }
   /** Of a run: the jobs that wait for the owner. */
   waiting(runId?: string): JobRow[] {
     const of = runId === undefined ? '' : 'AND run_id = ?';
@@ -136,9 +124,23 @@ export class JobRows {
     );
   }
   /** Whether the run is there that would take the result. */
-  isWanted({ runId }: Pick<JobRow, 'runId'>): boolean {
-    const row = this.#store().readTx((r) => r.prepare('SELECT state FROM runs WHERE id = ?').get([runId]));
+  isWanted(job: Pick<JobRow, 'runId'>): boolean {
+    return this.#store().readTx((r) => JobRows.isWantedIn(r, job));
+  }
+  static isWantedIn(r: Reader, { runId }: Pick<JobRow, 'runId'>): boolean {
+    const row = r.prepare('SELECT state FROM runs WHERE id = ?').get([runId]);
     return row !== undefined && isActive(String(row['state']) as RunState);
+  }
+  /** Of a run that is over: the jobs that ended well after a word of the owner, with a file that no card shows. */
+  static untold(r: Reader, runId: string): JobRow[] {
+    return r
+      .prepare(
+        `SELECT * FROM file_jobs WHERE run_id = ? AND state = 'done' AND (kind = 'pdf.redact' OR route = 'owner')
+         ORDER BY rowid`,
+      )
+      .all([runId])
+      .map(rowOf)
+      .filter((job) => job.outputs.some((o) => o.card === undefined));
   }
 
   /** False when it is over already: the end of a job is written once. */

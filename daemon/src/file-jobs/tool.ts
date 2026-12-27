@@ -1,10 +1,8 @@
-import { release } from 'node:os';
 import type { Json, JsonObject } from '@xinu/proto';
 import type { DocumentEditor, EditAsk } from '../documents/editor.ts';
 import { type DocFile, docFile } from '../documents/files.ts';
 import { requireOwner } from '../documents/order.ts';
 import { XinuError } from '../errors.ts';
-import type { Helper } from '../helper/client.ts';
 import type { JSONSchema } from '../models/types.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { effectOf, writeFacts, writeOnce } from '../tools/files/document-writes.ts';
@@ -15,18 +13,20 @@ import { handoffCard, handoffWords, whyOf } from './handoff.ts';
 import { type FileJobs, originOf } from './job.ts';
 import { MOST_INPUTS, OPTIONS, optionsOf } from './options.ts';
 import { reviewCard, reviewWords } from './review.ts';
-import {
-  APPS,
-  type AppName,
-  type Chosen,
-  type HostState,
-  NOT_YET,
-  SAME_BYTES,
-  UNLOCK,
-  choose,
-} from './routes.ts';
+import { APPS, type AppName, NOT_YET, ONCE_UNLOCKED, SAME_BYTES, UNLOCK } from './routes.ts';
 import { JobRows } from './rows.ts';
-import { type JobKind, type JobRow, type Output, WORD, WORKBOOK, isOver } from './types.ts';
+import { fileBody } from './told.ts';
+import {
+  type Check,
+  type JobKind,
+  type JobRow,
+  type Output,
+  WORD,
+  WORKBOOK,
+  isAnswered,
+  isOver,
+} from './types.ts';
+import type { Ways } from './way.ts';
 
 /**
  * How long a call holds its answer while the job runs (rule 33). `start` answers soon, so that the bot can say that it
@@ -78,14 +78,13 @@ export interface ToolParts {
   jobs: () => FileJobs;
   files: () => FileParts;
   editor: () => DocumentEditor;
-  helper: () => Helper;
+  ways: Ways;
   store: () => Store;
-  /** For tests: the version of macOS, and how long a call holds. */
-  version?: string;
+  /** For tests: how long a call holds. */
   holdMs?: Partial<typeof HOLD_MS>;
 }
 const DESCRIPTION =
-  'Work on whole PDFs, checked by a second reader before you get it: `pdf.pages` takes pages of one or more files in order, `pdf.ocr` makes a scan searchable, `pdf.to_images` draws pages, `pdf.compare` tells what changed between two versions, `pdf.redact` blacks out for good, `pdf.to_word` and `pdf.to_workbook` make a draft with the text and the tables, without the layout. `review`: the owner is shown every place, or does it in an app of their own, and you wait; never repeat in your answer what was blacked out. The owner sees each new file by itself: no `card`. Still `running`: call `status`, which waits for you. `declined`: a check failed and there is no file; say which one. `save` writes a result to a place the owner named. Pages of a file for reading: `doc`.';
+  'Work on whole PDFs, checked by a second reader before you get it: `pdf.pages` takes pages of one or more files in order, `pdf.ocr` makes a scan searchable, `pdf.to_images` draws pages, `pdf.compare` tells what changed between two versions, `pdf.redact` blacks out for good, `pdf.to_word` and `pdf.to_workbook` make a draft with the text and the tables, without the layout. `review`: the owner is shown every place, or does it in an app of their own, and you wait; never repeat in your answer what was blacked out. The owner sees each new file by itself: no `card`. Still `running`: call `status`, which waits for you. A check with `ok` null could not be made: say so. `declined`: a check failed and there is no file; say which one. `save` writes a result to a place the owner named. Pages of a file for reading: `doc`.';
 
 const no = (row: string): ToolResult => ({
   ...{ content: [], origin: 'system', labels: joined([]), isError: true, notYet: row },
@@ -93,7 +92,6 @@ const no = (row: string): ToolResult => ({
 
 /** Jobs on files: pages of PDFs, words for scans, pictures, a comparison (L50a), blacking out and drafts (L50b). */
 export function fileJobTool(p: ToolParts): Tool {
-  const version = p.version ?? release();
   const holdMs = { ...HOLD_MS, ...p.holdMs };
   const operation = (schema: JSONSchema, effect: Operation['effect'], timeoutMs: number): Operation => ({
     ...{ schema, effect, reach: 'own', labels: 'per_result', timeoutMs },
@@ -119,7 +117,7 @@ export function fileJobTool(p: ToolParts): Tool {
     };
     const options = optionsOf(given, inputs.length);
     if (options.kind === 'pdf.pages' && options.signed !== undefined) requireOwner(p.store(), ctx.runId);
-    const chosen = app === undefined ? await chosenFor(options.kind) : null;
+    const chosen = app === undefined ? await p.ways.chosenFor(options.kind) : null;
     if (chosen !== null && 'notYet' in chosen && chosen.notYet === UNLOCK) return no(UNLOCK);
     const row = chosen !== null && 'row' in chosen ? chosen.row : null;
     if (row === null && inputs.length > 1)
@@ -139,19 +137,13 @@ export function fileJobTool(p: ToolParts): Tool {
     return held(id, ctx, holdMs.start);
   }
 
-  /** By the table and the state of the Mac at this moment (rule 1). */
-  async function chosenFor(kind: JobKind): Promise<Chosen> {
-    const { locked, loggedIn } = await p.helper().call('system.session_state', {});
-    const state: HostState = locked || !loggedIn ? 'locked' : 'unlocked';
-    return choose(kind, { version, state });
-  }
   /** Why nobody here does it, in the words of the row that is off (rule 30). */
   const offOf = (kind: JobKind, app: AppName | undefined): { app?: AppName; why?: string } =>
     app === undefined ? { why: NOT_YET[kind]?.what ?? '' } : { app, why: whyOf(app) };
 
   /** Also where the owner has answered and the Mac was locked then. */
   const status = (row: JobRow, ctx: ToolContext): Promise<ToolResult> =>
-    row.state === 'review' && (row.review?.isAgreed === true || row.handoff?.returned !== undefined)
+    row.state === 'review' && isAnswered(row)
       ? goOn(row, ctx, holdMs.status)
       : held(row.id, ctx, holdMs.status);
 
@@ -165,7 +157,7 @@ export function fileJobTool(p: ToolParts): Tool {
   }
 
   /** The owner has the word. The card is made once, and what stands on it is never told to the model (rule 26). */
-  function waiting(row: JobRow, ctx: ToolContext): ToolResult {
+  function waiting(row: JobRow, ctx: ToolContext, expiresAt = ctx.clock.now() + ANSWER_MS): ToolResult {
     const { id, review, handoff, labels } = row;
     if (review?.card === undefined && handoff?.card === undefined) {
       const isHandoff = handoff !== undefined;
@@ -186,40 +178,39 @@ export function fileJobTool(p: ToolParts): Tool {
         isHandoff ? labels : { ...labels, private: true },
       );
     }
-    return { ...told(row), wait: { needs: 'question', expiresAt: ctx.clock.now() + ANSWER_MS } };
+    // The wait carries its job, as one answer may wake several calls of a run.
+    return { ...told(row), wait: { needs: 'question', shown: id, expiresAt } };
   }
 
   /** What the owner has said, or that there was no answer. Also right for a job that is over, and when it is called again. */
-  async function resume(op: string, ctx: ToolContext, { by }: WaitEnd): Promise<ToolResult> {
-    const row = p.jobs().rows.lastOf(ctx.runId);
-    if (row === null) throw new XinuError('not_found', 'there is no such job any more');
+  async function resume(op: string, ctx: ToolContext, { by, wait }: WaitEnd): Promise<ToolResult> {
+    const id = wait.needs === 'question' ? wait.shown : undefined;
+    if (id === undefined) throw new XinuError('tool_failed', 'this call has waited for no job');
+    const row = rowOf(id, ctx);
     // As long as the call may take that waited.
     const ms = op === 'start' ? holdMs.start : holdMs.status;
-    if (row.state !== 'review') return held(row.id, ctx, ms);
-    const isAnswered = row.review?.isAgreed === true || row.handoff?.returned !== undefined;
-    if (!isAnswered) {
-      await p.jobs().letGo(row.id, by === 'expired' ? 'expired' : 'superseded');
-      return told(rowOf(row.id, ctx));
-    }
-    return goOn(row, ctx, ms);
+    if (row.state !== 'review') return held(id, ctx, ms);
+    if (isAnswered(row)) return goOn(row, ctx, ms);
+    // The answer was for another job of this run, and the owner still has the word on this one.
+    if (by === 'answer') return waiting(row, ctx, wait.expiresAt);
+    await p.jobs().letGo(id, by === 'expired' ? 'expired' : 'superseded');
+    return told(rowOf(id, ctx));
   }
   async function goOn(row: JobRow, ctx: ToolContext, ms: number): Promise<ToolResult> {
-    const chosen = await chosenFor(row.args.options.kind);
-    if ('notYet' in chosen) return no(chosen.notYet);
     requireGoing(ctx);
-    await p.jobs().goOn(row.id, chosen.row);
+    if ((await p.jobs().goOn(row.id)) === 'later') return no(ONCE_UNLOCKED);
     return held(row.id, ctx, ms);
   }
 
   /** The owner sees each file once, whoever asks for the job again. */
   function shown(row: JobRow, ctx: ToolContext): JobRow {
     if (row.state !== 'done') return row;
-    for (const [i, { blob, name, note, card }] of row.outputs.entries()) {
-      if (card !== undefined) continue;
+    for (const [i, output] of row.outputs.entries()) {
+      if (output.card !== undefined) continue;
       ctx.cards.create(
         'file',
         (t) => ({
-          body: { blob, name, ...(note === undefined ? {} : { note }) },
+          body: fileBody(output),
           then: (id) => JobRows.shown(t, row.id, i, id),
         }),
         row.labels,
@@ -288,9 +279,7 @@ export function fileJobTool(p: ToolParts): Tool {
       says: [
         row.route === 'owner' ? 'Made by you, outside of Xinu Bot, of:' : `Made by ${WHAT[kind]} of:`,
         ...inputs.map((i) => `- ${i.name}`),
-        checks.some((c) => c.name !== SAME_BYTES)
-          ? `Checked: ${checks.map((c) => c.name).join(', ')}`
-          : 'Not checked: Xinu Bot has no check for such a file.',
+        ...lookedAt(checks),
         ...(row.draft ? ['A draft: its layout was not kept.'] : []),
       ],
     };
@@ -325,7 +314,9 @@ export function fileJobTool(p: ToolParts): Tool {
         case 'status':
           return status(rowOf(id, ctx), ctx);
         case 'cancel': {
-          if (rowOf(id, ctx).runId !== ctx.runId)
+          // One that went on after the end of its run belongs to nobody else.
+          const row = rowOf(id, ctx);
+          if (row.runId !== ctx.runId && p.jobs().rows.isWanted(row))
             throw new XinuError('policy_blocked', 'this job belongs to another run, which alone can stop it');
           await p.jobs().stop(id);
           return told(rowOf(id, ctx));
@@ -357,6 +348,22 @@ const WHAT: Readonly<Record<JobRow['kind'], string>> = {
   ...{ 'pdf.to_images': 'drawing pages', 'pdf.compare': 'comparing', 'pdf.redact': 'blacking out' },
   ...{ 'pdf.to_word': 'taking the text', 'pdf.to_workbook': 'taking the tables' },
 };
+/** Of a file before it is saved: what was looked at, and what nobody could look at. */
+function lookedAt(checks: readonly Check[]): string[] {
+  const named = (is: (c: Check) => boolean): string =>
+    checks
+      .filter(is)
+      .map((c) => c.name)
+      .join(', ');
+  const unseen = named((c) => c.ok !== true);
+  const isLooked = checks.some((c) => c.ok === true && c.name !== SAME_BYTES);
+  return [
+    isLooked
+      ? `Checked: ${named((c) => c.ok === true)}`
+      : 'Not checked: nobody but you has looked into this file.',
+    ...(unseen === '' ? [] : [`Could not be checked, so please look at it: ${unseen}`]),
+  ];
+}
 const KIND_OF: Readonly<Record<Output['mediaType'], Extract<EditAsk, { op: 'given' }>['kind']>> = {
   ...{ 'application/pdf': 'pdf', 'image/png': 'png', [WORD]: 'docx', [WORKBOOK]: 'xlsx' },
 };

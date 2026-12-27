@@ -429,6 +429,33 @@ async function onDrawn<T>(
     for (const buffer of held) buffer.transfer(0);
   }
 }
+/** What a page draws, and by which steps of the library. `isDamaged`: a part of it could not be read. */
+export interface DrawnPage {
+  page: number;
+  marks: PageMark[];
+  steps: ReadonlySet<string>;
+  isDamaged: boolean;
+}
+/** Goes through these pages, from 1, one after the other. Nothing of a page is kept for the next one. */
+export async function eachDrawn(
+  bytes: Buffer,
+  pages: readonly number[],
+  hear: (drawn: DrawnPage) => void,
+): Promise<void> {
+  if (pages.length === 0) return;
+  const { OPS: names } = await load();
+  const known = new Map(Object.entries(names).map(([name, n]) => [n, name]));
+  const { got: pdf, end } = await opened(bytes);
+  for (const n of pages) {
+    const page = await pageOf(pdf, n);
+    const { got, isDamaged } = await heard(() => page.getOperatorList({ annotationMode: 1 }));
+    const steps = new Set(got.fnArray.map((fn) => known.get(fn) ?? ''));
+    hear({ page: n, marks: marksOf(got, names), steps, isDamaged });
+    page.cleanup();
+    await pdf.cleanup();
+  }
+  await end();
+}
 /** `held`: the dots that only this page has. */
 function picturesOn(page: Page, held: Set<ArrayBuffer>): PictureOf {
   // One that several pages show has such a name.
