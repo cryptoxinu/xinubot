@@ -32,6 +32,27 @@ const actionOf = (s: Side, id: string) => s.x.action(id);
 const markOf = (s: Side, id: string): unknown => s.x.action(id).target['mark'];
 const madeOf = (s: Side): number => s.writes().filter((w) => w.status >= 200 && w.status < 300).length;
 
+test('calendar.became, a later look restores the controls of an acknowledged outcome just once', async (t) => {
+  const s = await sideOf(t, 'google');
+  const { x } = s;
+  const w = await x.atWork();
+  s.holds();
+  const { id } = x.actionOf(await done(x, w, 'create', gym));
+  await w.end();
+  await tooLate(x);
+  const old = cardOf(x, id);
+  x.tx((tx) => tx.updateCard(old.id, { state: 'resolved', resolvedBy: x.phone.deviceId }));
+  await soon(x, x.port('engine').lookAgain(id));
+  await soon(x, x.port('engine').lookAgain(id));
+  const open = x.cards('notice').filter((c) => c.state === 'open' && c.body['code'] === 'outcome_unknown');
+  assert.equal(open.length, 1);
+  const card = open[0] ?? assert.fail();
+  assert.notEqual(card.id, old.id);
+  assert.deepEqual(card.body['actions'], ['look_again', 'not_there']);
+  x.press(card.id, 'not_there');
+  assert.equal(x.action(id).state, 'failed');
+});
+
 // -- The gate: a creation that shows itself only after ten minutes, and the owner asks again
 
 for (const order of [

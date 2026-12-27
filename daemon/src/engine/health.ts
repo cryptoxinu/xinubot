@@ -128,10 +128,11 @@ export function noteUnknown(t: Tx, a: Action, code: UnknownCode): void {
   });
 }
 const UNKNOWN_ACTIONS: NoticeAction[] = ['open', 'ack'];
-/** The same card once it was looked for in vain, in words of whoever looked. One that the owner has put away stays so. */
+/** An earlier acknowledgement leaves the action undecided. Keep one open card with the recovery buttons. */
 export function noteUnsure(t: Tx, a: Action, { text, no }: Pick<Unsure, 'text' | 'no'>): void {
-  const there = t.prepare(`SELECT id, state FROM cards WHERE action_id = ? AND ${isOfUnknown}`).get([a.id]);
-  if (there !== undefined && there['state'] !== 'open') return;
+  const there = t
+    .prepare(`SELECT id FROM cards WHERE action_id = ? AND state = 'open' AND ${isOfUnknown}`)
+    .get([a.id]);
   const run = t.prepare('SELECT thread_id FROM runs WHERE id = ?').get([a.runId]);
   const threadId = run === undefined ? null : String(run['thread_id']);
   const actions: NoticeAction[] = ['look_again', no];

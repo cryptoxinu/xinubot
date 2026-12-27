@@ -270,6 +270,33 @@ for (const [what, change] of [
     await w.end();
   });
 
+test('group.closed: an unreadable book beside the known one may hold another group of the same name', async (t) => {
+  const { x, dav, connect } = await davStart(t);
+  const account = await connect('dav');
+  const cards = dav.book();
+  dav.card(cards, 'dana.vcf', 'UID:u-dana', 'FN:Dana Reed', `EMAIL:${DANA}`);
+  dav.card(cards, 'club.vcf', 'UID:u-club', 'FN:Club', 'KIND:group', 'MEMBER:urn:uuid:u-dana');
+  await connect('dav_contacts');
+  const { allowed, says } = lab(x, account);
+  const w = await allowed('Club');
+  assert.equal(await says(w, DANA), 'allow');
+  // The visible book has its old stamp, both when asking for the stamp and when reading the groups.
+  const body = `<multistatus xmlns="DAV:" xmlns:A="urn:ietf:params:xml:ns:carddav">
+    <response><href>/77/carddavhome/card/</href><propstat><prop>
+      <resourcetype><collection/><A:addressbook/></resourcetype><getctag>tag-${cards.version}</getctag>
+      <owner><href>/77/principal/</href></owner>
+    </prop><status>HTTP/1.1 200 OK</status></propstat></response>
+    <response><href>/77/carddavhome/other/</href><propstat><prop><resourcetype/></prop>
+      <status>HTTP/1.1 403 Forbidden</status></propstat></response>
+  </multistatus>`;
+  dav.refuse('PROPFIND', { status: 207, type: 'application/xml', body }, 2, /carddavhome[/]$/);
+  await x.clock.advance(LATER);
+  assert.equal(await says(w, DANA), 'ask');
+  await x.clock.advance(LATER);
+  assert.equal(await says(w, DANA), 'allow');
+  await w.end();
+});
+
 test('group.closed: a card that the server left out is asked for again, also when it says that nothing was changed', async (t) => {
   const { x, dav, connect } = await davStart(t);
   const account = await connect('dav');

@@ -95,12 +95,14 @@ function answerQuestion(t: Tx, card: CardRecord, answer: Json, c: CallContext): 
   return { final: { ...card.body, answer: said } };
 }
 
-/** `{ action }`, one of those on the notice, or `{ text }` with its name; `ack` always. Undefined: none of them. */
+/** Notices also accept a plain acknowledgement unless the owner must decide an uncertain outcome. */
 function noticeAction(card: CardRecord, answer: Json) {
   if (card.kind !== 'notice' || !isObject(answer) || Object.keys(answer).length !== 1) return undefined;
   const { text } = answer;
   const said = typeof text === 'string' ? text.trim() : answer['action'];
-  return said === 'ack' ? said : card.body.actions.find((a) => a === said);
+  const { code, actions } = card.body;
+  if (said === 'ack' && !(code === 'outcome_unknown' && actions.includes('look_again'))) return said;
+  return actions.find((a) => a === said);
 }
 
 function answerNotice(
