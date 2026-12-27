@@ -367,7 +367,10 @@ function inWords(
   const isBare = withAmount(value, value) !== null;
   const isUnnamed = isBare && predicateOf(predicate)?.many === true && secondOf(predicate) === '';
   const isWhole =
-    place !== null && isOpen(place) && text.length <= MOST_AROUND && !namesNothing({ predicate, value: text });
+    place !== null &&
+    isOpen(place) &&
+    text.length <= MOST_AROUND &&
+    !namesNothing({ predicate, value: text });
   if (isWhole && (isUnnamed || (isDebt(predicate) && whoOwes(text) === null))) return text;
   return withPeriod(words, at, value);
 }
