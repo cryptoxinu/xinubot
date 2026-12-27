@@ -348,6 +348,37 @@ test('pictures.plan: nothing is sent when the owner says stop while a picture is
   );
 });
 
+// R-637 point 6 / finding 6: the durable mark (`send`) is the LAST gate before the prompt leaves — it re-reads the
+// leave and only then may the turn go out. So a leave taken back in the window after the turn reserved and before it
+// sends (here while a picture is read, the documented slow gap) stops the send: nothing reaches the model. This gate
+// lives in the shared runtime, so it holds for the Codex plan too (codex-plan reuses ClaudePlanRuntime with planLeaves
+// wired); `codex-plan/whole-daemon` proves the wiring end to end on the Codex fake.
+test('R-637.6: nothing is sent when the leave is taken back while a picture is read', async () => {
+  let revoked = false;
+  const planLeaves = {
+    probe: () => true,
+    ownerBusy: () => false,
+    beginWait: () => 0,
+    dropWait: () => undefined,
+    reserve: () => ({ turn: { id: 'plt_x', leaveId: 'pll_x', work: 'all' } }),
+    // The mark re-reads the leave: once it is taken back, the turn may not send.
+    send: () => (revoked ? { refused: 'no_leave' } : { ok: true }),
+    settle: () => undefined,
+    release: () => undefined,
+  } as unknown as NonNullable<RuntimeDeps['planLeaves']>;
+  const { pictures, input } = readingWhile(() => (revoked = true));
+  const m = makeRuntime({ onTurn: () => [say('A board.'), resultOk()], pictures, planLeaves });
+  const { events, taken } = await turn(m, { run: { attended: false }, input });
+
+  assert.deepEqual(
+    m.transport.sessions.flatMap((s) => s.pushed),
+    [],
+    'the mark refused after the leave went, so the prompt never left',
+  );
+  assert.equal(done(events).error?.code, 'provider_not_allowed');
+  assert.equal(taken, true, 'the owner message was taken: the turn ran, it was the send that was stopped');
+});
+
 // -- The one truth: handover and no disk resume (ruling 1)
 
 test('a fresh thread is sent no handover record', async () => {

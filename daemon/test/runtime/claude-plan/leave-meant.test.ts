@@ -19,7 +19,7 @@ import { until } from '../../support/model-lab.ts';
 import { automationApp } from '../../support/automation-app.ts';
 import { WHY, automation } from '../../support/automations.ts';
 import { accountId } from '../../support/sign-in.ts';
-import { SECOND, fixed, main, says, second } from '../../support/two-models.ts';
+import { SECOND, fixed, main, says, second, sign } from '../../support/two-models.ts';
 import { answers, planDaemon, planSignIn } from '../../support/plan-daemon.ts';
 import type { PlanDaemon } from '../../support/plan-daemon.ts';
 
@@ -132,4 +132,44 @@ test('leave_meant.own_chain: a routine asks its own background model, not the ta
   );
   assert.equal(markedOn(d, account), 1, 'the turn was reserved and marked on the routine’s own sign-in');
   assert.equal(markedOn(d, accountId('B')), 0, 'nothing was reserved on the talk’s sign-in');
+});
+
+/**
+ * R-637 invariant, from the desk on CHANGES 1362 (c2ba8a782f): a plan that stands BEHIND a model that is no plan may
+ * never be reached silently by the native lane. Either the chain reaches it (only under a leave) or the sheet does not
+ * name it. The sheet (`mindsOf`) and the native chain are the same `aloneChain`/`withoutPlans`, run with no coverage,
+ * so both drop every plan: the owner can never sign a sheet that names a plan the native lane then skips without a word.
+ */
+test('leave_meant.plan_behind: a plan set behind a native model is dropped from both the sheet and the native lane', async (t) => {
+  const d = await planDaemon(t, [answers('From the plan.')], {
+    force: false,
+    signIns: [SECOND],
+    native: [says('other', 'From the key.')],
+  });
+  await d.host.need('scheduler');
+  await d.host.need('bots');
+  const account = planSignIn(d);
+  // No leave is signed.
+  const choose = (role: string, ...refs: JsonObject[]): Promise<unknown> =>
+    d.phone.change('POST', '/models/choice', {
+      role,
+      scope: 'space',
+      id: 'personal',
+      choice: fixed(...refs),
+    });
+  // The routine's background chain: the native key first, the owner's plan behind it. Putting a key at background
+  // scope is a change the owner signs.
+  await choose('background', { ...second, profile: accountId('B') }, { ...main, profile: account });
+  await sign(d);
+  const app = automationApp(d.phone);
+  await app.on(routine());
+  // The sheet the owner signs names the native model, never the plan standing behind it.
+  const sheet = (await app.one('shop')).models ?? [];
+  assert.equal(sheet.length, 1, `the sheet should name the native model alone: ${JSON.stringify(sheet)}`);
+  await app.run('shop');
+  await until('the routine finished', () => decided(d));
+  // The native lane asked the key that stands first and never went on to the plan behind it.
+  assert.equal(d.script.seen.length, 1, 'the native key was asked once');
+  assert.equal(d.probe.sessions.length, 0, 'the plan behind the key was never asked');
+  assert.equal(markedOn(d, account), 0, 'no turn was reserved or marked on the plan');
 });
