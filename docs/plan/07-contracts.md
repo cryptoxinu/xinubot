@@ -750,13 +750,14 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 | `mcp:<server>:<tool>` | deferred | as set by the owner for each tool; `external_effect` until set; its arguments can be a disclosure | untrusted; private as set by the owner | L28 |
 
 `draft_message.draft` takes `intent`: `review` (the card waits for the owner) or `send_if_allowed` (R-018), with which
-the engine is to send without asking when policy allows it or a grant covers that exact kind of send. That way is not
-built yet (rule 31 of L13b): in this version a run with `send_if_allowed` waits for the review of its draft each time,
-whatever is signed, and the sheets of full access and of permissions say so (CHANGES 1356). Sends never have their own
-tool. A message to another person exists only as a draft, and its send is the action `tool: draft_message`,
-`operation: send`. A rewrite carries `replaces: {draftId, rev}` and is dropped when the draft has moved (R-112).
-A rental request carries the tracker's `desk` key and requires `review`. Saving the draft and its card completes
-that request in the same transaction.
+the engine sends without asking when policy allows it or a grant covers that exact kind of send (rule 31 of L13b). So a
+message goes without the owner's Send in two cases: a permission that they signed covers it, or the mode of the bot is
+`run_everything`, which needs no permission. Full access by itself sends none (R-164, L42d). The sheets keep these three
+apart, and a test holds their words against what goes out (CHANGES 1404). Sends never have their own tool. A message to
+another person exists only as a draft, and its send is the action `tool: draft_message`, `operation: send`. A rewrite
+carries `replaces: {draftId, rev}` and is dropped when the draft has moved (R-112). A rental request carries the
+tracker's `desk` key and requires `review`. Saving the draft and its card completes that request in the same
+transaction.
 
 **Registered floors** (R-104). Each lane states its floors in code with `registerFloor` (section 7):
 
