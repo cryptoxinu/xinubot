@@ -44,6 +44,7 @@ names this lane's share; the rules themselves are read there, by their numbers, 
 | Rows that fit, at set times (CHANGES 1294): the job `tracker.list`, a query and a table with no model, and no word when no row fits | `daemon/src/trackers/list-job.ts` | |
 | A change in a tracker starts work (CHANGES 1293): one firing for a whole change, however many rows it has | `daemon/src/trackers/trigger.ts`, `daemon.tracker_trigger` | |
 | "Last month" beside a figure and the `question` card for a figure that has no approved row | `metrics.relative`, `metrics.question` | |
+| What an audit found in bookings (CHANGES 1389): the zone of a time is held against its place, a cancellation counts by the mail's own words or the title or status of a file, two legs without a number are two rows, and every file that was not read is named | `daemon/src/trackers/{towns,called-off,enclosed,segments,trip-rows}.ts`; `trips.clock`, `trips.off`, `trips.asked`, `trips.legs`, `trips.unread`, `trips.many_files` | A place that the table of towns does not have is asked about when the mail does not speak for its zone. The model is told how many files were not read, and the card their names |
 | K24, K29 and K30 | `evals/src/tasks/{overdue,answers,arrives,arrival}.ts` | Proven on the scripted model; a run with a real one is the owner's |
 
 ## What is left after CHANGES 1228
