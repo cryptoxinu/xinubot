@@ -61,6 +61,7 @@ import {
   readStored,
 } from './rows.ts';
 import { sheetText } from './sheet.ts';
+import { keepNumber, lastNumber, newOwnId } from './tag.ts';
 import { whenWords } from './words.ts';
 
 /** Who wants a version, and what they had read. */
@@ -387,9 +388,16 @@ export class Versions implements Automations, AutomationDigests {
   #ref(r: Reader, id: AutomationId, version: number, a: Automation, by: Authority['by']): AutomationRef {
     return refOf(id, version, digestFor(r, id.bot, a, by));
   }
-  sheetOf(r: Reader, a: Automation, bot: string, version: number): AutomationSheet {
+  /** `mandateId`: of the one that it goes on under. What the owner signs hangs on none. */
+  sheetOf(
+    r: Reader,
+    a: Automation,
+    bot: string,
+    version: number,
+    mandateId: string | null = null,
+  ): AutomationSheet {
     const owner = ownerZone(r);
-    const models = mindsOf(this.#p, r, a, bot);
+    const models = mindsOf(this.#p, r, a, { bot, mandateId });
     return {
       ...(models === null ? {} : { models }),
       ref: this.#ref(r, { bot, slug: a.slug }, version, a, 'signed'),
@@ -406,7 +414,8 @@ export class Versions implements Automations, AutomationDigests {
         bot: from.bot,
         slug: a.slug,
         fileSha: '',
-        version: 0,
+        // Never a number again that another one of this name has had: an app may still show that one.
+        version: lastNumber(t, { bot: from.bot, slug: a.slug }),
         approvedVersion: null,
         approvedDigest: null,
       },
@@ -415,7 +424,7 @@ export class Versions implements Automations, AutomationDigests {
       ...{ authority: null, addresses: [], labels: from.labels, threadId: null },
       ...{ originThread: from.threadId ?? null, space: a.delivery.space, results: 0, toldDigest: null },
       ...{ perRunMicro: a.budget.perRunMicro, perDayMicro: a.budget.perDayMicro, offerAfter: null },
-      offByBot: false,
+      ...{ offByBot: false, ownId: newOwnId() },
       createdAt: this.#p.clock.now(),
     };
     markPriorRuns(t, s);
@@ -582,7 +591,7 @@ export class Versions implements Automations, AutomationDigests {
     if (this.#startProblem(r, a, s.bot) !== null) return null;
     const ref = this.#ref(r, s, version, a, authority.by);
     return ref.digest === approvedDigest
-      ? { ...this.#withText(r, this.sheetOf(r, a, s.bot, version), a), ref }
+      ? { ...this.#withText(r, this.sheetOf(r, a, s.bot, version, s.mandateId), a), ref }
       : null;
   }
   readonly #withText = (r: Reader, sheet: AutomationSheet, a: Automation): AutomationSheet => ({
@@ -807,11 +816,13 @@ export class Versions implements Automations, AutomationDigests {
     this.#drop(t, id);
   }
   #drop(t: Tx, id: AutomationId): void {
-    if (findAutomation(t, id) === null) return;
+    const s = findAutomation(t, id);
+    if (s === null) return;
     this.disable(t, id, 'removed');
     for (const p of this.#waiting(t, id)) this.#proposals().lapse(t, p.id);
     lapseOffers(t, id, this.#proposals());
     keepAutomationAudience(t, id.bot, id.slug);
+    keepNumber(t, s, this.#p.clock.now());
     t.prepare('DELETE FROM automations WHERE bot = ? AND slug = ?').run([id.bot, id.slug]);
   }
 
@@ -834,17 +845,24 @@ export class Versions implements Automations, AutomationDigests {
       try {
         a = parseAutomation(text);
       } catch (e) {
-        if (e instanceof XinuError) continue;
-        throw e;
+        if (!(e instanceof XinuError)) throw e;
+        this.#edited(t, id, info);
+        continue;
       }
-      if (a.slug !== slug) continue;
+      if (a.slug !== slug) {
+        this.#edited(t, id, info);
+        continue;
+      }
       if (findAutomation(t, id) !== null)
         this.#moves(t, id, changedIn(t, c), { by: c.signed === undefined ? 'free' : 'signed' });
       const s = findAutomation(t, id);
       if (s === null) {
         const labels = { spaces: [], private: false, untrusted: c.origin === 'imported', privateSources: [] };
-        this.#newRow(t, a, { bot, by: 'owner', labels, given: [], ...changedIn(t, c) });
-        patchStored(t, id, { version: 1, fileSha: info.commit });
+        const { version } = this.#newRow(t, a, {
+          ...{ bot, by: 'owner', labels, given: [] },
+          ...changedIn(t, c),
+        });
+        patchStored(t, id, { version: version + 1, fileSha: info.commit });
       } else if (c.signed !== undefined && s.approvedVersion !== null && this.#mayRun(t, s, a, info)) {
         const version = s.version + 1;
         const why: Authority = { by: 'signed', keyId: c.signed.keyId };
@@ -856,11 +874,21 @@ export class Versions implements Automations, AutomationDigests {
           ...{ perRunMicro: a.budget.perRunMicro, perDayMicro: a.budget.perDayMicro },
         });
         this.#arm(t, id, null, a, true);
-      } else patchStored(t, id, { fileSha: info.commit });
+      } else {
+        this.#edited(t, id, info);
+        continue;
+      }
       announce(t, id);
     }
   }
 
+  /** An edit is another version, though nobody has approved it: a number names one text and no other. */
+  #edited(t: Tx, id: AutomationId, info: CommitInfo): void {
+    const s = findAutomation(t, id);
+    if (s === null) return;
+    patchStored(t, id, { version: s.version + 1, fileSha: info.commit });
+    announce(t, id);
+  }
   /** What cannot run here is not approved by a signature on its file: it would fail at each of its times. */
   #mayRun(t: Tx, s: Stored, a: Automation, info: CommitInfo): boolean {
     const from: Asked = {

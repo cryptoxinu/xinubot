@@ -4,7 +4,7 @@ import { ownerZone } from '../engine/zone.ts';
 import type { EngineContent, Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
-import { AUTOMATION_MISSED, remember } from '../tools/schedule/notices.ts';
+import { AUTOMATION_CHANGED_SINCE, AUTOMATION_MISSED, remember } from '../tools/schedule/notices.ts';
 import type { Automation, AutomationId } from './automation.ts';
 import { dollars } from './cost-line.ts';
 import { waitsFor } from '../engine/budget.ts';
@@ -28,7 +28,7 @@ import {
   triggerKeys,
 } from './occurrences.ts';
 import type { Parts } from './parts.ts';
-import { awayOf, findJob, isOnTime, isTold, namesOf, recheck } from './registries.ts';
+import { awayOf, findJob, isOfBot, isOnTime, isTold, namesOf, recheck } from './registries.ts';
 import { REFUSED, type Refusal, isOurs } from './right.ts';
 import {
   type Occurrence,
@@ -40,6 +40,7 @@ import {
   readOccurrence,
 } from './rows.ts';
 import { type Ended, type Wanted, isWithoutTools, queueRun, takePending } from './runs.ts';
+import { tappedOf } from './tag.ts';
 import type { Versions } from './versions.ts';
 import { timeWords } from './words.ts';
 import type { Found } from './works.ts';
@@ -474,6 +475,15 @@ export class Outcomes {
     if (isOurs(a)) return;
     const name = a?.name ?? s.slug;
     this.tell(t, s, 'automation_changed', `“${name}” was not started. ${REFUSED[why]}`);
+  }
+
+  /** What was started by hand was another version than the one in force. The owner may still have this one. */
+  changedSince(t: Tx, s: Stored, keys: readonly string[]): void {
+    const name = inForce(this.#p, t, s)?.name ?? s.slug;
+    const who = keys.every(isOfBot) ? 'its bot asked for it' : 'you tapped Run now';
+    const text = `“${name}” has changed since ${who}, so it did not start. Run it as it is now?`;
+    const card = this.#holds.tell(t, s, AUTOMATION_CHANGED_SINCE, text, ['run_now', 'ack']);
+    remember(t, this.#p.clock, s, card, tappedOf(s));
   }
 
   tell(t: Tx, s: Stored, code: string, text: string, labels?: Labels): void {

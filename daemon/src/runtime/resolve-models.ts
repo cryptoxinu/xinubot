@@ -1,5 +1,6 @@
 import { automationWork } from '../engine/module.ts';
-import { findRun } from '../engine/rows.ts';
+import { type Reader, findRun } from '../engine/rows.ts';
+import type { Run } from '../engine/types.ts';
 import type { ModelChoice } from '../model-control/module.ts';
 import { type ByAutomatic, meant } from '../model-control/types.ts';
 import type { ModelControl, ModelRef } from '../models/types.ts';
@@ -38,6 +39,22 @@ declare module '../host.ts' {
 }
 
 /**
+ * What a run that nobody waits for goes by: whose choice counts, and the models that its automation names itself. Null:
+ * somebody waits for it. The choice of its lane asks here too, so that both speak of the same models.
+ */
+export function aloneWork(
+  r: Reader,
+  run: Run,
+  role: ModelRole,
+): { role: ModelRole; own: readonly ModelRef[] } | null {
+  if (run.attended && run.parentId === undefined) return null;
+  const root = run.rootId === run.id ? run : findRun(r, run.rootId);
+  const work = role !== 'talk' || root === null ? null : automationWork(r, root);
+  // The usual model of an automation is the one for work in the background (rule 21).
+  return { role: work?.model === 'background' ? 'background' : role, own: work?.models ?? [] };
+}
+
+/**
  * What the owner chose (L40), or without that part what the bot is set up with. Each entry names its sign-in, so that
  * the same model through another one stays an entry of its own, and one that has failed is not asked again under
  * another name.
@@ -54,7 +71,8 @@ export function modelPicker(p: {
    */
   leaveCovers?: (run: { id: string; attended: boolean }, account: string) => boolean;
 }): PickModels {
-  const named = (chain: ModelRef[], space: string): ModelRef[] => withSignIns(p.control(), chain, space);
+  const named = (chain: readonly ModelRef[], space: string): ModelRef[] =>
+    withSignIns(p.control(), chain, space);
   const isWriting = (threadId: string): boolean =>
     p.store().readTx((r) => r.prepare('SELECT model_choice FROM threads WHERE id = ?').get([threadId]))?.[
       'model_choice'
@@ -80,21 +98,15 @@ export function modelPicker(p: {
   };
   return async (role, scope) => {
     const { id, space } = scope;
-    const { alone, work, run } = p.store().readTx((r) => {
+    const { run, work } = p.store().readTx((r) => {
       const found = id === undefined ? null : findRun(r, id);
-      const root = found === null || found.rootId === found.id ? found : findRun(r, found.rootId);
-      return {
-        alone: found !== null && (!found.attended || found.parentId !== undefined),
-        work: root === null ? null : automationWork(r, root),
-        run: found === null ? null : { id: found.id, attended: found.attended },
-      };
+      return { run: found, work: found === null ? null : aloneWork(r, found, role) };
     });
-    if (!alone) return pick(role, scope);
-    // The usual model of an automation is the one for work in the background (rule 21).
-    const inBackground = role === 'talk' && work?.model === 'background';
-    const found = await pick(inBackground ? 'background' : role, scope);
-    const own = role === 'talk' ? named(work?.models ?? [], space) : [];
-    const isCovered = (account: string): boolean => run !== null && (p.leaveCovers?.(run, account) ?? false);
+    if (run === null || work === null) return pick(role, scope);
+    const found = await pick(work.role, scope);
+    const own = named(work.own, space);
+    const isCovered = (account: string): boolean =>
+      p.leaveCovers?.({ id: run.id, attended: run.attended }, account) ?? false;
     const chain = aloneChain(p.control(), own, found.chain, isCovered);
     if (own.length > 0) return { chain, wanted: withoutPlans(p.control(), own.slice(0, 1), isCovered) };
     // The line under its answer says why Automatic chose so, also when nobody waited for it.

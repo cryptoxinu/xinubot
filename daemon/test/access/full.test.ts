@@ -180,7 +180,7 @@ test('manifest.never: each row that full access never turns on still asks, is bl
     connect: ({ answer, call }) => answer(call(risk('install_extension'))),
     delete_for_good: ({ answer, call }) => answer(call(risk('permanent_delete'))),
     other_space: ({ answer, call }) => answer(call(), { ...NO_LABELS, spaces: ['personal'] }),
-    // No tool of the house is on the list, so each of them asks as without full access.
+    // Nothing that moves a thing at home is on the list, so each such act asks as without full access.
     house_guarded: ({ answer }) => answer(other({ operation: 'unlock', target: { path: '/door' } })),
     'house.act': async ({ answer }) => (assert.equal(turnedOn('act'), false), answer(atHome('act'))),
     'house.scene': async ({ answer }) => (assert.equal(turnedOn('scene'), false), answer(atHome('scene'))),

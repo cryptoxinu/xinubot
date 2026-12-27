@@ -1796,6 +1796,7 @@
       "columns": {
         "bot": { "type": "text", "mark": "metadata" },
         "slug": { "type": "text", "mark": "metadata" },
+        "own_id": { "type": "text", "mark": "metadata" },
         "file_sha": { "type": "text", "mark": "metadata" },
         "version": { "type": "integer", "mark": "metadata" },
         "approved_version": { "type": "integer", "optional": true, "mark": "metadata" },
@@ -1856,6 +1857,7 @@
         "event_blob": { "type": "text", "optional": true, "mark": "content" },
         "created_at": { "type": "integer", "mark": "metadata" },
         "reason": { "type": "text", "optional": true, "mark": "metadata" },
+        "tapped": { "type": "text", "optional": true, "mark": "metadata" },
         "started_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "ended_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "labels": { "type": "json", "optional": true, "mark": "metadata" },
