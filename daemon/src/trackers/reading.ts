@@ -47,13 +47,16 @@ export function takeWaiting(t: Tx, s: Shelf, o: { by: string; most: number; now:
   const isFree = `space = ?1 AND extractor = ?2 AND state = 'open'
      AND (listed_at IS NULL OR listed_at <= ?3 OR listed_by = ?4)
      AND NOT EXISTS (SELECT 1 FROM json_each(previous_firings) WHERE value = ?4)`;
+  // The limit is for unread items. A booking already read can still owe a draft until the landing.
   t.prepare(
     `UPDATE extracted_items SET state = 'failed', pending_handles = '[]'
-     WHERE ${isFree} AND listed_by IS NOT ?4 AND tries >= ${MOST_TRIES}`,
+     WHERE ${isFree} AND pending_desks = '[]' AND listed_by IS NOT ?4 AND tries >= ${MOST_TRIES}`,
   ).run(free);
+  // Give waiting drafts another turn behind unread mail. A failed writer must not block a newer cancellation.
   const all = t
     .prepare(
-      `SELECT ref, kind, account_id, at FROM extracted_items WHERE ${isFree} ORDER BY at, ref LIMIT ${o.most}`,
+      `SELECT ref, kind, account_id, at FROM extracted_items WHERE ${isFree}
+       ORDER BY pending_desks <> '[]', at, ref LIMIT ${o.most}`,
     )
     .all(free);
   const mark = t.prepare(
@@ -73,12 +76,13 @@ export function takeWaiting(t: Tx, s: Shelf, o: { by: string; most: number; now:
   });
 }
 
-// A saved run may still name an item after the owner has had it forgotten.
+// Only an unread item can be extracted. A saved run might name one since forgotten or waiting only on drafts.
 export function stillWaiting(r: Reader, s: Shelf, ref: string): boolean {
   return (
     r
       .prepare(
-        `SELECT 1 FROM extracted_items WHERE space = ? AND extractor = ? AND ref = ? AND state = 'open'`,
+        `SELECT 1 FROM extracted_items WHERE space = ? AND extractor = ? AND ref = ?
+           AND state = 'open' AND pending_desks = '[]'`,
       )
       .get([s.space, s.extractor, ref]) !== undefined
   );
@@ -89,7 +93,8 @@ export function wasRead(r: Reader, s: Shelf, w: { ref: string; content?: string;
   return (
     r
       .prepare(
-        `SELECT 1 AS n FROM extracted_items WHERE space = ?1 AND extractor = ?2 AND state <> 'open'
+        `SELECT 1 AS n FROM extracted_items WHERE space = ?1 AND extractor = ?2
+           AND (state <> 'open' OR pending_desks <> '[]')
            AND (ref = ?3 OR (content <> '' AND content = ?4 AND abs(at - ?5) < ${SAME_MS})) LIMIT 1`,
       )
       .get([s.space, s.extractor, w.ref, w.content ?? '', w.at]) !== undefined
@@ -108,5 +113,7 @@ export function noteRead(
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (space, extractor, ref)
      DO UPDATE SET pending_handles = '[]', content = excluded.content, state = excluded.state, created_at = excluded.created_at`,
   ).run([s.space, s.extractor, x.ref, x.kind, x.content ?? '', x.accountId, x.at, o.state, o.now]);
-  t.prepare('DELETE FROM extracted_items WHERE created_at < ?').run([o.now - KEPT_MS]);
+  t.prepare(
+    "DELETE FROM extracted_items WHERE space = ? AND extractor = ? AND state <> 'open' AND created_at < ?",
+  ).run([s.space, s.extractor, o.now - KEPT_MS]);
 }

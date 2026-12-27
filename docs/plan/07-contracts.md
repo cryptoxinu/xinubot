@@ -142,7 +142,7 @@ Key columns only; migrations add indexes and housekeeping columns. Every table h
 | `task_runs` | `id`, `run_id`, `bot`, `task`, `version`, `rev`, `plan` (json), `end?`, `ended_at?`: a task that a run works on, by its id, with its inputs. `plan` goes after 90 days. L89a makes the row and the inputs, L89b the plan |
 | `learn_findings` | `bot`, `space`, `key` (a digest of what the cases have in common), `kind` (`corrected`, `loaded_corrected`, `other_way`, `series`, `unused`), `refs` (json: ids of messages and runs), `count`: what code found in the past weeks that a bot could do better, made anew each week, without a word of what was said (L27b) |
 | `contact_times` | `n`, `space`, `address` (as `contacts_sent.handle` has it), `kind` (`mail`, `event`), `account_id`, `ref`, `at`: when somebody last wrote to the owner or met them, the newest of each kind and account, so that `last_contact` is right for a person who is named later (L93, rule 20). It goes with the person, the account and the mail |
-| `extracted_items` | `n`, `space`, `extractor`, `ref`, `kind` (`mail`, `event`), `content` (a digest, empty while it waits), `pending_handles` (addresses to forget with the person, cleared when the item leaves the queue), `account_id`, `at`, `state` (`open`, `done`, `nothing`, `failed`), `tries`, `listed_at?`, `listed_by?` (current firing), `previous_firings` (json, superseded firings): which mails and meetings wait to be read for a tracker, and which were, so that none is lost with a run that fails and none is read twice (L93, rule 19). Kept 90 days |
+| `extracted_items` | `n`, `space`, `extractor`, `ref`, `kind` (`mail`, `event`), `content` (a digest, empty until read), `pending_handles` (addresses to forget with the person, cleared when the item leaves the queue), `account_id`, `at`, `state` (`open`, `done`, `nothing`, `failed`), `tries`, `listed_at?`, `listed_by?` (current firing), `previous_firings` (json, superseded firings), `pending_desks` (json, car ids, landing keys and request digests for outstanding rental drafts). Interrupted runs resume without reading a mail or meeting twice (L93, rule 19). Finished items expire after 90 days within their space and extractor |
 | `skill_loads` | `run_id`, `skill` (the key of its setting): which run has loaded which skill. It goes with the run |
 | `house` | `id` (always 1), `name`, `place_label?`, `lat_tenths?`, `lon_tenths?`, `tz?`, `marks` (json: the confirmed marks of the home network, at most 2), `keeper?` (the bot of the composer), `first_added_at?` (an hour after it, what is heard for the first time is new). One house for an installation (R-469, L92) |
 | `house_rooms` | `id`, `name`, `ord`, `name_by?` (from L92d: `owner`, or the account or the link that brought the name; without it nobody knows, and the name counts as text from outside) |
@@ -680,6 +680,8 @@ the Labels column, `private` stands for `reads_private`, `untrusted` for `return
 without asking when policy allows it or a grant covers that exact kind of send) (R-018). Sends never have their own
 tool. A message to another person exists only as a draft, and its send is the action `tool: draft_message`,
 `operation: send`. A rewrite carries `replaces: {draftId, rev}` and is dropped when the draft has moved (R-112).
+A rental request carries the tracker's `desk` key and requires `review`. Saving the draft and its card completes
+that request in the same transaction.
 
 **Registered floors** (R-104). Each lane states its floors in code with `registerFloor` (section 7):
 

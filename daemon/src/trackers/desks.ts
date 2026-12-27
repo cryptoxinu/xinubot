@@ -5,6 +5,7 @@ import { domainOf, parseHandle } from '../connectors/shared/handles.ts';
 import type { Reader } from '../engine/rows.ts';
 import { readMeta, writeMeta } from '../gateway/meta.ts';
 import type { Tx } from '../store/index.ts';
+import type { DraftArgs } from '../voices/pipeline.ts';
 import { TRIPS, isShared, registrable } from './domains.ts';
 import type { Booked } from './extractors/booking.ts';
 import { SAME_ARRIVAL_MS, dayWords, gapsOf } from './gaps.ts';
@@ -51,7 +52,7 @@ export function deskRefs(r: Reader, space: string, parts: readonly Booked[], ite
   return refs;
 }
 
-/** Those that nobody was given yet, while there is still time to write. */
+/** Those without a saved draft, while there is still time to write. */
 export function desksToTell(r: Reader, space: string, now: number, changed: ReadonlySet<string>): Desk[] {
   const all = liveRows(r, { space, slug: TRIPS }).map(segmentOf);
   const trips = new Map(all.filter((s) => changed.has(s.id)).map((s) => [folded(s.trip), s.trip]));
@@ -93,13 +94,15 @@ function readerOf(item: SourceItem): string | null {
  * What the run is to call, with every word of ours: codes and times are all that comes from a mail. Null: there is no way to
  * write to them, and the card says already what does not fit.
  */
-export function draftFor({ car, flight }: Desk, item: SourceItem): JsonObject | null {
+export function draftFor({ car, flight, key }: Desk, item: SourceItem): (JsonObject & DraftArgs) | null {
   const [handle, thread] = [readerOf(item), threadOfRef(item.ref)];
   const lands = flight.end;
   if (handle === null || thread === null || lands === null || car.start === null) return null;
   const at = (w: NonNullable<Segment['end']>): string => `${dayWords(dayOfWhen(w))} at ${hourOfWhen(w)}`;
   const code = codeOf(car.reference);
   return {
+    desk: key,
+    intent: 'review',
     ...{ channel: 'mail', account: thread.account, thread: { ...thread } },
     recipients: [{ handle }],
     brief:

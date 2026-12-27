@@ -7,7 +7,8 @@ import type { Store, Tx } from '../../store/index.ts';
 import type { WriterParts } from '../../tasks/teach/writer.ts';
 import { BOOKING } from '../../trackers/booking-gate.ts';
 import { PIPELINE } from '../../trackers/contact.ts';
-import { deskRefs, desksToTell, draftFor, noteTold } from '../../trackers/desks.ts';
+import { offerDeskDrafts, waitingDesks } from '../../trackers/desk-drafts.ts';
+import { deskRefs, desksToTell } from '../../trackers/desks.ts';
 import { TRIPS } from '../../trackers/domains.ts';
 import { type Extractor, extracted } from '../../trackers/extract.ts';
 import { type Booked, bookingExtractor } from '../../trackers/extractors/booking.ts';
@@ -52,7 +53,7 @@ interface Filling<T, With> {
   unread: string;
 }
 type Filled = JsonObject & { records: { id: string; change: string }[] };
-type Finish = (t: Tx, result: ToolResult, written: Filled) => ToolResult;
+type Finish = (t: Tx, written: Filled) => JsonObject[];
 const UNCHANGED: JsonObject = { records: [], proposals: [], unchanged: true };
 
 const pipeline = (p: ExtractParts, space: string): Filling<Said | 'nobody', Known> => ({
@@ -138,6 +139,21 @@ async function readOne<T, With>(
     if (c !== null) requireRight(r, requireSight(r, c, collection, bot), bot);
   };
   read(checkRights);
+  if (extractor.name === BOOKING) {
+    const due = (r: Reader) => waitingDesks(r, space, listed.ref, ctx.clock.now());
+    const pending = read(due);
+    if (pending !== null) {
+      const refs = new Set(pending.map((d) => d.mail.ref));
+      const mails = await deskMails(p, ctx, refs);
+      return ctx.commit((t) => {
+        checkRights(t);
+        const current = due(t);
+        const drafts =
+          current === null ? [] : offerDeskDrafts(t, ctx, listed, ctx.clock.now(), current, mails);
+        return withDrafts(answer(UNCHANGED), drafts);
+      });
+    }
+  }
   const waiting = (r: Reader): boolean => stillWaiting(r, is, listed.ref);
   /** Record the ref alone for a duplicate. Only a reading starts a two-day window. */
   const skip = (t: Tx): void => {
@@ -195,9 +211,9 @@ async function readOne<T, With>(
       }
       checkRights(t);
       const written = f.write(t, said, { ctx, item, now });
-      noteRead(t, is, item, { state: written === null ? 'nothing' : 'done', now });
-      const result = answer(written ?? UNCHANGED);
-      return finish === undefined || written === null ? result : finish(t, result, written);
+      const drafts = written === null ? [] : (finish?.(t, written) ?? []);
+      if (drafts.length === 0) noteRead(t, is, item, { state: written === null ? 'nothing' : 'done', now });
+      return withDrafts(answer(written ?? UNCHANGED), drafts);
     }),
   );
 }
@@ -210,29 +226,34 @@ async function withDesk(
   item: SourceItem,
 ): Promise<Finish> {
   const { space } = ctx;
-  const mails = new Map([[item.ref, item]]);
   const refs = p.read((r) => deskRefs(r, space, said, item));
+  const mails = await deskMails(p, ctx, refs);
+  mails.set(item.ref, item);
+  return (t, written) => {
+    const changed = new Set(written.records.filter((x) => x.change !== 'unchanged').map((x) => x.id));
+    if (changed.size === 0) return [];
+    const now = ctx.clock.now();
+    return offerDeskDrafts(t, ctx, item, now, desksToTell(t, space, now, changed), mails);
+  };
+}
+
+async function deskMails(
+  p: ExtractParts,
+  ctx: ToolContext,
+  refs: ReadonlySet<string>,
+): Promise<Map<string, SourceItem>> {
+  const mails = new Map<string, SourceItem>();
   for (const ref of refs) {
-    const found = await itemAt(p, space, { kind: 'mail', ref }, ctx.signal);
+    const found = await itemAt(p, ctx.space, { kind: 'mail', ref }, ctx.signal);
     if (found !== null) mails.set(ref, found);
   }
-  return (t, done, written) => {
-    const changed = new Set(written.records.filter((x) => x.change !== 'unchanged').map((x) => x.id));
-    if (changed.size === 0) return done;
-    const now = ctx.clock.now();
-    const drafts: JsonObject[] = [];
-    for (const desk of desksToTell(t, space, now, changed)) {
-      const mail = mails.get(desk.mail.ref);
-      if (mail === undefined || mail.content !== desk.mail.digest) continue;
-      const draft = draftFor(desk, mail);
-      if (draft === null) continue;
-      drafts.push(draft);
-      noteTold(t, desk, now);
-    }
-    if (drafts.length === 0) return done;
-    const text = `A rental desk is closed at the landing. Call \`draft_message\` once for each of these, just so: ${JSON.stringify(drafts)}`;
-    return { ...done, content: [...done.content, { type: 'text', text }] };
-  };
+  return mails;
+}
+
+function withDrafts(done: ToolResult, drafts: JsonObject[]): ToolResult {
+  if (drafts.length === 0) return done;
+  const text = `A rental desk is closed at the landing. Call \`draft_message\` once for each of these, just so: ${JSON.stringify(drafts)}`;
+  return { ...done, content: [...done.content, { type: 'text', text }] };
 }
 
 type Card = Pick<DigestCard, 'title' | 'items'>;

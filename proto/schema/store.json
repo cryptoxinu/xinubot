@@ -1709,7 +1709,8 @@
         "listed_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "listed_by": { "type": "text", "optional": true, "mark": "metadata" },
         "created_at": { "type": "integer", "mark": "metadata" },
-        "previous_firings": { "type": "json", "mark": "metadata" }
+        "previous_firings": { "type": "json", "mark": "metadata" },
+        "pending_desks": { "type": "json", "mark": "metadata" }
       },
       "primaryKey": ["n"],
       "unique": [["space", "extractor", "ref"]]

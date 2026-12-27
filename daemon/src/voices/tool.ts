@@ -48,6 +48,7 @@ const SCHEMA = {
       required: ['draftId', 'rev'],
     },
     intent: { enum: ['review', 'send_if_allowed'] },
+    desk: { type: 'string', description: 'Only as given by the trips tracker, for review.' },
   },
   required: ['channel', 'recipients', 'brief'],
   additionalProperties: false,
@@ -60,6 +61,7 @@ const refuse = (field: string, why: string): never => {
 function checkedArgs(args: unknown): DraftArgs {
   const a = args as DraftArgs;
   requireSizes(args as Record<string, unknown>, MOST);
+  if (a.desk !== undefined && a.intent !== 'review') refuse('intent', 'must be review for a rental desk');
   if (a.points?.some((p) => p.length > 500)) refuse('points', 'have at most 500 characters each');
   if (a.verbatim?.some((p) => p.length > 1_000)) refuse('verbatim', 'have at most 1000 characters each');
   const { thread } = a;

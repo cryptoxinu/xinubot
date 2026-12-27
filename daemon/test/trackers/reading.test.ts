@@ -1,7 +1,41 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { putWaiting, takeWaiting } from '../../src/trackers/reading.ts';
+import { noteRead, putWaiting, takeWaiting, wasRead } from '../../src/trackers/reading.ts';
 import { tempStore } from '../support/temp-store.ts';
+
+test('extract.gate: retention only expires finished items on the shelf being written', (t) => {
+  const x = tempStore(t);
+  const at = x.clock.now();
+  const now = at + 91 * 86_400_000;
+  const personal = { space: 'personal', extractor: 'booking' };
+  const shelves = [
+    personal,
+    { ...personal, space: 'work' },
+    { ...personal, extractor: 'pipeline' },
+    { space: 'work', extractor: 'pipeline' },
+  ];
+  const open = { kind: 'mail' as const, ref: 'acc_1/t/m', accountId: 'acc_1', at };
+  const done = { ...open, ref: 'acc_1/t/old' };
+  x.store.tx((tx) => {
+    for (const shelf of shelves) {
+      putWaiting(tx, shelf, { ...open, handles: ['a@firm.example'] }, at);
+      takeWaiting(tx, shelf, { by: 'interrupted', most: 1, now: at });
+      noteRead(tx, shelf, done, { state: 'done', now: at });
+    }
+    noteRead(tx, personal, { ...open, ref: 'acc_1/t/new' }, { state: 'done', now });
+  });
+  x.reopen();
+  for (const shelf of shelves) {
+    assert.equal(
+      x.store.readTx((r) => wasRead(r, shelf, done)),
+      shelf !== personal,
+    );
+    assert.deepEqual(
+      x.store.tx((tx) => takeWaiting(tx, shelf, { by: 'recovery', most: 1, now })),
+      [open],
+    );
+  }
+});
 
 test('extract.gate: recovery of the same firing does not spend another try, even on the last run', (t) => {
   const x = tempStore(t);

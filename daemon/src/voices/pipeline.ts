@@ -12,6 +12,7 @@ import { repliedToRule } from '../policy/registries.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
+import { requireDeskDraft, saveDeskDraft } from '../trackers/desk-drafts.ts';
 import { isAmong, namesHandle } from './addresses.ts';
 import { accountOf } from './editing.ts';
 import { byHandOf } from './card.ts';
@@ -46,6 +47,7 @@ export interface DraftArgs {
   attachments?: Attachment[];
   replaces?: { draftId: string; rev: number };
   intent?: 'review' | 'send_if_allowed';
+  desk?: string;
 }
 /** The run that asks. */
 export interface Asker {
@@ -94,6 +96,7 @@ export class Pipeline {
     const { store, drafts, placing } = this.#p;
     const done = store().readTx((r) => {
       const d = drafts.ofStep(r, by.stepId);
+      if (d === null && a.desk !== undefined) requireDeskDraft(r, by, a, this.#p.clock.now());
       return d === null ? null : this.#made(r, d);
     });
     if (done !== null) return done;
@@ -355,6 +358,7 @@ export class Pipeline {
         ...{ accountId: account.id, withSignature: q.block !== null },
         newestMessageId: excerpt?.newest.id ?? null,
       });
+      if (a.desk !== undefined) saveDeskDraft(t, by, a, this.#p.clock.now());
       return made(d);
     }
     // The owner may have changed it while the model wrote. Then their words stay and this text goes.
