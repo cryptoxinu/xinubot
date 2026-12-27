@@ -46,6 +46,9 @@ test('library: one event per lost or recovered batch even when every rewrite fai
   await lab.runner.putBack();
   assert.equal(attempts, 4);
   assert.deepEqual(lab.store.readTx(letGoFiles), []);
-  assert.equal(events().some((e) => e.type === 'message.block'), false);
+  assert.equal(
+    events().some((e) => e.type === 'message.block'),
+    false,
+  );
   assert.deepEqual(signals(), [signal, signal]);
 });
