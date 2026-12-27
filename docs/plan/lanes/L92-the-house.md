@@ -418,6 +418,16 @@ Rules 2, 3, 5 to 22, 24 to 28, 32 to 34, 104 and 105 are L92a's. Rules 29 to 31 
     newest log row that made that state, and answers with its cause in the words of R-483, with 0 model requests.
 52. **Habits.** The finder `house_repeat` reads `house_log` rows of the cause `you` and `switch` when one is
     written; three equal acts as R-484 says make one candidate of kind `repeat` with a staged rule.
+    **As built (CHANGES 1419), `rules/habits.ts`:** it stands alone, as `registerFinder` and `Attention.offer` of L91
+    are not there yet. Weekdays are one kind of day and the weekend the other, by the clock of the owner. It counts on, off,
+    a blind that is open or closed, and a temperature within the limits, all of the class `open` alone: never a
+    lock, a door, a gate, an alarm, what heats, a thing that is to be left alone, or one that nobody has tried.
+    One question a week; one without an answer comes again after 30 days; what a rule sets already, on or off, is
+    not asked. `house_habits` keeps the no for that thing and act at any hour.
+    **For the screens:** a card whose rule has `offer` shows that sentence first, then the sentence of the rule. Its yes is
+    "Turn it on", a tap. Its no is named "Do not offer again" and sends `reject` to
+    `POST /proposals/{id}/resolve`. Whoever only closes the card sends nothing. No app draws `offer` yet; until then the
+    card shows the same sentence as its `oneLine`.
 
 ### L92c, guarded things
 
