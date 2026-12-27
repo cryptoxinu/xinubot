@@ -176,6 +176,11 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'GET /runtime/status': 'read',
   'POST /runtime/install/{runtime}': 'setup',
   'GET /health': 'read',
+  // The owner's own numbers a day are shown in an app, and a command line is told nothing of them (R-642).
+  'GET /health-days': 'write',
+  'POST /health-days': 'write',
+  'PUT /health-days/kinds': 'key',
+  'POST /health-days/off': 'less',
   'POST /pause': 'less',
   'POST /resume': 'key',
   // Only the device that has signed for an export can see or fetch it, and a command line has no key to sign with.

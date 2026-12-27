@@ -29,6 +29,7 @@ import type { ModuleEntry } from './host.ts';
 import { ledgerModule } from './ledger/module.ts';
 import { calendarModule } from './connectors/calendar/module.ts';
 import { mailModule } from './connectors/mail/module.ts';
+import { healthDaysModule } from './health-days/module.ts';
 import { lookupsModule } from './lookups/module.ts';
 import { mcpModule } from './mcp/module.ts';
 import { memoryModule } from './memory/module.ts';
@@ -225,6 +226,8 @@ export const modules = (o: {
       : []),
     // Both work while paused too: decisions are taken, what expires, expires, and the system jobs run.
     { module: policyModule({ dir: o.dir }), whenPaused: true },
+    // The owner's own four numbers a day (L25e). Off and the days themselves need no run, so they count while paused too.
+    ...(o.waits === undefined ? [{ module: healthDaysModule(), whenPaused: true as const }] : []),
     // What the owner's choice "Full access" turns on (L53).
     { module: accessModule(), whenPaused: true },
     { module: silenceModule() },

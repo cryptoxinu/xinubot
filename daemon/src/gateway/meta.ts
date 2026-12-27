@@ -6,6 +6,8 @@ type Reader = Pick<SqlDriver, 'prepare'>;
 /** The rows of `meta` that the gateway keeps, each a JSON value. */
 export type MetaKey =
   | 'owner_nonces'
+  /** What the owner lets the phone read of Apple Health (R-642). */
+  | 'health_kinds'
   | 'spent_offers'
   | 'enrol_notes'
   | 'host_calls'
