@@ -30,7 +30,11 @@ const WITH_KEY = talkOf(900).replace('Line 600 of', `Line 600 with ${CHAT_KEY} o
  * The vault takes the key only when this is through, so the import stands still for as long: its first messages are
  * written and the others are not. It is given the import and the conversation.
  */
-function atTheKey(t: TestContext, x: ImportLab, what: (by: string, chat: string) => Promise<void>): Promise<void> {
+function atTheKey(
+  t: TestContext,
+  x: ImportLab,
+  what: (by: string, chat: string) => Promise<void>,
+): Promise<void> {
   const vault = x.d.host.port('fileWords');
   const take = vault.take.bind(vault);
   const { promise, resolve, reject } = Promise.withResolvers<void>();
