@@ -17,15 +17,16 @@ import {
 import { orderRun, runsOfOrder, takesUp } from './again.ts';
 import { cancelTree, finishStops } from './cancel.ts';
 import type { Engine } from './engine.ts';
+import { tellUnheard } from './found.ts';
 import { putNotice } from './health.ts';
-import { closeLeg, keptOf, legsOf, openLeg, presentLeg, worstLeg } from './legs.ts';
+import { closeLeg, legsOf, openLeg, presentLeg, worstLeg } from './legs.ts';
 import { legOf } from './limits.ts';
 import { wasStopped } from './links.ts';
-import { attendedTime } from './periods.ts';
+import { attendedTime, beganBoth, openPeriods } from './periods.ts';
 import { automationGate } from './registry.ts';
 import { findRun, isPaused, readRun, runsWhere } from './rows.ts';
 import type { End } from './run-end.ts';
-import { pushInput, storedInputs, writeInputs } from './run-states.ts';
+import { moveRun, pushInput, storedInputs, writeInputs } from './run-states.ts';
 import { saidLimits } from './said-limits.ts';
 import { type HoldReason, PROVIDER, type ResumedBy, type Run } from './types.ts';
 import { ofTree, settled, spent } from './usage.ts';
@@ -40,6 +41,8 @@ type Reader = Pick<Tx, 'prepare'>;
 const HOUR_MS = 60 * 60_000;
 /** What long work has without a word of the owner, and what "Go on" gives it again. */
 export const LEG_DEADLINE_MS = 8 * HOUR_MS;
+/** So long it waits for the owner, and then it is over. */
+export const LIMIT_WAIT_MS = 24 * HOUR_MS;
 /** The code of the one card with which it waits. */
 export const LONG_WORK = 'long_work_waits';
 const TASK_CHARS = 60;
@@ -60,15 +63,15 @@ export const isOverdue = (r: Reader, run: Run, now: number): boolean => deadline
  * What the refused request, or one more leg like the dearest so far, would take. A leg that waited for money kept nothing
  * meanwhile, so it goes on only when there is room again for the rest of what it had reserved.
  */
-function needed(r: Reader, run: Run): number {
+function needed(e: Engine, r: Reader, run: Run): number {
   if (presentLeg(r, run)?.endedBy !== undefined) return worstLeg(r, run.id);
   const refused = storedInputs(r, run.id).findLast((i) => i.kind === 'limit');
-  return Math.max(refused?.amountMicro ?? 0, keptOf(r, run));
+  return Math.max(refused?.amountMicro ?? 0, e.budget.restOf(r, run));
 }
 
 /** What the run says of the limit that it waits for. The smallest sum tells whether anything is left at all. */
 export function limitReason(e: Engine, r: Reader, run: Run): string {
-  const no = e.budget.refusal(r, run.id, Math.max(needed(r, run), 1));
+  const no = e.budget.refusal(r, run.id, Math.max(needed(e, r, run), 1));
   return no === null ? 'budget' : waitReason(no);
 }
 
@@ -93,7 +96,7 @@ export function whyNot(e: Engine, r: Tx, run: Run, asked: boolean): HoldReason |
     const isStuck = last.endedBy === 'repeated_call' || last.endedBy === 'failure_limit';
     if (isStuck || last.digest === undefined || last.digest === before?.digest) return 'no_progress';
   }
-  return e.budget.hasRoom(r, run.id, needed(r, run)) ? null : 'budget';
+  return e.budget.hasRoom(r, run.id, needed(e, r, run)) ? null : 'budget';
 }
 export const hasAsked = (r: Reader, runId: string): boolean =>
   storedInputs(r, runId).some((i) => i.kind === 'go_on');
@@ -103,18 +106,21 @@ export const hasAsked = (r: Reader, runId: string): boolean =>
 /** Everything that this run may still spend today, with what it has spent. */
 const mostToday = (r: Reader, run: Run, now: number): number =>
   leftToday(r, run, now) + spent(r, ofTree(run.id));
-/** The limit that the owner reads: never more than today still lets the run spend, also of one that they signed. */
+/**
+ * The limit that the owner reads: never more than today still lets the run spend, also of one that they signed. It is
+ * worked out each time and stored nowhere, so what another run took for a while comes back by itself.
+ */
 const shownLimit = (r: Reader, run: Run, now: number): number =>
   Math.min(runLimit(r, run), mostToday(r, run, now));
 
 /**
  * Takes the money and the hour from messages of the owner's (rule 15). It is called with the messages that this run reads,
- * so the words of a page, of a file or of a model never get here.
+ * so the words of a page, of a file or of a model never get here. An amount is stored as they named it: what the day has
+ * left holds for each request anyway.
  */
 export function takeSaid(e: Engine, t: Tx, run: Run, messageIds: readonly string[]): void {
   if (run.leg === undefined) return;
   const zone = ownerZone(t);
-  const now = e.clock.now();
   for (const id of messageIds) {
     const own = wordsOf(e, t, id);
     if (own === null) continue;
@@ -123,11 +129,9 @@ export function takeSaid(e: Engine, t: Tx, run: Run, messageIds: readonly string
     // What one run of an automation may cost was agreed with it, so words in its thread only make that less.
     const onlyLess = said.onlyLess === true || run.automation !== undefined;
     if (micro !== undefined && !(onlyLess && micro >= readRun(t, run.id).budgetMicro))
-      t.prepare('UPDATE runs SET budget_micro = ? WHERE id = ?').run([
-        ...[Math.min(micro, mostToday(t, run, now)), run.id],
-      ]);
+      t.prepare('UPDATE runs SET budget_micro = ? WHERE id = ?').run([micro, run.id]);
     // An hour that is over when the order is taken up again was for the first time: the owner has just asked anew.
-    if (said.until !== undefined && (said.until > now || isOwn(t, run, id)))
+    if (said.until !== undefined && (said.until > e.clock.now() || isOwn(t, run, id)))
       t.prepare('UPDATE runs SET deadline_at = ?, until_at = ? WHERE id = ?').run([
         ...[said.until, said.until, run.id],
       ]);
@@ -153,18 +157,17 @@ function leftOf(r: Reader, run: Run, messageId: string, micro: number): number {
     before.reduce((left, b) => left - spent(r, ofTree(b.id)), micro),
   );
 }
-/** Whether the day had less left than the most that they named last, or else than what they signed for every run. */
-function wasCut(e: Engine, r: Reader, run: Run): boolean {
-  const said = ownersOf(r, run).flatMap((id) => {
-    const own = wordsOf(e, r, id);
-    const { micro, onlyLess } = own === null ? {} : saidLimits(own.text, own.at, 'UTC');
-    return micro === undefined || onlyLess === true ? [] : [leftOf(r, run, id, micro)];
-  });
-  const last = said.at(-1);
-  if (last !== undefined) return last > runLimit(r, run);
-  const now = e.clock.now();
-  const signed = run.automation === undefined ? (ceilingOf(r, 'run') ?? 0) : 0;
-  return signed > runLimit(r, run) && runLimit(r, run) >= mostToday(r, run, now);
+/** Whether the day has less left than the limit that they named for this run, or that they signed for every run. */
+function isCut(e: Engine, r: Reader, run: Run): boolean {
+  if (run.automation !== undefined || runLimit(r, run) <= mostToday(r, run, e.clock.now())) return false;
+  return (
+    ceilingOf(r, 'run') !== null ||
+    ownersOf(r, run).some((id) => {
+      const own = wordsOf(e, r, id);
+      const { micro, onlyLess } = own === null ? {} : saidLimits(own.text, own.at, 'UTC');
+      return micro !== undefined && onlyLess !== true;
+    })
+  );
 }
 const wordsOf = (e: Engine, r: Reader, messageId: string): { text: string; at: number } | null =>
   e.h.optional('planner')?.words?.(r, messageId) ?? null;
@@ -218,11 +221,11 @@ function taskWords(e: Engine, r: Reader, run: Run): string {
 
 // -- One line for each leg
 
-/** Tells the owner of a leg that is over (rule 6). The first line says so when their limit was cut to what the day has. */
+/** Tells the owner of a leg that is over (rule 6). The first line says so when the day has less left than their limit. */
 export function tellLeg(e: Engine, t: Tx, run: Run, line: string): void {
   const limitMicro = shownLimit(t, run, e.clock.now());
   const cutTo =
-    legOf(run) === 1 && wasCut(e, t, run)
+    legOf(run) === 1 && isCut(e, t, run)
       ? `The limit is ${dollars(limitMicro)}, which is all that is left of today. `
       : '';
   t.append({
@@ -276,10 +279,10 @@ const time = (ms: number): string => {
  * What the owner would sign so that it goes on: whole dollars, with room for two legs like the dearest below the mark at
  * which work of its priority stops.
  */
-function raised(r: Reader, run: Run, no: Refused): NoticeCard['raise'] {
+function raised(e: Engine, r: Reader, run: Run, no: Refused): NoticeCard['raise'] {
   if (no.limit !== 'run' && no.limit !== 'day' && no.limit !== 'month') return undefined;
   if (no.mark === undefined && whyClosed(no) !== null) return undefined;
-  const wanted = Math.max(((no.spent + 2 * needed(r, run)) * 100) / (no.mark ?? 100), no.ceiling + DOLLAR);
+  const wanted = Math.max(((no.spent + 2 * needed(e, r, run)) * 100) / (no.mark ?? 100), no.ceiling + DOLLAR);
   return {
     ...{ limit: no.limit, ceilingMicro: Math.ceil(wanted / DOLLAR) * DOLLAR },
     ...(no.limit === 'run' ? { runId: run.id } : {}),
@@ -299,7 +302,7 @@ export const dropHold = (t: Tx, runId: string): void => dropCards(t, runId, [LON
  * card is the one.
  */
 export function showHold(e: Engine, t: Tx, run: Run, why: HoldReason): string | null {
-  const no = why === 'budget' ? e.budget.refusal(t, run.id, needed(t, run)) : null;
+  const no = why === 'budget' ? e.budget.refusal(t, run.id, needed(e, t, run)) : null;
   dropHold(t, run.id);
   if (no !== null && isUnset(no)) return null;
   if (no !== null) offerMore(t, run, no);
@@ -308,7 +311,7 @@ export function showHold(e: Engine, t: Tx, run: Run, why: HoldReason): string | 
   const legs = legsOf(t, run.id);
   const began = legs[0]?.startedAt ?? run.createdAt;
   const line = lastLine(t, run);
-  const raise = no === null ? undefined : raised(t, run, no);
+  const raise = no === null ? undefined : raised(e, t, run, no);
   const text = [
     `“${taskWords(e, t, run)}${WAITS}${time(e.clock.now() - began)}.`,
     ...(line === null ? [] : [`So far: ${line}`]),
@@ -369,6 +372,36 @@ function nameAnew(e: Engine, t: Tx, run: Run): void {
   }
 }
 
+/** Long work leaves its worker and waits, with `limit`, for what `ref` names. */
+export function waitFor(e: Engine, t: Tx, run: Run, w: { ref: string; until: number; tells?: true }): void {
+  e.budget.settleLeft(t, run.id);
+  // The row waits for the limit all the same; only what the owner reads tells little from nothing.
+  const reason = w.ref === 'budget' ? limitReason(e, t, run) : w.ref;
+  moveRun(t, run, 'needs_owner', {
+    ...{ needs: 'limit', reason, ...(w.tells === undefined ? {} : { until: w.until }) },
+    set: {
+      ...{ lease_owner: null, lease_until: null, wait_ref: w.ref, wait_until: w.until },
+      waiting_since: e.clock.now(),
+    },
+  });
+  tellUnheard(t, run);
+}
+/** It waits for the owner, with the one card. */
+export function hold(e: Engine, t: Tx, run: Run, why: HoldReason): void {
+  waitFor(e, t, run, { ref: why, until: e.clock.now() + LIMIT_WAIT_MS });
+  showHold(e, t, readRun(t, run.id), why);
+}
+/**
+ * Work that goes on after a break keeps its money again, from the transaction in which it does (rule 4). With no room for
+ * that it waits, as for any money. False: it waits. What is closed for another reason meets its next request.
+ */
+export function keepsAgain(e: Engine, t: Tx, run: Run): boolean {
+  const no = e.budget.keep(t, run, true);
+  if (no === null || whyClosed(no) !== null) return true;
+  hold(e, t, run, 'budget');
+  return false;
+}
+
 /** After the owner's word: as much time again as long work has, and no hour named before counts any more. */
 function moreTime(t: Tx, run: Run, now: number): void {
   t.prepare('UPDATE runs SET deadline_at = ?, until_at = NULL, waiting_since = ? WHERE id = ?').run([
@@ -395,6 +428,8 @@ export function endOfHold(e: Engine, t: Tx, was: Run, w: Wait): { by: ResumedBy 
   const why = whyNot(e, t, run, asked);
   if (why === null) {
     if (asked && !hasAsked(t, run.id)) pushInput(t, run, { kind: 'go_on' });
+    // For the day and the month of now, before anybody else asks for what is left of them.
+    e.budget.keep(t, run);
     dropHold(t, run.id);
     return { by: unread.length > 0 ? 'owner_message' : 'limit' };
   }
@@ -408,7 +443,7 @@ export function endOfHold(e: Engine, t: Tx, was: Run, w: Wait): { by: ResumedBy 
 function asksTooLittle(e: Engine, t: Tx, run: Run): boolean {
   const row = t.prepare(`SELECT body FROM cards WHERE id IN (${HOLDS})`).get([run.id, `["${LONG_WORK}"]`]);
   const { raise } = row === undefined ? {} : (JSON.parse(String(row['body'])) as NoticeCard);
-  const no = raise === undefined ? null : e.budget.refusal(t, run.id, needed(t, run));
+  const no = raise === undefined ? null : e.budget.refusal(t, run.id, needed(e, t, run));
   return raise !== undefined && no !== null && (no.limit !== raise.limit || no.ceiling >= raise.ceilingMicro);
 }
 
@@ -438,7 +473,8 @@ export function openNext(e: Engine, t: Tx, run: Run): number {
   closeLeg(t, run, 'step_limit', now);
   const leg = legOf(run) + 1;
   t.prepare('UPDATE runs SET leg = ?, recoveries = 0 WHERE id = ?').run([leg, run.id]);
-  openLeg(t, run.id, leg, now, worstLeg(t, run.id));
+  const from = beganBoth(openPeriods(t, now, run.attended));
+  openLeg(t, run.id, leg, now, { micro: worstLeg(t, run.id), from });
   writeInputs(
     t,
     run.id,
