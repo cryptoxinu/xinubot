@@ -85,6 +85,39 @@ test('entities.merge: somebody of the other space is not there, and nothing of t
     });
 });
 
+test('entities.parts: they are asked for with a list of texts, and for somebody who is there', async (t) => {
+  const { x, make } = await entitiesStart(t);
+  const a = make('Anna Lee', ['anna@post.example', '+447700900123']);
+  const parts = (id: string, handles: string) =>
+    x.route('GET /entities/{id}/parts', { params: { id }, query: { handles } });
+  for (const wrong of ['', 'anna@post.example', '{}', '[1]', '[]', '["nobody@post.example"]'])
+    await assert.rejects(parts(a, wrong), codeIs('invalid_argument'), wrong);
+  await assert.rejects(parts(a, '["anna@post.example","+447700900123"]'), codeIs('invalid_argument'));
+  await assert.rejects(parts('ent_00000000000000000000000000', '["+447700900123"]'), codeIs('not_found'));
+  const { picked, rest } = await parts(a, '["+447700900123"]');
+  assert.deepEqual(picked, {
+    ...{ name: 'Anna Lee', audience: null, audienceConfirmed: false, voicePin: null },
+    handles: [{ kind: 'phone', value: '+447700900123' }],
+  });
+  assert.equal((rest as JsonObject)['entityId'], a);
+});
+
+test('entities.merge: of somebody of the other space nothing is told, whatever was seen', async (t) => {
+  const { x, make, list } = await entitiesStart(t);
+  const a = make('Anna Lee', ['anna@post.example']);
+  const far = make('Otto Kern', ['otto@post.example'], 'personal');
+  const [anna] = (await list())['people'] as JsonObject[];
+  const seen = [
+    { entityId: a, state: anna?.['state'] ?? '' },
+    { entityId: far, state: 'guessed' },
+  ];
+  await assert.rejects(post(x, 'merge', a, { from: far, seen }), (e: Error) => {
+    assert.ok(codeIs('conflict')(e));
+    const text = JSON.stringify((e as Error & { details?: unknown }).details);
+    return text.includes('Anna') && !text.includes('Otto');
+  });
+});
+
 test('entities.voice: only a voice that there is, and without the voices none', async (t) => {
   const { x, make } = await entitiesStart(t);
   const a = make('Anna Lee', ['anna@post.example']);

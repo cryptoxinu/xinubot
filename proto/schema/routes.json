@@ -2334,13 +2334,77 @@
         "q": { "type": "string", "maxLength": 300 }
       }
     },
+    "EntitySeen": {
+      "description": "A record as the owner saw it when they decided: its id, and the `state` that came with it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entityId", "state"],
+      "properties": {
+        "entityId": { "$ref": "common.json#/$defs/EntityId" },
+        "state": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "EntitiesSeen": {
+      "description": "Every record that the request is about. When one of them is another one by now, nothing happens, and the refusal `conflict` has `people`: those that there are.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/EntitySeen" },
+      "maxItems": 2
+    },
+    "EntityHandle": {
+      "description": "An address of somebody as others see it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "value"],
+      "properties": {
+        "kind": { "type": "string", "maxLength": 40 },
+        "value": { "type": "string", "maxLength": 512 },
+        "accountId": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "EntityPartsQuery": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["handles"],
+      "properties": {
+        "handles": {
+          "description": "The addresses that are picked, as a list in JSON.",
+          "type": "string",
+          "maxLength": 8192
+        }
+      }
+    },
+    "EntityPart": {
+      "description": "One of two whom a split would make. Without `entityId` there is no record of them yet.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "audience", "audienceConfirmed", "voicePin", "handles"],
+      "properties": {
+        "entityId": { "$ref": "common.json#/$defs/EntityId" },
+        "name": { "type": "string" },
+        "audience": { "$ref": "common.json#/$defs/Slug", "x-nullable": true },
+        "audienceConfirmed": { "type": "boolean" },
+        "voicePin": { "$ref": "common.json#/$defs/Slug", "x-nullable": true },
+        "handles": { "type": "array", "items": { "$ref": "#/$defs/EntityHandle" } }
+      }
+    },
+    "EntityParts": {
+      "description": "What a split of these addresses would make, word for word. Nothing is changed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["picked", "rest"],
+      "properties": {
+        "picked": { "$ref": "#/$defs/EntityPart" },
+        "rest": { "$ref": "#/$defs/EntityPart" }
+      }
+    },
     "EntityMergeRequest": {
       "type": "object",
       "additionalProperties": false,
       "required": ["clientOpId", "from"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "from": { "$ref": "common.json#/$defs/EntityId" }
+        "from": { "$ref": "common.json#/$defs/EntityId" },
+        "seen": { "$ref": "#/$defs/EntitiesSeen" }
       }
     },
     "EntitySplitRequest": {
@@ -2349,7 +2413,8 @@
       "required": ["clientOpId", "handles"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "handles": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 100 }
+        "handles": { "type": "array", "items": { "type": "string", "maxLength": 512 }, "maxItems": 100 },
+        "seen": { "$ref": "#/$defs/EntitiesSeen" }
       }
     },
     "EntityVoiceRequest": {
@@ -2358,7 +2423,8 @@
       "required": ["clientOpId", "voice"],
       "properties": {
         "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
-        "voice": { "$ref": "common.json#/$defs/Slug", "x-nullable": true }
+        "voice": { "$ref": "common.json#/$defs/Slug", "x-nullable": true },
+        "seen": { "$ref": "#/$defs/EntitiesSeen" }
       }
     },
     "TrackerQuery": {
@@ -5585,6 +5651,12 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/EntityMergeRequest" },
       "response": { "x-json": true }
+    },
+    "GET /entities/{id}/parts": {
+      "auth": "device",
+      "mutation": false,
+      "query": { "$ref": "#/$defs/EntityPartsQuery" },
+      "response": { "$ref": "#/$defs/EntityParts" }
     },
     "POST /entities/{id}/split": {
       "auth": "device",

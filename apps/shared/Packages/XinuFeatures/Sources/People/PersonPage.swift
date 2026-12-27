@@ -35,6 +35,7 @@ struct PersonPage: View {
           OfflinePeople(isKnown: model.person != nil)
         }
         if let person = model.person {
+          if model.hasChanged { PersonChanged() }
           step(person)
         } else if model.isGone {
           Text("Your bots do not know this person any more.")
@@ -102,7 +103,22 @@ struct PersonPage: View {
       ) { turn(to: .joining($0)) }
     case .joining(let other): JoinWords(into: person, from: other) { voices.name(of: $0) }
     case .splitting(let picked):
-      SplitWords(person: person, picked: picked) { model.toggle($0) }
+      SplitWords(
+        person: person, picked: picked,
+        after: model.preview.map {
+          PersonWords.afterSplitting($0.parts) { voices.name(of: $0) }
+        } ?? []
+      ) { model.toggle($0) }
+      .task(id: model.question) { await model.readPreview() }
+      if model.question != nil, model.preview == nil, let problem = model.previewProblem,
+        workspace.link.isLive
+      {
+        VStack(alignment: .leading, spacing: Space.s) {
+          Text(verbatim: problem).font(Letters.second).foregroundStyle(Tint.text2)
+          QuietAction(.tryNow, id: "person.split.again") { Task { await model.readPreview() } }
+        }
+        .padding(.horizontal, Space.page)
+      }
     }
   }
 
@@ -141,6 +157,17 @@ enum PersonAct {
   /// Nil: the one that goes with who they are.
   case voice(Slug?)
   case join, split
+}
+
+/// Above what the owner decides on, when it is no longer what they had before them.
+struct PersonChanged: View {
+  var body: some View {
+    Text("Something has changed since you opened this. This is how it is now, so decide again.")
+      .font(Letters.second).foregroundStyle(Tint.text2)
+      .fixedSize(horizontal: false, vertical: true)
+      .padding(.horizontal, Space.page)
+      .accessibilityIdentifier("person.changed")
+  }
 }
 
 private struct StepHead: View {
@@ -281,6 +308,8 @@ struct JoinWords: View {
 struct SplitWords: View {
   let person: KnownPerson
   let picked: Set<KnownPerson.Handle>
+  /// What each of the two will have. Empty until the Mac has said it.
+  let after: [String]
   let toggle: (KnownPerson.Handle) -> Void
 
   var body: some View {
@@ -303,7 +332,7 @@ struct SplitWords: View {
         .font(Letters.second).foregroundStyle(Tint.text2).padding(.horizontal, Space.page)
         .accessibilityIdentifier("person.all_picked")
       }
-      WhatChanges(lines: PersonWords.afterSplitting(person, picked))
+      WhatChanges(lines: after)
     }
   }
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { handleFrom, narrowed } from '../../src/memory/people.ts';
+import { type TestContext, test } from 'node:test';
+import type { Handle } from '../../src/connectors/shared/handles.ts';
+import { type PersonPart, handleFrom, narrowed } from '../../src/memory/people.ts';
 import { WORK, mail, peopleStart } from '../support/people-start.ts';
 import { codeIs } from '../support/temp-store.ts';
 
@@ -112,6 +113,78 @@ test('people.split: what the owner has said since the join stays', async (t) => 
   says(a.entityId, 'friend');
   p.tx((x) => people.split(x, a.entityId, [mail('b')]));
   assert.equal(get(a.entityId)?.audience, 'friend');
+});
+
+/** Three who were joined, each with a word of the owner, and an address that came later. */
+async function joinedThree(t: TestContext) {
+  const lab = await peopleStart(t);
+  const { p, people, make, says } = lab;
+  const a = make('Anna Lee', [mail('a'), mail('a2')]).entityId;
+  const b = make('Anna Berg', [mail('b')]).entityId;
+  const c = make('Cleo Berg', [mail('c'), mail('c2')]).entityId;
+  says(a, 'colleague', 'work-team');
+  says(b, 'investor', 'work-investor');
+  says(c, 'friend');
+  for (const one of [b, c]) p.tx((x) => people.merge(x, a, one, 'owner'));
+  p.tx((x) => people.give(x, a, mail('late')));
+  /** Does the split, tells what each has then, and takes it all back. */
+  const tried = (picked: string[]) => {
+    const handles = picked.map(mail);
+    const before = p.read((r) => people.parts(r, a, handles));
+    let after: typeof before | undefined;
+    const undo = new Error('undo');
+    assert.throws(
+      () =>
+        p.tx((x) => {
+          people.split(x, a, handles);
+          const of = (h: Handle) => people.byHandle(x, WORK, h) ?? assert.fail(h.value);
+          const [first = mail('a')] = handles;
+          const others = ['a', 'a2', 'b', 'c', 'c2', 'late'].filter((name) => !picked.includes(name));
+          after = { picked: of(first), rest: of(mail(others[0] ?? '')) };
+          throw undo;
+        }),
+      undo,
+    );
+    return { before, after: after ?? assert.fail('no split') };
+  };
+  return { ...lab, a, b, c, tried };
+}
+
+test('people.parts: what the owner reads before a split is what each has after it, whatever they pick', async (t) => {
+  const { a, tried } = await joinedThree(t);
+  const names = ['a', 'a2', 'b', 'c', 'c2', 'late'];
+  for (let bits = 1; bits < 2 ** names.length - 1; bits += 1) {
+    const picked = names.filter((_, i) => (bits & (1 << i)) !== 0);
+    const { before, after } = tried(picked);
+    for (const side of ['picked', 'rest'] as const) {
+      // Somebody new has no id before they are made.
+      const entityId = before[side].entityId ?? after[side].entityId;
+      assert.deepEqual({ ...before[side], entityId }, after[side], `${picked.join()}: ${side}`);
+    }
+    assert.ok([before.picked.entityId, before.rest.entityId].includes(a));
+  }
+});
+
+test('people.split: each gets back what the owner had said of them, whichever of the two is picked', async (t) => {
+  const { a, b, c, tried } = await joinedThree(t);
+  const said = (p: PersonPart): unknown[] => [p.entityId, p.name, p.audience, p.voicePin];
+  const anna = [a, 'Anna Lee', 'colleague', 'work-team'];
+  const berg = [b, 'Anna Berg', 'investor', 'work-investor'];
+  // Whoever stays with the one at hand counts for them as after a join of those two alone.
+  const both = [a, 'Anna Lee', null, null];
+  for (const [picked, one, other] of [
+    [['b'], berg, both],
+    [['a', 'a2', 'late', 'c', 'c2'], both, berg],
+    [['c', 'c2'], [c, 'Cleo Berg', 'friend', null], both],
+    [['a', 'a2'], anna, [c, 'Cleo Berg', null, null]],
+    [['b', 'c', 'c2', 'late'], [c, 'Cleo Berg', null, null], anna],
+  ] as [string[], unknown[], unknown[]][]) {
+    const { after } = tried(picked);
+    assert.deepEqual([said(after.picked), said(after.rest)], [one, other], picked.join());
+  }
+  // Half of what somebody had makes nobody whole: a new record, of whom nothing was said.
+  const { before } = tried(['c']);
+  assert.deepEqual(said(before.picked), [null, 'Anna Lee', null, null]);
 });
 
 test('people.join: nobody is joined over the two spaces, and a chain has one step', async (t) => {

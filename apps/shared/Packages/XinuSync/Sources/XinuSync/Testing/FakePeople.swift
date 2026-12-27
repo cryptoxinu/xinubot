@@ -24,6 +24,8 @@
       public var audienceConfirmed: Bool
       public var voicePin: Slug?
       public var handles: [Handle]
+      /// Only in what is sent.
+      fileprivate(set) public var state: String?
 
       public init(
         _ entityId: EntityId, _ name: String, _ handles: [String], audience: Slug? = nil,
@@ -58,6 +60,23 @@
       .sorted { $0.name < $1.name }
     }
 
+    /// With the text that is another one as soon as anything of them changes.
+    fileprivate func shown(_ person: Person) -> Person {
+      var shown = person
+      let said = [person.audience ?? "", "\(person.audienceConfirmed)", person.voicePin ?? ""]
+      let theirs = joins.filter { $0.into.entityId == person.entityId }.map(\.from.entityId)
+      shown.state = ([person.name] + said + person.handles.map(\.value) + theirs).joined(
+        separator: "|")
+      return shown
+    }
+
+    /// Whom these ids stand for now, each of them once.
+    fileprivate func present(_ ids: [EntityId]) -> [Person] {
+      var known: Set<EntityId> = []
+      return ids.map(standsFor).filter { known.insert($0).inserted }
+        .compactMap { place(of: $0) }.compactMap { persons[$0.space]?[$0.index] }.map(shown)
+    }
+
     private func standsFor(_ id: EntityId) -> EntityId {
       joins.last { $0.from.entityId == id }.map { standsFor($0.into.entityId) } ?? id
     }
@@ -90,32 +109,46 @@
       return now
     }
 
-    /// The person that came out of it. Nil: these are none of the addresses, or all of them.
+    /// What a split makes of somebody.
+    fileprivate struct Halves {
+      /// Keeps the id.
+      var stays: Person
+      var goes: Person
+      /// The join that is taken back. Nil: `goes` is somebody new.
+      var join: Int?
+      /// The owner picked the addresses of the one who stays.
+      var isTurned = false
+    }
+
+    /// Nil: these are none of the addresses, or all of them.
+    fileprivate func halves(_ id: EntityId, _ values: [String]) -> Halves? {
+      guard let place = place(of: id), let now = persons[place.space]?[place.index] else {
+        return nil
+      }
+      let picked = now.handles.filter { values.contains($0.value) }
+      let rest = now.handles.filter { !values.contains($0.value) }
+      guard !picked.isEmpty, picked.count == values.count, !rest.isEmpty else { return nil }
+      for (index, was) in joins.enumerated().reversed() where was.into.entityId == id {
+        let theirs = Set(was.from.handles).subtracting(was.into.handles)
+        let isTurned = theirs.isSubset(of: rest) && Set(was.into.handles).isSubset(of: picked)
+        guard !theirs.isEmpty, isTurned || theirs.isSubset(of: picked) else { continue }
+        var halves = Halves(stays: was.into, goes: was.from, join: index, isTurned: isTurned)
+        halves.stays.handles = isTurned ? picked : rest
+        halves.goes.handles = isTurned ? rest : picked
+        return halves
+      }
+      var halves = Halves(stays: now, goes: Person("ent_new\(count + 1)", now.name, []))
+      (halves.stays.handles, halves.goes.handles) = (rest, picked)
+      return halves
+    }
+
+    /// The other one of the two, who is not of this id.
     fileprivate mutating func split(_ id: EntityId, _ values: [String]) -> Person? {
-      guard let place = place(of: id), var now = persons[place.space]?[place.index] else {
-        return nil
-      }
-      let theirs = now.handles.filter { values.contains($0.value) }
-      guard !theirs.isEmpty, theirs.count == values.count, theirs.count < now.handles.count else {
-        return nil
-      }
-      now.handles.removeAll { theirs.contains($0) }
-      var other: Person
-      if let index = joins.firstIndex(where: {
-        $0.into.entityId == id && Set($0.from.handles) == Set(theirs)
-      }) {
-        let was = joins.remove(at: index)
-        other = was.from
-        (now.audience, now.audienceConfirmed) = (was.into.audience, was.into.audienceConfirmed)
-        now.voicePin = was.into.voicePin
-      } else {
-        count += 1
-        other = Person("ent_new\(count)", now.name, [])
-        other.handles = theirs
-      }
-      persons[place.space]?[place.index] = now
-      persons[place.space]?.append(other)
-      return other
+      guard let place = place(of: id), let halves = halves(id, values) else { return nil }
+      if let join = halves.join { joins.remove(at: join) } else { count += 1 }
+      persons[place.space]?[place.index] = halves.stays
+      persons[place.space]?.append(halves.goes)
+      return halves.goes
     }
 
     fileprivate mutating func pin(_ id: EntityId, _ voice: Slug?) -> Person? {
@@ -133,7 +166,43 @@
 
     func knownPeople(_ query: (String) -> String?) throws -> Data {
       guard let space = query("space") else { throw refusal(.invalidArgument) }
-      return try json(People(people: people.found(in: space, query("q") ?? ""), others: []))
+      let found = people.found(in: space, query("q") ?? "").map(people.shown)
+      return try json(People(people: found, others: []))
+    }
+
+    /// What a split of these addresses would make. `list`: their texts, as JSON.
+    func split(wouldMake id: EntityId, _ list: String) throws -> Data {
+      guard !people.present([id]).isEmpty else { throw refusal(.notFound) }
+      guard let values = try? JSONDecoder().decode([String].self, from: Data(list.utf8)),
+        let halves = people.halves(id, values)
+      else { throw refusal(.invalidArgument) }
+      let stays = part(halves.stays, isNew: false)
+      let goes = part(halves.goes, isNew: halves.join == nil)
+      return try json(
+        halves.isTurned
+          ? EntityParts(picked: stays, rest: goes) : EntityParts(picked: goes, rest: stays))
+    }
+
+    private func part(_ person: FakePeople.Person, isNew: Bool) -> EntityPart {
+      EntityPart(
+        entityId: isNew ? nil : person.entityId, name: person.name,
+        audience: person.audience.map(Nullable.value) ?? .null,
+        audienceConfirmed: person.audienceConfirmed,
+        voicePin: person.voicePin.map(Nullable.value) ?? .null,
+        handles: person.handles.map { EntityHandle(kind: $0.kind, value: $0.value) })
+    }
+
+    /// Nothing is done with records that are others than the owner saw. An app of before names none.
+    private func compare(_ ids: [EntityId], _ seen: JSONValue?) throws {
+      guard let seen else { return }
+      guard case .array(let all) = seen else { throw refusal(.invalidArgument) }
+      let present = people.present(ids)
+      let isAsSeen = ids.allSatisfy { id in
+        guard let state = present.first(where: { $0.entityId == id })?.state else { return false }
+        return all.contains(.object(["entityId": .string(id), "state": .string(state)]))
+      }
+      guard !isAsSeen else { return }
+      throw refusal(.conflict, ["people": try value(present)])
     }
 
     /// What only the owner says of somebody.
@@ -141,16 +210,19 @@
       switch (act, fields["from"], fields["handles"], fields["voice"]) {
       case ("merge", .string(let other)?, _, _):
         guard other != id else { throw refusal(.invalidArgument) }
+        try compare([id, other], fields["seen"])
         guard let now = people.join(id, other) else { throw refusal(.notFound) }
-        return try json(now)
+        return try json(people.shown(now))
       case ("split", _, .array(let handles)?, _):
         let values = handles.compactMap { if case .string(let value) = $0 { value } else { nil } }
+        try compare([id], fields["seen"])
         guard let other = people.split(id, values) else { throw refusal(.invalidArgument) }
-        return try json(other)
+        return try json(people.shown(other))
       case ("voice", _, _, let voice?):
         let slug: Slug? = if case .string(let slug) = voice { slug } else { nil }
+        try compare([id], fields["seen"])
         guard let now = people.pin(id, slug) else { throw refusal(.notFound) }
-        return try json(now)
+        return try json(people.shown(now))
       default: throw refusal(.invalidArgument)
       }
     }

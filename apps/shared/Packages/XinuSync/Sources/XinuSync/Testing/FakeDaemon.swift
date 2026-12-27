@@ -1010,6 +1010,9 @@
       case ("GET", "memory", _):
         if let data = memoryPages[path] { return data }
         return try known { name in query?.queryItems?.first { $0.name == name }?.value }
+      case ("GET", "entities", 3) where words[2] == "parts":
+        return try split(
+          wouldMake: words[1], query?.queryItems?.first { $0.name == "handles" }?.value ?? "")
       case ("GET", "entities", _):
         return try knownPeople { name in query?.queryItems?.first { $0.name == name }?.value }
       case ("GET", "home", 2):

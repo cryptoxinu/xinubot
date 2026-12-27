@@ -4074,33 +4074,104 @@ public struct EntitiesQuery: Codable, Sendable, Equatable {
   }
 }
 
+/// A record as the owner saw it when they decided: its id, and the `state` that came with it.
+public struct EntitySeen: Codable, Sendable, Equatable {
+  public var entityId: EntityId
+  public var state: String
+
+  public init(entityId: EntityId, state: String) {
+    self.entityId = entityId
+    self.state = state
+  }
+}
+
+/// Every record that the request is about. When one of them is another one by now, nothing happens, and the refusal `conflict` has `people`: those that there are.
+public typealias EntitiesSeen = [EntitySeen]
+
+/// An address of somebody as others see it.
+public struct EntityHandle: Codable, Sendable, Equatable {
+  public var kind: String
+  public var value: String
+  public var accountId: String?
+
+  public init(kind: String, value: String, accountId: String? = nil) {
+    self.kind = kind
+    self.value = value
+    self.accountId = accountId
+  }
+}
+
+public struct EntityPartsQuery: Codable, Sendable, Equatable {
+  public var handles: String
+
+  public init(handles: String) {
+    self.handles = handles
+  }
+}
+
+/// One of two whom a split would make. Without `entityId` there is no record of them yet.
+public struct EntityPart: Codable, Sendable, Equatable {
+  public var entityId: EntityId?
+  public var name: String
+  public var audience: Nullable<Slug>
+  public var audienceConfirmed: Bool
+  public var voicePin: Nullable<Slug>
+  public var handles: [EntityHandle]
+
+  public init(entityId: EntityId? = nil, name: String, audience: Nullable<Slug>, audienceConfirmed: Bool, voicePin: Nullable<Slug>, handles: [EntityHandle]) {
+    self.entityId = entityId
+    self.name = name
+    self.audience = audience
+    self.audienceConfirmed = audienceConfirmed
+    self.voicePin = voicePin
+    self.handles = handles
+  }
+}
+
+/// What a split of these addresses would make, word for word. Nothing is changed.
+public struct EntityParts: Codable, Sendable, Equatable {
+  public var picked: EntityPart
+  public var rest: EntityPart
+
+  public init(picked: EntityPart, rest: EntityPart) {
+    self.picked = picked
+    self.rest = rest
+  }
+}
+
 public struct EntityMergeRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var from: EntityId
+  public var seen: EntitiesSeen?
 
-  public init(clientOpId: ClientOpId, from: EntityId) {
+  public init(clientOpId: ClientOpId, from: EntityId, seen: EntitiesSeen? = nil) {
     self.clientOpId = clientOpId
     self.from = from
+    self.seen = seen
   }
 }
 
 public struct EntitySplitRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var handles: [String]
+  public var seen: EntitiesSeen?
 
-  public init(clientOpId: ClientOpId, handles: [String]) {
+  public init(clientOpId: ClientOpId, handles: [String], seen: EntitiesSeen? = nil) {
     self.clientOpId = clientOpId
     self.handles = handles
+    self.seen = seen
   }
 }
 
 public struct EntityVoiceRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
   public var voice: Nullable<Slug>
+  public var seen: EntitiesSeen?
 
-  public init(clientOpId: ClientOpId, voice: Nullable<Slug>) {
+  public init(clientOpId: ClientOpId, voice: Nullable<Slug>, seen: EntitiesSeen? = nil) {
     self.clientOpId = clientOpId
     self.voice = voice
+    self.seen = seen
   }
 }
 
@@ -9471,6 +9542,7 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/memory/purge", auth: .device, approvalKey: ["purge"], mutation: true, transient: false),
     Route(method: "GET", path: "/entities", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/entities/{id}/merge", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "GET", path: "/entities/{id}/parts", auth: .device, approvalKey: nil, mutation: false, transient: false),
     Route(method: "POST", path: "/entities/{id}/split", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/entities/{id}/voice", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "GET", path: "/trackers", auth: .device, approvalKey: nil, mutation: false, transient: false),

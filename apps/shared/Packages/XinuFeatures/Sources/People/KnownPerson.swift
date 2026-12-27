@@ -19,6 +19,8 @@ struct KnownPerson: Decodable, Equatable, Identifiable, Sendable {
   /// The voice that the owner chose for them alone.
   var voicePin: Slug?
   var handles: [Handle]
+  /// Another text as soon as anything of them changes. A Mac of before does not send it.
+  var state: String?
   var id: EntityId { entityId }
 }
 
@@ -46,9 +48,13 @@ enum PersonWords {
   }
 
   static func kind(_ person: KnownPerson) -> String {
-    guard let audience = person.audience else { return "You have not said who they are to you." }
+    kind(person.audience, isConfirmed: person.audienceConfirmed)
+  }
+
+  private static func kind(_ audience: Slug?, isConfirmed: Bool) -> String {
+    guard let audience else { return "You have not said who they are to you." }
     let one = AudienceWords.one(audience)
-    return person.audienceConfirmed ? "You said they are \(one)." : "They seem to be \(one)."
+    return isConfirmed ? "You said they are \(one)." : "They seem to be \(one)."
   }
 
   /// What `into` is after `from` was added to them. Both stand above these lines, so only what follows is said.
@@ -111,20 +117,27 @@ enum PersonWords {
     return lines
   }
 
-  /// What changes when `picked` go to a person of their own.
-  static func afterSplitting(
-    _ person: KnownPerson, _ picked: Set<KnownPerson.Handle>
-  ) -> [String] {
-    let theirs = person.handles.filter(picked.contains)
-    let rest = person.handles.filter { !picked.contains($0) }
-    guard !theirs.isEmpty, !rest.isEmpty else { return [] }
-    return [
-      "\(name(person)) keeps \(some(rest)).",
-      "\(some(theirs)) \(theirs.count == 1 ? "goes" : "go") to a person of their own.",
-      "If they were two before, each gets back who they were to you, and their voice.",
-      "If not, the new person has the same name, and no kind and no voice yet.",
-      "Your bots keep the two apart from then on.",
-    ]
+  /// What each of the two has after it, as the Mac has worked it out. Nil: it is one of before, and nothing is promised.
+  static func afterSplitting(_ parts: EntityParts?, voice: (Slug) -> String) -> [String] {
+    let apart = "Your bots keep the two apart from then on."
+    guard let parts else {
+      return ["What each of the two will have, your Mac can say here after an update.", apart]
+    }
+    return [side(parts.rest, voice: voice), side(parts.picked, voice: voice), apart]
+  }
+
+  private static func side(_ part: EntityPart, voice: (Slug) -> String) -> String {
+    let handles = part.handles.map {
+      KnownPerson.Handle(kind: $0.kind, value: $0.value, accountId: $0.accountId)
+    }
+    let name = part.name.isEmpty ? "Somebody without a name" : part.name
+    var said =
+      part.entityId == nil
+      ? "\(some(handles)) \(handles.count == 1 ? "goes" : "go") to a new person, also called \(name)."
+      : "\(name) has \(some(handles))."
+    said += " " + kind(part.audience.value, isConfirmed: part.audienceConfirmed)
+    if let pin = part.voicePin.value { said += " Their voice is \(voice(pin))." }
+    return said
   }
 
   private static func some(_ handles: [KnownPerson.Handle]) -> String {

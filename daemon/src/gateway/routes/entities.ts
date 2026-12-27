@@ -1,12 +1,18 @@
 import type {
   EntitiesQuery,
   EntityMergeRequest,
+  EntityPart,
+  EntityParts,
+  EntityPartsQuery,
+  EntitySeen,
   EntitySplitRequest,
   EntityVoiceRequest,
+  Json,
   JsonObject,
 } from '@xinu/proto';
+import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
-import { type People, type Person, handleFrom, othersOf } from '../../memory/people.ts';
+import { type People, type Person, type PersonPart, handleFrom, othersOf } from '../../memory/people.ts';
 import { type RouteInput, mount } from '../../routes.ts';
 import type { Tx } from '../../store/index.ts';
 
@@ -17,43 +23,100 @@ export interface EntityRoutes {
 }
 const ok = <R>(response: R): { status: number; response: R } => ({ status: 200, response });
 const idOf = (q: RouteInput): string => q.params['id'] ?? '';
-const shown = (p: Person): JsonObject => ({
-  ...{ entityId: p.entityId, kind: 'person', name: p.name, audience: p.audience },
-  ...{ audienceConfirmed: p.audienceConfirmed, voicePin: p.voicePin },
+const fieldsOf = (p: PersonPart): Omit<EntityPart, 'entityId'> => ({
+  ...{ name: p.name, audience: p.audience, audienceConfirmed: p.audienceConfirmed, voicePin: p.voicePin },
   handles: p.handles.map(({ kind, value, accountId }) => ({
     ...{ kind, value },
     ...(accountId === undefined ? {} : { accountId }),
   })),
 });
+/** `state`: what the owner sees of them, to be named when they say something of it. */
+const shown = (r: Reader, people: People, all: readonly Person[]): JsonObject[] => {
+  const states = people.states(r, all);
+  return all.map((p) => ({
+    ...{ entityId: p.entityId, kind: 'person', state: states.get(p.entityId) ?? '' },
+    ...(fieldsOf(p) as unknown as JsonObject),
+  }));
+};
+const partFrom = (p: PersonPart): EntityPart => ({
+  ...(p.entityId === null ? {} : { entityId: p.entityId }),
+  ...fieldsOf(p),
+});
+
+/**
+ * The owner decides on the records that they have seen. When one of them is another one by now, nothing happens and the
+ * answer has those that there are. An app of before CHANGES 1320 names none, and is served as it was.
+ */
+function asSeen(t: Tx, people: People, ids: readonly string[], seen?: readonly EntitySeen[]): void {
+  if (seen === undefined) return;
+  const [first = ''] = ids;
+  const space = people.spaceOf(t, first);
+  // Nobody is told that there is somebody of that id in the other space.
+  const now = ids.flatMap((id) => people.get(t, { space }, id) ?? []);
+  const states = people.states(t, now);
+  const isAsSeen = ids.every((id) => {
+    const state = seen.find((s) => s.entityId === id)?.state;
+    return state !== undefined && states.get(id) === state;
+  });
+  if (isAsSeen) return;
+  const each = [...new Map(now.map((p) => [p.entityId, p])).values()];
+  throw new XinuError('conflict', 'these people have changed since they were shown', {
+    people: shown(t, people, each),
+  });
+}
+
+function handlesIn(text: string): string[] {
+  const fault = new XinuError('invalid_argument', 'the addresses are a list of texts', { field: 'handles' });
+  let all: Json;
+  try {
+    all = JSON.parse(text) as Json;
+  } catch {
+    throw fault;
+  }
+  if (!Array.isArray(all) || !all.every((h) => typeof h === 'string')) throw fault;
+  return all;
+}
 
 /** The people, organisations and places of a space, and what only the owner may say of them (rules 19 to 22). */
 export function mountEntities(o: EntityRoutes): void {
+  const one = (t: Tx, p: Person): JsonObject => shown(t, o.people(), [p])[0] ?? {};
   mount<RouteInput<unknown, EntitiesQuery>, JsonObject>('GET /entities', {
     handle(t, { query: { space, q = '' } }) {
       const found = o.people().find(t, { space }, q);
       const people = q.trim() === '' ? o.people().all(t, { space }) : found;
       const words = q.trim().toLowerCase();
       const others = othersOf(t, space).filter((x) => (x['name'] as string).toLowerCase().includes(words));
-      return ok({ people: people.map(shown), others });
+      return ok({ people: shown(t, o.people(), people), others });
     },
   });
   mount<RouteInput<EntityMergeRequest>, JsonObject>('POST /entities/{id}/merge', {
     handle(t, q) {
       if (idOf(q) === q.body.from)
         throw new XinuError('invalid_argument', 'these are the same already', { field: 'from' });
-      return ok(shown(o.people().merge(t, idOf(q), q.body.from, 'owner')));
+      asSeen(t, o.people(), [idOf(q), q.body.from], q.body.seen);
+      return ok(one(t, o.people().merge(t, idOf(q), q.body.from, 'owner')));
+    },
+  });
+  mount<RouteInput<unknown, EntityPartsQuery>, EntityParts>('GET /entities/{id}/parts', {
+    handle(t, q) {
+      const { picked, rest } = o.people().parts(t, idOf(q), handlesIn(q.query.handles).map(handleFrom));
+      return ok({ picked: partFrom(picked), rest: partFrom(rest) });
     },
   });
   mount<RouteInput<EntitySplitRequest>, JsonObject>('POST /entities/{id}/split', {
-    handle: (t, q) => ok(shown(o.people().split(t, idOf(q), q.body.handles.map(handleFrom)))),
+    handle(t, q) {
+      asSeen(t, o.people(), [idOf(q)], q.body.seen);
+      return ok(one(t, o.people().split(t, idOf(q), q.body.handles.map(handleFrom))));
+    },
   });
   mount<RouteInput<EntityVoiceRequest>, JsonObject>('POST /entities/{id}/voice', {
     handle(t, q) {
       const { voice } = q.body;
       const space = o.people().spaceOf(t, idOf(q));
+      asSeen(t, o.people(), [idOf(q)], q.body.seen);
       if (voice !== null && o.hasVoice(t, space, voice) !== true)
         throw new XinuError('invalid_argument', 'there is no such voice in this space', { field: 'voice' });
-      return ok(shown(o.people().pinVoice(t, idOf(q), voice)));
+      return ok(one(t, o.people().pinVoice(t, idOf(q), voice)));
     },
   });
 }

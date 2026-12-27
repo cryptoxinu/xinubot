@@ -4171,19 +4171,58 @@ export interface EntitiesQuery {
   q?: string;
 }
 
+/** A record as the owner saw it when they decided: its id, and the `state` that came with it. */
+export interface EntitySeen {
+  entityId: EntityId;
+  state: string;
+}
+
+/** Every record that the request is about. When one of them is another one by now, nothing happens, and the refusal `conflict` has `people`: those that there are. */
+export type EntitiesSeen = EntitySeen[];
+
+/** An address of somebody as others see it. */
+export interface EntityHandle {
+  kind: string;
+  value: string;
+  accountId?: string;
+}
+
+export interface EntityPartsQuery {
+  handles: string;
+}
+
+/** One of two whom a split would make. Without `entityId` there is no record of them yet. */
+export interface EntityPart {
+  entityId?: EntityId;
+  name: string;
+  audience: Slug | null;
+  audienceConfirmed: boolean;
+  voicePin: Slug | null;
+  handles: EntityHandle[];
+}
+
+/** What a split of these addresses would make, word for word. Nothing is changed. */
+export interface EntityParts {
+  picked: EntityPart;
+  rest: EntityPart;
+}
+
 export interface EntityMergeRequest {
   clientOpId: ClientOpId;
   from: EntityId;
+  seen?: EntitiesSeen;
 }
 
 export interface EntitySplitRequest {
   clientOpId: ClientOpId;
   handles: string[];
+  seen?: EntitiesSeen;
 }
 
 export interface EntityVoiceRequest {
   clientOpId: ClientOpId;
   voice: Slug | null;
+  seen?: EntitiesSeen;
 }
 
 export interface TrackerQuery {
@@ -7902,6 +7941,12 @@ export interface ReceivedTypes {
   "PurgeRequest": PurgeRequest;
   "TombstoneAnswer": TombstoneAnswer;
   "EntitiesQuery": EntitiesQuery;
+  "EntitySeen": EntitySeen;
+  "EntitiesSeen": EntitiesSeen;
+  "EntityHandle": EntityHandle;
+  "EntityPartsQuery": EntityPartsQuery;
+  "EntityPart": EntityPart;
+  "EntityParts": EntityParts;
   "EntityMergeRequest": EntityMergeRequest;
   "EntitySplitRequest": EntitySplitRequest;
   "EntityVoiceRequest": EntityVoiceRequest;

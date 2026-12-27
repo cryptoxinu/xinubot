@@ -88,12 +88,37 @@ import XinuSync
     #expect(voices.contains("Who they are to you no longer holds."))
   }
 
-  @Test func splittingNamesWhoKeepsWhat() {
-    let lines = PersonWords.afterSplitting(orla, [orla.handles[1]])
-    #expect(lines.first == "Orla Quist keeps orla@quist.example.")
-    #expect(lines.dropFirst().first == "+442079460101 goes to a person of their own.")
-    #expect(PersonWords.afterSplitting(orla, []).isEmpty)
-    #expect(PersonWords.afterSplitting(orla, Set(orla.handles)).isEmpty)
+  private func part(_ person: KnownPerson, isNew: Bool = false) -> EntityPart {
+    EntityPart(
+      entityId: isNew ? nil : person.entityId, name: person.name,
+      audience: person.audience.map(Nullable.value) ?? .null,
+      audienceConfirmed: person.audienceConfirmed,
+      voicePin: person.voicePin.map(Nullable.value) ?? .null,
+      handles: person.handles.map { EntityHandle(kind: $0.kind, value: $0.value) })
+  }
+
+  private func split(_ picked: EntityPart, from rest: EntityPart) -> [String] {
+    PersonWords.afterSplitting(EntityParts(picked: picked, rest: rest)) { "“\($0)”" }
+  }
+
+  @Test func splittingSaysWhatEachWillHave() {
+    let apart = "Your bots keep the two apart from then on."
+    #expect(
+      split(part(mara), from: part(orla)) == [
+        "Orla Quist has orla@quist.example and +442079460101. You said they are a friend.",
+        "Mara Lind has mara@example.com and mara.lind@north.example. You said they are family. Their voice is “personal-friend”.",
+        apart,
+      ])
+    let new = person("", "Orla Quist", ["+442079460101"])
+    #expect(
+      split(part(new, isNew: true), from: part(orla))[1]
+        == "+442079460101 goes to a new person, also called Orla Quist. You have not said who they are to you."
+    )
+    // A Mac of before does not say it, so nothing is promised.
+    #expect(
+      PersonWords.afterSplitting(nil) { $0 } == [
+        "What each of the two will have, your Mac can say here after an update.", apart,
+      ])
   }
 
   // MARK: Reading
@@ -125,11 +150,21 @@ import XinuSync
   // MARK: Changing
 
   private func opened(_ id: String) async throws -> (Demo, PersonModel) {
+    let (demo, _, model) = try await openedBeside(id)
+    return (demo, model)
+  }
+
+  /// With the way to others of the same daemon.
+  private func openedBeside(_ id: String) async throws -> (Demo, Workspace, PersonModel) {
     let (demo, workspace) = try await XinuFeaturesTests.open()
     let model = PersonModel(id, in: "personal", workspace)
     await model.read()
     #expect(model.person?.entityId == id)
-    return (demo, model)
+    return (demo, workspace, model)
+  }
+
+  private func known(_ id: String, _ workspace: Workspace) async throws -> KnownPerson {
+    try #require(try await PeopleModel.person(id, in: "personal", workspace))
   }
 
   private func sent(_ act: String, _ demo: Demo) async throws -> JSONObject {
@@ -149,6 +184,9 @@ import XinuSync
     model.step = .splitting([])
     #expect(!model.canSplit)
     model.toggle(theirs)
+    // Not before the owner could read what comes of it.
+    #expect(!model.canSplit)
+    await model.readPreview()
     #expect(model.canSplit)
     try await model.split()
     #expect(
@@ -167,6 +205,7 @@ import XinuSync
     model.step = .splitting([])
     try await model.split()
     for handle in try #require(model.person).handles { model.toggle(handle) }
+    await model.readPreview()
     #expect(!model.canSplit)
     try await model.split()
     #expect(await !demo.daemon.seen.contains { $0.path.hasSuffix("/split") })
@@ -182,6 +221,84 @@ import XinuSync
     #expect(model.person?.voicePin == nil)
     // Nothing is not the same as no word about it: the route wants to hear it.
     #expect(try await sent("voice", demo)["voice"] == .null)
+  }
+
+  /// Whichever of the two the owner picks, each has again what they had, and it is what the page said before.
+  @Test(arguments: [true, false]) func aSplitGivesBothBack(picksTheirs: Bool) async throws {
+    let (_, workspace, model) = try await openedBeside("ent_orla")
+    let before = try #require(model.person)
+    model.step = .joining(try await known("ent_mara", workspace))
+    try await model.join()
+    #expect(model.person?.audience == nil && model.person?.voicePin == nil)
+
+    let own = Set(before.handles)
+    let all = Set(try #require(model.person).handles)
+    model.step = .splitting(picksTheirs ? all.subtracting(own) : own)
+    await model.readPreview()
+    let parts = try #require(model.preview?.parts)
+    #expect(parts.picked.entityId == (picksTheirs ? "ent_mara" : "ent_orla"))
+    try await model.split()
+    guard case .split(let other) = model.done, let now = model.person else {
+      Issue.record("nobody came out of it")
+      return
+    }
+    #expect(now.entityId == "ent_orla" && now.audience == "friend" && now.voicePin == nil)
+    #expect(now.audienceConfirmed && now.handles == before.handles)
+    #expect(other.entityId == "ent_mara" && other.audience == "family")
+    #expect(other.voicePin == "personal-friend")
+    let said = [part(now), part(other)]
+    #expect((picksTheirs ? [parts.rest, parts.picked] : [parts.picked, parts.rest]) == said)
+  }
+
+  /// Somebody else has said something of them since the page was read: nothing is done, and the owner sees them as they are.
+  @Test func whoHasChangedIsShownAndNothingIsDone() async throws {
+    let (demo, workspace, model) = try await openedBeside("ent_orla")
+    func elsewhere(_ voice: Slug) async {
+      await demo.daemon.turn { $0.people.persons["personal"]?[0].voicePin = voice }
+    }
+    model.step = .joining(try await known("ent_studio", workspace))
+    await elsewhere("personal-neutral")
+    try await model.join()
+    #expect(model.hasChanged && model.done == nil && !model.isBusy)
+    #expect(model.person?.voicePin == "personal-neutral" && model.person?.handles.count == 2)
+    guard case .joining(let other) = model.step else {
+      Issue.record("the owner cannot decide again")
+      return
+    }
+    #expect(other.entityId == "ent_studio")
+
+    await elsewhere("personal-friend")
+    model.step = .looking
+    #expect(!model.hasChanged)
+    try await model.pin(nil)
+    #expect(model.hasChanged && model.person?.voicePin == "personal-friend")
+
+    model.step = .splitting([try #require(model.person).handles[1]])
+    await model.readPreview()
+    await elsewhere("personal-neutral")
+    try await model.split()
+    // What each will have is read again, for these are others.
+    #expect(model.hasChanged && model.done == nil && model.canSplit)
+    #expect(model.preview?.parts?.rest.voicePin == .value("personal-neutral"))
+    try await model.split()
+    #expect(!model.hasChanged && model.person?.handles.count == 1)
+  }
+
+  @Test func whoWasJoinedToAnotherMeanwhileIsShownAsThatOne() async throws {
+    let (_, workspace, model) = try await openedBeside("ent_orla")
+    let elsewhere = PersonModel("ent_mara", in: "personal", workspace)
+    await elsewhere.read()
+    let studio = try await known("ent_studio", workspace)
+    model.step = .joining(studio)
+    elsewhere.step = .joining(studio)
+    try await elsewhere.join()
+    try await model.join()
+    guard model.hasChanged, case .joining(let other) = model.step else {
+      Issue.record("the owner has not seen whom they would join now")
+      return
+    }
+    #expect(other.entityId == "ent_mara" && other.handles.count == 3)
+    #expect(model.person?.handles.count == 2)
   }
 
   /// The daemon refuses a voice of another space, so none is offered. That of the talks with the owner is for nobody else.
@@ -259,7 +376,16 @@ import XinuSync
   }
 
   @Test(arguments: Self.sizes) func splittingLooksAsDrawn(size: DynamicTypeSize) {
+    let stays = person("ent_orla", "Orla Quist", ["orla@quist.example"], "friend")
+    let goes = person(
+      "ent_desk", "Quist Studio", ["+442079460101"], "customer", pin: "personal-neutral")
+    let after = split(part(goes), from: part(stays))
     looks(
-      SplitWords(person: orla, picked: [orla.handles[1]]) { _ in }, "persons-split", size)
+      SplitWords(person: orla, picked: [orla.handles[1]], after: after) { _ in }, "persons-split",
+      size)
+  }
+
+  @Test(arguments: Self.sizes) func aChangeLooksAsDrawn(size: DynamicTypeSize) {
+    looks(PersonChanged(), "persons-changed", size)
   }
 }

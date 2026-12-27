@@ -115,6 +115,7 @@ const USES: Readonly<Record<RouteId, Use>> = {
   'POST /memory/facts': 'write',
   'POST /memory/purge': 'key',
   'GET /entities': 'read',
+  'GET /entities/{id}/parts': 'read',
   'POST /entities/{id}/merge': 'write',
   'POST /entities/{id}/split': 'write',
   'POST /entities/{id}/voice': 'write',
