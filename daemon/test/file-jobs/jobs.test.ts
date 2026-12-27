@@ -718,11 +718,11 @@ describe('job.says_why', () => {
 });
 
 describe('locked: a job and the screen of the Mac', () => {
-  const KINDS: readonly JsonObject[] = [
-    PAGES({ input: 1, pages: '1-2' }),
-    { kind: 'pdf.ocr' },
-    { kind: 'pdf.to_images', pages: '1-2' },
-    { kind: 'pdf.compare' },
+  const KINDS: readonly (readonly [string, JsonObject])[] = [
+    ['pdf.pages', PAGES({ input: 1, pages: '1-2' })],
+    ['pdf.ocr', { kind: 'pdf.ocr' }],
+    ['pdf.to_images', { kind: 'pdf.to_images', pages: '1-2', maxEdge: 640 }],
+    ['pdf.compare', { kind: 'pdf.compare' }],
   ];
   /** Each kind on its own files. `before` and `after`: the state at its start, and from the end of its first step on. */
   const runs = async (t: TestContext, options: JsonObject, [before, after]: readonly [boolean, boolean]) => {
@@ -742,12 +742,19 @@ describe('locked: a job and the screen of the Mac', () => {
     ['that is locked in the middle', [false, true]],
     ['that is unlocked in the middle', [true, false]],
   ] as const)
-    for (const options of KINDS)
-      it(`locked.${String(options['kind'])}: ${what} it is done, with every check`, async (t) => {
+    for (const [kind, options] of KINDS)
+      it(`locked.${kind}: ${what} it is done, with every check`, async (t) => {
         const { x, c } = await runs(t, options, states);
         assert.equal(answerOf(c)['state'], 'done', words(c));
         assert.deepEqual(failedIn(c), []);
-        assert.ok(x.shown().length > 0, 'the owner sees what came of it');
+        if (kind === 'pdf.compare') {
+          // It makes no file. The second page of the two scans is another one.
+          const { changed, unchanged } = answerOf(c)['report'] as {
+            changed: { now: number }[];
+            unchanged: number;
+          };
+          assert.deepEqual([changed.map((page) => page.now), unchanged], [[2], 1], words(c));
+        } else assert.ok(x.shown().length > 0, 'the owner sees what came of it');
         assert.equal(x.desk.locked, states[1], 'the screen was changed before the end');
       });
 
