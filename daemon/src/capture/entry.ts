@@ -17,7 +17,7 @@ import {
   isEmpty,
   textOf,
 } from '../trackers/types.ts';
-import { shown } from '../trackers/values.ts';
+import { sameKey, shown } from '../trackers/values.ts';
 import { ENTRY, MARK, markOf } from './mark.ts';
 import type { Reading } from './patterns.ts';
 
@@ -30,8 +30,11 @@ export const isLog = ({ key }: Pick<Schema, 'key'>): boolean => key.length === 1
 /** What a sentence is read with: this day of the owner, their money and the sizes that they have had. */
 export function readingFor(r: Reader, c: Collection, at: number): Reading {
   const zone = ownerZone(r);
-  const rows = liveRows(r, c).slice(-MOST_BEFORE);
+  const there = liveRows(r, c);
+  const rows = there.slice(-MOST_BEFORE);
+  const isThere = (field: string, name: string): boolean => there.some((x) => sameKey(x.data[field], name));
   return {
+    ...(isShipped(c.slug) ? { isTheirs: isThere } : {}),
     ...{ fields: c.schema.fields, today: dayOf(at, zone).name, currencies: currenciesOf(r, c.space) },
     now: {
       local: Temporal.Instant.fromEpochMilliseconds(at)

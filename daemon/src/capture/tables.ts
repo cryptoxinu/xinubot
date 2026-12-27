@@ -15,6 +15,23 @@ export const NO_NAME: ReadonlySet<string> = new Set(
   erinnere zeig zeige morgen später bald vielleicht fast beinahe ungefähr etwa circa`.split(/\s+/),
 );
 
+/**
+ * Beside an amount these can turn round who paid whom: "was paid", "paid by Anna", "bezahlt bekommen". Outside of the words
+ * that a pattern names itself, one of them is enough for no row.
+ */
+export const TURNS: ReadonlySet<string> = new Set(
+  `by from back be been being are get gets got getting give gives gave given receive received refund refunded
+  reimbursed owe owes owed von vom durch zurück bekommen bekam bekomme gekriegt kriege kriegte erhalten erhielt
+  wurde wurden worden werden erstattet geschuldet`.split(/\s+/),
+);
+/** The same right before the word of what was done, where something else than the owner is the one who did it. */
+export const COPULA: ReadonlySet<string> = new Set(`was were is it it's its bin war waren`.split(/\s+/));
+/** Behind the word of what was done a name comes after one of these: "bezahlt hat Anna", unless it is the owner. */
+export const HELPS: ReadonlySet<string> = new Set(
+  `had have hab habe habs haben hatte hat hatten has`.split(/\s+/),
+);
+export const OWNER: ReadonlySet<string> = new Set(`i we ich wir`.split(/\s+/));
+
 /** With one of these at its beginning a sentence asks, with a question mark or without. */
 export const ASKS =
   /^\W*(?:how|what|what's|whats|when|where|who|which|why|did|do|does|am|are|can|could|would|should|shall|will|may|was|were|is|has|have (?:i|we|you)|had (?:i|we|you)|show|list|give|tell|find|count|wie|was|wann|wo|wer|welche[rsnm]?|warum|kann|könnte|soll|sollte|darf|hab(?:e)? ich|zeig(?:e)?|liste)(?![\p{L}'’])/iu;

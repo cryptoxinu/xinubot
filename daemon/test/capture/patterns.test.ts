@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Json, JsonObject } from '@xinu/proto';
+import { HOW } from '../../src/capture/hint.ts';
 import { type Reading, readBy } from '../../src/capture/patterns.ts';
 import { proved } from '../../src/capture/prove.ts';
 import { XinuError } from '../../src/errors.ts';
 import { readSchema, writeSchema } from '../../src/trackers/schema.ts';
-import type { FieldDef, Pattern } from '../../src/trackers/types.ts';
+import { type FieldDef, type Pattern, textOf } from '../../src/trackers/types.ts';
 
 // A Wednesday.
 const TODAY = '2027-03-10';
@@ -156,6 +157,21 @@ test('capture.patterns: only what reads the own sentence into the same row is ke
   assert.deepEqual(kept([plan, ran], 'Ran 5k', { distance: 5 }), [ran.words.join(' ')]);
   const wide: Pattern = { words: ['{what}', 'at|for', '{amount}'], slots: [what, amount] };
   assert.deepEqual(kept([wide], 'Pizza for 12 euros', { what: 'Pizza', amount: eur(1_200) }, how), []);
+});
+
+test('capture.hint: each example that the hint shows a model is taken by code as it stands', () => {
+  const examples = [...HOW.matchAll(/tool_call (\{.*?\})(?=\. )/g)].map(
+    (m) =>
+      (JSON.parse(m[1] ?? '') as { args: { fields: FieldDef[]; row: JsonObject; capture: Pattern[] } }).args,
+  );
+  assert.equal(examples.length, HOW.split('"capture":').length - 1);
+  assert.ok(examples.length > 0);
+  for (const { fields, row, capture } of examples)
+    for (const p of capture)
+      for (const word of (p.words[0] ?? '').split('|')) {
+        const sentence = `${word} ${textOf(row['distance'])} km`;
+        assert.deepEqual(proved([p], { sentence, row, how: { fields, today: TODAY } }), [p], sentence);
+      }
 });
 
 const refused = (capture: Json, field = 'capture'): void => {
