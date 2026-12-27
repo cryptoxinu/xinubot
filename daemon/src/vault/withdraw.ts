@@ -96,8 +96,9 @@ export interface WithdrawParts {
   clock: () => Clock;
   purger: () => Pick<DataPurger, 'gather' | 'begin' | 'resume'>;
 }
-/** What was done in the transaction. */
-export interface Withdrawn {
+/** Ordinary words alone are reported without a removal. */
+export type Withdrawn = { tombstone: null; left: number } | Removed;
+interface Removed {
   /** The events that say something else now. */
   seqs: number[];
   /** The conversations, cards and views that a device can have with the old words, on its screen or among its notices. */
@@ -135,7 +136,7 @@ interface Held extends Looked {
 type First<T> = (t: Tx) => T | null;
 /** `o`: null when the value stood nowhere. */
 type Last<T> = (t: Tx, value: T, o: Withdrawn | null) => void;
-const isNowhere = (o: Words, { stands }: Held): boolean =>
+const nothingToRewrite = (o: Words, { stands }: Held): boolean =>
   o.since === Infinity &&
   stands.threads.size === 0 &&
   stands.memory.length === 0 &&
@@ -291,11 +292,11 @@ export class Withdrawals {
         try {
           const done = this.#p.store().tx((t) => {
             const value = first(t);
-            if (value !== null) last(t, value, isNowhere(o, held) ? null : this.#apply(t, w, o, held));
+            if (value !== null) last(t, value, this.#apply(t, w, o, held));
             return value;
           });
           if (done === null) held.release();
-          else this.#done(held, w.threads);
+          else this.#done(held, w?.threads ?? []);
           return done;
         } catch (e) {
           if (!isLate(e) || n === TRIES) throw e;
@@ -321,10 +322,10 @@ export class Withdrawals {
   async plan(o: Words, looked: Looked): Promise<Plan> {
     const held = await this.#hold(o, looked);
     try {
-      const w = isNowhere(o, held) ? null : await this.#prepare(o, held);
+      const w = await this.#prepare(o, held);
       if (w === null) held.release();
       return {
-        apply: (t) => (w === null ? null : this.#apply(t, w, o, held)),
+        apply: (t) => this.#apply(t, w, o, held),
         done: () => {
           if (w !== null) this.#done(held, w.threads);
         },
@@ -388,7 +389,9 @@ export class Withdrawals {
     });
   }
 
-  async #prepare(o: Words, { reach, stands }: Held): Promise<Withdrawal> {
+  async #prepare(o: Words, held: Held): Promise<Withdrawal | null> {
+    if (nothingToRewrite(o, held)) return null;
+    const { reach, stands } = held;
     const { store, blobs } = this.#p;
     const from = Math.min(o.since, ...stands.threads.values());
     const [threads, own, acts, left, run] = store().readTx((r) => {
@@ -482,7 +485,12 @@ export class Withdrawals {
     return { ...b, data: encode(withoutThoughts(next)), about: aboutOf(b.sha256), wholes };
   }
 
-  #apply(t: Tx, w: Withdrawal, o: Words, { at, reach, stands, memory, tombstone }: Held): Withdrawn {
+  #apply(t: Tx, w: Withdrawal | null, o: Words, held: Held): Withdrawn | null {
+    const { at, reach, stands, memory, tombstone } = held;
+    if (w === null) {
+      const left = leftIn(t, o.space, reach);
+      return left === 0 ? null : { tombstone: null, left };
+    }
     const { blobs, actions, clock, purger } = this.#p;
     if (!isAsSeen(w, blobsIn(t, w.threads, w.from), actionsIn(t, w.threads, w.from), at)) throw again();
     for (const b of w.blobs) {

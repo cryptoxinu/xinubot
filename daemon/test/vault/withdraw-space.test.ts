@@ -25,6 +25,15 @@ const leftBy = (d: WholeDaemon): unknown =>
   d
     .rows("SELECT body FROM audit_log WHERE kind = 'purge' ORDER BY n DESC LIMIT 1")
     .map((x) => (JSON.parse(String(x['body'])) as { left?: number }).left)[0];
+const chatHits = (d: WholeDaemon, space: string, query: string): string[] =>
+  d
+    .rows(
+      `SELECT c.text FROM recall_fts JOIN chunks c ON recall_fts.rowid = c.n * 2 + 1
+       WHERE recall_fts MATCH ? AND c.space = ? AND c.path LIKE 'och:%'`,
+      query,
+      space,
+    )
+    .map((r) => String(r['text']));
 /** Memory asks the owner whether the value takes the place of an older one, and keeps it until they answer. */
 const asks = (d: WholeDaemon, threadId: string): string =>
   d.store.tx((tx) => {
@@ -183,15 +192,7 @@ test('an imported conversation loses the value in both voices and in search, in 
     d
       .rows('SELECT text FROM imported_chats WHERE space = ? ORDER BY position', space)
       .map((r) => String(r['text']));
-  const hits = (space: string, word: string): string[] =>
-    d
-      .rows(
-        `SELECT c.text FROM recall_fts JOIN chunks c ON recall_fts.rowid = c.n * 2 + 1
-         WHERE recall_fts MATCH ? AND c.space = ? AND c.path LIKE 'och:%'`,
-        word,
-        space,
-      )
-      .map((r) => String(r['text']));
+  const hits = (space: string, word: string): string[] => chatHits(d, space, word);
   assert.deepEqual(said('personal'), [owner, reply]);
   const before = [`Owner: ${owner}\nAssistant: ${reply}`];
   assert.deepEqual(hits('personal', 'heron'), before);
@@ -208,6 +209,61 @@ test('an imported conversation loses the value in both voices and in search, in 
   assert.equal(await d.ask(await d.thread(), 'they know me as sunshine over there'), 'succeeded');
   assert.deepEqual(said('personal'), [first, second]);
   assert.equal(leftBy(d), 1, 'ordinary words count once, without the index or the other space');
+});
+
+test('an imported message that looks like JSON keeps the name beside the value for withdrawal (R-545)', async (t) => {
+  const x = await importStart(t);
+  const { d } = x;
+  const login = '{"Netflix": "sunshine"}';
+  const weather = '{"forecast": "sunshine"}';
+  const root = oldFolder(t, {
+    'sessions/notes.json': JSON.stringify([
+      { role: 'user', content: login },
+      { role: 'assistant', content: weather },
+    ]),
+  });
+  const { id } = await x.bring({ root, space: 'personal' });
+  await x.keepChats(id);
+  const said = (): string[] =>
+    d.rows('SELECT text FROM imported_chats ORDER BY position').map((r) => String(r['text']));
+  const phrase = '"Netflix sunshine"';
+  assert.deepEqual(said(), [login, weather]);
+  assert.deepEqual(chatHits(d, 'personal', phrase), [`Owner: ${login}\nAssistant: ${weather}`]);
+
+  assert.equal(await d.ask(await d.thread(), 'my netflix password is sunshine'), 'succeeded');
+  const changed = '{"Netflix": "[vault: Netflix]"}';
+  assert.deepEqual(said(), [changed, weather]);
+  assert.deepEqual(chatHits(d, 'personal', phrase), []);
+  assert.deepEqual(chatHits(d, 'personal', 'sunshine'), [`Owner: ${changed}\nAssistant: ${weather}`]);
+  assert.equal(leftBy(d), 1);
+});
+
+test('an in-time take reports ordinary imported words even when nothing needs rewriting (R-545)', async (t) => {
+  const x = await importStart(t);
+  const { d } = x;
+  const root = oldFolder(t, {
+    'sessions/weather.json': JSON.stringify([
+      { role: 'user', content: 'Will we have sunshine?' },
+      { role: 'assistant', content: 'Sunshine today and sunshine tomorrow.' },
+    ]),
+  });
+  for (const space of ['personal', 'work']) {
+    const { id } = await x.bring({ root, space });
+    await x.keepChats(id);
+  }
+  const messages = () => d.rows('SELECT id, text FROM imported_chats ORDER BY id');
+  const index = () => d.rows("SELECT id, text FROM chunks WHERE path LIKE 'och:%' ORDER BY id");
+  const [before, entries] = [messages(), index()];
+  assert.equal(before.length, 4);
+  assert.equal(entries.length, 2);
+
+  assert.equal(await d.ask(await d.thread(), 'my netflix password is sunshine'), 'succeeded');
+  assert.equal(items(d).length, 1);
+  assert.equal(leftBy(d), 3, 'count each occurrence in this space only, without its index entry');
+  assert.deepEqual(messages(), before);
+  assert.deepEqual(index(), entries);
+  assert.deepEqual(d.rows("SELECT id FROM tombstones WHERE kind = 'vault_value'"), []);
+  assert.deepEqual(d.rows("SELECT seq FROM events WHERE type = 'purge.applied'"), []);
 });
 
 test('a waiting question of memory about it is gone, and an answer to it writes nothing (LC-24)', async (t) => {

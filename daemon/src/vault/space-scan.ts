@@ -163,6 +163,7 @@ export async function whereItStands(
   const search = async (
     of: { columns: readonly string[]; file?: string; at: string; from: string; space: string },
     found: (x: Row, threadId: string | null, at: number) => void,
+    says = isSaid,
   ): Promise<void> => {
     const columns = of.columns.map((c, i) => `, ${c} AS c${i}`).join('');
     const sql = `SELECT x.*, x.rowid AS n, th.id AS of_thread, ${of.at} AS of_time${columns} FROM ${of.from}
@@ -175,7 +176,7 @@ export async function whereItStands(
         const texts = of.columns.flatMap((_, i) => (typeof x[`c${i}`] === 'string' ? [x[`c${i}`]] : []));
         const file = of.file === undefined ? null : x[of.file];
         if (
-          texts.some((text) => isSaid(String(text), finds)) ||
+          texts.some((text) => says(String(text), finds)) ||
           (typeof file === 'string' && (await isIn(file, finds)))
         )
           found(x, threadId, Number(x['of_time']));
@@ -206,10 +207,14 @@ export async function whereItStands(
       if (table === 'memory_audit' && target.startsWith('crd_')) out.memory.push(target);
     });
 
+  // An imported message is one text even when it looks like JSON. Keep the name beside the value as rewrite does.
+  const literal = (text: string, finds: Finds): boolean => finds(text).length > 0;
   for (const table of Object.keys(OF_SPACE) as Found['table'][]) {
     const { columns, ...of }: OfSpace = OF_SPACE[table];
-    await search({ ...of, columns: columns.map((c) => `x.${c}`) }, (x) =>
-      out.rows.push({ table, n: Number(x['n']) }),
+    await search(
+      { ...of, columns: columns.map((c) => `x.${c}`) },
+      (x) => out.rows.push({ table, n: Number(x['n']) }),
+      table === 'imported_chats' ? literal : isSaid,
     );
   }
 
