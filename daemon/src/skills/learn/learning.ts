@@ -82,9 +82,7 @@ export class Learning {
     let best: { space: string; found: Finding[] } | null = null;
     for (const space of spaces) {
       const at = { bot, space };
-      const found = this.#o
-        .store()
-        .tx((t) => wantedOnes(t, at, this.#collect(t, at), this.#o.clock.now()));
+      const found = this.#o.store().tx((t) => wantedOnes(t, at, this.#collect(t, at), this.#o.clock.now()));
       if (best === null || found.length > best.found.length) best = { space, found };
     }
     const isWorth = best !== null && best.found.length >= WORTH;

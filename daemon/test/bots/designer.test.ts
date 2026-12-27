@@ -281,6 +281,7 @@ test('designer.asks_open: six questions are the most on the way to a bot, and on
   for (let n = 1; n <= 7; n++) assert.notEqual((await ask(other, `Which ${n}?`)).isError, true);
 });
 
+const DAY = 24 * 60 * 60_000;
 const wish = (words: string): Heard => ({ id: 'msg', words, isWish: true });
 test('designer.fills: code fills the six from the words of the owner, and only the rest is open', () => {
   const all = ['outcome', 'people', 'tools'];
@@ -328,7 +329,10 @@ const question = (x: DesignerLab, w: Awaited<ReturnType<DesignerLab['atWork']>>,
 const reply = (x: DesignerLab, answer: string): void =>
   x.tx((tx) => {
     const card = tx.prepare("SELECT id, body FROM cards WHERE kind = 'question' ORDER BY rowid DESC").get([]);
-    const body = { ...(JSON.parse(String(card?.['body'])) as { prompt: string; allowFreeText: boolean }), answer };
+    const body = {
+      ...(JSON.parse(String(card?.['body'])) as { prompt: string; allowFreeText: boolean }),
+      answer,
+    };
     tx.updateCard(String(card?.['id']), { body, state: 'resolved', resolvedBy: x.phone.deviceId });
   });
 
@@ -353,10 +357,16 @@ test('designer.asks_open: what the wish says is not asked, and with the last ans
   refusedWith(await question(x, said6, 'What is it for?'), 'policy_blocked', /nothing is open/);
 });
 
+/** All that was done is a day older. The clock stands, since a run at work would lose its place by a jump. */
+const dayGoesBy = (x: DesignerLab): void =>
+  x.tx((tx) => {
+    for (const table of ['runs', 'skill_loads', 'cards', 'messages'])
+      tx.prepare(`UPDATE ${table} SET created_at = created_at - ?`).run([DAY + 1000]);
+  });
+
 test('designer.asks_open: one count for the whole interview, also the next day and in another run', async (t) => {
   const x = await designerLab(t);
   const thread = x.thread('work');
-  const DAY = 24 * 60 * 60_000;
   const first = await x.atWork({ thread, words: 'I want a bot' });
   await x.load(first, 'designing-a-bot');
   for (let n = 1; n <= 3; n++) {
@@ -364,7 +374,7 @@ test('designer.asks_open: one count for the whole interview, also the next day a
     assert.notEqual((await question(x, first, `Question ${n}?`)).isError, true);
   }
   // The same run waits for an answer over the night.
-  await x.clock.jump(DAY + 1000);
+  dayGoesBy(x);
   assert.notEqual((await question(x, first, 'Question 4?')).isError, true);
   await first.end();
 
@@ -419,7 +429,11 @@ test('designer.asks_open: the count begins anew with the bot that was made', asy
   await x.clock.jump(1000);
   const next = await x.atWork({ thread, words: 'I want another bot' });
   const { open, questionsLeft } = beside(await x.load(next, 'designing-a-bot'));
-  assert.deepEqual([questionsLeft, open], [6, ['outcome', 'people', 'tools']], 'the wish before was for another');
+  assert.deepEqual(
+    [questionsLeft, open],
+    [6, ['outcome', 'people', 'tools']],
+    'the wish before was for another',
+  );
 });
 
 test('designer.fills: a wish that stood in the message before is heard too', async (t) => {

@@ -147,7 +147,8 @@ export function skillsModule(o: SkillsOptions): DaemonModule {
         skillTool({
           ...{ library: made, store },
           tasks: () => h.optional('tasks'),
-          beside: (key, { threadId, runId }) => h.store.readTx((r) => besideSkill(r, key, { threadId, runId })),
+          beside: (key, { threadId, runId }) =>
+            h.store.readTx((r) => besideSkill(r, key, { threadId, runId })),
           lacking: (names, ctx) => lacking({ tools: new Tools(), store }, names, ctx),
         }),
         skillAdminTool({ library: made, proposals: proposing, learning }),

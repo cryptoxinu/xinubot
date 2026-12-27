@@ -454,7 +454,10 @@ test('learn-sceptic: what is judged is every line that the owner gets, with the 
   });
   const judged = new Set((lab.doubted[0]?.change ?? '').split('\n'));
   const got = (lab.b.proposals('skill')[0]?.diff ?? '').split('\n').filter((l) => /^\+(?!\+\+ )/.test(l));
-  assert.ok(got.length > 260 && got.some((l) => l.includes('behind the station')), 'the owner gets all of it');
+  assert.ok(
+    got.length > 260 && got.some((l) => l.includes('behind the station')),
+    'the owner gets all of it',
+  );
   assert.deepEqual(
     got.filter((l) => !judged.has(`+ ${l.slice(1)}`)),
     [],
@@ -475,10 +478,7 @@ test('wholeChange: what goes and what stays is told too, and a retirement tells 
     wholeChange({ ...plan, files }),
     'SKILL.md:\n  One\n- Two\n+ Two and a half\n  Three\n\nold.md is deleted:\n- Gone',
   );
-  assert.equal(
-    wholeChange({ ...plan, files: [], after: before }),
-    'SKILL.md:\n  One\n  Two\n  Three',
-  );
+  assert.equal(wholeChange({ ...plan, files: [], after: before }), 'SKILL.md:\n  One\n  Two\n  Three');
 });
 
 test('learn-rejected: a no in one space says nothing to the other space, nor to another bot', async (t) => {
@@ -492,9 +492,11 @@ test('learn-rejected: a no in one space says nothing to the other space, nor to 
   };
   await again(work);
   const seriesIn = (space: string) =>
-    lab.b.read((r) =>
-      collect(r, { bot: 'primary', space, now: lab.b.clock.now() }, { home: null, spaces: [space] }),
-    ).filter((f) => f.kind === 'series');
+    lab.b
+      .read((r) =>
+        collect(r, { bot: 'primary', space, now: lab.b.clock.now() }, { home: null, spaces: [space] }),
+      )
+      .filter((f) => f.kind === 'series');
   await inLoop(lab, async (propose) => {
     const done = said(await propose(create(seriesIn('personal')[0]?.refs ?? [])));
     assert.equal(done['status'], 'queued');
@@ -504,7 +506,11 @@ test('learn-rejected: a no in one space says nothing to the other space, nor to 
   assert.deepEqual([wanted('primary', 'personal'), wanted('primary', 'work')], [1, 1]);
   await lab.b.reject(lab.b.proposals('skill')[0]?.id ?? '');
   assert.deepEqual([wanted('primary', 'personal'), wanted('primary', 'work')], [0, 1], 'the other space');
-  assert.equal(wanted('atlas', 'personal', 'work'), 1, 'another bot with the same steps and cases of its own');
+  assert.equal(
+    wanted('atlas', 'personal', 'work'),
+    1,
+    'another bot with the same steps and cases of its own',
+  );
 
   // In its own place it stays refused, whichever new cases stand behind it.
   await lab.leap(29 * DAY);
@@ -522,7 +528,8 @@ test('learn-rejected: the finding behind a rejected proposal is left alone for 9
     r.prepare("SELECT key, refs FROM learn_findings WHERE kind = 'corrected'").get([]),
   );
   const finding = { key: String(f?.['key']), refs: JSON.parse(String(f?.['refs'])) as string[] };
-  const isLeft = (): boolean => lab.b.read((r) => isRefused(r, PLACE, finding, refusedOnes(r, lab.b.clock.now())));
+  const isLeft = (): boolean =>
+    lab.b.read((r) => isRefused(r, PLACE, finding, refusedOnes(r, lab.b.clock.now())));
   assert.equal(isLeft(), false);
   await lab.b.reject(lab.b.proposals('skill')[0]?.id ?? '');
   assert.equal(isLeft(), true);

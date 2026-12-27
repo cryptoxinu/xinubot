@@ -72,7 +72,10 @@ const ASKS: Record<Field, RegExp> = {
     'besser|ziel|aufgabe|objectif|objetivo',
   ),
   space: any('which space|what space|work or personal|personal or work|(?:work|personal) space'),
-  people: any('(?:who|whom) .{0,40}(?:write|send|talk|mail|message|contact|reply|answer)', 'write to|wem|à qui'),
+  people: any(
+    '(?:who|whom) .{0,40}(?:write|send|talk|mail|message|contact|reply|answer)',
+    'write to|wem|à qui',
+  ),
   tools: any('look at|tools?|need access|have access|worauf'),
   never: any('never|must not|not be allowed|off limits|niemals|jamais|nunca'),
   unasked: any('without being asked|by itself|on its own|automatically|unasked|how often|von selbst'),
@@ -122,8 +125,7 @@ export function filled(heard: readonly Heard[], space: string): Filled {
       const closed = asked.length > 0 ? asked : openIn(said).slice(0, 1);
       for (const f of closed) said[f] ??= h.id;
     } else if (namesJob(words)) said.outcome ??= h.id;
-    for (const f of FIELDS)
-      if (f !== 'outcome' && SAYS[f].some((x) => x.test(words))) said[f] ??= h.id;
+    for (const f of FIELDS) if (f !== 'outcome' && SAYS[f].some((x) => x.test(words))) said[f] ??= h.id;
   }
   const open = openIn(said);
   const all = {

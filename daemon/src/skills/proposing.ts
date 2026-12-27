@@ -157,7 +157,8 @@ export class SkillProposals {
   #doubted(plan: Plan, ask: SkillProposal, by: Asking): Doubted {
     const { bot, space, threadId, runId } = by;
     const whole = wholeChange(plan);
-    const change = ask.change === 'retire' ? `The skill ${ask.name} is switched off. It says:\n${whole}` : whole;
+    const change =
+      ask.change === 'retire' ? `The skill ${ask.name} is switched off. It says:\n${whole}` : whole;
     return {
       ...{ of: { runId, bot, space, threadId }, change, reason: ask.reason, evidence: ask.evidence ?? [] },
       labels: plan.labels,
