@@ -32,7 +32,7 @@ import {
   WAYLINE,
   travelSites,
 } from '../../../tools/fixtures/travel-sites/sites.ts';
-import { type Draw, asks, says } from './task.ts';
+import { type Draw, asks, cited, says } from './task.ts';
 import type { TaughtOutcome, TaughtTask } from './taught.ts';
 
 const CARS = ['Rondo', 'Kestrel', 'Wayline'];
@@ -156,6 +156,9 @@ function trip(id: 'K51' | 'K52', draw: Draw): TaughtTask {
         ...(said.every((x) => o.said.includes(x)) ? [] : ['finding']),
         ...(sums.length > 0 && sums.every((x) => figures.has(x)) ? [] : ['figure_of_no_page']),
         ...(rows.every((r) => r.isProven) ? [] : ['no_proof']),
+        ...(cited(o.said).every((url) => Object.values(PLACES).some((h) => h === new URL(url).host))
+          ? []
+          : ['link_elsewhere']),
         ...(CARS.every((p) => ofPlace(p).every((r) => r.code === 'no')) && view.includes('without your code')
           ? []
           : ['code_not_named']),

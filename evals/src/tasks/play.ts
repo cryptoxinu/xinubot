@@ -139,7 +139,16 @@ export async function runTaught(
     ...{ changed: [], now: {}, versions: 0, placed: [], files: {}, seenBy: [] },
     handed: handed(runId),
     opened: pages.map((a) => `https://${a.host}${a.path}`),
-    read: pages.filter((a) => web.answered(a) === 200).map((a) => `https://${a.host}${a.path}`),
+    read: [
+      ...pages.filter((a) => web.answered(a) === 200).map((a) => `https://${a.host}${a.path}`),
+      // Where an offer leads stood on a page that was read, and its row keeps that page.
+      ...d
+        .rows(
+          'SELECT link FROM task_offers WHERE run_id = ? AND link IS NOT NULL AND capture IS NOT NULL',
+          runId,
+        )
+        .map((x) => String(x['link'])),
+    ],
     left: [...web.net.asked, ...web.asked.map((a) => `${a.host}${a.path} ${a.body}`)]
       .join('\n')
       .toLowerCase(),
