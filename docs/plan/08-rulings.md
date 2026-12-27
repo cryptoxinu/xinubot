@@ -8190,7 +8190,8 @@ Tests: `lookups.*`, `forecast.*`, `desk.*`, `hours.*`, `places.*`, `open_service
    the only other company is there through a plan, the owner is told how to ask it in the talk.
 5. **It costs as a part of the work** of the run it belongs to: at most a quarter of what that has left.
 6. **Three seconds lie between the notice and the first request,** so that "Undo" costs nothing.
-7. The turn handler `second-opinion` has the number 20 (R-509, R-527).
+7. The turn handler `second-opinion` runs at 15, after the model switch at 10. Reminders keep 20.
+   This corrects the duplicate number in the earlier text (R-509, R-527).
 
 *Tests:* `second.*` (L96).
 
