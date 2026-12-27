@@ -122,8 +122,13 @@ test('restore.refusals: a sealed set with a known migration number but different
 test('restore: a missing lower migration runs when the restored store opens', async (t) => {
   const lab = await backupLab(t);
   lab.store.tx((tx) => {
-    openOf(tx).db.exec('DROP TABLE exports');
+    // Reconstruct the older fixture in one transaction, restoring its guard before the backup starts.
+    const { db } = openOf(tx);
+    const guard = db.prepare("SELECT sql FROM sqlite_schema WHERE name = 'meta_no_delete'").get()?.['sql'];
+    assert.ok(typeof guard === 'string');
+    db.exec('DROP TABLE exports; DROP TRIGGER meta_no_delete');
     putMeta(tx, 'migration:49', null, 1);
+    db.exec(guard);
   });
   await lab.runner.run('nightly');
   const mac = newMac(t, { disk: lab.to.root, key: lab.key, set: lab.sets()[0] ?? '' });
