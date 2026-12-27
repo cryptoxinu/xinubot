@@ -10,6 +10,7 @@ import { signed } from '../support/engine-start.ts';
 import { until } from '../support/model-lab.ts';
 import { next } from '../support/parts-lab.ts';
 import { goOn, prepare, signedRestart } from '../support/restart-lab.ts';
+import type { Seen } from '../support/scripted-provider/script.ts';
 import { POSTS, posting, says } from '../support/strangers.ts';
 import { updating } from '../support/updating.ts';
 import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
@@ -17,6 +18,8 @@ import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
 // What limits a bot is no less strict because the part that reads it is missing (R-665).
 
 const MINUTE = 60_000;
+/** What came to the model beside its instructions. */
+const heard = (seen: Seen): string => seen.blocks.map((b) => b.body).join('\n');
 const LEFT_OUT = ['missing', 'unwired'] as const;
 
 for (const way of [...LEFT_OUT, 'torn'] as const)
@@ -58,7 +61,8 @@ for (const way of LEFT_OUT)
     ]);
     assert.equal(await d.ask(thread, 'Now post it.'), 'succeeded', d.lines.slice(-6).join(''));
     assert.equal(post.ran.length, 0);
-    assert.match(JSON.stringify(d.script.seen.at(-1)), /cannot be read just now/);
+    const told = d.script.seen.map(heard).join('\n');
+    assert.match(told, /cannot be read just now/, told.slice(-2000));
     assert.equal(await d.ask(await d.thread(), 'Post this.'), 'succeeded', d.lines.slice(-6).join(''));
     assert.equal(post.ran.length, 1, 'no task was ever at work in this chat');
     d.script.check();

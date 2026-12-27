@@ -128,7 +128,7 @@ test('parts.take_back.all: each of these parts does its own at the next start th
   for (const words of [
     /^Closed to every bot: .*Papers/,
     /^What Automatic may take is again/,
-    /^It gave a key for/,
+    /^It gave another key for /,
   ])
     assert.ok(
       lines.some((l) => words.test(l)),

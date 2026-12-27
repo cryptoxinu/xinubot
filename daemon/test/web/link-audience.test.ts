@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
+import { setAutomationGate } from '../../src/engine/registry.ts';
 import { NONE } from '../../src/tools/labels.ts';
 import { type CacheKey, DAY_MS, WebCache } from '../../src/web/cache.ts';
 import type { PageCards } from '../../src/web/link-cards.ts';
@@ -130,6 +131,13 @@ test('daemon.link_audience: what a watch reads is of the talk that asked for the
   d.script.check();
 });
 
+/** It keeps no automations, and still lets the work of one go on: without that it would have no tools. */
+const labOfAutomations = (t: TestContext): Promise<WebLab> =>
+  webLab(t, {
+    wire: () => {
+      setAutomationGate(() => null);
+    },
+  });
 /** No device and not all: the talk is not there any more, so nobody can say whose it was. */
 const GONE = 'gone';
 const reader = async (x: WebLab, whose: string | null): Promise<AtWork> => {
@@ -151,7 +159,7 @@ const reader = async (x: WebLab, whose: string | null): Promise<AtWork> => {
 };
 
 test('page.audience: whoever reads for nobody gets no copy, leaves none, and shares no request', async (t) => {
-  const x = await webLab(t);
+  const x = await labOfAutomations(t);
   x.web.set('example.org/shop', { body: page('Shop', LONG) });
   for (const [n, whose] of ['dev_a', GONE, GONE].entries()) {
     const w = await reader(x, whose);
@@ -163,7 +171,7 @@ test('page.audience: whoever reads for nobody gets no copy, leaves none, and sha
 });
 
 test('page.audience: a copy from before that says of nobody is given to nobody', async (t) => {
-  const x = await webLab(t);
+  const x = await labOfAutomations(t);
   x.web.set('example.org/shop', { body: page('Shop', LONG) });
   const first = await reader(x, null);
   await open(x, first, SHOP);
@@ -200,7 +208,7 @@ test('page.audience: two that read at the same moment for different audiences as
 });
 
 test('page.audience: a page that is gone is known to its reader alone, and a site that wants rest gets it from all', async (t) => {
-  const x = await webLab(t);
+  const x = await labOfAutomations(t);
   x.web.set('example.org/shop', { status: 404, body: 'no' });
   for (const whose of ['dev_a', 'dev_a', null]) {
     const w = await reader(x, whose);

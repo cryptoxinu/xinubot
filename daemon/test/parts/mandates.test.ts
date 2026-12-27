@@ -53,7 +53,10 @@ for (const way of WAYS)
 
     const second = await next(t, first, { [way]: 'scheduler' });
     assert.notEqual(await second.host.need('scheduler'), 'ready');
-    assert.equal(await signs(second, { mandateId, awayDays: 2, notAfter: Date.now() + MONTH }), mandateId);
+    assert.equal(
+      await signs(second, { ...looksAfterIt, mandateId, notAfter: Date.now() + MONTH }),
+      mandateId,
+    );
 
     const third = await next(t, second, {});
     assert.deepEqual(await holdsOf(third), [], 'nobody has to switch it on again');
