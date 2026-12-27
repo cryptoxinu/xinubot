@@ -2663,8 +2663,9 @@ public struct HousePart: Codable, Sendable, Equatable {
   public var runs: String?
   public var asked: HouseSetting?
   public var untried: Bool?
+  public var ofAccount: Bool?
 
-  public init(id: PartId, device: DeviceId, name: String, nameBy: NameBy, kind: HouseKind, icon: String, abilities: [HouseAbility], state: [HouseState], reach: HouseReach, since: Millis, `class`: HouseClass, choice: Choice, limits: HouseLimits, leaveAlone: Bool, order: Int, room: RoomId? = nil, link: HouseLinkId? = nil, runs: String? = nil, asked: HouseSetting? = nil, untried: Bool? = nil) {
+  public init(id: PartId, device: DeviceId, name: String, nameBy: NameBy, kind: HouseKind, icon: String, abilities: [HouseAbility], state: [HouseState], reach: HouseReach, since: Millis, `class`: HouseClass, choice: Choice, limits: HouseLimits, leaveAlone: Bool, order: Int, room: RoomId? = nil, link: HouseLinkId? = nil, runs: String? = nil, asked: HouseSetting? = nil, untried: Bool? = nil, ofAccount: Bool? = nil) {
     self.id = id
     self.device = device
     self.name = name
@@ -2685,6 +2686,7 @@ public struct HousePart: Codable, Sendable, Equatable {
     self.runs = runs
     self.asked = asked
     self.untried = untried
+    self.ofAccount = ofAccount
   }
 
   public enum NameBy: OpenEnum {
