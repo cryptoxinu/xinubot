@@ -123553,7 +123553,7 @@ return errors === 0;
 }
 
 const checkMediaConvertParams = validate3006;
-const schema1046 = {"type":"object","additionalProperties":false,"required":["blob"],"properties":{"blob":{"$ref":"#/$defs/Sha256"}}};
+const schema1046 = {"type":"object","additionalProperties":false,"required":["blob"],"properties":{"blob":{"$ref":"#/$defs/Sha256"},"photo":{"type":"boolean"}}};
 
 function validate3006(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -123568,7 +123568,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(key0 === "blob")){
+if(!((key0 === "blob") || (key0 === "photo"))){
 validate3006.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -123576,9 +123576,27 @@ break;
 }
 if(_errs1 === errors){
 if(data.blob !== undefined){
+const _errs2 = errors;
 if(!(validate68(data.blob, {instancePath:instancePath+"/blob",parentData:data,parentDataProperty:"blob",rootData}))){
 vErrors = vErrors === null ? validate68.errors : vErrors.concat(validate68.errors);
 errors = vErrors.length;
+}
+var valid0 = _errs2 === errors;
+}
+else {
+var valid0 = true;
+}
+if(valid0){
+if(data.photo !== undefined){
+const _errs3 = errors;
+if(typeof data.photo !== "boolean"){
+validate3006.errors = [{instancePath:instancePath+"/photo",schemaPath:"#/properties/photo/type",keyword:"type",params:{type: "boolean"},message:"must be boolean"}];
+return false;
+}
+var valid0 = _errs3 === errors;
+}
+else {
+var valid0 = true;
 }
 }
 }

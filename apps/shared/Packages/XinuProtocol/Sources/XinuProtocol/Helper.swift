@@ -440,11 +440,14 @@ public struct DocsCancelled: Codable, Sendable, Equatable {
   }
 }
 
+/// photo: keep a bot photo in one frame and omit takenAt. By default a long screenshot is laid out in columns for a model.
 public struct MediaConvertParams: Codable, Sendable, Equatable {
   public var blob: Sha256
+  public var photo: Bool?
 
-  public init(blob: Sha256) {
+  public init(blob: Sha256, photo: Bool? = nil) {
     self.blob = blob
+    self.photo = photo
   }
 }
 
@@ -469,7 +472,7 @@ public struct MediaTextParams: Codable, Sendable, Equatable {
   }
 }
 
-/// A JPEG for a model: at most 1,568 pixels long, upright, without the place it was taken and without the notes of the camera. It lies in the folder of the blobs as .up-media-<blob>, where the daemon takes it over. takenAt has no zone, as the camera noted none. pages: of a PDF.
+/// A JPEG for a model or a bot photo, at most 1,568 pixels long, upright, without the place it was taken and without the notes of the camera. It lies in the folder of the blobs as .up-media-<blob>, where the daemon takes it over. takenAt has no zone, as the camera noted none. pages: of a PDF.
 public struct MediaCopy: Codable, Sendable, Equatable {
   public var blob: Sha256
   public var size: Int
