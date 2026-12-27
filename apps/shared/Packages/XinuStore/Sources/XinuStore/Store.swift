@@ -262,6 +262,13 @@ public final class Store: Sendable {
       try db.execute(
         sql: "ALTER TABLE link ADD COLUMN snapshot_generation INTEGER NOT NULL DEFAULT 0")
     }
+    migrator.registerMigration("lists") { db in
+      try db.execute(
+        sql: """
+          CREATE TABLE lists (
+            id INTEGER PRIMARY KEY, name TEXT NOT NULL, at INTEGER NOT NULL, json TEXT NOT NULL)
+          """)
+    }
     return migrator
   }
 }

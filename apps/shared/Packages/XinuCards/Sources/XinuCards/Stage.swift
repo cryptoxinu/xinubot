@@ -38,6 +38,17 @@ public protocol StageHost: AnyObject {
   func revisions(of view: ViewId) -> AsyncStream<Int?>
   /// The views that the owner keeps, now and at every change. Nil: the daemon never gave a list of them.
   func keptViews() -> AsyncStream<[KeptView]?>
+  /// How often this device heard that words were removed, by an event or by a snapshot. What was read before the last time
+  /// can still have them, so no page shows it any more.
+  var purges: Int { get }
+  /// This device may have missed a removal and does not know yet. Nothing that was read before is shown until it does.
+  var isUnsure: Bool { get }
+  /// How often the log of the daemon was jumped over. What changed in between came as no event, so a page reads again.
+  var jumps: Int { get }
+  /// A list as a page read it last, also before this start. `copy(of:as:)` and `readList` are for the pages.
+  func storedList(_ name: String) async -> ListCopy?
+  /// Taken before a list is asked for, and given its answer to keep. Nil: this device keeps none.
+  func listKeeper(_ name: String) async -> ListKeeper?
   /// For what is shown without a tap. A large file is not loaded: `AnswerTooLarge`.
   func unaskedBlob(_ sha: Sha256) async throws -> Data
   /// The same when they are on this device already, and nil otherwise.
@@ -81,6 +92,64 @@ extension StageHost {
   public func ringing() async -> [String] { [] }
 }
 
+/// A host without a store keeps no list.
+extension StageHost {
+  public var purges: Int { 0 }
+  public var isUnsure: Bool { false }
+  public var jumps: Int { 0 }
+  public func storedList(_ name: String) async -> ListCopy? { nil }
+  public func listKeeper(_ name: String) async -> ListKeeper? { nil }
+}
+
+/// False: words were removed since the list was asked for, so it is not kept and has to be read again.
+public typealias ListKeeper = @MainActor (ListCopy) async -> Bool
+
+/// What a page has read, and up to which removal it is clean. A page shows it only while its host
+/// says `isClean(purges)`.
+public struct ListRead<List: Sendable>: Sendable {
+  public let list: List
+  public let readAt: Millis
+  public let purges: Int
+
+  public init(list: List, readAt: Millis, purges: Int) {
+    (self.list, self.readAt, self.purges) = (list, readAt, purges)
+  }
+}
+
+extension StageHost {
+  /// Whether what was read at this count of removals can still be shown.
+  public func isClean(_ purges: Int) -> Bool { !isUnsure && self.purges == purges }
+
+  /// A list as this device kept it. It is a copy, and nothing is signed, started or stopped by it.
+  public func copy<List: Decodable & Sendable>(
+    of name: String, as type: List.Type
+  ) async -> ListRead<List>? {
+    let before = purges
+    guard let copy = await storedList(name), isClean(before), let list = copy.read(as: type)
+    else { return nil }
+    return ListRead(list: list, readAt: copy.readAt, purges: before)
+  }
+
+  /// Reads a list and keeps it under this name. `at`: when it is asked for. An answer that a removal has overtaken is
+  /// thrown away and asked for again.
+  public func readList<List: Codable & Sendable>(
+    _ name: String, at: Millis, _ read: @MainActor () async throws -> List
+  ) async throws -> ListRead<List> {
+    while true {
+      try Task.checkCancellation()
+      let before = purges
+      let keep = await listKeeper(name)
+      let list = try await read()
+      guard purges == before else { continue }
+      if let keep, let json = try? JSONEncoder().encode(list) {
+        let isClean = await keep(ListCopy(json: json, readAt: at))
+        guard isClean, purges == before else { continue }
+      }
+      return ListRead(list: list, readAt: at, purges: before)
+    }
+  }
+}
+
 extension Workspace: StageHost {
   public var updates: Int { news.updates }
   public var thisDevice: DeviceId? { deviceId }
@@ -100,6 +169,15 @@ extension Workspace: StageHost {
   }
   public func revisions(of view: ViewId) -> AsyncStream<Int?> { store.observeRevision(of: view) }
   public func keptViews() -> AsyncStream<[KeptView]?> { store.observeKeptViews() }
+  public var purges: Int { news.library.purges }
+  public var isUnsure: Bool { news.isUnsure }
+  public var jumps: Int { news.jumps }
+  public func storedList(_ name: String) async -> ListCopy? { try? await store.list(name) }
+  public func listKeeper(_ name: String) async -> ListKeeper? {
+    guard let asked = try? await store.link() else { return nil }
+    // One that cannot be written is shown all the same.
+    return { [store] in (try? await store.keepList($0, as: name, asked: asked)) ?? true }
+  }
   public func sendAgain(_ item: String) async throws { try await outbox.resend(item) }
   public func discard(_ item: String) async throws { try await outbox.discard(item) }
   /// A large file takes a while to write, so it is done beside the main actor.

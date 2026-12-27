@@ -61,6 +61,9 @@ import XinuSigning
         counts: HouseCounts(on: 0, noAnswer: 0, candidates: 0, hubs: 0, speakers: 0)))
     try await store.keepPermissions(.array([.string(canary)]))
     try await store.setKeptViews([keptView(1, canary)], asked: store.link())
+    try await store.keepList(
+      ListCopy(json: Data("[\"\(canary)\"]".utf8), readAt: 1), as: "tasks/\(canary)",
+      asked: store.link())
     let file = {
       AttachmentBlock(blob: $0, name: "\(canary).jpg", mediaType: "image/jpeg", size: 1)
     }
@@ -106,6 +109,7 @@ import XinuSigning
     let composer: ComposerText
     let view: ViewCopy?
     let kept: [KeptView]?
+    let list: ListCopy?
     let house: HouseView?
     let permissions: JSONValue?
     let picked: [Sha256: PickedOriginal]
@@ -138,13 +142,14 @@ import XinuSigning
       said.append(
         Said(
           roster: roster, messages: content.messages, cards: content.cards, run: content.run,
-          composer: composer, view: view, kept: try await store.keptViews(), house: house,
-          permissions: permissions,
+          composer: composer, view: view, kept: try await store.keptViews(),
+          list: try await store.list("tasks/\(canary)"), house: house, permissions: permissions,
           picked: try await store.originals(of: [String(repeating: "e", count: 64)]),
           routes: content.outbox.map(\.mutation.route),
           texts: content.outbox.map { $0.mutation.body["text"] }))
     }
     #expect(said[0] == said[1] && said[0].picked.count == 1)
+    #expect(said[0].list != nil)
     // A name that is asked for inside of a sealed text is found, and what was removed is gone.
     let purge = XinuProtocol.PurgeApplied(
       n: 1, tombstoneId: "tmb_1", refs: [thread], seqs: [1], proof: proof)
