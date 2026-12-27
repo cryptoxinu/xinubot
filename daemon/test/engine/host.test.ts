@@ -227,7 +227,7 @@ test('jobs.registry', async (t) => {
   await rest();
   assert.deepEqual(ran.slice(2).sort(), ['five', 'two'], 'each that was missed runs once');
 
-  // Missed while the daemon was down: once after the start, also while paused.
+  // Missed while the daemon was down and paused: it waits as long as the pause stands, and then each runs once.
   ran.length = 0;
   x.e.queue.close();
   const paused = x.e.pause(DEVICE);
@@ -236,6 +236,12 @@ test('jobs.registry', async (t) => {
   x.e.wakes.close();
   await x.clock.advance(3 * HOUR);
   await x.crash();
+  await x.clock.advance(2 * MINUTE);
+  await rest();
+  assert.deepEqual(ran, [], 'nothing begins by itself in a pause');
+  await x.e.resume(DEVICE);
+  await x.clock.advance(MINUTE);
+  await rest();
   await x.clock.advance(0);
   await rest();
   assert.deepEqual(ran.sort(), ['five', 'two']);

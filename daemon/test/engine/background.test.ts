@@ -44,7 +44,7 @@ test('background.gate: a low battery and a restart hold every job that is not ov
   ran.length = 0;
   await x.clock.advance(MINUTE);
   await rest();
-  assert.deepEqual(ran.toSorted(), [...all].toSorted(), 'what waited runs once, and at once');
+  assert.deepEqual(ran.toSorted(), [SAVES, 'tidy-up'], 'what waited runs once, and at once');
 
   for (const [by, goOn] of [
     ['restart', [LIGHT]],
