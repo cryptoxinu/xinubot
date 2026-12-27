@@ -305,11 +305,17 @@ struct Composer: View {
   }
 
   private func send() {
+    // Whoever is still speaking ends that first, and sees the words before they go.
+    if isHearing {
+      voice?.talk.finish()
+      return
+    }
     guard composer.canSend, voice?.take(typed: composer) != true else { return }
     submit(newThread: false)
   }
 
   private func submit(newThread: Bool, confirming warning: PhotoWarning? = nil) {
+    if isHearing { voice?.talk.finish() }
     Task {
       let words = composer.text
       if newThread {

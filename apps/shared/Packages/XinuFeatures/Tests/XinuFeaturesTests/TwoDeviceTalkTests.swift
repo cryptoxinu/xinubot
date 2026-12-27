@@ -43,6 +43,12 @@ extension Booth {
   fileprivate func kept() async throws -> String {
     try await workspace.store.composer(model.id).text.text
   }
+  /// The requests that have this in their body or their path.
+  fileprivate func seen(_ words: String) async -> [String] {
+    await demo.daemon.seen.filter {
+      $0.path.contains(words) || String(decoding: $0.body, as: UTF8.self).contains(words)
+    }.map(\.path)
+  }
   /// What the daemon has as unsent in this talk.
   fileprivate func unsent() async throws -> String? {
     guard let value = await demo.daemon.state["unsent:\(model.id)"]?.value, value != .null else {
@@ -75,13 +81,16 @@ extension Booth {
     let pair = try await Pair()
     defer { pair.leave() }
     let (phone, mac) = (pair.phone, pair.mac)
+    phone.voice.settings.values.sendOnRelease = true
     phone.voice.talk.toggle()
     try await eventually("it listens") { phone.voice.talk.state == .listening }
     mac.model.text = "For Friday:"
     try await eventually("it is here") { phone.model.text == "For Friday:" }
     phone.input.hears("two tickets")
-    try await eventually("both") { phone.model.text == "For Friday: two tickets" }
+    try await eventually("it is kept") { try await phone.aside() == "two tickets" }
     phone.voice.talk.toggle()
+    try await eventually("both") { phone.model.text == "For Friday: two tickets" }
+    #expect(!phone.voice.talk.isLeaving, "it is not all theirs from here")
     try await eventually("and there") { mac.model.text == "For Friday: two tickets" }
     #expect(phone.model.composer.other == nil && mac.model.composer.other == nil)
   }
@@ -181,20 +190,31 @@ extension Booth {
     }
   }
 
-  @Test func whatMayStillChangeLeavesNoDevice() async throws {
+  /// Longer than the pause after which typed words go to the other devices.
+  @Test(arguments: [true, false])
+  func untilTheTurnIsOverNothingOfItLeavesTheDevice(isCancelled: Bool) async throws {
     let pair = try await Pair()
     defer { pair.leave() }
     let (phone, mac) = (pair.phone, pair.mac)
     phone.voice.talk.toggle()
     try await eventually("it listens") { phone.voice.talk.state == .listening }
     phone.input.hears("The boat", " at moon")
-    try await eventually("it is heard") { phone.voice.talk.heard.tentative == " at moon" }
-    try await eventually("what is certain is there") { mac.model.text == "The boat" }
-    #expect(phone.model.text == "The boat")
-    phone.voice.talk.cancel()
-    try await eventually("and is taken back there too") { mac.model.text.isEmpty }
-    for request in await phone.demo.daemon.seen {
-      #expect(!String(decoding: request.body, as: UTF8.self).contains("moon"), "\(request.path)")
+    try await eventually("it is kept") { try await phone.aside() == "The boat" }
+    try await Task.sleep(for: .milliseconds(1500))
+    #expect(phone.model.text.isEmpty && mac.model.text.isEmpty)
+    #expect(await phone.seen("boat").isEmpty)
+    if isCancelled {
+      phone.voice.talk.cancel()
+      try await eventually("it is gone") { try await phone.aside().isEmpty }
+      try await Task.sleep(for: .milliseconds(1500))
+      #expect(await phone.seen("boat").isEmpty)
+    } else {
+      phone.input.hears("The boat at noon")
+      try await eventually("it is heard") { phone.voice.talk.heard.stable == "The boat at noon" }
+      phone.voice.talk.toggle()
+      try await eventually("it is on the other") { mac.model.text == "The boat at noon" }
     }
+    #expect(await phone.seen("moon").isEmpty)
+    #expect(await phone.seen("dictated:").isEmpty)
   }
 }

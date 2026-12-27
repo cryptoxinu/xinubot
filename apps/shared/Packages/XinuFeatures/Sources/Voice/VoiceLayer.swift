@@ -4,21 +4,23 @@ import XinuSync
 
 extension View {
   /// The button in the field listens for this talk while it is on the screen, and its answers may be read aloud.
-  func talks(_ model: ThreadModel, _ stage: Stage) -> some View {
-    modifier(VoiceLayer(model: model, stage: stage))
+  func talks(_ model: ThreadModel, _ stage: Stage, hasField: Bool) -> some View {
+    modifier(VoiceLayer(model: model, stage: stage, hasField: hasField))
   }
 }
 
 private struct VoiceLayer: ViewModifier {
   let model: ThreadModel
   let stage: Stage
+  /// The field is there to be seen. Without it nobody could tell that somebody listens.
+  let hasField: Bool
   @Environment(\.talkGear) private var gear
 
   func body(content: Content) -> some View {
     let voice = gear.map { Voice.of(stage, $0, model.workspace) }
     content
       .environment(\.voice, voice)
-      .background { if let voice { VoiceEar(voice: voice, model: model) } }
+      .background { if let voice { VoiceEar(voice: voice, model: model, hasField: hasField) } }
   }
 }
 
@@ -26,37 +28,51 @@ private struct VoiceLayer: ViewModifier {
 private struct VoiceEar: View {
   let voice: Voice
   let model: ThreadModel
+  let hasField: Bool
 
+  /// What decides whether there is something new to read. The words as they are written are not in it.
   private struct Said: Equatable {
     let isLoaded: Bool
-    let messages: Int
-    let last: String?
+    let isLive: Bool
+    let runs: Int
+    let messages: [String]
+    let blocks: Int
     let cards: Int
-    let live: String?
+    let waiting: Int
+  }
+
+  private var said: Said {
+    let content = model.content
+    return Said(
+      isLoaded: model.isLoaded, isLive: model.workspace.link.isLive,
+      runs: model.workspace.live.runs.count,
+      messages: content.messages.suffix(20).map { "\($0.id) \($0.runId ?? "")" },
+      blocks: content.messages.suffix(20).reduce(0) { $0 + $1.blocks.count },
+      cards: content.cards.count, waiting: content.outbox.count)
   }
 
   var body: some View {
-    let live = model.workspace.live.byThread[model.id]
     Color.clear.accessibilityHidden(true).allowsHitTesting(false)
-      .onAppear {
-        voice.open(model)
-        voice.follow(.shared)
+      .onAppear(perform: look)
+      .onChange(of: hasField, look)
+      .onChange(of: model.composer.edits) {
+        if voice.field?.model === model { voice.talk.touched() }
       }
       .onDisappear { voice.close(model) }
       .task { await voice.talk.follow() }
       .task(id: model.isLoaded) { await voice.lookAtLanguage() }
-      .onChange(
-        of: Said(
-          isLoaded: model.isLoaded, messages: model.content.messages.count,
-          last: model.content.messages.last?.id, cards: model.content.cards.count, live: live?.id),
-        initial: true
-      ) { voice.hear() }
-      .onChange(of: live?.shown) { old, new in if Voice.endsSentence(old, new) { voice.hear() } }
+      .onChange(of: said, initial: true) { voice.hear() }
       // A talk that lies under another page does not listen.
       .onChange(of: TalkCommand.shared.wish) {
         if voice.field?.model === model { voice.follow(.shared) }
       }
       .staysOpen(
         model.workspace, while: voice.talk.state.isHearing || voice.talk.state.isSpeaking)
+  }
+
+  private func look() {
+    guard hasField else { return voice.close(model) }
+    voice.open(model)
+    voice.follow(.shared)
   }
 }

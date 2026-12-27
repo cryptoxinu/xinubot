@@ -94,6 +94,8 @@ public final class TalkSettings {
       try? JSONDecoder().decode(Kept.self, from: $0)
     }
     values = kept.flatMap { $0.device == device ? $0.values : nil } ?? TalkValues()
+    // Those of a pairing that ended while the app was closed.
+    if let kept, kept.device != device { Self.forget(in: defaults) }
   }
 
   /// When the pairing is over, nothing of it stays.

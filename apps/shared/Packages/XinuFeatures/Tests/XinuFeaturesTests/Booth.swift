@@ -4,6 +4,7 @@ import XinuDemo
 import XinuProtocol
 import XinuSpeech
 import XinuSpeechTesting
+import XinuStore
 import XinuSync
 
 @testable import XinuFeatures
@@ -67,6 +68,17 @@ final class Booth {
   func said() async -> [MessageRecord] {
     let id = model.id
     return await demo.daemon.messages.filter { $0.threadId == id && $0.role == .owner }
+  }
+
+  /// The words of a turn that is not over, which only this device has.
+  func aside() async throws -> String {
+    try await workspace.store.composer(Dictated.place(for: model.id)).text.text
+  }
+
+  /// The run that the daemon named for the last message from here.
+  func run() async -> RunId? {
+    let op = await said().last { $0.deviceId == workspace.deviceId }?.clientOpId
+    return op.flatMap { workspace.live.runs[$0] }
   }
 
   func reply(_ words: String) -> Bool {

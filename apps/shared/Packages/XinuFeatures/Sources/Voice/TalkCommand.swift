@@ -17,6 +17,8 @@ public final class TalkCommand {
   private(set) var wish: Wish?
   /// Whoever opens the app later than this has forgotten that they wanted to talk.
   static let holds: TimeInterval = 120
+  /// "Start or Stop" is for the talk on the screen, and means nothing any more when there is none.
+  static let holdsMenu: TimeInterval = 2
 
   init() {}
 
@@ -26,7 +28,9 @@ public final class TalkCommand {
   /// Gives it once, to the talk that is on the screen.
   func take(at now: Date = Date()) -> Wish? {
     defer { wish = nil }
-    guard let wish, now.timeIntervalSince(wish.at) < Self.holds else { return nil }
+    guard let wish,
+      now.timeIntervalSince(wish.at) < (wish.onlyStarts ? Self.holds : Self.holdsMenu)
+    else { return nil }
     return wish
   }
 }

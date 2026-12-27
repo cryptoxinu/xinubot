@@ -53,7 +53,7 @@ struct TalkingPage: View {
       }
       .font(Letters.lead.medium).foregroundStyle(Tint.ink)
       Text(
-        "\(TalkWords.whyMicrophone) This holds for this \(Compat.deviceWord) alone. \(TalkWords.overBluetooth)"
+        "\(TalkWords.whyMicrophone) This holds for this \(Compat.deviceWord) alone. \(TalkWords.overBluetooth) \(TalkWords.inEnglish)"
       )
       .font(Letters.second).foregroundStyle(Tint.text2)
       .fixedSize(horizontal: false, vertical: true)

@@ -7,6 +7,7 @@ import XinuSpeech
 /// The audio session of the phone: who has the microphone, and where sound comes out.
 final class PhoneAudio: AudioSessionController {
   private let told = AudioEvents()
+  private let away: Away
   private let calls: Calls
   /// Set once and only read again at the end.
   nonisolated(unsafe) private let observers: [any NSObjectProtocol]
@@ -14,6 +15,8 @@ final class PhoneAudio: AudioSessionController {
 
   @MainActor init() {
     let told = told
+    let away = Away(told)
+    self.away = away
     calls = Calls(told)
     let center = NotificationCenter.default
     func on(_ name: Notification.Name, _ act: @escaping @Sendable (Notification) -> Void)
@@ -29,10 +32,12 @@ final class PhoneAudio: AudioSessionController {
       },
       on(AVAudioSession.mediaServicesWereResetNotification) { _ in told.tell(.interrupted) },
       on(AVAudioSession.routeChangeNotification) { _ in told.tell(.routeChanged) },
-      on(UIApplication.didEnterBackgroundNotification) { _ in told.tell(.interrupted) },
-      on(UIApplication.protectedDataWillBecomeUnavailableNotification) { _ in
-        told.tell(.interrupted)
+      on(UIApplication.didEnterBackgroundNotification) { _ in away.begins(.behind) },
+      on(UIApplication.willEnterForegroundNotification) { _ in away.ends(.behind) },
+      on(UIApplication.protectedDataWillBecomeUnavailableNotification) { _ in away.begins(.locked)
       },
+      on(UIApplication.protectedDataDidBecomeAvailableNotification) { _ in away.ends(.locked) },
+      on(UIApplication.didBecomeActiveNotification) { _ in away.returns() },
     ]
   }
 
@@ -40,6 +45,7 @@ final class PhoneAudio: AudioSessionController {
 
   var events: AsyncStream<AudioEvent> { told.stream() }
   var isInCall: Bool { calls.isOn }
+  var isAway: Bool { away.isAway }
 
   /// Over Bluetooth and USB a loudspeaker says of itself what headphones say, and the system has no word for either.
   var way: SoundWay {
@@ -52,6 +58,14 @@ final class PhoneAudio: AudioSessionController {
     // Of several at once nobody can say which one is worn.
     guard outputs.count == 1, either.contains(first.portType) else { return .open }
     return .unsure(SoundDevice(id: Self.address(first.uid), name: first.portName))
+  }
+
+  /// Of the same device also which part of it sounds.
+  var route: String {
+    Self.session.currentRoute.outputs.map { output in
+      let source = output.selectedDataSource.map { " \($0.dataSourceID)" } ?? ""
+      return Self.address(output.uid) + source
+    }.joined(separator: ", ")
   }
 
   /// The same headphones end in another word for a call than for music: "…-tsco" and "…-tacl".

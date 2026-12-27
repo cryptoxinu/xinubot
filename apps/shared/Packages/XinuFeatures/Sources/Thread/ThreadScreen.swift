@@ -136,7 +136,7 @@ public struct ThreadScreen: View {
         if !Task.isCancelled { model.hasSecondOpinion = supported }
       }
       .staysOpen(workspace, while: model.isAnswering)
-      .talks(model, stage)
+      .talks(model, stage, hasField: hasField)
       .task(id: model.lacksEarlier) { await model.bringEarlier() }
       .onChange(of: stage.pendingWish(for: model.id, bot: bot.slug), initial: true) { _, wish in
         guard let wish, stage.wish == wish else { return }
@@ -161,6 +161,12 @@ public struct ThreadScreen: View {
     } else {
       dropped = files
     }
+  }
+
+  /// Nothing lies over the field, and there is one. Whether the app is in front its sound knows by itself.
+  private var hasField: Bool {
+    !isBlocked && model.content.thread?.archivedAt == nil
+      && ReadingVisibility(stage: stage, desk: desk, phase: .active).showsTalk(model.id)
   }
 
   /// A talk waiting for its saved row has not been read to the end, even if it still fits in the window.

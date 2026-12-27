@@ -3,6 +3,7 @@ import Observation
 import XinuCards
 import XinuProtocol
 import XinuSpeech
+import XinuStore
 import XinuSync
 
 /// Talking with the bots on this device: one for the whole app, which listens for the talk that is on the screen.
@@ -25,7 +26,10 @@ final class Voice {
   /// What was not read because the owner has first to say something. It is read once they have.
   private var held: [SpokenText] = []
   /// It plays over this, and only the owner knows whether they wear it.
-  var asksWorn: SoundDevice? { held.isEmpty ? nil : talk.unsaid }
+  var asksWorn: SoundDevice? {
+    // It fell silent because the sound went over to this, or it waits to be read there.
+    talk.isCutOff || (!held.isEmpty && !talk.isSilenced) ? talk.unsaid : nil
+  }
   /// The owner writes in this language, and the button listens for another one.
   private(set) var otherLanguage: String?
   /// Grows with each message that went by itself.
@@ -134,11 +138,11 @@ final class Voice {
   /// Looks at what the bot has said until now, and reads what is new of it.
   func hear() {
     guard let model = field?.model, model.isLoaded else { return }
-    let live = model.workspace.live.byThread[model.id]
     let lines = reader.take(
       ReplyReader.Now(
         messages: model.content.messages, cards: model.content.cards,
-        live: live.map { ($0.id, $0.shown) }, isLive: model.workspace.link.isLive, at: Date()))
+        runs: model.workspace.live.runs, waiting: Self.waiting(model.content.outbox),
+        isLive: model.workspace.link.isLive, at: model.workspace.now()))
     guard !lines.isEmpty else { return }
     if !settings.values.hasAsked { asksToRead = true }
     talk.lookAround()
@@ -150,12 +154,12 @@ final class Voice {
     held = held.filter { $0.messageId == new.last?.messageId } + new
   }
 
-  /// Text that is still being written holds something new to read only when a sentence has ended in it.
-  static func endsSentence(_ old: String?, _ new: String?) -> Bool {
-    guard let new else { return old != nil }
-    let known = old.map { new.hasPrefix($0) ? $0.count : 0 } ?? 0
-    // The sign itself may have come with the words before.
-    return new.dropFirst(max(known - 1, 0)).contains { ".!?…:。！？\n".contains($0) }
+  /// When each message was written that has not gone yet.
+  private static func waiting(_ outbox: [OutboxItem]) -> [ClientOpId: Date] {
+    let messages = outbox.filter { $0.mutation.kind == .message }
+    return Dictionary(
+      messages.map { ($0.id, Date(timeIntervalSince1970: TimeInterval($0.createdAt) / 1000)) },
+      uniquingKeysWith: { first, _ in first })
   }
 
   func voice(of bot: Slug?) -> SystemVoice? {
