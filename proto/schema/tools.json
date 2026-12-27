@@ -27,8 +27,12 @@
     "draft_message": {
       "load": "deferred",
       "lane": "L13a",
-      "labels": [],
-      "operations": { "draft": { "effect": "internal_write" }, "send": { "effect": "external_effect" } }
+      "labels": ["per_result"],
+      "operations": {
+        "draft": { "effect": "internal_write" },
+        "conversation": { "effect": "read" },
+        "send": { "effect": "external_effect" }
+      }
     },
     "files": {
       "load": "always",
