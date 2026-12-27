@@ -476,8 +476,8 @@ test('place.once: an answer counts once, in time, for its own question and from 
   // After five seconds the bot goes on without it.
   const late = await x.asked('Rain tonight?');
   await d.waited(5_000);
-  assert.equal(await x.rests(late.runId), 'needs_owner');
   await assert.rejects(reply(d.phone, late.ask), nobody, 'too late');
+  assert.equal(await x.rests(late.runId), 'needs_owner');
   // And so it does when the run is stopped.
   const stopped = await x.asked('Rain tomorrow?');
   await d.phone.change('POST', `/runs/${stopped.runId}/cancel`);
@@ -489,10 +489,10 @@ test('place.once: an answer counts once, in time, for its own question and from 
 test('place.away: locked, in the background or with the permission taken back, before a question or during it', async (t) => {
   const x = await lab(t, () => weather());
   const { d, web } = x;
-  /** Nobody lets five seconds pass here, so the question has ended by itself. */
+  /** The answer comes at once, before five seconds could end the question. */
   const ended = async (what: string, { ask, runId }: { ask: PlaceAsked; runId: string }): Promise<void> => {
-    assert.equal(await x.rests(runId), 'needs_owner', what);
     await assert.rejects(reply(d.phone, ask), nobody, what);
+    assert.equal(await x.rests(runId), 'needs_owner', what);
   };
   const back = await x.asked('Rain?');
   await d.phone.change('DELETE', '/owner-place');
@@ -521,7 +521,8 @@ test('place.away: locked, in the background or with the permission taken back, b
   await ended('away for a moment', between);
   const lost = await x.asked('Rain tomorrow?');
   d.phone.drop();
-  assert.equal(await x.rests(lost.runId), 'needs_owner', 'the connection is gone');
+  await until('the phone is gone', () => !isInFront(d, d.phone));
+  await ended('the connection is gone', lost);
   assert.equal(web.asked.length, 0);
 });
 
