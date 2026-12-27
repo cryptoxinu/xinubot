@@ -42,7 +42,7 @@ export function copyOf(root: string): string {
 export const inTry = (d: Pick<WholeDaemon, 'root'>, path: string, id?: string): string =>
   `/try/on/${id ?? new TryFolder(d.root).note()?.id ?? NONE}${path}`;
 /** A copy that there never was. */
-export const NONE = '00000000';
+const NONE = '00000000';
 export const logOf = (d: WholeDaemon): string => {
   try {
     return readFileSync(join(copyOf(d.root), 'logs', 'try.log'), 'utf8').slice(-4000);
