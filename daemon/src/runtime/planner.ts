@@ -74,8 +74,13 @@ export class Planner implements RunPlanner {
     const lane = laneModel === null ? 'native' : (this.#lane(laneModel) ?? 'native');
     // What the owner asked for, and nobody else: the engine adds the runs that a mandate stands behind.
     const inLegs = run.source === 'owner' && run.link === undefined && run.automation === undefined;
+    // The sign-in this run's way resolved to, recorded at the choice so the owner-first wait can read it from the row
+    // later without deriving it from settings that may have changed (R-637 point 5). Only on the plan lane.
+    const planAccount =
+      lane === 'runtime' && laneModel !== null ? (laneModel.profile ?? laneModel.provider) : undefined;
     return {
       ...{ mode: store.readTx((r) => modeOf(r, run.bot)), lane, inLegs },
+      ...(planAccount === undefined ? {} : { planAccount }),
       budgetMicro: this.#budget(run, inLegs ? LONG * SUGGESTED_MICRO : SUGGESTED_MICRO),
       model: model === undefined ? run.model : `${model.provider}/${model.model}`,
     };
