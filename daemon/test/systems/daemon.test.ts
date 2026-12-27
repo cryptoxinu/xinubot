@@ -6,6 +6,7 @@ import type { ApprovalCard } from '@xinu/proto';
 import type { OnDisowned } from '../../src/gateway/ports.ts';
 import type { DaemonModule, Host } from '../../src/host.ts';
 import { systemsModule } from '../../src/systems/module.ts';
+import { turnOn } from '../support/choice.ts';
 import { says } from '../support/loop-lab.ts';
 import { until } from '../support/model-lab.ts';
 import { plainRunner } from '../support/plain-runner.ts';
@@ -88,13 +89,15 @@ test('system.propose, tells.tested: a draft that does not show what it says is n
   y.d.script.check();
 });
 
+/** A page that the bot found itself: the owner never named it. */
+const own = 'https://example.org/prices.json';
+const moved = (files = pull().files, urls = [own]): Sample => ({
+  manifest: { ...pull().manifest, inputs: urls },
+  files: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, v.replaceAll(PRICES, own)])),
+});
+
 test('system.authority, system.covered: one sheet for the addresses, and a later version asks only for another one', async (t) => {
-  const own = 'https://example.org/prices.json';
   const s = pull();
-  const moved = (files = s.files, urls = [own]): Sample => ({
-    manifest: { ...s.manifest, inputs: urls },
-    files: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, v.replaceAll(PRICES, own)])),
-  });
   const later = moved({ ...s.files, 'src/rules.mjs': `${s.files['src/rules.mjs'] ?? ''}// a word\n` });
   const more = 'https://example.net/prices.json';
   const both = withFile(
@@ -157,6 +160,22 @@ test('system.authority, system.covered: one sheet for the addresses, and a later
     readFileSync(join(d.root, 'home/bots/primary/systems/morning-prices/system.json'), 'utf8'),
   ) as { inputs: string[] };
   assert.deepEqual(there.inputs, [own], 'its files are those of the version before');
+  d.script.check();
+});
+
+test('system.full_access: also then the owner signs for a page that they never named', async (t) => {
+  const y = await systemDay(
+    t,
+    [reads(own), tries(moved()), system('propose', { slug: 'morning-prices' }), says('It runs.')],
+    sites,
+  );
+  const { d } = y;
+  await turnOn(d);
+  const thread = await d.thread();
+  assert.equal(await d.ask(thread, 'Find me a source for prices and watch it.'), 'needs_owner', y.back());
+  assert.deepEqual([y.asked(), y.stored('morning-prices')], [1, undefined], 'one question, and nothing runs');
+  assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', logOf(d));
+  assert.equal(y.stored('morning-prices')?.['state'], 'on');
   d.script.check();
 });
 

@@ -223,7 +223,8 @@ test('manifest.never: each row that full access never turns on still asks, is bl
   // `calendar.never_accepts` in `test/calendar/never-accepts.test.ts`.
   // `leave.asks` in `test/mail/leave.test.ts`.
   // As the browser states it: `errand.full_access` in `test/policy/errand.test.ts`.
-  const planning = ['schedule.create', 'schedule.update', 'schedule.enable'];
+  // `system.full_access` in `test/systems/daemon.test.ts`.
+  const planning = ['schedule.create', 'schedule.update', 'schedule.enable', 'system.propose'];
   // Those of a form: `errand.*` in `test/errands`, while its switch is on.
   const forms = FORMS.open ? FORM_MANIFEST.never.map((n) => n.what) : [];
   const elsewhere = [

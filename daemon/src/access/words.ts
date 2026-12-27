@@ -52,6 +52,8 @@ const TOGETHER =
   'Ask your other bots, share work with them and keep a list of tasks. Telling one something sensitive it does not know still asks';
 const BOTS = 'Read and export your bots, and suggest changes to them';
 const PLANS = 'Remind you, show you what is planned, and start or stop work that you allowed';
+const SYSTEMS =
+  'Build and test code for work that repeats, run it on paper, and pause it, go back a version or remove it';
 const SHEETS = 'See what you signed for it to do alone, and suggest changes that you then sign';
 const PLANNING = 'Planning new work that begins by itself, except a reminder or a check that costs nothing';
 
@@ -185,6 +187,16 @@ const ROWS: Readonly<Record<string, string>> = {
   'schedule.remind': PLANS,
   'schedule.stop': PLANS,
   'schedule.start': PLANS,
+  'systems.list': SYSTEMS,
+  'systems.status': SYSTEMS,
+  'systems.logs': SYSTEMS,
+  'systems.checkout': SYSTEMS,
+  'systems.guide': SYSTEMS,
+  'systems.try': SYSTEMS,
+  'systems.run_step': SYSTEMS,
+  'systems.pause': SYSTEMS,
+  'systems.rollback': SYSTEMS,
+  'systems.remove': SYSTEMS,
   'mandate.see': SHEETS,
   'mandate.propose': SHEETS,
 };
@@ -226,6 +238,7 @@ const NEVER: Readonly<Record<string, string>> = {
   'schedule.create': PLANNING,
   'schedule.update': PLANNING,
   'schedule.enable': PLANNING,
+  'system.propose': PLANNING,
   'calendar.respond': 'Answering an invitation in your name',
   'mail.leave_list': 'Asking a mailing list to take you off',
   command_line: 'Reaching outside from a chat that the command line started',
