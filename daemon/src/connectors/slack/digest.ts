@@ -101,7 +101,7 @@ export class SlackUnread {
       unreadable.length = 0;
       const until = this.#p.clock.elapsed() + MOST_TIME_MS;
       const { all, isWhole } = await this.#p.slack.joined(c, a, { mostWaitMs: MOST_WAIT_MS });
-      const readable = await this.#readable(a, all, channels);
+      const readable = this.#readable(a, all, channels);
       // One that was named and that the owner is not in any more, or has closed, is said and not passed over.
       for (const id of channels ?? []) if (!readable.some((x) => x.id === id)) unreadable.push(id);
       const some = readable.slice(0, MOST_CONVERSATIONS);
@@ -132,7 +132,11 @@ export class SlackUnread {
             const end = window.untilTs ?? tsAt(i.now);
             done.push({
               ...{ window, covered: null },
-              gap: { afterTs: window.afterTs, untilTs: end, why: e instanceof SlackBusy ? 'limit' : 'no_access' },
+              gap: {
+                afterTs: window.afterTs,
+                untilTs: end,
+                why: e instanceof SlackBusy ? 'limit' : 'no_access',
+              },
             });
           }
         const now = after(known, done, i.now);
@@ -233,7 +237,7 @@ export class SlackUnread {
       ...put,
       title: limits.length > 0 || put.leftOut > 0 ? modest(put.title) : put.title,
       items: [
-        ...put.items.map((i) => ({ ...i, source: { ...i.source, kind: 'slack' } })),
+        ...put.items.map((i) => ({ ...sorted(i, input.id), source: { ...i.source, kind: 'slack' } })),
         ...card.items.filter((i) => i.source.kind !== 'slack'),
         ...restOf(state, digest, cut, limits),
       ],
@@ -270,7 +274,7 @@ function contextOf(id: string, { cut, input }: Made): string {
   const count = (rank: number): number => cut.given.filter((t) => t.rank === rank).length;
   return [
     `Slack digest ${id}: ${count(1)} direct or naming the owner, ${count(2)} in threads the owner wrote in, ${count(3)} other questions, ${count(4)} others; ${input.omitted} messages left out.`,
-    `Read it with the tool slack, operation history, {"digest":"${id}"}. Make one digest of it with \`send_card\`: one item for each thread, \`source\` {"kind":"slack","ref":"<its ref>"}, \`section\` one of "needs your reply", "decisions", "for information", a summary of one line, and \`asksOwner\` where somebody waits for the owner's answer.`,
+    `Read it with the tool slack, operation history, {"digest":"${id}"}. Make one digest of it with \`send_card\`: one item for each thread, \`source\` {"kind":"slack","ref":"<its ref>"}, a summary of one line that begins with "Decided:" where something was decided, and \`asksOwner\` where somebody waits for the owner's answer.`,
   ].join(' ');
 }
 function rangeOf(state: State, given: { from: number; to: number }): { from: number; to: number } {
@@ -286,10 +290,14 @@ function limitsOf(state: State, digest: SlackDigest): string[] {
   const more = unreadable.length - MOST_NAMED;
   return [
     'Not read: replies in threads older than 14 days.',
-    ...(unreadable.length === 0 ? [] : [`Could not be read: ${named}${more > 0 ? ` and ${more} more` : ''}.`]),
+    ...(unreadable.length === 0
+      ? []
+      : [`Could not be read: ${named}${more > 0 ? ` and ${more} more` : ''}.`]),
     ...(state.skipped === 0
       ? []
-      : [`Not looked at this time: ${state.skipped} ${state.skipped === 1 ? 'conversation' : 'conversations'}.`]),
+      : [
+          `Not looked at this time: ${state.skipped} ${state.skipped === 1 ? 'conversation' : 'conversations'}.`,
+        ]),
   ];
 }
 /** The last item of the card, written by code alone: what was left out of each conversation, and what was not read. */
@@ -307,15 +315,27 @@ function restOf(state: State, digest: SlackDigest, cut: Cut, limits: readonly st
     },
   ];
 }
+const DECIDED = /^\s*decided:\s*/i;
+/** The part of the card that an item stands in. What the model left out was meant for the owner, so it is not hidden below. */
+function sorted(i: DigestItem, digest: string): DigestItem {
+  if (i.asksOwner || i.id.startsWith(`${digest}:`)) return { ...i, section: 'needs your reply' };
+  return DECIDED.test(i.summary)
+    ? { ...i, section: 'decisions', summary: i.summary.replace(DECIDED, '') }
+    : { ...i, section: 'for information' };
+}
 /** A title that promises more than was read is replaced by one that says only what this is. */
 const modest = (title: string): string =>
-  /\b(?:all|everything|every|nothing (?:else|more)|complete(?:ly)?|full|entire|whole|caught up)\b/i.test(title)
+  /\b(?:all|everything|every|nothing (?:else|more)|complete(?:ly)?|full|entire|whole|caught up)\b/i.test(
+    title,
+  )
     ? 'From Slack'
     : title;
 
 function channelsIn({ channels }: JsonObject): string[] | null {
   if (channels === undefined) return null;
-  const all = Array.isArray(channels) ? channels.filter((x) => typeof x === 'string' && isConversation(x)) : [];
+  const all = Array.isArray(channels)
+    ? channels.filter((x) => typeof x === 'string' && isConversation(x))
+    : [];
   if (!Array.isArray(channels) || all.length === 0 || all.length !== channels.length || all.length > 200)
     throw new XinuError('invalid_argument', 'channels names conversations of Slack by their ids', {
       field: 'gate.params',
@@ -332,7 +352,9 @@ function stateIn(v: unknown, account: string | null): State | null {
 }
 
 /** The message behind an item, as the `thread` of a draft takes it. */
-export function threadOfRef(ref: string): ({ channel: string; account: string } & Record<string, string>) | null {
+export function threadOfRef(
+  ref: string,
+): ({ channel: string; account: string } & Record<string, string>) | null {
   const [account = '', conversation = '', ts = '', ...more] = ref.split('/');
   if (!/^acc_[0-9A-Z]{26}$/.test(account) || !isConversation(conversation) || !isTs(ts) || more.length > 0)
     return null;

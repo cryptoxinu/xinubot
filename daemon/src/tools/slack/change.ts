@@ -42,7 +42,10 @@ function mustBeOurs(r: Reader, account: string, a: ChangeArgs, now: number): voi
   if (at === null)
     throw new XinuError('policy_blocked', 'only a message that a bot has posted here can be taken back');
   if (now - at > LONGEST_MS)
-    throw new XinuError('policy_blocked', 'it was posted more than an hour ago, so the owner takes it back in Slack');
+    throw new XinuError(
+      'policy_blocked',
+      'it was posted more than an hour ago, so the owner takes it back in Slack',
+    );
 }
 /** The same is asked before the owner is, and again right before it is done. */
 function mustBeAllowed(p: SlackToolParts, account: string, op: ChangeOp, a: ChangeArgs, now: number): void {
@@ -151,7 +154,10 @@ export async function change(
   const labels: Labels = { ...labelsOf(ctx.space, [sourceRef(id, a.channelId)]), untrusted: false };
   return {
     content: [
-      { type: 'text', text: JSON.stringify({ ...facts, ...(isThereAlready ? { note: 'it was there already' } : {}) }) },
+      {
+        type: 'text',
+        text: JSON.stringify({ ...facts, ...(isThereAlready ? { note: 'it was there already' } : {}) }),
+      },
     ],
     ...{ origin: 'system', labels },
     receipt: {

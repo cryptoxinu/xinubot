@@ -28,7 +28,12 @@ const FACTS_CHARS = 60_000;
 const id = { type: 'string', minLength: 1, maxLength: 128 };
 const words = { type: 'string', minLength: 1, maxLength: 500 };
 const ts = { type: 'string', pattern: '^\\d{1,12}\\.\\d{6}$' };
-const time = { type: 'string', minLength: 1, maxLength: 40, description: 'a ts, or a time as 2026-01-31T09:00Z' };
+const time = {
+  type: 'string',
+  minLength: 1,
+  maxLength: 40,
+  description: 'a ts, or a time as 2026-01-31T09:00Z',
+};
 const upTo = (maximum: number): JsonObject => ({ type: 'integer', minimum: 1, maximum });
 const object = (properties: JsonObject, required: string[]): JSONSchema => ({
   ...{ type: 'object', properties, required, additionalProperties: false },

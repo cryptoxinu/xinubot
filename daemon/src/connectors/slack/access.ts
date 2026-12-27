@@ -1,4 +1,4 @@
-import type { Json, JsonObject } from '@xinu/proto';
+import type { Json } from '@xinu/proto';
 import { changeRow, findRow } from '../../connections/rows.ts';
 import type { Account } from '../../connections/types.ts';
 import { type Reader, epochOf } from '../../engine/rows.ts';
@@ -51,8 +51,7 @@ export function endLeft(t: Tx, clock: Clock, account: string, isThere: (id: stri
 /** The account may be somebody else's now, so nothing that was signed for it holds. */
 export function endAll(t: Tx, clock: Clock, account: string): void {
   dropSettings(t, settingKeysOf(t, slackKey(account)));
-  if (findRow(t, account) !== null)
-    changeRow(t, clock, account, { config: { conversations: [] } });
+  if (findRow(t, account) !== null) changeRow(t, clock, account, { config: { conversations: [] } });
 }
 
 /** Whether the owner has signed that a new message there may start work, by the one signature that counts now. */

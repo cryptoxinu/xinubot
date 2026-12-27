@@ -18,11 +18,7 @@ import { registerTriggerSource } from '../../scheduler/triggers/port.ts';
 import type { Store } from '../../store/index.ts';
 import { registerDigestCheck, registerDigestGaps, registerDigestThread } from '../../tools/cards/digest.ts';
 import { SLACK_TOOL, slackTool } from '../../tools/slack/index.ts';
-import {
-  registerSampleSource,
-  registerTargetBuilder,
-  registerThreadSource,
-} from '../../voices/ports.ts';
+import { registerSampleSource, registerTargetBuilder, registerThreadSource } from '../../voices/ports.ts';
 import { registerAccountTool } from '../../web/accounts.ts';
 import { registerLinks } from '../../web/address-record.ts';
 import { Http } from '../../web/http.ts';
@@ -86,7 +82,13 @@ export function slackModule(o: {
       });
       const mask: MaskSecrets = (text) => masker(h.port('redactor'))(text);
       const connections = () => h.port('connections');
-      const slack = new SlackConnector({ clock, store, connections, mask, api: new SlackApi({ http, clock }) });
+      const slack = new SlackConnector({
+        clock,
+        store,
+        connections,
+        mask,
+        api: new SlackApi({ http, clock }),
+      });
       const waited = (): void => h.optional('sourceChanged')?.('message:slack');
 
       registerGuide(slackGuide([...READ_SCOPES, ...WRITE_SCOPES]));

@@ -37,7 +37,8 @@ export async function newsOf(
   const floor = tsAt(how.now - LONGEST_MS);
   const oldest = compareTs(afterTs, floor) < 0 ? afterTs : floor;
   const raw: RawMessage[] = [];
-  let [cursor, isWhole, back] = ['', false, untilTs ?? tsAt(how.now)];
+  let [cursor, back] = ['', untilTs ?? tsAt(how.now)];
+  let isWhole: boolean;
   for (let n = 1; ; n += 1) {
     const page = await slack.api.read(
       ...([c, a.id, 'conversations.history'] as const),

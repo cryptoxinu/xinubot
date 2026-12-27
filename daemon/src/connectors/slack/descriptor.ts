@@ -75,8 +75,7 @@ export function slackDescriptor(p: DescriptorParts): ConnectionDescriptor {
     removeBy: 'open your workspace’s page of installed apps, choose Xinu Bot, and remove it.',
     isUntried: true,
     config: () => ({ conversations: [] }),
-    oauth: (_a, use) =>
-      slackRequest([...READ_SCOPES, ...(use === 'read_write' ? WRITE_SCOPES : [])]),
+    oauth: (_a, use) => slackRequest([...READ_SCOPES, ...(use === 'read_write' ? WRITE_SCOPES : [])]),
     async granted(a, c, scopes, use): Promise<Allowed> {
       if (scopes !== null) {
         const wanted = [...READ_SCOPES, ...(use === 'read_write' ? WRITE_SCOPES : [])];
@@ -88,7 +87,9 @@ export function slackDescriptor(p: DescriptorParts): ConnectionDescriptor {
         await p.slack.joined(c, a);
         return 'yes';
       } catch (e) {
-        return reasonIn(e) === 'more_access_needed' || reasonIn(e) === 'admin_must_approve' ? 'no' : 'unknown';
+        return reasonIn(e) === 'more_access_needed' || reasonIn(e) === 'admin_must_approve'
+          ? 'no'
+          : 'unknown';
       }
     },
     async identity(a, c) {
@@ -141,7 +142,7 @@ export function slackDescriptor(p: DescriptorParts): ConnectionDescriptor {
       });
       const said = typeof body === 'object' && body !== null && !Array.isArray(body) ? body : {};
       const isOver = ['token_revoked', 'invalid_auth', 'token_expired', 'account_inactive', 'not_authed'];
-      if (status !== 200 || (said['ok'] !== true && !isOver.includes(String(said['error']))))
+      if (status !== 200 || (said['ok'] !== true && !isOver.includes(textIn(said, 'error'))))
         throw new ConnectionError('server_unreachable');
     },
   };

@@ -84,7 +84,10 @@ export const inOrder = (all: readonly Ranked[]): Ranked[] =>
 
 const costOf = (t: DigestThread, most: number): number =>
   AROUND +
-  [...t.seen, ...t.unread].reduce((n, m) => n + AROUND + Math.min(m.text.length, most) + m.authorName.length, 0);
+  [...t.seen, ...t.unread].reduce(
+    (n, m) => n + AROUND + Math.min(m.text.length, most) + m.authorName.length,
+    0,
+  );
 const shortened = (t: Ranked, most: number): Ranked => {
   const cut = (m: SlackMessage): SlackMessage => ({ ...m, text: cutText(m.text, most) });
   return { ...t, seen: t.seen.map(cut), unread: t.unread.map(cut) };
@@ -94,7 +97,8 @@ const shortened = (t: Ranked, most: number): Ranked => {
 export function capped(all: readonly Ranked[], most = MOST_CHARS): Cut {
   const sorted = inOrder(all);
   const [must, rest] = [sorted.filter((t) => t.rank <= 2), sorted.filter((t) => t.rank > 2)];
-  const total = (list: readonly Ranked[], each: number): number => list.reduce((n, t) => n + costOf(t, each), 0);
+  const total = (list: readonly Ranked[], each: number): number =>
+    list.reduce((n, t) => n + costOf(t, each), 0);
   let each = MOST_ONE;
   while (each > LEAST_ONE && total(must, each) > most) each = Math.max(LEAST_ONE, each >> 1);
   const [given, written]: [Ranked[], Ranked[]] = [[], []];

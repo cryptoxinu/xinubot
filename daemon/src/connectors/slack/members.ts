@@ -9,7 +9,7 @@ import type { Audience, Conversation, Person } from './types.ts';
 // Who reads a conversation at this moment. A post is approved for exactly these people (rule 20).
 
 /** Asked one by one up to here. In a larger conversation the list of the whole workspace says it with fewer questions. */
-const MOST_ASKED = 100;
+const MOST_ASKED = 50;
 const MOST_MEMBERS = 10_000;
 
 const unread = (): XinuError =>
@@ -34,7 +34,7 @@ export async function readersOf(
   const { items, isWhole } = await memberIds(slack, c, a, id);
   if (!isWhole || items.length === 0) throw unread();
   const members = [...new Set(items)].sort();
-  // Whether somebody is a guest can change, so it is asked anew each time.
+  // Whether somebody is a guest can change, so nothing older than a minute counts. Who is there at all is asked each time.
   const people =
     members.length <= MOST_ASKED
       ? await slack.people(c, a, members, { fresh: true })

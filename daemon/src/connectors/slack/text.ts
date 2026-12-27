@@ -49,7 +49,8 @@ const named = (sign: string, name: string, id: string): string =>
 function special(what: string, label: string): string {
   const [kind = '', id = ''] = what.split('^');
   if (['here', 'channel', 'everyone'].includes(kind)) return `@${kind}`;
-  if (kind === 'subteam') return label === '' ? `@${id}` : `${label.startsWith('@') ? '' : '@'}${label} (${id})`;
+  if (kind === 'subteam')
+    return label === '' ? `@${id}` : `${label.startsWith('@') ? '' : '@'}${label} (${id})`;
   return label;
 }
 
