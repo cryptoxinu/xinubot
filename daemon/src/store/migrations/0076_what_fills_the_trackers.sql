@@ -26,8 +26,6 @@ CREATE TABLE extracted_items (
   kind TEXT NOT NULL CHECK (kind IN ('mail', 'event')),
   -- A digest of what stood there: the same mail that comes once more has another id. Empty while it waits.
   content TEXT NOT NULL,
-  -- Normalized addresses only while open, so forgetting a person cancels even their older queued items.
-  pending_handles TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(pending_handles)),
   account_id TEXT NOT NULL,
   at INTEGER NOT NULL,
   -- failed: no answer of a model could be used, or no run has come to it.

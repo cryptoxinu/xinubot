@@ -91,6 +91,7 @@ export interface Revision {
   /** Null: there is no row any more. */
   after: Values | null;
   evidence: Evidence[];
+  stepConfirmedAt?: number;
   undoneBy: string | null;
   runId: string | null;
   deviceId: string | null;
@@ -114,6 +115,7 @@ export function revisionOf(row: Row): Revision {
     ...{ id: String(row['id']), recordId: String(row['record_id']), rev: Number(row['rev']) },
     ...{ before: side(parsed(row['before'])), after: side(parsed(row['after'])) },
     evidence: (Array.isArray(evidence) ? evidence : []) as unknown as Evidence[],
+    ...(typeof row['step_confirmed_at'] === 'number' ? { stepConfirmedAt: row['step_confirmed_at'] } : {}),
     ...{ undoneBy: text('undone_by'), runId: text('run_id'), deviceId: text('device_id') },
     ...{ changeId: String(row['change_id'] ?? ''), origin: String(row['origin']) as Origin },
     ...{ labels: labelsIn(row['labels']), at: Number(row['at']) },

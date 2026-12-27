@@ -69,14 +69,26 @@ const saidAt = (x: Revision | undefined): number =>
       : Math.max(...x.evidence.filter((e) => e.field === undefined).map((e) => e.observedAt), -1);
 
 /** What this item changes in a row that is there. What is older than what stands there changes nothing. */
-function changesOf(t: Tx, row: RowOf, { said, item }: From): Values {
+function changesOf(t: Tx, row: RowOf, { said, item, now }: From): Values {
   const by = deciders(revisionsOf(t, row.id));
   const isNewer = (field: string): boolean => item.at > saidAt(by.get(field));
   const out: Values = {};
   if (said.firm !== null && isEmpty(row.data['firm'])) out['firm'] = said.firm;
-  if (said.nextStep !== null && isNewer('next_step') && isNewer('next_step_due')) {
+  const step = by.get('next_step');
+  if (
+    said.nextStep !== null &&
+    isNewer('next_step') &&
+    isNewer('next_step_due') &&
+    item.at > (step?.stepConfirmedAt ?? -1)
+  ) {
     const isAnother = folded(said.nextStep) !== folded(textOf(row.data['next_step']));
     if (isAnother) out['next_step'] = said.nextStep;
+    // Remember agreement on this step without changing its author, evidence or visible revision.
+    else if (step !== undefined && (said.due === null || said.due === row.data['next_step_due']))
+      t.prepare('UPDATE record_history SET step_confirmed_at = ? WHERE id = ?').run([
+        Math.min(item.at, now),
+        step.id,
+      ]);
     // A different step retires the previous day. If either change needs consent, both wait.
     if (said.due !== null || isAnother) out['next_step_due'] = said.due;
   }

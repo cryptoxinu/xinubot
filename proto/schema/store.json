@@ -1636,7 +1636,8 @@
         "tries": { "type": "integer", "mark": "metadata" },
         "listed_at": { "type": "integer", "optional": true, "mark": "metadata" },
         "listed_by": { "type": "text", "optional": true, "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "previous_firings": { "type": "json", "mark": "metadata" }
       },
       "primaryKey": ["n"],
       "unique": [["space", "extractor", "ref"]]
@@ -1909,7 +1910,8 @@
         "device_id": { "type": "text", "optional": true, "mark": "metadata" },
         "change_id": { "type": "text", "mark": "metadata" },
         "at": { "type": "integer", "mark": "metadata" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "step_confirmed_at": { "type": "integer", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
     },

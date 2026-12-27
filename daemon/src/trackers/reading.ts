@@ -40,12 +40,13 @@ export function putWaiting(t: Tx, s: Shelf, x: Waiting & { handles: readonly str
 
 /**
  * Hands out the oldest of those that wait, so that what is newer has the last word. Nobody else has them meanwhile, and
- * the same firing gets them again when it was cut off. `by`: the firing.
+ * the current firing gets them again until another takes over. `by`: the firing.
  */
 export function takeWaiting(t: Tx, s: Shelf, o: { by: string; most: number; now: number }): Waiting[] {
   const free = [s.space, s.extractor, o.now - LISTED_MS, o.by];
-  const isFree =
-    "space = ?1 AND extractor = ?2 AND state = 'open' AND (listed_at IS NULL OR listed_at <= ?3 OR listed_by = ?4)";
+  const isFree = `space = ?1 AND extractor = ?2 AND state = 'open'
+     AND (listed_at IS NULL OR listed_at <= ?3 OR listed_by = ?4)
+     AND NOT EXISTS (SELECT 1 FROM json_each(previous_firings) WHERE value = ?4)`;
   t.prepare(
     `UPDATE extracted_items SET state = 'failed', pending_handles = '[]'
      WHERE ${isFree} AND listed_by IS NOT ?4 AND tries >= ${MOST_TRIES}`,
@@ -56,7 +57,10 @@ export function takeWaiting(t: Tx, s: Shelf, o: { by: string; most: number; now:
     )
     .all(free);
   const mark = t.prepare(
-    `UPDATE extracted_items SET tries = tries + (listed_by IS NOT ?2), listed_at = ?1, listed_by = ?2
+    `UPDATE extracted_items SET tries = tries + (listed_by IS NOT ?2),
+       previous_firings = CASE WHEN listed_by IS NULL OR listed_by = ?2 THEN previous_firings
+                               ELSE json_insert(previous_firings, '$[#]', listed_by) END,
+       listed_at = ?1, listed_by = ?2
      WHERE space = ?3 AND extractor = ?4 AND ref = ?5`,
   );
   return all.map((row) => {

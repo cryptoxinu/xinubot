@@ -466,3 +466,45 @@ test('migrate: a file of another program or a damaged one is refused', (t) => {
   writeFileSync(other.dir.database, 'not a database at all, but long enough to be read as one'.repeat(20));
   assert.throws(() => other.reopen(), codeIs('tool_failed'));
 });
+
+test('migrate.trackers: 0076 recovers only a unique sender in the same space and account', (t) => {
+  const migrations = shippedMigrations().filter((m) => m.version <= 76);
+  const old = tempStore(t, { migrations });
+  old.raw((db) => {
+    assert.equal(
+      db.prepare("SELECT value FROM meta WHERE key = 'migration:76'").get()?.['value'],
+      '5b9d56cebe1c5ee8e5ea9ee473a3c3ebc941266e104a13645b7ae06dae8b1d0c',
+    );
+    db.exec(`
+      INSERT INTO extracted_items (space, extractor, ref, kind, content, account_id, at, state, created_at)
+      VALUES ('work','pipeline','known','mail','','a',1,'open',1),
+             ('work','pipeline','other','mail','','a',1,'open',1),
+             ('work','pipeline','ambiguous','mail','','a',1,'open',1),
+             ('work','pipeline','meeting','event','','a',1,'open',1),
+             ('work','pipeline','read','mail','digest','a',1,'done',1);
+      INSERT INTO contact_times (space, address, kind, account_id, ref, at, created_at)
+      VALUES ('work','one@example.org','mail','a','known',1,1),
+             ('home','two@example.org','mail','a','known',1,1),
+             ('home','three@example.org','mail','a','other',1,1),
+             ('work','four@example.org','mail','b','other',1,1),
+             ('work','six@example.org','mail','a','ambiguous',1,1),
+             ('work','seven@example.org','mail','a','ambiguous',1,1),
+             ('work','five@example.org','event','a','meeting',1,1);
+    `);
+  });
+  old.close();
+  const next = tempStore(t, { dir: old.dir });
+  next.raw((db) => {
+    const rows = db.prepare('SELECT state, content, pending_handles FROM extracted_items ORDER BY n').all();
+    assert.deepEqual(
+      rows.map((r) => [r['state'], r['content'], r['pending_handles']]),
+      [
+        ['open', '', '["one@example.org"]'],
+        ['failed', '', '[]'],
+        ['failed', '', '[]'],
+        ['failed', '', '[]'],
+        ['done', 'digest', '[]'],
+      ],
+    );
+  });
+});

@@ -20,3 +20,21 @@ test('extract.gate: recovery of the same firing does not spend another try, even
   const row = x.store.readTx((r) => r.prepare('SELECT * FROM extracted_items').get());
   assert.deepEqual([row?.['tries'], row?.['state'], row?.['pending_handles']], [3, 'failed', '[]']);
 });
+
+test('extract.gate: a superseded firing cannot reclaim an expired lease or spend the last try', (t) => {
+  const x = tempStore(t);
+  const s = { space: 'work', extractor: 'pipeline' };
+  const at = x.clock.now();
+  const mail = { kind: 'mail' as const, ref: 'acc_1/t/m', accountId: 'acc_1', at };
+  x.store.tx((tx) => putWaiting(tx, s, { ...mail, handles: ['a@firm.example'] }, at));
+  const take = (by: string, hour: number) =>
+    x.store.tx((tx) => takeWaiting(tx, s, { by, most: 20, now: at + hour * 3_600_000 }));
+  assert.deepEqual(take('A', 0), [mail]);
+  assert.deepEqual(take('B', 1), [mail]);
+  x.reopen();
+  assert.deepEqual(take('A', 2), []);
+  assert.deepEqual(take('C', 2), [mail]);
+  assert.deepEqual(take('B', 3), []);
+  assert.deepEqual(take('C', 3), [mail]);
+  assert.deepEqual(take('D', 4), []);
+});
