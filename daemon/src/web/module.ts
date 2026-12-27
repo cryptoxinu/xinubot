@@ -197,7 +197,7 @@ export function webModule(o: WebOptions): DaemonModule {
       h.extend('toolRegistry', (r) => {
         r.register(search);
         r.register(fetch);
-        r.register(checkTool({ store }));
+        r.register(checkTool({ store, citations }));
       });
       registerFacts(FETCH_TOOL, 'fetch', ['address']);
       registerLinks(FETCH_TOOL, pageLinks);

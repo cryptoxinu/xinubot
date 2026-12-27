@@ -13,6 +13,13 @@ declare module '../host.ts' {
 interface List {
   byRef: Map<string, Citation>;
   byUrl: Map<string, string>;
+  /** The steps that gave each source. */
+  steps: Map<string, Set<string>>;
+}
+function given(list: List, ref: string, stepId: string): void {
+  const there = list.steps.get(ref);
+  if (there === undefined) list.steps.set(ref, new Set([stepId]));
+  else there.add(stepId);
 }
 const KEPT_RUNS = 100;
 const WEB_TOOLS = ['web_search', 'web_fetch', 'browser', 'weather', 'places'];
@@ -45,17 +52,18 @@ export class Citations {
     const steps = this.#store().readTx((r) =>
       r
         .prepare(
-          `SELECT result_blob, ended_at FROM steps WHERE run_id = ? AND kind = 'tool' AND status = 'done'
+          `SELECT id, result_blob, ended_at FROM steps WHERE run_id = ? AND kind = 'tool' AND status = 'done'
              AND tool IN (${WEB_TOOLS.map(() => '?').join(', ')}) AND result_blob IS NOT NULL ORDER BY n`,
         )
         .all([runId, ...WEB_TOOLS]),
     );
-    const list: List = { byRef: new Map(), byUrl: new Map() };
+    const list: List = { byRef: new Map(), byUrl: new Map(), steps: new Map() };
     for (const s of steps) {
       const { result } = await readJson<StoredCall>(this.#blobs(), String(s['result_blob']));
       for (const c of result === undefined ? [] : citedIn(result, Number(s['ended_at']))) {
         list.byRef.set(c.ref, c);
         list.byUrl.set(c.url, c.ref);
+        given(list, c.ref, String(s['id']));
       }
     }
     if (this.#runs.size >= KEPT_RUNS) this.#runs.delete([...this.#runs.keys()][0] ?? '');
@@ -63,18 +71,28 @@ export class Citations {
     return list;
   }
 
-  /** The marks of these sources. One that the run has already keeps its own. */
-  async mark(runId: string, found: readonly Omit<Citation, 'ref'>[]): Promise<string[]> {
+  /** The marks of these sources. One that the run has already keeps its own. `stepId`: the step whose result has them. */
+  async mark(runId: string, found: readonly Omit<Citation, 'ref'>[], stepId?: string): Promise<string[]> {
     const list = await this.load(runId);
     return found.map((c) => {
       const there = list.byUrl.get(c.url);
-      if (there !== undefined) return there;
+      if (there !== undefined) {
+        if (stepId !== undefined) given(list, there, stepId);
+        return there;
+      }
       const last = Math.max(0, ...[...list.byRef.keys()].map((k) => Number(k.slice(1))));
       const ref = `s${last + 1}`;
       list.byRef.set(ref, { ref, ...c });
       list.byUrl.set(c.url, ref);
+      if (stepId !== undefined) given(list, ref, stepId);
       return ref;
     });
+  }
+
+  /** The steps that gave one of these sources, so that nobody has to open the results of the others. */
+  async stepsOf(runId: string, refs: Iterable<string>): Promise<ReadonlySet<string>> {
+    const { steps } = await this.load(runId);
+    return new Set([...refs].flatMap((ref) => [...(steps.get(ref) ?? [])]));
   }
 
   /** Text of a bot with `[s3]` as a link to the third source. Code stays as it is. */

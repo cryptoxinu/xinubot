@@ -195,6 +195,7 @@ async function shown(
   const refs = await p.citations.mark(
     ctx.runId,
     read.map(({ page, retrievedAt }) => ({ url: page.finalUrl, title: page.title, retrievedAt })),
+    ctx.stepId,
   );
   const shares = fairly(read.map(({ page }) => Math.max(0, page.text.length - o.offset)));
   const texts: string[] = [];

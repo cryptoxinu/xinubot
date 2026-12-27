@@ -30,10 +30,11 @@
         "model": "background",
         "name": "A page that changes",
         "priority": "normal",
-        "prompt": "The named page has changed. Say in at most three lines what is different and whether it matters for what the owner is watching. Say nothing when only the layout moved.",
+        "prompt": "The named page has changed. Say in at most three lines what is different and whether it matters for what the owner is watching. Check each number and quote with web_check first. Say nothing when only the layout moved.",
         "slug": "watch-a-page",
         "tools": [
           "memory",
+          "web_check",
           "web_fetch"
         ],
         "trigger": {
@@ -67,10 +68,11 @@
         "model": "background",
         "name": "New facts about companies on a list",
         "priority": "normal",
-        "prompt": "Look for what became public in the last seven days about each company on the list. One line for each fact, with its source and date. Leave out a company with nothing new.",
+        "prompt": "Look for what became public in the last seven days about each company on the list. One line for each fact, with its source and date, checked with web_check first. Leave out a company with nothing new.",
         "slug": "companies-of-the-week",
         "tools": [
           "memory",
+          "web_check",
           "web_fetch",
           "web_search"
         ],
