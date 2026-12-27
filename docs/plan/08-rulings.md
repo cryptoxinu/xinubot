@@ -9593,11 +9593,13 @@ without a page: one request with a fixed text, to one address that the signature
 5. **One request and nothing with it.** `POST` with the body `List-Unsubscribe=One-Click`, over https at the usual port, by the
    guarded dialer, which refuses private addresses, names of this network and what controls Xinu Bot. An address with a name or a
    password in it is refused. No cookie, no sign-in, no language, no word of who the owner is.
-6. **No other address is asked.** An answer that leads elsewhere is not followed and counts as a no. What the server writes is not
-   read: only its number counts, and no word of it comes to a bot or into a log.
+6. **No other address is asked, and only a clear no is a no.** A 4xx other than 408 is a no. A 3xx, 408 or 5xx leaves it unknown;
+   it is not followed and not sent again. The reason: the owner must not be told that they are still on a list when nobody knows.
+   What the server writes is not read: only its number counts, and no word of it comes to a bot or into a log.
 7. **What the owner hears** is what is known. A number from 200 to 299: "The list was asked to take you off". Whether it does so,
-   nobody can say, so it is never called done. Another number: the list did not take it. No answer: nobody knows, and nothing
-   goes out again by itself. The same request twice does no harm, so the owner may ask once more, with a new card.
+   nobody can say, so it is never called done. A 4xx other than 408 is a no: "The list did not take it". A 3xx, 408 or 5xx leaves
+   it unknown; it is not followed and not sent again. The same holds when no answer comes: nobody knows. The same request twice does
+   no harm, so the owner may ask once more, with a new card.
 8. **The address is a key.** Whoever has it can take the owner off the list, and it may hold their mail address. It is in no
    result of a tool, no prompt, no card and no log. A bot names the mail and never an address; the action holds the host and a
    digest of the address.
