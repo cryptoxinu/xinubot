@@ -26,6 +26,8 @@ export type MetaKey =
   | `house_near:${string}`
   /** Who has a bot's computer (L54). */
   | `computer:${string}`
+  /** What the owner has said of a bot that is being made, by where it stands (L27b). */
+  | `bot_interview:${string}`
   | `card_notify:${string}`
   | `trip_desk:${string}`
   | `card_notify_op:${string}`
