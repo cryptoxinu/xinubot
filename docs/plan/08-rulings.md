@@ -9517,8 +9517,9 @@ program of its own does it, `xinu-near`.
     interface on which the thing was heard. With a VPN the same numbers can lead to a machine somewhere else.
 12. **A key goes to another address only after a yes.** The first address needs none. An address is known from the moment the key
     is handed over for it, whether anything answers or not, and in each home by itself. At any other nothing is sent, and a card
-    asks the owner: one an hour at most for each thing, and after a no the same address is not asked about for a day, whatever
-    was asked in between (amended by CHANGES 1238). Whether the address is known is asked once more right before the line is
+    asks the owner: one an hour at most for each thing, in all homes together (CHANGES 1367), and after a no the same address
+    is not asked about for a day, whatever was asked in between (amended by CHANGES 1238). When nothing of what is kept can be
+    read, each home waits for a yes of its own (CHANGES 1367). Whether the address is known is asked once more right before the line is
     written. Without a key the request goes, and the owner gets one line. At the first use, at another address and before the
     owner signs, the house listens for both of its two seconds, as the real thing may be silent for the first. Place and name
     count only when one answer has both.

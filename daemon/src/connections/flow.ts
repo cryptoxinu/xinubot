@@ -22,7 +22,7 @@ import {
   scopesIn,
 } from './oauth.ts';
 import type { Parts } from './parts.ts';
-import { descriptorOf, guideOf, suiteOf } from './registry.ts';
+import { beginning, descriptorOf, guideOf, suiteOf } from './registry.ts';
 import { type Access, draftOf, serviceOf } from './renewal.ts';
 import { Registrations, waysBack } from './registrations.ts';
 import type { Removals } from './remove.ts';
@@ -50,6 +50,7 @@ import type {
   OAuthRequest,
   OAuthStart,
   Proof,
+  Questions,
   Redirect,
   SignInAnswer,
   Slot,
@@ -323,8 +324,9 @@ export class Flow {
   /** Tries what the owner has typed for a key service (rule 12). Values that work stay in use when these do not. */
   async tryEntered(root: Account, by: By): Promise<SignInAnswer> {
     const target = await this.#targetOf(root.id);
-    const { entered = {}, slots } = await this.#p.bundles.read(root.id);
     const d = target.parts[0]?.d;
+    const asks = d === undefined ? undefined : beginning(d, root);
+    const { entered = {}, slots } = await this.#p.bundles.read(root.id);
     const wanted = d?.signIn === 'none' ? [] : (d?.entries ?? [ONE_KEY]);
     const before = slots[stateOf(root).inForce]?.entries ?? {};
     const given = Object.fromEntries(
@@ -340,7 +342,7 @@ export class Flow {
       ...{ client: null, secret: null, phase: 'exchange' },
     });
     try {
-      return await this.#settle(attempt, { entries: given }, undefined);
+      return await this.#settle(attempt, { entries: given }, undefined, asks);
     } catch (e) {
       this.attempts.drop(attempt);
       const met = reasonOf(e);
@@ -361,6 +363,7 @@ export class Flow {
     attempt: Attempt,
     slot: Slot,
     registration: Record<string, string> | undefined,
+    asks?: Questions,
   ): Promise<SignInAnswer> {
     const c = draftOf(slot);
     let key: string | null | undefined;
@@ -397,7 +400,7 @@ export class Flow {
         throw new ConnectionError('more_access_needed', { part: missing.d.id, kept: 'yes' });
       const good = asked.find((x) => allowed.get(x.row.id) === 'yes');
       if (good === undefined) throw new ConnectionError('denied_by_owner');
-      const proof = await good.d.proof(good.row, c, identity);
+      const proof = await (asks ?? good.d).proof(good.row, c, identity);
       FAULT: fault('proved');
       const passed: Passed = {
         at: this.#p.clock.now(),
@@ -427,7 +430,7 @@ export class Flow {
   }
 
   /** A fresh proof of an account that works, for the one answer that asked for it. */
-  async proofOf(d: ConnectionDescriptor, a: Account, c: Credentials): Promise<Proof> {
+  async proofOf(d: Pick<Questions, 'proof'>, a: Account, c: Credentials): Promise<Proof> {
     const proof = await d.proof(a, c);
     const { keep } = proof;
     if (keep !== undefined) this.#p.store().tx(keep);
