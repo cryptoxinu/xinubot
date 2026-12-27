@@ -1,7 +1,7 @@
 import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { realpathSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
-import { ONLY_OWN_PROCESSES } from '../tools/shell/profile.ts';
+import { STARTS_ALONE } from '../tools/shell/profile.ts';
 
 /** What the build names: the program, and the file of the model with its digest. */
 export interface ModelFiles {
@@ -15,22 +15,24 @@ const text = (s: string): string => `"${s.replace(/[\\"]/g, '\\$&')}"`;
 /** Computing on the graphics part of the Mac. */
 const GRAPHICS = [
   '(allow iokit-open (iokit-user-client-class "AGXDeviceUserClient") (iokit-user-client-class "IOSurfaceRootUserClient"))',
-  '(allow mach-lookup (global-name "com.apple.MTLCompilerService"))',
+  '(allow iokit-get-properties)',
+  // It belongs to Metal, which makes the programs for that part in it.
+  '(allow mach-lookup (xpc-service-name "com.apple.MTLCompilerService"))',
 ];
 
 /**
  * What the program may do: read itself, the system's libraries and the model, and open its own socket. The rest is
- * refused, every address of a network above all. Only with `graphics` it reaches the graphics part.
+ * refused, every address of a network and every service of the Mac above all. Only with `graphics` it reaches the
+ * graphics part.
  */
 export function profileFor(p: { program: string; file: string; socket: string; graphics?: boolean }): string {
   return [
     '(version 1)',
     '(deny default)',
-    '(import "system.sb")',
-    '(allow sysctl-read)',
-    ...ONLY_OWN_PROCESSES,
+    ...STARTS_ALONE,
     `(allow process-exec* (literal ${text(p.program)}))`,
-    `(allow file-read* (subpath ${text(dirname(p.program))}) (literal ${text(p.file)}) (literal "/"))`,
+    `(allow file-read* (subpath ${text(dirname(p.program))}) (literal ${text(p.file)}))`,
+    `(allow file-read-metadata ${[p.program, p.file, p.socket].map((path) => `(path-ancestors ${text(path)})`).join(' ')})`,
     `(allow file-read* file-write* (literal ${text(p.socket)}))`,
     ...(p.graphics === true ? GRAPHICS : []),
     '(deny network*)',
