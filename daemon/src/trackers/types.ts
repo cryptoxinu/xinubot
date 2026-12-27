@@ -106,6 +106,8 @@ export interface Evidence {
     | 'connection';
   /** Of the owner: the message. Of a file: its digest and the line, `<digest>:<line>`. */
   ref: string;
+  /** The mailbox that returned this message id, when known. */
+  account?: string;
   senderDomain?: string;
   /** Of what stood there. */
   digest: string;

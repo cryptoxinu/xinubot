@@ -8,6 +8,7 @@ import { isPictureFile } from '../tools/files/kinds.ts';
 import type { StoredCall } from '../tools/stored.ts';
 import { FIGURES } from '../voices/claims.ts';
 import { metricMail, requireMailFigure } from './metric-mail.ts';
+import { isReceipts, receiptAccount } from './receipts.ts';
 import { askedBy } from './said.ts';
 import { refuse } from './schema.ts';
 import { type Collection, type Evidence, type FieldDef, type Values, isEmpty, textOf } from './types.ts';
@@ -28,6 +29,7 @@ const NO_SOURCE = new Set(['tracker', 'tool_search', 'send_card', 'draft_message
 
 interface Source {
   kind: Evidence['kind'];
+  account?: string;
   text: string;
   at: number;
 }
@@ -38,6 +40,7 @@ function resultWith(
   runId: string,
   ref: string,
   figure: boolean,
+  receipt?: { digest?: string },
 ): Source | null {
   const steps = r
     .prepare(
@@ -59,12 +62,35 @@ function resultWith(
     }
     const text = result.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n');
     if (!text.includes(ref)) continue;
+    if (receipt?.digest !== undefined && (tool !== 'mail' || sha256Hex(text) !== receipt.digest)) continue;
+    let account: string | null | undefined;
+    if (tool === 'mail' && receipt !== undefined) {
+      const first = result.content[0];
+      if (first?.type !== 'text') continue;
+      // A shortened result joins all blocks. Its saved whole starts with one line of JSON facts.
+      const full = result.full === undefined ? null : blobs.readNow(result.full);
+      const facts = full === null ? first.text : (new TextDecoder().decode(full).split('\n', 1)[0] ?? '');
+      account = receiptAccount(facts, ref, receipt.digest !== undefined);
+      if (account === null) continue;
+    }
     return {
+      ...(account === undefined ? {} : { account }),
       ...{ kind: KINDS.find(([form]) => form.test(tool))?.[1] ?? 'text', text },
       at: Number(s['ended_at'] ?? 0),
     };
   }
   return null;
+}
+
+// A legacy row can only be attributed by the exact result that its first revision cited.
+export function originalAccount(
+  r: Reader,
+  blobs: Pick<BlobStore, 'readNow'>,
+  runId: string,
+  ref: string,
+  digest: string,
+): string | undefined {
+  return resultWith(r, blobs, runId, ref, false, { digest })?.account;
 }
 
 /** The message in which the owner gave this picture to the run, or null. */
@@ -159,7 +185,14 @@ export function evidenceFor(
     const found: Source | null =
       message !== null && photo !== null
         ? { kind: 'picture', text: photo, at: now }
-        : resultWith(r, blobs, runId, source, collection.slug === FIGURES);
+        : resultWith(
+            r,
+            blobs,
+            runId,
+            source,
+            collection.slug === FIGURES,
+            isReceipts(collection) ? {} : undefined,
+          );
     if (found === null)
       return refuse('source', 'is a reference that a result of this run gave, such as the id of a mail');
     if (collection.slug === FIGURES && found.kind === 'mail') {
@@ -174,6 +207,7 @@ export function evidenceFor(
     }
     const of: Evidence = {
       ...{ kind: found.kind, ref: source, digest: sha256Hex(found.text) },
+      ...(found.account === undefined ? {} : { account: found.account }),
       observedAt: found.at === 0 ? now : found.at,
     };
     const unsaid = fields.flatMap(({ f, v }) => (says(found.text, f, v) ? [] : [f.name]));

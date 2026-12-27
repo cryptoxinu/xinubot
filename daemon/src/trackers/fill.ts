@@ -3,6 +3,7 @@ import { SEPARATORS, type Separator, shapeOf } from '../documents/csv/read.ts';
 import type { WholeCell, WholeTable } from '../documents/query/whole.ts';
 import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
+import { keyFieldsOf } from './receipts.ts';
 import { findRow } from './rows.ts';
 import { refuse } from './schema.ts';
 import { Keys, type RecordStore } from './store.ts';
@@ -84,7 +85,7 @@ const isSure = (cell: WholeCell): boolean => cell.status === 'ok' || cell.status
 
 /** What the cells of a table give to the fields that its columns go into. */
 export function listOf(c: Collection, table: WholeTable, fields: readonly (FieldDef | null)[]): List {
-  const { key: keyFields } = c.schema;
+  const keyFields = keyFieldsOf(c);
   if (!fields.some((f) => f !== null && keyFields.includes(f.name)))
     refuse('columns', `need one for ${keyFields.join(' or ')}, which tells the rows apart`);
   const out: List = { rows: [], leftOut: table.leftOut };
@@ -127,7 +128,8 @@ export function fillRows(
     now: number;
   },
 ): Filled {
-  const { key: keyFields, protected: guarded } = c.schema;
+  const keyFields = keyFieldsOf(c);
+  const { protected: guarded } = c.schema;
   const keys = new Keys(t, c);
   const seen = new Set<string>();
   const out: Filled = {

@@ -5,7 +5,7 @@ import { XinuError } from '../errors.ts';
 import type { NewId } from '../ids.ts';
 import { modeOf } from '../policy/settings.ts';
 import type { Clock } from '../ports.ts';
-import type { Tx } from '../store/index.ts';
+import type { BlobStore, Tx } from '../store/index.ts';
 import { threadOfMessage, threadOfRun } from '../store/talks.ts';
 import {
   type Revision,
@@ -20,8 +20,9 @@ import {
 import { bringBack } from './at-rest.ts';
 import { TRIPS } from './domains.ts';
 import { isApproved, keepsDrafts } from './drafts.ts';
+import { originalAccount } from './evidence.ts';
 import type { Keeper, WrittenBy } from './keeper.ts';
-import { receiptMail, receiptMails } from './receipts.ts';
+import { type OriginalAccount, keyFieldsOf, mailOf, receiptMail, receiptMails } from './receipts.ts';
 import { checkedValues, fieldIn, refuse } from './schema.ts';
 import { refreshTrips } from './trip-card.ts';
 import {
@@ -42,6 +43,7 @@ FAULT: defineFaultPoints('trackers', ['tracker_after_row', 'tracker_after_histor
 
 export interface StoreParts {
   clock: Clock;
+  blobs(): Pick<BlobStore, 'readNow'>;
   newId: NewId;
   /** Makes a tracker of this name from its template when there is one. Null: there is none. */
   fromTemplate(t: Tx, w: { space: string; slug: string; changeId: string } & By): Collection | null;
@@ -87,16 +89,16 @@ export function requireRight(r: Reader, c: Collection, bot: string): void {
 /** The rows of one tracker by their key, for a write of many. */
 export class Keys {
   readonly #by = new Map<string, string>();
-  readonly #c: Collection;
+  readonly #fields: readonly string[];
   readonly #mails: Map<string, string> | null;
-  constructor(r: Reader, c: Collection) {
-    this.#c = c;
-    this.#mails = receiptMails(r, c);
+  constructor(r: Reader, c: Collection, original?: OriginalAccount) {
+    this.#fields = keyFieldsOf(c);
+    this.#mails = receiptMails(r, c, original);
     for (const row of liveRows(r, c)) this.add(row.id, row.data);
   }
   of(data: Values, mail?: string): string {
     if (mail !== undefined) return `mail:${mail}`;
-    return JSON.stringify(this.#c.schema.key.map((k) => keyText(data[k])));
+    return JSON.stringify(this.#fields.map((k) => keyText(data[k])));
   }
   find(data: Values, id?: string): string | null {
     const mail = id === undefined ? undefined : this.#mails?.get(id);
@@ -170,6 +172,16 @@ export class RecordStore {
     this.#p = p;
   }
 
+  /** Only look up old results for the message being imported. Undo may restore several messages. */
+  keys(r: Reader, c: Collection, evidence?: readonly Evidence[]): Keys {
+    const mail = evidence === undefined ? undefined : mailOf(evidence);
+    return new Keys(r, c, (runId, ref, digest) =>
+      evidence !== undefined && mail?.ref !== ref
+        ? undefined
+        : originalAccount(r, this.#p.blobs(), runId, ref, digest),
+    );
+  }
+
   /** One id for all that one change writes. */
   newChange(): string {
     return this.#p.newId('rec').slice(4);
@@ -236,7 +248,8 @@ export class RecordStore {
       )
         throw new XinuError('policy_blocked', `only the owner sets ${f}`, { reason: 'owner_only', field: f });
     const checked = { key: checkedValues(c, w.key), values: checkedValues(c, w.values) };
-    const odd = Object.keys(checked.key).find((k) => !schema.key.includes(k));
+    const keyFields = keyFieldsOf(c);
+    const odd = Object.keys(checked.key).find((k) => !keyFields.includes(k));
     if (odd !== undefined) refuse(odd, 'is no field of the key');
     const how = writtenBy(w, way);
     const keeper = this.#p.keeperOf(c.slug, how);
@@ -264,7 +277,7 @@ export class RecordStore {
         ...{ proposals: [], empty: [], older: true },
       };
     const wanted = row === null ? { ...cleaned(t, key, thread), ...values } : values;
-    if (row === null && schema.key.every((k) => isEmpty(wanted[k])))
+    if (row === null && keyFields.every((k) => isEmpty(wanted[k])))
       refuse(schema.key[0] ?? 'key', 'has to say which row it is');
 
     const was: Values = row?.data ?? {};
@@ -344,11 +357,12 @@ export class RecordStore {
     if (row !== null && Object.keys(take).length === 0)
       return { id: row.id, rev: row.rev, change: 'unchanged' };
     const data = withValues(row?.data ?? {}, take);
-    if (row !== null && c.schema.key.some((k) => k in take)) {
+    const keyFields = keyFieldsOf(c);
+    if (row !== null && keyFields.some((k) => k in take)) {
       const other = (way.keys ?? new Keys(t, c)).find(data, row.id);
       if (other !== null && other !== row.id)
         throw new XinuError('conflict', 'another row has this key', { reason: 'key_taken', id: other });
-      if (c.schema.key.every((k) => isEmpty(data[k])))
+      if (keyFields.every((k) => isEmpty(data[k])))
         refuse(c.schema.key[0] ?? 'key', 'has to say which row it is');
     }
     const id = row?.id ?? this.#p.newId('rec');
@@ -466,7 +480,7 @@ export class RecordStore {
     return row;
   }
   #byKey(t: Tx, c: Collection, w: Pick<WriteRequest, 'key' | 'values' | 'evidence'>, way: Way): RowOf | null {
-    const id = (way.keys ?? new Keys(t, c)).forWrite(w.key, w.values, w.evidence);
+    const id = (way.keys ?? this.keys(t, c, w.evidence)).forWrite(w.key, w.values, w.evidence);
     return id === null ? null : findRow(t, id);
   }
   /** A person is one of the same space. */

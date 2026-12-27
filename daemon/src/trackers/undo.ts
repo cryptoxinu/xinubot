@@ -4,6 +4,7 @@ import { XinuError } from '../errors.ts';
 import type { Tx } from '../store/index.ts';
 import { unionLabels } from '../store/tx.ts';
 import { NONE } from '../tools/labels.ts';
+import { keyFieldsOf } from './receipts.ts';
 import {
   type Revision,
   countRows,
@@ -15,7 +16,7 @@ import {
   revisionOf,
   revisionsOf,
 } from './rows.ts';
-import { type By, Keys, type RecordStore, inTheWay, withValues } from './store.ts';
+import { type By, type Keys, type RecordStore, inTheWay, withValues } from './store.ts';
 import type { Collection, Evidence, RowOf, Written } from './types.ts';
 
 /** The newest that is neither undone nor an Undo itself: what Undo would take back now. */
@@ -131,10 +132,12 @@ export class Undo {
     if (
       wasThere &&
       c !== null &&
-      (last.after === null || c.schema.key.some((k) => k in (last.before ?? {})))
+      (last.after === null || keyFieldsOf(c).some((k) => k in (last.before ?? {})))
     ) {
       const name = `${c.space}/${c.slug}`;
-      const keys = w.keys?.get(name) ?? new Keys(t, c);
+      const keys =
+        w.keys?.get(name) ??
+        this.#store.keys(t, c, w.keys === undefined ? revisions[0]?.evidence : undefined);
       w.keys?.set(name, keys);
       const other = keys.find(data, row.id);
       if (other !== null && other !== row.id)

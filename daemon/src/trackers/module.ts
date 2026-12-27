@@ -116,6 +116,7 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
   const files = new TrackerFiles({ home, clock, log: () => h.log, templates });
   const keepers = new Keepers((slug) => files.template(slug)?.keptBy);
   const store: RecordStore = new RecordStore({
+    blobs: () => h.port('blobs'),
     ...{ clock, newId: idMaker(clock), saidOn, givenOn, keeperOf: (slug, by) => keepers.of(slug, by) },
     fromTemplate(t, { space, slug, changeId, runId, deviceId }) {
       const bot = runId === undefined ? null : botOf(t, runId);
