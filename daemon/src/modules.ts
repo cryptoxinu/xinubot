@@ -41,6 +41,7 @@ import { modelControlModule } from './model-control/module.ts';
 import { hostModule } from './host/module.ts';
 import { upModule } from './host/up.ts';
 import { houseModule } from './house/module.ts';
+import { houseRulesModule } from './house/rules/module.ts';
 import { moneyModule } from './money/module.ts';
 import { sheetLinksModule } from './sheet-links/module.ts';
 import { systemsModule } from './systems/module.ts';
@@ -297,6 +298,8 @@ export const modules = (o: {
           // Nothing begins by itself while a daemon waits.
           { module: schedulerModule({ dir: o.dir }) },
           { module: triggersModule({ dir: o.dir, hookPort: o.hookPort ?? besides(o.address) }) },
+          // What the owner says that his home does by itself (L92b).
+          { module: houseRulesModule() },
           // What the owner says about reminders (L91a), above the scheduler that keeps them.
           { module: attentionModule() },
         ]

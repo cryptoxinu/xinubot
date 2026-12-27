@@ -102,6 +102,11 @@ export function tellIn(p: Parts, t: Tx, s: Stored): string {
   return there ?? threadFor(p, t, s, inForce(p, t, s) ?? { name: s.slug });
 }
 
+/** A rule for the home that set itself off again and again. */
+export const LOOP = 'house_loop';
+/** The house sets and ends these by itself, and says once how many rules stand still by them, and not a card for each. */
+const OF_THE_HOUSE: readonly string[] = ['house_away', 'house_no_answer'];
+
 /** Causes that end by nothing but the owner's word. */
 export const WAITS_FOR_OWNER: readonly string[] = [
   'budget',
@@ -110,6 +115,7 @@ export const WAITS_FOR_OWNER: readonly string[] = [
   'check_failed',
   'model',
   'device',
+  LOOP,
 ];
 /** Those that stand until the owner starts them, and whose card they have put away. */
 export const waitingForOwner = (r: Reader): Stored[] =>
@@ -218,7 +224,8 @@ export class StoredHolds implements Holds {
       t.prepare("SELECT 1 AS n FROM cards WHERE id = ? AND state = 'open'").get([there]) !== undefined;
     const isToldThere = audienceOf(t, s) === 'space' && isMandateOver(t, s);
     const others = s.holds.filter(
-      (h) => h.cause !== 'owner' && h.cause !== 'device' && !(h.cause === 'mandate' && isToldThere),
+      (h) =>
+        !['owner', 'device', ...OF_THE_HOUSE].includes(h.cause) && !(h.cause === 'mandate' && isToldThere),
     );
     if (others.length === 0) {
       if (isOpen) t.updateCard(there, { state: 'superseded' });

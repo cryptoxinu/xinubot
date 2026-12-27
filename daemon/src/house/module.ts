@@ -163,8 +163,14 @@ function build(h: Host, host: HostSide, near: NearSide | undefined): House {
   });
 
   h.provide('house', house);
+  h.provide('houseTalk', talk);
   h.extend('toolRegistry', (r) =>
-    r.register(houseTool({ house, talk, store, describing, labels: () => h.port('labels') })),
+    r.register(
+      houseTool({
+        ...{ house, talk, store, describing, labels: () => h.port('labels') },
+        rules: () => h.optional('houseRules'),
+      }),
+    ),
   );
   h.extend('updates', (u) =>
     u.onAgain('house', async (refs) => {

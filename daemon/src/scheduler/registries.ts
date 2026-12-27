@@ -1,4 +1,4 @@
-import type { Json, JsonObject, Labels } from '@xinu/proto';
+import type { Json, JsonObject, Labels, ProposedRule } from '@xinu/proto';
 import { type FiredBy, type RunCause, causeOfJob, firedBy } from '../engine/origin.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
@@ -57,19 +57,27 @@ export interface JobOutput {
   wake?: { context: string };
   /** Of what it has read beside its input. */
   labels?: Labels;
+  /** It did nothing, for this reason: it stands in the row of the firing as if it had never begun. */
+  over?: 'missed';
 }
 /** Of a sentence that says what a job does: words of ours, and names and values as they are. */
 export type Span = { text: string } | { name: string };
 export interface JobParts {
-  /** Throws `invalid_argument` for parameters it cannot work with. `at`: where it would run, when that is known. */
-  check?(params: JsonObject, at?: { r: Reader; bot: string; space: string }): void;
+  /**
+   * Throws `invalid_argument` for parameters it cannot work with. `at`: where it would run, when that is known, and `a`: the
+   * version that would do it.
+   */
+  check?(params: JsonObject, at?: { r: Reader; bot: string; space: string; a?: Automation }): void;
   /**
    * `free`: it calls no model, reads and writes nothing of the owner's, tells only them and needs no network (rule 60).
-   * Whoever says nothing is not free.
+   * Whoever says nothing is not free. `tap`: it changes something of the owner's that needs no signature, so a tap of theirs
+   * turns it on.
    */
-  effectOf?(params: JsonObject): 'free' | 'asks';
+  effectOf?(params: JsonObject): 'free' | 'tap' | 'asks';
   /** What it does, for the sheet that the owner signs. */
-  describe?(params: JsonObject): Span[];
+  describe?(params: JsonObject, r?: Reader): Span[];
+  /** Of a rule: what the card of its proposal shows beside that. */
+  ruleOf?(r: Reader, a: Automation, bot: string): ProposedRule;
   /** Throws when work with these labels may not propose it, before any card is made. */
   mayPropose?(params: JsonObject, labels: Labels): void;
   /** In the transaction that would tell the owner. One that is moved comes again then, with the same key. */
