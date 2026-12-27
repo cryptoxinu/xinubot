@@ -87,7 +87,7 @@ test('github.identity: no MCP or suite credential can be used, even with a token
   const a = row((await x.add(service)).id);
   assert.ok(a.connection);
   const d = descriptorNamed(service);
-  assert.ok(d?.identity);
+  assert.ok(typeof d?.identity === 'function');
   const c = draftOf({ entries: { token } });
   assert.equal(await d.granted?.(a, c, null, 'read_write'), 'no');
   assert.throws(() => githubOwnerOf(a), refused('key_missing'));
