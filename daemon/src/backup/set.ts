@@ -98,8 +98,15 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   ...['blob_notes', 'picture_refs', 'picture_reads'],
 ]);
 
-/** Their rows are deleted in the copy. `blob`: the column with a file that the row holds a reference to. */
-export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>> = {
+/** Of a table whose rows are deleted in the copy. */
+export interface LeftOut {
+  why: string;
+  /** The column with a file that the row holds a reference to. */
+  blob?: string;
+  /** The few rows that stay, and what of them does not. A file goes in any case. */
+  keeps?: { where: string; without: string };
+}
+export const TABLES_OUT: Readonly<Record<string, LeftOut>> = {
   cache: { why: 'copies of what the web says, fetched again', blob: 'blob' },
   // The owner was promised them for 30 days, and a set lives longer. A restore ends the offer of Undo.
   kept_files: { why: 'earlier versions of files that are not ours, for a short time', blob: 'old_blob' },
@@ -107,6 +114,13 @@ export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>
   doc_edits: {
     why: 'changes of files that are not ours, with their earlier versions, for a short time',
     blob: 'earlier',
+    // What went out to a service and is not known yet: without its row nobody could look for it after a restore, and the same
+    // rows would go into a sheet twice. The file as it was before stays out.
+    keeps: {
+      where: `online IS NOT NULL AND action_id IN (
+        SELECT id FROM actions WHERE state IN ('dispatched', 'unconfirmed'))`,
+      without: 'earlier = NULL',
+    },
   },
   // After a restore a conversation reads the file again before it changes it.
   online_reads: { why: 'which files online a conversation has read, for a short time' },
