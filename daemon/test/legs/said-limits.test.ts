@@ -121,14 +121,17 @@ test('legs.said_limits: what a run gets', async (t) => {
       assert.equal(x.leg(w.ctx), null);
       const [line] = x.lines(w.run.id);
       assert.equal(line?.['limitMicro'], DOLLAR);
-      assert.match(String(line['line']), /^The limit is \$1\.00, which is all that is left of today\. Three/);
+      assert.match(
+        JSON.stringify(line['line']),
+        /^"The limit is \$1\.00, which is all that is left of today\. Three/,
+      );
       await w.end();
       // With room for it, it is what was signed.
       x.limit('day', 50);
       const more = await atWork(x);
       assert.equal(x.run(more.run.id).budgetMicro, 10 * DOLLAR);
       assert.equal(x.leg(more.ctx), null);
-      assert.match(String(x.lines(more.run.id)[0]?.['line']), /^Three/);
+      assert.match(JSON.stringify(x.lines(more.run.id)[0]?.['line']), /^"Three/);
       await more.end();
     },
   );
