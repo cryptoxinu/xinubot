@@ -102,6 +102,9 @@ test('permissions.table: a command line answers questions and notices only, and 
   assert.deepEqual(await cli.call('POST', '/sync/ledger', { entries: [] }), { applied: [], open: [] });
 });
 
+/** What the gateway serves itself. */
+const GATEWAYS = ['POST /resume', 'POST /devices/enrol', 'PUT /link/relay', 'PUT /owner-place'];
+
 test('approval_key.k_routes: every route marked K asks for the right signature', async (t) => {
   const done: string[] = [];
   const own = ALL.filter(
@@ -110,7 +113,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
   const { g, phone, add } = await paired(t, {
     wire: () => {
       for (const { id } of own) {
-        if (['POST /resume', 'POST /devices/enrol', 'PUT /link/relay'].includes(id)) continue;
+        if (GATEWAYS.includes(id)) continue;
         mount(id, {
           handle: (_t, _q, c) => {
             done.push(`${id} ${c.signed?.kind ?? 'unsigned'}`);
@@ -155,7 +158,7 @@ test('approval_key.k_routes: every route marked K asks for the right signature',
     assert.equal(await call(good), 'done', id);
     assert.equal(await call(good), 'conflict', `${id}: a used nonce`);
   }
-  assert.equal(done.length, own.length - 3);
+  assert.equal(done.length, own.length - GATEWAYS.length);
   assert.ok(done.every((d) => !d.endsWith('unsigned')));
   // Used up for good, a restart included.
   const again = phone.own({ kind: 'resume' });
