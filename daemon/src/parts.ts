@@ -56,5 +56,14 @@ export const PARTS: Readonly<Record<string, string>> = {
   push: 'Notices to your phone',
 };
 
+/**
+ * Those of them that take back what a device did that was never the owner's. While one is missing nothing of its own is
+ * taken back, so that is written down and done at the next start that has it, before it begins to work (R-665).
+ */
+export const TAKES_BACK: readonly string[] = [
+  ...['model-control', 'core-tools', 'house', 'trackers', 'sheet-links', 'systems', 'connections'],
+  ...['memory', 'scheduler'],
+];
+
 /** What Health says of one that this start is without. Why stands in the log. */
 export const OUT = 'It is not available now. The rest works, and the next start tries it again.';
