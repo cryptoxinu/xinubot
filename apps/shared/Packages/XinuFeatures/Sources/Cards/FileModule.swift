@@ -205,7 +205,7 @@ struct FileRow: View {
             load { saved = SavedFile(data: $0) }
           }
           ShareLink(
-            item: SharedFile(file, host: stage.host), preview: SharePreview(file.name))
+            item: SharedFile(file, from: stage), preview: SharePreview(file.name))
         } label: {
           Label("Open or save", systemImage: "ellipsis").labelStyle(.iconOnly)
             .foregroundStyle(Tint.text2)

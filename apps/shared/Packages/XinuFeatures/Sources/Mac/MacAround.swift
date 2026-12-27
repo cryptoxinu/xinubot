@@ -65,6 +65,9 @@ public final class MacAround {
     return open != nil
   }
 
+  /// Another app handed something over before the app was open.
+  public var hasArrivals: Bool { !arrivals.isEmpty }
+
   /// Puts the quick question in front, with what another app handed over. False: the app stayed locked.
   public func ask(with arrival: QuickArrival? = nil) async -> Bool {
     if let arrival, !isUnpaired { arrivals.append(arrival) }

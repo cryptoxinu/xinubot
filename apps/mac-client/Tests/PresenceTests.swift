@@ -95,6 +95,57 @@ extension WindowTests {
     #expect(presence.menuBar.panel.isShown && presence.around.options.asksLogin)
   }
 
+  // MARK: The Dock icon
+
+  /// The system tells the app and its window of the same files. They stand in one question, each once.
+  @Test func filesOnTheDockIconStandInOneQuestion() async throws {
+    let app = try await TestWindow()
+    let presence = try await presence(app)
+    defer { presence.stop() }
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let files = ["One.txt", "Two.txt"].map { folder.appending(path: $0) }
+    for file in files { try Data("Words".utf8).write(to: file) }
+    let talks = await app.demo.daemon.threads.count
+    presence.take(files: files)
+    for file in files { presence.take(files: [file]) }
+    presence.take(files: [URL(string: "https://example.com")!])
+    try await app.wait("both are there") {
+      presence.around.open?.quick.fileNames == ["One.txt", "Two.txt"]
+    }
+    #expect(presence.quick.panel.isShown)
+    #expect(await app.demo.daemon.threads.count == talks, "nothing is sent")
+  }
+
+  /// They came while the app was locked, and the owner opens it by the window.
+  @Test func filesWaitForTheOwner() async throws {
+    let app = try await TestWindow()
+    let presence = try await presence(app)
+    defer { presence.stop() }
+    app.session.send(.locked)
+    try await app.wait("locked") { presence.around.open == nil }
+    app.session.set(opens: false)
+    let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).txt")
+    try Data("Words".utf8).write(to: file)
+    defer { try? FileManager.default.removeItem(at: file) }
+    presence.take(files: [file])
+    try await app.wait("they wait") { presence.around.hasArrivals }
+    #expect(!presence.quick.panel.isShown)
+    app.session.set(opens: true)
+    await app.demo.client.unlock()
+    try await app.wait("the question is there") { presence.quick.panel.isShown }
+    try await app.wait("with its file") { presence.around.open?.quick.fileNames.count == 1 }
+  }
+
+  /// Files are taken, and the system never opens one with this app by itself.
+  @Test func theAppIsOfferedForNoFile() throws {
+    let all = try #require(
+      Bundle.main.infoDictionary?["CFBundleDocumentTypes"] as? [[String: Any]])
+    #expect(all.count == 1 && all.first?["LSHandlerRank"] as? String == "None")
+    #expect(all.first?["LSItemContentTypes"] as? [String] == ["public.data"])
+  }
+
   // MARK: ServicesTests
 
   @Test func theServiceTakesTheWordsAndGivesNothingBack() throws {

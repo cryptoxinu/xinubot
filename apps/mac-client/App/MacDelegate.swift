@@ -63,6 +63,12 @@ final class MacDelegate: NSObject, NSApplicationDelegate {
     if Self.isOpenedByLogin, presence.around.options.showsItem { NSApp.hide(nil) }
   }
 
+  /// Files on the Dock icon, and addresses of the app.
+  func application(_ application: NSApplication, open urls: [URL]) {
+    client.destination = urls.compactMap { AppLink($0) }.last ?? client.destination
+    presence.take(files: urls.filter(\.isFileURL))
+  }
+
   /// The system says so in the event that opens the app.
   private static var isOpenedByLogin: Bool {
     let event = NSAppleEventManager.shared().currentAppleEvent

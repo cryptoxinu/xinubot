@@ -79,6 +79,7 @@ private struct MacRoot: View {
       .environment(\.macOptions, presence.around.options)
       .environment(\.saidHere, { [presence] in presence.said($0) })
       .environment(\.talkGear, .mac)
+      .environment(\.takesFile, { [presence] in presence.take(files: [$0]) })
       .onAppear {
         presence.mainWindow { [openWindow] in openWindow(id: "main") }
         presence.kept.start(client: client, desk: desk) { [presence] in presence.showMain() }

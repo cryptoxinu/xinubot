@@ -16,6 +16,7 @@ public struct AppView: View {
   @State private var deskOfTryOut: Desk
   /// Out of a try-out the owner comes back to the page that led there.
   @State private var wasInTryOut = false
+  @Environment(\.takesFile) private var takesFile
 
   /// `desk` is what the window of the Mac shows, for its menus. `extras` are the screens that only a demo has.
   public init(
@@ -61,7 +62,13 @@ public struct AppView: View {
         if asked != nil, client.tryOut != nil { leaveTryOut() }
       }
       .onChange(of: isUnpaired) { if isUnpaired { desk.forget() } }
-      .onOpenURL { url in client.destination = AppLink(url) ?? client.destination }
+      .onOpenURL { url in
+        if url.isFileURL {
+          takesFile?(url)
+        } else {
+          client.destination = AppLink(url) ?? client.destination
+        }
+      }
   }
 
   private var isOpen: Bool { if case .open = client.phase { true } else { false } }

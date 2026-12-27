@@ -204,19 +204,19 @@ import XinuStore
     }
   }
 
-  private func dragged(_ demo: Demo, _ workspace: Workspace) async throws -> NSItemProvider {
+  private func dragged(_ demo: Demo, from stage: Stage) async throws -> NSItemProvider {
     let words = Data("Installation in week 6".utf8)
     await demo.daemon.keep(words)
     let shared = SharedFile(
-      ShownFile(name: "Offer.bin", blob: sha256Hex(words), size: words.count), host: workspace)
+      ShownFile(name: "Offer.bin", blob: sha256Hex(words), size: words.count), from: stage)
     let provider = NSItemProvider()
     provider.register(shared)
     return provider
   }
 
   @Test func aFileIsWrittenOnlyWhereItIsDropped() async throws {
-    let (_, demo, workspace) = try await desk()
-    let provider = try await dragged(demo, workspace)
+    let (desk, demo, workspace) = try await desk()
+    let provider = try await dragged(demo, from: #require(desk.stage))
     #expect(try copies(workspace).isEmpty, "a drag that is given up leaves nothing")
     #expect(await !demo.daemon.seen.contains { $0.path.hasPrefix("/blobs/") }, "nor asks for it")
     #expect(await read(provider) == Data("Installation in week 6".utf8))
@@ -224,8 +224,12 @@ import XinuStore
   }
 
   @Test func nothingIsWrittenAfterTheLock() async throws {
-    let (_, demo, workspace) = try await desk()
-    let provider = try await dragged(demo, workspace)
+    let (desk, demo, workspace) = try await desk()
+    let provider = try await dragged(demo, from: #require(desk.stage))
+    // A store without a disk goes on behind the lock while something waits. What was shown is gone all the same.
+    let gone = try await dragged(
+      demo, from: Stage(host: workspace, catalog: Catalog(registrations)))
+    #expect(await read(gone) == nil)
     await demo.client.take(.locked)
     try await eventually("the app is closed") { workspace.isOver }
     #expect(await read(provider) == nil)
