@@ -205,6 +205,48 @@ public protocol Notifier: Sendable {
   func finished(_ reply: NoticeReply)
 }
 
+/// There is one notification center per app, even for an answer that arrives without a workspace.
+/// Keep a read and the resulting change together across suspensions. Take one turn per replacement
+/// so an answer need not wait for the entire list.
+@MainActor public struct PendingNoticeChange {
+  private static var busy = false
+  private static var waiting: [CheckedContinuation<Void, Never>] = []
+  static var waitingCount: Int { waiting.count }
+
+  public let notifier: any Notifier
+
+  public static func perform<Result>(
+    on notifier: any Notifier, _ work: @MainActor (PendingNoticeChange) async throws -> Result
+  ) async rethrows -> Result {
+    if busy {
+      await withCheckedContinuation { waiting.append($0) }
+    } else {
+      busy = true
+    }
+    defer {
+      if waiting.isEmpty { busy = false } else { waiting.removeFirst().resume() }
+    }
+    return try await work(PendingNoticeChange(notifier: notifier))
+  }
+
+  /// Snoozing again reuses the very same id with a different deadline. Read it in this turn.
+  public func hidePreview(for id: String) async {
+    guard let current = await notifier.own().first(where: { !$0.hasRung && $0.id == id }),
+      let plain = current.plain
+    else { return }
+    if let time = current.time {
+      do {
+        try await notifier.schedule(plain, time)
+        return
+      } catch {
+        Logger(subsystem: "xinu-bot", category: "notices").error(
+          "a pending notice could not be replaced without its preview")
+      }
+    }
+    await notifier.withdraw([id])
+  }
+}
+
 extension Notifier {
   public func show(preparing notice: @Sendable () -> Notice) async { await show(notice()) }
   public func own() async -> [OwnNotice] { [] }
@@ -214,28 +256,17 @@ extension Notifier {
   public func hidePreviews(forPending prefix: String) async {
     let previews = await own().filter { !$0.hasRung && $0.id.hasPrefix(prefix) && $0.plain != nil }
     for old in previews {
-      // Snoozing again reuses the very same id with a different deadline.
-      guard let current = await own().first(where: { !$0.hasRung && $0.id == old.id }),
-        let plain = current.plain
-      else { continue }
-      if let time = current.time {
-        do {
-          try await schedule(plain, time)
-          continue
-        } catch {
-          Logger(subsystem: "xinu-bot", category: "notices").error(
-            "a pending notice could not be replaced without its preview")
-        }
-      }
-      await withdraw([old.id])
+      await PendingNoticeChange.perform(on: self) { await $0.hidePreview(for: old.id) }
     }
   }
 
   /// Those of them that this device set by itself from a list that is older than `version`. One from a newer list is right,
   /// however late this word comes, and so is what the daemon sent under the same id.
   public func withdraw(_ ids: [String], setBefore version: Int) async {
-    let old = await own().filter { ids.contains($0.id) && ($0.version ?? 0) < version }
-    if !old.isEmpty { await withdraw(old.map(\.id)) }
+    await PendingNoticeChange.perform(on: self) { _ in
+      let old = await own().filter { ids.contains($0.id) && ($0.version ?? 0) < version }
+      if !old.isEmpty { await withdraw(old.map(\.id)) }
+    }
   }
   public func unregister() async {}
   public func permission() async -> NoticePermission { .allowed }

@@ -71,9 +71,11 @@ public enum HeldReminders: WakeWork {
       else { continue }
       let words = [firing.text, firing.unchecked].compactMap(\.self).joined(separator: "\n")
       do {
-        try await schedule(
-          named, id: named.id, words: words, version: list.seq, at: time, on: notifier,
-          showsPreviews: { workspace.showsPreviews })
+        try await PendingNoticeChange.perform(on: notifier) { change in
+          try await schedule(
+            named, id: named.id, words: words, version: list.seq, at: time, in: change,
+            showsPreviews: { workspace.showsPreviews })
+        }
       } catch {
         log.error("a reminder was not taken by the system")
         continue
@@ -100,11 +102,13 @@ public enum HeldReminders: WakeWork {
     if case .object(let fields) = answer, case .array(let wrong)? = fields["gone"] {
       for case .string(let firing) in wrong { gone.insert(FiringNotice.id(of: firing)) }
     }
-    let old =
-      await notifier.pending().filter {
-        $0.hasPrefix(FiringNotice.prefix) && !kept.contains($0)
-      } + gone
-    if !old.isEmpty { await notifier.withdraw(old) }
+    await PendingNoticeChange.perform(on: notifier) { _ in
+      let old =
+        await notifier.pending().filter {
+          $0.hasPrefix(FiringNotice.prefix) && !kept.contains($0)
+        } + gone
+      if !old.isEmpty { await notifier.withdraw(old) }
+    }
   }
 
   /// A time that goes with its owner is the one that the clock of this device shows. Where that is over here and the
@@ -131,12 +135,13 @@ public enum HeldReminders: WakeWork {
   /// A request still on its way to the system can miss the sweep when previews are turned off.
   @MainActor private static func schedule(
     _ named: FiringNotice, id: String, words: String?, version: Int? = nil,
-    at time: NoticeTime, on notifier: any Notifier, showsPreviews: @MainActor () -> Bool
+    at time: NoticeTime, in change: PendingNoticeChange, showsPreviews: @MainActor () -> Bool
   ) async throws {
+    let notifier = change.notifier
     let preview = showsPreviews() ? words : nil
     try await notifier.schedule(notice(named, id: id, preview, version: version), time)
     if preview != nil, !showsPreviews() {
-      await notifier.hidePreviews(forPending: id)
+      await change.hidePreview(for: id)
       guard await notifier.pending().contains(id) else { throw CancellationError() }
     }
   }
@@ -155,18 +160,22 @@ public enum HeldReminders: WakeWork {
     }
     let named = FiringNotice(bot: parts[2], slug: parts[3], firing: firing)
     guard answered.ends(named) else { return nil }
-    let over = await notifier.own().filter {
-      $0.url.flatMap(FiringNotice.init).map(answered.ends) == true
-    }
-    await notifier.withdraw([named.id, standIn] + over.map(\.id))
-    guard let time = answered.again(in: calendar), isAhead(time, now, calendar) else { return nil }
-    do {
-      try await schedule(
-        named, id: standIn, words: words, at: time, on: notifier, showsPreviews: showsPreviews)
-      return standIn
-    } catch {
-      log.error("a reminder that was put off was not taken by the system")
-      return nil
+    return await PendingNoticeChange.perform(on: notifier) { change in
+      let over = await notifier.own().filter {
+        $0.url.flatMap(FiringNotice.init).map(answered.ends) == true
+      }
+      await notifier.withdraw([named.id, standIn] + over.map(\.id))
+      guard let time = answered.again(in: calendar), isAhead(time, now, calendar) else {
+        return nil
+      }
+      do {
+        try await schedule(
+          named, id: standIn, words: words, at: time, in: change, showsPreviews: showsPreviews)
+        return standIn
+      } catch {
+        log.error("a reminder that was put off was not taken by the system")
+        return nil
+      }
     }
   }
 

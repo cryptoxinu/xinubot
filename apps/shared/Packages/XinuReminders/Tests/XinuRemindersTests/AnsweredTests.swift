@@ -1,11 +1,11 @@
 import Foundation
 import Testing
 import XinuCards
-import XinuPlatform
 import XinuProtocol
 import XinuStore
 import XinuSync
 
+@testable import XinuPlatform
 @testable import XinuReminders
 
 @Suite struct FiringNoticeTests {
@@ -212,11 +212,55 @@ import XinuSync
   }
 
   @Test func aRefusedReplacementDoesNotLeavePrivateWordsPending() async {
-    let notifier = RefusingNotifier()
+    let notifier = ControlledNotifier { notice, _ in
+      #expect(notice.title == Notice.plainTitle && notice.body == Notice.plainBody)
+      throw CancellationError()
+    }
     notifier.base.schedule(HeldReminders.notice(named, id: named.id, "Water"), .at(Date() + 60))
     await notifier.hidePreviews(forPending: FiringNotice.prefix)
     #expect(notifier.base.pending().isEmpty)
     #expect(notifier.base.state.withLock { $0.withdrawn } == [named.id])
+  }
+
+  @MainActor @Test(arguments: ["done", "hour"])
+  func anAnswerDuringPreviewReplacementWins(_ action: String) async throws {
+    let now = try at("2027-03-01T08:00")
+    let mutation = try #require(ReminderNotices.mutation(reply(action)))
+    let answer = try #require(Answered(mutation, said: now))
+    let later = try #require(answer.standIn)
+    let id = action == "done" ? named.id : later
+    let old = NoticeTime.at(now + 600)
+    let (paused, pause) = AsyncStream.makeStream(of: CheckedContinuation<Void, Never>.self)
+    let notifier = ControlledNotifier { notice, time in
+      guard time == old else { return }
+      #expect(notice.id == id && notice.body == Notice.plainBody)
+      await withCheckedContinuation { turn in pause.yield(turn) }
+    }
+    notifier.base.schedule(HeldReminders.notice(named, id: id, "Water"), old)
+    let sweep = Task {
+      await notifier.hidePreviews(forPending: FiringNotice.prefix)
+      pause.finish()
+    }
+    var turns = paused.makeAsyncIterator()
+    let replacement = try #require(await turns.next())
+    // The system has the old deadline in hand. Start the answer up to its first suspension
+    // and check it queued before letting that replacement finish.
+    let waiting = PendingNoticeChange.waitingCount
+    let taking = Task.immediate { @MainActor in
+      await HeldReminders.take(answer, on: notifier, now: now)
+    }
+    #expect(PendingNoticeChange.waitingCount == waiting + 1)
+    replacement.resume()
+    await sweep.value
+    let result = await taking.value
+    let scheduled = notifier.base.state.withLock { $0.scheduled }
+    if action == "done" {
+      #expect(result == nil && scheduled.isEmpty)
+    } else {
+      #expect(result == later)
+      #expect(scheduled.map(\.notice) == [HeldReminders.notice(named, id: later, nil)])
+      #expect(scheduled.first?.time == .at(now + 3600))
+    }
   }
 
   @Test func theClockOfTheDeviceCountsForATimeOfTheOwner() throws {
@@ -263,13 +307,14 @@ import XinuSync
   }
 }
 
-private struct RefusingNotifier: Notifier {
+private struct ControlledNotifier: Notifier {
   let base = TestNotifier()
+  let beforeSchedule: @Sendable (Notice, NoticeTime) async throws -> Void
   func register() -> PushRegistration? { nil }
   func show(_ notice: Notice) { base.show(notice) }
-  func schedule(_ notice: Notice, _ time: NoticeTime) throws {
-    #expect(notice.title == Notice.plainTitle && notice.body == Notice.plainBody)
-    throw CancellationError()
+  func schedule(_ notice: Notice, _ time: NoticeTime) async throws {
+    try await beforeSchedule(notice, time)
+    base.schedule(notice, time)
   }
   func withdraw(_ ids: [String]) { base.withdraw(ids) }
   func delivered() -> [String] { base.delivered() }
