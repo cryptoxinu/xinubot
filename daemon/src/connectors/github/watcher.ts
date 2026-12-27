@@ -217,7 +217,11 @@ function reviews(h: Here, page: ReviewPage, outside: string[]): void {
   settle(place, 'reviews', page.more);
 }
 
-/** A firing can reach the scheduler before the final batch commits its position. */
+/**
+ * A firing can reach the scheduler before the final batch commits its position. `unbound`: the pull is on
+ * request, but its mark was made anew without a firing, after a new arming or an eviction. Its count began
+ * again as well, so neither says whether this is the request that fired.
+ */
 export function githubReviewStatus(
   position: Json,
   account: string,
@@ -226,7 +230,7 @@ export function githubReviewStatus(
   id: number,
   request: number,
   previous: number,
-): 'current' | 'stale' | 'unknown' {
+): 'current' | 'stale' | 'unknown' | 'unbound' {
   const state = position as State | null;
   if (state?.account !== account || state.owner !== owner) return 'unknown';
   const place = state.places[repo];
@@ -235,7 +239,7 @@ export function githubReviewStatus(
     if (other !== id) continue;
     if (n === request && generation === previous) return 'current';
     if (place.reviews === previous && n <= 0 && 1 - n === request) return 'unknown';
-    if (n === request && generation === null) return 'unknown';
+    if (n > 0 && generation === null) return 'unbound';
     return 'stale';
   }
   return 'unknown';

@@ -1,6 +1,8 @@
 import type { ErrorCode, Json } from '@xinu/proto';
+import { systemClock } from '../../clock.ts';
 import type { Credentials } from '../../connections/types.ts';
 import { XinuError } from '../../errors.ts';
+import type { Clock } from '../../ports.ts';
 import type { StillTrue } from '../../scheduler/registries.ts';
 import type { GitHubClient } from './client.ts';
 import { type GitHubWatch, githubReviewStatus } from './watcher.ts';
@@ -42,7 +44,7 @@ export function githubRecheck(position: Json, account: string, keys: readonly st
     if (!firing) continue;
     const status = generation(position, account, firing);
     if (status === 'current') kept.push(key);
-    if (status === 'unknown') unknown = true;
+    if (status === 'unknown' || status === 'unbound') unknown = true;
   }
   return unknown ? { keys: kept, unknown: true } : { keys: kept };
 }
@@ -65,7 +67,9 @@ async function stillAsked(
     if (status === 'stale') return false;
     if (status === 'unknown') return 'unknown';
     const review = await client.review(c, name, firing.number, owner.id);
-    return review !== null && review.id === id && review.number === firing.number && review.insider;
+    const stands = review !== null && review.id === id && review.number === firing.number && review.insider;
+    // GitHub can say that nothing is asked any more, but not which request it is that stands.
+    return stands && status === 'unbound' ? 'unknown' : stands;
   }
   const run = await client.failedRun(c, name, id);
   if (
@@ -85,36 +89,68 @@ async function stillAsked(
  */
 const ONE_RESOURCE: readonly ErrorCode[] = ['not_found', 'provider_error', 'unsupported'];
 
-/** Such a resource can wait on its own. Any other error stops the entire confirmation. */
+/** The scheduler drops the whole answer after 30 seconds. What was confirmed is handed over well before. */
+const BUDGET_MS = 20_000;
+const outOfTime = (): XinuError =>
+  new XinuError('timeout', 'GitHub took too long to confirm all of it', { reason: 'timeout' });
+
+/**
+ * Such a resource can wait on its own, and so can what was not reached in time. Any other error stops the
+ * entire confirmation.
+ */
 export async function githubConfirm(
   client: GitHubConfirmationClient,
   c: Credentials,
   watch: GitHubWatch,
   keys: readonly string[],
   position: Json,
+  clock: Clock = systemClock,
 ): Promise<StillTrue> {
   const kept: string[] = [];
   const later: string[] = [];
   let failure: XinuError | undefined;
-  for (const key of keys) {
-    c.signal?.throwIfAborted();
-    const firing = firingOf(watch.account, key);
-    if (!firing || firing.owner !== watch.owner.id) continue;
-    if (!watch.what.includes(firing.kind === 'review' ? 'review_asked' : 'check_failed')) continue;
-    try {
-      const answer = await stillAsked(client, c, watch, firing, position);
-      if (answer === 'unknown') {
-        // Large looks can commit firings before they commit the new position.
-        failure ??= new XinuError('tool_failed', 'the GitHub review request could not be confirmed yet');
+  const over = new AbortController();
+  const late = Promise.withResolvers<'late'>();
+  const timer = clock.setTimer(BUDGET_MS, () => {
+    over.abort();
+    late.resolve('late');
+  });
+  // The read under way ends with the loan of the account. Until then its answer must not begin another one.
+  const lent: Credentials = {
+    ...c,
+    entry(name) {
+      if (over.signal.aborted) throw outOfTime();
+      return c.entry(name);
+    },
+  };
+  try {
+    for (const key of keys) {
+      c.signal?.throwIfAborted();
+      const firing = firingOf(watch.account, key);
+      if (!firing || firing.owner !== watch.owner.id) continue;
+      if (!watch.what.includes(firing.kind === 'review' ? 'review_asked' : 'check_failed')) continue;
+      try {
+        const answer = over.signal.aborted
+          ? 'late'
+          : await Promise.race([stillAsked(client, lent, watch, firing, position), late.promise]);
+        if (answer === 'late') {
+          failure ??= outOfTime();
+          later.push(key);
+        } else if (answer === 'unknown') {
+          // A large look can commit firings before its position, and a new arming forgets which request fired.
+          failure ??= new XinuError('tool_failed', 'the GitHub review request could not be confirmed yet');
+          later.push(key);
+        } else if (answer) kept.push(key);
+      } catch (error) {
+        if (!(error instanceof XinuError) || !ONE_RESOURCE.includes(error.code)) throw error;
+        // An account that is gone says `not_found` as well. Its key is looked up again, which throws then.
+        c.entry('token');
+        failure ??= error;
         later.push(key);
-      } else if (answer) kept.push(key);
-    } catch (error) {
-      if (!(error instanceof XinuError) || !ONE_RESOURCE.includes(error.code)) throw error;
-      // An account that is gone says `not_found` as well. Its key is looked up again, which throws then.
-      c.entry('token');
-      failure ??= error;
-      later.push(key);
+      }
     }
+  } finally {
+    timer.cancel();
   }
   c.signal?.throwIfAborted();
   // With no confirmed work the scheduler treats an empty result as gone, even with later keys.

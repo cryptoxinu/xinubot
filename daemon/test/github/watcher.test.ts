@@ -45,6 +45,14 @@ const restart = (state: Json): Json => JSON.parse(JSON.stringify(state)) as Json
 const look = (state: Json, pages: GitHubPages, now = start + 100) =>
   githubLook(watch, state, { [repo]: pages }, now);
 const baseline = () => look(null, empty, start).state;
+const status = (state: Json, n = 1, previous = start) =>
+  githubReviewStatus(restart(state), watch.account, 7, metadata.id, 1, n, previous);
+/** Pull 1 was asked for, taken back, and is asked for again. */
+const askedTwice = () => {
+  const first = look(baseline(), { reviews: reviews(pull(1)) }, start + 1);
+  const removed = look(first.state, { reviews: negatives([1]) }, start + 2);
+  return look(removed.state, { reviews: reviews(pull(1)) }, start + 3).state;
+};
 
 test('github.quiet: the first answer of each list only remembers, and a 304 changes nothing', () => {
   const first = look(null, { failure: page(run(1)), reviews: reviews(pull(2)) });
@@ -334,8 +342,6 @@ test('github.review: only explicit negatives for this reviewer affect that id, e
 });
 
 test('github.review: the committed generation distinguishes stale requests from uncommitted batches', () => {
-  const status = (state: Json, n = 1, previous = start) =>
-    githubReviewStatus(restart(state), watch.account, 7, metadata.id, 1, n, previous);
   const first = look(baseline(), { reviews: reviews(pull(1)) }, start + 1);
   assert.equal(status(baseline()), 'unknown');
   assert.equal(status(first.state), 'current');
@@ -347,6 +353,37 @@ test('github.review: the committed generation distinguishes stale requests from 
   const again = look(removed.state, { reviews: reviews(pull(1)) }, start + 4);
   assert.equal(status(again.state), 'stale');
   assert.equal(status(again.state, 2, start + 3), 'current');
+});
+
+test('github.review: a new arming leaves a standing request unbound at any count, until it is withdrawn', () => {
+  assert.equal(status(askedTwice(), 2, start + 2), 'current');
+  const armed = look(null, { reviews: reviews(pull(1)) }, start + 4);
+  assert.deepEqual(armed.firings, []);
+  const same = look(armed.state, { reviews: reviews(pull(1)) }, start + 5);
+  for (const state of [armed.state, same.state]) {
+    assert.equal(status(state, 1, start), 'unbound');
+    assert.equal(status(state, 2, start + 2), 'unbound');
+    assert.equal(status(state, 3, start + 3), 'unbound');
+  }
+  const removed = look(same.state, { reviews: negatives([1]) }, start + 6);
+  assert.equal(status(removed.state, 1, start), 'stale');
+  assert.equal(status(removed.state, 2, start + 2), 'stale');
+  // The next request has the same count as the old one, and is not the old one.
+  const again = look(removed.state, { reviews: reviews(pull(1)) }, start + 7);
+  assert.equal(again.firings.length, 1);
+  assert.equal(status(again.state, 2, start + 2), 'stale');
+  assert.equal(status(again.state, 2, start + 6), 'current');
+});
+
+test('github.review: a repeated request that was evicted and seen again is unbound, never stale', () => {
+  const others = Array.from({ length: 200 }, (_, i) => pull(1_000_000 + i * 7_000_000_000_001));
+  const full = { [repo]: { reviews: reviews(...others) } };
+  const evicted = githubLook(watch, restart(askedTwice()), full, start + 4, 62 * 1024);
+  assert.deepEqual(evicted.gaps, [repo]);
+  assert.equal(status(evicted.state, 2, start + 2), 'unknown');
+  const seen = look(restart(evicted.state), { reviews: reviews(pull(1)) }, start + 5);
+  assert.deepEqual(seen.firings, []);
+  assert.equal(status(seen.state, 2, start + 2), 'unbound');
 });
 
 test('github.bounded: large answers fit exactly and keep old ids and new attempts after restart', () => {
