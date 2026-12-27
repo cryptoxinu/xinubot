@@ -1,5 +1,6 @@
 import type { Json } from '@xinu/proto';
 import type { TaskSource } from '../schema/types.ts';
+import { meant, placeNamed } from '../teach/words.ts';
 import type { Proposed } from './acts.ts';
 
 const hostOf = (address: Json | undefined): string[] => {
@@ -25,6 +26,20 @@ export const hasPlace = (s: TaskSource): boolean =>
 export function isConnected({ account, target, tool }: Proposed, s: TaskSource): boolean {
   const accounts = [account, target['account'], target['server'], tool].filter((x) => typeof x === 'string');
   return [s.connection, s.account].some((c) => c !== undefined && accounts.includes(c));
+}
+
+/** Whether a call names a place of which code has no address, in its tool, its target or what it searches for. */
+export function isNamedIn(p: Proposed, s: Pick<TaskSource, 'label'>): boolean {
+  const query = p.sink?.kind === 'listed_search' ? p.sink.query : '';
+  const said = [p.tool, p.operation, p.account ?? '', p.address?.url ?? '', query, JSON.stringify(p.target)];
+  const words = said
+    .join(' ')
+    .toLowerCase()
+    .split(/[^\p{L}\p{N}]+/u);
+  const all = words.join('');
+  const name = [...meant(placeNamed(s.label))];
+  // "Rondo" is in "rondocars.example"; three letters are in almost anything.
+  return name.length > 0 && name.every((w) => (w.length > 3 ? all.includes(w) : words.includes(w)));
 }
 
 export interface Place {

@@ -55,6 +55,8 @@ export interface Made {
   task: TaskJson;
   /** What the owner's words do not hold, as they read it under the answer. */
   notSure: Doubted[];
+  /** Parts of the owner's words of which the proposal had nothing, or not all. They are kept as they were said. */
+  missed: string[];
 }
 /**
  * `say`: what the button puts into the composer after "Change [title]: ". `isVault`: it opens the vault instead.
@@ -240,7 +242,8 @@ export function madeOf(
   for (const { messageId, items, masked } of said)
     used.push(...[...items, ...masked].map(({ start, end }) => ({ messageId, start, end })));
   const whole = o.whole === undefined ? [] : [...o.whole, ...besideIt(said, o.whole, placed)];
-  for (const at of leftOut(said, whole, used)) {
+  const missed = leftOut(said, whole, used);
+  for (const at of missed) {
     if (isRule(wordsAt(said, at)) && rules.length < LIMITS.rules)
       rules.push(ruleAt(said, at, { fields, sources, id: `r${rules.length + 1}` }));
     else if (steps.length < LIMITS.steps) {
@@ -294,8 +297,14 @@ export function madeOf(
     result: { form, ...(fields.length === 0 ? {} : { fields }) },
     ...{ madeBy: o.madeBy, taughtAt: new Date(o.at).toISOString() },
   };
-  return { task, notSure };
+  return { task, notSure, missed: missed.map((at) => wordsAt(said, at)) };
 }
+/** What of the words of a statement a proposal does not hold. */
+export const missedBy = (p: Proposal, said: readonly Said[]): string[] =>
+  madeOf(p, said, {
+    ...{ id: '', places: { siteOf: () => null }, at: 0, taken: new Set<string>(), madeBy: 'owner' },
+    whole: said.map((s) => ({ messageId: s.messageId, start: 0, end: s.words.length })),
+  }).missed;
 const overlap = (a: Span, b: Span): boolean =>
   a.messageId === b.messageId && a.start < b.end && b.start < a.end;
 const hostOf = (s: string): string =>

@@ -10,6 +10,7 @@ import {
   says,
   teachDay,
 } from '../../../daemon/test/support/teach-day.ts';
+import { putItem } from '../../../daemon/test/support/vault-row.ts';
 
 // The task of journey S26, as its owner teaches it by voice.
 
@@ -49,14 +50,19 @@ const decides: Decides = (words) => {
 };
 
 /** `works`: what the bot does with a message that teaches nothing. */
-export const tripDay = (
+export const tripDay = async (
   t: TestContext,
   works: (seen: Seen) => Turn = () => says('All right.'),
-): Promise<TeachDay> =>
-  teachDay(t, {
+): Promise<TeachDay> => {
+  const d = await teachDay(t, {
     writes: (said) => (said.includes('Farefinch') ? MORE : LEARNT),
     chat: decidesBy(decides, works),
   });
+  // Their company codes are in the vault already.
+  for (const x of ['Rondo', 'Kestrel', 'Wayline'])
+    putItem(d, { kind: 'membership', title: `${x} company code` });
+  return d;
+};
 
 /** Says it aloud and gives what the bot answered. */
 export async function tell(d: TeachDay, thread: string, text: string): Promise<ReturnType<TeachDay['said']>> {

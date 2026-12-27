@@ -72,14 +72,21 @@ export function missingLines(task: TaskJson, now: AtEnd, { sources }: Closing): 
     ];
   });
   const ofSteps = new Set(task.steps.map((s) => s.source));
-  const places = task.sources.flatMap((s) => {
-    const why = sources.find((x) => x.id === s.id && x.rows === 0)?.why;
-    return why === undefined || ofSteps.has(s.id)
-      ? []
-      : [`Not checked: ${flat(s.label)}, as ${WHY_NOT[why]}.`];
-  });
+  // A step that code can see has its line above, which names the place.
+  const isSaid = (id: string): boolean => task.steps.some((s) => s.source === id && isSeen(task, s));
   // A rule of the owner on the places has its own line.
   const isRuled = task.rules.some((r) => r.check?.kind === 'sources_all');
+  const isCompared = task.result.form === 'comparison';
+  const places = task.sources.flatMap((s) => {
+    const row = sources.find((x) => x.id === s.id);
+    if (row !== undefined && (row.rows > 0 || row.state === 'read')) return [];
+    const why = row?.why;
+    if (why === undefined)
+      return isSaid(s.id) || isRuled || isCompared
+        ? []
+        : [`No sign that anything was looked up here: ${flat(s.label)}.`];
+    return ofSteps.has(s.id) ? [] : [`Not checked: ${flat(s.label)}, as ${WHY_NOT[why]}.`];
+  });
   const left = isRuled ? [] : missingOf(task, { result: now.result, sources });
   return [
     ...steps,

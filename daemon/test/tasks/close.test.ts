@@ -58,11 +58,13 @@ interface Day {
   d: TeachDay;
   /** Asks for a trip, plays these turns and gives the run. */
   trip: (...turns: Plays[]) => Promise<string>;
+  /** The same for any words. */
+  asks: (words: string, ...turns: Plays[]) => Promise<string>;
   /** What code has said in a run. */
   lines: (runId: string) => string;
   row: (runId: string) => { end: unknown; plan: Plan };
 }
-async function day(t: TestContext, stepLimit?: number): Promise<Day> {
+async function day(t: TestContext, stepLimit?: number, trip = TRIP): Promise<Day> {
   const web = await startFixtureWeb(t);
   for (const url of [ORG, COM]) web.set(url.replace('https://', ''), { body: page('Fares', LONG) });
   const booker = fakeTool(
@@ -80,7 +82,7 @@ async function day(t: TestContext, stepLimit?: number): Promise<Day> {
     return typeof next === 'function' ? next() : next;
   });
   const d = await teachDay(t, {
-    ...{ web, tools: [booker], writes: () => TRIP },
+    ...{ web, tools: [booker], writes: () => trip },
     ...(stepLimit === undefined
       ? {}
       : { swap: (m: DaemonModule) => (m.name === 'agent-loop' ? withShortLegs(m, stepLimit) : m) }),
@@ -93,14 +95,15 @@ async function day(t: TestContext, stepLimit?: number): Promise<Day> {
     ['limit', 'leave_out'],
     JSON.stringify(d.task('trip')),
   );
+  const asks: Day['asks'] = async (words, ...given) => {
+    turns = given;
+    const { runId } = await d.phone.send(await d.thread(), words);
+    await d.settled(runId as string);
+    return runId as string;
+  };
   return {
-    d,
-    async trip(...given) {
-      turns = given;
-      const { runId } = await d.phone.send(await d.thread(), `Trip, please: ${ORG} ${COM}`);
-      await d.settled(runId as string);
-      return runId as string;
-    },
+    ...{ d, asks },
+    trip: (...given) => asks(`Trip, please: ${ORG} ${COM}`, ...given),
     lines: (runId) =>
       d
         .rows("SELECT blocks FROM messages WHERE run_id = ? AND role = 'system' ORDER BY n", runId)
@@ -147,9 +150,7 @@ test('close: a model that breaks off, says nothing or is stopped leaves no run w
 
 test('close: a long run that came to no place of its task says so, and does not pass for done', async (t) => {
   const { d, trip, lines, row } = await day(t, 2);
-  const writes = (n: number): Turn =>
-    calls('files_write', { op: 'write', path: `notes-${n}.md`, content: 'Notes.\n' });
-  const run = await trip(...[1, 2, 3, 4, 5].map(writes), says('All of it is done.'));
+  const run = await trip(...[1, 2, 3, 4, 5].map(writesNotes), says('All of it is done.'));
   const [is] = d.rows('SELECT leg, state FROM runs WHERE id = ?', run);
   assert.equal(is?.['state'], 'succeeded');
   assert.ok(Number(is['leg']) > 1, `it was in ${String(is['leg'])} legs`);
@@ -157,6 +158,54 @@ test('close: a long run that came to no place of its task says so, and does not 
   assert.match(lines(run), /^Not all of this was done\.$/m);
   assert.match(lines(run), /No sign that step 1 \("check fares at example\.org"\) was done\./);
   assert.match(lines(run), /Not checked by code: "Never above 900 euros"/);
+});
+
+const writesNotes = (n: number): Turn =>
+  calls('files_write', { op: 'write', path: `notes-${n}.md`, content: 'Notes.\n' });
+
+test('close: other work in one stretch and a word that all is done make no task done', async (t) => {
+  const { trip, asks, lines, row } = await day(t);
+  const other = await trip(writesNotes(1), says('All of it is done.'));
+  assert.equal(row(other).end, 'partly');
+  assert.match(lines(other), /^Not all of this was done\.$/m);
+  assert.match(lines(other), /No sign that step 1 \("check fares at example\.org"\) was done\./);
+  assert.match(lines(other), /No sign that step 2 \("then at example\.com"\) was done\./);
+  // It was asked for this and has looked nowhere at all.
+  const none = await asks('Trip, please.', says('All of it is done.'));
+  assert.equal(row(none).end, 'partly');
+  assert.match(lines(none), /^Not all of this was done\.\nNo sign that step 1/);
+  // Who asks back, and who only speaks of the task, owes no report. Neither of them is done.
+  for (const [words, answer] of [
+    ['Trip, please.', 'Where to?'],
+    ['Cancel the trip.', 'I will see to it.'],
+  ] as const) {
+    const run = await asks(words, says(answer));
+    assert.equal(lines(run), '', words);
+    assert.notEqual(row(run).end, 'done', words);
+  }
+});
+
+test('close: a place that no step names is missed too, in the words of the owner', async (t) => {
+  const loose = proposal({
+    ...{ title: 'Trip', when: 'Whenever I ask for a trip', rules: TRIP['rules'] ?? [] },
+    ...{ sources: TRIP['sources'] ?? [], steps: [{ words: 'check fares at example.org', source: null }] },
+  });
+  const { d, trip, lines, row } = await day(t, undefined, loose);
+  assert.ok(
+    d.task('trip')?.steps.every((s) => s.source === undefined),
+    'its steps are not linked',
+  );
+  const none = await trip(writesNotes(1), says('All of it is done.'));
+  assert.equal(row(none).end, 'partly');
+  assert.match(lines(none), /^No sign that anything was looked up here: example\.org\.$/m);
+  assert.match(lines(none), /^No sign that anything was looked up here: example\.com\.$/m);
+  const one = await trip(fetches(ORG), says('All of it is done.'));
+  assert.equal(row(one).end, 'partly');
+  assert.doesNotMatch(lines(one), /here: example\.org/);
+  assert.match(lines(one), /^No sign that anything was looked up here: example\.com\.$/m);
+  const both = await trip(fetches(ORG, COM), says('Both are read.'));
+  assert.equal(row(both).end, 'done');
+  assert.doesNotMatch(lines(both), /No sign/);
 });
 
 test('close: what one leg has checked is in the row, and the end in a later leg still says it', async (t) => {

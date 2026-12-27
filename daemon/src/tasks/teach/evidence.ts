@@ -4,7 +4,7 @@ import { TALK } from '../route/cues.ts';
 import { forOnce, sentencesIn } from '../route/read.ts';
 import { STAND_IN, spokenPlainly } from '../route/spoken.ts';
 import { isForeignLimit } from './checks.ts';
-import { COMMA, hostsIn, meant } from './words.ts';
+import { COMMA, hostsIn, isAsking, meant } from './words.ts';
 
 /** Small letters, plain quotes, one space: how a thing was spelt makes no difference, what was said does. */
 const flat = (s: string): string =>
@@ -110,8 +110,9 @@ export function refusalAt(said: readonly Said[], at: Span): Span | null {
 }
 
 /**
- * The parts of what was said of which more than a word stands nowhere in what was made of it, and the rules of which any
- * word does. A model that sums up leaves something out now and then, and what the owner said is theirs to take back.
+ * The parts of what was said of which a word stands nowhere in what was made of it. A model that sums up leaves something
+ * out now and then, and what the owner said is theirs to take back: "with my codes" is one word, and it matters. That
+ * one looks at a place is said with the place.
  */
 export function leftOut(said: readonly Said[], whole: readonly Span[], used: readonly Span[]): Span[] {
   return whole.flatMap((span) => {
@@ -127,8 +128,8 @@ export function leftOut(said: readonly Said[], whole: readonly Span[], used: rea
         const start = at.start + m.index;
         return !used.some((u) => u.messageId === at.messageId && u.start <= start && start < u.end);
       });
-      // "Never book anything" has one word that says what it is about.
-      return missing.length >= (isRule(part) ? 1 : 2);
+      const isTaken = missing.length < all.length && !isRule(part);
+      return missing.some((m) => !isTaken || !isAsking(m[0]));
     });
   });
 }

@@ -92,6 +92,23 @@ test('closing: every step that was not done has its line, with the reason that c
   ]);
 });
 
+test('closing: a place that no step names has a line of its own, and one that was read or has a reason keeps its own', () => {
+  const task = taskOf([], { steps: [{ n: 1, text: 'Give me the best', from: [from] }] });
+  const with_ = (...sources: SourceRow[]): AtEnd =>
+    at(task, { hasWorked: true, reached: { steps: [], sources } });
+  const read = (id: string): SourceRow => ({ id, state: 'read', rows: 0 });
+  const LEFT = 'Not all of this was done.';
+  const none = (label: string): string => `No sign that anything was looked up here: ${label}.`;
+  assert.deepEqual(says(task, with_()), ['partly', [LEFT, none('Kestrel'), none('Wayline')]]);
+  assert.deepEqual(says(task, with_(read('kestrel'))), ['partly', [LEFT, none('Wayline')]]);
+  assert.deepEqual(says(task, with_(read('kestrel'), read('wayline'))), ['done', []]);
+  const busy: SourceRow = { id: 'wayline', state: 'not_checked', why: 'busy', rows: 0 };
+  assert.deepEqual(says(task, with_(read('kestrel'), busy)), [
+    'partly',
+    [LEFT, 'Not checked: Wayline, as it was busy.'],
+  ]);
+});
+
 test('closing: a stop and a break each have an end of their own, and never pass for done', () => {
   const task = taskOf([]);
   const one = at(task, { reached: reachedOf(task, { state: 'done' }) });
