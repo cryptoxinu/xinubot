@@ -3,14 +3,18 @@ import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import type { NoticeCard } from '@xinu/proto';
 import { leftToday } from '../../src/engine/budget.ts';
+import { periodsNow } from '../../src/engine/periods.ts';
 import { ALL, kept } from '../../src/engine/usage.ts';
 import { gather } from '../../src/model-control/automatic-facts.ts';
 import type { FactsParts } from '../../src/model-control/automatic-facts.ts';
 import { readBounds, todayOf } from '../../src/model-control/bounds.ts';
+import { useView } from '../../src/model-control/usage.ts';
+import type { ModelControl } from '../../src/models/types.ts';
 import { openDatabase } from '../../src/store/driver-node-sqlite.ts';
 import { migrate, shippedMigrations } from '../../src/store/migrate.ts';
 import { type AtWork, atWork, phone, queueRun, rest } from '../support/engine-start.ts';
 import { DOLLAR, HOUR, type LegsTest, legsLab, legsOfRun } from '../support/legs-lab.ts';
+import { DEVICE } from '../support/temp-store.ts';
 
 // To which day the money of a leg belongs, and when it is let go and taken again (L87, rules 4 and 15). A day in these
 // tests ends sixteen hours after they begin.
@@ -18,7 +22,9 @@ import { DOLLAR, HOUR, type LegsTest, legsLab, legsOfRun } from '../support/legs
 const TO_EVENING = 12 * HOUR;
 const TO_MIDNIGHT = 4 * HOUR;
 
-const keeps = (x: LegsTest): number => x.store.readTx((r) => kept(r, ALL));
+/** What all legs keep in the day of now. */
+const keeps = (x: LegsTest): number =>
+  x.store.readTx((r) => kept(r, { ...ALL, period: periodsNow(r, x.clock.now()).day }));
 const asks = (w: AtWork, dollars: number) =>
   w.ctx.budget.reserve({
     ...{ runId: w.run.id, stepId: 'more', attempt: 1, priceVersion: 1 },
@@ -58,7 +64,7 @@ const cardOf = (x: LegsTest, id: string): NoticeCard => {
   return open[0]?.body as unknown as NoticeCard;
 };
 
-/** The columns of the two tables, and all indexes. */
+/** The columns of the two tables, and all indexes and triggers. */
 const shapeOf = (db: Pick<DatabaseSync, 'prepare'>): unknown[] => [
   ...['run_legs', 'reservations'].map((table) =>
     db
@@ -66,26 +72,26 @@ const shapeOf = (db: Pick<DatabaseSync, 'prepare'>): unknown[] => [
       .all()
       .map((c) => [c['name'], c['type'], c['notnull']]),
   ),
-  db.prepare("SELECT name FROM sqlite_schema WHERE type = 'index' ORDER BY name").all(),
+  db.prepare("SELECT name FROM sqlite_schema WHERE type IN ('index', 'trigger') ORDER BY name").all(),
 ];
 /** The daemon ends without a word, and its database is as the state before migration 0097 has left it. */
 function before0097(x: LegsTest): void {
   const file = x.dir.database;
+  const earlier = shippedMigrations().filter((m) => m.version !== 97 && m.version !== 113);
   x.e.stopping = true;
   x.e.queue.close();
   x.e.wakes.close();
   x.f.abandon();
   const db = new DatabaseSync(file);
-  db.exec(`DROP INDEX run_legs_open; DROP INDEX usage_of_reservation;
+  const guard = db.prepare("SELECT sql FROM sqlite_schema WHERE name = 'meta_no_delete'").get()?.['sql'];
+  db.exec(`DROP TRIGGER meta_no_delete; DROP INDEX run_legs_open; DROP INDEX usage_of_reservation;
     ALTER TABLE run_legs DROP COLUMN reserved_micro; ALTER TABLE run_legs DROP COLUMN reserved_from;
     ALTER TABLE reservations DROP COLUMN leg;
-    DELETE FROM meta WHERE key IN ('migration:97', 'migration:113');`);
+    DELETE FROM meta WHERE key IN ('migration:97', 'migration:113');
+    UPDATE meta SET value = '${Math.max(...earlier.map((m) => m.version))}' WHERE key = 'schema_version';
+    ${String(guard)}`);
   const old = openDatabase(':memory:', { waitMs: 0 });
-  migrate(
-    old,
-    shippedMigrations().filter((m) => m.version !== 97 && m.version !== 113),
-    0,
-  );
+  migrate(old, earlier, 0);
   assert.deepEqual(shapeOf(db), shapeOf(old as unknown as DatabaseSync));
   old.close();
   db.close();
@@ -264,6 +270,11 @@ test('legs.zone: after a change of the time zone all of them speak of the day in
   x.store.readTx((r) => {
     assert.equal(leftToday(r, x.run(w.run.id), x.clock.now()), left);
     assert.equal(todayOf(r, readBounds(r), x.clock.now()).spent, 9 * DOLLAR, 'what Automatic goes by');
+    const models = useView(r, {
+      ...{ clock: x.clock, control: noModels(x).control() as ModelControl },
+      ...{ bots: ['primary'], deviceId: DEVICE },
+    });
+    assert.equal(models.bots[0]?.today.costMicro, 9 * DOLLAR, 'the page of the models');
   });
 
   const outcome = x.leg(w.ctx);
