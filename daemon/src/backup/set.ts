@@ -53,6 +53,9 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   // Without it what the owner wants less of would ring again after a restore.
   'attention_rates',
   ...['watches', 'mandates', 'mandate_drafts', 'periods', 'held_firings'],
+  // The owner's signed leave for a plan, and the day's count against it: a restore keeps both, so the leave need not be
+  // signed again and the day's turns cannot start over. A held turn left mid-run is settled by recovery at the next start.
+  ...['plan_leaves', 'plan_turns'],
   // Without it the limits of a day for what invitations start would begin anew after a restore.
   'invited_starts',
   // Without it a yes of the owner would pass for one that the invitation says of itself.

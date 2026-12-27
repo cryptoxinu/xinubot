@@ -20,6 +20,10 @@ export const GOES: Readonly<Record<string, { why: string; blob?: string }>> = {
   vault_items: { why: 'what is in the vault' },
   cache: { why: 'fetched again, and here nothing is', blob: 'blob' },
   sign_ins: { why: 'sign-ins under way at the real daemon' },
+  // A leave would let the try-out draw on the real plan the owner signed for, spending its turns; its day-count is that
+  // plan's accounting at the real daemon. Both open a door somewhere else, so neither goes into a try-out (R-569).
+  plan_leaves: { why: 'the owner’s signed leave to draw on the real plan' },
+  plan_turns: { why: 'the real plan’s day-count against a leave' },
   exports: { why: 'files of the real daemon, and who may open them' },
   house_doing: { why: 'what the program of the real house has not answered yet' },
   cursors: { why: 'places in the streams of accounts that are signed out here' },

@@ -43,6 +43,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
   ...all(['vault_takes', 'vault_kept'], out(null, 'marks of the vault about other rows')),
   accounts: out('sign_ins', 'an account is connected anew'),
   sign_ins: out('sign_ins', 'a sign-in belongs to a device and a tab'),
+  plan_leaves: out('sign_ins', 'the owner signs a leave again when they connect the plan anew'),
   ...all(
     [
       ...['grants', 'denials', 'approvals', 'policy_items', 'rule_changes', 'model_choices', 'model_changes'],
@@ -104,7 +105,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
   ...all(['leases', 'handoffs', 'outward_text', 'reservations', 'house_doing'], out(null, 'work under way')),
   ...all(['shipped_updates', 'invited_starts', 'skill_loads'], out(null, 'records of this installation')),
   ...all(
-    ['prices', 'credits', 'breakers', 'cursors', 'system_jobs', 'periods'],
+    ['prices', 'credits', 'breakers', 'cursors', 'system_jobs', 'periods', 'plan_turns'],
     out(null, 'about the services'),
   ),
   ...all(
