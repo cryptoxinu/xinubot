@@ -44,7 +44,21 @@ const MOVES = new Set([
     'switch',
     'switched',
   ],
-  ...['get', 'got', 'gotten', 'been', 'be', 'still', 'just', 'itself', 'suddenly', 'put', 'left', 'now'],
+  ...[
+    'get',
+    'got',
+    'gotten',
+    'gone',
+    'been',
+    'be',
+    'still',
+    'just',
+    'itself',
+    'suddenly',
+    'put',
+    'left',
+    'now',
+  ],
 ]);
 const DID = new Set(['did', 'is', 'was', 'has', 'does', 'are', 'were']);
 const PUT = new Set(['turned', 'switched', 'put']);
@@ -81,7 +95,6 @@ export function questionIn(text: string): Question | null {
     trim();
   }
   const [first = '', second = '', third = ''] = words;
-  if (first === "who's" || first === "what's") return null;
   if (first === 'who' || first === 'what') {
     // "Who turned off the hall light", "who turned the hall light off", "who locked the front door".
     if (PUT.has(second)) {

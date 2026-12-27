@@ -315,3 +315,27 @@ test('house.rules: a pill changes one field with no model, a wrong one is refuse
   await l.tells(SENSOR, 'sensor', moves(true));
   assert.equal(l.acts().length, 1);
 });
+
+test('house.rules: a still day with forty devices and three rules asks no model, sets nothing and starts nothing', async (t) => {
+  const l = await rulesLab(t, (d) => {
+    things(d);
+    for (let n = 6; n <= 40; n++)
+      d.has(n, { name: `Lamp ${n}`, kind: 'light', told: { power: 'off', level: 50 } });
+  });
+  await l.on('Hall', { when: MOTION, do: [power(HALL, 'on')] });
+  await l.on('Cold', {
+    when: { sensor: prt(SENSOR), what: 'temperature', op: 'below', value: 180 },
+    do: [power(FISH, 'on')],
+  });
+  await l.on('Leaving', {
+    when: { presence: 'last_leaves' },
+    do: [{ group: 'everything', ability: 'power', value: 'off' }],
+  });
+  const before = l.driver.asked.length;
+  const fired = () => l.b.read((r) => r.prepare('SELECT count(*) AS n FROM occurrences').get([]))?.['n'];
+  const began = fired();
+  await l.passes(DAY, 5 * MINUTE);
+  assert.equal(l.driver.asked.length, before, 'things that tell by themselves are asked nothing');
+  assert.equal(fired(), began);
+  assert.deepEqual(l.lab.runs(), []);
+});
