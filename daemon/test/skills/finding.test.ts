@@ -94,6 +94,17 @@ test('finding: the skills that ship, by sentences that are not their own', () =>
   console.log(
     `finding, shipped: ${m.right} of ${m.meant} right, ${m.wrong} wrong, quiet in ${m.quiet} of ${m.none}`,
   );
+  // Beside the skills that ship alone: the other ones were made up for the tests above.
+  const hits = shipped
+    .filter((s) => s.about.when.length > 0)
+    .map(({ name }) => {
+      const its = said.filter((s) => s.find === name);
+      const found = its.filter((s) => findSkills(s.say, shipped)[0]?.name === name).length;
+      return { name, found, of: its.length };
+    });
+  console.log(`finding, shipped, each: ${hits.map((h) => `${h.name} ${h.found} of ${h.of}`).join(', ')}`);
+  const never = hits.filter((h) => h.found === 0).map((h) => h.name);
+  assert.deepEqual(never, [], 'no sentence that is not its own finds it');
   // Most of these share no word with their skill: this is what words alone reach, before meaning is weighed.
   assert.ok(m.right >= 35 && m.wrong <= 11 && m.quiet >= 38);
 });
@@ -155,6 +166,35 @@ test('finding: a name that the owner writes is certain, and "not this" is kept',
   assert.equal(findSkills('/digest', digest)[0]?.named, true);
   assert.equal(findSkills('digest please', digest)[0]?.named, false);
   assert.deepEqual(findSkills('a digest of that book I read', digest), []);
+});
+
+test('finding: a skill is named as a skill, and not by the same words in a sentence about something else', () => {
+  const named = (say: string): string[] => findSkills(say, shipped).flatMap((f) => (f.named ? [f.name] : []));
+  for (const { name } of shipped) {
+    const words = name.replaceAll('-', ' ');
+    for (const say of [
+      `/${name}`,
+      `/${name} for the offer`,
+      `use the ${name} skill`,
+      `Use the ${words} skill for this, please`,
+      `load the skill ${name}`,
+      `use ${name} for the offer`,
+      name,
+      `${name} please`,
+    ])
+      assert.deepEqual(named(say), [name], say);
+    for (const say of [
+      `my ${name} appointment is on Monday`,
+      `move the ${name} appointment to Friday`,
+      `what does ${words} mean`,
+      `the ${name}s are done`,
+      `see example.com/${name}/today`,
+      `they use ${name} meetings at work`,
+    ])
+      assert.deepEqual(named(say), [], say);
+  }
+  for (const say of ['when is my follow-up appointment', 'book the follow-up', 'a follow-up question'])
+    assert.deepEqual(named(say), [], say);
 });
 
 test('finding: words, endings and slips', () => {

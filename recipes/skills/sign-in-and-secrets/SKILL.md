@@ -1,6 +1,6 @@
 ---
 name: sign-in-and-secrets
-description: Signing in, and passwords or codes that turn up.
+description: Signing in, and passwords, codes or keys that turn up.
 metadata:
   xinu-when: 'sign in to a site; log in for me; here is my password; the page wants a user name and a password; a code came by text message; use my account on that site'
   xinu-not-for: 'sign a document or a contract; sign up; a door code; an error code; what is the wifi password; the signs of something; the pin of a lock'
