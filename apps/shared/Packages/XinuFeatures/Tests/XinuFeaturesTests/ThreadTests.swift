@@ -463,12 +463,23 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
 
   /// The daemon says that there is more and sends nothing. It is asked once and not for ever.
   @Test func anEmptyPageEndsTheHistory() async throws {
-    let (demo, workspace) = try await open()
-    let id = try #require(try await first("poppy", workspace))
+    let demo = try await Demo(.scene("one"), pace: .milliseconds(1))
+    let talk = try #require(await demo.daemon.threads.first)
+    let id = talk.id
+    // The page read at connection must leave something for the pull.
+    await demo.daemon.turn {
+      for _ in 0..<100 {
+        $0.append(.threadUpdated(ThreadChanged(thread: talk)), in: id)
+      }
+    }
+    await demo.client.start()
+    guard case .open(let workspace) = demo.client.phase else { throw CancellationError() }
+    try await eventually("the link is live") { workspace.link.isLive }
     let model = ThreadModel(id, workspace: workspace)
     let follow = running(model)
     defer { follow.cancel() }
     try await eventually("loaded") { model.isLoaded }
+    try #require(model.content.older == id)
     await demo.daemon.turn { $0.broken = .emptyHistory }
     let before = await demo.daemon.seen.count { $0.path.contains("/events") }
     let pull = Task { await model.loadOlder() }
@@ -478,6 +489,8 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     try await eventually("the pull ends") { !model.isLoadingOlder }
     await demo.daemon.turn { $0.broken = nil }
     await pull.value
+    try await eventually("the beginning is known") { model.content.older == nil }
+    await model.loadOlder()
     #expect(await demo.daemon.seen.count { $0.path.contains("/events") } == before + 1)
   }
 
