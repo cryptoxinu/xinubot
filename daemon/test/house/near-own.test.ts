@@ -1161,7 +1161,7 @@ for (const [what, nth] of [
     // Held one by one: the key of this question, and then that of whoever asks after the return.
     const [key, others] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
     let fetched = 0;
-    const real = Access.prototype.credentials;
+    const real = Reflect.get(Access.prototype, 'credentials') as Access['credentials'];
     t.mock.method(
       Access.prototype,
       'credentials',
