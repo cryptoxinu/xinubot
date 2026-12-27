@@ -134,8 +134,9 @@ interface TrustReport { id: string; name: string; version?: string; source: Impo
   variables?: JsonObject; previous?: { digest: string; diff: string } }
 type TrustItem = { id: string; text: string; state: 'can_enable' | 'needs_container' } & (
   | { kind: 'skill'; name: string; description: string } | { kind: 'script'; path: string; sha256: string }
-  | { kind: 'local_server'; name: string; commandLine: string[]; hosts: string[]; paths: string[]; secrets: string[] }
-  | { kind: 'remote_server'; name: string; origin: string; issuer?: string; secrets: string[] });
+  | { kind: 'local_server'; name: string; commandLine: string[]; hosts: string[]; readPaths: string[];
+      writePaths: string[]; secrets: string[]; more: string[] }
+  | { kind: 'remote_server'; name: string; origin: string; issuer?: string; secrets: string[]; more: string[] });
 ```
 
 ### Tools
