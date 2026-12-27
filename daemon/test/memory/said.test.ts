@@ -128,6 +128,21 @@ test('replace.person: somebody else in the same place is a row about them, and n
     ['Hedda', 'the buyer', null],
     ['Jonte Friis', 'the buyer', null],
   ]);
+  // A pronoun is no other person. It names nobody either, so what was known of them stays beside it.
+  s.writer = says(
+    item({
+      ...{ subject: 'He', predicate: 'role', value: 'the planner' },
+      updates: s.facts("subject = 'Jonte Friis'").at(-1)?.id ?? '',
+    }),
+  );
+  await s.say(chat, 'He is the planner now');
+  assert.deepEqual(
+    s.facts("valid_to IS NULL AND subject <> 'Hedda'").map((f) => [f.subject, f.value]),
+    [
+      ['Jonte Friis', 'the buyer'],
+      ['Jonte Friis', 'the planner'],
+    ],
+  );
   // Only words about the role end it: whoever has left may still be the buyer, and that they left is kept too.
   const [hedda] = s.facts("subject = 'Hedda'");
   for (const [text, left] of [
@@ -144,18 +159,6 @@ test('replace.person: somebody else in the same place is a row about them, and n
     const open = s.facts("subject = 'Hedda' AND valid_to IS NULL").map((f) => f.value);
     assert.deepEqual(open.toSorted(), left);
   }
-  // A pronoun is no other person.
-  s.writer = says(
-    item({
-      ...{ subject: 'He', predicate: 'role', value: 'the planner' },
-      updates: s.facts("subject = 'Jonte Friis'").at(-1)?.id ?? '',
-    }),
-  );
-  await s.say(chat, 'He is the planner now');
-  assert.deepEqual(
-    s.facts("valid_to IS NULL AND subject <> 'Hedda'").map((f) => [f.subject, f.value]),
-    [['Jonte Friis', 'the planner']],
-  );
 });
 
 test('later.wins: what was said later stands, whenever the older words are read', async (t) => {
