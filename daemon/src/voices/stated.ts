@@ -24,13 +24,24 @@ export const registerStated = (channel: Channel, fn: StatedOf): void => known.ad
 export const statedOf = (r: Reader, d: Pick<Draft, 'channel' | 'target'>, text: string): Stated =>
   known.get(d.channel)?.(r, d.target as JsonObject, text) ?? { facts: [] };
 
+/**
+ * Whether what was shown is still so. The yes to a first post itself ends that it is the first one, and nobody has to be
+ * asked again for that. That it is one again, as after the conversation was closed, is news.
+ */
+export function isStillSo(now: readonly DraftFact[], shown: readonly DraftFact[]): boolean {
+  const isFirst = now.some((f) => f.kind === 'first_post');
+  return sameJson(
+    now,
+    shown.filter((f) => isFirst || f.kind !== 'first_post'),
+  );
+}
 /** Whether all that the owner or a permission said yes to is still so. */
 export const isAsStated = (
   r: Reader,
   d: Pick<Draft, 'channel' | 'target'>,
   text: string,
   shown: readonly DraftFact[] = [],
-): boolean => sameJson(statedOf(r, d, text).facts, shown);
+): boolean => isStillSo(statedOf(r, d, text).facts, shown);
 
 /** For an app that does not know facts: those that are a warning, in words. */
 export const warningsIn = (facts: readonly DraftFact[]): string[] =>

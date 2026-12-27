@@ -7,7 +7,7 @@ import type { Reader } from '../../engine/rows.ts';
 import { type Action, EffectNotApplied } from '../../engine/types.ts';
 import { XinuError } from '../../errors.ts';
 import { type Sender, bytesOf } from '../../outbound/senders.ts';
-import { sameJson } from '../../policy/case.ts';
+import { isStillSo } from '../../voices/stated.ts';
 import { objectIn, textIn } from '../shared/api-reader.ts';
 import { accessOf } from './access.ts';
 import { SlackRefused, isRefusal } from './api.ts';
@@ -215,7 +215,7 @@ export class SlackSender implements Sender {
       if (isStopped(r, account)) throw new XinuError('paused', 'the owner has paused this account');
       if (accessOf(r, row, conversation) === 'none')
         throw new XinuError('policy_blocked', 'the owner has closed this conversation to bots');
-      if (!sameJson(slackStated(r, target as unknown as JsonObject, text).facts, shown))
+      if (!isStillSo(slackStated(r, target as unknown as JsonObject, text).facts, shown))
         throw new XinuError('approval_mismatch', 'what the owner was told of this post is not so any more');
     });
   }

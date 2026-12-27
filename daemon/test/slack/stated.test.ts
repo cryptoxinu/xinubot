@@ -78,33 +78,43 @@ test('daemon.slack: what the owner has to know stands on the card and on the she
   // An app from before this reads the grave ones among the warnings, and how many read it is none.
   assert.deepEqual(words(one), [one.facts?.[0]?.text]);
 
-  // It stops being the first one between the yes and the post.
+  // The yes opens the conversation, so by the time of the post it is the first one no more. For that nobody is asked again.
   const asked = await x.tap(one);
   assert.deepEqual([asked.facts, asked.warnings], [one.facts, one.warnings]);
-  await x.sign({ in: 'C0TEAM' }, 'write');
   await d.waited(UNDO_MS + 500);
-  await until('it is the owner’s again', () => x.now(one).state === 'open');
-  assert.equal(there.posted.length, 0);
-  assert.deepEqual(kinds(x.now(one).facts), ['readers']);
-  assert.match(x.now(one).notSent ?? '', /has changed since/);
+  await until('it has gone', () => x.now(one).state === 'sent');
+  assert.equal(there.posted.length, 1);
+
+  // It becomes the first one again between the yes and the post, as the owner takes the right to write there back.
+  await x.sign({ in: 'C0TEAM' }, 'write');
+  const again = await x.draft('C0TEAM', thread);
+  assert.deepEqual(kinds(again.facts), ['readers']);
+  await x.tap(again);
+  await x.sign({ in: 'C0TEAM' }, null);
+  await d.waited(UNDO_MS + 500);
+  await until('it is the owner’s again', () => x.now(again).state === 'open');
+  assert.equal(there.posted.length, 1);
+  assert.deepEqual(kinds(x.now(again).facts), ['first_post', 'readers']);
+  assert.match(x.now(again).notSent ?? '', /has changed since/);
+  await x.sign({ in: 'C0TEAM' }, 'write');
 
   // Somebody of another company comes before the next yes: the card says so first, and the yes to that one counts.
   there.rooms.get('C0TEAM')?.members.push(LEE);
-  await assert.rejects(x.tap(x.now(one)), /changed/);
-  assert.deepEqual(kinds(x.now(one).facts), ['other_company', 'readers']);
-  assert.match(words(x.now(one)).join(), /1 person from another company reads #team/);
-  await x.send(x.now(one));
+  await assert.rejects(x.tap(x.now(again)), /changed/);
+  assert.deepEqual(kinds(x.now(again).facts), ['other_company', 'readers']);
+  assert.match(words(x.now(again)).join(), /1 person from another company reads #team/);
+  await x.send(x.now(again));
   assert.deepEqual(
     there.posted.map((p) => p.post.text),
-    [WROTE],
+    [WROTE, WROTE],
   );
-  await until('the card says so', () => x.now(one).state === 'sent');
-  assert.equal(x.now(one).facts, undefined, 'of what is over nothing is stated');
+  await until('the card says so', () => x.now(again).state === 'sent');
+  assert.equal(x.now(again).facts, undefined, 'of what is over nothing is stated');
 
   // The owner adds a call to everybody, and the sheet says what that does.
   const two = await x.draft('C0TEAM', thread);
   const call = await x.send(two, `@channel ${WROTE}`);
   assert.deepEqual(kinds(call.facts), ['calls_everyone', 'other_company', 'readers']);
   assert.match(call.warnings?.[0] ?? '', /^@channel calls everyone in #team/);
-  assert.equal(there.posted[1]?.post.text, `<!channel> ${WROTE}`);
+  assert.equal(there.posted[2]?.post.text, `<!channel> ${WROTE}`);
 });

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { WHY, automation, every } from '../support/automations.ts';
 import { cardRecord } from '../../src/store/index.ts';
 import { noticeActs } from '../../src/gateway/ports.ts';
-import { registerTrigger } from '../../src/scheduler/registries.ts';
+import { registerGate, registerTrigger } from '../../src/scheduler/registries.ts';
 import { registerSpaceGate, spaceOpened } from '../../src/engine/registry.ts';
 import { rest } from '../support/engine-start.ts';
 import {
@@ -107,6 +107,53 @@ test('gate.wakes: one run for the firing, with what the gate found as outside te
   lab.scripts.answer = () => ({ wake: false });
   await lab.pass(HOUR);
   assert.equal(lab.scripts.seen.at(-1)?.input.state, 'new', 'saved once the run had ended well');
+});
+
+test('gate.told: what a check of ours has found is saved with the card that tells it, and a run that tells nothing saves nothing', async (t) => {
+  const seen: unknown[] = [];
+  const asked: string[] = [];
+  let isTold = false;
+  let found = 'one';
+  // More than a script may keep: a check of ours has a place for each of many conversations.
+  const long = 'x'.repeat(100_000);
+  const lab = await schedulerLab(t, {
+    wire: () =>
+      registerGate(
+        'finds',
+        (i) => {
+          seen.push((i.state as { found?: string } | null)?.found ?? null);
+          return Promise.resolve({ wake: true, context: 'Words.', state: { found, long } });
+        },
+        {
+          isTold(_, runId, state) {
+            asked.push(`${runId} ${(state as { found: string }).found}`);
+            return isTold;
+          },
+        },
+      ),
+  });
+  const gate = { builtin: 'finds', params: {} };
+  await lab.make(automation({ prompt: 'Say what is new.', gate, trigger: every('0 * * * *') }));
+  // Whatever else the run has made, the check knows what of it tells what it has found.
+  lab.b.worker.next.push(tells());
+  await lab.pass(HOUR);
+  await lab.pass(HOUR);
+  assert.deepEqual(lab.states(), ['failed', 'failed']);
+  assert.deepEqual(
+    lab.all().map((o) => o.reason),
+    ['not_told', 'not_told'],
+  );
+  assert.deepEqual(seen, [null, null], 'the same is found again');
+  [isTold, found] = [true, 'two'];
+  lab.b.worker.next.push(tells());
+  await lab.pass(HOUR);
+  await lab.pass(HOUR);
+  assert.deepEqual(seen, [null, null, null, 'two']);
+  assert.deepEqual(lab.states(), ['failed', 'failed', 'done', 'nothing_to_do']);
+  assert.deepEqual(
+    asked,
+    lab.runs().map((r, n) => `${r.id} ${n < 2 ? 'one' : 'two'}`),
+  );
 });
 
 test('prompt.daily: a prompt alone runs once a day, by hand or by the clock', async (t) => {
