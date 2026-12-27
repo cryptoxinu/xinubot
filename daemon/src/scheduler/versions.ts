@@ -2,14 +2,19 @@ import type { AutomationRef, AutomationSheet, Json, Labels, Origin } from '@xinu
 import type { Accepted, Proposal, Proposals, Taken } from '../bots/proposals.ts';
 import type { CommitInfo, HomeChange } from '../bots/home-repo.ts';
 import { diffOf } from '../bots/git/lines.ts';
-import { keepAutomationAudience, markPriorRuns } from '../engine/automation-visibility.ts';
+import {
+  audienceOfThreads,
+  isSameAudience,
+  keepAutomationAudience,
+  markPriorRuns,
+} from '../engine/automation-visibility.ts';
 import { type Reader, findRun } from '../engine/rows.ts';
 import { ownerZone } from '../engine/zone.ts';
 import { XinuError } from '../errors.ts';
 import { accessCovers } from '../policy/access.ts';
 import { mcpServer, modeOf, names, primaryOf, spacesOf, toolsOf } from '../policy/settings.ts';
 import type { AutomationDigests } from '../policy/types.ts';
-import type { Tx } from '../store/index.ts';
+import { THREAD_OF_PROPOSAL, type Tx } from '../store/index.ts';
 import { NONE } from '../tools/labels.ts';
 import type { Tool } from '../tools/types.ts';
 import {
@@ -46,9 +51,11 @@ import {
   type Given,
   type Stored,
   announce,
+  audienceOf,
   automationsWhere,
   findAutomation,
   insertStored,
+  occurrencesWhere,
   patchStored,
   readStored,
 } from './rows.ts';
@@ -258,8 +265,47 @@ export class Versions implements Automations, AutomationDigests {
     if (from.by === 'owner' && from.provenance === 'template' && s !== null && s.holds.length > 0)
       return false;
     if (from.by === 'bot' && s !== null && isOwners(s)) return false;
+    if (s !== null && this.opens(r, s, from)) return false;
     return !this.#counts(s, from) || freeMade(r, from.bot, this.#p.clock.now()) < FREE_A_DAY;
   }
+  /** Whether this version would show every device what one private talk alone had asked for. */
+  opens(r: Reader, s: Stored, { threadId }: Pick<Asked, 'threadId'>): boolean {
+    const isShared = threadId !== undefined && audienceOfThreads(r, [threadId]) === 'space';
+    return isShared && audienceOf(r, s) !== 'space';
+  }
+  /**
+   * What a private talk had changed is of that talk from now on: the page that is read, its card and the report. Every
+   * reader goes by the talk that asked, so that is what moves, in the transaction of the version. A private one is opened
+   * to all by the owner's signature in a shared talk, and by nothing else. A change of the time alone moves nothing.
+   */
+  #moves(
+    t: Tx,
+    id: AutomationId,
+    { threadId }: Pick<Asked, 'threadId'>,
+    why: Pick<Authority, 'by'>,
+    isSame = false,
+  ): void {
+    if (threadId === undefined) return;
+    const s = readStored(t, id);
+    const [its, there] = [audienceOf(t, s), audienceOfThreads(t, [threadId])];
+    if (its === there || isSameAudience(its, there) || (its === 'space' && isSame)) return;
+    if (its !== 'space') {
+      if (why.by !== 'signed') return;
+      // What it has read for one talk is told there, and nowhere else.
+      if (
+        occurrencesWhere(t, "bot = ? AND automation = ? AND state = 'running'", [id.bot, id.slug]).length > 0
+      )
+        throw new XinuError('conflict', 'it is at work now: change it once that has ended', {
+          reason: 'at_work',
+        });
+      skipWaiting(this.#p, t, id, 'edited');
+    } else announce(t, id); // The other devices look again, and it is not there.
+    // The runs up to now stay with those that they were for.
+    keepAutomationAudience(t, id.bot, id.slug);
+    const isTheirs = s.threadId !== null && isSameAudience(audienceOfThreads(t, [s.threadId]), there);
+    patchStored(t, id, { originThread: threadId, ...(isTheirs ? {} : { threadId: null }) });
+  }
+
   /** A new one that a bot thought of itself (rule 61). */
   readonly #counts = (s: Stored | null, from: Asked): boolean =>
     from.by === 'bot' && (from.provenance ?? 'bot') === 'bot' && (s?.approvedVersion ?? null) === null;
@@ -369,6 +415,7 @@ export class Versions implements Automations, AutomationDigests {
     if (why.by === 'free' && this.#counts(s, from)) countFree(t, from.bot, this.#p.clock.now());
     const version = o.version ?? s.version + 1;
     const before = inForce(this.#p, t, id);
+    this.#moves(t, id, from, why, before !== null && saysTheSame(before, a));
     // A pending template may predate a file that now occupies its name.
     if (
       a.provenance === 'template' &&
@@ -452,10 +499,15 @@ export class Versions implements Automations, AutomationDigests {
       })) as unknown as Proposal[];
   }
   /** The version that waits for the owner, as its sheet. */
-  waitingSheet(r: Reader, id: AutomationId): { sheet: AutomationSheet; proposalId: string } | null {
+  waitingSheet(
+    r: Reader,
+    id: AutomationId,
+    /** Whether whoever reads it sees the talk that asked for it. */
+    shows: (threadId: string) => boolean = () => true,
+  ): { sheet: AutomationSheet; proposalId: string } | null {
     const [p] = this.#waiting(r, id);
     const w = p === undefined ? null : waitingOf(p);
-    if (p === undefined || w === null) return null;
+    if (p === undefined || w === null || (w.threadId !== undefined && !shows(w.threadId))) return null;
     const a = textIn(p);
     return { sheet: this.#withText(r, this.sheetOf(r, a, id.bot, w.version), a), proposalId: p.id };
   }
@@ -543,6 +595,7 @@ export class Versions implements Automations, AutomationDigests {
       labels: isWaiting ? w.labels : s.labels,
       // A site on a sheet that the owner signed counts as named by them (rule 6).
       given: addressesOf(a).map((url) => ({ url, from: 'owner' })),
+      ...(isWaiting ? askedIn(w) : {}),
     };
     this.check(t, a, from);
     this.put(t, a, from, why, { version: ref.version, ...(isWaiting ? { proposalId: p.id } : {}) });
@@ -561,6 +614,7 @@ export class Versions implements Automations, AutomationDigests {
       labels: w.labels,
       given: w.given,
       provenance: a.provenance,
+      ...askedIn(w),
     };
     this.check(t, a, from);
     this.put(t, a, from, why, { version, proposalId: p.id });
@@ -605,6 +659,7 @@ export class Versions implements Automations, AutomationDigests {
     const from: Asked = {
       ...{ bot, by: 'owner', deviceId: o.deviceId, labels: w.labels, provenance: a.provenance },
       given: addressesOf(a).map((url) => ({ url, from: 'owner' })),
+      ...askedIn(w),
     };
     this.check(t, a, from);
     if (this.#ref(t, { bot, slug: w.slug }, w.version, a, 'signed').digest !== w.digest)
@@ -698,10 +753,12 @@ export class Versions implements Automations, AutomationDigests {
         throw e;
       }
       if (a.slug !== slug) continue;
+      if (findAutomation(t, id) !== null)
+        this.#moves(t, id, changedIn(t, c), { by: c.signed === undefined ? 'free' : 'signed' });
       const s = findAutomation(t, id);
       if (s === null) {
         const labels = { spaces: [], private: false, untrusted: c.origin === 'imported', privateSources: [] };
-        this.#newRow(t, a, { bot, by: 'owner', labels, given: [] });
+        this.#newRow(t, a, { bot, by: 'owner', labels, given: [], ...changedIn(t, c) });
         patchStored(t, id, { version: 1, fileSha: info.commit });
       } else if (c.signed !== undefined && s.approvedVersion !== null && this.#mayRun(t, s, a, info)) {
         const version = s.version + 1;
@@ -776,6 +833,34 @@ export class Versions implements Automations, AutomationDigests {
   }
 }
 
+const askedIn = ({ threadId }: Waiting): Pick<Asked, 'threadId'> =>
+  threadId === undefined ? {} : { threadId };
+/** The talk that a change of a file came from: of the proposal, or of the run of the bot that wrote it. */
+function changedIn(r: Reader, { proposalId, actor }: HomeChange): Pick<Asked, 'threadId'> {
+  const row =
+    proposalId === undefined
+      ? r
+          .prepare('SELECT thread_id AS id FROM runs WHERE id = ?')
+          .get([actor.kind === 'bot' ? actor.runId : ''])
+      : r.prepare(`SELECT ${THREAD_OF_PROPOSAL} AS id FROM proposals WHERE id = ?`).get([proposalId]);
+  return typeof row?.['id'] === 'string' ? { threadId: row['id'] } : {};
+}
+/** What a reminder has of its time, and of how that was read. */
+const OF_TIME = ['every', 'readAs', 'nag'];
+/** Whether only the time of it is another: it reads what it read, and says what it said. */
+function saysTheSame(before: Automation, a: Automation): boolean {
+  const words = ({ trigger, job, ...rest }: Automation): string =>
+    JSON.stringify([
+      isTimed(trigger) ? null : trigger,
+      job?.runner === REMINDER
+        ? Object.entries(job.params).filter(([k]) => !OF_TIME.includes(k))
+        : (job ?? null),
+      Object.entries(rest)
+        .filter(([k]) => k !== 'expiresAt' && k !== 'provenance')
+        .sort(([x], [y]) => (x < y ? -1 : 1)),
+    ]);
+  return words(before) === words(parseAutomation(automationText(a)));
+}
 const mismatch = (ref: AutomationId): XinuError =>
   new XinuError('approval_mismatch', `${nameOf(ref)} is not as it was signed`, { automation: nameOf(ref) });
 function isReadable(text: string): boolean {

@@ -1,4 +1,5 @@
 import type { Labels } from '@xinu/proto';
+import { type Audience, audienceOfThreads, isSameAudience } from '../engine/automation-visibility.ts';
 import { type Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { Row, Tx } from '../store/index.ts';
@@ -134,11 +135,29 @@ export function patchStored(t: Tx, { bot, slug }: AutomationId, patch: Partial<P
   ).run([...fields.map((f) => cell(f, patch[f])), bot, slug]);
 }
 
-/** Tells the apps that something about it is another than before. */
+/** Whose it is: of the talk that asked for it and of the one in which it works. */
+export const audienceOf = (r: Reader, s: Pick<Stored, 'threadId' | 'originThread'>): Audience =>
+  audienceOfThreads(r, [s.originThread, s.threadId]);
+/** The talk in which this one may be spoken of, the one where it works before the one that asked. Null: there is none. */
+export function talkOf(r: Reader, s: Pick<Stored, 'threadId' | 'originThread'>): string | null {
+  const its = audienceOf(r, s);
+  return (
+    [s.threadId, s.originThread].find(
+      (id) => id !== null && isSameAudience(audienceOfThreads(r, [id]), its),
+    ) ?? null
+  );
+}
+
+/**
+ * Tells the apps that something about it is another than before. Of one that is private it is told in its talk, so no
+ * other device hears its name.
+ */
 export function announce(t: Tx, id: AutomationId): void {
   const a = readStored(t, id);
+  const threadId = audienceOf(t, a) === 'space' ? null : talkOf(t, a);
   t.append({
     type: 'automation.changed',
+    ...(threadId === null ? {} : { threadId }),
     payload: {
       ...{ bot: a.bot, slug: a.slug, version: a.version, enabled: a.enabled, holds: a.holds },
       ...(a.approvedVersion === null ? {} : { approvedVersion: a.approvedVersion }),

@@ -104,7 +104,7 @@ export function mountScheduler(o: RouteParts): void {
       const shows = (s: Stored): boolean => isShown(seen, s);
       const resting = restingOf(t, versions, shows);
       return ok({
-        automations: viewsOf(p, t, versions, { shows }),
+        automations: viewsOf(p, t, versions, { shows, sees: (id) => seen.thread(id) }),
         ...(resting.length === 0 ? {} : { resting }),
       });
     },
