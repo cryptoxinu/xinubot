@@ -29,19 +29,20 @@ test('ages.rows: each thing that ends is said once, 14 days ahead, and stands on
   let now = from;
   const dates = new DateList(d.host.log);
   dates.register('ages', () => d.store.readTx((r) => agesOf(r, now, k)));
-  const noticed = (): string[] =>
+  /** By their ids: the same words said twice are two notices. */
+  const noticed = (): { id: string; text: string }[] =>
     d
       .rows(
-        "SELECT json_extract(body, '$.text') AS text FROM cards WHERE json_extract(body, '$.code') = 'date_near'",
+        "SELECT id, json_extract(body, '$.text') AS text FROM cards WHERE json_extract(body, '$.code') = 'date_near'",
       )
-      .map((r) => String(r['text']));
-  const old = new Set(noticed());
+      .map((r) => ({ id: String(r['id']), text: String(r['text']) }));
+  const old = new Set(noticed().map(({ id }) => id));
   const said: [number, string][] = [];
   for (let day = 0; day <= 60; day += 1) {
     now = from + day * DAY;
     raiseNotices({ store: d.store, dates, now });
-    for (const text of noticed().filter((one) => !old.has(one))) {
-      old.add(text);
+    for (const { id, text } of noticed().filter((one) => !old.has(one.id))) {
+      old.add(id);
       said.push([day, text]);
     }
   }
