@@ -197,6 +197,8 @@ const SLOW: Readonly<Record<string, number>> = {
   'daemon/test/trackers/fill.test.ts': 24,
   'daemon/test/trackers/fills-killed-row.test.ts': 63,
   'daemon/test/trackers/fills-killed-start.test.ts': 206,
+  'daemon/test/trackers/trips-killed-row.test.ts': 63,
+  'daemon/test/trackers/trips-killed-start.test.ts': 206,
   'daemon/test/triggers/cursor.test.ts': 24,
   'daemon/test/triggers/daemon.test.ts': 26,
   'daemon/test/triggers/sources.test.ts': 23,

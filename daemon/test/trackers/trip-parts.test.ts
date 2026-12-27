@@ -1,0 +1,247 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { JsonObject } from '@xinu/proto';
+import { maybeBooking } from '../../src/connectors/shared/booking-words.ts';
+import { namesDay, namesTime } from '../../src/memory/days-said.ts';
+import { NONE } from '../../src/tools/labels.ts';
+import { mayChange, registrable } from '../../src/trackers/domains.ts';
+import { bookingExtractor } from '../../src/trackers/extractors/booking.ts';
+import { closingOf, gapsOf } from '../../src/trackers/gaps.ts';
+import type { SourceItem } from '../../src/trackers/items.ts';
+import { type Segment, newTrip, sharesPlace, tripsFor } from '../../src/trackers/segments.ts';
+import { when } from './support/trips-lab.ts';
+
+let n = 0;
+const segment = (o: Partial<Segment> & Pick<Segment, 'kind'>): Segment => ({
+  ...{ id: `rec_${(n += 1)}`, rev: 1, trip: 'Lisbon', provider: o.kind, reference: '', service: '' },
+  ...{ start: null, end: null, startPlace: '', endPlace: '', hours: '', status: 'booked' },
+  ...o,
+});
+const NY = 'America/New_York';
+const [LIS, JFK] = ['Lisbon (LIS)', 'New York (JFK)'];
+/** Over the night: the bed of the 6th is a seat. */
+const there = segment({
+  ...{ kind: 'flight', provider: 'Blue Air', service: 'BA 212', startPlace: JFK, endPlace: LIS },
+  ...{ start: when('2027-05-06T21:30', NY), end: when('2027-05-07T09:20') },
+});
+const back = segment({
+  ...{ kind: 'flight', provider: 'Blue Air', service: 'BA 213', startPlace: LIS, endPlace: JFK },
+  ...{ start: when('2027-05-10T14:00'), end: when('2027-05-10T17:05', NY) },
+});
+const stay = (from: string, to: string, provider = 'Casa Verde'): Segment =>
+  segment({
+    kind: 'hotel',
+    provider,
+    start: when(`${from}T00:00`),
+    end: when(`${to}T00:00`),
+    startPlace: 'Lisbon',
+  });
+const car = (o: Partial<Segment> = {}): Segment =>
+  segment({
+    ...{ kind: 'car', provider: 'Sun Cars', startPlace: 'Lisbon Airport', hours: '08:00 - 20:00' },
+    ...{ start: when('2027-05-07T11:00'), end: when('2027-05-10T10:00') },
+    ...o,
+  });
+const problems = (all: Segment[]): string[] => gapsOf(all).map((g) => g.problem);
+
+test('trips.zones: the nights are those of each place, over a flight at night, two zones and a change of the clocks', () => {
+  assert.deepEqual(problems([there, stay('2027-05-07', '2027-05-10'), back]), []);
+  assert.deepEqual(problems([there, stay('2027-05-08', '2027-05-10'), back]), [
+    'No place to sleep in the night from 7 May to 8 May.',
+  ]);
+  // One who lands at three in the morning has slept nowhere, and one who lands at six has slept on the way.
+  const lands = (time: string): Segment => ({ ...there, end: when(`2027-05-07T${time}`) });
+  assert.deepEqual(problems([lands('03:00'), stay('2027-05-07', '2027-05-10'), back]), [
+    'No place to sleep in the night from 6 May to 7 May.',
+  ]);
+  assert.deepEqual(problems([lands('06:00'), stay('2027-05-07', '2027-05-10'), back]), []);
+  // In the night to the 28th of March an hour is missing in Lisbon.
+  const spring = [
+    { ...there, start: when('2027-03-26T21:30', NY), end: when('2027-03-27T08:20') },
+    stay('2027-03-27', '2027-03-29'),
+    { ...back, start: when('2027-03-29T14:00'), end: when('2027-03-29T17:05', NY) },
+  ];
+  assert.deepEqual(problems(spring), []);
+  assert.deepEqual(problems([spring[0] as Segment, spring[2] as Segment]), [
+    'No place to sleep for 2 nights, from 27 March to 29 March.',
+  ]);
+});
+
+test('trips.gaps: a closed desk, a car that waits in vain, two things at once and what nobody has said', () => {
+  const bed = stay('2027-05-07', '2027-05-10');
+  assert.deepEqual(problems([there, bed, car(), back]), []);
+  const late = { ...there, end: when('2027-05-07T21:15') };
+  const [gap, ...more] = gapsOf([late, bed, car(), back]);
+  assert.deepEqual(more, []);
+  assert.equal(gap?.problem, 'Blue Air BA 212 lands at 21:15, and the desk of Sun Cars closes at 20:00.');
+  assert.equal(gap.desk?.lands, '2027-05-07T20:15:00.000Z');
+  assert.deepEqual(problems([{ ...there, end: when('2027-05-07T13:00') }, bed, car(), back]), [
+    'Blue Air BA 212 lands at 13:00, after the pick-up at 11:00.',
+  ]);
+  // Another town has nothing to do with it.
+  assert.deepEqual(problems([late, bed, car({ startPlace: 'Porto Airport' }), back]), []);
+  assert.deepEqual(problems([there, bed, stay('2027-05-09', '2027-05-10', 'Hotel Sol'), back]), [
+    'Two places to sleep in one night: Casa Verde and Hotel Sol.',
+  ]);
+  assert.deepEqual(problems([there, bed, car({ end: when('2027-05-10T15:00') }), back]), [
+    'Blue Air BA 213 leaves at 14:00, before the car goes back at 15:00.',
+  ]);
+  assert.deepEqual(problems([there, bed, car({ end: null }), back]), [
+    'Sun Cars: nobody has said when it goes back, on the clock of that place.',
+  ]);
+  assert.deepEqual(problems([late, bed, car({ status: 'cancelled' }), back]), []);
+});
+
+test('trips.hours: the closing time of a desk is read when it is a time, and else nobody guesses', () => {
+  for (const [text, closes] of [
+    ['08:00 - 20:00', 20 * 60],
+    ['Mon-Fri 8am to 8.30pm, Sat 9am-1pm', 20 * 60 + 30],
+    ['7-23 Uhr', 23 * 60],
+    ['06:00–01:00', 25 * 60],
+    ['open day and night', null],
+    ['call +1 202-555-0142', null],
+  ] as const)
+    assert.equal(closingOf(text), closes, text);
+});
+
+test('trips.places: a town is known in what stands around it, and two towns are two', () => {
+  for (const [a, b, is] of [
+    ['Lisbon (LIS)', 'Lisbon Airport, Terminal 1, Portugal', true],
+    ['Casa Verde, Rua Augusta 12, 1100-053 Lisbon, Portugal', 'LISBON', true],
+    ['York', 'New York', false],
+    ['Porto, Portugal', 'Lisbon, Portugal', false],
+    ['Terminal 1', 'Terminal 1', false],
+    ['Singapore', 'Singapore', true],
+  ] as const)
+    assert.equal(sharesPlace(a, b), is, `${a} / ${b}`);
+  const bed = stay('2027-05-07', '2027-05-10');
+  assert.deepEqual(
+    tripsFor(bed, [
+      { ...there, trip: 'One' },
+      { ...back, trip: 'one' },
+    ]),
+    ['one'],
+  );
+  assert.deepEqual(tripsFor(stay('2027-08-07', '2027-08-10'), [there]), []);
+  assert.equal(newTrip(there, []), 'Lisbon, May 2027');
+  assert.equal(newTrip(there, [segment({ kind: 'car', trip: 'lisbon, may 2027' })]), 'Lisbon, May 2027 (2)');
+});
+
+test('trips.domains: a name belongs to who registered it, as the list of public suffixes says', () => {
+  for (const [host, own] of [
+    ['mail.blueair.example', 'blueair.example'],
+    ['news.airline.co.uk', 'airline.co.uk'],
+    ['co.uk', null],
+    ['shop.github.io', 'shop.github.io'],
+    ['192.0.2.1', null],
+  ] as const)
+    assert.equal(registrable(host), own, host);
+  for (const [from, first, listed, may] of [
+    ['mail.airline.co.uk', 'airline.co.uk', [], true],
+    ['other.co.uk', 'airline.co.uk', [], false],
+    ['one.github.io', 'two.github.io', [], false],
+    ['airline.example.evil.example', 'airline.example', [], false],
+    ['desk.agency.example', 'airline.example', ['agency.example'], true],
+    ['gmail.com', 'gmail.com', ['gmail.com'], false],
+    ['yahoo.co.uk', 'yahoo.co.uk', [], false],
+    [undefined, 'airline.example', [], false],
+    ['airline.example', undefined, [], false],
+  ] as const)
+    assert.equal(mayChange(from, first, listed), may, `${from} for ${first}`);
+});
+
+test('trips.words: a mail is a candidate with a word of a booking in its subject and a day in its text', () => {
+  for (const [subject, text, is] of [
+    ['Your booking QX7K2M', 'We fly on 7 May 2027.', true],
+    ['Buchungsbestätigung', 'Abflug am 07.05.2027', true],
+    ['Your booking', 'Thank you for it.', false],
+    ['Lunch', 'On 7 May 2027?', false],
+    ['The volume of May', 'Until 2027-05-07', false],
+  ] as const)
+    assert.equal(maybeBooking(subject, text), is, subject);
+});
+
+test('trips.days: a day and an hour count when the text names them, in the forms of several countries', () => {
+  const FROM = '2026-12-26';
+  for (const text of [
+    '2027-05-07',
+    '07/05/2027',
+    '05/07/2027',
+    '7.5.2027',
+    '7 May',
+    'May 7th, 2027',
+    '7. Mai 2027',
+    '7 de mayo de 2027',
+  ])
+    assert.equal(namesDay(`It is on ${text}.`, '2027-05-07', FROM), true, text);
+  for (const text of [
+    '17 May 2027',
+    '7 May 2026',
+    '7 June 2027',
+    '2027-05-08',
+    '7 Mayor Street',
+    'seven days in May',
+  ])
+    assert.equal(namesDay(`It is on ${text}.`, '2027-05-07', FROM), false, text);
+  for (const [text, time, is] of [
+    ['at 21:15', '21:15', true],
+    ['at 9:15 pm', '21:15', true],
+    ['at 9:15 pm', '09:15', false],
+    ['um 21.15 Uhr', '21:15', true],
+    ['11 am', '11:00', true],
+    ['at noon', '12:00', true],
+    ['121:15', '21:15', false],
+  ] as const)
+    assert.equal(namesTime(text, time), is, `${text} as ${time}`);
+});
+
+test('trips.reader: nothing gets into a row that the mail does not say in just these words', () => {
+  const text = `Subject: Your rental
+
+Sun Cars confirms the car SC9921 for you: from 7 May 2027 at 11:00, Lisbon Airport, until 10 May 2027 at 10:00.
+The desk is open 08:00 - 20:00. A van SC99210 is cancelled for somebody else.`;
+  const item: SourceItem = {
+    ...{ kind: 'mail', ref: 'r', accountId: 'a', at: 0, text, content: '', labels: NONE, subject: '' },
+    ...{ people: [{ address: 'x@suncars.example', name: 'Sun Cars Team' }], link: '', sender: '' },
+    ...{ isAutomatic: true, isAnswered: false },
+  };
+  const good: JsonObject = {
+    ...{ kind: 'car', provider: 'Sun Cars', reference: 'SC9921', service: null, cancelled: false },
+    ...{
+      start_day: '2027-05-07',
+      start_time: '11:00',
+      start_zone: 'Europe/Lisbon',
+      start_place: 'Lisbon Airport',
+    },
+    ...{ end_day: '2027-05-10', end_time: '10:00', end_zone: 'Europe/Lisbon', end_place: 'Lisbon Airport' },
+    hours: '08:00 - 20:00',
+  };
+  const read = (o: JsonObject) =>
+    bookingExtractor.validate({ parts: [{ ...good, ...o }] }, item, { day: '2026-12-26' })?.[0];
+  assert.deepEqual(read({}), {
+    ...{ kind: 'car', provider: 'Sun Cars', reference: 'SC9921', service: null, isCancelled: false },
+    ...{ start: when('2027-05-07T11:00'), end: when('2027-05-10T10:00') },
+    ...{ startPlace: 'Lisbon Airport', endPlace: null, hours: '08:00 - 20:00' },
+  });
+  assert.equal(read({ provider: 'Moon Cars' }), undefined);
+  for (const [o, field] of [
+    [{ reference: 'SC992' }, 'reference'],
+    [{ reference: 'confirms' }, 'reference'],
+    [{ start_day: '2027-05-08' }, 'start'],
+    [{ start_time: '12:00' }, 'start'],
+    [{ start_zone: 'Lisbon' }, 'start'],
+    [{ start_zone: null }, 'start'],
+    [{ start_place: 'Porto Airport' }, 'startPlace'],
+    [{ hours: 'always' }, 'hours'],
+    // The end before the start is none.
+    [{ end_day: '2027-05-07', end_time: '10:00' }, 'end'],
+  ] as const)
+    assert.equal((read(o) as unknown as JsonObject)[field], null, JSON.stringify(o));
+  for (const bad of [
+    { parts: [{ ...good, more: 1 }] },
+    { parts: 'none' },
+    { parts: [], more: 1 },
+    { parts: [{ ...good, cancelled: 'no' }] },
+  ] as JsonObject[])
+    assert.equal(bookingExtractor.validate(bad, item, { day: '2026-12-26' }), null);
+});

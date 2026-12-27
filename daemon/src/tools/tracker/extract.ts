@@ -5,16 +5,23 @@ import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { WriterParts } from '../../tasks/teach/writer.ts';
+import { BOOKING } from '../../trackers/booking-gate.ts';
 import { PIPELINE } from '../../trackers/contact.ts';
-import { extracted } from '../../trackers/extract.ts';
-import { type Said, pipelineExtractor } from '../../trackers/extractors/pipeline.ts';
+import { deskRefs, desksToTell, draftFor, noteTold } from '../../trackers/desks.ts';
+import { TRIPS } from '../../trackers/domains.ts';
+import { type Extractor, extracted } from '../../trackers/extract.ts';
+import { type Booked, bookingExtractor } from '../../trackers/extractors/booking.ts';
+import { type Known, type Said, pipelineExtractor } from '../../trackers/extractors/pipeline.ts';
 import { type ItemParts, type SourceItem, itemAt } from '../../trackers/items.ts';
-import { investorsOf, listedFor } from '../../trackers/participant.ts';
+import { listedFor } from '../../trackers/listed.ts';
+import { investorsOf } from '../../trackers/participant.ts';
 import { writeSaid } from '../../trackers/pipeline-rows.ts';
 import { noteRead, stillWaiting, wasRead } from '../../trackers/reading.ts';
 import { findCollection } from '../../trackers/rows.ts';
 import { refuse } from '../../trackers/schema.ts';
 import { type RecordStore, requireRight, requireSight } from '../../trackers/store.ts';
+import { putTrip, tripOf } from '../../trackers/trip-card.ts';
+import { writeBooked } from '../../trackers/trip-rows.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
 
 export interface ExtractParts extends ItemParts {
@@ -25,25 +32,112 @@ export interface ExtractParts extends ItemParts {
   stagesOf: (r: Reader, space: string) => readonly string[];
 }
 type Answer = (value: JsonObject) => ToolResult;
+interface At {
+  ctx: ToolContext;
+  item: SourceItem;
+  now: number;
+}
 
-/** One mail or meeting that the check of this run has found becomes a row (rules 13 to 15 and 19). */
+/** One tracker that fills itself: who is asked what, and what is done with the answer. */
+interface Filling<T, With> {
+  collection: string;
+  extractor: Extractor<T, With>;
+  /** What code knows before the question, or why there is none. */
+  before(r: Reader, item: SourceItem): { more: With } | { nothing: string };
+  /** Get supporting mail outside the transaction. Check the rows again in the commit of the result. */
+  prepare?(said: T, item: SourceItem, ctx: ToolContext): Promise<Finish>;
+  /** In the transaction of the call. `null`: the item says nothing for this tracker. */
+  write(t: Tx, said: T, at: At): Filled | null;
+  /** Over the card with an item that could not be read. */
+  unread: string;
+}
+type Filled = JsonObject & { records: { id: string; change: string }[] };
+type Finish = (t: Tx, result: ToolResult, written: Filled) => ToolResult;
+const UNCHANGED: JsonObject = { records: [], proposals: [], unchanged: true };
+
+const pipeline = (p: ExtractParts, space: string): Filling<Said | 'nobody', Known> => ({
+  ...{ collection: PIPELINE, extractor: pipelineExtractor, unread: 'Not read for the pipeline' },
+  before(r, item) {
+    const who = item.people.filter(({ address }) => investorsOf(r, space)(address));
+    if (who.length === 0) return { nothing: 'Nobody in it is an investor.' };
+    return { more: { who, day: dayOf(item.at, ownerZone(r)).name, stages: p.stagesOf(r, space) } };
+  },
+  write(t, said, { ctx, item, now }) {
+    if (said === 'nobody') return null;
+    const written = writeSaid(t, p.records(), { space, runId: ctx.runId, item, said, now });
+    const asks = said.asks !== null && !item.isAnswered && !item.isAutomatic ? said.asks : null;
+    if (asks !== null) putCard(t, ctx, item, asked(item, written.name, asks));
+    const { record, proposals, empty } = written;
+    return {
+      ...{ records: record === null ? [] : [{ ...record }], proposals, empty },
+      ...(asks === null
+        ? {}
+        : { shown: 'The owner has a card with what is asked of them. Do not repeat it.' }),
+    };
+  },
+});
+
+const booking = (p: ExtractParts, space: string): Filling<Booked[], { day: string }> => ({
+  ...{ collection: TRIPS, extractor: bookingExtractor, unread: 'Not read for your trips' },
+  before: (r, item) => ({ more: { day: dayOf(item.at, ownerZone(r)).name } }),
+  prepare: (said, item, ctx) => withDesk(p, ctx, said, item),
+  write(t, said, { ctx, item, now }) {
+    if (said.length === 0) return null;
+    const { runId, threadId } = ctx;
+    const { trips, leftOut, ...written } = writeBooked(t, p.records(), said, {
+      ...{ space, threadId, runId, item, now },
+    });
+    for (const name of trips) {
+      const trip = tripOf(t, space, name);
+      if (trip !== null) putTrip(t, { threadId, runId }, trip);
+    }
+    if (leftOut.length > 0)
+      putCard(t, ctx, item, {
+        ...leftOver(item, 'it speaks of a booking without a code that tells which one is meant'),
+        title: 'Not in your trips',
+      });
+    return {
+      ...{
+        records: written.records.map((x) => ({ ...x })),
+        proposals: written.proposals,
+        empty: written.empty,
+      },
+      ...(trips.length === 0 ? {} : { shown: 'The owner has a card of the whole trip. Do not repeat it.' }),
+    };
+  },
+});
+
+/** One mail or meeting that the check of this run has found becomes rows (rules 13 to 15, 19 and 23). */
 export async function extractOne(
   p: ExtractParts,
   a: { collection: string; extractor: string; source: string },
   ctx: ToolContext,
   answer: Answer,
 ): Promise<ToolResult> {
-  if (a.collection !== PIPELINE) refuse('collection', `is "${PIPELINE}" for this extractor`);
+  const { space } = ctx;
+  if (a.extractor !== BOOKING) return readOne(p, pipeline(p, space), a, ctx, answer);
+  return readOne(p, booking(p, space), a, ctx, answer);
+}
+
+async function readOne<T, With>(
+  p: ExtractParts,
+  f: Filling<T, With>,
+  a: { collection: string; source: string },
+  ctx: ToolContext,
+  answer: Answer,
+): Promise<ToolResult> {
+  const { collection, extractor } = f;
+  if (a.collection !== collection) refuse('collection', `is "${collection}" for this extractor`);
   const { space, bot, runId } = ctx;
-  const read = <T>(fn: (r: Reader) => T): T => p.store().readTx(fn);
-  const listed = read((r) => listedFor(r, runId, a.source));
+  const read = <X>(fn: (r: Reader) => X): X => p.store().readTx(fn);
+  const listed = read((r) => listedFor(r, runId, extractor.name, a.source));
   if (listed === null) return refuse('source', 'is an item that this run was given, such as "item-1"');
-  const is = { space, extractor: PIPELINE };
-  read((r) => {
-    const c = findCollection(r, space, PIPELINE);
-    if (c !== null) requireRight(r, requireSight(r, c, PIPELINE, bot), bot);
-  });
-  const known = { records: [], proposals: [], unchanged: true };
+  const is = { space, extractor: extractor.name };
+  const checkRights = (r: Reader): void => {
+    const c = findCollection(r, space, collection);
+    if (c !== null) requireRight(r, requireSight(r, c, collection, bot), bot);
+  };
+  read(checkRights);
   const waiting = (r: Reader): boolean => stillWaiting(r, is, listed.ref);
   /** Record the ref alone for a duplicate. Only a reading starts a two-day window. */
   const skip = (t: Tx): void => {
@@ -52,34 +146,36 @@ export async function extractOne(
   const nothing = (note?: string): ToolResult =>
     ctx.commit((t) => {
       skip(t);
-      return answer(note === undefined ? known : { ...known, note });
+      return answer(note === undefined ? UNCHANGED : { ...UNCHANGED, note });
     });
-  if (!read(waiting)) return answer(known);
+  if (!read(waiting)) return answer(UNCHANGED);
   const item = await itemAt(p, space, listed, ctx.signal);
   if (item === null) return nothing('It is not there any more, so nothing was written.');
   const duplicate = (r: Reader): boolean => !waiting(r) || wasRead(r, is, item);
   if (read(duplicate)) return nothing();
-  const { who, day, stages } = read((r) => ({
-    who: item.people.filter(({ address }) => investorsOf(r, space)(address)),
-    day: dayOf(item.at, ownerZone(r)).name,
-    stages: p.stagesOf(r, space),
-  }));
-  if (who.length === 0) return nothing('Nobody in it is an investor.');
+  const known = read((r) => f.before(r, item));
+  if ('nothing' in known) return nothing(known.nothing);
 
-  let said: Said | 'nobody' | null;
+  let said: T | null;
   try {
     const of = { runId, bot, space, threadId: ctx.threadId };
-    const o = { of, stepId: ctx.stepId, item, more: { who, day, stages } };
-    said = await extracted(p.call, pipelineExtractor, o, ctx.signal);
+    said = await extracted(p.call, extractor, { of, stepId: ctx.stepId, item, more: known.more }, ctx.signal);
   } catch (e) {
     // The owner looks at this one themself. The run ends by the same limit, and the rest of its list waits for the next.
     if (e instanceof XinuError && e.code === 'out_of_budget')
       p.store().tx((t) => {
         if (duplicate(t)) return skip(t);
         noteRead(t, is, item, { state: 'failed', now: ctx.clock.now() });
-        putCard(t, ctx, item, leftOver(item, 'the limit on what it may cost was reached'));
+        const why = 'the limit on what it may cost was reached';
+        putCard(t, ctx, item, { ...leftOver(item, why), title: f.unread });
       });
     throw e;
+  }
+  let finish: Finish | undefined;
+  if (said !== null && f.prepare !== undefined) {
+    if (read(duplicate)) return nothing();
+    read(checkRights);
+    finish = await f.prepare(said, item, ctx);
   }
   return ctx.commit((t) =>
     t.savepoint(() => {
@@ -87,29 +183,56 @@ export async function extractOne(
       // Another run may have read it meanwhile.
       if (duplicate(t)) {
         skip(t);
-        return answer(known);
+        return answer(UNCHANGED);
       }
       if (said === null) {
         noteRead(t, is, item, { state: 'failed', now });
-        putCard(t, ctx, item, leftOver(item, 'no model gave an answer that could be used'));
+        const why = 'no model gave an answer that could be used';
+        putCard(t, ctx, item, { ...leftOver(item, why), title: f.unread });
         const text =
           'tool_failed: this item could not be read. The owner was told, so go on with the next one.';
         return { ...answer({}), isError: true, content: [{ type: 'text', text }] };
       }
-      const written = said === 'nobody' ? null : writeSaid(t, p.records(), { space, runId, item, said, now });
+      checkRights(t);
+      const written = f.write(t, said, { ctx, item, now });
       noteRead(t, is, item, { state: written === null ? 'nothing' : 'done', now });
-      if (said === 'nobody' || written === null) return answer(known);
-      const asks = said.asks !== null && !item.isAnswered && !item.isAutomatic ? said.asks : null;
-      if (asks !== null) putCard(t, ctx, item, asked(item, written.name, asks));
-      const { record, proposals, empty } = written;
-      return answer({
-        ...{ records: record === null ? [] : [{ ...record }], proposals, empty },
-        ...(asks === null
-          ? {}
-          : { shown: 'The owner has a card with what is asked of them. Do not repeat it.' }),
-      });
+      const result = answer(written ?? UNCHANGED);
+      return finish === undefined || written === null ? result : finish(t, result, written);
     }),
   );
+}
+
+/** Adds the one message to a rental company that a landing has made necessary. The run hands it to the tool for drafts. */
+async function withDesk(
+  p: ExtractParts,
+  ctx: ToolContext,
+  said: Booked[],
+  item: SourceItem,
+): Promise<Finish> {
+  const { space } = ctx;
+  const mails = new Map([[item.ref, item]]);
+  const refs = p.read((r) => deskRefs(r, space, said, item));
+  for (const ref of refs) {
+    const found = await itemAt(p, space, { kind: 'mail', ref }, ctx.signal);
+    if (found !== null) mails.set(ref, found);
+  }
+  return (t, done, written) => {
+    const changed = new Set(written.records.filter((x) => x.change !== 'unchanged').map((x) => x.id));
+    if (changed.size === 0) return done;
+    const now = ctx.clock.now();
+    const drafts: JsonObject[] = [];
+    for (const desk of desksToTell(t, space, now, changed)) {
+      const mail = mails.get(desk.mail.ref);
+      if (mail === undefined || mail.content !== desk.mail.digest) continue;
+      const draft = draftFor(desk, mail);
+      if (draft === null) continue;
+      drafts.push(draft);
+      noteTold(t, desk, now);
+    }
+    if (drafts.length === 0) return done;
+    const text = `A rental desk is closed at the landing. Call \`draft_message\` once for each of these, just so: ${JSON.stringify(drafts)}`;
+    return { ...done, content: [...done.content, { type: 'text', text }] };
+  };
 }
 
 type Card = Pick<DigestCard, 'title' | 'items'>;
@@ -136,8 +259,7 @@ const asked = (item: SourceItem, name: string, line: string): Card => ({
     },
   ],
 });
-const leftOver = (item: SourceItem, why: string): Card => ({
-  title: 'Not read for the pipeline',
+const leftOver = (item: SourceItem, why: string): Pick<Card, 'items'> => ({
   items: [
     {
       ...{ id: randomUUID(), title: from(item), summary: `Look at it yourself: ${why}.` },

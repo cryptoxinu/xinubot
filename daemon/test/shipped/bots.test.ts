@@ -186,7 +186,7 @@ test('shipped.signed: what the owner has signed goes on as it is, and the new wo
   // A version that has none of its automations takes away what nobody has signed, and nothing else.
   b.build('1.2.0', (r) => ({ ...newer(r), automations: [] }));
   assert.equal(b.text(path), was);
-  assert.equal(b.text(`bots/${bot}/automations/car-pick-up/automation.json`), null);
+  assert.equal(b.text(`bots/${bot}/automations/car-reminders/automation.json`), null);
 });
 
 test('shipped.offers: "Keep mine" holds for the version, and the next offer has the last one in it', async (t) => {

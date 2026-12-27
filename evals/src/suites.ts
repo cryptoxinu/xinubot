@@ -33,7 +33,7 @@ export const JOURNEYS: readonly Journey[] = [
   // One trip and the right reminders; a genuine change applies at once, a false one is a proposal, nothing is bought.
   {
     ...{ id: 'S4', title: 'Trip from booking mail', owner: 'L24', phase: 3 },
-    needsTools: ['mail', 'calendar', 'tracker'],
+    ...{ needsTools: ['mail', 'calendar', 'tracker'], whole: true },
   },
   // It states its range and what it left out, a follow-up search asks nothing, and an empty digest stays away.
   {

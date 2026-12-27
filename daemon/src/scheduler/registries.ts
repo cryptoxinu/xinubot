@@ -71,6 +71,11 @@ export interface JobParts {
   /** The owner asked for this time and no other, so nothing makes it wait: no start-up pause and no busy host. */
   onTime?: true;
   /**
+   * What it says is of an hour that comes whether the owner sleeps or not, as a car that has to be fetched: no quiet hour and
+   * no daily cap holds it back. So a few a day, as somebody else may have a part in what brings it about.
+   */
+  anyHour?: true;
+  /**
    * Of a job of which only code makes an automation: the one that it would make now for what the parameters name. Null: the
    * owner has not asked for that, or it has ended. The right to run comes from here and from nothing in the file.
    */
@@ -154,6 +159,8 @@ export const findJob = (name: string): Job | null => jobs.get(name) ?? null;
 /** The owner chose the time of this one, so nothing makes it wait and nothing counts against it. */
 export const isOnTime = (a: Pick<Automation, 'job'>): boolean =>
   findJob(a.job?.runner ?? '')?.onTime === true;
+export const isAnyHour = (a: Pick<Automation, 'job'>): boolean =>
+  findJob(a.job?.runner ?? '')?.anyHour === true;
 export const isImmediate = (t: Trigger): boolean => triggers.get(t.kind)?.immediate === true;
 const firedByOf = (t: Trigger): FiredBy[] =>
   t.kind === 'group'

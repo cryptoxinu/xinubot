@@ -192,7 +192,8 @@ interface Holds {                                                        // L34 
 interface AutomationDigests {                                            // L11's port `automationDigests`, rule 46
   affected(bot: string, next: { tools: string[]; mode: string }): AutomationRef[];
   approve(t: Tx, refs: AutomationRef[]): void }
-function registerBriefSection(name: string, fn: (space: string, now: number) => Promise<DigestItem[]>): void;
+function registerBriefSection(name: string, fn: (space: string, now: number, since: number) => Promise<Section>): void;
+// since: when the last morning card went out (R-636). JobParts.anyHour: what the job tells passes quiet hours, six times a day.
 interface NextDelivery { at(): number | null }                           // L02's port, for `/snapshot` and `/sync`
 // L19b
 interface TriggerSource { name: string; everyMinutes: number;            // connector lanes register one, or call fire

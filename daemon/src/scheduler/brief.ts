@@ -36,8 +36,8 @@ export interface Section {
   items: DigestItem[];
   accounts: string[];
 }
-/** Meetings, deadlines, mail that asks for something. Code, and no model. */
-export type BriefSection = (space: string, now: number) => Promise<Section>;
+/** Meetings, deadlines, mail that asks for something. Code, and no model. `since`: when the last morning card went out. */
+export type BriefSection = (space: string, now: number, since: number) => Promise<Section>;
 const registered = new Registry<string, BriefSection>('section of the morning card');
 /** In `wire`. The name stands over its items, beside the space. */
 export const registerBriefSection = (name: string, fn: BriefSection): void => registered.add(name, fn);
@@ -85,6 +85,11 @@ export function registerBriefGate(p: Parts): void {
 
 export async function askSections(p: Parts, spaces: readonly string[] = SPACES): Promise<Sections> {
   const now = p.clock.now();
+  const since = p.store().readTx((r) => {
+    // Only one is switched on.
+    const s = automationsWhere(r, 'enabled = 1').find((x) => inForce(p, r, x)?.brief === true);
+    return s === undefined ? now - DAY_MS : lastOf(r, s, now);
+  });
   const all: Sections = { found: [], missing: [] };
   await Promise.all(
     spaces.flatMap((space) =>
@@ -92,7 +97,7 @@ export async function askSections(p: Parts, spaces: readonly string[] = SPACES):
         const fn = registered.get(name);
         if (fn === undefined) return;
         try {
-          const said = await withDeadline(p.clock, SECTION_MS, fn(space, now), () => tooLong(name));
+          const said = await withDeadline(p.clock, SECTION_MS, fn(space, now, since), () => tooLong(name));
           if (said.items.length > 0) all.found.push({ space, name, ...said });
         } catch (e) {
           p.log().error('scheduler.brief_section', e);

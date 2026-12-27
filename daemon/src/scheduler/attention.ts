@@ -7,7 +7,7 @@ import type { Tx } from '../store/index.ts';
 import type { Automation, AutomationId } from './automation.ts';
 import { inForce } from './holds.ts';
 import type { Parts } from './parts.ts';
-import { isOnTime, recheck } from './registries.ts';
+import { isAnyHour, isOnTime, recheck } from './registries.ts';
 import { judge } from './right.ts';
 import { type Stored, automationsWhere, findAutomation, occurrencesWhere } from './rows.ts';
 
@@ -71,6 +71,18 @@ function isStillTrue(r: Reader, id: AutomationId, a: Automation, occurrence: str
   ).isGone;
 }
 
+/** So many cards of a job for any hour come through in a day. After them it waits as everything else does. */
+const MOST_AT_ANY_HOUR = 6;
+const toldOfLate = (r: Reader, { bot, slug }: AutomationId, now: number): number =>
+  Number(
+    r
+      .prepare(
+        `SELECT count(DISTINCT d.card_id) AS n FROM deliveries d JOIN occurrences o ON o.id = d.occurrence_id
+         WHERE o.bot = ? AND o.automation = ? AND d.created_at > ?`,
+      )
+      .get([bot, slug, now - DAY_MS])?.['n'] ?? 0,
+  );
+
 export const workBehind = (p: Parts): Work => ({
   behind(r, item): Behind | null {
     const id = automationOf(r, item);
@@ -81,7 +93,11 @@ export const workBehind = (p: Parts): Work => ({
     if (a.brief === true && item.subject.startsWith('run:')) return { notify: 'log', isTheirs: false };
     if (id !== null && id.occurrence !== null && !isStillTrue(r, id, a, id.occurrence))
       return { notify: 'log', isTheirs: false };
-    return { notify: a.delivery.notify, isTheirs: isOnTime(a) && s.provenance === 'user' };
+    const isTheirs = isOnTime(a)
+      ? s.provenance === 'user'
+      : // It comes with a bot that ships, and no bot makes one that rings at night.
+        isAnyHour(a) && s.provenance !== 'bot' && toldOfLate(r, s, p.clock.now()) <= MOST_AT_ANY_HOUR;
+    return { notify: a.delivery.notify, isTheirs };
   },
   isMorningNear: (r) => isMorningNear(p, r),
 });

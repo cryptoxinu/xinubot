@@ -18,10 +18,12 @@ import {
   standing,
 } from './rows.ts';
 import { bringBack } from './at-rest.ts';
+import { TRIPS } from './domains.ts';
 import { isApproved, keepsDrafts } from './drafts.ts';
 import type { Keeper, WrittenBy } from './keeper.ts';
 import { receiptMail, receiptMails } from './receipts.ts';
 import { checkedValues, fieldIn, refuse } from './schema.ts';
+import { refreshTrips } from './trip-card.ts';
 import {
   type Ask,
   type Collection,
@@ -143,6 +145,13 @@ interface Way {
   isNote?: boolean;
   /** Code writes a field that no bot may write, as the day of the last contact. */
   isCode?: boolean;
+  /**
+   * Code has read a change of a booking in a mail with its code, from the one that the booking came from (rule 24). Any other
+   * change of a trip from outside is a question to the owner, whoever writes it.
+   */
+  isGenuine?: boolean;
+  /** All that waits for the owner is one question, with a line for each field. */
+  isOneAsk?: boolean;
 }
 
 const isByHand = (how: WrittenBy): boolean => how === 'hand' || how === 'taken';
@@ -288,10 +297,12 @@ export class RecordStore {
       const theirs = linked || by.get(field)?.origin === 'owner';
       const fromOutside =
         way.isNote !== true && (w.origin === 'untrusted' || w.origin === 'imported' || w.labels.untrusted);
+      const ofBooking = row !== null && c.slug === TRIPS && way.isGenuine !== true;
       const waits =
         !isOwner(w.origin) &&
         !isKey &&
-        (stands || (fromOutside && (theirs || (isProtected && !(row === null && way.given === true)))));
+        (stands ||
+          (fromOutside && (theirs || ofBooking || (isProtected && !(row === null && way.given === true)))));
       const because = w.because?.[field];
       if (waits)
         asks.push({
@@ -312,11 +323,11 @@ export class RecordStore {
     const waiting = asks.map((a) => ({ ...a, recordId: record.id }));
     if (way.asks !== undefined) way.asks.push(...waiting);
     const from = w.runId === undefined ? {} : { runId: w.runId };
-    const linked = waiting.filter((a) => a.together !== undefined);
+    const linked = way.isOneAsk === true ? waiting : waiting.filter((a) => a.together !== undefined);
     const proposals =
       way.asks === undefined
         ? waiting.flatMap((a) => {
-            if (a.together === undefined) return this.#p.ask(t, c, [a], from) ?? [];
+            if (way.isOneAsk !== true && a.together === undefined) return this.#p.ask(t, c, [a], from) ?? [];
             return a === linked[0] ? (this.#p.ask(t, c, linked, from) ?? []) : [];
           })
         : [];
@@ -389,6 +400,8 @@ export class RecordStore {
     ]);
     FAULT: fault('tracker_after_history');
     settle(t, w.id);
+    if (row.collection === TRIPS)
+      refreshTrips(t, row.space, textOf(row.data['trip']), w.after === null ? '' : textOf(w.data['trip']));
     t.append({
       type: 'record.changed',
       payload: { space: row.space, collection: row.collection, recordId: w.id, rev },
@@ -419,6 +432,10 @@ export class RecordStore {
     if (!isOwner(w.origin) && ((fromOutside && isTheirs()) || (keepsDrafts(c) && isApproved(row.data))))
       throw new XinuError('policy_blocked', 'the owner has written in this row, so only they remove it', {
         reason: 'owner_values',
+      });
+    if (!isOwner(w.origin) && fromOutside && c.slug === TRIPS)
+      throw new XinuError('policy_blocked', 'after a text from outside only the owner removes a booking', {
+        reason: 'booking',
       });
     const { rev } = this.revise(t, {
       ...{

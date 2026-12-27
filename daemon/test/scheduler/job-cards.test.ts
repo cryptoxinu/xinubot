@@ -6,6 +6,7 @@ import { REMINDER } from '../../src/scheduler/reminder-job.ts';
 import { FOLLOW } from '../../src/sheet-links/starts.ts';
 import { isMaker } from '../../src/store/index.ts';
 import { FRIDAY_JOB } from '../../src/trackers/friday.ts';
+import { REMIND_JOB } from '../../src/trackers/reminders.ts';
 import { automation, every } from '../support/automations.ts';
 import { sample } from '../support/routes.ts';
 import { HOUR, schedulerLab } from '../support/scheduler-lab.ts';
@@ -16,6 +17,7 @@ const SHOWS: Readonly<Record<string, readonly CardKind[]>> = {
   [REMINDER]: ['reminder'],
   [FOLLOW]: [],
   [FRIDAY_JOB]: ['table'],
+  [REMIND_JOB]: ['digest'],
 };
 
 test('job.cards: what any job of the daemon can show is taken from code by the apps', async (t) => {

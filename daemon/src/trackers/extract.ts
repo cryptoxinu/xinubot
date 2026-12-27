@@ -7,7 +7,6 @@ import { folded } from './values.ts';
 // A mail or a meeting becomes values of a tracker (L93, rules 13 to 15): one question to a model that has no tool, no memory
 // and no word of the conversation, and code that believes nothing of its answer that does not stand in the text.
 
-const MOST_TOKENS = 1200;
 const MOST_MS = 60_000;
 
 /** Reads one kind of thing out of an item. */
@@ -17,6 +16,8 @@ export interface Extractor<T, With = undefined> {
   system: string;
   /** The closed form of its answer. */
   output: JsonObject;
+  /** So long an answer can be. */
+  mostTokens: number;
   /** The item as it is asked about, with what code knows beside it. */
   requestOf(item: SourceItem, more: With): string;
   /** What holds of an answer in that form. Null: it has not the form. */
@@ -47,7 +48,7 @@ export async function extracted<T, With>(
     o.of,
     {
       ...{ system: x.system, body: x.requestOf(o.item, o.more), output: x.output, labels: o.item.labels },
-      ...{ maxOutputTokens: MOST_TOKENS, ms: MOST_MS, stepId: o.stepId },
+      ...{ maxOutputTokens: x.mostTokens, ms: MOST_MS, stepId: o.stepId },
     },
     signal,
   );

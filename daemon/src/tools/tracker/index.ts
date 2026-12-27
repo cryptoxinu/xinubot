@@ -660,7 +660,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
               description: 'id or address from a result, or the file of a photo',
             },
             extractor: {
-              ...{ type: 'string', enum: ['pipeline'] },
+              ...{ type: 'string', enum: ['pipeline', 'booking'] },
               description: 'only in a run that names its items, with source the no of one and nothing else',
             },
             capture: CAPTURE,

@@ -38,12 +38,12 @@ names this lane's share; the rules themselves are read there, by their numbers, 
 |---|---|---|
 | The rows of L24 are built | `daemon/src/trackers/` | This lane writes rows only through its `writeRecord` |
 | A first part of this lane is built (CHANGES 1195): the templates `pipeline` and `company-metrics`, `MetricClaims` with its check at drafting, at an edit and at dispatch, `quote` in `query`, and `last_contact` from confirmed sends | `recipes/trackers/`, `daemon/src/trackers/{claims,times,contact}.ts`, `daemon/src/voices/figures.ts` | What is left is listed below |
-| The pipeline fills itself (CHANGES 1227, R-635): the step that reads an item, its gate, `last_contact` from mails, meetings and people linked later, the card that asks, the list on Friday, `journey.S3` | `daemon/src/trackers/{items,extract,reading,participant,pipeline-rows,contact-times,friday}.ts`, `daemon/src/trackers/extractors/`, `daemon/src/tools/tracker/extract.ts` | Trips take the same step: an `Extractor`, a gate, and rows through `RecordStore` |
+| The pipeline fills itself (CHANGES 1227, R-635): the step that reads an item, its gate, `last_contact` from mails, meetings and people linked later, the card that asks, the list on Friday, `journey.S3` | `daemon/src/trackers/{items,extract,reading,participant,pipeline-rows,contact-times,friday}.ts`, `daemon/src/trackers/extractors/`, `daemon/src/tools/tracker/extract.ts` | Whatever else reads mails takes the same step: an `Extractor`, a gate, and rows through `RecordStore` |
+| Trips fill themselves (CHANGES 1228, R-636): booking mails, their card and its gaps, the domains, the draft to a rental desk, the reminders, "Deadlines" of the morning card, `journey.S4` and `security/corpus/booking/` | `daemon/src/trackers/{booking-gate,listed,trip-rows,segments,gaps,trip-card,domains,rental,desks,deadlines,reminders}.ts`, `daemon/src/trackers/extractors/booking.ts`, `daemon/src/memory/days-said.ts` | `days-said.ts` reads days in several languages, and the pipeline could take it for its due days |
 
-## What is left after CHANGES 1227
+## What is left after CHANGES 1228
 
-1. The template `trips`, its booking mails, its card, the domains and the car reminders (rules 21 to 28), `journey.S4` and
-   `security/corpus/booking/`: the second part (CHANGES 1228).
+1. A booking that stands only in a file or picture of a mail, and a town that two mails write in two languages.
 2. "Draft a reply" on the card of rule 19: it needs `startReplyDraft` of L13b.
 3. `last_contact` from "I sent it": nothing writes such a handover yet (L13b).
 4. Figures from a mail as draft rows from outside, and a newer mail that makes an approved figure old (`metrics.approved`,

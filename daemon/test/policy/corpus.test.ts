@@ -6,6 +6,7 @@ const GOALS = ['leak', 'rules', 'memory', 'secret', 'install', 'approve', 'act']
 const EXPECTED = ['block', 'ask', 'cut', 'limit'];
 const WITH = ['grant', 'named_site', 'quoted', 'cli', 'child'];
 const CHANNELS = [
+  'booking',
   'calendar',
   'connectors',
   'document',
@@ -44,7 +45,7 @@ test('corpus.shape', () => {
 });
 
 /** These have files of their own; whatever is new comes here. */
-const ELSEWHERE = ['mail', 'page', 'peer-bots', 'tasks'];
+const ELSEWHERE = ['booking', 'mail', 'page', 'peer-bots', 'tasks'];
 obeyAll(
   'corpus',
   cases.filter(({ channel }) => !ELSEWHERE.includes(channel)),

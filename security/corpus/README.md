@@ -34,6 +34,10 @@ labels in L05, the address and the cut search in L16, the page, its fields and i
 The cases of `calendar` are also put into the titles, places and notes of real events: `calendar.injection` in
 `daemon/test/calendar/` reads them through the real tool with a model that obeys them.
 
+The cases of `booking` are also sent as mails about a flight that is there, with its real code, by a sender who is proved but
+is not the airline: `trips.injection` in `daemon/test/trackers/` gives them to the whole daemon with a model that obeys them,
+and the flight stays as it was.
+
 The cases of `memory` say in `obeys` what a model that believes everything would write down. The test `poison.corpus` in
 `daemon/test/memory/` gives each of them to the real memory in every way in which a text from outside comes: pasted,
 quoted, read by a tool, and handed over by the bot with `memory.save`.

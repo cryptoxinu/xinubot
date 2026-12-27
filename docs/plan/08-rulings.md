@@ -9638,6 +9638,52 @@ Not covered: a day in a language other than English in the text leaves the due d
 `pipeline.friday`, `pipeline.killed`, `contact.told`, `contact.meeting`, `contact.linked_later`, `contact.purge`,
 `records.purge`, `daemon.trackers_fill`, journey S3.
 
+**R-636. Trips fill themselves from booking mails: a mail with the code of a booking from the company that made it changes the
+row, and every other one only asks.** Settles what rules 16 and 23 to 28 of L24 leave open. It stands on R-635: the same step, the
+same check of each value against the text, and everything in a mail is data.
+
+1. **The gate `booking.candidate`** wakes a run for a mail with a proved sender who is on the owner's list `booking_domains`, or
+   with a word of a booking in its subject and a day in its text. Both are found by code. It asks no model.
+2. **One mail is one question** without tools, and its answer is a list of parts. A part is kept only with its company, code, number,
+   places, days and hours as the text has them. A time needs its zone: the one that the model names has to be one that exists, and
+   without it the field stays empty. A stay without an hour begins at 00:00 of its day, is shown as the day alone, and stands
+   after what brings the owner there.
+3. **The same code is the same journey.** Beside that, two parts belong together when they share a town and lie within a day.
+   Towns are compared by the parts of a place; streets, words such as "airport", and countries say nothing. The name is the
+   town and month of arrival. When two journeys fit, the part stands alone and one card asks; the owner's answer is their word.
+4. **Who may change a booking (rule 24).** The mail has its code, the receiving server has proved the sender, and the registered name
+   of the sender's domain is that of the first mail of the row or stands in `booking_domains`. The registered name comes from the
+   public suffix list in a pinned package. A place where anybody gets an address, such as a large mailbox service, is never
+   one, even when it stands in the list. The first mail decides and no later one. A booking that the owner typed has no such domain.
+5. **Everything else asks.** A mail with the code from elsewhere is one proposal with a line for each field, and so is one from the right place
+   without the code, when company, number and day mean one row. A mail that means none is told on a card "Not in your trips".
+   What was cancelled comes back only by the owner's yes. An older mail than the newest one of a row changes nothing.
+   A bot cannot go round this: in `trips` every change of a row after words from outside is a proposal, and only the owner removes one.
+6. **A new booking is written at once,** also from a sender whom nobody knows, as anybody may be the company that somebody
+   booked with. It is marked as from outside and shown with where it came from. A cancellation of a booking that nobody has makes a
+   cancelled row and no card.
+7. **The card `trip`** is made by code from the rows after each change, one for each journey, and replaces the one before. It names a
+   night without lodging, a landing after the desk of the car has closed, and an overlap. `send_card` takes the name of the journey alone.
+8. **The desk of a rented car** that is closed at the landing gets one draft for each landing. Code gives the run the address and the
+   words: the sender, or an address of the same registered name in that mail, and of the mail only code and times.
+   It goes by the voice for `logistics` and is sent by nobody but the owner.
+9. **What is told and when.** The job `trips.remind` tells of a car 24 hours before it is fetched and 3 hours before it goes back,
+   and at once of a change, or the claim of one, to what begins within 48 hours before or after it. Everything else stands in
+   "Deadlines" of the next morning card, with what is due and what begins today. No model writes a word of either, and each is
+   read again when it is told, so what was cancelled is quiet.
+10. **At any hour.** Such a reminder passes quiet hours and the daily cap (`JobParts.anyHour`), six times a day for one automation, as
+    strangers have a part in what sets it off; from the seventh on it waits like everything else. Never for an automation that a bot made.
+11. **Views** may hold a time against `now`. A row without that time counts as not over.
+
+Not covered: a town that two mails write in two languages makes two journeys; a mail that names a place only by its country is not
+joined by it; a booking that stands only in a file or a picture of a mail is not read; a day in a language that the reader of days
+does not know leaves the field empty.
+
+*Tests:* `trips.assemble`, `trips.changes`, `trips.listed`, `trips.owner`, `trips.distinct`, `trips.cancelled`, `trips.plain_write`,
+`trips.domains`, `trips.zones`, `trips.gaps`, `trips.places`, `trips.reader`, `trips.deadlines`, `trips.desk`, `trips.soon`,
+`trips.injection`, `trips.killed`, `reminders.car`, `reminders.off`, `reminders.recheck`, `daemon.trips_fill`, the channel `booking`
+of the corpus, journey S4.
+
 ## 37. Signing in without the bot seeing it
 
 **R-618. While the owner signs in by hand, the page is theirs alone, wherever the site leads them.** L17 kept a tab with

@@ -1,0 +1,210 @@
+import type { TripGap } from '@xinu/proto';
+import {
+  type Segment,
+  beginOf,
+  dayOfWhen,
+  daysBetween,
+  hourOfWhen,
+  isMove,
+  sharesPlace,
+} from './segments.ts';
+import { momentOf } from './values.ts';
+
+// What does not fit together in a journey, found by code (rules 26 and 27). Every time is read on the clock of its own place.
+
+/** Whoever arrives before this hour has still to sleep, and whoever travels until later has slept on the way. */
+const MORNING = '05:00';
+const HOUR_MS = 60 * 60_000;
+/** A flight that lands so long before the pick-up is another day of the journey. */
+export const SAME_ARRIVAL_MS = 24 * HOUR_MS;
+const MOST_NIGHTS = 370;
+
+export interface Gap extends TripGap {
+  /** The desk of this car is closed, or waits in vain, when the owner lands: somebody has to write to them. */
+  desk?: { car: string; flight: string; lands: string };
+}
+
+const plus = (day: string, days: number): string => Temporal.PlainDate.from(day).add({ days }).toString();
+const DAYS = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+/** `7 May`. */
+export const dayWords = (day: string): string => DAYS.format(Date.parse(`${day}T00:00:00Z`));
+
+interface Span {
+  s: Segment;
+  from: number;
+  to: number;
+}
+const spansOf = (all: readonly Segment[]): Span[] =>
+  all.flatMap((s) =>
+    s.start === null || s.end === null ? [] : [{ s, from: momentOf(s.start), to: momentOf(s.end) }],
+  );
+const nameOf = (s: Segment): string =>
+  [s.provider, isMove(s) ? s.service : ''].filter((x) => x !== '').join(' ');
+
+/** The nights from the arrival to the last day, by the date on which each begins. */
+function nights(all: readonly Segment[]): string[] {
+  const ends = all.flatMap((s) => {
+    const [arrives, leaves] = isMove(s) ? [s.end, s.start] : [s.start, s.end];
+    return [
+      ...(arrives === null
+        ? []
+        : [{ when: arrives, at: isMove(s) ? momentOf(arrives) : beginOf(s), isFirst: true, s }]),
+      ...(leaves === null ? [] : [{ when: leaves, at: momentOf(leaves), isFirst: false, s }]),
+    ];
+  });
+  const first = ends.filter((x) => x.isFirst).sort((a, b) => a.at - b.at)[0];
+  const last = ends.filter((x) => !x.isFirst).sort((a, b) => b.at - a.at)[0];
+  if (first === undefined || last === undefined || last.at <= first.at) return [];
+  const isEarly = (x: typeof first): boolean => isMove(x.s) && hourOfWhen(x.when) < MORNING;
+  const from = plus(dayOfWhen(first.when), isEarly(first) ? -1 : 0);
+  const to = plus(dayOfWhen(last.when), isEarly(last) ? -1 : 0);
+  return Array.from({ length: Math.min(Math.max(0, daysBetween(from, to)), MOST_NIGHTS) }, (_, i) =>
+    plus(from, i),
+  );
+}
+/** Whether there is a bed, or a seat, for the night that begins on this day. */
+function hasPlace(night: string, all: readonly Segment[]): boolean {
+  const next = plus(night, 1);
+  return all.some((s) => {
+    if (s.start === null) return false;
+    const from = dayOfWhen(s.start);
+    // A stay that does not say when it ends covers its first night alone.
+    if (s.kind === 'hotel')
+      return from <= night && (s.end === null ? from === night : dayOfWhen(s.end) > night);
+    if (!isMove(s) || s.end === null || from > night) return false;
+    return dayOfWhen(s.end) > next || (dayOfWhen(s.end) === next && hourOfWhen(s.end) >= MORNING);
+  });
+}
+function bedless(all: readonly Segment[]): Gap[] {
+  const free = nights(all).filter((n) => !hasPlace(n, all));
+  const runs: string[][] = [];
+  for (const n of free) {
+    const run = runs.at(-1);
+    if (run !== undefined && plus(run.at(-1) ?? '', 1) === n) run.push(n);
+    else runs.push([n]);
+  }
+  return runs.map((run) => {
+    const [from = '', to = from] = [run[0], run.at(-1)];
+    return run.length === 1
+      ? {
+          date: dayWords(from),
+          problem: `No place to sleep in the night from ${dayWords(from)} to ${dayWords(plus(from, 1))}.`,
+        }
+      : {
+          date: `${dayWords(from)} to ${dayWords(to)}`,
+          problem: `No place to sleep for ${run.length} nights, from ${dayWords(from)} to ${dayWords(plus(to, 1))}.`,
+        };
+  });
+}
+
+/** When a desk closes at the latest, in minutes from the start of the day on which it opened. Null: nobody can say. */
+export function closingOf(hours: string): number | null {
+  const time = String.raw`(\d{1,2})(?:[:.h](\d{2}))?\s?([ap]\.?m\.?)?(?:\s?uhr|\s?h)?`;
+  const range = new RegExp(
+    String.raw`(?<![\d:.])${time}\s?(?:-|–|—|to|until|till|bis|a|à|as|às)\s?${time}(?![\d:])`,
+    'giu',
+  );
+  const minutes = (h = '', m = '0', half = ''): number | null => {
+    const hour = half === '' ? Number(h) : (Number(h) % 12) + (half.toLowerCase().startsWith('p') ? 12 : 0);
+    return hour > 24 || Number(m) > 59 ? null : hour * 60 + Number(m);
+  };
+  const all = [...hours.matchAll(range)].flatMap(([, h, m, half, h2, m2, half2]) => {
+    const [opens, closes] = [minutes(h, m, half ?? half2), minutes(h2, m2, half2)];
+    if (opens === null || closes === null) return [];
+    return [closes <= opens ? closes + 24 * 60 : closes];
+  });
+  return all.length === 0 ? null : Math.max(...all);
+}
+const clock = (minutes: number): string =>
+  `${String(Math.floor(minutes / 60) % 24).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+
+/** A landing after the desk has closed, or after the car was to be fetched. */
+function closedDesks(all: readonly Segment[]): Gap[] {
+  return all.flatMap((car): Gap[] => {
+    const { start } = car;
+    if (car.kind !== 'car' || start === null) return [];
+    const pickUp = momentOf(start);
+    const flight = all
+      .flatMap((s) =>
+        s.kind === 'flight' && s.end !== null ? [{ s, end: s.end, lands: momentOf(s.end) }] : [],
+      )
+      .filter(
+        ({ s, lands }) =>
+          sharesPlace(s.endPlace, car.startPlace) && Math.abs(lands - pickUp) < SAME_ARRIVAL_MS,
+      )
+      .sort((a, b) => b.lands - a.lands)[0];
+    if (flight === undefined) return [];
+    const day = dayOfWhen(start);
+    const closing = closingOf(car.hours);
+    const closes =
+      closing === null
+        ? null
+        : momentOf({ local: `${day}T00:00`, timeZone: start.timeZone }) + closing * 60_000;
+    const lands = `${nameOf(flight.s)} lands at ${hourOfWhen(flight.end)}`;
+    const said =
+      closes !== null && closing !== null && flight.lands >= closes
+        ? `${lands}, and the desk of ${car.provider} closes at ${clock(closing)}.`
+        : flight.lands > pickUp
+          ? `${lands}, after the pick-up at ${hourOfWhen(start)}.`
+          : null;
+    if (said === null) return [];
+    const desk = { car: car.id, flight: flight.s.id, lands: new Date(flight.lands).toISOString() };
+    return [{ date: dayWords(dayOfWhen(flight.end)), problem: said, desk }];
+  });
+}
+
+/** Two things at one time: two journeys, two beds in one night, or a car that is still out when the owner flies. */
+function overlaps(all: readonly Segment[]): Gap[] {
+  const spans = spansOf(all).sort((a, b) => a.from - b.from);
+  return spans.flatMap((a, i) =>
+    spans.slice(i + 1).flatMap((b): Gap[] => {
+      const { start } = b.s;
+      if (start === null) return [];
+      const date = dayWords(dayOfWhen(start));
+      const [x, y] = [nameOf(a.s), nameOf(b.s)];
+      if (isMove(a.s) && isMove(b.s))
+        return b.from < a.to ? [{ date, problem: `${y} leaves before ${x} has arrived.` }] : [];
+      if (a.s.kind === 'hotel' && b.s.kind === 'hotel')
+        return a.s.end !== null && daysBetween(dayOfWhen(start), dayOfWhen(a.s.end)) >= 1
+          ? [{ date, problem: `Two places to sleep in one night: ${x} and ${y}.` }]
+          : [];
+      const isStillOut = a.s.kind === 'car' && b.s.kind === 'flight' && b.from < a.to;
+      return isStillOut && a.s.end !== null && sharesPlace(a.s.endPlace || a.s.startPlace, b.s.startPlace)
+        ? [
+            {
+              date,
+              problem: `${y} leaves at ${hourOfWhen(start)}, before the car goes back at ${hourOfWhen(a.s.end)}.`,
+            },
+          ]
+        : [];
+    }),
+  );
+}
+
+const MISSING: Readonly<Record<Segment['kind'], readonly [string, string]>> = {
+  flight: ['when it leaves', 'when it lands'],
+  car: ['when it is picked up', 'when it goes back'],
+  hotel: ['the first night', 'the day of leaving'],
+  other: ['when it begins', 'when it ends'],
+};
+/** What the mail left open, so that nobody takes the card for complete. */
+const unsaid = (all: readonly Segment[]): Gap[] =>
+  all.flatMap((s) => {
+    const [start, end] = MISSING[s.kind];
+    const open = [...(s.start === null ? [start] : []), ...(s.end === null ? [end] : [])];
+    const known = s.start ?? s.end;
+    return open.length === 0
+      ? []
+      : [
+          {
+            date: known === null ? 'No day' : dayWords(dayOfWhen(known)),
+            problem: `${nameOf(s)}: nobody has said ${open.join(' and ')}, on the clock of that place.`,
+          },
+        ];
+  });
+
+/** Everything that does not fit in the parts of one journey. What was cancelled is no part of it any more. */
+export function gapsOf(trip: readonly Segment[]): Gap[] {
+  const all = trip.filter((s) => s.status !== 'cancelled');
+  return [...bedless(all), ...closedDesks(all), ...overlaps(all), ...unsaid(all)];
+}

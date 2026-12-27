@@ -173,6 +173,14 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     },
     goes: `SELECT id AS ref FROM cards WHERE action_id IN ${REFS}
              OR (kind = 'proposal' AND json_extract(body, '$.proposalId') IN ${REFS})
+             OR (kind = 'trip' AND EXISTS (
+               SELECT 1 FROM json_each(body, '$.segments') s WHERE s.value ->> 'recordId' IN ${ROWS}))
+             OR (kind = 'digest' AND EXISTS (
+               SELECT 1 FROM json_each(body, '$.items') i WHERE i.value ->> '$.source.kind' = 'tracker'
+                 AND i.value ->> '$.source.ref' IN (SELECT id FROM records WHERE collection = 'trips' AND id IN ${ROWS})))
+             OR (kind = 'question' AND id IN (
+               SELECT substr(q.stream, 6) FROM cursors q, json_tree(iif(json_valid(q.position), q.position, '{}')) j
+               WHERE q.account_id = 'question:trips.which' AND j.atom IN ${ROWS}))
              OR id IN (SELECT target FROM memory_audit a WHERE op IN ('asked', 'settled') AND ${ABOUT})
              OR id IN (SELECT card_id FROM views WHERE id IN ${REFS})
              OR (json_extract(body, '$.code') = '${LONG_WORK}'

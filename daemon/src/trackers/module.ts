@@ -8,20 +8,26 @@ import { idMaker } from '../ids.ts';
 import { onSent } from '../outbound/senders.ts';
 import { registerFacts } from '../policy/index.ts';
 import { switchedOff } from '../routes.ts';
+import { registerBriefSection } from '../scheduler/brief.ts';
 import { registerGate, registerJob } from '../scheduler/registries.ts';
+import { registerTriggerSource } from '../scheduler/triggers/port.ts';
 import type { EventRow, Tx } from '../store/index.ts';
 import { callParts } from '../tasks/teach/call-parts.ts';
 import { FILLED, trackerTool } from '../tools/tracker/index.ts';
 import { type Answers, answersOf } from './answers.ts';
+import { BOOKING_GATE, bookingGate } from './booking-gate.ts';
 import { metricClaimsOf } from './claims.ts';
 import { PIPELINE, settleContacts } from './contact.ts';
+import { DEADLINES, deadlinesOf } from './deadlines.ts';
 import { takeBackRows } from './disowned.ts';
+import { TRIPS } from './domains.ts';
 import { TrackerFiles } from './files.ts';
 import { FRIDAY_JOB, fridayJob, fridayParts } from './friday.ts';
 import { type Keeper, Keepers } from './keeper.ts';
 import { PARTICIPANT_GATE, participantGate } from './participant.ts';
 import { applierOfFields, askOwner } from './proposals.ts';
 import { query, viewIn } from './query.ts';
+import { REMINDERS, REMIND_JOB, remindJob, remindParts, reminderSource } from './reminders.ts';
 import { collectionsIn, findCollection } from './rows.ts';
 import { mountTrackers } from './routes.ts';
 import { givenOn, saidOn } from './said.ts';
@@ -29,6 +35,7 @@ import { readSchema } from './schema.ts';
 import { type SheetWriter, sheetWriter } from './sheet.ts';
 import { RecordStore, requireSight } from './store.ts';
 import { shippedTemplates } from './templates.ts';
+import { onWhichTrip } from './trip-rows.ts';
 import type { Condition, RowOf, SortBy, Template, WriteRequest, WriteResult } from './types.ts';
 import { Undo, type UndoneChange } from './undo.ts';
 
@@ -145,7 +152,7 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
     keep: (name, keeper) => keepers.add(name, keeper),
     rows(r, { space, collection, bot, view: name, where = [], sort, limit, after, forSums }) {
       const c = requireSight(r, findCollection(r, space, collection), collection, bot);
-      const view = viewIn(c, name);
+      const view = viewIn(c, name, clock.now());
       const got = query(r, c, {
         ...{ where: [...(view?.where ?? []), ...where], sort: sort ?? view?.sort ?? [], limit },
         ...{ includeDraft: true, ...(after === undefined ? {} : { after }) },
@@ -171,6 +178,8 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
       for (const c of collectionsIn(t)) if (c.slug === PIPELINE) settle(t, c.space);
     });
   const saw = (events: readonly EventRow[]): void => {
+    // The hours before a car follow its row, and what waits for the owner about a journey of tomorrow is told at once.
+    if (events.some(isOfTrips)) h.optional('sourceChanged')?.(`registered:${REMINDERS}`);
     if (!events.some(isOfContacts)) return;
     try {
       contacts();
@@ -227,7 +236,19 @@ function build(h: Host, templates: readonly Template[]): { begin: () => void; st
     ),
   );
   registerFacts('tracker', '*', []);
-  registerGate(PARTICIPANT_GATE, participantGate({ store: () => h.store, home, records: () => store }));
+  const gates = { store: () => h.store, home, records: () => store };
+  registerGate(PARTICIPANT_GATE, participantGate(gates));
+  registerGate(BOOKING_GATE, bookingGate(gates));
+  onWhichTrip(() => store, clock);
+  registerTriggerSource(`registered:${REMINDERS}`, reminderSource({ clock, store: () => h.store }));
+  registerJob(
+    REMIND_JOB,
+    remindJob(() => h.store),
+    remindParts,
+  );
+  registerBriefSection(DEADLINES, (space, now, since) =>
+    Promise.try(() => h.store.readTx((r) => deadlinesOf(r, space, now, since))),
+  );
   registerJob(
     FRIDAY_JOB,
     fridayJob(() => h.store),
@@ -271,6 +292,10 @@ const isOfContacts = ({ type, payload }: EventRow): boolean => {
   const { collection, state } = payload as { collection?: string; state?: string };
   return type === 'action.state' ? state === 'failed' : type === 'record.changed' && collection === PIPELINE;
 };
+
+const isOfTrips = ({ type, payload }: EventRow): boolean =>
+  type === 'proposal.created' ||
+  (type === 'record.changed' && (payload as { collection?: string }).collection === TRIPS);
 
 const botOf = (r: Reader, runId: string): string | null => {
   const row = r.prepare('SELECT bot FROM runs WHERE id = ?').get([runId]);

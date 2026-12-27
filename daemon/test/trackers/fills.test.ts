@@ -5,6 +5,7 @@ import { refText } from '../../src/connectors/mail/waiting.ts';
 import { dayOf, ownerZone } from '../../src/engine/zone.ts';
 import { handleFrom } from '../../src/memory/people.ts';
 import { noteContact } from '../../src/trackers/contact-times.ts';
+import { listedFor } from '../../src/trackers/listed.ts';
 import { readSchema, writeSchema } from '../../src/trackers/schema.ts';
 import { codeIs } from '../support/temp-store.ts';
 import { samAtWork } from '../support/fake-auth/profiles.ts';
@@ -389,6 +390,30 @@ test('records.purge: what the mail account has brought goes with it, and so does
     .filter((name) => /Pelican/.test(JSON.stringify(d.rows(`SELECT * FROM "${name}"`))));
   assert.deepEqual(held, []);
   for (const r of await x.rowsOf()) assert.equal(r.data['next_step'] ?? null, null);
+});
+
+test('extract.gate: a list saved before booking extraction belongs to the pipeline alone', async (t) => {
+  const x = await pipelineDaemon(t, { people: PEOPLE });
+  const mail = x.mail({ from: FROM_DANA, subject: 'Plans', text: 'Please call us' });
+  x.reads = () => {
+    x.d.store.tx((tx) => {
+      const run = tx
+        .prepare(
+          "SELECT id, run_id FROM occurrences WHERE automation = 'investor-mail' AND state = 'running'",
+        )
+        .get();
+      assert.ok(run);
+      const id = String(run['run_id']);
+      tx.prepare("UPDATE cursors SET position = json_remove(position, '$.extractor') WHERE stream = ?").run([
+        `pending:${String(run['id'])}`,
+      ]);
+      assert.equal(listedFor(tx, id, 'pipeline', 'item-1')?.ref, refOf(x, mail));
+      assert.equal(listedFor(tx, id, 'booking', 'item-1'), null);
+    });
+    return { next_step: 'call us' };
+  };
+  await x.looked();
+  assert.deepEqual(items(x), ['done']);
 });
 
 test('pipeline.fields: a proposed step and its deadline are accepted or rejected together', async (t) => {

@@ -1,6 +1,6 @@
 import type { DigestItem } from '@xinu/proto';
 import type { Account } from '../../connections/types.ts';
-import type { BriefSection } from '../../scheduler/brief.ts';
+import type { Section } from '../../scheduler/brief.ts';
 import { whenText } from '../../tools/calendar/words.ts';
 import type { CalendarConnector, CalendarEvent } from './index.ts';
 import { dayAfter, dayIn, midnightOf } from './time.ts';
@@ -9,7 +9,9 @@ const MOST = 12;
 const MOST_NAMED = 4;
 
 /** The events of the day for the morning card (rule 29). Code writes it, and no model reads it. */
-export function todaySection(p: { calendar: CalendarConnector }): BriefSection {
+export function todaySection(p: {
+  calendar: CalendarConnector;
+}): (space: string, now: number) => Promise<Section> {
   const { calendar } = p;
   return async (space, now) => {
     const zone = calendar.zone();

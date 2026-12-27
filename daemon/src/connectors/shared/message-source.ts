@@ -1,5 +1,6 @@
 import type { DigestCard, DigestItem } from '@xinu/proto';
 import { XinuError } from '../../errors.ts';
+import { maybeBooking } from './booking-words.ts';
 import { type Handle, domainOf } from './handles.ts';
 
 // What a mailbox, a chat or a conversation hands to whatever waits for new messages. Everything in it is from outside.
@@ -139,6 +140,8 @@ export interface MessageEvent {
   participants: { handle: Handle; audience?: string }[];
   /** The receiving server says that it is of whom it names as its sender. */
   authenticated: boolean;
+  /** Of a mail: a word of a booking stands in its subject and a day in its text. Code has looked, and says no more. */
+  booking?: true;
   /** How the tool of this channel names it, for a run that is to read it. */
   ref?: Record<string, string>;
 }
@@ -148,6 +151,7 @@ export const eventOf = (kind: MessageEvent['kind'], i: NewItem): MessageEvent =>
   ...(kind === 'mail'
     ? { ref: { channel: kind, account: i.accountId, threadId: i.conversation, messageId: i.itemId } }
     : {}),
+  ...(kind === 'mail' && maybeBooking(i.facts.subject, i.facts.text) ? { booking: true as const } : {}),
   participants: [...(i.facts.from === null ? [] : [i.facts.from]), ...i.facts.to].map((handle) => ({
     handle,
   })),

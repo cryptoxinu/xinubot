@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import type { TestContext } from 'node:test';
+import type { CallContext } from '../../../src/gateway/ports.ts';
+import { actOnAnswer } from '../../../src/gateway/asked.ts';
+import { idMaker } from '../../../src/ids.ts';
+import { cardRecord } from '../../../src/store/index.ts';
+import { NONE } from '../../../src/tools/labels.ts';
+import type { Booked } from '../../../src/trackers/extractors/booking.ts';
+import type { SourceItem } from '../../../src/trackers/items.ts';
+import { askOwner } from '../../../src/trackers/proposals.ts';
+import { type Segment, type When, segmentOf } from '../../../src/trackers/segments.ts';
+import { RecordStore } from '../../../src/trackers/store.ts';
+import { type WrittenTrips, writeBooked } from '../../../src/trackers/trip-rows.ts';
+import { DEVICE } from '../../support/temp-store.ts';
+import { type TrackerLab, shippedTracker, trackerLab } from './lab.ts';
+
+const MINUTE = 60_000;
+export const AIR = 'mail.blueair.example';
+export const HOTEL = 'casaverde.example';
+export const CARS = 'suncars.example';
+export const ACCOUNT = 'acc_01JZZZZZZZZZZZZZZZZZZZZZZ1';
+
+export const when = (local: string, timeZone = 'Europe/Lisbon'): When => ({ local, timeZone });
+/** A part of a mail as the reader hands it on. */
+export const part = (o: Partial<Booked> & Pick<Booked, 'kind' | 'provider'>): Booked => ({
+  ...{ reference: null, service: null, start: null, end: null, startPlace: null, endPlace: null },
+  ...{ hours: null, isCancelled: false },
+  ...o,
+});
+/** Over the night, and over five hours of the clock. */
+export const flight = (o: Partial<Booked> = {}): Booked =>
+  part({
+    ...{ kind: 'flight', provider: 'Blue Air', reference: 'QX7K2M', service: 'BA 212' },
+    ...{ start: when('2027-05-06T21:30', 'America/New_York'), end: when('2027-05-07T09:20') },
+    ...{ startPlace: 'New York (JFK)', endPlace: 'Lisbon (LIS)' },
+    ...o,
+  });
+export const hotel = (o: Partial<Booked> = {}): Booked =>
+  part({
+    ...{ kind: 'hotel', provider: 'Casa Verde', reference: 'CV-48213' },
+    ...{ start: when('2027-05-07T00:00'), end: when('2027-05-10T00:00') },
+    startPlace: 'Casa Verde, Rua Augusta 12, 1100-053 Lisbon, Portugal',
+    ...o,
+  });
+export const car = (o: Partial<Booked> = {}): Booked =>
+  part({
+    ...{ kind: 'car', provider: 'Sun Cars', reference: 'SC9921' },
+    ...{ start: when('2027-05-07T11:00'), end: when('2027-05-11T10:00') },
+    ...{ startPlace: 'Lisbon Airport, Terminal 1', hours: '08:00 - 20:00' },
+    ...o,
+  });
+
+export interface TripsLab extends TrackerLab {
+  thread: string;
+  /** One mail with these parts, a minute after the one before unless `ago` says how old it is. */
+  mail(parts: Booked[], domain: string, o?: { ago?: number }): WrittenTrips;
+  segments(): Segment[];
+  segment(kind: Segment['kind']): Segment;
+  /** What a device of the owner answers to the last question. */
+  answers(answer: string): void;
+  questions(): { id: string; prompt: string; options: string[] }[];
+}
+
+/** The trips of Personal, filled as a run fills them, with no mailbox and no model. */
+export async function tripsLab(t: TestContext): Promise<TripsLab> {
+  const x = (await trackerLab(t)) as TripsLab;
+  x.put(shippedTracker('personal', 'trips'));
+  x.thread = x.chat({ space: 'personal' });
+  await x.tell(x.thread, 'Hello.');
+  const read: typeof x.store.readTx = (fn) => x.store.readTx(fn);
+  const runId = read((r) =>
+    String(r.prepare('SELECT id FROM runs WHERE thread_id = ?').get([x.thread])?.['id']),
+  );
+  const nobody = (): null => null;
+  const store = new RecordStore({
+    ...{ clock: x.clock, newId: idMaker(x.clock) },
+    ...{ saidOn: nobody, givenOn: nobody, keeperOf: nobody, fromTemplate: nobody },
+    ask: (tx, c, asks, from) => askOwner(tx, x.port('proposals'), c, asks, from),
+  });
+  let n = 0;
+  x.mail = (parts, domain, { ago } = {}) => {
+    n += 1;
+    const now = x.clock.now();
+    const at = ago === undefined ? now - 600 * MINUTE + n * MINUTE : now - ago;
+    const ref = `${ACCOUNT}/t${n}/m${n}`;
+    const item: SourceItem = {
+      ...{ kind: 'mail', ref, accountId: ACCOUNT, at, text: '', content: ref, subject: 'Your booking' },
+      ...{ senderDomain: domain, people: [{ address: `bookings@${domain}`, name: null }] },
+      labels: { ...NONE, untrusted: true, private: true, spaces: ['personal'], privateSources: [ACCOUNT] },
+      ...{ link: '', sender: '', isAutomatic: true, isAnswered: false },
+    };
+    return x.tx((tx) =>
+      writeBooked(tx, store, parts, { space: 'personal', threadId: x.thread, runId, item, now }),
+    );
+  };
+  x.segments = () =>
+    x
+      .records('trips')
+      .filter((r) => r.deletedAt === null)
+      .map(segmentOf);
+  x.segment = (kind) => {
+    const all = x.segments().filter((s) => s.kind === kind);
+    assert.equal(all.length, 1, `${kind}: ${all.length}`);
+    return all[0] as Segment;
+  };
+  x.questions = () =>
+    read((r) =>
+      r
+        .prepare("SELECT id, body FROM cards WHERE kind = 'question' AND state = 'open' ORDER BY id")
+        .all()
+        .map((c) => ({ id: String(c['id']), ...(JSON.parse(String(c['body'])) as object) })),
+    ) as ReturnType<TripsLab['questions']>;
+  x.answers = (answer) => {
+    const { id } = x.questions().at(-1) ?? assert.fail('nothing was asked');
+    x.tx((tx) => {
+      const card = cardRecord(tx.prepare('SELECT * FROM cards WHERE id = ?').get([id]) ?? assert.fail());
+      assert.ok(card.kind === 'question');
+      tx.updateCard(id, { body: { ...card.body, answer }, state: 'resolved', resolvedBy: DEVICE });
+      actOnAnswer(tx, card, answer, { deviceId: DEVICE } as CallContext);
+    });
+  };
+  return x;
+}

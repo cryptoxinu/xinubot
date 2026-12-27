@@ -10,6 +10,7 @@ import {
   type Collection,
   type Condition,
   type FieldDef,
+  NOW,
   type RowOf,
   type SortBy,
   type Values,
@@ -42,7 +43,7 @@ export interface Found {
 }
 
 type Test = (data: Values) => boolean;
-function testOf(f: FieldDef, { op, value = null }: Condition): Test {
+function testOf(f: FieldDef, { op, value = null, orEmpty = false }: Condition): Test {
   const is = (v: Json): Test => {
     const want = f.type === 'text' ? folded(textOf(v)) : v;
     return (d) => {
@@ -55,7 +56,8 @@ function testOf(f: FieldDef, { op, value = null }: Condition): Test {
     (fits: (order: number) => boolean): Test =>
     (d) => {
       const has = d[f.name];
-      const order = isEmpty(has) ? null : orderOf(f, has, value);
+      if (isEmpty(has)) return orEmpty;
+      const order = orderOf(f, has, value);
       return order !== null && fits(order);
     };
   switch (op) {
@@ -162,9 +164,19 @@ export const labelsOfRows = (r: Reader, c: Collection, rows: readonly RowOf[]): 
 export const sourceOf = ({ space, slug }: Pick<Collection, 'space' | 'slug'>): string =>
   `tracker:${space}/${slug}`;
 
-export const viewIn = (c: Collection, name: string | undefined): ViewDef | null => {
+/** The view as it is at this moment. */
+export const viewIn = (c: Collection, name: string | undefined, now: number): ViewDef | null => {
   if (name === undefined) return null;
   const view = c.schema.views.find((v) => v.name === name);
   if (view === undefined) throw new XinuError('not_found', 'the tracker has no such view', { field: 'view' });
-  return view;
+  const moment = { local: new Date(now).toISOString().slice(0, 16), timeZone: 'UTC' };
+  const isTime = (field: string): boolean =>
+    c.schema.fields.some((f) => f.name === field && f.type === 'datetime');
+  return {
+    ...view,
+    where: view.where.map((w) => {
+      if (w.value !== NOW || !isTime(w.field)) return w;
+      return { ...w, value: moment, ...(w.op === 'gt' || w.op === 'gte' ? { orEmpty: true as const } : {}) };
+    }),
+  };
 };

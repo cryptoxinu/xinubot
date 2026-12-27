@@ -2,6 +2,7 @@ import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { entriesIn, knownIn } from '../memory/people-handles.ts';
 import { HIDDEN } from '../memory/tombstones.ts';
+import { isRentalDesk } from '../trackers/rental.ts';
 import { namesHandle, sameHandle } from './addresses.ts';
 import { SMALL_WORDS, plain, wordsOf } from './normalise.ts';
 import { TITLE } from './prompt.ts';
@@ -238,8 +239,10 @@ export function audienceFor(
   if (last !== null) return { audience: last, by: 'before' };
   if (called !== null) return called;
   const { map } = q.audiences;
-  const hasColleagues = map.some((m) => m.space === q.space && m.audience === 'colleague');
-  return hasColleagues && sameHouse(q.whom.handle, q.account)
+  const has = (audience: string): boolean => map.some((m) => m.space === q.space && m.audience === audience);
+  if (has('logistics') && isRentalDesk(r, q.space, q.whom.handle))
+    return { audience: 'logistics', by: 'domain' };
+  return has('colleague') && sameHouse(q.whom.handle, q.account)
     ? { audience: 'colleague', by: 'domain' }
     : null;
 }

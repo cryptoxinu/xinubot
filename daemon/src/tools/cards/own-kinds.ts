@@ -11,8 +11,10 @@ import { type FileParts, isFree, knownAt, readable } from '../files/parts.ts';
 import { previewOf } from '../files/previews.ts';
 import { textOf } from '../files/read.ts';
 import { refuseLoads } from '../files/relocate.ts';
+import { TRIPS } from '../../trackers/domains.ts';
 import { findCollection, findRow } from '../../trackers/rows.ts';
 import { requireSight } from '../../trackers/store.ts';
+import { putTrip, tripOf } from '../../trackers/trip-card.ts';
 import type { ToolContext, ToolResult } from '../types.ts';
 import { type DigestArgs, digestCard } from './digest.ts';
 import { made, registerCardKind } from './kinds.ts';
@@ -212,6 +214,28 @@ export function registerOwnKinds(p: FileParts): void {
     });
   }
 
+  /** The journey as its rows say it. The bot gives no more than its name (rule 27). */
+  function trip({ trip: name }: { trip: string }, ctx: ToolContext): ToolResult {
+    return ctx.commit((t) => {
+      const c = findCollection(t, ctx.space, TRIPS);
+      if (c !== null) requireSight(t, c, TRIPS, ctx.bot);
+      const found = tripOf(t, ctx.space, name);
+      if (found === null)
+        throw new XinuError(
+          'not_found',
+          'no row of the tracker trips has that trip: query it for the names',
+          {
+            field: 'trip',
+          },
+        );
+      const gaps = found.card.gaps.length;
+      const more =
+        gaps === 0 ? {} : { gaps, note: 'The card names what does not fit. Do not call the trip complete.' };
+      const parts = found.card.segments.length;
+      return { ...made(putTrip(t, ctx, found), { parts, ...more }), labels: found.labels };
+    });
+  }
+
   const now =
     <A>(fn: (args: A, ctx: ToolContext) => ToolResult) =>
     (args: A, ctx: ToolContext) =>
@@ -229,12 +253,6 @@ export function registerOwnKinds(p: FileParts): void {
   registerCardKind('file', { schema: SCHEMAS.file, run: file });
   registerCardKind('progress', { schema: SCHEMAS.progress, run: now(progress) });
   registerCardKind('table', { schema: SCHEMAS.table, run: now(table) });
-  registerCardKind('trip', {
-    schema: SCHEMAS.trip,
-    notYet: {
-      ...{ kind: 'not_built', what: 'Xinu Bot has no trips yet.', lane: 'L93' },
-      ...{ nearest: 'A table can show the plan.', build: 'system' },
-    },
-  });
+  registerCardKind('trip', { schema: SCHEMAS.trip, run: now(trip) });
   registerCardKind('digest', { schema: SCHEMAS.digest, run: digest });
 }

@@ -10,6 +10,7 @@ import {
   type Condition,
   FIELD_TYPES,
   type FieldDef,
+  NOW,
   OPS,
   type Schema,
   type SortBy,
@@ -77,7 +78,12 @@ export function fieldsOf(v: Json | undefined): FieldDef[] {
   return fields;
 }
 
-export function conditionsOf(v: Json | undefined, fields: readonly FieldDef[]): Condition[] {
+/** `now`: a view may hold a time against the moment at which it is looked at. */
+export function conditionsOf(
+  v: Json | undefined,
+  fields: readonly FieldDef[],
+  { now = false } = {},
+): Condition[] {
   if (v === undefined || v === null) return [];
   if (!Array.isArray(v) || v.length > 20) return refuse('where', 'is a list of at most 20 conditions');
   return v.map((c): Condition => {
@@ -100,10 +106,15 @@ export function conditionsOf(v: Json | undefined, fields: readonly FieldDef[]): 
       return typeof value === 'string' && value.trim() !== '' && TEXTS.has(field.type)
         ? { field: field.name, op, value }
         : refuse(field.name, 'needs a text for contains, and holds texts');
+    if (now && field.type === 'datetime' && value === NOW)
+      return IN_ORDER.has(op)
+        ? { field: field.name, op, value }
+        : refuse(field.name, 'is held against now by an order');
     return { field: field.name, op, value: one(value) };
   });
 }
 const TEXTS = new Set<FieldDef['type']>(['text', 'select', 'url']);
+const IN_ORDER = new Set<Condition['op']>(['lt', 'lte', 'gt', 'gte']);
 
 export function sortOf(v: Json | undefined, fields: readonly FieldDef[]): SortBy[] {
   if (v === undefined || v === null) return [];
@@ -129,7 +140,7 @@ export function viewsOf(v: Json | undefined, fields: readonly FieldDef[]): ViewD
     const columns = fieldNames('views', x['columns'], fields);
     return {
       ...{ name, columns: columns.length === 0 ? fields.map((f) => f.name) : columns },
-      ...{ where: conditionsOf(x['where'], fields), sort: sortOf(x['sort'], fields) },
+      ...{ where: conditionsOf(x['where'], fields, { now: true }), sort: sortOf(x['sort'], fields) },
     };
   });
   if (new Set(views.map((x) => x.name)).size < views.length) refuse('views', 'names one twice');

@@ -70,6 +70,7 @@ function dayIn(text: string, v: Json | undefined, day: Day): Day | null {
 
 /** Rows of the pipeline from mails and meetings (rule 19). */
 export const pipelineExtractor: Extractor<Said | 'nobody', Known> = {
+  mostTokens: 1200,
   name: 'pipeline',
   system: SYSTEM,
   output: {

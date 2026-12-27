@@ -58,7 +58,7 @@ export function mountTrackers(o: { store: () => RecordStore; undo: () => Undo; c
   mount<RouteInput<unknown, TrackerQuery>, TrackerPage>('GET /trackers/{space}/{slug}', {
     handle(t, q) {
       const c = at(t, q);
-      const view = viewIn(c, q.query.view);
+      const view = viewIn(c, q.query.view, o.clock.now());
       const found = query(t, c, {
         ...{ where: view?.where ?? [], sort: view?.sort ?? [], limit: PAGE, includeDraft: true },
         ...(q.query.after === undefined ? {} : { after: q.query.after }),

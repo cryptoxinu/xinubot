@@ -171,7 +171,8 @@ interface Answers {                                          // provided for L46
   pair(t: Tx, ref: AnswerRef, q: { label: string; kind: string; options?: string[] }, signedBy: string): void }
 ```
 
-**Registered with L19.** Gates `booking.candidate`, `pipeline.participant` and `trips.changed`; the brief section
+**Registered with L19.** Gates `booking.candidate` and `pipeline.participant` (`trips.changed` is not built: "Deadlines" tells of
+the changes, R-636); the brief section
 "Deadlines" (next steps and segments due today or overdue, at most 12, written by code); the trigger source
 `car-reminders`, `everyMinutes: 60` with `nextAt`, `recheck` and L19's `sourceChanged` after each change of a car
 segment. Its event holds the fields the automation's script prints.

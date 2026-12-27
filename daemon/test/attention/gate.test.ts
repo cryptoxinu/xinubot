@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { registerJob } from '../../src/scheduler/registries.ts';
 import { automation, every } from '../support/automations.ts';
 import { DAY, HOUR, MINUTE, NINE, type SchedulerLab, schedulerLab } from '../support/scheduler-lab.ts';
 
@@ -114,6 +115,25 @@ test('remind.quiet: at night and with the cap full the owner’s own reminder ri
   assert.deepEqual(rang(), ['tea of the owner', 'run of the owner']);
   assert.equal(lab.pushes.held.length, 1);
   assert.equal(lab.told('reminder').length, 4, 'each of them is a card');
+});
+
+test('notify.any_hour: a job of code for an hour that comes at night rings, six times a day at most, and none that a bot made', async (t) => {
+  let n = 0;
+  const lab = await schedulerLab(t, {
+    wire: () =>
+      registerJob('car', () => Promise.resolve({ result: 'report', text: `Car ${(n += 1)}.` }), {
+        describe: () => [{ text: 'Tells of a car.' }],
+        anyHour: true,
+      }),
+  });
+  const job = { runner: 'car', params: {} };
+  const high = { job, priority: 'high' as const };
+  await lab.make(automation({ slug: 'mine', trigger: every('0,10,20,30,40,50 1,2 * * *'), ...high }));
+  await lab.make(automation({ slug: 'theirs', trigger: every('5 1 * * *'), ...high }));
+  lab.b.tx((x) => x.prepare("UPDATE automations SET provenance = 'bot' WHERE slug = 'theirs'").run([]));
+  await lab.pass(20 * HOUR, 10 * MINUTE);
+  assert.equal(lab.told('text').length, 13, 'each of them is a card');
+  assert.equal(lab.pushes.kinds().filter((k) => k === 'text').length, 6);
 });
 
 test('notify.ceiling: how loud a piece of work may be, and no louder', async (t) => {

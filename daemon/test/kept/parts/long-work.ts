@@ -5,8 +5,8 @@ import type { Part, World } from '../part.ts';
 import { says, uses } from '../talk.ts';
 
 const TASK = 'Add up the costs of the trip in my cloud folder.';
-/** A card of a kind that is not built yet (L93). Once it is, another one that says `notYet` goes here. */
-const TRIES = uses('send_card', { op: 'trip' });
+/** Something that is not built yet (L92b). Once it is, another one that says `notYet` goes here. */
+const TRIES = uses('house', { op: 'rule' });
 
 const cardOf = ({ d }: World, thread: string): { id: string; run: string } => {
   const [row] = d.rows(
@@ -20,7 +20,7 @@ const cardOf = ({ d }: World, thread: string): { id: string; run: string } => {
 
 async function isWished({ d }: World): Promise<void> {
   const { wishes } = (await d.phone.call('GET', '/wishes')) as { wishes?: JsonObject[] };
-  assert.match(JSON.stringify(wishes), /"send_card"/, 'what it could not do is forgotten');
+  assert.match(JSON.stringify(wishes), /"house"/, 'what it could not do is forgotten');
 }
 
 /** Long work that came no further and waits for the owner, and what it could not do. "Go on" takes it up after the update. */
@@ -29,7 +29,7 @@ export const longWork: Part = {
   talk: {
     [ASKS_CHECKPOINT]: [says(checkpoint('The costs are not read.', 'open the file'))],
     // The same call three times in a row ends a leg.
-    [TASK]: [TRIES, TRIES, TRIES, says('There is no card for a trip yet.')],
+    [TASK]: [TRIES, TRIES, TRIES, says('There are no rules for the home yet.')],
   },
   async put(w) {
     const thread = await w.thread();

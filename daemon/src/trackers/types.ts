@@ -16,10 +16,14 @@ export interface FieldDef {
 export const OPS = [
   ...(['eq', 'ne', 'lt', 'lte', 'gt', 'gte', 'contains', 'in', 'empty', 'not_empty'] as const),
 ] as const;
+/** In a view alone: the moment at which somebody looks at it. */
+export const NOW = 'now';
 export interface Condition {
   field: string;
   op: (typeof OPS)[number];
   value?: Json;
+  /** Set by code for a view that holds a time against now: what nobody has given a time is not over yet. */
+  orEmpty?: true;
 }
 export interface SortBy {
   field: string;

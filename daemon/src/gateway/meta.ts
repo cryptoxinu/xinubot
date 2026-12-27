@@ -22,6 +22,7 @@ export type MetaKey =
   /** Who has a bot's computer (L54). */
   | `computer:${string}`
   | `card_notify:${string}`
+  | `trip_desk:${string}`
   | `card_notify_op:${string}`
   | `blob_upload:${string}`;
 
