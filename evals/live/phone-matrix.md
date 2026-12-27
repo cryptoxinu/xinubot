@@ -5,8 +5,15 @@ The owner, or somebody who holds the phone, fills in a copy outside this reposit
 
 ## Before it
 
-Follow "What the app shows outside itself" in `docs/MAINTAIN.md`. Without the app group there is no share menu, no widget and
-no followed task, and only the first table can be tried.
+The share menu, the widgets and followed tasks are in no build until the owner has made three things. The first two are made on
+Apple's page for identifiers and profiles, as no key of Apple's interface can make an app group:
+
+1. The app group `group.<prefix>`, given to the identifiers `<prefix>.phone`, `<prefix>.phone.share` and `<prefix>.phone.widgets`.
+2. The profiles of the last two, and that of the app made anew, as it now names the group.
+3. At GitHub the secrets `XINU_SHARE_PROFILE` and `XINU_WIDGETS_PROFILE`, the new `XINU_PHONE_PROFILE`, and then the variable
+   `XINU_SURFACES` with the value `YES`. For a build on the Mac both names go into `Identity.local.xcconfig`.
+
+`scripts/owner-setup.sh` does not do this yet. Without it only the tables of the pushes and the line about "near me" can be tried.
 
 ## Pushes
 
