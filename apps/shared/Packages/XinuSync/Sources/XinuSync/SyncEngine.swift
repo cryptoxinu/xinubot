@@ -44,6 +44,7 @@ public actor SyncEngine {
   private let live: LiveTexts
   private let news: News
   private let house: HouseFeed
+  private let whereabouts: (any Whereabouts)?
   /// Called when the daemon's own signature says that this device was revoked.
   let onRevoked: @Sendable () async -> Void
   let onEpoch: @Sendable (Int) async -> Void
@@ -83,7 +84,8 @@ public actor SyncEngine {
 
   init(
     store: Store, daemon: Daemon, notifier: any Notifier, live: LiveTexts, news: News,
-    house: HouseFeed, uploads: Uploads, clock: any Clock<Duration> = ContinuousClock(),
+    house: HouseFeed, uploads: Uploads, whereabouts: (any Whereabouts)? = nil,
+    clock: any Clock<Duration> = ContinuousClock(),
     onEpoch: @escaping @Sendable (Int) async -> Void,
     onRevoked: @escaping @Sendable () async -> Void
   ) {
@@ -93,6 +95,7 @@ public actor SyncEngine {
     self.live = live
     self.news = news
     self.house = house
+    self.whereabouts = whereabouts
     self.uploads = uploads
     transfers = Transfers(daemon.transport.carriesOn ? .system : .link)
     self.clock = clock
@@ -602,7 +605,7 @@ public actor SyncEngine {
     case "ping":
       if case .integer(let time)? = fields["at"] { daemonClock.heard(Millis(time)) }
       try await store.noteContact(at: daemon.now().millis)
-    case "message.delta", "state.changed", "house.now":
+    case "message.delta", "state.changed", "house.now", "place.asked":
       if let frame: LiveFrame = Lenient.decode(value) { try await take(frame) }
     default:
       if fields["seq"] != nil, let event = Lenient.event(value) { try await take([event]) }
@@ -621,8 +624,19 @@ public actor SyncEngine {
       }
     // What the house is now goes to who looks at it, and to no table.
     case .houseNow(let now): await house.say(.now(now, at: frame.at))
+    // The owner may have to allow it first, and the stream goes on meanwhile.
+    case .placeAsked(let ask): Task { await answer(ask) }
     case .unknown: break
     }
+  }
+
+  /// Says where this device is, for this one question. Without an answer the Mac waits for a while and asks in words, so
+  /// one that gets lost is not sent again.
+  private func answer(_ ask: PlaceAsked) async {
+    let here = await whereabouts?.now()?.rounded
+    let answer = PlaceAnswer(
+      askId: ask.askId, place: here.map { PhonePoint(lat: $0.lat, lon: $0.lon) })
+    let _: JSONObject? = try? await daemon.call("POST", "/place/answers", answer)
   }
 
   private func take(_ events: [EventFrame]) async throws {
