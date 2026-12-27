@@ -1247,8 +1247,11 @@ interface TriggerSource { everyMinutes(w: Watch): number | null;            // n
   nextAt?(w: Watch, state: Json): number | null;                            // not after now for what `begin` gave: look at once
   poll(w: Watch, state: Json | null, signal: AbortSignal): Promise<Look>;   // outside any transaction, a minute at most
   recheck?(r: Reader, w: Watch, keys: readonly string[], when: 'start' | 'delivery'): StillTrue;   // at once, in a transaction
-  confirm?(w: Watch, keys: readonly string[], signal: AbortSignal): Promise<StillTrue> }   // before the work, may ask its
+  confirm?(w: Watch, keys: readonly string[], signal: AbortSignal): Promise<Confirmed>;    // before the work, may ask its
                                                   // service for 30 s; throws or late: nothing starts, asked again for a day
+  names?(r: Reader, w: Watch, keys: readonly string[]): string[] }          // what they are of, for a line to the owner
+type Confirmed = StillTrue & { learned?: (state: Json) => Json };           // learned: what the next look has to know
+// A source that is not registered now: nothing of it runs, is spent or told, and its firings go on once it is back (R-663).
 // A registered source is given its connection as `source.params.account`: it holds, signs, labels and is judged by its space.
 interface Watch extends AutomationId { member: number; trigger: Trigger; space: string; a: Automation }
 interface Look { firings: FoundFiring[]; state: Json; more?: true }         // more: asked again at once
