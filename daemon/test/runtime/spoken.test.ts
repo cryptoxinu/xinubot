@@ -18,7 +18,7 @@ async function say(
 ): Promise<string> {
   const blocks: MessageBlock[] = [{ type: 'text', text, inputKind }];
   const { runId } = await d.phone.send(threadId, text, { blocks: blocks as unknown as Json });
-  return String(runId);
+  return runId as string;
 }
 
 const states = (d: WholeDaemon): unknown[] =>

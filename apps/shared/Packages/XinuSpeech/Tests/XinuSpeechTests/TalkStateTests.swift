@@ -121,17 +121,18 @@ import XinuSpeechTesting
     let bench = try await Bench()
     defer { bench.end() }
     try await bench.listens()
-    for minute in 1...5 {
+    // Somebody speaks before each minute of silence is over.
+    for minute in 1...6 {
       bench.input.hears(String(repeating: "word ", count: minute))
       try await eventually("the words did not come") {
         bench.talk.heard.stable.count == minute * 5
           && bench.clock.left.contains(Talk.longestSilence)
       }
-      bench.clock.pass(.seconds(minute == 5 ? 60 : 59))
+      #expect(bench.talk.state == .listening)
+      bench.clock.pass(.seconds(minute == 6 ? 5 : 59))
     }
-    bench.clock.pass(.seconds(4))
     try await eventually("it goes on") { bench.talk.state == .failed(.tooLong) }
-    #expect(bench.field.reviewed == ["word word word word word"])
+    #expect(bench.field.reviewed == ["word word word word word word"])
   }
 
   @Test func anAnalyserThatNeverEndsKeepsWhatIsCertain() async throws {

@@ -43,7 +43,10 @@ import Testing
     let files = try Self.files(["swift"])
     #expect(files.count > 100)
     for file in files {
-      for word in banned {
+      // The demo makes a short film without any sound for the page that shows one.
+      let isFilm = file.path == "shared/Packages/XinuFeatures/Demo/DemoFilm.swift"
+      if isFilm { #expect(!file.text.contains(/(?i)audio/)) }
+      for word in banned where !(isFilm && word == "AVAssetWriter") {
         #expect(!file.text.contains(word), "\(file.path) has \(word)")
       }
     }

@@ -54,6 +54,14 @@ import Testing
     #expect(stream.take("No. No. Yes.", isWhole: true) == ["No.", "No.", "Yes."])
   }
 
+  @Test func noIsAnAnswerAndBeforeANumberItIsNone() {
+    var stream = SentenceStream()
+    #expect(
+      stream.take("No. Take bus No. 5 instead.", isWhole: true) == [
+        "No.", "Take bus No. 5 instead.",
+      ])
+  }
+
   @Test(arguments: [
     ("See https://example.com/very/long?a=1 now.", ["See a link now."]),
     ("1. Pack\n2) Go", ["Pack", "Go"]),

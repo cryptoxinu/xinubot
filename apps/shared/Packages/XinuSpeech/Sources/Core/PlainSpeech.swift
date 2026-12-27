@@ -111,7 +111,7 @@ public enum PlainSpeech {
 
   /// After these a full stop ends nothing.
   private static let short: Set<String> = [
-    "mr", "mrs", "ms", "dr", "prof", "st", "vs", "etc", "eg", "ie", "no", "approx", "inc", "ltd",
+    "mr", "mrs", "ms", "dr", "prof", "st", "vs", "etc", "eg", "ie", "approx", "inc", "ltd",
   ]
 
   static func split(_ line: String, isWhole: Bool) -> [String] {
@@ -120,8 +120,7 @@ public enum PlainSpeech {
     let letters = Array(line)
     for (at, letter) in letters.enumerated() {
       now.append(letter)
-      let next = at + 1 < letters.count ? letters[at + 1] : nil
-      guard endsHere(now, before: next) else { continue }
+      guard endsHere(now, before: letters[(at + 1)...]) else { continue }
       all.append(now)
       now = ""
     }
@@ -130,7 +129,8 @@ public enum PlainSpeech {
       .filter { $0.contains { $0.isLetter || $0.isNumber } }
   }
 
-  private static func endsHere(_ words: String, before next: Character?) -> Bool {
+  private static func endsHere(_ words: String, before rest: ArraySlice<Character>) -> Bool {
+    let next = rest.first
     let bare = words.trimmingSuffix { "\"”’)»".contains($0) }
     guard let mark = bare.last else { return false }
     // These scripts leave no gap between two sentences.
@@ -140,6 +140,8 @@ public enum PlainSpeech {
     let last = bare.dropLast().split(whereSeparator: \.isWhitespace).last.map(String.init) ?? ""
     let plain = last.lowercased().filter { $0.isLetter || $0.isNumber }
     if short.contains(plain) { return false }
+    // "No. 5" is a number, and any other "No." is an answer.
+    if plain == "no", rest.first(where: { !$0.isWhitespace })?.isNumber == true { return false }
     // An initial, as in "J. Smith".
     return !(plain.count == 1 && plain.allSatisfy(\.isLetter) && last.first?.isUppercase == true)
   }
