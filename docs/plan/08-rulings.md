@@ -9013,15 +9013,20 @@ awake; what is held and shown; what is made up for; an app that is gone or new),
    number, as the owner may have seen another amount.
 5. **The age is honest.** A view whose data all comes from sources is as old as its last reading. One that also has data
    which the bot gave stays as old as that.
-6. **For whom it is read:** for its bot, in its space, with the walls of R-599. No run asks, so the tools of a run are not
-   looked at: what the run that made the view was not given never came into it. The marks of what is read go into the view,
-   and with a tap or a reading of the bot into the conversation.
+6. **For whom it is read:** for its bot, in its space, with the walls of R-599. Whoever then looks at it gets the rows
+   that they may read themselves, and that is asked at each look and for every source (CHANGES 1320). A run without the
+   tool of a source, such as a part of the work that was given fewer tools, gets the view without the blocks that stand on
+   it, also by way of another block, and the view says that it may not show them here. It changes nothing in such a view,
+   and such a view is no example for it. The marks of what is read go into the view, and with a tap or a reading of the bot
+   into the conversation.
 
 **R-621. A source of a view that cannot be read.** Completes R-599.
 
 1. **All or nothing.** When one source of a view is refused, is not there, takes longer than eight seconds or no longer has
    what the view shows, all of the view stands as it was read last. No part of it is newer than another.
 2. **It says so:** from when it is, and which source could not be read. The bot is told the same when it reads the view.
+   Rows that the bot may read no more, or whose source is gone, stand for the owner alone: the bot gets the view without
+   them (CHANGES 1320). Rows that only took too long, or whose tool failed at that moment, stand for the bot too.
 3. **Nobody is sent there again.** Until somebody looks at the view the next time, no change of a source tells the apps of
    it. A look tries once. It asks nobody for a permission.
 4. **What the owner has forgotten goes.** A purge takes what came from a source out of the view and its versions, as it
@@ -9029,6 +9034,7 @@ awake; what is held and shown; what is made up for; an app that is gone or new),
 
 *Tests:* `view.sources` (one event for many changes, no request to a model, a change while the rows are read, the versions,
 one source that is shut, the age, the marks, and the started daemon, where a new row is told of within a second),
+`view.kept_rights` (the started daemon: a part of the work with and without the tool, and a tracker that went to another bot),
 `ViewReaderTests` and `KeptViewTests` in the apps.
 
 **R-615. What proves that a connection to money only reads, where a refused write cannot.** Rule 1 of L43 asks for a
