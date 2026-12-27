@@ -569,7 +569,10 @@ test('place.whose_run: only a message written on that phone asks for its place, 
   assert.equal(await d.host.need('scheduler'), 'ready');
   const app = automationApp(d.phone);
   const made = await app.put(
-    automation({ prompt: 'Look at the weather here.', tools: ['weather'], model: 'primary' }),
+    automation({
+      ...{ prompt: 'Look at the weather here.', tools: ['weather'], model: 'primary' },
+      why: 'The weather is another one each time.',
+    }),
   );
   await app.enable(made.ref);
   await app.run('shop');
