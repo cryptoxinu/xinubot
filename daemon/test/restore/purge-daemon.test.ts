@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { cpSync, readFileSync, readdirSync } from 'node:fs';
+import { cpSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { ClientEntry, JsonObject } from '@xinu/proto';
@@ -7,9 +7,9 @@ import { faultPoints } from '../../src/engine/fault.ts';
 import type { RestoreReport } from '../../src/restore/report.ts';
 import { openSet, setsIn } from '../support/backup-lab.ts';
 import { startDaemon } from '../support/daemon-process.ts';
+import { everythingIn } from '../support/everything-in.ts';
 import { until } from '../support/model-lab.ts';
 import { newMac } from '../support/new-mac.ts';
-import { gitIn } from '../support/real-git.ts';
 import { onNewMac, pairAgain, rested, usedDaemon } from '../support/used-daemon.ts';
 import type { WholeDaemon } from '../support/whole-daemon.ts';
 
@@ -18,13 +18,6 @@ const SHEET = 'bots/primary/memory/personal/MEMORY.md';
 const WORDS = ['marzipan', 'a list that the owner has sent'];
 const STAYS = '- The office opens at nine.';
 
-/** Every byte below the folder, with the objects of git unpacked. */
-function everythingIn(root: string): string {
-  const files = readdirSync(root, { recursive: true, withFileTypes: true })
-    .filter((f) => f.isFile())
-    .map((f) => readFileSync(join(f.parentPath, f.name), 'latin1'));
-  return [...files, gitIn(join(root, 'home'), 'cat-file', '--batch-all-objects', '--batch')].join('\n');
-}
 const wordsIn = (text: string): string[] => WORDS.filter((w) => text.includes(w));
 
 function writeSheet(d: WholeDaemon, text: string): void {

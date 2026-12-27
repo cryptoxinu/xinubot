@@ -502,7 +502,7 @@ test('models.suggested: the dearest writes, the cheapest works in the background
   assert.deepEqual([personal?.entry.profiles, work.entry.profiles], [undefined, { [profile]: true }]);
 
   const chain = [{ provider: 'fake', model: 'main' }];
-  const policy = { spaces: ['personal'], dataClass: 'personal', private: false } as const;
+  const policy = { spaces: ['personal'], dataClass: 'personal', private: false, health: false } as const;
   const allowed = () => lab.host.port('allowedChain')(chain, { ...policy, spaces: ['personal'] }).length;
   const items = lab.f.store?.readTx((r) => r.prepare('SELECT count(*) AS n FROM policy_items').get()?.['n']);
   assert.deepEqual([items, allowed()], [0, 0]);

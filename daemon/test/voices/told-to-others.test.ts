@@ -216,12 +216,17 @@ test('corrections.labels: what is shown brings its labels along, to the provider
   await x.tap(d, { action: 'edit', rev: 1, text: MINE });
   const e = await x.draft(to(ANN));
   assert.deepEqual(x.writing.at(-1)?.policy, {
-    ...{ spaces: ['personal', 'work'], dataClass: 'work', private: true },
+    ...{ spaces: ['personal', 'work'], dataClass: 'work', private: true, health: false },
   });
   assert.ok(e.context.flags.includes('cross_space'));
   assert.deepEqual(labelsOf(x, e).spaces, ['personal', 'work']);
   await x.draft(to(BEN));
-  assert.deepEqual(x.writing.at(-1)?.policy, { spaces: ['work'], dataClass: 'work', private: false });
+  assert.deepEqual(x.writing.at(-1)?.policy, {
+    spaces: ['work'],
+    dataClass: 'work',
+    private: false,
+    health: false,
+  });
 });
 
 test('corrections.labels: examples are private messages of the owner, and count as that', async (t) => {

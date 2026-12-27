@@ -3,6 +3,7 @@
  * `kept.every_table`, so whoever adds a table adds a part that fills it, or says here why not.
  */
 const LATER = 'nothing writes it yet';
+const OF_HEALTH = 'off until the owner switches it on, and in no copy of an installation';
 const PASSING = 'only for a while, and made again when it is needed';
 export const EMPTY: Readonly<Record<string, string>> = {
   ...{ wiki_pages: LATER, wiki_sources: LATER, wiki_links: LATER, wiki_lines: LATER, wiki_nights: LATER },
@@ -12,6 +13,7 @@ export const EMPTY: Readonly<Record<string, string>> = {
   house_days: 'made of the log of the house once it is old',
   house_doing: 'only until it is known how an adding or a removal ended',
   run_accounts: 'made of the steps of a run once a night has taken them',
+  ...{ health_days: OF_HEALTH, health_runs: OF_HEALTH },
   device_deeds: 'only until the owner has said whose a new device is',
   shipped_updates: 'only after an update that has brought something to a bot',
   commit_map: 'only after a purge has rewritten `home/`',

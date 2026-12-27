@@ -173,6 +173,7 @@ const SIGNED: Record<string, JsonObject> = {
   house_remove: {},
   house_no_heat: { part: 'prt_1', name: 'Kettle' },
   link_relay: { url: 'https://relay.example/', billDay: 14 },
+  health_kinds: { revision: 1, kinds: ['steps'] },
   site_fill: {
     ...{
       account: 'acc_1',
