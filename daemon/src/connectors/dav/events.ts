@@ -621,7 +621,9 @@ function leftIn(
     'conflict',
     'single days of this series were changed or taken out, and nobody can say which days those are then, so it is changed in the calendar app',
   );
-  let [before, after, end] = [new Set<string>(), new Set<string>(), Infinity];
+  let before: Set<string>;
+  let after: Set<string>;
+  let end = Infinity;
   try {
     const next = seriesOf({ ...e, budget: newBudget() }, made);
     before = startsAmong(seriesOf({ ...e, budget: newBudget() }, e.master), all);

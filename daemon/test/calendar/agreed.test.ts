@@ -244,11 +244,11 @@ both('calendar.permission, somebody who comes to the calendar after the yes is a
   x.decide(x.actionOf(c).id, 'once');
   team.seenBy.push({ address: LEE, role: 'reader' });
   const said = await x.goOn(w, c, 'decision');
-  // The call is gone through once more after the yes, and that finds them: the next card stands there at once.
-  assert.ok(asks(said), textOf(said));
+  // The changed audience invalidates the original approval before a write.
+  assert.match(textOf(said), /others can see this calendar/);
   assert.equal(x.calendars.writes().length, 0);
-  // It is not the old one once more: it names whoever came, and the yes to it is one write.
-  const anew = said;
+  const anew = await make(x, w, 'Plan', { calendarId: 'Team' });
+  assert.ok(asks(anew), textOf(anew));
   assert.deepEqual((x.actionOf(anew).facts.subject as { readers?: string[] }).readers, [KIM, LEE]);
   for (const who of [KIM, LEE]) assert.ok((await x.shownFor(anew)).includes(who), who);
   assert.ok(isDone(await x.answer(w, anew)));

@@ -201,8 +201,8 @@ export function splitOff(t: Tx, all: readonly Occurrence[], later: readonly stri
     const put = t.prepare(
       'UPDATE occurrences SET trigger_key = ?, due_at = ?, event_blob = ?, labels = ? WHERE id = ?',
     );
-    const lay = (id: string, { key, dueAt, eventBlob = null, labels }: Occurrence): void =>
-      void put.run([key, dueAt, eventBlob, labels === undefined ? null : JSON.stringify(labels), id]);
+    const lay = (id: string, { key, dueAt, eventBlob, labels }: Occurrence): void =>
+      void put.run([key, dueAt, eventBlob ?? null, labels === undefined ? null : JSON.stringify(labels), id]);
     // A key is there once, so the one that is taken over is let go of first.
     lay(stays.id, { ...stays, key: `moves:${stays.id}` });
     lay(first.id, stays);

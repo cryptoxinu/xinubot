@@ -22,7 +22,7 @@ interface Service {
   /** A card with these instead of its addresses, or of its numbers. */
   mails: (v: JsonObject[] | string) => JsonObject;
   phones: (v: JsonObject[] | string) => JsonObject;
-  mail: (value: unknown) => JsonObject;
+  mail: (value: string | number | undefined) => JsonObject;
 }
 const own = { metadata: { source: { type: 'CONTACT' } } };
 const reader = (answers: Answers) => ({
@@ -31,7 +31,7 @@ const reader = (answers: Answers) => ({
 });
 const SERVICES: Record<'google' | 'microsoft', Service> = {
   google: {
-    backend: (a) => new GoogleContacts(reader(a) as never),
+    backend: (a) => new GoogleContacts(reader(a)),
     isPeople: (path) => path.endsWith('/connections'),
     ...{ list: 'connections', next: 'nextPageToken' },
     card: (o = {}) => ({
@@ -43,7 +43,7 @@ const SERVICES: Record<'google' | 'microsoft', Service> = {
     mail: (value) => ({ ...own, ...(value === undefined ? {} : { value }) }),
   },
   microsoft: {
-    backend: (a) => new GraphContacts(reader(a) as never),
+    backend: (a) => new GraphContacts(reader(a)),
     isPeople: (path) => path.endsWith('/me/contacts'),
     ...{ list: 'value', next: '@odata.nextLink' },
     card: (o = {}) => ({

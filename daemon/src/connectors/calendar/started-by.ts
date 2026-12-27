@@ -54,8 +54,7 @@ function oursOf(r: Reader, accountId: string): Ours {
   const there = all.get(accountId);
   if (there !== undefined) return there;
   const ours: Ours = { made: new Map(), numbered: new Map(), moved: new Map(), answered: new Map() };
-  const from = (what: string): Record<string, unknown>[] =>
-    r.prepare(`SELECT ${what}`).all([accountId]) as Record<string, unknown>[];
+  const from = (what: string): Record<string, unknown>[] => r.prepare(`SELECT ${what}`).all([accountId]);
   for (const x of from(
     `run_id, receipt ->> '$.ref.event' AS event FROM actions
        WHERE tool = 'calendar' AND operation = 'create' AND receipt ->> '$.ref.account' = ?`,
