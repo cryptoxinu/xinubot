@@ -1344,6 +1344,16 @@
       },
       "primaryKey": ["id"]
     },
+    "online_reads": {
+      "columns": {
+        "thread_id": { "type": "text", "mark": "metadata" },
+        "source": { "type": "text", "mark": "metadata" },
+        "tag": { "type": "text", "mark": "metadata" },
+        "account_id": { "type": "text", "mark": "metadata" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["thread_id", "source", "tag"]
+    },
     "file_jobs": {
       "columns": {
         "id": { "type": "text", "mark": "metadata" },

@@ -94,6 +94,8 @@ export const TABLES_OUT: Readonly<Record<string, { why: string; blob?: string }>
     why: 'changes of files that are not ours, with their earlier versions, for a short time',
     blob: 'earlier',
   },
+  // After a restore a conversation reads the file again before it changes it.
+  online_reads: { why: 'which files online a conversation has read, for a short time' },
   // The files that came of them lie with their cards.
   file_jobs: { why: 'work on files that is over, kept for a short time' },
   sign_ins: {
