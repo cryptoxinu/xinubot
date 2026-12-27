@@ -126,6 +126,40 @@ private let makers: [String: [String]] = {
     #expect(ids(Samples.draft(state: .sending)) == [])
   }
 
+  /// "These are all" and "Give back" come with what they are about, so neither is a button that the talk draws alone.
+  @Test func whatIsBlackedOutIsAgreedToBelowItsPages() throws {
+    #expect(ids(Samples.redactReview()) == [] && ids(Samples.fileHandoff()) == [])
+    guard case .redactReview(let review) = Samples.redactReview(look: [2]) else {
+      Issue.record("another kind")
+      return
+    }
+    #expect(RedactReviewModule.line(review) == "3 places on 2 pages of Contract.pdf")
+    #expect(RedactReviewModule.look(review)?.contains("page 2") == true)
+    guard case .answer(let all) = RedactReviewModule.all(review) else {
+      Issue.record("no answer")
+      return
+    }
+    #expect(
+      all.answer == .object(["action": .string("all"), "digest": .string(review.digest)]))
+  }
+
+  @Test func aPlaceIsMarkedInPartsOfItsPage() {
+    let size = CGSize(width: 200, height: 400)
+    let area = RedactReviewModule.area(
+      from: CGPoint(x: 150, y: 300), to: CGPoint(x: 50, y: 100), on: size)
+    #expect(area == PageArea(left: 0.25, top: 0.25, right: 0.75, bottom: 0.75))
+    let over = RedactReviewModule.area(
+      from: CGPoint(x: -20, y: 0), to: CGPoint(x: 100, y: 900), on: size)
+    #expect(over == PageArea(left: 0, top: 0, right: 0.5, bottom: 1))
+    #expect(RedactReviewModule.area(from: .zero, to: CGPoint(x: 1, y: 1), on: size) == nil)
+    #expect(RedactReviewModule.area(from: .zero, to: CGPoint(x: 90, y: 90), on: .zero) == nil)
+  }
+
+  @Test func aDraftSaysSoOnItsFile() {
+    let card = FileCard(blob: "b", name: "Lease.docx", preview: "2 pages", note: "Only a draft")
+    #expect(ShownFile(card).facts.contains("Only a draft"))
+  }
+
   /// What moves something in a room goes at once or not at all, and undoing it ends with its time.
   @Test func aCardOfTheHouseActsAtOnceOrNotAtAll() {
     let now = Date.now.millis

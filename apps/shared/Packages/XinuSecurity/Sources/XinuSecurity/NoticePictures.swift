@@ -72,7 +72,7 @@ public struct NoticePictures: Sendable {
     switch body.kind {
     case "answer", "result", "text", "digest": pose = \.done
     case "approval", "question", "draft", "challenge", "sign_in", "screen_help", "files",
-      "hand_back":
+      "hand_back", "redact_review", "file_handoff":
       pose = \.needs
     default: return nil
     }

@@ -50,6 +50,9 @@ public let registrations: [Registration] = [
   .surface(ComputerSurface.self),
   .surface(ComputersSurface.self),
   .card(ScreenHelpModule.self),
+  .card(RedactReviewModule.self),
+  .card(FileHandoffModule.self),
+  .card(DocumentModule.self),
   .surface(ImportSurface.self),
   .surface(SleepSurface.self),
 ]

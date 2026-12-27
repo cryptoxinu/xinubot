@@ -1,0 +1,77 @@
+import Look
+import SwiftUI
+import XinuCards
+import XinuProtocol
+
+/// One version of a document that a bot wrote: its pages, where each value in it comes from, and what the checks still
+/// found (L51a).
+public enum DocumentModule: CardModule {
+  public static let kind = CardKind.document
+
+  public static func model(_ card: CardRecord) throws -> DocumentCard {
+    guard case .document(let body) = card.body else { throw WrongBody() }
+    return body
+  }
+
+  public static func actions(_ model: DocumentCard, _ status: CardStatus) -> [CardAction] { [] }
+
+  public static func row(_ model: DocumentCard, _ context: CardContext) -> some View {
+    VStack(alignment: .leading, spacing: Space.m) {
+      head(model, context)
+      if !model.fields.isEmpty || model.findings.count > shownFindings {
+        QuietAction(to: Text("All of it"), id: "document.open", action: context.open)
+      }
+    }
+  }
+
+  public static func detail(_ model: DocumentCard, _ context: CardContext) -> some View {
+    VStack(alignment: .leading, spacing: Space.m) {
+      head(model, context, isWhole: true)
+      ForEach(Array(model.fields.enumerated()), id: \.offset) { _, field in
+        VStack(alignment: .leading, spacing: Space.hair) {
+          Text(MarkedText.attributed(field.name)).exactly().font(Letters.second)
+            .foregroundStyle(Tint.text2)
+          Text(MarkedText.attributed(field.value)).exactly()
+          Text(MarkedText.attributed(field.from)).exactly().font(Letters.small)
+            .foregroundStyle(Tint.text2)
+        }
+        .accessibilityElement(children: .combine)
+      }
+    }
+  }
+
+  private static let shownFindings = 3
+
+  @ViewBuilder private static func head(
+    _ model: DocumentCard, _ context: CardContext, isWhole: Bool = false
+  ) -> some View {
+    TileRow(
+      "doc.text", title: Text(MarkedText.attributed(title(model))).exactly(),
+      line: Text(verbatim: line(model)))
+    if !model.pages.isEmpty {
+      PictureStrip(
+        files: model.pages.enumerated().map {
+          ShownFile(name: "Page \($0.offset + 1).png", blob: $0.element)
+        }, stage: context.stage)
+    }
+    ForEach(
+      Array(model.findings.prefix(isWhole ? model.findings.count : shownFindings).enumerated()),
+      id: \.offset
+    ) { _, finding in
+      NoteLine(
+        symbol: "exclamationmark.circle",
+        text: Text(MarkedText.attributed(words(finding))).exactly(),
+        tint: Tint.ink)
+    }
+  }
+
+  static func title(_ model: DocumentCard) -> String {
+    model.title.isEmpty ? "A document without a title" : model.title
+  }
+  static func line(_ model: DocumentCard) -> String {
+    "Version \(model.version) · \(model.finished ? "Finished" : "Not finished")"
+  }
+  static func words(_ finding: DocumentFinding) -> String {
+    finding.page.map { "Page \($0): \(finding.detail)" } ?? finding.detail
+  }
+}
