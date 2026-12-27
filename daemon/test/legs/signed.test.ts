@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
-import type { JsonObject, NoticeCard } from '@xinu/proto';
+import type { NoticeCard } from '@xinu/proto';
 import { runsWhere } from '../../src/engine/rows.ts';
 import { ceilingOf, limitNow } from '../../src/policy/signed-items.ts';
 import { Planner } from '../../src/runtime/planner.ts';
@@ -135,7 +135,7 @@ test('signed_limit.card: the button of a card only raises, whatever the figure o
   const rows = (): number =>
     Number(x.p.read((r) => r.prepare('SELECT count(*) AS n FROM rule_changes').get())?.['n']);
   const before = rows();
-  const answer = (await x.signs('day', 6, { card: id })) as JsonObject;
+  const answer = await x.signs('day', 6, { card: id });
   assert.deepEqual([answer['ceilingMicro'], answer['stands'], rows()], [10 * DOLLAR, true, before]);
   assert.equal(
     x.p.read((r) => ceilingOf(r, 'day')),

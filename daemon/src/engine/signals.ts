@@ -89,7 +89,7 @@ export class Signals implements EngineSignals {
   }
 
   raiseTapped(t: Tx, card: CardRecord): void {
-    raiseTapped(this.#e, t, card);
+    raiseTapped(t, card);
   }
 
   reworded(t: Tx, messageId: string): void {

@@ -620,8 +620,8 @@ export function answerHold(
  * The button `raise` of that card, after what it signs is stored, or was not needed any more. For work that waits for a word
  * besides, the tap is that word once every part of the amount is there.
  */
-export function raiseTapped(e: Engine, t: Tx, card: CardRecord): void {
-  const raise = card.kind === 'notice' ? (card.body as NoticeCard).raise : undefined;
+export function raiseTapped(t: Tx, card: CardRecord): void {
+  const raise = card.kind === 'notice' ? card.body.raise : undefined;
   const run = card.runId === undefined ? null : findRun(t, card.runId);
   if (card.state !== 'open' || raise === undefined || !isGiven(t, raise)) return;
   if (run?.state !== 'needs_owner' || run.needs !== 'limit' || hasAsked(t, run.id)) return;
