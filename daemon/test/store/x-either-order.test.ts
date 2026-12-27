@@ -20,8 +20,13 @@ const all = (db: DatabaseSync, sql: string, ...values: string[]): Row[] =>
 
 /** Everything that the database is made of, in words that say the same however a table came to be. */
 function madeOf(db: DatabaseSync): Record<string, unknown> {
-  const sqlOf = new Map(all(db, 'SELECT name, sql FROM sqlite_schema').map((r) => [r['name'], r['sql']]));
-  const text = (name: unknown): string => String(sqlOf.get(name) ?? '').replaceAll(/--[^\n]*|\s+/g, ' ');
+  const sqlOf = new Map(
+    all(db, 'SELECT name, sql FROM sqlite_schema').map((r) => [String(r['name']), r['sql']]),
+  );
+  const text = (name: string): string => {
+    const sql = sqlOf.get(name);
+    return (typeof sql === 'string' ? sql : '').replaceAll(/--[^\n]*|\s+/g, ' ');
+  };
   const tables = all(
     db,
     "SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table' ORDER BY name",
@@ -38,7 +43,7 @@ function madeOf(db: DatabaseSync): Record<string, unknown> {
           db,
           "SELECT type, name FROM sqlite_schema WHERE tbl_name = ? AND type IN ('index', 'trigger') ORDER BY name",
           name,
-        ).map((r) => [r['type'], r['name'], text(r['name'])]),
+        ).map((r) => [r['type'], r['name'], text(String(r['name']))]),
       },
     ]),
   );

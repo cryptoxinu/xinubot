@@ -45,6 +45,8 @@ export const CONTENT: ReadonlySet<string> = new Set([
     'topic',
   ],
   ...['variant', 'what'],
+  // Of a post on X: whom it answers or names, where its links lead, and what the card says of it.
+  ...['author', 'cashtags', 'follow', 'host', 'says'],
   // Behind a result: where a task stands, with the name that it has from the owner's words.
   'stands',
   ...['total', 'trip', 'unit', 'until', 'url', 'value', 'voiceReason', 'was', 'why', 'words', 'x', 'y'],
@@ -99,6 +101,8 @@ export const FORM: ReadonlySet<string> = new Set([
   'tools',
   // Of a proposed way of doing something: what becomes of it, how its programs were tried, and the names of tools.
   ...['becomes', 'mark', 'trial', 'wants'],
+  // The numbers of posts on X, and the action before one in a series.
+  ...['edits', 'follows', 'like', 'postId'],
 ]);
 /** What names a kind also in the words of a call: a tool that is asked to "[vault: Shed]" instead of to "send" fails. */
 const NAMES_A_KIND: ReadonlySet<string> = new Set(['id', 'kind', 'op', 'operation', 'role', 'state', 'type']);

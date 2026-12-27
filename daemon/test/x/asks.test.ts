@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { GrantBody, JsonObject, Subject } from '@xinu/proto';
+import type { GrantBody, Subject } from '@xinu/proto';
 import { allowedAt } from '../../src/browser/press-gate.ts';
 import { epochOf } from '../../src/engine/rows.ts';
 import { idMaker } from '../../src/ids.ts';
@@ -84,13 +84,15 @@ test('x.asks: the mode that works without asking sends no post, by the interface
   const x = await xDesk(t);
   await signs(x, 'bot_permission', 'primary.mode', 'run_everything');
   const s = await staysHome(x, 'The garden is open on Sunday.');
-  assert.deepEqual(await judged(x, s), { answer: 'ask', rules: [ASKS] });
+  // The mode is heard, and does not answer it.
+  const byMode = { answer: 'ask', rules: [ASKS, 'mode.run_everything'] };
+  assert.deepEqual(await judged(x, s), byMode);
 
   // The same press goes by this mode anywhere else.
   assert.equal((await press(x, 'https://garden.example.com', 'write')).answer, 'allow');
   for (const origin of ['https://x.com', 'https://mobile.twitter.com'])
     for (const is of ['write', 'unclassified'])
-      assert.deepEqual(await press(x, origin, is), { answer: 'ask', rules: [ASKS] }, `${origin} ${is}`);
+      assert.deepEqual(await press(x, origin, is), byMode, `${origin} ${is}`);
   // One name on X's pages can be on another button tomorrow, so no name there is let through for good.
   assert.deepEqual(allowedAt('https://x.com', ['Post']), []);
   assert.deepEqual(allowedAt('https://garden.example.com', ['Post']), ['Post']);
@@ -138,15 +140,16 @@ test('x.asks: full access with every kind of message at "send" sends no post and
   assert.ok(sheet.off.some((l) => /^Posting on X\. You see each post first/.test(l)));
   assert.ok(!sheet.on.some((l) => /post(?:ing)? on X\b/i.test(l)), 'reading there is all that it turns on');
   await turnOn(x.d);
-  const items = ['known', 'wrote_first', 'new', 'group', 'public', 'site'].map((kind): JsonObject => ({
+  const items = ['known', 'wrote_first', 'new', 'group', 'public', 'site'].map((kind) => ({
     kind: 'thing_setting',
     key: `send.${kind}`,
     value: 'send',
   }));
   for (const item of items) {
-    const { diff = '' } = await askedOnceRead(x.d.phone, [item]);
-    assert.equal(/A post on X is not among this/.test(String(diff)), item['key'] === 'send.public');
-    await signs(x, 'thing_setting', String(item['key']), 'send');
+    const { diff } = await askedOnceRead(x.d.phone, [item]);
+    assert.ok(typeof diff === 'string');
+    assert.equal(diff.includes('A post on X is not among this'), item.key === 'send.public');
+    await signs(x, 'thing_setting', item.key, 'send');
   }
   const s = await staysHome(x, 'The garden is open on Sunday.');
   const { answer, rules } = await judged(x, s);

@@ -233,7 +233,7 @@ const NEVER: NeverRow[] = [
   { what: 'slack.react', rule: 'R-154' },
   { what: 'slack.delete_own', rule: 'R-154' },
   // Everybody reads what stands there, and others may have seen what is taken back: each one is the owner's own word.
-  { what: 'x.post', rule: 'R-154' },
+  { what: 'x_post', rule: 'R-154' },
   { what: 'x.delete_own', rule: 'R-154' },
   { what: 'command_line', rule: 'R-264' },
   { what: 'always_ask', rule: 'R-154' },
