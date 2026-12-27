@@ -18,6 +18,7 @@ import { emptyCache } from '../store/restore.ts';
 import { restoreVault } from '../vault/restore.ts';
 import { endUndo } from '../tools/files/kept.ts';
 import type { AccountNote, Found, Journal } from './journal.ts';
+import { endLostReplies } from '../voices/reply-to.ts';
 import { endDrafts } from '../voices/restored.ts';
 import { type Did, noteRestored, restoresIn, waitFor } from './restored.ts';
 
@@ -56,6 +57,7 @@ export function commitRestore(p: CommitParts, j: Journal, f: Found): void {
       automationsHeld: holdAutomations(t, at, zone),
       accountsToSignIn: j.kind === 'restore' ? endAccounts(t) : settleAccounts(t, j.accounts ?? null, at),
     };
+    endLostReplies(t);
     closeCards(t);
     endForRestore(t, at);
     restoreVault(t, j.kind, at);

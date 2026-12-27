@@ -31,6 +31,7 @@ import { isAway } from '../../store/datadir.ts';
 import { STATE, clearState, sharedState } from '../../store/purge.ts';
 import { sentence } from '../../host.ts';
 import { isFewWords, speaksOfTask, taughtBy } from '../../tasks/purge.ts';
+import { endReplies, letGoOfReplies } from '../../voices/reply-to.ts';
 import { NOT_ME, repeatsOf } from '../forget.ts';
 import { note, noted } from '../ledger.ts';
 import { type Match, digests, matchOf, openPurges, putTombstone } from '../tombstones.ts';
@@ -852,6 +853,11 @@ export class DataPurger implements Purger {
         ...refs.filter((x) => x.startsWith('blob:')),
         ...this.#files(t, refs, digest).map((sha) => blobRef(digest, sha)),
       ]);
+      // Of a chat in which some of this was said nothing tells any more which conversation it was to answer.
+      const talks = [
+        ...conversations(t, refs).map((c) => c.threadId),
+        ...refs.flatMap((ref) => (ref.startsWith('title:') ? [ref.slice('title:'.length)] : [])),
+      ];
       const about = { tombstoneId: id, now: clock.now(), digest };
       letGoOfReads(t, [...refs, ...conversations(t, refs).map((c) => c.threadId)]);
       for (const p of this.#mine()) if (p.table !== 'events') removeRows(t, p, { ...about, refs });
@@ -870,6 +876,8 @@ export class DataPurger implements Purger {
       for (const p of events) removeRows(t, p, { ...about, refs: seqs });
       this.#withoutTarget(t, refs);
       letGoOfThreads(t, accountsIn(refs));
+      letGoOfReplies(t, accountsIn(refs));
+      endReplies(t, talks);
       letGoOfInvitations(t, accountsIn(refs));
       letGoOfPeople(t, accountsIn(refs));
       letGoOfGroups(t, accountsIn(refs), clock.now());
