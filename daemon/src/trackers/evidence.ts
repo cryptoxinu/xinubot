@@ -63,15 +63,16 @@ function resultWith(
     const text = result.content.map((b) => (b.type === 'text' ? b.text : '')).join('\n');
     if (!text.includes(ref)) continue;
     if (receipt?.digest !== undefined && (tool !== 'mail' || sha256Hex(text) !== receipt.digest)) continue;
-    let account: string | null | undefined;
+    let account: string | undefined;
     if (tool === 'mail' && receipt !== undefined) {
       const first = result.content[0];
       if (first?.type !== 'text') continue;
       // A shortened result joins all blocks. Its saved whole starts with one line of JSON facts.
       const full = result.full === undefined ? null : blobs.readNow(result.full);
       const facts = full === null ? first.text : (new TextDecoder().decode(full).split('\n', 1)[0] ?? '');
-      account = receiptAccount(facts, ref, receipt.digest !== undefined);
-      if (account === null) continue;
+      const matched = receiptAccount(facts, ref, receipt.digest !== undefined);
+      if (matched === null) continue;
+      account = matched;
     }
     return {
       ...(account === undefined ? {} : { account }),

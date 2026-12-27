@@ -179,7 +179,7 @@ async function doesMore(w: World): Promise<void> {
     async ready() {
       const about = 'the ferry timetable';
       const trial = { bot: 'primary', space: 'personal', act: 'try', at: '07:30', about };
-      const preview = await phone.change('POST', '/automations/ready/morning-brief', trial);
+      const preview: unknown = await phone.change('POST', '/automations/ready/morning-brief', trial);
       assert.ok(validateReadyDone(preview));
       assert.ok(preview.message?.includes(about));
     },

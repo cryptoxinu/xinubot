@@ -49,6 +49,7 @@ export const car = (o: Partial<Booked> = {}): Booked =>
   });
 
 export interface TripsLab extends TrackerLab {
+  tripThread: string;
   /** A new mail arrives a minute later unless `ago` gives its age. The same input replays the same mail. */
   mail(parts: Booked[], domain: string, o?: { ago?: number }): WrittenTrips;
   segments(): Segment[];
@@ -63,6 +64,7 @@ export async function tripsLab(t: TestContext): Promise<TripsLab> {
   const x = (await trackerLab(t)) as TripsLab;
   x.put(shippedTracker('personal', 'trips'));
   const threadId = x.chat({ space: 'personal' });
+  x.tripThread = threadId;
   await x.tell(threadId, 'Hello.');
   const read: typeof x.store.readTx = (fn) => x.store.readTx(fn);
   const runId = read((r) => r.prepare('SELECT id FROM runs WHERE thread_id = ?').get([threadId])?.['id']);
@@ -71,6 +73,7 @@ export async function tripsLab(t: TestContext): Promise<TripsLab> {
   const store = new RecordStore({
     ...{ clock: x.clock, newId: idMaker(x.clock) },
     ...{ saidOn: nobody, givenOn: nobody, keeperOf: nobody, fromTemplate: nobody },
+    blobs: () => x.port('blobs'),
     proposals: () => x.port('proposals'),
   });
   const mails = new Map<string, { ref: string; at: number }>();

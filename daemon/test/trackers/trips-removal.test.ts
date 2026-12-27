@@ -5,7 +5,7 @@ import { shippedTemplates } from '../../src/trackers/templates.ts';
 import { tripOf } from '../../src/trackers/trip-card.ts';
 import { type TripsLab, CARS, car, flight, tripsLab } from './support/trips-lab.ts';
 
-function show(x: TripsLab, threadId = x.thread): string {
+function show(x: TripsLab, threadId = x.tripThread): string {
   const { trip } = x.segment('car');
   return x.tx((tx) => {
     const { card, labels } = tripOf(tx, 'personal', trip) ?? assert.fail();
@@ -49,7 +49,7 @@ test('trips.undo_remove: the last segment gets a fresh card only where it was sh
   const restored = x.store.readTx((r) =>
     r.prepare("SELECT id, thread_id, body, labels FROM cards WHERE kind = 'trip' AND state = 'open'").all(),
   );
-  assert.deepEqual(restored.map((row) => row['thread_id']).sort(), [x.thread, other].sort());
+  assert.deepEqual(restored.map((row) => row['thread_id']).sort(), [x.tripThread, other].sort());
   const now = x.store.readTx((r) => tripOf(r, 'personal', trip)) ?? assert.fail();
   assert.equal(now.labels.untrusted, true);
   for (const row of restored) {

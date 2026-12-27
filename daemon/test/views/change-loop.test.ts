@@ -3,7 +3,7 @@ import { type TestContext, test } from 'node:test';
 import type { JsonObject, View } from '@xinu/proto';
 import type { DaemonModule } from '../../src/host.ts';
 import { says } from '../support/loop-lab.ts';
-import { codeIs, typed } from '../support/temp-store.ts';
+import { codeIs } from '../support/temp-store.ts';
 import { type ViewLab, only, sends, textAt, viewLab } from './lab.ts';
 
 const shop = (id: string, title: string, cost: number): JsonObject => ({
@@ -55,13 +55,10 @@ test('view.learn: the first wish of a run stays first when the clock is set back
   const { x, thread } = lab;
   const run = await x.ask(thread, 'What did I spend?');
   x.clock.set(-1_000);
+  x.script.add(says('March only.'));
+  const later = await x.ask(thread, 'Only March');
   x.tx((tx) =>
-    tx
-      .prepare(
-        `INSERT INTO messages (id, thread_id, role, source, blocks, run_id, origin, created_at)
-         VALUES (?, ?, 'owner', 'owner', ?, ?, 'owner', ?)`,
-      )
-      .run([x.e.newId('msg'), thread, JSON.stringify(typed('Only March')), run, x.clock.now()]),
+    tx.prepare("UPDATE messages SET run_id = ? WHERE run_id = ? AND role = 'owner'").run([run, later]),
   );
   await x.route('POST /views/{id}/keep', { id: only(lab).id }, { clientOpId: 'keep' });
   assert.deepEqual(lab.rows('SELECT wish FROM view_examples'), [{ wish: 'What did I spend?' }]);

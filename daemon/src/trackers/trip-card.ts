@@ -64,7 +64,7 @@ export function tripOf(r: Reader, space: string, name: string): Trip | null {
 const openCards = (r: Reader, threadId: string, name: string): string[] =>
   r
     .prepare(
-      "SELECT id, body FROM cards WHERE thread_id = ? AND kind = 'trip' AND state = 'open' ORDER BY id",
+      "SELECT id, body FROM cards WHERE thread_id = ? AND kind = 'trip' AND state = 'open' ORDER BY rowid",
     )
     .all([threadId])
     .filter((c) => folded((JSON.parse(String(c['body'])) as TripCard).trip) === folded(name))
