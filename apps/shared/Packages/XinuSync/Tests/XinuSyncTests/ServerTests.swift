@@ -425,7 +425,7 @@
 
       // Coming back after a cut, it knows how the house is without asking any device.
       cuts.closeAll()
-      try await soon("it is back") { workspace.link.isLive }
+      try await soon("it is back") { cuts.hasLine && workspace.link.isLive }
       let back = ContinuousClock.now
       #expect(try await workspace.readHouse().parts.first?.name == "Desk lamp")
       #expect(ContinuousClock.now - back < .seconds(2))
@@ -492,7 +492,7 @@
       #expect(
         try await workspace.act(door, lock).outcomes.map(\.result.rawValue) == ["sent"])
       cuts.closeAll()
-      try await soon("it is back") { workspace.link.isLive }
+      try await soon("it is back") { cuts.hasLine && workspace.link.isLive }
       let under = try await workspace.readHouse().parts.first { $0.id == door }
       #expect(under?.asked == lock && under?.state.last?.value == .string("unlocked"))
       try await soon("nobody knows", within: .seconds(60)) {
@@ -839,6 +839,8 @@
       }
       for socket in sockets { socket.close() }
     }
+    /// A line was opened since the last cut. The link alone still says "live" for a moment after one.
+    var hasLine: Bool { state.withLock { !$0.sockets.isEmpty } }
     func add(_ socket: any Socket) { state.withLock { $0.sockets.append(socket) } }
     func isLost() -> Bool {
       state.withLock {
