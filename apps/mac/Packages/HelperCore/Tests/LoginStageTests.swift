@@ -4,6 +4,7 @@ import HelperTestSupport
 import Testing
 import XinuProtocol
 import XinuSigning
+import XinuVaultBox
 
 @testable import HelperCore
 
