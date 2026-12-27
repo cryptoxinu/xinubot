@@ -616,7 +616,7 @@ struct SigningFoot: View {
             SheetWord("Never allow this", id: "signing.never") {
               Task { await model.never() }
             }
-            .disabled(!isLive || !model.wasReadToTheEnd)
+            .disabled(!model.canSignNever(isLive: isLive))
           }
         }
       } else {
@@ -657,6 +657,7 @@ struct SigningNotes: View {
       if model.wasReadToTheEnd || model.handsOver {
         Text(hint).font(Letters.small).foregroundStyle(Tint.text2)
           .multilineTextAlignment(.center)
+          .accessibilityIdentifier("signing.hint")
       } else if let toEnd {
         QuietAction(to: Text(hint), id: "signing.scroll", action: toEnd)
       }
