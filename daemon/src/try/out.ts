@@ -178,9 +178,7 @@ export class TryOut {
       note.forgotten === store.readTx(forgottenIn);
     const isShort = isGood && (await this.#free()) < LEAST;
     if (isGood && !isShort) return this.settle();
-    // Where there is none, nobody is told that one is being removed.
-    if (this.#folder.isEmpty()) this.#wantNone();
-    else await this.end();
+    await this.end();
     if (isShort) this.#fault = 'no_room';
     // Asked for, and cut off before it was whole.
     else if (wanted !== null && note === null) this.#fault = 'failed';
@@ -222,6 +220,8 @@ export class TryOut {
   /** Ends it, whoever wanted it, and nothing of it is there when this resolves. */
   end(): Promise<void> {
     this.#wantNone();
+    // Mostly there is none: then no purge waits for it, and nobody is told that one is being removed.
+    if (this.#making === null && this.#ending === 0 && this.#folder.isEmpty()) return Promise.resolve();
     return this.#end();
   }
   #wantNone(id?: string): void {
