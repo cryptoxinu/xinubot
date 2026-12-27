@@ -205,8 +205,7 @@ profiles. `evals/live/phone-matrix.md` has the steps, and what to try on a real 
 
 ### By hand, before a release
 
-Run these checks when their part has changed since the last release. The usual workflows leave them out.
-For the two long daemon checks, use a quiet Mac and run one at a time. The Linux runner ends a file after six minutes.
+Run these when their part has changed since the last release. The three long daemon checks want a quiet Mac, one at a time: the Linux runner ends a file after six minutes.
 
 | What | How | Why by hand |
 |---|---|---|
