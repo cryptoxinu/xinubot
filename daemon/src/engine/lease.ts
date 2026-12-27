@@ -25,7 +25,7 @@ import {
 import { closeLeg, mayStepAside, openLeg, presentLeg } from './legs.ts';
 import { STEPS, legOf, stepLimit } from './limits.ts';
 import { ANSWER_NOW, DEADLINE, hearsOwner, isBelow, timeUp } from './links.ts';
-import { automationGate, linkHooks } from './registry.ts';
+import { automationGate, isTakenBack, linkHooks } from './registry.ts';
 import { tryLater } from './retry.ts';
 import { PARKED, actionsWhere, isPaused, readRun } from './rows.ts';
 import { type End, endRun } from './run-end.ts';
@@ -273,14 +273,17 @@ export class Workers {
   /** After a restart: recovery has given these a new generation of this process. One may have waited for its place since. */
   startRecovered(found: Run, lowDisk: boolean): void {
     const e = this.#e;
-    const run = e.store.tx((t) => {
+    const next = e.store.tx((t) => {
       const now = readRun(t, found.id);
       if (now.state !== 'running' || now.generation !== found.generation) return null;
-      if (now.deadlineAt === undefined || now.deadlineAt > e.clock.now()) return now;
+      if (isTakenBack(t, now)) return { stopped: cancelTree(e, t, now, 'held') };
+      if (now.deadlineAt === undefined || now.deadlineAt > e.clock.now()) return { run: now };
       endRun(e, t, now, timeUp(now));
       return null;
     });
-    if (run !== null) this.#start(run, lowDisk, { ref: '', by: 'crash' });
+    if (next === null) return;
+    if ('stopped' in next) return void finishStops(e, next.stopped);
+    this.#start(next.run, lowDisk, { ref: '', by: 'crash' });
   }
 
   #limitName(t: Pick<Tx, 'prepare'>, run: Run): string {

@@ -310,6 +310,7 @@ export function schedulerModule(o: SchedulerOptions): DaemonModule {
       setAutomationGate((t, run) => whyNot(p, t, run), {
         accounts: (run) => accountsIn(p, run),
         work: (r, run) => workOf(p, r, run),
+        takesBack: (t, run) => takesBack(p, t, run),
       });
     },
     async work(_, attempt) {
@@ -372,6 +373,25 @@ function whyNot(p: SchedulerParts, t: Tx, run: Run): string | null {
   // It waits as under a hold, and its firing begins again once its source is back.
   return awayOf(t, s, j.a, triggerKeys(t, j.a, foldedIn(t, o))) === 'none' ? null : 'held';
 }
+/**
+ * One that was at work when the daemon stopped, and whose source is not here any more, begins again once that is back.
+ * What it has shown or done would be there twice then, so one that has come so far goes on.
+ */
+function takesBack(p: SchedulerParts, t: Tx, run: Run): boolean {
+  if (run.id !== run.rootId || run.automation === undefined || run.occurrenceId === undefined) return false;
+  const s = findAutomation(t, { bot: run.bot, slug: run.automation });
+  const a = s === null ? null : inForce(p, t, s);
+  if (s === null || a === null) return false;
+  const all = foldedIn(t, readOccurrence(t, run.occurrenceId));
+  return awayOf(t, s, a, triggerKeys(t, a, all)) !== 'none' && !hasBegunToAct(t, run.id);
+}
+const hasBegunToAct = (r: Reader, rootId: string): boolean =>
+  ['actions', 'cards'].some(
+    (table) =>
+      r
+        .prepare(`SELECT 1 FROM ${table} WHERE run_id IN (SELECT id FROM runs WHERE root_id = ?) LIMIT 1`)
+        .get([rootId]) !== undefined,
+  );
 const accountsIn = (p: SchedulerParts, run: Run): string[] => {
   const { automation: slug } = run;
   if (slug === undefined) return [];
