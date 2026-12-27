@@ -58,7 +58,7 @@ test('claude-plan.admission: work that is not the owner’s own is refused (fore
 test('claude-plan.admission: the owner’s attended root turn needs no leave even with an inherited foreign origin', () => {
   // A queued report or result that an owner message turned into their attended root turn is the owner's turn now
   // (`ownersTurn`), though its immutable origin stays foreign. It must pass with no leave (R-637 point 12, finding 12).
-  assert.deepEqual(admit(facts({ ownersTurn: true, turn: undefined }), deps()), { ok: true });
+  assert.deepEqual(admit(facts({ ownersTurn: true }), deps()), { ok: true });
 });
 
 test('claude-plan.admission: a turn for another provider is refused', () => {

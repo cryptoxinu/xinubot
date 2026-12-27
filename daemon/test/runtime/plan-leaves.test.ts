@@ -167,6 +167,80 @@ test('plan-leaves.account_replaced: the sign-in is another account by the mark, 
   assert.equal(turnsOn(s, 'acc', 'all')[0]?.state, 'released');
 });
 
+test('plan-leaves.send_binds_revision: a leave re-signed while the prompt is readied does not carry the turn', (t) => {
+  const s = tempStore(t);
+  const pl = planLeaves(s);
+  pl.grant({ account: 'acc', work: 'all', turnsPerDay: 20 });
+  const id = run(s, { automation: 'morning' });
+  const res = pl.reserve({ runId: id, stepId: 'stp_1', attempt: 0, account: 'acc', attended: false });
+  assert.ok('turn' in res);
+  if (!('turn' in res)) return;
+  // The owner revokes the reserved leave and signs a fresh one of the same scope before the mark.
+  pl.end('acc', 'owner');
+  pl.grant({ account: 'acc', work: 'all', turnsPerDay: 20 });
+  // The mark binds to the leave it reserved against (now ended), never the replacement: nothing is sent, the turn returns.
+  assert.deepEqual(pl.send(res.turn.id, 'acc'), { refused: 'no_leave' });
+  assert.equal(turnsOn(s, 'acc', 'all')[0]?.state, 'released', 'the turn is given back');
+});
+
+test('plan-leaves.send_narrowed: a narrower leave added before the mark undercuts a broad reservation', (t) => {
+  const s = tempStore(t);
+  const pl = planLeaves(s);
+  pl.grant({ account: 'acc', work: 'all', turnsPerDay: 20 });
+  const id = run(s, { bot: 'helper', automation: 'morning' });
+  const res = pl.reserve({ runId: id, stepId: 'stp_1', attempt: 0, account: 'acc', attended: false });
+  assert.ok('turn' in res && res.turn.work === 'all');
+  if (!('turn' in res)) return;
+  // A narrower leave for exactly this automation now governs (point 7); the broad reservation no longer is the narrowest.
+  pl.grant({ account: 'acc', work: 'helper/morning', turnsPerDay: 5 });
+  assert.deepEqual(pl.send(res.turn.id, 'acc'), { refused: 'no_leave' });
+  assert.equal(turnsOn(s, 'acc', 'all')[0]?.state, 'released');
+});
+
+test('plan-leaves.send_missing_ancestor: a run whose root is gone by the mark sends nothing (fail closed)', (t) => {
+  const s = tempStore(t);
+  const pl = planLeaves(s);
+  pl.grant({ account: 'acc', work: 'all', turnsPerDay: 20 });
+  const id = run(s, { automation: 'morning' });
+  const res = pl.reserve({ runId: id, stepId: 'stp_1', attempt: 0, account: 'acc', attended: false });
+  assert.ok('turn' in res);
+  if (!('turn' in res)) return;
+  s.store.tx((tx) => tx.prepare('DELETE FROM runs WHERE id = ?').run([id]));
+  assert.deepEqual(pl.send(res.turn.id, 'acc'), { refused: 'foreign_origin' });
+  assert.equal(turnsOn(s, 'acc', 'all')[0]?.state, 'released');
+});
+
+test('plan-leaves.send_once: the mark is the one transition; a second call sends nothing more', (t) => {
+  const s = tempStore(t);
+  const pl = planLeaves(s);
+  pl.grant({ account: 'acc', work: 'all', turnsPerDay: 20 });
+  const id = run(s, { automation: 'morning' });
+  const res = pl.reserve({ runId: id, stepId: 'stp_1', attempt: 0, account: 'acc', attended: false });
+  assert.ok('turn' in res);
+  if (!('turn' in res)) return;
+  assert.deepEqual(pl.send(res.turn.id, 'acc'), { ok: true });
+  // A marked turn grants no fresh send, and a release cannot take back a prompt already on its way (point 9).
+  assert.deepEqual(pl.send(res.turn.id, 'acc'), { refused: 'already' });
+  pl.release(res.turn.id);
+  assert.deepEqual(turnsOn(s, 'acc', 'all'), [{ state: 'held', marked: true }], 'still the one sent turn');
+});
+
+test('plan-leaves.reserve_used: the identity of a sent turn grants no second reservation', (t) => {
+  const s = tempStore(t);
+  const pl = planLeaves(s);
+  pl.grant({ account: 'acc', work: 'all', turnsPerDay: 20 });
+  const id = run(s, { automation: 'morning' });
+  const res = pl.reserve({ runId: id, stepId: 'stp_1', attempt: 0, account: 'acc', attended: false });
+  assert.ok('turn' in res);
+  if (!('turn' in res)) return;
+  assert.deepEqual(pl.send(res.turn.id, 'acc'), { ok: true });
+  pl.settle(res.turn.id);
+  assert.deepEqual(
+    pl.reserve({ runId: id, stepId: 'stp_1', attempt: 0, account: 'acc', attended: false }),
+    { refused: 'already' },
+  );
+});
+
 test('plan-leaves.midnight: a turn reserved before midnight and sent after counts in the day before', (t) => {
   const s = tempStore(t);
   const pl = planLeaves(s);
