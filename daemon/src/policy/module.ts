@@ -104,9 +104,9 @@ export function policyModule(o: {
     async work(h) {
       const p = built();
       p.upkeep();
-      // A sheet is drawn only for a bot that is there, and the bots begin after this module.
+      // A sheet is drawn only for a bot that is there. The bots begin after this module, and not earlier for its sake.
       const isLooking = h.store.readTx((r) => p.mandates.isLooking(r));
-      if (isLooking && h.optional('botList') !== null) void h.need('bots').then(p.upkeep);
+      if (isLooking && h.optional('botList') !== null) void h.settled(['bots']).then(p.upkeep);
       await p.whenBroken(p.auditLog.verify());
       // One that hangs would use up the whole time that this module has to start, and leave the policy off.
       void p.attachHost();
