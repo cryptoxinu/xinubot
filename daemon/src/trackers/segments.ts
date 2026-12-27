@@ -2,6 +2,7 @@ import type { Json } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
 import { TRIPS } from './domains.ts';
 import { liveRows } from './rows.ts';
+import { countryOf } from './towns.ts';
 import { type RowOf, textOf } from './types.ts';
 import { checked, folded, momentOf } from './values.ts';
 
@@ -63,19 +64,7 @@ const NO_TOWN = new Set([
   ...['hauptbahnhof', 'hbf', 'international', 'intl', 'city', 'centre', 'center', 'downtown', 'central'],
   ...['the', 'at', 'in', 'of', 'desk', 'arrivals', 'departures', 'north', 'south', 'east', 'west', 't'],
 ]);
-let countries: ReadonlySet<string> | null = null;
-/** The names of all countries, as the languages of the owner's mails write them. */
-function isCountry(name: string): boolean {
-  if (countries === null) {
-    const letters = [...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'];
-    const names = ['en', 'de', 'es', 'fr', 'it', 'pt', 'nl'].map(
-      (l) => new Intl.DisplayNames([l], { type: 'region', fallback: 'none' }),
-    );
-    const all = letters.flatMap((a) => letters.flatMap((b) => names.map((n) => n.of(`${a}${b}`))));
-    countries = new Set([...all.flatMap((n) => (n === undefined ? [] : [folded(n)])), 'uk', 'usa', 'us']);
-  }
-  return countries.has(name);
-}
+const isCountry = (name: string): boolean => countryOf(name) !== null;
 interface Part {
   /** As it is written, without its figures. */
   text: string;
@@ -144,6 +133,22 @@ function townOf(place: string): string | null {
   const all = partsOf(place);
   return (all.findLast((x) => !/^[A-Z]{3}$/.test(x.text)) ?? all.at(-1))?.text ?? null;
 }
+/** `Lisbon – Porto, 7 May`, for a leg that has no number and shares its code with another one. */
+export function legName(
+  s: Pick<Segment, 'startPlace' | 'endPlace' | 'start'>,
+  isTaken: (name: string) => boolean,
+): string | null {
+  const [from, to] = [townOf(s.startPlace), townOf(s.endPlace)];
+  if (from === null || to === null) return null;
+  const route = `${from} – ${to}`;
+  const names = [route];
+  if (s.start !== null) {
+    const day = `${route}, ${DAY_WORDS.format(Date.parse(`${dayOfWhen(s.start)}T00:00:00Z`))}`;
+    names.push(day, `${day} ${hourOfWhen(s.start)}`);
+  }
+  return names.find((name) => !isTaken(name)) ?? null;
+}
+const DAY_WORDS = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', timeZone: 'UTC' });
 const placesOf = (s: Segment): string[] => [s.startPlace, s.endPlace].filter((x) => x !== '');
 
 // -- Journeys
@@ -206,15 +211,24 @@ type Told = Pick<
   Segment,
   'kind' | 'provider' | 'reference' | 'service' | 'start' | 'startPlace' | 'endPlace'
 >;
-const isSameRoute = (a: Told, b: Told): boolean =>
+export const isSameRoute = (a: Told, b: Told): boolean =>
   a.startPlace !== '' &&
   b.startPlace !== '' &&
   sharesPlace(a.startPlace, b.startPlace) &&
   (a.endPlace === '' || b.endPlace === '' ? a.endPlace === b.endPlace : sharesPlace(a.endPlace, b.endPlace));
+/** Where the row says less than the mail, it can still be the one. */
+const couldBeRoute = (p: Told, s: Segment): boolean =>
+  isSameRoute(p, s) ||
+  ((s.startPlace === '' || s.endPlace === '') &&
+    (s.startPlace === '' || sharesPlace(p.startPlace, s.startPlace)) &&
+    (s.endPlace === '' || sharesPlace(p.endPlace, s.endPlace)));
 const only = <T>(all: readonly T[]): T | null => (all.length === 1 ? (all[0] ?? null) : null);
 /** Of several the one whose day is nearest, when no other is as near. */
 function nearest(p: Told, all: readonly Segment[]): Segment | null {
   if (p.start === null) return only(all);
+  const { local } = p.start;
+  const exact = only(all.filter((s) => s.start?.local === local));
+  if (exact !== null) return exact;
   const day = dayOfWhen(p.start);
   const far = all
     .map((s) => ({ s, days: s.start === null ? 9999 : Math.abs(daysBetween(day, dayOfWhen(s.start))) }))
@@ -241,6 +255,12 @@ export function rowOfBooking(p: Told, all: readonly Segment[]): Segment | 'sever
       same.filter((s) => isSameRoute(p, s)),
     );
   }
+  // Two trains under one code can leave the same town: they are told apart by where they go.
+  if (isMove(p) && p.startPlace !== '' && p.endPlace !== '') {
+    const there = same.filter((s) => couldBeRoute(p, s));
+    if (there.length > 0) return nearest(p, there) ?? 'several';
+    if (same.every((s) => s.startPlace !== '')) return null;
+  }
   const there = same.filter((s) => p.startPlace !== '' && sharesPlace(p.startPlace, s.startPlace));
   if (there.length > 0) return nearest(p, there) ?? 'several';
   // A mail that says "your booking" and no more means the only one that there is.
@@ -253,7 +273,9 @@ export const rowWithoutCode = (p: Told, all: readonly Segment[]): Segment | null
       (s) =>
         s.kind === p.kind &&
         folded(s.provider) === folded(p.provider) &&
-        codeOf(s.service) === codeOf(p.service) &&
+        (p.service === '' && isMove(p) && p.startPlace !== '' && p.endPlace !== ''
+          ? couldBeRoute(p, s)
+          : codeOf(s.service) === codeOf(p.service)) &&
         p.start !== null &&
         s.start !== null &&
         Math.abs(daysBetween(dayOfWhen(p.start), dayOfWhen(s.start))) <= 1,

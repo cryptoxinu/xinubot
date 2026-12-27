@@ -19,11 +19,11 @@ import type { BlobStore } from '../store/blobs.ts';
 // A ticket often lies beside the mail and not in it: a PDF, a photo or a page of its own. Its words are read here by code,
 // and they go to the same question as the mail and under the same check: what does not stand in them is no value.
 
-const MOST_FILES = 3;
+const MOST_FILES = 5;
 const MOST_PAGES = 12;
 /** Of a scan. Each page takes the reader of pictures some seconds. */
 const MOST_SCANNED = 3;
-/** Of all the files of one mail. */
+/** Of all the files of one mail. The short ones come whole, and the long ones share what is left. */
 const MOST_TEXT = 12_000;
 /** Below this the reader of pictures may have taken one figure for another, and an hour that is wrong is worse than none. */
 const SURE = 60;
@@ -40,14 +40,16 @@ export interface EnclosedParts {
   room: () => void;
 }
 export interface Enclosed {
-  /** The words of the files, without secrets, each under the name of its file. */
-  text: string;
+  /** The words of each file that was read, without secrets. */
+  texts: { name: string; text: string }[];
   /** What tells these files from others with the same names: a mail that says "see the file" says nothing. */
   marks: string[];
   /** The names of those that nobody could read. */
   unread: string[];
+  /** The names of those of which only the beginning was read. */
+  cut: string[];
 }
-const NOTHING: Enclosed = { text: '', marks: [], unread: [] };
+const NOTHING: Enclosed = { texts: [], marks: [], unread: [], cut: [] };
 
 /** The words of the files of a mail that can hold a booking. The mail is of `labels`, and so is all of this. */
 export async function enclosedIn(
@@ -61,25 +63,46 @@ export async function enclosedIn(
     return kind === null ? [] : [{ f, kind }];
   });
   if (files.length === 0) return NOTHING;
-  const [parts, marks, unread]: [string[], string[], string[]] = [[], [], []];
-  let left = MOST_TEXT;
+  const [read, marks, unread]: [Named[], string[], string[]] = [[], [], []];
   for (const { f, kind } of files) {
     const name = p.mask(f.name).text.replaceAll(/\s+/g, ' ').slice(0, 120);
     const isOver = marks.length >= MOST_FILES || kind === 'closed' || f.size > MOST_FILE_BYTES;
     const bytes = isOver ? null : await bytesOf(p, a, w.id, f, signal);
     marks.push(bytes === null ? `${f.name}:${f.size}` : sha256Hex(bytes));
-    const words = bytes === null || left <= 0 ? null : await wordsOf(p, kind, bytes, { labels, signal });
+    const words = bytes === null ? null : await wordsOf(p, kind, bytes, { labels, signal });
     if (words === null) {
       unread.push(name);
       continue;
     }
     // The subject can name the code that stands in the file.
-    const clean = p.mask(`${w.subject}\n${words}`).text;
-    const text = cutText(clean.slice(clean.indexOf('\n') + 1).trim(), left);
-    left -= text.length;
-    parts.push(`[file: ${name}]\n${text}`);
+    const clean = p.mask(`${w.subject}\n${words.text}`).text;
+    read.push({ name, text: clean.slice(clean.indexOf('\n') + 1).trim(), isWhole: words.isWhole });
   }
-  return { text: parts.join('\n\n'), marks, unread };
+  const most = shares(read.map(({ text }) => text.length));
+  return {
+    texts: read.map(({ name, text }, i) => ({ name, text: cutText(text, most[i] ?? 0) })),
+    ...{ marks, unread },
+    cut: read.flatMap((x, i) => (x.isWhole && x.text.length === most[i] ? [] : [x.name])),
+  };
+}
+interface Named extends Words {
+  name: string;
+}
+interface Words {
+  text: string;
+  /** Not only its first pages. */
+  isWhole: boolean;
+}
+/** How much of each is read, so that a long one with terms leaves room for the ticket that comes after it. */
+function shares(lengths: readonly number[]): number[] {
+  const out = lengths.map(() => 0);
+  let left = MOST_TEXT;
+  const byLength = lengths.map((length, i) => ({ length, i })).sort((a, b) => a.length - b.length);
+  for (const [n, { length, i }] of byLength.entries()) {
+    out[i] = Math.min(length, Math.floor(left / (byLength.length - n)));
+    left -= out[i];
+  }
+  return out;
 }
 
 /** Null: the service does not give this file, as one that is only a link. What fails for another reason is tried again. */
@@ -105,18 +128,20 @@ async function wordsOf(
   kind: BookingFile,
   bytes: Uint8Array,
   o: { labels: Labels; signal: AbortSignal },
-): Promise<string | null> {
+): Promise<Words | null> {
+  const of = (text: string | null, isWhole = true): Words | null =>
+    text === null || text === '' ? null : { text, isWhole };
   if (kind === 'words') {
     const body = bodyOf(bytes);
-    const text = body === null ? '' : readBody(body).text;
-    return text === '' ? null : text;
+    return of(body === null ? null : readBody(body).text);
   }
-  if (kind === 'picture') return seen(p, bytes, [0], 'application/octet-stream', o);
+  if (kind === 'picture') return of(await seen(p, bytes, [0], 'application/octet-stream', o));
   const pages = await pagesOf(p, bytes, o.signal);
-  if (pages === null) return null;
-  if (pages.some((x) => x.trim() !== '')) return pages.slice(0, MOST_PAGES).join('\n\n');
+  if (pages === null || pages.length === 0) return null;
+  if (pages.some((x) => x.trim() !== ''))
+    return of(pages.slice(0, MOST_PAGES).join('\n\n'), pages.length <= MOST_PAGES);
   const scanned = pages.slice(0, MOST_SCANNED).map((_, i) => i + 1);
-  return scanned.length === 0 ? null : seen(p, bytes, scanned, 'application/pdf', o);
+  return of(await seen(p, bytes, scanned, 'application/pdf', o), pages.length <= MOST_SCANNED);
 }
 /** Null: it is no text, whatever its name says. */
 function bodyOf(bytes: Uint8Array): Body | null {

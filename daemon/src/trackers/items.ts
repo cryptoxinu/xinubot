@@ -95,8 +95,14 @@ export interface SourceItem {
   isAutomatic: boolean;
   /** The owner has written into this conversation since. */
   isAnswered: boolean;
+  /** The mail's own subject and words, where `text` has those of its files as well. */
+  own?: string;
+  /** The words of each of those files. */
+  files?: string[];
   /** The names of files beside it that can hold what is asked, and that nobody could read. */
   unread?: string[];
+  /** And of those of which only the beginning was read. */
+  cut?: string[];
 }
 
 export interface ItemParts {
@@ -150,9 +156,11 @@ async function mailAt(
   const marks = files === null || files.marks.length === 0 ? [] : [files.marks];
   return {
     ...{ kind: 'mail', ref, accountId: a.id, at: w.date, subject: m.subject, labels },
-    text: files === null || files.text === '' ? own : `${own}\n\n${files.text}`,
+    text: [own, ...(files?.texts.map(({ name, text }) => `[file: ${name}]\n${text}`) ?? [])].join('\n\n'),
     content: sha256Hex(JSON.stringify([from, own, ...marks])),
-    ...(files === null || files.unread.length === 0 ? {} : { unread: files.unread }),
+    ...(files === null
+      ? {}
+      : { own, files: files.texts.map((f) => f.text), unread: files.unread, cut: files.cut }),
     senderDomain: domainOf(from),
     people: [{ address: from, name: w.from?.name ?? null }],
     ...{ link: linkOf(a, w), sender: senderOf(m.from, w), isAutomatic: w.automatic },
