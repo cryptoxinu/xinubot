@@ -98,6 +98,10 @@ export interface Caller {
   match: Match;
 }
 
+/** Of one request: where it goes, and what is in it as far as that may be kept. */
+const digestOf = (req: IncomingMessage, content: string): string =>
+  hexDigest(`${req.method ?? ''} ${req.url ?? ''}\n${content}`);
+
 /** The HTTP side of the gateway. Every request passes the checks of rule 2 in their order. */
 export class GatewayServer {
   readonly #p: Serving;
@@ -473,7 +477,7 @@ export class GatewayServer {
     if (id === 'GET /blobs/{sha}') return this.#download(res, caller, params['sha'] ?? '');
     if (HEAVY.has(id)) await this.#turn(res, device.id);
     const send = (a: OpAnswer): void => this.#send(res, a.status, a.response, claims.nonce);
-    if (route.transient) send(await this.#transient(caller, q, c));
+    if (route.transient) send(await this.#transient(req, caller, q, c));
     else if (route.mutation) send(await this.#mutation(req, caller, q, c));
     else send(await this.#plain(res, caller, q, c));
   }
@@ -530,10 +534,9 @@ export class GatewayServer {
     const body = q.body as JsonObject;
     const clientOpId = body['clientOpId'] as string;
     const content = TAKES_A_SECRET.has(id) ? '' : caller.claims.body;
-    const digest = (of: string): string => hexDigest(`${req.method ?? ''} ${req.url ?? ''}\n${of}`);
     const op = {
       ...{ deviceId: c.deviceId, clientOpId, route: id },
-      ...{ bodyDigest: digest(content), blindDigest: digest('') },
+      ...{ bodyDigest: digestOf(req, content), blindDigest: digestOf(req, '') },
     };
     return this.#oneAtATime(JSON.stringify([c.deviceId, clientOpId]), async () => {
       const { store } = this.#h;
@@ -623,7 +626,7 @@ export class GatewayServer {
   }
 
   /** SEC-171: claimed first, run once, and any repeat only tells the present state. */
-  async #transient(caller: Caller, q: RouteInput, c: CallContext): Promise<OpAnswer> {
+  async #transient(req: IncomingMessage, caller: Caller, q: RouteInput, c: CallContext): Promise<OpAnswer> {
     const h = transients.get(caller.match.id);
     if (h === undefined) throw new XinuError('unsupported', 'no part of this version does this yet');
     const clientOpId = (q.body as JsonObject)['clientOpId'] as string;
@@ -636,7 +639,10 @@ export class GatewayServer {
     // Before it is taken: a module that is off would leave it claimed for good.
     if (known === undefined) await this.#p.owners.need(transients.moduleOf(caller.match.id));
     this.#mayStill(caller);
-    const { claimed, op } = store.claimOp({ deviceId: c.deviceId, clientOpId, route: caller.match.id });
+    const { claimed, op } = store.claimOp({
+      ...{ deviceId: c.deviceId, clientOpId, route: caller.match.id },
+      blindDigest: digestOf(req, ''),
+    });
     try {
       return claimed ? await h.run(q, c) : h.present(op, c, q);
     } catch (e) {

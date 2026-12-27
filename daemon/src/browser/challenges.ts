@@ -2,7 +2,7 @@ import type { Json, Labels } from '@xinu/proto';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import { type Store, type Tx, openOf } from '../store/index.ts';
-import type { Claimed } from './sites.ts';
+import type { Seen } from './sites.ts';
 import type { OpenTab } from './tabs.ts';
 import type { ChallengeEnd } from './types.ts';
 
@@ -21,8 +21,8 @@ export interface CardEnd {
   tab: string;
   end: ChallengeEnd;
   by: 'owner' | 'run' | 'code' | 'clock' | 'page';
-  /** The sign-in that was noted for it. */
-  claimed: Claimed | null;
+  /** Who was seen to be signed in. Nothing of it is noted yet. */
+  seen: Seen | null;
 }
 interface Waiting {
   kind: Kind;
@@ -42,7 +42,9 @@ export interface ChallengesParts {
   pin(id: string, until: number, why: Kind): void;
   unpin(id: string): void;
   /** Whether it is over: the check is gone, or the right person is signed in. */
-  isOver(tab: OpenTab, kind: Kind, asked: Asker): Promise<boolean | Claimed>;
+  isOver(tab: OpenTab, kind: Kind, asked: Asker): Promise<boolean | Seen>;
+  /** Notes a sign-in by hand, in the transaction of its card. False: the account is another one since. */
+  claim(t: Tx, seen: Seen): boolean;
 }
 
 /** Shown to the owner. */
@@ -60,17 +62,19 @@ export class Challenges {
   readonly #open = new Map<string, Waiting>();
   /** How a card of this process ended, by its id. */
   readonly #ends = new Map<string, ChallengeEnd>();
-  readonly #givenUp = new Set<string>();
   readonly #met = new Map<string, number>();
-  readonly #listeners = new Set<(t: Tx, e: CardEnd) => void>();
+  #decide: (t: Tx, e: CardEnd) => boolean | null = () => null;
 
   constructor(p: ChallengesParts) {
     this.#p = p;
   }
 
-  /** Hears of every end in the transaction that settles the card, so that whatever hangs on it says the same. */
-  onEnd(fn: (t: Tx, e: CardEnd) => void): void {
-    this.#listeners.add(fn);
+  /**
+   * Hears of every end in the transaction that settles the card, and decides it where a sign-in by code hangs on the card.
+   * False: that one did not work, so the card is not solved either. Null: no such sign-in has a say.
+   */
+  onEnd(fn: (t: Tx, e: CardEnd) => boolean | null): void {
+    this.#decide = fn;
   }
   isWaiting(tab: string): boolean {
     return this.#open.has(tab);
@@ -172,19 +176,18 @@ export class Challenges {
       return false;
     }
     w.busy = { asked };
-    let over: boolean | Claimed = false;
     try {
-      over = await this.#p.isOver(w.tab, w.kind, asked);
+      const over = await this.#p.isOver(w.tab, w.kind, asked);
+      if (this.#open.get(tab) !== w) return this.#ends.get(w.cardId) === 'solved';
+      const seen = over === true ? null : over;
+      if (seen !== false && this.#settle(w, { end: 'solved', by: asked ?? 'clock', seen }))
+        return this.#ends.get(w.cardId) === 'solved';
     } catch {
       // A page that goes on by itself in this moment is looked at again.
     } finally {
       w.busy = null;
     }
-    if (this.#open.get(tab) !== w) return over !== false;
-    if (over !== false) {
-      this.#settle(w, { end: 'solved', by: asked ?? 'clock', claimed: over === true ? null : over });
-      return true;
-    }
+    if (this.#open.get(tab) !== w) return this.#ends.get(w.cardId) === 'solved';
     if (w.again) {
       w.again = false;
       return this.look(tab, { asked: 'owner' });
@@ -204,7 +207,6 @@ export class Challenges {
     const w = [...this.#open.values()].find((x) => x.cardId === cardId);
     if (w === undefined) return;
     this.#settleIn(t, w, { end: 'expired', by: 'owner', settlesCard: false });
-    openOf(t).afterCommit.push(() => this.#givenUp.add(cardId));
   }
   ofCard(cardId: string): string | null {
     return [...this.#open.values()].find((w) => w.cardId === cardId)?.tab.id ?? null;
@@ -212,25 +214,26 @@ export class Challenges {
   endOf(cardId: string): ChallengeEnd | null {
     return this.#ends.get(cardId) ?? null;
   }
-  wasGivenUp(cardId: string): boolean {
-    return this.#givenUp.has(cardId);
-  }
   /** Its page is gone (rule 15), or its run has ended. */
   lost(tab: string, state: 'lost' | 'superseded' = 'lost'): void {
     const w = this.#open.get(tab);
     if (w !== undefined) this.#settle(w, { end: 'lost', by: 'page', state });
   }
 
-  #settle(w: Waiting, how: HowItEnds): void {
-    this.#p.store().tx((t) => {
-      this.#settleIn(t, w, how);
-    });
+  #settle(w: Waiting, how: HowItEnds): boolean {
+    return this.#p.store().tx((t) => this.#settleIn(t, w, how));
   }
-  /** Written in one transaction, and only what is written counts. The run hears of it after all of this. */
-  #settleIn(t: Tx, w: Waiting, how: HowItEnds): void {
-    const { end, by, claimed = null, settlesCard = true, state = end === 'solved' ? 'resolved' : end } = how;
-    for (const fn of this.#listeners) fn(t, { tab: w.tab.id, end, by, claimed });
-    if (settlesCard) settle(t, w.cardId, state);
+  /**
+   * The one place where a card ends: with it the account, the sign-in and its link, or none of them. The run hears of it after
+   * all of this. False: it does not end, for the account is another one than the one that was seen.
+   */
+  #settleIn(t: Tx, w: Waiting, how: HowItEnds): boolean {
+    const { by, seen = null, settlesCard = true } = how;
+    const went = this.#decide(t, { tab: w.tab.id, end: how.end, by, seen });
+    const isByHand = how.end === 'solved' && went === null;
+    if (isByHand && seen !== null && !this.#p.claim(t, seen)) return false;
+    const end = how.end === 'solved' && went === false ? 'expired' : how.end;
+    if (settlesCard) settle(t, w.cardId, how.state ?? (end === 'solved' ? 'resolved' : end));
     openOf(t).afterCommit.push(() => {
       if (this.#open.get(w.tab.id) !== w) return;
       w.timer?.cancel();
@@ -239,6 +242,7 @@ export class Challenges {
       this.#p.unpin(w.tab.id);
       w.end.resolve(end);
     });
+    return true;
   }
 
   /**
@@ -263,7 +267,7 @@ export class Challenges {
 }
 
 interface HowItEnds extends Pick<CardEnd, 'end' | 'by'> {
-  claimed?: Claimed | null;
+  seen?: Seen | null;
   settlesCard?: boolean;
   state?: 'resolved' | 'lost' | 'expired' | 'superseded';
 }

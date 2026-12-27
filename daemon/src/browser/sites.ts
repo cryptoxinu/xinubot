@@ -5,7 +5,7 @@ import { isControlSite, isPrivateHost } from '../policy/hard-blocks.ts';
 import { findItem, itemsInForce } from '../policy/signed-items.ts';
 import { type Doubt, doubtOf, isBegunByOwner } from '../policy/steps.ts';
 import type { Clock } from '../ports.ts';
-import type { Store } from '../store/index.ts';
+import { type Store, type Tx, openOf } from '../store/index.ts';
 import type { SiteRule } from './classify.ts';
 import type { PageView } from './tabs.ts';
 
@@ -21,13 +21,13 @@ export interface SiteConnections {
   /** Whether the connection belongs to this person. Null: nobody has signed in there yet. */
   owns(account: string, who: SiteIdentity): boolean | null;
   /**
-   * After a sign-in. With null the site shows no name: the owner confirmed the account, and `binding` rises. `from` is the
-   * `binding` that the account had when the sign-in began: when it has another one, nothing is written. Gives the one that
-   * stands after it, or null for an account that is another one since.
+   * After a sign-in, in the transaction that ends it. With null the site shows no name: the owner confirmed the account, and
+   * `binding` rises. `from` is the `binding` that the account had when the sign-in began: when it has another one, or belongs
+   * to somebody else, nothing is written. Gives the one that stands after it, or null for an account that is another one since.
    */
-  signedIn(account: string, who: SiteIdentity | null, from: number): Promise<number | null>;
+  signedIn(t: Tx, account: string, who: SiteIdentity | null, from: number): number | null;
   /** `rejected`: the site said in clear words that the login is wrong. Both leave the account at `needs_sign_in`. */
-  reportFailure(account: string, reason: 'expired' | 'rejected', detail?: string): void;
+  reportFailure(t: Tx, account: string, reason: 'expired' | 'rejected', detail?: string): void;
 }
 declare module '../host.ts' {
   interface PortMap {
@@ -54,6 +54,12 @@ export interface Site {
   isSignedIn: boolean;
 }
 
+/** Who was seen to be signed in, and under which `binding` of the account. It is noted only in the transaction of the end. */
+export interface Seen {
+  account: string;
+  binding: number;
+  who: SiteIdentity | null;
+}
 /** A sign-in that was noted: the `binding` that the account had when it began, and the one that it has by it. */
 export interface Claimed {
   from: number;
@@ -245,9 +251,11 @@ export class Sites {
     this.#asks.add(account);
   }
   /** The site itself said that the login is wrong (L18, rule 27): the account waits for its owner. */
-  refused(account: string): void {
-    this.signedOut(account);
-    this.#connections().reportFailure(account, 'rejected');
+  refused(t: Tx, account: string): void {
+    this.#connections().reportFailure(t, account, 'rejected');
+    openOf(t).afterCommit.push(() => {
+      this.signedOut(account);
+    });
   }
   /**
    * Whether the owner's word that they are signed in still stands, at a site that shows no name. It does until the site
@@ -269,7 +277,9 @@ export class Sites {
       this.#seen.set(site.account, this.#p.clock.elapsed());
       return;
     }
-    connections.reportFailure(site.account, 'expired', ...(who === null ? [] : [who.shown]));
+    this.#p.store().tx((t) => {
+      connections.reportFailure(t, site.account, 'expired', ...(who === null ? [] : [who.shown]));
+    });
     throw new XinuError(
       'needs_sign_in',
       who === null ? `nobody is signed in to ${site.label}` : `somebody else is signed in to ${site.label}`,
@@ -296,22 +306,28 @@ export class Sites {
   }
 
   /**
-   * After the owner signed in by hand. `moves: false`: a run asks, and they may still be at it, so the page stays where it
-   * is. Null: it is not the person whom the connection belongs to, or nobody.
+   * After a sign-in: a look, and nothing is written. `moves: false`: a run asks, and the owner may still be at it, so the page
+   * stays where it is. Null: it is not the person whom the connection belongs to, or nobody.
    */
-  async claim(site: Site, page: PageView, { moves = true } = {}): Promise<Claimed | null> {
+  async see(site: Site, page: PageView, { moves = true } = {}): Promise<Seen | null> {
     const connections = this.#connections();
-    // Without a move it is only seen where it stands already. Where the site shows no name nobody but the owner can say it.
-    if (!moves && page.url !== site.identity?.url) return null;
+    // Without a move it is only seen where it stands already. Where the site shows no name nobody but the owner can say it,
+    // and a name beside a field for a code is a sign-in that is not over.
+    if (!moves && (page.url !== site.identity?.url || (await page.asksToSignIn()) === 'form')) return null;
     const who = await this.whoIn(site, page, { moves });
     // Where the site shows no name, the owner has confirmed the account with "Done", unless the page still asks.
     if (site.identity === null ? await isAsking(site, page) : who === null) return null;
     if (who !== null && connections.owns(site.account, who) === false) return null;
-    const { binding: from } = site;
-    const to = await connections.signedIn(site.account, who, from);
+    return { account: site.account, binding: site.binding, who };
+  }
+  /** Notes what was seen, in the transaction that ends the sign-in. Null: the account is another one since. */
+  claim(t: Tx, { account, binding: from, who }: Seen): Claimed | null {
+    const to = this.#connections().signedIn(t, account, who, from);
     if (to === null) return null;
-    this.#seen.set(site.account, this.#p.clock.elapsed());
-    this.#asks.delete(site.account);
+    openOf(t).afterCommit.push(() => {
+      this.#seen.set(account, this.#p.clock.elapsed());
+      this.#asks.delete(account);
+    });
     return { from, to };
   }
   #connections(): SiteConnections {

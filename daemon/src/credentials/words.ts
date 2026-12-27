@@ -20,9 +20,11 @@ const WHY: Readonly<Record<SignInFailure, string>> = {
   account_changed: 'This connection is for another account now, so nothing was typed.',
   new_account:
     'This page may want to make a new account or a new password. Look at it, and sign in there yourself.',
-  codes_spent: 'Three codes did not work. Sign in again to get a new one.',
   to_confirm: 'The site asks for no login any more. Look at the page, and tap Done when it is your account.',
   not_kept_yet: 'There is no login for this site in your vault.',
 };
 export const wordsOf = (why: SignInFailure): string => WHY[why];
+/** For `unconfirmed` at the limit of code attempts. */
+export const CODES_SPENT =
+  'You reached the code attempt limit. Check the page to see if you’re signed in, or sign in again.';
 export const SIGNED_IN = 'You are signed in.';

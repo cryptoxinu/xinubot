@@ -34,6 +34,8 @@ export interface Pages {
   used(): void;
 }
 
+/** No document has this name: whatever stands in the tab, the bot gets an empty page. */
+export const NO_PAGE = '';
 /** One tab under its lease. Its page can go while the lease stands, and is then opened again at its address. */
 export interface OpenTab {
   readonly id: string;
@@ -52,7 +54,7 @@ export interface OpenTab {
   above: PageView[];
   /** What was typed to sign in, for as long as that lasts: an address that carries it is not opened. */
   keepsOut: ((url: URL) => boolean) | null;
-  /** The document that code looked at after it had typed a login. The bot gets this one or an empty page. */
+  /** The document that code looked at after it had typed a login, or `NO_PAGE`. The bot gets this one or an empty page. */
   covered: string | null;
   /** The hand of the owner ends: no window comes any more. */
   isEnding: boolean;
