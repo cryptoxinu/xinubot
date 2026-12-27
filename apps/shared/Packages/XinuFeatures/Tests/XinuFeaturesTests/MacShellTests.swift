@@ -39,6 +39,18 @@
       #expect(desk.panel == nil)
     }
 
+    @Test func searchKeepsAnOpenFloatingSidebarVisible() async throws {
+      let shell = try await shell()
+      desk.toggleSidebar()
+      #expect(desk.sidebarFloats && !desk.isSearching)
+      desk.search()
+      #expect(desk.sidebarFloats && desk.isSearching)
+      desk.search()
+      #expect(desk.sidebarFloats && desk.isSearching)
+      shell.leave()
+      #expect(!desk.sidebarFloats && !desk.isSearching && desk.panel != nil)
+    }
+
     @Test func onlyVisibleSearchTakesAnEscape() async throws {
       let shell = try await shell()
       desk.width += Size.sidebar

@@ -274,7 +274,7 @@ public final class Desk {
 
   public func search() {
     guard !isSigning else { return }
-    if !plan(for: smallestMain).isDocked { toggleSidebar() }
+    if !sidebarFloats && !plan(for: smallestMain).isDocked { toggleSidebar() }
     isSearching = true
   }
 
