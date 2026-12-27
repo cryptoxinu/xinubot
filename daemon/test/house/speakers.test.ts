@@ -12,18 +12,23 @@ import { adoptFrom } from '../../src/house/adopting.ts';
 import { SONOS } from '../../src/house/makers/sonos/index.ts';
 import { ByNear } from '../../src/house/near-way.ts';
 import { givenUp } from '../../src/house/nears.ts';
+import type { NearSide } from '../../src/house/ports.ts';
 import { simulatedNear } from '../../src/house/simulated-host.ts';
 import { idMaker } from '../../src/ids.ts';
 import { app } from '../support/connections-journey.ts';
 import { until } from '../support/model-lab.ts';
 import { fakeHouse } from './support/fake-house.ts';
+import { nearHere } from './support/near-here.ts';
 import { act, now, withHouse } from './support/with-daemon.ts';
 
 type Media = { play?: string; volume?: number; title?: string; radio?: boolean; with?: string[] };
 
-/** The daemon as it ships, at home with speakers that a test plays. */
-async function speakersAtHome(t: TestContext, ...names: string[]) {
-  const { d, home, leaves, comes } = await withHouse(t);
+/**
+ * The daemon at home with speakers that a test plays. `near`: what speaks to each of them. The first test has the program
+ * that ships, in a process for each speaker.
+ */
+async function speakersAtHome(t: TestContext, names: readonly string[], near: NearSide = nearHere()) {
+  const { d, home, leaves, comes } = await withHouse(t, [], near);
   const sonos = new FakeHousehold();
   t.after(sonos.close);
   const all = names.map((name) => sonos.speaker(name));
@@ -69,7 +74,7 @@ async function speakersAtHome(t: TestContext, ...names: string[]) {
 }
 
 test('daemon.house_speakers: one tap adds every room, and the four sentences move the music with no request to a model', async (t) => {
-  const h = await speakersAtHome(t, 'Kitchen', 'Living room');
+  const h = await speakersAtHome(t, ['Kitchen', 'Living room'], simulatedNear());
   const { d } = h;
   const [kitchen, living] = h.all as [FakeSpeaker, FakeSpeaker];
   const heard = now(d).candidates.find((c) => c.key === `sonos:${kitchen.ref}`);
@@ -114,7 +119,7 @@ test('daemon.house_speakers: one tap adds every room, and the four sentences mov
 });
 
 test('daemon.house_speakers: a tile plays, skips, parts a room and is no louder than the owner allows', async (t) => {
-  const h = await speakersAtHome(t, 'Kitchen', 'Living room');
+  const h = await speakersAtHome(t, ['Kitchen', 'Living room']);
   const [kitchen, living] = h.all as [FakeSpeaker, FakeSpeaker];
   h.sonos.joins(living, kitchen);
   await h.adds();
@@ -143,7 +148,7 @@ test('daemon.house_speakers: a tile plays, skips, parts a room and is no louder 
 });
 
 test('daemon.house_speakers: what plays along keeps to its own limit, each tap counts, and one on mute comes back no louder than it may', async (t) => {
-  const h = await speakersAtHome(t, 'Kitchen', 'Bath');
+  const h = await speakersAtHome(t, ['Kitchen', 'Bath']);
   const [kitchen, bath] = h.all as [FakeSpeaker, FakeSpeaker];
   h.sonos.keepsGroup = true;
   await h.adds();
@@ -174,7 +179,7 @@ test('daemon.house_speakers: what plays along keeps to its own limit, each tap c
 });
 
 test('daemon.house_speakers: two taps at once add them once, and one that is not theirs stays out with its household', async (t) => {
-  const h = await speakersAtHome(t, 'Kitchen', 'Living room');
+  const h = await speakersAtHome(t, ['Kitchen', 'Living room']);
   const [kitchen, living] = h.all as [FakeSpeaker, FakeSpeaker];
   const next = new FakeHousehold(2);
   t.after(next.close);
@@ -204,7 +209,7 @@ test('daemon.house_speakers: two taps at once add them once, and one that is not
 });
 
 test('daemon.house_speakers: what others change in the app of the maker, a new name, a pulled plug and another network heal by themselves', async (t) => {
-  const h = await speakersAtHome(t, 'Kitchen', 'Bath');
+  const h = await speakersAtHome(t, ['Kitchen', 'Bath']);
   const [kitchen, bath] = h.all as [FakeSpeaker, FakeSpeaker];
   await h.adds();
   const { id } = h.part(kitchen);
@@ -244,7 +249,7 @@ test('daemon.house_speakers: what others change in the app of the maker, a new n
 });
 
 test('daemon.house_speakers: silence of all of them adds nothing, and taking them away in Connections leaves no part and no question', async (t) => {
-  const h = await speakersAtHome(t, 'Kitchen');
+  const h = await speakersAtHome(t, ['Kitchen']);
   const [kitchen] = h.all as [FakeSpeaker];
   kitchen.isShut = true;
   const none = await h.adds();
