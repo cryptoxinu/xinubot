@@ -150,12 +150,64 @@ public struct VaultHint: Codable, Sendable, Equatable {
   public var brand: String?
   public var ending: String?
   public var doubtful: Bool?
+  public var edge: Edge?
+  public var reads: Reads?
 
-  public init(user: String? = nil, brand: String? = nil, ending: String? = nil, doubtful: Bool? = nil) {
+  public init(user: String? = nil, brand: String? = nil, ending: String? = nil, doubtful: Bool? = nil, edge: Edge? = nil, reads: Reads? = nil) {
     self.user = user
     self.brand = brand
     self.ending = ending
     self.doubtful = doubtful
+    self.edge = edge
+    self.reads = reads
+  }
+
+  public enum Edge: OpenEnum {
+    case sign
+    case words
+    case unknown(String)
+
+    public static let known: [Self] = [.sign, .words]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "sign": self = .sign
+      case "words": self = .words
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .sign: "sign"
+      case .words: "words"
+      case .unknown(let value): value
+      }
+    }
+  }
+
+  public enum Reads: OpenEnum {
+    case shorter
+    case longer
+    case unknown(String)
+
+    public static let known: [Self] = [.shorter, .longer]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "shorter": self = .shorter
+      case "longer": self = .longer
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .shorter: "shorter"
+      case .longer: "longer"
+      case .unknown(let value): value
+      }
+    }
   }
 }
 
