@@ -38,7 +38,7 @@
       public var telegram = Telegram.nothing
       /// The owner does there what each step asks for, before the Mac looks.
       public var telegramGoesOn = false
-      public fileprivate(set) var entered: [AccountId: [String: String]] = [:]
+      public internal(set) var entered: [AccountId: [String: String]] = [:]
       /// The rules in force and what waits for a signature.
       public var rules = PolicyNow(policyVersion: 3, items: [], pending: [])
       /// What a connector asks to be signed once it is signed itself, by its key.
