@@ -44,7 +44,9 @@ test('daemon.work_views: two routines start with one signature, and one that cha
   const { d, app, daily } = await routines(t);
   for (const slug of ['mail', 'news', 'shop']) await app.put(daily(slug));
   const { automations } = await read(d, '/automations', fits.validateAutomationsAnswer);
-  assert.deepEqual(automations.map((a) => a.slug).sort(), ['mail', 'news', 'shop']);
+  // Those that a new bot brings along are off, and no signature was asked for them here.
+  const ours = automations.filter((a) => a.waiting !== undefined);
+  assert.deepEqual(ours.map((a) => a.slug).sort(), ['mail', 'news', 'shop']);
   const shown = (slug: string): AutomationRef => {
     const sheet = automations.find((a) => a.slug === slug)?.waiting;
     assert.ok(sheet !== undefined, `${slug} waits for the owner`);
@@ -96,7 +98,10 @@ test('daemon.work_views: a saved change runs nothing and waits, and the version 
 
   // "Run now" is for the version that was signed, also while another one waits.
   await app.run('shop');
-  await until('it is done', () => d.rows("SELECT id FROM occurrences WHERE state = 'done'").length === 1);
+  const ended = (): unknown[] =>
+    d.rows("SELECT state FROM occurrences WHERE state NOT IN ('due', 'running')").map((r) => r['state']);
+  await until('it is over', () => ended().length === 1);
+  assert.deepEqual(ended(), ['nothing_to_do'], 'it said something, and had no result to tell of');
   assert.equal(d.script.seen.length, 1);
   await app.enable(saved.ref);
   const after = await app.one('shop');
@@ -166,10 +171,7 @@ test('daemon.work_views: "Stop" on the board ends the task and its run, and leav
 
   const board = async (query = ''): Promise<TaskRecord[]> =>
     (await read(d, `/tasks${query}`, fits.validateTasksPage)).tasks;
-  await until(
-    'both are at work',
-    () => d.rows("SELECT id FROM tasks WHERE state = 'claimed'").length === 2,
-  );
+  await until('both are at work', () => d.rows("SELECT id FROM tasks WHERE state = 'claimed'").length === 2);
   const claimed = await board('?state=claimed');
   assert.deepEqual(
     claimed.map((k) => [k.fromBot, k.toBot, typeof k.leaseUntil, typeof k.threadId]),
