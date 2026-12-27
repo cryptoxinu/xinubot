@@ -425,14 +425,14 @@ test('files.tidy: what an earlier daemon left goes, and what is on its way by th
   const x = await begin(t);
   const { ORDER, guest } = x;
   const { gen } = await x.files.list(ORDER);
-  let tidied: Promise<void> | null = null;
+  const tidied: Promise<void>[] = [];
   guest.carrying = async () => {
-    tidied = x.files.tidy();
+    tidied.push(x.files.tidy());
     for (let i = 0; i < 500 && x.hands.length > 0; i += 1) await new Promise(setImmediate);
   };
   await x.files.put(ORDER, gen, { name: 'b.txt', data: TEXT, sha256: wholeOf(TEXT).sha256 });
   assert.ok(guest.folder.has('b.txt'));
-  await tidied;
+  await Promise.all(tidied);
   writeFileSync(join(x.lab.x.dir.root, 'run', HANDS, '00000000-0000-4000-8000-000000000007'), 'half');
   assert.equal(x.hands.length, 1);
   await x.files.tidy();
