@@ -88,6 +88,8 @@ export class FakeGuest implements Helper {
   carrying: () => Promise<void> = () => Promise.resolve();
   /** Nobody inside answers. */
   isSilent = false;
+  /** No picture can be made of what a capture shows, which Xinu Host says to the next want. */
+  isStuck = false;
   /** An Xinu Host that has no view of a guest. */
   isOld = false;
   /** The data folder of the daemon. */
@@ -179,6 +181,7 @@ export class FakeGuest implements Helper {
       case 'vm.subscribe':
       case 'vm.want': {
         const look: VmLook = p;
+        if (this.isStuck && m === 'vm.want') throw new XinuError('timeout', 'no picture could be made');
         this.orders.push(`${m.slice(3)} ${look.look}`);
         this.looks.set(look.look, look);
         return ok;

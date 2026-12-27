@@ -6,6 +6,11 @@ import { type GuestNode, isSilence } from './guest-node.ts';
 
 /** Xinu Host sends a first picture at once, also of a still screen. One that has not come by then does not come. */
 export const FIRST_PICTURE_MS = 10_000;
+/**
+ * A still screen sends nothing, and neither does one of which no picture can be made any more. So after this long without
+ * one the want is said again: that costs no picture, and Xinu Host answers `timeout` when it could not make one (rule 33).
+ */
+export const STILL_MS = 30_000;
 
 /** One time that the guest is there, by its attempt: another object after each loss, so what comes late finds nobody. */
 export interface There {
@@ -33,6 +38,8 @@ export interface Capture {
   isAsked: boolean;
   /** The newest want has not been sent yet. Of those before it nothing is kept. */
   isChanged: boolean;
+  /** The want that waits is only a question whether there are pictures still. */
+  isBeat: boolean;
   wantsKey: boolean;
   isOver: boolean;
   isClosed: boolean;
@@ -68,8 +75,8 @@ export class Captures {
     if (at === null || look.capture !== null) return;
     this.#n += 1;
     const c: Capture = {
-      ...{ n: this.#n, at, look, isSecond, isAsked: false, isChanged: false, wantsKey: false },
-      ...{ isOver: false, isClosed: false, isBusy: false, hasPicture: false, limit: null },
+      ...{ n: this.#n, at, look, isSecond, isAsked: false, isChanged: false, isBeat: false },
+      ...{ wantsKey: false, isOver: false, isClosed: false, isBusy: false, hasPicture: false, limit: null },
     };
     look.capture = c;
     this.#open.set(c.n, c);
@@ -101,11 +108,19 @@ export class Captures {
     const c = this.#open.get(n);
     return c !== undefined && c.at === this.#p.there() && c.at.id === attempt ? c : null;
   }
-  /** From now on it may be silent for as long as the screen stands still. */
+  /** From now on it may be silent for as long as the screen stands still, and is asked now and then whether it does. */
   shown(c: Capture): void {
     c.hasPicture = true;
+    this.#asksLater(c);
+  }
+  #asksLater(c: Capture): void {
     c.limit?.cancel();
-    c.limit = null;
+    c.limit = this.#p.clock.setTimer(STILL_MS, () => {
+      c.limit = null;
+      c.isBeat = true;
+      c.isChanged = true;
+      this.#step(c);
+    });
   }
 
   #forget(c: Capture): void {
@@ -119,18 +134,24 @@ export class Captures {
   #step(c: Capture): void {
     if (c.isBusy || c.at !== this.#p.there()) return;
     const isFirst = !c.isAsked;
+    const { isBeat } = c;
     const call = this.#next(c);
     if (call === null) return;
+    c.isBeat = false;
     c.isBusy = true;
     void call
       .then(
         () => {
           if (isFirst) this.#waitsForPicture(c);
+          // A picture that came meanwhile has set the time anew.
+          else if (isBeat && !c.isOver && c.limit === null) this.#asksLater(c);
         },
         (e: unknown) => {
           // Without the first one there is no picture at all, so any refusal of it counts.
-          if (this.#open.get(c.n) === c && (isFirst || isSilence(e))) this.#p.lose(c.at, e);
-          else this.#p.log(e);
+          const isLost = this.#open.get(c.n) === c && (isFirst || isSilence(e));
+          if (isLost) return isBeat ? this.#p.lose(c.at, e, 'timeout') : this.#p.lose(c.at, e);
+          this.#p.log(e);
+          if (isBeat && !c.isOver && c.limit === null) this.#asksLater(c);
         },
       )
       .then(() => {
