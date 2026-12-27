@@ -142,7 +142,9 @@ test('tonight: when the night ends in the middle of the work, nothing is install
       passed.push(at);
       if (at === long) u.d.later(20 * MINUTE);
     });
-    await becomes(u, 'refused');
+    while (u.state() === 'tonight') await looks(u);
+    // The copy of the data is a real one, and takes its time where the machine is busy.
+    await until('the refusal', () => u.state() === 'refused');
     watchFaults(null);
     assert.ok(passed.includes(long), long);
     assert.ok(!passed.includes(next), `${next} came after the night`);
