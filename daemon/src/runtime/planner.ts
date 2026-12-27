@@ -1,11 +1,10 @@
 import type { MessageBlock } from '@xinu/proto';
+import { leftToday } from '../engine/budget.ts';
 import { isOwnersTurn } from '../engine/rows.ts';
 import type { Run, RunPlan, RunPlanner } from '../engine/types.ts';
 import { automationWork } from '../engine/module.ts';
-import { ALL, spent } from '../engine/usage.ts';
-import { dayOf, ownerZone } from '../engine/zone.ts';
 import type { ModelRef } from '../models/types.ts';
-import { ceilingOf, runCeiling } from '../policy/signed-items.ts';
+import { runCeiling } from '../policy/signed-items.ts';
 import type { Clock } from '../ports.ts';
 import { modeOf } from '../policy/settings.ts';
 import { modelsInForce } from '../prompt/built-in-sources.ts';
@@ -84,20 +83,14 @@ export class Planner implements RunPlanner {
   }
 
   /**
-   * The owner's limit for a run, else the usual one, and never more than is left of the day. An automation says itself
-   * what one of its runs may cost (rule 22), and that takes the place of the usual one.
+   * The owner's limit for a run, else the usual one, and never more than is left of the day, whoever set it (rule 15 of
+   * L87). An automation says itself what one of its runs may cost (rule 22), and that takes the place of the usual one.
    */
   #budget(run: Run, suggested: number): number {
     return this.#store().readTx((r) => {
       const own = automationWork(r, run)?.perRunMicro;
-      const ceiling = runCeiling(r, () => {
-        const usual = own ?? suggested;
-        const day = ceilingOf(r, 'day');
-        if (day === null) return usual;
-        const today = { ...ALL, period: dayOf(this.#clock.now(), ownerZone(r)) };
-        return Math.min(usual, Math.max(0, day - spent(r, today)));
-      });
-      return Math.min(own ?? ceiling, ceiling);
+      const ceiling = runCeiling(r, () => own ?? suggested);
+      return Math.min(own ?? ceiling, ceiling, leftToday(r, run, this.#clock.now()));
     });
   }
 

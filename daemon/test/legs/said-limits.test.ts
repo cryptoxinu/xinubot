@@ -107,6 +107,44 @@ test('legs.said_limits: what a run gets', async (t) => {
     assert.match(JSON.stringify(second?.['line']), /^"Three/);
     assert.equal(first?.['limitMicro'], 20 * DOLLAR);
   });
+  await t.test(
+    'a signed limit for every run is cut to what today has left, and the first line says so',
+    async (t) => {
+      const x = await legsLab(t, { stepLimit: 2 });
+      x.limit('run', 10);
+      x.limit('day', 3);
+      const first = await atWork(x);
+      x.spend(first.ctx, 2 * DOLLAR);
+      await first.end();
+      const w = await atWork(x);
+      assert.equal(x.run(w.run.id).budgetMicro, DOLLAR);
+      assert.equal(x.leg(w.ctx), null);
+      const [line] = x.lines(w.run.id);
+      assert.equal(line?.['limitMicro'], DOLLAR);
+      assert.match(String(line['line']), /^The limit is \$1\.00, which is all that is left of today\. Three/);
+      await w.end();
+      // With room for it, it is what was signed.
+      x.limit('day', 50);
+      const more = await atWork(x);
+      assert.equal(x.run(more.run.id).budgetMicro, 10 * DOLLAR);
+      assert.equal(x.leg(more.ctx), null);
+      assert.match(String(x.lines(more.run.id)[0]?.['line']), /^Three/);
+      await more.end();
+    },
+  );
+  await t.test('what others have spent since is not shown as if it were left', async (t) => {
+    const x = await legsLab(t, { stepLimit: 2 });
+    x.limit('day', 6);
+    const w = await atWork(x);
+    x.limit(`run:${w.run.id}`, 20);
+    x.spend(w.ctx, DOLLAR);
+    const other = await atWork(x);
+    x.spend(other.ctx, 2 * DOLLAR);
+    assert.equal(x.leg(w.ctx), null);
+    assert.equal(x.lines(w.run.id)[0]?.['limitMicro'], 4 * DOLLAR);
+    await other.end();
+    await w.end();
+  });
   await t.test('a word in the middle of the work counts from the step that reads it', async (t) => {
     const x = await legsLab(t);
     const w = await atWork(x);
