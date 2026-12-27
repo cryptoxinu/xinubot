@@ -4,7 +4,6 @@ import { holdsBack } from '../bots/delegation/order-words.ts';
 import { wordsOfOwner } from '../bots/delegation/ordered.ts';
 import { sentencesOf } from '../bots/delegation/sent-on.ts';
 import { plainWords } from '../browser/write-words.ts';
-import type { Reader } from '../engine/rows.ts';
 import type { Case } from './case.ts';
 import { sinkOf } from './disclosure.ts';
 import { mainOf } from './errand-names.ts';
@@ -28,13 +27,13 @@ const ORDER = new RegExp(
   `(?:^\\s*|[,;:–—]\\s+|${start}(?:and|then|und|dann|et|puis|y)\\s+)${POLITE}${WISH}?${GIVE}${end}`,
   'iu',
 );
-export const ASKED_KINDLY = new RegExp(`^\\s*${POLITE}(?:can|could|will|would) you${end}`, 'iu');
-export const NOT = new RegExp(
+const ASKED_KINDLY = new RegExp(`^\\s*${POLITE}(?:can|could|will|would) you${end}`, 'iu');
+const NOT = new RegExp(
   `${start}(?:not|never|no|nothing|nobody|without|nicht|nie|kein\\p{L}*|nichts|ohne|pas|jamais|rien|sans|nunca|nada|sin)${end}|n['’]t${end}`,
   'iu',
 );
 /** What somebody else has said or written is no order. */
-export const QUOTED = /["“„«][^"“”„«»]*["”“»]/gu;
+const QUOTED = /["“„«][^"“”„«»]*["”“»]/gu;
 /** They say nothing alone, so a text may hold them beside the words of the owner. */
 const SMALL = new Set(
   'a an the and or of for to from in on at by with is are it its my our me us der die das den dem ein eine und oder von zu im am mit le la les un une de du des et ou a au en sur avec el los las del y o con'.split(
@@ -64,7 +63,7 @@ const ACCOUNTS: Record<string, RegExp> = {
 export function isOrdered(c: Case): boolean {
   if (!c.run.attended || c.isLeftBehind || c.run.mandate !== undefined || !isFromOwner(c.t, c.run))
     return false;
-  const said = saidNow(c.t, c.run);
+  const said = saidNow(c);
   const names = receiversOf(c);
   if (said === '' || names.length === 0) return false;
   if (isReserved(said) || holdsBack(said, names.flat())) return false;
@@ -83,14 +82,14 @@ export function isOrdered(c: Case): boolean {
 }
 
 /** What the owner typed or spoke in this turn, on a device of their own. What they pasted or quoted is no word of theirs. */
-export function saidNow(r: Reader, run: { id: string; rootId: string }): string {
-  return r
+function saidNow(c: Case): string {
+  return c.t
     .prepare(
       `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
        WHERE m.run_id IN (?, ?) AND m.role = 'owner' AND m.source = 'owner'
          AND d.kind IN ('phone', 'mac') AND d.is_owners = 1 ORDER BY m.n`,
     )
-    .all([run.id, run.rootId])
+    .all([c.run.id, c.run.rootId])
     .map((m) => wordsOfOwner(m['blocks']))
     .filter((text) => text.trim() !== '')
     .join('\n');

@@ -1,10 +1,10 @@
 import type { Labels, MessageBlock } from '@xinu/proto';
 import { isUnsaid, waitsForThem } from '../../bots/delegation/conditions.ts';
+import { wordsOfOwner } from '../../bots/delegation/ordered.ts';
 import { sentencesOf } from '../../bots/delegation/sent-on.ts';
 import { inQuestion } from '../../engine/in-question.ts';
 import { type Reader, readRun } from '../../engine/rows.ts';
 import type { Run } from '../../engine/types.ts';
-import { ASKED_KINDLY, NOT, QUOTED, saidNow } from '../../policy/ordered-share.ts';
 import { isBegunByOwner } from '../../policy/steps.ts';
 import { type PictureOp, hasMade } from './rows.ts';
 
@@ -43,6 +43,13 @@ const CHANGE = word(
 /** What the bot reads would decide then whether it is made. "If you can" is only kind. */
 const IF =
   /^\s*(?:(?:and|but|so|then|und|et|y)[\s,]+)*(?:if(?!\s+(?:you (?:can|could|don['’]t mind|have time|like)|possible)(?!\p{L}))|in case|provided|wenn(?!\s+(?:du (?:kannst|magst|zeit hast)|möglich|es geht)(?!\p{L}))|falls|si(?!\s*,)|se)(?!\p{L})/iu;
+/** A question that is only kind. */
+const ASKED_KINDLY =
+  /^\s*(?:(?:please|ok|okay|hey|yes|now|then|also|and|just|first|bitte|dann|jetzt|und|et|puis|y|luego|por favor)[\s,]+){0,4}(?:can|could|will|would) you(?!\p{L})/iu;
+const NOT =
+  /(?<!\p{L})(?:not|never|no|nothing|nobody|without|nicht|nie|kein\p{L}*|nichts|ohne|pas|jamais|rien|sans|nunca|nada|sin)(?!\p{L})|n['’]t(?!\p{L})/iu;
+/** What somebody else has said or written is no order. */
+const QUOTED = /["“„«][^"“”„«»]*["”“»]/gu;
 const MAY_I = /^\s*(?:(?:please|hey|ok|okay)[\s,]+)*(?:(?:can|could|may) i|how about)(?!\p{L})/iu;
 
 /** Where the order for a picture begins in a sentence, or -1. */
@@ -85,6 +92,19 @@ export function asksForPicture(said: string, op: PictureOp, hasOne: boolean): bo
 /** Whether the run goes back to the owner: to a message of theirs, or to a job that is theirs. */
 const isOfOwner = (r: Reader, root: Run): boolean =>
   isBegunByOwner(r, root) || (root.automation !== undefined && root.origin === 'owner');
+
+/** What the owner typed or spoke in this turn, on a device of their own. What they pasted or quoted is no word of theirs. */
+const saidNow = (r: Reader, run: Run): string =>
+  r
+    .prepare(
+      `SELECT m.blocks FROM messages m JOIN devices d ON d.id = m.device_id
+       WHERE m.run_id IN (?, ?) AND m.role = 'owner' AND m.source = 'owner'
+         AND d.kind IN ('phone', 'mac') AND d.is_owners = 1 ORDER BY m.n`,
+    )
+    .all([run.id, run.rootId])
+    .map((m) => wordsOfOwner(m['blocks']))
+    .filter((text) => text.trim() !== '')
+    .join('\n');
 
 /** What a job of the owner's was told to do, as the engine has put it into its run. */
 const toldTo = (r: Reader, rootId: string): string =>
