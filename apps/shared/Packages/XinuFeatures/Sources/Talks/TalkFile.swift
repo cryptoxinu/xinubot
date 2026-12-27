@@ -28,6 +28,14 @@ struct TalkFile: Equatable {
     } while after != nil
     return TalkFile(name: ShownFile(name: name, blob: "").name, data: data)
   }
+
+  @MainActor static func finished(_ result: Result<URL, any Error>, on stage: Stage) {
+    guard case .failure(let error) = result, !(error is CancellationError),
+      (error as? CocoaError)?.code != .userCancelled
+    else { return }
+    // The system's error may name the talk and the folder the owner picked.
+    stage.problem = "The file could not be put there. Try another place."
+  }
 }
 
 extension View {
@@ -55,6 +63,9 @@ private struct TalkSaver: ViewModifier {
         isPresented: Binding(get: { file != nil }, set: { if !$0 { file = nil } }),
         document: file.map { SavedFile(data: $0.data) }, contentType: .data,
         defaultFilename: file?.name
-      ) { _ in file = nil }
+      ) { result in
+        file = nil
+        TalkFile.finished(result, on: stage)
+      }
   }
 }

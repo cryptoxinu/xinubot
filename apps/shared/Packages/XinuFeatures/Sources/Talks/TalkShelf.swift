@@ -18,19 +18,40 @@ enum TalkShelf {
   }
 
   /// What brings it back to where it stood. A talk that is put away loses its pin, and gets it again.
-  static func undo(_ move: Move, of thread: ThreadRecord) -> Mutation {
+  @MainActor static func undo(
+    _ move: Move, of thread: ThreadRecord, from host: any StageHost
+  ) async throws -> Mutation {
     switch move {
     case .pin: return mutation(.unpin, thread.id)
     case .unpin: return mutation(.pin, thread.id)
     case .putAway, .sleep, .wake:
       if let until = thread.asleepUntil {
-        var previous = fields(.sleep(until: day(Date(millis: until))))
+        let morning = try await sleepDay(until, from: host)
+        var previous = fields(.sleep(until: morning))
         if move == .putAway { previous["pinned"] = .bool(thread.pinnedAt != nil) }
         return put(thread.id, previous)
       }
       return backInList(thread.id, isPinned: thread.pinnedAt != nil)
     case .bringBack: return mutation(.putAway, thread.id)
     }
+  }
+
+  /// The Mac takes a day, not an instant. Its usage report names the owner's clock. Read only
+  /// that field, and offer no Undo if eight on that clock would give a different wake time.
+  @MainActor private static func sleepDay(_ until: Millis, from host: any StageHost) async throws
+    -> String
+  {
+    struct Clock: Decodable { let zone: String }
+    let data = try await host.read("/usage")
+    let clock = try JSONDecoder().decode(Clock.self, from: data)
+    guard let zone = TimeZone(identifier: clock.zone) else { throw DaemonError.unreadable }
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = zone
+    let date = Date(millis: until)
+    guard calendar.date(bySettingHour: 8, minute: 0, second: 0, of: date) == date else {
+      throw DaemonError.unreadable
+    }
+    return day(date, in: zone)
   }
 
   static func backInList(_ thread: ThreadId, isPinned: Bool) -> Mutation {
@@ -112,7 +133,17 @@ extension Stage {
       problem = TalkShelf.problem(error)
       return false
     }
-    done = DoneLine(TalkShelf.words(move), undo: TalkShelf.undo(move, of: thread))
+    let line = DoneLine(TalkShelf.words(move))
+    done = line
+    do {
+      let undo = try await TalkShelf.undo(move, of: thread, from: host)
+      if done?.id == line.id { done = DoneLine(line.words, undo: undo) }
+    } catch {
+      // The move already took effect. A late answer must not replace a newer action.
+      if done?.id == line.id {
+        done = DoneLine("\(line.words) The old wake time could not be checked.")
+      }
+    }
     return true
   }
 }

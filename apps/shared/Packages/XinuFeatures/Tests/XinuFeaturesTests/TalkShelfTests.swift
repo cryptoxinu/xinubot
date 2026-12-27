@@ -74,21 +74,76 @@ import XinuSync
   @Test func undoPuttingAwayASleepingTalkRestoresItsDayAndPin() async throws {
     let desk = try await desk()
     defer { desk.following.cancel() }
-    let tent = try desk.thread(DemoScenes.tent)
-    let day = TalkShelf.day(Date(millis: try #require(tent.asleepUntil)))
+    // The fake reports UTC as the owner's zone. Give it a real 08:00 wake time.
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .gmt
+    let later = Date(millis: try #require(try desk.thread(DemoScenes.tent).asleepUntil))
+    let morning = try #require(calendar.date(bySettingHour: 8, minute: 0, second: 0, of: later))
+    let tent = sleepingTalk(await desk.demo.daemon.id("thr"), until: morning)
+    await desk.demo.daemon.add(thread: tent)
+    let day = TalkShelf.day(morning, in: .gmt)
     #expect(await desk.stage.move(tent, .pin))
     try await eventually("the sleeping talk is pinned") {
-      try desk.thread(tent.id).pinnedAt != nil
+      desk.roster.threads[tent.id]?.thread.pinnedAt != nil
     }
     let pinned = try desk.thread(tent.id)
     #expect(await desk.stage.move(pinned, .putAway))
     try await eventually("it is away") { try desk.thread(tent.id).archivedAt != nil }
     let undo = try #require(desk.stage.done?.undo)
+    #expect(undo.body["until"] == .string(day))
     _ = try await desk.workspace.now(undo)
     try await eventually("it sleeps again with its pin") {
       let restored = try desk.thread(tent.id)
       guard let until = restored.asleepUntil else { return false }
       return restored.pinnedAt != nil && TalkShelf.day(Date(millis: until)) == day
+    }
+  }
+
+  private func sleepingTalk(_ id: ThreadId, until: Date) -> ThreadRecord {
+    ThreadRecord(
+      id: id, bot: "poppy", space: "personal", title: "Tent", sessionNo: 1,
+      labels: Labels(spaces: [], private: false, untrusted: false, privateSources: []),
+      asleepUntil: until.millis, createdAt: 1)
+  }
+
+  // The same instant can be eight in the morning on two different days.
+  @Test(arguments: [
+    ("Asia/Tokyo", "2027-01-18T23:00:00Z", "2027-01-19"),
+    ("Pacific/Kiritimati", "2027-01-18T18:00:00Z", "2027-01-19"),
+    ("Pacific/Honolulu", "2027-01-18T18:00:00Z", "2027-01-18"),
+  ])
+  func undoWakeUsesTheOwnersMorning(zone: String, instant: String, day: String) async throws {
+    let host = HarnessHost()
+    host.answers["/usage"] = try JSONEncoder().encode(["zone": zone])
+    let stage = Stage(host: host, catalog: Catalog(registrations))
+    let morning = try Date(instant, strategy: .iso8601)
+    let talk = sleepingTalk("thr_1", until: morning)
+    #expect(await stage.move(talk, .wake))
+    let undo = try #require(stage.done?.undo)
+    #expect(undo.body == ["place": .string("asleep"), "until": .string(day)])
+    guard case .string(let sent)? = undo.body["until"] else { return }
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try #require(TimeZone(identifier: zone))
+    let parts = sent.split(separator: "-").compactMap { Int($0) }
+    try #require(parts.count == 3)
+    let restored = calendar.date(
+      from: DateComponents(year: parts[0], month: parts[1], day: parts[2], hour: 8))
+    #expect(restored?.millis == talk.asleepUntil)
+  }
+
+  @Test func wakeStillWorksWithoutGuessingAnUnknownOrChangedClock() async throws {
+    let host = HarnessHost()
+    let stage = Stage(host: host, catalog: Catalog(registrations))
+    let morning = try Date("2027-01-18T23:00:00Z", strategy: .iso8601)
+    let talk = sleepingTalk("thr_1", until: morning)
+    #expect(await stage.move(talk, .wake))
+    #expect(stage.done?.words == "The talk is awake. The old wake time could not be checked.")
+    #expect(stage.done?.undo == nil)
+    for zone in ["Unknown/Place", "America/Los_Angeles"] {
+      host.answers["/usage"] = try JSONEncoder().encode(["zone": zone])
+      #expect(await stage.move(talk, .wake))
+      #expect(stage.done != nil && stage.done?.undo == nil)
+      #expect(stage.problem == nil)
     }
   }
 
@@ -132,6 +187,20 @@ import XinuSync
     #expect(text.hasPrefix("# Boats to the island\n"))
     #expect(text.contains("The last one leaves at 21:40.") && text.contains("takes bicycles"))
     #expect(text.components(separatedBy: "Compare every boat").count == 2, "each part once")
+  }
+
+  @Test func savingATalkReportsOnlyWriteFailuresAndKeepsThePathPrivate() {
+    let stage = Stage(host: HarnessHost(), catalog: Catalog(registrations))
+    let url = URL(fileURLWithPath: "/private/secret-talk.md", isDirectory: false)
+    TalkFile.finished(.success(url), on: stage)
+    #expect(stage.problem == nil)
+    TalkFile.finished(.failure(CocoaError(.userCancelled)), on: stage)
+    #expect(stage.problem == nil)
+    TalkFile.finished(.failure(CancellationError()), on: stage)
+    #expect(stage.problem == nil)
+    let failure = CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: url.path])
+    TalkFile.finished(.failure(failure), on: stage)
+    #expect(stage.problem == "The file could not be put there. Try another place.")
   }
 
   @Test func aDayAndTheWayBackAreWhatTheMacReads() throws {
