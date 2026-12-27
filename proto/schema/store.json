@@ -1395,9 +1395,19 @@
         "state": { "type": "text", "values": ["reading", "ready", "failed"], "mark": "metadata" },
         "source_blob": { "type": "text", "optional": true, "mark": "content" },
         "report": { "type": "json", "mark": "content" },
-        "created_at": { "type": "integer", "mark": "metadata" }
+        "created_at": { "type": "integer", "mark": "metadata" },
+        "archive": { "type": "text", "optional": true, "mark": "metadata" }
       },
       "primaryKey": ["id"]
+    },
+    "import_parts": {
+      "columns": {
+        "n": { "type": "integer", "mark": "metadata" },
+        "import_id": { "type": "text", "mark": "metadata" },
+        "report": { "type": "json", "mark": "content" },
+        "created_at": { "type": "integer", "mark": "metadata" }
+      },
+      "primaryKey": ["n"]
     },
     "import_items": {
       "columns": {

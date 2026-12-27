@@ -41,7 +41,7 @@ export const TABLES_IN: ReadonlySet<string> = new Set([
   'exports',
   ...['proposals', 'home_changes', 'home_paths', 'imports', 'commit_map', 'memory_audit', 'style_events'],
   // What an import has asked for, or an old folder would ask again, and what was said to an earlier assistant.
-  ...['import_items', 'imported_chats'],
+  ...['import_items', 'import_parts', 'imported_chats'],
   // Which messages are still to be read: nothing works that out again after a restore.
   'memory_due',
   // Since when the owner keeps something from a bot: without it an old yes would hold again.

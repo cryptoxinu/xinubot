@@ -73,6 +73,7 @@ export const TABLES: Readonly<Record<string, Use>> = {
     out('working_copies', 'a copy of what lies elsewhere, or made from it'),
   ),
   ...all(['kept_files', 'doc_edits'], out('working_copies', 'earlier versions of files')),
+  import_parts: out('working_copies', 'what an import has said until its report is written'),
   import_items: out('working_copies', 'marks of what an import has already brought over'),
   ...all(
     ['file_jobs', 'find_picks', 'blob_notes', 'picture_reads', 'sheet_base'],

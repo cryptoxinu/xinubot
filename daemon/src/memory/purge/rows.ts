@@ -445,6 +445,11 @@ export const rowPlaces = (o: Others): RowPlace[] => [
     ...{ key: 'x.id', at: 'x.created_at', blobs: ['source_blob'] },
     remove: purgeImports,
   },
+  // What one says while it is read stands beside it, and goes with the whole of it.
+  {
+    ...{ name: 'import_parts.report', table: 'import_parts', kind: 'import', ids: 'imp_' },
+    ...{ key: 'x.import_id', at: 'x.created_at', remove: purgeImports },
+  },
   // What was said to an earlier assistant and by it (L15b). With its import all of it goes, and an empty row stays in the
   // place of a single message, so that no later import brings it back.
   {

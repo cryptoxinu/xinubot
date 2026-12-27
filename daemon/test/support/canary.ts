@@ -61,6 +61,8 @@ const SPECIAL: Readonly<Record<string, Record<string, SqlValue>>> = {
   wiki_sources: { kind: 'said', state: 'present', blob: null },
   proposals: { kind: 'fact', state: 'open', contradicts: null },
   imports: { kind: 'samples', state: 'ready' },
+  // Of another import, so that it is found by itself.
+  import_parts: { import_id: ulid('imp', 900) },
   imported_chats: { speaker: 'owner', space: 'work' },
   tombstones: { kind: 'item', mode: 'suppress', match: '{"refs":["none"]}', git_objects: null },
   style_events: { channel: 'mail', kind: 'edited' },

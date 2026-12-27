@@ -331,6 +331,19 @@ export const OF_SPACE = {
       if (typeof x['source_blob'] === 'string') blobs.dropNow(t, x['source_blob']);
     },
   },
+  import_parts: {
+    ...{ columns: ['report'], space: 'k.space', at: 'x.created_at' },
+    from: `import_parts x ${EACH_SPACE} ${NO_TALK}`,
+    // The import that said it ends, as one does whose report holds the value.
+    change: ({ t, blobs }, x, swaps) => {
+      if (rewrite(t, 'import_parts', x, ['report'], neutral(swaps)).length === 0) return;
+      const id = String(x['import_id']);
+      const of = t.prepare("SELECT source_blob FROM imports WHERE id = ? AND state = 'reading'").get([id]);
+      if (of === undefined) return;
+      t.prepare("UPDATE imports SET source_blob = NULL, state = 'failed' WHERE id = ?").run([id]);
+      if (typeof of['source_blob'] === 'string') blobs.dropNow(t, of['source_blob']);
+    },
+  },
   imported_chats: {
     ...{ columns: ['text'], from: `imported_chats x ${NO_TALK}`, space: 'x.space', at: 'x.created_at' },
     change: ({ t, chats }, x, swaps) => {

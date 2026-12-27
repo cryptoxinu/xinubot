@@ -59,6 +59,7 @@ const TAKEN_OUT: Readonly<Record<string, readonly string[]>> = {
   outward_text: ['origin', 'learned_from'],
   leases: ['resource'],
   imports: ['source_blob', 'report'],
+  import_parts: ['report'],
   imported_chats: ['text'],
   occurrences: ['event_blob'],
   cache: ['blob'],
