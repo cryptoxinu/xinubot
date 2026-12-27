@@ -94,11 +94,8 @@ struct RulePage: View {
     case .search: search(rule)
     case .access:
       note(
-        RuleWords.isAboutPeople(id)
-          ? "With full access you choose who hears from your bots without your OK. Without it you see each message first."
-          : model.access.isFull(model.bot)
-            ? "Full access is on. This version can do more than you signed for, and that asks."
-            : "With full access your own things need no question, also when you are away.")
+        RuleWords.access(
+          id, isFull: model.access.isFull(model.bot), reaches: model.access.reaches))
       lead("Full access", id: "rule.access") { go(.access(model.bot)) }
     case .shares:
       note(Self.reach(id))

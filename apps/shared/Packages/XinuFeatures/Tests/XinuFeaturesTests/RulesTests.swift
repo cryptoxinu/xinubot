@@ -209,9 +209,61 @@ import XinuVerify
     #expect(RuleKind("denial.den_1") == .refusal)
     #expect(
       RuleKind("floor.money")
-        == .fixed("Real money goes out only with your signature, each time."))
+        == .fixed("No bot can spend real money, with or without your OK."))
     #expect(
       RuleKind("floor.something_new") == .fixed("This kind of thing always needs your signature."))
+  }
+
+  /// Money and locks were once said to ask. No answer of the owner's lets a bot do either.
+  @Test func whatStaysOffIsNotSaidToAsk() {
+    let asks = RuleWords.eachTime + RuleWords.unlessSigned + RuleWords.withFullAccess
+    for word in ["money", "nlock", "alarm", "heat"] {
+      #expect(!asks.contains { $0.contains(word) }, "\(word)")
+      #expect(RuleWords.off.contains { $0.contains(word) }, "\(word)")
+    }
+    #expect(RuleWords.offNote.contains("with or without your OK"))
+    // An old card and the log still name the rule of money, and what is blocked has its own.
+    for id in ["floor.money", "hard.purchase"] {
+      #expect(RuleWords.title(id, bot: "Poppy") == "This stays off")
+    }
+    #expect(RuleWords.title("floor.permanent_delete", bot: "Poppy") == "This always asks you")
+  }
+
+  /// A permission answers a first message beforehand, and it answers no deletion for good.
+  @Test func whatAPermissionCoversStandsApart() {
+    #expect(RuleWords.unlessSigned.contains { $0.contains("somebody new") })
+    #expect(!RuleWords.eachTime.contains { $0.contains("somebody new") })
+    #expect(RuleWords.eachTime.contains("Deleting for good"))
+    #expect(RuleWords.unlessSignedNote(reaches: false).contains("neither is full access"))
+    #expect(!RuleWords.unlessSignedNote(reaches: true).contains("neither is full access"))
+  }
+
+  @Test func textFromOutsideNamesWhatStillGoesOn() {
+    for part in ["asks before", "Undo", "looking something up", "signed a permission"] {
+      #expect(RuleWords.outside.contains(part), "\(part)")
+    }
+  }
+
+  /// Full access is one yes of several, and in this version it is none for a message.
+  @Test func fullAccessIsToldFromAPermissionAndAMode() {
+    func said(_ id: String, isFull: Bool = false, reaches: Bool = false) -> String {
+      RuleWords.access(id, isFull: isFull, reaches: reaches)
+    }
+    for isFull in [false, true] {
+      let message = said("floor.first_contact", isFull: isFull)
+      #expect(message.contains("sends no messages in this version"))
+      #expect(message.contains("unless a permission that you signed covers it"))
+    }
+    #expect(said("full_access.show.kind.new", reaches: true).contains("you choose who hears"))
+    #expect(said("floor.invitation", reaches: true).contains("invites nobody"))
+    #expect(said("full_access.asks.new", isFull: true).contains("more than you signed for"))
+    for id in ["ask_first", "unattended_cap"] {
+      #expect(said(id).contains("mode") && said(id).contains("With full access most work"))
+      #expect(!said(id, isFull: true).contains("more than you signed for"), "that is another rule")
+    }
+    #expect(RuleWords.noMessages.contains("another permission that you signed"))
+    #expect(RuleWords.noMessages.contains("the bot’s own mode"))
+    #expect(RuleWords.besideFullAccess.contains("its own mode or another permission"))
   }
 
   @Test func theClosestSettingOfAnActStandsFirst() async throws {
@@ -232,10 +284,48 @@ import XinuVerify
         .rule(.init(ids: ["floor.money"], bot: "poppy", space: "work", act: "shell.run")),
         roster: roster, stage: open.stage, go: { _ in })
       let words = Heard(page).words.joined(separator: "\n")
-      #expect(words.contains("Real money goes out only with your signature, each time."))
+      #expect(words.contains("This stays off"))
+      #expect(words.contains("No bot can spend real money, with or without your OK."))
+      #expect(!words.contains("asks you"))
       #expect(words.contains("There is nothing to choose here."))
       #expect(open.stage.signing == nil)
       #expect(await !open.daemon.seen.contains { $0.path == "/policy/pending" })
+    }
+
+    /// The owner reads this page one tap before they sign.
+    @Test(arguments: [nil, "poppy"] as [Slug?])
+    func thePageOfFullAccessTellsWhatAsksFromWhatIsOff(bot: Slug?) async throws {
+      let open = try await opened(bot)
+      let roster = RosterModel(workspace: open.workspace)
+      await roster.access.load()
+      try #require(roster.access.rules != nil)
+      let page = AccessContent(
+        bot: bot, roster: roster, stage: open.stage, go: { _ in }, act: { _ in })
+      let words = Heard(page).words.joined(separator: "\n")
+      let asks = try #require(words.range(of: "Still asks with full access"))
+      let off = try #require(words.range(of: "Stays off"))
+      #expect(asks.lowerBound < off.lowerBound)
+      let above = words[asks.lowerBound..<off.lowerBound]
+      let below = words[off.lowerBound...]
+      for line in RuleWords.off {
+        #expect(below.contains(line) && !above.contains(line), "\(line)")
+      }
+      for line in RuleWords.withFullAccess { #expect(above.contains(line), "\(line)") }
+      #expect(above.contains(RuleWords.outside) && above.contains(RuleWords.besideFullAccess))
+      #expect(!words.contains("shows you these first"))
+    }
+
+    @Test func thePageOfAMessageSaysWhatElseCanLetItGo() async throws {
+      let open = try await opened("poppy")
+      let roster = RosterModel(workspace: open.workspace)
+      await roster.access.load()
+      let page = RulePage(
+        .rule(.init(ids: ["floor.first_contact"], bot: "poppy", space: "work", act: "mail.send")),
+        roster: roster, stage: open.stage, go: { _ in })
+      let words = Heard(page).words.joined(separator: "\n")
+      #expect(words.contains("Full access sends no messages in this version."))
+      #expect(words.contains("unless a permission that you signed covers it"))
+      #expect(!words.contains("Without it you see each message first"))
     }
   #endif
 

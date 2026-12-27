@@ -185,17 +185,41 @@ struct RulesPage: View {
   }
 
   private var always: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      RuleGroup("Always asks you", RuleWords.eachTimeNote, RuleWords.eachTime)
+      RuleGroup(
+        "Asks without a permission", RuleWords.unlessSignedNote(reaches: model.access.reaches),
+        RuleWords.unlessSigned)
+      RuleGroup("After text from outside", RuleWords.outside)
+      RuleGroup("Stays off", RuleWords.offNote, RuleWords.off, isOff: true)
+    }
+    .accessibilityElement(children: .contain).accessibilityIdentifier("rules.always")
+  }
+}
+
+/// What the owner cannot change on the page it stands on. What asks has another sign than what no bot does.
+struct RuleGroup: View {
+  private let title: LocalizedStringKey
+  private let note: String
+  private let lines: [String]
+  private let isOff: Bool
+
+  init(_ title: LocalizedStringKey, _ note: String, _ lines: [String] = [], isOff: Bool = false) {
+    (self.title, self.note, self.lines, self.isOff) = (title, note, lines, isOff)
+  }
+
+  var body: some View {
     VStack(alignment: .leading, spacing: Space.s) {
-      GroupLabel("Always yours").padding(.horizontal, -Space.page)
-      Text("For these you are asked each time. No rule can change that.")
-        .font(Letters.second).foregroundStyle(Tint.text2)
-      ForEach(RuleWords.always, id: \.self) { line in
-        Label(line, systemImage: "lock").font(Letters.second).foregroundStyle(Tint.ink)
-          .fixedSize(horizontal: false, vertical: true)
+      GroupLabel(title).padding(.horizontal, -Space.page)
+      Text(verbatim: note).font(Letters.second).foregroundStyle(Tint.text2)
+        .fixedSize(horizontal: false, vertical: true)
+      ForEach(lines, id: \.self) { line in
+        Label(line, systemImage: isOff ? "lock" : "hand.raised").font(Letters.second)
+          .foregroundStyle(Tint.ink).fixedSize(horizontal: false, vertical: true)
       }
     }
+    .frame(maxWidth: .infinity, alignment: .leading)
     .padding(.horizontal, Space.page).padding(.top, Space.m)
-    .accessibilityElement(children: .contain).accessibilityIdentifier("rules.always")
   }
 }
 

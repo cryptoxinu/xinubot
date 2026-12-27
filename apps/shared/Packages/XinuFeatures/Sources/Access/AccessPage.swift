@@ -114,15 +114,21 @@ struct AccessContent: View {
 
   // MARK: What holds
 
+  /// Nobody chose for this bot, nor for every bot. Its mode decides then, which may well be to work without asking.
+  private var isUnchosen: Bool {
+    !access.hasChosen && (bot.map { !access.isOwn($0) } ?? true)
+  }
+
   private var title: Text {
     guard access.rules != nil else {
       return Text(access.isOutOfReach ? "Not known right now" : "One moment")
     }
     if let face {
+      if isUnchosen { return Text("What may \(face.name) do?") }
       return isFull ? Text("\(face.name) works without asking") : Text("\(face.name) asks first")
     }
     if isFull { return Text("Bots work without asking") }
-    return access.hasChosen ? Text("Bots ask first") : Text("What may bots do?")
+    return isUnchosen ? Text("What may bots do?") : Text("Bots ask first")
   }
 
   private var line: Text? {
@@ -132,7 +138,7 @@ struct AccessContent: View {
     if isFull {
       return access.hasNews(bot)
         ? Text("This version can do more. What is new asks until you turn it on.")
-        : Text("Your own things need no question, also when you are away.")
+        : Text("Most work on your own things needs no question, also when you are away.")
     }
     if access.isOfOtherVersion(bot) {
       return Text("You turned it on in another version. Here it does not count.")
@@ -140,12 +146,16 @@ struct AccessContent: View {
     if bot == nil, access.own.contains(where: { access.isFull($0) }) {
       return Text("Some work without asking. They stand below.")
     }
-    if bot == nil, !access.hasChosen {
-      return Text("You have not chosen yet. Until then each bot does as you set it up.")
+    if isUnchosen, bot == nil || access.manifest != nil {
+      return bot == nil
+        ? Text("You have not chosen yet. Until then each bot does as you set it up.")
+        : Text("You have not chosen yet. Until then it does as you set it up.")
     }
     return access.manifest == nil
       ? Text("Full access comes with a newer version of Xinu Host.")
-      : Text("You see each change of your things before it is made.")
+      : Text(
+        "Changes to your things ask first, except small ones that Undo takes back and those you signed a permission for."
+      )
   }
 
   private func follows(_ bot: Slug) -> some View {
@@ -206,16 +216,15 @@ struct AccessContent: View {
   }
 
   @ViewBuilder private var note: some View {
-    let words: LocalizedStringKey? =
+    let words: String? =
       switch (access.reaches, bot == nil) {
       case (true, true): nil
       case (true, false): "This holds for every bot."
       // What stands above would else promise more than there is.
-      case (false, _):
-        "No bot can send mail or messages by itself yet. This counts for every bot once it can."
+      case (false, _): RuleWords.noMessages
       }
     if let words {
-      Text(words).font(Letters.small).foregroundStyle(Tint.text2)
+      Text(verbatim: words).font(Letters.small).foregroundStyle(Tint.text2)
         .padding(.horizontal, Space.page).padding(.top, Space.xs)
     }
   }
@@ -256,8 +265,8 @@ struct AccessContent: View {
       GroupLabel("With full access")
       Text(
         access.reaches
-          ? "Your own files, chats and tools need no question, also when you are away. Mail goes out by itself only to people you have written to. You sign once, and one tap takes it back."
-          : "Your own files, chats and tools need no question, also when you are away. Nothing is sent to other people. You sign once, and one tap takes it back."
+          ? "Most work on your own things needs no question, also when you are away. Full access itself sends mail only to people you have written to. You sign once, and one tap takes it back."
+          : "Most work on your own things needs no question, also when you are away. Full access itself sends nothing to other people. You sign once, and one tap takes it back."
       )
       .font(Letters.second).foregroundStyle(Tint.text2)
       .padding(.horizontal, Space.page)
@@ -265,16 +274,14 @@ struct AccessContent: View {
     .padding(.top, Space.m)
   }
 
+  /// What asks and what is off stand apart: a yes answers the first and nothing answers the second.
   private var always: some View {
     VStack(alignment: .leading, spacing: 0) {
-      GroupLabel("Always yours")
-      Text(
-        "Spending money, new accounts, deleting for good, files that start by themselves, locks and doors at home, and whatever a web page or a mail from outside asks for. A bot shows you these first, with any choice on this page."
-      )
-      .font(Letters.second).foregroundStyle(Tint.text2)
-      .padding(.horizontal, Space.page)
+      RuleGroup(
+        "Still asks with full access", RuleWords.besideFullAccess, RuleWords.withFullAccess)
+      RuleGroup("After text from outside", RuleWords.outside)
+      RuleGroup("Stays off", RuleWords.offNote, RuleWords.off, isOff: true)
     }
-    .padding(.top, Space.m)
-    .accessibilityIdentifier("access.always")
+    .accessibilityElement(children: .contain).accessibilityIdentifier("access.always")
   }
 }

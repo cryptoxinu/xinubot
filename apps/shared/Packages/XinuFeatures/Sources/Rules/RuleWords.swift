@@ -27,7 +27,7 @@ enum RuleKind: Equatable {
         .rights
       case "floor.always_ask", "setting.block": .setting
       case "setting.local_only": .search
-      // With full access the owner chooses whom bots write to, and that answers these.
+      // The page of full access has the choice whom bots write to, and the permissions beside it.
       case "ask_first", "unattended_cap", "full_access.asks.new", "floor.first_contact",
         "floor.several_people", "floor.group", "floor.invitation", "floor.text":
         .access
@@ -121,7 +121,12 @@ enum RuleWords {
     case .rights: id == "mode.ask" ? "\(bot) asks before it does something" : "What \(bot) may do"
     case .setting: id == "setting.block" ? "You said never" : "You set this to always ask"
     case .search: "What stays on this Mac"
-    case .access: isAboutPeople(id) ? "Who hears from your bots" : "Full access asks here"
+    case .access:
+      switch id {
+      case "ask_first": "“Ask first” was on"
+      case "unattended_cap": "You did not start this, or were away"
+      default: isAboutPeople(id) ? "Who hears from your bots" : "Full access asks here"
+      }
     case .shares:
       switch id {
       case "tight.untrusted": "It had read something from outside"
@@ -130,7 +135,7 @@ enum RuleWords {
       default: "This needs a permission of its own"
       }
     case .refusal: "You said never to this"
-    case .fixed: "This always asks you"
+    case .fixed: isOff(id) ? "This stays off" : "This always asks you"
     }
   }
 
@@ -138,9 +143,44 @@ enum RuleWords {
     id.hasPrefix("floor.") || id.hasPrefix("full_access.show.kind.")
   }
 
+  /// Nobody is asked about these. A purchase is blocked before `floor.money` is reached, but an old card can name it.
+  private static func isOff(_ id: String) -> Bool { id == "floor.money" || id.hasPrefix("hard.") }
+
+  /// What full access has to do with a rule that asked. It is one yes of several: a permission that the owner signed is
+  /// another, and the mode of a bot a third.
+  static func access(_ id: String, isFull: Bool, reaches: Bool) -> String {
+    if id == "floor.invitation" {
+      return
+        "Full access invites nobody. An event with other people waits for your OK, unless a permission that you signed covers exactly these people."
+    }
+    if isAboutPeople(id) {
+      let choice =
+        reaches
+        ? "With full access you choose who hears from your bots without your OK. Otherwise such"
+        : "Full access sends no messages in this version. Such"
+      return
+        "\(choice) a message waits for you, unless a permission that you signed covers it."
+    }
+    let why: String? =
+      switch id {
+      case "ask_first":
+        "“Ask first” was on for this bot, or for one that gave it the work. It holds whatever their mode."
+      case "unattended_cap":
+        "When you did not start the work, or are away, a bot’s mode is not enough for this."
+      default: nil
+      }
+    let now =
+      !isFull
+      ? "With full access most work on your own things needs no question, also when you are away."
+      : id == "full_access.asks.new"
+        ? "Full access is on. This version can do more than you signed for, and that asks."
+        : "Full access is on now. What it does not cover still asks."
+    return [why, now].compactMap(\.self).joined(separator: " ")
+  }
+
   /// Each condition that nobody can set aside, by the start of its id, and why.
   private static let reasons: [(ids: [String], why: String)] = [
-    (["floor.money"], "Real money goes out only with your signature, each time."),
+    (["floor.money"], "No bot can spend real money, with or without your OK."),
     (
       ["floor.permanent_delete", "floor.bulk", "full_access.asks.not_kept"],
       "This cannot be undone, or it is a lot at once. So you see it before it happens."
@@ -184,15 +224,58 @@ enum RuleWords {
       ?? "This kind of thing always needs your signature."
   }
 
-  /// What asks the owner whatever they chose. It stands on the page of the rules and cannot be changed there.
-  static let always = [
-    "Spending real money", "Deleting for good, or moving many things at once",
-    "Making a bot, an automation or a script, or letting one do more",
-    "Installing or connecting something new", "Using a stored sign-in",
+  // MARK: What asks and what stays off, as the policy has it
+
+  /// Only a yes to this very act answers these (`SIGNATURE_REASONS` in `daemon/src/policy/asks.ts`).
+  static let eachTime = [
+    "Deleting for good", "A file that starts by itself",
+    "Making a bot, giving one more rights, or raising a limit",
+    "Connecting an account, or adding a service or an extension", "Using a stored sign-in",
     "Taking something from one space to another",
     "Sending something again that may have gone already",
-    "The first message to somebody new, unless you let messages go under Full access",
   ]
+  static let eachTimeNote =
+    "These need your OK every time. No mode, no permission and no full access changes that."
+
+  /// A permission can answer these beforehand (`CONDITIONS` in the same file), and the mode of a bot cannot.
+  static let unlessSigned = [
+    "New work that starts by itself, except a reminder or a check that costs nothing",
+    "A message to somebody new, to several people or to a group",
+    "Inviting people to an event", "Filling in and sending a web form",
+    "Putting many things in the Trash at once", "A program package that was not used before",
+  ]
+  static func unlessSignedNote(reaches: Bool) -> String {
+    let covered = "These need your OK, unless a permission that you signed covers them."
+    return reaches
+      ? "\(covered) For messages, your choice under Full access counts too."
+      : "\(covered) A bot’s mode is not enough, and neither is full access."
+  }
+
+  /// Hard blocks, and what the house refuses a bot.
+  static let off = [
+    "Spending real money",
+    "Unlocking doors, opening garage doors, gates or valves, and switching off alarms",
+    "Switching on ovens and heaters, or setting the heating outside its limits",
+  ]
+  static let offNote = "No bot can do these, with or without your OK."
+
+  /// The labels of what a bot has read ask in every mode. What goes on all the same is named, for not everything asks.
+  static let outside =
+    "Once a bot has read a web page, a mail or a file from outside, it asks before it sends a message or does anything else outside Xinu Bot. Some things can still go on: small changes to your own things that Undo takes back, looking something up on a site that you named or connected, and what you signed a permission for that covers such text."
+
+  /// What full access itself still asks about, on its page.
+  static let withFullAccess = [
+    "Deleting for good, and changes that Undo cannot take back",
+    "Moving more than 20 files at once, or more than 100 a day",
+    "A file that starts by itself", "Making a bot, or giving one more rights",
+    "Connecting an account, adding a service, or using a stored sign-in",
+    "Taking something from one space to another",
+  ]
+  /// The two other ways to a yes. Neither is part of what full access signs.
+  static let besideFullAccess =
+    "Full access does not cover setting things at home, or tools of other services that change something. There a bot asks, unless its own mode or another permission that you signed lets it go."
+  static let noMessages =
+    "Full access sends no messages in this version. They wait for your OK, unless another permission that you signed, or the bot’s own mode, lets them go. These choices count for every bot once you sign for a version that can send."
 
   // MARK: The rules that a card names
 
