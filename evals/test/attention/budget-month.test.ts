@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { HeldBackAnswer, NoticeCard } from '../../../proto/gen/ts/index.ts';
+import { helperMethods } from '../../../proto/gen/ts/validators.ts';
 import { registerJob } from '../../../daemon/src/scheduler/registries.ts';
 import { automationApp } from '../../../daemon/test/support/automation-app.ts';
 import { automation, every } from '../../../daemon/test/support/automations.ts';
@@ -31,20 +32,11 @@ const PARTS = ['scheduler', 'push', 'attention'];
  * Minutes pass at one stroke here, so whatever asks Xinu Host or starts in that moment has no answer in its time. These are
  * the errors that this causes, each by what it says of its cause. Any other is a fault, also of the same part.
  */
-const NO_ANSWER = /^(?:[a-z_]+(?:\.[a-z_]+)+|the host) got no answer$/;
 const OF_THE_CLOCK: Readonly<Record<string, (e: LoggedError) => boolean>> = {
   // The three that tell the owner something have to be there all the same.
   'module.off': (e) =>
-    isLate(e, /^it did not start within 10 seconds$/) && !PARTS.includes(e.module ?? 'unknown'),
-  ...Object.fromEntries(
-    ['helper.health', 'desk.look', 'engine.host_probe', 'scheduler.host_probe'].map((event) => [
-      event,
-      (e: LoggedError) => isLate(e, NO_ANSWER),
-    ]),
-  ),
-  // The same late answer. This call changes something, so what became of it is unknown.
-  'helper.awake': ({ error, message }) =>
-    error === 'outcome_unknown' && message === 'system.keep_awake got no answer',
+    isLate(e, 'it did not start within 10 seconds') && !PARTS.includes(e.module ?? 'unknown'),
+  'engine.host_probe': (e) => isLate(e, 'the host got no answer'),
   // The dates of Xinu Host are read from its last answer about itself, and there was none.
   'dates.source': ({ source, error, message }) =>
     source === 'host' && error === 'tool_failed' && message === 'Xinu Host did not answer',
@@ -56,12 +48,24 @@ interface LoggedError {
   error?: string;
   message?: string;
 }
-const isLate = ({ error, message }: LoggedError, says: RegExp): boolean =>
-  error === 'timeout' && says.test(message ?? '');
+const isLate = ({ error, message }: LoggedError, says: string): boolean =>
+  error === 'timeout' && message === says;
+/**
+ * A call to Xinu Host was on its way when the clock jumped over its deadline. It is one that the host has, and of one that
+ * changes something nobody knows what became of it. What tells the owner something is not let off, but for the question how
+ * busy the Mac is, without whose answer nothing waits.
+ */
+function isLateHost({ event, error, message = '' }: LoggedError): boolean {
+  const [, name = ''] = /^(\S+) got no answer$/.exec(message) ?? [];
+  const method = Object.entries(helperMethods).find(([n]) => n === name)?.[1];
+  const isOfPart = event !== 'scheduler.host_probe' && PARTS.includes(event.split('.')[0] ?? '');
+  if (method?.from !== 'daemon' || isOfPart) return false;
+  return error === (method.changes ? 'outcome_unknown' : 'timeout');
+}
 const isOfTheClock = (line: string): boolean => {
   const e = JSON.parse(line) as LoggedError;
   // Nobody has signed in to it here.
-  return e.module === 'claude-plan' || OF_THE_CLOCK[e.event]?.(e) === true;
+  return e.module === 'claude-plan' || OF_THE_CLOCK[e.event]?.(e) === true || isLateHost(e);
 };
 /** Each thing is a run of the scheduler, a card and perhaps a push, and the other tests share the machine. */
 const PATIENCE = 60_000;
@@ -75,6 +79,8 @@ test('attention.clock_errors: the errors that a clock which jumps causes are kno
   assert.ok(at('helper.health', 'timeout', 'system.health got no answer'));
   assert.ok(at('engine.host_probe', 'timeout', 'the host got no answer'));
   assert.ok(at('helper.awake', 'outcome_unknown', 'system.keep_awake got no answer'));
+  assert.ok(at('host.look', 'timeout', 'system.readiness got no answer'));
+  assert.ok(at('scheduler.host_probe', 'timeout', 'system.health got no answer'));
   assert.ok(at('dates.source', 'tool_failed', 'Xinu Host did not answer', host));
   for (const is of [
     at('module.off', 'timeout', START, { module: 'push' }),
@@ -82,7 +88,9 @@ test('attention.clock_errors: the errors that a clock which jumps causes are kno
     at('engine.host_probe', 'TypeError'),
     at('helper.awake', 'outcome_unknown', 'Xinu Host went away'),
     at('helper.awake', 'tool_failed', 'system.keep_awake got no answer'),
-    at('mail.send', 'outcome_unknown', 'system.keep_awake got no answer'),
+    at('host.look', 'outcome_unknown', 'system.readiness got no answer'),
+    at('host.look', 'timeout', 'system.unheard_of got no answer'),
+    at('push.send', 'outcome_unknown', 'system.keep_awake got no answer'),
     at('scheduler.host_probe', 'tool_failed', 'the disk could not be read or written'),
     at('dates.source', 'TypeError', undefined, host),
     at('dates.source', 'tool_failed', 'Xinu Host did not answer', { source: 'relay' }),
