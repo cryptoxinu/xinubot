@@ -276,6 +276,7 @@ test('migrate.drafts_know_more: a filled database keeps its drafts, and what is 
   const at = shipped.findIndex((m) => m.name.endsWith('_drafts_know_more.sql'));
   // A later one makes `drafts` anew with what this one brings, so none of them has run yet.
   const s = tempStore(t, { migrations: shipped.slice(0, at) });
+  const thread = s.thread();
   s.close();
   const id = (prefix: string, n: number): string => `${prefix}_${String(n).padStart(26, '0')}`;
   const states = ['open', 'prepared', 'sent'];
@@ -302,7 +303,7 @@ test('migrate.drafts_know_more: a filled database keeps its drafts, and what is 
   const before = s.raw((db) => {
     db.exec('PRAGMA foreign_keys = OFF');
     for (const [i, state] of states.entries()) {
-      fill(db, 'drafts', i, { id: id('drf', i), state, account_id: id('acc', 1) });
+      fill(db, 'drafts', i, { id: id('drf', i), state, account_id: id('acc', 1), thread_id: thread });
       // Two corrections of one draft, and one of another.
       fill(db, 'style_events', i, { id: id('sty', i), draft_id: id('drf', Math.floor(i / 2)) });
     }
