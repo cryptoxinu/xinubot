@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Json, MessageBlock } from '@xinu/proto';
+import { until } from '../support/model-lab.ts';
+import type { Seen, Turn } from '../support/scripted-provider/script.ts';
+import { says } from '../support/teach-day.ts';
+import { factsOf, fakeTool } from '../support/tool-start.ts';
+import { type WholeDaemon, wholeDaemon } from '../support/whole-daemon.ts';
+
+type Kind = 'typed' | 'spoken';
+
+/** Sends one message as an app does, and gives its run. */
+async function say(
+  d: WholeDaemon,
+  threadId: string,
+  text: string,
+  inputKind: Kind = 'spoken',
+): Promise<string> {
+  const blocks: MessageBlock[] = [{ type: 'text', text, inputKind }];
+  const { runId } = await d.phone.send(threadId, text, { blocks: blocks as unknown as Json });
+  return String(runId);
+}
+
+const states = (d: WholeDaemon): unknown[] =>
+  d.rows('SELECT state FROM runs ORDER BY id').map((r) => r['state']);
+
+/** A request without what is another one each time: the ids and the time of day. */
+const bare = (seen: Seen | undefined): string =>
+  JSON.stringify([seen?.head, seen?.blocks, seen?.tools])
+    .replaceAll(/\b[a-z]{3}_[0-9A-Za-z]{10,}/g, 'ID')
+    .replaceAll(/\d{1,2}:\d{2}(?::\d{2})?/g, 'TIME');
+
+test('daemon.spoken: a spoken sentence is asked and worked on like the same one typed', async (t) => {
+  const d = await wholeDaemon(t, [says('At noon.'), says('At noon.')]);
+  const text = 'When does the ferry leave tomorrow?';
+  for (const kind of ['typed', 'spoken'] as const) {
+    const run = await say(d, await d.thread(), text, kind);
+    assert.equal(await d.settled(run), 'succeeded', d.lines.slice(-8).join(''));
+    const [row] = d.rows('SELECT source, attended FROM runs WHERE id = ?', run);
+    assert.deepEqual([row?.['source'], row?.['attended']], ['owner', 1], kind);
+  }
+  d.script.check();
+  const [typed, spoken, ...more] = d.script.seen;
+  assert.equal(more.length, 0);
+  assert.ok(bare(typed).includes(text), 'the request holds what was asked');
+  assert.equal(bare(spoken), bare(typed));
+  const kinds = d.rows("SELECT blocks FROM messages WHERE role = 'owner' ORDER BY id");
+  assert.deepEqual(
+    kinds.map((m) => (JSON.parse(String(m['blocks'])) as { inputKind: string }[])[0]?.inputKind),
+    ['typed', 'spoken'],
+  );
+});
+
+test('daemon.spoken: a spoken "Stop." ends the run at work, and "stop at the bakery" does not', async (t) => {
+  const waits: Turn = { events: [{ text: 'I look. ' }, { stall_ms: 600_000 }, { stop: 'end' }] };
+  let asked = 0;
+  const d = await wholeDaemon(t, () => {
+    asked += 1;
+    return waits;
+  });
+  const threadId = await d.thread();
+  const run = await say(d, threadId, 'Plan the way home');
+  await until('the model is asked', () => asked === 1);
+  await say(d, threadId, 'Stop at the bakery.');
+  assert.deepEqual(states(d), ['running'], 'it is one more wish for the same run');
+  await say(d, threadId, 'Stop.');
+  assert.equal(await d.settled(run), 'cancelled', d.lines.slice(-8).join(''));
+});
+
+test('daemon.spoken: a spoken "approve" beside an open approval decides nothing', async (t) => {
+  const payload = new TextEncoder().encode('See you at noon');
+  const post = fakeTool(
+    'post',
+    { send: { effect: 'external_effect' } },
+    { facts: () => Promise.resolve(factsOf({ target: { to: 'the board' }, payload })) },
+  );
+  const sends: Turn = {
+    events: [{ tool_call: { name: 'post', args: { op: 'send', text: 'hi' } } }, { stop: 'tool_calls' }],
+  };
+  let asked = 0;
+  const d = await wholeDaemon(
+    t,
+    () => ((asked += 1) === 1 ? sends : says('It waits for your yes on the card.')),
+    {
+      tools: [post],
+    },
+  );
+  const threadId = await d.thread();
+  assert.equal(await d.settled(await say(d, threadId, 'Tell them.')), 'needs_owner');
+  const open = (): number => d.rows("SELECT id FROM cards WHERE kind = 'approval' AND state = 'open'").length;
+  assert.equal(open(), 1);
+  const heard = (): number => d.rows("SELECT id FROM messages WHERE role = 'owner'").length;
+  for (const words of ['Approve.', 'Yes, send it.', 'Resume.']) {
+    const before = heard();
+    await say(d, threadId, words);
+    await until('the words are in the talk', () => heard() === before + 1);
+  }
+  assert.deepEqual(d.rows('SELECT id FROM approvals'), []);
+  assert.equal(post.ran.length, 0);
+  assert.deepEqual(
+    d.rows('SELECT state FROM actions').filter((a) => a['state'] === 'confirmed'),
+    [],
+  );
+  // The card still takes the signed yes.
+  assert.equal(open(), 1);
+  await d.approve();
+  await until('it is sent once', () => post.ran.length === 1);
+});
+
+test('daemon.spoken: a card number that was spoken is in no message and in no request', async (t) => {
+  const d = await wholeDaemon(t, () => says('It is in your vault.'));
+  const number = '4111 1111 1111 1111';
+  const run = await say(d, await d.thread(), `the travel card: ${number} exp 04/29`);
+  assert.equal(await d.settled(run), 'succeeded', d.lines.slice(-8).join(''));
+  const digits = number.replaceAll(' ', '');
+  const without = (where: string, text: string): void =>
+    assert.ok(!text.replaceAll(/[\s-]/g, '').includes(digits), where);
+  without('messages', JSON.stringify(d.rows('SELECT blocks FROM messages')));
+  without('events', JSON.stringify(d.rows('SELECT payload FROM events')));
+  without('requests', JSON.stringify([d.script.seen, d.server.calls()]));
+  without('log', d.lines.join(''));
+  assert.equal(d.rows('SELECT item_id FROM vault_versions').length, 1, 'it was put into the vault');
+  assert.match(
+    String(d.rows("SELECT blocks FROM messages WHERE role = 'owner'")[0]?.['blocks']),
+    /travel card/,
+  );
+});

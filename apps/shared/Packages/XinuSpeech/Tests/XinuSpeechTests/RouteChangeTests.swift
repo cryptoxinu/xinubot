@@ -86,7 +86,7 @@ import XinuSpeechTesting
     bench.output.holds()
     bench.talk.sample(
       SpokenText(text: "Hello.", locale: .current, messageId: "", voice: "one", rate: 1.5))
-    try await eventually("nothing is said") { bench.output.all.first?.rate == 1.5 }
+    try await eventually("nothing is said") { bench.output.sentences.first?.rate == 1.5 }
     #expect(bench.talk.sampling == "one")
     bench.talk.stopSpeaking()
     #expect(bench.talk.sampling == nil && !bench.talk.isSilenced)

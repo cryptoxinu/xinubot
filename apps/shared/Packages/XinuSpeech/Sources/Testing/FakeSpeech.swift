@@ -116,7 +116,7 @@
     ) { self.voices = voices }
 
     public var said: [String] { state.withLock { $0.said.map(\.text) } }
-    public var all: [SpokenText] { state.withLock { $0.said } }
+    public var sentences: [SpokenText] { state.withLock { $0.said } }
     public var stops: Int { state.withLock { $0.stops } }
     /// Each sentence lasts until `ends`.
     public func holds() { state.withLock { $0.holds = true } }
