@@ -123,8 +123,8 @@ test('system.authority, system.covered: one sheet for the addresses, and a later
     t,
     [
       ...[reads(own), tries(moved()), propose, says('It runs.')],
-      ...[reads(own), tries(later), propose, says('It is better now.')],
-      ...[reads(own), reads(more), tries(both), propose, says('It reads both.')],
+      ...[tries(later), propose, says('It is better now.')],
+      ...[reads(more), tries(both), propose, says('It reads both.')],
       ...[system('rollback', { slug: 'morning-prices' }), says('It is back.')],
     ],
     { sites: (web, now) => (sites.sites(web, now), web.set('example.net/prices.json', json(PAGE))) },
@@ -151,7 +151,7 @@ test('system.authority, system.covered: one sheet for the addresses, and a later
     `the same address is on the sheet: ${answers(y).slice(-4).join('\n')}`,
   );
 
-  assert.equal(await d.ask(thread, 'Read a second page too.'), 'needs_owner', y.back());
+  assert.equal(await d.ask(thread, `Read ${more} too.`), 'needs_owner', y.back());
   assert.match(JSON.stringify(card()), /example\.net\/prices\.json/);
   assert.equal(y.stored('morning-prices')?.['version'], 2, 'what runs goes on as it was');
   assert.equal(await d.settled(await d.approve(), 'needs_owner'), 'succeeded', logOf(d));

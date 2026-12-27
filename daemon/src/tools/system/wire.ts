@@ -21,6 +21,7 @@ export function wireSystemTool(
   const p: SystemToolParts = {
     ...{ ...o, labels: () => h.port('labels'), policy: () => h.port('policy') },
     ...{ addresses: () => h.optional('addressRecord'), robots: () => h.optional('robots') },
+    fetchPage: () => h.optional('fetchPage'),
   };
   h.extend('toolRegistry', (r) => r.register(systemTool(p)));
   registerFacts(SYSTEM_TOOL, '*', []);

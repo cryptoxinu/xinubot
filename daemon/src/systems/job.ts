@@ -212,7 +212,7 @@ export class StepJob {
         store.tx((t) => this.#o.changed(t, s));
         throw new StepFailed('its files are not the ones that were checked', 'digest');
       }
-      const pages = await this.#pages(s.space, draft.system.inputs, signal);
+      const pages = await readPages(this.#o.fetchPage(), s.space, draft.system.inputs, signal);
       const { r, card, posted, ...of } = await runStep(
         this.#o.runner(),
         {
@@ -256,20 +256,25 @@ export class StepJob {
     this.#done.set(id, done);
     for (const old of [...this.#done.keys()].slice(0, -MOST_DONE)) this.#done.delete(old);
   }
+}
 
-  async #pages(space: string, urls: readonly string[], signal: AbortSignal): Promise<Page[]> {
-    if (urls.length === 0) return [];
-    const fetch = this.#o.fetchPage();
-    if (fetch === null) throw new StepFailed('no page can be read now', 'web_off');
-    return Promise.all(
-      urls.map(async (url) => {
-        const page = await fetch(space, url, 'owner', signal, PAGE_AGE_MS, { whole: true });
-        if (page.status !== 'ok') {
-          const why = page.status === 'error' ? page.error.code : page.reason;
-          throw new StepFailed(`${new URL(url).hostname} could not be read (${why})`, 'page_unread');
-        }
-        return { url, text: page.text };
-      }),
-    );
-  }
+/** The pages of a system that is in force, as the clock reads them: these very addresses, which its owner gave or signed. */
+export async function readPages(
+  fetch: FetchPage | null,
+  space: string,
+  urls: readonly string[],
+  signal: AbortSignal,
+): Promise<Page[]> {
+  if (urls.length === 0) return [];
+  if (fetch === null) throw new StepFailed('no page can be read now', 'web_off');
+  return Promise.all(
+    urls.map(async (url) => {
+      const page = await fetch(space, url, 'owner', signal, PAGE_AGE_MS, { whole: true });
+      if (page.status !== 'ok') {
+        const why = page.status === 'error' ? page.error.code : page.reason;
+        throw new StepFailed(`${new URL(url).hostname} could not be read (${why})`, 'page_unread');
+      }
+      return { url, text: page.text };
+    }),
+  );
 }

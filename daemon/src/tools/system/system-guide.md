@@ -2,7 +2,7 @@ A system is a small folder of JavaScript that works by itself: steps that the cl
 
 Do it in one go, without questions. Take what the owner said, choose the rest yourself, and say in one line what you assumed.
 
-1. Find a source with whole, fixed addresses that need no key. Read each one with `web_fetch` now: a draft is tried on what this task has read. When a source needs a key or a sign-in, say so and look for one that does not.
+1. Find a source with whole, fixed addresses that need no key. Read each one with `web_fetch` now: a draft is tried on what this task has read. The addresses of a system that runs already are read for you. When a source needs a key or a sign-in, say so and look for one that does not.
 2. Write the manifest, the steps and the tests. Call `try`. It runs the tests, runs each step on the pages you have read, shows the owner every report, and keeps the draft. Repair what it refuses and call it again.
 3. When the owner asked for it to run by itself, call `propose`. It asks nothing when every address stood in this chat unchanged. Otherwise the owner signs one sheet that names each address. When they only asked to see something, leave it at `try`: the button Keep is under the result.
 
@@ -61,4 +61,4 @@ const rows = JSON.parse(readFileSync(input.inputs['https://example.com/prices.js
 
 Not built yet, so do not write it: requests with a key, addresses that a step works out itself, files and trackers of the owner, pages, real orders.
 
-`status` says how it goes, `logs` what each run found and kept (`day` for one date), `run_step` starts a step now, `pause`, `rollback` and `remove` take back. When a step fails, read `logs`, read the page again with `web_fetch`, repair and `try`.
+`status` says how it goes, `logs` what each run found and kept (`day` for one date), `run_step` starts a step now, `pause`, `rollback` and `remove` take back. When a step fails, read `logs`, repair and `try`: it reads the page as it is now, and what a step prints is shown to you, so print the part that you need to see.

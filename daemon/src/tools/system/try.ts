@@ -1,4 +1,5 @@
 import type { Json, JsonObject } from '@xinu/proto';
+import type { Reader } from '../../engine/rows.ts';
 import { ownerZone } from '../../engine/zone.ts';
 import { XinuError } from '../../errors.ts';
 import type { Policy } from '../../policy/types.ts';
@@ -9,7 +10,7 @@ import { unionLabels } from '../../store/tx.ts';
 import type { Tx } from '../../store/index.ts';
 import { EMPTY } from '../../systems/book.ts';
 import { StepFailed } from '../../systems/failed.ts';
-import { type Finished, type OneRun, automationOf, labelsOf, runStep } from '../../systems/job.ts';
+import { type Finished, type OneRun, automationOf, labelsOf, readPages, runStep } from '../../systems/job.ts';
 import {
   type Draft,
   type Step,
@@ -19,7 +20,14 @@ import {
   testsOf,
 } from '../../systems/manifest.ts';
 import { forecastIn } from '../../systems/result.ts';
-import { type Version, findSystem, ledgerOf, putVersion } from '../../systems/rows.ts';
+import {
+  type SystemId,
+  type Version,
+  findSystem,
+  findVersion,
+  ledgerOf,
+  putVersion,
+} from '../../systems/rows.ts';
 import type { Page, StepRunner } from '../../systems/runner.ts';
 import type { Systems } from '../../systems/systems.ts';
 import { plain, planWords } from '../../systems/words.ts';
@@ -27,6 +35,7 @@ import type { AddressRecord } from '../../web/address-record.ts';
 import type { Robots } from '../../web/robots.ts';
 import { facts as said } from '../files/parts.ts';
 import { recordedPages } from '../schedule/recorded.ts';
+import type { FetchPage } from '../web/fetch-tool.ts';
 import type { LabelStore, ToolContext, ToolResult } from '../types.ts';
 import { offerKeep } from './notices.ts';
 
@@ -37,6 +46,7 @@ export interface TryParts {
   addresses: () => AddressRecord | null;
   policy: () => Pick<Policy, 'evaluate' | 'refusalText'>;
   robots: () => Robots | null;
+  fetchPage: () => FetchPage | null;
 }
 export interface TryArgs {
   manifest: JsonObject;
@@ -87,6 +97,9 @@ export async function tryDraft(p: TryParts, args: TryArgs, ctx: ToolContext): Pr
   });
   const given = await givenTo(p, system.inputs, ctx);
   const recorded = new Map((await recordedPages(store(), ctx.blobs, ctx.runId)).map((x) => [x.url, x.text]));
+  const known = store().readTx((r) => inForceOf(r, id));
+  const again = system.inputs.filter((url) => !recorded.has(url) && known.includes(url));
+  for (const x of await readPages(p.fetchPage(), ctx.space, again, ctx.signal)) recorded.set(x.url, x.text);
   const pages = system.inputs.map((url): Page => {
     const text = recorded.get(url);
     return text === undefined
@@ -179,6 +192,16 @@ export async function tryDraft(p: TryParts, args: TryArgs, ctx: ToolContext): Pr
 }
 const others = (states: ReadonlyMap<string, Json>, step: Step): Record<string, Json> =>
   Object.fromEntries([...states].filter(([name]) => name !== step.name));
+
+/**
+ * What the version in force reads by the clock. A bot that makes it better or repairs it is given those pages too: in a
+ * chat that has read something from outside it cannot open an address that it found itself.
+ */
+function inForceOf(r: Reader, id: SystemId): readonly string[] {
+  const s = findSystem(r, id);
+  if (s?.state !== 'on' && s?.state !== 'paused') return [];
+  return findVersion(r, s, s.digest)?.draft.system.inputs ?? [];
+}
 
 async function runTests(p: TryParts, draft: Draft, ctx: ToolContext): Promise<number> {
   const files = testsOf(draft);
