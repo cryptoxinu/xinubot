@@ -119,8 +119,22 @@ private struct MetricReviews: View {
 extension MetricFields {
   var needsDate: Bool { asOf.allSatisfy(\.isWhitespace) }
 
+  /// The one main act of the card. Approval is not offered, not even switched off, until it can go through.
+  enum NextStep { case addDate, change, approve }
+
+  var nextStep: NextStep {
+    if needsDate { return .addDate }
+    return problem == nil ? .approve : .change
+  }
+
   var reviewNote: String? {
-    needsDate ? "Choose “Change” to add a date before approval." : problem
+    needsDate ? "Add a date before you approve this figure." : problem
+  }
+
+  /// One word with an underscore or a digit names a thing for a machine: "mail_october_02". The offer holds no sender,
+  /// subject or address for it, so the card says that it is a reference and never makes a link of it.
+  var hasSourceReference: Bool {
+    !source.contains(where: \.isWhitespace) && source.contains { $0 == "_" || $0.isNumber }
   }
 
   /// Let identifiers wrap before an underscore. Marks supplied by the source stay visible.
@@ -138,11 +152,13 @@ struct MetricApprovalCard: View {
   let draft: MetricDraft
   let history: () -> Void
   let decide: (MetricDraft.Decision) -> Void
-  @State private var isEditing = false
+  @State private var editing: Editing?
   @State private var isRejecting = false
 
+  private enum Editing { case all, date }
+
   private var title: LocalizedStringKey {
-    if isEditing { return "Change this draft" }
+    if editing != nil { return "Change this draft" }
     if isRejecting {
       return draft.rejection == .removeDraft ? "Reject this draft?" : "Reject this change?"
     }
@@ -156,8 +172,10 @@ struct MetricApprovalCard: View {
         line: Text(verbatim: Words.space(draft.space))
       )
       .accessibilityAddTraits(.isHeader)
-      if isEditing {
-        MetricEditor(fields: draft.fields, cancel: { isEditing = false }, decide: decide)
+      if let editing {
+        MetricEditor(
+          fields: draft.fields, startsAtDate: editing == .date, cancel: { self.editing = nil },
+          decide: decide)
       } else {
         facts
         QuietAction(to: Text(RecordWords.title), id: "proposal.changes", action: history)
@@ -176,18 +194,17 @@ struct MetricApprovalCard: View {
             }
           }
         } else {
-          let note = draft.fields.reviewNote
-          if let note {
+          if let note = draft.fields.reviewNote {
             Text(verbatim: note).font(Letters.second).foregroundStyle(Tint.text2)
           }
           Acts {
             WordButton("Reject", id: "figure.reject") { isRejecting = true }
           } words: {
-            WordButton("Change", id: "figure.change") { isEditing = true }
+            if draft.fields.nextStep != .change {
+              WordButton("Change", id: "figure.change") { editing = .all }
+            }
           } main: {
-            Pill("Approve", id: "figure.approve") { decide(.approve) }
-              .disabled(draft.fields.problem != nil)
-              .accessibilityHint(Text(verbatim: note ?? "Lets your bots quote this figure."))
+            mainAct
           }
         }
       }
@@ -195,6 +212,19 @@ struct MetricApprovalCard: View {
     .foregroundStyle(Tint.ink)
     .frame(maxWidth: .infinity, alignment: .leading)
     .accessibilityElement(children: .contain).accessibilityIdentifier("figure.\(draft.id)")
+  }
+
+  @ViewBuilder private var mainAct: some View {
+    switch draft.fields.nextStep {
+    case .addDate:
+      Pill("Add date", id: "figure.add_date") { editing = .date }
+        .accessibilityHint("Opens this draft at its date.")
+    case .change:
+      Pill("Change", id: "figure.change") { editing = draft.fields.hasValidDate ? .all : .date }
+    case .approve:
+      Pill("Approve", id: "figure.approve") { decide(.approve) }
+        .accessibilityHint("Lets your bots quote this figure.")
+    }
   }
 
   private var facts: some View {
@@ -205,13 +235,37 @@ struct MetricApprovalCard: View {
         exact(draft.fields.value).font(Letters.lead).monospacedDigit()
       }
       fact("Unit", draft.fields.unit)
-      fact("As of", draft.fields.needsDate ? "No date" : draft.fields.asOf)
-      FactRow(Text("Source")) {
+      FactRow(Text("As of")) { date }
+      FactRow(Text(draft.fields.hasSourceReference ? "Source reference" : "Source")) {
         let source = draft.fields.reviewSource
-        Text(source.text).exactly().accessibilityLabel(Text(verbatim: source.label))
-          .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: Space.hair) {
+          Text(source.text).exactly().accessibilityLabel(Text(verbatim: source.label))
+          if draft.fields.hasSourceReference {
+            Text("Only this reference is available here.")
+              .font(Letters.small).foregroundStyle(Tint.text2)
+          }
+        }
+        .fixedSize(horizontal: false, vertical: true)
       }
       fact("Previously approved", draft.previous ?? "None for this period")
+    }
+  }
+
+  /// The warning stands where the date belongs. A date that cannot be read is still shown as it came.
+  @ViewBuilder private var date: some View {
+    if draft.fields.hasValidDate {
+      exact(draft.fields.asOf)
+    } else {
+      HStack(alignment: .firstTextBaseline, spacing: Space.xs) {
+        Image(systemName: "exclamationmark.triangle").accessibilityHidden(true)
+        if draft.fields.needsDate {
+          Text("Date missing").fixedSize(horizontal: false, vertical: true)
+        } else {
+          exact(draft.fields.asOf).accessibilityLabel(
+            Text("Date not valid: \(MarkedText.legible(draft.fields.asOf))"))
+        }
+      }
+      .foregroundStyle(Tint.danger)
     }
   }
 
@@ -227,15 +281,18 @@ struct MetricApprovalCard: View {
 
 private struct MetricEditor: View {
   let original: MetricFields
+  let startsAtDate: Bool
   let cancel: () -> Void
   let decide: (MetricDraft.Decision) -> Void
   @State private var fields: MetricFields
+  @FocusState private var focus: String?
 
   init(
-    fields: MetricFields, cancel: @escaping () -> Void,
+    fields: MetricFields, startsAtDate: Bool, cancel: @escaping () -> Void,
     decide: @escaping (MetricDraft.Decision) -> Void
   ) {
     original = fields
+    self.startsAtDate = startsAtDate
     self.cancel = cancel
     self.decide = decide
     _fields = State(initialValue: fields)
@@ -258,12 +315,14 @@ private struct MetricEditor: View {
           .disabled(fields.problem != nil || fields.changes(from: original).isEmpty)
       }
     }
+    .onAppear { if startsAtDate { focus = "date" } }
   }
 
   private func field(_ name: LocalizedStringKey, _ text: Binding<String>, id: String) -> some View {
     VStack(alignment: .leading, spacing: Space.xs) {
       Text(name).font(Letters.small).foregroundStyle(Tint.text2).accessibilityHidden(true)
       TextField(name, text: text, axis: .vertical)
+        .focused($focus, equals: id)
         .font(Letters.message).autocorrectionDisabled().entryLook()
         .accessibilityLabel(Text(name)).accessibilityIdentifier("figure.edit.\(id)")
     }

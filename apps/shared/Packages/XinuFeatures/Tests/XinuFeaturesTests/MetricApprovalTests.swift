@@ -51,7 +51,7 @@ import XinuSync
     #expect(fields.reviewNote == nil)
     for missing in ["", "  "] {
       fields.asOf = missing
-      #expect(fields.reviewNote == "Choose “Change” to add a date before approval.")
+      #expect(fields.reviewNote == "Add a date before you approve this figure.")
       #expect(fields.problem != nil)
     }
     fields.asOf = "2026-02-30"
@@ -61,6 +61,80 @@ import XinuSync
     fields.unit = ""
     #expect(fields.reviewNote == "Add the metric, period, unit and source before approval.")
   }
+
+  @Test func approvalIsTheNextStepOnlyOnceTheFigureIsWhole() {
+    var fields = MetricFields(FigureHost().row.data)
+    #expect(fields.nextStep == .approve)
+    for missing in ["", "  "] {
+      fields.asOf = missing
+      #expect(fields.nextStep == .addDate)
+    }
+    fields.asOf = "2026-02-30"
+    #expect(!fields.hasValidDate)
+    #expect(fields.nextStep == .change)
+    fields.asOf = "2026-02-28"
+    #expect(fields.hasValidDate)
+    #expect(fields.nextStep == .approve)
+    fields.unit = ""
+    #expect(fields.nextStep == .change)
+  }
+
+  @Test func onlyABareReferenceIsCalledOne() {
+    var fields = MetricFields(FigureHost().row.data)
+    for reference in ["mail_october_02", "18f3a2b9c01", "mail_\u{200B}02"] {
+      fields.source = reference
+      #expect(fields.hasSourceReference)
+    }
+    for words in ["September ledger", "October 2 mail", "Books", ""] {
+      fields.source = words
+      #expect(!fields.hasSourceReference)
+    }
+  }
+
+  #if os(macOS)
+    private func heard(_ change: (inout MetricFields) -> Void) -> [String] {
+      var fields = MetricFields(FigureHost().row.data)
+      change(&fields)
+      let draft = MetricDraft(
+        space: "work", id: "rec_01JZ0000000000000000000001", rev: 1, fields: fields,
+        previous: "3.9 million USD")
+      return Heard(MetricApprovalCard(draft: draft, history: {}, decide: { _ in })).words
+    }
+
+    @Test func aMissingDateIsWarnedOfInItsRowAndLeavesNoApproveButton() throws {
+      let words = heard {
+        $0.asOf = ""
+        $0.source = "mail_october_02"
+      }
+      let warning = try #require(words.firstIndex { $0.contains("Date missing") })
+      let add = try #require(words.firstIndex { $0.contains("Add date") })
+      #expect(warning < add)
+      #expect(words.contains { $0.contains("Change") })
+      #expect(words.contains { $0.contains("Reject") })
+      #expect(!words.contains { $0.contains("Approve") })
+      let all = words.joined(separator: "\n")
+      #expect(all.contains("Source reference") && all.contains("mail_october_02"))
+      #expect(all.contains("Only this reference is available here."))
+    }
+
+    @Test func aDateThatCannotBeReadIsShownWithoutAnApproveButton() {
+      let words = heard { $0.asOf = "2026-02-30" }
+      #expect(words.contains { $0.contains("Date not valid: 2026-02-30") })
+      #expect(words.contains { $0.contains("Change") })
+      #expect(!words.contains { $0.contains("Approve") || $0.contains("Add date") })
+    }
+
+    @Test func aWholeFigureOffersApprovalAndNoWarning() {
+      let words = heard { _ in }
+      // The title asks the question. The button is another element.
+      #expect(words.contains { $0.contains("Approve") && !$0.contains("this figure?") })
+      #expect(words.contains { $0.contains("September ledger") })
+      #expect(
+        !words.contains {
+          $0.contains("Date missing") || $0.contains("Add date") || $0.contains("reference")
+        })
+    }
+  #endif
 
   @Test func theSourceKeepsItsLastDigitsTogetherAtLargeText() throws {
     var fields = MetricFields(FigureHost().row.data)

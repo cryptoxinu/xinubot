@@ -13,7 +13,8 @@ final class MacFigureTests: MacCase {
   func testTheSameCorrectionInATalkNeedsYouAndCompanyFigures() throws {
     try start("scene.figures", at: "bot.poppy")
     try see("card.proposal")
-    XCTAssertFalse(try see("figure.approve").isEnabled)
+    XCTAssertTrue(try see("figure.add_date").isEnabled)
+    XCTAssertFalse(element("figure.approve").exists)
     XCTAssertFalse(element("action.keep").exists)
     let facts = try reach().map(\.words)
     XCTAssertTrue(facts.contains { $0.contains("3.9 million USD") })
@@ -27,7 +28,7 @@ final class MacFigureTests: MacCase {
     try go("you")
     try see("you.figures").click()
     try see("figures.refresh")
-    XCTAssertGreaterThan(try see("figure.approve").frame.midX, try see("figure.change").frame.midX)
+    XCTAssertGreaterThan(try see("figure.add_date").frame.midX, try see("figure.change").frame.midX)
     picture("figures-page")
     try see("proposal.changes").click()
     try see("revision.1")

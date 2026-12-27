@@ -37,11 +37,16 @@ struct MetricFields: Equatable {
     guard number != nil else {
       return "Enter an exact number with a decimal point if needed, without separators."
     }
-    let day = Date.ISO8601FormatStyle().year().month().day()
-    guard asOf.first != "0", let date = try? day.parse(asOf), day.format(date) == asOf else {
+    guard hasValidDate else {
       return "Enter the date as year-month-day, for example 2026-09-30."
     }
     return nil
+  }
+
+  var hasValidDate: Bool {
+    let day = Date.ISO8601FormatStyle().year().month().day()
+    guard asOf.first != "0", let date = try? day.parse(asOf) else { return false }
+    return day.format(date) == asOf
   }
 
   /// As with an imported cell, refuse an edit if converting it to a tracker number loses digits.
