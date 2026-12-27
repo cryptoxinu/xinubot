@@ -13,7 +13,6 @@ import {
   APP_NAMES,
   type App,
   BUILDS,
-  LOGS,
   PLACES,
   PROGRAMS,
   STAND_INS,
@@ -22,7 +21,7 @@ import {
 import { type Known, type Run, makersOf, privateIn, signedAs } from '../../update/evidence-mac.ts';
 import { ourTree, swiftParts } from '../../update/evidence-tree.ts';
 import { aboutOf, writeAll } from '../../update/evidence-write.ts';
-import { PREFIX, TEAM, stepsOf } from './evidence-fixture.ts';
+import { LOGS, PREFIX, TEAM, stepsOf } from './evidence-fixture.ts';
 
 const MACHO = Buffer.from('cffaedfe', 'hex');
 const COMMIT = 'c0'.repeat(20);
@@ -254,10 +253,10 @@ test('evidence_asked: the gates and the logs are those that GitHub names, and a 
         JSON.stringify({ check_runs: [{ ...one, app: { slug: 'x', id: 1 }, output: {} }] }),
       );
     };
-  const { logs } = (await logsSeen(ask(jobs), '77')) as { logs: Record<string, object> };
+  const { logs } = (await logsSeen(ask(jobs), '77', LOGS)) as { logs: Record<string, object> };
   assert.deepEqual(Object.keys(logs), [...LOGS]);
   assert.deepEqual(logs['host_app'], { steps: stepsOf(flow, 'host_app'), ended: true, findings: 0 });
-  await assert.rejects(logsSeen(ask(jobs.slice(1)), '77'), /the run has no job host_app_build/);
+  await assert.rejects(logsSeen(ask(jobs.slice(1)), '77', LOGS), /the run has no job host_app_build/);
 
   const { checks } = (await gatesSeen(ask([]), COMMIT)) as { checks: Record<string, object[]> };
   assert.deepEqual(checks['ci'], [

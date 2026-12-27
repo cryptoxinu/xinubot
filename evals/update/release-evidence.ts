@@ -38,7 +38,6 @@ import {
   type App,
   BUILDS,
   BY_HAND,
-  LOGS,
   PERMISSIONS,
   PLACES,
   PROGRAMS,
@@ -65,7 +64,7 @@ import {
   timeOf,
 } from './evidence-record.ts';
 import { FLOWS, type Flow, type Tree, ourTree } from './evidence-tree.ts';
-import { BEFORE, checksWrong } from './evidence-flows.ts';
+import { BEFORE, checksWrong, logsOf } from './evidence-flows.ts';
 import { type CheckRun, GATES, type Line, UNKNOWN, checkBuild, gateWrong } from './release-check.ts';
 
 export interface Given {
@@ -330,18 +329,20 @@ function leaks(c: Case, id: string): void {
 }
 
 /**
- * { logs: { <job>: { steps: [<how each step began>], ended, findings } } }: the same rules over the log of each job that ran
- * before the check. The workflow says which steps a whole log has, and `ended` is whether the runner's last words stand in it.
+ * { logs: { <job>: { steps: [<how each step began>], ended, findings } } }: the same rules over the log of each job of the
+ * workflow that signs, but for those in `UNREAD`. The workflow says which steps a whole log has, and `ended` is whether the
+ * runner's last words stand in it.
  */
 function logs(c: Case, id: string): void {
   const read = fieldsOf(c.record(id)['logs']);
-  const { jobs } = fieldsOf(parsed(c.tree.workflow('release-mac.yml')));
-  for (const job of LOGS) {
+  const flow = fieldsOf(parsed(c.tree.workflow('release-mac.yml')));
+  const jobs = fieldsOf(flow['jobs']);
+  for (const job of logsOf(flow)) {
     if (!Object.hasOwn(read, job)) throw new Unproven(`nobody read the log of ${job}`);
     const log = fieldsOf(read[job]);
     const seen = listOf(log['steps']).map(textOf);
     let at = 0;
-    for (const step of stepsOf(fieldsOf(fieldsOf(jobs)[job]))) {
+    for (const step of stepsOf(fieldsOf(jobs[job]))) {
       at = seen.indexOf(step, at) + 1;
       if (at === 0) throw new Unproven(`the log of ${job} was not read as a whole`);
     }
