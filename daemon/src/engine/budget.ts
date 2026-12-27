@@ -646,7 +646,14 @@ export class Budgets implements Budget {
       // The owner is warned of what was spent, not of what a leg may come to spend.
       const now = spent(t, l.money);
       if (l.isPart === true || l.ceiling === 0 || now * 100 < l.ceiling * NOTICE_MARK) continue;
-      this.#tell(t, 'budget.warning', { ...l, limit: l.name, spent: now });
+      if (!this.#tell(t, 'budget.warning', { ...l, limit: l.name, spent: now })) continue;
+      // One task or one automation may come near its limit every day, and says so where it stops.
+      if (l.name === 'run' || l.name === 'automation' || this.#isTold(t, 'budget.reached', l)) continue;
+      const when = pastPeriod(l.scope, this.#periods(t, this.#now(t, run)));
+      putNotice(t, {
+        code: 'budget_warning',
+        text: `${LIMIT_WORDS[l.name]}${when} is nearly used up: ${dollars(now)} of ${dollars(l.ceiling)}.`,
+      });
     }
   }
 
@@ -688,18 +695,26 @@ export class Budgets implements Budget {
     type: 'budget.warning' | 'budget.reached',
     l: { limit: string; scope: string; spent: number; ceiling: number; threadId?: string },
   ): boolean {
-    const told = t
-      .prepare(
-        `SELECT 1 AS n FROM events WHERE type = '${type}' AND json_extract(payload, '$.scope') = ?
-           AND json_extract(payload, '$.ceiling') = ?`,
-      )
-      .get([l.scope, l.ceiling]);
-    if (told !== undefined) return false;
+    if (this.#isTold(t, type, l)) return false;
     t.append({
       ...{ type, payload: { limit: l.limit, scope: l.scope, spent: l.spent, ceiling: l.ceiling } },
       ...(l.threadId === undefined ? {} : { threadId: l.threadId }),
     });
     return true;
+  }
+
+  #isTold(
+    r: Reader,
+    type: 'budget.warning' | 'budget.reached',
+    l: { scope: string; ceiling: number },
+  ): boolean {
+    const row = r
+      .prepare(
+        `SELECT 1 AS n FROM events WHERE type = '${type}' AND json_extract(payload, '$.scope') = ?
+           AND json_extract(payload, '$.ceiling') = ?`,
+      )
+      .get([l.scope, l.ceiling]);
+    return row !== undefined;
   }
 
   #creditNotice(t: Tx, provider: string): void {
@@ -790,6 +805,18 @@ const isQuiet = (stepId: string): boolean => stepId.startsWith(QUIET);
 const isAmount = (n: number): boolean => Number.isSafeInteger(n) && n >= 0;
 /** What a refusal is about when the mandate itself no longer holds. */
 const OVER = 'mandate_over';
+/** " of January" or " of January 14" for a scope of another month or day than the present one; else nothing. */
+function pastPeriod(scope: string, now: { day: Period; month: Period }): string {
+  const name = scope.slice(scope.lastIndexOf(':') + 1);
+  if (name === now.day.name || name === now.month.name) return '';
+  const isDay = name.length > now.month.name.length;
+  const date = new Date(`${isDay ? name : `${name}-01`}T00:00:00Z`);
+  const words = date.toLocaleDateString('en-US', {
+    ...{ timeZone: 'UTC', month: 'long' as const },
+    ...(isDay ? { day: 'numeric' as const } : {}),
+  });
+  return ` of ${words}`;
+}
 const isUnattended = (l: LimitName): boolean => l === 'unattended_day' || l === 'unattended_month';
 export const dollars = (micro: number): string => `$${(micro / 1_000_000).toFixed(2)}`;
 export const LIMIT_WORDS: Readonly<Record<LimitName, string>> = {

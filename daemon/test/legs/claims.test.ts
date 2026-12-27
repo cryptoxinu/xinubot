@@ -215,8 +215,16 @@ test('legs.late_bill: one that takes the month before past its mark warns once, 
   costs(w, late[0] ?? '', 0.2);
   // What is still out counts with it, as at any other time.
   assert.deepEqual(warned(), [['month:2027-01', 8.7, 10]]);
+  const words = () =>
+    x
+      .cards('notice')
+      .filter((c) => c.body['code'] === 'budget_warning')
+      .map((c) => c.body['text']);
+  const january = 'The monthly spending limit of January is nearly used up: $8.70 of $10.00.';
+  assert.deepEqual(words(), [january]);
   costs(w, late[1] ?? '', 0.8);
   assert.equal(warned().length, 1);
+  assert.deepEqual(words(), [january]);
   assert.deepEqual(stands(x, 'month'), [0, 0, 10]);
 });
 
