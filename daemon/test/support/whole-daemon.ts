@@ -454,7 +454,8 @@ export async function wholeDaemon(
       assert.deepEqual(left(), [], 'the daemon has stopped, and these timers go on');
     }));
   onEnd(t, stop);
-  if (o.unwired === undefined) requireWhole();
+  // Without the part that a test takes out, others may be out as well.
+  if (o.unwired === undefined && o.missing === undefined) requireWhole();
   if (!hasSetUp && o.again === undefined) store.tx((tx) => setUp(tx));
   mac.memory.trust(owner);
   await host.port('hostRules').ask();
