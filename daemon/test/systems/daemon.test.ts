@@ -148,7 +148,7 @@ test('system.authority, system.covered: one sheet for the addresses, and a later
   assert.deepEqual(
     [y.stored('morning-prices')?.['version'], y.asked()],
     [2, 1],
-    'the same address is on the sheet',
+    `the same address is on the sheet: ${answers(y).slice(-4).join('\n')}`,
   );
 
   assert.equal(await d.ask(thread, 'Read a second page too.'), 'needs_owner', y.back());
@@ -355,8 +355,8 @@ gives({
         await d.phone.sync();
       }
       t.diagnostic('the run is there');
-      await second.helper.call('daemon.shutdown', {});
-      await second.ended;
+      second.child.kill('SIGTERM');
+      assert.equal((await second.ended).code, 0);
       const one = (sql: string): number => d.rows(sql).length;
       assert.deepEqual(
         [
@@ -391,7 +391,17 @@ test('purge.derived: with the talk that it was made of, a system, what it kept a
     'its automation is gone',
     () => d.rows("SELECT 1 FROM automations WHERE slug GLOB 'sys-*'").length === 0,
   );
+  await until(
+    'the history is clean',
+    () => d.rows("SELECT 1 FROM meta WHERE key = 'systems_history'").length === 0,
+  );
   assert.equal(existsSync(join(d.root, 'home/bots/primary/systems/counter/system.json')), false);
+  const kept: string[] = [];
+  for await (const v of d.host.port('homeRepo').versions()) kept.push(`${v.path}\n${v.text}`);
+  assert.ok(kept.length > 0);
+  const ours = kept.filter((x) => /^\S*counter/.test(x) || x.includes("text: 'Started '"));
+  assert.deepEqual(ours, [], 'nor does any version of its files stay');
+  assert.deepEqual(d.rows("SELECT 1 FROM home_paths WHERE path GLOB '*counter*'"), []);
   assert.deepEqual(d.rows("SELECT 1 FROM cursors WHERE account_id GLOB '*counter*'"), []);
 });
 

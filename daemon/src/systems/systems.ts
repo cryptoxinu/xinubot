@@ -8,6 +8,7 @@ import { FREE_A_DAY, countFree, freeMade } from '../scheduler/free-count.ts';
 import { automationsWhere } from '../scheduler/rows.ts';
 import type { Tx } from '../store/index.ts';
 import { healthOf } from './health.ts';
+import { systemOf } from './history.ts';
 import { SYSTEM_JOB, paramsOf } from './job.ts';
 import { MANIFEST, automationSlug, folderOf, manifestText } from './manifest.ts';
 import type { SystemParts } from './parts.ts';
@@ -216,7 +217,7 @@ export class Systems {
     this.announce(t, next);
     return next;
   }
-  #clear(t: Tx, s: Stored, by: By): void {
+  #clear(t: Tx, s: SystemId, by: By): void {
     for (const a of this.#automations(t, s)) this.p.jobs().drop(t, a);
     const files = (this.p.home().view(t)?.list(folderOf(s)) ?? []).map((path) => ({ path, text: null }));
     if (files.length > 0)
@@ -252,7 +253,8 @@ export class Systems {
 
   /**
    * After a start, and after whatever may have taken something away: a system whose version is gone ends with it, a step
-   * without its automation gets it, and an automation without its system goes. Each in a transaction of its own.
+   * without its automation gets it, and an automation or a folder without its system goes. Each in a transaction of its
+   * own.
    */
   settle(): void {
     const store = this.p.store();
@@ -270,6 +272,7 @@ export class Systems {
       return [all, jobs.filter((x) => !own.has(`${x.bot}/${x.slug}`))];
     });
     for (const id of orphans) each((t) => this.p.jobs().drop(t, id));
+    for (const id of this.#folders()) each((t) => this.#forget(t, id));
     for (const { bot, slug } of all) {
       const [s, v] = store.readTx((r) => {
         const s = findSystem(r, { bot, slug });
@@ -279,6 +282,20 @@ export class Systems {
       if (v === null) each((t) => this.#end(t, s));
       else if (s.state === 'on' && this.#lacks(s, v)) each((t) => this.#steps(t, s, v, false));
     }
+  }
+  /** Those that a purge has left: it takes the rows and knows nothing of the folder. */
+  #folders(): SystemId[] {
+    return this.p.store().readTx((r) => {
+      const found = (this.p.home().view(r)?.list('bots') ?? []).flatMap((path) => systemOf(path) ?? []);
+      const each = new Map(found.map((id) => [`${id.bot}/${id.slug}`, id]));
+      return [...each.values()].filter((id) => findSystem(r, id) === null);
+    });
+  }
+  #forget(t: Tx, id: SystemId): void {
+    if (findSystem(t, id) !== null) return;
+    this.onRemoved(t, id);
+    this.#clear(t, id, { by: 'code' });
+    dropRows(t, id);
   }
   #lacks(s: Stored, v: Version): boolean {
     return this.p.store().readTx((r) => {

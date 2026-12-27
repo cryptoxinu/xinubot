@@ -139,6 +139,8 @@ export function newestVersion(r: Reader, { bot, slug }: SystemId): Version | nul
     .get([bot, slug]);
   return row === undefined ? null : versionOf(row);
 }
+export const versionsOf = (r: Reader, { bot, slug }: SystemId): Version[] =>
+  r.prepare('SELECT * FROM system_versions WHERE bot = ? AND slug = ?').all([bot, slug]).map(versionOf);
 /** A draft that is tried again is the same version, with what its newest chat was given. */
 export function putVersion(t: Tx, v: Version): void {
   t.prepare(

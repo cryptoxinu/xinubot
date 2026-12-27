@@ -15,6 +15,7 @@ import type { SandboxRunner } from '../tools/shell/runner.ts';
 import { KEEP, MADE, wireSystemTool } from '../tools/system/wire.ts';
 import { paperDays } from './book.ts';
 import { healthOf } from './health.ts';
+import { cleanHistory, oweHistory } from './history.ts';
 import { BY_HAND, SYSTEM_JOB, StepJob } from './job.ts';
 import { automationSlug } from './manifest.ts';
 import './port.ts';
@@ -38,6 +39,8 @@ export function systemsModule(o: {
   let settleNow = (): void => undefined;
   let isOpen = false;
   let isDue = false;
+  /** One after another, and the daemon stops only when the last one is over. */
+  let cleaning = Promise.resolve();
   /** After the transaction that it is called in, and once for all that happens in the meantime. */
   const settle = (): void => {
     if (!isOpen || isDue) return;
@@ -70,7 +73,12 @@ export function systemsModule(o: {
         ...{ p, runner: () => runner, fetchPage: () => h.optional('fetchPage') },
         changed: (t, id) => systems.changedOnDisk(t, id),
       });
-      settleNow = () => systems.settle();
+      settleNow = () => {
+        systems.settle();
+        cleaning = cleaning
+          .then(() => (isOpen ? cleanHistory(p) : undefined))
+          .catch((e: unknown) => h.log.error('systems.history', e));
+      };
       registerJob(SYSTEM_JOB, job.run, job.parts);
       registerTriggerSource(`registered:${BY_HAND}`, {
         everyMinutes: () => null,
@@ -133,7 +141,12 @@ export function systemsModule(o: {
       const tool = wireSystemTool(h, { systems, runner, start });
       onNoticeAction(KEEP, tool.onKeep);
       onNoticeAction(MADE, tool.onUndo);
-      h.extend('purger', (x) => x.onDone(settle));
+      h.extend('purger', (x) =>
+        x.onDone((t) => {
+          oweHistory(t, h.clock.now());
+          settle();
+        }),
+      );
       h.extend('devices', (d) =>
         d.onDisowned((t, gone) => {
           const held = systems.takeBack(t, gone);
@@ -155,7 +168,7 @@ export function systemsModule(o: {
     },
     stop() {
       isOpen = false;
-      return Promise.resolve();
+      return cleaning;
     },
   };
 }
