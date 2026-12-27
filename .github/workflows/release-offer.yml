@@ -121,6 +121,10 @@ jobs:
           trap 'rm -rf "$work"' EXIT
           fail() { echo "::error::$1"; exit 1; }
 
+          # One that was let go of (`pnpm release anew`) has another name, and nobody is ever offered it.
+          names=$(gh release list --limit 1000 --json tagName,name \
+            --jq ".[] | select(.tagName == \"$GITHUB_REF_NAME\") | .name")
+          [[ $names == "Xinu Host $version" ]] || fail 'this version was let go of, or its tag has another draft too'
           # The approval may come days later. Only the very files that were signed and checked go to a Mac.
           mkdir "$work/draft"
           gh release download "$GITHUB_REF_NAME" --dir "$work/draft"

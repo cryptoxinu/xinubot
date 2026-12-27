@@ -1,11 +1,13 @@
 import { parse } from 'yaml';
-import type { Gh } from '../owner-setup/github.ts';
+import { type Gh, endedName } from '../owner-setup/github.ts';
 import type { Pull, Run } from './facts.ts';
 
 /** What lies there for the owner. A draft is offered to nobody. */
 export interface Seen {
   version: string;
   isDraft: boolean;
+  /** Whether the owner has let go of it. Its draft stays, under a name of its own, and is never offered. */
+  isEnded?: boolean;
 }
 
 /**
@@ -18,6 +20,8 @@ export interface Wanted {
   branch: string;
   commit?: string;
   title?: string;
+  /** Only a run that has passed, also when a later one has not. */
+  hasPassed?: true;
 }
 
 /** GitHub, as far as a release needs it. The tests have a stand-in of it. */
@@ -42,6 +46,8 @@ export interface Remote {
   take(run: number, name: string, folder: string): void;
   /** Makes a published release the one that is offered. */
   offer(tag: string): void;
+  /** Marks the draft of this tag as one that is never offered. It deletes nothing, and refuses what is public. */
+  end(tag: string): void;
 }
 
 interface RunSeen {
@@ -55,6 +61,12 @@ interface RunSeen {
   head_sha: string;
   /** Nothing when a fork is gone. */
   head_repository: { full_name: string } | null;
+}
+interface ReleaseSeen {
+  id: number;
+  tag_name: string;
+  name: string | null;
+  draft: boolean;
 }
 interface JobsSeen {
   jobs: { name: string; conclusion: string | null }[];
@@ -95,7 +107,7 @@ export class GitHubRemote implements Remote {
   }
 
   run(workflow: string, wanted: Wanted): Run | undefined {
-    const { by, branch, commit, title } = wanted;
+    const { by, branch, commit, title, hasPassed } = wanted;
     const runs = by.flatMap((event) => {
       const query = new URLSearchParams({ event, branch, per_page: '100' });
       if (commit !== undefined) query.set('head_sha', commit);
@@ -109,7 +121,8 @@ export class GitHubRemote implements Remote {
       r.head_repository?.full_name.toLowerCase() === this.#repository.toLowerCase() &&
       r.head_branch === branch &&
       (commit === undefined || r.head_sha === commit) &&
-      (title === undefined || r.display_title === title);
+      (title === undefined || r.display_title === title) &&
+      (hasPassed !== true || r.conclusion === 'success');
     const [seen] = runs.filter(isMeant).sort((a, b) => b.id - a.id);
     if (seen === undefined) return undefined;
     const run = { id: seen.id, url: seen.html_url, failed: [] };
@@ -121,10 +134,14 @@ export class GitHubRemote implements Remote {
     return { ...run, state: 'red', failed };
   }
 
+  #shown(): ReleaseSeen[] {
+    return this.#get<ReleaseSeen[]>('releases?per_page=100');
+  }
   releases(): Seen[] {
-    return this.#get<{ tag_name: string; draft: boolean }[]>('releases?per_page=100').flatMap((r) => {
+    return this.#shown().flatMap((r) => {
       const version = versionOf(r.tag_name);
-      return version === undefined ? [] : [{ version, isDraft: r.draft }];
+      if (version === undefined) return [];
+      return [{ version, isDraft: r.draft, isEnded: r.draft && r.name === endedName(version) }];
     });
   }
   offered(): string | undefined {
@@ -204,6 +221,16 @@ export class GitHubRemote implements Remote {
   offer(tag: string): void {
     const { id } = this.#get<{ id: number }>(`releases/tags/${tag}`);
     this.#send('PATCH', `releases/${id}`, { make_latest: 'true' });
+  }
+  end(tag: string): void {
+    // Two drafts can have the same tag, when the job that lays it was started again.
+    const its = this.#shown().filter((r) => r.tag_name === tag);
+    if (its.length === 0) throw new Error(`${tag} has no draft any more`);
+    if (its.some((r) => !r.draft)) throw new Error(`${tag} is public, so nobody can let go of it`);
+    const name = endedName(versionOf(tag) ?? tag);
+    const body =
+      'The owner let go of this version before anybody was offered it. Its number is not used again.';
+    for (const { id } of its) this.#send('PATCH', `releases/${id}`, { name, body });
   }
 }
 
