@@ -13,6 +13,7 @@ import {
   notesDesk,
   opened,
   sheet,
+  works,
 } from '../support/fake-notes.ts';
 import { allow, signs } from '../support/fake-telegram/desk.ts';
 import { until } from '../support/scripted-client.ts';
@@ -43,13 +44,26 @@ test('notes.off_until_signed: the Mac is found, the sheet says what is read ther
   assert.equal((await look(x, id)).step?.n, 2, 'it waits');
   assert.deepEqual(signedIn(x), []);
   await allow(x, id);
-  assert.equal((await look(x, id)).status, 'ready');
+  await works(x, id);
   const { status, proof } = await look(x, id);
   assert.deepEqual([status, proof?.item], ['connected', 'Your notes can be searched there.']);
   const row = await x.phone.view(id);
   assert.equal(row?.words, 'working');
   assert.match(JSON.stringify(row), /On /, 'the row names the Mac');
   assert.equal(signedIn(x).length, 1);
+});
+
+test('notes.signed_and_away: a Mac that fell asleep over the signature leaves a row that is tried again', async (t) => {
+  const x = await notesDesk(t);
+  const { id } = await x.phone.add('apple_notes', 'personal');
+  await look(x, id);
+  x.mac.device.drop();
+  await until(() => !x.d.host.port('presence').connected(x.mac.device.id), 'the app is closed');
+  await allow(x, id);
+  await until(() => x.d.lines.some((l) => l.includes('notes.after_signature')), 'it was tried');
+  assert.notEqual((await x.phone.view(id))?.words, 'working');
+  await opened(x.d, x.mac.device);
+  assert.equal((await look(x, id)).status, 'connected', 'nothing has to be signed again');
 });
 
 test('notes.each_reason: what stands in the way on the Mac has its own sentence, and is asked again', async (t) => {
@@ -160,7 +174,7 @@ test('notes.mac_changed: a Mac or an account that is gone brings the guide back,
   assert.equal((await x.phone.view(id))?.reason, 'setup_incomplete');
   assert.equal((await look(x, id)).step?.n, 2, 'the new account waits for a signature');
   await allow(x, id);
-  await look(x, id);
+  await works(x, id);
   assert.equal((await look(x, id)).status, 'connected');
 });
 

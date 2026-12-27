@@ -160,12 +160,17 @@ export async function sheet({ d, phone }: NotesDesk, id: string): Promise<string
   };
   return pending.find((p) => p.pendingId === waits)?.diff ?? '';
 }
+/** After the signature nothing more is asked of the owner. */
+export const works = ({ d }: Pick<NotesDesk, 'd'>, id: string): Promise<void> =>
+  until(
+    () => d.rows('SELECT state FROM accounts WHERE id = ?', id)[0]?.['state'] === 'ok',
+    'the connection works by itself',
+  );
 /** The owner connects Notes and signs it on the phone. Gives the id of the connection. */
 export async function connectNotes(x: NotesDesk, space = 'personal'): Promise<string> {
   const { id } = await x.phone.add('apple_notes', space);
   assert.equal((await look(x, id)).step?.n, 2);
   await allow(x, id);
-  assert.equal((await look(x, id)).status, 'ready');
-  assert.equal((await look(x, id)).status, 'connected');
+  await works(x, id);
   return id;
 }
