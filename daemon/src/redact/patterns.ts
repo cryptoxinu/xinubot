@@ -58,6 +58,7 @@ export const ABOUT_A_VALUE: ReadonlySet<string> = new Set(
     'heavy here how if in incorrect invalid it late later like lost manager missing my needed never new not of ok okay',
     'old on open optional or please ready required reset safe same slow so still strong stuck that the there this to too',
     'undefined unknown valid weak what when where why with working wrong your broken none null true false',
+    'vergessen verloren abgelaufen olvidada olvidado perdida caducada oublié perdu expiré dimenticata scaduta persa',
   ].flatMap((line) => line.split(' ')),
 );
 /**

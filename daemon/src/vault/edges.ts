@@ -263,6 +263,13 @@ function behindName(list: readonly Token[], f: Found): number {
   }
   const colon = list.findLastIndex((t, i) => i < list.length - 1 && /\p{L}:$/u.test(t.text));
   const name = list.findLastIndex((t, i) => i < list.length - 1 && isPasswordWord(bare(t.text)));
+  // "Netz ReiherLoft, Schlüssel schilfTeich45"
+  if (
+    name < 0 &&
+    f.by === 'reader' &&
+    /^(?:key|schlüssel|clave|clé|chiave)$/.test(bare(list.at(-2)?.text ?? ''))
+  )
+    return isMade(list.at(-1)!) ? list.length - 1 : 0;
   if (name < 0)
     return colon >= 0 &&
       (saysWhat(list.slice(0, colon + 1)) ||
@@ -324,6 +331,16 @@ const isPasswordLike = (s: string): boolean =>
 function parted(text: string, f: Found): Found[] {
   if (!/^(?:password|text)$/.test(f.field) || f.by === 'form' || f.by === 'owner') return [f];
   const value = text.slice(f.start, f.end);
+  // "ebay fern_laden Kiefer52Zapfen": the place, the name there, and the password.
+  const [, place = '', user = '', pass = ''] = /^(\S+)\s+(\S+)\s+(\S+)$/u.exec(value) ?? [];
+  if (NAMES_A_SERVICE.test(place) && /[_.\d@-]/.test(user) && isUserName(user) && isPasswordLike(pass)) {
+    const [from, to] = [f.start + value.indexOf(user, place.length), f.end - pass.length];
+    const both = { ...sure(f), kind: 'login' as const };
+    return [
+      { ...both, start: from, end: from + user.length, field: 'user' },
+      { ...both, start: to, field: 'password' },
+    ];
+  }
   const around = `${text.slice(0, f.start)} ${text.slice(f.end)}`;
   const isLogin = SIGNS_IN.test(around) || NAMES_A_SERVICE.test(around);
   const [, name = '', join = '', secret = ''] =

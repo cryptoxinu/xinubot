@@ -14,7 +14,7 @@ import { type Found, type FoundBy, isSecretField } from './kinds.ts';
 import { isListed } from './listed.ts';
 export type { Before, Found };
 export { contextOf };
-import { isDay, isMoment, isSeason } from './moment.ts';
+import { isDay, isInDate, isMoment, isSeason } from './moment.ts';
 import { nextSentence } from './next-sentence.ts';
 import { isPhone } from './phone.ts';
 import { MOST_FINDS, limited } from './limit.ts';
@@ -254,7 +254,7 @@ function read(text: string, said: string, isMarked: boolean, before?: Before): F
   const byWord = isMarked ? [...named.filter((f) => isTold(said, list, f)), ...cells(text)] : named;
   const signed = byWord
     .filter((f) => f.kind !== 'code' || !isPhone(said, list, f))
-    .filter((f) => !isMoment(text.slice(f.start, f.end), text))
+    .filter((f) => !isMoment(text.slice(f.start, f.end), text) && !isInDate(text, f))
     .filter((f) => f.kind !== 'bank' || !isDay(text.slice(f.start, f.end)))
     .filter((f) => f.kind !== 'code' || !isSeason(text.slice(f.start, f.end), text.slice(0, f.start)))
     .map((f) => withSigns(list, f))

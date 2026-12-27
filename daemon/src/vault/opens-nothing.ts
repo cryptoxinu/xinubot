@@ -1,5 +1,5 @@
 import { cueOf, isPasswordWord } from './cues.ts';
-import { isMoment } from './moment.ts';
+import { isInDate, isMoment } from './moment.ts';
 import { type Token, bare, hasDigit, tokens, wordSet } from './text.ts';
 
 /*
@@ -20,6 +20,8 @@ interface Thing {
   value: RegExp;
   /** What the message has to speak of as well. */
   about?: RegExp;
+  /** Only where nothing in the message is a word for a secret or a lock. */
+  alone?: true;
 }
 
 /** Between the word for a thing and its number: "is", "number", "code". */
@@ -63,6 +65,11 @@ const THINGS: readonly Thing[] = [
       'post ?codes?|zip(?: code)?|postal code|plz|postleitzahl|code postal|código postal|codice postale|cap',
     ),
     value: /^[A-Z\d]{2,5}(?:[ -][A-Z\d]{2,4})?$/,
+  },
+  {
+    before: words('rooms?|suite|seats?|zimmer|platz|sitz|habitación|asiento|chambre|place|stanza|posto'),
+    value: /^[A-Z]?\d{1,4}[A-Z]?$/,
+    alone: true,
   },
   {
     // "Type in 1987" is none.
@@ -112,18 +119,47 @@ const SAYS_LITTLE = /^(?:id|codes?|código|codice|insurance|licen[cs]e|passport|
 const saysCode = (said: string): boolean =>
   /(?<!\p{L})(?:codes?|código|codice|digicode|pin)\s*(?:is|ist|es|est|è|:)?\s*$/iu.test(said);
 
+/** "2210 7731" of "meeting id 884 2210 7731", and "Meeting-ID 884 2210 7731": the number, and all of it. */
+function wholeNumber(text: string, p: Place): Place {
+  const said = text.slice(p.start, p.end).split(/(?<=\s)(?=\S)/);
+  const first = said.findIndex((word) => !/\p{Ll}/u.test(word));
+  const start = p.start + said.slice(0, Math.max(0, first)).join('').length;
+  const lead =
+    /(?<![\p{L}\d])(?:(?!PIN|PUK|TAN|WPA|KEY)[A-Z\d]{1,4}[ -])+$/u.exec(text.slice(0, start))?.[0].length ??
+    0;
+  const rest = /^(?:[ -][A-Z\d]{2,4})+(?![\p{L}\d])/u.exec(text.slice(p.end))?.[0].length ?? 0;
+  return { start: start - lead, end: p.end + rest };
+}
+/** "L’alarme du magasin de peinture est 7016": the number is of the lock, and the thing only says where that is. */
+const isOfALock = (lead: string, between: string): boolean => {
+  const own = lead.split(',').at(-1) ?? '';
+  return (
+    /\s(?:is|ist|es|est|è)\s*$/iu.test(between) &&
+    /\s(?:of|for|at|by|von|vom|des|der|du|de|del|della|di)\s/iu.test(own) &&
+    namesSecret(own)
+  );
+};
+
 /** Whether what stands there has a name or a number of its own that lets nobody in. */
 export function opensNothing(text: string, p: Place): boolean {
+  if (isThingAt(text, p)) return true;
+  const whole = wholeNumber(text, p);
+  return (whole.start !== p.start || whole.end !== p.end) && isThingAt(text, whole);
+}
+function isThingAt(text: string, p: Place): boolean {
   const value = text.slice(p.start, p.end).replace(/[.,;:!?]+$/, '');
   const [lead, rest] = [clauseBefore(text, p.start), text.slice(p.end, p.end + 60)];
   if (NAME_OF_A_NETWORK.test(lead) && !namesSecret(lead)) return true;
   if (!hasDigit(value)) return A_SAYING.test(lead) && !tokens(text).some((t) => isPasswordWord(bare(t.text)));
-  return THINGS.some(({ before, after, value: form, about }) => {
+  return THINGS.some(({ before, after, value: form, about, alone }) => {
     if (!form.test(value) || (about !== undefined && !about.test(text))) return false;
+    if (alone === true && (namesSecret(text) || /(?<!\p{L})\p{L}*(?:code|pin)s?(?!\p{L})/iu.test(text)))
+      return false;
     if (after !== undefined) return after.test(rest) && !namesSecret(lead) && !saysCode(lead);
     const m = before?.exec(lead);
     if (m === undefined || m === null) return false;
     const between = lead.slice(m.index);
+    if (isOfALock(lead.slice(0, m.index), between)) return false;
     const isItsCode = /^(?:product|produkt|post|zip|postal|código postal|code postal|plz|sku)/iu.test(
       between,
     );
@@ -141,7 +177,7 @@ const THE = wordSet(
 export function isBeside(text: string, p: Place, known: readonly Place[], list: readonly Token[]): boolean {
   if (!known.some((k) => k.end <= p.start)) return false;
   const value = text.slice(p.start, p.end);
-  if (isMoment(value, text)) return true;
+  if (isMoment(value, text) || isInDate(text, p)) return true;
   if (hasDigit(value) || !/[,.;!?]\s*$/.test(text.slice(0, p.start))) return false;
   const own = list.filter((t) => t.start >= p.start && t.end <= p.end + 1).map((t) => bare(t.text));
   return own.length >= 3 && own.slice(1, 3).some((w) => THE.has(w));

@@ -30,11 +30,28 @@ const MONTHS = [
     ),
   ),
 ].join('|');
-/** "June 2032", "until March 2027", "12. Mai 2019", "junio de 2032": a day or a month with its year. */
-const MONTH_AND_YEAR = new RegExp(
-  String.raw`^(?:\p{L}+[ :]+){0,3}(?:\d{1,2}(?:st|nd|rd|th|\.|er)?[ ]+(?:de |of )?)?(?:${MONTHS})\.?(?:,| de)?[ ]+(?:\d{1,2},? )?(?:19|20)\d\d$`,
-  'iu',
+/** "June 2032", "12. Mai 2019", "junio de 2032", "01-10-2026", "2026-10-01": a day, or a month with its year. */
+const DATES = new RegExp(
+  [
+    String.raw`(?<![\p{L}\d])(?:\d{1,2}(?:st|nd|rd|th|\.|er)? +(?:de |of )?)?(?:${MONTHS})\.?(?:,| de)? +(?:\d{1,2}(?:st|nd|rd|th)?,? +)?(?:19|20)\d\d(?!\d)`,
+    String.raw`(?<![\d./-])(?:0?[1-9]|[12]\d|3[01])([./-])(?:0?[1-9]|[12]\d|3[01])\1(?:19|20)\d\d(?![\d/-])`,
+    String.raw`(?<![\d./-])(?:19|20)\d\d-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?![\d/-])`,
+  ].join('|'),
+  'giu',
 );
+/** "The password is", "PIN:", "code", right before it: whatever stands there is meant as the secret. */
+const CALLED_ONE =
+  /(?<!\p{L})(?:pass(?:word|wort|code|phrase)|kennwort|contraseña|mot de passe|answer|antwort|respuesta|réponse|risposta|secret|key|login|codes?|pin|combo|combination|kombination|código|clave|codice)(?:[^.,;!?\n]{0,60}(?:\s(?:is|ist|es|est|è|lautet)|[:=]))?\s*["'“„]?$/iu;
+
+/** Whether this is a date of the message, or a part of one: "2032" of "expires June 2032", "until March 2027". */
+export const isInDate = (text: string, { start, end }: { start: number; end: number }): boolean =>
+  [...text.matchAll(DATES)].some((m) => {
+    const [from, to] = [m.index, m.index + m[0].length];
+    // As a whole message it answers something, and nobody here knows what.
+    if (end > to || end <= from || m[0] === text.trim()) return false;
+    const lead = text.slice(start, from);
+    return /^(?:\p{L}+[ :]+){0,3}$/u.test(lead) && !CALLED_ONE.test(text.slice(0, from));
+  });
 
 /** "1983-04-25" */
 export const isDay = (value: string): boolean =>
@@ -53,7 +70,6 @@ export const isMoment = (value: string, said: string): boolean =>
   (LEADS.test(value) && !hasDigit(value)) ||
   WHILE.test(value) ||
   ORDINAL.test(value) ||
-  (MONTH_AND_YEAR.test(value) && !NAMES_A_CODE.test(value)) ||
   (CLOCK.test(value) && (OF_A_DAY.test(said) || SETS_A_CLOCK.test(said)) && !NAMES_A_CODE.test(said));
 /** "Alarm for tomorrow": a clock, and what comes next is a time. */
 export const isOfAClock = (text: string): boolean =>

@@ -3,6 +3,7 @@ import { describe, test } from 'node:test';
 import { isTwofold, shorter } from '../../src/vault/edges.ts';
 import { recognise, withReader } from '../../src/vault/recognise.ts';
 import type { Found } from '../../src/vault/kinds.ts';
+import { marks } from '../../src/vault/reader/marks.ts';
 
 /*
  * Where a value begins and ends, sign for sign (L80b, rule 27d). A value with two readings is written `whole ~ shorter`.
@@ -91,8 +92,25 @@ describe('edges: code alone', () => {
       ['the wifi is called Alder Loft 31'],
       ['the insurance number to ring is 0800 555 0134'],
       ['the passport expires in June 2031'],
+      ['the van in front of the garage has the plate K WT 3180'],
+      ['the tablet password is theirs. They keep it.'],
+      ['the router password is somewhere (I think)'],
+      ['Hulu-Passwort: verloren. Den Rest mache ich später.'],
+      ['the alarm of the shop for paint is 6035', '6035'],
+      ['door code 7305, second floor, ring twice', '7305'],
     ]);
   });
+});
+
+test('edges.reader: a part of a date or of a longer number, and what stands before the colon, are none', () => {
+  const marked = (text: string, ...answer: string[]): string[] => said(text, marks(text, answer, []));
+  assert.deepEqual(marked('permit renewed, expires August 2033', '2033'), []);
+  assert.deepEqual(marked('Pass erneuert, läuft am 3. März 2033 ab', '2033'), []);
+  assert.deepEqual(marked('meeting id 731 5520 9046, starts at nine', '5520 9046'), []);
+  assert.deepEqual(marked('Meeting-ID 731 5520 9046, Beginn um neun', 'Meeting-ID 731 5520 9046'), []);
+  assert.deepEqual(marked('signing in to Etsy: Tern8Willow', 'Etsy', 'Tern8Willow'), ['Tern8Willow']);
+  assert.deepEqual(marked('the password is June 2033', 'June 2033'), ['June 2033']);
+  assert.deepEqual(marked('the security answer is 3 March 1981', '3 March 1981'), ['3 March 1981']);
 });
 
 test('edges.reader: where the reader names less than code took, both readings are kept', () => {
