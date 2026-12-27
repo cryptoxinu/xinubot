@@ -51,7 +51,7 @@ export const people: Part = {
       'the people are not as the owner has joined and parted them',
     );
     const picked = encodeURIComponent(JSON.stringify([LENA.address]));
-    const parts = await w.d.phone.call('GET', `/entities/${String(moss)}/parts?handles=${picked}`);
+    const parts = await w.d.phone.call('GET', `/entities/${moss as string}/parts?handles=${picked}`);
     assert.deepEqual(
       [parts['picked'], parts['rest']].map((p) => saidOf(p as JsonObject)),
       [

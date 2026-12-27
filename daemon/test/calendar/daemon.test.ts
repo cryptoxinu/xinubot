@@ -374,7 +374,7 @@ test('daemon.people_seen_inside: what changed in one of several who are one is a
   const card = { id: 'c', name: 'Dora', emails: ['dora@post.example'], phones: [] };
   d.store.tx((tx) => people.ofCard(tx, { space: 'personal', account: `acc_${'0'.repeat(26)}` }, card));
   await assert.rejects(
-    post(cleo, 'merge', { from: String(dora['entityId']), ...seen(await person(cleo), dora) }),
+    post(cleo, 'merge', { from: bots?.entityId ?? '', ...seen(await person(cleo), dora) }),
     { code: 'conflict' },
   );
 });

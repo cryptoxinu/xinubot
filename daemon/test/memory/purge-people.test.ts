@@ -123,6 +123,28 @@ test('purge.people: what a forgotten address book said of somebody goes, and wha
   assert.equal(x.store.readTx((r) => people.find(r, WORK, 'Dana'))[0]?.entityId, dana);
 });
 
+test('purge.people: two whom the owner knows and has joined are the same two after a book is forgotten', async (t) => {
+  for (const picked of ['dana', 'ben']) {
+    const { x, people, knows, reads } = await begun(t);
+    const [dana, ben] = [knows('Dana Reed', 'dana'), knows('Ben Holt', 'ben')];
+    // One of them has a card too, and nothing in it is new.
+    reads(ACCOUNT, card('c1', 'Dana Reed', 'dana'));
+    x.tx((tx) => people.merge(tx, dana, ben, 'owner'));
+    await forget(x, `from:${ACCOUNT}`);
+    x.tx((tx) => people.split(tx, dana, [handleFrom(`${picked}@post.example`)]));
+    assert.deepEqual(
+      x.store.readTx((r) => [dana, ben].map((id) => people.get(r, WORK, id)?.name)),
+      ['Dana Reed', 'Ben Holt'],
+      picked,
+    );
+    assert.deepEqual(
+      x.store.readTx((r) => [dana, ben].map((id) => people.get(r, WORK, id)?.handles.map((h) => h.value))),
+      [['dana@post.example'], ['ben@post.example']],
+      picked,
+    );
+  }
+});
+
 test('purge.people: what another address book has as well stays, whichever of them made the row', async (t) => {
   const { x, people, reads, all } = await begun(t);
   const dana = reads(ACCOUNT, card('c1', 'Dana Reed', 'dana', 'quokkatown'));
