@@ -580,7 +580,7 @@
       You can take this back at any time with one tap.
       thing_setting send.known: not set -> "send" (loosens)
       People you have written to: send without showing you first.
-      In this version full access lets no bot send by itself, so a message still waits for you, unless a permission that you signed covers it. A tool of an outside service can also send one for a bot whose own mode is to work without asking. This choice counts once you have signed for a version that can send.
+      In this version full access lets no bot send by itself, so a message still waits for you, unless a permission that you signed covers it. A tool of an outside service can also send one for a bot whose own mode is to work without asking, unless that tool is "Off" or set to "Ask each time". This choice counts once you have signed for a version that can send.
       """
 
     /// The same when a new version can do more than was signed for.

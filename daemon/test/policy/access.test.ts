@@ -88,7 +88,10 @@ test('access.words: the mode of the bot is named where it lets something go, and
   assert.match(wordsOfNever('mcp:*.*') ?? '', /unless you signed that it only reads/);
   // The setting of the tool itself comes before the mode, and one that writes to people begins as "Off".
   assert.match(wordsOfNever('mcp:*.*') ?? '', /set to "Ask each time" asks at every call/);
-  assert.match(wordsOfNever('mcp:*.*') ?? '', /"Off" stays off, and a new one whose name says that it sends, posts/);
+  assert.match(
+    wordsOfNever('mcp:*.*') ?? '',
+    /"Off" stays off, and a new one whose name says that it sends, posts/,
+  );
   // Whatever comes from a tab is text from outside, so no mode answers a press: `errand.full_access`.
   assert.doesNotMatch(wordsOfNever('browser.act') ?? '', /own mode/);
   const lookup = 'looking something up on a site where you told it to look or signed in for it';
