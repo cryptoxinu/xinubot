@@ -3,7 +3,14 @@ import { XinuError } from '../errors.ts';
 import { accessCovers } from '../policy/access.ts';
 import { spacesOf } from '../policy/settings.ts';
 import { Tools } from '../tools/registry.ts';
-import { type Automation, type Trigger, addressesOf, automationText, isTimed } from './automation.ts';
+import {
+  type Automation,
+  type Job,
+  type Trigger,
+  addressesOf,
+  automationText,
+  isTimed,
+} from './automation.ts';
 import { type Rights, digestOf, rightsOf } from './digest.ts';
 import { formOf } from './forms.ts';
 import { LEARNING, LEARN_LOOP } from './offer.ts';
@@ -37,11 +44,11 @@ export function isWanted(r: Reader, a: Automation): boolean {
   return now !== null && automationText(now) === automationText(a);
 }
 
-/** A source whose values code compares, without an account behind it. */
+/** A source whose values code compares, without an account behind it, and the things of the house. */
 const isPlain = (t: Trigger): boolean =>
   t.kind === 'group'
     ? t.any.every(isPlain)
-    : isTimed(t) || (t.kind === 'event_source' && t.source.type === 'web');
+    : isTimed(t) || t.kind === 'house' || (t.kind === 'event_source' && t.source.type === 'web');
 
 /**
  * Rule 60: it calls no model, has no tool, reads and writes nothing of the owner's and tells only the owner. Whether each
@@ -51,9 +58,15 @@ export function isFree(a: Automation, bot: string, given: readonly { url: string
   if (a.prompt !== undefined || a.task !== undefined || a.tools.length > 0 || a.budget.perRunMicro > 0)
     return false;
   if (formOf(a, bot) !== 'code' || !isPlain(a.trigger)) return false;
-  if (a.job !== undefined && findJob(a.job.runner)?.effectOf?.(a.job.params) !== 'free') return false;
+  if (a.job !== undefined && !['free', 'tap'].includes(effectOf(a.job))) return false;
   return addressesOf(a).every((url) => given.some((g) => g.url === url));
 }
+
+const effectOf = ({ runner, params }: Job): 'free' | 'tap' | 'asks' =>
+  findJob(runner)?.effectOf?.(params) ?? 'asks';
+/** It runs without a signature like one that is free, and no bot turns it on: that takes a tap of the owner's (R-478). */
+export const takesTap = (a: Automation, bot: string): boolean =>
+  a.job !== undefined && effectOf(a.job) === 'tap' && isFree(a, bot, []);
 
 /** Why it may not start now. `archived` and `held` wait; what is `disabled` or over does not come back by itself. */
 export type Refusal =
