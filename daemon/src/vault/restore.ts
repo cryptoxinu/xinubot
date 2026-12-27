@@ -65,7 +65,7 @@ const openCards = (r: Reader): { id: string; threadId: string; body: NoticeCard 
   r
     .prepare(
       `SELECT id, thread_id, body FROM cards
-       WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = ? ORDER BY id`,
+       WHERE kind = 'notice' AND state = 'open' AND json_extract(body, '$.code') = ? ORDER BY rowid`,
     )
     .all([WERE_ALWAYS])
     .map((c) => ({

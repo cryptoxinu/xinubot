@@ -109,7 +109,7 @@ export function askSecretTool(o: { store: () => Store; labels: (threadId: string
         const row = t
           .prepare(
             `SELECT id, state, body FROM cards WHERE run_id = ? AND thread_id = ? AND kind = 'secret_form'
-             ORDER BY id DESC LIMIT 1`,
+             ORDER BY rowid DESC LIMIT 1`,
           )
           .get([ctx.runId, ctx.threadId]);
         if (row === undefined) return null;
