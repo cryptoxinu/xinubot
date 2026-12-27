@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import type { DraftCard, JsonObject } from '@xinu/proto';
+import { validateHandoffAnswer } from '@xinu/proto/validators';
 import type { DaemonModule } from '../../../src/host.ts';
 import { FixtureChannel } from '../../fakes/fixture-channel.ts';
 import type { Seen, Turn } from '../../support/scripted-provider/script.ts';
@@ -45,9 +46,22 @@ const passesOn = (brief: string): Turn =>
   finds('draft_message', 'draft', { channel: 'text', recipients: [NORA], brief });
 
 /** The draft is as the owner left it, and the next one to that person is written like it. */
-async function holds(w: World, { thread, voice }: JsonObject): Promise<{ id: string; body: DraftCard }> {
+async function holds(
+  w: World,
+  { thread, voice, handoff }: JsonObject,
+): Promise<{ id: string; body: DraftCard }> {
   const { id, body } = cardIn(w, thread as string);
   assert.deepEqual([body.text, body.voice], [OWN, voice], 'the draft is not as the owner left it');
+  // Older installations kept the draft alone.
+  if (handoff !== undefined) {
+    assert.ok(typeof handoff === 'string');
+    const [copy] = w.d.rows(
+      'SELECT state FROM handoffs WHERE id = ? AND draft_id = ?',
+      handoff,
+      body.draftId,
+    );
+    assert.equal(copy?.['state'], 'not_sent', 'the owner said this copy did not go');
+  }
   const known = w.d.rows(
     'SELECT name, audience FROM entities WHERE audience_confirmed = 1 AND name = ?',
     NORA.entity,
@@ -91,7 +105,12 @@ export const drafts: Part = {
       handle: NORA.handle,
       audience: 'friend',
     });
-    return { thread, voice: body.voice };
+    const { rev } = cardIn(w, thread).body;
+    const copy = await d.phone.answer(id, { action: 'handoff', rev });
+    assert.ok(validateHandoffAnswer(copy));
+    assert.deepEqual([copy.participants, copy.text], [[NORA.handle], OWN]);
+    await d.phone.answer(id, { action: 'not_sent', handoffId: copy.id });
+    return { thread, voice: body.voice, handoff: copy.id };
   },
   async tries(w, found) {
     const { id, body } = await holds(w, found);

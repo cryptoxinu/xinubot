@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import type { JsonObject, NewBotAnswer } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
-import { validateComputerChanged, validateComputerInfo } from '@xinu/proto/validators';
+import { validateComputerChanged, validateComputerInfo, validateReadyDone } from '@xinu/proto/validators';
 import { PROTOCOL } from '@xinu/proto/wire';
 import { automationApp } from '../support/automation-app.ts';
 import { automation } from '../support/automations.ts';
@@ -175,6 +175,13 @@ async function doesMore(w: World): Promise<void> {
       const { slug } = await app.remind({ text: 'Water the fern', at: '30m' });
       await app.reminder(slug, { state: 'remove' });
       await phone.change('POST', '/reminders/dayparts', { part: 'morning', time: '07:30' });
+    },
+    async ready() {
+      const about = 'the ferry timetable';
+      const trial = { bot: 'primary', space: 'personal', act: 'try', at: '07:30', about };
+      const preview = await phone.change('POST', '/automations/ready/morning-brief', trial);
+      assert.ok(validateReadyDone(preview));
+      assert.ok(preview.message?.includes(about));
     },
     async hook() {
       await d.host.need('triggers');

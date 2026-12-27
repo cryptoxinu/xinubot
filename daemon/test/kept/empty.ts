@@ -5,7 +5,6 @@
 const LATER = 'nothing writes it yet';
 const PASSING = 'only for a while, and made again when it is needed';
 export const EMPTY: Readonly<Record<string, string>> = {
-  handoffs: LATER,
   ...{ wiki_pages: LATER, wiki_sources: LATER, wiki_links: LATER, wiki_lines: LATER, wiki_nights: LATER },
   telegram_messages: LATER,
   ...{ leases: PASSING, breakers: PASSING, cache: PASSING, vectors: PASSING },
