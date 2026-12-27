@@ -58,8 +58,15 @@ test('x.public: a post and an answer ask although messages to known people go un
     await x.d.phone.change('POST', '/policy/confirm', { authority: { ...authority } });
   };
   const question = x.x.add({ by: x.other, text: `@${x.me.handle} is there cake?`, names: [x.me.id] });
-  const judged = async (text: string, answers?: string) => {
+  const judged = async (text: string, { answers, learnt }: { answers?: string; learnt?: true } = {}) => {
     const s = await x.draft(text, answers === undefined ? {} : { answers });
+    // As if its voice had learnt from five texts of the owner.
+    if (learnt === true)
+      x.d.store.tx((tx) =>
+        tx
+          .prepare("UPDATE drafts SET context = json_set(context, '$.accepted', 5) WHERE id = ?")
+          .run([s.draftId]),
+      );
     const { answer, rules } = decisionOf(x, (await x.prepare(s, text)).actionId);
     return { answer, rules: rules.map((r) => r.ruleId) };
   };
@@ -67,12 +74,15 @@ test('x.public: a post and an answer ask although messages to known people go un
   const shown = { answer: 'ask', rules: ['floor.first_contact', 'full_access.show.kind.public'] };
   assert.deepEqual(await judged('A first word.'), shown);
   for (const kind of ['known', 'wrote_first', 'new', 'group', 'site']) await setKind(kind);
-  assert.deepEqual(await judged('A second word.'), shown);
+  assert.deepEqual(await judged('A second word.', { learnt: true }), shown);
   // An answer was written with somebody else's words in view, and that asks by itself.
   const under = { ...shown, rules: [...shown.rules, 'tight.untrusted', 'tight.disclosure'] };
-  assert.deepEqual(await judged('There is cake.', question.id), under);
+  assert.deepEqual(await judged('There is cake.', { answers: question.id }), under);
   await setKind('public');
-  assert.deepEqual(await judged('A third word.'), { answer: 'allow', rules: ['full_access.send.public'] });
+  // Until then a draft in any voice is shown first (R-119), and with it the choice for the public counts.
+  assert.deepEqual((await judged('A third word.')).rules, ['floor.first_contact', 'full_access.show.draft']);
+  const goes = { answer: 'allow', rules: ['full_access.send.public'] };
+  assert.deepEqual(await judged('A fourth word.', { learnt: true }), goes);
   assert.equal(postings(x.x), 0);
 });
 
