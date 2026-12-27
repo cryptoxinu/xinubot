@@ -73,8 +73,6 @@ export interface SignSource {
   open(types: readonly SignType[], tell: (s: Sign) => void): () => void;
   /** Asks once more: the owner has opened a search. It fails when nothing could be asked. */
   ask(): Promise<void>;
-  /** Asks once more: the owner has opened a search. */
-  ask(): void;
   /**
    * Asks who announces this type, and tells each answer with the address that it came from, also one that was told
    * before. Only an answer that says by itself where the thing is and what it is counts. The answer ends it.
