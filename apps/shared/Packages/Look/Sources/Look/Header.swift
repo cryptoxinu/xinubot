@@ -110,8 +110,7 @@ public struct NamePill: View {
     }
     .buttonStyle(.plain)
     .animation(Motion.unless(reduceMotion, Motion.settle), value: isLive)
-    .accessibilityElement(children: .ignore)
-    .accessibilityAddTraits([.isButton, .isHeader])
+    .accessibilityAddTraits(.isHeader)
     .accessibilityLabel(
       [title, bot.name, state.word, line].compactMap(\.self).joined(separator: ", ")
     )
@@ -413,8 +412,9 @@ public struct SearchField: View {
       Image(systemName: "magnifyingglass").font(Letters.fieldSymbol).foregroundStyle(Tint.text2)
         .accessibilityHidden(true)
       TextField("Search", text: $text).textFieldStyle(.plain).font(Letters.message)
+        .takesClicks(across: Space.card, down: Space.ten)
         .focused(isTyping).submitLabel(.search)
-        .accessibilityIdentifier(id)
+        .accessibilityLabel("Search").accessibilityIdentifier(id)
     }
     .dynamicTypeSize(...DynamicTypeSize.accessibility3)
     .padding(.horizontal, Space.card).frame(maxWidth: .infinity)

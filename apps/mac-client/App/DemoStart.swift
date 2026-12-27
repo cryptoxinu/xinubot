@@ -14,6 +14,10 @@
     let trouble: Demo.Trouble
     let pace: Duration
     let isDark: Bool?
+    /// Faces that move all the time would keep a test waiting for a quiet window.
+    let isStill: Bool
+    /// As the owner asks for it in the settings of the system.
+    let wantsContrast: Bool
     /// Changes the size of everything in the window once it stands, as a factor: "1.4".
     let size: CGFloat?
     /// What the window shows: "bot.mara", "inbox", "vault", "can-do.atlas".
@@ -23,14 +27,19 @@
     /// it shows too.
     let layers: [Substring]
     let picture: WindowPicture?
+    static let go = Notification.Name("dev.example.xinubot.demo.go")
+    static let there = Notification.Name("dev.example.xinubot.demo.there")
 
     @MainActor static let asked: DemoStart? = {
       let environment = ProcessInfo.processInfo.environment
       guard let scenario = environment["XINU_DEMO"].flatMap(Demo.Scenario.init) else { return nil }
+      if environment["XINU_CONTRAST"] == "1" { Compat.showsMoreContrast.withLock { $0 = true } }
       return DemoStart(
         scenario: scenario, trouble: Demo.Trouble(environment["XINU_TROUBLE"] ?? ""),
         pace: .milliseconds(environment["XINU_PACE"].flatMap(Int.init) ?? 60),
         isDark: environment["XINU_DARK"].map { $0 == "1" },
+        isStill: environment["XINU_STILL"] == "1",
+        wantsContrast: environment["XINU_CONTRAST"] == "1",
         size: environment["XINU_TEXT"].flatMap(Double.init).map { CGFloat($0) },
         place: environment["XINU_PLACE"],
         layers: (environment["XINU_LAYER"] ?? "").split(separator: ","),
@@ -49,6 +58,9 @@
           client: demo.client, scanner: demo.scanner, desk: desk, extras: demo.screens
         )
         .preferredColorScheme(start.isDark.map { $0 ? .dark : .light })
+        // For what is drawn with a line instead of glass. The colours have a switch of their own.
+        .transformEnvironment(\._colorSchemeContrast) { if start.wantsContrast { $0 = .increased } }
+        .environment(\.avatarsHoldStill, start.isStill)
         .environment(\.inventedCode, start.picture == nil ? nil : Demo.inventedCode)
         .task { await arrange() }
       } else {
@@ -68,6 +80,39 @@
       if let size = start.size { TextSize.shared.show(size) }
       for layer in start.layers where !pairs { desk.show(layer: String(layer)) }
       await start.picture?.take()
+      await follow()
+    }
+
+    /// A test looks at one page after the other: "bot.mara+sign@2" is a page, what lies beside it or over it, and the
+    /// size of the letters. The same words come back once it stands there, and "ready" when the first one may come.
+    private func follow() async {
+      let center = DistributedNotificationCenter.default()
+      let (orders, send) = AsyncStream<String>.makeStream()
+      let observer = center.addObserver(forName: DemoStart.go, object: nil, queue: nil) { note in
+        if let order = note.object as? String { send.yield(order) }
+      }
+      defer { center.removeObserver(observer) }
+      center.postNotificationName(
+        DemoStart.there, object: "ready", userInfo: nil, deliverImmediately: true)
+      for await order in orders {
+        let (page, size) = Self.halves(order, "@")
+        let (place, layer) = Self.halves(page, "+")
+        desk.clear()
+        TextSize.shared.show(Double(size).map { CGFloat($0) } ?? 1)
+        desk.show(place)
+        try? await Task.sleep(for: .milliseconds(600))
+        if !layer.isEmpty {
+          desk.show(layer: layer)
+          try? await Task.sleep(for: .milliseconds(700))
+        }
+        center.postNotificationName(
+          DemoStart.there, object: order, userInfo: nil, deliverImmediately: true)
+      }
+    }
+
+    private static func halves(_ words: String, _ mark: Character) -> (String, String) {
+      let parts = words.split(separator: mark, maxSplits: 1).map(String.init)
+      return (parts.first ?? "", parts.count > 1 ? parts[1] : "")
     }
 
     private func wait(for isDone: () -> Bool) async {

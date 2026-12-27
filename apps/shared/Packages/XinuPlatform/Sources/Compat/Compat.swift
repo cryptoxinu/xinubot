@@ -1,5 +1,6 @@
 import ImageIO
 import SwiftUI
+import Synchronization
 
 #if canImport(UIKit)
   import UIKit
@@ -110,6 +111,20 @@ public enum Compat {
     }
   }
 
+  #if DEBUG
+    /// More contrast for a demo and for tests of the Mac. Only the system can make an appearance that has it, and then
+    /// for the whole Mac.
+    public static let showsMoreContrast = Mutex(false)
+  #endif
+
+  private static var isStrongAnyway: Bool {
+    #if DEBUG
+      showsMoreContrast.withLock { $0 }
+    #else
+      false
+    #endif
+  }
+
   /// A colour with one value for light and one for dark, each `0xRRGGBB`, and with how much of it is seen in each.
   /// `contrast` holds the two parts for the owner who asked the system for more contrast.
   public static func colour(
@@ -129,11 +144,12 @@ public enum Compat {
           let match = appearance.bestMatch(from: [
             .aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,
           ])
+          let part = isStrongAnyway ? strong : opacity
           return switch match {
-          case .darkAqua: rgb(dark, opacity.dark)
+          case .darkAqua: rgb(dark, part.dark)
           case .accessibilityHighContrastAqua: rgb(light, strong.light)
           case .accessibilityHighContrastDarkAqua: rgb(dark, strong.dark)
-          default: rgb(light, opacity.light)
+          default: rgb(light, part.light)
           }
         })
     #endif
@@ -155,6 +171,13 @@ public enum Compat {
     CGFloat((value >> shift) & 0xFF) / 255
   }
 }
+
+#if os(macOS)
+  extension EnvironmentValues {
+    /// The native composer and the SwiftUI controls leave the same part of the window.
+    @Entry var entryEscape: (@MainActor () -> Void)?
+  }
+#endif
 
 extension View {
   /// Titles in the bar on the iPhone; a Mac window has its own.
@@ -185,11 +208,11 @@ extension View {
   }
 
   /// The Escape key of a Mac.
-  @ViewBuilder public func onEscape(_ act: @escaping () -> Void) -> some View {
+  @ViewBuilder public func onEscape(_ act: @escaping @MainActor () -> Void) -> some View {
     #if os(iOS)
       self
     #else
-      onExitCommand(perform: act)
+      onExitCommand { act() }.environment(\.entryEscape, act)
     #endif
   }
 

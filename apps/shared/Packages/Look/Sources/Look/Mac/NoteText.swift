@@ -39,6 +39,8 @@ public struct NoteText: View {
           }
         }
         .accessibilityElement(children: .combine)
+        // Words alone are text by themselves. With the chip among them they are not.
+        .accessibilityAddTraits(step.fromVault == nil ? [] : .words)
       }
       if let added {
         HStack(alignment: .firstTextBaseline, spacing: Space.ten) {
@@ -89,6 +91,7 @@ public struct AskField: View {
     let isReady = !text.trimmingCharacters(in: .whitespaces).isEmpty
     HStack(spacing: Space.s) {
       TextField(prompt, text: $text, prompt: Text(verbatim: prompt).foregroundStyle(Tint.text2))
+        .takesClicks(across: Space.card, down: Space.ten)
         .textFieldStyle(.plain).font(Letters.entry).foregroundStyle(Tint.ink)
         .onSubmit { if isReady { send() } }
         .accessibilityIdentifier(id)

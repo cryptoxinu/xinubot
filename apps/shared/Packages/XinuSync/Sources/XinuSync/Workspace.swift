@@ -102,7 +102,9 @@ public final class Workspace {
   /// The last notice that the owner asked for here, by card.
   public internal(set) var notified: [CardId: CardNotice] = [:]
   /// The owner touched the app in the last minute, and it is in front.
-  @ObservationIgnored private(set) var isAttended = false
+  public private(set) var isAttended = false
+  /// Some part of a window can be seen. What nobody can see asks the Mac for nothing.
+  public internal(set) var isInSight = true
   /// The way to the host. Whoever else needs one uses this, as the host knows this device by one key.
   @ObservationIgnored let way: any Transport
   @ObservationIgnored private let session: any SessionGuard
@@ -255,7 +257,7 @@ public final class Workspace {
       },
     ]
     await uploads.serve(engine)
-    if !isInFront { await engine.set(presence: .idle) }
+    if !isInFront || !isInSight { await engine.set(presence: .idle) }
     await engine.start()
     if isInFront { await touched() }
   }
@@ -453,10 +455,12 @@ public final class Workspace {
 
   /// The owner touched something, or came back. Without another touch for a while they count as away.
   func touched() async {
+    // Activation can arrive before the window comes back into view.
+    guard isInSight else { return }
     // The lid is open again.
     if approving == .resting { lookAtApproving() }
     idling?.cancel()
-    isAttended = true
+    if !isAttended { isAttended = true }
     idling = Task { [weak self, engine, clock] in
       try? await clock.sleep(for: Self.idleAfter)
       guard !Task.isCancelled else { return }

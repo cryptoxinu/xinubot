@@ -68,7 +68,7 @@ struct PeerNote: View {
           // The picture is hidden from who listens, so the words are on something of their own in its place.
           Avatar(guest ?? .app, size: Size.Avatar.inline)
             .overlay {
-              Color.clear.accessibilityElement()
+              Color.clear.accessibilityElement().accessibilityAddTraits(.words)
                 .accessibilityLabel(
                   guest.map { Text("From \($0.name)") } ?? Text("From another bot"))
             }

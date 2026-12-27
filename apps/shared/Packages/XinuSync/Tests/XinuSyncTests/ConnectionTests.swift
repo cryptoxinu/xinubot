@@ -19,6 +19,7 @@ private final class FakeLine: RelayedTransport {
     let log = Mutex<[String]>([])
     let plans = Mutex<[LinkPlan]>([])
     let rests = Mutex(0)
+    let wakes = Mutex(0)
     func kill(_ kinds: Set<LinkRelay.Kind>) { dead.withLock { $0 = kinds } }
     /// "own PUT /v1/link/choice"
     func took(_ line: String) -> Bool { log.withLock { $0.contains(line) } }
@@ -64,6 +65,7 @@ private final class FakeLine: RelayedTransport {
 
   var path: PathState { .open }
   var pathChanges: AsyncStream<PathState> { base.pathChanges }
+  func woke() { net.wakes.withLock { $0 += 1 } }
   func rested() { net.rests.withLock { $0 += 1 } }
 
   private func take(_ request: WireRequest) async throws {
@@ -115,10 +117,13 @@ extension Workspace {
     FakeLine(daemon.transport, net, LinkPlan(relays: [free]))
   }
 
-  private func device(_ id: DeviceId = "dev_1") async throws -> Device {
+  private func device(
+    _ id: DeviceId = "dev_1", locks: LockRules = .phone, notices: NoticeWay = .push
+  ) async throws -> Device {
     try await Device(
       daemon, id: id, clock: ContinuousClock(),
-      place: .link(LinkPlace(id: host, relays: [free])), way: line())
+      place: .link(LinkPlace(id: host, relays: [free])), way: line(), locks: locks, notices: notices
+    )
   }
 
   @Test("the relays and the choice come from the daemon, and are here at the next start")
@@ -395,5 +400,33 @@ extension Workspace {
     await workspace.pauseSync()
     #expect(net.rests.withLock { $0 } == 1)
     await workspace.close()
+  }
+
+  /// A Mac app stays in front for days (rule 30 of L35).
+  @Test("a line that nobody looks at rests, and wakes with the owner")
+  func restsWithTheOwner() async throws {
+    let workspace = try await device().open()
+    #expect(net.wakes.withLock { $0 } == 1 && net.rests.withLock { $0 } == 0)
+    await workspace.left()
+    #expect(net.rests.withLock { $0 } == 1)
+    #expect(workspace.link.isLive, "it stays open")
+    await workspace.touched()
+    #expect(net.wakes.withLock { $0 } == 2)
+    await workspace.close()
+  }
+
+  @Test("the line of the notices of a locked Mac is asked by nobody")
+  func aLockedMacRests() async throws {
+    let locks = LockRules(idle: nil, onSleep: true, trustsDevice: true)
+    let device = try await device(locks: locks, notices: .line)
+    _ = try await device.open()
+    await device.client.take(.locked)
+    #expect(device.client.isLocked)
+    try await eventually("the notices come all the same") {
+      await daemon.tell(NoticeBadge(badge: 3))
+      return device.notifier.state.withLock { $0.badge } == 3
+    }
+    #expect(net.wakes.withLock { $0 } == 1, "the open app, and nobody since")
+    await device.client.quit()
   }
 }

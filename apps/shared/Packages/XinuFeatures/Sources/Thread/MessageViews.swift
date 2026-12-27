@@ -81,7 +81,7 @@ struct LiveWords: View {
       // A listener hears the whole answer when it is there, and not each word on its own.
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(Text("\(bot.name) is writing"))
-      .accessibilityAddTraits(.updatesFrequently)
+      .accessibilityAddTraits([.words, .updatesFrequently])
   }
 }
 
@@ -131,7 +131,7 @@ struct MessageView: View {
       }
       if offers.contains(.forget) { forget }
     }
-    .accessibilityIdentifier("message.\(message.role.rawValue)")
+    .partsTogether().accessibilityIdentifier("message.\(message.role.rawValue)")
   }
 
   /// The message itself stays in the talk, and its notice there has the undo.

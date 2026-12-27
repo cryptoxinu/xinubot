@@ -22,9 +22,29 @@ final class UpdateModel {
   private(set) var status: UpdateStatus?
   private(set) var features: [FeatureState] = []
   private(set) var problem: String?
+  private var taps = 0
   @ObservationIgnored private let stage: Stage
+  @ObservationIgnored private let clock: any Clock<Duration>
 
-  init(stage: Stage) { self.stage = stage }
+  init(stage: Stage, clock: any Clock<Duration> = ContinuousClock()) {
+    self.stage = stage
+    self.clock = clock
+  }
+
+  /// When it changes the page is read again at once: the Mac said something new, its link went or came, or the owner
+  /// did something here or can see the page again.
+  struct Moment: Equatable {
+    let news: Int
+    let link: LinkState
+    let taps: Int
+    let isSigning: Bool
+    let isInSight: Bool
+  }
+  var moment: Moment {
+    Moment(
+      news: stage.host.updates, link: stage.host.link, taps: taps, isSigning: stage.signing != nil,
+      isInSight: stage.host.isInSight)
+  }
 
   var look: UpdateLook {
     .now(status, stage.host.link, releases: Self.releases, isPhone: Compat.deviceWord == "phone")
@@ -52,19 +72,34 @@ final class UpdateModel {
 
   /// What it said last stays while the Mac is away: during an update that is most of the time.
   func read() async {
-    if let now = try? await stage.host.updateStatus() { status = now }
-    if isAtWork, let now = try? await stage.host.features() { features = now }
-  }
-
-  /// Runs while the page is open.
-  func follow() async {
-    while !Task.isCancelled {
-      await read()
-      try? await Task.sleep(for: .seconds(3))
+    guard stage.host.isInSight, !Task.isCancelled else { return }
+    if let now = try? await stage.host.updateStatus(), !Task.isCancelled { status = now }
+    if isAtWork, stage.host.isInSight, !Task.isCancelled,
+      let now = try? await stage.host.features(), !Task.isCancelled
+    {
+      features = now
     }
   }
 
+  /// Runs while the page is open, and begins again with each `moment`. What changes comes as an event. The looks in
+  /// between are for a Mac that is being updated and cannot tell, and for a word that got lost.
+  func follow() async {
+    for looks in 1... {
+      guard stage.host.isInSight, !Task.isCancelled else { return }
+      await read()
+      let mayMove = status?.state.map(UpdateLook.isMoving) == true && looks < Self.quickLooks
+      guard (try? await clock.sleep(for: mayMove ? Self.quick : Self.slow)) != nil else { return }
+    }
+  }
+
+  private static let quick: Duration = .seconds(3)
+  /// Ten minutes, longer than an update takes. After that nobody waits before the page.
+  private static let quickLooks = 200
+  /// As seldom as an idle app may (rule 30 of L35).
+  private static let slow: Duration = .seconds(30)
+
   func take(_ step: UpdateLook.Step) async {
+    taps += 1
     switch step {
     case .install(let offer): await sign(Self.release(offer))
     case .tonight(let offer): await sign(Self.release(offer, tonight: true))
@@ -203,7 +238,7 @@ struct UpdateScreen: View {
     } message: { _ in
       Text("What came in between the update and your way back is then gone for good.")
     }
-    .task { await model.follow() }
+    .task(id: model.moment) { await model.follow() }
   }
 
   @ViewBuilder private func small(_ words: String?, id: String) -> some View {

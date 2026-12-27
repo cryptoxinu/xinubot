@@ -209,8 +209,8 @@ func open(_ scenario: Demo.Scenario = .talks) async throws -> (demo: Demo, works
     model.text = "wait"
     await model.send()
     try await eventually("the run goes on") { model.isRunning }
-    #expect(!model.offersNewThread(at: Date(timeIntervalSinceNow: 50)))
-    #expect(model.offersNewThread(at: Date(timeIntervalSinceNow: 70)))
+    let from = try #require(model.offersNewThreadFrom)
+    #expect(from > Date(timeIntervalSinceNow: 50) && from < Date(timeIntervalSinceNow: 70))
     model.text = "something else"
     let other = try #require(await model.askInNewThread())
     #expect(other != id)

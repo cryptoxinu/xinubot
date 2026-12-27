@@ -50,7 +50,8 @@ struct LimitsPage: View {
             .font(Letters.small).foregroundStyle(Tint.text2)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true).padding(.horizontal, Space.s)
-            .accessibilityElement(children: .combine).accessibilityIdentifier("limits.routines")
+            .accessibilityElement(children: .combine).accessibilityAddTraits(.words)
+            .accessibilityIdentifier("limits.routines")
           } else if let problem = usage.problem {
             Text(problem).font(Letters.second).foregroundStyle(Tint.text2)
           } else {
@@ -178,16 +179,11 @@ private struct LimitCard: View {
       }
     }
     .padding(Space.l).ground(.card)
-    .accessibilityElement(children: .ignore)
-    .accessibilityLabel(Text(verbatim: "\(title). \(line)"))
-    .accessibilityValue(
-      Text(
-        verbatim: [Money.words(amount), standing.map(Self.words), note]
-          .compactMap(\.self).joined(separator: ". "))
+    .modifier(
+      LimitAccess(
+        title: title, line: line, amount: amount, standing: standing.map(Self.words), note: note,
+        set: set)
     )
-    .accessibilityAdjustableAction { direction in
-      if let next = SpendingLimit.next(amount, up: direction == .increment) { set(next) }
-    }
     .accessibilityIdentifier("limit.\(id)")
   }
 
@@ -202,5 +198,35 @@ private struct LimitCard: View {
     }
     .background(Tint.fill, in: .circle)
     .disabled(next == nil)
+    .accessibilityValue(Text(verbatim: Money.words(amount)))
+  }
+}
+
+/// On the phone one thing that a swipe up or down moves. The Mac has no role for that, so there the card has its name,
+/// and its two buttons are pressed.
+private struct LimitAccess: ViewModifier {
+  let title: String
+  let line: String
+  let amount: Int
+  let standing: String?
+  let note: String?
+  let set: (Int) -> Void
+
+  func body(content: Content) -> some View {
+    if Compat.isPhone {
+      content.accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: "\(title). \(line)"))
+        .accessibilityValue(
+          Text(
+            verbatim: [Money.words(amount), standing, note]
+              .compactMap(\.self).joined(separator: ". "))
+        )
+        .accessibilityAdjustableAction { direction in
+          if let next = SpendingLimit.next(amount, up: direction == .increment) { set(next) }
+        }
+    } else {
+      content.accessibilityElement(children: .contain)
+        .accessibilityLabel(Text(verbatim: title))
+    }
   }
 }

@@ -288,6 +288,23 @@ import XinuProtocol
     #expect(await states.next() == .some(nil))
   }
 
+  /// On reopening an empty mirror the first read cannot say that a saved row is gone.
+  @Test(arguments: [false, true]) func aTalkIsKnownOnceItsSnapshotArrives(stillHere: Bool)
+    async throws
+  {
+    let fresh = try Store(.memory, of: "one")
+    var pages = fresh.observeThread(thread, limit: 60).makeAsyncIterator()
+    let first = try #require(await pages.next())
+    #expect(!first.isKnown && first.messages.isEmpty)
+    let words = stillHere ? [message(1, "one")] : []
+    try await fresh.replace(
+      with: snapshot(threads: stillHere ? [threadRecord()] : [], messages: words))
+    let next = try #require(await pages.next())
+    #expect(next.isKnown && next.messages == words)
+    #expect((next.thread != nil) == stillHere)
+    try fresh.close()
+  }
+
   @Test func aThreadLoadsOnlyWhatItsPageShows() async throws {
     func draft(_ n: Int, in thread: ThreadId) -> [EventFrame.Payload] {
       let id = ulid("crd", n)

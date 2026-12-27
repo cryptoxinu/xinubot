@@ -125,7 +125,8 @@ extension View {
 
   /// A field to write in, inside a card or a sheet.
   public func entryLook() -> some View {
-    textFieldStyle(.plain).padding(.horizontal, Space.card).padding(.vertical, Space.m)
+    takesClicks(across: Space.card, down: Space.m)
+      .textFieldStyle(.plain).padding(.horizontal, Space.card).padding(.vertical, Space.m)
       .ground(.field)
   }
 

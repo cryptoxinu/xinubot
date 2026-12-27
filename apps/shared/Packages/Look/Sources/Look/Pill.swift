@@ -108,16 +108,17 @@ public struct PillWords: View {
 struct PillStyle: ButtonStyle {
   let kind: PillKind
   let size: PillSize
+  @Environment(\.isBehind) private var isBehind
   @Environment(\.isEnabled) private var isEnabled
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   func makeBody(configuration: Configuration) -> some View {
     configuration.label.font(size.font)
       .multilineTextAlignment(.center)
-      .foregroundStyle(kind.words(isOn: isEnabled))
+      .foregroundStyle(kind.words(isOn: isEnabled || isBehind))
       .padding(.horizontal, size.side).padding(.vertical, Space.tight)
       .frame(maxWidth: size == .large ? .infinity : nil, minHeight: size.height)
-      .background(kind.ground(isOn: isEnabled), in: .rect(cornerRadius: size.height / 2))
+      .background(kind.ground(isOn: isEnabled || isBehind), in: .rect(cornerRadius: size.height / 2))
       .opacity(configuration.isPressed ? Fade.pressed : 1)
       .animation(Motion.unless(reduceMotion, Motion.press), value: configuration.isPressed)
       .room()
@@ -173,11 +174,12 @@ extension WordButton where Words == Text {
 struct WordStyle: ButtonStyle {
   var kind = WordKind.quiet
   var font = Letters.act.medium
+  @Environment(\.isBehind) private var isBehind
   @Environment(\.isEnabled) private var isEnabled
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   func makeBody(configuration: Configuration) -> some View {
-    configuration.label.font(font).foregroundStyle(isEnabled ? kind.colour : Tint.text2)
+    configuration.label.font(font).foregroundStyle(isEnabled || isBehind ? kind.colour : Tint.text2)
       .opacity(configuration.isPressed ? Fade.pressed : 1)
       .animation(Motion.unless(reduceMotion, Motion.press), value: configuration.isPressed)
       .room()

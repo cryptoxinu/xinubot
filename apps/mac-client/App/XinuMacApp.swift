@@ -28,6 +28,9 @@ struct XinuMacApp: App {
         )
         .background(WindowSetup(hidesButtons: desk.isTakenOver))
         .background(PlusKey())
+        .onChange(of: desk.spot != nil, initial: true) { _, isThere in
+          if isThere { FirstLook.isThere() }
+        }
     }
     .windowStyle(.hiddenTitleBar)
     .windowResizability(.contentMinSize)

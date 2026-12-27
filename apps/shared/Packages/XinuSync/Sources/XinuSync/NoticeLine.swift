@@ -64,7 +64,6 @@ actor NoticeLine {
 
   private func run() async {
     let way = daemon.transport
-    if isItsOwn { way.woke() }
     let paths = Task { [weak self] in
       for await _ in way.pathChanges { await self?.pathChanged() }
     }
@@ -81,10 +80,7 @@ actor NoticeLine {
       if !Task.isCancelled { await rest(pauses.next()) }
     }
     paths.cancel()
-    if isItsOwn {
-      way.rested()
-      way.close()
-    }
+    if isItsOwn { way.close() }
   }
 
   private func rest(_ pause: Duration) async {
@@ -147,9 +143,10 @@ actor NoticeLine {
   private func watchForSilence(_ socket: any Socket) -> Task<Void, Never> {
     Task { [clock] in
       while !Task.isCancelled {
-        let left = SyncEngine.quietLimit - heard.duration(to: .now)
-        guard left > .zero else { return socket.close() }
-        try? await clock.sleep(for: left)
+        let quiet = heard.duration(to: .now)
+        if quiet >= SyncEngine.quietLimit { return socket.close() }
+        try? await clock.sleep(
+          for: SyncEngine.nextLook(after: quiet, isWatched: false), tolerance: SyncEngine.lookSlack)
       }
     }
   }
