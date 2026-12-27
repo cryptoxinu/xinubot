@@ -6,7 +6,8 @@ import Testing
 @testable import Look
 
 @Suite struct AvatarTests {
-  /// A black picture has no light eyes. Its frame follows the very same pose as the ordinary face.
+  /// A black picture has no light eyes. Its frame follows the very same pose as the ordinary face. The body of one that
+  /// is asleep is pale, as `DESIGN.md` says, so what counts as its frame is measured by its own body.
   @MainActor @Test(arguments: AvatarState.allCases)
   func thePictureFillsOnlyTheFrame(_ state: AvatarState) throws {
     let face = BotFace(
@@ -17,8 +18,8 @@ import Testing
     func pixels(_ picture: Image?) throws -> [UInt8] {
       let figure = AvatarFigure(
         look: face, isAsleep: state == .asleep, pose: pose, picture: picture)
-      let rendered = try #require(
-        ImageRenderer(content: figure.frame(width: 100, height: 100)).whole)
+      let content = figure.frame(width: 100, height: 100).environment(\.colorScheme, .light)
+      let rendered = try #require(ImageRenderer(content: content).whole)
       let bytes = try #require(rendered.dataProvider?.data)
       return Array(bytes as Data)
     }
@@ -27,11 +28,13 @@ import Testing
     let centre = (50 * 100 + 50) * 4
     try #require(actual.count == 100 * 100 * 4 && fallback.count == actual.count)
     #expect(actual[3] == 0 && actual[centre + 3] == 255)
-    #expect(fallback[centre + 3] == 255 && fallback != actual)
+    let body = Int(fallback[centre + 3])
+    let wanted = state == .asleep ? (Tint.Part.asleep.light * 255).rounded() : 255
+    #expect(abs(body - Int(wanted)) <= 1 && fallback != actual)
     var differs = 0
     var light = 0
     for pixel in stride(from: 0, to: actual.count, by: 4) {
-      if (actual[pixel + 3] > 127) != (fallback[pixel + 3] > 127) { differs += 1 }
+      if (actual[pixel + 3] > 127) != (Int(fallback[pixel + 3]) > body / 2) { differs += 1 }
       if actual[pixel] > 8 || actual[pixel + 1] > 8 || actual[pixel + 2] > 8 { light += 1 }
     }
     #expect(differs < 100)
