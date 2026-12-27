@@ -42,9 +42,9 @@ interface Two {
   tool: FakeTool;
   runs: string[];
   /** The rows of the two, the one that waits first. */
-  all(): Row[];
+  all: () => Row[];
   /** Lets the one that works end without having used what its leg keeps. */
-  letGo(): void;
+  letGo: () => void;
 }
 /** Two tasks that have spent a dollar each on a day of 3.50. One is in its second leg, and the other waits for money. */
 async function two(t: TestContext, prepare: (d: WholeDaemon) => void = () => undefined): Promise<Two> {
