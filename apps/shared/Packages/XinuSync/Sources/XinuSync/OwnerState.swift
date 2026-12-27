@@ -149,14 +149,14 @@ public actor OwnerState: OwnerStateStore {
   // MARK: Unsent text
 
   /// Kept on this device at once, and put to the daemon a second after typing stops.
-  public func type(_ text: UnsentText, in thread: ThreadId) async {
-    try? await store.type(text, in: thread)
+  public func type(_ text: UnsentText, in thread: ThreadId, beside: Bool? = nil) async {
+    try? await store.type(text, in: thread, beside: beside)
     putSoon(thread)
   }
 
   /// A file that was read, for what is unsent there now.
-  public func add(_ file: AttachmentBlock, in thread: ThreadId) async throws {
-    try await store.add(file, in: thread)
+  public func add(_ file: AttachmentBlock, in thread: ThreadId, beside: Bool? = nil) async throws {
+    try await store.add(file, in: thread, beside: beside)
     putSoon(thread)
   }
 

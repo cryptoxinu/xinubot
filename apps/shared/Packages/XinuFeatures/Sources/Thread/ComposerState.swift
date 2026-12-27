@@ -22,7 +22,9 @@ final class ComposerState {
   private(set) var other: UnsentText?
   var problem: String?
   /// The next message is a question beside the work of the talk. What works there does not read it and goes on.
-  var isBeside = false
+  var isBeside = false {
+    didSet { if isBeside != oldValue, !isTakingOver, !typed.isEmpty { changed() } }
+  }
   /// The task that is being changed. Its name goes in front of what is sent.
   private(set) var about: String?
   /// Files that are being read and copied, in the order they were picked.
@@ -56,9 +58,12 @@ final class ComposerState {
 
   // MARK: Following the store
 
-  /// Runs while a screen shows it. What came in while none did is looked at first.
-  func follow() async {
+  /// What came in while no screen showed the talk.
+  func load() async {
     if isHydrated { await takeStored(isFirst: true) } else { await hydrate() }
+  }
+
+  func follow() async {
     for await _ in workspace.store.observeComposer(id) {
       guard await takeStored() else { return }
     }
@@ -83,7 +88,11 @@ final class ComposerState {
       return true
     }
     // What is typed here is newer than its own echo. Only another device's text or a sent one comes in.
-    if isFirst || !composer.dirty, composer.text != typed { show(composer.text) }
+    if isFirst || !composer.dirty,
+      composer.text != typed || (!typed.isEmpty && composer.isBeside != isBeside)
+    {
+      show(composer.text, beside: composer.isBeside)
+    }
     await learnOriginals()
     return true
   }
@@ -98,7 +107,11 @@ final class ComposerState {
     lost = stored.awaited
     // With nothing left to send it is said this once.
     if lost > 0, stored.text.isEmpty { tellAwaited() }
-    if text.isEmpty, attachments.isEmpty { show(stored.text) } else { showFirst(stored.text) }
+    if typed.isEmpty {
+      if !stored.text.isEmpty { show(stored.text, beside: stored.isBeside) }
+    } else {
+      showFirst(stored.text, beside: stored.isBeside)
+    }
     await learnOriginals()
   }
 
@@ -112,8 +125,9 @@ final class ComposerState {
   }
 
   /// Puts earlier words before what is in the field.
-  private func showFirst(_ earlier: UnsentText) {
-    show(typed.after(earlier))
+  private func showFirst(_ earlier: UnsentText, beside: Bool) {
+    // A merged draft must not send either side question to the running job.
+    show(typed.after(earlier), beside: beside || (isBeside && holdsSend))
     changed()
   }
   /// Until then nothing is saved, for it would take the place of what is stored.
@@ -151,9 +165,10 @@ final class ComposerState {
     return task
   }
 
-  private func show(_ unsent: UnsentText) {
+  private func show(_ unsent: UnsentText, beside: Bool = false) {
     isTakingOver = true
     text = unsent.text
+    isBeside = beside
     isTakingOver = false
     ranges = unsent.ranges
     attachments = unsent.attachments
@@ -167,7 +182,7 @@ final class ComposerState {
     problem = nil
     guard isHydrated else { return }
     let unsent = typed
-    save { [id] in await $0.ownerState.type(unsent, in: id) }
+    save { [id, isBeside] in await $0.ownerState.type(unsent, in: id, beside: isBeside) }
     if unsent.isEmpty { forgetLost() }
   }
 
@@ -212,7 +227,9 @@ final class ComposerState {
     guard isHydrated else { throw PickedItem.Unreadable() }
     problem = nil
     attachments.append(file)
-    try await save { [id] in try await $0.ownerState.add(file, in: id) }.value
+    try await save { [id, isBeside] in
+      try await $0.ownerState.add(file, in: id, beside: isBeside)
+    }.value
   }
 
   /// When the store has what was typed until now.
@@ -229,13 +246,9 @@ final class ComposerState {
 
   /// What stands in the field now.
   var typed: UnsentText { UnsentText(text: text, ranges: ranges, attachments: attachments) }
-  var canSend: Bool { attaching == 0 && hasWords }
+  var canSend: Bool { attaching == 0 && typed.hasWords }
   /// There is something to send, or soon will be.
-  var holdsSend: Bool { hasWords || attaching > 0 }
-
-  private var hasWords: Bool {
-    !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty
-  }
+  var holdsSend: Bool { typed.hasWords || attaching > 0 }
 
   /// The blocks of what is typed, or nil when there is nothing.
   private func blocks() -> [MessageBlock]? {
@@ -262,7 +275,7 @@ final class ComposerState {
     }
     let note = leftOut
     let aside = beside && thread == nil
-    (about, isBeside) = (nil, false)
+    about = nil
     show(UnsentText(text: "", ranges: [], attachments: []))
     leftOut = nil
     do {
@@ -273,8 +286,8 @@ final class ComposerState {
       forgetLost()
       return true
     } catch {
-      (leftOut, about, isBeside) = (note, task, beside)
-      showFirst(kept)
+      (leftOut, about) = (note, task)
+      showFirst(kept, beside: beside)
       problem = Words.problem(error)
       return false
     }
@@ -282,6 +295,8 @@ final class ComposerState {
 
   /// The message comes back into the composer, before what is there now. One that has begun to leave stays where it is.
   func takeBack(_ item: OutboxItem) async {
+    await hydrate()
+    guard isHydrated else { return }
     guard item.files.count + attachments.count + readings.count <= Self.mostFiles else {
       problem = "One message takes \(Self.mostFiles) files at most."
       return
@@ -290,10 +305,7 @@ final class ComposerState {
       // The store does the same in one step with taking the message out, after the last key.
       let isBack = try await save { [id] in try await $0.outbox.takeBack(item.id, into: id) }.value
       guard isBack else { return }
-      // A merged draft must not send either side question to the running job.
-      isBeside = item.isBeside || (isBeside && holdsSend)
-      show(typed.after(item.unsent))
-      changed()
+      showFirst(item.unsent, beside: item.isBeside)
     } catch { problem = Words.problem(error) }
   }
 }

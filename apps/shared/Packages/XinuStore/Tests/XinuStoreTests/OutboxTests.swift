@@ -411,6 +411,26 @@ private let ofBefore = KitView(id: ulid("vw", 1), rev: 2, title: "of before", bl
     try await store.replace(with: snapshot())
   }
 
+  @Test func onlyTheLocalDraftKeepsItsDestination() async throws {
+    try await store.type(unsent("mine"), in: thread)
+    #expect(try await !store.composer(thread).isBeside)
+    try await store.typed(unsent("mine"), took: 1, in: thread)
+    try await store.type(unsent("mine"), in: thread, beside: true)
+    let local = try await store.composer(thread)
+    #expect(local.isBeside && !local.dirty)
+    try await store.applyState([unsentEntry("mine", rev: 2)])
+    #expect(try await store.composer(thread).isBeside)
+    try await store.applyState([unsentEntry("theirs", rev: 3)])
+    let replacement = try await store.composer(thread)
+    #expect(replacement.text.text == "theirs" && !replacement.isBeside)
+
+    try await store.type(unsent("mine again"), in: thread, beside: true)
+    try await store.applyState([unsentEntry("other", rev: 4)])
+    try await store.type(unsent(""), in: thread)
+    let offered = try await store.composer(thread)
+    #expect(offered.text.text == "other" && !offered.isBeside)
+  }
+
   @Test func neitherTextIsLost() async throws {
     try await store.type(unsent("mine"), in: thread)
     try await store.applyState([unsentEntry("theirs", rev: 3)])

@@ -5,6 +5,8 @@ import XinuProtocol
 /// This device's unsent text of one thread.
 public struct ComposerText: Sendable, Equatable {
   public var text: UnsentText
+  /// Only this device knows whether the draft is a question beside the work.
+  public var isBeside = false
   /// The revision this text grew from. A message names it, and the daemon clears only that one.
   public var baseRev: Int
   /// It changed since the daemon last took it.
@@ -18,10 +20,36 @@ public struct ComposerText: Sendable, Equatable {
 
   public static let empty = ComposerText(
     text: UnsentText(text: "", ranges: [], attachments: []), baseRev: 0, dirty: false, other: nil)
+
+  fileprivate mutating func take(_ words: UnsentText) {
+    if words != text.withoutFiles { isBeside = false }
+    text = text.taking(words)
+  }
+}
+
+/// The sealed draft keeps the flat shape of UnsentText. Older drafts have no destination,
+/// and the extra field never goes into owner state.
+private struct StoredDraft: Codable {
+  let text: String
+  let ranges: [TextRange]
+  let attachments: [AttachmentBlock]
+  let beside: Bool?
+
+  init(_ draft: ComposerText) {
+    text = draft.text.text
+    ranges = draft.text.ranges
+    attachments = draft.text.attachments
+    beside = draft.isBeside ? true : nil
+  }
+
+  var words: UnsentText { UnsentText(text: text, ranges: ranges, attachments: attachments) }
 }
 
 extension UnsentText {
   public var isEmpty: Bool { text.isEmpty && attachments.isEmpty }
+  public var hasWords: Bool {
+    !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty
+  }
   /// As other devices see it.
   public var withoutFiles: UnsentText { UnsentText(text: text, ranges: ranges, attachments: []) }
 
@@ -83,12 +111,13 @@ extension Store {
       // Nothing of another device is left that this text could write over.
       mine.baseRev = entry.rev
       (mine.other, mine.otherRev) = (nil, nil)
-      if !mine.dirty { mine.text = mine.text.taking(theirs) }
+      if !mine.dirty { mine.take(theirs) }
       if theirs == mine.text.withoutFiles { mine.dirty = false }
     } else if mine.dirty || mine.other != nil {
       (mine.other, mine.otherRev) = (theirs, entry.rev)
     } else {
-      (mine.text, mine.baseRev) = (mine.text.taking(theirs), entry.rev)
+      mine.take(theirs)
+      mine.baseRev = entry.rev
     }
     try putComposer(mine, thread, db)
   }
@@ -110,8 +139,9 @@ extension Store {
   }
 
   /// Every change is kept here at once; the daemon gets it a second after typing stops.
-  public func type(_ text: UnsentText, in thread: ThreadId) async throws {
+  public func type(_ text: UnsentText, in thread: ThreadId, beside: Bool? = nil) async throws {
     try await change(thread) {
+      if let beside { $0.isBeside = beside }
       guard $0.text != text else { return }
       $0.text = text
       $0.dirty = true
@@ -125,8 +155,9 @@ extension Store {
 
   /// A file that was read goes to what stands here now, whoever wrote it. It takes no word away. In the same step one
   /// less is awaited.
-  public func add(_ file: AttachmentBlock, in thread: ThreadId) async throws {
+  public func add(_ file: AttachmentBlock, in thread: ThreadId, beside: Bool? = nil) async throws {
     try await change(thread) {
+      if let beside { $0.isBeside = beside }
       $0.text.attachments.append(file)
       $0.awaited = max(0, $0.awaited - 1)
       $0.dirty = true
@@ -148,7 +179,7 @@ extension Store {
   public func choose(useOther: Bool, in thread: ThreadId) async throws {
     try await change(thread) {
       guard let other = $0.other, let rev = $0.otherRev else { return }
-      if useOther { $0.text = $0.text.taking(other) }
+      if useOther { $0.take(other) }
       $0.dirty = !useOther
       $0.baseRev = rev
       ($0.other, $0.otherRev) = (nil, nil)
@@ -202,6 +233,7 @@ extension Store {
 
   func putComposer(_ value: ComposerText, _ thread: String, _ db: Database) throws {
     var value = value
+    if value.text.isEmpty { value.isBeside = false }
     if value.text.isEmpty, let other = value.other, let rev = value.otherRev {
       // Nothing here to choose between, and "Keep mine" would empty the text on the other device.
       (value.text, value.baseRev, value.dirty) = (other, rev, false)
@@ -213,7 +245,8 @@ extension Store {
         VALUES (?, ?, ?, sealed(?), sealed(?), ?, ?)
         """,
       arguments: [
-        thread, value.baseRev, value.dirty, try encoded(value.text), try value.other.map(encoded),
+        thread, value.baseRev, value.dirty, try encoded(StoredDraft(value)),
+        try value.other.map(encoded),
         value.otherRev, value.awaited,
       ])
   }
@@ -228,8 +261,9 @@ func composer(_ thread: ThreadId, _ db: Database) throws -> ComposerText {
         FROM composer WHERE thread_id = ?
         """, arguments: [thread])
   else { return .empty }
+  let draft = try decoded(StoredDraft.self, row["json"])
   return ComposerText(
-    text: try decoded(UnsentText.self, row["json"]), baseRev: row["base_rev"],
+    text: draft.words, isBeside: draft.beside == true, baseRev: row["base_rev"],
     dirty: row["dirty"],
     other: try (row["other"] as String?).map { try decoded(UnsentText.self, $0) },
     otherRev: row["other_rev"], awaited: row["awaited"])

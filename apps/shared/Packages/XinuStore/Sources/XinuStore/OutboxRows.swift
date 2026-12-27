@@ -378,6 +378,7 @@ extension Store {
       let filter = "client_op_id = ? AND kind = 'message' AND state = 'queued'"
       guard let item = try XinuStore.outbox(db, where: filter, [id]).first else { return false }
       var composer = try XinuStore.composer(thread, db)
+      composer.isBeside = item.isBeside || (composer.isBeside && composer.text.hasWords)
       composer.text = composer.text.after(item.unsent)
       composer.dirty = true
       try putComposer(composer, thread, db)

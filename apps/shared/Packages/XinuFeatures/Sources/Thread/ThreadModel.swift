@@ -68,6 +68,8 @@ public final class ThreadModel {
 
   /// Runs while the thread is on screen.
   func follow() async {
+    // Restore the destination before the first view of the job decides whether it still applies.
+    await composer.load()
     await withTaskGroup { group in
       group.addTask { await self.composer.follow() }
       group.addTask { await self.followContent() }
@@ -132,7 +134,7 @@ public final class ThreadModel {
       }
     }
     // There is nothing left beside which something could be asked.
-    if composer.isBeside, !canStop { composer.isBeside = false }
+    if new.isKnown, composer.isBeside, !canStop { composer.isBeside = false }
     isLoaded = true
   }
 
