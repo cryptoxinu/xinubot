@@ -32,7 +32,8 @@ const OPENS =
 /** What is so for a part of the time is not all of it: "in Lisbon two thirds of the year". */
 const TIME =
   /^(?:(?:whole|entire|working|ganzen)\s)?(?:years?|months?|weeks?|weekends?|time|summers?|winters?|spring|autumn|season|days?|nights?|holidays?|vacations?|jahr(?:es|s)?|monat(?:e?s)?|wochen?|zeit|sommers?|winters|tag(?:es)?|ferien|urlaubs?|año|mes|semana|tiempo|verano|invierno|année|mois|semaine|temps|été|hiver|anno|mese|settimana|tempo|estate|inverno)(?!\p{L})/iu;
-const FOR = /(?<!\p{L})(?:for|during|für|während|por|durante|pendant)\s+(?:(?:about|only|the|an?|die|la)\s+)*$/iu;
+const FOR =
+  /(?<!\p{L})(?:for|during|für|während|por|durante|pendant)\s+(?:(?:about|only|the|an?|die|la)\s+)*$/iu;
 /** Why, and in whose company: a share that comes after such a word says nothing of what stands before it. */
 const CAUSE =
   /(?<!\p{L})(?:because|weil|nachdem|porque|parce que|perché|(?:since|as|after|while|when|da|als)\s+(?:(?:i|we|they|he|she|it|you|my|our|his|her|their|ich|wir|sie|er|es|the(?!\s+(?:spring|summer|autumn|winter|start|beginning|end|move)))(?!\p{L})|$))/iu;
