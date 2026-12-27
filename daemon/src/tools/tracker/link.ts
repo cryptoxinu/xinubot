@@ -1,3 +1,4 @@
+import type { NamedReaders } from '../../connections/files/types.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
 import type { SheetLinks } from '../../sheet-links/follow.ts';
@@ -29,16 +30,22 @@ const isWorkbook = (file: string): boolean => /\.xls[a-z]?$/i.test(file);
 const GOES = {
   in: 'Only from the sheet into the tracker. What is changed in the tracker is written into the sheet once the owner says "both ways".',
   both: 'Both ways. What is changed in the tracker alone is written into its cell within minutes, each time with an Undo. Not written: new and removed rows, names, times of day, a cell with a formula, and what came from outside, as from a mail.',
+  shared:
+    'Only from the sheet into the tracker, as others can open it. What comes from it is not the word of the owner, and what would replace their own waits for them on a card.',
   workbook:
     'Only from the sheet into the tracker. A workbook of Excel in a folder is not changed where it lies yet, so "both ways" needs a CSV file or a sheet of Google.',
 };
 
-/** Rule 1: the owner says once that a tracker stays in step with the sheet that it was filled from. */
+/**
+ * Rule 1: the owner says once that a tracker stays in step with the sheet that it was filled from. `who`: of one that it does
+ * not follow because others can open it, those who can now.
+ */
 export function follow(
   t: Tx,
   links: SheetLinks,
   slug: string,
   ctx: ToolContext,
+  who: NamedReaders | null,
 ): { says: string; goes: string } {
   requireWriter(t, slug, ctx);
   const words = wordsFor(t, ctx.runId);
@@ -50,6 +57,10 @@ export function follow(
       { reason: 'not_said' },
     );
   const at = { space: ctx.space, collection: slug, threadId: ctx.threadId, by: ctx.runId };
+  if (who !== null && typeof who !== 'string') {
+    if (who.people.length === 0) return { ...links.follow(t, { ...at, now: 'shut' }), goes: GOES.in };
+    return { ...links.ask(t, { ...at, bot: ctx.bot, people: who.people }), goes: GOES.shared };
+  }
   const file = links.sheetOf(t, ctx.space, slug);
   const isUnable = file !== null && !file.isOnline && isWorkbook(file.name);
   const goes = isBoth && !isUnable ? 'both' : BACK_TO_ONE.test(words) || isUnable ? 'in' : undefined;

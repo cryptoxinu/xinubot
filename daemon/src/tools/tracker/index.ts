@@ -165,14 +165,16 @@ export function trackerTool(o: TrackerToolParts): Tool {
     return link === null ? {} : { follows: { ...link } };
   };
 
-  function linkOrNot(op: 'link' | 'unlink', a: JsonObject, ctx: ToolContext): ToolResult {
+  async function linkOrNot(op: 'link' | 'unlink', a: JsonObject, ctx: ToolContext): Promise<ToolResult> {
     const slug = textOf(a['collection']);
     const links = o.links();
     if (links === null) throw switchedOff('sheet-links');
     const { labels } = o.labels().read(ctx.threadId);
+    const shared = op === 'link' ? read((r) => links.shared(r, ctx.space, slug)) : null;
+    const who = shared === null ? null : await links.readers(ctx.space, shared, ctx.signal);
     return ctx.commit((t) =>
       answer(
-        t.savepoint(() => (op === 'link' ? follow : unfollow)(t, links, slug, ctx)),
+        t.savepoint(() => (op === 'link' ? follow(t, links, slug, ctx, who) : unfollow(t, links, slug, ctx))),
         unionLabels(ofSpace(ctx, slug), labels),
       ),
     );
@@ -573,7 +575,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
     });
     const shut = unionLabels(labels, ofSpace(ctx, slug));
     const online = keeper === null ? got.online : undefined;
-    const isShut = online !== undefined && (await o.links()?.isShut(ctx.space, online, ctx.signal)) === true;
+    const who = online === undefined ? undefined : await o.links()?.who(ctx.space, online, ctx.signal);
     // The trackers of one part get their new fields together, as one file can fill several of them.
     const part = keeper === null ? undefined : o.files.template(slug)?.keptBy;
     const kin = part === undefined ? [] : o.files.templates.filter((x) => x.keptBy === part);
@@ -631,7 +633,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
         const text = wordsOf(c, done, kept?.says ?? (isPasted ? 'the list' : 'the file'), kept !== undefined);
         // A list out of the owner's own file can be kept in step with it. What the bot named itself is no part of a sheet.
         const place = kept === undefined && known.labels.ownFiles === true ? got.place : undefined;
-        const at = place ?? (isShut ? online : undefined);
+        const at = place ?? (who === 'only_owner' ? online : undefined);
         const links = c.schema.writers.length === 0 ? null : o.links();
         const canFollow = at !== undefined && links !== null && links.of(t, c.space, c.slug) === null;
         const notice = isDone ? tell(t, c, { text, changeId, ctx, canFollow }) : null;
@@ -640,7 +642,8 @@ export function trackerTool(o: TrackerToolParts): Tool {
             ...{
               space: c.space,
               collection: c.slug,
-              place: at ?? null,
+              place: at ?? (who === 'named' ? online : undefined) ?? null,
+              isShared: at === undefined && who === 'named',
               asked: table,
               found: got.table.id,
               tag,

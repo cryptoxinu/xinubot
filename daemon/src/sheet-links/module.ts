@@ -6,6 +6,7 @@ import type { WatchFolder } from '../scheduler/triggers/folder-ears.ts';
 import { registerTriggerSource } from '../scheduler/triggers/port.ts';
 import { FOLLOWS, Follower, HELD, REVIEW, STEPPED, type SheetLinks } from './follow.ts';
 import { OnlineSheets } from './online.ts';
+import { registerReaders } from './readers.ts';
 import { SheetSource } from './source.ts';
 import { SheetWrites } from './writer.ts';
 import { idMaker } from '../ids.ts';
@@ -72,6 +73,7 @@ export function sheetLinksModule(o: { watchFolder?: WatchFolder; everyMs?: numbe
           return books === null || (await h.need('documents')) === 'off' ? null : books;
         },
         writer: () => h.port('trackers').sheet,
+        policy: () => h.port('policyChanges'),
       });
       settleNow = () => {
         try {
@@ -102,6 +104,10 @@ export function sheetLinksModule(o: { watchFolder?: WatchFolder; everyMs?: numbe
         },
         followParts,
       );
+      registerReaders((t, key) => {
+        follower.signed(t, key);
+        tellSource();
+      });
       h.provide('sheetLinks', follower);
       h.extend('trackers', (x) => x.onUndone((t, change) => follower.undone(t, change)));
       h.extend('devices', (d) =>

@@ -47,6 +47,21 @@ export interface CloudQuery {
   who?: string;
 }
 export type WhoCanOpen = 'only_owner' | 'shared' | 'unknown';
+/**
+ * Everybody who can open a file beside the owner, by the addresses that the service gives. `open`: one of them is no person
+ * with an address, as a group, a whole company, a shared drive, or whoever has a link. `unknown`: nobody can say it.
+ */
+export type NamedReaders = { people: string[] } | 'open' | 'unknown';
+/** An address as it is compared, in small letters. Null: it is none. */
+export function addressIn(said: string): string | null {
+  const small = said.trim().toLowerCase();
+  return /^[^\s@"'<>,;:\\]{1,64}@[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])$/.test(small) ? small : null;
+}
+/** `others`: what the service has as the address of each. */
+export function namedBy(others: readonly string[]): NamedReaders {
+  const people = others.flatMap((x) => addressIn(x) ?? []);
+  return people.length < others.length ? 'open' : { people: [...new Set(people)].sort() };
+}
 /** Of two lists the one that lets more people in. One that nobody knows counts as more than the owner alone. */
 export const wider = (a: WhoCanOpen, b: WhoCanOpen): WhoCanOpen =>
   a === 'shared' || b === 'shared' ? 'shared' : a === 'only_owner' ? b : a;
@@ -71,6 +86,8 @@ export interface CloudFiles {
   meta(a: CloudAccount, fileId: string, signal?: AbortSignal): Promise<CloudFile>;
   /** By the service's own list of permissions. It is asked again at each use, for it changes at any time. */
   access(a: CloudAccount, fileId: string, signal?: AbortSignal): Promise<WhoCanOpen>;
+  /** Who they are, each time asked anew as well. */
+  people(a: CloudAccount, fileId: string, signal?: AbortSignal): Promise<NamedReaders>;
   /** The same of a new file that `upload` puts beside this one: it takes the rights of the folder that it comes into. */
   accessBeside(a: CloudAccount, file: CloudFile, signal?: AbortSignal): Promise<WhoCanOpen>;
   /** The file that a call names by its id or a link, and the account that can open it. */
@@ -155,6 +172,7 @@ export interface Drive {
   search(line: Line, q: Asked): Promise<{ hits: CloudFile[]; truncated: boolean }>;
   meta(line: Line, fileId: string): Promise<CloudFile>;
   access(line: Line, fileId: string): Promise<WhoCanOpen>;
+  people(line: Line, fileId: string): Promise<NamedReaders>;
   bytes(line: Line, fileId: string, o: Taking): Promise<void>;
   /** What exists at this service alone, as far as it can be read. Null: it cannot. */
   own?(line: Line, file: CloudFile, o: Taking): Promise<Omit<Content, 'bytes'> | null>;

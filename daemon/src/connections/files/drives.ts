@@ -28,6 +28,7 @@ import {
   type Proof,
   type Taking,
   type Waits,
+  type NamedReaders,
   type WhoCanOpen,
   asked,
   isFileId,
@@ -142,9 +143,19 @@ export class Drives implements CloudFiles {
   }
 
   access(a: CloudAccount, fileId: string, signal?: AbortSignal): Promise<WhoCanOpen> {
-    return this.#work(a, { fileId, signal }, async (drive, line) => {
+    return this.#asks(a, { fileId, signal }, (drive, line) => drive.access(line, fileId));
+  }
+  people(a: CloudAccount, fileId: string, signal?: AbortSignal): Promise<NamedReaders> {
+    return this.#asks(a, { fileId, signal }, (drive, line) => drive.people(line, fileId));
+  }
+  #asks<T>(
+    a: CloudAccount,
+    o: { fileId: string; signal: AbortSignal | undefined },
+    ask: (drive: Drive, line: Line) => Promise<T>,
+  ): Promise<T | 'unknown'> {
+    return this.#work(a, o, async (drive, line) => {
       try {
-        return await drive.access(line, fileId);
+        return await ask(drive, line);
       } catch (e) {
         // A no to this one question. That the service did not answer at all, or not to us, is said as it is.
         if (e instanceof XinuError && (e.code === 'not_found' || e.code === 'tool_failed') && !line.isOver)

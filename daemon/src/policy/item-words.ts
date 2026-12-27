@@ -4,6 +4,7 @@ import { SEND_KEY, accessValue, botOfAccess, isAccessKey } from './access-items.
 import { isLocalOnlyKey } from './host-view.ts';
 import { MAC_KEYS, MAC_LICENCE, spaceOfMacKey } from './mac-items.ts';
 import { mailSwitchIn } from './mail-items.ts';
+import { SHEET_KEYS, readersIn } from './sheet-items.ts';
 
 const money = (micro: unknown): string =>
   typeof micro === 'number' ? `$${(micro / 1_000_000).toFixed(2)}` : 'an amount that cannot be read';
@@ -143,6 +144,12 @@ function setting(key: string, value: Json): string {
     return mail.of === 'sends'
       ? `Mail ${isOn ? 'may go out from one of your accounts' : 'no longer goes out from one of your accounts'}`
       : `New mail in one of your accounts ${isOn ? 'may start work' : 'starts no work any more'}`;
+  }
+  if (key.startsWith(SHEET_KEYS)) {
+    const people = readersIn(value);
+    return people === null
+      ? 'A sheet that others can open is not followed any more'
+      : `A tracker may follow a sheet that ${and(people)} can open too`;
   }
   if (key.startsWith('connection.')) return `A connection ${value === true ? 'stands still' : 'goes on'}`;
   if (key.startsWith('skill:')) return `Skill ${named(key.slice('skill:'.length))}: ${said(value)}`;
