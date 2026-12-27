@@ -91,8 +91,10 @@ test('today.lines: a long title is one line of 80, and never half a character', 
   assert.equal(part?.rows[0]?.title.length, 80);
 });
 
-const start = async (t: TestContext) => {
-  const x = await wholeDaemon(t, []);
+const start = async (t: TestContext, hour = 12, minute = 0) => {
+  // The owner has not set a phone zone yet, so the calendar follows the host.
+  const at = new Date().setHours(hour, minute, 0, 0);
+  const x = await wholeDaemon(t, [], { clockOff: at - Date.now() });
   assert.equal(await x.host.need('attention'), 'ready', x.lines.slice(-8).join(''));
   const read = async () => (await x.phone.call('GET', '/today')) as unknown as Today;
   return { x, read, app: automationApp(x.phone), thread: await x.thread() };
@@ -125,14 +127,19 @@ test('today.route: a phone reads what is due, answers it there, and sees the nex
 });
 
 test('today.private: what was said in a talk of another device alone is not there', async (t) => {
-  const { x, read, thread } = await start(t);
+  const { x, read, thread } = await start(t, 23, 50);
+  await x.ask(thread, 'Remind me in 5 minutes to call Ana');
   await x.ask(thread, 'Remind me in 20 minutes to water the plants');
   const make = (to: string): void =>
     x.host.store.tx(
       (w) => void w.prepare('UPDATE threads SET private_to = ? WHERE id = ?').run([to, thread]),
     );
   make(x.phone.id);
-  assert.equal((await read()).parts[0]?.rows[0]?.private, true);
+  const own = await read();
+  assert.equal(own.parts[0]?.rows[0]?.private, true);
+  assert.equal(own.next?.private, true);
   make('dev_of_somebody_else');
-  assert.deepEqual((await read()).parts, []);
+  const other = await read();
+  assert.deepEqual(other.parts, []);
+  assert.equal(other.next, undefined);
 });
