@@ -109350,7 +109350,7 @@ return errors === 0;
 }
 
 const checkEntityJoined = validate2647;
-const schema894 = {"type":"object","additionalProperties":false,"required":["name","because"],"properties":{"name":{"type":"string"},"because":{"type":"string","enum":["address","source","first"]}}};
+const schema894 = {"type":"object","additionalProperties":false,"required":["name","because"],"properties":{"name":{"type":"string"},"because":{"type":"string","enum":["address","source","first","both_given"]}}};
 
 function validate2647(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -109391,7 +109391,7 @@ if(typeof data1 !== "string"){
 validate2647.errors = [{instancePath:instancePath+"/because",schemaPath:"#/properties/because/type",keyword:"type",params:{type: "string"},message:"must be string"}];
 return false;
 }
-if(!(((data1 === "address") || (data1 === "source")) || (data1 === "first"))){
+if(!((((data1 === "address") || (data1 === "source")) || (data1 === "first")) || (data1 === "both_given"))){
 validate2647.errors = [{instancePath:instancePath+"/because",schemaPath:"#/properties/because/enum",keyword:"enum",params:{allowedValues: schema894.properties.because.enum},message:"must be equal to one of the allowed values"}];
 return false;
 }
@@ -110501,7 +110501,7 @@ return errors === 0;
 }
 
 const checkEntityMergeRequest = validate2676;
-const schema905 = {"type":"object","additionalProperties":false,"required":["clientOpId","from"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"from":{"$ref":"#/$defs/EntityId"},"seen":{"$ref":"#/$defs/EntitiesSeen"}}};
+const schema905 = {"type":"object","additionalProperties":false,"required":["clientOpId","from"],"properties":{"clientOpId":{"$ref":"#/$defs/ClientOpId"},"from":{"$ref":"#/$defs/EntityId"},"seen":{"$ref":"#/$defs/EntitiesSeen"},"name":{"type":"string","enum":["into","from"]}}};
 
 function validate2676(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
 let vErrors = null;
@@ -110516,7 +110516,7 @@ return false;
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((key0 === "clientOpId") || (key0 === "from")) || (key0 === "seen"))){
+if(!((((key0 === "clientOpId") || (key0 === "from")) || (key0 === "seen")) || (key0 === "name"))){
 validate2676.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -110557,6 +110557,24 @@ var valid0 = _errs4 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.name !== undefined){
+let data3 = data.name;
+const _errs5 = errors;
+if(typeof data3 !== "string"){
+validate2676.errors = [{instancePath:instancePath+"/name",schemaPath:"#/properties/name/type",keyword:"type",params:{type: "string"},message:"must be string"}];
+return false;
+}
+if(!((data3 === "into") || (data3 === "from"))){
+validate2676.errors = [{instancePath:instancePath+"/name",schemaPath:"#/properties/name/enum",keyword:"enum",params:{allowedValues: schema905.properties.name.enum},message:"must be equal to one of the allowed values"}];
+return false;
+}
+var valid0 = _errs5 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

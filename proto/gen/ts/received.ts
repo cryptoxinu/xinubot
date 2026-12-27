@@ -4498,10 +4498,10 @@ export interface EntitiesQuery {
 /** Where the name of somebody comes from: the owner's own word, a card in an address book, what a bot has read or worked out, or a message from outside. A name whose row does not say it has none. */
 export type EntityNameSource = "owner" | "address_book" | "bot" | "message" | "unknown";
 
-/** The name that stands if this person is joined to the one in into. because: the name of the other one is an address, one name has the better source, or both have the same one and that of into stays. */
+/** The name that stands if this person is joined to the one in into. because: the name of the other one is an address, one name has the better source, or both have the same one and that of into stays. both_given: the owner gave each of the two its name, so they are asked which one stands, and name is that of into. */
 export interface EntityJoined {
   name: string;
-  because: "address" | "source" | "first" | "unknown";
+  because: "address" | "source" | "first" | "both_given" | "unknown";
 }
 
 export interface EntityPerson {
@@ -4570,6 +4570,7 @@ export interface EntityMergeRequest {
   clientOpId: ClientOpId;
   from: EntityId;
   seen?: EntitiesSeen;
+  name?: "into" | "from" | "unknown";
 }
 
 export interface EntitySplitRequest {

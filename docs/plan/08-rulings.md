@@ -8112,7 +8112,13 @@ the telephone of a household, and joining by it would give one person the messag
    each join. Whom the owner or another address book knows without it stays, with what those have of them. Whoever has no
    address left goes whole, also when the owner had said who may see what.
 
-Tests: `people.join`, `people.confirmed`, `people.retired`, `people.forgotten`, `people.split`, `people.same_person`,
+10. A name that the owner gave somebody themself always stands, also when it has an "@" in it (CHANGES 1368). Only the very
+    address that somebody has is no name, whoever wrote it down. Otherwise the name of the better source stands. Where the
+    owner gave each of the two a name of its own, and only there, they are asked which one stands: on the page before the
+    merge, and by a bot with the same tap that says "Yes". Code joins no two such people. A request of `/merge` that has
+    `seen` and does not say it is refused.
+
+Tests: `people.names`, `people.join`, `people.confirmed`, `people.retired`, `people.forgotten`, `people.split`, `people.same_person`,
 `purge.people`, `voice.known`, `voice.retired`.
 
 **R-630. A permission for a group reaches whom the owner knows to be in it.** The subject `contacts_group` of a mandate
