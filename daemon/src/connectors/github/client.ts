@@ -47,6 +47,24 @@ export interface GitHubPage<T> {
   notRequested?: readonly number[];
 }
 
+/** The time that all reads of one look share. */
+export interface GitHubLimit {
+  /** Ends when no time is left. */
+  signal: AbortSignal;
+  /** In milliseconds, and nothing or less once it is over. */
+  left(): number;
+}
+/** What the later pages of a look may still take. `signal` ends them early, as that of the account does. */
+export interface GitHubReads {
+  left: number;
+  signal?: AbortSignal;
+}
+/** Narrows one read. The signal of the account always counts as well. */
+interface Bounds {
+  signal?: AbortSignal | undefined;
+  ms?: number | undefined;
+}
+
 /** A connection of its own. No general address, method, next-page link or redirect goes through this client. */
 export class GitHubClient {
   readonly #http: Pick<Http, 'ask'>;
@@ -62,6 +80,18 @@ export class GitHubClient {
     this.#clock = o.clock;
   }
 
+  /** One limit over everything that `use` reads, by the clock that only goes forward. */
+  async within<T>(ms: number, use: (limit: GitHubLimit) => Promise<T>): Promise<T> {
+    const over = new AbortController();
+    const end = this.#clock.elapsed() + ms;
+    const timer = this.#clock.setTimer(ms, () => over.abort());
+    try {
+      return await use({ signal: over.signal, left: () => end - this.#clock.elapsed() });
+    } finally {
+      timer.cancel();
+    }
+  }
+
   async owner(c: Credentials): Promise<{ id: number }> {
     const got = await this.#get(c, '/user');
     return { id: id(record(jsonOf(got.body))['id']) };
@@ -74,41 +104,43 @@ export class GitHubClient {
     return { id: id(row['id']), defaultBranch: branch(row['default_branch']) };
   }
 
-  /** Reads the first page only. The caller decides which lists go on. */
+  /** Reads the first page only, for `ms` at most. The caller decides which lists go on. */
   async runs(
     c: Credentials,
     repo: string,
     status: GitHubFailure,
     etag?: string | null,
+    ms?: number,
   ): Promise<GitHubList<GitHubRun>> {
     if (status !== 'failure' && status !== 'timed_out')
       throw new XinuError('invalid_argument', 'only failed or timed out runs can be read');
     const path = `${this.#path(repo)}/actions/runs?status=${status}&per_page=${PER_PAGE}`;
     const list = new GitHubList(
-      (n, last) => this.#get(c, numbered(path, n), last),
+      (n, last, bounds) => this.#get(c, numbered(path, n), last, bounds),
       'runs',
       (row) => (conclusion(row) === status ? runOf(row) : null),
     );
-    await list.start(etag);
+    await list.start(etag, ms);
     return list;
   }
 
-  /** Reads the first page only. The caller decides which lists go on. */
+  /** Reads the first page only, for `ms` at most. The caller decides which lists go on. */
   async reviews(
     c: Credentials,
     repo: string,
     ownerId: number,
     etag?: string | null,
+    ms?: number,
   ): Promise<GitHubList<GitHubReview>> {
     if (!Number.isSafeInteger(ownerId) || ownerId <= 0)
       throw new XinuError('invalid_argument', 'give the id of the GitHub owner');
     const path = `${this.#path(repo)}/pulls?state=open&sort=updated&direction=desc&per_page=${PER_PAGE}`;
     const list = new GitHubList(
-      (n, last) => this.#get(c, numbered(path, n), last),
+      (n, last, bounds) => this.#get(c, numbered(path, n), last, bounds),
       'pulls',
       (row) => reviewOf(row, ownerId),
     );
-    await list.start(etag);
+    await list.start(etag, ms);
     return list;
   }
 
@@ -166,8 +198,9 @@ export class GitHubClient {
   }
 
   // ApiReader.json accepts objects only and does not expose 304 or the headers a watcher needs.
-  async #get(c: Credentials, path: string, etag?: string | null): Promise<Got> {
-    const signal = c.signal ?? new AbortController().signal;
+  async #get(c: Credentials, path: string, etag?: string | null, bounds: Bounds = {}): Promise<Got> {
+    const own = c.signal ?? new AbortController().signal;
+    const signal = bounds.signal ? AbortSignal.any([own, bounds.signal]) : own;
     if (signal.aborted) throw new XinuError('paused', 'what used this account was ended');
     const token = c.entry('token')?.trim();
     if (!token) throw new ConnectionError('key_missing');
@@ -178,7 +211,7 @@ export class GitHubClient {
       method: 'GET',
       signal,
       asker: { credentialId: 'github-notices' },
-      totalMs: ANSWER_MS,
+      totalMs: Math.min(ANSWER_MS, bounds.ms ?? ANSWER_MS),
       maxBytes: MOST_BYTES,
       wants: (status) => status === 200,
       headers: {
@@ -274,13 +307,14 @@ function numbered(path: string, n: number): string {
 
 type Kind = 'pulls' | 'runs' | 'success';
 type PageState = 'next' | 'gap' | 'complete';
+type AskPage = (n: number, etag?: string | null, bounds?: Bounds) => Promise<Got>;
 
 /**
  * One list, read a page at a time, so that whoever holds the reads of a look can share them out. It is
  * whole only once nothing can have slipped across a page boundary unseen while it was read.
  */
 export class GitHubList<T extends { id: number }> {
-  readonly #ask: (n: number, etag?: string | null) => Promise<Got>;
+  readonly #ask: AskPage;
   readonly #kind: 'pulls' | 'runs';
   readonly #select: (row: JsonObject) => T | null;
   readonly #pages = new Pages();
@@ -292,18 +326,14 @@ export class GitHubList<T extends { id: number }> {
   #next = false;
   #whole = false;
 
-  constructor(
-    ask: (n: number, etag?: string | null) => Promise<Got>,
-    kind: 'pulls' | 'runs',
-    select: (row: JsonObject) => T | null,
-  ) {
+  constructor(ask: AskPage, kind: 'pulls' | 'runs', select: (row: JsonObject) => T | null) {
     this.#ask = ask;
     this.#kind = kind;
     this.#select = select;
   }
 
-  async start(etag?: string | null): Promise<void> {
-    const got = await this.#ask(1, etag);
+  async start(etag?: string | null, ms?: number): Promise<void> {
+    const got = await this.#ask(1, etag, { ms });
     if (got.status === 304) this.#same = unchanged(got, etag);
     else this.#add(got);
   }
@@ -328,29 +358,40 @@ export class GitHubList<T extends { id: number }> {
   }
 
   /**
-   * Read the next page, and after the last one see whether the earlier pages stayed as they were. Every
-   * request is taken off the reads that are left, also one that fails. False when too few were left to
-   * see that: the list then stays partial and should come first in the next look.
+   * The fewest reads that can see this list through. Without a count the next page may be the last one, and
+   * then every page before it is looked at again.
    */
-  async goOn(reads: { left: number }): Promise<boolean> {
+  get needs(): number {
+    const read = this.#looks.length;
+    const { total } = this.#pages;
+    if (total === undefined) return 1 + read;
+    return Math.max(1, Math.min(MOST_PAGES, Math.ceil(total / PER_PAGE)) - read);
+  }
+
+  /**
+   * Read the next page, and after the last one see whether the earlier pages stayed as they were. Every
+   * request is taken off the reads that are left, also one that fails. With too few left to see that, the
+   * list stays partial.
+   */
+  async goOn(reads: GitHubReads): Promise<void> {
+    const { signal } = reads;
     reads.left--;
-    const state = this.#add(await this.#ask(this.#looks.length + 1));
-    if (state !== 'complete' || this.#whole) return true;
+    const state = this.#add(await this.#ask(this.#looks.length + 1, null, { signal }));
+    if (state !== 'complete' || this.#whole) return;
     // A list without a count can lose a row on an earlier page and pull an unread one over the boundary.
     // Nothing repeats then. Only an unchanged earlier page shows that it did not happen.
     const earlier = this.#looks.slice(0, -1);
-    if (earlier.length > reads.left) return false;
+    if (earlier.length > reads.left) return;
     for (const [i, look] of earlier.entries()) {
       reads.left--;
-      const got = await this.#ask(i + 1, look.etag);
+      const got = await this.#ask(i + 1, look.etag, { signal });
       if (got.status === 304) continue;
       const { rows } = rowsOf(got, this.#kind);
       if (orderOf(rows) === look.order) continue;
       this.#take(rows);
-      return true;
+      return;
     }
     this.#whole = true;
-    return true;
   }
 
   #add(got: Got): PageState {
@@ -360,7 +401,7 @@ export class GitHubList<T extends { id: number }> {
     this.#looks.push({ etag, order: orderOf(rows) });
     const only = this.#looks.length === 1;
     this.#next = state === 'next';
-    this.#whole = state === 'complete' && (only || this.#pages.counted);
+    this.#whole = state === 'complete' && (only || this.#pages.total !== undefined);
     // A full first page can stay byte-for-byte unchanged as a second page appears.
     this.#etag = only && this.#whole && rows.length < PER_PAGE ? etag : null;
     return state;
@@ -382,8 +423,9 @@ class Pages {
   #read = 0;
   #unstable = false;
 
-  get counted(): boolean {
-    return this.#total !== undefined;
+  /** How many rows the list has, where GitHub says so. */
+  get total(): number | undefined {
+    return this.#total;
   }
 
   read(got: Got, kind: Kind): { rows: JsonObject[]; state: PageState } {

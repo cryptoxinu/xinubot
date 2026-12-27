@@ -213,7 +213,7 @@ test('github.read_only: page numbers come from the client and the first validato
   const baseline = await client.reviews(c, repo, 7, '"old"');
   assert.equal(baseline.next, true);
   assert.deepEqual(baseline.page, { items: [], more: true, etag: null, notRequested: others });
-  assert.equal(await baseline.goOn(plenty()), true);
+  await baseline.goOn(plenty());
   assert.equal(baseline.next, false);
   assert.deepEqual(baseline.page, {
     items: [{ id: 41, number: 3, insider: true }],
@@ -299,7 +299,7 @@ test('github.client: a pull that closes between two pages leaves the list partia
   // Pull 1 closes after page one was read, so pull 3 moves there from page two. Nothing is seen twice.
   const { client } = start(reply([one, two], next), reply([four]), reply([two, three], next));
   const list = await client.reviews(c, repo, 7);
-  assert.equal(await list.goOn(plenty()), true);
+  await list.goOn(plenty());
   assert.equal(list.page.more, true);
   assert.equal(list.page.etag, null);
   assert.deepEqual([...new Set(list.page.items?.map((item) => item.id))].sort(), [1, 2, 3, 4]);
@@ -330,11 +330,50 @@ test('github.client: too few reads to look again leave the list partial without 
   const { client, sent } = start(reply([pull], next), reply([{ ...pull, id: 42 }]));
   const list = await client.reviews(c, repo, 7);
   const reads = { left: 1 };
-  assert.equal(await list.goOn(reads), false);
+  await list.goOn(reads);
   assert.equal(reads.left, 0);
   assert.equal(list.next, false);
   assert.equal(list.page.more, true);
   assert.equal(sent.length, 2);
+});
+
+test('github.client: a list says how many reads can see it through', async () => {
+  const { client } = start(
+    reply({ workflow_runs: full, total_count: 250 }, next),
+    reply({ workflow_runs: full, total_count: 5000 }, next),
+    reply([pull], next),
+    reply([{ ...pull, id: 42 }], next),
+  );
+  assert.equal((await client.runs(c, repo, 'failure')).needs, 2);
+  assert.equal((await client.runs(c, repo, 'failure')).needs, 9, 'no list is read past its tenth page');
+  const pulls = await client.reviews(c, repo, 7);
+  assert.equal(pulls.needs, 2, 'the last page, and the first one again');
+  await pulls.goOn(plenty());
+  assert.equal(pulls.needs, 3);
+});
+
+test('github.client: later pages end with the limit of the look or with the account, a first page has its own time', async () => {
+  for (const by of ['limit', 'account']) {
+    const { client, sent, clock } = start(reply([pull], next), reply([{ ...pull, id: 42 }], next));
+    const account = new AbortController();
+    const { signal } = account;
+    await client.within(45_000, async (limit) => {
+      const list = await client.reviews({ ...c, signal }, repo, 7, null, 1000);
+      assert.equal(sent[0]?.signal, signal);
+      assert.equal(sent[0]?.totalMs, 1000);
+      await list.goOn({ left: 5, signal: limit.signal });
+      assert.equal(sent[1]?.signal.aborted, false);
+      if (by === 'account') account.abort();
+      else await clock.advance(45_000);
+      assert.equal(sent[1]?.signal.aborted, true);
+      assert.equal(limit.left(), by === 'account' ? 45_000 : 0);
+      const reads = { left: 5, signal: limit.signal };
+      await assert.rejects(list.goOn(reads), { code: 'paused' });
+      assert.equal(list.page.items?.length, 2);
+    });
+    assert.equal(sent.length, 2);
+    assert.equal(clock.waiting, 0);
+  }
 });
 
 test('github.client: a later page that fails is counted and keeps the pages before it', async () => {
