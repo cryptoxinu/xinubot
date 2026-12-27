@@ -9,6 +9,7 @@ import type { WorkCame, WorkRules, WorkSays } from '../../policy/registries.ts';
 import { wordsThatBegan } from '../pick/not-this.ts';
 import { type TaskRun, isNotFor, taskRunAt, taskRunsOf, writeNote, writeReached } from '../pick/runs.ts';
 import type { SaidWhy } from '../plan-types.ts';
+import type { Act } from '../schema/types.ts';
 import type { Tx } from '../../store/index.ts';
 import { taskOf } from '../teach/files.ts';
 import type { Proposed } from './acts.ts';
@@ -60,6 +61,22 @@ function rowsAtWork(r: Reader, runId: string, now: number): { row: TaskRun; isLa
 /** The rule and, where it wants to be asked once for a place, a digest of that place. No id has a dot in it. */
 const idOf = (row: TaskRun, rule: string, origin?: string): string =>
   [`${WORK}${row.id}`, rule, ...(origin === undefined ? [] : [sha256Hex(origin).slice(0, 16)])].join('.');
+
+/** Behind a rule: the act that the call may be, for all that code can tell. */
+const UNSURE = 'unsure_';
+const MAY_BE: Readonly<Record<Act, string>> = {
+  delete: 'takes something away',
+  buy: 'buys something',
+  book: 'books something',
+  send: 'sends something to somebody',
+  submit: 'hands something in',
+};
+const unsureIn = (part: string | undefined): string | undefined => {
+  const act = part?.startsWith(UNSURE) === true ? part.slice(UNSURE.length) : '';
+  return Object.hasOwn(MAY_BE, act)
+    ? `Nobody can tell beforehand whether this ${MAY_BE[act as Act]}, so you are asked.`
+    : undefined;
+};
 
 /** In the place of a rule: the step that has to be over first, and the one that may be done already. */
 const AGAIN = 'again';
@@ -238,8 +255,10 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & 
         case 'asks':
           return {
             answer: 'ask',
-            ruleIds: v.rules.flatMap(({ task, rule, origins, each }) => [
-              ...(each ? [idOf(rowOf(task), rule.id)] : []),
+            ruleIds: v.rules.flatMap(({ task, rule, origins, each, unsure }) => [
+              ...(each
+                ? [`${idOf(rowOf(task), rule.id)}${unsure === undefined ? '' : `.${UNSURE}${unsure}`}`]
+                : []),
               ...origins.map((origin) => idOf(rowOf(task), rule.id, origin)),
             ]),
           };
@@ -256,7 +275,10 @@ export function rulesOfTasks(view: (r: Reader) => HomeView | null): WorkRules & 
         return step === undefined ? null : { work, sentence: SAYS[rule](n ?? '', flat(step.text)) };
       }
       const words = task.rules.find((x) => x.id === rule)?.words;
-      return words === undefined ? null : { work, rule: flat(words) };
+      const unsure = unsureIn(n);
+      return words === undefined
+        ? null
+        : { work, rule: flat(words), ...(unsure === undefined ? {} : { unsure }) };
     },
   };
 }

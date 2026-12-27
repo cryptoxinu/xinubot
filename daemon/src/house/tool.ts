@@ -346,11 +346,12 @@ export function houseTool(p: HouseToolParts): Tool {
   const inside = (schema: JsonObject) => ({
     schema,
     effect: 'internal_write' as const,
+    deletes: false,
     labels: 'per_result' as const,
   });
   const look = (schema: JsonObject) => ({ schema, effect: 'read' as const, labels: 'per_result' as const });
   const outside = (schema: JsonObject) => ({
-    ...{ schema, labels: 'per_result' as const },
+    ...{ schema, labels: 'per_result' as const, deletes: false },
     effect: (args: unknown, ctx: ToolContext) =>
       read((r) =>
         asksFirst(r, 'act', targetsOf(r, 'act', args), ctx) ? 'internal_write' : 'external_effect',
@@ -368,7 +369,7 @@ export function houseTool(p: HouseToolParts): Tool {
       read: look(form({ room: id('rm'), part: id('prt'), group: id('grp') })),
       explain: look(form({ part: id('prt'), around: { type: 'integer', minimum: 0 } }, ['part'])),
       act: outside(ACT),
-      scene: { ...look(form({ name: text(64) }, ['name'])), effect: 'external_effect' },
+      scene: { ...look(form({ name: text(64) }, ['name'])), effect: 'external_effect', deletes: false },
       name: inside(form({ part: id('prt'), alias: text(MAX_ALIAS) }, ['part', 'alias'])),
       room: inside(form({ part: id('prt'), room: text(64) }, ['part', 'room'])),
       group: inside(form({ name: text(64), parts: PARTS }, ['name', 'parts'])),
@@ -377,6 +378,7 @@ export function houseTool(p: HouseToolParts): Tool {
       describe: {
         ...look(form({ description: descriptionForm(house.isNearOpen) }, ['description'])),
         effect: 'external_effect',
+        deletes: false,
       },
       rule: {
         ...inside(form({ name: text(64), rule: { type: 'object' } }, ['name', 'rule'])),

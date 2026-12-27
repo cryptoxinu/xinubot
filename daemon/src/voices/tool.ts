@@ -222,7 +222,7 @@ export function draftTool(o: { store: () => Store; pipeline: () => Pipeline }): 
     isOffered: hasChannel,
     operations: {
       draft: {
-        ...{ effect: 'internal_write', schema: SCHEMA, timeoutMs: TIMEOUT_MS },
+        ...{ effect: 'internal_write', deletes: false, schema: SCHEMA, timeoutMs: TIMEOUT_MS },
         labels: { readsPrivate: false, returnsUntrusted: false },
       },
       conversation: {

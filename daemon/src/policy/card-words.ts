@@ -198,7 +198,10 @@ export function wordsFor(
         ? 'You gave a rule for this work that asks first.'
         : 'sentence' in said
           ? `For ${quoted(said.work)}: ${said.sentence}.`
-          : `Your rule for ${quoted(said.work)}: ${whole(said.rule)}`;
+          : [
+              `Your rule for ${quoted(said.work)}: ${whole(said.rule)}`,
+              ...(said.unsure === undefined ? [] : [said.unsure]),
+            ].join(' ');
     });
   const { subject } = a.facts;
   const isErrand = o.asked[0] === 'errand.site' && subject?.kind === 'site';

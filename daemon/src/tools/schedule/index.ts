@@ -723,7 +723,8 @@ export function scheduleTool(p: ScheduleParts): Tool {
   }
 
   const op = (schema: JsonObject, effect: Operation['effect'], more: Partial<Operation> = {}): Operation => ({
-    ...{ schema, effect, labels: OWN },
+    // What is stopped can start again, and every version stays.
+    ...{ schema, effect, deletes: false, labels: OWN },
     ...more,
   });
   const changes = (name: string, schema: JsonObject, more?: Partial<Operation>): Operation =>

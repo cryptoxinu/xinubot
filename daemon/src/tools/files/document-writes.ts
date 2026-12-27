@@ -3,6 +3,7 @@ import { type DocumentEditor, type EditAsk, type Plan, reachesOut, textsIn } fro
 import type { NewCell, NewFile } from '../../documents/make/spec.ts';
 import type { OnlineChange } from '../../documents/online/asks.ts';
 import type { DocSource } from '../../documents/reader.ts';
+import { takesAway } from '../../documents/takes-away.ts';
 import type { JSONSchema } from '../../models/types.ts';
 import type { ActionFacts, ToolContext, ToolResult } from '../types.ts';
 import { folderSubjects } from './files-write.ts';
@@ -44,6 +45,8 @@ export async function writeFacts(
     // A file that hands its values on or loads something reaches more than the owner as soon as somebody opens it.
     ...(at.folderId === undefined || reachesOut(plan.told) ? {} : { reach: 'own' as const }),
     ...(isKept ? { keepsEarlier: true } : {}),
+    // In the workspace, and in a new file beside the old one, nothing of the owner goes.
+    deletes: plan.kind === 'in_place' && at.folderId !== undefined && takesAway(ask, plan.lines),
     ...(isPlain ? { plain: true } : {}),
     ...(starts === undefined ? {} : { starts }),
   };

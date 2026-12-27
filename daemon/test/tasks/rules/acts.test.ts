@@ -151,27 +151,80 @@ test('acts: a message is a message, wherever it goes, and money is money', () =>
   );
 });
 
-test('acts: our own tools do what their operations say, and an unknown one may do anything', () => {
-  const does = (tool: string, operation: string, effect: Proposed['effect'] = 'external_effect'): string =>
-    shown(doingOf(call({ tool, operation, effect })));
-  assert.equal(does('files_write', 'write'), '- | -');
-  assert.equal(does('files_write', 'trash'), 'delete | -');
-  const moved = (to: string): string =>
-    shown(
-      doingOf(call({ tool: 'files_write', operation: 'move', effect: 'external_effect', target: { to } })),
-    );
-  assert.deepEqual(['/disk/.Trash/a.txt', '/disk/.Trashes/501/a.txt', '/disk/Trash talk/a.txt'].map(moved), [
-    'delete | -',
-    'delete | -',
-    '- | -',
-  ]);
+test('acts: what one of ours deletes it states, and its name is no proof either way', () => {
+  const does = (tool: string, operation: string, o: Partial<Proposed> = {}): string =>
+    shown(doingOf(call({ tool, operation, effect: 'external_effect', ...o })));
+  const [gone, stays] = [{ deletes: true }, { deletes: false }];
+  assert.equal(does('files_write', 'write', stays), '- | -');
+  assert.equal(does('files_write', 'trash', gone), 'delete | -');
+  // Moved into a Trash, rows taken out, a cell emptied: none of these is called a deletion.
+  for (const [tool, operation] of [
+    ...[['files_write', 'move'] as const, ['files_write', 'write'] as const, ['sheet', 'edit'] as const],
+    ...[['doc', 'edit'] as const, ['calendar', 'update'] as const, ['mail', 'archive'] as const],
+  ]) {
+    assert.equal(does(tool, operation, gone), 'delete | -', `${tool}.${operation}`);
+    assert.equal(does(tool, operation, stays), '- | -', `${tool}.${operation}`);
+    assert.equal(does(tool, operation), '- | delete', `${tool}.${operation} did not say`);
+  }
   // In the workspace lies only what the bot itself made.
-  assert.equal(does('files_write', 'trash', 'internal_write'), '- | -');
-  assert.equal(does('tracker', 'remove', 'internal_write'), 'delete | -');
-  assert.equal(does('tracker', 'upsert', 'internal_write'), '- | -');
-  assert.equal(does('house', 'act'), '- | -');
-  assert.equal(does('mail', 'trash'), 'delete | -');
-  assert.equal(does('mail', 'label'), '- | -');
-  assert.equal(does('calendar', 'create'), '- | -');
+  assert.equal(does('files_write', 'trash', { effect: 'internal_write', ...stays }), '- | -');
+  assert.equal(does('tracker', 'remove', { effect: 'internal_write', ...gone }), 'delete | -');
+  assert.equal(does('tracker', 'upsert', { effect: 'internal_write', ...stays }), '- | -');
+  assert.equal(does('house', 'act', stays), '- | -');
+  assert.equal(does('mail', 'trash', gone), 'delete | -');
+  assert.equal(does('mail', 'label', stays), '- | -');
+  assert.equal(does('calendar', 'create', stays), '- | -');
   assert.equal(does('computer', 'act'), '- | any');
+});
+
+const ID = '1AbC9xYz0QrS7tUv';
+test('acts: a tool of a server deletes by where it puts a thing, whatever it is called', () => {
+  const gone: [string, JsonObject][] = [
+    ['move_file', { source: '/disk/a.txt', destination: '/disk/.Trash/a.txt' }],
+    ['move_file', { path: 'Notes/a.txt', to: '~/.Trash' }],
+    ['relocate', { items: ['a'], target_folder: 'Papierkorb' }],
+    ['move_messages', { ids: ['7'], mailbox: '[Gmail]/Trash' }],
+    ['move_message', { id: '7', destinationId: 'deleteditems' }],
+    ['modify_message', { id: '7', addLabelIds: ['TRASH'] }],
+    ['move_item', { id: '7', parent: { name: 'Trash' } }],
+    ['update_file', { fileId: ID, trashed: true }],
+    ['update_page', { id: ID, properties: { is_deleted: true } }],
+    ['batch_update', { requests: [{ deleteDimension: { range: { startIndex: 3, endIndex: 9 } } }] }],
+    ['edit_rows', { changes: [{ type: 'delete_row', row: 3 }] }],
+  ];
+  for (const [name, args] of gone)
+    assert.equal(shown(doingOf(ofServer(name, args))), 'delete | -', `${name} ${JSON.stringify(args)}`);
+  const open: [string, JsonObject][] = [
+    ['move_file', { fileId: ID, folderId: 'zY9xWv8UtS7r' }],
+    ['move_file', { path: '/disk/a.txt', destination: '$TARGET/a.txt' }],
+    ['move_file', { path: '/disk/a.txt' }],
+    ['update_file', { fileId: ID, addParents: 'zY9xWv8UtS7r' }],
+    ['write_file', { path: '/disk/a.txt', content: '' }],
+    ['update_values', { range: 'A2:C9', values: [] }],
+  ];
+  for (const [name, args] of open)
+    assert.equal(shown(doingOf(ofServer(name, args))), '- | delete', `${name} ${JSON.stringify(args)}`);
+});
+
+/** What anybody asks for on an ordinary day. A rule against deleting has nothing to say to any of it. */
+const ORDINARY: [string, JsonObject][] = [
+  ['move_file', { source: '/disk/In/a.txt', destination: '/disk/Archive/2026/a.txt' }],
+  ['move_file', { source: '/disk/In/a.txt', destination: '/disk/Trash talk/bin/a.txt' }],
+  ['move_message', { id: '7', from: 'Trash', mailbox: 'Invoices-2026' }],
+  ['move_card', { card: ID, list: 'Done', position: 1 }],
+  ['rename_file', { path: '/disk/a.txt', new_name: 'Trash.txt' }],
+  ['edit_file', { path: '/disk/a.txt', edits: [{ oldText: 'Bin', newText: 'Trash' }] }],
+  ['read_file', { path: '/disk/.Trash/a.txt' }],
+  ['search_files', { query: 'deleted', folder: 'Trash', include_deleted: true }],
+  ['copy_file', { fileId: ID, destinationFolderId: 'zY9xWv8UtS7r' }],
+  ['create_folder', { name: 'Trips', parentId: 'zY9xWv8UtS7r' }],
+  ['append_row', { sheet: 'Costs', values: ['', '12'] }],
+  ['update_row', { row: 3, values: { status: 'Paid', note: 'the bin was full' } }],
+  ['modify_message', { id: '7', addLabelIds: ['Label_7'], removeLabelIds: ['TRASH'] }],
+  ['archive_message', { id: '7' }],
+];
+test('acts: plain moves, edits and reads delete nothing', () => {
+  assert.ok(ORDINARY.length >= 10);
+  for (const [name, args] of ORDINARY)
+    assert.equal(shown(doingOf(ofServer(name, args))), '- | -', `${name} ${JSON.stringify(args)}`);
 });

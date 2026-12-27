@@ -12,7 +12,7 @@ export function sendCardTool(): Tool {
   const operations = [...all].map(([op, kind]): [string, Operation] => [
     op,
     {
-      ...{ schema: kind.schema, effect: kind.effect ?? 'internal_write' },
+      ...{ schema: kind.schema, effect: kind.effect ?? 'internal_write', deletes: false },
       labels: { readsPrivate: false, returnsUntrusted: false },
       ...('notYet' in kind ? { notYet: op } : {}),
     },

@@ -145,7 +145,7 @@ const CAPTURE: Json = {
 /** What the model reads beside a line that code has shown. */
 const SHOWN =
   'The owner has read this line, with Undo. Do not repeat it, and say only what they asked beside it.';
-const LINKS = { effect: 'internal_write', labels: 'per_result' } as const;
+const LINKS = { effect: 'internal_write', deletes: false, labels: 'per_result' } as const;
 const COLLECTION = { type: 'string', minLength: 1, maxLength: 64 };
 
 const inWords = (f: FieldDef): string =>
@@ -748,14 +748,14 @@ export function trackerTool(o: TrackerToolParts): Tool {
           },
           ['collection'],
         ),
-        ...{ effect: 'internal_write', labels: 'per_result', timeoutMs: EXTRACT_MS },
+        ...{ effect: 'internal_write', deletes: 'by_call', labels: 'per_result', timeoutMs: EXTRACT_MS },
       },
       remove: {
         schema: object(
           { collection: COLLECTION, recordId: TEXT, reason: { ...TEXT, maxLength: MOST_REASON } },
           ['collection', 'recordId', 'reason'],
         ),
-        ...{ effect: 'internal_write', labels: 'per_result' },
+        ...{ effect: 'internal_write', deletes: true, labels: 'per_result' },
       },
       define: {
         schema: object(
@@ -780,7 +780,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
           },
           ['collection', 'fields'],
         ),
-        ...{ effect: 'internal_write', labels: 'per_result' },
+        ...{ effect: 'internal_write', deletes: false, labels: 'per_result' },
       },
       fill: {
         schema: object(
@@ -815,7 +815,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
           },
           ['collection', 'source'],
         ),
-        ...{ effect: 'internal_write', labels: 'per_result', timeoutMs: FILL_MS },
+        ...{ effect: 'internal_write', deletes: false, labels: 'per_result', timeoutMs: FILL_MS },
       },
       // After a fill from a sheet of the owner: the tracker stays as that sheet is, until they end it.
       link: { schema: object({ collection: COLLECTION }, ['collection']), ...LINKS },
@@ -900,6 +900,7 @@ export function trackerTool(o: TrackerToolParts): Tool {
       return Promise.resolve({
         ...{ subject: null, account: null, machine: 'host', target: about.target },
         risks: op === 'remove' && about.removed >= BULK ? ['bulk_trash' as const] : [],
+        ...(op === 'upsert' ? { deletes: Object.values(a['values'] ?? {}).includes(null) } : {}),
         payload: bytes(JSON.stringify(a)),
       });
     },

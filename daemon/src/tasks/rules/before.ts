@@ -1,4 +1,4 @@
-import type { RuleCheck, TaskJson, TaskRule } from '../schema/types.ts';
+import type { Act, RuleCheck, TaskJson, TaskRule } from '../schema/types.ts';
 import { type Doing, type Proposed, doingOf } from './acts.ts';
 import { checksOf } from './held.ts';
 import { stepInFront } from './order.ts';
@@ -25,6 +25,8 @@ export interface HeldTask {
 export interface AskingRule extends HeldRule {
   origins: string[];
   each: boolean;
+  /** Why it wants one, where code cannot tell whether the call is this act. */
+  unsure?: Act;
 }
 export type Verdict =
   | { is: 'ok' }
@@ -74,6 +76,14 @@ function said(
   }
 }
 
+/** The act that a rule speaks of and that this call may be, where none is certain. */
+function unsureOf(checks: readonly RuleCheck[], doing: Doing): Act | undefined {
+  const acts = checks.flatMap((c) => (c.kind === 'never_act' || c.kind === 'ask_before' ? c.act : []));
+  return acts.some((act) => doing.is.includes(act))
+    ? undefined
+    : acts.find((act) => doing.maybe.includes(act));
+}
+
 /** What a check still says once the run of its task is over. */
 const softened = (c: RuleCheck): RuleCheck | null =>
   c.kind === 'never_act'
@@ -108,7 +118,9 @@ export function verdictOf(
         says === 'asks_once' && c.kind === 'ask_site' ? [c.origin] : [],
       );
       const each = all.some((x) => x.says === 'asks' || x.says === 'forbids');
-      if (each || origins.length > 0) asks.push({ ...held, origins, each });
+      const unsure = each ? unsureOf(checks, doing) : undefined;
+      if (each || origins.length > 0)
+        asks.push({ ...held, origins, each, ...(unsure === undefined ? {} : { unsure }) });
     }
   }
   for (const { json, reached } of tasks) {

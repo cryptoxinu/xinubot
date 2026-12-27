@@ -112,6 +112,7 @@ export function signInTool(p: SignInParts): Tool {
           ...{ additionalProperties: false },
         },
         effect: () => (p.tiers().length === 0 ? 'internal_write' : 'external_effect'),
+        deletes: false,
         ...{ labels: { readsPrivate: false, returnsUntrusted: false }, timeoutMs: TIMEOUT_MS },
       },
     },
