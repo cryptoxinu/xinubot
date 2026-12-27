@@ -119,7 +119,7 @@ const ENGLISH: Case[] = [
   news(
     DENTIST,
     'My dentist appointment moved from 2027-03-11 to 2027-03-18.',
-    fact('appointment/dentist', 'on 2027-03-18'),
+    fact('appointment/dentist', '2027-03-18'),
   ),
   news(PORTO, 'I moved to York', fact('lives_in', 'York')),
   news(PORTO, 'I live in York', fact('lives_in', 'York')),
@@ -181,8 +181,6 @@ const GERMAN: Case[] = [
   news(KURS, 'Der Kurs faellt aus', over(KURS, 'Der Kurs faellt aus')),
 ];
 
-const UNASKED: Record<string, string[]> = { english: [], german: [] };
-
 const LATER = '2027-05-01';
 /** Each rests on words that stand in the message, so that nothing but its own meaning can stop it. */
 const ANSWERS: Record<string, (said: string) => JsonObject | Error> = {
@@ -206,17 +204,21 @@ async function toldOf(s: CaptureLab, f: Fact): Promise<{ one: RecallItem | undef
 async function wrongAfter(
   t: TestContext,
   { known, said }: Case,
-  items: JsonObject[],
-  answer: string,
+  { read, answer, isSameTalk }: { read: JsonObject[]; answer: string; isSameTalk: boolean },
 ): Promise<{ wrong: string[]; wasAsked: boolean }> {
   const s = captureLab(t);
   s.writer = () => [known[1]];
-  await s.say(s.chat(), known[0]);
+  const talk = s.chat();
+  await s.say(talk, known[0]);
   const [old] = s.facts();
   assert.ok(old !== undefined, known[0]);
+  // The row is shown as it was kept: an amount with its period.
+  const items = read.map((i) =>
+    i['updates'] === row(textOf(known[1]['value'])) ? { ...i, updates: row(old.value) } : i,
+  );
   s.writer = () => items;
   s.settles = () => ANSWERS[answer]?.(said) ?? {};
-  await s.say(s.chat(), said);
+  await s.say(isSameTalk ? talk : s.chat(), said);
 
   const wrong: string[] = [];
   const need = (is: boolean, what: string): void => void (is || wrong.push(what));
@@ -257,19 +259,21 @@ for (const [language, cases] of Object.entries({ english: ENGLISH, german: GERMA
         c.right.some((r) => r['updates'] != null) ? i : { ...i, updates: row(textOf(c.known[1]['value'])) },
       );
       let wasAsked = false;
-      for (const [reading, items] of Object.entries({ right: c.right, wrong: named }))
-        for (const answer of Object.keys(ANSWERS)) {
-          const after = await wrongAfter(t, c, items, answer);
-          wrong.push(...after.wrong.map((w) => `${c.said} (${reading}, ${answer}): ${w}`));
-          // Without a question every answer is the same.
-          if (!after.wasAsked) break;
-          wasAsked = true;
-        }
+      // "No, Tuesday." touches no word of the row: a reading is shown that one only in the talk where it was just said.
+      for (const isSameTalk of [false, true])
+        for (const [reading, read] of Object.entries({ right: c.right, wrong: named }))
+          for (const answer of Object.keys(ANSWERS)) {
+            const after = await wrongAfter(t, c, { read, answer, isSameTalk });
+            const where = `${reading}, ${answer}, ${isSameTalk ? 'same' : 'new'} talk`;
+            wrong.push(...after.wrong.map((w) => `${c.said} (${where}): ${w}`));
+            // Without a question every answer is the same.
+            if (!after.wasAsked) break;
+            wasAsked = true;
+          }
       if (!wasAsked) unasked.push(c.said);
     }
     assert.deepEqual(wrong, []);
-    // Of these no reading is believed so far that a model would be asked.
-    assert.deepEqual(unasked, UNASKED[language]);
+    assert.deepEqual(unasked, [], 'each was put to the model at least once');
   });
 
 test('settled.quote: code believes an answer only with the words of this very message, a day to come and one answer for a row', async (t) => {
