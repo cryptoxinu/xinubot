@@ -21,6 +21,7 @@ import XinuProtocol
     var state = CardState.open
     /// Its answer waited through a new pairing.
     var held: String?
+    var heldWords: String?
   }
 
   /// The Mac grows by its own factor, which its window tests draw.
@@ -42,7 +43,7 @@ import XinuProtocol
           card: samples.card(shown.body, state: shown.state),
           status: CardStatus(
             state: shown.state, outbox: shown.held == nil ? nil : .held, held: shown.held,
-            now: Self.now),
+            heldWords: shown.heldWords, now: Self.now),
           bot: poppy, stage: stage)
       }
     }
@@ -65,7 +66,9 @@ import XinuProtocol
   }
 
   @Test(arguments: Self.sizes) func anAnswerFromBefore(size: DynamicTypeSize) {
-    expectAlike("held", size, [Shown(body: Samples.question, held: "one")])
+    expectAlike(
+      "held", size,
+      [Shown(body: Samples.question, held: "one", heldWords: "The one at 8:12, direct")])
   }
 
   @Test(arguments: Self.sizes) func whatABotAsks(size: DynamicTypeSize) {
@@ -111,7 +114,8 @@ import XinuProtocol
     expectAlike(
       "house", size,
       [
-        Shown(body: Samples.house(until: until, ask: Samples.askDo), example: "Before confirmation"),
+        Shown(
+          body: Samples.house(until: until, ask: Samples.askDo), example: "Before confirmation"),
         Shown(body: Samples.house(until: until), example: "After the lights turn off"),
         Shown(
           body: Samples.house(until: until, ask: Samples.askWhich), example: "A separate choice"),
