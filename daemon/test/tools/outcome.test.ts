@@ -656,14 +656,24 @@ test('executor.found: a look-up that lasts longer than the run waits for it is t
       /"A change to your desk was not done\./,
     ],
   ] as const)
-    for (const when of ['at work', 'over', 'stopped before it read that', 'waits for the owner'] as const) {
+    for (const when of [
+      'at work',
+      'over',
+      'stopped before it read that',
+      'waits before the answer',
+      'waits after the answer',
+    ] as const) {
       const { x, w, ends, codes, newsOf, channel } = await lookedUp<typeof mode>(t);
+      const wait = { state: 'needs_owner', needs: 'question', ref: 'stp_1', until: null } as const;
       if (when === 'over') await w.end();
-      if (when === 'waits for the owner')
-        await w.end({ state: 'needs_owner', needs: 'question', ref: 'stp_1', until: x.clock.now() + 1e9 });
+      if (when === 'waits before the answer') assert.equal((await w.end(wait)).state, 'needs_owner');
       await ends(mode);
       const label = `${mode}, ${when}`;
-      const isTold = when === 'over' || when === 'waits for the owner';
+      if (when === 'waits after the answer') {
+        assert.deepEqual(codes(), [], label);
+        assert.equal((await w.end(wait)).state, 'needs_owner');
+      }
+      const isTold = when === 'over' || when.startsWith('waits');
       assert.deepEqual(codes(), isTold ? [code] : [], label);
       if (when !== 'over') assert.match(newsOf(w.run.id), says, label);
       // Only what was not done speaks, and not to whoever has stopped it.

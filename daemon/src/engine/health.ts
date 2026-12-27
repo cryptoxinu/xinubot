@@ -134,13 +134,27 @@ const FOUND = {
   part: 'was done only in part. Xinu Bot was not sure at first and has looked it up. It does not do the rest by itself, so look at it before you go on.',
   none: 'was not done. Xinu Bot was not sure at first and has looked it up. It does not do it again by itself.',
 } as const;
+/** Older calendar notices kept the action only in the Undo cursor. A look-up need not offer Undo again. */
+const hasLegacyUndo = (t: Tx, a: Action): boolean =>
+  a.tool === 'calendar' &&
+  a.account !== undefined &&
+  a.state === 'confirmed' &&
+  t
+    .prepare(
+      `SELECT 1 FROM cards c JOIN cursors u ON u.stream = 'card:' || c.id
+       WHERE c.run_id = ? AND c.action_id IS NULL AND c.kind = 'notice'
+         AND c.body ->> '$.code' = 'calendar_changed'
+         AND u.account_id = ? AND json_valid(u.position) AND u.position ->> '$.action' = ?
+         AND u.position ->> '$.binding' = ? LIMIT 1`,
+    )
+    .get([a.runId, a.account, a.id, a.binding]) !== undefined;
 /** Whether a card tells already what came of it: this one, or that of the tool itself, which names what was changed. */
 const isTold = (t: Tx, a: Action): boolean =>
   t
     .prepare(
       `SELECT 1 AS n FROM cards WHERE action_id = ? AND kind = 'notice' AND NOT (${isOfUnknown}) LIMIT 1`,
     )
-    .get([a.id]) !== undefined;
+    .get([a.id]) !== undefined || hasLegacyUndo(t, a);
 /**
  * How a look-up ended for a run that is over, or waits for the owner: the last word of its bot was that nobody knows it
  * yet (rule 15). There is one such card for an action.
