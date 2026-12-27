@@ -280,7 +280,7 @@ test('files.private: what a run left whose thread is for one device alone is not
 test('files.rewritten: while a run for one device alone has the Mac, each file there may become its own', async (t) => {
   const x = await begin(t);
   const { ORDER, guest } = x;
-  const { tx } = x.lab.x;
+  const tx = x.lab.x.tx.bind(x.lab.x);
   const SAME_SIZE = Buffer.from(TEXT.toString().replace('week', 'keys'));
   const all = ['kept.txt', 'longer.txt', 'other words.txt', 'never read.txt'];
   for (const name of all) guest.folder.set(name, TEXT);
@@ -312,14 +312,15 @@ test('files.rewritten: while a run for one device alone has the Mac, each file t
 test('files.unknown: a run that is gone counts as one for a device, and a list that cannot be read shows nothing', async (t) => {
   const x = await begin(t);
   const { ORDER, guest } = x;
-  const { tx, dir } = x.lab.x;
+  const { dir } = x.lab.x;
+  const tx = x.lab.x.tx.bind(x.lab.x);
   guest.folder.set('a.txt', TEXT);
   const shown = async (order: { runId: string }): Promise<number> => (await x.files.list(order)).files.length;
   assert.equal(await shown(ORDER), 1);
   tx((d) => {
     d.prepare("DELETE FROM leases WHERE kind = 'vm'").run([]);
     d.prepare(
-      "INSERT INTO leases (id, kind, run_id, resource, pinned, expires_at, created_at) VALUES ('lse_gone', 'vm', NULL, 'vm:work', 0, 9, 1)",
+      "INSERT INTO leases (id, kind, run_id, resource, pinned, expires_at, created_at) VALUES ('lse_01JZGONE000000000000000000', 'vm', NULL, 'vm:work', 0, 9, 1)",
     ).run([]);
   });
   const next = tx((d) => macRun(d, { n: 1 }));
@@ -338,7 +339,7 @@ for (const how of ['the run ends', 'another run gets the Mac'] as const)
   test(`files.lost: when ${how} while a file is on its way, nothing of it is kept and nothing is called done`, async (t) => {
     const x = await begin(t);
     const { ORDER, guest } = x;
-    const { tx } = x.lab.x;
+    const tx = x.lab.x.tx.bind(x.lab.x);
     guest.folder.set('a.txt', TEXT);
     const { gen } = await x.files.list(ORDER);
     const { sha256 } = wholeOf(TEXT);

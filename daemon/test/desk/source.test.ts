@@ -353,7 +353,11 @@ test('first_picture: one that does not come is asked for once more, then the own
   await clock.advance(30 * 60_000);
   const since = captures(x).slice(before.length);
   assert.deepEqual(seen(x), ['awake', undefined], 'nothing moves, and nothing is wrong');
-  assert.deepEqual([since.length, new Set(since)], [60, new Set(['want 3'])], 'and that is asked now and then');
+  assert.deepEqual(
+    [since.length, new Set(since)],
+    [60, new Set(['want 3'])],
+    'and that is asked now and then',
+  );
   assert.equal(await x.paint('it moves again'), 1);
   assert.equal(eye.pictures.length, 2);
 });
