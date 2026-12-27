@@ -11,7 +11,12 @@ FAULT: defineFaultPoints('L45c', ['online_waits']);
 export class Alone {
   readonly #last = new Map<string, Promise<void>>();
 
-  async on<T>({ account, fileId }: OnlinePlace, signal: AbortSignal, work: () => Promise<T>): Promise<T> {
+  /** `work` hears whether it had to wait, as what was read before that may not hold any more. */
+  async on<T>(
+    { account, fileId }: OnlinePlace,
+    signal: AbortSignal,
+    work: (hasWaited: boolean) => Promise<T>,
+  ): Promise<T> {
     const key = `${account}/${fileId}`;
     const before = this.#last.get(key);
     const mine = Promise.withResolvers<void>();
@@ -25,7 +30,7 @@ export class Alone {
         FAULT: await faultAt('online_waits');
         await unlessStopped(before, signal);
       }
-      return await work();
+      return await work(before !== undefined);
     } finally {
       mine.resolve();
     }

@@ -94,6 +94,8 @@ export interface OnlineParts {
 const HISTORY = 'The history of versions at the service has the file as it was';
 const CHANGED = 'the file has changed since it was read';
 const NOT_KNOWN_ANY_MORE = `${CHANGED}, and what was read is not known any more. Read it again; nothing was changed`;
+const NEVER_CAME =
+  'this edit was looked up now and never came, so the file holds what it held before this edit already';
 const NOT_READ_YET = 'read the file first in this conversation. Nothing was changed';
 
 /** Changes files where they are, by an account that the owner has allowed to edit (L45c, rules 28 to 34). */
@@ -130,7 +132,10 @@ export class OnlineEditor {
     return tellingWaits(cloud(), ctx, store, async () => {
       const at = await this.#locate(ask, ctx);
       const place = { account: at.account.id, fileId: at.file.fileId };
-      return this.#onFile(place, ctx, (looked) => this.#planNew(ask, ctx, looked));
+      return this.#onFile(place, ctx, (looked, isAtOnce) =>
+        // Each request counts for the account, so the file is not looked up a second time for nothing.
+        this.#planNew(ask, ctx, looked, isAtOnce ? at : undefined),
+      );
     }).catch(told);
   }
 
@@ -148,12 +153,12 @@ export class OnlineEditor {
 
   /**
    * Works on a file alone. Whatever nobody knows of an earlier edit of it is looked up first, as only then can be said
-   * whether this one would do the same once more.
+   * whether this one would do the same once more. `isAtOnce`: nothing came in between.
    */
   async #onFile<T>(
     place: OnlinePlace,
     ctx: ToolContext,
-    work: (looked: readonly LookedAt[]) => Promise<T>,
+    work: (looked: readonly LookedAt[], isAtOnce: boolean) => Promise<T>,
   ): Promise<T> {
     const looked: LookedAt[] = [];
     const notLooked = (): OpenEdit[] =>
@@ -166,8 +171,8 @@ export class OnlineEditor {
         ctx.progress('Looking up what became of an earlier change of this file');
         looked.push({ edit, found: await this.#find(edit.actionId, ctx.signal) });
       }
-      const done = await this.#alone.on(place, ctx.signal, async () =>
-        notLooked().length > 0 ? null : { what: await work(looked) },
+      const done = await this.#alone.on(place, ctx.signal, async (hasWaited) =>
+        notLooked().length > 0 ? null : { what: await work(looked, !hasWaited && looked.length === 0) },
       );
       if (done !== null) return done.what;
     }
@@ -182,8 +187,16 @@ export class OnlineEditor {
   }
 
   /** The plan, unless that would do once more what an earlier edit has done, or may have. */
-  async #planNew(ask: OnlineEditAsk, ctx: ToolContext, looked: readonly LookedAt[]): Promise<OnlinePlanned> {
-    const planned = await this.#make(ask, ctx);
+  async #planNew(
+    ask: OnlineEditAsk,
+    ctx: ToolContext,
+    looked: readonly LookedAt[],
+    at?: Located,
+  ): Promise<OnlinePlanned> {
+    // The look has found that the edit never came, and its row went with that.
+    if (ask.op === 'undo' && looked.some(({ edit, found }) => edit.id === ask.editId && found === 'none'))
+      throw new XinuError('conflict', NEVER_CAME);
+    const planned = await this.#make(ask, ctx, at);
     if (ask.op === 'undo') return planned;
     const next = 'copy' in planned ? { copy: planned.copy, tag: planned.file.tag } : planned;
     const known = looked.flatMap(({ edit, found }) => (found === null ? [] : [{ edit, found }]));
@@ -337,10 +350,11 @@ export class OnlineEditor {
     return at;
   }
 
-  async #make(ask: OnlineEditAsk, ctx: ToolContext): Promise<OnlinePlanned> {
+  /** `located`: the file, where it was looked up a moment ago. */
+  async #make(ask: OnlineEditAsk, ctx: ToolContext, located?: Located): Promise<OnlinePlanned> {
     const cloud = this.#cloud();
     const { signal, threadId } = ctx;
-    const at = await this.#locate(ask, ctx);
+    const at = located ?? (await this.#locate(ask, ctx));
     const back = ask.op === 'undo' ? this.#toUndo(ask.editId, threadId) : null;
     const file = await contentOf(cloud, at.account, at.file, ctx);
     const context = this.#p.files().labels(threadId);

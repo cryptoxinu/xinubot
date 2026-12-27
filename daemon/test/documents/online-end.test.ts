@@ -362,7 +362,10 @@ test('online.end: an edit from before anybody wrote down whether it was seen is 
   assert.equal(x.sent(), 1);
 });
 
-const other: JsonObject = { ...append, rows: [{ Order: 'B-2', Pieces: { n: '1' }, Price: { n: '2' } }] };
+const other: JsonObject = {
+  ...{ op: 'append', table: { ...table, range: 'A1:E5' } },
+  rows: [{ Order: 'B-2', Pieces: { n: '1' }, Price: { n: '2' } }],
+};
 
 test('online.end: rows of which nobody knew whether they are there are looked for before they go out again', async (t) => {
   const x = await lab(t);
