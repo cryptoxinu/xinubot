@@ -185,7 +185,16 @@ export class StepRunner {
     }
   }
 }
-const lastLines = (log: string): string => log.trim().split('\n').slice(-12).join('\n').slice(-1500);
+/** The way through the code of the runtime says nothing, and would push out the sentence that names what was wrong. */
+const IS_STACK = /^\s+at |^Node\.js v/;
+const lastLines = (log: string): string =>
+  log
+    .trim()
+    .split('\n')
+    .filter((line) => line.trim() !== '' && !IS_STACK.test(line))
+    .slice(-12)
+    .join('\n')
+    .slice(-1500);
 
 /** `out/result.json`, a plain file: a link in its place could lead anywhere. */
 function readRaw(work: string): string {
