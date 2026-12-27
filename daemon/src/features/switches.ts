@@ -1,5 +1,6 @@
 import type { BotRecord, FeatureState } from '@xinu/proto';
 import type { Reader } from '../engine/rows.ts';
+import { Registry } from '../registry.ts';
 import type { Tx } from '../store/index.ts';
 import { FEATURES, type Feature, type FeatureId } from './list.ts';
 
@@ -9,12 +10,18 @@ const ALL = '';
 export const startsOn = (start: Feature['start'], bot: string): boolean =>
   typeof start === 'string' ? start === 'on' : start.bot === bot;
 
+type KeptOff = (r: Reader, id: FeatureId, bot: string) => boolean;
+const gate = new Registry<'gate', KeptOff>('what keeps the parts on trial off');
+/** In `wire`, once: when a part is off whatever the switches say. */
+export const keepOffWhen = (fn: KeptOff): void => gate.add('gate', fn);
+
 /**
  * Whether a bot may use a part that is on trial. It is asked at each use, so that "off" holds from the next step of a run.
  * What the owner has said of one bot goes before what they have said of all, and that before the start. It only narrows:
  * whoever gets a yes here still needs every right, rule and signature.
  */
 export function isOn(r: Reader, id: FeatureId, bot: string): boolean {
+  if (gate.get('gate')?.(r, id, bot) === true) return false;
   const row = r
     .prepare('SELECT is_on FROM feature_switches WHERE feature = ? AND bot IN (?, ?) ORDER BY bot DESC')
     .get([id, bot, ALL]);
@@ -33,7 +40,7 @@ export function stateOf(r: Reader, id: FeatureId, bots: readonly BotRecord[]): F
   };
 }
 
-/** Only the module calls this: for a device of the owner, or after a start in rescue, which has no device. */
+/** For a device of the owner, or for what a start in rescue or a way back has left to do, which has no device. */
 export function turn(
   t: Tx,
   s: { id: FeatureId; bot?: string; on: boolean; deviceId?: string; now: number },

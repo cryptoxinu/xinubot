@@ -3,6 +3,7 @@ import { XinuError } from '../errors.ts';
 import { accessCovers } from '../policy/access.ts';
 import { spacesOf } from '../policy/settings.ts';
 import { Tools } from '../tools/registry.ts';
+import { isAutomationToRest } from '../update/to-rest.ts';
 import {
   type Automation,
   type Job,
@@ -111,7 +112,7 @@ export const isBotThere = (p: Pick<Parts, 'roster'>, r: Reader, s: Pick<Stored, 
 export function judge(p: Parts, r: Reader, s: Stored, { isExtra = false } = {}): Judged {
   if (s.approvedDigest === null || s.authority === null) return no('unsigned');
   if (!s.enabled) return no('disabled');
-  if (s.holds.length > 0) return no('held');
+  if (s.holds.length > 0 || isAutomationToRest(r, s)) return no('held');
   if (isStrangers(r, s)) return no('device');
   if (!isBotThere(p, r, s)) return no('archived');
   const a = p.files.read(s);

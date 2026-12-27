@@ -1,24 +1,25 @@
 import type { BotRecord, FeatureChange, FeatureState, FeaturesAnswer } from '@xinu/proto';
-import { putNotice } from '../engine/health.ts';
 import type { Reader } from '../engine/rows.ts';
 import { XinuError } from '../errors.ts';
 import type { DaemonModule, Host } from '../host.ts';
 import { type RouteInput, mount } from '../routes.ts';
 import type { Tx } from '../store/index.ts';
-import { wasInRescue } from '../update/rescue.ts';
 import { ALL } from '../update/taken.ts';
 import { FEATURES, isFeature } from './list.ts';
 import { stateOf, turn } from './switches.ts';
 
 const all = Object.keys(FEATURES).filter(isFeature);
 
-/** The switches of the parts that are on trial. A device of the owner turns them, and nothing else does (L95). */
-export function featuresModule(o: { root: string }): DaemonModule {
+/**
+ * The switches of the parts that are on trial. A device of the owner turns them, and nothing else does (L95). While this
+ * part is missing all of them are off (R-665).
+ */
+export function featuresModule(): DaemonModule {
   let host: Host;
   const botsIn = (r: Reader): BotRecord[] => host.port('botList').list(r);
   return {
     name: 'features',
-    core: true,
+    core: false,
     requires: ['botList', 'audit'],
     wire(h) {
       host = h;
@@ -51,11 +52,6 @@ export function featuresModule(o: { root: string }): DaemonModule {
         },
       });
     },
-    /** Before anything works: what is new may be what Xinu Bot fell over. */
-    reconcile(h) {
-      if (wasInRescue(o.root)) h.store.tx((t) => offAfterRescue(t, h, botsIn(t)));
-      return Promise.resolve();
-    },
   };
 }
 
@@ -70,20 +66,4 @@ function offAgain(t: Tx, h: Host, ids: readonly string[]): void {
     turn(t, { ...change, now: h.clock.now() });
     h.port('audit').append(t, { kind: 'policy', body: { feature: id, ...change, why: 'way_back' } });
   }
-}
-
-/** A start that is cut off comes here again, and says it once. */
-function offAfterRescue(t: Tx, h: Host, bots: readonly BotRecord[]): void {
-  const those = all.map((id) => stateOf(t, id, bots)).filter((s) => s.on || s.bots.some((b) => b.on));
-  if (those.length === 0) return;
-  const now = h.clock.now();
-  for (const id of all) if (those.some((s) => s.id === id)) turn(t, { id, on: false, now });
-  h.port('audit').append(t, {
-    ...{ kind: 'policy', body: { features: those.map((s) => s.id), on: false, why: 'rescue' } },
-  });
-  const names = those.map((s) => s.name).join(', ');
-  putNotice(t, {
-    code: 'trial_parts_off',
-    text: `Xinu Bot did not come up before, so what is still on trial is off now: ${names}. Nothing in it was lost. You can switch it on again on the page "Update".`,
-  });
 }
