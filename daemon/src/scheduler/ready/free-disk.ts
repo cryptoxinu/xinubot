@@ -14,7 +14,7 @@ export interface Room {
 /** The disk that holds the data of the bots. */
 export type Disk = () => Promise<Room>;
 
-const leastOf = (p: JsonObject): number => p['leastGb'] as number;
+export const leastOf = (p: JsonObject): number => p['leastGb'] as number;
 const gb = (bytes: number): string => `${Math.floor(bytes / GB)} GB`;
 
 export const roomNow = (r: Room): string => `Your Mac has ${gb(r.free)} free of ${gb(r.total)}`;

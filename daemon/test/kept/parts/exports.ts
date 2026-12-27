@@ -30,9 +30,10 @@ export const savedExport: Part = {
     const saved = await d.phone.call('GET', `/exports/${id as string}`);
     assert.deepEqual([saved['state'], saved['sha256']], ['saved', sha256]);
   },
-  async returns({ d }, { id, sha256 }) {
+  returns({ d }, { id, sha256 }) {
     // A new device may not ask for an earlier device's export.
     const [row] = d.rows('SELECT state, sha256 FROM exports WHERE id = ?', id as string);
     assert.deepEqual([row?.['state'], row?.['sha256']], ['saved', sha256]);
+    return Promise.resolve();
   },
 };

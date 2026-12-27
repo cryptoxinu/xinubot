@@ -87,8 +87,10 @@ for (const legacy of [false, true])
     assert.equal(cardOf(x, id).state, 'resolved');
     const notices = x
       .cards('notice')
-      .filter((c) =>
-        ['calendar_changed', 'outcome_done', 'outcome_not_done'].includes(String(c.body['code'])),
+      .filter(
+        (c) =>
+          typeof c.body['code'] === 'string' &&
+          ['calendar_changed', 'outcome_done', 'outcome_not_done'].includes(c.body['code']),
       );
     assert.deepEqual(
       notices.map((c) => [c.id, c.state]),

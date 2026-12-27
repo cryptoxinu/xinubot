@@ -168,7 +168,7 @@ public enum Words {
     }
   }
 
-  static func export(_ refusal: ErrorBody.ExportRefusal) -> String {
+  public static func export(_ refusal: ErrorBody.ExportRefusal) -> String {
     switch refusal {
     case .running: "Another export is not over yet. Save it or end it first."
     case .otherRecovery: "Your recovery key was changed a moment ago. Try once more."

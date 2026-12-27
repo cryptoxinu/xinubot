@@ -15,7 +15,7 @@ import { type Stored, automationsWhere, findAutomation } from '../rows.ts';
 import { findSource } from '../triggers/port.ts';
 import type { Asked, Versions } from '../versions.ts';
 import { whenWords } from '../words.ts';
-import { DISK_ROOM, type Disk, roomNow } from './free-disk.ts';
+import { DISK_ROOM, type Disk, leastOf, roomNow } from './free-disk.ts';
 import { IDEAS, type Idea } from './ideas.ts';
 import type { Filled, Made } from './made.ts';
 
@@ -211,7 +211,7 @@ export class Ready {
     const { job, prompt, name } = made.automation;
     if (job?.runner === DISK_ROOM)
       return {
-        shown: `${roomNow(await disk())}. It tells you once when less than ${String(job.params['leastGb'])} GB are left.`,
+        shown: `${roomNow(await disk())}. It tells you once when less than ${leastOf(job.params)} GB are left.`,
       };
     const page = made.addresses?.[0];
     if (page !== undefined) return { message: `Show me what “${name}” would check on ${page} just once.` };
