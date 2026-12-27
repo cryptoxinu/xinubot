@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmodSync, renameSync } from 'node:fs';
+import { chmodSync, existsSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { type TestContext, test } from 'node:test';
 import type { ImportList, JsonObject } from '@xinu/proto';
@@ -134,6 +134,14 @@ const SAID = [
   'cron/jobs.json | job 2 | proposed | routine',
   'memory/2026-03-01.md |  | proposed | note',
 ];
+/** Takes something away as the owner does, on the phone. */
+async function purge(x: ImportLab, ref: string): Promise<void> {
+  const done = "SELECT count(*) FROM memory_audit WHERE op = 'purge_done'";
+  const before = x.count(done);
+  const authority = x.d.phone.own({ kind: 'purge', refs: [ref] }) as unknown as JsonObject;
+  await x.d.phone.change('POST', '/memory/purge', { refs: [ref], authority });
+  await until('the purge', () => x.count(done) === before + 1);
+}
 async function isListed(y: ImportLab, id: string): Promise<void> {
   const { bots, known, routines } = await y.list(id);
   assert.deepEqual([bots.map((b) => b.slug), routines.length], [['harbour'], 2]);
@@ -225,6 +233,26 @@ test('import.ends: one that the vault ends while it reads keeps the list of what
   );
 });
 
+test('import.ends: each write adds what is new alone, and its report takes the place of all of them', async (t) => {
+  const seen: { parts: number; bytes: number; report: string }[] = [];
+  const { free, at } = atLook((lab) => {
+    const [row] = lab.d.rows(
+      `SELECT count(*) AS parts, sum(length(p.report)) AS bytes, (SELECT i.report FROM imports i) AS report FROM import_parts p`,
+    );
+    seen.push(row as unknown as (typeof seen)[number]);
+  });
+  const x = await importStart(t, { free });
+  at(301, x);
+  const { id, report } = await x.bring({ root: oldFolder(t, { 'cron/jobs.json': jobs(301) }) });
+  assert.equal(report.totals.proposed, 301);
+  const [half] = seen;
+  assert.equal(half?.report, '{"items":[]}');
+  assert.equal(half.parts, 300, 'one write for each job');
+  const said = JSON.stringify(report.items).length;
+  assert.ok(half.bytes < 2 * said, `${half.bytes} bytes were written for a list of ${said}`);
+  assert.equal(x.count('SELECT count(*) FROM import_parts WHERE import_id = ?', id), 0);
+});
+
 // -- Conversations
 
 test('chats.ends: those that were removed while they came in are not offered again, and their archive goes', async (t) => {
@@ -247,10 +275,7 @@ test('chats.ends: those that were removed after they came in are not offered by 
   const x = await importStart(t);
   const { id } = await x.bring({ root: oldFolder(t, CHAT_FILES) });
   const by = await x.keepChats(id);
-  const refs = [by.id];
-  const authority = x.d.phone.own({ kind: 'purge', refs }) as unknown as JsonObject;
-  await x.d.phone.change('POST', '/memory/purge', { refs, authority });
-  await until('the purge', () => x.count("SELECT count(*) FROM memory_audit WHERE op = 'purge_done'") === 1);
+  await purge(x, by.id);
   assert.equal(await chatsOf(x, id), undefined);
   await assert.rejects(x.keepChats(id), conflict('conversations_removed'));
   assert.equal(x.count('SELECT count(*) FROM imported_chats'), 0);
@@ -325,4 +350,54 @@ test('chats.ends: the name of the folder goes once its conversations are kept, o
   importers.tidy('folder');
   assert.equal(inputs(x, other), 0);
   await assert.rejects(x.keepChats(other), conflict('folder_gone'));
+});
+
+// -- The archive
+
+const HAS: readonly [
+  what: string,
+  input: JsonObject,
+  room: number,
+  ref: (x: ImportLab, id: string) => string,
+][] = [
+  ['that was only looked at', { dryRun: true }, ROOM, (_, id) => id],
+  ['whose conversations wait for the tap', {}, ROOM, (_, id) => id],
+  [
+    'whose conversations have come in half',
+    {},
+    2,
+    (x) => String(x.d.rows('SELECT DISTINCT import_id AS id FROM imported_chats')[0]?.['id']),
+  ],
+  [
+    'of which one conversation is taken away',
+    {},
+    2,
+    (x) => `och:${String(x.d.rows('SELECT chat FROM imported_chats')[0]?.['chat'])}`,
+  ],
+];
+for (const [what, input, left, refOf] of HAS)
+  test(`import.ends: a purge deletes the archive of an import at once, of one ${what}`, async (t) => {
+    let room = ROOM;
+    const x = await importStart(t, { free: () => (room-- > 0 ? ROOM : 0) });
+    const archive = await x.upload(oldZip(CHAT_FILES));
+    const { id } = await x.bring({ archive, ...input });
+    if (left !== ROOM) {
+      room = left;
+      assert.equal((await x.keepChats(id)).report.partial, true);
+    }
+    const file = join(x.d.root, 'blobs', archive);
+    const isThere = (): number => x.count('SELECT count(*) FROM blobs WHERE sha256 = ?', archive);
+    assert.deepEqual([isThere(), existsSync(file)], [1, true], 'it went before anybody asked');
+    await purge(x, refOf(x, id));
+    assert.deepEqual([isThere(), existsSync(file)], [0, false], 'the archive is still there');
+    assert.equal(x.count('SELECT count(*) FROM imports WHERE archive IS NOT NULL'), 0);
+  });
+
+test('import.ends: a purge leaves an archive that the owner has sent in a chat too', async (t) => {
+  const x = await importStart(t);
+  const archive = await x.upload(oldZip(CHAT_FILES));
+  const { id } = await x.bring({ archive });
+  x.d.store.tx((tx) => x.d.host.port('blobs').addRef(tx, archive));
+  await purge(x, id);
+  assert.equal(x.count('SELECT refs FROM blobs WHERE sha256 = ?', archive), 1);
 });

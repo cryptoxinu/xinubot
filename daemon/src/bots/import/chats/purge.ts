@@ -3,7 +3,8 @@ import type { Reader } from '../../../engine/rows.ts';
 import type { Indexer } from '../../../memory/indexer.ts';
 import { OLD_CHAT } from '../../../memory/old-chats.ts';
 import type { PlaceItem, PurgePlace } from '../../../ports.ts';
-import type { Store, Tx } from '../../../store/index.ts';
+import type { BlobStore, Store, Tx } from '../../../store/index.ts';
+import { dropParts } from '../parts.ts';
 import { dropFromIndex, indexAgain } from './index.ts';
 
 const REFS = '(SELECT value FROM json_each(?1))';
@@ -47,13 +48,37 @@ export function purgeImports(t: Tx, imports: string[]): void {
   for (const id of imports) {
     isGone.run([id]);
     mark.run([id]);
+    dropParts(t, id);
   }
   const refs = JSON.stringify(imports);
   forget(t, chatsWhere(t, OF_IMPORTS, refs), refs);
 }
 
+/** Deletes an archive now, unless somebody has the same file elsewhere, as in a chat. No import names it any more. */
+export function dropArchive(t: Tx, blobs: Pick<BlobStore, 'addRef' | 'dropNow'>, sha256: string): void {
+  t.prepare('UPDATE imports SET archive = NULL WHERE archive = ?').run([sha256]);
+  if (t.prepare('SELECT 1 FROM blobs WHERE sha256 = ?').get([sha256]) === undefined) return;
+  blobs.addRef(t, sha256);
+  blobs.dropNow(t, sha256);
+}
+/** The archives in which something of this stands: of these imports, of those that brought these conversations, and of their lists. */
+const archivesWith = (r: Reader, refs: string): string[] =>
+  r
+    .prepare(
+      `WITH these (id) AS (SELECT value FROM json_each(?1)
+         UNION SELECT import_id FROM imported_chats WHERE id IN ${REFS} OR '${OLD_CHAT}' || chat IN ${REFS})
+       SELECT DISTINCT archive FROM imports WHERE archive IS NOT NULL
+         AND (id IN (SELECT id FROM these) OR report ->> '$.chatsBy' IN (SELECT id FROM these))`,
+    )
+    .all([refs])
+    .map((x) => String(x['archive']));
+
 /** A message, a conversation, or all that came with one import, as a place of the purge and of a forget. */
-export function chatPlace(o: { store: () => Store; indexer: () => Pick<Indexer, 'put'> }): PurgePlace {
+export function chatPlace(o: {
+  store: () => Store;
+  blobs: () => Pick<BlobStore, 'addRef' | 'dropNow'>;
+  indexer: () => Pick<Indexer, 'put'>;
+}): PurgePlace {
   const itemsOf = (refs: readonly string[]): PlaceItem[] =>
     o.store().readTx((r) =>
       r
@@ -84,8 +109,10 @@ export function chatPlace(o: { store: () => Store; indexer: () => Pick<Indexer, 
       Promise.resolve(itemsOf(refs).map((item) => ({ item, text: item.preview, isShort: true }))),
     async remove(given) {
       const refs = JSON.stringify(given);
-      const { store, indexer } = o;
+      const { store, blobs, indexer } = o;
       store().tx((t) => {
+        // Before the rows go that say what came out of which.
+        for (const sha256 of archivesWith(t, refs)) dropArchive(t, blobs(), sha256);
         const chats = touched(t, refs);
         t.prepare(`DELETE FROM imported_chats WHERE '${OLD_CHAT}' || chat IN ${REFS}`).run([refs]);
         // An empty row holds the place of a message, so that no later import brings it back.

@@ -392,7 +392,7 @@ function build(h: Host, o: MemoryOptions) {
       repo.addCheck(file, (_, text) => store().readTx((r) => checkSensitive(r, retriever.stems, text)));
   });
   h.extend('purger', (p) => {
-    p.place(chatPlace({ store, indexer: () => documents }));
+    p.place(chatPlace({ store, blobs: () => h.port('blobs'), indexer: () => documents }));
     p.onForget((e) => forgetter.again(e));
     p.onDone((t) => void readFiles(t));
   });

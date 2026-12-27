@@ -82,6 +82,18 @@ test('files of an automation, an import, a proposal and the web lose it, and oth
     `INSERT INTO imports (id, kind, state, source_blob, report, created_at) VALUES ('imp_x', 'people', 'ready', ?, ?, 1)`,
     [sha256, JSON.stringify({ text: `read ${VALUE}` })],
   ]);
+  // One that is still read, and has said it.
+  keeps(d, { input: { root: 'old' }, deviceId: 'dev_x' }, (sha256) => [
+    `INSERT INTO imports (id, kind, state, source_blob, report, created_at)
+     VALUES ('imp_y', 'people', 'reading', ?, '{"items":[]}', 1)`,
+    [sha256],
+  ]);
+  const item = { source: 'MEMORY.md', outcome: 'proposed', proposalId: 'prp_y', notes: [`read ${VALUE}`] };
+  d.store.tx((x) =>
+    openOf(x)
+      .db.prepare("INSERT INTO import_parts (import_id, report, created_at) VALUES ('imp_y', ?, 1)")
+      .run([JSON.stringify({ items: [item] })]),
+  );
   keeps(d, { text: `+ I am ${VALUE}` }, (sha256) => [
     `INSERT INTO proposals (id, kind, target, diff, diff_blob, origin, source, tainted, wanted_count, state, change,
        created_at)
@@ -102,11 +114,15 @@ test('files of an automation, an import, a proposal and the web lose it, and oth
   const events = d.rows('SELECT event_blob FROM occurrences ORDER BY id').map((x) => x['event_blob']);
   assert.deepEqual(events, [null, plain]);
   assert.equal(d.rows('SELECT 1 FROM blobs WHERE sha256 = ?', said).length, 0);
-  const [read] = d.rows('SELECT state, source_blob, report FROM imports');
+  const [read, cut] = d.rows('SELECT state, source_blob, report FROM imports ORDER BY id');
   assert.deepEqual(
     { ...read },
     { state: 'ready', source_blob: null, report: '{"text":"read [removed: password]"}' },
   );
+  assert.deepEqual([cut?.['state'], cut?.['source_blob']], ['failed', null]);
+  assert.deepEqual((await d.phone.call('GET', '/imports/imp_y'))['report'], {
+    items: [{ ...item, notes: ['read [removed: password]'] }],
+  });
   const [asked] = d.rows('SELECT state, diff_blob FROM proposals');
   assert.deepEqual({ ...asked }, { state: 'lapsed', diff_blob: null });
   assert.deepEqual(

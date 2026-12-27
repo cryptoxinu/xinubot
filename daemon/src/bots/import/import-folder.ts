@@ -6,6 +6,7 @@ import { Files } from '../../gateway/files.ts';
 import type { BlobStore, Tx } from '../../store/index.ts';
 import { isBotSlug, isSpace } from '../names.ts';
 import { MAX_ARCHIVE, openArchive } from './archive.ts';
+import { dropArchive } from './chats/purge.ts';
 import { CLOSING, type Importer, faultOf, forgetInput, isCutOff, isPurged } from './registry.ts';
 import { putReport } from './report-card.ts';
 import { reportOf } from './report.ts';
@@ -92,6 +93,7 @@ export const folderImporter = (o: FolderParts): Importer => ({
   kind: 'folder',
   readOnce: true,
   isLong: true,
+  archiveOf: (body) => inputOf(body).archive ?? null,
   check(r: Reader, body, deviceId) {
     const { archive, targetBot, space } = inputOf(body);
     if (targetBot !== undefined) o.makers().roster.require(r, targetBot, space);
@@ -110,7 +112,7 @@ export const folderImporter = (o: FolderParts): Importer => ({
     const { space, archive, dryRun, conversations } = input;
     const startedAt = o.clock.now();
     const told = new Told({
-      ...{ store: o.store, redactor: o.redactor, importId, isDry: dryRun, stop: signal },
+      ...{ store: o.store, redactor: o.redactor, clock: o.clock, importId, isDry: dryRun, stop: signal },
     });
     told.begin();
     let made: Made;
@@ -119,7 +121,7 @@ export const folderImporter = (o: FolderParts): Importer => ({
     } catch (e) {
       // What it has said so far is there for the next run, or for the list when there can be none.
       told.flush();
-      const items = told.inRow();
+      const items = told.written();
       if (signal.reason === CLOSING || !hasAsked(items)) throw e;
       o.log().error('importer.ended', e, { importId });
       const { error, message } = faultOf(e);
@@ -128,8 +130,8 @@ export const folderImporter = (o: FolderParts): Importer => ({
     const { wasPurged, wasCutOff } = o.store().readTx((r) => ({
       ...{ wasPurged: isPurged(r, importId), wasCutOff: isCutOff(r, importId) },
     }));
-    // A value that was taken back has ended it. The row holds that no more, and what this run remembers may.
-    if (wasCutOff) made = { items: told.inRow(), partial: true };
+    // A value that was taken back has ended it. What is written holds that no more, and what this run remembers may.
+    if (wasCutOff) made = { items: told.written(), partial: true };
     const { items, ...rest } = made;
     const report = reportOf(items, { ...{ importId, startedAt, dryRun, space }, ...rest });
     // The list says what became of the conversations. They are no news for a chat.
@@ -149,10 +151,7 @@ export const folderImporter = (o: FolderParts): Importer => ({
     // stays a day at most, as any upload does. After a purge nobody waits for anything in it.
     const isWanted = dryRun || comesAgain || (conversations && rest.partial);
     if (archive !== undefined && (wasPurged || !isWanted))
-      o.store().tx((t) => {
-        o.blobs().addRef(t, archive);
-        o.blobs().dropNow(t, archive);
-      });
+      o.store().tx((t) => dropArchive(t, o.blobs(), archive));
   },
 });
 

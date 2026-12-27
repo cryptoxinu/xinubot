@@ -1,13 +1,15 @@
 import type { Json } from '@xinu/proto';
-import type { Redactor } from '../../ports.ts';
+import type { Clock, Redactor } from '../../ports.ts';
 import type { Store, Tx } from '../../store/index.ts';
 import type { About } from './asking.ts';
-import { CLOSING, isReading, savedOf } from './registry.ts';
+import { CLOSING, isReading } from './registry.ts';
+import { putPart, savedOf } from './parts.ts';
 import { Ended, type ReportItem } from './types.ts';
 
 export interface ToldParts {
   store: () => Store;
   redactor: () => Redactor;
+  clock: Clock;
   importId: string;
   isDry: boolean;
   /** Aborted when the import ends early. */
@@ -19,23 +21,23 @@ type Place = Pick<ReportItem, 'source' | 'part'>;
 const isLasting = (i: ReportItem): boolean => i.reason !== 'not_reached' && i.kind !== 'conversation';
 
 /**
- * What an import has said so far. It is written into the row of the import in the transaction that asks for a thing, so
- * whatever ends the import later, each thing that waits stands on the list with its file, its part and its notes.
+ * What an import has said so far. It is written beside the import in the transaction that asks for a thing, so whatever
+ * ends the import later, each thing that waits stands on the list with its file, its part and its notes. Each write adds
+ * only what is new (`parts.ts`).
  */
 export class Told {
   readonly #o: ToldParts;
-  /** What stands in the row by now, from this run and from those that a stop of the program has cut off. */
+  /** What is written by now, from this run and from those that a stop of the program has cut off. */
   readonly #saved = new Map<string, ReportItem>();
-  /** The same as JSON, so that a long report is not made anew for each file. */
-  readonly #texts: string[] = [];
-  /** The paths of files as the row has them: one can hold a value itself. */
+  /** The paths of files as they are written: one can hold a value itself. */
   readonly #sources = new Map<string, string>();
   /** What an earlier run has said of each place. */
   readonly #before: ReadonlyMap<string, readonly ReportItem[]>;
   /** Files of which more follows, also those that an earlier run was in the middle of and this one has not come to. */
   readonly #open: Set<string>;
-  #openSaved: string;
-  /** Said, and not in the row yet. */
+  /** The same as it is written by now. */
+  #openSaved: ReadonlySet<string>;
+  /** Said, and not written yet. */
   #waiting: ReportItem[] = [];
 
   constructor(o: ToldParts) {
@@ -44,10 +46,7 @@ export class Told {
     for (const i of items) this.#put(i);
     this.#before = Map.groupBy(items, (i) => this.#placeOf(i));
     this.#open = new Set(inside);
-    this.#openSaved = this.#openNow();
-  }
-  #openNow(): string {
-    return JSON.stringify([...this.#open]);
+    this.#openSaved = new Set(inside);
   }
   /** A file has several things, and more of them follow after the next one. */
   enter(source: string): void {
@@ -60,7 +59,9 @@ export class Told {
   #sourceOf(source: string): string {
     const known = this.#sources.get(source);
     if (known !== undefined) return known;
-    const text = String(this.#o.redactor().redactJson(source, 'store', { thread: null }).value);
+    const { value } = this.#o.redactor().redactJson(source, 'store', { thread: null });
+    // A text stays a text.
+    const text = value as string;
     this.#sources.set(source, text);
     return text;
   }
@@ -72,7 +73,6 @@ export class Told {
   }
   #put(i: ReportItem): void {
     this.#saved.set(this.#keyOf(i), i);
-    this.#texts.push(JSON.stringify(i));
   }
 
   /** From here on a report without any items is one that was purged. */
@@ -103,12 +103,12 @@ export class Told {
     return made;
   }
 
-  /** What became of a thing that was not asked for. It goes into the row with the next one that is. */
+  /** What became of a thing that was not asked for. It is written with the next one that is. */
   add(items: readonly ReportItem[]): void {
     if (this.#o.isDry) return;
     this.#waiting.push(...items.filter((i) => isLasting(i) && !this.#saved.has(this.#keyOf(i))));
   }
-  /** Before a stop of the program, or a report that is made of the row alone. */
+  /** Before a stop of the program, or a report that is made of what is written alone. */
   flush(): void {
     const { store, importId, isDry } = this.#o;
     if (isDry) return;
@@ -116,30 +116,24 @@ export class Told {
   }
 
   #write(t: Tx, items: readonly ReportItem[]): ReportItem[] {
-    const { redactor, importId } = this.#o;
+    const { redactor, importId, clock } = this.#o;
     const some = new Map(
       items.filter((i) => isLasting(i) && !this.#saved.has(this.#keyOf(i))).map((i) => [this.#keyOf(i), i]),
     );
-    if (some.size === 0 && this.#openNow() === this.#openSaved) return [];
+    const open = [...this.#open.difference(this.#openSaved)];
+    const closed = [...this.#openSaved.difference(this.#open)];
+    if (some.size + open.length + closed.length === 0) return [];
     const { value } = redactor().redactJson([...some.values()] as unknown as Json, 'store', {
       thread: null,
     });
     const news = value as unknown as ReportItem[];
-    const row = t
-      .prepare("SELECT report ->> '$.stopped' AS stopped FROM imports WHERE id = ?")
-      .get([importId]);
-    const fields = [
-      `"items":[${[...this.#texts, ...news.map((i) => JSON.stringify(i))].join(',')}]`,
-      ...(this.#open.size === 0 ? [] : [`"inside":${this.#openNow()}`]),
-      ...(Number(row?.['stopped'] ?? 0) === 1 ? ['"stopped":true'] : []),
-    ];
-    t.prepare('UPDATE imports SET report = ? WHERE id = ?').run([`{${fields.join(',')}}`, importId]);
+    putPart(t, importId, { items: news, open, closed }, clock.now());
     return news;
   }
   /** After the commit. */
   #took(news: readonly ReportItem[]): void {
     for (const i of news) this.#put(i);
-    this.#openSaved = this.#openNow();
+    this.#openSaved = new Set(this.#open);
     this.#waiting = [];
   }
 
@@ -161,7 +155,7 @@ export class Told {
     });
   }
   /**
-   * With what stands in the row and is not among them: a thing that was asked for before its file went away or broke, and
+   * With what is written and is not among them: a thing that was asked for before its file went away or broke, and
    * when the import ends early all that an earlier run has said.
    */
   whole(items: readonly ReportItem[], isCut: boolean): ReportItem[] {
@@ -172,8 +166,8 @@ export class Told {
     return [...items, ...[...this.#saved.values()].filter(isMissing)];
   }
 
-  /** The row as it is now. A value that the owner took back meanwhile stands in it no more. */
-  inRow(): ReportItem[] {
+  /** What is written as it is now. A value that the owner took back meanwhile stands in it no more. */
+  written(): ReportItem[] {
     return this.#o.store().readTx((r) => savedOf(r, this.#o.importId)).items;
   }
 }

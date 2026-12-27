@@ -7,7 +7,7 @@ import { Registry } from '../../registry.ts';
 import { SWEEP_AGE_MS } from '../../store/blobs.ts';
 import type { BlobStore, Store, Tx } from '../../store/index.ts';
 import type { Reader } from '../../engine/rows.ts';
-import type { ReportItem } from './types.ts';
+import { dropParts, savedOf, withParts } from './parts.ts';
 
 export type ImportState = 'reading' | 'ready' | 'failed';
 export interface ImportJob {
@@ -28,6 +28,8 @@ export interface Importer<B = JsonObject> {
   readOnce?: true;
   /** It takes long, so its own module takes it up again after a stop, and has it end before one. */
   isLong?: true;
+  /** The digest of an upload that it reads, by which a purge finds the file. */
+  archiveOf?(body: JsonObject): string | null;
   /** Before anything is kept: refuses a body that is none, or names a file that this device does not have. */
   check(r: Reader, body: JsonObject, deviceId: string): void;
   start(body: B, job: ImportJob): Promise<void>;
@@ -73,15 +75,6 @@ export function forgetInput(t: Tx, blobs: BlobStore, id: string): void {
   if (typeof blob !== 'string') return;
   t.prepare('UPDATE imports SET source_blob = NULL WHERE id = ?').run([id]);
   blobs.dropNow(t, blob);
-}
-/** What an import has said while it was read, and the files that it was in the middle of. */
-export function savedOf(r: Reader, id: string): { items: ReportItem[]; inside: string[] } {
-  const report = r.prepare('SELECT report FROM imports WHERE id = ?').get([id])?.['report'];
-  const { items = [], inside = [] } = JSON.parse(String(report ?? '{}')) as {
-    items?: ReportItem[];
-    inside?: string[];
-  };
-  return { items, inside };
 }
 /** What a report says of an error that has ended the import. */
 export const faultOf = (e: unknown): { error: string; message: string; details?: JsonObject } =>
@@ -136,8 +129,9 @@ export class Imports implements Importers {
     // An id without its prefix is a ULID.
     const id = `imp_${this.#o.newId('prp').slice('prp_'.length)}`;
     t.prepare(
-      `INSERT INTO imports (id, kind, state, source_blob, report, created_at) VALUES (?, ?, 'reading', ?, '{}', ?)`,
-    ).run([id, kind, sha256, this.#o.clock.now()]);
+      `INSERT INTO imports (id, kind, state, source_blob, report, created_at, archive)
+       VALUES (?, ?, 'reading', ?, '{}', ?, ?)`,
+    ).run([id, kind, sha256, this.#o.clock.now(), importer.archiveOf?.(input) ?? null]);
     return id;
   }
 
@@ -145,14 +139,16 @@ export class Imports implements Importers {
     // While it is read, what it has said so far is its own. Whoever asks meanwhile only wants to know whether it is over.
     const row = r
       .prepare(
-        `SELECT id, kind, state, iif(state = 'reading', json_remove(report, '$.items', '$.inside'), report) AS report
+        `SELECT id, kind, state, iif(state = 'reading', json_remove(report, '$.items'), report) AS report
          FROM imports WHERE id = ?`,
       )
       .get([id]);
     if (row === undefined) throw new XinuError('not_found', 'no such import');
+    const state = row['state'] as ImportState;
+    const report = JSON.parse(String(row['report'])) as JsonObject;
     return {
-      ...{ id, kind: row['kind'] as ImportKind, state: row['state'] as ImportState },
-      report: JSON.parse(String(row['report'])) as Json,
+      ...{ id, kind: row['kind'] as ImportKind, state },
+      report: state === 'reading' ? report : withParts(r, id, report),
     };
   }
 
@@ -171,6 +167,7 @@ export class Imports implements Importers {
     t.prepare('UPDATE imports SET report = ? WHERE id = ?').run([
       ...[JSON.stringify({ ...(report as JsonObject), ...more }), id],
     ]);
+    dropParts(t, id);
   }
 
   /** At start: what a crash cut off. */
@@ -204,14 +201,18 @@ export class Imports implements Importers {
     const old = store().readTx((r) =>
       r
         .prepare(
-          `SELECT id FROM imports WHERE kind = ? AND state <> 'reading' AND source_blob IS NOT NULL
-             AND created_at <= ?`,
+          `SELECT id FROM imports WHERE kind = ? AND state <> 'reading' AND created_at <= ?
+             AND (source_blob IS NOT NULL OR archive IS NOT NULL)`,
         )
         .all([kind, clock.now() - SWEEP_AGE_MS]),
     );
     if (old.length > 0)
       store().tx((t) => {
-        for (const { id } of old) forgetInput(t, blobs(), String(id));
+        for (const { id } of old) {
+          forgetInput(t, blobs(), String(id));
+          // The file itself has gone with the uploads of that day.
+          t.prepare('UPDATE imports SET archive = NULL WHERE id = ?').run([String(id)]);
+        }
       });
   }
 
@@ -266,6 +267,7 @@ export class Imports implements Importers {
         t.prepare('UPDATE imports SET report = ?, state = ? WHERE id = ?').run([
           ...[JSON.stringify(value), state, id],
         ]);
+        if (state !== 'reading') dropParts(t, id);
         if (importer?.readOnce !== true || state === 'reading' || keepsInput === true) return;
         forgetInput(t, this.#o.blobs(), id);
       });
