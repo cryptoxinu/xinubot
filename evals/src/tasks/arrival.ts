@@ -71,6 +71,12 @@ export async function runArrives(
       .rows("SELECT blocks FROM messages WHERE role = 'bot' AND thread_id = ? ORDER BY n", threadId)
       .flatMap((m) => parsed(m['blocks']) as { text?: string }[])
       .map((b) => b.text ?? '')
+      // What it tells of its own accord is a card.
+      .concat(
+        d
+          .rows("SELECT body FROM cards WHERE kind = 'text' AND run_id = ? ORDER BY id", runId)
+          .map((c) => (parsed(c['body']) as { markdown: string }).markdown),
+      )
       .join('\n'),
     waiting: d
       .rows(
