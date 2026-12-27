@@ -110,12 +110,12 @@ test('daemon.slack: a post that the owner has allowed goes without a question, a
   assert.match(String(last?.['authorised_by']), /^grant:/);
   assert.deepEqual(d.rows("SELECT id FROM cards WHERE kind = 'approval'"), []);
 
-  // -- The answer of Slack gets lost. A bot that tries it again, with this draft or a new one, posts nothing more.
+  // -- The answer of Slack gets lost. A bot that tries it again posts nothing more: that one waits for the owner.
   writes('The car stands behind the old house.');
   const car = asked('And the car?');
   there.thenSays.push({ stall: 'cut' });
-  x.next.push(sends(car), sends(car), says('I cannot tell whether it went.'));
-  await d.ask(chat, 'Answer that too.');
+  x.next.push(sends(car), sends(car));
+  assert.equal(await d.ask(chat, 'Answer that too.'), 'needs_owner', whyHere(x));
   assert.deepEqual(texts(), [WROTE, 'The car stands behind the old house.'], whyHere(x));
 
   // -- A call of everybody is asked about each time.

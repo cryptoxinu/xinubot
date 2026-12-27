@@ -86,7 +86,9 @@ async function killed({ x, points, start }: Gathers): Promise<void> {
     const next = await start();
     // What had fired before is made up for later, or as soon as the owner asks for it.
     await app.run(SLUG);
-    await cardOnPhone(x, 'digest', `the message of ${point}`, (c) => names(c.body, ts));
+    const { id } = await cardOnPhone(x, 'digest', `the message of ${point}`, (c) => names(c.body, ts));
+    // The owner opens it, as an automation rests after three results that nobody has opened.
+    await x.d.phone.change('POST', `/cards/${id}/seen`);
     await ends(next);
   }
   const cards = x.d
