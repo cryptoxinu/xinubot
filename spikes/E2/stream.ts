@@ -83,11 +83,14 @@ class Tools {
   }
 }
 
-/** A pattern for every name that does not begin with `prefix`; the program's patterns have no way to say "not". */
+/**
+ * A pattern for every whole name that does not begin with `prefix`; the program's patterns have no way to say "not", and
+ * one that fits only the beginning of a name does not count as fitting it.
+ */
 function notBeginning(prefix: string): string {
   let rest = '';
-  for (const c of [...prefix].reverse()) rest = `(?:$|[^${c}]${rest === '' ? '' : `|${c}${rest}`})`;
-  return `^${rest}`;
+  for (const c of [...prefix].reverse()) rest = `(?:|[^${c}].*${rest === '' ? '' : `|${c}${rest}`})`;
+  return `^${rest}$`;
 }
 
 interface Up {
