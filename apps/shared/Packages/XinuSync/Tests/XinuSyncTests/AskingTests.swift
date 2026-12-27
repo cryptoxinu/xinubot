@@ -17,7 +17,7 @@ import XinuStore
 
   /// A phone that has seen its talks once and is closed now, as one in a pocket.
   private func closed(
-    _ clock: any Clock<Duration> = ContinuousClock(), talks: Bool = true
+    _ clock: any Clock<Duration> = StoppedClock(), talks: Bool = true
   ) async throws -> Device {
     await daemon.turn {
       $0.bots = [
@@ -83,8 +83,17 @@ import XinuStore
     await later.close()
   }
 
+  /// Asks, and lets the time for an answer pass once the Mac has the words.
+  private func askInVain(_ phone: Device, _ clock: StoppedClock) async throws -> Asked {
+    let asked = Task { try await phone.client.ask(words) }
+    try await eventually("the Mac has them") { clock.ended.contains(Workspace.askReach) }
+    clock.passes(Client.askLimit)
+    return try await asked.value
+  }
+
   @Test func aSlowBotGoesOnWithoutTheOneWhoAsked() async throws {
-    let phone = try await closed()
+    let clock = StoppedClock()
+    let phone = try await closed(clock)
     await daemon.turn {
       $0.script = { daemon, message, run in
         await daemon.run(run, .running, in: message.threadId)
@@ -93,7 +102,7 @@ import XinuStore
         await daemon.add(message: said)
       }
     }
-    #expect(try await phone.client.ask(words, within: .seconds(1)) == .going(thread))
+    #expect(try await askInVain(phone, clock) == .going(thread))
     #expect(await daemon.messages.first?.blocks == words)
   }
 
@@ -117,20 +126,21 @@ import XinuStore
 
   /// A helper ends such a wait, and not the owner.
   @Test func aWaitForAHelperIsNoWaitForTheOwner() async throws {
-    let phone = try await closed()
+    let clock = StoppedClock()
+    let phone = try await closed(clock)
     await daemon.turn {
       $0.script = { daemon, message, run in
         await daemon.run(run, .needsOwner, needs: .child, in: message.threadId)
       }
     }
-    #expect(try await phone.client.ask(words, within: .seconds(1)) == .going(thread))
+    #expect(try await askInVain(phone, clock) == .going(thread))
   }
 
   @Test func theFirstTalkBeginsOnlyWithTheMac() async throws {
     let phone = try await closed(talks: false)
     await answers("Hello.")
     await daemon.turn { $0.unreachable = .hostSilent }
-    #expect(try await phone.client.capture("Milk", within: .milliseconds(200)) == nil)
+    #expect(try await phone.client.capture("Milk", within: .zero) == nil)
     await daemon.turn { $0.unreachable = nil }
     guard case .said("Hello.", _) = try await phone.client.ask(words, of: "sage") else {
       Issue.record("no answer in the new talk")

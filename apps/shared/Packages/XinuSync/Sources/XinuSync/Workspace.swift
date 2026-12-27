@@ -330,9 +330,9 @@ public final class Workspace {
 
   /// Whether there is a verified link before the limit, and while it is still wanted.
   func isLive(within limit: Duration, while isWanted: () -> Bool) async -> Bool {
-    let end = ContinuousClock.now + limit
+    let spent = clock.stopwatch()
     while !link.isLive {
-      guard ContinuousClock.now < end, isWanted(), !Task.isCancelled else { return false }
+      guard spent() < limit, isWanted(), !Task.isCancelled else { return false }
       try? await Task.sleep(for: .milliseconds(50))
     }
     return isWanted()
