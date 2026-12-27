@@ -120,6 +120,47 @@ import XinuSync
     #expect(try await opened(again, scene).card == ask.card)
   }
 
+  /// A browser that starts takes longer than one request lasts. The same request asks again, and one page opens.
+  @Test func aPageThatOpensSlowlyIsWaitedFor() async throws {
+    let scene = try await sites()
+    await scene.demo.daemon.turn { $0.lostRoutes["/reauth"] = 2 }
+    let flow = scene.flow(.detail, id: DemoConnections.club)
+    await flow.repair()
+    _ = try await opened(flow, scene)
+    let asked = await scene.asked("/reauth")
+    #expect(asked.count == 3 && Set(asked.map(\.body)).count == 1)
+  }
+
+  /// Whoever does not wait for it is not surprised by a sheet later.
+  @Test func aCancelledWaitOpensNothing() async throws {
+    let scene = try await sites()
+    await scene.demo.daemon.turn {
+      $0.holdsAnswer = "/accounts/\(DemoConnections.club)/reauth"
+    }
+    let flow = scene.flow(.detail, id: DemoConnections.club)
+    let opening = Task { await flow.repair() }
+    try await eventually("it waits") { await scene.demo.daemon.waiting == 1 }
+    #expect(flow.isOpeningSite)
+    flow.close()
+    flow.closed()
+    await scene.demo.daemon.letGo()
+    await opening.value
+    #expect(scene.stage.surface == nil)
+  }
+
+  @Test(arguments: ["no_chat", "paused"])
+  func whyNoPageOpensIsSaidByTheMac(reason: String) async throws {
+    let scene = try await sites()
+    let words = "Write to a bot first. The page opens in that chat."
+    await scene.demo.daemon.turn {
+      $0.refusals["/accounts/\(DemoConnections.club)/reauth"] = ErrorBody(
+        code: .conflict, message: words, retryable: false, details: ["reason": .string(reason)])
+    }
+    let flow = scene.flow(.detail, id: DemoConnections.club)
+    await flow.repair()
+    #expect(flow.page == .trouble(.init(sentence: words, act: nil)))
+  }
+
   /// From the row to the end: the row says afterwards that somebody is signed in.
   @Test func theRowIsWellAfterwards() async throws {
     let scene = try await sites()
