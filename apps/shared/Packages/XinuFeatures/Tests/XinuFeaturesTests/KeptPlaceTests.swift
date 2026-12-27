@@ -43,6 +43,40 @@ import XinuProtocol
     #expect(moves([(Self.grown, "m1")], isAtEnd: true) == [nil])
   }
 
+  /// The lengths said 3910. The row that is being read went down by more or less than that, for the rows above it had a
+  /// guessed height until they were drawn.
+  @Test(arguments: [21, -14, 0.2] as [CGFloat])
+  func theRowThatIsReadPutsAWrongGuessRight(off: CGFloat) {
+    var place = KeptPlace()
+    _ = place.move(Self.before, Self.before, oldest: "m2", isAtEnd: false)
+    let row = KeptPlace.Row(id: "read", at: 800)
+    _ = place.move(Self.before, Self.grown, oldest: "m1", isAtEnd: false) { row }
+    let now = KeptPlace.Row(id: "read", at: 800 + 3910 + off)
+    #expect(place.correct(now) == nil, "the move by the lengths comes first")
+    _ = place.move(Self.grown, Self.landed, oldest: "m1", isAtEnd: false)
+    #expect(place.correct(KeptPlace.Row(id: "other", at: 0)) == nil)
+    let more = place.correct(now)
+    if abs(off) < 0.5 { #expect(more == nil) } else { #expect(more == off) }
+    #expect(place.correct(now) == nil, "once is enough")
+  }
+
+  /// A second page before the scroll has made up for the first one: the row is still the one that was read.
+  @Test func twoPagesAreCorrectedTogether() {
+    var place = KeptPlace()
+    _ = place.move(Self.before, Self.before, oldest: "m3", isAtEnd: false)
+    _ = place.move(Self.before, Self.grown, oldest: "m2", isAtEnd: false) {
+      KeptPlace.Row(id: "read", at: 800)
+    }
+    let twice = KeptPlace.Look(y: 690, length: 10_900)
+    let next = place.move(Self.grown, twice, oldest: "m1", isAtEnd: false) {
+      KeptPlace.Row(id: "far above", at: 700)
+    }
+    #expect(next == 690 + 6910)
+    _ = place.move(
+      twice, KeptPlace.Look(y: 7600, length: 10_900), oldest: "m1", isAtEnd: false)
+    #expect(place.correct(KeptPlace.Row(id: "read", at: 800 + 6910 + 30)) == 30)
+  }
+
   @Test func newWordsAtTheEndMoveNothing() {
     #expect(moves([(KeptPlace.Look(y: 700, length: 4300), "m2")]) == [nil])
   }

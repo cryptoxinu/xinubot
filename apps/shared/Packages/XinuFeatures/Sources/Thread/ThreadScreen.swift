@@ -183,7 +183,10 @@ public struct ThreadScreen: View {
     }
     // It goes there in a step or two, which nobody has to see.
     .opacity(wanted == nil ? 1 : 0)
-    .onDisappear { inView.end() }
+    .onDisappear {
+      inView.end()
+      inView.unwatch()
+    }
   }
 
   private var rows: some View {
@@ -242,6 +245,7 @@ public struct ThreadScreen: View {
       .overlay(alignment: .top) { if model.isLoadingOlder { ProgressView().controlSize(.small) } }
       .frame(maxWidth: Size.column + (Compat.isPhone ? Space.xxl : 2 * Space.xl))
       .frame(maxWidth: .infinity)
+      .coordinateSpace(.talkRows)
     }
     .scrollPosition($position)
     // On the Mac the system leaves out changes that come in one frame, and with them a step to the end. So this looks again.
@@ -276,6 +280,7 @@ public struct ThreadScreen: View {
       keepPlace(old, edges)
       isAtEnd = edges.isAtEnd
       inView.offset = edges.y + edges.top
+      correctPlace()
       guard wanted == nil else { return }
       if isMoved || macEnd.isOwnMove(old.y, edges.y, room: edges.room, length: edges.length) {
         end.moved(isAtEnd: edges.isAtEnd)
@@ -316,11 +321,25 @@ public struct ThreadScreen: View {
     let next = place.move(
       KeptPlace.Look(y: old.y, length: old.length),
       KeptPlace.Look(y: edges.y, length: edges.length),
-      oldest: model.content.all.first?.id, isAtEnd: follows)
+      oldest: model.content.all.first?.id, isAtEnd: follows
+    ) { inView.row(in: model.items, room: old.room) }
     guard let next else { return }
+    if let row = place.row { inView.watch(row.id, correctPlace) }
+    shift(to: next + edges.top)
+  }
+
+  /// The lengths have brought the talk close to where it was read, and the row that was read says how close.
+  private func correctPlace() {
+    guard place.owed == 0, let row = place.row, let now = inView.settled(row.id) else { return }
+    inView.unwatch()
+    if let off = place.correct(now) { shift(to: inView.offset + off) }
+  }
+
+  /// Under a scroll that may still be running.
+  private func shift(to y: CGFloat) {
     var transaction = Transaction()
     transaction.scrollPositionUpdatePreservesVelocity = true
-    withTransaction(transaction) { position.scrollTo(y: next + edges.top) }
+    withTransaction(transaction) { position.scrollTo(y: y) }
   }
 
   private var follows: Bool { end.follows }
