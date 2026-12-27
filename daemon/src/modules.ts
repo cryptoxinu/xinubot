@@ -29,6 +29,7 @@ import type { ModuleEntry } from './host.ts';
 import { ledgerModule } from './ledger/module.ts';
 import { calendarModule } from './connectors/calendar/module.ts';
 import { mailModule } from './connectors/mail/module.ts';
+import { telegramModule } from './connectors/telegram/module.ts';
 import { lookupsModule } from './lookups/module.ts';
 import { extensionsModule } from './mcp/extensions/module.ts';
 import { mcpModule } from './mcp/module.ts';
@@ -224,6 +225,8 @@ export const modules = (o: {
           // The owner's mail at Google, Microsoft 365 and iCloud or another server of IMAP (L20a). It reads and has no way to
           // send.
           { module: mailModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
+          // The owner's private Telegram chats through a bot of their own (L37a). Nothing is asked without one.
+          { module: telegramModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
           // The owner's calendars at the same services (L21).
           { module: calendarModule(o.web?.ca === undefined ? {} : { ca: o.web.ca }) },
           // The weather, places and their opening hours (W36): public services, each with its switch under Connections.

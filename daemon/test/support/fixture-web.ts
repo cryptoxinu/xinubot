@@ -74,6 +74,8 @@ const SIGN_INS = [
 ];
 /** The makers of things whose accounts the house can use. */
 const MAKERS = ['api.lifx.com'];
+/** Where the bots of Telegram are asked (`fake-telegram`). */
+const CHATS = ['api.telegram.org'];
 /** The public services that ask for no account (`lookup-answers`). */
 const OPEN_SERVICES = ['api.open-meteo.com', 'geocoding-api.open-meteo.com', 'nominatim.openstreetmap.org'];
 
@@ -85,7 +87,7 @@ export function certificate(): { key: string; cert: string } {
   try {
     const names = [
       ...[...HOSTS, ...SERVICES, ...RELEASE_HOSTS, ...PACKAGE_HOSTS, ...SIGN_INS, ...MAKERS],
-      ...OPEN_SERVICES,
+      ...[...OPEN_SERVICES, ...CHATS],
     ]
       .flatMap((h) => [`DNS:${h}`, `DNS:*.${h}`])
       .join(',')
@@ -125,6 +127,7 @@ export async function startFixtureWeb(t: TestContext): Promise<FixtureWeb> {
     ...SIGN_INS,
     ...MAKERS,
     ...OPEN_SERVICES,
+    ...CHATS,
   ];
   for (const name of names) net.names.set(name, [PUBLIC.a]);
   net.home = () => Promise.resolve([PUBLIC.home]);

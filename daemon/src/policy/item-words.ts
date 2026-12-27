@@ -4,6 +4,7 @@ import { SEND_KEY, accessValue, botOfAccess, isAccessKey } from './access-items.
 import { isLocalOnlyKey } from './host-view.ts';
 import { MAC_KEYS, MAC_LICENCE, spaceOfMacKey } from './mac-items.ts';
 import { mailSwitchIn } from './mail-items.ts';
+import { SETUP_WORDS, TELEGRAM_KEYS } from './telegram-items.ts';
 
 const money = (micro: unknown): string =>
   typeof micro === 'number' ? `$${(micro / 1_000_000).toFixed(2)}` : 'an amount that cannot be read';
@@ -144,6 +145,10 @@ function setting(key: string, value: Json): string {
       ? `Mail ${isOn ? 'may go out from one of your accounts' : 'no longer goes out from one of your accounts'}`
       : `New mail in one of your accounts ${isOn ? 'may start work' : 'starts no work any more'}`;
   }
+  if (key.startsWith(TELEGRAM_KEYS))
+    return value === null
+      ? 'Xinu Bot may no longer read the chats of your Telegram bot'
+      : SETUP_WORDS.replace(/\.$/, '');
   if (key.startsWith('connection.')) return `A connection ${value === true ? 'stands still' : 'goes on'}`;
   if (key.startsWith('skill:')) return `Skill ${named(key.slice('skill:'.length))}: ${said(value)}`;
   const [bot = '', space = '', name = ''] = key.split('/');
