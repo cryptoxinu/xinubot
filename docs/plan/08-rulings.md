@@ -10395,3 +10395,34 @@ yes and once after it), `place.one_request` (few results, none, and a service th
 time), `place.away` (lock, background, permission taken back, each before and after the question), `place.whose_run` (a
 child, a hand-off, an automation, another run of the owner, a message from a Mac), `place.not_kept` (no coordinate at
 either rounding in the database, the files, the logs, a backup set or a model request), `place.usual_town`.
+
+**R-663. GitHub may start work, and only code speaks to GitHub (W50).** Off in what ships (`connectors/github/open.ts`),
+until the desk has seen it work with a real account.
+
+1. **What counts.** A failed check of the owner's own, or one on the default branch, and a review that somebody inside asks
+   the owner for. With one more signed choice the checks of everybody inside count too. A fork is always outside, and so is
+   a pull request from a branch of one, whoever wrote it. A review from outside starts nothing; it is told once a day.
+2. **The signature is over repositories, not over names.** The sheet shows the names, and the id that GitHub gave for each
+   is signed with them. Every answer about a run or a pull request says of which repository it is, and one of another
+   repository is not used, also when it has the name now.
+3. **A token that only reads.** It is a connection of its own, with Actions, Pull requests and Contents to read. The
+   connection test reads one thing of each kind and says in plain words what is missing. A token with less is not refused.
+4. **Code reads, the model gets no tools.** Before the run code reads the end of the log and the change of the very commit
+   that failed, and says so when the branch has moved on. That is text from outside, and private: secrets are masked, and
+   its labels go wherever it goes.
+5. **The answer reaches the owner.** Code makes one card of the words of such a run, in the chat of its bot, and the
+   attention budget decides whether it makes a sound. An empty or broken answer gives a card that names the failed check,
+   with its link. This holds for every source whose runs have no tools.
+6. **Off is off.** Without its source nothing runs, is spent or is told, and what was found goes on once it is back. A
+   run that was at work begins again then, unless it has shown or done something already: that one is finished. This holds
+   for every source: missing is never the same as confirmed.
+7. **Nothing is lost in silence.** What cannot be confirmed for a day ends, and the owner is told once, with where to look.
+   A request that waits keeps its place, however full the memory is; new ones then wait on the list at GitHub. A withdrawal
+   seen at the confirmation counts, so the next request is a new one. A list not seen whole for a day by the clock is told.
+8. **Limits.** One to twenty runs a day, five without a choice. The limit is looked at before anything is read. A
+   confirmation takes at most 40 reads and the details at most 28, and the repositories take turns.
+9. **Everything from the account can go** (R-042): also the message of a run that never took a step, and the notices.
+
+*Tests:* `github.identity`, `github.outside`, `github.reach`, `github.read`, `github.reader`, `github.fair`,
+`github.withdrawn`, `github.bounded`, `github.poll`, `github.limit`, `github.tools`, `source.away`, `source.answer`,
+`source.confirm`, `daemon.github`, `daemon.github_off`, `daemon.github_purge`.
