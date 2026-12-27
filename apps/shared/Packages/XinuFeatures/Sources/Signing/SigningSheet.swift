@@ -77,7 +77,10 @@ struct SigningSheet: View {
   }
 
   private var mac: some View {
-    MacSigning(model: model, isLive: workspace.link.isLive, now: workspace.now, turn: turn) {
+    MacSigning(
+      model: model, isLive: workspace.link.isLive, now: workspace.now,
+      changeRule: model.changeRule(on: stage), turn: turn
+    ) {
       SigningPage(model: model, stage: stage, workspace: workspace, bots: bots)
     }
   }
@@ -181,6 +184,20 @@ private struct AutomationTick: View {
   }
 }
 
+extension SigningModel {
+  /// Opens the rule that asked, where the act names one. It answers nothing: the card stays as it is, and the page behind
+  /// it shows what can be chosen.
+  func changeRule(on stage: Stage) -> (() -> Void)? {
+    guard grant == nil, let approval,
+      let rule = RuleWords.ask(approval.rule, approval.content)
+    else { return nil }
+    return {
+      self.dismiss()
+      stage.rule = rule
+    }
+  }
+}
+
 /// What will happen, to whom, with which words, and why it is asked: in this order.
 private struct ActPage: View {
   let model: SigningModel
@@ -218,13 +235,10 @@ private struct ActPage: View {
       if let disclosure = approval.disclosure { SignedFact("Would leave", disclosure) }
     }
     .padding(.top, Space.l)
-    // It answers nothing: the card stays as it is, and the page behind it shows what can be chosen.
-    if let rule = RuleWords.ask(approval.rule, content) {
-      QuietAction(to: Text("Change this rule"), id: "signing.rule") {
-        model.dismiss()
-        stage.rule = rule
-      }
-      .frame(minHeight: Size.touch)
+    // On the Mac it stands in the foot, where it takes no room from the facts.
+    if Compat.isPhone, let changeRule = model.changeRule(on: stage) {
+      QuietAction(to: Text("Change this rule"), id: "signing.rule", action: changeRule)
+        .frame(minHeight: Size.touch)
     }
     payload
     let files = ActionWords.attachments(content.target)

@@ -139,6 +139,20 @@ final class TestWindow {
     return found
   }
 
+  /// Where a part of the window stands on the screen, by its identifier.
+  func place(of id: String) -> CGRect? {
+    if !isRead { read(true) }
+    func find(_ node: Any) -> CGRect? {
+      guard let node = node as? any NSAccessibilityProtocol else { return nil }
+      if node.accessibilityIdentifier() == id { return node.accessibilityFrame() }
+      for child in node.accessibilityChildren() ?? [] {
+        if let place = find(child) { return place }
+      }
+      return nil
+    }
+    return window.contentView.flatMap(find)
+  }
+
   /// What scrolls in the window, without the field to write in.
   var lists: [NSScrollView] {
     all(NSScrollView.self).filter { !($0.documentView is NSTextView) }
@@ -307,14 +321,53 @@ final class TestWindow {
     defer { TextSize.shared.show(1) }
     let app = try await TestWindow()
     TextSize.shared.show(2)
+    let sheet = try await Self.facts(in: app)
+    let facts = try #require(sheet.documentView).frame.height
+    #expect(facts > 200 && facts <= sheet.frame.height + 1, "\(facts) in \(sheet.frame.height)")
+    try await Self.expectRuleBelow(sheet, in: app)
+  }
+
+  /// In the smallest window the largest letters leave no room for all of the facts. They scroll to their end, and the foot
+  /// stays below them.
+  @Test func whatDoesNotFitScrollsAboveTheFoot() async throws {
+    defer { TextSize.shared.show(1) }
+    let app = try await TestWindow(size: CGSize(width: 900, height: 600))
+    TextSize.shared.show(2)
+    let sheet = try await Self.facts(in: app)
+    let facts = try #require(sheet.documentView)
+    #expect(
+      sheet.frame.height > 0 && facts.frame.height > sheet.frame.height + 1,
+      "\(facts.frame.height) in \(sheet.frame.height)")
+    // What was read changes the words of the foot, and with them the room that the facts have.
+    for _ in 0..<2 {
+      let end = facts.frame.height - sheet.contentView.bounds.height
+      sheet.contentView.scroll(to: CGPoint(x: 0, y: end))
+      sheet.reflectScrolledClipView(sheet.contentView)
+      try await app.settle()
+    }
+    let gap = facts.frame.height - sheet.documentVisibleRect.maxY
+    #expect(abs(gap) < 2, "the end is \(gap) away")
+    try await Self.expectRuleBelow(sheet, in: app)
+  }
+
+  /// Opens what Mara asks to have signed, and finds what scrolls in its sheet.
+  private static func facts(in app: TestWindow) async throws -> NSScrollView {
     app.desk.open("mara")
     try await app.settle()
     let before = app.all(NSScrollView.self)
     app.desk.signFirst()
     try await app.settle(.milliseconds(900))
-    let sheet = try #require(app.all(NSScrollView.self).first { !before.contains($0) })
-    let facts = try #require(sheet.documentView).frame.height
-    #expect(facts > 200 && facts <= sheet.frame.height + 1, "\(facts) in \(sheet.frame.height)")
+    return try #require(app.all(NSScrollView.self).first { !before.contains($0) })
+  }
+
+  /// The way to the rule that asked stands in the foot: in the window, and below the facts.
+  private static func expectRuleBelow(_ sheet: NSScrollView, in app: TestWindow) async throws {
+    try await app.wait("the way to the rule is there") { app.place(of: "signing.rule") != nil }
+    let rule = try #require(app.place(of: "signing.rule"))
+    let facts = app.window.convertToScreen(sheet.convert(sheet.bounds, to: nil))
+    #expect(
+      rule.height > 0 && rule.maxY <= facts.minY + 1 && rule.minY >= app.window.frame.minY,
+      "\(rule) below \(facts) in \(app.window.frame)")
   }
 
   /// With very large letters the computer covers the talk, and its steps still stand below its picture.

@@ -10,6 +10,7 @@ struct MacSigning<Page: View>: View {
   let model: SigningModel
   let isLive: Bool
   let now: @Sendable () -> Date
+  var changeRule: (() -> Void)?
   let turn: (ApprovalDecision) -> Void
   @ViewBuilder let page: Page
   @State private var height: CGFloat = 0
@@ -35,7 +36,7 @@ struct MacSigning<Page: View>: View {
         .scrollBounceBehavior(.basedOnSize)
         .frame(maxHeight: height)
         .accessibilityIdentifier("signing.sheet")
-        MacSigningFoot(model: model, isLive: isLive, turn: turn) {
+        MacSigningFoot(model: model, isLive: isLive, changeRule: changeRule, turn: turn) {
           withAnimation(Motion.unless(reduceMotion, Motion.settle)) {
             scroll.scrollTo(model.end, anchor: .bottom)
           }
@@ -93,6 +94,7 @@ struct MacStopped: View {
 private struct MacSigningFoot: View {
   let model: SigningModel
   let isLive: Bool
+  let changeRule: (() -> Void)?
   let turn: (ApprovalDecision) -> Void
   let toEnd: () -> Void
 
@@ -139,24 +141,35 @@ private struct MacSigningFoot: View {
   /// that line from the facts, and hide the end of some that fit.
   @ViewBuilder private var further: some View {
     if model.handsOver {
-      EmptyView()
+      if changeRule != nil { ruleThatAsked.frame(minHeight: Size.pillLarge) }
     } else if !model.wasReadToTheEnd, let hint = model.hint {
       VStack(alignment: .leading, spacing: 0) {
         QuietAction(to: Text(hint), id: "signing.scroll", action: toEnd)
           .frame(minHeight: Size.target)
         refusals
+        ruleThatAsked
       }
       .frame(minHeight: Size.pillLarge)
     } else if let approval = model.approval, model.choice == .once {
       VStack(alignment: .leading, spacing: 0) {
         StandingChoices(model: model, approval: approval, height: Size.target, turn: turn)
         refusals
+        ruleThatAsked
       }
       // One choice stands on the line of the pill; several stand above each other from the foot up.
       .frame(minHeight: Size.pillLarge)
       .disabled(model.isSigning)
     } else {
       refusals
+    }
+  }
+
+  /// It signs nothing, so nobody has to read to the end for it. Among the facts it could push the end of some that fit out
+  /// of sight.
+  @ViewBuilder private var ruleThatAsked: some View {
+    if let changeRule {
+      QuietAction(to: Text("Change this rule"), id: "signing.rule", action: changeRule)
+        .frame(minHeight: Size.target)
     }
   }
 
