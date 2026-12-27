@@ -368,6 +368,8 @@ export function listedOf(e: DirectoryEntry): Listed {
       url: `${origin}${path}`,
       ...(e.key === undefined ? {} : { headerSecretKeys: [e.key.header] }),
     },
+    ...(e.registration === undefined ? {} : { registration: e.registration }),
+    ...(e.issAdvertised === undefined ? {} : { issAdvertised: e.issAdvertised }),
     ...(e.kind === 'closed' ? { isClosed: true } : {}),
     ...(e.guide === undefined ? {} : { guide: e.guide.id }),
     ...(e.can === undefined ? {} : { can: e.can }),

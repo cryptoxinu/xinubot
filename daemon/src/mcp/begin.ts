@@ -127,7 +127,13 @@ export async function begin(
       const parts = { http: p.http, server: id, signal, document: p.document() };
       if (listed !== null) {
         const { issuer } = listed.entry;
-        const expected = { kind: listed.signIn, at: definition, ...(issuer === undefined ? {} : { issuer }) };
+        const { registration, issAdvertised } = listed;
+        const expected = {
+          ...{ kind: listed.signIn, at: definition },
+          ...(issuer === undefined ? {} : { issuer }),
+          ...(registration === undefined ? {} : { registration }),
+          ...(issAdvertised === undefined ? {} : { issAdvertised }),
+        };
         signIn = await reachable(expected, parts);
       } else if (!hasKey && asks.every(isOfAddress))
         // One that has a key shows by an answer whether it wants a sign-in as well.
