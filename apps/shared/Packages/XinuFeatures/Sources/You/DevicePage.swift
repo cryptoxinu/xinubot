@@ -21,6 +21,7 @@ struct DevicePage: View {
           .app, state: workspace.canApprove ? .idle : .waiting,
           title: Text(workspace.approving.title), line: Text(workspace.approving.line))
         NoticesCard(workspace: workspace, stage: stage)
+        AlarmsCard(workspace: workspace, stage: stage)
         OtherDevices(workspace: workspace, stage: stage, roster: roster)
         AddMac(workspace: workspace, stage: stage)
       }
