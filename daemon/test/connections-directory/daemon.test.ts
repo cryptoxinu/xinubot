@@ -120,10 +120,16 @@ test('daemon.directory: a daemon that stops while the sheet waits ends the acces
   d.phone.drop();
   const next = await d.asProcess();
   assert.equal(desk.auth.alive(sam).length, 0);
+  t.diagnostic(JSON.stringify(await owner.accounts()));
   await soon(
     'the end of the row',
     async () => (await owner.accounts()).length === 0,
-    () => next.lines().slice(-40).join('\n'),
+    () =>
+      next
+        .lines()
+        .filter((l) => !l.includes('gateway.request'))
+        .slice(-40)
+        .join('\n'),
   );
   assert.equal(next.helper.secrets.has(`connector.${id}`), false);
   // While it runs, it keeps its database to itself.
