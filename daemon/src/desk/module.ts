@@ -9,6 +9,8 @@ import type { DaemonModule, Host } from '../host.ts';
 import type { Clock } from '../ports.ts';
 import type { Store, Tx } from '../store/index.ts';
 import { TERMS, ask, isAsked } from './ask.ts';
+import { GuestFiles } from './files.ts';
+import { GuestNode } from './guest-node.ts';
 import { daysBehind, healthRows, metaOf, putMeta, sawOs, shortInside, wayLines } from './health.ts';
 import { HomeSeen } from './home.ts';
 import { HostMac } from './host-mac.ts';
@@ -17,12 +19,15 @@ import type { MacAdmission, MacKept, MacProxy } from './ports.ts';
 import { MacReady } from './ready.ts';
 import { macWord, readyWord, registerMacSettings } from './settings.ts';
 import { mostMemory, sizesOf } from './size.ts';
+import { MacSource } from './source.ts';
 import { homeKept, wayOut, wayPace } from './way-out.ts';
 
 declare module '../host.ts' {
   interface PortMap {
     /** The life of the bot's own Mac, for the view (L54). */
     ownMac: MacLife;
+    /** Its one folder, for the hands of a bot when they come (L29). No tool reaches it yet. */
+    ownMacFiles: GuestFiles;
   }
 }
 
@@ -46,10 +51,12 @@ const BROKEN =
   "The bot's own Mac did not start three times in a row. Open Xinu Host at the Mac and choose Set Back. It goes back to how it was after the setup.";
 
 /** The bot's own Mac (L60a): one macOS guest on this host. With no guest, or no Xinu Host that can run one, it does nothing. */
-export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}): DaemonModule {
+export function macModule(o: { folder: string; proxy?: MacProxy; isMakingOpen?: boolean }): DaemonModule {
   let life: MacLife;
   let ready: MacReady;
   let home: HomeSeen;
+  let source: MacSource;
+  let files: GuestFiles;
   let isStopped = false;
   let unhook = (): void => undefined;
   let hasBegun = false;
@@ -70,7 +77,7 @@ export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}):
     name: 'mac',
     // Everything else works without it.
     core: false,
-    requires: ['helper', 'hostAnswers', 'bigPieces', 'purger', 'policyChanges'],
+    requires: ['helper', 'hostAnswers', 'bigPieces', 'purger', 'policyChanges', 'quotas'],
     wire(h) {
       const store = (): Store => h.store;
       const way = wayPace(h, store);
@@ -107,6 +114,7 @@ export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}):
           if (changed) ready.goOn();
           else if (previous !== guestSpace) ready.look();
         },
+        onState: () => source.look(),
         onBroken: () => void store().tx((t) => putNotice(t, { code: 'own_mac_broken', text: BROKEN })),
       });
       ready = new MacReady({
@@ -118,6 +126,19 @@ export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}):
         onShortInside: () => store().tx((t) => shortInside(t, h.clock, ready.wish, h.port('bigPieces'))),
       });
       h.provide('ownMac', life);
+      const node = new GuestNode({ call: (m, p) => h.port('helper').call(m, p) });
+      files = new GuestFiles({
+        ...{ node, folder: o.folder, life: () => life },
+        computers: () => h.optional('computers'),
+        room: () => h.port('quotas').assertRoom('files'),
+      });
+      h.provide('ownMacFiles', files);
+      source = new MacSource({
+        ...{ clock: h.clock, log: () => h.log, node, files, life: () => life },
+        wanted: () => ready.wanted(),
+        isKept: () => ready.memoryMb !== null,
+      });
+      h.extend('computers', (c) => c.add(source));
       const quietly = (what: Promise<void>): void =>
         void what.catch((error: unknown) => h.log.error('desk.failed', error));
       registerMacSettings({ onOff: () => quietly(life.stop()), onChange: () => ready.look() });
@@ -141,7 +162,7 @@ export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}):
           }),
         ),
       );
-      answer(h, () => ({ life, ready, letGoOn: way.letGoOn }), look);
+      answer(h, () => ({ life, ready, source, letGoOn: way.letGoOn }), look);
     },
     work(h) {
       unhook();
@@ -160,6 +181,7 @@ export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}):
             again = h.clock.setTimer(AGAIN_MS, () => void find());
         }
       };
+      files.tidy().catch((error: unknown) => h.log.error('desk.files', error));
       // Nobody waits for it: a Xinu Host that is slow holds up no other part.
       void find();
       return Promise.resolve();
@@ -170,6 +192,7 @@ export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}):
       unhook();
       home.close();
       ready.close();
+      source.close();
       const stopping = life.stop();
       life.close();
       await stopping;
@@ -225,7 +248,7 @@ const proposed = (life: MacLife, room: BigPieces): number | undefined =>
 /** What Xinu Host asks for the page at the Mac. */
 function answer(
   h: Host,
-  own: () => { life: MacLife; ready: MacReady; letGoOn: (t: Tx) => void },
+  own: () => { life: MacLife; ready: MacReady; source: MacSource; letGoOn: (t: Tx) => void },
   look: (changed?: boolean) => Promise<void>,
 ): void {
   const spaceIn = (space: string): string => {
@@ -279,6 +302,8 @@ function answer(
       await own().life.stop({ force });
       return { ok: true };
     });
+    // Its answer lets the next picture come, so a daemon that is behind gets fewer of them.
+    host.handle('daemon.mac_frame', (p) => ({ wanted: own().source.frame(p) }));
     // The page has made a guest, set it back or deleted it.
     host.handle('daemon.mac_changed', async () => {
       own().life.repaired();

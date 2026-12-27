@@ -258,7 +258,7 @@ export const modules = (o: {
           { module: exportModule({ dir: o.dir }), whenPaused: true as const },
           // A Mac of the bot's own (L60a), behind the purge that names it. A Pause has to reach it, and a daemon that waits
           // starts nothing.
-          { module: macModule(), whenPaused: true as const },
+          { module: macModule({ folder: o.dir.root }), whenPaused: true as const },
           // Nothing begins by itself while a daemon waits.
           { module: schedulerModule({ dir: o.dir }) },
           { module: triggersModule({ dir: o.dir, hookPort: o.hookPort ?? besides(o.address) }) },

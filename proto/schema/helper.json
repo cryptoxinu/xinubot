@@ -1984,6 +1984,140 @@
         "inside": { "$ref": "#/$defs/VmInside" }
       }
     },
+    "VmLook": {
+      "description": "One capture of the guest's screen, by a number that the daemon gave it. small: the picture of a row in a list. maxEdge: of the packed picture.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt", "look", "small", "maxEdge", "fps", "kbps"],
+      "properties": {
+        "attempt": { "type": "integer", "minimum": 0 },
+        "look": { "type": "integer", "minimum": 1 },
+        "small": { "type": "boolean" },
+        "maxEdge": { "type": "integer", "minimum": 1 },
+        "fps": { "type": "number", "minimum": 0 },
+        "kbps": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "VmLookId": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt", "look"],
+      "properties": {
+        "attempt": { "type": "integer", "minimum": 0 },
+        "look": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "VmFreezeParams": {
+      "description": "frozen: nothing but the owner's view and input goes on inside, and the answer comes once nothing else is under way. gen: the number of the control that asks.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt", "gen", "frozen"],
+      "properties": {
+        "attempt": { "type": "integer", "minimum": 0 },
+        "gen": { "type": "integer", "minimum": 0 },
+        "frozen": { "type": "boolean" }
+      }
+    },
+    "VmInputParams": {
+      "description": "One event of the owner's. Places are points of the guest's screen, whatever the size of the picture.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt", "event"],
+      "properties": {
+        "attempt": { "type": "integer", "minimum": 0 },
+        "event": { "$ref": "entities.json#/$defs/InputEvent" }
+      }
+    },
+    "VmLeft": {
+      "description": "What the guest says of the owner's things that are still there. secure: a field for a secret has the focus. ownerApps: an app that the owner opened still runs. Absent: nobody inside can say.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": { "secure": { "type": "boolean" }, "ownerApps": { "type": "boolean" } }
+    },
+    "VmApps": {
+      "description": "Names of the apps in front when the owner began and now. The guest's own words, and never the title of a window.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["before", "after"],
+      "properties": {
+        "before": { "type": "array", "items": { "type": "string", "maxLength": 1000 }, "maxItems": 100 },
+        "after": { "type": "array", "items": { "type": "string", "maxLength": 1000 }, "maxItems": 100 }
+      }
+    },
+    "VmFileEntry": {
+      "description": "One entry of the folder ~/Xinu in the guest, as the guest says it. A link is named as one and never followed.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "kind", "bytes"],
+      "properties": {
+        "name": { "type": "string", "maxLength": 1024 },
+        "kind": { "type": "string", "enum": ["file", "folder", "link", "other"] },
+        "bytes": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "VmFiles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["entries"],
+      "properties": {
+        "entries": { "type": "array", "items": { "$ref": "#/$defs/VmFileEntry" }, "maxItems": 1000 }
+      }
+    },
+    "VmFileGetParams": {
+      "description": "hand: the name under which the file is laid down in run/mac-files of the data folder, which Xinu Host knows by itself. No bytes of a file go through a line.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt", "name", "hand"],
+      "properties": {
+        "attempt": { "type": "integer", "minimum": 0 },
+        "name": { "type": "string", "maxLength": 1024 },
+        "hand": { "type": "string", "pattern": "^[0-9a-f-]{36}$", "maxLength": 36, "examples": ["00000000-0000-4000-8000-000000000001"] }
+      }
+    },
+    "VmFileWhole": {
+      "description": "The size and the digest of what was sent. The daemon measures both again.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bytes", "sha256"],
+      "properties": {
+        "bytes": { "type": "integer", "minimum": 0 },
+        "sha256": { "$ref": "common.json#/$defs/Sha256" }
+      }
+    },
+    "VmFilePutParams": {
+      "description": "The file lies under hand, as for vm.file_get. It counts in the guest only once size and digest are right.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt", "name", "hand", "bytes", "sha256"],
+      "properties": {
+        "attempt": { "type": "integer", "minimum": 0 },
+        "name": { "type": "string", "maxLength": 1024 },
+        "hand": { "type": "string", "pattern": "^[0-9a-f-]{36}$", "maxLength": 36, "examples": ["00000000-0000-4000-8000-000000000001"] },
+        "bytes": { "type": "integer", "minimum": 0 },
+        "sha256": { "$ref": "common.json#/$defs/Sha256" }
+      }
+    },
+    "MacFrame": {
+      "description": "One picture of the guest's screen for one capture. data: a JPEG in base64, of at most 2 MB. app: the name of the app in front, as the guest says it. secure: a field for a secret has the focus; absent: nobody inside can say. The next one is sent only after the answer.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["attempt", "look", "data"],
+      "properties": {
+        "attempt": { "type": "integer", "minimum": 0 },
+        "look": { "type": "integer", "minimum": 1 },
+        "data": { "type": "string", "maxLength": 2796204 },
+        "app": { "type": "string", "maxLength": 1000 },
+        "secure": { "type": "boolean" },
+        "cursor": { "$ref": "entities.json#/$defs/ComputerCursor" }
+      }
+    },
+    "MacFrameAnswer": {
+      "description": "wanted: false ends the capture, as nobody looks through it any more.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["wanted"],
+      "properties": { "wanted": { "type": "boolean" } }
+    },
     "MacLookParams": {
       "type": "object",
       "additionalProperties": false,
@@ -2672,6 +2806,84 @@
       "params": { "$ref": "#/$defs/Nothing" },
       "result": { "$ref": "#/$defs/VmStatus" }
     },
+    "vm.subscribe": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VmLook" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "vm.want": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VmLook" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "vm.keyframe": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VmLookId" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "vm.close": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VmLookId" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "vm.freeze": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VmFreezeParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "vm.input": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/VmInputParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "vm.release_all": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VmAttempt" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "vm.look_check": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VmAttempt" },
+      "result": { "$ref": "#/$defs/VmLeft" }
+    },
+    "vm.close_owner_items": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/VmAttempt" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
+    "vm.note": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VmAttempt" },
+      "result": { "$ref": "#/$defs/VmApps" }
+    },
+    "vm.file_list": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VmAttempt" },
+      "result": { "$ref": "#/$defs/VmFiles" }
+    },
+    "vm.file_get": {
+      "from": "daemon",
+      "changes": false,
+      "params": { "$ref": "#/$defs/VmFileGetParams" },
+      "result": { "$ref": "#/$defs/VmFileWhole" }
+    },
+    "vm.file_put": {
+      "from": "daemon",
+      "changes": true,
+      "params": { "$ref": "#/$defs/VmFilePutParams" },
+      "result": { "$ref": "#/$defs/Done" }
+    },
     "daemon.status": {
       "from": "helper",
       "changes": false,
@@ -2857,6 +3069,12 @@
       "changes": true,
       "params": { "$ref": "#/$defs/Nothing" },
       "result": { "$ref": "#/$defs/Done" }
+    },
+    "daemon.mac_frame": {
+      "from": "helper",
+      "changes": false,
+      "params": { "$ref": "#/$defs/MacFrame" },
+      "result": { "$ref": "#/$defs/MacFrameAnswer" }
     },
     "daemon.secret_typed": {
       "from": "helper",

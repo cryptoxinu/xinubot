@@ -55,6 +55,8 @@ export interface MacParts {
   keeper?: () => MacKeeper;
   /** Only the latest reply, from any caller. Null means this host cannot run a guest. */
   onFacts?: (facts: MacFacts | null, changed: boolean) => void;
+  /** Its state may be another one now. Told behind the change and never in the middle of it. */
+  onState?: () => void;
   /** The third attempt in a row has failed: one card names the button "Set Back" at the Mac. */
   onBroken(): void;
 }
@@ -139,6 +141,7 @@ export class MacLife {
   /** The place among the large parts that stays taken between two guests that are always ready. */
   #place: { memoryMb: number; giveBack: () => void } | null = null;
   #lastFault: string | null = null;
+  #isTelling = false;
 
   constructor(p: MacParts) {
     this.#p = p;
@@ -206,6 +209,16 @@ export class MacLife {
     const changed = this.#pendingChange !== null && this.#pendingChange <= request;
     if (changed) this.#pendingChange = null;
     this.#p.onFacts?.(facts, changed);
+    this.#tellState();
+  }
+
+  #tellState(): void {
+    if (this.#isTelling || this.#isClosed) return;
+    this.#isTelling = true;
+    queueMicrotask(() => {
+      this.#isTelling = false;
+      if (!this.#isClosed) this.#p.onState?.();
+    });
   }
 
   /** At the start of the daemon: a guest that an earlier one left running is shut down. It has no way out any more. */
@@ -369,6 +382,7 @@ export class MacLife {
   giveUp(): void {
     this.#p.kept.failures = MOST_FAILURES;
     this.#p.onBroken();
+    this.#tellState();
   }
 
   /** A lease or a viewer. The guest does not rest while there is one. */
@@ -395,6 +409,7 @@ export class MacLife {
   /** The owner has set the guest back at the Mac. */
   repaired(): void {
     this.#p.kept.failures = 0;
+    this.#tellState();
   }
 
   #isEnabled(space: string): boolean {
@@ -601,8 +616,17 @@ export class MacLife {
   }
 
   #open(id: number, space: string, state: Attempt['state'], memoryMb: number): Attempt {
+    const tell = (): void => this.#tellState();
+    let is = state;
     const made: Attempt = {
-      ...{ id, space, state, memoryMb, isSeen: false, credential: null, place: null },
+      ...{ id, space, memoryMb, isSeen: false, credential: null, place: null },
+      get state() {
+        return is;
+      },
+      set state(to) {
+        is = to;
+        tell();
+      },
       ...{
         leaves: null,
         hasBeenReady: false,
@@ -614,6 +638,7 @@ export class MacLife {
       },
     };
     this.#now = made;
+    tell();
     this.#lookLater(made);
     return made;
   }
@@ -753,6 +778,7 @@ export class MacLife {
   #over(of: Attempt): void {
     const { state } = of;
     this.#now = null;
+    this.#tellState();
     of.limit?.cancel();
     of.look?.cancel();
     this.#revoke(of);

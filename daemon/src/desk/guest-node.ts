@@ -1,0 +1,122 @@
+import type { ErrorCode, HelperParams, InputEvent, VmFileEntry, VmFileWhole, VmLook } from '@xinu/proto';
+import { plainLine } from '../computers/status.ts';
+import type { FrameMeta } from '../computers/types.ts';
+import { XinuError } from '../errors.ts';
+import type { Helper } from '../helper/client.ts';
+
+/** The guest's screen, in points. Pictures may be packed smaller; places are always points of this. */
+export const SCREEN_SIZE = { width: 1440, height: 900, scale: 1 } as const;
+/** A larger picture is none: this screen packs to a fraction of it. */
+export const PICTURE_MOST = 2 * 1024 ** 2;
+const APP_NAME = 120;
+const APPS = 20;
+const JPEG = Buffer.from([0xff, 0xd8, 0xff]);
+
+/** What a picture of the guest says about itself. `isSecret`: null while nobody inside can say. */
+export interface GuestPicture {
+  data: Uint8Array;
+  isSecret: boolean | null;
+  about: Pick<FrameMeta, 'origin' | 'cursor'>;
+}
+/** What of the owner's is still there, as the guest says it. Null: nobody inside can say. */
+export interface GuestLeft {
+  isSecret: boolean | null;
+  hasOwnerApps: boolean | null;
+}
+
+/** The hands of a bot need spike E4 and the guest's part of L29. Until then nothing but the owner's view reaches inside. */
+export const handsWait = (): XinuError =>
+  new XinuError('unsupported', "a bot cannot work in the bot's Mac yet; the owner can look and use it");
+
+/** The name of an app as one plain line: it is the guest's own word, so it carries no address, no mark and no control. */
+const appName = (said: string): string => plainLine(said, APP_NAME);
+const appNames = (said: readonly string[]): string[] =>
+  [...new Set(said.map(appName))].filter((name) => name !== '').slice(0, APPS);
+
+/**
+ * The guest as the daemon meets it: the calls of the namespace `vm` that a view and the one folder need, for one attempt
+ * each. It is no node and holds no authority (R-586, point 15): what comes back is only ever shown, counted or refused.
+ */
+export class GuestNode {
+  readonly #helper: Helper;
+
+  constructor(helper: Helper) {
+    this.#helper = helper;
+  }
+
+  // -- The picture
+
+  async subscribe(look: VmLook): Promise<void> {
+    await this.#helper.call('vm.subscribe', look);
+  }
+  async want(look: VmLook): Promise<void> {
+    await this.#helper.call('vm.want', look);
+  }
+  async keyframe(attempt: number, look: number): Promise<void> {
+    await this.#helper.call('vm.keyframe', { attempt, look });
+  }
+  async close(attempt: number, look: number): Promise<void> {
+    await this.#helper.call('vm.close', { attempt, look });
+  }
+  /** Null: this is no picture of ours. */
+  picture(p: HelperParams['daemon.mac_frame']): GuestPicture | null {
+    const data = Buffer.from(p.data, 'base64');
+    if (data.byteLength > PICTURE_MOST || !data.subarray(0, JPEG.length).equals(JPEG)) return null;
+    const origin = appName(p.app ?? '');
+    const { x, y } = p.cursor ?? { x: -1, y: -1 };
+    return {
+      ...{ data, isSecret: p.secure ?? null },
+      about: { ...(origin === '' ? {} : { origin }), ...(isOnScreen(x, y) ? { cursor: { x, y } } : {}) },
+    };
+  }
+
+  // -- The owner's control
+
+  /** Resolves once nothing but the owner's view and input is under way inside. */
+  async freeze(attempt: number, gen: number, frozen: boolean): Promise<void> {
+    await this.#helper.call('vm.freeze', { attempt, gen, frozen });
+  }
+  async input(attempt: number, event: InputEvent): Promise<void> {
+    if ('x' in event && !isOnScreen(event.x, event.y))
+      throw new XinuError('invalid_argument', 'this place is not on the screen');
+    await this.#helper.call('vm.input', { attempt, event });
+  }
+  async releaseAll(attempt: number): Promise<void> {
+    await this.#helper.call('vm.release_all', { attempt });
+  }
+  async left(attempt: number): Promise<GuestLeft> {
+    const { secure, ownerApps } = await this.#helper.call('vm.look_check', { attempt });
+    return { isSecret: secure ?? null, hasOwnerApps: ownerApps ?? null };
+  }
+  async closeOwnerItems(attempt: number): Promise<void> {
+    await this.#helper.call('vm.close_owner_items', { attempt });
+  }
+  async note(attempt: number): Promise<{ before: string[]; after: string[] }> {
+    const { before, after } = await this.#helper.call('vm.note', { attempt });
+    return { before: appNames(before), after: appNames(after) };
+  }
+
+  // -- The folder ~/Xinu. `files.ts` judges what these say.
+
+  async files(attempt: number): Promise<VmFileEntry[]> {
+    return (await this.#helper.call('vm.file_list', { attempt })).entries;
+  }
+  fetch(attempt: number, name: string, hand: string): Promise<VmFileWhole> {
+    return this.#helper.call('vm.file_get', { attempt, name, hand });
+  }
+  async lay(attempt: number, name: string, hand: string, whole: VmFileWhole): Promise<void> {
+    await this.#helper.call('vm.file_put', { attempt, name, hand, ...whole });
+  }
+}
+
+const isOnScreen = (x: number, y: number): boolean =>
+  x >= 0 && y >= 0 && x <= SCREEN_SIZE.width && y <= SCREEN_SIZE.height;
+
+/** Why a guest that should be there cannot be reached: this Xinu Host has no view, or nobody inside answers. */
+export function lostBy(error: unknown): ErrorCode {
+  const isOld = error instanceof XinuError && ['unsupported', 'permission_missing'].includes(error.code);
+  return isOld ? 'unsupported' : 'node_offline';
+}
+/** Nobody answered in time. Any other error is an answer. */
+export const isSilence = (error: unknown): boolean =>
+  error instanceof XinuError && ['timeout', 'outcome_unknown', 'node_offline'].includes(error.code);
