@@ -130,7 +130,10 @@ export const PATHS: Readonly<Record<string, Use>> = {
     ['workspaces/<run>/', 'quarantine/', 'kept/<row>/', 'extensions/<id>/<digest>/', 'runtimes/', 'vm/'],
     OTHERS,
   ),
-  ...all(['run/', 'previous/', 'update/', 'backup/', 'backup-index.json', 'restore/', 'tmp/'], OTHERS),
+  ...all(
+    ['run/', 'previous/', 'update/', 'try/', 'backup/', 'backup-index.json', 'restore/', 'tmp/'],
+    OTHERS,
+  ),
   'exports/': out(null, 'where an export itself is made'),
 };
 
