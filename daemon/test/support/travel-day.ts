@@ -17,6 +17,7 @@ import type { DaemonModule } from '../../src/host.ts';
 import { lookupModule } from '../../src/tasks/lookup/module.ts';
 import type { SiteEntry } from '../../src/tasks/sites/list.ts';
 import { FakeConnections, putAdList, testChrome } from './browser-lab.ts';
+import { asksCheckpoint, checkpoint } from './checkpoints.ts';
 import { PUBLIC } from './fake-network.ts';
 import { type FixtureWeb, startFixtureWeb } from './fixture-web.ts';
 import { textOf } from './loop-lab.ts';
@@ -202,6 +203,8 @@ export async function travelDay(
     chat: decidesBy(
       (words) => (words.startsWith('When I give you') ? { as: 'task' } : (o.decides?.(words) ?? null)),
       (seen) => {
+        // After five failures in a row the work goes on in a new leg. What was done until then is no move of a test.
+        if (asksCheckpoint(seen)) return says(checkpoint('some places were tried', 'the other places'));
         heard.push(plainOf(seen));
         const next = moves.shift();
         return next === undefined
