@@ -222,7 +222,7 @@ final class KeptWindows: NSObject, NSWindowDelegate {
 
   private func remember(_ window: NSWindow?) {
     guard let window, let id = windows.first(where: { $0.value === window })?.key else { return }
-    frames[id] = window.stringWithSavedFrame
+    frames[id] = window.frameDescriptor
     save()
   }
 

@@ -105,7 +105,7 @@ extension WindowTests {
     windows.windowDidResize(Notification(name: NSWindow.didResizeNotification, object: first))
     let saved = try #require(defaults.dictionary(forKey: KeptWindows.key))
     #expect(saved["device"] as? String == workspace.deviceId)
-    #expect(saved["frames"] as? [String: String] == [id: first.stringWithSavedFrame])
+    #expect(saved["frames"] as? [String: String] == [id: first.frameDescriptor])
     #expect(!String(describing: saved).contains(title))
 
     app.session.send(.locked)
