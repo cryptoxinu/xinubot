@@ -182,14 +182,15 @@ test('mandate.private: a shared one that a private talk changes is of that talk,
   });
   upkeep();
   assert.deepEqual(cards('mandate'), [null], 'it is due for a new signature');
-  // It waits, so that the engine does not take it for the next one at work.
+  const other = await made({ purpose: 'Buys the ring.' });
+  // One that has ended: a talk has one run at work, and which mandate fits does not hang on it.
   const choose = (threadId: string) =>
     p.tx((x) => {
       const run = p.newId('run');
       x.prepare(
         `INSERT INTO runs (id, root_id, thread_id, bot, space, source, mode, attended, state, model, lane, budget_micro,
            spent_micro, generation, created_at)
-         VALUES (?1, ?1, ?2, 'primary', 'work', 'owner', 'ask', 1, 'needs_owner', '', 'native', 0, 0, 0, 0)`,
+         VALUES (?1, ?1, ?2, 'primary', 'work', 'owner', 'ask', 1, 'succeeded', '', 'native', 0, 0, 0, 0)`,
       ).run([run, threadId]);
       return lab.m.choose(x, { runId: run }, { bot: 'primary', space: 'work', job: 'news', threadId });
     });
@@ -205,7 +206,6 @@ test('mandate.private: a shared one that a private talk changes is of that talk,
   assert.equal(choose(open), null, 'a shared talk does not take it');
   assert.deepEqual(choose(own), { mandateId: id });
 
-  const other = await made({ purpose: 'Buys the ring.' });
   const talk = await p.atWork({ thread: open });
   for (const mandateId of [id, other])
     assert.throws(() => ask(talk, { mandateId, add: [lab.thread('th-9')] }), NO_ONE);
