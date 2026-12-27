@@ -24,6 +24,7 @@ import {
 import type { Parts } from './parts.ts';
 import { descriptorOf, guideOf, suiteOf } from './registry.ts';
 import { type Access, draftOf, serviceOf } from './renewal.ts';
+import { Registrations, waysBack } from './registrations.ts';
 import type { Removals } from './remove.ts';
 import {
   allRows,
@@ -83,10 +84,12 @@ export class Flow {
   readonly attempts: Attempts;
   readonly taking: Taking;
   readonly #choosing: Choosing;
+  readonly #registrations: Registrations;
 
   constructor(p: Parts, o: { access: Access; health: Health; removals: Removals; guides: Guides }) {
     this.#p = p;
     [this.#access, this.#guides] = [o.access, o.guides];
+    this.#registrations = new Registrations(p);
     this.attempts = new Attempts(p);
     this.taking = new Taking(p, { ...o, attempts: this.attempts });
     this.#choosing = new Choosing(p, { ...o, attempts: this.attempts, taking: this.taking });
@@ -169,17 +172,18 @@ export class Flow {
     const q = this.#requestOf(target, use, accountId);
     const { guide } = await serviceOf(root);
     let registration = await this.#registrationOf(root, guide);
+    const isRefused = (id: string): boolean => this.attempts.isRefused(root.id, id);
+    // The service does not know it any more, so this program enters itself once more.
+    if (q.client?.kind === 'dynamic' && isRefused(registration?.['client_id'] ?? ''))
+      registration = undefined;
     if (registration === undefined && (await this.#registers(q))) {
-      const { register: address } = await this.#access.endpointsOf(q);
-      if (address === undefined)
-        throw new ConnectionError(q.client?.kind === 'dynamic' ? 'not_supported' : 'client_not_accepted');
-      const ways =
-        redirect.kind === 'app_scheme' ? [redirect] : LOOPBACK_PORTS.map((port) => ({ ...redirect, port }));
-      registration = await register(
-        this.#p.ask,
-        address,
-        ways.map((w) => redirectAddress(q, w)),
-      );
+      const enter = async (): Promise<Record<string, string>> => {
+        const { register: address } = await this.#access.endpointsOf(q);
+        if (address === undefined)
+          throw new ConnectionError(q.client?.kind === 'dynamic' ? 'not_supported' : 'client_not_accepted');
+        return register(this.#p.ask, address, waysBack(q, redirect.kind));
+      };
+      registration = await this.#registrations.of(q, redirect.kind, { enter, isRefused });
     }
     if (registration === undefined && q.client?.kind !== 'metadata_document') {
       if (guide !== undefined) this.#guides.begin(root.id, guide);

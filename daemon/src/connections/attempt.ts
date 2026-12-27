@@ -4,6 +4,7 @@ import { openOf } from '../store/index.ts';
 import { choicesFor, type Claim } from './choice.ts';
 import { type Client, newState } from './oauth.ts';
 import type { Parts } from './parts.ts';
+import { besideDraft } from './programs.ts';
 import { descriptorNow, descriptorOf, suiteOf } from './registry.ts';
 import { draftOf } from './renewal.ts';
 import { allRows, changeRow, findRow, holderOf, isRoot, type Stamp, stateOf } from './rows.ts';
@@ -222,6 +223,15 @@ export class Attempts {
       if (typeof x.key === 'string') {
         if (this.#p.store().readTx((r) => holderOf(r, x.key ?? '')) !== null) return;
       } else if (this.#leftWith(root)) return;
+      const rows = this.#p.store().readTx(allRows);
+      const isNamed = typeof x.key === 'string';
+      const beside = await besideDraft(this.#p.bundles, rows, {
+        root,
+        registration: x.registration,
+        isNamed,
+      });
+      // At another server of the same issuer a connection works as the same program, and could end with it.
+      if (beside.length > 0) return this.#leave(stateOf(root).service, beside);
       await by.revoke(root, draftOf(x.slot), x.registration);
     } catch (e) {
       this.#p.log().error('connections.give_back', e, { account: root.id });
@@ -233,18 +243,23 @@ export class Attempts {
    * connection to this service has access, nothing is ended there, and its page says what may be left.
    */
   #leftWith(root: Account): boolean {
-    const { store, clock, log } = this.#p;
+    const { store } = this.#p;
     const [{ service }, place] = [stateOf(root), placeOf(root)];
     const works = (a: Account): boolean =>
       isRoot(a) && a.state !== 'removing' && stateOf(a).inForce > 0 && placeOf(a) === place;
-    const those = store().tx((t) =>
-      allRows(t)
-        .filter(works)
-        .map((a) => changeRow(t, clock, a.id, { connection: { left: clock.now() } })),
-    );
-    if (those.length > 0)
-      log().info('connections.left_at_service', { service, accounts: those.map((a) => a.id).join(' ') });
+    const those = store().readTx(allRows).filter(works);
+    this.#leave(service, those);
     return those.length > 0;
+  }
+  /** The pages of these connections say for a while what may be left at the service. */
+  #leave(service: string, those: readonly Account[]): void {
+    const { store, clock, log } = this.#p;
+    if (those.length === 0) return;
+    store().tx((t) => {
+      for (const { id } of those)
+        if (findRow(t, id) !== null) changeRow(t, clock, id, { connection: { left: clock.now() } });
+    });
+    log().info('connections.left_at_service', { service, accounts: those.map((a) => a.id).join(' ') });
   }
 
   /** Keeps the new access in memory until the owner has chosen (rule 47). */
