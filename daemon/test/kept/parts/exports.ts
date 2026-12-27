@@ -1,18 +1,20 @@
 import assert from 'node:assert/strict';
+import { bech32 } from '@scure/base';
 import type { ExportPreview } from '@xinu/proto';
 import { sha256Hex } from '@xinu/proto/signing';
-import { newExportKey } from '../../support/export-lab.ts';
 import { askExport, madeExport } from '../../support/phone-export.ts';
 import type { Part } from '../part.ts';
 
-/** The record of a saved export stays for a later purge. Neither the file nor its key is kept here. */
+// The row keeps the public recipient. Use the X25519 base point only for this unopened test export.
+const FAKE_RECIPIENT = bech32.encodeFromBytes('age', Uint8Array.of(9, ...new Uint8Array(31)));
+
+/** The record of a saved export stays for a later purge. Neither the file nor a private key is kept here. */
 export const savedExport: Part = {
   ...{ name: 'exports', letter: 'b' },
   async put({ d: { phone } }) {
     const space = 'personal';
     const look = (await phone.call('GET', `/exports/preview?space=${space}`)) as unknown as ExportPreview;
-    const { recipient } = await newExportKey();
-    const id = await askExport(phone, space, recipient, look.recovery);
+    const id = await askExport(phone, space, FAKE_RECIPIENT, look.recovery);
     const ready = await madeExport(phone, id);
     assert.equal(ready.state, 'ready', ready.why);
     const file = await phone.raw('GET', `/exports/${id}/file`);
