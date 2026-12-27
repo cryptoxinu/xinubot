@@ -1,7 +1,16 @@
 import assert from 'node:assert/strict';
 import { type TestContext, test } from 'node:test';
 import type { JsonObject } from '@xinu/proto';
-import { forget, item, namedIn, row } from '../support/capture-lab.ts';
+import {
+  NOT_SAID,
+  type Settles,
+  forget,
+  isOver,
+  item,
+  namedIn,
+  row,
+  settledIn,
+} from '../support/capture-lab.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { until } from '../support/model-lab.ts';
 import type { Seen, Turn } from '../support/scripted-provider/script.ts';
@@ -59,7 +68,7 @@ const FINDS: Record<string, JsonObject> = {
     ['ramipril', 'metformin', 'lisinopril'].flatMap((name) => {
       const dose = (value: string, more: JsonObject = {}): JsonObject =>
         item({ predicate: `medication/${name}`, value, sensitive: true, ...more });
-      const now = dose('10 mg', { updates: row(`5 mg ${name}`) });
+      const now = dose('10 mg', { updates: row(`5 mg ${name} every day`) });
       return [
         [`I take 5 mg ${name}`, dose(`5 mg ${name}`)],
         [`changed my ${name} to 10 mg`, now],
@@ -71,7 +80,12 @@ const FINDS: Record<string, JsonObject> = {
   'herons at dawn': item({ subject: 'the harbour', predicate: 'saying', value: 'grey herons at dawn' }),
   'Lisbon in May': item({ predicate: 'trip', value: 'Lisbon in May', updates: row('Porto') }),
 };
+/** What the owner's words end: where the umbrella was, and the trip that they only considered. */
+const settles: Settles = (note, words) =>
+  /umbrella|trip/.test(note.line) ? isOver(words) : NOT_SAID(note, words);
 const reading = (seen: Seen): Turn => {
+  const over = settledIn(textOf(seen), settles);
+  if (over !== null) return says(JSON.stringify(over));
   const said = saidIn(seen);
   const found = Object.entries(FINDS).flatMap(([words, i]) => (said.includes(words) ? [i] : []));
   const items = said.startsWith('Forget') ? [forget('saving for a boat')] : found;
@@ -132,8 +146,8 @@ test('daemon.memory: said in passing, known to the right bots only, corrected an
 
   await say(d, 'By the way, the umbrella is in the car now.');
   const now = await say(d, umbrella, 'ada');
-  assert.match(now, /"in the car"/);
-  assert.doesNotMatch(now, /behind the door/);
+  assert.match(now, /\| "in the car" \|.* earlier: "behind the door" said on /);
+  assert.doesNotMatch(now, /not settled/);
   assert.deepEqual(facts(d), ['behind the door (over)', 'a boat', 'in the car']);
 
   await say(d, 'Forget that I am saving for a boat.');
@@ -142,7 +156,7 @@ test('daemon.memory: said in passing, known to the right bots only, corrected an
   assert.doesNotMatch(d.lines.join(''), /umbrella|behind the door|in the car|a boat/);
 });
 
-test('daemon.over: a debt that was paid back and a plan that was only considered are in force no more', async (t) => {
+test('daemon.changed: a debt that may be paid back is told with what was said of it, and a plan that gave way as earlier', async (t) => {
   const d = await withReader(t);
   await say(d, 'I owe Nora 250 euros for the tickets, and I owe Idris 80 euros.');
   await say(d, 'In May maybe Porto.');
@@ -151,21 +165,16 @@ test('daemon.over: a debt that was paid back and a plan that was only considered
 
   await say(d, 'By the way, Nora and I are even.');
   await say(d, "It's Lisbon in May, booked.");
-  assert.doesNotMatch(await say(d, owed), /250 euros/);
+  const both = await say(d, owed);
+  assert.match(both, /not settled: [^|]*Nora and I are even[^|]* or [^|]*"250 euros" said on /);
+  assert.equal(both.split('\n').filter((l) => l.includes('250 euros')).length, 1, 'in no line of its own');
   assert.match(await say(d, 'What do I owe Idris?'), /80 euros/);
   const trip = await say(d, 'Which trip is there in May?');
-  assert.match(trip, /Lisbon/);
-  assert.doesNotMatch(trip, /Porto/);
+  assert.match(trip, /\| "Lisbon in May" \|.* earlier: "Porto" said on /);
   assert.deepEqual(facts(d), [
-    ...['250 euros (over)', '80 euros', 'Porto (over)', '(none)', 'Lisbon in May'],
+    ...['250 euros', '80 euros', 'Porto (over)', 'By the way, Nora and I are even.', 'Lisbon in May'],
   ]);
   assert.equal(d.rows("SELECT 1 FROM cards WHERE kind = 'question'").length, 0, 'and nothing was asked');
-
-  // One line says what became of the money, and its undo takes that back.
-  const [told] = d.rows("SELECT id, body FROM cards WHERE body ->> 'code' = 'memory_settled'");
-  assert.match(String(told?.['body']), /Nora's 250 euros: settled/);
-  await d.phone.answer(String(told?.['id']), { action: 'undo' });
-  assert.match(await say(d, owed), /250 euros/);
 });
 
 test('daemon.unsettled: a dose that the owner was asked about is told with both its days until they have answered', async (t) => {
@@ -188,7 +197,9 @@ test('daemon.unsettled: a dose that the owner was asked about is told with both 
     );
   };
   const both = (name: string): RegExp =>
-    new RegExp(`not settled: "10 mg(?: ${name})?" since (\\S+) or "5 mg ${name}" since (\\S+)\\. Tell each`);
+    new RegExp(
+      `not settled: "10 mg(?: ${name})?" said on (\\S+)(?: in "[^"]*")? or (?:medication )?"5 mg ${name} every day" said on ([\\d-]+)(?: in "[^"]*")?\\. Tell each`,
+    );
   /** What a new talk is given of a dose: the lines that name it, and whether each says that it is not settled. */
   const dose = async (name: string): Promise<{ lines: string[]; open: boolean[] }> => {
     const lines = (await say(d, `What is my ${name} dose?`)).split('\n').filter((l) => l.includes(name));
@@ -206,14 +217,15 @@ test('daemon.unsettled: a dose that the owner was asked about is told with both 
 
   await change('ramipril');
   const before = await dose('ramipril');
-  assert.deepEqual(before.open, [true, true]);
+  assert.deepEqual(before.open, [true], 'both in one line');
   assert.match(before.lines.join(), /The owner is asked on a card/);
   // Another bot is told of it when the owner asks that very bot (rule 34), and in the other space nobody is.
   assert.match(await say(d, 'What is my ramipril dose?', 'ada'), both('ramipril'));
   assert.equal(await say(d, 'What is my ramipril dose?', 'primary', 'work'), '');
   await tap(0);
   const after = await dose('ramipril');
-  assert.deepEqual([after.open, after.lines.join().includes('5 mg')], [[false], false]);
+  assert.deepEqual(after.open, [false]);
+  assert.match(after.lines.join(), /earlier: (?:medication )?"5 mg ramipril every day" said on /);
 
   await change('metformin');
   await tap(-1);
@@ -223,24 +235,18 @@ test('daemon.unsettled: a dose that the owner was asked about is told with both 
   const { id } = question();
   d.store.tx((tx) => tx.updateCard(id, { state: 'expired' }));
   const [once, twice] = [await dose('lisinopril'), await dose('lisinopril')];
-  assert.deepEqual(
-    [once.open, twice.open],
-    [
-      [true, true],
-      [true, true],
-    ],
-    'nobody has answered',
-  );
+  assert.deepEqual([once.open, twice.open], [[true], [true]], 'nobody has answered');
   assert.match(once.lines.join(), /has not answered: ask once more, here/);
   assert.doesNotMatch(twice.lines.join(), /ask once more/);
 
   // The owner says it in the talk: the question stands there again, for one tap.
   await say(d, 'It is 10 mg lisinopril.');
   assert.notEqual(question().id, id);
-  assert.deepEqual((await dose('lisinopril')).open, [true, true]);
+  assert.deepEqual((await dose('lisinopril')).open, [true]);
   await tap(0);
   const settled = await dose('lisinopril');
-  assert.deepEqual([settled.open, settled.lines.join().includes('5 mg')], [[false], false]);
+  assert.deepEqual(settled.open, [false]);
+  assert.match(settled.lines.join(), /earlier: (?:medication )?"5 mg lisinopril every day" said on /);
 
   // The line about it has an undo: both hold again, and the question is back.
   const [line] = d.rows(
@@ -248,7 +254,7 @@ test('daemon.unsettled: a dose that the owner was asked about is told with both 
   );
   assert.match(String(line?.['body']), /Lisinopril is now 10 mg, not 5 mg\./);
   await d.phone.answer(String(line?.['id']), { action: 'undo' });
-  assert.deepEqual((await dose('lisinopril')).open, [true, true]);
+  assert.deepEqual((await dose('lisinopril')).open, [true]);
   assert.deepEqual(question().options, ['Yes, 10 mg instead of 5 mg', 'Keep both']);
 });
 

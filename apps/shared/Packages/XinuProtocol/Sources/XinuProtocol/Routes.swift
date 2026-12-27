@@ -10748,6 +10748,56 @@ public struct HouseGroupPatch: Codable, Sendable, Equatable {
   }
 }
 
+/// The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone.
+public struct HousePresenceRequest: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var state: State
+  public var at: Millis
+
+  public init(clientOpId: ClientOpId, state: State, at: Millis) {
+    self.clientOpId = clientOpId
+    self.state = state
+    self.at = at
+  }
+
+  public enum State: OpenEnum {
+    case home
+    case away
+    case unknown(String)
+
+    public static let known: [Self] = [.home, .away]
+
+    public init(rawValue: String) {
+      switch rawValue {
+      case "home": self = .home
+      case "away": self = .away
+      default: self = .unknown(rawValue)
+      }
+    }
+
+    public var rawValue: String {
+      switch self {
+      case .home: "home"
+      case .away: "away"
+      case .unknown(let value): value
+      }
+    }
+  }
+}
+
+/// One pill of the sentence of a rule: its field, and the value of the choice.
+public struct HouseRulePatch: Codable, Sendable, Equatable {
+  public var clientOpId: ClientOpId
+  public var field: String
+  public var value: JSONValue
+
+  public init(clientOpId: ClientOpId, field: String, value: JSONValue) {
+    self.clientOpId = clientOpId
+    self.field = field
+    self.value = value
+  }
+}
+
 /// Saves the lights, plugs and blinds as they are now, all of them or those of parts. A scene of this name is made anew.
 public struct HouseSceneRequest: Codable, Sendable, Equatable {
   public var clientOpId: ClientOpId
@@ -11046,6 +11096,9 @@ public struct Route: Sendable, Equatable {
     Route(method: "POST", path: "/house/pair", auth: .device, approvalKey: nil, mutation: true, transient: true),
     Route(method: "DELETE", path: "/house/devices/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/house/scenes", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/house/presence", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "PATCH", path: "/house/rules/{bot}/{slug}", auth: .device, approvalKey: nil, mutation: true, transient: false),
+    Route(method: "POST", path: "/house/rules/{bot}/{slug}/try", auth: .device, approvalKey: nil, mutation: true, transient: false),
     Route(method: "POST", path: "/house/remove", auth: .device, approvalKey: ["house_remove"], mutation: true, transient: false),
     Route(method: "POST", path: "/house/parts/{id}/no-heat", auth: .device, approvalKey: ["house_no_heat"], mutation: true, transient: false),
     Route(method: "PATCH", path: "/house/parts/{id}", auth: .device, approvalKey: nil, mutation: true, transient: false),

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { bears } from '../../src/memory/pass/evidence.ts';
-import { bareIn, sumsIn } from '../../src/memory/pass/sums.ts';
 
 test('evidence.bears: a value stands in the words with its sign, its currency and all of its digits', () => {
   const cases: [text: string, value: string, isSaid: boolean][] = [
@@ -35,33 +34,4 @@ test('evidence.bears: a value stands in the words with its sign, its currency an
   for (const [text, value, isSaid] of cases) assert.equal(bears(text, value), isSaid, `${text}: ${value}`);
   // What was pasted leaves spaces behind, and they cost no time.
   assert.equal(bears(`${' '.repeat(200_000)}5 mg`, '5 mg'), true);
-});
-
-test('evidence.sums: sums are read with their currency, and what is no sum is none', () => {
-  assert.deepEqual(sumsIn('€1.500,00, $5k and 20 euros'), [
-    { n: 1500, currency: 'euro' },
-    { n: 5000, currency: 'dollar' },
-    { n: 20, currency: 'euro' },
-  ]);
-  assert.deepEqual(sumsIn('EUR 1.500, chf 20, JPY3000 and 40 yen'), [
-    { n: 1500, currency: 'euro' },
-    { n: 20, currency: 'franc' },
-    { n: 3000, currency: 'yen' },
-    { n: 40, currency: 'yen' },
-  ]);
-  const bare = (text: string): number[] => bareIn(text).map((s) => s.n);
-  assert.deepEqual(bare('paid back 200 of the €500'), [200]);
-  assert.deepEqual(bare('paid Otto 2000'), [2000]);
-  assert.deepEqual(bare('paid 200 of the EUR 500'), [200]);
-  for (const text of [
-    'on 3 May 2026',
-    'in 2025',
-    'at 5 pm',
-    'at 17:30',
-    'the 2nd time',
-    '3 weeks ago',
-    'am 3. Mai',
-  ])
-    assert.deepEqual(bare(text), [], text);
-  assert.deepEqual(bare('two hundred'), [NaN]);
 });

@@ -32,6 +32,7 @@ import {
   type OccurrenceState,
   type Stored,
   findAutomation,
+  occurrencesWhere,
   patchStored,
   readOccurrence,
 } from './rows.ts';
@@ -152,6 +153,11 @@ export class Outcomes {
       }
     }
     const ids = deliver(this.#p, t, f, cards);
+    if (found.over !== undefined) {
+      move(this.#p, t, o.id, 'skipped', { reason: found.over });
+      this.#endOnce(t, f);
+      return null;
+    }
     this.#well(t, f, ids.length === 0 ? 'nothing_to_do' : 'done', ids.length, found.state);
     job?.ended?.(t, f.all[0] ?? o, f.a.job?.params ?? {}, ids[0] ?? null);
     return null;
@@ -190,6 +196,9 @@ export class Outcomes {
   /** Nothing starts it again. */
   #endOnce(t: Tx, { s, a }: Fired): void {
     if (a.trigger.kind !== 'once' || findJob(a.job?.runner ?? '')?.endsItself === true) return;
+    // A later step of it is still to come.
+    const hasMore = "bot = ? AND automation = ? AND state = 'due'";
+    if (occurrencesWhere(t, hasMore, [s.bot, s.slug]).length > 0) return;
     if (findAutomation(t, s)?.nextDueAt === null) this.#versions.disable(t, s, 'over');
   }
 

@@ -5675,6 +5675,28 @@
         }
       }
     },
+    "HousePresenceRequest": {
+      "description": "The phone watches one region itself and says whether it is in it, since at. Where that is stays on the phone.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "state", "at"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "state": { "type": "string", "enum": ["home", "away"] },
+        "at": { "$ref": "common.json#/$defs/Millis" }
+      }
+    },
+    "HouseRulePatch": {
+      "description": "One pill of the sentence of a rule: its field, and the value of the choice.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["clientOpId", "field", "value"],
+      "properties": {
+        "clientOpId": { "$ref": "common.json#/$defs/ClientOpId" },
+        "field": { "type": "string", "pattern": "^(when|except|window|then|(onlyIf|do|then\\.do)\\.[0-9])$", "maxLength": 40, "examples": ["do.0"] },
+        "value": { "x-json": true, "x-maxSize": 8000 }
+      }
+    },
     "HouseSceneRequest": {
       "description": "Saves the lights, plugs and blinds as they are now, all of them or those of parts. A scene of this name is made anew.",
       "type": "object",
@@ -7063,6 +7085,24 @@
       "mutation": true,
       "request": { "$ref": "#/$defs/HouseSceneRequest" },
       "response": { "$ref": "#/$defs/HouseSceneAnswer" }
+    },
+    "POST /house/presence": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HousePresenceRequest" },
+      "response": { "x-json": true }
+    },
+    "PATCH /house/rules/{bot}/{slug}": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/HouseRulePatch" },
+      "response": { "x-json": true }
+    },
+    "POST /house/rules/{bot}/{slug}/try": {
+      "auth": "device",
+      "mutation": true,
+      "request": { "$ref": "#/$defs/Operation" },
+      "response": { "x-json": true }
     },
     "POST /house/remove": {
       "auth": "device",
