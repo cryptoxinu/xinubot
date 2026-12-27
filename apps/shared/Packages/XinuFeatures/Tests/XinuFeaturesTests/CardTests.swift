@@ -160,6 +160,38 @@ private let makers: [String: [String]] = {
     #expect(line.rest == "Left on: Hall light.")
   }
 
+  @Test func theHouseShowsWhatIsOnBeforeAskingToTurnItOff() throws {
+    let pending = try HouseModule.model(samples.card(Samples.house(until: 0, ask: Samples.askDo)))
+    let done = try HouseModule.model(samples.card(Samples.house(until: 0)))
+    let ask = try #require(pending.body.ask)
+    #expect(pending.body.parts.map(\.id) == ask.parts)
+    #expect(pending.body.undo == nil)
+    #expect(ask.set == [HouseSetting(ability: .power, value: .string("off"))])
+    for part in pending.body.parts {
+      #expect(part.state == HouseSetting(ability: .power, value: .string("on")))
+      let after = try #require(done.body.parts.first { $0.id == part.id })
+      #expect(after.state == ask.set.first)
+    }
+  }
+
+  @Test func acceptingTheEditsStillAsksForASignatureWhenRequired() throws {
+    let card = samples.card(Samples.proposal())
+    let actions = catalog.actions(card, CardStatus())
+    #expect(actions.map { String(localized: $0.title) } == ["Accept changes", "Decline"])
+    let accept = try #require(actions.first { $0.id == "keep" })
+    guard case .now(let mutation, .owner(let body)?) = accept.effect else {
+      Issue.record("No signature offered for the change")
+      return
+    }
+    #expect(mutation.body == ["decision": .string("accept")])
+    #expect(OwnerWords.title(body, Samples.diff) == "Accept these changes")
+    #expect(OwnerWords.act(body, Samples.diff) == "Accept changes")
+    guard case .proposal(var proposal) = body else { throw WrongBody() }
+    #expect(!proposal.confirmReplace)
+    proposal.confirmReplace = true
+    #expect(OwnerWords.act(.proposal(proposal), Samples.diff) == "Replace")
+  }
+
   @Test func anExpiredApprovalCanBeAskedAgainForADay() {
     let status = CardStatus(state: .expired)
     #expect(ids(samples.approval(expiresIn: -60), status) == ["ask_again"])
@@ -458,7 +490,7 @@ private let makers: [String: [String]] = {
 
   /// A step says why it waits and has at most one button, made here and not by a bot.
   @Test func aStepHasItsNoteAndOneButton() {
-    guard case .progress(let card) = Samples.waitingProgress else { return }
+    guard case .progress(let card) = Samples.progressLimits else { return }
     func buttons(_ catalog: Catalog) -> [String?] {
       card.steps.map { $0.button(in: catalog)?.id }
     }
@@ -473,6 +505,9 @@ private let makers: [String: [String]] = {
     }
     #expect(card.steps[0].shownNote == "It asks for a sign-in")
     #expect(card.steps[2].shownNote?.count == 80)
+    #expect(card.steps[2].shownNote?.hasSuffix("…") == true)
+    let exact = String(repeating: "a", count: 80)
+    #expect(ProgressStep(label: "Read", state: .doing, note: exact).shownNote == exact)
   }
 
   private struct SignInSample: Surface {
@@ -486,6 +521,16 @@ private let makers: [String: [String]] = {
   @Test func anApprovalWasAnswered() {
     #expect(Words.done(Samples().card(Samples().approval(), state: .resolved)) == "Answered")
     #expect(Words.done(Samples().card(Samples.draft(state: .discarded))) == "Discarded")
+  }
+
+  @Test func theSpreadsheetListsTheSamePlacesAsTheTable() throws {
+    guard case .table(let table) = Samples.table, case .file(let file) = Samples.file else {
+      throw WrongBody()
+    }
+    let lines = String(decoding: Samples.fileData, as: UTF8.self).split(separator: "\n")
+    let places = lines.dropFirst().map { String($0.prefix { $0 != "," }) }
+    #expect(places == table.rows.compactMap(\.first))
+    #expect(file.preview == "\(places.count) places, prices per night")
   }
 
   /// A file that is too large to be loaded unasked still says what it is.

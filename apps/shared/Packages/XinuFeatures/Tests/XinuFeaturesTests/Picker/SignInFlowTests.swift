@@ -144,6 +144,19 @@ import XinuSync
 
   // MARK: A plan
 
+  @Test func planAccessIdentifiesTheAccountAndKeepsEveryBillingCondition() async throws {
+    let flow = try await PickerScene().signIn("acc_openai")
+    flow.show(.allow)
+    let plan = try #require(flow.signIn)
+    #expect(PickerWords.accessTitle(plan) == "Where can bots use your ChatGPT plan?")
+    #expect(flow.accessAction == "Allow bots in Personal")
+    let ask = try #require(plan.extraUseAsk)
+    let shown = PickerWords.billing(ask)
+    #expect(shown.contains("\nand no balance of bought credits"))
+    #expect(shown.replacingOccurrences(of: "\n", with: " ") == ask)
+    #expect(PickerWords.billing("A different plan’s terms") == "A different plan’s terms")
+  }
+
   @Test func aPlanIsSignedInElsewhereAndThenAllowed() async throws {
     let scene = try await PickerScene("models_none")
     let flow = await scene.signIn(through: "openai-plan")
@@ -155,9 +168,13 @@ import XinuSync
     #expect(flow.signIn?.state == .works && flow.signIn?.userCode == nil)
 
     // Neither of its two questions can be left without a yes.
-    #expect(!flow.canAllow && flow.missing == "Tick both to go on.")
+    #expect(!flow.canAllow)
+    #expect(flow.missing == "Check both statements about training and paid extra use.")
+    flow.hasNoExtraUse = true
+    #expect(!flow.canAllow && flow.missing == "Check the statement about training.")
+    flow.hasNoExtraUse = false
     flow.doesNotTrain = true
-    #expect(!flow.canAllow && flow.missing == "Tick the other one too to go on.")
+    #expect(!flow.canAllow && flow.missing == "Check the statement about paid extra use.")
     flow.hasNoExtraUse = true
     #expect(flow.canAllow && flow.missing == nil)
     await flow.allow()
@@ -392,6 +409,8 @@ import XinuSync
     flow.show(.allow)
     flow.spaces = ["personal"]
     #expect(flow.canAllow && !flow.turnsOff)
+    #expect(flow.accessAction == "Change bot access")
+    #expect(flow.losingAccess == "Bots in Work will lose access.")
     await flow.allow()
     flow.closed()
     let policy = try await scene.policy()
@@ -411,6 +430,8 @@ import XinuSync
     #expect(!flow.canAllow)
     flow.spaces = []
     #expect(flow.turnsOff && flow.canAllow)
+    #expect(flow.accessAction == "Turn off access for all bots")
+    #expect(flow.losingAccess == "Bots in Personal will lose access.")
     await flow.allow()
     flow.closed()
     let asked = try await asked(scene)
@@ -426,7 +447,12 @@ import XinuSync
     flow.show(.allow)
     #expect(flow.allSpaces == ["personal", "work", "garden"])
     #expect(flow.spaces == ["personal", "garden"])
+    #expect(flow.losingAccess == nil)
+    #expect(flow.accessAction == "Allow bots in Personal and Garden")
+    flow.spaces.insert("work")
+    #expect(flow.accessAction == "Allow bots in 3 spaces")
     flow.spaces = ["personal"]
+    #expect(flow.losingAccess == "Bots in Garden will lose access.")
     await flow.allow()
     flow.closed()
     #expect(try await asked(scene).without == ["garden"])

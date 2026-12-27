@@ -89,7 +89,9 @@ struct InboxScreen: View {
     .task {
       for await items in model.workspace.store.observeOutbox() {
         outbox = Dictionary(
-          items.compactMap { item in item.mutation.cardId.map { ($0, item) } }
+          items.filter { $0.mutation.kind != .seen }.compactMap { item in
+            item.mutation.cardId.map { ($0, item) }
+          }
         ) { $1 }
       }
     }
@@ -143,8 +145,7 @@ struct InboxScreen: View {
   private func status(_ card: CardRecord) -> CardStatus {
     let item = outbox[card.id]
     return CardStatus(
-      state: card.state, outbox: item?.state, held: item?.held?.id, heldWords: item?.held?.answer,
-      link: model.workspace.link,
+      state: card.state, outbox: item?.state, held: item?.held?.id, link: model.workspace.link,
       refusal: item?.lastError, canApprove: model.workspace.canApprove,
       noOK: model.workspace.whyNoOK(card), now: model.workspace.now())
   }

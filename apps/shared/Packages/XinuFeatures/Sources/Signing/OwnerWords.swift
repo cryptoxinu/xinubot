@@ -13,8 +13,9 @@ enum OwnerWords {
     case .policy where change.map(ChangeWords.isFullAccess) == true: "Turn on full access"
     case .policy: "Confirm a change of your rules"
     case .limit(let limit): SpendingLimit(key: limit.limit).allow(limit.ceilingMicro)
-    case .proposal(let proposal):
-      proposal.confirmReplace ? "Replace what is believed now" : "Keep this suggestion"
+    case .proposal(let proposal) where proposal.confirmReplace: "Replace what is believed now"
+    case .proposal where change.map(ChangeWords.isDiff) == true: "Accept these changes"
+    case .proposal: "Keep this suggestion"
     case .automation(let automation):
       automation.purpose == .enable ? "Switch on automations" : "Bring automations back"
     case .purge(let purge):
@@ -45,7 +46,9 @@ enum OwnerWords {
     case .policy where change.map(ChangeWords.isFullAccess) == true: "Turn on"
     case .policy: "Confirm change"
     case .limit(let limit): "Allow \(Money.words(limit.ceilingMicro))"
-    case .proposal(let proposal): proposal.confirmReplace ? "Replace" : "Keep"
+    case .proposal(let proposal) where proposal.confirmReplace: "Replace"
+    case .proposal where change.map(ChangeWords.isDiff) == true: "Accept changes"
+    case .proposal: "Keep"
     case .automation(let automation):
       automation.purpose == .enable ? "Switch on" : "Bring back"
     case .purge: "Delete for good"

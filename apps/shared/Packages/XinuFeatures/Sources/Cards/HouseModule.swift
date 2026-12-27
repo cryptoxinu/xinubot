@@ -107,6 +107,10 @@ private struct HouseView: View {
   }
 
   @ViewBuilder private var tiles: some View {
+    if card.ask?.kind == .do, context.isOpen {
+      Text("Last known status").font(Letters.second.medium).foregroundStyle(Tint.text2)
+        .accessibilityAddTraits(.isHeader)
+    }
     TileGrid(across: context.textSize.isAccessibilitySize ? 1 : 2, spacing: Space.tight) {
       ForEach(card.parts, id: \.id) { part in
         NamedTile(part, on: place, model: rooms)

@@ -102,16 +102,17 @@ private struct PickerList: View {
   var body: some View {
     if model.places.count > 1 { places }
     if let answer = model.answer {
-      VStack(alignment: .leading, spacing: Space.xs) {
+      if model.hasModels {
         Text(verbatim: answer.now).exactly().font(Letters.message).foregroundStyle(Tint.ink)
+          .padding(.horizontal, Space.page).padding(.top, Space.l)
           .accessibilityIdentifier("picker.now")
-        if model.isOld {
-          Text("Not up to date. Your Mac does not answer.").font(Letters.small)
-            .foregroundStyle(Tint.text2).accessibilityIdentifier("picker.old")
-        }
       }
-      .padding(.horizontal, Space.page).padding(.top, Space.l)
-      if model.hasModels { models(answer) } else { nothing }
+      if model.isOld {
+        Text("Not up to date. Your Mac does not answer.").font(Letters.small)
+          .foregroundStyle(Tint.text2).accessibilityIdentifier("picker.old")
+          .padding(.horizontal, Space.page).padding(.top, model.hasModels ? Space.xs : Space.l)
+      }
+      if model.hasModels { models(answer) } else { nothing(answer) }
     } else if model.problem == nil {
       ComingRows("Loading the models").padding(.top, Space.l)
     }
@@ -154,9 +155,9 @@ private struct PickerList: View {
     .padding(.horizontal, Space.page).padding(.top, Space.xl)
   }
 
-  @ViewBuilder private var nothing: some View {
+  @ViewBuilder private func nothing(_ answer: ModelPickerAnswer) -> some View {
     HeroWords(
-      title: Text("No model is signed in yet"),
+      title: Text(verbatim: answer.now).exactly(),
       line: Text("Sign in with a plan that you have, or with a key that is paid by use.")
     )
     .padding(.horizontal, Space.page).padding(.vertical, Space.xl)
@@ -357,12 +358,15 @@ private struct PickerEveryone: View {
       if let talks = PickerWords.talks(preview.talks) {
         Text(verbatim: talks).font(Letters.second).foregroundStyle(Tint.text2)
       }
-      if model.keepsOwn, preview.lines.contains(where: { $0.keeps != nil }) {
-        QuietAction(to: Text("Change those too"), id: "everyone.all") {
+      if model.canResetBots {
+        QuietAction(to: Text("Preview the change without bot choices"), id: "everyone.all") {
           Task { await model.keepOwn(false) }
         }
       }
-      Pill("Use it for everyone", size: .large, id: "everyone.apply") {
+      Pill(
+        model.keepsOwn ? "Change the default" : "Change the default and reset bot choices",
+        size: .large, id: "everyone.apply"
+      ) {
         Task { await model.applyToEveryone() }
       }
       .disabled(!model.isLive).padding(.top, Space.m)
@@ -371,7 +375,6 @@ private struct PickerEveryone: View {
   }
 
   private var title: LocalizedStringResource {
-    guard let wanted = model.wanted else { return "Automatic for everyone?" }
-    return "\(wanted.name) for everyone?"
+    "Make \(model.wanted?.name ?? "Automatic") the default?"
   }
 }

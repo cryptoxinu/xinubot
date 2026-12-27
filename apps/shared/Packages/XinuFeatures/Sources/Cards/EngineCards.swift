@@ -202,7 +202,10 @@ public enum ProposalModule: CardModule {
     }
     let drop = CardAction(id: "drop", title: "Decline", effect: decide("reject"))
     guard model.contradicts != nil else {
-      let title: LocalizedStringResource = NewBotText.begins(model.diff) ? "Make it" : "Keep"
+      let title: LocalizedStringResource =
+        if NewBotText.begins(model.diff) { "Make it" }
+        else if ChangeWords.isDiff(model.diff) { "Accept changes" }
+        else { "Keep" }
       return [CardAction(id: "keep", title: title, style: .main, effect: decide("accept")), drop]
     }
     // Replacing something that is believed today is a step of its own.

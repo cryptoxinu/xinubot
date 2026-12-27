@@ -149,7 +149,7 @@ import XinuSync
     let model = try await talk("poppy", workspace)
     let content = try await workspace.store.thread(model.id)
     let card = try #require(content.cards.first { $0.kind == "question" })
-    let words = "On the *second* day"
+    let words = "On the *second* day\u{200B}"
     try await workspace.store.enqueue(
       Mutation(
         kind: .answer, route: "POST /cards/\(card.id)/answer",
@@ -166,11 +166,50 @@ import XinuSync
       of: card, try await workspace.store.thread(model.id), link: .live, canApprove: true,
       now: Date())
     #expect(status.heldWords == words)
+    let catalog = Catalog(registrations)
+    let actions = catalog.actions(card, status)
+    #expect(actions.map(\.id) == ["send_again", "discard"])
+    guard case .sendAgain(let sent)? = actions.first?.effect else {
+      Issue.record("The reviewed answer must be available to send again")
+      return
+    }
+    #expect(sent == item)
+    #expect(actions.map { String(localized: $0.title) } == ["Send again", "Discard answer"])
     #if os(macOS)
-      let stage = Stage(host: workspace, catalog: Catalog(registrations))
-      let heard = Heard(CardFrame(card: card, status: status, bot: Self.poppy, stage: stage))
-      #expect(heard.words.contains { $0.contains("On the") && $0.contains("second") })
+      let stage = Stage(host: workspace, catalog: catalog)
+      let frame = CardFrame(card: card, status: status, bot: Self.poppy, stage: stage)
+      let heard = Heard(frame)
+      let review = try #require(heard.words.firstIndex { $0.contains("*second*") })
+      #expect(heard.words.contains { $0.contains("[zero-width space]") })
+      let send = try #require(heard.words.firstIndex { $0.contains("Send again") })
+      #expect(review < send)
+      let covered = Heard(frame.redacted(reason: .privacy))
+      #expect(!covered.words.contains { $0.contains("Send again") })
+      let inbox = Heard(CardActs(card, status: status, stage: stage) { _ in })
+      #expect(inbox.words.contains { $0.contains("Review answer") })
+      #expect(!inbox.words.contains { $0.contains("second") || $0.contains("Send again") })
     #endif
+  }
+
+  @Test func aHeldAnswerCannotReplaceWhatTheMacHasHiddenOrAnswered() {
+    let samples = Samples()
+    let catalog = Catalog(registrations)
+    let held = CardStatus(outbox: .held, held: "one", heldWords: "Earlier words")
+    let hidden = QuestionCard(
+      prompt: "Which train?", allowFreeText: true,
+      answerRanges: [TextRange(start: 0, end: 7, kind: .vault)])
+    let answered = QuestionCard(prompt: "Which train?", allowFreeText: true, answer: "Neither")
+    for question in [hidden, answered] {
+      let card = samples.card(.question(question))
+      #expect(Words.heldAnswer(card, held) == nil)
+      #expect(catalog.actions(card, held).map(\.id) == ["discard"])
+    }
+    let blank = CardStatus(outbox: .held, held: "one", heldWords: " \n ")
+    let card = samples.card(Samples.question)
+    #expect(catalog.actions(card, blank).map(\.id) == ["discard"])
+    let closed = CardStatus(state: .resolved, outbox: .held, held: "one", heldWords: "Earlier")
+    #expect(Words.heldAnswer(card, closed) == nil)
+    #expect(catalog.actions(card, closed).isEmpty)
   }
 
   private static let poppy = BotFace(
