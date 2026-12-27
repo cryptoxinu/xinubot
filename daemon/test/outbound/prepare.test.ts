@@ -130,6 +130,7 @@ test('prepare.live_target: who is in the chat has changed, so the owner sees tha
   const e = await errorOf(x.prepare(d, { text: MINE }));
   const { body } = x.card(d);
   assert.equal(e.code, 'conflict');
+  assert.equal((e.details as JsonObject)['why'], undefined);
   assert.deepEqual([body.text, body.rev, body.state], [MINE, 3, 'open']);
   assert.equal((body.target as unknown as JsonObject)['membersDigest'], 'others');
   assert.deepEqual((e.details as JsonObject)['target'], body.target, 'and the answer brings it along');
@@ -210,7 +211,9 @@ test('prepare.approved: a second Send cannot take back an approval, but Undo sti
   x.sign(p);
   const before = x.card(d).body;
   const asked = x.channel.asked.length;
-  assert.equal(await codeOf(x.prepare(d, { rev: d.rev })), 'conflict');
+  const e = await errorOf(x.prepare(d, { rev: d.rev }));
+  assert.equal(e.code, 'conflict');
+  assert.equal((e.details as JsonObject)['why'], 'already_approved');
   assert.equal(x.channel.asked.length, asked);
   assert.equal(actions(x), 1);
   assert.deepEqual(x.states(d, p.actionId), ['prepared', 'approved', 'open']);
@@ -220,6 +223,20 @@ test('prepare.approved: a second Send cannot take back an approval, but Undo sti
   assert.deepEqual(x.states(d, p.actionId), ['open', 'superseded', 'open']);
   await x.wait(UNDO_MS);
   assert.deepEqual(x.service.texts(), []);
+});
+
+test('prepare.approved: a device still showing an older draft also hears about the approval', async (t) => {
+  const x = await outboundStart(t);
+  const d = await x.text();
+  const p = await x.prepare(d, { text: MINE });
+  x.sign(p);
+  assert.ok(x.now(d).rev > d.rev);
+  const e = await errorOf(x.prepare(d, { rev: d.rev, text: x.shown(d), device: OTHER }));
+  assert.equal(e.code, 'conflict');
+  assert.equal((e.details as JsonObject)['why'], 'already_approved');
+  assert.equal((e.details as JsonObject)['text'], MINE);
+  await x.wait(UNDO_MS);
+  assert.deepEqual(x.service.texts(), [MINE]);
 });
 
 test('prepare.approved_during_prepare: another device approves while Send waits', async (t) => {
@@ -234,6 +251,7 @@ test('prepare.approved_during_prepare: another device approves while Send waits'
   };
   const e = await errorOf(x.prepare(d, { rev, text: MINE, device: OTHER }));
   assert.equal(e.code, 'conflict');
+  assert.equal((e.details as JsonObject)['why'], 'already_approved');
   assert.equal((e.details as JsonObject)['text'], x.shown(d));
   assert.equal(actions(x), 1);
   const body = x.card(d).body;

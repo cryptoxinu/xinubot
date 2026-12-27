@@ -103,10 +103,13 @@ export function prepareRoute(o: PrepareParts): RouteHandler<RouteInput<PrepareRe
     const d = o.drafts().read(r, id);
     // A draft of a chat that is private to another device is none here.
     if (c !== undefined) visibleCard(r, d.cardId, c.deviceId);
-    o.drafts().mustBeAt(r, d, rev);
-    // Approval leaves the draft prepared at the same revision. Check again in the transaction that keeps it.
+    // Check approval before the revision so even an older editor knows not to ask for another send.
     if (d.actionId !== null && readAction(r, d.actionId).state === 'approved')
-      throw new XinuError('conflict', 'this send is already approved', stored(r, d));
+      throw new XinuError('conflict', 'this send is already approved', {
+        ...stored(r, d),
+        why: 'already_approved',
+      });
+    o.drafts().mustBeAt(r, d, rev);
     return { d, account: accountRow(r, d.accountId), epoch: epochOf(r) };
   }
   const hasMoved = (a: Noted, b: Noted): boolean =>
