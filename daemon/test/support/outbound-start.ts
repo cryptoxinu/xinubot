@@ -25,6 +25,7 @@ import { accountId } from '../fakes/fixture-channel.ts';
 import { subjectOfSend } from '../fakes/fixture-tools.ts';
 import { Counting } from './counting.ts';
 import { signEveryday } from './mandates.ts';
+import { ownTexts } from './own-texts.ts';
 import { type Signer, enrol, newNonce, newSigner } from './signer.ts';
 import { DEVICE } from './temp-store.ts';
 import { type VoicesTest, voicesStart } from './voices-start.ts';
@@ -72,16 +73,6 @@ export const MIRA = 'mira@holt.example';
 export const NORA = '+12125550101';
 /** What the writer answers. The voice puts its greeting and its end around it. */
 export const WORDS = 'The plan comes tomorrow, and I will send it to you then.';
-/** What the owner has written themself to customers, by which a voice knows them. */
-const OWN = [
-  'The order is on its way now, and the driver calls you before noon.',
-  'We start at nine, so please leave the side door open for us.',
-  'The hall is free on Monday, and nobody else has asked for it so far.',
-  'Your list came in today. We go through it and answer by the evening.',
-  'The paint is dry by now, so the chairs can go back to their places.',
-];
-const FRONT =
-  '---\nchannel: mail\naudience: customer\nsource: owner_written\ndate: 2026-10-01\nlanguage: en\n---\n';
 
 /** The daemon with the voices, the way out and a made-up service that counts what it gets. */
 export async function outboundStart(
@@ -185,15 +176,8 @@ export async function outboundStart(
     });
     await x.wait(1);
   };
-  x.hasVoice = ({ texts = 5 } = {}) => {
-    x.put(
-      Object.fromEntries(
-        OWN.slice(0, texts).map((text, n) => [
-          `owner/voices/work-partner/exemplars/mail-new/${n}.md`,
-          `${FRONT}${text}\n`,
-        ]),
-      ),
-    );
+  x.hasVoice = ({ texts } = {}) => {
+    x.put(ownTexts(texts));
     x.tx((tx) => x.port('contactsSent').record(tx, toMira.account, MIRA, x.clock.now(), 'owner'));
     return x.person({ name: 'Mira Holt', handles: [MIRA], audience: 'customer' });
   };

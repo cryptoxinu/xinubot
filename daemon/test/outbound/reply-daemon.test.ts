@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import type { DigestCard, DraftCard, JsonObject } from '@xinu/proto';
+import { automationApp } from '../support/automation-app.ts';
+import { automation, every } from '../support/automations.ts';
+import { samAtWork } from '../support/fake-auth/profiles.ts';
+import { lineIn } from '../support/fake-mail/arrived.ts';
+import { proofLines } from '../support/fake-mail/index.ts';
+import { textOf } from '../support/loop-lab.ts';
+import { allowMail, draftOnPhone, mailDaemon, sameInternet } from '../support/mail-daemon.ts';
+import { DANA, says } from '../support/mail-desk.ts';
+import { mandateApp } from '../support/mandate-app.ts';
+import { until } from '../support/model-lab.ts';
+import { ownTexts } from '../support/own-texts.ts';
+import type { Turn } from '../support/scripted-provider/script.ts';
+import type { WholeDaemon } from '../support/whole-daemon.ts';
+
+const HOUR = 60 * 60_000;
+const WROTE = 'The plan comes tomorrow, and I will send it to you then.';
+const call = (name: string, args: JsonObject): Turn => ({
+  events: [{ tool_call: { name, args } }, { stop: 'tool_calls' }],
+});
+
+/** Dana is a customer, the owner has said so, and the voice for customers knows how the owner writes. */
+function knowsDana(d: WholeDaemon): void {
+  d.store.tx((tx) => {
+    const files = Object.entries(ownTexts()).map(([path, text]) => ({ path, text }));
+    const actor = { kind: 'system', job: 'test' } as const;
+    d.host.port('homeRepo').commitIn(tx, { verb: 'edit', files, origin: 'owner', actor });
+    tx.prepare(
+      `INSERT INTO entities (id, space, kind, name, handles, audience, audience_confirmed, origin, labels, created_at)
+       VALUES (?, 'work', 'person', 'Dana Reed', ?, 'customer', 1, 'owner', '{}', 0)`,
+    ).run([`ent_${'DANA'.padStart(26, '0')}`, JSON.stringify([DANA])]);
+  });
+}
+
+test('daemon.reply: a mail of the morning becomes a draft, waits without a grant, goes by a signed one, and a kill sends no second', async (t) => {
+  const turns: Turn[] = [];
+  const x = await mailDaemon(
+    t,
+    (seen) =>
+      /^BRIEF /m.test(textOf(seen))
+        ? says(JSON.stringify({ text: WROTE, missing: [] }))
+        : (turns.shift() ?? says('Done.')),
+    { spaces: ['personal', 'work'] },
+  );
+  const { d, mails } = x;
+  for (const part of ['scheduler', 'triggers', 'mail', 'voices', 'outbound'])
+    assert.equal(await d.host.need(part), 'ready', d.lines.slice(-8).join(''));
+  const { mail: account } = await x.connect('google', samAtWork, 'work');
+  await allowMail(x, 'google', samAtWork, account);
+  knowsDana(d);
+
+  // -- A mail comes, and the work of the morning finds it.
+  mails.box(samAtWork).put({
+    ...{ id: 'm-1', thread: 't-1', at: d.host.clock.now() - HOUR },
+    ...{ subject: 'The plan', text: 'When does the plan come?', headers: proofLines('google', 'firm.example') },
+  });
+  const app = automationApp(d.phone);
+  const made = await app.put(
+    automation({
+      ...{ slug: 'post', name: 'The post', prompt: 'Gather the mail that needs the owner.', tools: ['mail'] },
+      ...{ trigger: every('25 7 * * *'), gate: { builtin: 'mail.waiting', params: {} } },
+      delivery: { space: 'work', notify: 'inbox' },
+    }),
+  );
+  if (!made.free) await app.enable(made.ref);
+  const item = {
+    ...{ title: 'Dana asks for the plan', summary: 'When it comes.', source: { kind: 'mail', ref: 'mail-1' } },
+    ...{ asksOwner: true, actions: ['open', 'draft_reply', 'dismiss'] },
+  };
+  turns.push(
+    call('send_card', {
+      ...{ op: 'digest', title: 'Mail', range: { from: 1, to: 2 }, leftOut: 0, items: [item] },
+    }),
+    says('Done.'),
+  );
+  await app.run('post');
+  const digests = (): Record<string, unknown>[] =>
+    d.rows("SELECT id, thread_id, body FROM cards WHERE kind = 'digest'");
+  await until('the card of the morning is there', () => digests().length === 1);
+  const [morning] = digests();
+  const [asks] = (JSON.parse(String(morning?.['body'])) as DigestCard).items;
+  assert.deepEqual(asks?.actions, ['open', 'draft_reply', 'dismiss']);
+
+  // -- One tap: a chat of its own, in which a draft lies on its card.
+  const letter = {
+    ...{ op: 'draft', channel: 'mail', brief: 'the plan comes tomorrow', recipients: [{ handle: DANA }] },
+    thread: { channel: 'mail', account, threadId: 't-1', messageId: 'm-1' },
+  };
+  turns.push(
+    call('draft_message', { op: 'conversation' }),
+    call('draft_message', letter),
+    says('It is on the card.'),
+  );
+  const { threadId: answered } = await d.phone.answer(String(morning?.['id']), {
+    ...{ item: asks?.id ?? '', action: 'draft_reply' },
+  });
+  const chat = String(answered);
+  assert.notEqual(chat, morning?.['thread_id']);
+  const [begun] = d.rows('SELECT id FROM runs WHERE thread_id = ?', chat);
+  assert.equal(await d.settled(String(begun?.['id'])), 'succeeded', d.lines.slice(-8).join(''));
+  assert.match(textOf(d.script.seen.at(-1)), /When does the plan come\?/, 'the bot has read that mail');
+  const draft = (): DraftCard & { cardId: string } => {
+    const [row, ...more] = d.rows("SELECT id, body FROM cards WHERE kind = 'draft' AND state = 'open'");
+    assert.ok(row !== undefined && more.length === 0, d.lines.slice(-8).join(''));
+    return { ...(JSON.parse(String(row['body'])) as DraftCard), cardId: String(row['id']) };
+  };
+  const first = draft();
+  assert.ok(first.text.includes(WROTE));
+  assert.equal(first.grantMaySend, true, JSON.stringify([first.flags, first.notes]));
+
+  // -- The bot is to send it, and nothing allows that: it waits for the owner.
+  const send = (): Turn => {
+    const { draftId, rev } = draft();
+    return call('draft_message', { ...letter, intent: 'send_if_allowed', replaces: { draftId, rev } });
+  };
+  turns.push(send());
+  assert.equal(await d.ask(chat, 'Send it if you may.'), 'needs_owner', d.lines.slice(-8).join(''));
+  assert.deepEqual([draft().state, mails.taken, d.rows('SELECT id FROM actions')], ['open', [], []]);
+
+  // -- The owner signs that this bot may answer there, and the daemon is killed when the mail has just gone.
+  const sheets = mandateApp(d, d.phone);
+  const subject = { kind: 'conversation', account, conversation: 't-1', recipients: [DANA] };
+  const offer = await sheets.stage({
+    ...{ space: 'work', everyday: true },
+    add: [
+      {
+        ...{ tool: 'draft_message', operation: 'send', subject },
+        ...{ coversTainted: true, coversDisclosure: true },
+      },
+    ],
+  });
+  await sheets.confirm(sheets.sign(offer));
+  const { cardId } = draft();
+  turns.push(send());
+  const folder = join(dirname(d.root), 'authority');
+  mkdirSync(folder);
+  const env = sameInternet(x.web, folder);
+  await d.phone.snapshot();
+  const running = await d.asProcess({ ...env, XINU_FAULT: 'after_effect_call:1' });
+  await d.phone.send(chat, 'Now you may. Send it.');
+  assert.equal((await running.ended).signal, 'SIGKILL');
+  assert.equal(mails.taken.length, 1);
+
+  // -- The next one looks in the mailbox, and sends nothing again.
+  const before = mails.asked.length;
+  const next = await d.asProcess(env);
+  await draftOnPhone(d, cardId, 'that it went', (state) => state === 'sent');
+  assert.ok(mails.asked.slice(before).every((a) => a.method === 'GET'));
+  const [mail, ...more] = mails.taken;
+  assert.equal(more.length, 0);
+  assert.ok(mail?.text.includes(WROTE));
+  assert.deepEqual(
+    ['To', 'Cc', 'Subject', 'In-Reply-To'].map((n) => lineIn(mail?.lines ?? [], n)),
+    [DANA, undefined, 'Re: The plan', '<m-1@mail.example>'],
+  );
+  next.child.kill('SIGTERM');
+  await next.ended;
+  const [sent, ...others] = d.rows('SELECT state, authorised_by FROM actions');
+  assert.deepEqual([sent?.['state'], others], ['confirmed', []]);
+  const [grant] = d.rows('SELECT id, uses FROM grants');
+  assert.deepEqual([sent?.['authorised_by'], grant?.['uses']], [`grant:${String(grant?.['id'])}`, 1]);
+});
