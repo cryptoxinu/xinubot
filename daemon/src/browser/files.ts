@@ -4,15 +4,12 @@ import { chmod, mkdir, open, readdir, rename, rm, stat, writeFile } from 'node:f
 import { extname, join } from 'node:path';
 import type { Download, Page } from 'playwright-core';
 import { withDeadline } from '../clock.ts';
+import { type Downloads, tooLarge } from '../engine/downloads.ts';
 import { XinuError } from '../errors.ts';
 import type { Clock } from '../ports.ts';
 import type { PageView } from './tabs.ts';
 import type { QuarantinedFile } from './types.ts';
 
-const MB = 1024 ** 2;
-/** Rule 27. */
-export const MOST_OF_A_FILE = 100 * MB;
-export const MOST_OF_A_RUN = 500 * MB;
 const COMES_MS = 15_000;
 const LOADS_MS = 5 * 60_000;
 const LOOK_MS = 500;
@@ -83,6 +80,8 @@ export interface TabFilesParts {
   /** Where Chrome writes, and where it reads what is uploaded. Nothing else is in it. */
   scratch: string;
   room(): void;
+  /** What a run may still bring in, together with what comes from the bot's own Mac. */
+  allowance(): Downloads;
 }
 
 /** What goes from a page to the disk, and from the disk to a page. */
@@ -90,7 +89,6 @@ export class TabFiles {
   readonly #p: TabFilesParts;
   /** Who waits for a file, by the page in which it was asked for. Other tabs of the same person may stand beside it. */
   readonly #wanted = new Map<Page, (d: Download) => void>();
-  readonly #taken = new Map<string, number>();
   #queue: Promise<unknown> = Promise.resolve();
 
   constructor(p: TabFilesParts) {
@@ -115,13 +113,20 @@ export class TabFiles {
 
   /** The file that comes when `press` is done. */
   take(page: PageView, runId: string, press: () => Promise<unknown>): Promise<QuarantinedFile> {
-    const work = this.#queue.then(() => this.#take(page, runId, press));
+    const work = this.#queue.then(() => {
+      this.#p.room();
+      return this.#p.allowance().take(runId, (most) => this.#take(page, runId, press, most));
+    });
     this.#queue = work.catch(() => undefined);
     return work;
   }
-  async #take(page: PageView, runId: string, press: () => Promise<unknown>): Promise<QuarantinedFile> {
+  async #take(
+    page: PageView,
+    runId: string,
+    press: () => Promise<unknown>,
+    most: number,
+  ): Promise<QuarantinedFile> {
     const { clock } = this.#p;
-    this.#p.room();
     const asks = page.page;
     const came = Promise.withResolvers<Download>();
     this.#wanted.set(asks, came.resolve);
@@ -140,9 +145,7 @@ export class TabFiles {
     // Before a byte is kept: the end of its name has to be one of the list.
     try {
       if (KINDS[extname(name).toLowerCase()] === undefined) kindOf(name, new Uint8Array());
-      const before = this.#taken.get(runId) ?? 0;
-      const from = await this.#loaded(d, Math.min(MOST_OF_A_FILE, MOST_OF_A_RUN - before));
-      return await this.#keep(from, name, runId, before);
+      return await this.#keep(await this.#loaded(d, most), name, runId);
     } finally {
       await d.cancel().catch(() => undefined);
       await d.delete().catch(() => undefined);
@@ -186,7 +189,7 @@ export class TabFiles {
     return sizes.reduce((a, b) => a + b, 0);
   }
 
-  async #keep(from: string, name: string, runId: string, before: number): Promise<QuarantinedFile> {
+  async #keep(from: string, name: string, runId: string): Promise<QuarantinedFile> {
     const file = await open(from, 'r');
     const head = Buffer.alloc(4096);
     const { bytesRead } = await file.read(head, 0, head.length, 0).finally(() => file.close());
@@ -198,10 +201,9 @@ export class TabFiles {
       size += piece.length;
     }
     await mkdir(this.#p.quarantine, { recursive: true, mode: 0o700 });
-    const path = join(this.#p.quarantine, `${runId}-${randomUUID()}`);
+    const { path } = this.#p.allowance().place(runId);
+    await chmod(from, 0o600);
     await rename(from, path);
-    await chmod(path, 0o600);
-    this.#taken.set(runId, before + size);
     return { path, name, size, mediaType, sha256: hash.digest('hex') };
   }
 
@@ -223,22 +225,17 @@ export class TabFiles {
     await rm(join(this.#p.scratch, 'up', tab), { recursive: true, force: true });
   }
   forget(runId: string): void {
-    this.#taken.delete(runId);
+    this.#p.allowance().forget(runId);
   }
 
   /** What an earlier process has left. A file of the quarantine that nobody fetched in a day goes too. */
   async tidy(now: number, atStart: boolean): Promise<void> {
     if (atStart) await rm(this.#p.scratch, { recursive: true, force: true });
     for (const name of await readdir(this.#p.quarantine).catch(() => [])) {
-      if (!/^run_[0-9A-Z]{26}-[0-9a-f-]{36}$/.test(name)) continue;
+      if (!/^run_[0-9A-Z]{26}-(mac-)?[0-9a-f-]{36}$/.test(name)) continue;
       const path = join(this.#p.quarantine, name);
       const { mtimeMs } = await stat(path).catch(() => ({ mtimeMs: now }));
       if (now - mtimeMs > DAY) await rm(path, { force: true });
     }
   }
 }
-
-const tooLarge = (): XinuError =>
-  new XinuError('unsupported', 'the file is larger than 100 MB, or this task has taken 500 MB already', {
-    notYet: 'size',
-  });

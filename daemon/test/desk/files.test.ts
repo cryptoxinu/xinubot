@@ -10,13 +10,19 @@ import {
   truncateSync,
   writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { type TestContext, test } from 'node:test';
-import { HANDS, isPlainName } from '../../src/desk/files.ts';
+import type { Page } from 'playwright-core';
+import { TabFiles } from '../../src/browser/files.ts';
+import type { PageView } from '../../src/browser/tabs.ts';
+import { HANDS, copyOf, isPlainName } from '../../src/desk/files.ts';
+import { Downloads } from '../../src/engine/downloads.ts';
+import { IDLE_MS } from '../../src/desk/lifecycle.ts';
+import { settle } from '../support/fake-clock.ts';
 import { wholeOf } from '../support/fake-guest.ts';
 import { type GuestLab, guestLab } from '../support/guest-lab.ts';
+import { macLease, macRun } from '../support/mac-run.ts';
 
-const ORDER = { runId: 'run_01JZ0000000000000000000000', space: 'work' };
 const TEXT = Buffer.from('The numbers of the week.\n');
 const names = (folder: string): string[] => {
   try {
@@ -26,18 +32,23 @@ const names = (folder: string): string[] => {
   }
 };
 
-async function begin(t: TestContext): Promise<GuestLab & { quarantine: string[]; hands: string[] }> {
+type Lab = GuestLab & { ORDER: { runId: string; space: string }; quarantine: string[]; hands: string[] };
+/** A run holds the Mac, and has looked at the folder: what comes there from now on is its own. */
+async function begin(t: TestContext): Promise<Lab> {
   const x = await guestLab(t);
   await x.wake();
+  const ORDER = x.lab.x.tx((tx) => macRun(tx));
+  await x.files.list(ORDER);
   const { root } = x.lab.x.dir;
-  return Object.defineProperties(x, {
+  return Object.defineProperties(Object.assign(x, { ORDER }), {
     quarantine: { get: () => names(join(root, 'quarantine')) },
-    hands: { get: () => names(join(root, 'run', HANDS)) },
-  }) as GuestLab & { quarantine: string[]; hands: string[] };
+    hands: { get: () => names(join(root, 'run', HANDS)).filter((n) => n !== 'names.json') },
+  }) as Lab;
 }
 
 test('files_in_out: a file comes out into the quarantine, measured here, and one goes in as it was asked about', async (t) => {
   const x = await begin(t);
+  const { ORDER } = x;
   x.guest.folder.set('week.txt', TEXT);
   const { gen, files, others } = await x.files.list(ORDER);
   assert.deepEqual([files, others], [[{ name: 'week.txt', bytes: TEXT.byteLength }], 0]);
@@ -68,6 +79,7 @@ test('files.names: no name leads to another place, hides itself or cannot be rea
   for (const name of [...bad, 'é'.repeat(128)]) assert.equal(isPlainName(name), false, JSON.stringify(name));
   for (const name of ['Report 1.pdf', 'Año.txt', '数字.csv']) assert.equal(isPlainName(name), true, name);
   const x = await begin(t);
+  const { ORDER } = x;
   x.guest.says = [
     ...bad.map((name) => ({ name: name === '' ? '/' : name, kind: 'file' as const, bytes: 1 })),
     { name: 'folder', kind: 'other', bytes: 0 },
@@ -85,6 +97,7 @@ test('files.names: no name leads to another place, hides itself or cannot be rea
 
 test('files.kinds: a link, a second name, a folder and a pipe are no file, and nothing of them is kept', async (t) => {
   const x = await begin(t);
+  const { ORDER } = x;
   const { root } = x.lab.x.dir;
   const secret = join(root, 'secret-of-the-host.txt');
   writeFileSync(secret, 'of the host');
@@ -109,6 +122,7 @@ test('files.kinds: a link, a second name, a folder and a pipe are no file, and n
 
 test('files.lies: another size, another digest, nothing at all or a program under the name of a document', async (t) => {
   const x = await begin(t);
+  const { ORDER } = x;
   const { guest } = x;
   guest.folder.set('a.txt', TEXT);
   const whole = wholeOf(TEXT);
@@ -141,6 +155,7 @@ test('files.lies: another size, another digest, nothing at all or a program unde
 
 test('files.most: a run takes 500 MB, whatever it took them from', async (t) => {
   const x = await begin(t);
+  const { ORDER } = x;
   x.guest.folder.set('a.txt', TEXT);
   const folder = join(x.lab.x.dir.root, 'quarantine');
   mkdirSync(folder, { recursive: true });
@@ -150,12 +165,13 @@ test('files.most: a run takes 500 MB, whatever it took them from', async (t) => 
   truncateSync(full, 500 * 1024 ** 2);
   await assert.rejects(x.files.get(ORDER, 'a.txt'), { code: 'unsupported' });
   assert.ok(!x.guest.orders.includes('get a.txt'));
-  const other = { ...ORDER, runId: 'run_01JZ0000000000000000000001' };
+  const other = x.lab.x.tx((tx) => macRun(tx, { n: 1 }));
   assert.equal((await x.files.get(other, 'a.txt')).size, TEXT.byteLength);
 });
 
 test('files.cut: the owner comes: what is on its way is thrown away, and nothing begins', async (t) => {
   const x = await begin(t);
+  const { ORDER } = x;
   const { guest } = x;
   guest.folder.set('a.txt', TEXT);
   const { gen } = await x.files.list(ORDER);
@@ -181,10 +197,253 @@ test('files.cut: the owner comes: what is on its way is thrown away, and nothing
 
 test('files.who: only a run of the space that the guest was made for, and only while it is awake', async (t) => {
   const x = await begin(t);
+  const { ORDER } = x;
   x.guest.folder.set('a.txt', TEXT);
-  await assert.rejects(x.files.list({ ...ORDER, space: 'personal' }), { code: 'policy_blocked' });
   await assert.rejects(x.files.get({ ...ORDER, runId: '../run' }, 'a.txt'), { code: 'invalid_argument' });
   await x.life.stop({ force: true });
   await assert.rejects(x.files.get(ORDER, 'a.txt'), { code: 'node_offline' });
   assert.deepEqual(x.quarantine, []);
+});
+
+const MB = 1024 ** 2;
+/** A file with a hole: it has the size and takes no room. */
+function hole(path: string, bytes: number): void {
+  writeFileSync(path, '', { mode: 0o600 });
+  truncateSync(path, bytes);
+}
+
+test('files.whose: the store says whether a run may, whatever the caller says of it', async (t) => {
+  const x = await begin(t);
+  const { ORDER } = x;
+  x.guest.folder.set('a.txt', TEXT);
+  const { gen } = await x.files.list(ORDER);
+  const file = { name: 'b.txt', data: TEXT, sha256: wholeOf(TEXT).sha256 };
+  const refused = async (order: { runId: string }, code: string): Promise<void> => {
+    await assert.rejects(x.files.list(order), { code });
+    await assert.rejects(x.files.get(order, 'a.txt'), { code });
+    await assert.rejects(x.files.put(order, gen, file), { code });
+  };
+  const run = (o: Parameters<typeof macRun>[1]) => x.lab.x.tx((tx) => macRun(tx, { holds: false, ...o }));
+  await refused({ ...ORDER, runId: 'run_01JZ0000000000000000000009' }, 'not_found');
+  await refused({ ...run({ n: 2, space: 'personal' }), space: 'work' } as { runId: string }, 'policy_blocked');
+  await refused(run({ n: 3, state: 'succeeded' }), 'conflict');
+  await refused(run({ n: 4 }), 'conflict');
+  assert.equal((await x.files.list(ORDER)).files.length, 1, 'the one that holds it goes on');
+  // Two that hold it at once: nobody could say whose a file is.
+  const beside = run({ n: 5 });
+  x.lab.x.tx((tx) => macLease(tx, { ...beside, isBeside: true }));
+  await refused(beside, 'conflict');
+  await refused(ORDER, 'conflict');
+  assert.equal(x.guest.folder.has('b.txt'), false);
+});
+
+test('files.private: what a run left whose thread is for one device alone is not there for another', async (t) => {
+  const x = await guestLab(t);
+  await x.wake();
+  const { tx } = x.lab.x;
+  x.guest.folder.set('from-before.txt', TEXT);
+  const shown = async (order: { runId: string }): Promise<string[]> =>
+    (await x.files.list(order)).files.map((f) => f.name);
+  const { sha256 } = wholeOf(TEXT);
+
+  const closed = tx((d) => macRun(d, { n: 1, privateTo: 'dev_1' }));
+  const { gen, files } = await x.files.list(closed);
+  assert.deepEqual(files, [], 'nobody knows whose that one is');
+  await x.files.put(closed, gen, { name: 'of the private one.txt', data: TEXT, sha256 });
+  x.guest.folder.set('made inside.txt', TEXT);
+  assert.deepEqual(await shown(closed), ['of the private one.txt', 'made inside.txt']);
+
+  const open = tx((d) => macRun(d, { n: 2 }));
+  assert.deepEqual(await shown(open), []);
+  await assert.rejects(x.files.get(open, 'made inside.txt'), { code: 'not_found' });
+  assert.ok(!x.guest.orders.includes('get made inside.txt'));
+  x.guest.folder.set('open.txt', TEXT);
+  assert.deepEqual(await shown(open), ['open.txt']);
+
+  // Another thread for the same device sees both, one for another device what is open.
+  assert.deepEqual(await shown(tx((d) => macRun(d, { n: 3, privateTo: 'dev_1' }))), [
+    ...['of the private one.txt', 'made inside.txt', 'open.txt'],
+  ]);
+  assert.deepEqual(await shown(tx((d) => macRun(d, { n: 4, privateTo: 'dev_2' }))), ['open.txt']);
+});
+
+test('files.labels: names and files of the Mac carry its space, both marks and where they come from', async (t) => {
+  const x = await begin(t);
+  x.guest.folder.set('a.txt', TEXT);
+  const labels = {
+    ...{ spaces: ['work'], private: true, untrusted: true, privateSources: ['computer:cmp_mac_work'] },
+  };
+  assert.deepEqual((await x.files.list(x.ORDER)).labels, labels);
+  assert.deepEqual((await x.files.get(x.ORDER, 'a.txt')).labels, labels);
+});
+
+for (const how of ['pause', 'silence'] as const)
+  test(`files.away: a ${how} cuts what is on its way, and no late answer counts`, async (t) => {
+    const x = await begin(t);
+    const { ORDER, guest } = x;
+    guest.folder.set('a.txt', TEXT);
+    const { gen } = await x.files.list(ORDER);
+    const file = { name: 'b.txt', data: TEXT, sha256: wholeOf(TEXT).sha256 };
+    for (const way of ['get', 'put'] as const) {
+      const arrives = Promise.withResolvers<undefined>();
+      guest.carrying = () => arrives.promise;
+      const going = way === 'get' ? x.files.get(ORDER, 'a.txt') : x.files.put(ORDER, gen, file);
+      const refused = assert.rejects(going, { code: way === 'get' ? 'node_offline' : 'outcome_unknown' });
+      while (!guest.orders.some((o) => o.startsWith(way))) await new Promise(setImmediate);
+      if (how === 'pause') await x.life.pause();
+      else {
+        x.mac.reach('started');
+        await x.lab.clock.advance(10_000);
+      }
+      const isBusy = x.files.isBusy;
+      arrives.resolve(undefined);
+      await refused;
+      await settle();
+      assert.deepEqual([isBusy, x.quarantine, x.hands], [false, [], []], way);
+      if (how === 'silence') x.mac.reach('ready');
+      await x.lab.clock.advance(20_000);
+      if (how === 'pause') await x.wake();
+      assert.equal(x.life.state, 'awake');
+    }
+  });
+
+test('files.late: what Xinu Host still writes for one that was cut off does not stay', async (t) => {
+  const x = await begin(t);
+  x.guest.folder.set('a.txt', TEXT);
+  const arrives = Promise.withResolvers<undefined>();
+  x.guest.carrying = () => arrives.promise;
+  const refused = assert.rejects(x.files.get(x.ORDER, 'a.txt'), { code: 'owner_in_control' });
+  while (!x.guest.orders.includes('get a.txt')) await new Promise(setImmediate);
+  await x.take(x.device());
+  await refused;
+  let written = 0;
+  x.guest.lays = (path, data) => {
+    writeFileSync(path, data);
+    written = x.hands.length;
+    return undefined;
+  };
+  arrives.resolve(undefined);
+  await settle();
+  assert.deepEqual([written, x.hands], [1, []]);
+});
+
+test('files.limit_below: Xinu Host is told how much may come', async (t) => {
+  const x = await begin(t);
+  const { ORDER, guest } = x;
+  guest.folder.set('a.txt', TEXT);
+  await x.files.get(ORDER, 'a.txt');
+  const other = x.lab.x.tx((tx) => macRun(tx, { n: 1 }));
+  const folder = join(x.lab.x.dir.root, 'quarantine');
+  hole(join(folder, `${other.runId}-00000000-0000-4000-8000-000000000001`), 480 * MB);
+  guest.folder.set('b.txt', TEXT);
+  await x.files.get(other, 'b.txt');
+  assert.deepEqual(guest.most, [100 * MB, 20 * MB]);
+});
+
+test('files.taken: a name that is there already is a conflict, also in other capitals, and nothing is replaced', async (t) => {
+  const x = await begin(t);
+  x.guest.folder.set('Plan.txt', Buffer.from('the first'));
+  const { gen } = await x.files.list(x.ORDER);
+  const { sha256 } = wholeOf(TEXT);
+  await assert.rejects(x.files.put(x.ORDER, gen, { name: 'plan.txt', data: TEXT, sha256 }), { code: 'conflict' });
+  assert.deepEqual([...x.guest.folder.keys()], ['Plan.txt']);
+});
+
+test('files.unfinished: half a copy never has the name of a file, and one from before a crash goes and counts for nobody', async (t) => {
+  const x = await begin(t);
+  const { ORDER, guest } = x;
+  const folder = join(x.lab.x.dir.root, 'quarantine');
+  mkdirSync(folder, { recursive: true });
+  const half = `${ORDER.runId}-mac-00000000-0000-4000-8000-000000000001.part`;
+  hole(join(folder, half), 500 * MB);
+  const large = Buffer.alloc(24 * MB, 'a line of text\n');
+  guest.folder.set('large.txt', large);
+  let isOver = false;
+  const partial: number[] = [];
+  const watching = (async () => {
+    while (!isOver) {
+      for (const name of x.quarantine.filter((n) => !n.endsWith('.part'))) {
+        const { size } = statSync(join(folder, name));
+        if (size !== large.byteLength) partial.push(size);
+      }
+      await new Promise(setImmediate);
+    }
+  })();
+  const got = await x.files.get(ORDER, 'large.txt').finally(() => {
+    isOver = true;
+  });
+  await watching;
+  assert.deepEqual(partial, []);
+  assert.deepEqual(x.quarantine, [basename(got.path)]);
+});
+
+test('files.one_allowance: what came from the Mac counts for a page of the same run', async (t) => {
+  const x = await begin(t);
+  const { runId } = x.ORDER;
+  const folder = join(x.lab.x.dir.root, 'quarantine');
+  mkdirSync(folder, { recursive: true });
+  hole(join(folder, `${runId}-mac-00000000-0000-4000-8000-000000000001`), 500 * MB);
+  const downloads = new Downloads(folder);
+  const files = new TabFiles({
+    ...{ clock: x.lab.clock, quarantine: folder, scratch: join(x.lab.x.dir.root, 'scratch') },
+    ...{ room: () => undefined, allowance: () => downloads },
+  });
+  let pressed = 0;
+  const page = { page: {} as Page } as unknown as PageView;
+  const refused = assert.rejects(
+    files.take(page, runId, () => Promise.resolve((pressed += 1))),
+    { code: 'unsupported' },
+  );
+  await x.lab.clock.advance(60_000);
+  await refused;
+  assert.equal(pressed, 0, 'nothing is asked for that could not be kept');
+});
+
+test('files.use: a file on its way keeps the Mac awake, and the ten minutes begin when it is there', async (t) => {
+  const x = await begin(t);
+  const { clock } = x.lab;
+  x.guest.folder.set('a.txt', TEXT);
+  await x.files.list(x.ORDER);
+  await clock.advance(IDLE_MS - 60_000);
+  const arrives = Promise.withResolvers<undefined>();
+  x.guest.carrying = () => arrives.promise;
+  const going = x.files.get(x.ORDER, 'a.txt');
+  while (!x.guest.orders.includes('get a.txt')) await new Promise(setImmediate);
+  await clock.advance(4 * 60_000);
+  assert.equal(x.life.state, 'awake');
+  arrives.resolve(undefined);
+  assert.equal((await going).size, TEXT.byteLength);
+  await clock.advance(IDLE_MS - 1);
+  assert.equal(x.life.state, 'awake');
+  await clock.advance(1);
+  assert.equal(x.life.state, 'stopping');
+});
+
+test('alone.no_view: without the view no run gets at the folder', async (t) => {
+  const x = await begin(t);
+  x.hasView = false;
+  await assert.rejects(x.files.list(x.ORDER), { code: 'unsupported' });
+});
+
+test('alone.no_room: with a full disk no file is carried in either direction', async (t) => {
+  const x = await begin(t);
+  x.guest.folder.set('a.txt', TEXT);
+  const { gen } = await x.files.list(x.ORDER);
+  x.isFull = true;
+  const { sha256 } = wholeOf(TEXT);
+  await assert.rejects(x.files.get(x.ORDER, 'a.txt'), { code: 'disk_low' });
+  await assert.rejects(x.files.put(x.ORDER, gen, { name: 'b.txt', data: TEXT, sha256 }), { code: 'disk_low' });
+  assert.equal(x.guest.orders.filter((o) => /^(get|put)/.test(o)).length, 0);
+});
+
+test('alone.grows: a file that somebody makes longer while it is copied is cut at its limit', async (t) => {
+  const x = await begin(t);
+  const to = join(x.lab.x.dir.root, 'copy');
+  let pieces = 0;
+  // Each look finds one more piece. It ends some time, so that a copy without a limit ends too.
+  const file = {
+    read: (piece: Buffer) => Promise.resolve({ bytesRead: (pieces += 1) > 20 ? 0 : piece.length, buffer: piece }),
+  };
+  await assert.rejects(copyOf(file as unknown as Parameters<typeof copyOf>[0], to, 3 * MB), { code: 'unsupported' });
+  assert.ok(pieces <= 4 && statSync(to).size <= 3 * MB);
 });

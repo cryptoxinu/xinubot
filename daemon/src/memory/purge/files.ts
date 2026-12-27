@@ -756,6 +756,8 @@ export const FOLDERS: readonly FolderPlace[] = [
   ...['workspaces/', 'quarantine/', 'tmp/'].map((name) => ({ name, jobs: true }) as const),
   // Copies for a job that runs. One that loses them ends, and gives out nothing.
   { name: 'work/file-jobs/' },
+  // Files between a bot's own Mac and this one, and the names of those that runs have laid down there.
+  { name: 'run/mac-files/' },
   { name: 'logs/', emptied: true },
   // The copy that a daemon works on while an update waits for the owner. It is of use to that one alone.
   { name: 'update/', always: /[/\\]listener[/\\]/ },

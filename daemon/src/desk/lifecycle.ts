@@ -395,14 +395,19 @@ export class MacLife {
     });
   }
 
-  /** Before one act in the guest. Null: it is not there, or about to go. */
+  /** Before one act in the guest. Null: it is not there, or about to go. It counts as use, so its time runs from the end. */
   act(): (() => void) | null {
     const now = this.#now;
     if (now === null || now.state !== 'awake' || now.leaves !== null) return null;
     this.#acts++;
+    this.#idle(now);
     return once(() => {
       this.#acts--;
-      if (this.#acts === 0 && this.#now === now && now.leaves !== null) void this.#go(now);
+      // By now it may be another attempt. While an act was under way its time did not run either.
+      const is = this.#now;
+      if (this.#acts > 0 || is === null) return;
+      if (is.leaves !== null) void this.#go(is);
+      else if (is.state === 'awake') this.#idle(is);
     });
   }
 
@@ -748,7 +753,7 @@ export class MacLife {
   #idle(of: Attempt): void {
     of.limit?.cancel();
     of.limit = null;
-    if (this.#holds > 0) return;
+    if (this.#holds > 0 || this.#acts > 0) return;
     if (this.#keeper === null) this.#wait(of, IDLE_MS, () => void this.#shutDown(of, false));
     else this.#wait(of, REST_MS, () => this.#keeper?.idle());
   }

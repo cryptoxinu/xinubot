@@ -296,6 +296,7 @@ export function plant(x: MemoryTest): string {
     'logs',
     'update/listener',
     'work/file-jobs/fjb_1',
+    'run/mac-files',
   ]) {
     const path = join(x.dir.root, folder, folder.endsWith('listener') ? 'xinu.db' : 'a.txt');
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });

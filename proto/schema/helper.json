@@ -2005,14 +2005,15 @@
       }
     },
     "VmFileGetParams": {
-      "description": "hand: the name under which the file is laid down in run/mac-files of the data folder, which Xinu Host knows by itself. No bytes of a file go through a line.",
+      "description": "hand: the name under which the file is laid down in run/mac-files of the data folder, which Xinu Host knows by itself. No bytes of a file go through a line. most: how many bytes may come. Xinu Host counts them as they arrive, whatever the guest said of the size; at one more it stops, removes what it has laid down and answers unsupported.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["attempt", "name", "hand"],
+      "required": ["attempt", "name", "hand", "most"],
       "properties": {
         "attempt": { "type": "integer", "minimum": 0 },
         "name": { "type": "string", "maxLength": 1024 },
-        "hand": { "type": "string", "pattern": "^[0-9a-f-]{36}$", "maxLength": 36, "examples": ["00000000-0000-4000-8000-000000000001"] }
+        "hand": { "type": "string", "pattern": "^[0-9a-f-]{36}$", "maxLength": 36, "examples": ["00000000-0000-4000-8000-000000000001"] },
+        "most": { "type": "integer", "minimum": 1 }
       }
     },
     "VmFileWhole": {
@@ -2026,7 +2027,7 @@
       }
     },
     "VmFilePutParams": {
-      "description": "The file lies under hand, as for vm.file_get. It counts in the guest only once size and digest are right.",
+      "description": "The file lies under hand, as for vm.file_get. It counts in the guest only once size and digest are right. A name that is taken in ~/Xinu, compared as the disk there compares, is a conflict, whatever stands under it: nothing is replaced and no link is followed, also when the name is taken while the bytes come.",
       "type": "object",
       "additionalProperties": false,
       "required": ["attempt", "name", "hand", "bytes", "sha256"],

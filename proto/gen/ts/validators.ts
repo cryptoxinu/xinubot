@@ -143760,7 +143760,7 @@ return errors === 0;
 }
 
 const checkVmFileGetParams = validate3466;
-const schema1263 = {"type":"object","additionalProperties":false,"required":["attempt","name","hand"],"properties":{"attempt":{"type":"integer","minimum":0,"maximum":9007199254740991},"name":{"type":"string","maxLength":1024},"hand":{"type":"string","pattern":"^[0-9a-f-]{36}$","maxLength":36}}};
+const schema1263 = {"type":"object","additionalProperties":false,"required":["attempt","name","hand","most"],"properties":{"attempt":{"type":"integer","minimum":0,"maximum":9007199254740991},"name":{"type":"string","maxLength":1024},"hand":{"type":"string","pattern":"^[0-9a-f-]{36}$","maxLength":36},"most":{"type":"integer","minimum":1,"maximum":9007199254740991}}};
 const pattern66 = new RegExp("^[0-9a-f-]{36}$", "u");
 
 function validate3466(data, {instancePath="", parentData, parentDataProperty, rootData=data}={}){
@@ -143769,14 +143769,14 @@ let errors = 0;
 if(errors === 0){
 if(data && typeof data == "object" && !Array.isArray(data)){
 let missing0;
-if((((data.attempt === undefined) && (missing0 = "attempt")) || ((data.name === undefined) && (missing0 = "name"))) || ((data.hand === undefined) && (missing0 = "hand"))){
+if(((((data.attempt === undefined) && (missing0 = "attempt")) || ((data.name === undefined) && (missing0 = "name"))) || ((data.hand === undefined) && (missing0 = "hand"))) || ((data.most === undefined) && (missing0 = "most"))){
 validate3466.errors = [{instancePath,schemaPath:"#/required",keyword:"required",params:{missingProperty: missing0},message:"must have required property '"+missing0+"'"}];
 return false;
 }
 else {
 const _errs1 = errors;
 for(const key0 in data){
-if(!(((key0 === "attempt") || (key0 === "name")) || (key0 === "hand"))){
+if(!((((key0 === "attempt") || (key0 === "name")) || (key0 === "hand")) || (key0 === "most"))){
 validate3466.errors = [{instancePath,schemaPath:"#/additionalProperties",keyword:"additionalProperties",params:{additionalProperty: key0},message:"must NOT have additional properties"}];
 return false;
 break;
@@ -143856,6 +143856,34 @@ var valid0 = _errs6 === errors;
 }
 else {
 var valid0 = true;
+}
+if(valid0){
+if(data.most !== undefined){
+let data3 = data.most;
+const _errs8 = errors;
+if(!(((typeof data3 == "number") && (!(data3 % 1) && !isNaN(data3))) && (isFinite(data3)))){
+validate3466.errors = [{instancePath:instancePath+"/most",schemaPath:"#/properties/most/type",keyword:"type",params:{type: "integer"},message:"must be integer"}];
+return false;
+}
+if(errors === _errs8){
+if((typeof data3 == "number") && (isFinite(data3))){
+if(data3 > 9007199254740991 || isNaN(data3)){
+validate3466.errors = [{instancePath:instancePath+"/most",schemaPath:"#/properties/most/maximum",keyword:"maximum",params:{comparison: "<=", limit: 9007199254740991},message:"must be <= 9007199254740991"}];
+return false;
+}
+else {
+if(data3 < 1 || isNaN(data3)){
+validate3466.errors = [{instancePath:instancePath+"/most",schemaPath:"#/properties/most/minimum",keyword:"minimum",params:{comparison: ">=", limit: 1},message:"must be >= 1"}];
+return false;
+}
+}
+}
+}
+var valid0 = _errs8 === errors;
+}
+else {
+var valid0 = true;
+}
 }
 }
 }

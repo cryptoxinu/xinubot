@@ -1,4 +1,13 @@
-import type { ErrorCode, HelperParams, InputEvent, VmFileEntry, VmFileWhole, VmLook } from '@xinu/proto';
+import type {
+  ErrorCode,
+  HelperMethod,
+  HelperParams,
+  HelperResults,
+  InputEvent,
+  VmFileEntry,
+  VmFileWhole,
+  VmLook,
+} from '@xinu/proto';
 import { plainLine } from '../computers/status.ts';
 import type { FrameMeta } from '../computers/types.ts';
 import { XinuError } from '../errors.ts';
@@ -28,6 +37,18 @@ export interface GuestLeft {
 export const handsWait = (): XinuError =>
   new XinuError('unsupported', "a bot cannot work in the bot's Mac yet; the owner can look and use it");
 
+/** What a refusal from below is called here. Every other one is `tool_failed`. */
+const SAYS: Partial<Record<ErrorCode, string>> = {
+  unsupported: "this Xinu Host, or the bot's Mac, does not do this",
+  permission_missing: "Xinu Host does not allow this in the bot's Mac",
+  invalid_argument: "the bot's Mac does not know what this asks for",
+  not_found: "there is no such thing in the bot's Mac",
+  conflict: "the bot's Mac cannot do this now, or something of this name is there already",
+  timeout: "the bot's Mac did not answer in time",
+  outcome_unknown: "nobody knows whether the bot's Mac has done this",
+  node_offline: "the bot's Mac is not there now",
+};
+
 /** The name of an app as one plain line: it is the guest's own word, so it carries no address, no mark and no control. */
 const appName = (said: string): string => plainLine(said, APP_NAME);
 const appNames = (said: readonly string[]): string[] =>
@@ -44,19 +65,32 @@ export class GuestNode {
     this.#helper = helper;
   }
 
+  /** Of a refusal only its code counts. What it says may be a word of the guest's, so ours stands in its place. */
+  async #call<M extends HelperMethod>(m: M, p: HelperParams[M]): Promise<HelperResults[M]> {
+    try {
+      return await this.#helper.call(m, p);
+    } catch (error) {
+      const code = error instanceof XinuError ? error.code : 'tool_failed';
+      const says = SAYS[code];
+      throw says === undefined
+        ? new XinuError('tool_failed', "the bot's Mac could not do this")
+        : new XinuError(code, says);
+    }
+  }
+
   // -- The picture
 
   async subscribe(look: VmLook): Promise<void> {
-    await this.#helper.call('vm.subscribe', look);
+    await this.#call('vm.subscribe', look);
   }
   async want(look: VmLook): Promise<void> {
-    await this.#helper.call('vm.want', look);
+    await this.#call('vm.want', look);
   }
   async keyframe(attempt: number, look: number): Promise<void> {
-    await this.#helper.call('vm.keyframe', { attempt, look });
+    await this.#call('vm.keyframe', { attempt, look });
   }
   async close(attempt: number, look: number): Promise<void> {
-    await this.#helper.call('vm.close', { attempt, look });
+    await this.#call('vm.close', { attempt, look });
   }
   /** Null: this is no picture of ours. */
   picture(p: HelperParams['daemon.mac_frame']): GuestPicture | null {
@@ -74,38 +108,39 @@ export class GuestNode {
 
   /** Resolves once nothing but the owner's view and input is under way inside. */
   async freeze(attempt: number, gen: number, frozen: boolean): Promise<void> {
-    await this.#helper.call('vm.freeze', { attempt, gen, frozen });
+    await this.#call('vm.freeze', { attempt, gen, frozen });
   }
   async input(attempt: number, event: InputEvent): Promise<void> {
     if ('x' in event && !isOnScreen(event.x, event.y))
       throw new XinuError('invalid_argument', 'this place is not on the screen');
-    await this.#helper.call('vm.input', { attempt, event });
+    await this.#call('vm.input', { attempt, event });
   }
   async releaseAll(attempt: number): Promise<void> {
-    await this.#helper.call('vm.release_all', { attempt });
+    await this.#call('vm.release_all', { attempt });
   }
   async left(attempt: number): Promise<GuestLeft> {
-    const { secure, ownerApps } = await this.#helper.call('vm.look_check', { attempt });
+    const { secure, ownerApps } = await this.#call('vm.look_check', { attempt });
     return { isSecret: secure ?? null, hasOwnerApps: ownerApps ?? null };
   }
   async closeOwnerItems(attempt: number): Promise<void> {
-    await this.#helper.call('vm.close_owner_items', { attempt });
+    await this.#call('vm.close_owner_items', { attempt });
   }
   async note(attempt: number): Promise<{ before: string[]; after: string[] }> {
-    const { before, after } = await this.#helper.call('vm.note', { attempt });
+    const { before, after } = await this.#call('vm.note', { attempt });
     return { before: appNames(before), after: appNames(after) };
   }
 
   // -- The folder ~/Xinu. `files.ts` judges what these say.
 
   async files(attempt: number): Promise<VmFileEntry[]> {
-    return (await this.#helper.call('vm.file_list', { attempt })).entries;
+    return (await this.#call('vm.file_list', { attempt })).entries;
   }
-  fetch(attempt: number, name: string, hand: string): Promise<VmFileWhole> {
-    return this.#helper.call('vm.file_get', { attempt, name, hand });
+  /** `most`: Xinu Host counts what comes and stops there. */
+  fetch(attempt: number, name: string, hand: string, most: number): Promise<VmFileWhole> {
+    return this.#call('vm.file_get', { attempt, name, hand, most });
   }
   async lay(attempt: number, name: string, hand: string, whole: VmFileWhole): Promise<void> {
-    await this.#helper.call('vm.file_put', { attempt, name, hand, ...whole });
+    await this.#call('vm.file_put', { attempt, name, hand, ...whole });
   }
 }
 

@@ -68,6 +68,15 @@ test('file_labels.placed', async (t) => {
   const known = await ws.place(RUN, { quarantine: 'one', labels: from }, 'known.txt');
   const { origin, labels: noted } = ws.labelsOf(RUN, known);
   assert.deepEqual([origin, noted], ['untrusted', { ...from, untrusted: true }]);
+  // One of a bot's own Mac goes nowhere without what came with it.
+  const ofMac = `${RUN}-mac-00000000-0000-4000-8000-000000000001`;
+  put(join(s.dir.root, 'quarantine', ofMac), 'of the Mac');
+  for (const labels of [undefined, { ...from, private: false }, { ...from, spaces: [] }])
+    await assert.rejects(
+      ws.place(RUN, { quarantine: ofMac, ...(labels === undefined ? {} : { labels }) }, 'a'),
+      codeIs('invalid_argument'),
+    );
+  await ws.place(RUN, { quarantine: ofMac, labels: from }, 'of-the-mac.txt');
   assert.equal(statSync(join(root, script)).mode & 0o111, 0, 'a download cannot be started');
   await assert.rejects(ws.place(RUN, { quarantine: '../xinu.db' }, 'a'), codeIs('invalid_argument'));
 });

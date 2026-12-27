@@ -136,7 +136,7 @@ export const PATHS: Readonly<Record<string, Use>> = {
     OTHERS,
   ),
   ...all(
-    ['run/', 'previous/', 'update/', 'try/', 'backup/', 'backup-index.json', 'restore/', 'tmp/'],
+    ['run/', 'run/mac-files/', 'previous/', 'update/', 'try/', 'backup/', 'backup-index.json', 'restore/', 'tmp/'],
     OTHERS,
   ),
   'exports/': out(null, 'where an export itself is made'),

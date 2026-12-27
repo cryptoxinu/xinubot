@@ -138,6 +138,7 @@ export const PATHS: Readonly<Record<string, PathUse>> = {
   'runtimes/': { out: 'installed again, and the owner signs in again to what has its sign-in there' },
   'vm/': { out: 'installed again' },
   'run/': { out: 'belongs to a running process' },
+  'run/mac-files/': { out: "on its way to or from a bot's own Mac" },
   'previous/': { out: 'the release before this one' },
   'update/': { out: 'an update under way: its journal, the image and the copy that waits for the owner' },
   'try/': { out: 'a try-out: a second copy, which goes after 7 days (R-569)' },

@@ -3377,16 +3377,18 @@ public struct VmFiles: Codable, Sendable, Equatable {
   }
 }
 
-/// hand: the name under which the file is laid down in run/mac-files of the data folder, which Xinu Host knows by itself. No bytes of a file go through a line.
+/// hand: the name under which the file is laid down in run/mac-files of the data folder, which Xinu Host knows by itself. No bytes of a file go through a line. most: how many bytes may come. Xinu Host counts them as they arrive, whatever the guest said of the size; at one more it stops, removes what it has laid down and answers unsupported.
 public struct VmFileGetParams: Codable, Sendable, Equatable {
   public var attempt: Int
   public var name: String
   public var hand: String
+  public var most: Int
 
-  public init(attempt: Int, name: String, hand: String) {
+  public init(attempt: Int, name: String, hand: String, most: Int) {
     self.attempt = attempt
     self.name = name
     self.hand = hand
+    self.most = most
   }
 }
 
@@ -3401,7 +3403,7 @@ public struct VmFileWhole: Codable, Sendable, Equatable {
   }
 }
 
-/// The file lies under hand, as for vm.file_get. It counts in the guest only once size and digest are right.
+/// The file lies under hand, as for vm.file_get. It counts in the guest only once size and digest are right. A name that is taken in ~/Xinu, compared as the disk there compares, is a conflict, whatever stands under it: nothing is replaced and no link is followed, also when the name is taken while the bytes come.
 public struct VmFilePutParams: Codable, Sendable, Equatable {
   public var attempt: Int
   public var name: String

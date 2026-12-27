@@ -117,6 +117,11 @@ export interface ComputerSource {
   /** Every key and button that is down goes up. */
   releaseAll(id: ComputerId): Promise<void>;
   lookCheck(id: ComputerId): Promise<LookCheck>;
+  /**
+   * What may stand on a screen that outlives its state, asked while the computer is not awake: such as the one of a Mac that
+   * rests, or that nobody can reach. Without it nothing is there then.
+   */
+  left?(id: ComputerId): LookCheck;
   /** Only after the owner chose "Close it". */
   closeOwnerItems(id: ComputerId): Promise<void>;
   /** Origins or names of apps only. */

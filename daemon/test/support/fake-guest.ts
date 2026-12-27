@@ -13,6 +13,7 @@ import type {
 } from '@xinu/proto';
 import { XinuError } from '../../src/errors.ts';
 import type { Helper } from '../../src/helper/client.ts';
+import type { Clock } from '../../src/ports.ts';
 import type { FixtureMap } from './fake-helper.ts';
 
 const VIEW = [
@@ -23,13 +24,45 @@ const VIEW = [
 type Method = (typeof VIEW)[number];
 const isMethod = (m: HelperMethod): m is Method => (VIEW as readonly string[]).includes(m);
 
-/** Bytes that begin like a JPEG and hold these words, so that a test finds them again. */
-export const jpeg = (words: string): string =>
-  Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from(words)]).toString('base64');
+/** A picture of 16 by 16 points that every decoder reads. */
+const PICTURE = Buffer.from(
+  [
+    '/9j/4AAQSkZJRgABAQAASABIAAD/wAARCAAQABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QA',
+    'tRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6',
+    'Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJ',
+    'ytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQD',
+    'BAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElK',
+    'U1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX',
+    '2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9sAQwAPDw8PDw8aDw8aJBoaGiQxJCQkJDE+MTExMTE+Sz4+Pj4+PktLS0tLS0tLWlpaWlpa',
+    'aWlpaWl2dnZ2dnZ2dnZ2/9sAQwESExMeHB40HBw0e1RFVHt7e3t7e3t7e3t7e3t7e3t7e3t7e3t7e3t7e3t7e3t7e3t7e3t7e3t7',
+    'e3t7e3t7e3t7/90ABAAB/9oADAMBAAIRAxEAPwCGiiius5z/2Q==',
+  ].join(''),
+  'base64',
+);
+/** That picture with these words as its comment, so that a test finds them again. */
+export function jpeg(words: string): string {
+  const comment = Buffer.concat([Buffer.from([0xff, 0xfe, 0, 0]), Buffer.from(words)]);
+  comment.writeUInt16BE(comment.length - 2, 2);
+  return Buffer.concat([PICTURE.subarray(0, 2), comment, PICTURE.subarray(2)]).toString('base64');
+}
 export const wholeOf = (data: Uint8Array): VmFileWhole => ({
   bytes: data.byteLength,
   sha256: createHash('sha256').update(data).digest('hex'),
 });
+
+/** How long the real client waits for an answer of Xinu Host. */
+const CALL_MS = 10_000;
+const FILE_MS = 5 * 60_000;
+
+/** Calls of one kind that a test answers one by one, in the order in which they came. */
+export interface Held {
+  /** Those that wait for an answer. */
+  readonly waiting: number;
+  answer(): void;
+  fail(error: XinuError): void;
+  /** Answers all, and holds up no more. */
+  off(): void;
+}
 
 /** What `xinu-vm` and the helper inside a guest do for the view and for its one folder. A test plays the person and the apps. */
 export class FakeGuest implements Helper {
@@ -59,6 +92,11 @@ export class FakeGuest implements Helper {
   isOld = false;
   /** The data folder of the daemon. */
   root = '';
+  /** With one, whoever is silent is so for as long as the real client waits. */
+  clock: Clock | null = null;
+  /** The most that each file might have. */
+  readonly most: (number | undefined)[] = [];
+  readonly #held = new Map<HelperMethod, PromiseWithResolvers<undefined>[]>();
 
   get openLooks(): number {
     return this.looks.size;
@@ -82,7 +120,34 @@ export class FakeGuest implements Helper {
 
   async call<M extends HelperMethod>(m: M, p: HelperParams[M]): Promise<HelperResults[M]> {
     if (!isMethod(m)) throw new XinuError('unsupported', `${m} is not played`);
+    const held = this.#held.get(m);
+    if (held !== undefined) {
+      const turn = Promise.withResolvers<undefined>();
+      held.push(turn);
+      await turn.promise;
+    }
     return (await this.#answer(m, p as never)) as unknown as HelperResults[M];
+  }
+
+  hold(m: HelperMethod): Held {
+    const waiting: PromiseWithResolvers<undefined>[] = [];
+    this.#held.set(m, waiting);
+    const first = (): PromiseWithResolvers<undefined> => {
+      const turn = waiting.shift();
+      if (turn === undefined) throw new Error(`no ${m} waits`);
+      return turn;
+    };
+    return {
+      get waiting() {
+        return waiting.length;
+      },
+      answer: () => first().resolve(undefined),
+      fail: (error) => first().reject(error),
+      off: () => {
+        this.#held.delete(m);
+        for (const turn of waiting.splice(0)) turn.resolve(undefined);
+      },
+    };
   }
 
   /** The picture that a capture sends now. */
@@ -103,7 +168,12 @@ export class FakeGuest implements Helper {
 
   async #answer(m: Method, p: never): Promise<Json> {
     if (this.isOld) throw new XinuError('unsupported', 'not in this build');
-    if (this.isSilent) throw new XinuError('timeout', 'nobody answered in time');
+    if (this.isSilent) {
+      const { clock } = this;
+      const ms = m === 'vm.file_get' || m === 'vm.file_put' ? FILE_MS : CALL_MS;
+      if (clock !== null) await new Promise<void>((go) => void clock.setTimer(ms, go));
+      throw new XinuError('timeout', 'nobody answered in time');
+    }
     const ok = { ok: true };
     switch (m) {
       case 'vm.subscribe':
@@ -156,11 +226,13 @@ export class FakeGuest implements Helper {
         return { entries } as unknown as Json;
       }
       case 'vm.file_get': {
-        const { name, hand }: HelperParams['vm.file_get'] = p;
+        const { name, hand, most }: HelperParams['vm.file_get'] = p;
         this.orders.push(`get ${name}`);
+        this.most.push(most);
         await this.carrying();
         const data = this.folder.get(name);
         if (data === undefined) throw new XinuError('not_found', 'no such file');
+        if (data.byteLength > most) throw new XinuError('unsupported', 'more than it may have');
         const path = this.#hand(hand);
         const said = this.lays?.(path, data);
         if (this.lays === null) writeFileSync(path, data, { mode: 0o600 });
@@ -173,6 +245,9 @@ export class FakeGuest implements Helper {
         const data = readFileSync(this.#hand(hand));
         const whole = wholeOf(data);
         if (whole.bytes !== bytes || whole.sha256 !== sha256) throw new XinuError('tool_failed', 'not whole');
+        // The disk of a Mac takes two names for one that differ in capitals alone.
+        const isTaken = [...this.folder.keys()].some((n) => n.toLowerCase() === name.toLowerCase());
+        if (isTaken) throw new XinuError('conflict', 'this name is taken');
         this.folder.set(name, data);
         return ok;
       }

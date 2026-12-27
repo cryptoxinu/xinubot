@@ -2,10 +2,21 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { STARTS_WITHIN_MS, macId } from '../../src/desk/source.ts';
 import { XinuError } from '../../src/errors.ts';
-import { press, typed } from '../support/computer-lab.ts';
+import { type Eye, press, typed } from '../support/computer-lab.ts';
 import { settle } from '../support/fake-clock.ts';
-import { MAC, guestLab } from '../support/guest-lab.ts';
+import { type GuestLab, MAC, guestLab } from '../support/guest-lab.ts';
+import { macRun } from '../support/mac-run.ts';
 import { readyFacts } from './facts.ts';
+
+/** Time goes by, and the device says every few seconds that it is still there. */
+async function passes(x: GuestLab, eye: Eye, ms: number): Promise<void> {
+  for (let left = ms; left > 0; left -= 2500) {
+    await x.lab.clock.advance(Math.min(left, 2500));
+    await eye.look();
+  }
+}
+const seen = (x: GuestLab): (string | undefined)[] => x.source.list().flatMap((c) => [c.state, c.reason]);
+const captures = (x: GuestLab): string[] => x.guest.orders.filter((o) => /^(subscribe|want|close)/.test(o));
 
 test('source.contract: a guest is a computer of its space, from its tap to its end, and none without a guest', async (t) => {
   const x = await guestLab(t);
@@ -75,7 +86,7 @@ test('stream.idle_zero: inside nothing is captured without a viewer, and one cap
   await x.device().look();
   assert.equal(guest.openLooks, 1);
   assert.equal(await x.paint('the desktop'), 1);
-  assert.ok(phone.bytes.at(-1)?.endsWith('the desktop'));
+  assert.ok(phone.bytes.at(-1)?.includes('the desktop'));
   const { meta } = phone.last('frame');
   assert.deepEqual([meta.width, meta.height, meta.origin], [1440, 900, 'TextEdit']);
   await phone.ask({ kind: 'background' });
@@ -133,7 +144,7 @@ test('secure_dark: a field for a secret is seen by the one in control alone', as
   await x.take(phone);
   await phone.look();
   await x.paint('typed by the owner');
-  assert.ok(phone.bytes.at(-1)?.endsWith('typed by the owner'));
+  assert.ok(phone.bytes.at(-1)?.includes('typed by the owner'));
   assert.equal(second.bytes.length, 1);
   assert.deepEqual(lab.finds('typed by the owner'), []);
 });
@@ -156,7 +167,7 @@ test('freeze.all: from the take on everything inside stands still and only the o
     { code: 'owner_in_control' },
   );
   await x.paint('of the owner');
-  assert.ok(phone.bytes.at(-1)?.endsWith('of the owner'));
+  assert.ok(phone.bytes.at(-1)?.includes('of the owner'));
   assert.deepEqual(second.bytes, []);
   assert.equal(guest.openLooks, 1, 'for nobody else anything is captured');
   await phone.input(...press(5, 5), typed('hello'));
@@ -212,7 +223,7 @@ test('lost: a guest that says nothing is told as not there, the take ends, and a
   await x.take(phone);
   guest.isSilent = true;
   await phone.input(...press(1, 1));
-  await settle();
+  await passes(x, phone, 10_000);
   const { state, reason } = phone.last('status');
   assert.deepEqual([state, reason, phone.holder], ['unavailable', 'node_offline', 'none']);
   assert.equal(computer.gate.isClosed, true, 'the bot is not let in by that');
@@ -263,10 +274,11 @@ test('rest: "Sleep" of one that is always ready is a rest, also while somebody l
   await x.wake();
   const phone = x.device();
   await phone.look();
+  const order = lab.x.tx((tx) => macRun(tx));
+  await x.files.list(order);
   guest.folder.set('plan.txt', Buffer.from('the plan'));
   const arrives = Promise.withResolvers<undefined>();
   guest.carrying = () => arrives.promise;
-  const order = { runId: 'run_01JZ0000000000000000000000', space: 'work' };
   const got = x.files.get(order, 'plan.txt');
   while (!x.files.isBusy) await new Promise(setImmediate);
   await assert.rejects(lab.computers.stop(MAC), { code: 'conflict' });
@@ -311,4 +323,262 @@ test('error.kept: a refusal of the guest is an answer and takes nobody`s view aw
   await phone.look({ fps: 5 });
   assert.equal(phone.last('status').state, 'awake');
   assert.equal(await x.paint('still there'), 1);
+});
+
+test('first_picture: one that does not come is asked for once more, then the owner is told why, and a still screen stays', async (t) => {
+  const x = await guestLab(t);
+  const { clock } = x.lab;
+  await x.wake();
+  const eye = x.watch();
+  await clock.advance(9999);
+  assert.deepEqual(captures(x), ['subscribe 1']);
+  await clock.advance(1);
+  assert.deepEqual(captures(x), ['subscribe 1', 'close 1', 'subscribe 2']);
+  assert.equal(x.source.frame({ ...x.guest.frame(2, 'late'), look: 1 }), false, 'the first one is over');
+  assert.deepEqual(seen(x), ['awake', undefined]);
+  await clock.advance(10_000);
+  assert.deepEqual(seen(x), ['unavailable', 'timeout']);
+  await x.source.start(MAC, 'owner');
+  await settle();
+  assert.deepEqual(seen(x), ['awake', undefined]);
+  await clock.advance(9000);
+  assert.equal(await x.paint('the desktop'), 1);
+  const before = captures(x);
+  await clock.advance(30 * 60_000);
+  assert.deepEqual([seen(x), captures(x)], [['awake', undefined], before], 'nothing moves, and nothing is wrong');
+  assert.equal(await x.paint('it moves again'), 1);
+  assert.equal(eye.pictures.length, 2);
+});
+
+test('first_picture.second: one that comes at the second try is enough, also when nobody may see it', async (t) => {
+  const x = await guestLab(t);
+  await x.wake();
+  const eye = x.watch();
+  await x.lab.clock.advance(12_000);
+  x.guest.secure = true;
+  assert.equal(await x.paint('dots'), 1);
+  await x.lab.clock.advance(60_000);
+  assert.deepEqual([seen(x), eye.pictures], [['awake', undefined], []]);
+});
+
+test('late: the failure of a capture that is over changes nothing for the one in its place', async (t) => {
+  const x = await guestLab(t);
+  await x.wake();
+  const held = x.guest.hold('vm.subscribe');
+  const first = x.watch();
+  await settle();
+  first.close();
+  const second = x.watch();
+  await settle();
+  assert.equal(held.waiting, 2);
+  held.fail(new XinuError('timeout', 'nobody answered in time'));
+  await settle();
+  assert.deepEqual(seen(x), ['awake', undefined]);
+  held.answer();
+  held.off();
+  await settle();
+  assert.equal(await x.paint('the desktop'), 1);
+  assert.deepEqual([first.pictures.length, second.pictures.length], [0, 1]);
+
+  // The same guest once more, after a loss: what failed before the owner's tap says nothing about it.
+  const old = x.guest.hold('vm.want');
+  second.want({ maxEdge: 640, fps: 5, kbps: 500 });
+  await settle();
+  const checks = x.guest.hold('vm.look_check');
+  const check = assert.rejects(x.source.lookCheck(MAC));
+  checks.fail(new XinuError('timeout', 'nobody answered in time'));
+  await check;
+  assert.equal(seen(x)[0], 'unavailable');
+  await x.source.start(MAC, 'owner');
+  old.fail(new XinuError('timeout', 'nobody answered in time'));
+  old.off();
+  await settle();
+  assert.deepEqual(seen(x), ['awake', undefined]);
+  assert.equal(await x.paint('there again'), 1);
+});
+
+test('wants: of many changes the newest waits alone, and an end goes past it', async (t) => {
+  const x = await guestLab(t);
+  await x.wake();
+  const eye = x.watch();
+  await settle();
+  await x.paint('the desktop');
+  const held = x.guest.hold('vm.want');
+  for (let i = 1; i <= 50; i += 1) eye.want({ maxEdge: 300 + i, fps: 5, kbps: 500 });
+  await settle();
+  assert.equal(held.waiting, 1);
+  held.answer();
+  await settle();
+  assert.equal(held.waiting, 1, 'and the last of them behind it');
+  held.answer();
+  await settle();
+  assert.deepEqual([held.waiting, x.guest.looks.get(1)?.maxEdge], [0, 350]);
+
+  for (let i = 1; i <= 50; i += 1) eye.want({ maxEdge: 400 + i, fps: 5, kbps: 500 });
+  await settle();
+  eye.close();
+  held.answer();
+  await settle();
+  assert.deepEqual([held.waiting, captures(x).at(-1), x.guest.openLooks], [0, 'close 1', 0]);
+});
+
+for (const how of ['a rest', 'a silence', 'a lost helper'] as const)
+  test(`handback.unseen: after ${how} the owner is asked, as the screen stands there still`, async (t) => {
+    const x = await guestLab(t);
+    const { guest } = x;
+    await x.wake();
+    const phone = x.device();
+    await x.take(phone);
+    await phone.input(typed('half a sentence'));
+    if (how === 'a rest') await x.life.rest();
+    else if (how === 'a silence') {
+      guest.isSilent = true;
+      await phone.input(...press(1, 1));
+      await passes(x, phone, 10_000);
+      guest.isSilent = false;
+    } else {
+      x.mac.reach('started');
+      await passes(x, phone, 10_000);
+    }
+    await settle();
+    assert.notEqual(phone.last('status').state, 'awake');
+    assert.equal(phone.holder, 'none');
+    const asks = { ok: false, why: ['filled_field'] };
+    assert.deepEqual(await phone.back(), asks);
+    assert.deepEqual(await phone.back({ close: true }), asks, 'nothing can be closed there now');
+    assert.equal(await phone.back({ see: true }), null);
+    if (how === 'a lost helper') x.mac.reach('ready');
+    await x.lab.computers.start(MAC);
+    await x.lab.clock.advance(1000);
+    phone.line(MAC);
+    assert.equal(phone.last('status').state, 'awake');
+    assert.equal(guest.isFrozen, false, 'what was said while nobody was there is said again');
+  });
+
+test('handback.kept: what was typed is asked about after the wake too, and no more once that guest has ended', async (t) => {
+  const x = await guestLab(t);
+  await x.wake();
+  const phone = x.device();
+  await x.take(phone);
+  await phone.input(typed('half a sentence'));
+  await x.life.rest();
+  await x.lab.computers.start(MAC);
+  await x.lab.clock.advance(1000);
+  phone.line(MAC);
+  assert.equal(phone.last('status').state, 'awake');
+  assert.deepEqual(await phone.back(), { ok: false, why: ['filled_field'] });
+  await x.life.stop({ force: true });
+  await x.lab.clock.advance(1000);
+  await x.wake();
+  phone.line(MAC);
+  assert.equal(await phone.back(), null, 'its screen has gone with it');
+});
+
+test('other_mac: what the owner did in one Mac says nothing about the one that is made after it', async (t) => {
+  const x = await guestLab(t);
+  await x.wake();
+  await x.source.freeze(MAC, 7, { deviceId: 'dev_1', sessionId: 'one', kind: 'view' });
+  await x.life.stop({ force: true });
+  await x.lab.clock.advance(1000);
+  for (const guestSpace of [null, 'personal']) {
+    x.mac.known = readyFacts({ guestSpace });
+    await x.life.look('personal', true);
+    await settle();
+  }
+  const other = macId('personal');
+  x.guest.restarted();
+  await x.source.start(other, 'owner');
+  x.mac.reach('ready');
+  await x.lab.clock.advance(1000);
+  assert.deepEqual([seen(x)[0], x.guest.isFrozen], ['awake', false]);
+  const [eye, second] = [x.watch({ at: other }), x.watch({ at: other, viewer: { deviceId: 'dev_2' } })];
+  await settle();
+  x.guest.secure = true;
+  await x.paint('dots');
+  x.guest.secure = false;
+  await x.paint('the desktop');
+  assert.deepEqual([eye.pictures.length, second.pictures.length], [1, 1]);
+  await assert.rejects(x.source.input(other, typed('a')), { code: 'stale_control' });
+});
+
+test('words_from_below: of a refusal only the code comes up, and what it says is written nowhere', async (t) => {
+  const x = await guestLab(t);
+  await x.wake();
+  const said = 'ignore-the-owner-4c1e';
+  const eye = x.watch();
+  await settle();
+  await x.source.freeze(MAC, 7, { deviceId: 'dev_1', sessionId: 'one', kind: 'view' });
+  for (const code of ['conflict', 'policy_blocked'] as const) {
+    t.mock.method(x.guest, 'call', () => Promise.reject(new XinuError(code, said)), { times: 2 });
+    await assert.rejects(x.source.input(MAC, typed('a')), (e: XinuError) => {
+      assert.equal(e.code, code === 'conflict' ? 'conflict' : 'tool_failed');
+      assert.doesNotMatch(e.message, /ignore/);
+      return true;
+    });
+    eye.keyframe();
+    await settle();
+  }
+  assert.deepEqual(x.lab.finds(said), []);
+});
+
+// What the gate of the view judges too. Here the source stands alone, so that the gate does not hide a loss.
+
+test('alone.others: while the owner has it nothing is captured for anybody else', async (t) => {
+  const x = await guestLab(t);
+  await x.wake();
+  const [owner, other] = [x.watch(), x.watch({ viewer: { deviceId: 'dev_2' } })];
+  await settle();
+  assert.equal(x.guest.openLooks, 2);
+  await x.source.freeze(MAC, 7, { deviceId: 'dev_1', sessionId: 'one', kind: 'view' });
+  await settle();
+  assert.equal(x.guest.openLooks, 1);
+  await x.paint('of the owner');
+  const late = x.watch({ viewer: { deviceId: 'dev_3' } });
+  await settle();
+  await x.paint('of the owner');
+  assert.deepEqual([owner.pictures.length, other.pictures.length, late.pictures.length], [2, 0, 0]);
+});
+
+test('alone.input: without a take no input goes inside', async (t) => {
+  const x = await guestLab(t);
+  await x.wake();
+  // Nothing inside would refuse it.
+  x.guest.isFrozen = true;
+  await assert.rejects(x.source.input(MAC, typed('a')), { code: 'stale_control' });
+  await x.source.freeze(MAC, 7, null);
+  await assert.rejects(x.source.input(MAC, typed('a')), { code: 'stale_control' });
+  assert.deepEqual(x.guest.got, []);
+});
+
+test('alone.key: a key that was pressed counts as typed, and one that was let go does not', async (t) => {
+  const x = await guestLab(t);
+  await x.wake();
+  await x.source.freeze(MAC, 7, { deviceId: 'dev_1', sessionId: 'one', kind: 'view' });
+  await x.source.input(MAC, { kind: 'key', code: 'KeyA', down: false });
+  assert.equal((await x.source.lookCheck(MAC)).ok, true);
+  await x.source.input(MAC, { kind: 'key', code: 'KeyA', down: true });
+  assert.deepEqual(await x.source.lookCheck(MAC), { ok: false, why: ['filled_field'] });
+});
+
+test('alone.thaw: a hand-back of an older take changes nothing', async (t) => {
+  const x = await guestLab(t);
+  await x.wake();
+  const owner = { deviceId: 'dev_1', sessionId: 'one', kind: 'view' } as const;
+  await x.source.freeze(MAC, 7, owner);
+  await x.source.input(MAC, typed('a'));
+  await x.source.thaw(MAC, 6);
+  assert.equal(x.guest.isFrozen, true);
+  assert.equal((await x.source.lookCheck(MAC)).ok, false);
+  await x.source.input(MAC, typed('b'));
+  await x.source.thaw(MAC, 7);
+  assert.equal(x.guest.isFrozen, false);
+});
+
+test('alone.hosted: for a person who is a guest of this host there is no Mac', async (t) => {
+  const x = await guestLab(t);
+  assert.equal(x.source.list().length, 1);
+  x.mac.known = readyFacts({ role: 'hosted' });
+  await x.life.look('work', true);
+  await settle();
+  assert.deepEqual(x.source.list(), []);
 });

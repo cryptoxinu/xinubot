@@ -341,7 +341,8 @@ export class Gate {
       await this.#frozen.catch(() => undefined);
       let check = await this.#look();
       const knows = (): boolean => check.why.every((w) => this.#shown.includes(w));
-      if (!check.ok && o.close === true && knows()) {
+      // In one that is not awake nothing can be closed. What stands there waits for the owner's word.
+      if (!check.ok && o.close === true && knows() && this.#p.info()?.state === 'awake') {
         await source.closeOwnerItems(id);
         check = await this.#look();
       }
@@ -371,7 +372,7 @@ export class Gate {
   }
   async #look(): Promise<LookCheck> {
     const { id, source, info, log } = this.#p;
-    if (info()?.state !== 'awake') return { ok: true, why: [] };
+    if (info()?.state !== 'awake') return source.left?.(id) ?? { ok: true, why: [] };
     try {
       return await source.lookCheck(id);
     } catch (e) {
