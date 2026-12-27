@@ -105,7 +105,12 @@ function* bare(sql: string): Generator<{ at: number; column: string }> {
     left = left.replace(pattern, blank);
   };
   // A new row: each sealed column has a sealed value, or none.
-  const row = /\bINTO\s+\w+\s*\(([^()]*)\)\s*VALUES\s*\(((?:[^()]|\([^()]*\))*)\)/i.exec(sql);
+  const row =
+    /\bINTO\s+\w+\s*\(([^()]*)\)\s*VALUES\s*\(((?:[^()]|\([^()]*\))*)\)/i.exec(sql) ??
+    // A single projection in a migration. Leave the source expressions for the read checks below.
+    (/\b(?:UNION|INTERSECT|EXCEPT)\b/i.test(sql)
+      ? null
+      : /\bINTO\s+\w+\s*\(([^()]*)\)\s*SELECT\s+([\s\S]+?)\s+FROM\b/i.exec(sql));
   if (row !== null) {
     const values = parts(row[2] ?? '');
     for (const [i, column] of parts(row[1] ?? '').entries()) {
@@ -114,6 +119,16 @@ function* bare(sql: string): Generator<{ at: number; column: string }> {
       }
     }
     drop(/\bINTO\s+\w+\s*\([^()]*\)/i);
+    // The two inputs must be copies of the same sealed column, never a fallback literal.
+    const table = /\bINTO\s+(\w+)/i.exec(row[0])?.[1];
+    if (table !== undefined) {
+      for (const column of COLUMNS[table]?.sealed ?? []) {
+        const kept = `(?:${table}\\.)?${column}`;
+        const incoming = `excluded\\.${column}`;
+        const pair = `(?:${kept}\\s*,\\s*${incoming}|${incoming}\\s*,\\s*${kept})`;
+        drop(new RegExp(`\\b${column}\\s*=\\s*coalesce\\(\\s*${pair}\\s*\\)\\s*$`, 'i'));
+      }
+    }
   }
   drop(new RegExp(`\\bopened\\s*\\(\\s*(?:\\w+\\.)?(?:${names})\\s*\\)`, 'gi'));
   drop(new RegExp(`\\bAS\\s+(?:${names})\\b`, 'gi'));
