@@ -11,6 +11,7 @@ import { HostMac } from '../../src/desk/host-mac.ts';
 import { macModule } from '../../src/desk/module.ts';
 import { REST_MS } from '../../src/desk/lifecycle.ts';
 import { MOST_HOSTS } from '../../src/desk/pace.ts';
+import { MacReady } from '../../src/desk/ready.ts';
 import { MOST_MEMORY_BYTES } from '../../src/desk/size.ts';
 import type { FixtureMap } from '../support/fake-helper.ts';
 import { FakeProxy } from '../support/fake-mac.ts';
@@ -551,6 +552,70 @@ for (const by of ['notification', 'poll']) {
     }
   });
 }
+
+test('home.discovery: a successful poll cancels the startup retry', async (t) => {
+  const first = Promise.withResolvers<void>();
+  t.mock.method(
+    HostMac.prototype,
+    'facts',
+    () => {
+      first.resolve();
+      return Promise.reject(new Error('startup failed'));
+    },
+    { times: 1 },
+  );
+  const { d, vm } = await lab(t, { hasWay: true, about: EMPTY });
+  await first.promise;
+  const life = d.host.port('ownMac');
+  await life.look('work');
+  vm.about = { guestSpace: 'work' };
+  const { mock } = t.mock.method(life, 'look');
+  await d.waited(60_000);
+  assert.equal(mock.callCount(), 0);
+  assert.equal(life.facts?.guestSpace, null);
+});
+
+test('home.discovery: a poll carries a pending guest change once and deletion cancels readiness', async (t) => {
+  const { d, vm } = await lab(t);
+  await until('the guest is known', () => d.host.port('ownMac').facts?.guestSpace === 'work');
+  await allowed(d);
+  await set(d, 'mac:work:always_ready', { memoryMb: 4096, quietHour: 4 });
+  await until('the guest starts', () => vm.run !== null);
+  await d.mac.call('daemon.mac_stop', { force: true });
+  await until('the guest stops', () => d.host.port('ownMac').state === 'off');
+
+  const entered = Promise.withResolvers<void>();
+  const late = Promise.withResolvers<ReturnType<typeof readyFacts>>();
+  t.mock.method(
+    HostMac.prototype,
+    'facts',
+    () => {
+      entered.resolve();
+      return late.promise;
+    },
+    { times: 1 },
+  );
+  const { mock } = t.mock.method(MacReady.prototype, 'goOn');
+  const changed = d.mac.call('daemon.mac_changed', {});
+  await entered.promise;
+  const poll = () => d.host.port('ownMac').look('work');
+  await poll();
+  assert.equal(mock.callCount(), 1);
+  await until('the poll resumes the guest', () => vm.starts.length === 2);
+  late.resolve(readyFacts({ guestSpace: null }));
+  await changed;
+  assert.equal(mock.callCount(), 1);
+  assert.equal(d.host.port('ownMac').facts?.guestSpace, 'work');
+
+  vm.about = EMPTY;
+  await poll();
+  vm.run = null;
+  await until('the guest is gone', () => d.host.port('ownMac').attempt === null);
+  const starts = t.mock.method(d.host.port('ownMac'), 'start');
+  await d.waited(2 * 60_000);
+  assert.equal(starts.mock.callCount(), 0, 'no minute timer tries to start a deleted guest');
+  assert.equal(mock.callCount(), 1);
+});
 
 test('home.unknown: Health says it in one line, and after a day no guest starts', async (t) => {
   const x = await lab(t);

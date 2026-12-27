@@ -54,7 +54,7 @@ export interface MacParts {
   /** Null, or a keeper without a size: the guest runs in spare hours. */
   keeper?: () => MacKeeper;
   /** Only the latest reply, from any caller. Null means this host cannot run a guest. */
-  onFacts?: (facts: MacFacts | null) => void;
+  onFacts?: (facts: MacFacts | null, changed: boolean) => void;
   /** The third attempt in a row has failed: one card names the button "Set Back" at the Mac. */
   onBroken(): void;
 }
@@ -132,7 +132,9 @@ export class MacLife {
   #cuts = 0;
   #cutBy: Refusal = GOING;
   #facts: MacFacts | null = null;
-  #latestLook = 0;
+  #lastLook = 0;
+  #acceptedLook = 0;
+  readonly #changes = new Set<number>();
   #isClosed = false;
   /** The place among the large parts that stays taken between two guests that are always ready. */
   #place: { memoryMb: number; giveBack: () => void } | null = null;
@@ -173,6 +175,7 @@ export class MacLife {
   /** The daemon ends: nothing is looked at any more. Xinu Host ends the guest when the channel closes. */
   close(): void {
     this.#isClosed = true;
+    this.#changes.clear();
     this.#cut(refuse('conflict', 'Xinu Bot is ending'));
     this.#now?.limit?.cancel();
     this.#now?.look?.cancel();
@@ -180,29 +183,41 @@ export class MacLife {
   }
 
   /** Looks anew, as after the page at the Mac has made, set back or deleted a guest. */
-  async look(space: string, onAccepted?: () => void): Promise<MacFacts> {
-    const request = ++this.#latestLook;
+  async look(space: string, changed = false): Promise<MacFacts> {
+    const request = ++this.#lastLook;
+    if (changed) this.#changes.add(request);
     let facts: MacFacts;
     try {
       facts = await this.#p.machine.facts(space);
     } catch (error) {
-      if (!this.#isClosed && request === this.#latestLook && isNotHere(error)) this.#p.onFacts?.(null);
+      if (isNotHere(error)) this.#accept(request, null);
+      else this.#changes.delete(request);
       throw error;
     }
-    // An older answer still belongs to its caller, but must not undo a later guest change.
-    if (!this.#isClosed && request === this.#latestLook) {
-      this.#facts = facts;
-      this.#p.onFacts?.(facts);
-      onAccepted?.();
-    }
+    this.#accept(request, facts);
     return facts;
+  }
+
+  #accept(request: number, facts: MacFacts | null): void {
+    // A timeout tells us nothing. Only a newer answer can supersede this one.
+    if (this.#isClosed || request <= this.#acceptedLook) return;
+    this.#acceptedLook = request;
+    this.#facts = facts;
+    // A poll begun after a change can confirm it first. Consume it before readiness can ask again.
+    let changed = false;
+    for (const change of this.#changes) {
+      if (change > request) break;
+      this.#changes.delete(change);
+      changed = true;
+    }
+    this.#p.onFacts?.(facts, changed);
   }
 
   /** At the start of the daemon: a guest that an earlier one left running is shut down. It has no way out any more. */
   async begin(): Promise<void> {
-    if (this.#isKnown) return;
+    if (this.#isClosed || this.#isKnown) return;
     const found = await this.#p.machine.status();
-    if (this.#isKnown) return;
+    if (this.#isClosed || this.#isKnown) return;
     this.#isKnown = true;
     if (isGone(found) || found.attempt === null) return;
     this.#lastId = found.attempt;
@@ -615,11 +630,11 @@ export class MacLife {
   async #lookAt(of: Attempt): Promise<void> {
     try {
       const said = await this.#p.machine.status();
-      if (this.#now !== of) return;
+      if (this.#isClosed || this.#now !== of) return;
       of.silent = 0;
       this.#heard(of, said);
     } catch (error) {
-      if (this.#now !== of) return;
+      if (this.#isClosed || this.#now !== of) return;
       this.#p.log.error('desk.status', error);
       if (++of.silent === LOST_AFTER) void this.#lost(of);
     }

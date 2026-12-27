@@ -52,14 +52,15 @@ export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}):
   let home: HomeSeen;
   let isStopped = false;
   let unhook = (): void => undefined;
+  let hasBegun = false;
   let again: { cancel(): void } | null = null;
   /** Null: nobody has said yet. */
   let isThere: boolean | null = null;
+  let guestSpace: string | null = null;
 
-  // Only explicit refreshes drive readiness. Keeping a guest ready can itself ask for facts.
   const look = async (changed = false): Promise<void> => {
     try {
-      await life.look(ANY_SPACE, () => (changed ? ready.goOn() : ready.look()));
+      if (!isStopped) await life.look(ANY_SPACE, changed);
     } catch (error) {
       if (!(error instanceof XinuError) || error.code !== 'unsupported') throw error;
     }
@@ -91,13 +92,20 @@ export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}):
         isPaused: () => store().readTx(isPaused),
         isEnabled,
         keeper: () => ready,
-        onFacts(facts) {
+        onFacts(facts, changed) {
+          // A poll can settle discovery while startup is waiting to retry. Status still needs its own answer.
+          if (hasBegun) again?.cancel();
+          const previous = guestSpace;
+          guestSpace = facts?.guestSpace ?? null;
           // A closed volume belongs on the purge card, but only a confirmed guest needs discovery.
-          const hasGuest = facts !== null && facts.guestSpace !== null;
+          const hasGuest = guestSpace !== null;
           isThere = hasGuest || facts?.place === 'closed';
           if (hasGuest) void home.begin();
           else home.stop();
           if (facts !== null) sawOs(store(), h.clock, facts);
+          // Keeping a guest ready asks for facts itself. Only a change needs another decision.
+          if (changed) ready.goOn();
+          else if (previous !== guestSpace) ready.look();
         },
         onBroken: () => void store().tx((t) => putNotice(t, { code: 'own_mac_broken', text: BROKEN })),
       });
@@ -144,10 +152,12 @@ export function macModule(o: { proxy?: MacProxy; isMakingOpen?: boolean } = {}):
       const find = async (): Promise<void> => {
         try {
           await life.begin();
-          await look();
+          hasBegun = true;
+          if (isThere === null) await look();
         } catch (error) {
           h.log.error('desk.look', error);
-          if (!isStopped) again = h.clock.setTimer(AGAIN_MS, () => void find());
+          if (!isStopped && (!hasBegun || isThere === null))
+            again = h.clock.setTimer(AGAIN_MS, () => void find());
         }
       };
       // Nobody waits for it: a Xinu Host that is slow holds up no other part.

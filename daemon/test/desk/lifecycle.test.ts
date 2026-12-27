@@ -4,11 +4,13 @@ import {
   BACK_MS,
   IDLE_MS,
   MacLife,
+  type MacParts,
   PAUSE_MS,
   READY_MS,
   SHUTDOWN_MS,
   type StartAnswer,
 } from '../../src/desk/lifecycle.ts';
+import { XinuError } from '../../src/errors.ts';
 import { GB } from '../../src/desk/room.ts';
 import { FakeClock } from '../support/fake-clock.ts';
 import { FakeMac, FakeProxy, FakeRoom, SHUTS_DOWN_MS } from '../support/fake-mac.ts';
@@ -31,12 +33,13 @@ function lab() {
     broken: 0,
     errors: [] as string[],
   };
-  const daemon = (): MacLife =>
+  const daemon = (onFacts: NonNullable<MacParts['onFacts']> = () => undefined): MacLife =>
     new MacLife({
       ...{ clock, admission: room, proxy, machine: mac, kept },
       log: { info: () => undefined, error: (event) => void x.errors.push(event) },
       isPaused: () => x.isPaused,
       isEnabled: () => x.isEnabled,
+      onFacts,
       onBroken: () => void x.broken++,
     });
   return Object.assign(x, { daemon, life: daemon() });
@@ -64,6 +67,76 @@ async function awake(x: Lab): Promise<number> {
 const code = (a: StartAnswer): string => (a.ok ? 'started' : a.code);
 /** The orders without their numbers. */
 const orders = (x: Lab): string[] => x.mac.orders.map((o) => o.split(' ')[0] ?? '');
+
+for (const failsFirst of [true, false]) {
+  test(`lifecycle: deletion survives a newer timeout that settles ${failsFirst ? 'first' : 'last'}`, async () => {
+    const { clock, mac, life } = lab();
+    await life.look('work');
+    mac.known = readyFacts({ guestSpace: null });
+    const deletion = Promise.withResolvers<void>();
+    mac.beforeFacts = () => deletion.promise;
+    const changed = life.look('work', true);
+    const timeout = Promise.withResolvers<void>();
+    mac.beforeFacts = () => timeout.promise;
+    const poll = assert.rejects(life.look('work'), /timed out/);
+    clock.setTimer(failsFirst ? 1 : 2, () => timeout.reject(new XinuError('timeout', 'timed out')));
+    clock.setTimer(failsFirst ? 2 : 1, () => deletion.resolve());
+    await clock.advance(2);
+    await Promise.all([changed, poll]);
+    assert.equal(life.state, 'not_configured');
+    assert.equal(life.facts?.guestSpace, null);
+  });
+}
+
+test('lifecycle: unsupported clears the guest and outranks a late success', async () => {
+  const { clock, mac, daemon } = lab();
+  const seen: (string | null)[] = [];
+  const life = daemon((facts) => void seen.push(facts?.guestSpace ?? null));
+  await life.look('work');
+  const late = Promise.withResolvers<void>();
+  mac.beforeFacts = () => late.promise;
+  const old = life.look('work');
+  mac.beforeFacts = () => Promise.reject(new XinuError('unsupported', 'no guest support'));
+  await assert.rejects(life.look('work'), /no guest support/);
+  clock.setTimer(1, () => late.resolve());
+  await clock.advance(1);
+  assert.equal((await old).guestSpace, 'work');
+  assert.equal(life.facts, null);
+  assert.deepEqual(seen, ['work', null]);
+});
+
+test('lifecycle: late unsupported cannot clear a newer guest', async () => {
+  const { clock, mac, daemon } = lab();
+  const seen: (string | null)[] = [];
+  const life = daemon((facts) => void seen.push(facts?.guestSpace ?? null));
+  const late = Promise.withResolvers<void>();
+  mac.beforeFacts = () => late.promise;
+  const old = assert.rejects(life.look('work'), /no guest support/);
+  mac.beforeFacts = () => Promise.resolve();
+  await life.look('work');
+  clock.setTimer(1, () => late.reject(new XinuError('unsupported', 'no guest support')));
+  await clock.advance(1);
+  await old;
+  assert.equal(life.state, 'off');
+  assert.deepEqual(seen, ['work']);
+});
+
+test('lifecycle: late success and unsupported after close publish nothing', async () => {
+  const { clock, mac, daemon } = lab();
+  const life = daemon(() => assert.fail('published after close'));
+  const late = Promise.withResolvers<void>();
+  mac.beforeFacts = () => late.promise;
+  const old = life.look('work');
+  const unsupported = Promise.withResolvers<void>();
+  mac.beforeFacts = () => unsupported.promise;
+  const poll = assert.rejects(life.look('work'), /no guest support/);
+  life.close();
+  clock.setTimer(1, () => late.resolve());
+  clock.setTimer(2, () => unsupported.reject(new XinuError('unsupported', 'no guest support')));
+  await clock.advance(2);
+  await Promise.all([old, poll]);
+  assert.equal(life.facts, null);
+});
 
 test('lifecycle: two that ask at once get one start; it is ready only with a desktop and the relay', async () => {
   const x = lab();
