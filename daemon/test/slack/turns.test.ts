@@ -16,7 +16,10 @@ const ready = async (t: TestContext): Promise<{ x: SlackTest; account: string }>
   putDigestAutomation(x);
   return { x, account: await x.link() };
 };
-const digestOf = async (x: SlackTest, state: Json | undefined): Promise<{ run: string; digest: SlackDigest }> => {
+const digestOf = async (
+  x: SlackTest,
+  state: Json | undefined,
+): Promise<{ run: string; digest: SlackDigest }> => {
   const run = runWith(x, state);
   const { digest } = await x.soon(x.slackPort.unread.read(run, (state as { id: string }).id));
   return { run, digest };
@@ -122,7 +125,7 @@ test('digest.takes_turns: of 450 conversations each is read within a few digests
   let state: Json = null;
   for (let n = 0; n < 4 && counts() < ids.length; n += 1) {
     const found = await look(state);
-    const known = Object.keys(state === null ? {} : rangesOf(state));
+    const known: string[] = Object.keys(state === null ? {} : rangesOf(state));
     state = found.state ?? null;
     if (found.wake)
       for (const [id, times] of toldOf((await digestOf(x, found.state)).digest))

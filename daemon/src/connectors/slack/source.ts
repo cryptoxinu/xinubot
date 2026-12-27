@@ -66,12 +66,12 @@ interface State extends Armed {
   /** Conversations with more starts of threads than one look reads. Those further back are gone through over several looks. */
   older?: Record<string, Older>;
 }
-interface Older {
+type Older = {
   /** Up to here no reply in any of its older threads was missed. */
   since: string;
   /** The round that goes on: which starts are still to be looked at, and what `since` is after it. */
   round?: { before: string; next: string };
-}
+};
 interface Under {
   a: Account;
   binding: number;
@@ -248,10 +248,12 @@ export class SlackSource implements TriggerSource<ByMessage> {
     const there = new Map(all.map((of) => [of.id, of]));
     for (const id of [...older.keys()]) if (!there.has(id)) older.delete(id);
     for (let n = 0; n < OLDER_PAGES; n += 1) {
-      const [first] = [...older].toSorted(([, x], [, y]) => compareTs(x.since, y.since)).flatMap(([id, x]) => {
-        const of = there.get(id);
-        return of === undefined || x.round === undefined ? [] : [{ of, since: x.since, round: x.round }];
-      });
+      const [first] = [...older]
+        .toSorted(([, x], [, y]) => compareTs(x.since, y.since))
+        .flatMap(([id, x]) => {
+          const of = there.get(id);
+          return of === undefined || x.round === undefined ? [] : [{ of, since: x.since, round: x.round }];
+        });
       if (first === undefined) return;
       const { of, since, round } = first;
       try {
