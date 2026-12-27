@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
-import { changeRow, insertRow, signInOf } from '../../src/connections/rows.ts';
+import { changeRow, insertRow, type RowPatch, signInOf } from '../../src/connections/rows.ts';
 import type { Connections } from '../../src/connections/service.ts';
 import { githubAccess } from '../../src/connectors/github/access.ts';
 import { GITHUB_NOTICES } from '../../src/connectors/github/descriptor.ts';
@@ -13,7 +13,7 @@ const other = 'example/other';
 const metadata = { id: 11, defaultBranch: 'main' };
 const unexpected = () => assert.fail('no access should be lent');
 
-function setup(t: TestContext) {
+function setup(t: TestContext, status?: number) {
   const { store, clock, newId } = tempStore(t);
   const account = newId('acc');
   const space = 'work';
@@ -39,26 +39,78 @@ function setup(t: TestContext) {
   const stop = new AbortController();
   const caller = new AbortController();
   const calls: string[] = [];
-  const connections: Pick<Connections, 'use'> = {
+  const failures: Parameters<Connections['reportFailure']>[] = [];
+  const connections: Pick<Connections, 'use' | 'reportFailure'> = {
+    reportFailure(...args) {
+      failures.push(args);
+    },
     use(id, here, fn, signal, whose) {
       calls.push(id);
       assert.equal(here, space);
       assert.equal(whose, signIn);
       assert.equal(signal, caller.signal);
       const end = AbortSignal.any([caller.signal, stop.signal]);
-      return fn({ signal: end, entry: () => undefined, token: unexpected, claims: () => null }, end);
+      const entry = () => (status === undefined ? undefined : ['github', 'pat', 'made_up'].join('_'));
+      return fn({ signal: end, entry, token: unexpected, claims: () => null }, end);
     },
   };
   const access = (selection: typeof approved | null) =>
     githubAccess({
       clock,
-      http: { ask: () => assert.fail('unexpected network request') },
+      http: {
+        ask() {
+          assert.ok(status !== undefined, 'unexpected network request');
+          return Promise.resolve({ status, headers: {}, body: Buffer.alloc(0) });
+        },
+      },
       store: () => store,
       connections: () => connections,
       approved: () => selection,
     });
-  return { store, clock, access, approved, params, stop, caller, calls, space };
+  const read = () =>
+    access(approved)(params, space, caller.signal, ({ client, credentials }) =>
+      client.repository(credentials, repo),
+    );
+  const update = (patch: RowPatch) => store.tx((tx) => changeRow(tx, clock, account, patch));
+  return { store, update, access, approved, params, stop, caller, calls, space, failures, read };
 }
+
+test('github.access: a 401 reports the rejected slot once and still fails the read', async (t) => {
+  const { read, params, failures } = setup(t, 401);
+  await assert.rejects(read(), { reason: 'expired' });
+  assert.deepEqual(failures, [[params.account, 'expired', undefined, 2]]);
+});
+
+test('github.access: repository, permission, rate and service errors do not expire an account', async (t) => {
+  for (const [status, expected] of [
+    [404, { code: 'not_found' }],
+    [403, { reason: 'more_access_needed' }],
+    [429, { code: 'provider_capacity' }],
+    [503, { reason: 'server_unreachable' }],
+  ] as const) {
+    const { read, failures } = setup(t, status);
+    await assert.rejects(read(), expected);
+    assert.deepEqual(failures, []);
+  }
+});
+
+test('github.access: a late 401 cannot hold a changed, restored or stopped account', async (t) => {
+  const changes: Record<string, (s: ReturnType<typeof setup>) => void> = {
+    switch: ({ update }) => update({ binding: 2 }),
+    owner: ({ update }) => update({ config: { ownerId: 8 } }),
+    signIn: ({ update }) => update({ connection: { inForce: 3 } }),
+    restore: ({ store }) => store.bumpEpoch('restore', 2),
+    pause: ({ stop }) => stop.abort(),
+    cancel: ({ caller }) => caller.abort(),
+  };
+  for (const [name, change] of Object.entries(changes)) {
+    const s = setup(t, 401);
+    const pending = s.read();
+    change(s);
+    await assert.rejects(pending, { reason: 'expired' });
+    assert.deepEqual(s.failures, [], name);
+  }
+});
 
 test('github.access: only the chosen repository and current sign-in are lent, for one call', async (t) => {
   const { access, approved, params, caller, calls, space } = setup(t);
@@ -106,16 +158,16 @@ test('github.access: a different account, space, owner or repository selection c
 });
 
 test('github.access: no other space, write access, directory service or suite', async (t) => {
-  const { store, clock, access, approved, params, caller, calls, space } = setup(t);
+  const { update, access, approved, params, caller, calls, space } = setup(t);
   const account = access(approved);
   await assert.rejects(account(params, 'personal', caller.signal, unexpected), codeIs('not_found'));
-  store.tx((tx) => changeRow(tx, clock, params.account, { connection: { use: 'read_write' } }));
+  update({ connection: { use: 'read_write' } });
   await assert.rejects(account(params, space, caller.signal, unexpected), codeIs('policy_blocked'));
   for (const connection of [
     { use: undefined, service: 'mcp.github' },
     { service: GITHUB_NOTICES, suite: 'another' },
   ]) {
-    store.tx((tx) => changeRow(tx, clock, params.account, { connection }));
+    update({ connection });
     await assert.rejects(account(params, space, caller.signal, unexpected), { reason: 'not_supported' });
   }
   assert.deepEqual(calls, []);

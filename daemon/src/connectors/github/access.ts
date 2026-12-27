@@ -1,5 +1,6 @@
 import { during } from '../../connections/calls.ts';
-import { gone, rowOf, signInOf } from '../../connections/rows.ts';
+import { ConnectionError } from '../../connections/oauth.ts';
+import { findRow, gone, rowOf, signInOf } from '../../connections/rows.ts';
 import type { Connections } from '../../connections/service.ts';
 import type { Reader } from '../../engine/rows.ts';
 import { XinuError } from '../../errors.ts';
@@ -7,7 +8,7 @@ import type { Clock } from '../../ports.ts';
 import type { Store } from '../../store/index.ts';
 import type { Http } from '../../web/http.ts';
 import { GitHubClient } from './client.ts';
-import { githubOwnerOf } from './descriptor.ts';
+import { GITHUB_NOTICES, githubOwnerOf } from './descriptor.ts';
 import type { GitHubParams, GitHubSourceParts } from './source.ts';
 import type { GitHubWatch } from './watcher.ts';
 
@@ -17,7 +18,7 @@ interface Parts {
   clock: Clock;
   http: Pick<Http, 'ask'>;
   store: () => Pick<Store, 'readTx'>;
-  connections: () => Pick<Connections, 'use'>;
+  connections: () => Pick<Connections, 'use' | 'reportFailure'>;
   /** The signed selection for this request, never metadata supplied by the trigger. */
   approved(r: Reader, params: GitHubParams, space: string): Selection | null;
 }
@@ -49,6 +50,29 @@ function repositories(names: readonly string[], approved: Selection['repos']): S
     repos[name] = { id, defaultBranch };
   }
   return repos;
+}
+
+/** A restore or a switch can leave the same slot number in force for a different sign-in. */
+function currentSlot(
+  r: Reader,
+  account: string,
+  space: string,
+  ownerId: number,
+  signIn: string,
+): number | undefined {
+  const a = findRow(r, account);
+  if (
+    a?.space !== space ||
+    a.paused ||
+    a.state !== 'ok' ||
+    a.kind !== GITHUB_NOTICES ||
+    a.config['ownerId'] !== ownerId ||
+    a.connection?.service !== GITHUB_NOTICES ||
+    a.connection.suite !== undefined ||
+    signInOf(r, a) !== signIn
+  )
+    return undefined;
+  return a.connection.inForce;
 }
 
 /** Read the approval and the account together. Connections checks this sign-in again on each key read. */
@@ -83,6 +107,12 @@ export function githubAccess(p: Parts): GitHubSourceParts['account'] {
           const result = await use({ owner, repos, client, credentials: during(end, c) });
           end.throwIfAborted();
           return result;
+        } catch (error) {
+          if (!end.aborted && error instanceof ConnectionError && error.reason === 'expired') {
+            const slot = p.store().readTx((r) => currentSlot(r, account, space, owner.id, signIn));
+            if (slot !== undefined) p.connections().reportFailure(account, 'expired', undefined, slot);
+          }
+          throw error;
         } finally {
           loan.abort();
         }
