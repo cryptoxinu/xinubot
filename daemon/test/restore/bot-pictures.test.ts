@@ -77,7 +77,8 @@ test('restore.bot_pictures: another phone can read both copies, but rejecting th
   assert.equal(await d.host.need('bots'), 'ready');
   const viewer = await pairAgain(d, other);
   const snapshot = viewer.snapshots.at(-1);
-  assert.ok(snapshot?.threads.some((item) => item.id === thread));
+  assert.ok(snapshot);
+  assert.ok(snapshot.threads.some((item) => item.id === thread));
   assert.equal(snapshot.bots.find((bot) => bot.slug === saved.slug)?.look?.picture, saved.picture);
   assert.ok(!snapshot.bots.some((bot) => bot.slug === pending.slug));
   const { proposals } = (await viewer.call('GET', '/proposals?state=open')) as unknown as ProposalsPage;
