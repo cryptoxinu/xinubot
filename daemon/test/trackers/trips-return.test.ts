@@ -37,6 +37,10 @@ test('trips.reader: a car can come back to the same desk only when the mail says
   assert.equal(read('Pick-up: Lisbon Airport. Return: LISBON Airport.'), rental.startPlace);
   assert.equal(read('Pick-up: Lisbon Airport. Return changed to Lisbon Airport.'), rental.startPlace);
   assert.equal(read('Pick-up and return: Lisbon Airport.'), rental.startPlace);
+  assert.equal(read('Pick-up: Lisbon Airport. Return the car to Lisbon Airport.'), rental.startPlace);
+  assert.equal(read('Pick-up: Lisbon Airport. Drop off your vehicle at Lisbon Airport.'), rental.startPlace);
+  assert.equal(read('Pick-up: Lisbon Airport. Do not return the car to Lisbon Airport.'), null);
+  assert.equal(read('Pick-up: Lisbon Airport. Return the car to Porto. Lisbon Airport desk closed.'), null);
   assert.equal(read('Pick-up: Lisbon Airport. Return to the pick-up location.'), rental.startPlace);
   assert.equal(read('Pick-up: Lisbon Airport\nDrop-off: same as pickup.'), rental.startPlace);
 });
