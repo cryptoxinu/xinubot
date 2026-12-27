@@ -103,6 +103,24 @@ public struct GuestFolder: Sendable {
     }
   }
 
+  /// How long the disk is that it works on: what it may grow to. A new one can be longer than those that were made before.
+  /// Nil when there is none.
+  public var diskBytes: Int? {
+    var info = stat()
+    guard lstat(path(live.appending(path: Self.disk)), &info) == 0 else { return nil }
+    return Int(info.st_size)
+  }
+
+  /// The length of a new disk, 50 GiB at least. Nobody can change it later, so on a volume of its own it gets all of that but
+  /// what the copies may hold and what always stays free, in whole GiB. It is a sparse file and takes only what is written.
+  public static func newDiskBytes(onVolumeOf bytes: Int?) -> Int {
+    guard let bytes else { return leastDisk }
+    return max(leastDisk, (bytes - besideDisk) >> 30 << 30)
+  }
+  static let leastDisk = 53_687_091_200
+  /// 8 GB for the copies and 2 that stay free, as the daemon reckons.
+  static let besideDisk = 10_000_000_000
+
   /// Where a guest is made. Until it is whole, nobody takes it for one.
   public var fresh: URL {
     root.appending(path: Self.unfinished + live.lastPathComponent, directoryHint: .isDirectory)

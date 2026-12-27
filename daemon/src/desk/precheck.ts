@@ -1,7 +1,16 @@
 import type { ErrorCode } from '@xinu/proto';
 import { GB, roomFor } from './room.ts';
 import { HOST_LEAST_MB, sizeFor } from './size.ts';
-import type { CheckName, MacCheck, MacDisk, MacOp, MacPlace, MacPrecheck, ShareKind } from './types.ts';
+import type {
+  CheckName,
+  MacCheck,
+  MacDisk,
+  MacOp,
+  MacPlace,
+  MacPrecheck,
+  MacSize,
+  ShareKind,
+} from './types.ts';
 
 /** What is known of the host, the guest and the owner's word before a guest is made or started. */
 export interface MacFacts {
@@ -152,8 +161,14 @@ const PLACES: Readonly<Record<'volume' | 'start_disk', string>> = {
   start_disk: 'on the start disk',
 };
 
+/** What a guest may have here. One that stands keeps the disk that it was made with, however long new ones are. */
+export function sizeOn(f: MacFacts, wantedMb?: number): MacSize | null {
+  const size = sizeFor(f.hostMemoryMb, wantedMb);
+  return size === null ? null : { ...size, diskBytes: f.disk.length ?? size.diskBytes };
+}
+
 function disk(op: MacOp, f: MacFacts): MacCheck {
-  const size = sizeFor(f.hostMemoryMb);
+  const size = sizeOn(f);
   // What a guest of no size needs is not known, and `memory` says why.
   if (size === null) return pass('disk');
   const room = roomFor(op, f.disk, size);

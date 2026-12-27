@@ -60,6 +60,12 @@ enum Disk {
   /// What the volume holds itself: `statfs` counts the volumes beside it too.
   static func used(at url: URL) -> Int? { fact(ATTR_VOL_SPACEUSED, of: url) }
 
+  /// What the volume holds and may still take, within its limit.
+  static func size(at url: URL) -> Int? {
+    guard let used = used(at: url), let free = free(at: url) else { return nil }
+    return used + free
+  }
+
   /// What macOS keeps for the volume, also of what it holds. `statfs` of the volumes beside it does not count it as free.
   static func reserved(at url: URL) -> Int? { fact(ATTR_VOL_RESERVED_SIZE, of: url) }
 

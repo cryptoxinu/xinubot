@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { sizeOn } from '../../src/desk/precheck.ts';
 import { COPIES_MOST, GB, VOLUME_LEAST, roomFor } from '../../src/desk/room.ts';
 import { sizeFor } from '../../src/desk/size.ts';
 import type { MacDisk } from '../../src/desk/types.ts';
-import { newGuest } from './facts.ts';
+import { newGuest, readyFacts } from './facts.ts';
 
 const size = sizeFor(48 * 1024) ?? assert.fail('this host has a guest');
 const start = (o: Partial<MacDisk> = {}) => roomFor('start', newGuest(o), size);
@@ -56,10 +57,36 @@ test('room.one_size: the disk that Xinu Host makes is the one that is reckoned w
     const found = number.exec(readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8'))?.[1];
     return Number(found?.replaceAll('_', '') ?? assert.fail(`${path} has no such number any more`));
   };
-  const maker = 'apps/mac/Packages/OwnMac/Sources/OwnMac/FrameworkTools.swift';
-  assert.equal(read(maker, /static let diskBytes = ([\d_]+)/), size.diskBytes);
+  const maker = 'apps/mac/Packages/OwnMac/Sources/MacCore/Copies.swift';
+  assert.equal(read(maker, /static let leastDisk = ([\d_]+)/), size.diskBytes);
+  assert.equal(read(maker, /static let besideDisk = ([\d_]+)/), COPIES_MOST + VOLUME_LEAST);
   const volume = read('scripts/home-setup.sh', /^MAC_GB=(\d+)$/m) * GB;
   assert.ok(volume >= size.diskBytes + COPIES_MOST + VOLUME_LEAST);
+});
+
+test('room.told_length: a guest is reckoned with the disk that it was made with', () => {
+  const GIB = 1024 ** 3;
+  const on250 = (length?: number): MacDisk =>
+    newGuest({
+      ...{ volume: { used: 27 * GB, free: 223 * GB, reserved: 250 * GB }, startDiskFree: 110 * GB },
+      ...(length === undefined ? {} : { length }),
+    });
+  const startOf = (disk: MacDisk) =>
+    roomFor('start', disk, sizeOn(readyFacts({ disk })) ?? assert.fail('this host has a guest'));
+  const fits = (length: number) => {
+    const growth = length - 27 * GB + COPIES_MOST;
+    return { kind: 'fits', growth, kept: growth, beside: 0 };
+  };
+  // A long disk fits the volume that it was made for, and its reserve keeps all of that.
+  assert.deepEqual(startOf(on250(223 * GIB)), fits(223 * GIB));
+  // One of 50 GiB stays as it is on the same volume, also when Xinu Host does not say how long it is.
+  assert.deepEqual(startOf(on250(50 * GIB)), fits(50 * GIB));
+  assert.deepEqual(startOf(on250()), fits(50 * GIB));
+  // Without the reserve the start disk has to hold all that a long one may still take.
+  const bare = { ...on250(223 * GIB), volume: { used: 27 * GB, free: 223 * GB } };
+  const short = startOf(bare);
+  assert.ok(short.kind === 'full' && short.where === 'start_disk');
+  assert.equal(short.need, 110 * GB + 223 * GIB - 27 * GB + COPIES_MOST);
 });
 
 test('room.reserved: what macOS keeps for the volume is not asked of the start disk once more', () => {

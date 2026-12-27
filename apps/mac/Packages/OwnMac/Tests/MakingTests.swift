@@ -22,6 +22,7 @@ private let least = GuestSize(memoryMb: 4096, cpus: 2)
   var within: [String: @MainActor () -> Void] = [:]
   var done: [String] = []
   var login: GuestLogin?
+  var diskBytes: Int?
   let machine = FakeMachine()
   var ended: @MainActor (FirstEnd) -> Void = { _ in }
 
@@ -49,9 +50,10 @@ private let least = GuestSize(memoryMb: 4096, cpus: 2)
     if fault == .download { throw DownloadFault.short }
   }
   func install(
-    _ image: URL, into set: URL, size: GuestSize, _ percent: @escaping Percent
+    _ image: URL, into set: URL, size: GuestSize, diskBytes: Int, _ percent: @escaping Percent
   ) async throws -> String {
     done.append("install")
+    self.diskBytes = diskBytes
     for part in GuestFolder.parts { try Data("made".utf8).write(to: set.appending(path: part)) }
     percent(100)
     within["install"]?()
@@ -96,7 +98,7 @@ private let least = GuestSize(memoryMb: 4096, cpus: 2)
     maker.take(
       .make(
         attempt: 3, folder: files.root.path(), size: GuestSize(memoryMb: 4096, cpus: 2),
-        kit: "/kit.cdr", login: login))
+        diskBytes: 60 << 30, kit: "/kit.cdr", login: login))
   }
   func eventually(_ holds: () -> Bool) async {
     while !holds(), !Task.isCancelled { try? await Task.sleep(for: .milliseconds(1)) }
@@ -152,6 +154,7 @@ private let least = GuestSize(memoryMb: 4096, cpus: 2)
         .making(attempt: 3, step: .shutDown, percent: nil), .made(attempt: 3, os: "27.0.0"),
       ])
     #expect(lab.tools.done == ["newest", "fetch", "install", "first .new-live kit.cdr"])
+    #expect(lab.tools.diskBytes == 60 << 30, "as long as Xinu Host said")
     #expect(lab.tools.login == lab.login && lab.files.isMade && lab.files.kept == [.setup])
     #expect(!FileManager.default.fileExists(atPath: lab.files.image.path()))
   }
@@ -369,10 +372,10 @@ private let least = GuestSize(memoryMb: 4096, cpus: 2)
 
   @Test func theDiskIsSparseAndNeverMadeOverAnother() throws {
     let file = lab.scratch.url.appending(path: "disk.img")
-    try FrameworkTools.makeDisk(file)
+    try FrameworkTools.makeDisk(file, 223 << 30)
     let values = try file.resourceValues(forKeys: [.fileSizeKey, .totalFileAllocatedSizeKey])
-    #expect(values.fileSize == 53_687_091_200 && (values.totalFileAllocatedSize ?? 0) < 1 << 20)
-    #expect(throws: POSIXError.self) { try FrameworkTools.makeDisk(file) }
+    #expect(values.fileSize == 223 << 30 && (values.totalFileAllocatedSize ?? 0) < 1 << 20)
+    #expect(throws: POSIXError.self) { try FrameworkTools.makeDisk(file, 1) }
   }
 }
 

@@ -3089,7 +3089,7 @@ public struct VmVolume: Codable, Sendable, Equatable {
   }
 }
 
-/// What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. liveHeld: with the blocks that a copy shares. imageOs: Apple's newest that this Mac can run, as Apple's framework says. guestFits: the macOS in the guest may run here; the framework said so of the one that it was made with, and of one that updated itself the versions are compared. imageOs, guestOs, guestFits: absent, nobody could say.
+/// What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. diskBytes: how long the disk of the guest is, which it keeps for good; absent, there is no guest. liveHeld: with the blocks that a copy shares. imageOs: Apple's newest that this Mac can run, as Apple's framework says. guestFits: the macOS in the guest may run here; the framework said so of the one that it was made with, and of one that updated itself the versions are compared. imageOs, guestOs, guestFits: absent, nobody could say.
 public struct VmHost: Codable, Sendable, Equatable {
   public var role: Role
   public var guestSpace: String?
@@ -3098,6 +3098,7 @@ public struct VmHost: Codable, Sendable, Equatable {
   public var place: Place
   public var startDiskFree: Int
   public var volume: VmVolume?
+  public var diskBytes: Int?
   public var liveHeld: Int
   public var copies: [Copies]
   public var hostOs: String
@@ -3106,7 +3107,7 @@ public struct VmHost: Codable, Sendable, Equatable {
   public var guestFits: Bool?
   public var shares: [Shares]
 
-  public init(role: Role, guestSpace: String? = nil, attempt: Int? = nil, memoryMb: Int, place: Place, startDiskFree: Int, volume: VmVolume? = nil, liveHeld: Int, copies: [Copies], hostOs: String, imageOs: String? = nil, guestOs: String? = nil, guestFits: Bool? = nil, shares: [Shares]) {
+  public init(role: Role, guestSpace: String? = nil, attempt: Int? = nil, memoryMb: Int, place: Place, startDiskFree: Int, volume: VmVolume? = nil, diskBytes: Int? = nil, liveHeld: Int, copies: [Copies], hostOs: String, imageOs: String? = nil, guestOs: String? = nil, guestFits: Bool? = nil, shares: [Shares]) {
     self.role = role
     self.guestSpace = guestSpace
     self.attempt = attempt
@@ -3114,6 +3115,7 @@ public struct VmHost: Codable, Sendable, Equatable {
     self.place = place
     self.startDiskFree = startDiskFree
     self.volume = volume
+    self.diskBytes = diskBytes
     self.liveHeld = liveHeld
     self.copies = copies
     self.hostOs = hostOs

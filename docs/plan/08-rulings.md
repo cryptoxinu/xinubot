@@ -2966,7 +2966,8 @@ the way "always ready", with a second size.
    only a person may click inside the guest. It serves the one space the owner names.
 3. **One size:** under 24 GB of memory in the host no guest is offered; from there on 4 GB and 2 cores. 3 GB is under the
    minimum that Apple states for the image, and 8 GB finds no room beside other work (E11). One guest for an installation. The
-   disk is a sparse file of 50 GiB, 53,687,091,200 bytes, that grows as it fills.
+   disk is a sparse file of 50 GiB, 53,687,091,200 bytes, that grows as it fills; longer where its volume has more room
+   (CHANGES 1387).
 4. (What must be free, and what a run does meanwhile, is now R-560.) **It starts only for work:** when a run takes a
    lease on it, or when the owner opens it. It asks for
    4.5 GB, which is what E11 measured with `xinu-vm` and some room; with the 8 GB beside it (R-560, point 2) it starts from

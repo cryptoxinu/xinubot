@@ -42,7 +42,7 @@ public enum FirstEnd: Sendable {
   /// Makes the whole set in `set` from the image, and gives the macOS that is in it. Never with more than `size`: that much
   /// was kept free, and no more.
   func install(
-    _ image: URL, into set: URL, size: GuestSize, _ percent: @escaping Percent
+    _ image: URL, into set: URL, size: GuestSize, diskBytes: Int, _ percent: @escaping Percent
   ) async throws -> String
   /// The guest of its first start, in a window at this Mac.
   func first(
@@ -102,6 +102,7 @@ public enum FirstEnd: Sendable {
     let files: GuestFolder
     let kit: URL
     let size: GuestSize
+    let diskBytes: Int
     let login: GuestLogin
   }
 
@@ -120,11 +121,12 @@ public enum FirstEnd: Sendable {
   public func take(_ order: Order) {
     switch order {
     case .look: Task { await look() }
-    case .make(let attempt, let folder, let size, let kit, let login):
+    case .make(let attempt, let folder, let size, let diskBytes, let kit, let login):
       guard now == nil else { return }
       let files = GuestFolder(root: URL(filePath: folder, directoryHint: .isDirectory))
       let making = Making(
-        attempt: attempt, files: files, kit: URL(filePath: kit), size: size, login: login)
+        attempt: attempt, files: files, kit: URL(filePath: kit), size: size, diskBytes: diskBytes,
+        login: login)
       now = making
       Task { await make(making) }
       Task { await watch(making) }
@@ -212,9 +214,9 @@ public enum FirstEnd: Sendable {
     say(.install, 0)
     let os: String
     do {
-      os = try await tools.install(files.image, into: files.fresh, size: making.size) {
-        self.count(.install, $0)
-      }
+      os = try await tools.install(
+        files.image, into: files.fresh, size: making.size, diskBytes: making.diskBytes
+      ) { self.count(.install, $0) }
     } catch { throw why(error, or: .install) }
     try check()
     // Apple says one thing of its image and the image another: then it is not the one that was looked at.

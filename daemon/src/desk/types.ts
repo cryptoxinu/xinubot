@@ -56,6 +56,8 @@ export interface MacDisk {
   volume: { used: number; free: number; reserved?: number } | null;
   /** What the disk the guest works on holds now, with the blocks it shares with a copy. */
   liveHeld: number;
+  /** How long its disk was made, for good. Without a guest, or from a Xinu Host that does not say it: the least. */
+  length?: number;
   copies: readonly CopyName[];
 }
 

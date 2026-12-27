@@ -1939,7 +1939,7 @@
       }
     },
     "VmHost": {
-      "description": "What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. liveHeld: with the blocks that a copy shares. imageOs: Apple's newest that this Mac can run, as Apple's framework says. guestFits: the macOS in the guest may run here; the framework said so of the one that it was made with, and of one that updated itself the versions are compared. imageOs, guestOs, guestFits: absent, nobody could say.",
+      "description": "What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. diskBytes: how long the disk of the guest is, which it keeps for good; absent, there is no guest. liveHeld: with the blocks that a copy shares. imageOs: Apple's newest that this Mac can run, as Apple's framework says. guestFits: the macOS in the guest may run here; the framework said so of the one that it was made with, and of one that updated itself the versions are compared. imageOs, guestOs, guestFits: absent, nobody could say.",
       "type": "object",
       "additionalProperties": false,
       "required": ["role", "memoryMb", "place", "startDiskFree", "liveHeld", "copies", "hostOs", "shares"],
@@ -1951,6 +1951,7 @@
         "place": { "type": "string", "enum": ["data", "open", "closed", "not_made"] },
         "startDiskFree": { "type": "integer", "minimum": 0 },
         "volume": { "$ref": "#/$defs/VmVolume" },
+        "diskBytes": { "type": "integer", "minimum": 0 },
         "liveHeld": { "type": "integer", "minimum": 0 },
         "copies": { "type": "array", "items": { "type": "string", "enum": ["setup", "before_run"] } },
         "hostOs": { "type": "string", "maxLength": 32 },

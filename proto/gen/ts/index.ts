@@ -8131,7 +8131,7 @@ export interface VmVolume {
   reserved?: number;
 }
 
-/** What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. liveHeld: with the blocks that a copy shares. imageOs: Apple's newest that this Mac can run, as Apple's framework says. guestFits: the macOS in the guest may run here; the framework said so of the one that it was made with, and of one that updated itself the versions are compared. imageOs, guestOs, guestFits: absent, nobody could say. */
+/** What Xinu Host knows for the checks before a bot's Mac is made or started. guestSpace: absent, there is none. attempt: of the process that runs. volume: absent, its files lie in the data folder. diskBytes: how long the disk of the guest is, which it keeps for good; absent, there is no guest. liveHeld: with the blocks that a copy shares. imageOs: Apple's newest that this Mac can run, as Apple's framework says. guestFits: the macOS in the guest may run here; the framework said so of the one that it was made with, and of one that updated itself the versions are compared. imageOs, guestOs, guestFits: absent, nobody could say. */
 export interface VmHost {
   role: "operator" | "hosted";
   guestSpace?: string;
@@ -8140,6 +8140,7 @@ export interface VmHost {
   place: "data" | "open" | "closed" | "not_made";
   startDiskFree: number;
   volume?: VmVolume;
+  diskBytes?: number;
   liveHeld: number;
   copies: ("setup" | "before_run")[];
   hostOs: string;

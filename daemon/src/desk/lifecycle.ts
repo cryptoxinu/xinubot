@@ -13,9 +13,9 @@ import type {
   MachineStatus,
   Stage,
 } from './ports.ts';
-import { type MacFacts, NO_HOME, precheck, standingChecks } from './precheck.ts';
+import { type MacFacts, NO_HOME, precheck, sizeOn, standingChecks } from './precheck.ts';
 import { MAKING_LEAST, VOLUME_LEAST, roomFor } from './room.ts';
-import { mostMemory, sizeFor } from './size.ts';
+import { mostMemory } from './size.ts';
 import type { MacOp, MacPrecheck, MacSize } from './types.ts';
 
 /** An attempt that is not ready by then has failed. */
@@ -612,7 +612,7 @@ export class MacLife {
 
   /** Making one takes the smallest, whatever the owner chose for later. */
   #sizeOn(op: MacOp, facts: MacFacts): MacSize | null {
-    return sizeFor(facts.hostMemoryMb, op === 'start' ? (this.#keeper?.memoryMb ?? undefined) : undefined);
+    return sizeOn(facts, op === 'start' ? (this.#keeper?.memoryMb ?? undefined) : undefined);
   }
 
   /** Never one that was there before, also after the clock was set back. */

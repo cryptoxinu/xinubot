@@ -642,6 +642,7 @@ func code(_ work: () async throws -> Void) async -> ErrorCode? {
     #expect(facts.place == .data && facts.volume == nil && facts.guestSpace == "personal")
     #expect(facts.copies == [.setup] && facts.guestOs == "27.1" && facts.shares.isEmpty)
     #expect(facts.liveHeld > 0 && facts.startDiskFree > 0 && facts.memoryMb > 1024)
+    #expect(facts.diskBytes == b.guest.diskBytes && facts.diskBytes ?? 0 > 0)
     #expect(facts.attempt == nil && facts.role == .operator)
     try await b.start()
     #expect(try await b.facts().attempt == 1)
