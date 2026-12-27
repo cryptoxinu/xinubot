@@ -7,6 +7,7 @@ import { dropDevice } from '../../src/vault/setup.ts';
 import { live, rowsOf } from '../support/lived.ts';
 import { filesIn, finds } from '../support/spellings.ts';
 import { isTheirs } from '../support/newcomers.ts';
+import { until } from '../support/scripted-client.ts';
 import { SAY_FIRST, itIsMine, says, withStranger } from '../support/strangers.ts';
 import { PairOfKeys } from '../support/vault-keys.ts';
 import { type VaultLab, vaultLab } from '../support/vault-lab.ts';
@@ -79,6 +80,49 @@ test('keys.setup: a key that the owner did not sign, or a second one, is refused
   const other = new PairOfKeys();
   await assert.rejects(x.setUp({ ownerPub: other.pub }), { code: 'conflict' });
   assert.equal(x.mac.vault.ownerPub, x.owner.pub);
+});
+
+for (const arrived of [true, false])
+  test(`keys.setup: with its answer lost ${arrived ? 'the vault is set up soon after, without a start or a tap' : 'before Xinu Host heard of it, the same signature sets it up later'}`, async (t) => {
+    const x = await vaultLab(t);
+    await x.say(x.g.thread(), WIFI);
+    const { vault } = x.mac;
+    const setUp = vault.setUp.bind(vault);
+    vault.setUp = (s) => {
+      if (arrived) setUp(s);
+      throw new Error('the answer is lost');
+    };
+    await assert.rejects(x.setUp());
+    vault.setUp = setUp;
+    const states = (): unknown[] => x.g.rows('SELECT state FROM vault_keys').map((r) => r['state']);
+    assert.deepEqual(states(), ['waiting']);
+    await x.g.clock.advance(3000);
+    if (!arrived) {
+      await x.g.host.port('vault').settle();
+      assert.deepEqual(states(), ['waiting'], 'it may still be on its way');
+      await x.setUp();
+    }
+    await until(() => x.items()[0]?.state === 'in_force', 'the key of the owner');
+    assert.deepEqual(states(), ['in_force']);
+    const list = await x.phone.call('GET', '/vault/items');
+    assert.deepEqual([list['setUp'], list['opens']], [true, true]);
+    assert.equal((await x.open(x.items()[0]?.id ?? ''))['password'], 'quillmast7');
+  });
+
+test('keys.setup: the next signature after a lost answer finds the key that Xinu Host took, and none replaces it', async (t) => {
+  const x = await vaultLab(t);
+  const { vault } = x.mac;
+  const setUp = vault.setUp.bind(vault);
+  vault.setUp = (s) => {
+    setUp(s);
+    throw new Error('the answer is lost');
+  };
+  await assert.rejects(x.setUp());
+  vault.setUp = setUp;
+  await assert.rejects(x.setUp({ ownerPub: new PairOfKeys().pub }), { code: 'conflict' });
+  assert.equal(vault.ownerPub, x.owner.pub);
+  const list = await x.phone.call('GET', '/vault/items');
+  assert.deepEqual([list['ownerPub'], list['opens']], [x.owner.pub, true]);
 });
 
 test('keys.setup: a further device that approves opens the vault once the first one adds it, until it is revoked', async (t) => {
@@ -206,8 +250,15 @@ test('keys.in_question: a device that the owner is still asked about sets no vau
   assert.deepEqual(open().sort(), [d.phone.id, mac.id].sort());
   assert.deepEqual(await named(), [d.phone.id, mac.id].sort());
   assert.equal((await mac.call('GET', '/vault/items'))['opens'], true);
-});
 
+  // With the phone gone too a yes to that question opens the vault, so nobody starts it again meanwhile.
+  settled(null);
+  d.store.tx((tx) => dropDevice(tx, d.phone.id, 1));
+  const { setUp, closed } = await mac.call('GET', '/vault/items');
+  assert.deepEqual([setUp, closed], [true, undefined]);
+  settled(1);
+  assert.deepEqual(open(), [mac.id]);
+});
 test('keys.last_device: what comes after the last device that opened the vault went stays open for this Mac, and the owner hears of it at once', async (t) => {
   const x = await vaultLab(t);
   const threadId = x.g.thread();
